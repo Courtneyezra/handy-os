@@ -151,7 +151,8 @@ describe('the quote agent', () => {
       flex: [{ date: '2026-11-10', routeReason: 'flex reason' }],
       relax: [{ date: '2026-11-10', routeReason: 'relax reason' }],
     });
-    expect(previewQuotePrice(draft).totalPence).toBe(14_110);
+    // £141.10, to the pound as the launch set rounds.
+    expect(previewQuotePrice(draft).totalPence).toBe(14_100);
     expect(draft.openQuestions).toContainEqual({
       question: 'Is there an isolation valve under the sink?',
       impact: 'high',
@@ -416,12 +417,8 @@ describe('the quote agent', () => {
       new FakeModelClient({ specialist: () => ANSWER }),
     );
     const draft = run.draft!;
-    expect(previewQuotePrice(draft).totalPence).toBe(14_110);
-    const rounded = previewQuotePrice(draft, {
-      config: { ...DEFAULT_PRICE_FACTORS, whole_pounds: { enabled: true, version: 1 } },
-      inputs: NO_FACTOR_INPUTS,
-    });
-    // £141.10 to the pound: £141.
+    // The launch set rounds: £141.10 to the pound, £141.
+    const rounded = previewQuotePrice(draft);
     expect(rounded.totalPence).toBe(14_100);
     expect(rounded.entries.map((e) => e.name)).toEqual([
       'rate_card_labour',
@@ -430,6 +427,19 @@ describe('the quote agent', () => {
       'time_block',
       'minimum_charge',
       'whole_pounds',
+    ]);
+    // A business with whole pounds switched off is previewed at its own factors: £141.10 as priced.
+    const exact = previewQuotePrice(draft, {
+      config: { ...DEFAULT_PRICE_FACTORS, whole_pounds: { enabled: false, version: 1 } },
+      inputs: NO_FACTOR_INPUTS,
+    });
+    expect(exact.totalPence).toBe(14_110);
+    expect(exact.entries.map((e) => e.name)).toEqual([
+      'rate_card_labour',
+      'category_floor',
+      'materials_markup',
+      'time_block',
+      'minimum_charge',
     ]);
   });
 

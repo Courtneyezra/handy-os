@@ -61,6 +61,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   ...Object.fromEntries(MATERIALS.map((name) => [`materials.${name}`, value('quoting')])),
   'quoting.flex_tiers': value('quoting'),
   'quoting.rate_card': value('quoting'),
+  'quoting.pay_tiers': value('quoting'),
   'quoting.drafter': value('quoting'),
   'quoting.auto_send.enabled': flag('desk'),
   'quoting.auto_send.max_value_pence': value('desk'),

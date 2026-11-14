@@ -138,18 +138,20 @@ uses the VAT actually due on the planned receipts, including FRS rounding for de
 Costs include agreed contractor pay (including receipt reimbursements and route pay), price-list
 materials once, additional travel, card fees and reserve. Contractor VAT follows money's payout
 cost treatment: recoverable VAT and CIS withholding are never mistaken for cost reductions. An absent
-contractor tax profile uses the VAT-registered upper bound, recorded as unknown in the basis.
+contractor tax profile is costed as the cost assumptions say (`unprofiledHandymanVat`: not VAT
+registered by default, the founder's decision of 14 Nov 2026; `registered` restores the upper
+bound), and is recorded as unknown in the basis beside those assumptions. A recorded profile wins.
 Customer discounts never reduce agreed pay. Gift pay uses the shared `giftPayOf` rule: recorded
 hourly pay and gift minutes for rate-card quotes, or the labour share for share quotes, scaled by
 the gift's pay basis points. Paid-job revisions carry the existing gift and committed route pay
 once. They model existing receipts plus the remaining invoice balance, retaining invoice fees
 and applying no second pay-in-full discount or new date-tier choice.
 
-`quoting.cost_assumptions`, changed through `setCostAssumptions`, defaults to version 1. No screen
+`quoting.cost_assumptions`, changed through `setCostAssumptions`, defaults to version 2. No screen
 calls that setter: on a deployed business it is run by the operator program's `setting-set`
 ([docs/deploy.md](../../docs/deploy.md#the-operator-program)). The defaults are
 1.5% plus 20p per actual card charge, £0 additional travel beyond agreed pay/route, and a 0% reserve
-(of retained net sales). These defaults were approved on 4 November 2026 and **await accountant
+(of retained net sales), with an unprofiled handyman costed as not VAT registered. These defaults were approved on 4 November 2026 and **await accountant
 review**. An absent settings row uses those approved defaults; an invalid stored configuration refuses the
 price. Each basis stores the full assumptions, VAT treatment, accounting version, charges and costs;
 `quoting.contribution` spans expose the version and result. Checkout stores its recheck through the
@@ -167,10 +169,17 @@ an invalid new proposal is stored held, and the prior agreed quote keeps standin
 A configured base that fails, or an invalid cost configuration on a new offer, stays unsent and raises `held/quote_economics` on the desk, including when the refused command rolls back.
 Ben cannot waive the floor for new money. A committed quote with an invalid cost configuration uses
 the approved default as an explicitly labelled, failing forecast and raises a notice. The default
-price card and pay card (`DEFAULT_PRICE_CARD`, `DEFAULT_RATE_CARD`) clear the floor for every
-category at 1, 2, 4 and 8 hours, under every VAT position, date tier and payment option
-(`src/default-pricing.test.ts`); the figures are a proposal awaiting the founder's sign-off
-([docs/pricing-defaults-proposal.md](../../docs/pricing-defaults-proposal.md)).
+price card and pay tiers (`DEFAULT_PRICE_CARD`, `DEFAULT_PAY_TIERS`) are the old app's EVE hourly
+rates and EVE pay, with the founder's decisions of 14 Nov 2026 (a £95 minimum charge, £102 for
+minor plumbing and electrical, published Flex and Relax depths, and an unprofiled handyman costed
+as not VAT registered). Every standard price then clears the floor, but **not every discount
+does**: with the handyman not VAT registered 281 of 5,760 cases tested fall short, nearly all Flex
+and Relax on skilled and specialist work, which the gate withdraws. With him on record as VAT
+registered 724 fall short, and minor plumbing and electrical are held on the Flat Rate Scheme.
+`src/default-pricing.test.ts` records the real pass and fail map in
+`src/default-pricing.fail-map.json` and fails when the result moves; the levers that would let the
+figures stand are the founder's to choose
+([docs/eve-pricing-research.md](../../docs/eve-pricing-research.md)).
 Synthetic journey fixtures use a distinct, viable pay card rather than bypassing the gate.
 
 Operator or customer decline, and terminal withdrawal of unanswered extra work, resolve only the
@@ -308,11 +317,12 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
   - The card is the `quoting.price_card` setting (`DEFAULT_PRICE_CARD` when unset): versioned, an
     hourly rate and a minimum per category, and a per-area hook that is off.
   - The rules are `quoting.price_factors` over `DEFAULT_PRICE_FACTORS`: the category floor, the
-    time block (4 hours on site 5% off labour, 8 hours 10%) and the tier-capacity hook are on; the
-    legacy hourly revenue guard (`minimum_margin`), the structural costs, the returning-customer cap, whole pounds and the
-    account-terms hook are off. The tier-capacity hook is Flex while thin (hos-day-packer-strategy):
-    under 60% forward utilisation Flex is 15% off labour and Relax 20%, from there the published 10%
-    and 15%. Optional customer-type discounts and demand pricing are governed by the
+    time block (4 hours on site 5% off labour, 8 hours 10%) and whole pounds are on; the legacy
+    hourly revenue guard (`minimum_margin`), the structural costs, the returning-customer cap, the
+    account-terms hook and the tier-capacity hook are off. Flex and Relax are at their published
+    10% and 15% off labour (the founder's decision of 14 Nov 2026). Switched on, the tier-capacity
+    hook is Flex while thin (hos-day-packer-strategy): under 60% forward utilisation Flex is 15%
+    off labour and Relax 20%, from there the published figures. Optional customer-type discounts and demand pricing are governed by the
     [confirmed commercial policy](#confirmed-commercial-pricing-off-by-default).
   - The [final contribution floor](#final-contribution-floor) runs after these factors. The
     price-card adapter leaves `marginCheckPassed` false until that validator passes.
@@ -324,12 +334,19 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
     record the prior version and line key; reissue uplifts are separate adjustments, so replay
     reproduces the stored total. Per-line effects follow stored line order, including zero positions
     for declined lines.
-  - The handyman's own card (his `contractor_rate_cards` row, or `quoting.rate_card`) is
-    `pricing.payRateCard`: his pay is its hourly rate on the time kept (`payOf`), never the price.
-    A different assignee moves the pay card, not the price. A version priced before the price card
-    is still priced at its handyman's card, and pays his share of the labour.
-  - Proved by `src/agent-quote.test.ts`, `src/price-factors.test.ts`, `src/rates.test.ts` and
-    `packages/domain/src/price-factors.test.ts`.
+  - His pay is never the price, and a version keeps the basis it was priced with (`payOf`). In
+    order: the handyman's own card (his `contractor_rate_cards` row), else an hourly card the
+    business has stored (`quoting.rate_card`), is `pricing.payRateCard`, and pays its hourly rate on
+    the time kept. With neither, the pay tiers (`quoting.pay_tiers`, `DEFAULT_PAY_TIERS`, the old
+    app's EVE pay) are `pricing.payTiers`: each line pays the larger of his trade tier's share of
+    its labour price (45, 50 or 55%) and his tier's hourly floor (£16 to £28), and the job at least
+    his tier's visit minimum (£40 to £60), in whole pounds (`tierPay` in `@handy-os/domain`,
+    `payAtTiers`). The labour price is the line's before any customer discount, with its VAT, unless
+    the setting's `shareOf` takes the VAT out. With the tiers switched off the default hourly card
+    pays. A different assignee moves the pay basis, not the price. A version priced before the
+    price card is still priced at its handyman's card, and pays his share of the labour.
+  - Proved by `src/agent-quote.test.ts`, `src/price-factors.test.ts`, `src/rates.test.ts`,
+    `packages/domain/src/price-factors.test.ts` and `packages/domain/src/pay-tiers.test.ts`.
   - The quote suite's totals (`packages/evals/fixtures/quote`) are this arithmetic, every rule off
     unless a fixture names its `price_factors`, verified in `tools/evals/agents.test.ts`.
 - **Each line keeps its scope steps, and the draft its headline.** The steps are on
@@ -619,7 +636,7 @@ on a schedule. Here the scrape runs only on the clock.
 Typed rows in `settings` under `pricing.<name>`, validated when read (`src/settings.ts`). A row that
 does not hold a valid value is ignored, its default stands, and the read reports the key. The quote
 agent's settings are under `quoting.<name>` (`src/quote-agent-settings.ts`): `quoting.drafter`,
-`quoting.rate_card`, `quoting.price_card`, `quoting.price_factors`, `quoting.welcome_gift`,
+`quoting.rate_card`, `quoting.pay_tiers`, `quoting.price_card`, `quoting.price_factors`, `quoting.welcome_gift`,
 `quoting.service_options` and `quoting.flex_tiers`, validated the same way. The materials database's settings are under
 `materials.<name>` (`src/materials/settings.ts`), validated the same way.
 

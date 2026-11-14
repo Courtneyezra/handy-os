@@ -468,8 +468,8 @@ describe('the WP5 journeys on the quote agent door', () => {
       const sourceId = initial.drafted!.versionId;
       const load = (id: string) =>
         withBusiness(proofDb.db, proofBusiness, (scope) => loadQuoteVersion(scope, id));
-      // Two hours of 'other' at Handy's £65.
-      expect((await load(sourceId))!.totalPence).toBe(13_000);
+      // Two hours of 'other' at Handy's £67.
+      expect((await load(sourceId))!.totalPence).toBe(13_400);
       await setBundle(true);
       await sendQuoteBack(proofDb.db, proofBusiness, {
         versionId: sourceId,
@@ -499,8 +499,9 @@ describe('the WP5 journeys on the quote agent door', () => {
         NOW,
       )) as { versionId: string };
       const redraft = (await load(result.versionId))!;
-      // The configured 15% discount rounds to £20 off: £110 leaves only £13.61 contribution.
-      expect(redraft.totalPence).toBe(13_000);
+      // The configured 15% discount rounds to £20 off, and £114 does not clear the floor at his pay:
+      // the discount is withdrawn and the redraft stands at the standard £134.
+      expect(redraft.totalPence).toBe(13_400);
       expect(redraft.pricing).toMatchObject({ marginCheckPassed: true, payRateCard: { hourlyPence: 3800 } });
       const basis = (redraft.pricing as { factorBasis: PriceFactorBasis }).factorBasis;
       expect(basis.adjustments).toContainEqual(
@@ -510,7 +511,7 @@ describe('the WP5 journeys on the quote agent door', () => {
         }),
       );
       expect(replayPriceFactors(basis).totalPence).toBe(redraft.totalPence);
-      expect(await load(sourceId)).toMatchObject({ status: 'superseded', totalPence: 13_000 });
+      expect(await load(sourceId)).toMatchObject({ status: 'superseded', totalPence: 13_400 });
       await expect(
         approveOrEditQuote(
           proofDb.db,

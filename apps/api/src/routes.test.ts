@@ -4035,8 +4035,8 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
       await (await post('price_card', card, 'owner', true)).json(),
     );
     expect(previewed.changes).toEqual([
-      { label: 'Hourly rate', before: '£70', after: '£50' },
-      { label: 'Minimum charge', before: '£75', after: '£60' },
+      { label: 'Hourly rate', before: '£67', after: '£50' },
+      { label: 'Minimum charge', before: '£95', after: '£60' },
     ]);
     expect(await read('founderSettings', { as: 'owner', in: business })).toEqual(before);
 

@@ -4,7 +4,7 @@
   "source": "invented",
   "added": "2026-11-04",
   "category": "door_repair",
-  "notes": "Invented initial-profile commercial proof: a confirmed portfolio discount of 5% of labour; production remains default-off. No protected traits or inferred signals.",
+  "notes": "Invented initial-profile commercial proof: a confirmed portfolio discount of 5% of labour; production remains default-off. The total is in whole pounds, as the launch set rounds: £63.45 comes to £63. No protected traits or inferred signals.",
   "brief": {
     "category": "door_repair",
     "job_type": "replace rear door lever handle",
@@ -22,14 +22,14 @@
         "description": "Replace back door lever handle",
         "hours": 1,
         "materials": ["lever handle pair"],
-        "price_pence": 6345,
+        "price_pence": 6300,
         "price_tolerance": 0.1,
         "unit": "hour",
         "quantity": 1,
         "category": "carpentry"
       }
     ],
-    "total_pence": 6345,
+    "total_pence": 6300,
     "total_tolerance": 0.1,
     "open_questions_expected": [],
     "catalogue_items_allowed": ["sku:door-handle-lever"]

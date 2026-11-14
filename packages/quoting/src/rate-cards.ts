@@ -7,9 +7,14 @@
 import { randomUUID } from 'node:crypto';
 import { partyActor, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import type { RateCard } from '@handy-os/domain';
+import type { PayTiersConfig, RateCard } from '@handy-os/domain';
 import { and, eq } from 'drizzle-orm';
-import { loadDefaultRateCard, RateCardSchema } from './quote-agent-settings';
+import {
+  loadDefaultRateCard,
+  loadPayTiers,
+  loadStoredRateCard,
+  RateCardSchema,
+} from './quote-agent-settings';
 
 const { contractorRateCards } = schema;
 
@@ -86,4 +91,29 @@ export async function rateCardFor(scope: BusinessScope, partyId: string | null):
       };
   }
   return { ref: 'ratecard:default', pricedFor: null, ...(await loadDefaultRateCard(scope)) };
+}
+
+/** What a quote pays its handyman by: an hourly card, or the pay tiers. */
+export type PayBasisRead =
+  { kind: 'rate_card'; ref: string; card: RateCard } | { kind: 'tiers'; ref: string; tiers: PayTiersConfig };
+
+/**
+ * The pay basis of a quote for this handyman, in the order that decides it: his own card; the
+ * hourly card the business has stored (`quoting.rate_card`); the pay tiers (`quoting.pay_tiers`,
+ * EVE's by default) while they are switched on; else the default hourly card.
+ */
+export async function payBasisFor(scope: BusinessScope, partyId: string | null): Promise<PayBasisRead> {
+  const card = await rateCardFor(scope, partyId);
+  const hourly = (): PayBasisRead => ({
+    kind: 'rate_card',
+    ref: card.ref,
+    card: {
+      hourlyPence: card.hourlyPence,
+      minimumChargePence: card.minimumChargePence,
+      materialsMarkupBps: card.materialsMarkupBps,
+    },
+  });
+  if (card.pricedFor !== null || (await loadStoredRateCard(scope)) !== null) return hourly();
+  const tiers = await loadPayTiers(scope);
+  return tiers.enabled ? { kind: 'tiers', ref: `paytiers:v${tiers.version}`, tiers } : hourly();
 }

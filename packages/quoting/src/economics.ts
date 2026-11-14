@@ -16,6 +16,7 @@ import {
   contributionAllowances,
   vatWithin,
   type ContributionResult,
+  type PayTiersConfig,
 } from '@handy-os/domain';
 import {
   allocate,
@@ -36,10 +37,20 @@ import {
 import { span } from '@handy-os/telemetry';
 import { and, eq, isNull } from 'drizzle-orm';
 import { loadPricingSettings } from './settings';
-import { dateRoutePayPence, giftPayOf, handymanPayOf, payAtRateCard, payRateCardOf } from './pay';
+import {
+  dateRoutePayPence,
+  giftPayOf,
+  handymanPayOf,
+  payAtRateCard,
+  payAtTiers,
+  payRateCardOf,
+  payTiersOf,
+} from './pay';
 import type { PricedMaterial } from './engine-types';
 import type { FlexOptions } from './flex-options';
 import type { QuoteVersionView } from './quotes';
+
+export const UNPROFILED_HANDYMAN_VAT = ['not_registered', 'registered'] as const;
 
 export const CostAssumptionsSchema = z.strictObject({
   version: z.number().int().positive(),
@@ -47,18 +58,33 @@ export const CostAssumptionsSchema = z.strictObject({
   providerFixedPence: z.number().int().nonnegative(),
   additionalTravelPence: z.number().int().nonnegative(),
   reserveBps: z.number().int().min(0).max(10_000),
+  /**
+   * How a handyman with no tax profile on record is costed: as not VAT registered (the founder's
+   * decision of 14 Nov 2026, "Each handyman I assume won't be VAT registered"), or as registered,
+   * the upper bound used until then. A recorded profile always wins. A row stored without it takes
+   * the default.
+   */
+  unprofiledHandymanVat: z.enum(UNPROFILED_HANDYMAN_VAT).default('not_registered'),
 });
 export type CostAssumptions = z.infer<typeof CostAssumptionsSchema>;
-/** Approved 4 Nov 2026; pending accountant review. Travel in pay/route is never counted twice. */
+/**
+ * Fees, travel and reserve approved 4 Nov 2026; pending accountant review. Travel in pay/route is
+ * never counted twice. The unprofiled handyman is assumed not VAT registered since 14 Nov 2026.
+ */
 export const DEFAULT_COST_ASSUMPTIONS: Readonly<CostAssumptions> = {
-  version: 1,
+  version: 2,
   providerFeeBps: 150,
   providerFixedPence: 20,
   additionalTravelPence: 0,
   reserveBps: 0,
+  unprofiledHandymanVat: 'not_registered',
 };
 const KEY = 'quoting.cost_assumptions';
-export async function setCostAssumptions(scope: BusinessScope, value: CostAssumptions, by: Actor) {
+export async function setCostAssumptions(
+  scope: BusinessScope,
+  value: z.input<typeof CostAssumptionsSchema>,
+  by: Actor,
+) {
   return writeSetting(scope, { key: KEY, value: CostAssumptionsSchema.parse(value), by });
 }
 export async function loadCostAssumptions(scope: BusinessScope): Promise<CostAssumptions | null> {
@@ -92,6 +118,8 @@ export interface EconomicsContext {
   accounting: VatAccounting;
   sharePercent: number;
   payRateCard: { hourlyPence: number } | null;
+  /** The pay tiers the version pays by, when it has no hourly card. */
+  payTiers?: PayTiersConfig | null;
 }
 export interface ContributionBasis extends ContributionResult {
   grandfathered?: boolean;
@@ -234,7 +262,12 @@ export async function loadEconomicsContext(
   return {
     paidInvoice,
     committedRoutePayPence: dateRoutePayPence(pricing),
-    committedGiftPayPence: giftPayOf(paid?.welcomeGift, sharePercent, payRateCardOf(pricing)),
+    committedGiftPayPence: giftPayOf(
+      paid?.welcomeGift,
+      sharePercent,
+      payRateCardOf(pricing),
+      payTiersOf(pricing),
+    ),
     costConfigurationValid,
     commitmentHonored: committed,
     contractorVatRegistered: profile?.vatRegistered ?? null,
@@ -245,6 +278,7 @@ export async function loadEconomicsContext(
     accounting: await loadVatAccounting(scope),
     sharePercent,
     payRateCard: payRateCardOf(pricing),
+    payTiers: payTiersOf(pricing),
   };
 }
 export function contributionBasis(context: EconomicsContext, choice: EconomicsChoice): ContributionBasis {
@@ -269,7 +303,9 @@ export function contributionBasis(context: EconomicsContext, choice: EconomicsCh
   const agreedContractorPayPence =
     (context.payRateCard
       ? payAtRateCard(choice.costLines, context.payRateCard)
-      : handymanPayOf(choice.costLines, context.sharePercent)) +
+      : context.payTiers
+        ? payAtTiers(choice.costLines, context.payTiers)
+        : handymanPayOf(choice.costLines, context.sharePercent)) +
     (context.committedRoutePayPence ?? 0) +
     (context.committedGiftPayPence ?? 0) +
     (choice.routePayPence ?? 0) +
@@ -290,8 +326,10 @@ export function contributionBasis(context: EconomicsContext, choice: EconomicsCh
       agreedPayPence: agreedContractorPayPence,
       receiptMaterialsPence,
       cisInScope: jobWithinCis(pricedLinesOfQuote(choice.costLines)),
-      // Without a tax profile use the VAT-registered upper bound; never assume VAT is free.
-      contractorVatRegistered: context.contractorVatRegistered ?? true,
+      // A recorded tax profile wins. Without one the cost assumptions decide, and the basis keeps
+      // `contractorVatRegistered: null` beside them, so an assumed position is never read as known.
+      contractorVatRegistered:
+        context.contractorVatRegistered ?? context.assumptions.unprofiledHandymanVat === 'registered',
     },
     context.accounting,
   );
@@ -582,7 +620,7 @@ export async function customerContribution(
         choice.routeBandPence === undefined
           ? context.committedRoutePayPence
           : routePayForEconomics(costLines, choice.routeBandPence),
-      extraPayPence: giftPayOf(choice.gift, share, context.payRateCard),
+      extraPayPence: giftPayOf(choice.gift, share, context.payRateCard, context.payTiers ?? null),
     },
   );
   if (!basis.passed) {

@@ -294,7 +294,11 @@ describe('setting-set', () => {
       'vat.scheme': ['standard', 'standard'],
       'vat.flat_rate_bps': ['950', 950],
       'cis.employer_reference': ['123/AB45678', '123/AB45678'],
-      'quoting.cost_assumptions': [JSON.stringify(costs), costs],
+      // Typed without it, the unprofiled handyman's VAT takes its default and is stored with the rest.
+      'quoting.cost_assumptions': [
+        JSON.stringify(costs),
+        { ...costs, unprofiledHandymanVat: 'not_registered' },
+      ],
       'compliance.retention_enabled': ['true', true],
       'compliance.retention.call_recording_days': ['60', 60],
       'compliance.privacy_contact': [JSON.stringify(privacyContact), privacyContact],
@@ -332,7 +336,7 @@ describe('setting-set', () => {
       ]),
     ).toEqual([{ changed_by: OPERATOR_ACTOR }]);
     await withBusiness(t.db, config, async (scope) => {
-      expect(await loadCostAssumptions(scope)).toEqual(costs);
+      expect(await loadCostAssumptions(scope)).toEqual({ ...costs, unprofiledHandymanVat: 'not_registered' });
       expect(await loadRetentionPolicy(scope)).toMatchObject({ enabled: true, days: { call_recording: 60 } });
       expect((await loadCallSettings(scope)).poolNumbers).toEqual(['+447700900201', '+447700900202']);
     });

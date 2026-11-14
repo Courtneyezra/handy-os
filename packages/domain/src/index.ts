@@ -125,6 +125,21 @@ export {
 export { formatPence, roundToWholePounds } from './money';
 export { handymanPayPence, welcomeGiftPayPence } from './pay';
 export {
+  DEFAULT_PAY_TIERS,
+  PAY_SHARE_BASES,
+  PAY_TIERS,
+  payTierOf,
+  tierLinePay,
+  tierPay,
+  type PayShareBasis,
+  type PayTier,
+  type PayTierRule,
+  type PayTiersConfig,
+  type TierPay,
+  type TierPayLine,
+  type TierPayMethod,
+} from './pay-tiers';
+export {
   nextReissue,
   priceLockExpiry,
   priceLockHours,

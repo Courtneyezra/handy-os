@@ -1,5 +1,6 @@
 import type { BusinessScope } from '@handy-os/db';
-import { handymanPayOf, labourShareOf, payRateCardOf } from './pay';
+import { tierLinePay, vatWithin } from '@handy-os/domain';
+import { handymanPayOf, labourShareOf, payRateCardOf, payTiersOf } from './pay';
 import { RateCardSchema } from './quote-agent-settings';
 import { reprice } from './engine';
 import { STANDARD_SIGNALS, type ContextualSignals } from './engine-types';
@@ -31,6 +32,34 @@ export const profileRates: HandymanRatesReader = async (scope, version) => {
       materialsMarkupPercent:
         typeof markupBps === 'number' ? markupBps / 100 : settings.materialsMarginPercent,
       lines: version.lines.map((line) => ({ lineKey: line.lineKey, payPencePerHour: payCard.hourlyPence })),
+    };
+  }
+  // By the pay tiers a line's hourly pay is what the line pays over its time: the larger of his
+  // tier's share and his tier's floor. The visit minimum is the job's, so it is not in this figure.
+  const payTiers = payTiersOf(pricing);
+  if (payTiers) {
+    const markupBps = (pricing.factorBasis as { card?: { materialsMarkupBps?: unknown } } | undefined)?.card
+      ?.materialsMarkupBps;
+    return {
+      source: 'business',
+      materialsMarkupPercent:
+        typeof markupBps === 'number' ? markupBps / 100 : settings.materialsMarginPercent,
+      lines: version.lines.map((line) => {
+        const minutes = line.minutes + line.allowanceMinutes;
+        const pay = tierLinePay(
+          {
+            category: line.category,
+            labourPence: line.labourPence,
+            vatPence: vatWithin(line.labourPence, line.vatRateBps),
+            minutes,
+          },
+          payTiers,
+        ).payPence;
+        return {
+          lineKey: line.lineKey,
+          payPencePerHour: minutes > 0 ? Math.round((pay * 60) / minutes) : pay,
+        };
+      }),
     };
   }
   const card = pricing.engine === 'rate_card' ? RateCardSchema.parse(pricing.rateCard) : null;

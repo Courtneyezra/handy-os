@@ -199,10 +199,10 @@ describe('the quote page with line answers and date tiers', () => {
     expect(quote.dateTiers.map((tier) => tier.tier)).toEqual(['priority', 'pick_a_day', 'flex', 'relax']);
     const [priority, pickADay, flex, relax] = quote.dateTiers;
     expect(pickADay!.discountLabel).toBe('');
-    // His diary is clear, under 60% full: the tier-capacity hook gives Flex 15% and Relax 20%.
-    expect(flex!.discountLabel).toBe('−15% on labour');
-    expect(relax!.discountLabel).toBe('−20% on labour');
-    // Pick a Day is the quote's own price; Flex and Relax are 15% and 20% off the labour, to the pound.
+    // His diary is clear, and the tier-capacity hook is off by default: the published Flex 10% and Relax 15%.
+    expect(flex!.discountLabel).toBe('−10% on labour');
+    expect(relax!.discountLabel).toBe('−15% on labour');
+    // Pick a Day is the quote's own price; Flex and Relax are 10% and 15% off the labour, to the pound.
     const version = await withBusiness(
       t.db,
       business,
@@ -210,10 +210,10 @@ describe('the quote page with line answers and date tiers', () => {
     );
     const labour = quote.totalPence - version.materialsPence;
     expect(pickADay).toMatchObject({ totalPence: quote.totalPence, discountPence: 0, popular: false });
-    expect(flex!.totalPence).toBe(Math.round((quote.totalPence - Math.round(labour * 0.15)) / 100) * 100);
+    expect(flex!.totalPence).toBe(Math.round((quote.totalPence - Math.round(labour * 0.1)) / 100) * 100);
     expect(flex!.discountPence).toBe(quote.totalPence - flex!.totalPence);
     expect(flex!.popular).toBe(true);
-    expect(relax!.totalPence).toBe(Math.round((quote.totalPence - Math.round(labour * 0.2)) / 100) * 100);
+    expect(relax!.totalPence).toBe(Math.round((quote.totalPence - Math.round(labour * 0.15)) / 100) * 100);
     expect(flex!.depositPence).toBeLessThan(pickADay!.depositPence);
     // Priority: 20% of the labour, at least £20 and at most £60, on the next working day or within 48 hours.
     const premium = Math.min(6_000, Math.max(2_000, Math.round((labour * 0.2) / 100) * 100));

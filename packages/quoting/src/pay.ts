@@ -4,19 +4,26 @@
  *
  * A version priced at Handy's price card keeps the handyman's own rate card (`pricing.payRateCard`):
  * his pay is his hourly rate on the time the customer kept, in whole pounds (call C5a, 22 Oct 2026).
- * The customer's price, its discounts and its VAT never move it. Any other version pays his share of
- * the labour net of VAT, as before. Either way he keeps Pick a Day's route band the booking charged,
+ * The customer's price, its discounts and its VAT never move it. A version with no hourly card keeps
+ * the pay tiers it was priced with (`pricing.payTiers`, the old app's EVE pay): each line the larger
+ * of his tier's share of its labour price and his tier's hourly floor, the job at least his visit
+ * minimum, before any customer discount. Any other version pays his share of the labour net of VAT,
+ * as before. Either way he keeps Pick a Day's route band the booking charged,
  * net of its VAT (`pricing.dateRouteChosen`; the captain's Q1 of 27 Oct 2026, "handyman keeps premium").
  */
 import {
   handymanPayPence,
   labourAtRate,
   roundToWholePounds,
+  tierLinePay,
+  tierPay,
   vatWithin,
   welcomeGiftPayPence,
+  type PayTiersConfig,
 } from '@handy-os/domain';
 import { z } from 'zod';
 import type { WelcomeGiftGrant } from '@handy-os/contracts';
+import { PayTiersSchema } from './quote-agent-settings';
 import type { QuoteVersionView } from './quotes';
 
 const PayRateCard = z.object({ hourlyPence: z.number().int().positive() });
@@ -57,6 +64,38 @@ export function dateRoutePayPence(pricing: unknown): number {
 export function payRateCardOf(pricing: unknown): { hourlyPence: number } | null {
   const parsed = PayRateCard.safeParse((pricing as { payRateCard?: unknown } | null)?.payRateCard);
   return parsed.success ? parsed.data : null;
+}
+
+/** The pay tiers a version pays him by; null when it pays an hourly card or a share of the labour. */
+export function payTiersOf(pricing: unknown): PayTiersConfig | null {
+  if (payRateCardOf(pricing)) return null;
+  const parsed = PayTiersSchema.safeParse((pricing as { payTiers?: unknown } | null)?.payTiers);
+  return parsed.success ? parsed.data : null;
+}
+
+export interface PayTierLine {
+  category: string;
+  /** The line's labour as priced, with the VAT inside it, before any customer discount. */
+  labourPence: number;
+  vatRateBps: number;
+  minutes: number;
+  allowanceMinutes?: number;
+  materials: PayLine['materials'];
+}
+
+/** His pay by the tiers: the job's tier pay in whole pounds, plus his receipts. */
+export function payAtTiers(lines: readonly PayTierLine[], tiers: PayTiersConfig): number {
+  return (
+    tierPay(
+      lines.map((line) => ({
+        category: line.category,
+        labourPence: line.labourPence,
+        vatPence: vatWithin(line.labourPence, line.vatRateBps),
+        minutes: line.minutes + (line.allowanceMinutes ?? 0),
+      })),
+      tiers,
+    ).payPence + receiptCostOf(lines)
+  );
 }
 
 export interface PayTimeLine {
@@ -110,6 +149,8 @@ export function payOf(version: QuoteVersionView, sharePercent: number): number {
   const card = payRateCardOf(version.pricing);
   const band = dateRoutePayPence(version.pricing);
   if (card) return payAtRateCard(kept, card) + band;
+  const tiers = payTiersOf(version.pricing);
+  if (tiers) return payAtTiers(kept, tiers) + band;
   return handymanPayOf(kept, labourShareOf(version, sharePercent)) + band;
 }
 
@@ -128,14 +169,36 @@ export function labourShareOf(
 
 export function giftPayOf(
   gift:
-    Pick<WelcomeGiftGrant, 'minutes' | 'listPricePence' | 'vatPence' | 'handymanPayBps'> | null | undefined,
+    | (Pick<WelcomeGiftGrant, 'minutes' | 'listPricePence' | 'vatPence' | 'handymanPayBps'> & {
+        /** The gift's category, for its pay tier; the fallback tier when it is not known. */
+        category?: string;
+      })
+    | null
+    | undefined,
   sharePercent: number,
   card: { hourlyPence: number } | null,
+  tiers: PayTiersConfig | null = null,
 ): number {
   if (!gift) return 0;
-  return card
-    ? roundToWholePounds(
-        (payAtRateCard([{ minutes: gift.minutes, materials: [] }], card) * gift.handymanPayBps) / 10_000,
-      )
-    : welcomeGiftPayPence({ ...gift, sharePercent, payBps: gift.handymanPayBps });
+  if (card)
+    return roundToWholePounds(
+      (payAtRateCard([{ minutes: gift.minutes, materials: [] }], card) * gift.handymanPayBps) / 10_000,
+    );
+  // By the tiers a gift is a line of the visit: his tier's share of its list price or his floor on
+  // its time, with no visit minimum of its own.
+  if (tiers)
+    return roundToWholePounds(
+      (tierLinePay(
+        {
+          category: gift.category ?? '',
+          labourPence: gift.listPricePence,
+          vatPence: gift.vatPence,
+          minutes: gift.minutes,
+        },
+        tiers,
+      ).payPence *
+        gift.handymanPayBps) /
+        10_000,
+    );
+  return welcomeGiftPayPence({ ...gift, sharePercent, payBps: gift.handymanPayBps });
 }
