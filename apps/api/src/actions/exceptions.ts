@@ -140,6 +140,8 @@ export async function resolveDeskException(
   amountPence?: number,
   payments?: PaymentProvider | null,
   refundReason?: RefundReason,
+  /** The approver's own wording of a reply the autonomy ladder held: it goes instead of the agent's. */
+  editedBody?: string,
 ): Promise<ExceptionActionResult> {
   if (
     (resolution === 'confirm_opt_out' || resolution === 'decline_opt_out') &&
@@ -183,21 +185,29 @@ export async function resolveDeskException(
   if (open.kind === 'held' && open.context.recovery) {
     const decision =
       resolution === 'confirm_opt_out' || resolution === 'decline_opt_out' ? resolution : undefined;
-    if (
-      (!decision && resolution !== 'cleared' && resolution !== 'approved' && resolution !== 'declined') ||
-      !note?.trim()
-    )
+    if (!decision && resolution !== 'cleared' && resolution !== 'approved' && resolution !== 'declined')
       throw new DeskActionError(400, 'bad_request');
     const proposed =
       resolution === 'approved'
         ? await withBusiness(db, principal, (scope) => readProposedSend(scope, open))
         : null;
+    // Only a held reply takes the approver's wording, and only its approval needs no note: Ben
+    // approves every reply in approval mode, and the words that went are the record.
+    if (editedBody !== undefined && (!proposed || proposed.proposal.template))
+      throw new DeskActionError(400, 'bad_request');
+    if (!proposed && !note?.trim()) throw new DeskActionError(400, 'bad_request');
     if (proposed) {
       if (!delivery) throw new DeskActionError(503, 'delivery_not_configured');
       const sent = await sendProposedReply(
         db,
         principal,
-        { row: open, by: partyActor(principal.partyId), note, at: now },
+        {
+          row: open,
+          by: partyActor(principal.partyId),
+          note: note?.trim() || (editedBody ? 'Approved with changes' : 'Approved as written'),
+          at: now,
+          ...(editedBody ? { editedBody } : {}),
+        },
         { providers: delivery.providers, now: delivery.now ?? (() => now) },
       ).catch((error: unknown) => {
         const mapped = badRequest(error);
@@ -214,7 +224,7 @@ export async function resolveDeskException(
           ? { decision }
           : { resolution: resolution === 'approved' || resolution === 'declined' ? resolution : 'cleared' }),
         by: partyActor(principal.partyId),
-        note,
+        note: note ?? '',
         at: now,
       }),
     ).catch((error: unknown) => {

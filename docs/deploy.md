@@ -281,9 +281,11 @@ node /app/dist/operator.js <command> --business "$HANDY_BUSINESS_ID" [options]
 
 ### First staff
 
-The founder and Ben each sign up in the production Clerk application first; copy each user id
-(`user_...`) from the Clerk dashboard. A Clerk user who has signed up is nobody to the API until this
-links them.
+Create the founder's and Ben's users in the production Clerk dashboard first (the app's sign-in
+offers no sign-up without an invitation), and on each set **Public metadata** to
+`{ "handy_os": { "businessId": "<HANDY_BUSINESS_ID>" } }`: the browser reads the business from it, and
+without it every request fails before it is sent. Copy each user id (`user_...`). A Clerk user is
+nobody to the API until this links them.
 
 ```bash
 node /app/dist/operator.js staff-add --business "$HANDY_BUSINESS_ID" \

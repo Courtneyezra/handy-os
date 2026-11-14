@@ -167,6 +167,7 @@ export {
   HANDYMAN_NOTICE_TEMPLATE,
   isSafeHandymanNotice,
   notifyHandyman,
+  originOf,
   type HandymanNotice,
   type HandymanNoticeKind,
   type NoticeResult,

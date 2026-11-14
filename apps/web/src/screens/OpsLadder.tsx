@@ -24,7 +24,12 @@ const REFUSAL_WORDS: Record<string, string> = {
   promotion_not_held: 'Promotion does not hold over the decision log yet.',
   already_there: 'It is already there.',
   capped_by_global: 'Capped by the business-wide level.',
+  not_a_segment: 'Above its starting level an action is promoted one segment at a time.',
 };
+
+/** What the business-wide step down does, in Ben's words: hold for approval, then stop altogether. */
+const demoteWords = (level: LadderRungView['level']) =>
+  level === 'auto' ? 'Hold every one for approval' : 'Stop for every segment';
 
 const percent = (rate: number | null) => (rate === null ? '–' : `${Math.round(rate * 100)}%`);
 
@@ -55,7 +60,7 @@ function RungRow({ rung, canChange }: { rung: LadderRungView; canChange: boolean
         {rung.highSeverityFailures ? ` · ${rung.highSeverityFailures} high severity` : ''}
       </Muted>
       <Muted>Promotion: {rung.promotion.reason}</Muted>
-      {canChange && rung.segment !== null ? (
+      {canChange && (rung.segment !== null || rung.canPromote || rung.canDemote) ? (
         <div className="hs-row">
           <Button
             size="sm"
@@ -63,7 +68,7 @@ function RungRow({ rung, canChange }: { rung: LadderRungView; canChange: boolean
             disabled={!rung.canPromote || change.isPending}
             onClick={() => move('promote')}
           >
-            Promote
+            {rung.segment === null ? 'Lift for every segment' : 'Promote'}
           </Button>
           <Button
             size="sm"
@@ -72,7 +77,7 @@ function RungRow({ rung, canChange }: { rung: LadderRungView; canChange: boolean
             disabled={!rung.canDemote || change.isPending}
             onClick={() => move('demote')}
           >
-            Demote
+            {rung.segment === null ? demoteWords(rung.level) : 'Demote'}
           </Button>
         </div>
       ) : null}

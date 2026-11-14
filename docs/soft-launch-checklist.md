@@ -1,0 +1,381 @@
+# Soft launch checklist
+
+What production needs before the first real lead, in order, with where each thing is set, what breaks
+without it and how to check it. Written 14 Nov 2026 for the soft launch the founder chose that day:
+real leads on the soft-launch number, with the lead agent's replies approved by Ben until trust
+builds.
+
+This sits on top of [deploy.md](deploy.md), which owns the mechanics of the first deploy (its ten
+steps), the operator program and the provider accounts. Where the two differ, the code decides; the
+differences found while writing this are listed under [Corrections to deploy.md](#corrections-to-deploydmd).
+
+No credential value belongs in this file, in a commit or in a chat. Variables are named, never shown.
+
+Where things are set:
+
+- **Railway**: a shared variable in the production environment (`deploy/railway/production/railway.ts`).
+- **Operator**: the operator program in the API's container.
+  `railway ssh --service api --environment production`, then
+  `node /app/dist/operator.js <command> --business "$HANDY_BUSINESS_ID" ...`. Every writing command
+  previews first and changes nothing until it is run again with `--confirm`.
+- **Founder screen**: `/founder/settings`, each change through its preview (some need Ben's co-sign).
+- **Desk**: Ben's screens under `/desk`.
+- **Provider**: that provider's own console.
+
+## 1. Accounts, variables and the first deploy
+
+**Production does not exist yet.** The production Railway project has never been created, and
+`deploy/railway/production/railway.ts` has never been planned against Railway (deploy.md, "It has not
+yet been planned against Railway"). So this starts at step 1 of deploy.md's
+["The first deploy, in order"](deploy.md#the-first-deploy-in-order): a new Railway project, the
+accounts, the shared variables, the first `railway config plan` read line by line against
+`railway.ts`, DNS, then the services connected API first.
+
+| #   | Before the first deploy                                                                                                                                                                                                                                                                                                                          | Without it                                                                                                | Verify                                                        |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| 0.1 | **This week's work is on `main`.** Services deploy from `main` (deploy.md step 6). The handyman app redesign, messaging and calls, Ben's home, category pricing and this branch are on unpushed branches (`claude/practical-darwin-txp0pe`, `claude/soft-launch-readiness-d93a94`). They must be pushed, reviewed, green in CI and merged first. | Production would deploy last week's code: no approval-mode switch, no edit for Ben, none of the redesign. | `git log origin/main` shows the merge; CI is green on it.     |
+| 0.2 | The Railway project exists, its environment is named `production`, and the first `railway config plan --file deploy/railway/production/railway.ts` shows four services created and nothing removed (deploy.md steps 1, 3, 4)                                                                                                                     | Nothing to deploy to. `railway.ts` refuses any environment not named `production`.                        | The plan's output, read against `railway.ts`, before `apply`. |
+| 0.3 | Every optional variable that is wanted (1.7, 1.13) is created as a shared variable **and** named in `OPTIONAL_SHARED` in `railway.ts` in the same change                                                                                                                                                                                         | The variable reaches no service. A name in the file with no variable in Railway is the plan's to report.  | The plan lists the variable on `api` and `worker`.            |
+
+Then follow deploy.md steps 1 to 8. The API, worker, migration, bootstrap and operator programs all run one
+boot check (`loadProductionConfig`, `packages/contracts/src/production-env.ts`): a missing or invalid
+variable stops the process and prints the variable's name, never its value.
+
+| #    | What                                                                                                                                                                                                                      | Where             | Without it                                                                                                                                                                                                                                                                                                                  | Verify                                                                                                                                       |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1.1  | `DATABASE_URL` (Neon, direct not pooled, `sslmode=require`), `HANDY_PRODUCTION_HOST_MARKER` (8 or more characters that appear in the production database host)                                                            | Railway           | Boot refuses. The marker stops a process configured for one database starting against another.                                                                                                                                                                                                                              | The service starts.                                                                                                                          |
+| 1.2  | `HANDY_BUSINESS_ID` (a UUID), `HANDY_BUSINESS_SLUG`, `HANDY_BUSINESS_TRADING_NAME`                                                                                                                                        | Railway           | Boot refuses. The trading name is what customers and handymen read on messages, the quote page and the invoice.                                                                                                                                                                                                             | Bootstrap logs `business created` on the first API deploy.                                                                                   |
+| 1.3  | Clerk production instance on `my.handyservices.app`: `CLERK_JWT_KEY` (PEM on one line with `\n`), `CLERK_PUBLISHABLE_KEY`, `CLERK_AUTHORIZED_PARTIES`, `CLERK_WEBHOOK_SIGNING_SECRET`                                     | Railway, Provider | Boot refuses, and refuses a `pk_test_` key. The web image will not build without the publishable key.                                                                                                                                                                                                                       | The sign-in page loads at `https://my.handyservices.app`.                                                                                    |
+| 1.4  | Clerk: sign-up by **phone number and code** allowed; not restricted to Clerk's own invitations. Webhook endpoint `https://my.handyservices.app/webhooks/clerk`.                                                           | Provider          | A handyman's invitation link cannot create his login (`docs/deploy.md` "What is ready").                                                                                                                                                                                                                                    | Step 6.3: the first handyman signs in from his invitation.                                                                                   |
+| 1.5  | Stripe **live** keys: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`. Webhook endpoint `https://my.handyservices.app/webhooks/payments/<HANDY_BUSINESS_ID>` with the events in 1.6.                                         | Railway, Provider | Boot refuses, and refuses `sk_test_` and `rk_test_` in production. With no webhook a paid deposit is never recorded and the job is never booked.                                                                                                                                                                            | Step 8: the smoke test's own deposit books the job.                                                                                          |
+| 1.6  | Stripe webhook events: `checkout.session.completed`, `.async_payment_succeeded`, `.async_payment_failed`, `.expired`; `refund.created`, `.updated`, `.failed`; `payment_intent.succeeded`, `.canceled`, `.payment_failed` | Provider          | A missing event is a state the ledger never hears of (`packages/money/src/stripe.ts`).                                                                                                                                                                                                                                      | Stripe's webhook page shows 200 for each after the smoke test.                                                                               |
+| 1.7  | Stripe wallet payments (optional): `STRIPE_PUBLISHABLE_KEY`                                                                                                                                                               | Railway           | Card only, no Apple or Google Pay. A key in the other mode refuses boot. **Its name must also be added to `OPTIONAL_SHARED` in `railway.ts`, or no service receives it.**                                                                                                                                                   | The quote page shows the wallet button.                                                                                                      |
+| 1.8  | Twilio: `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` (the soft-launch number, E.164)                                                                                                                   | Railway           | Boot refuses. Bootstrap registers this number as the business's WhatsApp, SMS and call sender; a later change fails the deploy until `sender-retire` is run.                                                                                                                                                                | Step 8.                                                                                                                                      |
+| 1.9  | Resend: `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `RESEND_FROM_EMAIL`. Inbound endpoint `https://my.handyservices.app/webhooks/resend/<HANDY_BUSINESS_ID>/inbound-email`.                                                | Railway, Provider | Boot refuses. Email is how a quote link goes when WhatsApp cannot carry it.                                                                                                                                                                                                                                                 | A test email to the address appears on the desk.                                                                                             |
+| 1.10 | Deepgram: `DEEPGRAM_API_KEY`                                                                                                                                                                                              | Railway           | Boot refuses. It transcribes call recordings and customers' voice notes; a key that is wrong but present fails those jobs, not boot.                                                                                                                                                                                        | Step 8: a voice note on the smoke test reads as text on the thread.                                                                          |
+| 1.11 | OpenRouter: `OPENROUTER_API_KEY`, with a **spend limit set on the key at OpenRouter**                                                                                                                                     | Railway, Provider | Boot refuses. Production code has no spend cap of its own: the limit on the key is the only one.                                                                                                                                                                                                                            | Step 8: the agent drafts a reply. Check the key's limit in OpenRouter.                                                                       |
+| 1.12 | Object storage: `OBJECT_STORAGE_ENDPOINT`, `_BUCKET`, `_REGION`, `_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY`; bucket CORS allowing `https://my.handyservices.app` to PUT and GET                                               | Railway, Provider | Boot refuses, and refuses a bucket named `staging-...`. Wrong CORS: photos fail to upload from the handyman app ([object-storage.md](object-storage.md)).                                                                                                                                                                   | Step 8: a photo sent by the customer shows on the job.                                                                                       |
+| 1.13 | Postcode directory: `HANDY_POSTCODE_LOCATIONS`, a JSON object of full postcode to `latitude` and `longitude`, on the worker                                                                                               | Railway           | No job is placed, so **no handyman is ever offered a job automatically**: every priced job goes to Ben's unassigned queue for him to assign. Invalid JSON refuses worker start. **Its name must be added to `OPTIONAL_SHARED` in `railway.ts`.** See gap 3 below: an environment variable cannot hold a whole service area. | A job at a listed postcode is offered to a handyman without Ben.                                                                             |
+| 1.14 | Readiness and the outside uptime check                                                                                                                                                                                    | Provider          | Railway checks readiness only at deploy. A worker that stops later is restarted by nothing, and messages queue in silence.                                                                                                                                                                                                  | `https://my.handyservices.app/ready` and `/worker/ready` answer `{"status":"ready"}`; stop the worker for a minute and see the alert arrive. |
+
+Optional and safe to leave unset at launch: `ANTHROPIC_API_KEY` (standby model route), `APIFY_TOKEN`
+(materials import), `BANK_PAYOUT_*` (see gap 2), `OTEL_*` and `LANGFUSE_*` (telemetry; Langfuse needs a
+no-training processor agreement first, `packages/telemetry/README.md`). Any of these set in Railway
+reaches no service until its name is in `OPTIONAL_SHARED`.
+
+## 2. First staff
+
+The app's sign-in offers no sign-up without an invitation, and bootstrap creates no person.
+
+| #   | What                                                                                                           | Where    | Without it                                                                                                                            | Verify                                           |
+| --- | -------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| 2.1 | Create the founder's and Ben's users in the Clerk dashboard (their mobiles). Copy each user id (`user_...`).   | Provider | Nobody can sign in.                                                                                                                   | The users exist in Clerk.                        |
+| 2.2 | On each of the two users set **Public metadata** to `{ "handy_os": { "businessId": "<HANDY_BUSINESS_ID>" } }`  | Provider | The web app cannot tell which business the login is for and every request fails before it is sent (`apps/web/src/session/clerk.tsx`). | After 2.3, the desk loads.                       |
+| 2.3 | `staff-add --name "<name>" --role owner --clerk-user user_...` for the founder, then `--role operator` for Ben | Operator | A signed-in Clerk user is nobody to the API: every screen is refused.                                                                 | The founder opens `/founder`, Ben opens `/desk`. |
+
+## 3. Settings with no screen
+
+All with `setting-set --key <key> --value '<value>'`, preview then `--confirm`.
+
+| #   | Key                                  | Value                                                                                                                                                                       | Without it                                                                                                                                                                                                          | Verify                                                                  |
+| --- | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| 3.1 | `app.public_origin`                  | `https://my.handyservices.app`                                                                                                                                              | Bootstrap now sets it from `SITE_ADDRESS` on deploy when nobody has (`ensurePublicOrigin`), so this is a check, not a step. Unset, a handyman's notice carried a link with no domain and no closed-window template. | The preview shows it already set. A handyman's offer link opens.        |
+| 3.2 | `call.pool_numbers`                  | A JSON list of the masked numbers bought for this, UK mobiles in E.164. One per handyman plus at least one spare.                                                           | Ben's bridged calls and every handyman's texts and calls to a customer are refused; a job gets no masked session (`packages/comms/src/call-settings.ts`).                                                           | Step 6.4 accepts a handyman's Handy number.                             |
+| 3.3 | `call.ben_e164`                      | Ben's handset, E.164                                                                                                                                                        | An inbound call rings nobody: the caller hears the missed-call line, gets voicemail and a text.                                                                                                                     | Ring the soft-launch number; Ben's phone rings.                         |
+| 3.4 | `call.business_fallback_e164`        | The office handset, if there is one                                                                                                                                         | Optional. Used only when Ben's is unset.                                                                                                                                                                            |                                                                         |
+| 3.5 | `comms.approved_templates`           | The whole map below. The setter replaces the map it holds, so always send all of it.                                                                                        | A purpose missing from the map is not sent once the recipient's 24 hour WhatsApp window has shut. For a handyman's notice that puts the notice on Ben's queue instead.                                              | Preview prints the map; step 8 sends a handyman an offer out of window. |
+| 3.6 | `invoice.whatsapp_template`          | `{ "id": "HX00f12e963027ee5a51b5dcc7a8a5b27e", "variables": { "1": "number", "2": "balance", "3": "due_on", "4": "pay_url" } }`                                             | A balance invoice to a customer whose window has shut goes by SMS instead.                                                                                                                                          | Check the variable order against the template's body in Twilio first.   |
+| 3.7 | `invoice.reminder_whatsapp_template` | The same shape with `HXb21fb511b9673ae63a99156b54f7e183`                                                                                                                    | The same, for the three balance reminders.                                                                                                                                                                          | As 3.6.                                                                 |
+| 3.8 | `compliance.privacy_contact`         | `{ "email": "...", "postalAddress": "..." }`, either one `null`                                                                                                             | The privacy notice at `/privacy` tells a customer to contact the desk and names no data protection contact. deploy.md calls this required before the first customer; nothing enforces it.                           | Open `https://my.handyservices.app/privacy`.                            |
+| 3.9 | VAT                                  | Not registered: `vat-registration --not-registered`. Flat Rate: `vat.flat_rate_bps`, then `vat.scheme flat_rate`, then `vat-registration --number <number>`, in that order. | A new business charges no VAT and prints no VAT number. Registered on Flat Rate without its percentage, every price is refused; the operator program refuses to leave it in that state.                             | A draft quote's totals, and the invoice of the smoke test.              |
+
+### The approved templates map
+
+Verified approved in the business's Twilio account on 14 Nov 2026. These six are "proposed" purposes
+in code (`packages/contracts/src/approved-templates.ts`): they have no default id, and the setter
+takes one only with `"approved": true`.
+
+```json
+{
+  "handy_handyman_notice": { "id": "HX867b04d0acf9df71140baa377e8a0fbe", "approved": true },
+  "missed_call_utility_v2": { "id": "HX53362f23472ab3972dd242076bb1ffb7", "approved": true },
+  "ben_missed_you_v2": { "id": "HXabb1376348faea78ec76afbf1d2f27ea", "approved": true },
+  "quote_photos_request_v1": { "id": "HX35d1874ba07d78debdd2026204de40d5", "approved": true },
+  "handyman_assigned_v1": { "id": "HXcda4dc439646dc1f79aaff9283e74a06", "approved": true },
+  "handyman_invitation_v1": { "id": "HX33aef82264964268dc59fdcda4a63a49", "approved": true }
+}
+```
+
+```bash
+node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
+  --key comms.approved_templates --value '<the JSON above on one line>'
+```
+
+- `handyman_invitation_v1` was approved by Meta as **marketing**, not utility. It still sends, at the
+  marketing rate, and Meta may limit how many marketing templates a number receives; if an invitation
+  does not arrive, Ben sends it again from the handyman's row.
+- `quote_wait_update_v1` was **never submitted**. Leave it out. The one "still working on your price"
+  update then goes only while the customer's window is open, which it normally is (they wrote within
+  the day); out of window the update is skipped and Ben's card at 90 working minutes still appears.
+- `invoice_ready_v1` and `invoice_reminder_v1` are not in this map: they are 3.6 and 3.7.
+- The other purposes in code (`quote_ready_link`, `quote_accepted_ack_v1`, `post_call_followup_v1`,
+  `holding_line_v1`, `answer_ready_reopen_v1`, `web_enquiry_ack_context` and the rest) carry default
+  ids "verified 8 October 2026" in the same file. Confirm each still shows approved in the Twilio
+  account before launch; add an override to the map for any whose id differs.
+
+## 4. Approval mode
+
+**Can the lead agent's replies be held for Ben? Yes.** Proved end to end through the worker's desk
+queue with fake providers in
+[`apps/worker/src/soft-launch-approval.test.ts`](../apps/worker/src/soft-launch-approval.test.ts):
+with the ladder at "a person approves" before the first lead, a customer's message produces a drafted
+reply on Ben's queue and nothing reaches the customer; his approval sends exactly those words, once,
+through the one gate in his name; approving with his own changes sends his words instead; a decline
+sends nothing; lifting the hold lets the next reply go on its own.
+
+### Switch it on (the founder, before step 7)
+
+1. Sign in as the founder and open **Autonomy** (`/desk/ladder`).
+2. Under each of these four actions, on the row **Every segment**, press **Hold every one for
+   approval** once. The chip changes from "Auto recorded" to "Approval recorded".
+   - `send_message`: every reply the agent writes.
+   - `nudge`: its follow-up when a customer goes quiet.
+   - `offer_call`: a reply that offers a call with Ben.
+   - `business_facts`: a reply that answers from the business's facts (hours, area, guarantee).
+3. Do not press the second button, **Stop for every segment**: that takes the action to "never", where
+   the agent's reply is refused outright rather than drafted. If pressed by mistake, **Lift for every
+   segment** undoes it.
+
+It takes effect on the next turn; nothing restarts. `transition.not_serviceable` (closing a case as
+work Handy does not do) and `quote.auto_send` already start at approval, and auto-send is off.
+
+Only the founder can move a rung (`business.manage`); Ben sees the screen without the buttons.
+
+### What Ben does
+
+A held reply is a card on his queue (`/desk`, "Needs you") with the customer's message and the reply
+in a box he can change.
+
+- **Approve and send**: the words in the box go. No note is needed. Unchanged, they are the agent's;
+  changed, they are his. Either way the message is recorded as approved by him.
+- **Decline**: needs a one-line note. Nothing goes; he then replies himself from the thread or rings.
+- A held follow-up is not sent if the customer has written since: the card stays open for him to
+  decline.
+- A reply the agent drafted as a WhatsApp template (the customer's window had shut) goes as the
+  approved copy: its words cannot be changed, so decline it to say something else.
+
+Nobody is told a draft is waiting: there is no text or push to Ben (gap 1). **While approval mode is
+on, the customer waits in silence until Ben approves**, so someone must be watching the desk through
+contact hours.
+
+### What approval mode does not hold, and why
+
+These are not the agent's own words, so the ladder does not see them. Each is fixed copy the founder
+signed, or follows a person's own decision.
+
+| What goes without Ben                                                                      | Sender                                                          | Why it is not held                                                   | To stop it                                              |
+| ------------------------------------------------------------------------------------------ | --------------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------- |
+| The quote link to the customer                                                             | `system.quote`                                                  | The handyman has just approved that quote: a person already decided. | Cannot be switched off; Ben can take the quote instead. |
+| An offer, a quote to approve, or a job change, to a **handyman**                           | `system.handyman_notice`                                        | Not to a customer, and a job needs it.                               | Cannot be switched off.                                 |
+| Booking confirmation and job notices after the customer pays                               | `system.notification`                                           | A paid job requires them.                                            | Cannot be switched off.                                 |
+| The balance invoice                                                                        | `system.invoice`                                                | The bill for work done.                                              | Cannot be switched off.                                 |
+| Balance reminders (days 7, 14, 21)                                                         | `system.invoice_reminder`                                       | Fixed copy.                                                          | `comms.senders.system.invoice_reminder.enabled false`   |
+| The missed-call text and the line after a call with Ben                                    | `system.call_bridge`                                            | Fixed copy.                                                          | `comms.senders.system.call_bridge.enabled false`        |
+| The greeting to a bare "hello", "which job is this about?", the escalation acknowledgement | `system.case_router`                                            | Fixed copy, sent before any agent turn.                              | `comms.senders.system.case_router.enabled false`        |
+| The one follow-up two hours after that greeting                                            | `system.greeting_followup`                                      | Fixed copy.                                                          | `comms.senders.system.greeting_followup.enabled false`  |
+| "We'll have your price over within the hour" and its one update                            | `system.quote_wait`                                             | Fixed copy, editable (`quote_wait.*`). See gap 4.                    | `comms.senders.system.quote_wait.enabled false`         |
+| The holding reply to an SMS or an email, pointing to WhatsApp                              | `system.inbound_holding`                                        | Fixed copy.                                                          | `comms.senders.system.inbound_holding.enabled false`    |
+| The confirmation of a STOP, and of a channel preference                                    | `system.opt_out_confirmation`, `system.preference_confirmation` | Required of us.                                                      | Cannot be switched off.                                 |
+| The web form's acknowledgement                                                             |                                                                 | Owned by the "web-form-reply" session.                               |                                                         |
+| Handymen's and Ben's own messages                                                          | `contractor.message`, `desk.human_reply`                        | A person's own words.                                                | Not applicable.                                         |
+
+Each switch is `setting-set --key comms.senders.<sender>.enabled --value false`. Off, the gate refuses
+every send from that sender. Recommended: leave them on. They are the lines that stop a caller or a
+"hello" meeting silence while Ben is busy.
+
+### Loosen it later
+
+There are two levers, and they are independent.
+
+1. **Lift the hold for everything** (the founder's judgement, no threshold). On Autonomy, on the
+   **Every segment** row of the action, press **Lift for every segment**. It moves one rung back
+   towards the action's launch level and no further. Suggested order: `business_facts` and
+   `offer_call` first, then `nudge`, and `send_message` last.
+2. **Keep the hold and read the numbers first.** While held, Ben's reviews on **Review**
+   (`/desk/review`) feed each action's unedited rate per job category on the Autonomy screen. That is
+   the evidence for lever 1. A category cannot be promoted past a business-wide hold: the hold caps
+   every category until it is lifted.
+
+After the hold is lifted the ladder protects itself: a reviewed decision that Ben rejects or marks
+high severity, on an action at auto in a category, moves that action in that category back to
+approval in the same moment.
+
+To pause the agent entirely, see [Rollback](#rollback).
+
+## 5. The founder's settings (on screen)
+
+| #   | What                                                              | Default if untouched                                                                                                    | Without a decision                                                                                                     |
+| --- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| 5.1 | **Price card** (`quoting.price_card`, rate card, service options) | A proposal in code, marked awaiting the founder's sign-off. The "eve-pricing" session is porting the old app's pricing. | **Go/no-go item.** Real customers would be quoted from unsigned figures.                                               |
+| 5.2 | Service area (`area.districts`), Ben co-signs                     | None: every UK postcode is in area                                                                                      | A distant enquiry is scoped and quoted, while the agent tells customers "Nottingham, Derby and the surrounding areas". |
+| 5.3 | Deposit and pay-in-full discount                                  | 30% and 3%                                                                                                              | Those apply.                                                                                                           |
+| 5.4 | Handyman's labour share, second signer                            | 50%                                                                                                                     | That applies to every payout.                                                                                          |
+| 5.5 | Cancellation terms (`policy.cancellation`)                        | Free until 48 hours before, then the deposit is kept                                                                    | Those apply. Do not change them before gap 7 is fixed: the booked page prints the default.                             |
+| 5.6 | Refund limit                                                      | £250 for Ben, the founder above                                                                                         | That applies.                                                                                                          |
+| 5.7 | Welcome gift (`quoting.welcome_gift`)                             | **On**: one free task of up to 45 minutes for a new customer on a quote of £200 or more                                 | Gap 5.                                                                                                                 |
+| 5.8 | Trust claims (insured, DBS, public liability, review summary)     | Omitted from the quote page and invoice until set                                                                       | Nothing invented is shown.                                                                                             |
+| 5.9 | Emergency rate                                                    | None                                                                                                                    | Emergency quoting is unavailable.                                                                                      |
+
+## 6. Handymen (Ben, on the desk)
+
+| #   | What                                                                                                               | Without it                                                                                                           | Verify                                         |
+| --- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| 6.1 | Each handyman has agreed to be on the system, and to his mobile being held                                         | Data protection: only people who agreed.                                                                             |                                                |
+| 6.2 | Add each on **Handymen** (`/desk/handymen`): name, mobile, base postcode, skills. Adding him sends his invitation. | Nobody can be offered a job.                                                                                         | He appears in the list.                        |
+| 6.3 | He opens the link and signs in with his mobile and a code                                                          | He cannot see offers or approve quotes. Depends on 1.4 and, out of his WhatsApp window, on `handyman_invitation_v1`. | His row shows him signed in.                   |
+| 6.4 | Give him his **Handy number** from the pool on his row                                                             | His texts and calls to customers are refused; a customer's reply cannot reach him.                                   | He texts a test customer from the app.         |
+| 6.5 | His working week and days off                                                                                      | The standing week is Monday to Friday, 08:00 to 18:00.                                                               | The day picker on a test quote shows his days. |
+| 6.6 | His payee details, if payouts are to be recorded against them                                                      | See gap 2: nobody is paid automatically.                                                                             |                                                |
+
+## 7. Twilio numbers
+
+Do this last (deploy.md step 10): it is the moment production starts receiving.
+
+| #   | What                                                                                                                                          | Without it                                                             |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| 7.1 | Soft-launch number and its WhatsApp sender, incoming messages: `https://my.handyservices.app/webhooks/twilio/<HANDY_BUSINESS_ID>/messages`    | No message arrives.                                                    |
+| 7.2 | Soft-launch number, voice: `.../voice`; call status: `.../voice-status`                                                                       | Calls are not answered or bridged, and a missed call is never noticed. |
+| 7.3 | **Every pool number**: the same three addresses (messages, voice, voice-status)                                                               | A customer's text or call to a handyman's Handy number goes nowhere.   |
+| 7.4 | The addresses must be exactly these, `https` and no trailing slash: signatures are checked against the exact URL (`apps/api/src/webhooks.ts`) | Every webhook is refused as unsigned.                                  |
+| 7.5 | On staging, retire the sender and give staging another number (deploy.md step 10)                                                             | Staging and production both claim the number.                          |
+
+Message status, recording status and the call bridge's own callbacks are set by the code on each
+request; nothing to configure.
+
+## 8. Smoke test, with invented or consenting people only
+
+One job from enquiry to paid, by the founder as the customer from a phone that is not Ben's:
+
+1. WhatsApp the number. A draft appears on Ben's queue; nothing reaches the phone. Ben approves; the
+   exact words arrive.
+2. Send a photo and a voice note. Both show on the thread.
+3. Scope it to a quote. A handyman gets the offer, accepts, checks and sends the quote.
+4. Open the quote link, pay the deposit with a real card. The job is booked; the handyman is told.
+5. Ring the number: Ben's handset rings. Do not answer once: the missed-call text arrives.
+6. Complete the job in the handyman's app; the invoice arrives; pay it.
+7. Refund the deposit and balance from Ben's queue. Check Stripe shows both.
+8. Open `/privacy`.
+
+## Go / no-go
+
+Go only when every line is true.
+
+- [ ] `main` holds this week's work and this branch, with CI green, and production was deployed from it (0.1).
+- [ ] `/ready` and `/worker/ready` answer ready, and the outside uptime check has alerted once on purpose (1.14).
+- [ ] The founder and Ben can sign in and see their screens (2).
+- [ ] Autonomy shows "Approval recorded" on **Every segment** for `send_message`, `nudge`, `offer_call` and `business_facts` (4).
+- [ ] Somebody is named to watch Ben's queue through contact hours, and knows a customer hears nothing until he approves (4, gap 1).
+- [ ] The price card is signed off by the founder (5.1).
+- [ ] The service area is set (5.2).
+- [ ] The templates map and both invoice templates are set, and the default-id purposes were checked in Twilio (3.5 to 3.7).
+- [ ] `call.ben_e164` and `call.pool_numbers` are set, and every pool number has its three webhooks (3.2, 3.3, 7.3).
+- [ ] The privacy contact is set and `/privacy` reads correctly (3.8).
+- [ ] VAT status is recorded (3.9).
+- [ ] At least one handyman is signed in, has a Handy number, and has received a test offer (6).
+- [ ] The founder has decided how handymen are paid in the first weeks, and Ben knows the routine (gap 2).
+- [ ] The OpenRouter key has a spend limit (1.11).
+- [ ] The smoke test passed end to end, including the refund (8).
+
+## Rollback
+
+In order of reach; stop at the first that is enough.
+
+1. **Hold more.** Autonomy, **Hold every one for approval** on any action still at auto. Next turn.
+2. **Silence the agent.** `setting-set --key comms.senders.agent.desk.enabled --value false --confirm`.
+   The gate refuses every send the agent makes on its own; Ben's approvals and his own replies still
+   go (`desk.human_reply`), as do quotes, bookings and invoices. Or, per thread, Ben takes the thread on
+   the desk and the agent is muted on it.
+3. **Undo a bad release.** In Railway, redeploy the previous deployment of `api`, then `worker`, then
+   `web`. A release that carried a migration cannot be undone this way: fix forward.
+4. **Stop taking leads.** Point the soft-launch number's message, voice and voice-status webhooks, and
+   its WhatsApp sender's callback, away from production (back to where they were before step 7).
+   Production stops receiving at once. Jobs already booked stay in production: Ben finishes them from
+   the desk, and money already taken is refunded only from his queue, never from the Stripe dashboard
+   (a dashboard refund is not recorded on the job).
+
+Nothing here deletes data. Do not wipe or restore the production database to roll back.
+
+## Gaps found, ranked
+
+Fixed on this branch:
+
+- **Approval mode could not be switched on from the screen, and could not be switched off at all.** The
+  Autonomy screen showed no buttons on the business-wide row, and nothing could lift a business-wide
+  hold. Both now work (`packages/desk/src/ladder.ts`, `apps/web/src/screens/OpsLadder.tsx`).
+- **Ben could not change a held reply, and had to type a note for every approval.** He can now edit
+  the words before sending, and approval needs no note
+  (`packages/comms/src/proposed-send.ts`, `apps/api/src/actions/exceptions.ts`,
+  `apps/web/src/screens/DeskExceptions.tsx`).
+- **A handyman's notice carried a link with no domain when `app.public_origin` was unset.** Bootstrap
+  now sets it from the host's address when nobody has (`apps/api/src/production-senders.ts`).
+- **With no postcode directory, every postcode that landed raised a "nobody to offer" card**, against
+  what deploy.md says. An unset directory now raises none
+  (`apps/worker/src/postcode-locations.ts`).
+
+Open, for the founder, most serious first:
+
+1. **Nobody is told a draft is waiting.** In approval mode the customer's wait is however long it takes
+   Ben to look at the desk. There is no text or push to him (`desk_owner_escalation_v1` has no sender
+   in production code). Decision: accept it with a named person watching in contact hours
+   (recommended for week one), or build a text to Ben when a draft has waited some minutes.
+2. **The weekly payout run pays nobody.** No bank provider is built (`packages/money/README.md`), so
+   `apps/worker/src/payout-run.ts:55` returns `no_provider` and says nothing, while the desk
+   (`apps/web/src/screens/DeskPayouts.tsx:27,68`) and the handyman's statement say an approved payout
+   "goes with the weekly run". Decision: the manual routine (who transfers, on which day, and records
+   it), and whether to change those words before handymen read them.
+3. **The postcode directory is an environment variable.** A whole service area's postcodes will not
+   fit in one. Without a postcode's coordinates nothing is offered automatically and Ben assigns every
+   job (1.13). Decision: launch with Ben assigning by hand (recommended for a soft launch), or fall
+   back to the district's centre point (`POSTCODE_DISTRICT_POINTS`, already used for a handyman's
+   base) when the full postcode is not listed.
+4. **"We'll have your price over within the hour" is promised 08:00 to 20:00, seven days.**
+   `DEFAULT_OFFER_CLOCK` (`packages/orchestration/src/settings.ts:43`) is a constant; the line is
+   `quote_wait.line`. It is not held by approval mode. Decision: can the first handymen honour it on a
+   Sunday evening, or change the line and minutes (`quote_wait.*`), or switch the sender off.
+5. **A welcome gift is on by default**: one free task of up to 45 minutes for a new customer on a
+   quote of £200 or more (`packages/quoting/src/quote-agent-settings.ts:154`). Decision: offer it from
+   day one, or switch it off (`quoting.welcome_gift`) before the first quote.
+6. **A queue job that fails for good is seen only in the logs.** Only call recordings have a handler
+   for it (`apps/worker/src/handlers.ts:373`); a quote link, booking notice or invoice job that
+   exhausts its retries raises no card of its own. The gate's `message_unsent` card and the 90 minute
+   quote-wait card catch most. The dead-letter screen exists but is not in the
+   navigation (owned by "desk-tidy"). Decision: one generic card per dead job, before or after launch.
+7. **The booked page prints the cancellation terms and the £15 reschedule fee as fixed text**
+   (`apps/web/src/quote/Sections.tsx:655`, `apps/web/src/quote/QuotePage.tsx:472`). They match the
+   default today; changing `policy.cancellation` would leave the page saying the old terms.
+8. **"12-month guarantee" is fixed text on the quote page and the invoice**
+   (`apps/web/src/quote/Sections.tsx:293`, `packages/money/src/balance.ts:268`). Every other trust claim
+   is omitted until set. Decision: confirm the guarantee is offered.
+9. **The legal entity cannot be recorded.** Invoices and the privacy notice read
+   `businesses.legal_entity` (`packages/money/src/render.ts:18`,
+   `packages/compliance/src/privacy-notice.ts:52`); nothing writes it, so both name the trading name
+   only. Decision: the legal name, then a small operator command.
+10. **A refund made in the Stripe dashboard is not recorded** (`apps/api/src/quote-page.ts:1475`).
+    Operating rule: refund only from Ben's queue.
+11. **No review request exists.** Nothing asks a customer for a review after a paid job.
+12. **Optional variables reach no service** until named in `OPTIONAL_SHARED`
+    (`deploy/railway/production/railway.ts:79`), and that file has never been planned against Railway
+    (deploy.md). Affects 1.7 and 1.13.
+13. **The inbound-to-booking path was never played on staging** (`data/hos-v1-staging-rehearsal/report.md`),
+    and six live-provider scenarios in [cutover.md](cutover.md) are unverified. The smoke test (8) is
+    the first time the whole path runs against live providers.
+
+Owned elsewhere and not touched here: pricing defaults ("eve-pricing"), the web form's
+acknowledgement ("web-form-reply"), desk navigation ("desk-tidy").
+
+## Corrections to deploy.md
+
+- First staff: the Clerk users must be created in the dashboard (the app offers no sign-up) and each
+  needs the `handy_os.businessId` public metadata (2.1, 2.2). deploy.md says only "sign up".
+- The postcode paragraph matched neither state of the code; the code now matches it.
+- `app.public_origin` is set by bootstrap when unset; the `setting-set` step is a check.
