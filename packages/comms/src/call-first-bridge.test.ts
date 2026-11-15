@@ -25,6 +25,7 @@ import {
   onAssigneeAnswered,
   onAssigneeStatus,
   onBridgeAccepted,
+  onBridgeWhisper,
   onCustomerAnswered,
   onCustomerDialEnded,
   onInboundDialEnded,
@@ -362,6 +363,172 @@ describe('Ben’s call to a lead: operative first, from the pool number', () => 
         deps(),
       ),
     ).toContain('<Hangup/>');
+  });
+});
+
+describe('the office on a softphone (`call.office_sip`)', () => {
+  const SIP = 'sip:office@handy-test.sip.twilio.com';
+  /** One inbound call from a new number: what the caller's leg is told, then the office does not answer. */
+  const ring = async (over: Partial<BridgeDeps> = {}) => {
+    const callSid = `CA${randomUUID().replaceAll('-', '')}`;
+    const twiml = await beginInboundCall(
+      t.db,
+      business,
+      { callSid, from: `+447700900${serial++}`, to: business.businessPhone },
+      deps(over),
+    );
+    await unanswered(over);
+    return twiml;
+  };
+  /** The office answers no inbound call still ringing it, so Ben is free for the next. */
+  const unanswered = async (over: Partial<BridgeDeps> = {}) => {
+    const ringing = await t.admin<{ id: string }>(
+      `select id from bridge_calls where business_id = $1 and direction = 'inbound' and status = 'ringing_business'`,
+      [business.businessId],
+    );
+    for (const open of ringing)
+      await onInboundDialEnded(
+        t.db,
+        business,
+        open.id,
+        'business',
+        { dialStatus: 'no-answer', callStatus: 'completed', dialCallSid: null, durationSeconds: null },
+        deps(over),
+      );
+  };
+  beforeAll(() => unanswered());
+  const statusOf = async (bridgeId: string) =>
+    (await t.admin<{ status: string }>('select status from bridge_calls where id = $1', [bridgeId]))[0]
+      ?.status;
+
+  it('rings the SIP address on an inbound call, from the business line, screened and recorded as a handset is', async () => {
+    const handset = await ring();
+    expect(handset).toContain(`>${BEN}</Number>`);
+    expect(handset).not.toContain('<Sip');
+
+    await setTestSetting(t.db, business, 'call.office_sip', SIP, now);
+    try {
+      const callSid = `CA${randomUUID().replaceAll('-', '')}`;
+      const twiml = await beginInboundCall(
+        t.db,
+        business,
+        { callSid, from: `+447700900${serial++}`, to: business.businessPhone },
+        deps(),
+      );
+      // Ahead of Ben's handset, which is still set.
+      expect(twiml).toContain(`>${SIP}</Sip>`);
+      expect(twiml).not.toContain('<Number');
+      expect(twiml).not.toContain(BEN);
+      expect(twiml).toContain(`<Dial callerId="${business.businessPhone}" timeout="25"`);
+      expect(twiml).toContain('record="record-from-answer-dual"');
+      const [open] = await t.admin<{ id: string }>('select id from bridge_calls where parent_call_sid = $1', [
+        callSid,
+      ]);
+      expect(await statusOf(open!.id)).toBe('ringing_business');
+      const root = `${BASE}/webhooks/twilio/${business.businessId}/bridge/${open!.id}`;
+      expect(twiml).toContain(`action="${root}/inbound-result?leg=business"`);
+      expect(twiml).toContain(`<Sip url="${root}/whisper" method="POST">`);
+
+      // The softphone hears who is calling and the notice, and only a 1 connects it.
+      const screen = await onBridgeWhisper(t.db, business, open!.id, deps());
+      expect(screen).toContain('<Gather input="dtmf" numDigits="1"');
+      expect(screen).toContain(DEFAULT_RECORDING_NOTICE);
+      expect(screen).toContain('Press 1 to connect.');
+      await onBridgeAccepted(t.db, business, open!.id, '1', deps());
+      expect(await statusOf(open!.id)).toBe('connected');
+
+      // The address is on no event: the event record cannot be erased.
+      const [leaked] = await t.admin<{ count: number }>(
+        `select count(*)::int as count from events where business_id = $1 and payload::text like '%sip:%'`,
+        [business.businessId],
+      );
+      expect(leaked?.count).toBe(0);
+      await onInboundDialEnded(
+        t.db,
+        business,
+        open!.id,
+        'business',
+        { dialStatus: 'completed', callStatus: 'completed', dialCallSid: null, durationSeconds: 5 },
+        deps(),
+      );
+    } finally {
+      await setTestSetting(t.db, business, 'call.office_sip', '', now);
+    }
+    // Unset again, the handset is rung exactly as before.
+    expect(await ring()).toContain(`>${BEN}</Number>`);
+  });
+
+  it('is the office leg with no handset set at all, and staging rings it only when it is listed', async () => {
+    await setTestSetting(t.db, business, 'call.ben_e164', '', now);
+    await setTestSetting(t.db, business, 'call.office_sip', SIP, now);
+    try {
+      expect(await ring()).toContain(`>${SIP}</Sip>`);
+      const refused = await ring({ dialAllowed: (target) => target === '+447700900001' });
+      expect(refused).not.toContain('<Dial');
+      expect(await ring({ dialAllowed: (target) => target === SIP })).toContain(`>${SIP}</Sip>`);
+    } finally {
+      await setTestSetting(t.db, business, 'call.office_sip', '', now);
+      await setTestSetting(t.db, business, 'call.ben_e164', BEN, now);
+    }
+  });
+
+  it("rings the SIP address first on Ben's own call, with machine detection, then the customer", async () => {
+    await setTestSetting(t.db, business, 'call.office_sip', SIP, now);
+    try {
+      const customer = await lead();
+      const placed = await placeBenCall(
+        t.db,
+        business,
+        { conversationId: customer.conversationId, runId: randomUUID() },
+        deps(),
+      );
+      if (!placed.ok || placed.duplicate) throw new Error(JSON.stringify(placed));
+      const officeLeg = voice.placed.at(-1)!;
+      expect(officeLeg).toMatchObject({ to: SIP, machineDetection: true });
+      expect(POOL).toContain(officeLeg.from);
+
+      const screen = await onAssigneeAnswered(
+        t.db,
+        business,
+        placed.bridgeId,
+        { answeredBy: 'human', callSid: await parent(placed.bridgeId) },
+        deps(),
+      );
+      expect(screen).toContain('Press 1 to connect.');
+      const dial = await onBridgeAccepted(t.db, business, placed.bridgeId, '1', deps());
+      expect(dial).toContain(`>${customer.phone}</Number>`);
+      expect(dial).not.toContain('sip:');
+      await onAssigneeStatus(
+        t.db,
+        business,
+        placed.bridgeId,
+        { callStatus: 'completed', callSid: await parent(placed.bridgeId), durationSeconds: 3 },
+        deps(),
+      );
+
+      // No reading from the softphone is a miss, as it is from a handset: the customer is not rung.
+      const other = await lead();
+      const unread = await placeBenCall(
+        t.db,
+        business,
+        { conversationId: other.conversationId, runId: randomUUID() },
+        deps(),
+      );
+      if (!unread.ok || unread.duplicate) throw new Error(JSON.stringify(unread));
+      expect(voice.placed.at(-1)).toMatchObject({ to: SIP });
+      expect(
+        await onAssigneeAnswered(
+          t.db,
+          business,
+          unread.bridgeId,
+          { answeredBy: null, callSid: await parent(unread.bridgeId) },
+          deps(),
+        ),
+      ).toContain('<Hangup/>');
+      expect(await statusOf(unread.bridgeId)).toBe('assignee_missed');
+    } finally {
+      await setTestSetting(t.db, business, 'call.office_sip', '', now);
+    }
   });
 });
 

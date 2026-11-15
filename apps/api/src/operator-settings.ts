@@ -84,6 +84,13 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
     write: call('businessFallback'),
   },
   {
+    key: 'call.office_sip',
+    kind: 'text',
+    about:
+      "the office softphone's SIP address, sip:<user>@<domain>.sip.twilio.com; set, it is rung instead of either handset",
+    write: call('officeSip'),
+  },
+  {
     key: 'call.pool_numbers',
     kind: 'json',
     about: 'the masked-number pool: a JSON list of UK mobiles in E.164',

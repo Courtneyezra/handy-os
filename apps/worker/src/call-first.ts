@@ -68,7 +68,7 @@ export function callFirst(
         try {
           return await read(async (scope) => {
             const settings = await loadCallSettings(scope);
-            return settings.enabled && !!settings.benPhone && !(await benBusy(scope, at));
+            return settings.enabled && !!settings.officeLeg && !(await benBusy(scope, at));
           });
         } catch {
           return false;

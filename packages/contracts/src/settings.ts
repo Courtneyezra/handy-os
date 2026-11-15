@@ -93,6 +93,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'call.recording_notice': value('comms'),
   'call.business_fallback_e164': value('comms'),
   'call.ben_e164': value('comms'),
+  'call.office_sip': value('comms'),
   'call.missed_call_text': value('comms'),
   'call.customer_missed_text': value('comms'),
   'call.voice': value('comms'),

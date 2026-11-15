@@ -73,6 +73,7 @@ export interface DialTwiml {
   actionUrl: string;
   /** Record both tracks once the dialled party answers, and where to report the recording. */
   recordingStatusUrl: string | null;
+  /** Who is dialled: a phone number, or the office's SIP address (`sip:...`), dialled as `<Sip>`. */
   to: string;
   /** Fetched on the dialled party's leg before the two are joined. The notice, or the whisper. */
   numberUrl: string | null;
@@ -133,7 +134,11 @@ export function voicemailTwiml(input: {
   );
 }
 
-/** Dial one number from the business number, saying `before` on the leg already open. */
+/**
+ * Dial one party from the business number, saying `before` on the leg already open. A `sip:` target
+ * is dialled as `<Sip>`, which takes the same `url` and status callback as `<Number>`, so a softphone
+ * is screened, recorded and reported exactly as a handset is.
+ */
 export function dialTwiml(dial: DialTwiml): string {
   const said = dial.before
     .filter((line) => line.trim())
@@ -146,10 +151,11 @@ export function dialTwiml(dial: DialTwiml): string {
   const status = dial.statusCallbackUrl
     ? ` statusCallback="${xmlEscape(dial.statusCallbackUrl)}" statusCallbackEvent="answered" statusCallbackMethod="POST"`
     : '';
+  const noun = dial.to.startsWith('sip:') ? 'Sip' : 'Number';
   return (
     `<?xml version="1.0" encoding="UTF-8"?><Response>${said}` +
     `<Dial callerId="${xmlEscape(dial.callerId)}" timeout="${dial.timeoutSeconds}" ringTone="uk" action="${xmlEscape(dial.actionUrl)}" method="POST"${record}>` +
-    `<Number${numberUrl}${status}>${xmlEscape(dial.to)}</Number>` +
+    `<${noun}${numberUrl}${status}>${xmlEscape(dial.to)}</${noun}>` +
     `</Dial></Response>`
   );
 }

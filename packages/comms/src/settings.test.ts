@@ -47,6 +47,58 @@ describe("comms's checked setters", () => {
     expect((await withBusiness(t.db, seeded.second, loadCallSettings)).benPhone).toBeNull();
   });
 
+  it("takes the office's SIP address only on a Twilio SIP domain, exactly, and rings it ahead of both handsets", async () => {
+    const SIP = 'sip:office.desk-1@handy-test.sip.twilio.com';
+    await withBusiness(t.db, seeded.second, async (scope) => {
+      for (const bad of [
+        'sip:office@example.invalid',
+        'sip:office@sip.twilio.com',
+        'sip:office@handy-test.sip.twilio.com.example.invalid',
+        'sip:office@handy-test.sip.twilio.com:5061',
+        'sip:office@handy-test.sip.twilio.com;transport=tls',
+        'sip:office@handy-test.sip.twilio.com?X-Header=1',
+        'sip:office:secret@handy-test.sip.twilio.com',
+        'sip:@handy-test.sip.twilio.com',
+        'sips:office@handy-test.sip.twilio.com',
+        'tel:+447700900123',
+        '+447700900123',
+        'office@handy-test.sip.twilio.com',
+        'SIP:office@handy-test.sip.twilio.com',
+        'sip:Office@handy-test.sip.twilio.com',
+        'sip:office@Handy-Test.sip.twilio.com',
+        'sip:off ice@handy-test.sip.twilio.com',
+        ' sip:office@handy-test.sip.twilio.com',
+        'sip:office@handy-test.sip.twilio.com\n',
+        '',
+        null,
+        ['sip:office@handy-test.sip.twilio.com'],
+      ])
+        await expect(setCallSetting(scope, 'officeSip', bad, BY), JSON.stringify(bad)).rejects.toThrow(
+          CallSettingError,
+        );
+      expect(await readSettingHistory(scope, 'call.office_sip')).toEqual([]);
+
+      // Unset, the office leg is the handset: Ben's, else the office's.
+      await setCallSetting(scope, 'businessFallback', '+447700900131', BY);
+      expect(await loadCallSettings(scope)).toMatchObject({ officeSip: null, officeLeg: '+447700900131' });
+      await setCallSetting(scope, 'benPhone', '+447700900132', BY);
+      expect(await loadCallSettings(scope)).toMatchObject({ officeSip: null, officeLeg: '+447700900132' });
+
+      expect(await setCallSetting(scope, 'officeSip', SIP, BY)).toEqual({ changed: true });
+      expect(await setCallSetting(scope, 'officeSip', SIP, BY)).toEqual({ changed: false });
+      expect(await loadCallSettings(scope)).toMatchObject({
+        officeSip: SIP,
+        officeLeg: SIP,
+        benPhone: '+447700900132',
+        businessFallback: '+447700900131',
+      });
+      expect(await readSettingHistory(scope, 'call.office_sip')).toEqual([
+        expect.objectContaining({ version: 1, value: SIP, changedBy: BY }),
+      ]);
+    });
+    expect((await withBusiness(t.db, seeded.first, loadCallSettings)).officeSip).toBeNull();
+  });
+
   it('refuses a call value its reader would ignore', async () => {
     await withBusiness(t.db, seeded.first, async (scope) => {
       await expect(setCallSetting(scope, 'benPhone', 'not a number', BY)).rejects.toThrow(CallSettingError);

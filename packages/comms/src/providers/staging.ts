@@ -9,7 +9,10 @@ import type { VoiceProvider } from './voice';
 
 const refused = () => new ProviderSendError('staging refuses a recipient not on its allowlist', null);
 
-/** Whether staging may reach this phone, by SMS, WhatsApp or a call leg. */
+/**
+ * Whether staging may reach this phone, by SMS, WhatsApp or a call leg. The office's SIP address
+ * (`call.office_sip`) is held to the same list, compared whole: unlisted, staging does not ring it.
+ */
 export function stagingPhoneAllowed(allow: StagingAllowlist): (phone: string) => boolean {
   return (phone) => allow.phones.includes(phone);
 }

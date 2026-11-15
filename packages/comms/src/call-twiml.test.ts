@@ -68,6 +68,30 @@ describe('the dial', () => {
     );
   });
 
+  it('dials a SIP address as <Sip>, with the same caller id, ring time, action, recording and screen', () => {
+    const dial = {
+      voice: 'Polly.Amy-Neural',
+      before: ['This call is recorded so it can be kept on the job.'],
+      callerId: '+447700900290',
+      timeoutSeconds: 25,
+      actionUrl: 'https://api.example.invalid/inbound-result?leg=business',
+      recordingStatusUrl: 'https://api.example.invalid/recording-status',
+      numberUrl: 'https://api.example.invalid/whisper',
+      statusCallbackUrl: null,
+    };
+    const sip = dialTwiml({ ...dial, to: 'sip:office@handy-test.sip.twilio.com' });
+    expect(sip).toContain(
+      '<Sip url="https://api.example.invalid/whisper" method="POST">sip:office@handy-test.sip.twilio.com</Sip>',
+    );
+    expect(sip).not.toContain('<Number');
+    // Nothing but the noun differs from the same dial to a handset.
+    const handset = dialTwiml({ ...dial, to: '+447700900100' });
+    expect(handset).toContain('<Number url="https://api.example.invalid/whisper" method="POST">');
+    expect(sip.replace(/<Sip[^>]*>[^<]*<\/Sip>/, '')).toBe(
+      handset.replace(/<Number[^>]*>[^<]*<\/Number>/, ''),
+    );
+  });
+
   it('leaves the recording off when the call is not recorded', () => {
     const twiml = dialTwiml({
       voice: 'Polly.Amy-Neural',
