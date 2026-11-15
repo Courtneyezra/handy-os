@@ -16,7 +16,7 @@ import {
 import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
 import { parsePhone } from '@handy-os/identity';
 import { and, eq, isNotNull } from 'drizzle-orm';
-import { CALL_SETTING_KEYS, parseOfficeSip } from './call-settings';
+import { CALL_SETTING_KEYS, INBOUND_HOURS, parseInboundHours, parseOfficeSip } from './call-settings';
 import { lockMasking } from './masked-sessions';
 import { isSwitchable, senderEntry, senderSwitchKey, type SenderKey } from './sender-registry';
 
@@ -127,6 +127,7 @@ const WRITABLE_CALL_SETTINGS = {
   benPhone: CALL_SETTING_KEYS.benPhone,
   businessFallback: CALL_SETTING_KEYS.businessFallback,
   officeSip: CALL_SETTING_KEYS.officeSip,
+  inboundHours: CALL_SETTING_KEYS.inboundHours,
   poolNumbers: CALL_SETTING_KEYS.poolNumbers,
   recordingNotice: CALL_SETTING_KEYS.recordingNotice,
 } as const;
@@ -222,6 +223,10 @@ export async function setCallSetting(
       break;
     case 'officeSip':
       checked = sipAddress(key, value);
+      break;
+    case 'inboundHours':
+      checked = parseInboundHours(value);
+      if (!checked) throw new CallSettingError(key, `one of ${INBOUND_HOURS.join(', ')} is needed`);
       break;
     case 'poolNumbers':
       checked = await checkedPool(scope, key, value);

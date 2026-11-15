@@ -74,6 +74,17 @@ export const DEFAULT_CALL_KEYTERMS: readonly string[] = [
   'postcode',
 ];
 
+/** When an inbound call rings anyone. */
+export const INBOUND_HOURS = ['office', 'always'] as const;
+export type InboundHours = (typeof INBOUND_HOURS)[number];
+
+/** The inbound hours as stored, or null when the value is not one of them. */
+export function parseInboundHours(value: unknown): InboundHours | null {
+  return typeof value === 'string' && (INBOUND_HOURS as readonly string[]).includes(value)
+    ? (value as InboundHours)
+    : null;
+}
+
 export interface CallSettings {
   /** Off, the bridge dials nobody. */
   enabled: boolean;
@@ -91,6 +102,12 @@ export interface CallSettings {
    * Null when that leg does not exist. The bridge dials this and nothing else for the office.
    */
   officeLeg: string | null;
+  /**
+   * When an inbound call rings anyone (`call.inbound_hours`): `office`, weekdays 08:00 to 18:00 and
+   * not a bank holiday; `always`, every hour of every day. Outside them the caller goes straight to
+   * the missed-call text and the voicemail.
+   */
+  inboundHours: InboundHours;
   missedCallText: string;
   customerMissedText: string;
   voice: string;
@@ -110,6 +127,7 @@ export const DEFAULT_CALL_SETTINGS: CallSettings = {
   benPhone: null,
   officeSip: null,
   officeLeg: null,
+  inboundHours: 'office',
   missedCallText: DEFAULT_MISSED_CALL_TEXT,
   customerMissedText: DEFAULT_CUSTOMER_MISSED_TEXT,
   voice: DEFAULT_CALL_VOICE,
@@ -127,6 +145,7 @@ export const CALL_SETTING_KEYS = {
   businessFallback: 'call.business_fallback_e164',
   benPhone: 'call.ben_e164',
   officeSip: 'call.office_sip',
+  inboundHours: 'call.inbound_hours',
   missedCallText: 'call.missed_call_text',
   customerMissedText: 'call.customer_missed_text',
   voice: 'call.voice',
@@ -197,6 +216,7 @@ export async function loadCallSettings(scope: BusinessScope): Promise<CallSettin
     benPhone,
     officeSip,
     officeLeg: officeSip ?? benPhone,
+    inboundHours: parseInboundHours(stored.get(CALL_SETTING_KEYS.inboundHours)) ?? 'office',
     missedCallText: text(stored.get(CALL_SETTING_KEYS.missedCallText), DEFAULT_MISSED_CALL_TEXT, 480),
     customerMissedText: text(
       stored.get(CALL_SETTING_KEYS.customerMissedText),

@@ -191,7 +191,7 @@ describe('a caller who has said stop', () => {
       ended('no-answer'),
       deps(),
     );
-    expect(said(missed)).not.toContain('We have sent you a message.');
+    expect(said(missed)).not.toContain("We've just sent you a message.");
     expect(sentTo(phone)).toHaveLength(before);
   });
 });
@@ -210,6 +210,16 @@ describe('outside call hours', () => {
     expect(cards.map((c) => c.reason)).toEqual(['call_task']);
     expect(cards[0]).toMatchObject({ key: exceptionKey.callTask(call.bridge.conversation_id!) });
     await setTestSetting(t.db, business, 'call.first_enabled', true, now);
+  });
+
+  it('rings the office at any hour when call.inbound_hours is always', async () => {
+    await setTestSetting(t.db, business, 'call.inbound_hours', 'always', now);
+    now = SATURDAY_NIGHT;
+    const call = await ring(mobile());
+    expect(call.bridge.status).toBe('ringing_business');
+    expect(call.twiml).toContain('<Dial');
+    expect(said(call.twiml)).not.toContain("We're closed now");
+    await setTestSetting(t.db, business, 'call.inbound_hours', 'office', now);
   });
 
   it('says the captain’s words when the next morning is tomorrow, and gives a known job its call task too', async () => {
