@@ -91,6 +91,13 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
     write: call('officeSip'),
   },
   {
+    key: 'call.inbound_hours',
+    kind: 'text',
+    about:
+      'when an inbound call rings anyone: office (weekdays 08:00 to 18:00) or always; outside them the caller gets the missed-call text and the voicemail',
+    write: call('inboundHours'),
+  },
+  {
     key: 'call.pool_numbers',
     kind: 'json',
     about: 'the masked-number pool: a JSON list of UK mobiles in E.164',

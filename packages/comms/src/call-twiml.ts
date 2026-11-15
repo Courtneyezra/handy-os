@@ -15,8 +15,14 @@ export const SCREEN_SECONDS = 8;
 export const NO_ANSWER_LINE = 'No answer.';
 /** What the assignee hears when the customer may no longer be connected. */
 export const REFUSED_LINE = 'Sorry, this customer cannot be connected now.';
+/**
+ * What a caller hears after the missed-call line once the message has gone (WhatsApp, or a text): an
+ * invitation to reply, since the reply is scoped at once, at any hour.
+ */
+export const TEXTED_LINE =
+  "We've just sent you a message. Reply with what needs doing and a photo, and we'll start on your price straight away.";
 /** What the customer hears when nobody answered and a message was sent (WhatsApp, or a text). */
-export const MISSED_AND_TEXTED_LINE = 'Sorry we missed you. We have sent you a message.';
+export const MISSED_AND_TEXTED_LINE = `Sorry we missed you. ${TEXTED_LINE}`;
 /** What the customer hears when nobody answered and no text could be sent. */
 export const MISSED_LINE = 'Sorry we missed you.';
 /** What the caller hears after the missed-call line, before the voicemail tone. */

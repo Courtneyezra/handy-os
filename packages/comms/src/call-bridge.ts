@@ -87,6 +87,7 @@ import {
   HANGUP_TWIML,
   MISSED_AND_TEXTED_LINE,
   MISSED_LINE,
+  TEXTED_LINE,
   NO_ANSWER_LINE,
   REFUSED_LINE,
   VOICEMAIL_PROMPT,
@@ -2021,10 +2022,15 @@ async function reopenOfferAfterCustomerMiss(
   }
 }
 
+/** Whether an inbound call at `at` rings nobody because the line is closed. */
+function closedFor(settings: CallSettings, at: Date): boolean {
+  return settings.inboundHours === 'office' && outOfCallHours(at);
+}
+
 /** What a caller nobody answered hears: when we will ring back if we are closed, and whether a message went. */
-function missedWords(sent: boolean, startedAt: Date | null): string {
-  if (startedAt && outOfCallHours(startedAt))
-    return `${closedLine(callHoursReopen(startedAt))}${sent ? ' We have sent you a message.' : ''}`;
+function missedWords(settings: CallSettings, sent: boolean, startedAt: Date | null): string {
+  if (startedAt && closedFor(settings, startedAt))
+    return `${closedLine(callHoursReopen(startedAt))}${sent ? ` ${TEXTED_LINE}` : ''}`;
   return sent ? MISSED_AND_TEXTED_LINE : MISSED_LINE;
 }
 
@@ -2263,8 +2269,9 @@ export async function beginInboundCall(
         assigneePhone = null;
       }
     }
-    // Outside call hours nobody is rung: straight to the voicemail and the morning's call task.
-    const closed = outOfCallHours(now);
+    // Outside call hours nobody is rung: straight to the missed-call text, the voicemail and the
+    // call task. With `call.inbound_hours` at `always` there is no outside.
+    const closed = closedFor(settings, now);
     const leg = closed
       ? ('text' as const)
       : nextInboundLeg(
@@ -2337,7 +2344,7 @@ async function missedInbound(
   return withBusiness(db, context, async (scope) => {
     const settings = await loadCallSettings(scope);
     const row = await lockBridge(scope, bridgeId);
-    const words = missedWords(sent, row?.occurredAt ?? null);
+    const words = missedWords(settings, sent, row?.occurredAt ?? null);
     if (callerGone || !row || !recordingOn(row) || row.redactedAt || !row.callId || !row.conversationId)
       return sayThenHangup(settings.voice, words);
     const urls = bridgeUrls(deps.publicBaseUrl, scope.businessId, row.id);

@@ -696,7 +696,7 @@ describe('a missed inbound call', () => {
     const call = await missed(phone);
     expect(call.twiml).toContain(DEFAULT_RECORDING_NOTICE);
     expect(call.twiml.indexOf(DEFAULT_RECORDING_NOTICE)).toBeLessThan(call.twiml.indexOf('<Record '));
-    expect(call.twiml).toContain('Sorry we missed you. We have sent you a message.');
+    expect(call.twiml).toContain('Sorry we missed you. We&apos;ve just sent you a message.');
     expect(call.twiml).toContain('Please leave a short message about the job after the tone.');
     expect(call.twiml).toMatch(
       new RegExp(
