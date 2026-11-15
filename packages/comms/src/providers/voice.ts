@@ -7,7 +7,7 @@ import type { TwilioConfig } from './twilio';
 
 /** What the bridge asks the provider when it rings the assignee. */
 export interface VoiceCallRequest {
-  /** Who is rung, E.164. */
+  /** Who is rung: E.164, or the office's SIP address (`sip:<user>@<domain>.sip.twilio.com`). */
   to: string;
   /** The business number, E.164. What their phone shows. */
   from: string;
@@ -26,7 +26,8 @@ export interface VoiceProvider {
 
 /**
  * Twilio's REST call. `fetch` is handed in by tests; the host's global fetch is the default.
- * Machine detection is enabled, so the answer callback can refuse a voicemail.
+ * Machine detection is enabled, so the answer callback can refuse a voicemail. `To` is passed as
+ * given: Twilio's Calls API takes a SIP address there as it takes a number, and detects on both.
  */
 export function createTwilioVoiceProvider(config: TwilioConfig): VoiceProvider {
   if (!config.accountSid || !config.authToken)

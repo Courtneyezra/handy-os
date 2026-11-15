@@ -281,6 +281,7 @@ describe('setting-set', () => {
     const values: Record<string, [typed: string, stored: unknown]> = {
       'call.ben_e164': ['+447700900125', '+447700900125'],
       'call.business_fallback_e164': ['01632 960010', '+441632960010'],
+      'call.office_sip': ['sip:office@handy-test.sip.twilio.com', 'sip:office@handy-test.sip.twilio.com'],
       'call.pool_numbers': ['["+447700900201","07700 900202"]', ['+447700900201', '+447700900202']],
       'call.recording_notice': ['This call is recorded for the job.', 'This call is recorded for the job.'],
       'app.public_origin': ['https://app.example.invalid', 'https://app.example.invalid'],
@@ -359,6 +360,8 @@ describe('setting-set', () => {
   it("refuses a value the owner's setter refuses, and stores nothing", async () => {
     const refused: [key: string, value: string, message: RegExp][] = [
       ['call.business_fallback_e164', 'the office', /E\.164/],
+      ['call.office_sip', 'sip:office@example.invalid', /Twilio SIP domain/],
+      ['call.office_sip', 'sip:office@handy-test.sip.twilio.com;transport=tls', /Twilio SIP domain/],
       ['call.pool_numbers', '["+441632960201"]', /UK mobile/],
       ['app.public_origin', 'https://app.example.invalid/handyman', /https origin/],
       ['comms.approved_templates', JSON.stringify({ handy_handyman_notice: SID('a') }), /approved/],

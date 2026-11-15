@@ -10,7 +10,9 @@ import { customerInputSequence, hasNewerInbound } from './inbound-currentness';
  * The rules that are settings, read from `call.*` (`loadCallSettings`): recording is on unless
  * `call.recording` is false, and the notice wording is `call.recording_notice`. The office handset
  * is `call.business_fallback_e164`, unset until configured. Ben is `call.ben_e164`, falling back
- * to that handset. The number the customer already called is never used as that leg. The one text
+ * to that handset. `call.office_sip`, when set, is rung instead of either: a softphone on the
+ * business's own Twilio SIP domain (`settings.officeLeg` is the one target every office leg dials).
+ * The number the customer already called is never used as that leg. The one text
  * after a missed inbound call is Ben's line inside the WhatsApp window, else the approved
  * missed-call template; `call.customer_missed_text` is the one for a call the handyman placed. `call.bridge_enabled`
  * defaults on. The voice is `call.voice`.
@@ -169,7 +171,10 @@ export interface BridgeDeps {
   providers?: Providers;
   /** What places the assignee's leg. The inbound ladder does not use it. */
   voice?: VoiceProvider;
-  /** Whether a number may be dialled. Absent, any number may. Staging hands in its allowlist. */
+  /**
+   * Whether a number may be dialled. Absent, any number may. Staging hands in its allowlist. The
+   * office's SIP address is asked about whole, like a number: staging refuses it unless it is listed.
+   */
   dialAllowed?: (phone: string) => boolean;
 }
 
@@ -968,6 +973,9 @@ async function dialPrepared(
         answerUrl: urls.answer,
         statusCallbackUrl: urls.status,
         timeoutSeconds: ASSIGNEE_RING_SECONDS,
+        // Also for the office's SIP leg: Twilio detects on a Calls API leg to a SIP address as on a
+        // number, so a softphone must be answered by a person like a handset (`onAssigneeAnswered`).
+        // No reading is still a miss, and the customer is not rung.
         machineDetection: true,
       });
     };
@@ -1056,7 +1064,7 @@ export async function placeBenCall(
       });
       return { ok: false as const, reason: 'no_pool_number' as const };
     }
-    if (!settings.benPhone || settings.benPhone === line.number)
+    if (!settings.officeLeg || settings.officeLeg === line.number)
       return { ok: false as const, reason: 'no_assignee_phone' as const };
     if (await benBusy(scope, now)) return { ok: false as const, reason: 'assignee_busy' as const };
     if (jobId) {
@@ -1129,7 +1137,7 @@ export async function placeBenCall(
       ok: true as const,
       duplicate: false as const,
       bridgeId,
-      to: settings.benPhone,
+      to: settings.officeLeg,
       // Operative-first from the pool (TECHNICAL-DECISIONS 11): Ben's leg shows the pool number too.
       from: (await benLine(scope, { id: bridgeId, jobId, customerPartyId: conversation.partyId }))!,
     };
@@ -2056,7 +2064,7 @@ async function inboundNow(scope: BusinessScope, row: Bridge, deps: BridgeDeps): 
   const to =
     leg === 'assignee' && row.contractorPartyId
       ? await phoneOf(scope, row.contractorPartyId)
-      : settings.benPhone;
+      : settings.officeLeg;
   if (!to) return HANGUP_TWIML;
   return (await inboundDial(scope, row, leg, to, deps)) ?? HANGUP_TWIML;
 }
@@ -2260,7 +2268,7 @@ export async function beginInboundCall(
     const leg = closed
       ? ('text' as const)
       : nextInboundLeg(
-          { assignee: assigneePhone, business: settings.benPhone },
+          { assignee: assigneePhone, business: settings.officeLeg },
           { assignee: false, business: false },
           line.number,
           deps.dialAllowed,
@@ -2301,7 +2309,7 @@ export async function beginInboundCall(
     if (leg === 'text') return { kind: 'miss' as const, bridgeId };
     const row = await lockBridge(scope, bridgeId);
     if (!row) return { kind: 'hangup' as const };
-    const dialTo = leg === 'assignee' ? assigneePhone : settings.benPhone;
+    const dialTo = leg === 'assignee' ? assigneePhone : settings.officeLeg;
     const twiml = dialTo ? await inboundDial(scope, row, leg, dialTo, deps) : null;
     if (twiml) return { kind: 'twiml' as const, twiml };
     if (row.status === 'ringing_assignee' || row.status === 'ringing_business') {
@@ -2569,13 +2577,13 @@ export async function onInboundDialEnded(
     const next =
       line && !callerGone
         ? nextInboundLeg(
-            { assignee: assigneePhone, business: settings.benPhone },
+            { assignee: assigneePhone, business: settings.officeLeg },
             tried,
             line.number,
             deps.dialAllowed,
           )
         : 'text';
-    if (next === 'business' && line && settings.benPhone) {
+    if (next === 'business' && line && settings.officeLeg) {
       const moved = await advance(
         scope,
         row,
@@ -2584,7 +2592,7 @@ export async function onInboundDialEnded(
         { assigneeTried: tried.assignee, businessTried: false, contractorPartyId: null },
         now,
       );
-      const twiml = await inboundDial(scope, moved, 'business', settings.benPhone, deps);
+      const twiml = await inboundDial(scope, moved, 'business', settings.officeLeg, deps);
       if (twiml) return { kind: 'twiml' as const, twiml, voice: settings.voice };
       await advance(scope, moved, ['ringing_business'], 'missed', { businessTried: true }, now);
       return { kind: 'miss' as const, bridgeId: row.id, voice: settings.voice };

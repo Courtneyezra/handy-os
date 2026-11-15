@@ -16,7 +16,7 @@ import {
 import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
 import { parsePhone } from '@handy-os/identity';
 import { and, eq, isNotNull } from 'drizzle-orm';
-import { CALL_SETTING_KEYS } from './call-settings';
+import { CALL_SETTING_KEYS, parseOfficeSip } from './call-settings';
 import { lockMasking } from './masked-sessions';
 import { isSwitchable, senderEntry, senderSwitchKey, type SenderKey } from './sender-registry';
 
@@ -126,6 +126,7 @@ export async function setSenderSwitch(
 const WRITABLE_CALL_SETTINGS = {
   benPhone: CALL_SETTING_KEYS.benPhone,
   businessFallback: CALL_SETTING_KEYS.businessFallback,
+  officeSip: CALL_SETTING_KEYS.officeSip,
   poolNumbers: CALL_SETTING_KEYS.poolNumbers,
   recordingNotice: CALL_SETTING_KEYS.recordingNotice,
 } as const;
@@ -156,6 +157,17 @@ function handset(key: string, value: unknown): string {
   const phone = typeof value === 'string' ? parsePhone(value) : null;
   if (!phone) throw new CallSettingError(key, 'a phone number that parses to E.164 is needed');
   return phone;
+}
+
+/** The office's SIP address, exactly as typed: it is a dial target, so nothing is trimmed or repaired. */
+function sipAddress(key: string, value: unknown): string {
+  const address = parseOfficeSip(value);
+  if (!address)
+    throw new CallSettingError(
+      key,
+      'a SIP address on a Twilio SIP domain is needed, as sip:<user>@<domain>.sip.twilio.com in lower case, with no port or parameters',
+    );
+  return address;
 }
 
 /** The pool as it will be stored. A number a handyman holds as his masked number cannot be dropped. */
@@ -207,6 +219,9 @@ export async function setCallSetting(
     case 'businessFallback':
     case 'benPhone':
       checked = handset(key, value);
+      break;
+    case 'officeSip':
+      checked = sipAddress(key, value);
       break;
     case 'poolNumbers':
       checked = await checkedPool(scope, key, value);

@@ -12,7 +12,7 @@ export function missingNotice(twiml: string): string | null {
   if (!RECORDED.test(twiml)) return null;
   const [before] = twiml.split('<Dial');
   if (!/<Say[^>]*>[^<]+<\/Say>/.test(before ?? '')) return 'the leg already on hears nothing before the dial';
-  if (!/<Number url="[^"]*\/(?:notice|whisper)"/.test(twiml))
+  if (!/<(?:Number|Sip) url="[^"]*\/(?:notice|whisper)"/.test(twiml))
     return 'the dialled leg is joined without the notice or the screen that says it';
   return null;
 }

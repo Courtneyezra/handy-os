@@ -9,6 +9,10 @@
  *   call.business_fallback_e164   the office handset used when call.ben_e164 is unset.
  *                                 Unset, that leg is skipped. The number the customer already
  *                                 dialled is never used here.
+ *   call.office_sip               a SIP address the office is rung on, on the business's own Twilio
+ *                                 SIP domain (`sip:<user>@<domain>.sip.twilio.com`), for a softphone.
+ *                                 Set, it is the office leg of every bridged call, ahead of
+ *                                 call.ben_e164 and call.business_fallback_e164. Unset, they stand.
  *   call.missed_call_text         read but not sent: a missed inbound call is told in Ben's words
  *                                 inside the WhatsApp window, else by the approved missed-call
  *                                 template (`missed_call_utility_v2`) once it is configured.
@@ -80,6 +84,13 @@ export interface CallSettings {
   businessFallback: string | null;
   /** Ben’s handset, falling back to the office handset. */
   benPhone: string | null;
+  /** The office's SIP address (`call.office_sip`), or null when it is rung on a handset. */
+  officeSip: string | null;
+  /**
+   * What the office leg of a bridged call dials: the SIP address when one is set, else `benPhone`.
+   * Null when that leg does not exist. The bridge dials this and nothing else for the office.
+   */
+  officeLeg: string | null;
   missedCallText: string;
   customerMissedText: string;
   voice: string;
@@ -97,6 +108,8 @@ export const DEFAULT_CALL_SETTINGS: CallSettings = {
   recordingNotice: DEFAULT_RECORDING_NOTICE,
   businessFallback: null,
   benPhone: null,
+  officeSip: null,
+  officeLeg: null,
   missedCallText: DEFAULT_MISSED_CALL_TEXT,
   customerMissedText: DEFAULT_CUSTOMER_MISSED_TEXT,
   voice: DEFAULT_CALL_VOICE,
@@ -113,6 +126,7 @@ export const CALL_SETTING_KEYS = {
   recordingNotice: 'call.recording_notice',
   businessFallback: 'call.business_fallback_e164',
   benPhone: 'call.ben_e164',
+  officeSip: 'call.office_sip',
   missedCallText: 'call.missed_call_text',
   customerMissedText: 'call.customer_missed_text',
   voice: 'call.voice',
@@ -123,6 +137,17 @@ export const CALL_SETTING_KEYS = {
 } as const;
 
 const VOICE = /^[A-Za-z0-9._-]{1,40}$/;
+/**
+ * The only SIP address the office leg may be: one user on one Twilio SIP domain, in lower case, with
+ * no port, parameter, header or other scheme. The value becomes a dial target, so nothing looser is
+ * read or written.
+ */
+const OFFICE_SIP = /^sip:[a-z0-9._-]{1,64}@[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?\.sip\.twilio\.com$/;
+
+/** The office SIP address exactly as given when it is one the bridge may dial, else null. */
+export function parseOfficeSip(value: unknown): string | null {
+  return typeof value === 'string' && OFFICE_SIP.test(value) ? value : null;
+}
 const KEYTERM = /^[\p{L}\p{N}][\p{L}\p{N} '.&-]{0,39}$/u;
 
 /** The pool as stored: UK mobiles only, each once. A row that is not a list leaves the pool empty. */
@@ -160,14 +185,18 @@ export async function loadCallSettings(scope: BusinessScope): Promise<CallSettin
   const fallback = stored.get(CALL_SETTING_KEYS.businessFallback);
   const voice = stored.get(CALL_SETTING_KEYS.voice);
   const ben = stored.get(CALL_SETTING_KEYS.benPhone);
+  const benPhone =
+    (typeof ben === 'string' ? parsePhone(ben) : null) ??
+    (typeof fallback === 'string' ? parsePhone(fallback) : null);
+  const officeSip = parseOfficeSip(stored.get(CALL_SETTING_KEYS.officeSip));
   return {
     enabled: stored.get(CALL_SETTING_KEYS.enabled) !== false,
     recording: stored.get(CALL_SETTING_KEYS.recording) !== false,
     recordingNotice: text(stored.get(CALL_SETTING_KEYS.recordingNotice), DEFAULT_RECORDING_NOTICE, 240),
     businessFallback: typeof fallback === 'string' ? parsePhone(fallback) : null,
-    benPhone:
-      (typeof ben === 'string' ? parsePhone(ben) : null) ??
-      (typeof fallback === 'string' ? parsePhone(fallback) : null),
+    benPhone,
+    officeSip,
+    officeLeg: officeSip ?? benPhone,
     missedCallText: text(stored.get(CALL_SETTING_KEYS.missedCallText), DEFAULT_MISSED_CALL_TEXT, 480),
     customerMissedText: text(
       stored.get(CALL_SETTING_KEYS.customerMissedText),
