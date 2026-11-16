@@ -3,17 +3,18 @@
  * (handyservices-app `PersonalizedQuotePage`'s live contextual branch, `WhyNotCheaperSection`,
  * `ContractorProfile`, `ValueGuarantee`, `ValueSocialProof`, `HassleComparisonCard`).
  *
- * The page carries the skin of the handyman who accepted the job (ruling 45): his first name, and
- * his photo and introduction where the business has set them. With no handyman yet, it is the
- * business's own. Every claim is one Handy OS records: the cover is the insurance the business
- * set, the guarantee is the 12-month put-right, and the rating is the business's, said as its own.
- * The old page's stock photos, hardcoded insurer, default ratings and job counts, placeholder
- * reviews and testimonial video have no verified equivalent and are not shown.
+ * The page carries the skin of the handyman who accepted the job (ruling 45): his first name, his
+ * photo and introduction where the business has set them, and his trades. With no handyman yet, it
+ * is the business's own. Every claim is one Handy OS records: the cover is the insurance the
+ * business set, the guarantee is the 12-month put-right, said in the same words wherever it
+ * appears, and the rating and reviews are the business's own Google ones, never his. A handyman
+ * carries no rating, no job count and no check that is not on record for him. The work gallery is
+ * the business's examples, labelled as examples and never tied to him. Each of reviews and gallery
+ * is hidden while the business has set none.
  */
 import type { QuotePageView } from '@handy-os/contracts';
 import { motion } from 'framer-motion';
 import {
-  BadgeCheck,
   CalendarDays,
   Check,
   Clock,
@@ -22,17 +23,34 @@ import {
   ShieldCheck,
   Star,
   Wallet,
+  Wrench,
   type LucideIcon,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { PrivacyLink } from '../privacy/PrivacyLink';
+import { tradeWords } from '../screens/handymanWords';
 import { bookingLabel, durationLabel, pounds, whatsappLink } from './format';
+
+/** The guarantee, in the one set of words every section uses. */
+export const GUARANTEE_WORDS = '12-month workmanship guarantee';
+
+/**
+ * The business's cover in the one set of words every section uses: its insured line as it set it,
+ * and the insurer when it has entered current proof ("£2M public liability, underwritten by AXA").
+ * Null when the business has set neither.
+ */
+export function coverWords(trust: QuotePageView['trust']): string | null {
+  const label = trust?.insured ?? (trust?.insurance ? 'Insured' : null);
+  if (!label) return null;
+  return trust?.insurance ? `${label}, underwritten by ${trust.insurance.insurer}` : label;
+}
 
 /** Who fronts the quote: the accepting handyman's skin, or null for the business's own. */
 export interface Skin {
   name: string;
   photoUrl: string | null;
   intro: string | null;
+  trades: string[];
 }
 
 export function skinOf(view: QuotePageView): Skin | null {
@@ -41,6 +59,7 @@ export function skinOf(view: QuotePageView): Skin | null {
     name: view.skin?.name ?? view.handymanName,
     photoUrl: view.skin?.photoUrl ?? null,
     intro: view.skin?.intro ?? null,
+    trades: view.skin?.trades ?? [],
   };
 }
 
@@ -88,23 +107,28 @@ export function Face({
 
 /**
  * The old sticky contact header: a face, a name and the WhatsApp action, pinned to the top of every
- * screen. The face and name are the business's; the message goes to its number.
+ * screen. Once a handyman holds the job it wears his skin (ruling 45): his photo and first name, as
+ * the business's handyman. Before that the face and name are the business's. The message always
+ * goes to the business's number.
  */
 export function StickyHeader({
   business,
+  skin = null,
   outline = false,
 }: {
   business?: QuotePageView['business'];
+  skin?: QuotePageView['skin'];
   /** The Express page keeps its one filled button for Book: "Message us" is drawn in outline there. */
   outline?: boolean;
 }) {
-  const name = business?.name ?? 'Your quote';
+  const businessName = business?.name ?? 'Your quote';
+  const name = skin?.name ?? businessName;
   return (
     <header className="sticky top-0 z-50 w-full bg-[#0f172a]/95 backdrop-blur-md border-b border-white/10 shadow-lg">
       <div className="max-w-2xl md:max-w-3xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="relative shrink-0">
-            <Face name={name} photoUrl={null} className="w-9 h-9 text-sm" />
+            <Face name={name} photoUrl={skin?.photoUrl ?? null} className="w-9 h-9 text-sm" />
             <span
               className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#7DB00E] ring-2 ring-[#0f172a]"
               aria-hidden="true"
@@ -112,10 +136,16 @@ export function StickyHeader({
           </div>
           <div className="min-w-0 leading-tight">
             <p className="text-white text-sm font-bold leading-none truncate">{name}</p>
-            {business?.whatsapp && (
+            {skin ? (
               <p className="text-[11px] text-slate-400 leading-none mt-1 truncate">
-                Connect with us for answers.
+                Your handyman from {businessName}
               </p>
+            ) : (
+              business?.whatsapp && (
+                <p className="text-[11px] text-slate-400 leading-none mt-1 truncate">
+                  Connect with us for answers.
+                </p>
+              )
             )}
           </div>
         </div>
@@ -143,8 +173,9 @@ export function StickyHeader({
 
 /**
  * The old `ValueHero`: the large greeting, the job's outcome in italics, and who stands behind the
- * quote. The words are the approved version's own; the photo slot behind them stays dark until
- * there is a classified image to put there.
+ * quote. The words are the approved version's own. Behind them is the photo the business set as
+ * its hero (`heroImageUrl`), darkened so the words stay readable: decoration, never this customer's
+ * job or the handyman's work, so it carries no caption. With none set the slot stays dark.
  */
 export function ValueHero({ view, children }: { view: QuotePageView; children?: ReactNode }) {
   const skin = skinOf(view);
@@ -152,6 +183,17 @@ export function ValueHero({ view, children }: { view: QuotePageView; children?: 
   return (
     <SectionWrapper className="relative overflow-hidden bg-slate-900 min-h-[68vh] lg:min-h-[82vh]">
       <div className="absolute inset-0 z-0 select-none" aria-hidden="true">
+        {view.heroImageUrl && (
+          <>
+            <img
+              src={view.heroImageUrl}
+              alt=""
+              className="absolute inset-0 w-full h-full object-cover"
+              data-testid="hero-image"
+            />
+            <div className="absolute inset-0 bg-slate-950/60" />
+          </>
+        )}
         <div
           className="absolute inset-0"
           style={{
@@ -213,22 +255,14 @@ type Accountability = { icon: LucideIcon; title: string; sub: string };
  * set its insurance.
  */
 export function WhyNotCheaper({ view }: { view: QuotePageView }) {
-  const cover = view.trust?.insured ?? (view.trust?.insurance ? 'Insured' : null);
+  const cover = coverWords(view.trust);
   const cards: Accountability[] = [
     {
       icon: RotateCcw,
       title: 'We come back free',
       sub: 'Not right? Tell us within 12 months and we put it right at no charge.',
     },
-    ...(cover
-      ? [
-          {
-            icon: ShieldCheck,
-            title: 'You’re covered',
-            sub: view.trust?.insurance ? `${cover}, with ${view.trust.insurance.insurer}.` : `${cover}.`,
-          },
-        ]
-      : []),
+    ...(cover ? [{ icon: ShieldCheck, title: 'You’re covered', sub: `${cover}.` }] : []),
     {
       icon: Wallet,
       title: 'You pay the rest when it’s done',
@@ -275,8 +309,10 @@ export function WhyNotCheaper({ view }: { view: QuotePageView }) {
 
 /**
  * "Meet your handyman": the old `ContractorProfile` on its dark band, for the handyman who accepted
- * the job. His photo and introduction are shown where the business has set them; the badges are its
- * own settings and the recorded guarantee. No rating, job count, gallery or review is invented.
+ * the job. His photo and introduction are shown where the business has set them, and his trades as
+ * his profile records them. No rating, job count, review or check is shown for him: the business's
+ * own claims (its cover, its vetting line) are said as the business's elsewhere on the page, never
+ * as his. A check passed by him will show here only once one is recorded against him.
  */
 export function MeetHandyman({
   view,
@@ -290,9 +326,7 @@ export function MeetHandyman({
 }) {
   const skin = skinOf(view);
   if (!skin) return null;
-  const badges = [view.trust?.identity, view.trust?.insured, '12-month guarantee'].filter(
-    (badge): badge is string => Boolean(badge),
-  );
+  const trades = skin.trades.map(tradeWords);
   const profile = (
     <div className="w-full max-w-2xl md:max-w-3xl mx-auto">
       {!compact && (
@@ -338,16 +372,18 @@ export function MeetHandyman({
           <p className="mt-3 text-[15px] leading-relaxed text-slate-300">
             {skin.intro ?? `${skin.name} has checked your quote and will do the work.`}
           </p>
-          <div className="flex flex-wrap items-center gap-2 mt-4">
-            {badges.map((badge) => (
-              <span
-                key={badge}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold rounded-full px-3 py-1.5 text-slate-200 bg-white/10"
-              >
-                <BadgeCheck className="w-3.5 h-3.5 text-[#7DB00E]" aria-hidden="true" /> {badge}
-              </span>
-            ))}
-          </div>
+          {trades.length > 0 && (
+            <ul className="flex flex-wrap items-center gap-2 mt-4" aria-label={`${skin.name}’s trades`}>
+              {trades.map((trade) => (
+                <li
+                  key={trade}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold rounded-full px-3 py-1.5 text-slate-200 bg-white/10"
+                >
+                  <Wrench className="w-3.5 h-3.5 text-[#7DB00E]" aria-hidden="true" /> {trade}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </div>
     </div>
@@ -377,7 +413,7 @@ export function BuyCheap() {
           Buy cheap, buy twice.
         </h2>
         <p className="text-slate-500 mt-5 text-base md:text-lg max-w-xl mx-auto leading-relaxed">
-          The wrong handyman turns a small job into a big bill. We do it once &mdash;{' '}
+          The wrong handyman turns a small job into a big bill. We do it once,{' '}
           <span className="text-slate-900 font-semibold">properly.</span>
         </p>
       </div>
@@ -385,14 +421,14 @@ export function BuyCheap() {
   );
 }
 
-/** The old `ValueGuarantee` band, in the words of the recorded guarantee. */
-export function Guarantee({
-  businessName,
-  photoUrl = null,
-}: {
-  businessName: string;
-  photoUrl?: string | null;
-}) {
+/**
+ * The guarantee and the cover, in one band: the old `ValueGuarantee` in the words of the recorded
+ * guarantee, and the business's insurance as it set it, with the policy's own details when it has
+ * entered current proof. The same words as every other mention on the page.
+ */
+export function Guarantee({ businessName, trust }: { businessName: string; trust?: QuotePageView['trust'] }) {
+  const cover = coverWords(trust);
+  const policy = trust?.insurance;
   return (
     <SectionWrapper
       className="bg-[#1D2D3D] text-white relative py-16 lg:py-24"
@@ -403,79 +439,221 @@ export function Guarantee({
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true, margin: '50px' }}
         transition={{ duration: 0.5, ease: [0.23, 1, 0.32, 1] }}
-        className={`w-full ${photoUrl ? 'max-w-2xl md:max-w-6xl' : 'max-w-2xl md:max-w-3xl'}`}
+        className="w-full max-w-2xl md:max-w-3xl"
       >
-        <div className={photoUrl ? 'md:grid md:grid-cols-2 md:gap-14 md:items-center' : ''}>
-          {/* The old band's image slot: the handyman's own photo where the business has set one. */}
-          {photoUrl && (
-            <div className="flex justify-center mb-10 md:mb-0">
-              <div className="relative w-full aspect-video rounded-2xl overflow-hidden bg-slate-900 shadow-xl border-4 border-white/10 ring-1 ring-slate-900/10">
-                <div className="absolute inset-0 bg-gradient-to-t from-[#1D2D3D] via-transparent to-transparent opacity-60 z-10" />
-                <img src={photoUrl} alt="" className="w-full h-full object-cover" loading="lazy" />
-              </div>
-            </div>
-          )}
-          <div className={photoUrl ? 'md:text-left' : ''}>
-            <p className="text-[#7DB00E] text-xs font-bold uppercase tracking-[0.2em] mb-4">Our guarantee</p>
-            <h2
-              id="guarantee-heading"
-              className="text-4xl md:text-5xl lg:text-6xl font-light mb-8 text-white"
+        <p className="text-[#7DB00E] text-xs font-bold uppercase tracking-[0.2em] mb-4">
+          {cover ? 'Guaranteed and insured' : 'Our guarantee'}
+        </p>
+        <h2 id="guarantee-heading" className="text-4xl md:text-5xl lg:text-6xl font-light mb-8 text-white">
+          <span className="font-bold block leading-tight">
+            Not right?
+            <br />
+            We return and fix it{' '}
+            <span
+              className="whitespace-nowrap"
+              style={{
+                backgroundImage:
+                  "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='12' viewBox='0 0 120 12'><path d='M2 8 C 30 2, 70 2, 118 7' stroke='%237DB00E' stroke-width='5' fill='none' stroke-linecap='round'/></svg>\")",
+                backgroundRepeat: 'no-repeat',
+                backgroundPosition: 'bottom left',
+                backgroundSize: '100% 0.5em',
+                paddingBottom: '0.12em',
+              }}
             >
-              <span className="font-bold block leading-tight">
-                Not right?
-                <br />
-                We return and fix it{' '}
-                <span
-                  className="whitespace-nowrap"
-                  style={{
-                    backgroundImage:
-                      "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='12' viewBox='0 0 120 12'><path d='M2 8 C 30 2, 70 2, 118 7' stroke='%237DB00E' stroke-width='5' fill='none' stroke-linecap='round'/></svg>\")",
-                    backgroundRepeat: 'no-repeat',
-                    backgroundPosition: 'bottom left',
-                    backgroundSize: '100% 0.5em',
-                    paddingBottom: '0.12em',
-                  }}
-                >
-                  free
-                </span>
-                .
-              </span>
-            </h2>
-            <p
-              className={`text-slate-300 text-base md:text-lg leading-relaxed max-w-xl ${photoUrl ? '' : 'mx-auto'}`}
-            >
+              free
+            </span>
+            .
+          </span>
+        </h2>
+        <div className="grid gap-3 text-left max-w-xl mx-auto">
+          <div className="rounded-2xl bg-white/[0.06] ring-1 ring-white/10 p-5">
+            <p className="flex items-center gap-2 font-bold text-white">
+              <RotateCcw className="w-5 h-5 text-[#7DB00E]" aria-hidden="true" />
+              {GUARANTEE_WORDS}
+            </p>
+            <p className="mt-1.5 text-slate-300 text-[15px] leading-relaxed">
               If the work is not right, tell {businessName} within 12 months of the job. We review it and put
               it right at no charge, and any fix or return visit is recorded against your job. Your legal
               rights still apply.
             </p>
           </div>
+          {cover && (
+            <section
+              className="rounded-2xl bg-white/[0.06] ring-1 ring-white/10 p-5"
+              aria-label="Insurance details"
+            >
+              <p className="flex items-center gap-2 font-bold text-white">
+                <ShieldCheck className="w-5 h-5 text-[#7DB00E]" aria-hidden="true" />
+                {cover}
+              </p>
+              {policy && (
+                <>
+                  <p className="mt-1.5 text-slate-300 text-[14px]">
+                    Policy period: {policyDate(policy.validFrom)} to {policyDate(policy.validUntil)}
+                  </p>
+                  <ul className="mt-1 space-y-0.5">
+                    {policy.limits.map((limit) => (
+                      <li key={limit} className="text-slate-300 text-[14px]">
+                        {limit}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </section>
+          )}
         </div>
       </motion.div>
     </SectionWrapper>
   );
 }
 
+function policyDate(day: string): string {
+  return new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(`${day}T12:00:00Z`));
+}
+
+const REVIEW_DAY = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+/** Stars out of five, for a figure to one decimal place. Decorative: the figure is said in words. */
+function Stars({ rating, className }: { rating: number; className: string }) {
+  return (
+    <span className="inline-flex gap-0.5" aria-hidden="true">
+      {[1, 2, 3, 4, 5].map((n) => (
+        <Star
+          key={n}
+          className={`${className} ${rating >= n - 0.25 ? 'fill-[#F5B301] text-[#F5B301]' : 'text-slate-300'}`}
+        />
+      ))}
+    </span>
+  );
+}
+
 /**
- * Proof after the guarantee: the old `ValueSocialProof` header, with only the rating the business
- * has set, said as the business's. No review card, counter or video until there is a verified one.
+ * The business's own Google rating and a few of its Google reviews, as the business copied them
+ * from its Google profile, with the link to read the rest there. Never one handyman's. Hidden while
+ * the business has set none.
  */
 export function SocialProof({ view }: { view: QuotePageView }) {
-  if (!view.trust?.rating) return null;
+  const reviews = view.reviews;
+  if (!reviews) return null;
+  const rating = reviews.rating.toFixed(1);
   return (
     <SectionWrapper className="bg-white text-slate-900 py-16 lg:py-24" aria-labelledby="proof-heading">
-      <div className="max-w-2xl md:max-w-6xl w-full">
+      <div className="max-w-2xl md:max-w-5xl w-full">
         <div className="text-center">
-          <div className="flex items-center justify-center gap-1.5 mb-4 text-[13px] font-semibold uppercase tracking-wider text-slate-500">
-            <Star className="w-4 h-4 fill-[#7DB00E] text-[#7DB00E]" aria-hidden="true" />
-            <span className="text-[#1D2D3D]">{view.trust.rating}</span>
-          </div>
           <h2
             id="proof-heading"
-            className="text-4xl md:text-5xl lg:text-6xl font-bold text-[#1D2D3D] tracking-tight leading-[1.08] mb-4"
+            className="text-4xl md:text-5xl font-bold text-[#1D2D3D] tracking-tight leading-[1.08] mb-4"
           >
-            Trusted by your area <span className="text-[#7DB00E]">homeowners</span>
+            What our customers say
           </h2>
+          <a
+            href={reviews.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 text-[15px] font-semibold text-slate-700"
+          >
+            <Stars rating={reviews.rating} className="w-5 h-5" />
+            <span>
+              {rating} out of 5 from {reviews.count} Google reviews of {view.business.name}
+            </span>
+          </a>
         </div>
+        {reviews.reviews.length > 0 && (
+          <ul className="mt-8 grid gap-3 md:grid-cols-2 lg:grid-cols-3 text-left">
+            {reviews.reviews.map((review) => (
+              <li
+                key={`${review.author}:${review.on}`}
+                className="rounded-2xl border border-slate-200 bg-slate-50 p-5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <Stars rating={review.stars} className="w-4 h-4" />
+                  <span className="sr-only">{review.stars} out of 5</span>
+                  <span className="text-[12px] text-slate-500">
+                    {REVIEW_DAY.format(new Date(`${review.on}T12:00:00Z`))}
+                  </span>
+                </div>
+                <p className="mt-2 text-[14.5px] leading-relaxed text-slate-700">{review.text}</p>
+                <p className="mt-2 text-[13px] font-semibold text-slate-900">{review.author}, on Google</p>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="mt-6 text-center text-[14px]">
+          <a
+            href={reviews.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold text-[#3f6b00] underline"
+          >
+            Read all our reviews on Google
+          </a>
+        </p>
+      </div>
+    </SectionWrapper>
+  );
+}
+
+/**
+ * "The kind of work we do": the business's curated examples, photos and short videos. They are
+ * illustrations of the kind of work, labelled as examples, and never tied to the handyman or called
+ * his jobs. Hidden while the business has added none.
+ */
+export function WorkGallery({ view }: { view: QuotePageView }) {
+  const items = view.workGallery;
+  if (!items?.length) return null;
+  return (
+    <SectionWrapper className="bg-slate-50 py-14 lg:py-20" aria-labelledby="gallery-heading">
+      <div className="max-w-2xl md:max-w-5xl w-full">
+        <h2
+          id="gallery-heading"
+          className="text-3xl md:text-4xl font-extrabold text-slate-900 leading-[1.1] tracking-tight"
+        >
+          The kind of work we do
+        </h2>
+        <p className="mt-3 text-[14px] text-slate-500 max-w-md mx-auto">
+          Example images of the work we take on. They are illustrations, not photos of your handyman’s jobs.
+        </p>
+        <ul className="mt-6 grid grid-cols-2 md:grid-cols-3 gap-3 text-left">
+          {items.map((item) => (
+            <li key={item.url} className="rounded-2xl overflow-hidden bg-white ring-1 ring-slate-200">
+              <figure>
+                <div className="relative aspect-square bg-slate-200">
+                  {item.media === 'video' ? (
+                    <video
+                      src={item.url}
+                      className="w-full h-full object-cover"
+                      muted
+                      playsInline
+                      loop
+                      controls
+                      preload="metadata"
+                      aria-label={`Example: ${item.caption}`}
+                    />
+                  ) : (
+                    <img
+                      src={item.url}
+                      alt={`Example: ${item.caption}`}
+                      className="w-full h-full object-cover"
+                      loading="lazy"
+                    />
+                  )}
+                  <span className="absolute top-2 left-2 rounded-full bg-slate-900/75 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+                    Example
+                  </span>
+                </div>
+                <figcaption className="px-3 py-2 text-[12.5px] font-medium text-slate-700 leading-snug">
+                  {item.caption}
+                </figcaption>
+              </figure>
+            </li>
+          ))}
+        </ul>
       </div>
     </SectionWrapper>
   );
@@ -488,7 +666,7 @@ const COMMITMENTS = [
   'Photos before the balance',
   'Proper invoice',
   'One number for the whole job',
-  '12-month guarantee',
+  GUARANTEE_WORDS,
 ];
 
 /** "Everything a handyman should be": the old `HassleComparisonCard` section, with Handy's column only. */
@@ -501,7 +679,7 @@ export function Compare() {
             id="compare-heading"
             className="text-3xl md:text-4xl lg:text-5xl font-extrabold text-slate-900 leading-[1.1] tracking-tight"
           >
-            Everything a handyman <span className="text-[#5a8209]">should be</span> — and usually isn’t.
+            Everything a handyman <span className="text-[#5a8209]">should be</span>, and usually isn’t.
           </h2>
         </div>
         <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
@@ -544,7 +722,7 @@ export function Compare() {
           </div>
         </div>
         <p className="text-center text-slate-600 mt-6 max-w-lg mx-auto font-medium">
-          That’s what your price pays for — and{' '}
+          That’s what your price pays for, and{' '}
           <span className="text-slate-900 font-bold">if it’s not right, we come back and fix it free.</span>
         </p>
       </div>
@@ -632,7 +810,7 @@ export function PaidHero({
         </div>
         <p className="text-3xl sm:text-4xl font-black text-white mb-1.5">You're booked</p>
         <p className="text-white/70 text-[15px] leading-snug max-w-sm mx-auto">
-          All confirmed{first ? `, ${first}` : ''}. Nothing more to do — we'll take it from here.
+          All confirmed{first ? `, ${first}` : ''}. Nothing more to do: we'll take it from here.
         </p>
         <div className="mt-5 bg-[#7DB00E] rounded-2xl px-5 py-4">
           <div className="flex items-center justify-center gap-2 text-white/85 text-xs font-semibold uppercase tracking-wide mb-0.5">

@@ -56,6 +56,11 @@ export const CAPABILITIES = [
    * It gives and takes the handyman's role only, never any other.
    */
   'handymen.manage',
+  /**
+   * Curate what the customer's quote page shows of the business: its Google rating and reviews as
+   * copied from Google, and its gallery of example work. Never a price.
+   */
+  'showcase.manage',
   /** Accept or decline an offer of a job. */
   'offers.respond',
   /** See the jobs one is assigned to, with their thread and call log. */
@@ -90,6 +95,7 @@ const STAFF: readonly Capability[] = [
   'knowledge.approve',
   'diaries.manage',
   'handymen.manage',
+  'showcase.manage',
 ];
 
 export const ROLE_CAPABILITIES: Readonly<Record<Role, readonly Capability[]>> = {
@@ -107,6 +113,7 @@ export const ROLE_CAPABILITIES: Readonly<Record<Role, readonly Capability[]>> = 
     'knowledge.approve_reserved',
     'diaries.manage',
     'handymen.manage',
+    'showcase.manage',
   ],
   contractor: [
     'diary.manage_own',

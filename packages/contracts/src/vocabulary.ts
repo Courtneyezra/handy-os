@@ -164,6 +164,16 @@ export const DOCUMENT_KINDS = [
    * after purchase.
    */
   'price_photo',
+  /**
+   * A handyman's own photo, the face the customer's quote page shows for him once he holds the job.
+   * Ben uploads it; it belongs to the handyman's party, not to a job.
+   */
+  'profile_photo',
+  /**
+   * An example of the kind of work the business does, for the quote page's gallery: a photo or a
+   * short video the business curates. Not of a job and not of a person; never a handyman's upload.
+   */
+  'work_example',
 ] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 

@@ -9,8 +9,9 @@
  * extra is ever chosen for the customer: the day on arrival is a nearby one at the cheaper price,
  * the payment is the deposit, the gift is free, and no add-on is ticked.
  *
- * The sections under the price (why not cheaper, the handyman, the guarantee, the comparison) are
- * the live page's own, unchanged.
+ * The sections under the price are shared with the live page: why not cheaper, the handyman with
+ * his trades, the business's example work, the guarantee with the cover, the business's Google
+ * reviews, and the comparison. The gallery and the reviews are hidden while the business has none.
  */
 import {
   QUOTE_CHECKOUT_REFUSALS,
@@ -34,13 +35,13 @@ import {
   Lines,
   OPTION_GONE,
   PriceAdjustments,
-  PriceAssumes,
   Protection,
   QuoteTimer,
   REFUSALS,
   Waiting,
 } from '../QuoteCard';
-import { Explanation, InsuranceProof } from '../QuotePage';
+import { CardBrandStrip } from '../CardBrands';
+import { Explanation } from '../QuotePage';
 import {
   BuyCheap,
   Compare,
@@ -51,6 +52,7 @@ import {
   StickyHeader,
   ValueHero,
   WhyNotCheaper,
+  WorkGallery,
 } from '../Sections';
 import '../tailwind.css';
 import type { PaidFor } from './BookedSheet';
@@ -68,6 +70,7 @@ import { ExpressBar } from './ExpressBar';
 import './express.css';
 import { GiftCard, giftTiles } from './GiftCard';
 import { presentationFacts, PresentationAnswers, PresentationLead } from './Presentation';
+import { AddressForm } from './AddressForm';
 import { ReviewSheet } from './ReviewSheet';
 import type { Track } from './track';
 import { useExpressChoice } from './useExpressChoice';
@@ -138,6 +141,11 @@ export function ExpressPage({
   const [editing, setEditing] = useState(false);
   const [open, setOpen] = useState(false);
   const [review, setReview] = useState(false);
+  /** The service address on Review and pay: being saved, and saved before the page has read it back. */
+  const [addressBusy, setAddressBusy] = useState(false);
+  const [addressSaved, setAddressSaved] = useState(false);
+  /** The checkout said the address is still needed, whatever the page last read. */
+  const [addressAsked, setAddressAsked] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [walletKind, setWalletKind] = useState<WalletKind | null>(null);
   const [toast, setToast] = useState(false);
@@ -264,6 +272,12 @@ export function ExpressPage({
     const code = error instanceof QuoteFailure ? error.code : '';
     if (code === 'gift_unavailable') onGiftChange(null);
     if (code === 'option_unavailable') setPicked([]);
+    if (code === 'service_address_required' && client.serviceAddress) {
+      // The address is the one thing missing: the sheet asks for it again, not to message us.
+      setAddressSaved(false);
+      setAddressAsked(true);
+      setReview(true);
+    }
     setProblem(
       REFUSALS[code] ??
         (['quote_expired', 'already_accepted', 'payment_in_progress'].includes(code) ? null : fallback),
@@ -282,16 +296,15 @@ export function ExpressPage({
     setProblem(null);
     pay.mutate();
   };
+  // A job with no full service address on record takes it on Review and pay, before any way to pay.
+  const addressNeeded =
+    Boolean(client.serviceAddress) && !addressSaved && (view.serviceAddress?.needed === true || addressAsked);
+  // Book is the bar's, for everyone: it opens Review and pay, where the ways to pay are.
   const book = () => {
     track({ name: 'book_tapped' });
     if (!state.ready) return open ? undefined : openPanel();
     setOpen(false);
     setReview(true);
-    track({ name: 'wallet_shown', wallet: 'card' });
-  };
-  const openCard = () => {
-    setReview(true);
-    track({ name: 'wallet_shown', wallet: 'card' });
   };
 
   // ---- the wallet
@@ -309,7 +322,9 @@ export function ExpressPage({
         ? {
             publishableKey: wallet.publishableKey,
             amountPence: walletAmount,
-            visitDays: wallet.visitDays,
+            // The wallet charges exactly what the sheet shows, and asks for no address of its own:
+            // its visit-day options would need its shipping address, so they stay off.
+            visitDays: false,
             theme: variation.barTheme,
           }
         : null,
@@ -325,8 +340,7 @@ export function ExpressPage({
   };
   const walletHandlers: WalletHandlers = {
     onReady: setWalletKind,
-    onClick: (kind) => {
-      track({ name: 'book_tapped' });
+    onClick: () => {
       if (sheetOption.current) {
         const selected = sheetOption.current;
         return {
@@ -334,7 +348,10 @@ export function ExpressPage({
           ...(walletStart?.visitDays ? { visitDays: sheetOptions.current } : {}),
         };
       }
+      // The wallet never opens before the address is on record.
+      if (addressNeeded) return null;
       if (!state.ready || !due || !state.request || !walletStart) {
+        setReview(false);
         openPanel();
         return null;
       }
@@ -351,7 +368,6 @@ export function ExpressPage({
       });
       sheetOptions.current = [];
       paidFor.current = null;
-      track({ name: 'wallet_shown', wallet: kind });
       const lineItems = walletLineItems(state.rows, due, state.paymentOption);
       if (!walletStart.visitDays) return { lineItems };
       sheetOptions.current = walletVisitOptions({
@@ -421,6 +437,7 @@ export function ExpressPage({
     onPaid: () => {
       const chosen = paidFor.current ?? { when: sheetOption.current?.when ?? choiceLong(choice, who) };
       endWallet();
+      setReview(false);
       onWalletPaid(chosen);
     },
     onFailed: () => {
@@ -428,6 +445,11 @@ export function ExpressPage({
       onWalletFailed();
     },
   };
+  // wallet_shown: the wallet's own button is on Review and pay, ready to pay, once per opening.
+  const walletOnSheet = review && !addressNeeded && walletOffered && walletKind !== null;
+  useEffect(() => {
+    if (walletOnSheet && walletKind) track({ name: 'wallet_shown', wallet: walletKind });
+  }, [walletOnSheet, walletKind, track]);
   // ---- the page
   const flex = tierNamed(tiers, 'flex');
   const cheapest = Math.min(...tiers.filter((t) => !t.premiumPence).map((t) => t.totalPence), Infinity);
@@ -450,7 +472,7 @@ export function ExpressPage({
     <MotionConfig reducedMotion="user">
       <div className="cq-tw">
         <div className="ex min-h-screen bg-slate-50 font-sans relative text-slate-900">
-          <StickyHeader business={view.business} outline />
+          <StickyHeader business={view.business} skin={view.skin ?? null} outline />
           <ValueHero view={view}>{quote.explanation && <Explanation text={quote.explanation} />}</ValueHero>
           <div className="relative z-30 -mt-20 mb-4 px-4">
             <div className="w-full max-w-lg mx-auto">
@@ -482,6 +504,11 @@ export function ExpressPage({
                     <p className="text-[11px] text-slate-400 mt-1">
                       {quote.vatPence > 0 ? 'Includes VAT' : 'No VAT to add'}
                     </p>
+                    {/* The ways to pay, as acceptance marks only: never a button, nothing to tap. */}
+                    <div className="ex-marks">
+                      <span>We accept</span>
+                      <CardBrandStrip flat />
+                    </div>
                     {due && cheapest < due.totalPence && (
                       <p className="ex-flexhint">From {pounds(cheapest)} if you’re flexible on the day</p>
                     )}
@@ -571,14 +598,6 @@ export function ExpressPage({
                           Your deposit covers your materials in full, plus a share of the labour.
                         </p>
                       )}
-                    {quote.withoutMedia && (
-                      <PriceAssumes
-                        lines={quote.lines.filter((line) => !declined.includes(line.key))}
-                        jobTitle={view.jobTitle}
-                        addPhotos={quote.addPhotos ?? null}
-                        mediaSince={quote.mediaSince === true}
-                      />
-                    )}
                     <Lines
                       quote={quote}
                       declined={declined}
@@ -651,17 +670,17 @@ export function ExpressPage({
             view={view}
             minutes={quote.estimatedMinutes + (giftOption && state.activeGift ? giftOption.minutes : 0)}
           />
+          <WorkGallery view={view} />
           <BuyCheap />
-          <Guarantee businessName={view.business.name} photoUrl={view.skin?.photoUrl ?? null} />
+          <Guarantee businessName={view.business.name} trust={view.trust} />
           <SocialProof view={view} />
-          <InsuranceProof insurance={view.trust?.insurance} />
           <Compare />
           <Footer business={view.business} />
           {/* Room under the footer for the sticky bar and the chip above it, so the footer and its
               link to the privacy notice can be scrolled clear of them. */}
           <div className="h-48 bg-slate-50" aria-hidden="true" />
 
-          {(activeWallet.current || (!view.checkout && !review)) && (
+          {!activeWallet.current && !view.checkout && !review && (
             <ExpressBar
               theme={variation.barTheme}
               open={open}
@@ -675,13 +694,6 @@ export function ExpressPage({
               onPayOption={payOption}
               onBook={book}
               busy={pay.isPending}
-              wallet={
-                walletOffered && walletStart ? (
-                  <WalletButton load={loadWallet!} start={walletStart} handlers={walletHandlers} />
-                ) : null
-              }
-              walletUsable={walletOffered && walletKind !== null}
-              onCard={openCard}
               toast={toast && giftLabel ? `Welcome gift added: ${giftLabel}, free` : null}
               nudge={
                 nudge && heldUntil
@@ -693,7 +705,7 @@ export function ExpressPage({
               problem={shownProblem}
             />
           )}
-          {review && !activeWallet.current && (
+          {(review || activeWallet.current) && (
             <ReviewSheet
               view={view}
               quote={quote}
@@ -709,7 +721,32 @@ export function ExpressPage({
                 setReview(false);
                 openPanel();
               }}
-              onClose={() => setReview(false)}
+              onClose={() => {
+                if (!activeWallet.current) setReview(false);
+              }}
+              address={
+                addressNeeded ? (
+                  <AddressForm
+                    view={view}
+                    client={client}
+                    onBusy={setAddressBusy}
+                    onSaved={() => {
+                      setAddressSaved(true);
+                      setAddressAsked(false);
+                      setProblem(null);
+                      // The page reads the quote again: the address is on record.
+                      onChanged();
+                    }}
+                  />
+                ) : null
+              }
+              addressBusy={addressBusy}
+              wallet={
+                walletOffered && walletStart ? (
+                  <WalletButton load={loadWallet!} start={walletStart} handlers={walletHandlers} />
+                ) : null
+              }
+              walletUsable={walletOffered && walletKind !== null}
             />
           )}
         </div>

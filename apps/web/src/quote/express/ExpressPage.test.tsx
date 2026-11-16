@@ -18,7 +18,7 @@ import {
   type QuotePageVariation,
 } from '@handy-os/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -118,6 +118,12 @@ async function ready(expectToday?: string) {
   await waitFor(() => expect(today()).toMatch(/^£\d/));
   if (expectToday) await waitFor(() => expect(today()).toBe(expectToday));
 }
+/** Book on the bar opens Review and pay for everyone: the wallet's button is on it. */
+async function onSheet(wallet: FakeWallet) {
+  fireEvent.click(bookButton());
+  await screen.findByRole('dialog', { name: 'Review and pay' });
+  await waitFor(() => expect(wallet.handlers).not.toBeNull());
+}
 /** What the fake API says the default choice comes to: Flex on the nearest nearby day, with the gift. */
 const FLEX_WITH_GIFT = priceOf(EXPRESS_VIEW, { tier: 'flex', declined: [], gift: GIFT_BATH });
 const NO_GIFT = expressView({ welcomeGift: undefined });
@@ -182,6 +188,42 @@ describe('the defaults (section 2): every free choice made, nothing that costs e
     show(popular);
     await ready();
     expect(within(bar()).getByText('Wed 14')).toBeInTheDocument();
+  });
+});
+
+describe('the business’s example work', () => {
+  it('shows the curated gallery as labelled examples, never tied to the handyman, and hides it while empty', async () => {
+    show();
+    await ready();
+    expect(screen.queryByRole('heading', { name: 'The kind of work we do' })).not.toBeInTheDocument();
+    cleanup();
+
+    show(
+      expressView({
+        workGallery: [
+          { url: 'https://api.example.invalid/w/1', media: 'photo', caption: 'A retiled splashback' },
+          { url: 'https://api.example.invalid/w/2', media: 'video', caption: 'A fitted door' },
+        ],
+      }),
+    );
+    await ready();
+    const gallery = screen.getByRole('heading', { name: 'The kind of work we do' }).closest('section')!;
+    expect(gallery).toHaveTextContent('They are illustrations, not photos of your handyman’s jobs.');
+    expect(within(gallery).getByRole('img', { name: 'Example: A retiled splashback' })).toBeInTheDocument();
+    expect(within(gallery).getAllByText('Example')).toHaveLength(2);
+    expect(gallery).not.toHaveTextContent('Alex');
+  });
+
+  it('sets the business’s hero image behind the greeting, uncaptioned, and keeps the plain hero without one', async () => {
+    show();
+    await ready();
+    expect(screen.queryByTestId('hero-image')).not.toBeInTheDocument();
+    cleanup();
+    show(expressView({ heroImageUrl: 'https://api.example.invalid/hero' }));
+    await ready();
+    const hero = screen.getByTestId('hero-image');
+    expect(hero).toHaveAttribute('src', 'https://api.example.invalid/hero');
+    expect(hero).toHaveAttribute('alt', '');
   });
 });
 
@@ -392,13 +434,13 @@ describe('the sticky bar and Change', () => {
     const wallet = fakeWallet('apple');
     const { user } = show(NO_GIFT, { api, wallet });
     await ready();
-    await waitFor(() => expect(wallet.handlers).not.toBeNull());
     await user.click(within(bar()).getByRole('button', { name: 'Change' }));
     await user.click(screen.getByRole('button', { name: 'Add Guaranteed 2-hour arrival window' }));
     await waitFor(() => expect(calDay(new RegExp(`Mon 19 Oct, ${pounds(totalPence)}`))).toBeEnabled());
     await user.click(calDay(/Mon 19 Oct/));
     await waitFor(() => expect(total()).toBe(pounds(totalPence)));
     await user.click(screen.getByRole('button', { name: 'Done' }));
+    await onSheet(wallet);
     let sheet: ReturnType<NonNullable<typeof wallet.handlers>['onClick']> = null;
     act(() => {
       sheet = wallet.handlers!.onClick('apple');
@@ -411,7 +453,7 @@ describe('the sticky bar and Change', () => {
     ]);
     expect(sheet!.lineItems.reduce((sum, item) => sum + item.amount, 0)).toBe(duePence);
     act(() => wallet.handlers!.onCancel());
-    await user.click(within(bar()).getByRole('button', { name: /Card and more options/ }));
+    // The sheet the wallet was opened from reads the same price back.
     const receipt = within(screen.getByRole('dialog', { name: 'Review and pay' })).getByRole('region', {
       name: 'Your price',
     });
@@ -600,6 +642,47 @@ describe('the sticky bar and Change', () => {
     },
   );
 
+  it('folds a long list of jobs, and says a folded job has steps to read before it is opened', async () => {
+    const steps = [
+      'Isolate water: turn off the supply at the valve under the sink',
+      'Fit new cartridge: swap the worn cartridge for a new one',
+      'Test and tidy: check for drips and clear away',
+    ];
+    const lines = EXPRESS_VIEW.quote!.lines;
+    const extra = (key: string, description: string) => ({
+      key,
+      answer: null,
+      description,
+      pricePence: 0,
+      includesMaterials: false,
+      notIncluded: [],
+    });
+    const { user } = show(
+      expressView({
+        welcomeGift: undefined,
+        quote: {
+          ...EXPRESS_VIEW.quote!,
+          lines: [
+            { ...lines[0]!, steps, assumptions: ['The isolation valve works'] },
+            { ...lines[1]!, steps: steps.slice(0, 1) },
+            ...lines.slice(2),
+            extra('hook', 'Put up a coat hook'),
+            extra('bulb', 'Change a hallway bulb'),
+          ],
+        },
+      }),
+    );
+    await ready();
+    expect(screen.getByText('What we’ll do and the conditions: tap to read them')).toBeInTheDocument();
+    expect(screen.getByText('What we’ll do: tap to read the steps')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Fix the dripping kitchen tap/ }));
+    const what = await screen.findAllByRole('list', { name: 'What we’ll do' });
+    const tap = what.find((list) => list.textContent!.includes('Isolate water'))!;
+    expect(within(tap).getByText('Isolate water:').tagName).toBe('STRONG');
+    expect(tap).toHaveTextContent('turn off the supply at the valve under the sink');
+    expect(within(tap).getAllByRole('listitem')).toHaveLength(3);
+  });
+
   it('keeps the crosses behind "Edit jobs", and prices the jobs kept through the API', async () => {
     const { user, api } = show(NO_GIFT);
     await ready();
@@ -643,18 +726,18 @@ describe('the sticky bar and Change', () => {
   });
 });
 
-describe('one tap to pay (section 9)', () => {
-  it('opens the wallet sheet from the defaults with one tap, on the API’s amount and rows', async () => {
+describe('two taps to pay: Book, then the wallet on Review and pay (section 9, widened)', () => {
+  it('opens the wallet sheet from the defaults with Book and the wallet, on the API’s amount and rows', async () => {
     const wallet = fakeWallet('apple');
     const { api } = show(EXPRESS_VIEW, { wallet });
     await ready(pounds(FLEX_WITH_GIFT.deposit.duePence));
-    await waitFor(() => expect(wallet.handlers).not.toBeNull());
+    await onSheet(wallet);
     expect(wallet.starts[0]).toMatchObject({
       publishableKey: 'pk_test_invented',
       visitDays: false,
       theme: 'dark',
     });
-    // The wallet's own button is the Book button: the yellow one is not on the page beside it.
+    // On the sheet the wallet's button leads and the card is the quieter way: no yellow beside it.
     expect(yellowButtons()).toBe(0);
     let sheet: ReturnType<NonNullable<typeof wallet.handlers>['onClick']> = null;
     act(() => {
@@ -677,29 +760,28 @@ describe('one tap to pay (section 9)', () => {
     );
   });
 
-  it('reaches the wallet sheet in three taps with a different day', async () => {
+  it('reaches the wallet sheet in three taps with a different day: strip, Book, wallet', async () => {
     const wallet = fakeWallet('google');
     const { user } = show(NO_GIFT, { wallet });
     await ready();
-    await waitFor(() => expect(wallet.handlers).not.toBeNull());
-    await user.click(within(bar()).getByRole('button', { name: 'Change' })); // 1
-    await user.click(calDay(/Fri 16 Oct/)); // 2
+    const strip = screen.getByRole('list', { name: 'Pick a day' });
+    await user.click(within(strip).getAllByRole('button')[1]!); // 1: another day on the strip
+    await onSheet(wallet); // 2: Book, which opens Review and pay
     let sheet: unknown = null;
     act(() => {
-      sheet = wallet.handlers!.onClick('google'); // 3: the wallet's button, still in the grown bar
+      sheet = wallet.handlers!.onClick('google'); // 3: the wallet's button on the sheet
     });
     expect(sheet).not.toBeNull();
-    expect(screen.queryByRole('heading', { name: 'When suits you?' })).toBeNull();
   });
 
-  it.each([false, true])(
+  it.each([false])(
     'approves the wallet snapshot after the default day moves, in-sheet choice: %s',
     async (alternative) => {
       const wallet = fakeWallet('apple');
       const page = expressView({ welcomeGift: undefined }, { wallet: { visitDays: true } });
       const { api, queries } = show(page, { wallet });
       await ready('£54');
-      await waitFor(() => expect(wallet.handlers).not.toBeNull());
+      await onSheet(wallet);
       act(() => {
         wallet.handlers!.onClick('apple');
       });
@@ -716,7 +798,7 @@ describe('one tap to pay (section 9)', () => {
       await act(async () => {
         await queries.refetchQueries({ queryKey: ['quote'] });
       });
-      await waitFor(() => expect(within(bar()).getByText('Fri 16')).toBeInTheDocument());
+      await waitFor(() => expect(api.views).toBeGreaterThan(0));
       if (alternative)
         act(() => {
           wallet.handlers!.onVisitDayChange('nearby:2026-10-20');
@@ -738,13 +820,12 @@ describe('one tap to pay (section 9)', () => {
     const wallet = fakeWallet('apple');
     const { api, user } = show(NO_GIFT, { wallet });
     await ready('£54');
-    await waitFor(() => expect(wallet.handlers).not.toBeNull());
+    await onSheet(wallet);
     act(() => {
       wallet.handlers!.onClick('apple');
     });
-    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
     await user.click(screen.getByRole('radio', { name: /in full/ }));
-    expect(today()).toBe('£175');
+    expect(document.querySelector('.ex-foot-sum b')).toHaveTextContent('£175');
     expect(wallet.amounts.at(-1) ?? wallet.starts.at(-1)!.amountPence).toBe(5400);
     if (cancelled) {
       act(() => wallet.handlers!.onCancel());
@@ -770,7 +851,7 @@ describe('one tap to pay (section 9)', () => {
       const wallet = fakeWallet('apple');
       const { api, queries } = show(NO_GIFT, { wallet });
       await ready('£54');
-      await waitFor(() => expect(wallet.handlers).not.toBeNull());
+      await onSheet(wallet);
       const checkout = api.client.checkoutWallet!;
       let release!: () => void;
       const pending = new Promise<void>((resolve) => {
@@ -852,7 +933,7 @@ describe('one tap to pay (section 9)', () => {
     const wallet = fakeWallet('apple');
     const { api } = show(NO_GIFT, { wallet });
     await ready('£54');
-    await waitFor(() => expect(wallet.handlers).not.toBeNull());
+    await onSheet(wallet);
     act(() => void wallet.handlers!.onClick('apple'));
     let started: unknown;
     await act(async () => {
@@ -869,7 +950,7 @@ describe('one tap to pay (section 9)', () => {
     const wallet = fakeWallet('apple');
     const { api } = show(NO_GIFT, { wallet });
     await ready('£54');
-    await waitFor(() => expect(wallet.handlers).not.toBeNull());
+    await onSheet(wallet);
     api.walletAmount = 5_500;
     act(() => void wallet.handlers!.onClick('apple'));
     let started: unknown = 'unset';
@@ -885,7 +966,7 @@ describe('one tap to pay (section 9)', () => {
     const wallet = fakeWallet('apple');
     const { api } = show(NO_GIFT, { wallet });
     await ready('£54');
-    await waitFor(() => expect(wallet.handlers).not.toBeNull());
+    await onSheet(wallet);
     api.refuse = 'slot_unavailable';
     act(() => void wallet.handlers!.onClick('apple'));
     let started: unknown = 'unset';
@@ -900,30 +981,29 @@ describe('one tap to pay (section 9)', () => {
     const wallet = fakeWallet('apple');
     const { api, user } = show(NO_GIFT, { wallet });
     await ready('£54');
-    await waitFor(() => expect(wallet.handlers).not.toBeNull());
+    await onSheet(wallet);
     await act(async () => wallet.handlers!.onFailed('Your card was declined.'));
     expect(await screen.findByRole('alert')).toHaveTextContent('Nothing was taken. You can book again');
     await waitFor(() => expect(api.cancels).toBe(1));
-    await user.click(within(bar()).getByRole('button', { name: /Card and more options/ }));
-    expect(screen.getByRole('dialog', { name: 'Review and pay' })).toBeInTheDocument();
-    expect(api.interactions).toContainEqual(
-      expect.objectContaining({ name: 'wallet_shown', wallet: 'card' }),
-    );
+    // Review and pay stays open, with the card beneath the wallet.
+    const sheet = screen.getByRole('dialog', { name: 'Review and pay' });
+    await user.click(within(sheet).getByRole('button', { name: 'Pay £54 by card' }));
+    await waitFor(() => expect(api.checkouts).toHaveLength(1));
   });
 
   it('keeps the wallet shut and opens the choices when there is no day to book', async () => {
     const wallet = fakeWallet('apple');
-    show(expressView({ welcomeGift: undefined }, { variation: { defaultDay: 'required' } }), { wallet });
+    const { user } = show(
+      expressView({ welcomeGift: undefined }, { variation: { defaultDay: 'required' } }),
+      { wallet },
+    );
     await ready();
-    await waitFor(() => expect(wallet.handlers).not.toBeNull());
-    // With no day the page shows its own button, and the wallet's would not open.
+    // With no day, Book opens the choices, not Review and pay: the wallet is never offered.
     expect(yellowButtons()).toBe(1);
-    let sheet: unknown = 'unset';
-    act(() => {
-      sheet = wallet.handlers!.onClick('apple');
-    });
-    expect(sheet).toBeNull();
+    await user.click(bookButton());
     expect(screen.getByRole('heading', { name: 'When suits you?' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Review and pay' })).toBeNull();
+    expect(wallet.starts).toEqual([]);
   });
 
   it('is paid by card where the device has no wallet, or the wallet cannot load', async () => {
@@ -931,9 +1011,10 @@ describe('one tap to pay (section 9)', () => {
       const wallet = fakeWallet(kind);
       const { user, api, paid } = show(NO_GIFT, { wallet });
       await ready('£54');
-      await waitFor(() => expect(wallet.starts).toHaveLength(1));
       expect(yellowButtons()).toBe(1);
       await user.click(bookButton());
+      await waitFor(() => expect(wallet.starts).toHaveLength(1));
+      expect(yellowButtons()).toBe(1);
       await user.click(screen.getByRole('button', { name: 'Pay £54 by card' }));
       await waitFor(() => expect(paid).toEqual([PAY_URL]));
       expect(api.walletCheckouts).toEqual([]);
@@ -945,84 +1026,26 @@ describe('one tap to pay (section 9)', () => {
     const wallet = fakeWallet('apple');
     const { user } = show(NO_GIFT, { wallet });
     await ready('£54');
-    await waitFor(() => expect(wallet.handlers).not.toBeNull());
-    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
-    await user.click(screen.getByRole('button', { name: /Let us pick/ }));
-    await waitFor(() => expect(wallet.amounts.at(-1)).toBe(5_100));
+    await onSheet(wallet);
+    await user.click(screen.getByRole('radio', { name: /in full/ }));
+    await waitFor(() => expect(wallet.amounts.at(-1)).toBe(17_500));
     expect(wallet.destroyed).toBe(0);
   });
 });
 
-describe('the visit day in the wallet sheet (off unless the business switches it on)', () => {
-  const ON = expressView({ welcomeGift: undefined }, { wallet: { visitDays: true } });
-
-  it('offers no visit days while the switch is off', async () => {
+describe('the visit day in the wallet sheet', () => {
+  it('is never offered, even switched on: the wallet charges what the sheet shows and asks no address', async () => {
     const wallet = fakeWallet('apple');
-    show(NO_GIFT, { wallet });
+    show(expressView({ welcomeGift: undefined }, { wallet: { visitDays: true } }), { wallet });
     await ready('£54');
-    await waitFor(() => expect(wallet.handlers).not.toBeNull());
+    await onSheet(wallet);
+    expect(wallet.starts[0]).toMatchObject({ visitDays: false, amountPence: 5400 });
     let sheet: ReturnType<NonNullable<typeof wallet.handlers>['onClick']> = null;
     act(() => {
       sheet = wallet.handlers!.onClick('apple');
     });
     expect(sheet).not.toHaveProperty('visitDays');
-  });
-
-  it('updates the total, what is paid today and what is due after the job when the day changes', async () => {
-    const wallet = fakeWallet('apple');
-    const { api } = show(ON, { wallet });
-    await ready('£54');
-    await waitFor(() => expect(wallet.handlers).not.toBeNull());
-    expect(wallet.starts[0]).toMatchObject({ visitDays: true });
-    let sheet: ReturnType<NonNullable<typeof wallet.handlers>['onClick']> = null;
-    act(() => {
-      sheet = wallet.handlers!.onClick('apple');
-    });
-    expect(sheet!.visitDays!.map((day) => day.displayName)).toEqual([
-      'Wed 14 Oct · £180',
-      'Fri 16 Oct · £180',
-      'Tue 20 Oct · £180',
-      'Let us pick the day · £171',
-    ]);
-    let change: ReturnType<NonNullable<typeof wallet.handlers>['onVisitDayChange']> = null;
-    act(() => {
-      change = wallet.handlers!.onVisitDayChange('relax');
-    });
-    expect(change).toEqual({
-      amountPence: 5_100,
-      lineItems: [
-        { name: '3 jobs, standard price', amount: 19_900 },
-        { name: 'Let us pick saving', amount: -2_800 },
-        { name: 'Due after the job', amount: -12_000 },
-      ],
-    });
-    expect(api.interactions).toContainEqual(expect.objectContaining({ name: 'wallet_day_changed' }));
-    expect(api.interactions).toContainEqual(
-      expect.objectContaining({ name: 'day_changed', source: 'wallet' }),
-    );
-    await act(async () => {
-      await wallet.handlers!.onApprove('relax');
-    });
-    expect(api.walletCheckouts).toEqual([{ paymentOption: 'deposit_then_balance', tier: 'relax' }]);
-    expect(within(bar()).getByText('We pick the day')).toBeInTheDocument();
-  });
-
-  it('forgets a day picked in a sheet that was closed', async () => {
-    const wallet = fakeWallet('apple');
-    const { api } = show(ON, { wallet });
-    await ready('£54');
-    await waitFor(() => expect(wallet.handlers).not.toBeNull());
-    act(() => void wallet.handlers!.onClick('apple'));
-    act(() => void wallet.handlers!.onVisitDayChange('relax'));
-    act(() => wallet.handlers!.onCancel());
-    act(() => void wallet.handlers!.onClick('apple'));
-    await act(async () => {
-      await wallet.handlers!.onApprove(undefined);
-    });
-    expect(api.walletCheckouts).toEqual([
-      { paymentOption: 'deposit_then_balance', tier: 'flex', days: ['2026-10-14'] },
-    ]);
-    expect(wallet.handlers!.onVisitDayChange('no-such-day')).toBeNull();
+    expect(sheet!.lineItems.reduce((sum, item) => sum + item.amount, 0)).toBe(5400);
   });
 });
 
@@ -1039,7 +1062,9 @@ describe('the card path', () => {
     );
     const visit = within(sheet).getByRole('region', { name: 'Your visit' });
     expect(visit).toHaveTextContent('Wed 14 Oct · Alex confirms the time');
-    expect(visit).toHaveTextContent('with Alex · 4.9 from 212 reviews');
+    // The business's rating is never put beside his name.
+    expect(visit).toHaveTextContent('with Alex');
+    expect(visit).not.toHaveTextContent('4.9');
     expect(within(visit).getAllByRole('listitem')).toHaveLength(4);
     expect(visit).toHaveTextContent('Free gift');
     const price = within(sheet).getByRole('region', { name: 'Your price' });
@@ -1051,9 +1076,8 @@ describe('the card path', () => {
     await user.click(within(sheet).getByRole('button', { name: /by card/ }));
     await waitFor(() => expect(paid).toEqual([PAY_URL]));
     expect(api.checkouts).toHaveLength(1);
-    expect(api.interactions).toContainEqual(
-      expect.objectContaining({ name: 'wallet_shown', wallet: 'card' }),
-    );
+    // wallet_shown is the wallet's button on the sheet; with no wallet there is none.
+    expect(api.interactions.filter((i) => i.name === 'wallet_shown')).toEqual([]);
   });
 
   it('goes back to the choices from "Change", and closes on Escape', async () => {
@@ -1077,6 +1101,106 @@ describe('the card path', () => {
     await user.click(screen.getByRole('button', { name: /by card/ }));
     expect(await screen.findByRole('alert')).toHaveTextContent('That time was just taken');
     await waitFor(() => expect(api.views).toBeGreaterThan(0));
+  });
+});
+
+describe('the service address on Review and pay', () => {
+  const NEEDS_ADDRESS = expressView({
+    welcomeGift: undefined,
+    serviceAddress: { needed: true, postcode: 'NG1 1AA' },
+  });
+  const reviewSheet = () => screen.getByRole('dialog', { name: 'Review and pay' });
+  const addressForm = () => within(reviewSheet()).getByRole('form', { name: 'Where’s the job?' });
+
+  it('asks for the address on the sheet, then offers the card, without messaging us', async () => {
+    const { user, api, paid } = show(NEEDS_ADDRESS);
+    await ready('£54');
+    await user.click(bookButton());
+    const form = addressForm();
+    // No way to pay until the address is on record: the foot's one button saves it.
+    expect(within(reviewSheet()).queryByRole('button', { name: /by card/ })).toBeNull();
+    const line1 = within(form).getByLabelText('Address line 1');
+    const line2 = within(form).getByLabelText(/Address line 2/);
+    const town = within(form).getByLabelText('Town or city');
+    const postcode = within(form).getByLabelText('Postcode');
+    expect(line1).toHaveAttribute('autocomplete', 'address-line1');
+    expect(line2).toHaveAttribute('autocomplete', 'address-line2');
+    expect(town).toHaveAttribute('autocomplete', 'address-level2');
+    expect(postcode).toHaveAttribute('autocomplete', 'postal-code');
+    // The postcode we hold is filled in; the street never is.
+    expect(postcode).toHaveValue('NG1 1AA');
+    expect(line1).toHaveValue('');
+
+    await user.click(within(reviewSheet()).getByRole('button', { name: 'Save address' }));
+    expect(line1).toHaveAttribute('aria-invalid', 'true');
+    expect(form).toHaveTextContent('Enter the first line of the address.');
+    expect(form).toHaveTextContent('Enter the town or city.');
+    expect(line1).toHaveFocus();
+    expect(api.addresses).toEqual([]);
+
+    await user.type(line1, '7 Fiction Row');
+    await user.type(town, 'Nottingham');
+    await user.click(within(reviewSheet()).getByRole('button', { name: 'Save address' }));
+    await waitFor(() => expect(within(reviewSheet()).queryByRole('form')).toBeNull());
+    expect(api.addresses).toEqual([{ line1: '7 Fiction Row', town: 'Nottingham', postcode: 'NG1 1AA' }]);
+    await user.click(within(reviewSheet()).getByRole('button', { name: 'Pay £54 by card' }));
+    await waitFor(() => expect(paid).toEqual([PAY_URL]));
+  });
+
+  it('says what is wrong with the postcode, here and when the quote was priced elsewhere', async () => {
+    const { user, api } = show(NEEDS_ADDRESS);
+    await ready();
+    await user.click(bookButton());
+    const form = addressForm();
+    await user.type(within(form).getByLabelText('Address line 1'), '7 Fiction Row');
+    await user.type(within(form).getByLabelText('Town or city'), 'Nottingham');
+    const postcode = within(form).getByLabelText('Postcode');
+    await user.clear(postcode);
+    await user.type(postcode, 'NG1');
+    await user.click(within(reviewSheet()).getByRole('button', { name: 'Save address' }));
+    expect(form).toHaveTextContent('Enter the full postcode, like NG1 1AA.');
+    expect(api.addresses).toEqual([]);
+
+    await user.clear(postcode);
+    await user.type(postcode, 'NG7 2RD');
+    api.refuseAddress = 'address_outside_quote';
+    await user.click(within(reviewSheet()).getByRole('button', { name: 'Save address' }));
+    expect(await within(form).findByText(/outside the area your quote was priced for/)).toHaveAttribute(
+      'id',
+      postcode.getAttribute('aria-describedby'),
+    );
+    expect(within(reviewSheet()).queryByRole('button', { name: /by card/ })).toBeNull();
+  });
+
+  it('shows the wallet on the sheet only once the address is on record, and never asks it for one', async () => {
+    const wallet = fakeWallet('apple');
+    const { user, api } = show(NEEDS_ADDRESS, { wallet });
+    await ready();
+    expect(wallet.starts).toEqual([]);
+    await user.click(bookButton());
+    const form = addressForm();
+    expect(wallet.starts).toEqual([]);
+    await user.type(within(form).getByLabelText('Address line 1'), '7 Fiction Row');
+    await user.type(within(form).getByLabelText('Town or city'), 'Nottingham');
+    await user.click(within(reviewSheet()).getByRole('button', { name: 'Save address' }));
+    await waitFor(() => expect(wallet.handlers).not.toBeNull());
+    // The wallet is offered for the sheet's own amount, with no visit days and so no address of its own.
+    expect(wallet.starts[0]).toMatchObject({ visitDays: false });
+    expect(api.interactions).toContainEqual(
+      expect.objectContaining({ name: 'wallet_shown', wallet: 'apple' }),
+    );
+    // The wallet's button first, then the card as the quieter way.
+    expect(within(reviewSheet()).getByRole('button', { name: 'Pay £54 by card' })).toHaveClass('ex-card-btn');
+  });
+
+  it('asks for the address on the sheet when the checkout says it is still needed', async () => {
+    const { user, api } = show(NO_GIFT);
+    await ready();
+    api.refuse = 'service_address_required';
+    await user.click(bookButton());
+    await user.click(screen.getByRole('button', { name: /by card/ }));
+    expect(await within(reviewSheet()).findByRole('form', { name: 'Where’s the job?' })).toBeInTheDocument();
+    expect(screen.queryByText(/message us with the full service address/i)).toBeNull();
   });
 });
 
@@ -1145,7 +1269,7 @@ describe('booked', () => {
         const wallet = fakeWallet('apple');
         const { api } = show(NO_GIFT, { wallet });
         await ready('£54');
-        await waitFor(() => expect(wallet.handlers).not.toBeNull());
+        await onSheet(wallet);
         act(() => void wallet.handlers!.onClick('apple'));
         await act(async () => {
           await wallet.handlers!.onApprove(undefined);
@@ -1174,7 +1298,7 @@ describe('booked', () => {
       const wallet = fakeWallet('apple');
       const { api } = show(NO_GIFT, { wallet });
       await ready('£54');
-      await waitFor(() => expect(wallet.handlers).not.toBeNull());
+      await onSheet(wallet);
       act(() => {
         wallet.handlers!.onClick('apple');
       });
@@ -1221,7 +1345,7 @@ describe('booked', () => {
     const wallet = fakeWallet('apple');
     const { api } = show(NO_GIFT, { wallet });
     await ready('£54');
-    await waitFor(() => expect(wallet.handlers).not.toBeNull());
+    await onSheet(wallet);
     act(() => void wallet.handlers!.onClick('apple'));
     await act(async () => {
       await wallet.handlers!.onApprove(undefined);
@@ -1293,7 +1417,7 @@ describe('booked', () => {
       const wallet = fakeWallet('apple');
       show(NO_GIFT, { wallet });
       await ready();
-      await waitFor(() => expect(wallet.handlers).not.toBeNull());
+      await onSheet(wallet);
       act(() => wallet.handlers!.onPaid());
       await screen.findByRole('dialog', { name: 'Confirming your payment' });
       await act(async () => {
@@ -1492,7 +1616,6 @@ describe('pricing is identical across every presentation variation (section 4)',
     const wallet = fakeWallet('apple');
     const { user } = show(page, { api, wallet });
     await ready();
-    await waitFor(() => expect(wallet.handlers).not.toBeNull());
     expect(screen.getByText('Days Alex is nearby: from £180')).toBeInTheDocument();
     await user.click(within(bar()).getByRole('button', { name: 'Change' }));
     await user.click(screen.getByRole('button', { name: 'Add Photo report' }));
@@ -1501,11 +1624,8 @@ describe('pricing is identical across every presentation variation (section 4)',
     expect(screen.queryByText('Need it sooner? Priority, £237')).toBeNull();
     expect(calDay(/Wed 14 Oct, Alex is nearby/)).not.toHaveAccessibleName(/£/);
     expect(screen.queryByRole('radio', { name: /£/ })).toBeNull();
-    let blocked: unknown;
-    act(() => {
-      blocked = wallet.handlers!.onClick('apple');
-    });
-    expect(blocked).toBeNull();
+    // While it is repriced, Book cannot open Review and pay, where the wallet is.
+    expect(screen.queryByRole('dialog', { name: 'Review and pay' })).toBeNull();
     await act(async () => {
       release();
       await pending;
@@ -1522,6 +1642,7 @@ describe('pricing is identical across every presentation variation (section 4)',
     expect(calDay(/Wed 14 Oct, Alex is nearby/)).toHaveAccessibleName(new RegExp(pounds(flex.totalPence)));
     expect(today()).toBe(pounds(answer.deposit.duePence));
     await user.click(screen.getByRole('button', { name: 'Done' }));
+    await onSheet(wallet);
     let sheet: ReturnType<NonNullable<typeof wallet.handlers>['onClick']> = null;
     act(() => {
       sheet = wallet.handlers!.onClick('apple');
@@ -1534,7 +1655,7 @@ describe('pricing is identical across every presentation variation (section 4)',
       { name: 'Due after the job', amount: -answer.deposit.balancePence },
     ]);
     act(() => wallet.handlers!.onCancel());
-    await user.click(within(bar()).getByRole('button', { name: /Card and more options/ }));
+    // The sheet the wallet was opened from reads the same price back.
     const receipt = within(screen.getByRole('dialog', { name: 'Review and pay' })).getByRole('region', {
       name: 'Your price',
     });

@@ -233,6 +233,7 @@ export function bridgeUrls(baseUrl: string, businessId: string, bridgeId: string
     inboundResult: `${root}/inbound-result`,
     notice: `${root}/notice`,
     whisper: `${root}/whisper`,
+    direct: `${root}/direct`,
     voicemail: `${root}/voicemail`,
     recordingStatus: `${base}/webhooks/twilio/${businessId}/recording-status`,
   };
@@ -2034,6 +2035,28 @@ function missedWords(settings: CallSettings, sent: boolean, startedAt: Date | nu
   return sent ? MISSED_AND_TEXTED_LINE : MISSED_LINE;
 }
 
+/**
+ * Whether the office leg of this inbound call is joined as soon as it answers, with no whisper and
+ * no press of 1 (`call.new_caller_screen` at `direct`): only for a caller with no job on record, for
+ * whom the whisper would name no job. A departure from PRD requirement 6, off until the setting says
+ * otherwise. With no key press an answering voicemail would be joined too, so the setting is for an
+ * office softphone that has none.
+ */
+async function officeTakesDirect(
+  scope: BusinessScope,
+  row: Bridge,
+  settings: CallSettings,
+): Promise<boolean> {
+  if (settings.newCallerScreen !== 'direct' || row.direction !== 'inbound' || row.jobId) return false;
+  if (!row.customerPartyId) return true;
+  const [job] = await scope.tx
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.customerPartyId, row.customerPartyId)))
+    .limit(1);
+  return !job;
+}
+
 async function inboundDial(
   scope: BusinessScope,
   row: Bridge,
@@ -2046,6 +2069,7 @@ async function inboundDial(
   if (!line || to === line.number || !dialAllowed(deps, to)) return null;
   const urls = bridgeUrls(deps.publicBaseUrl, scope.businessId, row.id);
   const recorded = recordingOn(row);
+  const direct = leg === 'business' && (await officeTakesDirect(scope, row, settings));
   return dialTwiml({
     voice: settings.voice,
     before: recorded ? [settings.recordingNotice] : [],
@@ -2055,7 +2079,9 @@ async function inboundDial(
     recordingStatusUrl: recorded ? urls.recordingStatus : null,
     to,
     // Both legs are screened: the assignee hears where the job is, Ben who is calling (benInboundLine).
-    numberUrl: urls.whisper,
+    // The one exception is the office taking a new caller with `call.new_caller_screen` at `direct`:
+    // its leg is joined on answer (`onOfficeAnswered`), with no whisper and no key.
+    numberUrl: direct ? urls.direct : urls.whisper,
     statusCallbackUrl: null,
   });
 }
@@ -2547,7 +2573,8 @@ function inboundLeg(row: Bridge): 'assignee' | 'business' | null {
 }
 
 /**
- * One inbound leg ended. Either leg connected only if its person pressed 1. When the caller has already hung up, no further leg is dialled: the call is a miss
+ * One inbound leg ended. Either leg connected only if its person pressed 1, or the office answered a
+ * new caller it takes directly. When the caller has already hung up, no further leg is dialled: the call is a miss
  * and the one text is sent. A result for a leg we have already left returns the current
  * instruction, so a retried callback cannot skip a leg or send the text twice.
  */
@@ -2571,8 +2598,9 @@ export async function onInboundDialEnded(
         ? { kind: 'miss' as const, bridgeId: row.id, voice: settings.voice }
         : { kind: 'twiml' as const, twiml: instruction, voice: settings.voice };
     }
-    // Only a press of 1 connects a leg (`onBridgeAccepted`): a dial that was answered without one
-    // was a voicemail or a screen let lapse, and is a miss.
+    // Only a press of 1 connects a leg (`onBridgeAccepted`), or the office answering a new caller it
+    // takes directly (`onOfficeAnswered`): a dial that was answered without either was a voicemail or
+    // a screen let lapse, and is a miss.
     if (row.status === 'connected') return { kind: 'finish' as const, voice: settings.voice };
     const tried = {
       assignee: row.assigneeTried || leg === 'assignee',
@@ -2705,14 +2733,74 @@ export async function onBridgeWhisper(
     if (!(await bridgeContactAllowed(scope, row))) return HANGUP_TWIML;
     const settings = await loadCallSettings(scope);
     const urls = bridgeUrls(deps.publicBaseUrl, scope.businessId, row.id);
-    if (row.status === 'ringing_business')
-      return benScreenTwiml(
-        settings.voice,
-        await benInboundLine(scope, row),
-        recordingOn(row) ? settings.recordingNotice : null,
-        urls.accept,
-      );
+    if (row.status === 'ringing_business') return officeScreen(scope, row, settings, urls.accept);
     return screenTwiml(settings.voice, row.whisper, urls.accept);
+  });
+}
+
+/** Ben's screen on an inbound call: who is calling and about what, the notice, then one key. */
+async function officeScreen(
+  scope: BusinessScope,
+  row: Bridge,
+  settings: CallSettings,
+  acceptUrl: string,
+): Promise<string> {
+  return benScreenTwiml(
+    settings.voice,
+    await benInboundLine(scope, row),
+    recordingOn(row) ? settings.recordingNotice : null,
+    acceptUrl,
+  );
+}
+
+/**
+ * The office has the caller: the bridge is connected and a new lead's call task is done (PRD
+ * requirement 5). The one place an inbound office leg becomes connected, whether by a press of 1
+ * (`onBridgeAccepted`) or by answering a new caller it takes directly (`onOfficeAnswered`).
+ */
+async function officeAccepted(scope: BusinessScope, row: Bridge, now: Date): Promise<void> {
+  const moved = await advance(scope, row, ['ringing_business'], 'connected', {}, now);
+  if (moved.conversationId)
+    await resolveException(scope, {
+      key: exceptionKey.callTask(moved.conversationId),
+      resolution: 'cleared',
+      by: BRIDGE,
+      at: now,
+    });
+}
+
+/**
+ * The office leg answered an inbound call it was dialled to take directly (`call.new_caller_screen`
+ * at `direct`, a caller with no job on record). Twilio fetches this on the office leg before the two
+ * are joined, so the answer itself is the acceptance: the bridge is connected by the same path a
+ * press of 1 takes, and the office hears only the recording notice, as an accepting assignee does.
+ * Should the setting have gone back to `screen` while the leg rang, the office is screened after all.
+ * A leg the call has already left is hung up.
+ */
+export async function onOfficeAnswered(
+  db: Database,
+  context: BusinessContext,
+  bridgeId: string,
+  deps: Pick<BridgeDeps, 'publicBaseUrl' | 'now'>,
+): Promise<string> {
+  const now = clock(deps);
+  return withBusiness(db, context, async (scope) => {
+    const row = await lockBridge(scope, bridgeId);
+    if (!row || row.direction !== 'inbound' || row.contractorPartyId) return HANGUP_TWIML;
+    if (row.status !== 'ringing_business' && row.status !== 'connected') return HANGUP_TWIML;
+    if (!(await bridgeContactAllowed(scope, row))) return HANGUP_TWIML;
+    const settings = await loadCallSettings(scope);
+    if (row.status === 'ringing_business') {
+      if (settings.newCallerScreen !== 'direct')
+        return officeScreen(
+          scope,
+          row,
+          settings,
+          bridgeUrls(deps.publicBaseUrl, scope.businessId, row.id).accept,
+        );
+      await officeAccepted(scope, row, now);
+    }
+    return recordingOn(row) ? sayTwiml(settings.voice, settings.recordingNotice) : emptyTwiml();
   });
 }
 
@@ -2747,14 +2835,7 @@ export async function onBridgeAccepted(
     // (PRD requirement 5). He heard the notice on his screen.
     if (row.status === 'ringing_business' || (row.status === 'connected' && !row.contractorPartyId)) {
       if (row.status === 'connected') return emptyTwiml();
-      const moved = await advance(scope, row, ['ringing_business'], 'connected', {}, now);
-      if (moved.conversationId)
-        await resolveException(scope, {
-          key: exceptionKey.callTask(moved.conversationId),
-          resolution: 'cleared',
-          by: BRIDGE,
-          at: now,
-        });
+      await officeAccepted(scope, row, now);
       return emptyTwiml();
     }
     if (row.status !== 'ringing_assignee' && !(row.status === 'connected' && row.contractorPartyId))

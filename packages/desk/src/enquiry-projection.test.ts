@@ -10,7 +10,12 @@ import {
 } from '@handy-os/db/testing';
 import { recordFact } from './case-file';
 import { openEnquiryJob } from './database-store';
-import { projectEnquiry, serviceAddressOf } from './enquiry-projection';
+import {
+  projectEnquiry,
+  recordServiceAddress,
+  serviceAddressNeed,
+  serviceAddressOf,
+} from './enquiry-projection';
 import { openConversation } from './testing';
 
 const BY = systemActor('test');
@@ -184,4 +189,53 @@ it('reuses the confirmed property across two fresh enquiries at the same full ad
   );
   expect(rows).toHaveLength(2);
   expect(rows[0]!.property_id).toBe(rows[1]!.property_id);
+});
+
+it('records the address the customer gives on the quote page once, through the same property path', async () => {
+  const { jobId, project } = await enquiry();
+  await project();
+  const inFirst = <T>(work: Parameters<typeof withBusiness<T>>[2]) =>
+    withBusiness(t.db, businesses.first, work);
+  expect(await inFirst((scope) => serviceAddressNeed(scope, jobId))).toEqual({
+    needed: true,
+    postcode: 'NG1 1AA',
+  });
+  const give = (postcode: string, line1 = '31 Fiction Lane') =>
+    inFirst((scope) =>
+      recordServiceAddress(scope, { jobId, address: { line1, town: ' Nottingham ', postcode }, by: BY }),
+    );
+  expect(await give('NG2 2AA')).toEqual({ refused: 'address_outside_quote' });
+  expect(await give('NG1 1A')).toEqual({ refused: 'postcode_invalid' });
+  expect(await give('NG1 1AAX')).toEqual({ refused: 'postcode_invalid' });
+  const recorded = () =>
+    t.admin<{ type: string; payload: unknown }>(
+      `select type, payload from events where business_id=$1 and job_id=$2 and actor=$3 order by seq`,
+      [businesses.first.businessId, jobId, BY],
+    );
+  const before = (await recorded()).length;
+  expect(await give('ng11aa')).toEqual({ recorded: true });
+  expect(await give('NG1 1AA')).toEqual({ recorded: true });
+  const after = await recorded();
+  expect(after.slice(before)).toEqual([{ type: 'property.address_recorded', payload: {} }]);
+  expect(JSON.stringify(after)).not.toContain('Fiction');
+  expect(await inFirst((scope) => serviceAddressOf(scope, jobId))).toEqual({
+    line1: '31 Fiction Lane',
+    town: 'Nottingham',
+    postcode: 'NG1 1AA',
+  });
+  expect(await inFirst((scope) => serviceAddressNeed(scope, jobId))).toEqual({
+    needed: false,
+    postcode: 'NG1 1AA',
+  });
+  expect(await give('NG1 1AA', '33 Fiction Lane')).toEqual({ refused: 'address_on_record' });
+  // Another business cannot reach the job at all.
+  expect(
+    await withBusiness(t.db, businesses.second, (scope) =>
+      recordServiceAddress(scope, {
+        jobId,
+        address: { line1: '1 Elsewhere', town: 'Leeds', postcode: 'NG1 1AA' },
+        by: BY,
+      }),
+    ),
+  ).toEqual({ refused: 'not_open' });
 });

@@ -28,15 +28,15 @@ The numbers follow the handover's own screens; 08 to 10 and 12 there are the wal
 
 ## The acceptance checks (handover section 9)
 
-| Check                                                                                                | Held by                                                                                                                                                                                                                    |
-| ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| From the link to the wallet sheet in one tap with defaults; three taps or fewer with a different day | `ExpressPage.test.tsx`, "one tap to pay": the wallet's button opens the sheet on arrival with nothing tapped, and after Change and a day. The same count on the card path in the iPhone lane's first-time customer journey |
-| Only one yellow button visible at any scroll position                                                | `ExpressPage.test.tsx`, "only one yellow button": one on the quote, in the grown bar and on the review sheet, none beside a wallet button. The iPhone lane checks its colour                                               |
-| The grown bar scrolls to "How would you like to pay?" at 390×844                                     | `tools/e2e/iphone.spec.ts`, "customer approves two of three lines…": at exactly 390×844 the whole section sits between the top of the bar and the Book button                                                              |
-| A wallet sheet day change updates the total, pay today and "due after the job"                       | `walletSheet.test.ts` and `ExpressPage.test.tsx`, "the visit day in the wallet sheet"; `stripeWallet.test.ts` holds that Stripe's element is given the new amount and rows                                                 |
-| No paid item is ever pre-selected                                                                    | `choice.test.ts`, "the visit chosen on arrival" (never Priority, even when marked popular; never a route-banded day) and `ExpressPage.test.tsx`, "pre-selects no paid item"                                                |
-| `prefers-reduced-motion` disables the shimmer, sweep and toast animations                            | `ExpressPage.test.tsx`, "reduced motion": every animation and transition `express.css` declares is switched off in its reduced-motion block                                                                                |
-| Every variation preset completes loading → Book → paid with no errors                                | `ExpressPage.test.tsx`, "every variation completes": each preset, and each with every page variation in the parity test                                                                                                    |
+| Check                                                                                                                                                                                                                                           | Held by                                                                                                                                                                                                                       |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| From the link to the wallet sheet in one tap with defaults; three taps or fewer with a different day. **Changed by the founder:** Book, then the wallet on Review and pay (two taps); with a different day, the strip, Book, the wallet (three) | `ExpressPage.test.tsx`, "two taps to pay" and "reaches the wallet sheet in three taps with a different day: strip, Book, wallet". The card path in the iPhone lane's first-time customer journey                              |
+| Only one yellow button visible at any scroll position                                                                                                                                                                                           | `ExpressPage.test.tsx`, "only one yellow button": one on the quote, in the grown bar and on the review sheet; on the sheet with a wallet the card is the quieter outline button beneath it. The iPhone lane checks its colour |
+| The grown bar scrolls to "How would you like to pay?" at 390×844                                                                                                                                                                                | `tools/e2e/iphone.spec.ts`, "customer approves two of three lines…": at exactly 390×844 the whole section sits between the top of the bar and the Book button                                                                 |
+| A wallet sheet day change updates the total, pay today and "due after the job". **Withdrawn by the founder:** the wallet charges exactly what Review and pay shows and asks for no address, so no visit day is offered in it                    | `ExpressPage.test.tsx`, "the visit day in the wallet sheet": never offered, even with `walletVisitDays` on. `walletSheet.test.ts` and `stripeWallet.test.ts` still hold the dormant mechanism                                 |
+| No paid item is ever pre-selected                                                                                                                                                                                                               | `choice.test.ts`, "the visit chosen on arrival" (never Priority, even when marked popular; never a route-banded day) and `ExpressPage.test.tsx`, "pre-selects no paid item"                                                   |
+| `prefers-reduced-motion` disables the shimmer, sweep and toast animations                                                                                                                                                                       | `ExpressPage.test.tsx`, "reduced motion": every animation and transition `express.css` declares is switched off in its reduced-motion block                                                                                   |
+| Every variation preset completes loading → Book → paid with no errors                                                                                                                                                                           | `ExpressPage.test.tsx`, "every variation completes": each preset, and each with every page variation in the parity test                                                                                                       |
 
 The handover's section 4 rule, that presentation never changes a price, is the parity test in
 `ExpressPage.test.tsx` (the total, the deposit, the balance, the receipt and the checkout request
@@ -48,22 +48,22 @@ price" in `apps/api/src/quote-express.test.ts`.
 The [API guide](../../apps/api/README.md#the-express-pages-server-side) owns interaction storage,
 version attribution and deduplication. The event meanings from section 6 are:
 
-| Event                | When                                                                          | Detail                                            |
-| -------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------- |
-| `quote_opened`       | The quote is on screen, in either arm of the page test                        |                                                   |
-| `skeleton_ms`        | With it                                                                       | How long the skeleton showed                      |
-| `gift_shown`         | The gift card is on the page                                                  |                                                   |
-| `gift_changed`       | A gift tile is tapped                                                         | `id`, checked against the gifts on offer          |
-| `gift_removed`       | "No thanks"                                                                   |                                                   |
-| `day_changed`        | A day or visit is chosen                                                      | `source`: `strip`, `panel` or `wallet`            |
-| `panel_opened`       | Change                                                                        |                                                   |
-| `addon_toggled`      | An add-on is added or removed                                                 | `id`                                              |
-| `pay_option`         | Deposit or in full is chosen                                                  | `deposit` or `full`                               |
-| `nudge_shown`        | The hesitation nudge appears                                                  |                                                   |
-| `book_tapped`        | Book, or the wallet's button                                                  |                                                   |
-| `wallet_shown`       | A payment sheet opens                                                         | `apple`, `google`, or `card` for the review sheet |
-| `wallet_day_changed` | The visit is changed inside the wallet sheet                                  |                                                   |
-| `paid`               | The payment lands. Written by the API's webhook, never accepted from the page | `amount`, and `deposit` or `full`                 |
+| Event                | When                                                                          | Detail                                        |
+| -------------------- | ----------------------------------------------------------------------------- | --------------------------------------------- |
+| `quote_opened`       | The quote is on screen, in either arm of the page test                        |                                               |
+| `skeleton_ms`        | With it                                                                       | How long the skeleton showed                  |
+| `gift_shown`         | The gift card is on the page                                                  |                                               |
+| `gift_changed`       | A gift tile is tapped                                                         | `id`, checked against the gifts on offer      |
+| `gift_removed`       | "No thanks"                                                                   |                                               |
+| `day_changed`        | A day or visit is chosen                                                      | `source`: `strip`, `panel` or `wallet`        |
+| `panel_opened`       | Change                                                                        |                                               |
+| `addon_toggled`      | An add-on is added or removed                                                 | `id`                                          |
+| `pay_option`         | Deposit or in full is chosen                                                  | `deposit` or `full`                           |
+| `nudge_shown`        | The hesitation nudge appears                                                  |                                               |
+| `book_tapped`        | Book on the sticky bar                                                        |                                               |
+| `wallet_shown`       | The wallet's button is shown, ready, on Review and pay                        | `apple` or `google`. `card` is no longer sent |
+| `wallet_day_changed` | Not sent while the wallet offers no visit day                                 |                                               |
+| `paid`               | The payment lands. Written by the API's webhook, never accepted from the page | `amount`, and `deposit` or `full`             |
 
 `booking_rescheduled` is not recorded here: the handover reads it later from the booking's own
 events, joined by booking id.
@@ -86,7 +86,7 @@ it yet.
 | Placeholder                         | Where it comes from                                                                                   |
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | `[PRICE]`, the gift's "worth up to" | The dearest of the gifts on offer, from the API (`welcomeGift`), set by the business's own price list |
-| `[RATING]`                          | The `invoice.review_summary` setting, as `trust.rating`. Shown only when set                          |
+| `[RATING]`                          | The `quoting.reviews` setting (the business's Google rating and reviews). Shown only when set         |
 | `£[X]` and `+[PRICE]` add-on prices | The four add-ons the server prices, from `quoting.service_options`. The others are not built          |
 | Hold deadline                       | The quote's own price lock, `priceLockedUntil`                                                        |
 | `[FEE]`, per-segment catalogues     | Not built                                                                                             |
@@ -95,26 +95,24 @@ it yet.
 
 Beyond the decisions listed in [the handover's README](../handover/quote-express/README.md):
 
-- **The Book button.** Where the phone has a wallet, the button in the bar is the wallet's own
-  ("Book with Apple Pay"), because only the provider's button may open the wallet sheet. The yellow
-  Book button is the card path's. "Card and more options" sits beside the wallet's.
-- **The skeleton's greeting.** The handover shows the customer's name and request on the skeleton.
-  Both are part of the answer the skeleton waits for and nothing of them is kept in the browser, so
-  it greets plainly ("Hello,") until the quote arrives.
-- **Priority.** It is booked on a day, with the customer's ticked request to start inside the
-  cancellation period. It is never an option inside the wallet sheet, where that tick cannot be
-  shown.
-- **The gift's deadline.** The card says the price is held until the lock ends. It does not say
-  "book by … to keep it": the gift does not lapse with the price.
-- **The booked screen.** Booking and payment recovery states follow
-  [the web guide](../../apps/web/README.md#the-customers-quote-page). Confirmation names no receipt
-  channel: a customer may have come by email.
-- **Job steps and "from your photo".** A quote line carries no step list and no source, so the page
-  shows what it has: the line, its materials, what it assumes and what it leaves out.
-- **Desktop.** The price card and the bar keep to a phone-width column on a wide screen.
-- **Wallet rows.** The sheet's rows add up to what is taken today, with "Due after the job" as the
-  last row for a deposit. Stripe's element has no separate "pending" row. To be read on a phone
-  before wallets are switched on.
+- **Review and pay for everyone (founder, 16 Nov 2026).** A repair is not an impulse buy, so
+  sections 3.3 to 3.6 change: the sticky bar always shows the yellow Book button, wallet or not; the
+  wallet's own button no longer replaces it, and "Card and more options" is gone. Book opens Review
+  and pay (section 3.6) for every customer. At its foot the wallet's button comes first where the
+  phone has one, the card beneath it as an outline button; with no wallet, the card is the yellow
+  button. The one-tap wallet sheet from the bar (section 9's first check) becomes two taps.
+- **The service address on Review and pay.** When the API says the job has no full service
+  address (`serviceAddress.needed`), the sheet asks for it (line 1, optional line 2, town, full
+  postcode, the postcode filled in from what is held) and the foot's one button saves it before any
+  way to pay is offered, so the wallet never opens without it.
+- **No visit day in the wallet sheet.** The wallet charges exactly what the sheet shows and asks for
+  no address: its visit-day options need its shipping address, so they are off whatever
+  `walletVisitDays` says, and `wallet_day_changed` is not sent.
+- **Accepted-payment marks.** Under the price, the cards taken are shown as marks, flat and
+  untappable, from `CardBrands.tsx` (Visa, Mastercard, American Express and Apple Pay, the drawings
+  the old page used). Not yet to each brand's rules: the Apple Pay and card drawings are Simple
+  Icons paths, not the brands' official artwork, and there is no Google Pay mark. Both need the
+  official artwork from Apple's and Google's brand pages before wallets are switched on.
 
 ## Before wallets are switched on
 

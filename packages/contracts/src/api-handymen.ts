@@ -61,6 +61,11 @@ export const HandymanDetails = z.object({
    * not removed: null keeps them.
    */
   rates: HandymanRates.nullable(),
+  /**
+   * The short introduction the customer's quote page shows for him. Absent keeps what is held; null
+   * or empty clears it.
+   */
+  intro: z.string().trim().max(400).nullable().optional(),
 });
 export type HandymanDetails = z.infer<typeof HandymanDetails>;
 
@@ -143,3 +148,55 @@ export type InvitationClaimRequest = z.infer<typeof InvitationClaimRequest>;
 /** The business the login now belongs to, for the app to act in from now on. */
 export const InvitationClaimView = z.object({ businessId: id });
 export type InvitationClaimView = z.infer<typeof InvitationClaimView>;
+
+/**
+ * What a handyman's profile is still missing before it is complete, in the order Ben fixes them:
+ *
+ *   photo              no photo for the customer's quote page
+ *   intro              no introduction for the customer's quote page
+ *   working_week       no confirmed working week, so no day of his is offered to customers
+ *   sign_in            he has not accepted an invitation to sign in
+ *   masked_number      no business number for his customers to reach him on
+ *   tax_profile        no name and address on record for his paperwork
+ *   cis                HMRC has never verified him, so he cannot be paid
+ *   payout_recipient   no bank knows him as a payee
+ *
+ * His own rates are not a gap: without them his quotes are priced at the business's. Identity and
+ * insurance documents are not on this record, so they are not checked here.
+ */
+export const HANDYMAN_PROFILE_GAPS = [
+  'photo',
+  'intro',
+  'working_week',
+  'sign_in',
+  'masked_number',
+  'tax_profile',
+  'cis',
+  'payout_recipient',
+] as const;
+export type HandymanProfileGap = (typeof HANDYMAN_PROFILE_GAPS)[number];
+
+/** The photo Ben will PUT to a signed URL: an image of at most 8 MB, named by its sha256. */
+export const HandymanPhotoUploadRequest = z.strictObject({
+  contentType: z.string().regex(/^image\/(jpeg|png|webp)$/),
+  byteLength: z
+    .number()
+    .int()
+    .positive()
+    .max(8 * 1024 * 1024),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+});
+export type HandymanPhotoUploadRequest = z.infer<typeof HandymanPhotoUploadRequest>;
+
+/** Where to PUT the photo's bytes, and the document to confirm once they are in. */
+export const HandymanPhotoUploadView = z.object({
+  documentId: id,
+  /** Absolute. The URL is the credential. */
+  uploadUrl: z.string().min(1),
+  headers: z.record(z.string(), z.string()),
+});
+export type HandymanPhotoUploadView = z.infer<typeof HandymanPhotoUploadView>;
+
+/** The photo is in the store and is now his: a signed read URL to show it, null when unreadable. */
+export const HandymanPhotoView = z.object({ partyId: id, photoUrl: z.string().nullable() });
+export type HandymanPhotoView = z.infer<typeof HandymanPhotoView>;

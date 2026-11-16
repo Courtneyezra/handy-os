@@ -649,8 +649,22 @@
     {
       "idx": 92,
       "version": "7",
-      "when": 1794834045679,
-      "tag": "0092_offers_awaiting_days",
+      "when": 1794829916199,
+      "tag": "0092_new_hobgoblin",
+      "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1794829917500,
+      "tag": "0093_sloppy_the_twelve",
+      "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1794837975274,
+      "tag": "0094_offers_awaiting_days",
       "breakpoints": true
     }
   ]

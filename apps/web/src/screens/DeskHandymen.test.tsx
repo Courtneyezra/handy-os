@@ -305,3 +305,34 @@ describe('the handymen', () => {
     ]);
   });
 });
+
+describe('profile gaps', () => {
+  it('says in words what each handyman still lacks and counts the complete ones', async () => {
+    const list: DeskHandyman[] = [
+      deskHandyman({ partyId: VERIFIED, name: 'Test Handyman', profileGaps: [] }),
+      deskHandyman({
+        partyId: UNVERIFIED,
+        name: 'Test Handyman Two',
+        profileGaps: ['photo', 'intro', 'working_week'],
+      }),
+      deskHandyman({
+        partyId: NO_PAPERWORK,
+        name: 'Test Handyman Three',
+        active: false,
+        profileGaps: ['photo'],
+      }),
+    ];
+    renderApp({
+      answers: {
+        ...answer('me', meAs('operator')),
+        ...answer('deskHandymen', { people: list, spareMaskedNumbers: [] }),
+      },
+      at: '/desk/handymen',
+    });
+    expect(await screen.findByText('1 of 2 profiles complete')).toBeInTheDocument();
+    const rows = within(screen.getByRole('list', { name: 'Handymen' })).getAllByRole('listitem');
+    expect(rows[0]).toHaveTextContent('Profile complete');
+    expect(rows[1]).toHaveTextContent('Missing: photo, intro, working week');
+    expect(within(rows[1]!).getByText(/^Missing:/).parentElement).toHaveStyle({ color: 'var(--bad)' });
+  });
+});

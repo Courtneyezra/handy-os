@@ -738,6 +738,10 @@ describe('the handyman approves or edits', () => {
         /the wording is the quote’s/,
       ],
       [{ lines: [{ lineKey: 'line_1', notIncluded: ['Anything else'] }] }, /the wording is the quote’s/],
+      [
+        { lines: [{ lineKey: 'line_1', steps: ['Fit valve: add an isolation valve first'] }] },
+        /the wording is the quote’s/,
+      ],
     ] as const) {
       const refused = attempt(edit);
       await expect(refused).rejects.toBeInstanceOf(QuoteEditRejectedError);
@@ -764,6 +768,31 @@ describe('the handyman approves or edits', () => {
     });
     expect(decision).toMatchObject({ status: 'approved' });
     expect((await version(seeded.first, decision.versionId)).approvedBy).toBe(`party:${handyman()}`);
+  });
+
+  it('the operator rewords a line’s steps and assumptions: the wording moves to the new version and no price moves', async () => {
+    const { versionId } = await draftedJob();
+    const before = await version(seeded.first, versionId);
+    const steps = [
+      'Isolate water: turn off the supply at the valve under the sink',
+      'Fit new tap: connect the mixer and its flexible hoses',
+      'Test and tidy: check for leaks and clear away the old tap',
+    ];
+    const decision = await approveOrEditQuote(t.db, seeded.first, {
+      versionId,
+      byPartyId: operator(),
+      edit: { lines: [{ lineKey: 'line_1', steps, assumptions: ['The isolation valve turns freely'] }] },
+    });
+    const after = await version(seeded.first, decision.versionId);
+    expect(after.id).not.toBe(versionId);
+    expect(after.lines[0]).toMatchObject({
+      scopeSteps: steps,
+      assumptions: ['The isolation valve turns freely'],
+    });
+    expect(after.lines.map((l) => [l.lineKey, l.linePence, l.labourPence, l.materialsPence])).toEqual(
+      before.lines.map((l) => [l.lineKey, l.linePence, l.labourPence, l.materialsPence]),
+    );
+    expect(decision.totalPence).toBe(before.totalPence);
   });
 
   it('the operator adds and removes lines: the engine prices an added line, of free text or from the catalogue', async () => {

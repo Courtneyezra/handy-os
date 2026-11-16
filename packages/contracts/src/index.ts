@@ -28,6 +28,7 @@ export * from './model-route';
 export * from './money';
 export * from './privacy';
 export * from './production-env';
+export * from './quote-showcase';
 export * from './public-error';
 export * from './queue';
 export * from './quote-express';

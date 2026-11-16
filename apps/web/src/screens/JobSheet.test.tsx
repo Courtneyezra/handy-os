@@ -356,7 +356,12 @@ describe('the job sheet', () => {
     await userEvent.click(finish);
     const completed = calls.find((call) => call.path.endsWith('/complete'));
     expect(completed?.body).toEqual({ nothingToReport: true });
-    expect(screen.getByRole('status')).toHaveTextContent('Test Handyman has finished the work.');
+    // The page keeps one live region mounted for announcements; the result is the status that speaks.
+    expect(
+      screen
+        .getAllByRole('status')
+        .some((status) => status.textContent?.includes('Test Handyman has finished the work.')),
+    ).toBe(true);
 
     await userEvent.click(screen.getByRole('button', { name: 'Running late' }));
     expect(

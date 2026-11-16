@@ -21,6 +21,7 @@ import { DeskException } from './screens/DeskException';
 import { DeskExceptions } from './screens/DeskExceptions';
 import { DeskAvailability, HandymanDays } from './screens/DeskAvailability';
 import { DeskHandymen } from './screens/DeskHandymen';
+import { DeskQuotePage } from './screens/DeskQuotePage';
 import { DeskHandymanNew, DeskHandymanPage } from './screens/DeskHandyman';
 import { DeskKnowledge } from './screens/DeskKnowledge';
 import { DeskQuality } from './screens/DeskQuality';
@@ -355,6 +356,11 @@ function ScreenRoutes({ me, home }: { me: MeView; home: ReturnType<typeof navFor
       <Route path="/desk/handymen">
         <Gate me={me} route="deskHandymen">
           <DeskHandymen />
+        </Gate>
+      </Route>
+      <Route path="/desk/quote-page">
+        <Gate me={me} route="deskQuoteShowcase">
+          <DeskQuotePage />
         </Gate>
       </Route>
       <Route path="/desk/knowledge">

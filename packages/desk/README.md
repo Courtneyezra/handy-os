@@ -333,6 +333,14 @@ settings writer. The lead agent reads them every turn, and the quote message rea
 threshold when it is sent. The founder changes them on the settings page, previewing the rule the
 desk is told before and after. Proved by `business-policy.test.ts`.
 
+Whose place the job is at (own home, let, managed, or business premises) is one rule, in
+`src/whose-place.ts`, read alike by the picture's property fact, the said context signals and the
+postcode ask's invitation (`whosePlaceSaid`). The extraction model reads what the customer meant, so
+"my bungalow", "at mine" and "I've moved into a new house" count without a phrase list; code checks
+only that the quote is the customer's own verbatim words in the message it cites, short, says
+nothing about the person, and that a bare "yes" agrees with what Ben had just put to them on a call.
+Proved by `whose-place.test.ts`.
+
 The case-specific customer picture extends `CaseFile.context` in `src/customer-picture.ts`.
 Independent dimensions keep explicit property, urgency, detail, price sensitivity, approval/payer,
 communication and concern evidence; unknown remains unknown. Commercial references require service

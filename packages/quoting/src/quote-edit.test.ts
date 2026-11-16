@@ -136,7 +136,12 @@ describe('validateQuoteEdit', () => {
 
 describe('handymanEditLimits (PRD requirement 17)', () => {
   const held = [
-    { lineKey: 'line_1', assumptions: ['Isolation valve works'], notIncluded: ['Tiling'] },
+    {
+      lineKey: 'line_1',
+      assumptions: ['Isolation valve works'],
+      notIncluded: ['Tiling'],
+      scopeSteps: ['Isolate water: turn off the supply under the sink'],
+    },
     { lineKey: 'line_2', assumptions: [], notIncluded: [] },
   ];
   it('lets him change a line’s time and its materials, and send the wording back unchanged', () => {
@@ -149,6 +154,7 @@ describe('handymanEditLimits (PRD requirement 17)', () => {
               minutes: 75,
               assumptions: ['Isolation valve works'],
               notIncluded: ['Tiling'],
+              steps: ['Isolate water: turn off the supply under the sink'],
             },
             { lineKey: 'line_2', materials: [{ skuCode: 'MAT-PTFE', quantity: 2 }] },
           ],
@@ -163,6 +169,7 @@ describe('handymanEditLimits (PRD requirement 17)', () => {
         {
           lines: [
             { lineKey: 'line_1', assumptions: ['No valve'] },
+            { lineKey: 'line_2', steps: ['Fit valve: add an isolation valve first'] },
             { lineKey: 'line_2', remove: true },
             { lineKey: 'new_1', add: { skuCode: 'SEAL-BATH-01' } },
           ],
@@ -171,6 +178,7 @@ describe('handymanEditLimits (PRD requirement 17)', () => {
       ),
     ).toEqual([
       'Line line_1: the wording is the quote’s; you change the time and the materials.',
+      'Line line_2: the wording is the quote’s; you change the time and the materials.',
       'Line line_2: you change the time and the materials; to take a line off, ask Ben.',
       'Line new_1: you change the time and the materials; to add work, ask Ben.',
     ]);

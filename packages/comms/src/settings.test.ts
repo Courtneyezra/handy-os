@@ -112,6 +112,19 @@ describe("comms's checked setters", () => {
     expect((await withBusiness(t.db, seeded.first, loadCallSettings)).inboundHours).toBe('office');
   });
 
+  it('keeps the new-caller screen to screen or direct, screen until set', async () => {
+    await withBusiness(t.db, seeded.second, async (scope) => {
+      expect((await loadCallSettings(scope)).newCallerScreen).toBe('screen');
+      for (const bad of ['off', 'Direct', '', null, false])
+        await expect(setCallSetting(scope, 'newCallerScreen', bad, BY), JSON.stringify(bad)).rejects.toThrow(
+          CallSettingError,
+        );
+      expect(await setCallSetting(scope, 'newCallerScreen', 'direct', BY)).toEqual({ changed: true });
+      expect((await loadCallSettings(scope)).newCallerScreen).toBe('direct');
+    });
+    expect((await withBusiness(t.db, seeded.first, loadCallSettings)).newCallerScreen).toBe('screen');
+  });
+
   it('refuses a call value its reader would ignore', async () => {
     await withBusiness(t.db, seeded.first, async (scope) => {
       await expect(setCallSetting(scope, 'benPhone', 'not a number', BY)).rejects.toThrow(CallSettingError);

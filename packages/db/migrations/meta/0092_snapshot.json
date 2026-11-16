@@ -1,5 +1,5 @@
 {
-  "id": "aa43199b-c7a1-41fe-a894-8fea824e1830",
+  "id": "2fce53fd-130b-4263-86c4-9b095a2fde15",
   "prevId": "d9421318-8c69-452c-9e03-a4655b9aeb25",
   "version": "7",
   "dialect": "postgresql",
@@ -2972,12 +2972,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "photo_url": {
-          "name": "photo_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "intro": {
           "name": "intro",
           "type": "text",
@@ -3083,10 +3077,6 @@
         "contractor_profiles_base_check": {
           "name": "contractor_profiles_base_check",
           "value": "(\"contractor_profiles\".\"base_latitude\" is null) = (\"contractor_profiles\".\"base_longitude\" is null)"
-        },
-        "contractor_profiles_photo_check": {
-          "name": "contractor_profiles_photo_check",
-          "value": "\"contractor_profiles\".\"photo_url\" is null or \"contractor_profiles\".\"photo_url\" ~ '^https?://'"
         },
         "contractor_profiles_intro_check": {
           "name": "contractor_profiles_intro_check",
@@ -3861,7 +3851,7 @@
       "checkConstraints": {
         "documents_kind_check": {
           "name": "documents_kind_check",
-          "value": "\"documents\".\"kind\" in ('customer_photo', 'customer_video', 'before', 'after', 'signature', 'invoice_pdf', 'certificate', 'quote_pdf', 'call_recording', 'voice_note_transcript', 'receipt', 'price_photo')"
+          "value": "\"documents\".\"kind\" in ('customer_photo', 'customer_video', 'before', 'after', 'signature', 'invoice_pdf', 'certificate', 'quote_pdf', 'call_recording', 'voice_note_transcript', 'receipt', 'price_photo', 'profile_photo', 'work_example')"
         },
         "documents_durability_check": {
           "name": "documents_durability_check",
@@ -7412,13 +7402,6 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
-        },
-        "awaiting_days": {
-          "name": "awaiting_days",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         }
       },
       "indexes": {
@@ -7529,7 +7512,7 @@
       "checkConstraints": {
         "offers_response_check": {
           "name": "offers_response_check",
-          "value": "\"offers\".\"response\" in ('accepted', 'declined', 'timed_out', 'lapsed')"
+          "value": "\"offers\".\"response\" in ('accepted', 'declined', 'timed_out')"
         },
         "offers_rank_check": {
           "name": "offers_rank_check",
@@ -7542,10 +7525,6 @@
         "offers_responded_check": {
           "name": "offers_responded_check",
           "value": "(\"offers\".\"response\" is null) = (\"offers\".\"responded_at\" is null)"
-        },
-        "offers_awaiting_days_check": {
-          "name": "offers_awaiting_days_check",
-          "value": "case when \"offers\".\"awaiting_days\" then (\"offers\".\"response\" is null or \"offers\".\"response\" = 'lapsed') else \"offers\".\"response\" is distinct from 'lapsed' end"
         }
       },
       "isRLSEnabled": false

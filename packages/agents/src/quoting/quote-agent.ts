@@ -185,9 +185,12 @@ export interface DraftLine {
   materials: Array<{ ref: string; quantity: number }>;
   confidence: number;
   assumptions: string[];
-  /** What the work is, in three to five short steps for the customer. */
+  /** What the work is, in three or four "Lead: clause" steps for the customer ("What we'll do"). */
   scopeSteps: string[];
 }
+
+/** The most steps a line's "What we'll do" carries. */
+const MAX_SCOPE_STEPS = 4;
 
 export interface DraftOpenQuestion {
   question: string;
@@ -271,7 +274,7 @@ export const QUOTE_AGENT_SYSTEM = [
   'open_questions: what the handyman must check before he can stand behind the quote and the brief does not say, each with its impact (high: it could change the lines or the time a lot; medium: a material or some time; low: wording) and the brief field it settles, or null. Ask about the hidden thing the work depends on: for plumbing, whether there is a working isolation valve; for repainting, which colour and finish the existing paint is (always ask this when a line repaints); for anything fixed to a wall, what the wall is made of when the brief does not say. Each question asks one thing in one short sentence, as a handyman would text it ("Is there an isolation valve under the sink?", "What colour and finish is the existing paint?"). Ask nothing the brief already answers, and at most three.',
   'When a prior attempt and the handyman’s clarification are given, redraft from them: keep a line’s line_key when it is the same piece of work, use null for new work, and drop a line the clarification rules out.',
   'explanation: two or three plain-English sentences for the customer saying what the work is and what is assumed. No prices, no dates, no promises.',
-  'scope_steps: for each line, three to five short steps the customer will see, in the order the work is done, each starting with a verb and at most ten words ("Turn off the water at the isolation valve", "Remove the old tap", "Fit the new mixer tap and connectors", "Test for leaks and clean up"). Only work the line covers: no extra work, no guarantees, no prices, no dates.',
+  'scope_steps: for each line, three or four steps the customer will read under "What we\'ll do", in the order the work is done. Each step is a lead of at most three words, a colon, then a short clause of at most fifteen words saying what is done ("Protect floors: dust sheets down before any work starts", "Isolate water: turn off the supply at the valve under the sink", "Fit new tap: connect the mixer and its flexible hoses", "Test and tidy: check for leaks and clear away the old tap"). Plain British English. Only work the line covers: no extra work, no guarantees, no prices, no times or dates, nothing about the customer or the home\'s occupants.',
   'headline: at most six words naming the outcome for this customer\'s job ("Kitchen tap swapped, no more drips"). job_top_line: the work of every line in one natural phrase of at most twelve words, without "and more" or "etc" ("Kitchen tap replaced and three shelves put up"). Neither has a price, a date, a discount or a claim about the business.',
   'Use what the photos and videos show to size the time and the materials and to word the assumptions, but a defect seen only in a photo is never a line of its own.',
   'Keep the line_key of the scoped intake line when refining that work, just as for prior attempts. Return its category and carry its supported assumptions and notIncluded into assumptions and not_included. New work has its own category.',
@@ -398,10 +401,9 @@ export function settleDraft(
           : 'other',
       assumptions: [...new Set([...(!revising ? (source?.assumptions ?? []) : []), ...line.assumptions])],
       notIncluded: [...new Set([...(!revising ? (source?.notIncluded ?? []) : []), ...line.not_included])],
-      scopeSteps: [...new Set((line.scope_steps ?? []).map((step) => clamp(step, 80)).filter(Boolean))].slice(
-        0,
-        5,
-      ),
+      scopeSteps: [
+        ...new Set((line.scope_steps ?? []).map((step) => clamp(step, 120)).filter(Boolean)),
+      ].slice(0, MAX_SCOPE_STEPS),
     };
   });
   for (const gap of output.no_catalogue_match) {

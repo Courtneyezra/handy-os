@@ -293,20 +293,6 @@
 .hs-handyman-progress .now {
   background: var(--amber-400);
 }
-.hs-offer {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.hs-offer-hero {
-  margin: 0 -14px;
-}
-.hs-offer-price {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
 .hs-handyman .hs-pay {
   margin: 0;
 }
@@ -325,24 +311,6 @@
   margin: 2px 0 0;
   font-size: 24px;
   font-weight: 800;
-}
-.hs-offer-summary {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 12px 14px;
-  border-radius: var(--radius-inset);
-  background: var(--slate-800);
-}
-.hs-offer-summary h2 {
-  font-size: 17px;
-  font-weight: 800;
-  line-height: 1.25;
-  margin: 0;
-}
-.hs-offer-summary .hs-points {
-  font-size: 14px;
-  color: var(--slate-200);
 }
 .hs-clock-compact {
   flex-direction: column;
@@ -732,9 +700,6 @@
 .hs.hs-handyman .hs-body .hs-ey {
   color: var(--slate-400);
 }
-.hs-handyman .hs-offer-summary .hs-ey {
-  color: var(--amber-400);
-}
 .hs-quote-time {
   margin-top: auto;
 }
@@ -969,10 +934,19 @@
   padding: 0;
   gap: 0;
 }
+/* The offer is one fixed screen of five zones: media, pay, three tiles, job lines, actions. The page never scrolls; only the job lines give way on a short phone. */
 .hs-offer {
   position: relative;
-  min-height: 100dvh;
-  gap: 0;
+  display: grid;
+  grid-template-rows: 37dvh auto auto minmax(0, 1fr) auto;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--slate-900);
+}
+@media (max-height: 700px) {
+  .hs-offer {
+    grid-template-rows: 32dvh auto auto minmax(0, 1fr) auto;
+  }
 }
 .hs-offer-back {
   position: absolute;
@@ -990,74 +964,195 @@
   font-size: 32px;
   text-decoration: none;
 }
-.hs-offer-hero {
-  position: relative;
-  margin: 0;
-}
-.hs-offer-paused {
+.hs-offer-timer {
   position: absolute;
-  top: 12px;
-  left: 64px;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  border-radius: 999px;
+  background: var(--slate-900);
 }
-.hs-offer-content {
+.hs-offer-timer .hs-clock {
+  padding: 4px;
+}
+.hs-offer-media {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--slate-800);
+}
+.hs-offer-media .hs-offer-hero,
+.hs-offer-media .hs-media-hero {
+  height: 100%;
+}
+.hs-offer .hs-media.hs-media-swipe {
+  height: 100%;
+}
+.hs-offer .hs-media-count {
+  top: auto;
+  right: auto;
+  bottom: 12px;
+  left: 12px;
+}
+.hs-offer-nomedia {
+  height: 100%;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 66px 18px 0;
-}
-.hs-offer:has(.hs-offer-hero) .hs-offer-content {
-  padding-top: 18px;
-}
-.hs-offer-price > div:first-child {
-  min-width: 0;
-}
-.hs-offer .hs-pay {
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
+  justify-content: center;
   gap: 8px;
-}
-.hs-offer .hs-pay-amt {
-  overflow-wrap: anywhere;
-}
-.hs-offer .hs-work-words {
-  line-height: 1.4;
-}
-.hs-offer-where {
-  margin-top: -8px !important;
+  color: var(--slate-400);
   font-size: 14px;
   font-weight: 600;
+}
+.hs-offer-nomedia .hs-outline {
+  width: 40px;
+  height: 40px;
+}
+/* While the job, a photo or a video's first frame is still loading: a slow sweep, never a blank. */
+.hs-offer-skel,
+.hs-offer-bar,
+.hs-offer .hs-media-whole li {
+  background: linear-gradient(100deg, var(--slate-800) 35%, var(--slate-700) 50%, var(--slate-800) 65%) 0 0 /
+    300% 100%;
+  animation: hs-offer-sweep 1.4s linear infinite;
+}
+.hs-offer-skel {
+  height: 100%;
+}
+.hs-offer-bar {
+  display: block;
+  border-radius: 12px;
+}
+@keyframes hs-offer-sweep {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hs-offer-skel,
+  .hs-offer-bar,
+  .hs-offer .hs-media-whole li {
+    animation: none;
+  }
+}
+.hs-offer-pay {
+  min-width: 0;
+  padding: 12px 18px 4px;
+}
+.hs-offer .hs-pay {
+  margin: 0;
+}
+.hs-offer .hs-pay-amt {
+  display: block;
+  font-size: 56px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -1px;
+}
+.hs-offer-titlerow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+}
+.hs-offer-titlerow h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--slate-200);
+}
+.hs-offer-titlerow .hs-linkbtn {
+  flex: none;
+  min-width: 56px;
+  min-height: 44px;
+  font-size: 14px;
+  color: var(--amber-400);
+}
+.hs-offer-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 4px 18px 8px;
+  list-style: none;
+}
+.hs-offer-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 6px;
+  border: 1px solid var(--slate-700);
+  border-radius: 14px;
+  background: var(--slate-800);
+  text-align: center;
+}
+.hs-offer-tile .hs-outline {
+  width: 20px;
+  height: 20px;
+  color: var(--amber-400);
+}
+.hs-offer-tile b {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--white);
+}
+.hs-offer-tile small {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
   color: var(--slate-300);
 }
-.hs-handyman .hs-offer-summary {
-  padding: 12px 14px;
-  border: 0;
-}
-.hs-offer-ai {
-  align-self: flex-start;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+.hs-offer-tile-over small {
   color: var(--amber-400);
+}
+.hs-offer-jobzone {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 18px;
+}
+.hs-offer-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 .hs-offer-lines li {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 8px 0;
+  gap: 2px 12px;
+  min-height: 44px;
   border-top: 1px solid var(--slate-700);
 }
 .hs-offer-lines li:first-child {
   border-top: 0;
-  padding-top: 2px;
 }
 .hs-offer-lines span {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
 }
 .hs-offer-lines em {
@@ -1067,73 +1162,111 @@
   font-weight: 600;
   color: var(--slate-300);
 }
-.hs-offer-more summary,
-.hs-offer-materials summary {
-  display: flex;
-  align-items: center;
+.hs-offer-lines small {
+  flex-basis: 100%;
+  padding-bottom: 8px;
+  font-size: 13px;
+  color: var(--slate-300);
+}
+.hs-offer-morebtn {
+  width: 100%;
   min-height: 44px;
-  cursor: pointer;
-  color: var(--slate-300);
-  font-size: 13px;
-}
-.hs-offer-more[open] .hs-offer-lines span {
-  white-space: normal;
-}
-.hs-offer-materials li {
-  padding: 6px 0;
-  flex-wrap: wrap;
-  font-size: 13px;
-}
-/* Glance card (hos-offer-screen-matcher, variant A): the decision facts as chips, Accept docked. */
-.hs-offer-rate {
-  color: var(--amber-400);
-  font-weight: 800;
-}
-.hs-offer-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: -4px 0 0;
   padding: 0;
-  list-style: none;
-}
-.hs-offer-chip {
-  max-width: 100%;
-  padding: 6px 12px;
-  border: 1px solid var(--slate-700);
-  border-radius: 999px;
-  background: var(--slate-800);
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--slate-100);
-}
-.hs-offer-chip-day {
-  border-color: var(--amber-400);
-  background: rgba(251, 191, 36, 0.12);
-  border-radius: 16px;
-}
-.hs-offer-chip-day b {
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  text-align: left;
   color: var(--amber-400);
-}
-.hs-offer-chip-day span {
-  font-weight: 500;
-  color: var(--slate-300);
 }
 .hs-offer-foot {
-  position: sticky;
-  bottom: 0;
+  position: relative;
   z-index: 1;
-  margin-top: auto;
-  padding: 18px 18px max(16px, env(safe-area-inset-bottom));
-  background: linear-gradient(to top, var(--slate-900) 78%, transparent);
+  padding: 8px 18px max(16px, env(safe-area-inset-bottom));
+  background: var(--slate-900);
 }
-/* Asking why is a sheet over the offer: solid, so the card under it never shows through. */
+/* Asking why is a sheet over the offer: solid, so the zones under it never show through. */
 .hs-offer-foot:has(.hs-offer-decline) {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 4;
+  padding-top: 18px;
+  border-top: 1px solid var(--slate-700);
+  border-radius: 20px 20px 0 0;
+  box-shadow: 0 -12px 24px rgba(2, 6, 23, 0.6);
+}
+.hs-offer-sheet-back {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(2, 6, 23, 0.6);
+}
+.hs-offer-sheet {
+  width: min(100%, 480px);
+  max-height: 80dvh;
+  overflow-y: auto;
+  padding: 8px 18px max(16px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--slate-700);
   border-radius: 20px 20px 0 0;
   background: var(--slate-900);
-  box-shadow: 0 -12px 24px rgba(2, 6, 23, 0.6);
+  color: var(--white);
 }
+.hs-offer-sheet header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.hs-offer-sheet h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+}
+.hs-offer-sheet h3 {
+  margin: 16px 0 6px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--amber-400);
+}
+.hs-offer-sheet p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--slate-200);
+}
+.hs-offer-sheet .hs-offer-lines span {
+  white-space: normal;
+}
+.hs-offer-days,
+.hs-offer-costs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+.hs-offer-days li {
+  padding: 6px 0;
+}
+.hs-offer-days b {
+  color: var(--amber-400);
+}
+.hs-offer-days span {
+  color: var(--slate-300);
+}
+.hs-offer-costs li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  flex-wrap: wrap;
+}
+/* Asking why is a sheet over the offer: solid, so the card under it never shows through. */
 .hs-offer-decline > p {
   margin: 0 0 10px;
   font-weight: 700;
@@ -1202,7 +1335,6 @@
 }
 .hs-offer .hs-media-whole li {
   overflow: hidden;
-  background: var(--slate-800);
 }
 .hs-offer .hs-media-t {
   position: relative;
@@ -1253,6 +1385,193 @@
     animation: none;
     opacity: 1;
     stroke-dashoffset: 0;
+  }
+}
+
+/* Accept: the button becomes the confirmation. The amber grows from the button's own rectangle over the offer, which stays mounted beneath, then settles up into the pinned header of the next step. */
+.hs-offer-cover {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+  background: var(--amber-400);
+  color: var(--slate-900);
+  clip-path: var(--hs-from);
+  transition: clip-path var(--hs-grow) cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.hs-offer-cover:is([data-phase='cover'], [data-phase='covered'], [data-phase='confirmed']) {
+  clip-path: inset(0 0 0 0 round 0);
+}
+.hs-offer-cover[data-phase='settle'] {
+  clip-path: inset(0 0 calc(100% - 72px) 0 round 0);
+  transition-duration: var(--hs-settle);
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+}
+.hs-offer-working {
+  position: absolute;
+  display: flex;
+  gap: 7px;
+  transform: translate(-50%, -50%);
+  transition: opacity 0.15s ease-out;
+}
+.hs-offer-working i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--slate-900);
+  animation: hs-offer-dot 0.9s ease-in-out infinite;
+}
+.hs-offer-working i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.hs-offer-working i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+.hs-offer-cover:is([data-phase='confirmed'], [data-phase='settle']) .hs-offer-working {
+  opacity: 0;
+}
+@keyframes hs-offer-dot {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+.hs-offer-yours {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  opacity: 0;
+}
+.hs-offer-yours .hs-outline {
+  width: 96px;
+  height: 96px;
+  stroke-width: 2;
+}
+.hs-offer-yours b {
+  font-size: 34px;
+  font-weight: 800;
+}
+.hs-offer-yours span {
+  font-size: 16px;
+  font-weight: 600;
+}
+.hs-offer-cover[data-phase='confirmed'] .hs-offer-yours {
+  opacity: 1;
+}
+.hs-offer-cover[data-phase='settle'] .hs-offer-yours {
+  opacity: 0;
+  transition: opacity 0.12s ease-out;
+}
+.hs-offer-yours .hs-outline circle {
+  stroke-dasharray: 57;
+  stroke-dashoffset: 57;
+}
+.hs-offer-yours .hs-outline path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+}
+.hs-offer-cover[data-phase='confirmed'] .hs-outline circle {
+  animation: hs-offer-draw 0.4s 0.05s ease-out forwards;
+}
+.hs-offer-cover[data-phase='confirmed'] .hs-outline path {
+  animation: hs-offer-draw 0.25s 0.4s ease-out forwards;
+}
+.hs-offer-cover[data-phase='confirmed'] :is(b, span) {
+  animation: hs-offer-rise 0.3s 0.4s ease-out both;
+}
+.hs-offer-cover[data-phase='settle'] .hs-outline :is(circle, path) {
+  stroke-dashoffset: 0;
+}
+/* Reduced motion: nothing grows or slides; the amber cross-fades in, then out. */
+.hs-offer-cover[data-calm] {
+  clip-path: none;
+  opacity: 0;
+  transition: opacity var(--hs-grow) ease-out;
+}
+.hs-offer-cover[data-calm]:is([data-phase='cover'], [data-phase='covered'], [data-phase='confirmed']) {
+  opacity: 1;
+}
+.hs-offer-cover[data-calm] .hs-offer-working {
+  position: static;
+  transform: none;
+}
+.hs-offer-cover[data-calm][data-phase='confirmed'] :is(.hs-outline circle, .hs-outline path) {
+  animation: none;
+  stroke-dashoffset: 0;
+}
+.hs-offer-cover[data-calm][data-phase='confirmed'] :is(b, span) {
+  animation: none;
+}
+/* The next step's pinned header: the settled amber, carrying the job over. */
+/* The quote check fills the phone by itself; under the pinned card it gives up the card's height,
+   so its Next bar stays on screen and the page never scrolls. */
+:is(.hs-body, .hs-handyman):has(> .hs-offer-pinned) .hq-review {
+  height: calc(100dvh - 72px);
+}
+.hs-offer-pinned {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 72px;
+  padding: 0 16px;
+  background: var(--amber-400);
+  color: var(--slate-900);
+  outline: none;
+  animation: hs-offer-rise 0.2s ease-out both;
+}
+.hs-offer-pinned-thumb {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: rgba(2, 6, 23, 0.12);
+}
+.hs-offer-pinned-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.hs-offer-pinned-thumb .hs-outline {
+  width: 26px;
+  height: 26px;
+}
+.hs-offer-pinned b {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hs-offer-pinned-pay {
+  flex: none;
+  font-size: 20px;
+  font-weight: 800;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hs-offer-working i {
+    animation: none;
+    opacity: 0.7;
+  }
+  .hs-offer-pinned {
+    animation: none;
   }
 }
 

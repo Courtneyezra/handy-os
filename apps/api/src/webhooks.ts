@@ -46,6 +46,7 @@ import {
   onVoicemailLeft,
   onBridgeNotice,
   onBridgeWhisper,
+  onOfficeAnswered,
   onCustomerAnswered,
   onCustomerDialEnded,
   onInboundDialEnded,
@@ -135,6 +136,7 @@ const TWIML_ROUTES = new Set([
   'inbound-result',
   'notice',
   'whisper',
+  'direct',
   'accept',
   'voicemail',
 ]);
@@ -339,6 +341,7 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
     if (route === 'accept')
       return xml(await onBridgeAccepted(deps.db, context, bridgeId, field(fields, 'Digits'), callDeps));
     if (route === 'voicemail') return xml(await onVoicemailLeft(deps.db, context, bridgeId));
+    if (route === 'direct') return xml(await onOfficeAnswered(deps.db, context, bridgeId, callDeps));
     return xml(await onBridgeWhisper(deps.db, context, bridgeId, callDeps));
   }
 
@@ -591,7 +594,7 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
   return async (request) => {
     const url = new URL(request.url);
     const bridge =
-      /^\/webhooks\/twilio\/([^/]+)\/bridge\/([^/]+)\/(answer|status|customer|dialled|inbound-result|notice|whisper|accept|voicemail)$/.exec(
+      /^\/webhooks\/twilio\/([^/]+)\/bridge\/([^/]+)\/(answer|status|customer|dialled|inbound-result|notice|whisper|direct|accept|voicemail)$/.exec(
         url.pathname,
       );
     const voice = /^\/webhooks\/twilio\/([^/]+)\/(voice)$/.exec(url.pathname);

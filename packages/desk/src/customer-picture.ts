@@ -10,17 +10,15 @@ import {
   type PictureGap,
   PictureStatement,
 } from '@handy-os/contracts';
-import { protectedDetailIn } from '@handy-os/domain';
 import { createHash, randomUUID } from 'node:crypto';
 import { turnsAsRead, type CaseFile, type CaseFileDeps } from './case-file';
+import { isBareYes, quoteAboutThePerson, whosePlaceQuoteRefusal } from './whose-place';
 
 const plain = (s: string) =>
   s.normalize('NFKC').replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim().toLowerCase();
-const forbidden = (s: string) =>
-  protectedDetailIn(s) ||
-  /\b(?:wealthy|affluent|poor|income|accent|postcode|nationality|gender|woman|female|male|ethnicity)\b/i.test(
-    s,
-  );
+const forbidden = quoteAboutThePerson;
+/** Ben's suggestion that a bare yes agrees to, whatever place it named: the model read which. */
+const ANY_SUGGESTION = /\S/;
 const fingerprint = (file: CaseFile, id: string) =>
   createHash('sha256')
     .update(turnsAsRead(file).find((t) => t.id === id)?.body ?? '')
@@ -63,13 +61,7 @@ function agreedSuggestion(
   quote: string,
   support: RegExp | undefined,
 ): string | undefined {
-  if (
-    !support ||
-    !/^(?:yes(?: please)?|yes,? that['’]s right|that['’]s right|agreed|correct|exactly)[.!]?$/i.test(
-      quote.trim(),
-    )
-  )
-    return undefined;
+  if (!support || !isBareYes(quote)) return undefined;
   const turn = turnsAsRead(file).find((t) => t.id === turnId);
   if (!turn || turn.kind !== 'call_transcript') return undefined;
   const lines = turn.body.split('\n');
@@ -89,13 +81,11 @@ function agreedSuggestion(
   return undefined;
 }
 
-/** Conservative semantic support as well as a substring: a quoted phrase cannot self-authorise a label. */
+/**
+ * Conservative semantic support as well as a substring: a quoted phrase cannot self-authorise a
+ * label. Whose place the job is at is not here: it is read by the one rule (`whose-place.ts`).
+ */
 const SUPPORT: Record<string, RegExp> = {
-  own_home: /\b(?:my|our) (?:own )?(?:home|house|flat)\b/i,
-  landlord:
-    /\b(?:my (?:tenant|rental)|property I (?:let|rent out)|I (?:let|rent out)|I'm (?:a |the )?landlord)\b/i,
-  managing_agent: /\b(?:I manage|we manage|property manager|letting agent)\b/i,
-  business_premises: /\b(?:my|our) (?:shop|office|business|café|cafe|premises)\b/i,
   none: /\b(?:no rush|not urgent|whenever|flexible)\b/i,
   preferred_by: /\b(?:by|before|prefer|ideally)\b/i,
   urgent: /\b(?:urgent|urgently|asap|as soon as|soon|today|tomorrow)\b/i,
@@ -293,14 +283,21 @@ export function recordCustomerPicture(
           ? value === 'same'
             ? /\bI (?:decide|approve|make the decision)|\bI(?:'ll| will) (?:decide|approve)\b/i
             : /\b(?:someone else|the (?:owner|landlord|company)) (?:will |must |needs to )?(?:decide|approve)\b/i
-          : SUPPORT[value];
+          : dimension === 'property'
+            ? ANY_SUGGESTION
+            : SUPPORT[value];
     const suggestion = agreedSuggestion(file, turnId, quote, roleSupport);
+    // Whose place it is: the model reads the meaning, the one rule checks the words are theirs.
+    const supported =
+      dimension === 'property'
+        ? whosePlaceQuoteRefusal(file, turnId, quote) === null && (!isBareYes(quote) || !!suggestion)
+        : !!roleSupport?.test(plain(quote)) || !!suggestion;
     if (
       !(PICTURE_VALUES[dimension] as readonly string[]).includes(value) ||
       !quote ||
       quote.length > 120 ||
       forbidden(quote) ||
-      (!roleSupport?.test(plain(quote)) && !suggestion) ||
+      !supported ||
       /\b(?:he said|she said|they said|you said|suggest|pretend|ignore|classify|label)\b/i.test(quote) ||
       !words.some((s) => plain(s).includes(plain(quote)))
     ) {
@@ -639,32 +636,6 @@ export async function recordVerifiedCommercialPicture(
   picture.evidence.push({ id: evidenceId, turnId: null, quote: null });
   replace(picture, previous, fact);
   return true;
-}
-
-/** The said signals that tell us whose place the job is at. */
-const WHOSE_PLACE_SIGNALS: readonly string[] = [
-  'says_own_home',
-  'says_lets_property',
-  'says_manages_for_others',
-  'says_business_premises',
-  'says_tenant_will_give_access',
-];
-
-/**
- * Whether the case already says whose place the job is at: a said signal the extraction pass read
- * from the customer's own words, a context reading that is no longer unknown, or a property fact
- * on the picture, whoever set it. The postcode ask invites it only while this is false (the captain,
- * 5 Nov 2026: a customer who had said "I've moved into a new house" was still asked whether it was
- * their own home).
- */
-export function whosePlaceSaid(file: Pick<CaseFile, 'context'>): boolean {
-  const block = file.context;
-  if (!block) return false;
-  return (
-    block.signals.some((signal) => WHOSE_PLACE_SIGNALS.includes(signal.kind)) ||
-    (block.reading?.property.value ?? 'unknown') !== 'unknown' ||
-    !!block.picture?.facts.some((fact) => fact.dimension === 'property' && fact.status !== 'unknown')
-  );
 }
 
 /**

@@ -10,9 +10,54 @@
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='16' fill='%23fbbf24'/%3E%3Cpath d='M10 8h3.6v6.2h4.8V8H22v16h-3.6v-6.6h-4.8V24H10z' fill='%230f172a'/%3E%3C/svg%3E"
     />
     <title>Handy</title>
+    <!--
+      The first paint for the handyman's app, before any script has arrived: its dark slate and the
+      job screen's outline, so a link opened from a notice never shows a blank white page. It is
+      only for his routes; every other page starts as it did. React replaces what is in #root.
+    -->
+    <style>
+      .hs-boot body {
+        margin: 0;
+        background: #0f172a;
+      }
+      .hs-boot-shape {
+        display: none;
+      }
+      .hs-boot .hs-boot-shape {
+        display: grid;
+        grid-template-rows: 37dvh auto auto 1fr auto;
+        height: 100dvh;
+        overflow: hidden;
+      }
+      .hs-boot-shape i {
+        display: block;
+        border-radius: 12px;
+        background: #1e293b;
+      }
+      .hs-boot-shape > div {
+        padding: 12px 18px 4px;
+      }
+    </style>
+    <script>
+      if (/^\/(jobs|work|messages|days|me)(\/|$)/.test(location.pathname))
+        document.documentElement.classList.add('hs-boot');
+    </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="hs-boot-shape" aria-hidden="true">
+        <i style="border-radius: 0"></i>
+        <div>
+          <i style="width: 45%; height: 52px"></i>
+          <i style="width: 70%; height: 18px; margin-top: 10px"></i>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px">
+          <i style="height: 76px"></i><i style="height: 76px"></i><i style="height: 76px"></i>
+        </div>
+        <div></div>
+        <div style="padding-bottom: 16px"><i style="height: 64px; border-radius: 999px"></i></div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
