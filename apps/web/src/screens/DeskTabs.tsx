@@ -40,10 +40,11 @@ const SECTIONS: readonly Section[] = [
     href: '/desk/team',
     label: 'Team',
     route: 'deskHome',
-    within: ['/desk/team', '/desk/handymen'],
+    within: ['/desk/team', '/desk/handymen', '/desk/quote-page'],
     links: [
       { href: '/desk/team', label: 'Board', route: 'deskHome' },
       { href: '/desk/handymen', label: 'Handymen, days and numbers', route: 'deskHandymen' },
+      { href: '/desk/quote-page', label: 'Quote page', route: 'deskQuoteShowcase' },
     ],
   },
   {

@@ -38,8 +38,11 @@ function MastercardMark({ className }: { className?: string }) {
   );
 }
 
-export function CardBrandStrip({ className = '' }: { className?: string }) {
-  const chip = 'h-7 w-11 rounded-md bg-white flex items-center justify-center shadow-sm ring-1 ring-black/5';
+export function CardBrandStrip({ className = '', flat = false }: { className?: string; flat?: boolean }) {
+  // Flat: acceptance marks on a page, with no shadow that could read as something to tap.
+  const chip = `h-7 w-11 rounded-md bg-white flex items-center justify-center ${
+    flat ? 'ring-1 ring-black/10' : 'shadow-sm ring-1 ring-black/5'
+  }`;
   return (
     <div className={`flex items-center justify-center gap-2 ${className}`}>
       <span className={chip}>

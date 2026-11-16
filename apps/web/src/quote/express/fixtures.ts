@@ -13,6 +13,7 @@ import {
   type QuotePageInteraction,
   type QuotePagePresentation,
   type QuotePageVariation,
+  type QuoteServiceAddressRequest,
 } from '@handy-os/contracts';
 import type { QuoteClient } from '../api';
 import type { WalletHandlers, WalletLoader, WalletStart } from './wallet';
@@ -293,6 +294,10 @@ export interface FakeApi {
   walletAmount: number | null;
   /** Make the next checkout refuse with this code. */
   refuse: string | null;
+  /** The service addresses the page gave, in order. */
+  addresses: QuoteServiceAddressRequest[];
+  /** Make the next service address refuse with this code. */
+  refuseAddress: string | null;
 }
 
 /** A client that answers a quote from the fixture and records what the page asked of it. */
@@ -308,6 +313,8 @@ export function fakeApi(page: View = EXPRESS_VIEW): FakeApi {
     page,
     walletAmount: null,
     refuse: null,
+    addresses: [],
+    refuseAddress: null,
     client: undefined as never,
   };
   const amountOf = (request: QuoteCheckoutRequest) => {
@@ -363,6 +370,18 @@ export function fakeApi(page: View = EXPRESS_VIEW): FakeApi {
     acceptExtraWork: async () => api.page,
     declineExtraWork: async () => api.page,
     concern: async () => api.page,
+    serviceAddress: async (address) => {
+      api.addresses.push(address);
+      if (api.refuseAddress) {
+        const { QuoteFailure } = await import('../api');
+        const code = api.refuseAddress;
+        api.refuseAddress = null;
+        throw new QuoteFailure(409, code);
+      }
+      // On record: the page no longer needs it, and still holds no street address.
+      api.page = { ...api.page, serviceAddress: { needed: false, postcode: address.postcode.toUpperCase() } };
+      return api.page;
+    },
   };
   return api;
 }

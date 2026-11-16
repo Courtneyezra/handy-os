@@ -2,6 +2,7 @@
 import type {
   DeskHandyman,
   HandymanInviteChannel,
+  HandymanProfileGap,
   HandymanQuoteView,
   VisitReason,
 } from '@handy-os/contracts';
@@ -121,3 +122,18 @@ export const CUSTOMER_LEAD_WORDS: Readonly<Record<CustomerVersion['leadWith'], s
   timing: 'Leads with when it can be done.',
   inclusions: 'Leads with what is included.',
 };
+
+/** What a profile still lacks, in Ben's plain words. */
+const GAP_WORDS: Readonly<Record<HandymanProfileGap, string>> = {
+  photo: 'photo',
+  intro: 'intro',
+  working_week: 'working week',
+  sign_in: 'sign-in',
+  masked_number: 'masked number',
+  tax_profile: 'tax paperwork',
+  cis: 'HMRC verification',
+  payout_recipient: 'bank payee',
+};
+
+export const gapWords = (gaps: readonly HandymanProfileGap[]): string =>
+  gaps.map((gap) => GAP_WORDS[gap]).join(', ');

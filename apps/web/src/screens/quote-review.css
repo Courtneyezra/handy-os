@@ -582,6 +582,10 @@
   list-style: disc;
   padding: 0 0 8px 18px;
 }
+.hq-paper-line ol {
+  list-style: decimal;
+  padding: 0 0 8px 18px;
+}
 .hq-finished .hs-pay-card {
   margin-top: auto;
 }

@@ -48,9 +48,20 @@ import {
   type FakePaymentProvider,
   type PaymentProvider,
 } from '@handy-os/money';
-import { addIdentifier, createStubAuthProvider, linkLogin } from '@handy-os/identity';
+import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { addValidatedCompletion, addCompletionPhoto, TEST } from '@handy-os/money/testing';
-import { proposeExtraWork, reportProgress, setContractorProfile } from '@handy-os/orchestration';
+import {
+  arrangeWorkGallery,
+  confirmWorkExample,
+  prepareWorkExample,
+  setBusinessReviews,
+  setHeroImage,
+  confirmProfilePhoto,
+  prepareProfilePhoto,
+  proposeExtraWork,
+  reportProgress,
+  setContractorProfile,
+} from '@handy-os/orchestration';
 import {
   approveOrEditQuote,
   previewQuoteEdit,
@@ -235,29 +246,72 @@ const ledger = (jobId: string, account: string) =>
 
 describe('the quote behind a link', () => {
   it('wears the skin of the handyman who accepted the job, as the business set it (ruling 45)', async () => {
+    const photos = memoryObjectStore({ durability: 'stored' });
+    routes = createQuotePageRoutes({
+      db: t.db,
+      payments,
+      documents,
+      photos,
+      paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
+      publicBaseUrl: `${API}/`,
+      webBaseUrl: WEB,
+      now: () => now,
+      onError: (error) => errors.push(error),
+    });
     const { token, handyman } = await quoted();
     // Until his profile carries a photo or an introduction, the skin is his first name alone.
-    expect((await page(token)).skin).toEqual({ name: 'Sam', photoUrl: null, intro: null });
-    await withBusiness(t.db, seeded.first, (scope) =>
-      setContractorProfile(
+    expect((await page(token)).skin).toMatchObject({ name: 'Sam', photoUrl: null, intro: null });
+    expect((await get(path('handymanPhoto', token))).status).toBe(404);
+
+    const bytes = new TextEncoder().encode('a photo of Sam');
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await setContractorProfile(
         scope,
         {
           partyId: handyman,
           skills: ['plumbing_minor', 'shelving'],
           radiusMiles: 10,
-          photoUrl: 'https://photos.example.invalid/sam.jpg',
           intro: 'Tidy, on time, and back to sort it if anything is not right.',
           by: systemActor('test'),
         },
         minutesOn(1),
-      ),
-    );
+      );
+      const asked = await prepareProfilePhoto(
+        scope,
+        {
+          partyId: handyman,
+          contentType: 'image/jpeg',
+          byteLength: bytes.byteLength,
+          sha256,
+          by: systemActor('test'),
+        },
+        photos,
+      );
+      await photos.receive(asked.url.split('/').at(-1)!, bytes, 'image/jpeg');
+      await confirmProfilePhoto(
+        scope,
+        { partyId: handyman, documentId: asked.documentId, by: systemActor('test') },
+        photos,
+      );
+    });
+    const photoAddress = `${API}${path('handymanPhoto', token)}`;
     expect((await page(token)).skin).toEqual({
       name: 'Sam',
-      photoUrl: 'https://photos.example.invalid/sam.jpg',
+      photoUrl: photoAddress,
       intro: 'Tidy, on time, and back to sort it if anything is not right.',
+      // His trades as his profile records them; no rating, job count or check is carried for him.
+      trades: ['plumbing', 'shelving'],
     });
-    // Setting his skills again keeps the skin; null clears it.
+    // The page's address redirects to a short-lived read of the photo itself.
+    const redirected = await get(path('handymanPhoto', token));
+    expect(redirected.status).toBe(302);
+    const read = new URL(redirected.headers.get('location')!);
+    expect(read.origin).toBe(new URL(API).origin);
+    const granted = await photos.readGranted(read.pathname.split('/').at(-1)!);
+    expect(granted && new TextDecoder().decode(granted.bytes)).toBe('a photo of Sam');
+
+    // Setting his skills again keeps the skin; a null introduction clears it.
     await withBusiness(t.db, seeded.first, (scope) =>
       setContractorProfile(
         scope,
@@ -265,7 +319,7 @@ describe('the quote behind a link', () => {
         minutesOn(2),
       ),
     );
-    expect((await page(token)).skin?.photoUrl).toBe('https://photos.example.invalid/sam.jpg');
+    expect((await page(token)).skin?.photoUrl).toBe(photoAddress);
     await withBusiness(t.db, seeded.first, (scope) =>
       setContractorProfile(
         scope,
@@ -273,14 +327,107 @@ describe('the quote behind a link', () => {
           partyId: handyman,
           skills: ['plumbing_minor'],
           radiusMiles: 10,
-          photoUrl: null,
           intro: null,
           by: systemActor('test'),
         },
         minutesOn(3),
       ),
     );
-    expect((await page(token)).skin).toEqual({ name: 'Sam', photoUrl: null, intro: null });
+    expect((await page(token)).skin).toEqual({
+      name: 'Sam',
+      photoUrl: photoAddress,
+      intro: null,
+      trades: ['plumbing'],
+    });
+  });
+
+  it('shows the business’s Google reviews and its example work, each hidden until the business sets it', async () => {
+    const photos = memoryObjectStore({ durability: 'stored' });
+    routes = createQuotePageRoutes({
+      db: t.db,
+      payments,
+      documents,
+      photos,
+      paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
+      publicBaseUrl: `${API}/`,
+      webBaseUrl: WEB,
+      now: () => now,
+      onError: (error) => errors.push(error),
+    });
+    const { token } = await quoted();
+    const before = await page(token);
+    expect(before.reviews).toBeUndefined();
+    expect(before.workGallery).toBeUndefined();
+
+    const reviews = {
+      source: 'google' as const,
+      rating: 4.8,
+      count: 37,
+      url: 'https://maps.example.invalid/handy',
+      checkedOn: '2026-11-10',
+      reviews: [
+        { author: 'Jo P.', stars: 5, text: 'Came when they said and left it tidy.', on: '2026-10-02' },
+      ],
+    };
+    const bytes = new TextEncoder().encode('an example of tiling');
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const documentId = await withBusiness(t.db, seeded.first, async (scope) => {
+      await setBusinessReviews(scope, reviews, systemActor('test'));
+      const asked = await prepareWorkExample(
+        scope,
+        { contentType: 'image/webp', byteLength: bytes.byteLength, sha256, by: systemActor('test') },
+        photos,
+      );
+      await photos.receive(asked.url.split('/').at(-1)!, bytes, 'image/webp');
+      await confirmWorkExample(
+        scope,
+        { documentId: asked.documentId, caption: 'A retiled bathroom wall', by: systemActor('test') },
+        photos,
+      );
+      return asked.documentId;
+    });
+    const after = await page(token);
+    // The page carries the business's own figures, never a date it was checked or a handyman's.
+    expect(after.reviews).toEqual({
+      source: 'google',
+      rating: 4.8,
+      count: 37,
+      url: 'https://maps.example.invalid/handy',
+      reviews: reviews.reviews,
+    });
+    const address = path('view', token) + `/work/${documentId}`;
+    expect(after.workGallery).toEqual([
+      { url: `${API}${address}`, media: 'photo', caption: 'A retiled bathroom wall' },
+    ]);
+    const redirected = await get(address);
+    expect(redirected.status).toBe(302);
+    const read = new URL(redirected.headers.get('location')!);
+    const granted = await photos.readGranted(read.pathname.split('/').at(-1)!);
+    expect(granted && new TextDecoder().decode(granted.bytes)).toBe('an example of tiling');
+    // A file that is not in the gallery is not served, whatever its id.
+    expect((await get(path('view', token) + `/work/${randomUUID()}`)).status).toBe(404);
+
+    // Removed from the gallery and the reviews cleared: both are hidden again.
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await arrangeWorkGallery(scope, { items: [], by: systemActor('test') });
+      await setBusinessReviews(scope, null, systemActor('test'));
+    });
+    // The hero: a photo set behind the greeting, not added to the gallery; cleared, the plain hero.
+    expect(after.heroImageUrl).toBeUndefined();
+    expect((await get(path('heroImage', token))).status).toBe(404);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setHeroImage(scope, { documentId, by: systemActor('test') }, photos),
+    );
+    expect((await page(token)).heroImageUrl).toBe(`${API}${path('heroImage', token)}`);
+    expect((await get(path('heroImage', token))).status).toBe(302);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setHeroImage(scope, { documentId: null, by: systemActor('test') }, photos),
+    );
+    const cleared = await page(token);
+    expect(cleared.heroImageUrl).toBeUndefined();
+    expect(cleared.reviews).toBeUndefined();
+    expect(cleared.workGallery).toBeUndefined();
+    expect((await get(address)).status).toBe(404);
   });
 
   it('shows the approved quote to whoever holds the link, and reading it starts no clock', async () => {
@@ -318,6 +465,8 @@ describe('the quote behind a link', () => {
         includesMaterials: true,
         notIncluded: [],
         category: 'plumbing_minor',
+        // An engine draft words no steps: the page shows none rather than invent them.
+        steps: [],
         assumptions: [],
         // The material by name and quantity, and the customer's charge for materials: never its cost.
         materials: [{ name: '35mm ceramic tap cartridge', quantity: 1 }],
@@ -331,6 +480,7 @@ describe('the quote behind a link', () => {
         includesMaterials: false,
         notIncluded: [],
         category: 'shelving',
+        steps: [],
         assumptions: [],
         materials: [],
         materialsPence: 0,
@@ -370,6 +520,27 @@ describe('the quote behind a link', () => {
     }
     expect((await get('/public/v1/quotes')).status).toBe(404);
     expect((await post(path('view', newQuoteLinkToken(seeded.first.businessId)))).status).toBe(405);
+  });
+
+  it('shows each line’s steps from the approved version only, as the quote agent drafted them', async () => {
+    const steps = [
+      'Protect the area: dust sheet down under the sink before any work starts',
+      'Isolate water: turn off the supply at the valve under the sink',
+      'Fit new cartridge: swap the worn cartridge for a new one',
+      'Test and tidy: check for drips and clear away',
+    ];
+    const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
+    const choice = { explanation: 'The tap, the shelves and the door', now: NOW, steps };
+    // A draft he has not approved shows the customer nothing, its steps included.
+    const draft = await seedQuoteFixture(t.db, seeded.first, { handyman, choice, approve: false });
+    expect((await page(draft.token)).quote).toBeNull();
+    const { token } = await seedQuoteFixture(t.db, seeded.first, { handyman, choice });
+    const lines = (await page(token)).quote!.lines;
+    expect(lines.map((line) => [line.key, line.steps])).toEqual([
+      ['line_1', steps],
+      ['line_2', []],
+      ['line_3', []],
+    ]);
   });
 
   it('says so when there is no approved quote to show', async () => {
@@ -511,6 +682,134 @@ describe('the price lock', () => {
         jobId,
       ]),
     ).toEqual([]);
+  });
+
+  /** The job's property holds only its postcode, as an enquiry that never gave the door leaves it. */
+  async function postcodeOnly(jobId: string, postcode = 'NG1 1AA') {
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const propertyId = randomUUID();
+      await scope.tx.insert(schema.properties).values({
+        id: propertyId,
+        businessId: scope.businessId,
+        dedupeKey: `enquiry:${jobId}:test`,
+        postcode,
+      });
+      await appendEvent(scope, {
+        type: 'property.created',
+        actor: TEST,
+        subjectId: propertyId,
+        payload: {},
+        idempotencyKey: `test:property:${propertyId}`,
+      });
+      await scope.tx
+        .update(schema.jobs)
+        .set({ propertyId })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: TEST,
+        subjectId: jobId,
+        payload: { scopeVersion: 1 },
+        idempotencyKey: `test:postcode-only:${jobId}`,
+        jobId,
+      });
+    });
+  }
+  const ADDRESS = { line1: '7 Fiction Row', line2: 'Flat 2', town: 'Nottingham', postcode: 'ng1 1aa' };
+
+  it('takes the service address on the page, records it on the property with its event, then lets them pay', async () => {
+    const { token, jobId } = await quoted();
+    await postcodeOnly(jobId);
+    // The page says the address is needed and offers the postcode it holds, never a street.
+    expect((await page(token, 'open')).serviceAddress).toEqual({ needed: true, postcode: 'NG1 1AA' });
+
+    const saved = await post(path('serviceAddress', token), ADDRESS);
+    expect(saved.status).toBe(200);
+    const view = QuotePageView.parse(await saved.json());
+    expect(view.serviceAddress).toEqual({ needed: false, postcode: 'NG1 1AA' });
+    expect(JSON.stringify(view)).not.toContain('Fiction Row');
+
+    const [property] = await t.admin<{ address: unknown; postcode: string }>(
+      `select p.address, p.postcode from jobs j join properties p on p.business_id = j.business_id and p.id = j.property_id
+       where j.business_id = $1 and j.id = $2`,
+      [seeded.first.businessId, jobId],
+    );
+    expect(property).toEqual({
+      address: { line1: '7 Fiction Row', line2: 'Flat 2', town: 'Nottingham' },
+      postcode: 'NG1 1AA',
+    });
+    const recorded = await t.admin<{ type: string; payload: unknown; actor: string }>(
+      `select type, payload, actor from events where business_id = $1 and job_id = $2
+       and type in ('property.address_recorded', 'property.created', 'job.enquiry_projected') and actor like 'party:%'`,
+      [seeded.first.businessId, jobId],
+    );
+    expect(recorded).toEqual([
+      {
+        type: 'property.address_recorded',
+        payload: {},
+        actor: `party:${seeded.first.parties.customer}`,
+      },
+    ]);
+
+    // The same address again is the same address: nothing new is recorded.
+    const again = await post(path('serviceAddress', token), { ...ADDRESS, postcode: 'NG11AA' });
+    expect(again.status).toBe(200);
+    expect(
+      await t.admin(
+        `select 1 from events where business_id = $1 and job_id = $2 and actor like 'party:%'
+         and (type like 'property.%' or type = 'job.enquiry_projected')`,
+        [seeded.first.businessId, jobId],
+      ),
+    ).toHaveLength(1);
+
+    const started = await checkout(token, DEPOSIT);
+    expect(started.payUrl).toBeTruthy();
+  });
+
+  it('refuses an address that is not a full postcode, outside the quote, or on a closed quote', async () => {
+    const { token, jobId } = await quoted();
+    await postcodeOnly(jobId);
+    await page(token, 'open');
+    for (const body of [
+      { ...ADDRESS, postcode: 'NG1' },
+      { ...ADDRESS, line1: '  ' },
+      { ...ADDRESS, town: undefined },
+      { ...ADDRESS, county: 'Nottinghamshire' },
+    ]) {
+      const refused = await post(path('serviceAddress', token), body);
+      expect([refused.status, await refused.json()]).toEqual([422, { error: 'invalid' }]);
+    }
+    const outside = await post(path('serviceAddress', token), { ...ADDRESS, postcode: 'NG7 2RD' });
+    expect([outside.status, await outside.json()]).toEqual([409, { error: 'address_outside_quote' }]);
+    // A different door in the same area is still the area the quote was priced for.
+    expect((await post(path('serviceAddress', token), { ...ADDRESS, postcode: 'NG1 5DT' })).status).toBe(200);
+    expect((await page(token)).serviceAddress).toEqual({ needed: false, postcode: 'NG1 5DT' });
+    // Once one is on record, another is the desk's to change, not the page's.
+    const other = await post(path('serviceAddress', token), { ...ADDRESS, line1: '9 Other Row' });
+    expect([other.status, await other.json()]).toEqual([409, { error: 'address_on_record' }]);
+    expect(
+      await t.admin(
+        `select 1 from events where business_id = $1 and job_id = $2 and type like 'property.%' and actor like 'party:%'`,
+        [seeded.first.businessId, jobId],
+      ),
+    ).toHaveLength(1);
+
+    // A lapsed price, and a quote already paid for, take no address.
+    const lapsed = await quoted();
+    await postcodeOnly(lapsed.jobId);
+    await page(lapsed.token, 'open');
+    now = hoursOn(49);
+    const expired = await post(path('serviceAddress', lapsed.token), ADDRESS);
+    expect([expired.status, await expired.json()]).toEqual([409, { error: 'quote_expired' }]);
+    now = NOW;
+
+    const paid = await quoted();
+    const started = await checkout(paid.token, DEPOSIT);
+    payments.settlePayment(referenceOf(started.payUrl), minutesOn(1));
+    expect((await webhook(referenceOf(started.payUrl))).status).toBe(200);
+    const closed = await post(path('serviceAddress', paid.token), ADDRESS);
+    expect([closed.status, await closed.json()]).toEqual([409, { error: 'already_accepted' }]);
+    expect((await post(path('serviceAddress', 'nonsense-token'), ADDRESS)).status).toBe(404);
   });
 
   it('shows the reissued price once the desk has been asked, held again from the next open', async () => {
@@ -2811,104 +3110,5 @@ describe('the welcome gift', () => {
       title: 'A third job',
     });
     expect((await page(third.token)).welcomeGift).toBeUndefined();
-  });
-});
-
-describe('a quote priced without photos', () => {
-  /** A customer photo of the job, recorded at `at`. */
-  const photo = (jobId: string, at: Date) =>
-    withBusiness(t.db, seeded.first, async (scope) => {
-      const id = randomUUID();
-      await scope.tx.insert(schema.documents).values({
-        id,
-        businessId: scope.businessId,
-        kind: 'customer_photo',
-        storageKey: `test/customer-media/${id}`,
-        durability: 'stored',
-        retentionClass: 'job_record',
-        jobId,
-        partyId: seeded.first.parties.customer,
-        createdAt: at,
-      });
-      await appendEvent(scope, {
-        type: 'document.recorded',
-        actor: systemActor('test'),
-        subjectId: id,
-        payload: { kind: 'customer_photo' },
-        idempotencyKey: `test:document.recorded:${id}`,
-        jobId,
-      });
-    });
-  const approvedAt = async (versionId: string) =>
-    (await one<{ at: Date }>(`select approved_at as at from quote_versions where id = $1`, [versionId]))!.at;
-
-  it('leads with what the price assumes and opens the business’s WhatsApp for photos, until one comes', async () => {
-    const { token, jobId, versionId } = await quoted();
-    const view = await page(token);
-    expect(view.state).toBe('open');
-    expect(view.quote).toMatchObject({
-      withoutMedia: true,
-      mediaSince: false,
-      addPhotos: { channel: 'whatsapp', address: seeded.first.businessPhone },
-    });
-    await photo(jobId, new Date((await approvedAt(versionId)).getTime() + 60_000));
-    expect((await page(token)).quote).toMatchObject({ withoutMedia: true, mediaSince: true });
-  });
-
-  it('is an ordinary quote when a photo came before it was approved', async () => {
-    const { token, jobId, versionId } = await quoted({ approve: false });
-    await photo(jobId, new Date(Date.now() - 60 * 60_000));
-    const handyman = (await one<{ id: string }>(
-      `select contractor_party_id as id from assignments where job_id = $1 and role = 'lead'`,
-      [jobId],
-    ))!.id;
-    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman });
-    const view = await page(token);
-    expect(view.quote?.withoutMedia).toBe(false);
-    expect(view.quote).not.toHaveProperty('addPhotos');
-  });
-
-  it('uses email or the upload form when the phone customer has no business WhatsApp', async () => {
-    await withBusiness(t.db, seeded.first, (scope) =>
-      retireSenderIdentity(scope, { channel: 'whatsapp', by: TEST }),
-    );
-    const withEmail = await quoted();
-    expect((await page(withEmail.token)).quote?.addPhotos).toEqual({
-      channel: 'email',
-      address: seeded.first.businessEmail,
-    });
-    const customer = await seedFixtureCustomer(t.db, seeded.first, 'Pat Phone');
-    await withBusiness(t.db, seeded.first, (scope) =>
-      addIdentifier(scope, {
-        partyId: customer,
-        address: { kind: 'phone_e164', value: '+447700900812' },
-        source: 'staff',
-        by: TEST,
-      }),
-    );
-    const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
-    const phoneOnly = await seedQuoteFixture(t.db, seeded.first, { handyman, customer });
-    expect((await page(phoneOnly.token)).quote?.addPhotos).toBeNull();
-  });
-
-  it('sends a customer with only an email address to the business’s inbox, and one with neither nowhere', async () => {
-    const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
-    const emailOnly = await seedFixtureCustomer(t.db, seeded.first, 'Erin Email');
-    await withBusiness(t.db, seeded.first, (scope) =>
-      addIdentifier(scope, {
-        partyId: emailOnly,
-        address: { kind: 'email', value: 'erin@example.invalid' },
-        source: 'staff',
-        by: systemActor('test'),
-      }),
-    );
-    const byEmail = await seedQuoteFixture(t.db, seeded.first, { handyman, customer: emailOnly });
-    expect((await page(byEmail.token)).quote?.addPhotos).toEqual({
-      channel: 'email',
-      address: seeded.first.businessEmail,
-    });
-    const unreachable = await seedFixtureCustomer(t.db, seeded.first, 'Nobody Known');
-    const nowhere = await seedQuoteFixture(t.db, seeded.first, { handyman, customer: unreachable });
-    expect((await page(nowhere.token)).quote).toMatchObject({ withoutMedia: true, addPhotos: null });
   });
 });

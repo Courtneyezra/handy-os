@@ -32,7 +32,6 @@ import {
   AlertCircle,
   Calendar,
   CalendarCheck,
-  Camera,
   Check,
   ChevronDown,
   ChevronRight,
@@ -51,7 +50,7 @@ import { useNow } from '../lib/clock';
 import { QuoteFailure, type QuoteClient } from './api';
 import { CardBrandStrip } from './CardBrands';
 import { CategoryIcon } from './CategoryIcon';
-import { bookingLabel, clockLabel, pounds, SLOT_LABELS, whatsappLink } from './format';
+import { bookingLabel, clockLabel, pounds, SLOT_LABELS } from './format';
 import { optionPriceWords } from './ServiceOptions';
 
 type Quote = NonNullable<QuotePageView['quote']>;
@@ -62,7 +61,10 @@ type Day =
 
 export const REFUSALS: Partial<Record<QuoteCheckoutRefusal | string, string>> = {
   needs_confirmation: 'This choice needs confirmation from our team before you can pay. We will be in touch.',
-  service_address_required: 'Please message us with the full service address before booking and paying.',
+  service_address_required: 'We need the full address of the job before you pay. Please add it to carry on.',
+  address_outside_quote:
+    'That postcode is outside the area your quote was priced for. Please check it, or message us so we can look again.',
+  address_on_record: 'We already have an address for this job. Message us if it has changed.',
   slot_unavailable: 'That time was just taken. Please pick another date or time.',
   quote_changed: 'Your quote has just been updated. Please check it again before you book.',
   tier_unavailable: 'Those dates are no longer on offer. Please pick again.',
@@ -74,6 +76,7 @@ export const REFUSALS: Partial<Record<QuoteCheckoutRefusal | string, string>> = 
     'Priority starts within your cancellation period. Please tick the box to ask us to start.',
   option_unavailable: 'One of the extras you added is no longer on offer. Please check your choice again.',
 };
+const NO_ADDRESS_STEP = 'Please message us with the full service address before booking and paying.';
 export const GIFT_GONE = 'Your welcome gift is no longer on offer. Your quote is unchanged.';
 export const OPTION_GONE =
   'One of the extras you added is no longer on offer. Please check your choice again.';
@@ -282,7 +285,8 @@ export function QuoteCard({
       if (code === 'gift_unavailable') onGiftChange?.(null);
       if (code === 'option_unavailable') setPicked([]);
       setProblem(
-        REFUSALS[code] ??
+        // This older page has no address step: the Express page asks for it in place of this line.
+        (code === 'service_address_required' ? NO_ADDRESS_STEP : REFUSALS[code]) ??
           (['quote_expired', 'already_accepted', 'payment_in_progress'].includes(code)
             ? null
             : COULD_NOT_START),
@@ -496,14 +500,6 @@ export function QuoteCard({
             Your deposit covers your materials in full, plus a share of the labour.
           </p>
         )}
-      {quote.withoutMedia && (
-        <PriceAssumes
-          lines={quote.lines.filter((line) => !declined.includes(line.key))}
-          jobTitle={view.jobTitle}
-          addPhotos={quote.addPhotos ?? null}
-          mediaSince={quote.mediaSince === true}
-        />
-      )}
       {lines}
     </div>
   );
@@ -1141,7 +1137,7 @@ export function Lines({
 
 /**
  * One job: the old `QuoteLineRow`. The category tile, the title and the all-in price, the
- * labour and materials split, "Priced assuming" and "Not included". A recorded answer shows on
+ * labour and materials split, "What we'll do", "Priced assuming" and "Not included". A recorded answer shows on
  * the row; the cross saves an unanswered job for another visit, and the last one stays.
  */
 function LineRow({
@@ -1158,11 +1154,16 @@ function LineRow({
   const [expanded, setExpanded] = useState(false);
   const open = crossed ? false : collapsible ? expanded : true;
   const assumptions = line.assumptions ?? [];
+  const steps = line.steps ?? [];
   const materialsPence = line.materialsPence ?? 0;
   const labourPence = line.pricePence - materialsPence;
   const isGift = line.giftListPricePence !== undefined;
   const hasContent =
-    assumptions.length > 0 || line.notIncluded.length > 0 || line.includesMaterials || materialsPence > 0;
+    steps.length > 0 ||
+    assumptions.length > 0 ||
+    line.notIncluded.length > 0 ||
+    line.includesMaterials ||
+    materialsPence > 0;
   const conditions = assumptions.length + line.notIncluded.length;
   const headerProps = collapsible
     ? {
@@ -1263,8 +1264,14 @@ function LineRow({
           )}
         </span>
       </div>
-      {!open && !crossed && conditions > 0 && (
-        <p className="px-2.5 pb-2 text-[10.5px] text-slate-400">Priced with conditions: tap to read them</p>
+      {!open && !crossed && (steps.length > 0 || conditions > 0) && (
+        <p className="px-2.5 pb-2 text-[10.5px] text-slate-400">
+          {steps.length > 0 && conditions > 0
+            ? 'What we’ll do and the conditions: tap to read them'
+            : steps.length > 0
+              ? 'What we’ll do: tap to read the steps'
+              : 'Priced with conditions: tap to read them'}
+        </p>
       )}
       {(collapsible || hasContent) && (
         <div
@@ -1279,12 +1286,45 @@ function LineRow({
               ) : line.includesMaterials ? (
                 <p className="text-[11px] font-medium text-slate-300">Materials included</p>
               ) : null}
+              {steps.length > 0 && <Steps steps={steps} />}
               {assumptions.length > 0 && <Conditions title="Priced assuming" items={assumptions} />}
               {line.notIncluded.length > 0 && <Conditions title="Not included" items={line.notIncluded} />}
             </div>
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** A step reads "Lead: what is done"; the lead is bold. A step with no lead reads as it is. */
+function stepParts(step: string): { lead: string | null; rest: string } {
+  const at = step.indexOf(':');
+  if (at <= 0 || at > 30) return { lead: null, rest: step };
+  return { lead: step.slice(0, at).trim(), rest: step.slice(at + 1).trim() };
+}
+
+/** What will be done on the line, in order. */
+function Steps({ steps }: { steps: string[] }) {
+  return (
+    <div className="mt-1 rounded-md px-2 py-1.5 border bg-white/[0.03] border-white/10">
+      <p className="text-[10px] font-semibold uppercase tracking-wide mb-0.5 text-slate-400">What we’ll do</p>
+      <ol className="flex flex-col gap-0.5" aria-label="What we’ll do">
+        {steps.map((step, index) => {
+          const { lead, rest } = stepParts(step);
+          return (
+            <li
+              key={`${index}-${step}`}
+              className="text-[11.5px] leading-snug flex items-start gap-1.5 text-slate-400"
+            >
+              <span className="shrink-0 w-3 tabular-nums text-slate-500">{index + 1}.</span>
+              <span>
+                {lead && <strong className="font-semibold text-slate-200">{lead}:</strong>} {rest}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
     </div>
   );
 }
@@ -1302,81 +1342,6 @@ function Conditions({ title, items }: { title: string; items: string[] }) {
         ))}
       </ul>
     </div>
-  );
-}
-
-/** Where "Add photos" opens: the business's chat or its inbox, with a first line ready. */
-function photosHref(to: NonNullable<Quote['addPhotos']>, jobTitle: string): string {
-  const words = `Here are my photos for ${jobTitle.toLowerCase()}`;
-  switch (to.channel) {
-    case 'whatsapp':
-      return whatsappLink(to.address, words);
-    case 'email':
-      return `mailto:${to.address}?subject=${encodeURIComponent(`Photos for ${jobTitle.toLowerCase()}`)}`;
-  }
-}
-
-/**
- * A quote priced without photos leads with what it assumes. Photos confirm the price: the button
- * opens the chat (or the inbox, for a customer with only an email address), and on the day any
- * change is agreed with the customer before extra work starts.
- */
-export function PriceAssumes({
-  lines,
-  jobTitle,
-  addPhotos,
-  mediaSince,
-}: {
-  lines: Quote['lines'];
-  jobTitle: string;
-  addPhotos: Quote['addPhotos'] | null;
-  mediaSince: boolean;
-}) {
-  const assumed = [...new Set(lines.flatMap((line) => line.assumptions ?? []))];
-  return (
-    <section
-      aria-label="This price assumes"
-      className="mt-4 rounded-xl p-4 text-left bg-amber-400/10 border border-amber-400/40"
-    >
-      <h3 className="text-sm font-bold uppercase tracking-wide flex items-center gap-2 text-amber-300">
-        <Camera className="w-4 h-4" aria-hidden="true" />
-        This price assumes
-      </h3>
-      <ul className="mt-2 flex flex-col gap-1">
-        {(assumed.length ? assumed : ['The job is as you described it to us.']).map((item) => (
-          <li key={item} className="text-sm leading-snug flex items-start gap-2 text-slate-100">
-            <Check className="shrink-0 mt-0.5 w-4 h-4 text-amber-300" aria-hidden="true" />
-            <span>{item}</span>
-          </li>
-        ))}
-      </ul>
-      <p className="mt-2 text-xs leading-relaxed text-slate-300">
-        We priced this from your description. If it turns out different on the day, any change is agreed with
-        you before any extra work.
-      </p>
-      {mediaSince ? (
-        <p role="status" className="mt-3 text-xs font-semibold text-[#7DB00E]">
-          Thanks, we have your photos.
-        </p>
-      ) : addPhotos ? (
-        <>
-          <a
-            href={photosHref(addPhotos, jobTitle)}
-            className="mt-3 w-full h-12 rounded-xl font-bold text-sm bg-white text-handy-navy inline-flex items-center justify-center gap-2 hover:brightness-[0.95]"
-          >
-            <Camera className="w-4 h-4" aria-hidden="true" />
-            Add photos to confirm your price
-          </a>
-          <p className="mt-1 text-[11px] text-center text-slate-400">
-            {addPhotos.channel === 'email'
-              ? `Email them to ${addPhotos.address}.`
-              : 'Opens our WhatsApp chat. Send photos or a short video there.'}
-          </p>
-        </>
-      ) : (
-        <p className="mt-3 text-xs text-slate-300">Call us or reply to describe it.</p>
-      )}
-    </section>
   );
 }
 

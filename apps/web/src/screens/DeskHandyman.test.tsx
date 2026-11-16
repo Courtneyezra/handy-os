@@ -174,6 +174,79 @@ describe('adding a handyman', () => {
   });
 });
 
+describe('his quote page', () => {
+  const DOC = '00000000-0000-4000-8000-000000000953';
+  const sha = async (bytes: Uint8Array<ArrayBuffer>) =>
+    [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
+      .map((byte) => byte.toString(16).padStart(2, '0'))
+      .join('');
+
+  it('uploads his photo in three steps, then reads him again', async () => {
+    const answers = {
+      ...base([casey]),
+      ...answer(
+        'deskHandymanPhoto',
+        {
+          documentId: DOC,
+          uploadUrl: 'https://files.example.invalid/photo',
+          headers: { 'content-type': 'image/png' },
+        },
+        { partyId: CASEY },
+      ),
+      ...answer(
+        'deskHandymanPhotoStored',
+        { partyId: CASEY, photoUrl: 'https://files.example.invalid/read' },
+        { partyId: CASEY, documentId: DOC },
+      ),
+    };
+    const { calls } = renderApp({ at: `/desk/handymen/${CASEY}`, answers });
+    const form = await screen.findByRole('form', { name: 'Details for Casey Example' });
+    const bytes = new Uint8Array([1, 2, 3, 4]);
+    const file = new File([bytes], 'casey.png', { type: 'image/png' });
+    await userEvent.upload(within(form).getByLabelText('Choose photo'), file);
+    expect(await within(form).findByText('His photo is saved.')).toBeInTheDocument();
+    const steps = calls.filter((call) => call.method !== 'GET');
+    expect(steps.map((call) => `${call.method} ${call.path}`)).toEqual([
+      `POST /v1/desk/handymen/${CASEY}/photo`,
+      'PUT https://files.example.invalid/photo',
+      `POST /v1/desk/handymen/${CASEY}/photo/${DOC}/stored`,
+    ]);
+    expect(steps[0]!.body).toEqual({ contentType: 'image/png', byteLength: 4, sha256: await sha(bytes) });
+    expect(calls.filter((call) => call.path === '/v1/desk/handymen').length).toBeGreaterThan(1);
+  });
+
+  it('refuses a file that is not a photo before asking the API', async () => {
+    const { calls } = renderApp({ at: `/desk/handymen/${CASEY}`, answers: base([casey]) });
+    const form = await screen.findByRole('form', { name: 'Details for Casey Example' });
+    await userEvent.upload(
+      within(form).getByLabelText('Choose photo'),
+      new File(['x'], 'a.pdf', { type: 'application/pdf' }),
+      { applyAccept: false },
+    );
+    expect(await within(form).findByRole('status')).toHaveTextContent('Choose a JPEG, PNG or WebP photo.');
+    expect(posts(calls)).toEqual([]);
+  });
+
+  it('saves his introduction with his details, and says how it reads to the customer', async () => {
+    const { calls } = renderApp({
+      at: `/desk/handymen/${CASEY}`,
+      answers: {
+        ...base([{ ...casey, photoUrl: 'https://files.example.invalid/read' }]),
+        ...answer('deskEditHandyman', { partyId: CASEY, invitation: null }, { partyId: CASEY }),
+      },
+    });
+    const form = await screen.findByRole('form', { name: 'Details for Casey Example' });
+    expect(within(form).getByLabelText('Replace photo')).toBeInTheDocument();
+    await userEvent.type(within(form).getByLabelText('Introduction'), 'Plumber for twelve years.');
+    expect(within(form).getByLabelText('How the customer sees him')).toHaveTextContent(
+      'CaseyPlumber for twelve years.',
+    );
+    await userEvent.click(within(form).getByRole('button', { name: 'Save his details' }));
+    expect(await within(form).findByText('His details are saved.')).toBeInTheDocument();
+    expect(posts(calls)[0]!.body).toEqual(expect.objectContaining({ intro: 'Plumber for twelve years.' }));
+  });
+});
+
 describe('his page', () => {
   it('changes his details, keeping what is held', async () => {
     const withRates = {

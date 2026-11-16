@@ -10,7 +10,7 @@
 import '@testing-library/jest-dom/vitest';
 import '../../test/dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ClockProvider } from '../../lib/clock';
@@ -315,6 +315,15 @@ describe('the moments of the sheet', () => {
   });
 });
 
+/** Book on the bar opens Review and pay, where the wallet's button is. */
+async function bookOnSheet() {
+  const book = await screen.findByRole('button', { name: /^Book/ });
+  await waitFor(() => expect(book).toBeEnabled());
+  await waitFor(() => expect(document.querySelector('.ex-bar-now')?.textContent).toMatch(/£\d/));
+  fireEvent.click(book);
+  await screen.findByRole('dialog', { name: 'Review and pay' });
+}
+
 describe('approval failures through the quote page and Stripe adapter', () => {
   it.each(['accepted', 'checkout', 'open'] as const)(
     'reconciles a lost confirmation response with server outcome %s',
@@ -355,6 +364,7 @@ describe('approval failures through the quote page and Stripe adapter', () => {
           ),
         ),
       );
+      await bookOnSheet();
       await waitFor(() => expect(stripe.listeners.has('confirm')).toBe(true));
       await act(async () => {
         stripe.listeners.get('ready')!({ availablePaymentMethods: { applePay: true } });
@@ -455,6 +465,7 @@ describe('approval failures through the quote page and Stripe adapter', () => {
           ),
         ),
       );
+      await bookOnSheet();
       await waitFor(() => expect(stripe.listeners.has('confirm')).toBe(true));
       await act(async () => {
         stripe.listeners.get('ready')!({ availablePaymentMethods: { applePay: true } });

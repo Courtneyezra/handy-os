@@ -7,8 +7,7 @@
  * he paid and a photo of the receipt.
  *
  * With no photo or video from the customer that he can open, he is quoting from her description: the screen says so,
- * he can ask her for photos in the chat, and he ticks every assumption before the quote goes, since
- * those are what her page leads with ("This price assumes").
+ * he can ask her for photos in the chat, and he ticks every assumption before the quote goes.
  *
  * When the draft is wrong (the fix, missing work, an assumption) he does not patch it here: he sends
  * it back with a note, the quote agent redrafts it, and the redraft comes back to him to check (PRD
@@ -71,6 +70,8 @@ interface DraftLine {
   description: string;
   assumptions: string[];
   notIncluded: string[];
+  /** What the customer reads under "What we'll do". Read-only here: the wording is the quote's. */
+  steps: string[];
   minutes: number;
   aiMinutes: number | null;
   stepMinutes: number | null;
@@ -91,6 +92,7 @@ const savedReviewSchema = z.object({
       description: z.string(),
       assumptions: z.array(z.string()),
       notIncluded: z.array(z.string()),
+      steps: z.array(z.string()).default([]),
       minutes: z.number().int().positive().max(MAX_MINUTES),
       aiMinutes: z.number().nullable(),
       stepMinutes: z.number().nullable(),
@@ -163,6 +165,7 @@ function toDraft(line: HandymanQuoteLine): DraftLine {
     description: line.description,
     assumptions: line.assumptions ?? [],
     notIncluded: line.notIncluded ?? [],
+    steps: line.steps ?? [],
     minutes: line.minutes,
     aiMinutes: line.aiMinutes,
     stepMinutes: line.stepMinutes,
@@ -1215,6 +1218,16 @@ function PersistedQuoteCheck({
                       {isForBen(line) && <i className="hq-for-ben">For Ben</i>}
                       <b>{minutesLabel(line.minutes)}</b>
                     </button>
+                    {line.steps.length > 0 && (
+                      <details>
+                        <summary>What we’ll do</summary>
+                        <ol>
+                          {line.steps.map((step, index) => (
+                            <li key={`${index}-${step}`}>{step}</li>
+                          ))}
+                        </ol>
+                      </details>
+                    )}
                     {line.assumptions.length > 0 && (
                       <details>
                         <summary>Assumptions</summary>

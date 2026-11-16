@@ -146,7 +146,8 @@ export async function quoteForHandyman(
       if (
         before &&
         (JSON.stringify(before.assumptions) !== JSON.stringify(line.assumptions) ||
-          JSON.stringify(before.notIncluded) !== JSON.stringify(line.notIncluded))
+          JSON.stringify(before.notIncluded) !== JSON.stringify(line.notIncluded) ||
+          JSON.stringify(before.scopeSteps ?? []) !== JSON.stringify(line.scopeSteps ?? []))
       )
         redraft.lineKeys.add(line.lineKey);
     }
@@ -199,6 +200,9 @@ export async function quoteForHandyman(
           : [],
         notIncluded: Array.isArray(line.notIncluded)
           ? line.notIncluded.filter((word): word is string => typeof word === 'string')
+          : [],
+        steps: Array.isArray(line.scopeSteps)
+          ? line.scopeSteps.filter((word): word is string => typeof word === 'string')
           : [],
         minutes: line.minutes,
         aiMinutes: line.aiMinutes,

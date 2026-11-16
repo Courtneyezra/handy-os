@@ -55,6 +55,8 @@ import {
   type ApiResponse,
   type ApiRoute,
   type ApiRouteKey,
+  type Actor,
+  type QuoteShowcaseView,
   type RefundReason,
   type StagingAllowlist,
   reportFailure,
@@ -84,6 +86,14 @@ import {
   OfferNotFoundError,
   offerPack,
   offerRefusalReason,
+  ProfilePhotoError,
+  arrangeWorkGallery,
+  confirmWorkExample,
+  prepareWorkExample,
+  quoteShowcase,
+  setBusinessReviews,
+  setHeroImage,
+  WorkGalleryError,
   requireJobFileLead,
   respondToOffer,
   type ObjectStore,
@@ -106,6 +116,7 @@ import {
   QuoteVersionNotFoundError,
   StaleQuoteVersionError,
   StaleQuoteScopeError,
+  QuotingSettingError,
 } from '@handy-os/quoting';
 import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
@@ -125,12 +136,15 @@ import {
   recordDayReceipt,
   requireReceiptObjects,
 } from './receipts';
+import { absoluteObjectUrl } from './object-url';
 import { authenticateRequest, credentialOf, unauthenticated, type Auth } from './auth';
 import {
   addHandyman,
   editHandyman,
   HandymanNotFoundError,
   HandymanRefusedError,
+  askHandymanPhoto,
+  storeHandymanPhoto,
   HandymanStoppedError,
   inviteHandyman,
   setHandymanActive,
@@ -572,9 +586,45 @@ export function createApp(options: AppOptions): Hono<Env> {
       if (error instanceof HandymanRefusedError) return refuse(422, error.refusal);
       if (error instanceof HandymanNotFoundError) return refuse(404, 'not_found');
       if (error instanceof HandymanStoppedError) return refuse(409, 'handyman_stopped');
+      if (error instanceof ProfilePhotoError)
+        return error.refusal === 'invalid'
+          ? refuse(400, 'invalid')
+          : error.refusal === 'not_uploaded'
+            ? refuse(409, 'not_uploaded')
+            : refuse(404, 'not_found');
       return null;
     };
+    type Call = { params: Record<string, string>; requestUrl: string };
     const commands = {
+      deskHandymanPhoto: async (principal: Principal, partyId: string | null, body: unknown, call: Call) => {
+        const asked = await askHandymanPhoto(
+          auth.db,
+          principal,
+          partyId!,
+          API_ROUTES.deskHandymanPhoto.body.parse(body),
+          photos,
+        );
+        return { ...asked, uploadUrl: absoluteObjectUrl(call.requestUrl, asked.uploadUrl) };
+      },
+      deskHandymanPhotoStored: async (
+        principal: Principal,
+        partyId: string | null,
+        _body: unknown,
+        call: Call,
+      ) => {
+        const stored = await storeHandymanPhoto(
+          auth.db,
+          principal,
+          partyId!,
+          call.params.documentId ?? '',
+          photos,
+          auth.now?.() ?? new Date(),
+        );
+        return {
+          partyId: partyId!,
+          photoUrl: stored.photoUrl ? absoluteObjectUrl(call.requestUrl, stored.photoUrl) : null,
+        };
+      },
       deskAddHandyman: (principal: Principal, _partyId: string | null, body: unknown) =>
         addHandyman(auth.db, principal, API_ROUTES.deskAddHandyman.body.parse(body), handymenDeps),
       deskEditHandyman: (principal: Principal, partyId: string | null, body: unknown) =>
@@ -612,10 +662,108 @@ export function createApp(options: AppOptions): Hono<Env> {
         const parsed = route.body!.safeParse(await c.req.json().catch(() => null));
         if (!parsed.success) return refuse(400, 'invalid');
         try {
-          return c.json(route.response.parse(await commands[key](principal, partyId, parsed.data)));
+          const call = { params: c.req.param(), requestUrl: c.req.url };
+          return c.json(route.response.parse(await commands[key](principal, partyId, parsed.data, call)));
         } catch (error) {
           const refused = handymanRefusal(error);
           if (refused) return refused;
+          throw error;
+        }
+      });
+    }
+  }
+  {
+    // What the quote page shows of the business: its Google reviews and its gallery of example work.
+    const showcaseUrls = (view: QuoteShowcaseView, requestUrl: string): QuoteShowcaseView => ({
+      ...view,
+      hero: view.hero
+        ? { ...view.hero, url: view.hero.url ? absoluteObjectUrl(requestUrl, view.hero.url) : null }
+        : null,
+      gallery: view.gallery.map((item) => ({
+        ...item,
+        url: item.url ? absoluteObjectUrl(requestUrl, item.url) : null,
+      })),
+    });
+    serve('deskQuoteShowcase', async ({ scope, requestUrl }) =>
+      showcaseUrls(await quoteShowcase(scope, photos), requestUrl),
+    );
+    const showcaseCommands = {
+      deskQuoteReviews: async (scope: BusinessScope, by: Actor, body: unknown) => {
+        await setBusinessReviews(scope, API_ROUTES.deskQuoteReviews.body.parse(body).reviews, by);
+        return null;
+      },
+      deskWorkExample: async (scope: BusinessScope, by: Actor, body: unknown, requestUrl: string) => {
+        const asked = await prepareWorkExample(
+          scope,
+          { ...API_ROUTES.deskWorkExample.body.parse(body), by },
+          photos,
+        );
+        return {
+          documentId: asked.documentId,
+          uploadUrl: absoluteObjectUrl(requestUrl, asked.url),
+          headers: asked.headers,
+        };
+      },
+      deskWorkExampleStored: async (
+        scope: BusinessScope,
+        by: Actor,
+        body: unknown,
+        _requestUrl: string,
+        params: Record<string, string>,
+      ) => {
+        await confirmWorkExample(
+          scope,
+          {
+            documentId: params.documentId ?? '',
+            caption: API_ROUTES.deskWorkExampleStored.body.parse(body).caption,
+            by,
+          },
+          photos,
+        );
+        return null;
+      },
+      deskHeroImage: async (scope: BusinessScope, by: Actor, body: unknown) => {
+        await setHeroImage(
+          scope,
+          { documentId: API_ROUTES.deskHeroImage.body.parse(body).documentId, by },
+          photos,
+        );
+        return null;
+      },
+      deskWorkGallery: async (scope: BusinessScope, by: Actor, body: unknown) => {
+        await arrangeWorkGallery(scope, { items: API_ROUTES.deskWorkGallery.body.parse(body).items, by });
+        return null;
+      },
+    } as const;
+    for (const key of Object.keys(showcaseCommands) as (keyof typeof showcaseCommands)[]) {
+      const route: ApiRoute = API_ROUTES[key];
+      app.post(route.path, async (c) => {
+        const principal = c.get('principal');
+        if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+        const parsed = route.body!.safeParse(await c.req.json().catch(() => null));
+        if (!parsed.success) return refuse(400, 'invalid');
+        try {
+          const answer = await withBusiness(auth.db, principal, async (scope) => {
+            const done = await showcaseCommands[key](
+              scope,
+              partyActor(principal.partyId),
+              parsed.data,
+              c.req.url,
+              c.req.param(),
+            );
+            return done ?? showcaseUrls(await quoteShowcase(scope, photos), c.req.url);
+          });
+          return c.json(route.response.parse(answer));
+        } catch (error) {
+          if (error instanceof WorkGalleryError)
+            return error.refusal === 'not_found'
+              ? refuse(404, 'not_found')
+              : error.refusal === 'not_uploaded'
+                ? refuse(409, 'not_uploaded')
+                : error.refusal === 'full'
+                  ? refuse(409, 'gallery_full')
+                  : refuse(400, 'invalid');
+          if (error instanceof QuotingSettingError) return refuse(400, 'invalid');
           throw error;
         }
       });
@@ -841,7 +989,7 @@ export function createApp(options: AppOptions): Hono<Env> {
   serve('deskBrief', ({ scope, principal, now }) =>
     deskBrief(scope, now, principal.partyId, exceptionSources),
   );
-  serve('deskHandymen', ({ scope, now }) => deskHandymen(scope, now));
+  serve('deskHandymen', ({ scope, now, requestUrl }) => deskHandymen(scope, now, { photos, requestUrl }));
   serve('handymanAvailability', ({ scope, principal, params, now }) =>
     handymanAvailability(scope, principal, params.partyId ?? '', now),
   );

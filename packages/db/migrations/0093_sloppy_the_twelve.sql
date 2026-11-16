@@ -1,0 +1,2 @@
+ALTER TABLE "contractor_profiles" ADD COLUMN "photo_document_id" uuid;--> statement-breakpoint
+ALTER TABLE "contractor_profiles" ADD CONSTRAINT "contractor_profiles_photo_fk" FOREIGN KEY ("business_id","photo_document_id") REFERENCES "public"."documents"("business_id","id") ON DELETE no action ON UPDATE no action;

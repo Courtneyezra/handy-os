@@ -703,20 +703,14 @@ describe('the guards', () => {
     expect(await ask(`Lovely, thanks.\n\n${POSTCODE_ASK}`)).toBeUndefined();
   });
 
-  // Their own words count whatever the extraction pass made of them, and so does our own earlier ask.
+  // Whose place it is comes from the case (the one rule, `whosePlaceSaid`), never a word list over
+  // the thread: the extraction pass reads "I've moved into a new house" as their own home.
   it.each([
-    ["I've moved into a new house and I've got 3x large windows I want them fitting on", false],
-    ['Its for my house, the tap in the kitchen drips', false],
-    ['We live in Beeston, the kitchen tap drips', false],
-    ['My tenant says the kitchen tap drips', false],
-    ['It is a flat I rent out, the kitchen tap drips', false],
-    ['The tap in our office kitchen drips', false],
-    ['The kitchen tap drips all the time', true],
-    ['Can you fit a house number plaque by the front door?', true],
-    ['I have bought a new mixer tap, can you fit it?', true],
-    ['Can you build my flat-pack wardrobe and let me know the price?', true],
-  ])('reads whose place it is from "%s": the invitation is due %s', (text, due) => {
-    expect(postcodeInviteDue(underway(text))).toBe(due);
+    ["I've moved into a new house and I've got 3x large windows I want them fitting on", true, false],
+    ["I've moved into a new house and I've got 3x large windows I want them fitting on", false, true],
+    ['Can you build my flat-pack wardrobe and let me know the price?', false, true],
+  ])('with "%s" and whose place said %s, the invitation is due %s', (text, said, due) => {
+    expect(postcodeInviteDue({ ...underway(text), whosePlaceSaid: said })).toBe(due);
   });
 
   it('never invites whose place it is twice', () => {

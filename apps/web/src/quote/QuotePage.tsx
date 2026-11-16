@@ -152,7 +152,7 @@ export function QuotePage({
 
   if (view.state === 'open' && view.quote)
     return (
-      <Frame business={view.business}>
+      <Frame business={view.business} skin={view.skin ?? null}>
         <ValueHero view={view}>
           {view.quote.explanation && <Explanation text={view.quote.explanation} />}
         </ValueHero>
@@ -179,9 +179,8 @@ export function QuotePage({
         <WhyNotCheaper view={view} />
         <MeetHandyman view={view} minutes={visitMinutes} />
         <BuyCheap />
-        <Guarantee businessName={view.business.name} photoUrl={view.skin?.photoUrl ?? null} />
+        <Guarantee businessName={view.business.name} trust={view.trust} />
         <SocialProof view={view} />
-        <InsuranceProof insurance={view.trust?.insurance} />
         <Compare />
         <Footer business={view.business} />
         {/* Room under the footer for the sticky booking bar, so the footer and its link to the
@@ -192,7 +191,7 @@ export function QuotePage({
 
   // Every other state is the old paid hub's column: the confirmation first, never the pitch.
   return (
-    <Frame business={view.business}>
+    <Frame business={view.business} skin={view.skin ?? null}>
       <div className="px-4 pt-8 pb-16">
         <div className="w-full max-w-lg mx-auto space-y-6">
           {view.quote?.explanation && view.state !== 'unavailable' && (
@@ -224,11 +223,19 @@ export function QuotePage({
 }
 
 /** The page's frame: the old page's root, and its sticky contact header. */
-function Frame({ business, children }: { business?: QuotePageView['business']; children: ReactNode }) {
+function Frame({
+  business,
+  skin = null,
+  children,
+}: {
+  business?: QuotePageView['business'];
+  skin?: QuotePageView['skin'];
+  children: ReactNode;
+}) {
   return (
     <div className="cq-tw">
       <div className="min-h-screen bg-slate-50 font-sans selection:bg-[#7DB00E] selection:text-white relative text-slate-900">
-        <StickyHeader business={business} />
+        <StickyHeader business={business} skin={skin} />
         {children}
       </div>
     </div>

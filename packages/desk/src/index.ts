@@ -141,6 +141,7 @@ export * from './transcription';
 export { emergencyDelivery } from './emergency-delivery';
 
 export * from './customer-picture';
+export * from './whose-place';
 export * from './sku-auto-send-policy';
 
 export { readJobEvents, eventPayloadIds } from './job-events';
