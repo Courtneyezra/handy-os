@@ -72,11 +72,11 @@ export const SHARED = [
 ] as const;
 
 /**
- * Optional shared variables the API and the worker are also given. Empty until one is wanted: add
- * its name here in the same change that sets it in Railway (docs/deploy.md lists them, for example
+ * Optional shared variables the API and the worker are also given. When one is wanted, add its
+ * name here in the same change that sets it in Railway (docs/deploy.md lists them, for example
  * `STRIPE_PUBLISHABLE_KEY` for wallet payments or `ANTHROPIC_API_KEY` for the standby).
  */
-export const OPTIONAL_SHARED: readonly string[] = [];
+export const OPTIONAL_SHARED: readonly string[] = ['STRIPE_PUBLISHABLE_KEY'];
 
 /** One replica, in Amsterdam, restarted whenever it stops. */
 const placed = {
