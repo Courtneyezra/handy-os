@@ -98,6 +98,13 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
     write: call('inboundHours'),
   },
   {
+    key: 'call.new_caller_screen',
+    kind: 'text',
+    about:
+      'how the office takes an inbound call from a caller with no job on record: screen (the whisper and a press of 1) or direct (joined as soon as the office answers); direct is for an office softphone with no voicemail, since an answering voicemail would be joined to the caller',
+    write: call('newCallerScreen'),
+  },
+  {
     key: 'call.pool_numbers',
     kind: 'json',
     about: 'the masked-number pool: a JSON list of UK mobiles in E.164',

@@ -13,6 +13,10 @@
  *                                 SIP domain (`sip:<user>@<domain>.sip.twilio.com`), for a softphone.
  *                                 Set, it is the office leg of every bridged call, ahead of
  *                                 call.ben_e164 and call.business_fallback_e164. Unset, they stand.
+ *   call.inbound_hours            when an inbound call rings anyone: `office` (the default) or `always`.
+ *   call.new_caller_screen        how the office takes a new caller's inbound call: `screen` (the
+ *                                 default), the whisper and a press of 1; `direct`, joined as soon
+ *                                 as the office leg answers. For a softphone with no voicemail.
  *   call.missed_call_text         read but not sent: a missed inbound call is told in Ben's words
  *                                 inside the WhatsApp window, else by the approved missed-call
  *                                 template (`missed_call_utility_v2`) once it is configured.
@@ -85,6 +89,17 @@ export function parseInboundHours(value: unknown): InboundHours | null {
     : null;
 }
 
+/** How the office leg takes an inbound call from a caller with no job on record. */
+export const NEW_CALLER_SCREEN = ['screen', 'direct'] as const;
+export type NewCallerScreen = (typeof NEW_CALLER_SCREEN)[number];
+
+/** The new-caller screen as stored, or null when the value is not one of them. */
+export function parseNewCallerScreen(value: unknown): NewCallerScreen | null {
+  return typeof value === 'string' && (NEW_CALLER_SCREEN as readonly string[]).includes(value)
+    ? (value as NewCallerScreen)
+    : null;
+}
+
 export interface CallSettings {
   /** Off, the bridge dials nobody. */
   enabled: boolean;
@@ -108,6 +123,14 @@ export interface CallSettings {
    * the missed-call text and the voicemail.
    */
   inboundHours: InboundHours;
+  /**
+   * How the office leg takes an inbound call from a caller with no job on record
+   * (`call.new_caller_screen`): `screen`, the whisper and a press of 1, as every other leg; `direct`,
+   * joined to the caller as soon as the office leg answers, hearing only the recording notice. With
+   * no key press an answering voicemail would be joined too, so `direct` is for an office softphone
+   * that has none.
+   */
+  newCallerScreen: NewCallerScreen;
   missedCallText: string;
   customerMissedText: string;
   voice: string;
@@ -128,6 +151,7 @@ export const DEFAULT_CALL_SETTINGS: CallSettings = {
   officeSip: null,
   officeLeg: null,
   inboundHours: 'office',
+  newCallerScreen: 'screen',
   missedCallText: DEFAULT_MISSED_CALL_TEXT,
   customerMissedText: DEFAULT_CUSTOMER_MISSED_TEXT,
   voice: DEFAULT_CALL_VOICE,
@@ -146,6 +170,7 @@ export const CALL_SETTING_KEYS = {
   benPhone: 'call.ben_e164',
   officeSip: 'call.office_sip',
   inboundHours: 'call.inbound_hours',
+  newCallerScreen: 'call.new_caller_screen',
   missedCallText: 'call.missed_call_text',
   customerMissedText: 'call.customer_missed_text',
   voice: 'call.voice',
@@ -217,6 +242,7 @@ export async function loadCallSettings(scope: BusinessScope): Promise<CallSettin
     officeSip,
     officeLeg: officeSip ?? benPhone,
     inboundHours: parseInboundHours(stored.get(CALL_SETTING_KEYS.inboundHours)) ?? 'office',
+    newCallerScreen: parseNewCallerScreen(stored.get(CALL_SETTING_KEYS.newCallerScreen)) ?? 'screen',
     missedCallText: text(stored.get(CALL_SETTING_KEYS.missedCallText), DEFAULT_MISSED_CALL_TEXT, 480),
     customerMissedText: text(
       stored.get(CALL_SETTING_KEYS.customerMissedText),
