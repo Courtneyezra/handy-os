@@ -76,7 +76,13 @@ export const SHARED = [
  * name here in the same change that sets it in Railway (docs/deploy.md lists them, for example
  * `STRIPE_PUBLISHABLE_KEY` for wallet payments or `ANTHROPIC_API_KEY` for the standby).
  */
-export const OPTIONAL_SHARED: readonly string[] = ['STRIPE_PUBLISHABLE_KEY'];
+export const OPTIONAL_SHARED: readonly string[] = [
+  'STRIPE_PUBLISHABLE_KEY',
+  // Trace export to Langfuse (packages/telemetry): on only with all three.
+  'LANGFUSE_PUBLIC_KEY',
+  'LANGFUSE_SECRET_KEY',
+  'LANGFUSE_BASE_URL',
+];
 
 /** One replica, in Amsterdam, restarted whenever it stops. */
 const placed = {
