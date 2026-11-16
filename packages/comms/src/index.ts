@@ -16,6 +16,7 @@ export {
   onVoicemailLeft,
   onBridgeNotice,
   onBridgeWhisper,
+  onOfficeAnswered,
   onCustomerAnswered,
   onCustomerDialEnded,
   onInboundDialEnded,

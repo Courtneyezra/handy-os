@@ -3,6 +3,7 @@
  * hearing who is calling before he presses 1, so his voicemail is a miss; a missed call leaves Ben one
  * card; a stop covers messages, not their call; outside call hours nobody is rung, the caller is told
  * when we ring back and a morning call task is raised; a withheld caller's call has somewhere to land.
+ * With `call.new_caller_screen` at `direct` the office is joined to a new caller as soon as it answers.
  * Everyone is invented, on Ofcom's drama numbers.
  */
 import { randomUUID } from 'node:crypto';
@@ -22,6 +23,7 @@ import {
   onBridgeWhisper,
   onCustomerAnswered,
   onInboundDialEnded,
+  onOfficeAnswered,
   type BridgeDeps,
 } from './call-bridge';
 import { receiveMessage } from './inbound';
@@ -90,6 +92,7 @@ describe('Ben on an inbound call', () => {
     // The caller hears the notice; Ben's leg is fetched for his screen, with no answered callback.
     expect(call.twiml).toContain(`>${BEN}</Number>`);
     expect(call.twiml).toContain(`/bridge/${call.bridge.id}/whisper`);
+    expect(call.twiml).not.toContain('/direct');
     expect(call.twiml).not.toContain('statusCallback=');
     const screen = await onBridgeWhisper(t.db, business, call.bridge.id, deps());
     expect(screen).toContain('<Gather');
@@ -275,5 +278,137 @@ describe('a withheld number', () => {
     const reasons = (await openCards(call.bridge.conversation_id)).map((c) => c.reason);
     expect(reasons).toContain('withheld_call');
     expect(reasons).not.toContain('call_task');
+  });
+});
+
+describe('call.new_caller_screen at direct', () => {
+  const NOTICE = 'This call is recorded so it can be kept on the job.';
+  const direct = (value: 'screen' | 'direct') =>
+    setTestSetting(t.db, business, 'call.new_caller_screen', value, now);
+  const withJob = async (phone: string) => {
+    const arrived = await receiveMessage(
+      t.db,
+      business,
+      {
+        channel: 'whatsapp',
+        from: `whatsapp:${phone}`,
+        to: `whatsapp:${business.businessPhone}`,
+        body: 'Hi, can you hang a mirror?',
+        providerMessageId: randomUUID(),
+      },
+      { now: () => now },
+    );
+    if (arrived.outcome !== 'recorded') throw new Error(arrived.outcome);
+    await withBusiness(t.db, business, (scope) =>
+      openEnquiryJob(scope, { customerPartyId: arrived.partyId, by: systemActor('test') }),
+    );
+  };
+
+  it('joins the office to a new caller on answer: no whisper, no key, the call task cleared', async () => {
+    now = OPEN;
+    await direct('direct');
+    try {
+      const call = await ring(mobile());
+      // The caller hears the notice exactly as before; the office leg fetches no whisper.
+      expect(said(call.twiml)).toBe(NOTICE);
+      expect(call.twiml).toContain(`>${BEN}</Number>`);
+      expect(call.twiml).toContain(
+        `<Number url="${BASE}/webhooks/twilio/${business.businessId}/bridge/${call.bridge.id}/direct"`,
+      );
+      expect(call.twiml).not.toContain('/whisper');
+      expect(call.twiml).toContain('record="record-from-answer-dual"');
+      expect(await status(call.bridge.id)).toBe('ringing_business');
+      expect((await openCards(call.bridge.conversation_id)).map((c) => c.reason)).toEqual(['call_task']);
+      // The office answers: connected at once, hearing only the notice.
+      const answered = await onOfficeAnswered(t.db, business, call.bridge.id, deps());
+      expect(answered).not.toContain('<Gather');
+      expect(answered).not.toContain('<Hangup');
+      expect(said(answered)).toBe(NOTICE);
+      expect(await status(call.bridge.id)).toBe('connected');
+      expect(await openCards(call.bridge.conversation_id)).toEqual([]);
+      // A repeated fetch changes nothing.
+      expect(await onOfficeAnswered(t.db, business, call.bridge.id, deps())).toBe(answered);
+      expect(await status(call.bridge.id)).toBe('connected');
+      await onInboundDialEnded(t.db, business, call.bridge.id, 'business', ended('completed'), deps());
+      expect(await status(call.bridge.id)).toBe('completed');
+      // The call is over: its leg is hung up, not joined again.
+      expect(await onOfficeAnswered(t.db, business, call.bridge.id, deps())).toContain('<Hangup/>');
+    } finally {
+      await direct('screen');
+    }
+  });
+
+  it('still screens a known customer with a job: who and what, and a press of 1', async () => {
+    now = OPEN;
+    await direct('direct');
+    try {
+      const phone = mobile();
+      await withJob(phone);
+      const call = await ring(phone);
+      expect(call.twiml).toContain(`/bridge/${call.bridge.id}/whisper`);
+      expect(call.twiml).not.toContain('/direct');
+      const screen = await onBridgeWhisper(t.db, business, call.bridge.id, deps());
+      expect(screen).toContain('<Gather');
+      expect(said(screen)).toContain('about a new enquiry');
+      expect(said(screen)).toContain('Press 1 to connect.');
+      expect(await status(call.bridge.id)).toBe('ringing_business');
+      await onBridgeAccepted(t.db, business, call.bridge.id, '1', deps());
+      expect(await status(call.bridge.id)).toBe('connected');
+      await onInboundDialEnded(t.db, business, call.bridge.id, 'business', ended('completed'), deps());
+    } finally {
+      await direct('screen');
+    }
+  });
+
+  it('still takes the miss path when the office does not answer: the text, the voicemail, the call task', async () => {
+    now = OPEN;
+    await direct('direct');
+    await setTestSetting(
+      t.db,
+      business,
+      'comms.approved_templates',
+      { missed_call_utility_v2: { approved: true, id: `HX${'a'.repeat(32)}` } },
+      now,
+    );
+    try {
+      for (const dialStatus of ['no-answer', 'busy']) {
+        const phone = mobile();
+        const call = await ring(phone);
+        expect(call.twiml).toContain(`/bridge/${call.bridge.id}/direct`);
+        const missed = await onInboundDialEnded(
+          t.db,
+          business,
+          call.bridge.id,
+          'business',
+          ended(dialStatus),
+          deps(),
+        );
+        expect(await status(call.bridge.id), dialStatus).toBe('missed');
+        expect(said(missed)).toContain("Sorry we missed you. We've just sent you a message.");
+        expect(missed).toContain('<Record ');
+        expect(sentTo(phone), dialStatus).toHaveLength(1);
+        expect((await openCards(call.bridge.conversation_id)).map((c) => c.reason)).toEqual(['call_task']);
+        // An answer that comes after the miss joins nobody.
+        expect(await onOfficeAnswered(t.db, business, call.bridge.id, deps())).toContain('<Hangup/>');
+        expect(await status(call.bridge.id)).toBe('missed');
+      }
+    } finally {
+      await direct('screen');
+    }
+  });
+
+  it('screens after all when the setting went back to screen while the office rang', async () => {
+    now = OPEN;
+    await direct('direct');
+    const call = await ring(mobile());
+    expect(call.twiml).toContain(`/bridge/${call.bridge.id}/direct`);
+    await direct('screen');
+    const screen = await onOfficeAnswered(t.db, business, call.bridge.id, deps());
+    expect(screen).toContain('<Gather');
+    expect(screen).toContain(`/bridge/${call.bridge.id}/accept`);
+    expect(await status(call.bridge.id)).toBe('ringing_business');
+    expect((await openCards(call.bridge.conversation_id)).map((c) => c.reason)).toEqual(['call_task']);
+    await onInboundDialEnded(t.db, business, call.bridge.id, 'business', ended('completed'), deps());
+    expect(await status(call.bridge.id)).toBe('missed');
   });
 });

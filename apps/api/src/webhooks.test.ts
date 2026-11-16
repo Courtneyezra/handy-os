@@ -1115,6 +1115,71 @@ describe('the call bridge webhooks', () => {
       { status: 'completed' },
     ]);
   });
+
+  it('with call.new_caller_screen at direct, still screens the assignee and joins the office to a new caller on answer', async () => {
+    const office = '+441632960877';
+    const bridgeOf = async (callSid: string) =>
+      (
+        await t.admin<{ id: string; status: string }>(
+          `select id, status from bridge_calls where parent_call_sid = $1`,
+          [callSid],
+        )
+      )[0]!;
+    await setTestSetting(t.db, seeded.second, 'call.new_caller_screen', 'direct', NOW);
+    try {
+      // A known customer with a job, rung through to her handyman: the whisper and the key, as before.
+      const known = sid('CA');
+      const assignee = await (await twilio('voice', voiceFields(known), { business: seeded.second })).text();
+      const knownBridge = await bridgeOf(known);
+      expect(assignee).toContain(seeded.second.contractorPhone);
+      expect(assignee).toContain(`/bridge/${knownBridge.id}/whisper`);
+      expect(assignee).not.toContain('/direct');
+      expect(
+        await (await twilio(`bridge/${knownBridge.id}/whisper`, {}, { business: seeded.second })).text(),
+      ).toContain('<Gather');
+      await twilio(
+        `bridge/${knownBridge.id}/inbound-result`,
+        { DialCallStatus: 'no-answer', CallStatus: 'completed' },
+        { business: seeded.second, search: '?leg=assignee' },
+      );
+
+      // A new caller, put through to the office: joined on answer, with only the notice.
+      await setTestSetting(t.db, seeded.second, 'call.ben_e164', office, NOW);
+      const fresh = sid('CA');
+      const dial = await (
+        await twilio(
+          'voice',
+          { CallSid: fresh, From: '+447700900871', To: seeded.second.businessPhone },
+          { business: seeded.second },
+        )
+      ).text();
+      const bridge = await bridgeOf(fresh);
+      expect(dial).toContain(`>${office}</Number>`);
+      expect(dial).toContain(`/bridge/${bridge.id}/direct`);
+      expect(dial).not.toContain('/whisper');
+      // Another business's signature does not reach it.
+      const foreign = await twilio(`bridge/${bridge.id}/direct`, {}, { business: seeded.first });
+      expect(await foreign.text()).toContain('<Hangup/>');
+      expect((await bridgeOf(fresh)).status).toBe('ringing_business');
+      const answered = await twilio(`bridge/${bridge.id}/direct`, {}, { business: seeded.second });
+      expect(answered.headers.get('content-type')).toBe('text/xml');
+      const joined = await answered.text();
+      expect(joined).not.toContain('<Gather');
+      expect(joined).not.toContain('<Hangup');
+      expect(joined).toContain('<Say');
+      expect((await bridgeOf(fresh)).status).toBe('connected');
+      await twilio(
+        `bridge/${bridge.id}/inbound-result`,
+        { DialCallStatus: 'completed', DialCallDuration: '30' },
+        { business: seeded.second, search: '?leg=business' },
+      );
+      expect((await bridgeOf(fresh)).status).toBe('completed');
+    } finally {
+      await setTestSetting(t.db, seeded.second, 'call.new_caller_screen', 'screen', NOW);
+      // Not a number: the reader ignores it, so the business has no office leg again.
+      await setTestSetting(t.db, seeded.second, 'call.ben_e164', '', NOW);
+    }
+  });
 });
 
 describe('staging inbound allowlists', () => {
