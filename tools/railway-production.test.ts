@@ -158,6 +158,7 @@ describe('production on Railway', () => {
       TWILIO_FROM_NUMBER: '+441632960000',
       RESEND_FROM_EMAIL: 'desk@handy.example.invalid',
       STRIPE_SECRET_KEY: 'rk_live_invented',
+      STRIPE_PUBLISHABLE_KEY: 'pk_live_invented',
       CLERK_PUBLISHABLE_KEY: 'pk_live_invented',
       OBJECT_STORAGE_ENDPOINT: 'https://storage.example.invalid',
       OBJECT_STORAGE_BUCKET: 'handy-production',
