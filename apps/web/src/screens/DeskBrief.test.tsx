@@ -34,12 +34,8 @@ describe('the 8am brief', () => {
     expect(list).toHaveAttribute('href', '/desk/needs');
     expect(list).toHaveTextContent('2 things need you');
     expect(list).toHaveTextContent('37 jobs are running fine and are not shown.');
-    // The brief reads itself and nothing else. The desk's phone is asked about on every desk screen.
-    expect([...new Set(calls.map((call) => call.path))].sort()).toEqual([
-      '/v1/desk/brief',
-      '/v1/desk/calls',
-      '/v1/me',
-    ]);
+    // The brief reads itself and nothing else.
+    expect([...new Set(calls.map((call) => call.path))].sort()).toEqual(['/v1/desk/brief', '/v1/me']);
     expect(calls.every((call) => call.method === 'GET')).toBe(true);
   });
 

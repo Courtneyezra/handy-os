@@ -14,6 +14,7 @@ import type {
   HomeHandyman,
   HomeProposal,
 } from '@handy-os/contracts';
+import { routeOpenTo } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
 import { Button, Card, Chip } from '@handy-os/ui';
 import { useState, type ReactNode } from 'react';
@@ -463,16 +464,30 @@ function Days({ handyman, today }: { handyman: HomeHandyman; today: string }) {
   );
 }
 
-function HandymanCard({ handyman, today }: { handyman: HomeHandyman; today: string }) {
+function HandymanCard({
+  handyman,
+  today,
+  canEditWeek,
+}: {
+  handyman: HomeHandyman;
+  today: string;
+  canEditWeek: boolean;
+}) {
+  const weekHref = `/desk/handymen/${handyman.partyId}/availability`;
   return (
     <li className="hs-card dh-man">
       <div className="hs-row hs-sp dh-man-top">
         <div className="dh-man-name">
-          <h3>{handyman.name}</h3>
+          <h3>{canEditWeek ? <Link href={weekHref}>{handyman.name}</Link> : handyman.name}</h3>
           <span className="hs-tiny hs-mut">
             {handyman.bookedPercent === null ? '–' : `${handyman.bookedPercent}%`} booked ·{' '}
             {formatPence(handyman.bookedPence)} this week
           </span>
+          {canEditWeek && (
+            <Link href={weekHref} className="hs-tiny" aria-label={`Working days for ${handyman.name}`}>
+              Working days
+            </Link>
+          )}
         </div>
         <Days handyman={handyman} today={today} />
       </div>
@@ -486,6 +501,9 @@ function HandymanCard({ handyman, today }: { handyman: HomeHandyman; today: stri
 }
 
 function TeamBoard({ view }: { view: DeskHomeView }) {
+  // The week is edited on the "Working days and days off" screen: only for whoever may open it.
+  const me = useRoute('me');
+  const canEditWeek = me.data ? routeOpenTo('deskHandymen', me.data.capabilities) : false;
   return (
     <Block id="team" title="Team" count={view.team.length} className="dh-team">
       {view.team.length === 0 ? (
@@ -493,7 +511,12 @@ function TeamBoard({ view }: { view: DeskHomeView }) {
       ) : (
         <ul className="dh-list">
           {view.team.map((handyman) => (
-            <HandymanCard key={handyman.partyId} handyman={handyman} today={view.day} />
+            <HandymanCard
+              key={handyman.partyId}
+              handyman={handyman}
+              today={view.day}
+              canEditWeek={canEditWeek}
+            />
           ))}
         </ul>
       )}

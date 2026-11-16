@@ -18,6 +18,7 @@ import {
 import { Button, Chip, ExceptionCard as QueueCard, type ExceptionCardProps } from '@handy-os/ui';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
+import { CallFollowUp, callBridgeOf } from './CallFacts';
 import { LIVE_REFRESH_MS, useExceptionAction, usePost, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
 import {
@@ -711,12 +712,12 @@ const CALL_CARDS: Readonly<Record<string, { happened: string; stopped: string; o
       'A call ended without a clear fit: the name, the postcode, the job, or your yes to it is missing.',
     stopped:
       'The call is not handed to chat scoping until you confirm it. A general photo or video request may have gone.',
-    options: ['Confirm the call facts under Your calls', 'Mark it done if it needs nothing'],
+    options: ['Confirm the call facts below', 'Mark it done if it needs nothing'],
   },
   call_not_fit: {
     happened: 'A call was read as work we do not take.',
     stopped: 'Nothing was sent to the customer after the call.',
-    options: ['Tell the customer yourself', 'Confirm the call facts if it does fit'],
+    options: ['Tell the customer yourself', 'Confirm the call facts below if it does fit'],
   },
   post_call_follow_up_waiting: {
     happened:
@@ -1037,6 +1038,7 @@ export function ExceptionCard({
   refundLimitPence?: number;
 }) {
   const kind = EXCEPTION_KIND_WORDS[item.kind];
+  const callBridge = callBridgeOf(item);
   const context = contextOf(item, now);
   const actions = actionsFor(item, canManage);
   const handymen = item.kind === 'unassigned' || item.kind === 'held' ? (item.handymen ?? []) : [];
@@ -1125,6 +1127,7 @@ export function ExceptionCard({
               <li key={option}>{option}</li>
             ))}
           </ul>
+          {callBridge && <CallFollowUp bridgeId={callBridge} />}
           {actions.some((next) => next.sendsReply) && (
             <label className="hs-stack">
               Reply to send (change the words if you want to)

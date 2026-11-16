@@ -13,7 +13,6 @@ import { Redirect, Route, Switch, useLocation } from 'wouter';
 import { claimInvitation, forgetInvitation, pendingInvitation, rememberInvitation } from './join/invitation';
 import { createApiClient } from './api/client';
 import { ApiProvider, createQueryClient, refusalOf, useRoute } from './api/hooks';
-import { BenCalls } from './screens/BenCalls';
 import { DeskErasure } from './screens/DeskErasure';
 import { DeskBrief } from './screens/DeskBrief';
 import { DeskCisReturn } from './screens/DeskCisReturn';
@@ -214,16 +213,7 @@ function NotHere() {
 
 function Screens({ me }: { me: MeView }) {
   const [home] = navFor(me.capabilities);
-  const [location] = useLocation();
-  // The desk's phone shows on every desk screen, for whoever may see the desk's calls.
-  const calls =
-    (location === '/desk' || location.startsWith('/desk/')) && routeOpenTo('deskCalls', me.capabilities);
-  return (
-    <>
-      {calls && <BenCalls />}
-      <ScreenRoutes me={me} home={home} />
-    </>
-  );
+  return <ScreenRoutes me={me} home={home} />;
 }
 
 function ScreenRoutes({ me, home }: { me: MeView; home: ReturnType<typeof navFor>[number] | undefined }) {

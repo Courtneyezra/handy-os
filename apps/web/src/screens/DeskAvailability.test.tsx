@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * One handyman's working days, as Ben keeps them: he confirms the working week (in his name), types a
- * day off or a one-off working day, takes a typed day back, and sees the fortnight customers are offered.
+ * One handyman's working days, as Ben keeps them and as he keeps his own: the one calendar of weekdays,
+ * each tap moving a day on, saved together in the name of whoever tapped.
  */
 import {
   ROLE_CAPABILITIES,
@@ -85,75 +85,38 @@ const posts = (calls: Array<{ method: string; path: string; body?: unknown }>) =
   calls.filter((call) => call.method === 'POST' && call.path === PATH).map((call) => call.body);
 
 describe('a handyman’s working days', () => {
-  it('shows a week nobody has confirmed, so nothing is offered, and the fortnight ahead', async () => {
+  it('shows his calendar, with a week nobody has confirmed as off, so nothing is offered', async () => {
     renderApp({ answers: answers(), at: AT });
     expect(await screen.findByRole('heading', { name: 'Test Handyman: working days' })).toBeInTheDocument();
-    expect(screen.getByText('Not confirmed: no day is offered')).toBeInTheDocument();
-    const week = screen.getByRole('list', { name: 'Weekdays' });
-    expect(within(week).getAllByText('Not confirmed by anyone yet')).toHaveLength(5);
-    expect(within(week).getByLabelText('Monday starts')).toHaveValue('08:00');
-    expect(within(week).queryByLabelText('Saturday starts')).not.toBeInTheDocument();
-    expect(screen.getByRole('list', { name: 'Typed days' })).toHaveTextContent(
-      'Fri 9 Oct day off · by Test Person',
-    );
-    expect(screen.getByRole('list', { name: 'Next two weeks' })).toHaveTextContent(
-      'Tue 6 Octnot a working day',
-    );
+    expect(screen.getByText('No day offered to customers yet')).toBeInTheDocument();
+    // The same calendar he keeps: four weeks of weekdays, and no week form or day form beside it.
+    const calendar = screen.getByRole('list', { name: 'Calendar' });
+    expect(within(calendar).getAllByRole('listitem')).toHaveLength(20);
+    expect(within(calendar).getByRole('button', { name: 'Mon 12 Oct, off' })).toHaveClass('t-shut', 'b-shut');
+    expect(within(calendar).getByRole('button', { name: 'Fri 9 Oct, off' })).toBeInTheDocument();
+    expect(screen.queryByRole('form')).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   });
 
-  it('confirms the whole week in Ben’s name, and refuses hours that end before they start', async () => {
+  it('saves Ben’s taps together, through the same route, and shows the diary again', async () => {
     const { calls } = renderApp({ answers: answers(), at: AT });
-    const form = await screen.findByRole('form', { name: 'Working week for Test Handyman' });
-    await userEvent.click(within(form).getByLabelText('Saturday'));
-    const ends = within(form).getByLabelText('Saturday ends');
-    await userEvent.clear(ends);
-    await userEvent.type(ends, '07:00');
-    await userEvent.click(within(form).getByRole('button', { name: 'Confirm working week' }));
-    expect(within(form).getByRole('status')).toHaveTextContent(
-      'Saturday: the hours must end after they start.',
-    );
-    expect(posts(calls)).toEqual([]);
-
-    await userEvent.click(within(form).getByLabelText('Saturday'));
-    await userEvent.click(within(form).getByRole('button', { name: 'Confirm working week' }));
-    expect(await screen.findByText(/Working week confirmed in your name/)).toBeInTheDocument();
+    const calendar = await screen.findByRole('list', { name: 'Calendar' });
+    await userEvent.click(within(calendar).getByRole('button', { name: 'Mon 12 Oct, off' }));
+    await userEvent.click(within(calendar).getByRole('button', { name: 'Tue 13 Oct, off' }));
+    await userEvent.click(within(calendar).getByRole('button', { name: 'Tue 13 Oct, full day' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Saved.');
     expect(posts(calls)).toEqual([
       {
-        week: [
-          ...[1, 2, 3, 4, 5].map((dayOfWeek) => ({
-            dayOfWeek,
-            isActive: true,
-            startTime: '08:00',
-            endTime: '17:00',
-          })),
-          { dayOfWeek: 6, isActive: false, startTime: '08:00', endTime: '17:00' },
-          { dayOfWeek: 0, isActive: false, startTime: '08:00', endTime: '17:00' },
+        days: [
+          { day: '2026-10-12', isAvailable: true, startTime: '08:00', endTime: '17:00' },
+          { day: '2026-10-13', isAvailable: true, startTime: '08:00', endTime: '12:00' },
         ],
       },
     ]);
-    // The diary is read again, so what was stored shows.
     expect(calls.filter((call) => call.method === 'GET' && call.path === PATH).length).toBeGreaterThan(1);
   });
 
-  it('types a day off and takes a typed day back', async () => {
-    const { calls } = renderApp({ answers: answers(), at: AT });
-    await userEvent.click(await screen.findByText('Add a day'));
-    const form = screen.getByRole('form', { name: 'Add a day for Test Handyman' });
-    await userEvent.click(within(form).getByRole('button', { name: 'Save day' }));
-    expect(within(form).getByRole('status')).toHaveTextContent('Pick a day from today on.');
-    await userEvent.type(within(form).getByLabelText('Day'), '2026-10-12');
-    await userEvent.click(within(form).getByRole('button', { name: 'Save day' }));
-    expect(await within(form).findByText('Mon 12 Oct saved in your name.')).toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole('button', { name: 'Take back Fri 9 Oct' }));
-    expect(await screen.findByText('Fri 9 Oct follows his working week again.')).toBeInTheDocument();
-    expect(posts(calls)).toEqual([
-      { days: [{ day: '2026-10-12', isAvailable: false }] },
-      { clearDays: ['2026-10-09'] },
-    ]);
-  });
-
-  it('names the Handy work a day off would shut, and saves only once Ben keeps it or asks for it to be moved', async () => {
+  it('names the Handy work a day off would shut, and saves only once Ben keeps it or moves it', async () => {
     const live = answers({
       saved: false,
       clashes: [
@@ -165,24 +128,25 @@ describe('a handyman’s working days', () => {
           status: 'confirmed',
         },
       ],
-      diary: imported,
+      diary: confirmed,
     });
+    Object.assign(live, answer('handymanAvailability', confirmed, { partyId: CRAIG }));
     const { calls } = renderApp({ answers: live, at: AT });
-    await userEvent.click(await screen.findByText('Add a day'));
-    const form = screen.getByRole('form', { name: 'Add a day for Test Handyman' });
-    await userEvent.type(within(form).getByLabelText('Day'), '2026-10-12');
-    await userEvent.click(within(form).getByRole('button', { name: 'Save day' }));
-    const question = await within(form).findByRole('group', { name: 'Handy work on those days' });
+    const calendar = await screen.findByRole('list', { name: 'Calendar' });
+    // A confirmed week opens Monday as a full day; three taps take it round to off.
+    await userEvent.click(within(calendar).getByRole('button', { name: 'Mon 12 Oct, full day' }));
+    await userEvent.click(within(calendar).getByRole('button', { name: 'Mon 12 Oct, morning' }));
+    await userEvent.click(within(calendar).getByRole('button', { name: 'Mon 12 Oct, afternoon' }));
+    const question = await screen.findByRole('group', { name: 'Handy work on those days' });
     expect(question).toHaveTextContent('Mon 12 Oct, morning: Fix the dripping kitchen tap (booked)');
-    expect(within(form).queryByRole('status')).not.toBeInTheDocument();
 
     Object.assign(
       live,
       answer('setHandymanAvailability', { saved: true, clashes: [], diary: confirmed }, { partyId: CRAIG }),
     );
-    await userEvent.click(within(question).getByRole('button', { name: 'Ask Ben to move it' }));
-    expect(await within(form).findByText('Mon 12 Oct saved in your name.')).toBeInTheDocument();
-    expect(within(form).queryByRole('group', { name: 'Handy work on those days' })).not.toBeInTheDocument();
+    await userEvent.click(within(question).getByRole('button', { name: 'Move it to another day' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Saved.');
+    expect(screen.queryByRole('group', { name: 'Handy work on those days' })).not.toBeInTheDocument();
     expect(posts(calls)).toEqual([
       { days: [{ day: '2026-10-12', isAvailable: false }] },
       { days: [{ day: '2026-10-12', isAvailable: false }], clashes: 'move' },
@@ -213,7 +177,7 @@ describe('his own working days', () => {
   const mine = () => ({
     ...answer('me', meAs('contractor')),
     ...answer('handymanWork', { offers: [], toApprove: [], quoted: [], booked: [] }),
-    ...answer('handymanAvailability', own(imported), { partyId: ME }),
+    ...answer('handymanAvailability', own(confirmed), { partyId: ME }),
     ...answer(
       'setHandymanAvailability',
       { saved: true, clashes: [], diary: own(confirmed) },

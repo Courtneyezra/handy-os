@@ -445,15 +445,17 @@ only a job's title. [Screen coverage](src/screens/DeskHome.test.tsx) exercises e
 
 ## Ben's call facts
 
-On every desk screen, **Your calls** is a pop-up in the corner showing Ben's active calls and completed
-calls awaiting handoff. It asks every four seconds, so it shows while his phone is still ringing. The
-call is answered on the phone; the pop-up only takes the facts. **Hide** puts it aside without losing
-what he has typed, and a new call shows it again. It is not on the wall screen. Name, postcode and
-work are prefilled from the enquiry or the post-call reading.
-Ben can edit them, choose **Yes, it fits**, **Needs a check** or **No**, and select **Confirm call facts**.
-Refreshed facts update fields he has not edited, preserving unsaved edits. Confirmation during a live
-call saves the facts; follow-up waits until completion. Completed calls disappear once handed to
-scoping. Calls for customers with live assigned work stay with the handyman.
+There is no calls pop-up on the desk. A call rings Ben's phone and is answered there; a live call shows
+nothing on the desk. When a call ends without a clear fit, the **Needs you** queue has a card for it
+(`call_fit_uncertain`, or `call_not_fit`), and the **Call follow-up** form is on that card, under its
+options. The card's id is the exception key `call_fit:<bridgeId>`, so the card finds its call in the
+`deskCalls` read with no extra field. Name, postcode and work are prefilled from the enquiry or the
+post-call reading. Ben can edit them, choose **Yes, it fits**, **Needs a check** or **No**, and select
+**Confirm call facts**. Refreshed facts update fields he has not edited, preserving unsaved edits. Saving
+refreshes the queue. Calls for customers with live assigned work stay with the handyman.
+
+On the Team board each handyman's name, and a small **Working days** link, open his "Working days and
+days off" screen, for anyone who may open it.
 
 The [product guide](../../README.md#notification-and-message-tone) owns the fit, acknowledgement and
 scoping sequence.

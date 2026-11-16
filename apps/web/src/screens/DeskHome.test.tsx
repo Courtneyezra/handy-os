@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** Ben's home: the report first, then the team. Every answer here is checked against the contract. */
 import type { DeskHomeView, HomeCustomer, HomeFlowJob, HomeHandyman } from '@handy-os/contracts';
-import { screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { emptyDeskHome, meAs, minutesAgo, uuid } from '../test/fixtures';
@@ -501,6 +501,46 @@ describe('Ben’s home', () => {
       ],
     });
     expect(await screen.findByRole('link', { name: '1 need you' })).toHaveAttribute('href', '/desk/needs');
+  });
+
+  describe('editing a handyman’s week', () => {
+    it('links his name and a Working days link to his availability screen', async () => {
+      openAt({ team: [handyman(1, { name: 'Test Handyman One' })] }, '/desk/team');
+      const board = await screen.findByRole('region', { name: 'Team' });
+      const href = `/desk/handymen/${uuid(101)}/availability`;
+      expect(await within(board).findByRole('link', { name: 'Test Handyman One' })).toHaveAttribute(
+        'href',
+        href,
+      );
+      expect(within(board).getByRole('link', { name: 'Working days for Test Handyman One' })).toHaveAttribute(
+        'href',
+        href,
+      );
+      expect(within(board).getByText('Working days')).toBeVisible();
+    });
+
+    it('shows no link to a viewer who cannot open the screen', async () => {
+      const { QueryClientProvider } = await import('@tanstack/react-query');
+      const { ApiProvider, createQueryClient } = await import('../api/hooks');
+      const { createApiClient } = await import('../api/client');
+      const { fakeApi } = await import('../test/harness');
+      const { fakeSignedIn } = await import('../session/fake');
+      const { DeskTeam } = await import('./DeskHome');
+      const answers = {
+        ...answer('me', { ...meAs('operator', 'Test Operator'), capabilities: ['desk.view_all'] }),
+        ...home({ team: [handyman(1, { name: 'Test Handyman One' })] }),
+      };
+      const api = createApiClient({ session: fakeSignedIn(), fetch: fakeApi(answers).fetch });
+      render(
+        <ApiProvider value={api}>
+          <QueryClientProvider client={createQueryClient()}>
+            <DeskTeam />
+          </QueryClientProvider>
+        </ApiProvider>,
+      );
+      expect(await screen.findByRole('heading', { level: 3, name: 'Test Handyman One' })).toBeVisible();
+      expect(screen.queryByRole('link', { name: /Test Handyman One|Working days/ })).toBeNull();
+    });
   });
 
   it('renders just the team board at /desk/team', async () => {
