@@ -394,6 +394,26 @@ describe('the silent standby behind the gateway (answer 198)', () => {
     expect(out.record.durationMs).toBe(10);
   });
 
+  it('never asks again for an answer the gateway billed and then failed, which would be paid for twice', async () => {
+    let asked = 0;
+    const billedFailure: ModelClient = {
+      structured: async (c) => {
+        asked += 1;
+        return new GatewayModelClient({
+          fetch: answering({ ...ANSWER, choices: [{ finish_reason: 'error', message: { content: '' } }] }).f,
+          apiKey: 'test-key',
+        }).structured(c);
+      },
+    };
+    const out = await new GatewayFirstClient({
+      gateway: billedFailure,
+      standby: null,
+      retryDelayMs: 0,
+    }).structured(call({ role: 'composer' }));
+    expect(asked).toBe(1);
+    expect(out.failure).toBe('provider');
+  });
+
   it('asks the gateway only once for a call outside a customer turn', async () => {
     let asked = 0;
     const counting: ModelClient = {

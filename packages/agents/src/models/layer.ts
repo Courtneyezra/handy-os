@@ -586,6 +586,10 @@ export class GatewayFirstClient implements ModelClient {
   ): Promise<R> {
     const first = await ask();
     if (first.failure !== 'provider' || !IN_TURN_ROLES.has(role)) return first;
+    // Only a failure the provider did not bill (a 5xx, a time-out) is asked again: an answer it billed
+    // and then failed (a 200 carrying an upstream error) would be paid for twice, so it goes straight
+    // to the standby (gateway.ts `GatewayError.billed`).
+    if ((first as { billed?: true }).billed) return first;
     console.warn(
       `[models] the gateway could not serve the ${role} call (${first.error}); asking it once more`,
     );
