@@ -114,6 +114,16 @@ export const QUEUE_REGISTRY = {
    * the handymen who did not answer. Skipped if Ben has moved it since (`escalatedAt` no longer matches).
    */
   'offer.retry': { payload: z.strictObject({ jobId: id, escalatedAt: z.iso.datetime() }) },
+  /**
+   * A job held for a handyman who has opened no working days has waited its limit
+   * (`matching.days_hold_minutes`): if the offer is still unsent, the hold lapses and the chain moves on.
+   */
+  'offer.hold_lapse': { payload: z.strictObject({ offerId: id }) },
+  /**
+   * A handyman's working days were saved (his standing week, or a day typed in or taken back): put
+   * the jobs held for his days through the chain again.
+   */
+  'offer.days_saved': { payload: z.strictObject({ contractorPartyId: id }) },
   /** Accepted work still awaits the handyman's quote review: tell Ben after two office hours. */
   'assignment.review': { payload: z.strictObject({ assignmentId: id }) },
   /**
@@ -145,8 +155,9 @@ export const QUEUE_REGISTRY = {
     payload: z.strictObject({ jobId: id, reason: z.enum(ESCALATION_REASONS) }),
   },
   /**
-   * Tell the handyman a quote is ready for him, that a job of his has changed, or that a customer
-   * has booked and paid for one. An offer uses
+   * Tell the handyman a quote is ready for him, that a job of his has changed, that a customer
+   * has booked and paid for one, or (`open_days`) that a job is waiting until he opens his working
+   * days. An offer uses
    * `offer.notify`. The handler reads the rows and sends through the outbound gate; the payload
    * is ids only, never a price or an address.
    */
@@ -161,6 +172,7 @@ export const QUEUE_REGISTRY = {
         'booked',
         'customer_message',
         'office_took_call',
+        'open_days',
       ]),
       subjectId: id,
     }),

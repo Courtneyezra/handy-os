@@ -74,6 +74,7 @@ async function viewerOf(
           eq(offers.jobId, jobId),
           eq(offers.contractorPartyId, principal.partyId),
           isNull(offers.response),
+          eq(offers.awaitingDays, false),
           gt(offers.expiresAt, now),
         ),
       );

@@ -7,6 +7,14 @@
  *                 after everyone inside theirs, and the offer says how far past his area it is;
  *   availability  his diary, read through the one resolver, can take the job in the weeks ahead.
  *
+ * NO WORKING DAYS IS NOT A REASON TO PASS HIM OVER (the founder's ruling of 16 Nov 2026). A handyman
+ * who passes every other test but has opened no working day at all in the horizon is still chosen,
+ * marked `awaitingDays`, when the caller asks for such candidates (`includeAwaitingDays`: only the
+ * offer chain does, which then holds the offer unsent until he opens days). He comes after everyone
+ * with a free day. A handyman who HAS opened days, none of them free for the job, is skipped as
+ * before. Nobody else sees an `awaitingDays` candidate, so no date is ever suggested from a day
+ * nobody vouched for.
+ *
  * The base order is nearest first, then soonest free. Timeframe preferences adjust ordering
  * without changing eligibility; see docs/customer-timeframe.md.
  * The filter and the order are lifted from
@@ -55,10 +63,15 @@ export interface MatchCandidate {
   skills: string[];
   /** From his base to the property, in a straight line. Null when either place is unknown. */
   distanceMiles: number | null;
-  /** The first day his diary could start the job. */
+  /** The first day his diary could start the job. Empty for a candidate who is `awaitingDays`. */
   firstFreeDay: string;
   /** How many days in the horizon the job could start on. */
   freeDays: number;
+  /**
+   * True when he fits the job but has opened no working day in the horizon: he is chosen, and the
+   * offer is held until he opens days. Only returned to a caller that set `includeAwaitingDays`.
+   */
+  awaitingDays?: boolean;
   /** The business's rating of his work, 1 to 5; null when unrated. */
   rating?: number | null;
   /** Days since he was last given a job (a lead assignment); null when he never has been. */
@@ -77,6 +90,11 @@ export interface MatchQuery {
   booking?: Parameters<typeof bookingFits>[1];
   /** Handymen not to consider: the ones this job has already been put to. */
   exclude?: readonly string[];
+  /**
+   * Also return, after everyone with a free day, the handymen who fit but have opened no working
+   * days (`awaitingDays`). The offer chain asks for them; a booked job, which keeps its day, never does.
+   */
+  includeAwaitingDays?: boolean;
 }
 
 /** A way of choosing who a job goes to, best first. The offer chain asks one each time it moves on. */
@@ -232,6 +250,7 @@ export const matchJob: JobMatcher = async (scope, query, now) => {
   const lastJobs = await lastJobOf(scope);
   const { softRadiusMiles } = await readMatchingSettings(scope);
   const candidates: MatchCandidate[] = [];
+  const waiting: MatchCandidate[] = [];
   for (const profile of profiles) {
     if (exclude.has(profile.partyId)) continue;
     // Skills: all of them. Somebody who covers part of a job is not offered it.
@@ -251,6 +270,8 @@ export const matchJob: JobMatcher = async (scope, query, now) => {
     // Availability: through the one resolver. It also answers for whether he still works here.
     if (!(await isEngaged(scope, profile.partyId))) continue;
     let starts: string[];
+    // No day in the horizon is opened by anything he or the desk vouched for: he has no working days.
+    let noDays = false;
     if (query.booking) {
       if (!(await bookingFits(scope, query.booking, profile.partyId, now))) continue;
       starts = [query.booking.firstDay];
@@ -261,17 +282,21 @@ export const matchJob: JobMatcher = async (scope, query, now) => {
         now,
       );
       starts = startDays(diary, Math.max(needs.minutes, 1));
+      noDays = !diary.some((day) => day.window);
     }
     const [firstFreeDay] = starts;
-    if (!firstFreeDay) continue;
+    // Days opened, none free for this job: skipped. No days opened at all: chosen, and held for.
+    const awaitingDays = !firstFreeDay && noDays && !!query.includeAwaitingDays;
+    if (!firstFreeDay && !awaitingDays) continue;
 
     const lastJob = lastJobs.get(profile.partyId);
-    candidates.push({
+    (awaitingDays ? waiting : candidates).push({
       contractorPartyId: profile.partyId,
       skills: needs.skills,
       distanceMiles: distance,
-      firstFreeDay,
+      firstFreeDay: firstFreeDay ?? '',
       freeDays: starts.length,
+      ...(awaitingDays ? { awaitingDays: true } : {}),
       rating: profile.rating,
       daysSinceLastJob: lastJob ? Math.max(0, (now.getTime() - lastJob.getTime()) / DAY_MS) : null,
       outsideRadiusMiles,
@@ -279,7 +304,11 @@ export const matchJob: JobMatcher = async (scope, query, now) => {
     });
   }
   const ranked = insideRadiusFirst(rankCandidates(candidates));
-  return ranked.sort((a, b) => compareTimeframeDays(needs.customerTimeframe, a.firstFreeDay, b.firstFreeDay));
+  // Anyone with a free day comes before anyone waiting on his days; those keep nearest first.
+  return [
+    ...ranked.sort((a, b) => compareTimeframeDays(needs.customerTimeframe, a.firstFreeDay, b.firstFreeDay)),
+    ...insideRadiusFirst(rankCandidates(waiting)),
+  ];
 };
 
 export function compareTimeframeDays(timeframe: CustomerTimeframe | null, a: string, b: string): number {

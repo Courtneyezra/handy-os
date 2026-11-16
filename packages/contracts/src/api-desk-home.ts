@@ -36,17 +36,27 @@ export const HomeDistrict = z.string().regex(/^[A-Z]{1,2}\d[A-Z\d]?$/);
 export const WATCH_HOLD_REASONS = ['late_start'] as const;
 export type WatchHoldReason = (typeof WATCH_HOLD_REASONS)[number];
 
-/** True for a queue item that is watched, not decided (`WATCH_HOLD_REASONS`). */
+/**
+ * Unassigned reasons that are watched the same way: the chain is still working the job by itself.
+ *
+ *   awaiting_handyman_days   the job is held for a handyman until he opens working days; it goes to
+ *                            him when he does, or moves on when the hold runs out
+ */
+export const WATCH_UNASSIGNED_REASONS = ['awaiting_handyman_days'] as const;
+
+/** True for a queue item that is watched, not decided (`WATCH_HOLD_REASONS`, `WATCH_UNASSIGNED_REASONS`). */
 export const isWatchItem = (item: { kind: string; reason?: string | null }): boolean =>
-  item.kind === 'held' && (WATCH_HOLD_REASONS as readonly string[]).includes(item.reason ?? '');
+  (item.kind === 'held' && (WATCH_HOLD_REASONS as readonly string[]).includes(item.reason ?? '')) ||
+  (item.kind === 'unassigned' && (WATCH_UNASSIGNED_REASONS as readonly string[]).includes(item.reason ?? ''));
 
 /**
  * What the board marks amber on a customer's row: worth watching, not yet Ben's.
  *
  *   late_start         the booked start has passed and he has not set off
  *   customer_waiting   the customer's message has waited on him past `HOME_NUDGE_AFTER_MINUTES`
+ *   awaiting_handyman_days   the job is held for a handyman who has opened no working days
  */
-export const HOME_WATCHES = ['late_start', 'customer_waiting'] as const;
+export const HOME_WATCHES = ['late_start', 'customer_waiting', 'awaiting_handyman_days'] as const;
 export type HomeWatch = (typeof HOME_WATCHES)[number];
 
 /** How long a customer's message waits on the handyman before the home offers to nudge him. */

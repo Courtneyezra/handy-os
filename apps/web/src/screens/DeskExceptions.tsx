@@ -84,6 +84,25 @@ const ESCALATION_WORDS: Record<RouterEscalation, string> = {
 function contextOf(item: ExceptionItem, now: Date): Context {
   switch (item.kind) {
     case 'unassigned':
+      if (item.reason === 'awaiting_handyman_days') {
+        const held = item.offers.find((offer) => offer.awaitingDays && offer.response === null);
+        const who = held?.contractorName ?? 'a handyman';
+        return {
+          happened: (
+            <>
+              <p>
+                Waiting for {who} to open his working days. He fits the job but has no working days saved, so
+                the offer has not been sent. He has been asked to open them.
+              </p>
+              <OfferChain offers={item.offers} now={now} />
+            </>
+          ),
+          stopped: held
+            ? `It goes to him as soon as he saves days that fit. If he has not by ${timeLabel(held.expiresAt, now)}, it moves on to the next handyman, or back to you.`
+            : 'It goes to him as soon as he saves days that fit, or moves on if he does not.',
+          options: ['Assign a handyman by hand', 'Offer it round again'],
+        };
+      }
       if (item.reason === 'offers_expired')
         return {
           happened: (

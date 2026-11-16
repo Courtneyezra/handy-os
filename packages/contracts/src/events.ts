@@ -409,6 +409,15 @@ export const EVENT_REGISTRY = {
       quoteVersionId: id.optional(),
     }),
   },
+  /**
+   * A job held for a handyman who fits it but has opened no working days: the offer row exists and
+   * is not sent, and its answer clock has not started. `offer.made` follows if it is sent to him.
+   */
+  'offer.held': {
+    subject: 'offers',
+    version: 1,
+    payload: z.strictObject({ jobId: id, contractorPartyId: id, rank: z.number().int().min(1) }),
+  },
   /** Version 2 adds the reason he gave for declining, when he chose to give one. */
   'offer.responded': {
     subject: 'offers',

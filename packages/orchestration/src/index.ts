@@ -63,6 +63,9 @@ export {
 export {
   assignByOperator,
   expireOffer,
+  heldOffersOf,
+  lapseOfferHold,
+  releaseHeldOffer,
   retryOfferChain,
   nextMorning,
   JobAlreadyAssignedError,
@@ -108,11 +111,16 @@ export {
 } from './offer-pack';
 export { reviewAcceptedAssignment } from './accepted-review';
 export {
+  DAYS_HOLD_SETTING,
+  DEFAULT_DAYS_HOLD_MINUTES,
   DEFAULT_OFFER_CLOCK,
   DEFAULT_OFFER_TIMEOUT_MINUTES,
+  MatchingSettingError,
   OFFER_TIMEOUT_SETTING,
   readDayPlanSettings,
+  readDaysHoldMinutes,
   readOfferTimeoutMinutes,
+  setDaysHoldMinutes,
 } from './settings';
 export {
   confirmJobFile,

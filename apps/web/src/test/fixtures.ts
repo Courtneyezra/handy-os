@@ -167,6 +167,7 @@ export const trail = (rank: number, over: Partial<OfferTrail> = {}): OfferTrail 
   rank,
   offeredAt: minutesAgo(150 - rank * 30),
   expiresAt: minutesAgo(120 - rank * 30),
+  awaitingDays: false,
   response: 'declined',
   respondedAt: minutesAgo(140 - rank * 30),
   ...over,

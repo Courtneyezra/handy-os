@@ -191,6 +191,8 @@ export async function raiseException<K extends ExceptionKind>(
   const open = await findOpen(scope, input.key);
   if (open) {
     if (
+      // Why a job is unassigned moves on: held for a handyman's days, then nobody to offer it to.
+      (input.kind === 'unassigned' && open.reason !== input.reason) ||
       ((input.kind === 'payout_failed' || input.kind === 'anomaly') &&
         (open.reason !== input.reason || !isDeepStrictEqual(open.context, context))) ||
       (input.kind === 'held' &&

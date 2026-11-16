@@ -91,7 +91,12 @@ export type SignOffVerdict = (typeof SIGN_OFF_VERDICTS)[number];
 export const TASK_CAPABILITIES = ['ai_agent', 'human', 'software'] as const;
 export type TaskCapability = (typeof TASK_CAPABILITIES)[number];
 
-export const OFFER_RESPONSES = ['accepted', 'declined', 'timed_out'] as const;
+/**
+ * How an offer ended. `lapsed` is an offer that was never sent: the job was held for a handyman who
+ * had opened no working days, and the hold ended (its time ran out, the days he opened did not fit,
+ * or the desk moved the job on). It is never an answer of his and never counts against him.
+ */
+export const OFFER_RESPONSES = ['accepted', 'declined', 'timed_out', 'lapsed'] as const;
 export type OfferResponse = (typeof OFFER_RESPONSES)[number];
 
 /**

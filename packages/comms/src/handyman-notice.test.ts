@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
-import { withBusiness, writeSetting } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -246,5 +246,57 @@ describe('notifyHandyman', () => {
       { providers, now },
     );
     expect(result).toEqual({ outcome: 'skipped', reason: 'no_job' });
+  });
+
+  it('asks him once to open his working days for a job held for them, and says nothing once it is not', async () => {
+    const { jobId, parties } = seeded.first;
+    const notice = {
+      jobId,
+      contractorPartyId: parties.contractor,
+      kind: 'open_days' as const,
+      idempotencyKey: `test:handyman.open_days:${jobId}`,
+    };
+    // No job is held for his days: there is nothing to tell him.
+    expect(await notifyHandyman(t.db, seeded.first, notice, { providers, now })).toEqual({
+      outcome: 'skipped',
+      reason: 'no_job',
+    });
+
+    const offerId = randomUUID();
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await scope.tx.insert(schema.offers).values({
+        id: offerId,
+        businessId: scope.businessId,
+        jobId,
+        contractorPartyId: parties.contractor,
+        rank: 2,
+        offeredAt: now(),
+        expiresAt: new Date(now().getTime() + 4 * 60 * 60 * 1000),
+        awaitingDays: true,
+      });
+      await appendEvent(scope, {
+        type: 'offer.held',
+        actor: TEST,
+        subjectId: offerId,
+        payload: { jobId, contractorPartyId: parties.contractor, rank: 2 },
+        idempotencyKey: `test:offer.held:${offerId}`,
+        jobId,
+      });
+    });
+    const before = providers.messaging.sent.length;
+    expect((await notifyHandyman(t.db, seeded.first, notice, { providers, now })).outcome).toBe('sent');
+    const sent = providers.messaging.sent.at(-1);
+    expect(sent?.body).toContain('A job is waiting for you. Open your working days to see it.');
+    expect(sent?.body).toContain('Nottingham NG1');
+    // It links to his working days, not to a job he has not been offered.
+    expect(sent?.body.endsWith('/days')).toBe(true);
+    expect(sent?.body).not.toContain(`/jobs/${jobId}`);
+    expect(sent?.body).not.toContain('1 Test Street');
+    expect(sent?.body).not.toContain('NG1 1AA');
+    expect(isSafeHandymanNotice(sent!.body)).toBe(true);
+
+    // The same notice again goes nowhere: one request for one held job.
+    await notifyHandyman(t.db, seeded.first, notice, { providers, now });
+    expect(providers.messaging.sent).toHaveLength(before + 1);
   });
 });

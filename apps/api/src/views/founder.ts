@@ -176,6 +176,8 @@ async function weekStats(scope: BusinessScope, window: DateWindow): Promise<Foun
     .where(
       and(
         eq(offers.businessId, scope.businessId),
+        // Offers held for a handyman's days and never sent are not offers anybody could answer.
+        eq(offers.awaitingDays, false),
         gte(offers.offeredAt, window.start),
         lt(offers.offeredAt, window.end),
       ),

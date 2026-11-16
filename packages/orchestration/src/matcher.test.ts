@@ -420,6 +420,78 @@ describe('availability, through the one resolver', () => {
   });
 });
 
+describe('a handyman who has opened no working days', () => {
+  const chain = (jobId: string) =>
+    inFirst((scope) => matchJob(scope, { jobId, includeAwaitingDays: true }, NOW));
+
+  it('is left out for everyone but the offer chain, which is given him marked as waiting on his days', async () => {
+    const skill = newSkill();
+    const noDays = await handyman({ skills: [skill], days: [] });
+    const jobId = await job({ skills: [skill] });
+    // Nobody who suggests a date or a price from the matcher sees a handyman with no vouched day.
+    expect(await ids(jobId)).toEqual([]);
+    expect(await chain(jobId)).toEqual([
+      expect.objectContaining({
+        contractorPartyId: noDays,
+        awaitingDays: true,
+        firstFreeDay: '',
+        freeDays: 0,
+      }),
+    ]);
+  });
+
+  it('comes after a handyman with a free day, however much nearer he is', async () => {
+    const skill = newSkill();
+    const nearNoDays = await handyman({ skills: [skill], days: [], base: milesNorth(1) });
+    const farWithDays = await handyman({ skills: [skill], base: milesNorth(8) });
+    const jobId = await job({ skills: [skill] });
+    const found = await chain(jobId);
+    expect(found.map((c) => c.contractorPartyId)).toEqual([farWithDays, nearNoDays]);
+    expect(found.map((c) => !!c.awaitingDays)).toEqual([false, true]);
+  });
+
+  it('still has to pass every other test: skills, area, and working with the business', async () => {
+    const skill = newSkill();
+    await handyman({ skills: ['another_trade'], days: [] });
+    await handyman({ skills: [skill], days: [], base: milesNorth(40) });
+    await handyman({ skills: [skill], days: [], base: null });
+    const left = await handyman({ skills: [skill], days: [] });
+    await inFirst((scope) =>
+      revokeRole(scope, { partyId: left, role: 'contractor', by: systemActor('test') }),
+    );
+    const jobId = await job({ skills: [skill] });
+    expect(await chain(jobId)).toEqual([]);
+  });
+
+  it('is not a handyman who has opened days with none free for the job: he is skipped, as before', async () => {
+    const skill = newSkill();
+    const shortDays = await handyman({ skills: [skill], days: [] });
+    // He works an hour each weekday: his days are open, and a five-hour job fits none of them.
+    await inFirst(async (scope) => {
+      for (const dayOfWeek of [1, 2, 3, 4, 5])
+        await setStandingDay(
+          scope,
+          {
+            partyId: shortDays,
+            dayOfWeek,
+            startTime: '09:00',
+            endTime: '10:00',
+            isActive: true,
+            by: systemActor('test'),
+          },
+          NOW,
+        );
+    });
+    const jobId = await job({ skills: [skill], minutes: 300 });
+    expect(await chain(jobId)).toEqual([]);
+    // The same handyman takes a job his hour can hold.
+    const small = await job({ skills: [skill], minutes: 45 });
+    expect((await chain(small)).map((c) => [c.contractorPartyId, !!c.awaitingDays])).toEqual([
+      [shortDays, false],
+    ]);
+  });
+});
+
 describe('the order, and what is left out of it', () => {
   it('leaves out the handymen it is told the job has already been put to', async () => {
     const skill = newSkill();

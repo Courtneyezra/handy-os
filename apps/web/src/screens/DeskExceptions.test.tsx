@@ -313,6 +313,38 @@ describe('the exceptions queue', () => {
     );
   });
 
+  it('says a job is waiting for a handyman’s working days, never that there was nobody to offer it to', async () => {
+    const held = trail(1, {
+      contractorName: 'Test Handyman No Days',
+      offeredAt: minutesAgo(30),
+      expiresAt: minutesAgo(-120),
+      response: null,
+      respondedAt: null,
+      awaitingDays: true,
+    });
+    renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [unassigned(8, 30, [held], 'awaiting_handyman_days')] }),
+      },
+    });
+    const [card] = await screen.findByRole('list', { name: 'What needs you, in order' }).then(cards);
+    expect(part(card!, 'What happened')).toHaveTextContent(
+      'Waiting for Test Handyman No Days to open his working days.',
+    );
+    expect(part(card!, 'What happened')).toHaveTextContent('the offer has not been sent');
+    expect(part(card!, 'What happened')).toHaveTextContent(
+      'held 10:30, not sent: waiting for his working days',
+    );
+    expect(card!).not.toHaveTextContent('no handyman to offer it to');
+    expect(part(card!, 'Why it stopped')).toHaveTextContent(
+      'It goes to him as soon as he saves days that fit. If he has not by 13:00, it moves on',
+    );
+    // Ben can still place it by hand or offer it round.
+    expect(within(card!).getByRole('button', { name: 'Assign' })).toBeVisible();
+    expect(within(card!).getByRole('button', { name: 'Offer it round again' })).toBeVisible();
+  });
+
   it('says there was nobody to offer a job to, when there was not', async () => {
     renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [unassigned(5, 180, [])] }) } });
     const [card] = await screen.findByRole('list', { name: 'What needs you, in order' }).then(cards);
