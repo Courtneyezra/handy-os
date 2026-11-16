@@ -13,8 +13,8 @@ import {
   recordCustomerPicture,
   recordPresentation,
   setStaffPicture,
-  whosePlaceSaid,
 } from './customer-picture';
+import { whosePlaceSaid } from './whose-place';
 
 const deps = { now: () => new Date('2026-11-04T10:00:00Z') };
 const statement = (

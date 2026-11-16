@@ -605,20 +605,6 @@
 .ex-bar[data-theme='light'] .ex-bar-change {
   color: var(--quote-green-deep);
 }
-.ex-bar-more {
-  display: block;
-  min-height: 24px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  text-align: left;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--slate-400);
-}
-.ex-bar[data-theme='light'] .ex-bar-more {
-  color: var(--slate-600);
-}
 .ex-bar-action {
   flex-shrink: 0;
   width: 52%;
@@ -1401,6 +1387,104 @@
   min-width: 0;
   font-size: 16px;
   border-radius: 14px;
+}
+/* With the device's wallet: its button first, the card beneath it as the quieter way. */
+.ex-sheet-foot[data-wallet='true'] {
+  flex-wrap: wrap;
+}
+.ex-sheet-foot[data-wallet='true'] .ex-foot-pay {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ex-foot-pay {
+  flex: 1;
+  min-width: 0;
+}
+.ex-card-btn {
+  width: 100%;
+  min-height: 48px;
+  border-radius: 14px;
+  border: 1.5px solid var(--slate-300);
+  background: var(--white);
+  color: var(--ex-ink);
+  font-size: 15px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.ex-card-btn:disabled {
+  opacity: 0.6;
+}
+/* Accepted-payment marks under the price: marks to read, never buttons. */
+.ex-marks {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  color: var(--slate-400);
+}
+
+/* ---------------------------------------------------------------- the service address step */
+.ex-address {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px;
+  border-radius: 18px;
+  background: var(--ex-card);
+}
+.ex-address h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+}
+.ex-address-lead {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--slate-300);
+}
+.ex-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ex-field label {
+  font-size: 14px;
+  font-weight: 700;
+}
+.ex-field label span {
+  font-weight: 500;
+  color: var(--slate-400);
+}
+.ex-field input {
+  min-height: 48px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--white) 18%, transparent);
+  background: var(--ex-card);
+  color: var(--white);
+  /* 16px stops iOS zooming into the field. */
+  font-size: 16px;
+}
+.ex-field input:focus-visible {
+  outline: 2px solid var(--ex-green);
+  outline-offset: 1px;
+}
+.ex-field input[aria-invalid='true'] {
+  border-color: var(--amber-400);
+}
+.ex-field-problem {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--amber-400);
 }
 
 /* ---------------------------------------------------------------- booked */

@@ -17,6 +17,7 @@ import {
   type Actor,
   type AddHandymanRequest,
   type HandymanDetails,
+  type HandymanPhotoUploadRequest,
   type HandymanInvitationView,
   type HandymanInviteChannel,
   type HandymanRefusal,
@@ -41,7 +42,12 @@ import {
   revokeRole,
   type Principal,
 } from '@handy-os/identity';
-import { setContractorProfile } from '@handy-os/orchestration';
+import {
+  confirmProfilePhoto,
+  prepareProfilePhoto,
+  setContractorProfile,
+  type ObjectStore,
+} from '@handy-os/orchestration';
 import { setHandymanRateCard } from '@handy-os/quoting';
 import { randomUUID } from 'node:crypto';
 import { and, count, eq, isNull, notInArray } from 'drizzle-orm';
@@ -94,6 +100,8 @@ interface Checked {
   base: { latitude: number; longitude: number };
   radiusMiles: number;
   rates: HandymanDetails['rates'];
+  /** Absent keeps his introduction; null clears it. */
+  intro?: string | null;
 }
 
 /** The details as they are kept, or the refusal: one phone spelling, a canonical email, a placed base. */
@@ -128,6 +136,7 @@ function check(
     base: { latitude: base.latitude, longitude: base.longitude },
     radiusMiles: details.radiusMiles,
     rates: details.rates,
+    ...(details.intro !== undefined ? { intro: details.intro?.trim() || null } : {}),
   };
 }
 
@@ -184,6 +193,7 @@ async function writeProfile(
     base: checked.base,
     basePostcode: checked.basePostcode,
     radiusMiles: checked.radiusMiles,
+    ...(checked.intro !== undefined ? { intro: checked.intro } : {}),
     by,
   });
   if (checked.rates) await setHandymanRateCard(scope, { partyId, ...checked.rates, by });
@@ -398,5 +408,42 @@ export async function setHandymanActive(
       if (!left?.roles.length) await revokeLoginsOf(scope, { partyId, by, linked: true }, now);
     }
     return { partyId, active, liveJobs: await liveJobsOf(scope, partyId) };
+  });
+}
+
+/**
+ * Ben asks to upload a handyman's quote-page photo: a signed URL bound to the declared type, size and
+ * sha256. The bytes go there, never through the API.
+ */
+export async function askHandymanPhoto(
+  db: Database,
+  principal: Principal,
+  partyId: string,
+  request: HandymanPhotoUploadRequest,
+  store: ObjectStore,
+): Promise<{ documentId: string; uploadUrl: string; headers: Record<string, string> }> {
+  return withBusiness(db, principal, async (scope) => {
+    if (!(await handymanStanding(scope, partyId))) throw new HandymanNotFoundError();
+    const prepared = await prepareProfilePhoto(
+      scope,
+      { partyId, ...request, by: partyActor(principal.partyId) },
+      store,
+    );
+    return { documentId: prepared.documentId, uploadUrl: prepared.url, headers: prepared.headers };
+  });
+}
+
+/** The photo's bytes are in the store: check them and make it his quote-page photo. */
+export async function storeHandymanPhoto(
+  db: Database,
+  principal: Principal,
+  partyId: string,
+  documentId: string,
+  store: ObjectStore,
+  now: Date,
+): Promise<{ photoUrl: string | null }> {
+  return withBusiness(db, principal, async (scope) => {
+    if (!(await handymanStanding(scope, partyId))) throw new HandymanNotFoundError();
+    return confirmProfilePhoto(scope, { partyId, documentId, by: partyActor(principal.partyId) }, store, now);
   });
 }

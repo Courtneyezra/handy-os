@@ -140,10 +140,10 @@ Values.
 Notes. A job detail with no field in the category is a note, named by the note conventions: put a true/false note in flags, a number in counts, and words in terms. The name is the property and the value is the answer: urgent false, never not_urgent true. A detail a field already holds is not repeated as a note, but the state and the kind of a part are notes of their own even when a field names the part. Never record price talk, contact details, or anything only the desk said.
 
 Step 3, situation. Separately from the job, list in context what the customer said about whose property the job is in and what they need this time, each as one of these kinds:
-- says_lets_property: it is a property they let out ("my tenant", "my rental").
-- says_manages_for_others: they manage the property for someone else, as a letting agent or property manager.
-- says_business_premises: it is their shop, office, café or other business premises.
-- says_own_home: it is their own home.
+- says_lets_property: it is a property they let out, however they put it ("my tenant", "my rental", "I rent it out", "I'm the landlord").
+- says_manages_for_others: they manage the property for someone else, as a letting agent or property manager ("I manage it for the owner").
+- says_business_premises: it is their shop, office, café, salon or other business premises ("our office", "the salon").
+- says_own_home: it is their own home, however they put it: "my house", "our flat", "my bungalow", "at mine", "we live here", "I've just moved in", "I've moved into a new house". It is the customer's home, never a relative's or a friend's.
 - says_wont_be_there: they will not be there, or want it handled without them.
 - says_tenant_will_give_access: a tenant will let us in or send the photo or video.
 - says_comparing_quotes: they are getting or comparing other quotes.

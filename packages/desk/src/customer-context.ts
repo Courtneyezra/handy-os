@@ -44,6 +44,7 @@ import {
   type ContextBand,
 } from '@handy-os/domain';
 import { pictureGaps, pictureOf, presentationOf } from './customer-picture';
+import { isWhosePlaceSignal, whosePlaceQuoteRefusal } from './whose-place';
 import { randomUUID } from 'node:crypto';
 import { customerVisibleFacts, type CaseFile, type CaseFileDeps, type FactSource } from './case-file';
 
@@ -192,7 +193,14 @@ export function recordSaidContext(
       continue;
     }
     const quote = signal.quote.replace(/\s+/g, ' ').trim();
-    if (!quote || quote.length > CONTEXT_QUOTE_MAX) {
+    // Whose place it is goes through the one rule, as the picture's property fact does.
+    if (isWhosePlaceSignal(signal.kind)) {
+      const refused = whosePlaceQuoteRefusal(file, signal.turnId, quote);
+      if (refused) {
+        left.push(`${signal.kind}: ${refused}`);
+        continue;
+      }
+    } else if (!quote || quote.length > CONTEXT_QUOTE_MAX) {
       left.push(`${signal.kind}: a quote is a phrase of at most ${CONTEXT_QUOTE_MAX} characters`);
       continue;
     }

@@ -5,8 +5,20 @@
  * him, and the banks that know him. His masked number is the business's number his customers see for
  * him (PRD requirement 18), and the spare ones are the pool numbers Ben can still give a handyman.
  * His mobile, email, trades, base, radius, rates and sign-in are what Ben keeps for him here.
+ *
+ * His quote-page photo and introduction are here too, and what his profile still lacks
+ * (`HANDYMAN_PROFILE_GAPS`): one fixed rule over the same rows, so Ben sees who is not set up yet.
  */
-import { ROLES, roleGrants, type DeskHandymenView } from '@handy-os/contracts';
+import {
+  ROLES,
+  roleGrants,
+  type DeskHandymenView,
+  type HandymanLoginState,
+  type HandymanProfileGap,
+} from '@handy-os/contracts';
+import { profilePhotoUrls, type ObjectStore } from '@handy-os/orchestration';
+import { standingWeek } from '@handy-os/scheduling';
+import { absoluteObjectUrl } from '../object-url';
 import { businessLines } from '@handy-os/comms';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { addressesOfParty, loginStates } from '@handy-os/identity';
@@ -23,7 +35,11 @@ const {
 } = schema;
 
 /** Everyone who may be offered work, onboarded people first, then those whose work is stopped. */
-export async function deskHandymen(scope: BusinessScope, now: Date = new Date()): Promise<DeskHandymenView> {
+export async function deskHandymen(
+  scope: BusinessScope,
+  now: Date = new Date(),
+  media: { photos?: ObjectStore; requestUrl?: string } = {},
+): Promise<DeskHandymenView> {
   const assigned = await scope.tx
     .select({
       partyId: parties.id,
@@ -31,6 +47,8 @@ export async function deskHandymen(scope: BusinessScope, now: Date = new Date())
       revokedAt: roleAssignments.revokedAt,
       profileId: contractorProfiles.id,
       maskedNumber: contractorProfiles.maskedNumber,
+      photoDocumentId: contractorProfiles.photoDocumentId,
+      intro: contractorProfiles.intro,
       skills: contractorProfiles.skills,
       basePostcode: contractorProfiles.basePostcode,
       baseLatitude: contractorProfiles.baseLatitude,
@@ -132,6 +150,13 @@ export async function deskHandymen(scope: BusinessScope, now: Date = new Date())
         .orderBy(payoutRecipients.provider)
     : [];
 
+  const photoUrls = await profilePhotoUrls(scope, partyIds, media.photos);
+  const weeks = new Map(
+    await Promise.all(
+      partyIds.map(async (partyId) => [partyId, (await standingWeek(scope, partyId, now)).state] as const),
+    ),
+  );
+
   const people = rows.map((row) => {
     const cis = latest.get(row.partyId);
     const login = logins.get(row.partyId)!;
@@ -170,6 +195,18 @@ export async function deskHandymen(scope: BusinessScope, now: Date = new Date())
         .filter((recipient) => recipient.partyId === row.partyId)
         .map((recipient) => ({ provider: recipient.provider, since: recipient.createdAt.toISOString() })),
       maskedNumber: row.maskedNumber,
+      photoUrl: photoOf(photoUrls.get(row.partyId), media.requestUrl),
+      intro: row.intro,
+      profileGaps: profileGaps({
+        photo: row.photoDocumentId !== null,
+        intro: row.intro !== null,
+        weekPublished: weeks.get(row.partyId) === 'published',
+        login: login.state,
+        maskedNumber: row.maskedNumber !== null,
+        taxProfile: withProfile.has(row.partyId),
+        cis: !!cis,
+        payoutRecipient: recipients.some((recipient) => recipient.partyId === row.partyId),
+      }),
     };
   });
   people.sort(
@@ -180,4 +217,30 @@ export async function deskHandymen(scope: BusinessScope, now: Date = new Date())
       a.partyId.localeCompare(b.partyId),
   );
   return { people, spareMaskedNumbers: await businessLines(scope) };
+}
+
+const photoOf = (signed: string | undefined, requestUrl: string | undefined): string | null =>
+  signed ? (requestUrl ? absoluteObjectUrl(requestUrl, signed) : signed) : null;
+
+/** What a handyman's profile still lacks, in `HANDYMAN_PROFILE_GAPS` order. */
+export function profileGaps(held: {
+  photo: boolean;
+  intro: boolean;
+  weekPublished: boolean;
+  login: HandymanLoginState;
+  maskedNumber: boolean;
+  taxProfile: boolean;
+  cis: boolean;
+  payoutRecipient: boolean;
+}): HandymanProfileGap[] {
+  const gaps: HandymanProfileGap[] = [];
+  if (!held.photo) gaps.push('photo');
+  if (!held.intro) gaps.push('intro');
+  if (!held.weekPublished) gaps.push('working_week');
+  if (held.login !== 'signed_in') gaps.push('sign_in');
+  if (!held.maskedNumber) gaps.push('masked_number');
+  if (!held.taxProfile) gaps.push('tax_profile');
+  if (!held.cis) gaps.push('cis');
+  if (!held.payoutRecipient) gaps.push('payout_recipient');
+  return gaps;
 }

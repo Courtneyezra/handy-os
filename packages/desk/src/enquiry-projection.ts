@@ -64,52 +64,38 @@ async function lastEventOn(
   return last?.id ?? 'none';
 }
 
-/** No guessed coordinates, no address inferred from a postcode, and no personal words in events. */
-export async function projectEnquiry(
+/**
+ * The job's service property for a postcode and the address given with it (empty when only the
+ * postcode is known): the one place a service property is created or completed, with its events.
+ * `retry` names what asked, so the same request retried records nothing new.
+ */
+async function placeServiceProperty(
   scope: BusinessScope,
   input: {
-    jobId: string;
-    file: CaseFile;
+    job: { id: string; propertyId: string | null };
+    postcode: string;
+    address: Record<string, string>;
+    location: EnquiryLocation | null;
     by: Actor;
-    lines?: readonly EnquiryWork[];
-    location?: EnquiryLocation | null;
+    retry: readonly unknown[];
   },
-): Promise<void> {
-  const mine = and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.jobId));
-  const [job] = await scope.tx.select().from(schema.jobs).where(mine).for('update');
-  if (!job || !['enquiry', 'scoping', 'chat_scoping', 'quoted', 'accepted'].includes(job.stage)) return;
-  const locationFact = input.file.facts.findLast((fact) => fact.key === 'location');
-  const postcode =
-    locationFact && formContextProven(input.file, locationFact) ? fullPostcodeIn(locationFact.value) : null;
-  if (!postcode || (!isReady(input.file) && !input.file.job.quoteRef)) return;
-
-  const addressFact = input.file.facts.findLast((fact) => fact.key === 'service_address');
-  let address: Record<string, string> = {};
-  if (addressFact && formContextProven(input.file, addressFact)) {
-    try {
-      const parsed = PostalAddress.safeParse(JSON.parse(addressFact.value));
-      if (parsed.success && fullPostcodeIn(parsed.data.postcode) === postcode) {
-        address = {
-          line1: parsed.data.line1.trim(),
-          town: parsed.data.town.trim(),
-          ...(parsed.data.line2 ? { line2: parsed.data.line2.trim() } : {}),
-        };
-      }
-    } catch {
-      /* A malformed address remains on the case file for Ben; it is never guessed. */
-    }
-  }
+): Promise<string> {
+  const { postcode } = input;
+  let { address } = input;
   // Serialize property creation and completion within this business, including two enquiries
   // completing provisional records at once. The same transaction lock backs diary writes.
   await scope.tx.execute(
     sql`select pg_advisory_xact_lock(hashtextextended(${`enquiry-property:${scope.businessId}`}, 0))`,
   );
-  const [previous] = job.propertyId
+  const [previous] = input.job.propertyId
     ? await scope.tx
         .select()
         .from(schema.properties)
         .where(
-          and(eq(schema.properties.businessId, scope.businessId), eq(schema.properties.id, job.propertyId)),
+          and(
+            eq(schema.properties.businessId, scope.businessId),
+            eq(schema.properties.id, input.job.propertyId),
+          ),
         )
     : [];
   // Full addresses share a property. A postcode alone is provisional for this enquiry, never
@@ -124,7 +110,7 @@ export async function projectEnquiry(
   );
   const dedupeKey = Object.keys(address).length
     ? `service:${hash([postcode, addressKey])}`
-    : `enquiry:${input.jobId}:${hash(postcode)}`;
+    : `enquiry:${input.job.id}:${hash(postcode)}`;
   const [existing] = await scope.tx
     .select()
     .from(schema.properties)
@@ -187,7 +173,7 @@ export async function projectEnquiry(
         subjectId: propertyId,
         payload: {},
         idempotencyKey: `property.created:${propertyId}`,
-        jobId: job.id,
+        jobId: input.job.id,
       });
     }
   } else if (
@@ -208,10 +194,56 @@ export async function projectEnquiry(
       actor: input.by,
       subjectId: property.id,
       payload: {},
-      idempotencyKey: `property.address_recorded:${property.id}:${hash([input.file.id, input.file.facts.length, input.file.turns.length, address, latitude, longitude, locationSource, dedupeKey, await lastEventOn(scope, 'properties', property.id)])}`,
-      jobId: job.id,
+      idempotencyKey: `property.address_recorded:${property.id}:${hash([...input.retry, address, latitude, longitude, locationSource, dedupeKey, await lastEventOn(scope, 'properties', property.id)])}`,
+      jobId: input.job.id,
     });
   }
+  return propertyId!;
+}
+
+/** No guessed coordinates, no address inferred from a postcode, and no personal words in events. */
+export async function projectEnquiry(
+  scope: BusinessScope,
+  input: {
+    jobId: string;
+    file: CaseFile;
+    by: Actor;
+    lines?: readonly EnquiryWork[];
+    location?: EnquiryLocation | null;
+  },
+): Promise<void> {
+  const mine = and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.jobId));
+  const [job] = await scope.tx.select().from(schema.jobs).where(mine).for('update');
+  if (!job || !['enquiry', 'scoping', 'chat_scoping', 'quoted', 'accepted'].includes(job.stage)) return;
+  const locationFact = input.file.facts.findLast((fact) => fact.key === 'location');
+  const postcode =
+    locationFact && formContextProven(input.file, locationFact) ? fullPostcodeIn(locationFact.value) : null;
+  if (!postcode || (!isReady(input.file) && !input.file.job.quoteRef)) return;
+
+  const addressFact = input.file.facts.findLast((fact) => fact.key === 'service_address');
+  let address: Record<string, string> = {};
+  if (addressFact && formContextProven(input.file, addressFact)) {
+    try {
+      const parsed = PostalAddress.safeParse(JSON.parse(addressFact.value));
+      if (parsed.success && fullPostcodeIn(parsed.data.postcode) === postcode) {
+        address = {
+          line1: parsed.data.line1.trim(),
+          town: parsed.data.town.trim(),
+          ...(parsed.data.line2 ? { line2: parsed.data.line2.trim() } : {}),
+        };
+      }
+    } catch {
+      /* A malformed address remains on the case file for Ben; it is never guessed. */
+    }
+  }
+  const propertyId = await placeServiceProperty(scope, {
+    job,
+    postcode,
+    address,
+    location: input.location ?? null,
+    by: input.by,
+    retry: [input.file.id, input.file.facts.length, input.file.turns.length],
+  });
   const [objective] = await scope.tx
     .select()
     .from(schema.objectives)
@@ -295,4 +327,127 @@ export async function serviceAddressOf(scope: BusinessScope, jobId: string) {
     postcode: fullPostcodeIn(property.postcode),
   });
   return parsed.success ? parsed.data : null;
+}
+
+/**
+ * Whether the job still needs its full service address before it is booked, and the full postcode
+ * already held for it (to fill in for the customer). Never the street address itself.
+ */
+export async function serviceAddressNeed(
+  scope: BusinessScope,
+  jobId: string,
+): Promise<{ needed: boolean; postcode: string | null }> {
+  const [row] = await scope.tx
+    .select({ postcode: schema.properties.postcode })
+    .from(schema.jobs)
+    .leftJoin(
+      schema.properties,
+      and(
+        eq(schema.properties.businessId, schema.jobs.businessId),
+        eq(schema.properties.id, schema.jobs.propertyId),
+      ),
+    )
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+  const postcode = fullPostcodeIn(row?.postcode ?? null);
+  return { needed: !(await serviceAddressOf(scope, jobId)), postcode };
+}
+
+/** Why a service address given for a job was not recorded. */
+export type ServiceAddressRefusal =
+  /** The job is not one an address can be given for now: not found, or past being booked. */
+  | 'not_open'
+  /** The postcode is not a full UK postcode. */
+  | 'postcode_invalid'
+  /** The postcode is in a different area from the one the job was priced and matched on. */
+  | 'address_outside_quote'
+  /** A different full address is already on record for the job. */
+  | 'address_on_record';
+
+const outwardOf = (postcode: string) => postcode.split(' ')[0]!;
+
+/**
+ * The customer gives the job's full service address themselves (the quote page's payment step). It
+ * is recorded on the job's property through the same path as the enquiry projection, never
+ * anywhere else: no event carries it. A postcode outside the area the job was priced and matched
+ * on is refused, never re-priced here. The same address given again records nothing new.
+ */
+export async function recordServiceAddress(
+  scope: BusinessScope,
+  input: { jobId: string; address: PostalAddress; by: Actor },
+): Promise<{ recorded: true } | { refused: ServiceAddressRefusal }> {
+  const mine = and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.jobId));
+  const [job] = await scope.tx.select().from(schema.jobs).where(mine).for('update');
+  if (!job || !['enquiry', 'scoping', 'chat_scoping', 'quoted', 'accepted'].includes(job.stage))
+    return { refused: 'not_open' };
+  const given = input.address.postcode.trim().toUpperCase();
+  const postcode = fullPostcodeIn(given);
+  if (!postcode || postcode.replace(' ', '') !== given.replace(/\s+/g, ''))
+    return { refused: 'postcode_invalid' };
+  const address: Record<string, string> = {
+    line1: input.address.line1.trim(),
+    town: input.address.town.trim(),
+    ...(input.address.line2?.trim() ? { line2: input.address.line2.trim() } : {}),
+  };
+  if (!address.line1 || !address.town) return { refused: 'not_open' };
+  const [held] = job.propertyId
+    ? await scope.tx
+        .select({ postcode: schema.properties.postcode })
+        .from(schema.properties)
+        .where(
+          and(eq(schema.properties.businessId, scope.businessId), eq(schema.properties.id, job.propertyId)),
+        )
+    : [];
+  const heldPostcode = fullPostcodeIn(held?.postcode ?? null);
+  if (heldPostcode && outwardOf(heldPostcode) !== outwardOf(postcode))
+    return { refused: 'address_outside_quote' };
+  const onRecord = await serviceAddressOf(scope, job.id);
+  if (onRecord) {
+    const same = (a: PostalAddress) =>
+      hash([
+        a.postcode,
+        ...[a.line1, a.line2 ?? '', a.town].map((part) => part.trim().toLowerCase().replace(/\s+/g, ' ')),
+      ]);
+    return same(onRecord) === same({ ...address, postcode } as PostalAddress)
+      ? { recorded: true }
+      : { refused: 'address_on_record' };
+  }
+  const propertyId = await placeServiceProperty(scope, {
+    job,
+    postcode,
+    address,
+    location: null,
+    by: input.by,
+    retry: ['service-address', postcode],
+  });
+  if (job.propertyId !== propertyId) {
+    await scope.tx.update(schema.jobs).set({ propertyId }).where(mine);
+    await appendEvent(scope, {
+      type: 'job.enquiry_projected',
+      actor: input.by,
+      subjectId: job.id,
+      payload: { scopeVersion: job.scopeVersion },
+      idempotencyKey: `job.enquiry_projected:${job.id}:${hash(['service-address', propertyId, await lastEventOn(scope, 'jobs', job.id)])}`,
+      jobId: job.id,
+    });
+    const objective = and(
+      eq(schema.objectives.businessId, scope.businessId),
+      eq(schema.objectives.id, job.objectiveId),
+    );
+    const [goal] = await scope.tx
+      .select({ propertyId: schema.objectives.propertyId })
+      .from(schema.objectives)
+      .where(objective);
+    if (goal && goal.propertyId !== propertyId) {
+      await scope.tx.update(schema.objectives).set({ propertyId }).where(objective);
+      await appendEvent(scope, {
+        type: 'objective.enquiry_projected',
+        actor: input.by,
+        subjectId: job.objectiveId,
+        payload: {},
+        idempotencyKey: `objective.enquiry_projected:${job.objectiveId}:${hash(['service-address', propertyId, await lastEventOn(scope, 'objectives', job.objectiveId)])}`,
+        jobId: job.id,
+      });
+    }
+  }
+  return { recorded: true };
 }

@@ -23,7 +23,7 @@ import { useNow } from '../lib/clock';
 import { Muted, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { DeskTabs } from './DeskTabs';
-import { baseWords, loginWords, tradesWords } from './handymanWords';
+import { baseWords, gapWords, loginWords, tradesWords } from './handymanWords';
 
 export const CIS_STATUS_WORDS: Record<CisStatus, string> = {
   registered_net: 'Registered: 20% withheld from labour',
@@ -322,6 +322,13 @@ function Handyman({ person, spare }: { person: DeskHandyman; spare: readonly str
         </Chip>
         {!person.active && <Chip tone="a">Stopped</Chip>}
       </div>
+      {person.profileGaps.length ? (
+        <p className="hs-tiny" style={{ color: 'var(--bad)' }}>
+          <b>Missing: {gapWords(person.profileGaps)}</b>
+        </p>
+      ) : (
+        <p className="hs-tiny">Profile complete</p>
+      )}
       <p className="hs-tiny">Sign-in: {loginWords(person.login)}</p>
       {person.skills.length ? <p className="hs-tiny">Trades: {tradesWords(person.skills)}</p> : null}
       {person.basePostcode ? <p className="hs-tiny">{baseWords(person)}</p> : null}
@@ -394,6 +401,8 @@ export function DeskHandymen() {
   const { spareMaskedNumbers } = list.data;
   // Stopped handymen after the ones who can be offered work; otherwise as the API ordered them.
   const people = [...list.data.people].sort((a, b) => Number(b.active) - Number(a.active));
+  const working = people.filter((person) => person.active);
+  const complete = working.filter((person) => !person.profileGaps.length).length;
 
   return (
     <div className="hs-stack hs-span">
@@ -403,6 +412,13 @@ export function DeskHandymen() {
         about="Who can be offered work, the days each works, the number customers reach each on, and the bank payee each would be paid through."
       />
       <Link href="/desk/handymen/new">Add a handyman</Link>
+      {working.length ? (
+        <p role="status">
+          <b>
+            {complete} of {working.length} {working.length === 1 ? 'profile' : 'profiles'} complete
+          </b>
+        </p>
+      ) : null}
       {people.length ? (
         <ul aria-label="Handymen" className="hs-stack">
           {people.map((person) => (

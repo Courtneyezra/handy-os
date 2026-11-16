@@ -21,6 +21,7 @@ import {
   type QuoteCheckoutRequest,
   type QuoteConcernRequest,
   type QuoteExtraWorkAnswer,
+  type QuoteServiceAddressRequest,
 } from '@handy-os/contracts';
 
 /** A request the API refused, or an answer that was not what the contract promises. */
@@ -64,6 +65,8 @@ export interface QuoteClient {
   checkoutWallet?(request: QuoteCheckoutRequest): Promise<QuoteWalletCheckoutStarted>;
   /** Report something the customer did on the page. Never awaited by the page, and never its problem. */
   interaction?(interaction: QuotePageInteraction): Promise<void>;
+  /** Give the job's full service address before paying. Answers the page as it then stands. */
+  serviceAddress?(address: QuoteServiceAddressRequest): Promise<QuotePageView>;
 }
 
 export interface QuoteClientOptions {
@@ -137,6 +140,8 @@ export function createQuoteClient({
         method: 'POST',
         body: JSON.stringify({ ...body, wallet: true }),
       }),
+    serviceAddress: (body) =>
+      ask('serviceAddress', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
     interaction: async (body) => {
       await ask('interaction', ANY_ANSWER, { method: 'POST', body: JSON.stringify(body), keepalive: true });
     },

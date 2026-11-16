@@ -1,6 +1,6 @@
 /**
  * The sticky bar (the handoff's sections 3.3 and 3.4): what is paid today, the day chosen, Change,
- * and the one Book button. Change grows the bar over the dimmed quote into every other choice: the
+ * and the one Book button, for every customer: Book opens Review and pay, where the wallet is. Change grows the bar over the dimmed quote into every other choice: the
  * days, Priority, "let us pick", the add-ons and how to pay.
  *
  * The bar decides nothing. Each price on it is the API's for that choice, and it reports what was
@@ -13,7 +13,7 @@ import {
   type ServiceOptionOffer,
 } from '@handy-os/contracts';
 import { Check, ChevronRight, Clock, Gift, Zap } from 'lucide-react';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect } from 'react';
 import { pounds, SLOT_LABELS } from '../format';
 import { optionPriceWords } from '../ServiceOptions';
 import { choiceShort, dateOf, longDay, tapDay, tierNamed, type VisitChoice } from './choice';
@@ -37,25 +37,10 @@ export interface ExpressBarProps {
   /** The yellow Book button: starts the payment when the choice is ready, else opens the choices. */
   onBook: () => void;
   busy: boolean;
-  /** The wallet's own button, when this page offers one. Kept mounted; shown only when it can book. */
-  wallet: ReactNode;
-  walletUsable: boolean;
-  /** "Card and more options": the review sheet, paid by card. */
-  onCard: () => void;
   toast: string | null;
   nudge: string | null;
   problem: string | null;
 }
-
-/** Off the page but still laid out: the provider's button mounts before the page can use it. */
-const PARKED = {
-  position: 'absolute',
-  width: 1,
-  height: 1,
-  overflow: 'hidden',
-  opacity: 0,
-  pointerEvents: 'none',
-} as const;
 
 export function ExpressBar(props: ExpressBarProps) {
   const { state, open, theme } = props;
@@ -77,7 +62,6 @@ export function ExpressBar(props: ExpressBarProps) {
         ? 'Tick to confirm'
         : `Book · ${today}`
     : 'Book';
-  const walletShown = props.walletUsable && state.ready;
   return (
     <div className="ex-bar-layer">
       {open && <button type="button" className="ex-scrim" aria-label="Close" onClick={props.onClose} />}
@@ -116,20 +100,13 @@ export function ExpressBar(props: ExpressBarProps) {
                 </button>
               )}
             </div>
-            {!open && walletShown && (
-              <button type="button" className="ex-bar-more" onClick={props.onCard}>
-                Card and more options ›
-              </button>
-            )}
           </div>
           <div className="ex-bar-action">
-            {props.wallet && <div style={walletShown ? undefined : PARKED}>{props.wallet}</div>}
-            {!walletShown && (
-              <button type="button" className="ex-book" disabled={props.busy} onClick={props.onBook}>
-                {bookText}
-                <ChevronRight size={20} strokeWidth={2.6} aria-hidden="true" />
-              </button>
-            )}
+            {/* Book is always the page's own: the wallet's button is on the review sheet. */}
+            <button type="button" className="ex-book" disabled={props.busy} onClick={props.onBook}>
+              {bookText}
+              <ChevronRight size={20} strokeWidth={2.6} aria-hidden="true" />
+            </button>
           </div>
         </div>
       </div>

@@ -99,6 +99,7 @@ export const linesOnPage = (version: QuoteVersionView, answers: LineAnswers): Qu
     includesMaterials: line.materialsPence > 0,
     notIncluded: wordsIn(line.notIncluded),
     category: line.category,
+    steps: wordsIn(line.scopeSteps),
     assumptions: wordsIn(line.assumptions),
     // Name and quantity only: the material's cost, supplier, code and receipt stay inside.
     materials: line.materials

@@ -22,6 +22,7 @@ import { matchJob, setContractorProfile } from '@handy-os/orchestration';
 import { addTestJob } from '@handy-os/orchestration/testing';
 import { rateCardFor } from '@handy-os/quoting';
 import { and, eq } from 'drizzle-orm';
+import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from './app';
 
@@ -519,5 +520,119 @@ describe('Ben adds a handyman, and he signs in from his phone and is offered wor
     const stopped = await request('POST', `/v1/desk/handymen/${owner}/active`, 'ben', { active: false });
     expect(stopped.status).toBe(200);
     expect((await request('GET', API_ROUTES.me.path, 'owner')).status).toBe(200);
+  });
+});
+
+describe('Ben completes a handyman’s profile: his photo and introduction for the quote page', () => {
+  const photos = memoryObjectStore();
+  let app: ReturnType<typeof appWith>;
+  beforeAll(() => {
+    app = appWith({ photos });
+  });
+  const bytes = new TextEncoder().encode('an invented face');
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  let drew: string;
+
+  it('lists what a new handyman’s profile still lacks, in the order Ben fixes it', async () => {
+    const added = await request(
+      'POST',
+      API_ROUTES.deskAddHandyman.path,
+      'ben',
+      { ...details({ name: 'Drew Example', mobile: '+447700900861', email: null }), invite: null },
+      app,
+    );
+    expect(added.status).toBe(200);
+    drew = ((await added.json()) as { partyId: string }).partyId;
+    expect(await personIn(drew)).toMatchObject({
+      photoUrl: null,
+      intro: null,
+      profileGaps: [
+        'photo',
+        'intro',
+        'working_week',
+        'sign_in',
+        'masked_number',
+        'tax_profile',
+        'cis',
+        'payout_recipient',
+      ],
+    });
+  });
+
+  it('saves his introduction with his details, and an edit without one keeps it', async () => {
+    const path = `/v1/desk/handymen/${drew}`;
+    const base = details({ name: 'Drew Example', mobile: '+447700900861', email: null });
+    expect(
+      (await request('POST', path, 'ben', { ...base, intro: '  Careful with old houses.  ' }, app)).status,
+    ).toBe(200);
+    expect(await personIn(drew)).toMatchObject({ intro: 'Careful with old houses.' });
+    expect((await request('POST', path, 'ben', base, app)).status).toBe(200);
+    expect((await personIn(drew))?.intro).toBe('Careful with old houses.');
+    expect((await personIn(drew))?.profileGaps).not.toContain('intro');
+  });
+
+  it('uploads his photo to the store, not through the API, and it is then his', async () => {
+    const asked = await request(
+      'POST',
+      `/v1/desk/handymen/${drew}/photo`,
+      'ben',
+      { contentType: 'image/jpeg', byteLength: bytes.byteLength, sha256 },
+      app,
+    );
+    expect(asked.status).toBe(200);
+    const { documentId, uploadUrl, headers } = (await asked.json()) as ApiResponse<'deskHandymanPhoto'>;
+    expect(uploadUrl.startsWith(`${ORIGIN}/object-uploads/`)).toBe(true);
+    expect(headers).toEqual({ 'content-type': 'image/jpeg' });
+
+    // Confirming before the bytes are in is refused.
+    const early = await request(
+      'POST',
+      `/v1/desk/handymen/${drew}/photo/${documentId}/stored`,
+      'ben',
+      {},
+      app,
+    );
+    expect(early.status).toBe(409);
+    expect(await early.json()).toEqual({ error: 'not_uploaded' });
+
+    expect(await photos.receive(uploadUrl.split('/').at(-1)!, bytes, 'image/jpeg')).toBe(true);
+    const stored = await request(
+      'POST',
+      `/v1/desk/handymen/${drew}/photo/${documentId}/stored`,
+      'ben',
+      {},
+      app,
+    );
+    expect(stored.status).toBe(200);
+    const view = (await stored.json()) as ApiResponse<'deskHandymanPhotoStored'>;
+    expect(view.partyId).toBe(drew);
+    expect(view.photoUrl?.startsWith(`${ORIGIN}/object-reads/`)).toBe(true);
+
+    const desk = (await (
+      await request('GET', API_ROUTES.deskHandymen.path, 'ben', undefined, app)
+    ).json()) as ApiResponse<'deskHandymen'>;
+    const person = desk.people.find((one) => one.partyId === drew)!;
+    expect(person.photoUrl?.startsWith(`${ORIGIN}/object-reads/`)).toBe(true);
+    expect(person.profileGaps).not.toContain('photo');
+  });
+
+  it('refuses a file that is not a photo, a document of someone else, and anyone but Ben or the founder', async () => {
+    const ask = (body: unknown, as: Login = 'ben', partyId = drew) =>
+      request('POST', `/v1/desk/handymen/${partyId}/photo`, as, body, app);
+    expect((await ask({ contentType: 'application/pdf', byteLength: 10, sha256 })).status).toBe(400);
+    expect((await ask({ contentType: 'image/jpeg', byteLength: 9 * 1024 * 1024, sha256 })).status).toBe(400);
+    expect((await ask({ contentType: 'image/jpeg', byteLength: 10, sha256 }, 'handyman')).status).toBe(403);
+    expect(
+      (await ask({ contentType: 'image/jpeg', byteLength: 10, sha256 }, 'ben', seeded.first.parties.customer))
+        .status,
+    ).toBe(404);
+    const stranger = await request(
+      'POST',
+      `/v1/desk/handymen/${seeded.first.parties.contractor}/photo/${randomUUID()}/stored`,
+      'ben',
+      {},
+      app,
+    );
+    expect(stranger.status).toBe(404);
   });
 });

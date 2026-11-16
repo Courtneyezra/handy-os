@@ -356,13 +356,12 @@ describe('the quote agent', () => {
           {
             ...ANSWER.lines[0]!,
             scope_steps: [
-              'Turn off the water at the isolation valve',
-              'Remove the old tap',
-              'Remove the old tap',
-              'Fit the new mixer tap and connectors',
-              'Test for leaks',
-              'Clean up and take the old tap away',
-              'One step too many',
+              'Protect the area: dust sheet down under the sink before any work starts',
+              'Isolate water: turn off the supply at the valve under the sink',
+              'Isolate water: turn off the supply at the valve under the sink',
+              'Fit new tap: connect the mixer and its flexible hoses',
+              'Test and tidy: check for leaks and clear away the old tap',
+              'One step too many: a fifth step is dropped',
             ],
           },
         ],
@@ -384,13 +383,12 @@ describe('the quote agent', () => {
     expect(client.calls[0]!.system).toMatch(/^scope_steps: /m);
     expect(client.calls[0]!.system).toMatch(/^headline: /m);
     const draft = run.draft!;
-    // Duplicates dropped, at most five, each a short phrase.
+    // Duplicates dropped, at most four, each "Lead: clause".
     expect(draft.lines[0]!.scopeSteps).toEqual([
-      'Turn off the water at the isolation valve',
-      'Remove the old tap',
-      'Fit the new mixer tap and connectors',
-      'Test for leaks',
-      'Clean up and take the old tap away',
+      'Protect the area: dust sheet down under the sink before any work starts',
+      'Isolate water: turn off the supply at the valve under the sink',
+      'Fit new tap: connect the mixer and its flexible hoses',
+      'Test and tidy: check for leaks and clear away the old tap',
     ]);
     expect(draft.lines[0]).toMatchObject({
       category: 'plumbing_minor',

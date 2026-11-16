@@ -69,6 +69,7 @@ describe('roles and permissions as data', () => {
       'knowledge.approve',
       'knowledge.approve_reserved',
       'knowledge.edit',
+      'showcase.manage',
       'threads.hold',
     ]);
   });
@@ -94,6 +95,7 @@ describe('roles and permissions as data', () => {
       'approvals.decide',
       'diaries.manage',
       'handymen.manage',
+      'showcase.manage',
     ];
     for (const capability of office) expect(can(principal('contractor'), capability), capability).toBe(false);
     expect(granted('contractor')).toEqual(

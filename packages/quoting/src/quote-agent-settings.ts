@@ -21,11 +21,23 @@
  *                        no default; emergency quoting requires a configured rate
  *   quoting.service_options  the priced service options any customer may add, and the one price of
  *                        each. `DEFAULT_SERVICE_OPTIONS` when unset
+ *   quoting.reviews      the business's Google rating and reviews for the quote page, as copied from
+ *                        Google. No default: the page hides them while unset
+ *   quoting.work_gallery the quote page's gallery of example work (`work_example` documents), in
+ *                        order, with captions. Empty when unset
  *
  * A row that does not hold a valid value is ignored. Settings with defaults fall back to them;
  * an absent or invalid emergency rate leaves emergency quoting unavailable.
  */
-import { FLEX_TIERS, JOB_CATEGORIES, SERVICE_OPTIONS, type Actor } from '@handy-os/contracts';
+import {
+  BusinessReviews,
+  FLEX_TIERS,
+  HeroImage,
+  JOB_CATEGORIES,
+  SERVICE_OPTIONS,
+  WorkGallery,
+  type Actor,
+} from '@handy-os/contracts';
 import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
 import { DEFAULT_PRICING_SETTINGS, loadPricingSettings } from './settings';
 import {
@@ -603,6 +615,10 @@ const QUOTING_SETTINGS = {
   'quoting.drafter': z.enum(QUOTE_DRAFTERS),
   'quoting.welcome_gift': WelcomeGiftConfigSchema,
   'quoting.quote_page': QuotePageConfigSchema,
+  // `false` once the business clears them: a setting always holds a value.
+  'quoting.reviews': z.union([BusinessReviews, z.literal(false)]),
+  'quoting.work_gallery': WorkGallery,
+  'quoting.hero_image': HeroImage,
   'quoting.price_factors': PriceFactorsSettingSchema,
   'quoting.price_card': PriceCardSettingSchema,
   'quoting.emergency_rate': EmergencyRateSchema,
@@ -653,6 +669,20 @@ export const loadWelcomeGiftConfig = async (scope: BusinessScope): Promise<Welco
 
 export const loadQuotePageConfig = async (scope: BusinessScope): Promise<QuotePageConfig> =>
   (await read(scope, 'quoting.quote_page')) ?? DEFAULT_QUOTE_PAGE;
+
+/** The business's Google rating and reviews for the quote page, or null while it has set none. */
+export const loadBusinessReviews = async (scope: BusinessScope): Promise<BusinessReviews | null> =>
+  (await read(scope, 'quoting.reviews')) || null;
+
+/** The quote page's gallery of example work, in order; empty while the business has added none. */
+export const loadWorkGallery = async (scope: BusinessScope): Promise<WorkGallery> =>
+  (await read(scope, 'quoting.work_gallery')) ?? { items: [] };
+
+/** The document behind the quote page's greeting, or null while none is set. */
+export const loadHeroImage = async (scope: BusinessScope): Promise<string | null> => {
+  const hero = await read(scope, 'quoting.hero_image');
+  return hero ? hero.documentId : null;
+};
 
 export const loadPriceFactors = async (scope: BusinessScope): Promise<PriceFactorsConfig> =>
   (await read(scope, 'quoting.price_factors')) ?? DEFAULT_PRICE_FACTORS;

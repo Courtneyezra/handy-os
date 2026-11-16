@@ -4,14 +4,13 @@
  * quote of his, shows the quote to check; anything else (booked, finished, or a viewer who is not
  * the handyman) is the job sheet, unchanged.
  */
-import type { OfferRefusalReason } from '@handy-os/contracts';
-import { OfferAccepted } from '@handy-os/ui';
-import { useCallback, useState } from 'react';
+import type { OfferCard, OfferRefusalReason } from '@handy-os/contracts';
+import { formatPence } from '@handy-os/domain';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
-import { Loading } from '../ui/states';
-import { JobOffer } from './JobOffer';
+import { JobOffer, NoPhotoIcon, OfferSkeleton, type AcceptedJob } from './JobOffer';
 import { JobSheet } from './JobSheet';
 import { QuoteApproval } from './QuoteApproval';
 
@@ -21,6 +20,21 @@ const CLOSED: Record<OfferRefusalReason, string> = {
   expired: 'Your time to answer ran out, so it has gone to the next handyman.',
   closed: 'This offer has closed and gone to another handyman.',
 };
+
+/** The accepted job, pinned above the quote to check: photo (or the no-photo icon), title, his pay. */
+function AcceptedHeader({ job }: { job: AcceptedJob }) {
+  const card = useRef<HTMLDivElement>(null);
+  useEffect(() => card.current?.focus(), []);
+  return (
+    <div ref={card} tabIndex={-1} role="group" aria-label="Job accepted" className="hs-offer-pinned">
+      <span className="hs-offer-pinned-thumb">
+        {job.photoUrl ? <img src={job.photoUrl} alt="" /> : <NoPhotoIcon />}
+      </span>
+      <b title={job.title}>{job.title}</b>
+      <span className="hs-offer-pinned-pay">{formatPence(job.payPence).replace(/\.00$/, '')}</span>
+    </div>
+  );
+}
 
 export function JobPage({
   jobId,
@@ -43,50 +57,74 @@ export function JobPage({
   });
   const now = useNow(1_000);
   // Held here, not read off the work: the offer drops out of his work the moment it is answered.
-  const [accepted, setAccepted] = useState(false);
-  const [celebrating, setCelebrating] = useState<string | null>(null);
-  const finishAcceptance = useCallback(() => {
-    setCelebrating(null);
-    setAccepted(true);
-  }, []);
+  const [accepted, setAccepted] = useState<AcceptedJob | null>(null);
+  // The offer he has just tapped Accept on: kept on screen while the confirmation plays over it,
+  // though the refreshed work no longer lists it.
+  const [held, setHeld] = useState<OfferCard | null>(null);
+  const [announcement, setAnnouncement] = useState('');
   const [closed, setClosed] = useState<OfferRefusalReason | null>(null);
 
-  if (!handyman) return sheet;
-  if (celebrating !== null) return <OfferAccepted jobTitle={celebrating} onContinue={finishAcceptance} />;
-  if (accepted) return <QuoteApproval jobId={jobId} fallback={sheet} />;
-  if (closed)
-    return (
-      <div className="hs-stack">
-        <p role="alert">{CLOSED[closed]}</p>
-        <Link href="/work" className="hs-tap">
-          Back to my work
-        </Link>
-      </div>
-    );
-  if (work.isPending) return <Loading label="Loading the job" />;
-  if (work.isError) return <QuoteApproval jobId={jobId} fallback={sheet} />;
-
-  const offer = work.data.offers.find((candidate) => candidate.job.jobId === jobId);
-  if (offer) {
-    if (new Date(offer.expiresAt).getTime() <= now.getTime())
+  const body = ((): ReactNode => {
+    if (!handyman) return sheet;
+    if (accepted)
+      return (
+        <>
+          <AcceptedHeader job={accepted} />
+          <QuoteApproval jobId={jobId} fallback={sheet} />
+        </>
+      );
+    if (closed)
       return (
         <div className="hs-stack">
-          <p role="status">This has gone to the next handyman.</p>
+          <p role="alert">{CLOSED[closed]}</p>
           <Link href="/work" className="hs-tap">
             Back to my work
           </Link>
         </div>
       );
-    return (
+    const offerView = (offer: OfferCard) => (
       <JobOffer
         key={offer.offerId}
         offer={offer}
         now={now}
-        onAccepted={() => setCelebrating(offer.job.title)}
+        onAccepted={(job) => {
+          setHeld(null);
+          setAccepted(job);
+        }}
         onDeclined={() => navigate('/work')}
         onClosed={(reason) => setClosed(reason)}
+        onHolding={(holding) => setHeld(holding ? offer : null)}
+        onConfirmed={(title) => setAnnouncement(`Job accepted: ${title}`)}
       />
     );
-  }
-  return <QuoteApproval jobId={jobId} fallback={sheet} />;
+    if (held) return offerView(held);
+    // A cold open is nearly always the link in an offer notice: hold the offer's own layout.
+    if (work.isPending) return <OfferSkeleton />;
+    if (work.isError) return <QuoteApproval jobId={jobId} fallback={sheet} />;
+
+    const offer = work.data.offers.find((candidate) => candidate.job.jobId === jobId);
+    if (offer) {
+      if (new Date(offer.expiresAt).getTime() <= now.getTime())
+        return (
+          <div className="hs-stack">
+            <p role="status">This has gone to the next handyman.</p>
+            <Link href="/work" className="hs-tap">
+              Back to my work
+            </Link>
+          </div>
+        );
+      return offerView(offer);
+    }
+    return <QuoteApproval jobId={jobId} fallback={sheet} />;
+  })();
+
+  return (
+    <>
+      {/* One polite announcement, kept mounted across the offer and the next step. */}
+      <p className="hs-sr" role="status" aria-live="polite">
+        {announcement}
+      </p>
+      {body}
+    </>
+  );
 }

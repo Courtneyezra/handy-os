@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import type { DeskJobMoneyView } from '@handy-os/contracts';
@@ -42,7 +42,12 @@ it('Ben approves the payout of a fully paid job', async () => {
     ),
   );
   await userEvent.click(await screen.findByRole('button', { name: 'Approve handyman payout' }));
-  expect(await screen.findByRole('status')).toHaveTextContent('Payout approved.');
+  // The page keeps one live region mounted for announcements; the result is the status that speaks.
+  await waitFor(() =>
+    expect(
+      screen.getAllByRole('status').some((status) => status.textContent?.includes('Payout approved.')),
+    ).toBe(true),
+  );
   expect(calls.find((call) => call.path.endsWith('/sign-off'))?.body).toEqual({});
 });
 
@@ -97,7 +102,12 @@ it('records the amount, date and reference only after Ben verifies the bank tran
   expect(button).toBeDisabled();
   await userEvent.click(screen.getByRole('checkbox'));
   await userEvent.click(button);
-  expect(await screen.findByRole('status')).toHaveTextContent('Bank transfer recorded.');
+  // The page keeps one live region mounted for announcements; the result is the status that speaks.
+  await waitFor(() =>
+    expect(
+      screen.getAllByRole('status').some((status) => status.textContent?.includes('Bank transfer recorded.')),
+    ).toBe(true),
+  );
   expect(calls.find((call) => call.path.endsWith('/manual-payout'))?.body).toEqual({
     reference: 'EXAMPLE-BANK-REF',
     paidOn: '2026-10-06',

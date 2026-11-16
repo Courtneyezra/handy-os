@@ -2,8 +2,8 @@
  * What a person may change on a quote, and what the engine is asked to price as a result.
  *
  * A person changes the INPUTS and never the price: a line's time, the materials on it (items of
- * the price list, or a receipt priced from the receipt), the wording of its assumptions, and the
- * lines themselves. There is no field a price could be sent in, and a body that carries one anyway
+ * the price list, or a receipt priced from the receipt), the wording of its assumptions and its
+ * steps, and the lines themselves. There is no field a price could be sent in, and a body that carries one anyway
  * is refused before anything
  * else is read.
  *
@@ -47,6 +47,8 @@ export interface LineEdit {
   materials?: MaterialRequest[];
   assumptions?: string[];
   notIncluded?: string[];
+  /** What will be done, step by step, as it should now read. Wording only: it never moves a price. */
+  steps?: string[];
   add?: AddedLine;
 }
 
@@ -162,7 +164,7 @@ export function validateQuoteEdit(body: unknown, baseLineKeys: readonly string[]
  */
 export function handymanEditLimits(
   edit: QuoteEdit,
-  base: ReadonlyArray<Pick<BaseLine, 'lineKey' | 'assumptions' | 'notIncluded'>>,
+  base: ReadonlyArray<Pick<BaseLine, 'lineKey' | 'assumptions' | 'notIncluded' | 'scopeSteps'>>,
 ): string[] {
   const byKey = new Map(base.map((line) => [line.lineKey, line]));
   const errors: string[] = [];
@@ -177,7 +179,8 @@ export function handymanEditLimits(
     if (!held) continue;
     if (
       (line.assumptions && !sameWords(line.assumptions, held.assumptions)) ||
-      (line.notIncluded && !sameWords(line.notIncluded, held.notIncluded))
+      (line.notIncluded && !sameWords(line.notIncluded, held.notIncluded)) ||
+      (line.steps && !sameWords(line.steps, held.scopeSteps ?? []))
     )
       errors.push(`Line ${line.lineKey}: the wording is the quote’s; you change the time and the materials.`);
   }
@@ -357,7 +360,13 @@ export async function planEdit(
     if (change?.materials && !sameMaterials(line.materials, change.materials)) changed = true;
     const assumptions = change?.assumptions ?? line.assumptions;
     const notIncluded = change?.notIncluded ?? line.notIncluded;
-    if (timeMoved || !sameWords(assumptions, line.assumptions) || !sameWords(notIncluded, line.notIncluded))
+    const scopeSteps = change?.steps ?? line.scopeSteps ?? [];
+    if (
+      timeMoved ||
+      !sameWords(assumptions, line.assumptions) ||
+      !sameWords(notIncluded, line.notIncluded) ||
+      !sameWords(scopeSteps, line.scopeSteps ?? [])
+    )
       changed = true;
     lines.push({
       reprice: {
@@ -387,7 +396,7 @@ export async function planEdit(
         flags: line.flags,
         assumptions,
         notIncluded,
-        scopeSteps: line.scopeSteps ?? [],
+        scopeSteps,
         unresolved: line.unresolved,
         aiLabourPence: line.aiLabourPence,
       },
@@ -410,6 +419,7 @@ export async function planEdit(
       flags: [],
       assumptions: change.assumptions ?? [],
       notIncluded: change.notIncluded ?? [],
+      scopeSteps: change.steps ?? [],
       unresolved: null,
       aiLabourPence: null,
     };

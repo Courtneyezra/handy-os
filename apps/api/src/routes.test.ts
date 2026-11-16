@@ -355,6 +355,7 @@ describe('GET /v1/me', () => {
       'knowledge.approve_reserved',
       'diaries.manage',
       'handymen.manage',
+      'showcase.manage',
     ]);
   });
 });

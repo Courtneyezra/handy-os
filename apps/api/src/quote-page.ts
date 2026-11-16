@@ -63,6 +63,7 @@ import {
   QuoteCheckoutRequest,
   QuoteConcernRequest,
   QuoteExtraWorkAnswer,
+  QuoteServiceAddressRequest,
   quoteLinkPath,
   quotePagePath,
   QuotePageView,
@@ -78,12 +79,13 @@ import {
   type QuoteMessageUsSent,
   type QuoteCheckoutRefusal,
   type QuoteCheckoutStarted,
+  type QuoteServiceAddressRefusal,
   type QuoteWalletCheckoutStarted,
   type PricedLine,
   type QuotePageLine,
   type WelcomeGiftGrant,
 } from '@handy-os/contracts';
-import { customerInputSequence, sendMessage, senderIdentityFor } from '@handy-os/comms';
+import { customerInputSequence, sendMessage } from '@handy-os/comms';
 import {
   enqueueJob,
   queueSchema,
@@ -92,7 +94,6 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { addressesOfParty } from '@handy-os/identity';
 import {
   clearPaymentFailed,
   raiseComplaint,
@@ -100,13 +101,20 @@ import {
   raiseNoBookableDates,
   raisePaidWithoutDate,
   raisePaymentFailed,
+  recordServiceAddress,
   resolveException,
+  serviceAddressNeed,
   transitionJobStage,
 } from '@handy-os/desk';
 import {
   confirmCustomerCompletion,
   objectStoreFromEnv,
+  signDocumentRead,
   type ObjectStore,
+  workExampleRead,
+  workGalleryFiles,
+  hasHeroImage,
+  heroImageRead,
   hasAcceptedExtraWork,
   declineExtraWork,
   pendingExtraWork,
@@ -158,6 +166,7 @@ import {
   serviceOptionVatRateBps,
   QuoteNotLapsedError,
   quotePageVariationFor,
+  loadBusinessReviews,
   recordQuoteOpened,
   recordQuotePageInteraction,
   reissueQuote,
@@ -215,7 +224,6 @@ import {
 } from './quote-choice';
 import { recordedQuoteChoices, type QuoteChoices } from './quote-choices';
 import { quoteLinkDocument, renderQuotePreview, type QuotePreview } from './quote-preview';
-import { mediaAtQuote } from './views/media';
 import { presentationOfVersion } from './views/presentation';
 import { MAX_WEBHOOK_BYTES, rawBody } from './webhooks';
 
@@ -275,10 +283,6 @@ export const PAYMENT_SIGNATURE_HEADER = 'x-payment-signature';
 
 const PROVIDER_ACTOR = systemActor('payment-provider');
 
-/** An http or https address the customer's browser can load, or null. */
-const webAddress = (value: string | null): string | null =>
-  value && URL.canParse(value) && /^https?:$/.test(new URL(value).protocol) ? value : null;
-
 /** The first name of a person as recorded: what a customer is shown of a handyman, and greeted by. */
 export const firstNameOf = (displayName: string): string => displayName.trim().split(/\s+/)[0] ?? '';
 
@@ -297,7 +301,15 @@ interface Standing {
    * The job's lead: the handyman who accepted it, whose diary the date comes from and whose skin
    * the page wears (ruling 45): his photo and introduction, each null until the business sets them.
    */
-  handyman: { partyId: string; name: string; photoUrl: string | null; intro: string | null } | null;
+  handyman: {
+    partyId: string;
+    name: string;
+    /** His profile photo's document, when the business has set one and it has not been erased. */
+    photo: { storageKey: string; durability: string } | null;
+    intro: string | null;
+    /** His trades as his profile records them. */
+    trades: string[];
+  } | null;
   /** The approved version that stands. Null while the quote is a draft, or held for the operator. */
   version: QuoteVersionView | null;
 }
@@ -355,8 +367,11 @@ async function standingOf(scope: BusinessScope, token: string): Promise<Standing
     .select({
       partyId: assignments.contractorPartyId,
       name: parties.displayName,
-      photoUrl: contractorProfiles.photoUrl,
+      photoKey: documents.storageKey,
+      photoDurability: documents.durability,
+      photoErasedAt: documents.erasedAt,
       intro: contractorProfiles.intro,
+      skills: contractorProfiles.skills,
     })
     .from(assignments)
     .innerJoin(
@@ -368,6 +383,13 @@ async function standingOf(scope: BusinessScope, token: string): Promise<Standing
       and(
         eq(contractorProfiles.businessId, assignments.businessId),
         eq(contractorProfiles.partyId, assignments.contractorPartyId),
+      ),
+    )
+    .leftJoin(
+      documents,
+      and(
+        eq(documents.businessId, contractorProfiles.businessId),
+        eq(documents.id, contractorProfiles.photoDocumentId),
       ),
     )
     .where(
@@ -405,7 +427,21 @@ async function standingOf(scope: BusinessScope, token: string): Promise<Standing
       whatsapp: whatsapp?.address ?? null,
       phone: phone?.address ?? null,
     },
-    handyman: lead ?? null,
+    handyman: lead
+      ? {
+          partyId: lead.partyId,
+          name: lead.name,
+          photo:
+            lead.photoKey && lead.photoDurability && !lead.photoErasedAt
+              ? { storageKey: lead.photoKey, durability: lead.photoDurability }
+              : null,
+          intro: lead.intro,
+          // His trades as Handy names them (`HANDYMAN_SKILLS`), once each; "other" names no trade.
+          trades: [...new Set((lead.skills ?? []).map((skill) => skill.replace(/_minor$/, '')))].filter(
+            (skill) => skill !== 'other',
+          ),
+        }
+      : null,
     version: current?.status === 'approved' ? current : null,
   };
 }
@@ -544,32 +580,6 @@ async function quoteOnPage(
   };
 }
 
-/**
- * A quote priced without any photo or video from the customer, as the open page shows it: what the
- * price assumes leads, and photos confirm it. Photos go where she can send them from: the business's
- * WhatsApp when she has a phone, or its email inbox when she has an email address.
- */
-async function mediaOnPage(
-  scope: BusinessScope,
-  standing: Standing,
-  version: QuoteVersionView,
-): Promise<Pick<QuoteOnPage, 'withoutMedia' | 'mediaSince' | 'addPhotos'>> {
-  const { withoutMedia, mediaSince } = await mediaAtQuote(scope, standing.jobId, version.approvedAt);
-  if (!withoutMedia) return { withoutMedia: false };
-  const addresses = await addressesOfParty(scope, standing.customerPartyId);
-  const reach = async (): Promise<QuoteOnPage['addPhotos']> => {
-    if (addresses.some((address) => address.kind === 'phone_e164')) {
-      if (standing.business.whatsapp) return { channel: 'whatsapp', address: standing.business.whatsapp };
-    }
-    if (addresses.some((address) => address.kind === 'email')) {
-      const inbox = await senderIdentityFor(scope, 'email');
-      if (inbox) return { channel: 'email', address: inbox.address };
-    }
-    return null;
-  };
-  return { withoutMedia, mediaSince, addPhotos: await reach() };
-}
-
 /** The welcome gift as a line of the visit: free, with what it would have cost. */
 const giftLine = (gift: WelcomeGiftGrant): QuotePageLine => ({
   key: 'welcome_gift',
@@ -634,6 +644,44 @@ async function giftFor(
  * The trust line, only from settings the business has set. An unset claim is left out, so the page
  * cannot print "insured" or a rating that nobody recorded.
  */
+/**
+ * The business's Google reviews and its gallery of example work, each absent while the business
+ * has set none. A gallery file is served through this link's own address, never a bucket's.
+ */
+async function showcaseOnPage(
+  scope: BusinessScope,
+  token: string,
+  apiBase: string,
+): Promise<Pick<QuotePageView, 'reviews' | 'workGallery' | 'heroImageUrl'>> {
+  const reviews = await loadBusinessReviews(scope);
+  const files = await workGalleryFiles(scope);
+  return {
+    ...((await hasHeroImage(scope))
+      ? { heroImageUrl: `${apiBase}${QUOTE_PAGE_ROUTES.heroImage.replace(':token', token)}` }
+      : {}),
+    ...(reviews
+      ? {
+          reviews: {
+            source: reviews.source,
+            rating: reviews.rating,
+            count: reviews.count,
+            url: reviews.url,
+            reviews: reviews.reviews,
+          },
+        }
+      : {}),
+    ...(files.length
+      ? {
+          workGallery: files.map((file) => ({
+            url: `${apiBase}${QUOTE_PAGE_ROUTES.workExample.replace(':token', token).replace(':documentId', file.documentId)}`,
+            media: file.media,
+            caption: file.caption,
+          })),
+        }
+      : {}),
+  };
+}
+
 async function trustOnPage(scope: BusinessScope, now: Date): Promise<QuotePageView['trust']> {
   const [identity, insured, rating, policy] = await Promise.all([
     readMoneySetting(scope, 'invoice.dbs'),
@@ -773,8 +821,11 @@ async function pageBody(
     skin: standing.handyman
       ? {
           name: firstNameOf(standing.handyman.name),
-          photoUrl: webAddress(standing.handyman.photoUrl),
+          photoUrl: standing.handyman.photo
+            ? `${apiBase}${QUOTE_PAGE_ROUTES.handymanPhoto.replace(':token', standing.token)}`
+            : null,
           intro: standing.handyman.intro,
+          trades: standing.handyman.trades,
         }
       : null,
     jobTitle: standing.jobTitle,
@@ -786,6 +837,7 @@ async function pageBody(
     extraWork: null,
     ...(trust ? { trust } : {}),
     ...(proof ? { proof } : {}),
+    ...(await showcaseOnPage(scope, standing.token, apiBase)),
   } satisfies Partial<QuotePageView>;
 
   const booking = await loadJobBooking(scope, standing.jobId);
@@ -906,6 +958,9 @@ async function pageBody(
   const offered = payable && standing.handyman ? await serviceOptionsOffered(scope, version) : [];
   const options = offered.length ? { serviceOptions: offered } : {};
   if (payable && standing.handyman) await keepBen(scope, standing.jobId, version.id, dates.length > 0, now);
+  // Whether the customer gives the full service address before paying, and the postcode to fill in.
+  const serviceAddress =
+    payable && standing.handyman ? await serviceAddressNeed(scope, standing.jobId) : null;
   const firstOpen = opening && lock.openedAt?.getTime() === now.getTime();
   const refreshing =
     payable && standing.handyman
@@ -914,12 +969,13 @@ async function pageBody(
   return {
     ...base,
     state: 'open',
-    quote: { ...quote, ...(await mediaOnPage(scope, standing, version)) },
+    quote,
     priceLockedUntil,
     dates,
     ...(refreshing ? { datesRefreshing: true } : {}),
     ...gift,
     ...options,
+    ...(serviceAddress ? { serviceAddress } : {}),
   };
 }
 
@@ -1216,6 +1272,11 @@ const pattern = (path: string) => new RegExp(`^${path.replace(':token', '([A-Za-
 const ROUTES = {
   completion: pattern(QUOTE_PAGE_ROUTES.completion),
   view: pattern(QUOTE_PAGE_ROUTES.view),
+  handymanPhoto: pattern(QUOTE_PAGE_ROUTES.handymanPhoto),
+  heroImage: pattern(QUOTE_PAGE_ROUTES.heroImage),
+  workExample: new RegExp(
+    `^${QUOTE_PAGE_ROUTES.workExample.replace(':token', '([A-Za-z0-9_-]+)').replace(':documentId', '([0-9a-fA-F-]{36})')}$`,
+  ),
   open: pattern(QUOTE_PAGE_ROUTES.open),
   checkout: pattern(QUOTE_PAGE_ROUTES.checkout),
   refresh: pattern(QUOTE_PAGE_ROUTES.refresh),
@@ -1228,6 +1289,7 @@ const ROUTES = {
   price: pattern(QUOTE_PAGE_ROUTES.price),
   messageUs: pattern(QUOTE_PAGE_ROUTES.messageUs),
   interaction: pattern(QUOTE_PAGE_ROUTES.interaction),
+  serviceAddress: pattern(QUOTE_PAGE_ROUTES.serviceAddress),
   link: pattern('/q/:token'),
   preview: pattern('/q/:token/preview.png'),
   invoicePdf: /^\/public\/v1\/invoices\/([A-Za-z0-9_-]+)\.pdf$/,
@@ -1909,6 +1971,58 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
    * lands in the business's thread for the job (PRD requirement 22). Once a day per job, however
    * often they tap. Only a job they have paid for: before that, the quote page has its own ways to ask.
    */
+  /**
+   * The customer gives the job's full service address before paying: only on an open quote whose
+   * price is still held and that is not yet paid. It is recorded on the job's property and nowhere
+   * else; the answer is the page, which never carries the street address back.
+   */
+  async function serviceAddress(token: string, request: Request): Promise<Response> {
+    if (!/^application\/json\b/i.test(request.headers.get('content-type') ?? ''))
+      return json(415, { error: 'unsupported_media_type' }, cors);
+    const body = await rawBody(request, MAX_CHECKOUT_BYTES);
+    if (body === null) return json(413, { error: 'too_large' }, cors);
+    let parsed;
+    try {
+      parsed = QuoteServiceAddressRequest.safeParse(JSON.parse(body));
+    } catch {
+      return json(400, { error: 'invalid' satisfies QuoteServiceAddressRefusal }, cors);
+    }
+    if (!parsed.success) return json(422, { error: 'invalid' satisfies QuoteServiceAddressRefusal }, cors);
+    const { line2, ...rest } = parsed.data;
+    const address = { ...rest, ...(line2 ? { line2 } : {}) };
+    const now = clock();
+    const result = await inBusinessOf(
+      token,
+      async (scope): Promise<{ refused: QuoteServiceAddressRefusal } | { page: QuotePageView } | null> => {
+        const standing = await standingOf(scope, token);
+        if (!standing) return null;
+        if (await loadPaidCheckout(scope, standing.jobId)) return { refused: 'already_accepted' };
+        if (!standing.version) return { refused: 'quote_changed' };
+        if ((await loadPriceLock(scope, standing.version.id, now)).state === 'lapsed')
+          return { refused: 'quote_expired' };
+        const recorded = await recordServiceAddress(scope, {
+          jobId: standing.jobId,
+          address,
+          by: partyActor(standing.customerPartyId),
+        });
+        if ('refused' in recorded)
+          return {
+            refused:
+              recorded.refused === 'not_open'
+                ? 'quote_changed'
+                : recorded.refused === 'postcode_invalid'
+                  ? 'invalid'
+                  : recorded.refused,
+          };
+        return { page: await pageOf(scope, standing, now, false, apiBase, payable, choices, express(token)) };
+      },
+    );
+    if (!result) return json(404, NOT_FOUND, cors);
+    if ('refused' in result)
+      return json(result.refused === 'invalid' ? 422 : 409, { error: result.refused }, cors);
+    return json(200, QuotePageView.parse(result.page), cors);
+  }
+
   async function messageUs(token: string): Promise<Response> {
     const businessId = businessOfQuoteLinkToken(token);
     const found = await inBusinessOf(token, async (scope) => {
@@ -2174,6 +2288,55 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     });
   }
 
+  /** The page's handyman photo: a redirect to a short-lived signed read, so the page's address never expires. */
+  async function handymanPhoto(token: string): Promise<Response> {
+    const store = deps.photos;
+    const photo = store
+      ? await inBusinessOf(token, async (scope) => (await standingOf(scope, token))?.handyman?.photo ?? null)
+      : null;
+    const signed = store && photo ? await signDocumentRead(store, photo) : null;
+    if (!signed)
+      return new Response('Not found', {
+        status: 404,
+        headers: { 'content-type': 'text/plain; charset=utf-8', ...cors },
+      });
+    return new Response(null, {
+      status: 302,
+      headers: {
+        location: new URL(signed, `${apiBase}/`).href,
+        'cache-control': 'private, max-age=60',
+        ...cors,
+      },
+    });
+  }
+
+  /** A gallery example, or the hero image when no example is named: a redirect to a short-lived signed read. */
+  async function workExample(token: string, documentId: string | null): Promise<Response> {
+    const store = deps.photos;
+    const signed = store
+      ? await inBusinessOf(token, async (scope) =>
+          (await standingOf(scope, token))
+            ? documentId
+              ? workExampleRead(scope, documentId, store)
+              : heroImageRead(scope, store)
+            : null,
+        )
+      : null;
+    if (!signed)
+      return new Response('Not found', {
+        status: 404,
+        headers: { 'content-type': 'text/plain; charset=utf-8', ...cors },
+      });
+    return new Response(null, {
+      status: 302,
+      headers: {
+        location: new URL(signed, `${apiBase}/`).href,
+        'cache-control': 'private, max-age=60',
+        ...cors,
+      },
+    });
+  }
+
   async function previewImage(token: string): Promise<Response> {
     const found = await previewOf(token);
     if (!found)
@@ -2209,7 +2372,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         (token = tokenOf(ROUTES.confirmDateChange)) ||
         (token = tokenOf(ROUTES.price)) ||
         (token = tokenOf(ROUTES.messageUs)) ||
-        (token = tokenOf(ROUTES.interaction))
+        (token = tokenOf(ROUTES.interaction)) ||
+        (token = tokenOf(ROUTES.serviceAddress))
       ) {
         if (method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
         if (ROUTES.view.test(pathname)) {
@@ -2235,6 +2399,10 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           name = 'quotes/interaction';
           return await interaction(token, request);
         }
+        if (ROUTES.serviceAddress.test(pathname)) {
+          name = 'quotes/address';
+          return await serviceAddress(token, request);
+        }
         if (ROUTES.refresh.test(pathname)) {
           name = 'quotes/refresh';
           return await refresh(token);
@@ -2255,6 +2423,22 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         }
         name = ROUTES.open.test(pathname) ? 'quotes/open' : 'quotes/checkout';
         return ROUTES.open.test(pathname) ? await view(token, true) : await checkout(token, request);
+      }
+      if ((token = tokenOf(ROUTES.handymanPhoto))) {
+        if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
+        name = 'quotes/handyman-photo';
+        return await handymanPhoto(token);
+      }
+      if ((token = tokenOf(ROUTES.heroImage))) {
+        if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
+        name = 'quotes/hero-image';
+        return await workExample(token, null);
+      }
+      const work = ROUTES.workExample.exec(pathname);
+      if (work) {
+        if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
+        name = 'quotes/work-example';
+        return await workExample(work[1]!, work[2]!.toLowerCase());
       }
       if ((token = tokenOf(ROUTES.invoicePdf))) {
         if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });

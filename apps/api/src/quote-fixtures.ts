@@ -139,7 +139,12 @@ export async function seedQuoteFixture(
      * explanation the page leads with and the date tiers from config, priced at the rate card. The
      * tiers offer no suggested day until `offerFlexDays` gives them some (WP7).
      */
-    choice?: { explanation: string; now?: Date };
+    choice?: {
+      explanation: string;
+      now?: Date;
+      /** The tap line's "What we'll do", as the quote agent drafts it. Absent drafts none. */
+      steps?: string[];
+    };
   },
 ): Promise<QuoteFixture> {
   const jobId = await withBusiness(db, seeded, async (scope) => {
@@ -200,7 +205,11 @@ export async function seedQuoteFixture(
         {
           jobId,
           pricedForPartyId: options.handyman,
-          lines: CHOICE_LINES,
+          lines: options.choice.steps
+            ? CHOICE_LINES.map((line) =>
+                line.lineKey === 'line_1' ? { ...line, scopeSteps: options.choice!.steps! } : line,
+              )
+            : CHOICE_LINES,
           openQuestions: [],
           explanation: options.choice.explanation,
           flexDays: {},
