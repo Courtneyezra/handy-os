@@ -49,6 +49,8 @@ void (true satisfies ReminderStepsMatch);
 
 export const QUEUE_REGISTRY = {
   'case.released': { payload: z.strictObject({ caseFileId: id, itemId: z.string().min(1) }) },
+  /** A turn held because the model could not answer, run again by itself a few minutes later (desk/model-retry.ts). */
+  'case.model_retry': { payload: z.strictObject({ caseFileId: id, itemId: z.string().min(1) }) },
   'lead.nudges.start': {
     payload: z.strictObject({
       caseFileId: id,

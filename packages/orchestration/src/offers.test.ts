@@ -4,7 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { partyActor, systemActor } from '@handy-os/contracts';
+import { exceptionKey, partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -15,6 +15,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { setMaskedNumber } from '@handy-os/comms';
+import { openException, raiseException, resolveException } from '@handy-os/desk';
 import { loadPrincipal, PermissionDeniedError, type Principal } from '@handy-os/identity';
 import { eq } from 'drizzle-orm';
 import { loadQuoteForJob } from '@handy-os/quoting';
@@ -34,6 +35,8 @@ import {
   nextMorning,
   respondToOffer,
   retryOfferChain,
+  draftRecheckAt,
+  startDraftOfferChain,
   startOfferChain,
   unassignedJobs,
   type ChainStep,
@@ -997,5 +1000,126 @@ describe('the masked number follows the job’s handyman (PRD requirement 18)', 
         seeded.first.businessId,
       ]),
     ).toEqual([{ type: 'masked.reassigned' }]);
+  });
+});
+
+describe('a priced draft never stalls unseen', () => {
+  const versionOf = async (jobId: string) =>
+    (await inFirst((scope) => loadQuoteForJob(scope, jobId)))!.current!.id;
+  const startDraft = (jobId: string, versionId: string, now: Date = NOW) =>
+    inFirst((scope) => startDraftOfferChain(scope, { jobId, versionId }, now));
+  const rechecks = (jobId: string) =>
+    t.admin<{ run_at: Date; payload: unknown }>(
+      `select run_at, payload from queue.jobs where type = 'offer.start' and dedupe_key like $1 order by run_at`,
+      [`offer.start:${jobId}:%:recheck:%`],
+    );
+  const draftedAt = async (versionId: string) =>
+    (
+      await t.admin<{ created_at: Date }>(`select created_at from quote_versions where id = $1`, [versionId])
+    )[0]!.created_at;
+  /** Ben holds a message from the customer that names no job: the draft waits on it (`hasPendingQuoteInput`). */
+  const holdCustomerWords = (jobId: string) =>
+    inFirst((scope) =>
+      raiseException(scope, {
+        jobId,
+        kind: 'held',
+        reason: 'which_job',
+        context: {
+          recovery: {
+            sourceId: `which-job:${jobId}`,
+            failureKind: 'unresolved_hold',
+            nextAction: 'inspect_and_answer',
+          },
+        },
+        key: `test_which_job:${jobId}`,
+        by: DESK,
+        at: NOW,
+      }),
+    );
+  const releaseCustomerWords = (jobId: string) =>
+    inFirst((scope) =>
+      resolveException(scope, { key: `test_which_job:${jobId}`, resolution: 'cleared', by: DESK, at: NOW }),
+    );
+  const openUnassigned = (jobId: string) =>
+    inFirst((scope) => openException(scope, exceptionKey.unassigned(jobId)));
+
+  it('a draft held back by the customer’s newer words is looked at again, and offered once they are dealt with', async () => {
+    const skill = newSkill();
+    const near = await handyman({ skills: [skill], base: milesNorth(1) });
+    const jobId = await job({ skills: [skill] });
+    const versionId = await versionOf(jobId);
+    await holdCustomerWords(jobId);
+
+    expect(await startDraft(jobId, versionId)).toBeNull();
+    expect(await t.admin('select id from offers where job_id = $1', [jobId])).toEqual([]);
+    expect(await rechecks(jobId)).toEqual([
+      { run_at: draftRecheckAt(await draftedAt(versionId), NOW), payload: { jobId, versionId } },
+    ]);
+    // Asked again while the words still wait: one more look, no offer, and nothing raised for Ben.
+    expect(await startDraft(jobId, versionId, minutesAfter(NOW, 10))).toBeNull();
+    expect(await openUnassigned(jobId)).toBeNull();
+
+    await releaseCustomerWords(jobId);
+    expect(await startDraft(jobId, versionId, minutesAfter(NOW, 20))).toMatchObject({
+      outcome: 'offered',
+      contractorPartyId: near,
+    });
+  });
+
+  it('a chain that stops mid-way on the customer’s newer words picks up again once they are dealt with', async () => {
+    const { near, far, jobId } = await twoHandymenAndAJob();
+    const versionId = await versionOf(jobId);
+    const first = offeredTo(await startDraft(jobId, versionId));
+    expect(first.contractorPartyId).toBe(near);
+    await holdCustomerWords(jobId);
+
+    const declined = await answer(first.offerId, near, 'declined');
+    expect(declined).toMatchObject({ changed: true, next: { outcome: 'stopped' } });
+    expect(await rechecks(jobId)).toHaveLength(1);
+
+    await releaseCustomerWords(jobId);
+    expect(await startDraft(jobId, versionId, minutesAfter(NOW, 20))).toMatchObject({
+      outcome: 'offered',
+      contractorPartyId: far,
+    });
+  });
+
+  it('a new draft for a job Ben closed without placing goes back on his list, once', async () => {
+    const jobId = await job({ skills: [newSkill()] });
+    const versionId = await versionOf(jobId);
+    expect(await start(jobId)).toEqual({ outcome: 'escalated', reason: 'no_match' });
+    // With his card open, a draft changes nothing.
+    expect(await startDraft(jobId, versionId)).toBeNull();
+    const raised = () =>
+      t.admin(`select 1 from events where job_id = $1 and type = 'exception.raised'`, [jobId]);
+    expect(await raised()).toHaveLength(1);
+
+    await inFirst((scope) =>
+      resolveException(scope, {
+        key: exceptionKey.unassigned(jobId),
+        resolution: 'cleared',
+        by: DESK,
+        at: minutesAfter(NOW, 5),
+      }),
+    );
+    expect(await startDraft(jobId, versionId, minutesAfter(NOW, 10))).toBeNull();
+    expect(await openUnassigned(jobId)).toMatchObject({ kind: 'unassigned', reason: 'nobody_to_offer' });
+    expect(await startDraft(jobId, versionId, minutesAfter(NOW, 15))).toBeNull();
+    expect(await raised()).toHaveLength(2);
+    expect(await t.admin('select id from offers where job_id = $1', [jobId])).toEqual([]);
+  });
+
+  it('looks again at half the draft’s age, between ten minutes and six hours, on a ten-minute grid', () => {
+    const drafted = new Date('2026-10-06T09:00:00Z');
+    expect(draftRecheckAt(drafted, drafted)).toEqual(new Date('2026-10-06T09:10:00Z'));
+    expect(draftRecheckAt(drafted, new Date('2026-10-06T10:00:00Z'))).toEqual(
+      new Date('2026-10-06T10:30:00Z'),
+    );
+    expect(draftRecheckAt(drafted, new Date('2026-10-06T09:03:00Z'))).toEqual(
+      new Date('2026-10-06T09:20:00Z'),
+    );
+    expect(draftRecheckAt(drafted, new Date('2026-10-08T09:00:00Z'))).toEqual(
+      new Date('2026-10-08T15:00:00Z'),
+    );
   });
 });

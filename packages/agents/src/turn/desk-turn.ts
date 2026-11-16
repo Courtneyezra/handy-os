@@ -55,6 +55,7 @@ import {
   setStage,
   turnsAsRead,
   windowOf,
+  LEAD_TURN_FAILED_HOLD,
   type CaseFile,
   type CaseFileDeps,
   type HeldKind,
@@ -780,7 +781,7 @@ async function leadTurn(
   record(result, config);
   if (result.exit === 'error') {
     await flush();
-    hooks.hold('lead_turn_failed', `the lead agent's turn failed (${result.error}); nothing was sent`, true);
+    hooks.hold('lead_turn_failed', `${LEAD_TURN_FAILED_HOLD}(${result.error}); nothing was sent`, true);
     return { result, sent: null, held: true, note: `lead agent: ${result.error}` };
   }
   const first = await apply(result, leadCase);
@@ -860,7 +861,7 @@ async function leadTurn(
       if (again.exit === 'error') {
         hooks.hold(
           'lead_turn_failed',
-          `the lead agent's turn failed asking the quoter's questions (${again.error}); they were not asked`,
+          `${LEAD_TURN_FAILED_HOLD}asking the quoter's questions (${again.error}); they were not asked`,
           true,
         );
         result = { ...result, calls: [...result.calls, ...again.calls] };

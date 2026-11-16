@@ -360,14 +360,52 @@ describe('the silent standby behind the gateway (answer 198)', () => {
   });
 
   it('answers the calls inside a customer turn from the direct key when the gateway cannot be reached', async () => {
-    const client = new GatewayFirstClient({ gateway: unreachable, standby: standby({ a: 'yes' }) });
+    const client = new GatewayFirstClient({
+      gateway: unreachable,
+      standby: standby({ a: 'yes' }),
+      retryDelayMs: 0,
+    });
     for (const role of ['router', 'specialist', 'composer'] as const) {
       const out = await client.structured(call({ role }));
       expect(out.output).toEqual({ a: 'yes' });
       expect(out.record.route).toBe('standby');
-      // The gateway's own wait is part of what the turn cost, so it is kept.
-      expect(out.record.durationMs).toBe(12);
+      // Both of the gateway's waits are part of what the turn cost, so they are kept.
+      expect(out.record.durationMs).toBe(19);
     }
+  });
+
+  it("asks the gateway once more before giving up on a customer turn's call, so a passing 500 still gets an answer", async () => {
+    let asked = 0;
+    const flaky: ModelClient = {
+      structured: async <T>(c: StructuredCall<T>): Promise<StructuredResult<T>> => {
+        asked += 1;
+        if (asked === 1) return unreachable.structured(c);
+        return {
+          ...(await standby({ a: 'second' }).structured(c)),
+          record: { ...emptyRecord(c.role, c.model, c.effort, 3), route: 'gateway' },
+        };
+      },
+    };
+    const out = await new GatewayFirstClient({ gateway: flaky, standby: null, retryDelayMs: 0 }).structured(
+      call({ role: 'composer' }),
+    );
+    expect(asked).toBe(2);
+    expect(out.output).toEqual({ a: 'second' });
+    expect(out.record.durationMs).toBe(10);
+  });
+
+  it('asks the gateway only once for a call outside a customer turn', async () => {
+    let asked = 0;
+    const counting: ModelClient = {
+      structured: async (c) => {
+        asked += 1;
+        return unreachable.structured(c);
+      },
+    };
+    await new GatewayFirstClient({ gateway: counting, standby: null, retryDelayMs: 0 }).structured(
+      call({ role: 'vision' }),
+    );
+    expect(asked).toBe(1);
   });
 
   it('leaves any other call with the gateway failure, since only a customer turn has the standby behind it', async () => {
@@ -414,7 +452,9 @@ describe('the silent standby behind the gateway (answer 198)', () => {
   });
 
   it("has no standby without the direct key, so the gateway failure is the call's own", async () => {
-    const out = await new GatewayFirstClient({ gateway: unreachable, env: {} }).structured(call());
+    const out = await new GatewayFirstClient({ gateway: unreachable, env: {}, retryDelayMs: 0 }).structured(
+      call(),
+    );
     expect(out.output).toBeNull();
     expect(out.record.route).toBe('gateway');
     expect(out.failure).toBe('provider');

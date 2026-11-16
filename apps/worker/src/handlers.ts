@@ -38,6 +38,7 @@ import {
 } from '@handy-os/orchestration';
 import { retryBookingConfirmation } from '@handy-os/scheduling';
 import { startApprovedReplyNudges } from './lead-agent';
+import { releaseForModelRetry } from '@handy-os/desk';
 import type { LeadNudges } from './dbos/lead-nudges';
 import {
   authorizeSkuAutoSend,
@@ -140,6 +141,15 @@ export function queueHandlers({
       if (!run) throw new Error('the released turn is not configured');
       return run({ businessId: work.businessId }, work.payload.caseFileId, work.payload.itemId);
     },
+    'case.model_retry': async (work, now) => {
+      const run = scopedCase?.();
+      if (!run) throw new Error('the model retry is not configured');
+      const released = await withBusiness(db, { businessId: work.businessId }, (scope) =>
+        releaseForModelRetry(scope, { ...work.payload, at: now }),
+      );
+      if (!released) return 'skipped';
+      return run({ businessId: work.businessId }, work.payload.caseFileId, work.payload.itemId);
+    },
     'case.scoped': async (work) => {
       const run = scopedCase?.();
       if (!run) throw new Error('the scoped turn is not configured');
@@ -162,8 +172,10 @@ export function queueHandlers({
         try {
           await assertQuoteScopeCurrent(scope, version);
         } catch (error) {
-          if (error instanceof StaleQuoteScopeError) return null;
-          throw error;
+          if (!(error instanceof StaleQuoteScopeError)) throw error;
+          // A superseded draft needs nothing; one held back by newer words is looked at again later.
+          await startDraftOfferChain(scope, work.payload, now, offerChain);
+          return null;
         }
         const authorized = await authorizeSkuAutoSend(scope, version.id, now);
         await startDraftOfferChain(scope, work.payload, now, offerChain);

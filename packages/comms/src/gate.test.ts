@@ -464,6 +464,41 @@ describe('outbound punctuation at the one gate', () => {
     },
   );
 
+  it('answers a repeated sent status for a bubble already reported, and keeps the later receipt', async () => {
+    const customer = await whatsappCustomer();
+    const result = await send(
+      await reply(customer.partyId, {
+        sender: 'agent.desk',
+        approver: agentActor('desk'),
+        runId: 'bubble-repeat-sent',
+        body: 'Lovely.\n---\nWhat is the postcode?',
+      }),
+    );
+    if (result.outcome !== 'sent') throw new Error('missing send');
+    const sent = providers.messaging.sent.filter((m) => m.to === customer.phone);
+    const accepted = (deliveryId: string) =>
+      deliveryReported(t.db, seeded.first, { deliveryId, status: 'accepted' }, { providers, now: () => NOW });
+    // The gate records each part as accepted while it sends the burst. Twilio's own 'sent' status
+    // for each part then arrives, often twice at once; it is answered and changes nothing.
+    for (const part of sent) {
+      expect(await accepted(part.id)).toEqual({ outcome: 'unchanged', turnId: result.turnId });
+      expect(await accepted(part.id)).toEqual({ outcome: 'unchanged', turnId: result.turnId });
+    }
+    await deliveryReported(
+      t.db,
+      seeded.first,
+      { deliveryId: sent[1]!.id, status: 'delivered' },
+      { providers, now: () => NOW },
+    );
+    const [row] = await t.admin<{ delivery_receipts: { deliveryId: string; status: string }[] }>(
+      'select delivery_receipts from turns where id = $1',
+      [result.turnId],
+    );
+    expect(row!.delivery_receipts.find((r) => r.deliveryId === sent[1]!.id)?.status).toBe('delivered');
+    // One for each part as it went, and the settled send.
+    expect((await eventsOf(result.turnId)).filter((e) => e.type === 'turn.sent')).toHaveLength(3);
+  });
+
   it('returns failure when a later bubble fails asynchronously before settlement', async () => {
     const customer = await whatsappCustomer();
     let reported = false;

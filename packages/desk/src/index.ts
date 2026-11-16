@@ -17,6 +17,7 @@ export * from './desk-types';
 export * from './exceptions';
 export { readRefundLimit, RefundLimitError, setRefundLimit } from './refund-limit';
 export * from './communication-recovery';
+export * from './model-retry';
 export * from './fixed-lines';
 export * from './guards';
 export * from './safety-lines';

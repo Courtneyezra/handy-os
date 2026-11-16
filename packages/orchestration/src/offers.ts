@@ -82,7 +82,7 @@ import {
   type BookingRow,
 } from '@handy-os/scheduling';
 import { loadCurrentQuoteVersions } from '@handy-os/quoting';
-import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { routedDayMatch, ukWallToUtc } from './day';
 import { compareTimeframeDays, JobNotFoundError, type JobMatcher, type MatchCandidate } from './matcher';
 import { DEFAULT_OFFER_CLOCK, readOfferTimeoutMinutes } from './settings';
@@ -378,7 +378,12 @@ async function advance(scope: BusinessScope, job: LockedJob, step: Advance): Pro
   const { now } = step;
   if (!isJobOpen(job)) return { outcome: 'stopped' };
   const priced = (await loadCurrentQuoteVersions(scope, [job.id])).get(job.id);
-  if (!priced || priced.lines.length === 0) return { outcome: 'stopped' };
+  if (!priced || priced.lines.length === 0) {
+    // Nothing to offer now. A draft held back only by the customer's newer words is looked at again
+    // once the desk has read them; a superseded scope gets a new draft, which starts its own chain.
+    await recheckWaitingDraft(scope, job, now);
+    return { outcome: 'stopped' };
+  }
   const made = await offersOf(scope, job.id);
   // Three offers that ran out of time unanswered since it was last with Ben, and it goes to him
   // whoever else might fit (PRD requirement 15). Declines do not count: declining costs nothing.
@@ -517,9 +522,109 @@ export async function startOfferChain(
   return advance(scope, job, { now, by: input.by, match: options.match ?? routedDayMatch });
 }
 
+/** The shortest and longest wait before a draft held back by the customer's newer words is looked at again. */
+const RECHECK_MIN_MS = 10 * 60_000;
+const RECHECK_MAX_MS = 6 * 60 * 60_000;
+
+/**
+ * When a draft held back by the customer's newer words is looked at again: half its age, at least ten
+ * minutes and at most six hours, on a ten-minute grid so two checks of the same draft fall together.
+ */
+export function draftRecheckAt(draftedAt: Date, now: Date): Date {
+  const wait = Math.min(RECHECK_MAX_MS, Math.max(RECHECK_MIN_MS, (now.getTime() - draftedAt.getTime()) / 2));
+  return new Date(Math.ceil((now.getTime() + wait) / RECHECK_MIN_MS) * RECHECK_MIN_MS);
+}
+
+/**
+ * The customer wrote after the draft and the desk has not yet read it (or Ben holds it): the draft
+ * cannot go to a handyman now, and nothing else starts its chain once the words are dealt with. Ask
+ * `offer.start` again later, for the same draft. A draft overtaken by then (a new scope, a lead,
+ * the job closed) is let go by `startDraftOfferChain` itself.
+ */
+async function recheckDraftLater(
+  scope: BusinessScope,
+  draft: { jobId: string; versionId: string; draftedAt: Date },
+  now: Date,
+): Promise<void> {
+  const runAt = draftRecheckAt(draft.draftedAt, now);
+  await enqueueJob(
+    scope,
+    {
+      type: 'offer.start',
+      payload: { jobId: draft.jobId, versionId: draft.versionId },
+      dedupeKey: `offer.start:${draft.jobId}:${draft.versionId}:recheck:${runAt.toISOString()}`,
+      runAt,
+    },
+    now,
+  );
+}
+
+/**
+ * The chain stopped with nothing priced to offer. When that is only because the customer's newer
+ * words wait to be read against the job's current draft, look at the draft again later.
+ */
+async function recheckWaitingDraft(scope: BusinessScope, job: LockedJob, now: Date): Promise<void> {
+  if (!isJobOpen(job)) return;
+  const [draft] = await scope.tx
+    .select({ id: schema.quoteVersions.id, createdAt: schema.quoteVersions.createdAt })
+    .from(schema.quoteVersions)
+    .innerJoin(
+      schema.quotes,
+      and(
+        eq(schema.quotes.businessId, schema.quoteVersions.businessId),
+        eq(schema.quotes.id, schema.quoteVersions.quoteId),
+      ),
+    )
+    .where(
+      and(
+        eq(schema.quoteVersions.businessId, scope.businessId),
+        eq(schema.quotes.jobId, job.id),
+        eq(schema.quoteVersions.scopeVersion, job.scopeVersion),
+        inArray(schema.quoteVersions.status, ['draft', 'approved']),
+      ),
+    )
+    .orderBy(desc(schema.quoteVersions.versionNo))
+    .limit(1);
+  if (draft && (await hasPendingQuoteInput(scope, job.id, draft.id)))
+    await recheckDraftLater(scope, { jobId: job.id, versionId: draft.id, draftedAt: draft.createdAt }, now);
+}
+
+/**
+ * A new draft reached a job that went to Ben on an earlier round. It stays his to place; if his card
+ * has since been closed with nobody placed and nobody being asked, it goes back on his list, for the
+ * reason it last came to him.
+ */
+async function backOnBensList(scope: BusinessScope, job: LockedJob, now: Date): Promise<void> {
+  if ((await offersOf(scope, job.id)).some((o) => o.response === null)) return;
+  const [last] = await scope.tx
+    .select({ payload: schema.events.payload })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.subjectId, job.id),
+        eq(schema.events.type, 'job.escalated_to_operator'),
+      ),
+    )
+    .orderBy(desc(schema.events.seq))
+    .limit(1);
+  const reason = (last?.payload as { reason?: EscalationReason } | undefined)?.reason;
+  // An open card is left as it stands: raising it again changes nothing.
+  await raiseUnassigned(scope, {
+    jobId: job.id,
+    reason: reason ? UNASSIGNED_BY_REASON[reason] : 'nobody_to_offer',
+    by: systemActor('quote-draft'),
+    at: now,
+  });
+}
+
 /**
  * Durable draft handoff. Stale drafts need nothing; a draft that reached a job already placed goes
  * to its lead for approval, so an accept that raced the draft still leaves him told.
+ *
+ * Nothing priced leaves here unseen. A draft the customer has written after, and the desk has not yet
+ * read, is looked at again later (`recheckDraftLater`); a job already with Ben is put back on his list
+ * when his card has been closed with nobody placed (`backOnBensList`).
  */
 export async function startDraftOfferChain(
   scope: BusinessScope,
@@ -534,6 +639,7 @@ export async function startDraftOfferChain(
       id: schema.quoteVersions.id,
       status: schema.quoteVersions.status,
       approvedBy: schema.quoteVersions.approvedBy,
+      createdAt: schema.quoteVersions.createdAt,
     })
     .from(schema.quoteVersions)
     .innerJoin(
@@ -552,19 +658,21 @@ export async function startDraftOfferChain(
         eq(schema.quotes.jobId, input.jobId),
       ),
     );
-  if (
-    !draft ||
-    (draft.status === 'approved' && draft.approvedBy !== 'agent:sku-auto-send') ||
-    (await hasPendingQuoteInput(scope, input.jobId, input.versionId))
-  )
+  if (!draft || (draft.status === 'approved' && draft.approvedBy !== 'agent:sku-auto-send')) return null;
+  if (await hasPendingQuoteInput(scope, input.jobId, input.versionId)) {
+    await recheckDraftLater(scope, { jobId: job.id, versionId: draft.id, draftedAt: draft.createdAt }, now);
     return null;
+  }
   const lead = await liveLead(scope, job.id);
   if (lead) {
     if (draft.status === 'approved') return null;
     await queueQuoteToApprove(scope, { jobId: job.id, contractorPartyId: lead, versionId: draft.id }, now);
     return null;
   }
-  if (job.escalatedToOperatorAt) return null;
+  if (job.escalatedToOperatorAt) {
+    await backOnBensList(scope, job, now);
+    return null;
+  }
   return startOfferChain(scope, { jobId: job.id, by: systemActor('quote-draft') }, now, options);
 }
 
