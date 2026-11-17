@@ -141,6 +141,8 @@ export class GatewayError extends Error {
     readonly status: number | null,
     message: string,
     readonly body: string = '',
+    /** The provider billed the call before it failed (a 200 carrying an upstream error). */
+    readonly billed = false,
   ) {
     super(message);
     this.name = 'GatewayError';
@@ -313,7 +315,7 @@ function upstreamError(parsed: GatewayResponse, text: string): void {
   const stated = parsed?.error?.code;
   const code = typeof stated === 'number' ? stated : null;
   const detail = parsed?.error ? detailOf(text) : 'the provider behind it failed mid-answer';
-  throw new GatewayError(code, `the gateway answered 200 with an upstream error: ${detail}`, text);
+  throw new GatewayError(code, `the gateway answered 200 with an upstream error: ${detail}`, text, true);
 }
 
 /** The readable part of an error body, bounded, so a page or a log line carries the reason and not a wall of JSON. */
@@ -702,7 +704,7 @@ export class GatewayModelClient implements ModelClient {
       context?: StructuredCall<unknown>['context'];
     },
     t0: number,
-  ): { record: ModelCallRecord; refused: boolean; error: string; failure?: 'provider' } {
+  ): { record: ModelCallRecord; refused: boolean; error: string; failure?: 'provider'; billed?: true } {
     const err: GatewayError =
       error instanceof GatewayError ? error : new GatewayError(null, String(thrownMessage(error)));
     if (err.policyRefusal)
@@ -712,7 +714,13 @@ export class GatewayModelClient implements ModelClient {
         error: `no provider free that will neither store nor train on this call: ${err.message}`,
       };
     if (err.creditExhausted) noteCreditExhausted(err.message, this.deps.balance);
-    return { record: unanswered(call, t0), refused: false, error: err.message, failure: 'provider' };
+    return {
+      record: unanswered(call, t0),
+      refused: false,
+      error: err.message,
+      failure: 'provider',
+      ...(err.billed ? { billed: true as const } : {}),
+    };
   }
 }
 

@@ -2078,6 +2078,20 @@ async function noteReport(
   if (!correlation && !prior) return { outcome: 'unknown' };
   if (!multipart && report.status === 'accepted' && turn.status === 'sent')
     return { outcome: 'unchanged', turnId: turn.id };
+  // A part already on the record as sent (the gate notes each burst part as it goes, and Twilio
+  // reports queued, sending and sent, all 'accepted' here) changes nothing: answer it, record nothing.
+  if (report.status === 'accepted') {
+    const [already] = await scope.tx
+      .select({ id: events.id })
+      .from(events)
+      .where(
+        and(
+          eq(events.businessId, scope.businessId),
+          eq(events.idempotencyKey, `turn.sent:${turn.id}:${report.deliveryId}`),
+        ),
+      );
+    if (already) return { outcome: 'unchanged', turnId: turn.id };
+  }
   const mine = and(eq(turns.businessId, scope.businessId), eq(turns.id, turn.id));
   const deliveryReceipts = mergeReceipt(receipts, {
     channel,

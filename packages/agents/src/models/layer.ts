@@ -553,6 +553,8 @@ export class GatewayFirstClient implements ModelClient {
       standby?: ModelClient | null;
       balance?: BalanceSink;
       env?: Record<string, string | undefined>;
+      /** The pause before a customer turn's failed gateway call is asked once more. */
+      retryDelayMs?: number;
     } = {},
   ) {
     this.gateway = deps.gateway ?? null;
@@ -573,6 +575,32 @@ export class GatewayFirstClient implements ModelClient {
     return this.gateway;
   }
 
+  /**
+   * A call inside a customer's turn that the gateway could not serve is asked of it once more after a
+   * short pause: a gateway 500 is most often a moment's upstream fault, and a turn that fails sends the
+   * customer nothing. Any other call, a refusal, or an output failure is not asked again.
+   */
+  private async retried<R extends { failure?: string; error: string | null; record: ModelCallRecord }>(
+    role: ModelCallRecord['role'],
+    ask: () => Promise<R>,
+  ): Promise<R> {
+    const first = await ask();
+    if (first.failure !== 'provider' || !IN_TURN_ROLES.has(role)) return first;
+    // Only a failure the provider did not bill (a 5xx, a time-out) is asked again: an answer it billed
+    // and then failed (a 200 carrying an upstream error) would be paid for twice, so it goes straight
+    // to the standby (gateway.ts `GatewayError.billed`).
+    if ((first as { billed?: true }).billed) return first;
+    console.warn(
+      `[models] the gateway could not serve the ${role} call (${first.error}); asking it once more`,
+    );
+    await pause(this.deps.retryDelayMs ?? GATEWAY_RETRY_DELAY_MS);
+    const second = await ask();
+    return {
+      ...second,
+      record: { ...second.record, durationMs: second.record.durationMs + first.record.durationMs },
+    };
+  }
+
   /** The standby for a call the gateway could not serve, or null when this call has none. */
   private standbyFor(role: ModelCallRecord['role'], out: { failure?: string; error: string | null }) {
     if (out.failure !== 'provider' || !IN_TURN_ROLES.has(role) || !this.standby) return null;
@@ -583,7 +611,8 @@ export class GatewayFirstClient implements ModelClient {
   }
 
   async structured<T>(call: StructuredCall<T>): Promise<StructuredResult<T>> {
-    const out = await (await this.route()).structured(call);
+    const gateway = await this.route();
+    const out = await this.retried(call.role, () => gateway.structured(call));
     const standby = this.standbyFor(call.role, out);
     if (!standby) return out;
     const fallback = await standby.structured(call);
@@ -596,7 +625,9 @@ export class GatewayFirstClient implements ModelClient {
 
   async search(call: SearchCall): Promise<SearchResult> {
     const gateway = await this.route();
-    const out = gateway.search ? await gateway.search(call) : cannotSearch(call);
+    const out = gateway.search
+      ? await this.retried(call.role, () => gateway.search!(call))
+      : cannotSearch(call);
     const standby = this.standbyFor(call.role, out);
     if (!standby?.search) return out;
     const fallback = await standby.search(call);
@@ -608,7 +639,9 @@ export class GatewayFirstClient implements ModelClient {
 
   async step<T>(call: AgentStepCall<T>): Promise<AgentStepResult<T>> {
     const gateway = await this.route();
-    const out = gateway.step ? await gateway.step(call) : cannotRunToolLoop(call);
+    const out = gateway.step
+      ? await this.retried(call.role, () => gateway.step!(call))
+      : cannotRunToolLoop(call);
     const standby = this.standbyFor(call.role, out);
     if (!standby?.step) return out;
     const fallback = await standby.step(call);
@@ -618,6 +651,12 @@ export class GatewayFirstClient implements ModelClient {
     };
   }
 }
+
+/** How long a customer turn's failed gateway call waits before it is asked once more. */
+export const GATEWAY_RETRY_DELAY_MS = 1_500;
+
+const pause = (ms: number) =>
+  ms > 0 ? new Promise<void>((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
 
 // ---------------------------------------------------------------- describe and transcribe: routes handed in
 

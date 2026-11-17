@@ -47,6 +47,7 @@ import { closeFile, OPT_OUT_HOLD, releaseItem } from './case-file';
 import { missingFor } from './hold-reasons';
 import { transitionJobStage } from './transition';
 import { loadCaseFile, saveCaseFile } from './database-store';
+import { LEAD_TURN_FAILED_HOLD, scheduleModelRetry } from './model-retry';
 import { BEN } from './guards';
 import { readRefundLimit } from './refund-limit';
 
@@ -1442,14 +1443,19 @@ export async function raiseConversationHolds(
       )
         continue;
       if (item.reason?.startsWith(INBOUND_EXHAUSTED_HOLD)) continue;
+      const modelFailure = !!item.turnId && !!input.modelFailureTurnIds?.includes(item.turnId);
+      if (modelFailure && input.caseFileId && item.reason?.startsWith(LEAD_TURN_FAILED_HOLD))
+        await scheduleModelRetry(scope, {
+          caseFileId: input.caseFileId,
+          itemId: item.id,
+          failedRuns: input.modelFailureTurnIds!.filter((id) => id === item.turnId).length,
+          at: input.at ?? new Date(),
+        });
       await raiseCommunicationRecovery(scope, {
         jobId: input.jobId,
         conversationId: input.conversationId,
         sourceId: item.id,
-        failureKind:
-          item.turnId && input.modelFailureTurnIds?.includes(item.turnId)
-            ? 'model_failure'
-            : 'unresolved_hold',
+        failureKind: modelFailure ? 'model_failure' : 'unresolved_hold',
         turnId: item.turnId ?? undefined,
         caseFileId: input.caseFileId,
         itemId: item.id,

@@ -52,6 +52,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'lead.nudges.start': note,
     'case.scoped': note,
     'case.released': note,
+    'case.model_retry': note,
     'quote.send_link': note,
     'booking.confirm_notice': note,
     'media.review_due': note,
