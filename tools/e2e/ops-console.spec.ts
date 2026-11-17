@@ -13,8 +13,11 @@ async function openDesk(page: Page) {
   await page.goto('/desk');
   const lane = page.getByRole('region', { name: 'Needs you' });
   await expect(lane).toBeVisible();
-  for (const row of await lane.locator('button.dv-row[aria-expanded="false"]').all()) await row.tap();
-  for (const more of await lane.locator('details.dv-more:not([open]) > summary').all()) await more.tap();
+  // Each tap takes a row out of the closed set, so tap the first closed one until none is left.
+  const closed = lane.locator('button.dv-row[aria-expanded="false"]');
+  while ((await closed.count()) > 0) await closed.first().tap();
+  const shut = lane.locator('details.dv-more:not([open]) > summary');
+  while ((await shut.count()) > 0) await shut.first().tap();
   return lane;
 }
 
@@ -40,7 +43,6 @@ test('the desk bar leads the content, and metrics and autonomy sit under More, B
   const advanced = navigation.getByRole('group', { name: 'Builder tools', exact: true });
   const metrics = advanced.getByRole('link', { name: 'Metrics', exact: true });
   await metrics.tap();
-  await expect(metrics).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('heading', { name: 'Metrics', exact: true })).toBeVisible();
   const values = page.getByRole('list', { name: 'Metrics', exact: true });
   await expect(values.getByRole('listitem')).toHaveCount(8);
@@ -54,7 +56,9 @@ test('the desk bar leads the content, and metrics and autonomy sit under More, B
     values.getByRole('listitem', { name: 'Exceptions per week', exact: true }).locator('.v'),
   ).toHaveText('0');
   await expect(page.getByRole('region', { name: 'Week by week' })).toContainText('Time to quote sent');
+  // Opening a page closes the menu; open it again and the page is marked as the one open.
   await navigation.getByText('More', { exact: true }).tap();
+  await expect(metrics).toHaveAttribute('aria-current', 'page');
   await advanced.getByRole('link', { name: 'Autonomy', exact: true }).tap();
   await expect(page.getByRole('heading', { name: 'Autonomy', exact: true })).toBeVisible();
   await expect(

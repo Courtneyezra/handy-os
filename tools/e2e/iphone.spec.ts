@@ -51,8 +51,11 @@ async function openDesk(page: Page) {
   await page.goto('/desk');
   const lane = page.getByRole('region', { name: 'Needs you' });
   await expect(lane).toBeVisible();
-  for (const row of await lane.locator('button.dv-row[aria-expanded="false"]').all()) await row.tap();
-  for (const more of await lane.locator('details.dv-more:not([open]) > summary').all()) await more.tap();
+  // Each tap takes a row out of the closed set, so tap the first closed one until none is left.
+  const closed = lane.locator('button.dv-row[aria-expanded="false"]');
+  while ((await closed.count()) > 0) await closed.first().tap();
+  const shut = lane.locator('details.dv-more:not([open]) > summary');
+  while ((await shut.count()) > 0) await shut.first().tap();
   return lane;
 }
 
