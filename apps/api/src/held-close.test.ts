@@ -1,0 +1,135 @@
+/**
+ * Closing a held card is silent; answering it is a separate action (ruling 38, "release or answer").
+ * On 17 Nov 2026 Ben closed three cards held because no handyman could be offered the job, and the
+ * lead agent messaged each customer at once: a close released the held turn and ran it again. Here the
+ * production call (`resolveDeskException`, `cleared`, with a note) queues nothing for the customer,
+ * and only the explicit reply does. Invented people only.
+ */
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { systemActor } from '@handy-os/contracts';
+import { withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusiness,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import {
+  createCaseFile,
+  holdItem,
+  listOpenExceptions,
+  loadCaseFile,
+  missingFor,
+  openException,
+  saveCaseFile,
+} from '@handy-os/desk';
+import { openConversation } from '@handy-os/desk/testing';
+import { DeskActionError, resolveDeskException } from './actions/exceptions';
+
+let t: TestDatabase;
+let business: SeededBusiness;
+const BY = systemActor('test');
+const AT = new Date('2026-11-17T06:53:00Z');
+beforeAll(async () => {
+  t = await createTestDatabase();
+  business = (await seedTestBusinesses(t.db)).first;
+});
+afterAll(() => t.close());
+
+const principal = () => ({
+  businessId: business.businessId,
+  partyId: business.parties.operator,
+  roles: ['operator' as const],
+});
+
+/** A lead turn held because nobody could be offered the job, and its card on Ben's queue. */
+async function uncoveredDraft() {
+  const { file } = openConversation(
+    { personId: business.parties.customer, text: 'Can someone hang a pendant light shade?' },
+    { newId: () => randomUUID() },
+  );
+  return withBusiness(t.db, business, async (scope) => {
+    const stored = await createCaseFile(scope, {
+      file,
+      conversationId: business.conversationId,
+      partyId: business.parties.customer,
+      jobId: null,
+      by: BY,
+    });
+    const held = holdItem(file, {
+      approver: { kind: 'human', id: 'ben' },
+      asked: 'Can someone hang a pendant light shade?',
+      reason:
+        'the ready draft is uncovered: nobody is eligible to be offered this job; come back to the customer',
+      missing: missingFor('lead_turn_failed'),
+    });
+    if (!held.ok) throw new Error(held.reason);
+    await saveCaseFile(scope, stored, { by: BY });
+    const card = (await listOpenExceptions(scope)).find(
+      (row) => row.kind === 'held' && row.context.recovery?.itemId === held.value.id,
+    );
+    if (!card || card.kind !== 'held') throw new Error('the held turn did not reach the queue');
+    expect(card.reason).toBe('communication_unresolved_hold');
+    return { fileId: file.id, key: card.key, itemId: held.value.id };
+  });
+}
+
+const releasedJobs = (itemId: string) =>
+  t.admin<{ payload: unknown }>(
+    "select payload from queue.jobs where business_id=$1 and type='case.released' and dedupe_key=$2",
+    [business.businessId, `case.released:${itemId}`],
+  );
+
+it('closes the card as handled with nothing queued for the customer', async () => {
+  const { fileId, key, itemId } = await uncoveredDraft();
+  expect(await resolveDeskException(t.db, principal(), key, 'cleared', AT, 'Rang her myself')).toEqual({
+    id: key,
+    outcome: 'resolved',
+  });
+  expect(await releasedJobs(itemId)).toEqual([]);
+  expect(await withBusiness(t.db, business, (scope) => openException(scope, key))).toBeNull();
+  const read = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, fileId));
+  expect(read!.file.held.some((item) => item.id === itemId)).toBe(false);
+});
+
+it('sends the note on as the answer only when Ben asks for the reply', async () => {
+  const { fileId, key, itemId } = await uncoveredDraft();
+  await resolveDeskException(
+    t.db,
+    principal(),
+    key,
+    'cleared',
+    AT,
+    'We will have a handyman for you by Thursday',
+    null,
+    null,
+    undefined,
+    null,
+    undefined,
+    undefined,
+    true,
+  );
+  expect(await releasedJobs(itemId)).toEqual([{ payload: { caseFileId: fileId, itemId } }]);
+});
+
+it('refuses a reply on a decline, which closes with nothing sent', async () => {
+  const { key } = await uncoveredDraft();
+  await expect(
+    resolveDeskException(
+      t.db,
+      principal(),
+      key,
+      'declined',
+      AT,
+      'Not for us',
+      null,
+      null,
+      undefined,
+      null,
+      undefined,
+      undefined,
+      true,
+    ),
+  ).rejects.toBeInstanceOf(DeskActionError);
+});

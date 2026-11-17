@@ -452,6 +452,8 @@ export async function resolveCommunicationRecovery(
     resolution?: 'cleared' | 'approved' | 'declined';
     sent?: ApprovedSend;
     decision?: 'confirm_opt_out' | 'decline_opt_out';
+    /** The note is Ben's answer and the desk replies with it; without it nothing is sent (`resolveException`). */
+    reply?: boolean;
   },
 ): Promise<boolean> {
   if (!input.note.trim() || !input.by.startsWith('party:'))
@@ -647,6 +649,7 @@ export async function resolveCommunicationRecovery(
     at: input.at,
     note: input.note.trim(),
     ...(input.sent ? { approvalItemId: recovery.itemId } : {}),
+    ...(input.reply ? { reply: true } : {}),
   });
   if (!closed) return false;
   if (attributedHold)

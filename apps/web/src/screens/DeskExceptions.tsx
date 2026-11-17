@@ -872,7 +872,7 @@ interface Action {
   label: string;
   key: 'resolveException' | 'reassignException';
   body:
-    | { resolution: ExceptionResolution | 'confirm_opt_out' | 'decline_opt_out' }
+    | { resolution: ExceptionResolution | 'confirm_opt_out' | 'decline_opt_out'; reply?: true }
     | { to: 'desk' }
     | { reoffer: true }
     | Record<string, never>;
@@ -883,6 +883,25 @@ interface Action {
 }
 
 const takeIt = (): Action[] => [{ label: 'Take it', key: 'reassignException', body: { to: 'desk' } }];
+
+/**
+ * A held question or an escalation closes one of two ways, and the button says which (ruling 38,
+ * "release or answer"): done, with nothing sent to the customer, or his note sent on as the answer.
+ */
+const closeOrAnswer = (noteToClose: boolean): Action[] => [
+  {
+    label: 'Done, nothing sent',
+    key: 'resolveException',
+    body: { resolution: 'cleared' },
+    ...(noteToClose ? { needs: 'note' as const } : {}),
+  },
+  {
+    label: 'Send my answer to the customer',
+    key: 'resolveException',
+    body: { resolution: 'cleared', reply: true },
+    needs: 'note',
+  },
+];
 
 /** While a refund may still go back, the card closes only as refunded, for that same amount. */
 function actionsFor(item: ExceptionItem, canManage: boolean): Action[] {
@@ -961,7 +980,9 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
       },
       { label: 'Decline', key: 'resolveException', body: { resolution: 'declined' }, needs: 'note' },
     ];
+  if (item.kind === 'held' && item.recovery?.failureKind === 'unresolved_hold') return closeOrAnswer(true);
   if (item.kind === 'held') return [{ ...done(item), needs: 'note' }];
+  if (item.kind === 'escalation') return closeOrAnswer(false);
   if (item.kind === 'outside_guardrails') {
     return guardrailChoices(item);
   }
@@ -1122,7 +1143,9 @@ export function ExceptionCard({
                 ? 'What you did to put it right (include any refund or return visit)'
                 : actions.some((next) => next.sendsReply)
                   ? 'A note (needed only to decline)'
-                  : 'How you settled it'}
+                  : actions.some((next) => 'reply' in next.body)
+                    ? 'How you settled it, or the answer to send'
+                    : 'How you settled it'}
               <textarea
                 value={note}
                 maxLength={500}
@@ -1182,7 +1205,7 @@ export function ExceptionCard({
                 <Button
                   key={next.label}
                   variant={
-                    next.label === 'Done' ||
+                    next.label.startsWith('Done') ||
                     next.label === 'Refund it' ||
                     next.label === 'Assign' ||
                     next.label.startsWith('Approve')

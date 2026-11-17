@@ -3051,7 +3051,7 @@ it.each([false, true])(
     if (expired) {
       expect(sent.template).toMatchObject({
         id: 'answer_ready_reopen_v1',
-        variables: { '2': 'Do you do wallpapering?' },
+        variables: { '2': 'your job' },
       });
       expect(agentCalls(door)).toHaveLength(callsBeforeRelease);
     } else {
@@ -3062,6 +3062,42 @@ it.each([false, true])(
     expect(door.gate.sent).toHaveLength(1);
   },
 );
+
+it("reopens a shut window about the job's title, never the customer's own words", async () => {
+  let now = new Date('2026-10-20T10:00:00Z');
+  const { door } = leadDoor(
+    [
+      {
+        tools: [{ name: 'flag_human', input: { reason: 'question_for_ben', note: 'Check the fitting' } }],
+      },
+      final('silent'),
+    ],
+    {},
+    () => false,
+    { now: () => now },
+  );
+  const words = "It's wired in. It will need connecting";
+  const { file } = await door.message({ from: DRAMA_PHONE, text: words, name: 'Priya Testwood' });
+  const titled = recordFact(file, {
+    key: 'job_type',
+    value: 'Light shade',
+    source: { kind: 'thread', turnId: file.turns[0]!.id },
+    by: 'scoping',
+  });
+  if (!titled.ok) throw new Error(titled.reason);
+  const item = file.held[0]!;
+  expect(item.asked).toContain(words);
+  const released = releaseItem(file, item.id, item.approver, 'Yes, we connect it for you.');
+  if (!released.ok) throw new Error(released.reason);
+  now = new Date('2026-10-23T10:00:00Z');
+  await door.desk.released(file, item.id);
+  const sent = door.gate.sent[0]!;
+  expect(sent.template).toMatchObject({
+    id: 'answer_ready_reopen_v1',
+    variables: { '2': 'your light shade' },
+  });
+  expect(JSON.stringify(sent)).not.toContain('wired in');
+});
 
 it.each([true, false])(
   'acknowledges a small form enquiry without offering a call in working hours: %s',
@@ -3923,5 +3959,45 @@ describe("the customer context, read in the shadow version (the segmentation des
     });
     // The brief never holds it.
     expect(told.file.facts.map((f) => f.key)).not.toContain('brief_note:says_lets_property');
+  });
+});
+
+// Ruling 276: the production reply "Your job has been offered to <him>, who'll be the one doing it."
+// named a handyman whose offer was still open. It is held for Ben and nothing is sent.
+describe('a reply naming a handyman who has not accepted the job', () => {
+  const PRODUCTION = "Your job has been offered to Ezekiel, who'll be the one doing it.";
+  const naming = (handymen: LeadPorts['handymen']) =>
+    leadDoor([{ tools: [{ name: 'send_message', input: { text: PRODUCTION, template: null } }] }, final()], {
+      ports: () => ({
+        knowledge: () => [],
+        gate: () => ({ pass: false, missing: [] }),
+        handymen,
+      }),
+    });
+
+  it('is held, with a reason Ben can read, and nothing is sent', async () => {
+    const { door } = naming(async () => ({ names: ['Ezekiel Testerton'], accepted: null }));
+    const { file, received } = await door.message({ from: DRAMA_PHONE, text: 'Who is doing my job?' });
+    expect(received).toEqual([]);
+    expect(file.held.map((item) => item.reason).join(' ')).toMatch(/"Ezekiel" names a handyman.*ruling 276/);
+  });
+
+  it('is held at the desk even when the name reaches the reply past the tool', async () => {
+    // The tool read no roster; the desk's own read before sending does.
+    let reads = 0;
+    const { door } = naming(async () =>
+      reads++ === 0 ? { names: [], accepted: null } : { names: ['Ezekiel Testerton'], accepted: null },
+    );
+    const { file, received } = await door.message({ from: DRAMA_PHONE, text: 'Who is doing my job?' });
+    expect(received).toEqual([]);
+    expect(file.held.map((item) => item.reason).join(' ')).toMatch(
+      /named Ezekiel as a handyman before any handyman accepted this job.*nothing was sent/,
+    );
+  });
+
+  it('goes once he has accepted', async () => {
+    const { door } = naming(async () => ({ names: ['Ezekiel Testerton'], accepted: 'Ezekiel Testerton' }));
+    const { received } = await door.message({ from: DRAMA_PHONE, text: 'Who is doing my job?' });
+    expect(received).toEqual([PRODUCTION]);
   });
 });

@@ -54,6 +54,8 @@ import {
   recordPresentation,
   setStage,
   turnsAsRead,
+  unacceptedHandymanHold,
+  unacceptedHandymanNamed,
   windowOf,
   LEAD_TURN_FAILED_HOLD,
   type CaseFile,
@@ -224,6 +226,23 @@ const ON_TOP = new Set(['complaint', 'safety', 'legal', 'abuse', 'minor']);
 function filled(templateId: string, variables: Record<string, string>): string {
   const body = APPROVED_TEMPLATES[templateId]?.body ?? '';
   return body.replace(/\{\{(\d+)\}\}/g, (_m, n: string) => variables[n] ?? '');
+}
+
+/** The neutral topic of a template's job slot when the case has no job title (`resolveApprovedTemplate`). */
+const NO_TOPIC = 'your job';
+
+/**
+ * The job as a template's topic: the case's short job title ("your light shade"), or the neutral
+ * "your job" when none is known or the title reads like a message rather than a title. Never the
+ * customer's own words: rulings 49 and 58 keep the approved wording unchanged and fill a template's
+ * variables only truthfully. The gate holds the same line for every sender (`carriesCustomerWords`).
+ */
+export function jobTopic(file: Pick<CaseFile, 'job'>): string {
+  const title = file.job.type?.trim().replace(/\s+/g, ' ') ?? '';
+  if (!title || /[\n.!?]/.test(title) || title.split(' ').length > 6) return NO_TOPIC;
+  const lower = /^[A-Z][a-z]/.test(title) ? title[0]!.toLowerCase() + title.slice(1) : title;
+  if (/^(?:your|the|a|an)\s/i.test(lower)) return lower;
+  return `your ${lower.replace(/^my\s/i, '')}`;
 }
 
 const RE_DRAFT_WORDS = /quote|price|pric|cost|send .* over/i;
@@ -508,9 +527,11 @@ async function leadTurn(
     const channel: ReplyChannel =
       turn.channel === 'sms' || turn.channel === 'email' ? turn.channel : 'whatsapp';
     const window = windowOf(party, channel, hooks.now);
+    // The topic is the job's short title, never the question the customer asked (the held item's
+    // `asked`, the turn's body): those are their words, not ours (rulings 49 and 58).
     const template = {
       id: 'answer_ready_reopen_v1',
-      variables: { '1': party.name ?? 'there', '2': turn.body },
+      variables: { '1': party.name ?? 'there', '2': jobTopic(file) },
     };
     const sent = await hooks.send({
       channel,
@@ -902,8 +923,7 @@ async function leadTurn(
           id: result.reply.template,
           variables: {
             '1': party.name ?? 'there',
-            '2':
-              result.reply.template === 'web_enquiry_ack_context' ? turn.body : (file.job.type ?? 'your job'),
+            '2': result.reply.template === 'web_enquiry_ack_context' ? turn.body : jobTopic(file),
           },
         }
       : null;
@@ -950,6 +970,18 @@ async function leadTurn(
     return { result, sent: null, held: true, note: 'lead agent: the reply could not be rendered' };
   }
   const bubbles: RenderedBubble[] = template ? [{ text: words, gapMs: 0 }] : rendered!.bubbles;
+  // The last word on a handyman's name before anything leaves (ruling 276): whatever the turn put
+  // together, a reply naming a handyman who has not accepted this job is held for Ben, never sent.
+  // An open offer is not an acceptance.
+  const roster = await lead.ports(file, leadCase).handymen?.();
+  const named = roster
+    ? unacceptedHandymanNamed(words, { ...roster, customer: roster.customer ?? party.name })
+    : null;
+  if (named) {
+    const why = unacceptedHandymanHold(named, roster!);
+    hooks.hold('send_refused', why);
+    return { result, sent: null, held: true, note: `lead agent: ${why}` };
+  }
   // A scoped turn answers no new message: its key is Ben's mark, so a later mark sends again.
   const key = hooks.nudge
     ? `${hooks.nudge.fromTurnId}:lead:nudge:${hooks.nudge.nudge}`

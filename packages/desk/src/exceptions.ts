@@ -323,6 +323,13 @@ export async function resolveException(
     approvalItemId?: string;
     /** Why a refund was given. A refund card raised with a reason word carries it when none is given. */
     refundReason?: RefundReason;
+    /**
+     * Closing a held question or an escalation: the note is Ben's answer and the lead turn runs again
+     * to reply with it. Without it the item is released silently and nothing is sent: closing a card
+     * as handled never messages the customer (17 Nov 2026, three customers messaged when Ben closed
+     * their cards; ruling 38's "release or answer" are two actions).
+     */
+    reply?: boolean;
   },
 ): Promise<OpenException | null> {
   const open = await findOpen(scope, input.key, true);
@@ -332,7 +339,10 @@ export async function resolveException(
       ? (toOpen(open) as OpenException<'held'>).context.recovery?.approvalInProgress
       : undefined;
   if (claim && (input.resolution !== 'approved' || input.approvalItemId !== claim)) return null;
+  if (input.reply && (input.resolution !== 'cleared' || !input.note?.trim()))
+    throw new TypeError('a reply needs the answer to send, on a card closed as cleared');
   const at = input.at ?? new Date();
+  let replied = false;
   const refundReason =
     input.resolution !== 'refunded'
       ? undefined
@@ -418,7 +428,7 @@ export async function resolveException(
       });
       if (!released.ok) throw new TypeError(released.reason);
       await saveCaseFile(scope, stored, { by: input.by, now: at });
-      if (!closure && !item.proposal && input.resolution !== 'declined')
+      if (!closure && !item.proposal && input.reply) {
         await enqueueJob(
           scope,
           {
@@ -428,8 +438,12 @@ export async function resolveException(
           },
           at,
         );
+        replied = true;
+      }
     }
   }
+  // Asked to reply where there is no held question to answer: refused, so the card never reads as answered.
+  if (input.reply && !replied) throw new TypeError('this card has no held question to answer');
   return toOpen(open);
 }
 

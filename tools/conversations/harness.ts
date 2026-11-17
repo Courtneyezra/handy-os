@@ -679,7 +679,7 @@ async function preparePlay(
     );
   }
 
-  /** Ben closes the customer's held item as answered, from his exceptions queue. */
+  /** Ben answers the customer's held item from his exceptions queue, and the desk replies with it. */
   async function benReleasesHeld(note: string): Promise<void> {
     if (!partyId) throw new Error('there is no customer');
     const [card] = await database.admin<{ public_key: string }>(
@@ -696,7 +696,7 @@ async function preparePlay(
       'resolveException',
       'operator',
       { exceptionId: card.public_key },
-      { resolution: 'cleared', note },
+      { resolution: 'cleared', note, reply: true },
     );
   }
 
