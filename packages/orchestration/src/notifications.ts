@@ -63,6 +63,7 @@ export async function deliverOfferNotice(
           eq(offers.businessId, scope.businessId),
           eq(offers.id, job.offerId),
           isNull(offers.response),
+          eq(offers.awaitingDays, false),
           gt(offers.expiresAt, now),
         ),
       );

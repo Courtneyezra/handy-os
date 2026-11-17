@@ -21,6 +21,7 @@ export async function loadOfferTrails(
       expiresAt: offers.expiresAt,
       response: offers.response,
       respondedAt: offers.respondedAt,
+      awaitingDays: offers.awaitingDays,
     })
     .from(offers)
     .innerJoin(

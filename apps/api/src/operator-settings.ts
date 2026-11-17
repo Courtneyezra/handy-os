@@ -26,7 +26,12 @@ import {
 } from '@handy-os/compliance';
 import type { BusinessScope } from '@handy-os/db';
 import { MoneySettingError, setMoneySetting } from '@handy-os/money';
-import { QuoteWaitSettingError, setQuoteWaitSetting } from '@handy-os/orchestration';
+import {
+  MatchingSettingError,
+  QuoteWaitSettingError,
+  setDaysHoldMinutes,
+  setQuoteWaitSetting,
+} from '@handy-os/orchestration';
 import { setCostAssumptions, type CostAssumptions } from '@handy-os/quoting';
 import { ZodError } from 'zod';
 import { OperatorRefusal } from './operator-refusal';
@@ -237,6 +242,13 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
     'the wait message when the promised time does not fit in working hours',
   ),
   quoteWait('quote_wait.no_handyman_line', 'text', 'the wait message when nobody can be offered the job'),
+  {
+    key: 'matching.days_hold_minutes',
+    kind: 'integer',
+    about:
+      'working minutes a job is held for a handyman who has opened no working days before it moves on (240)',
+    write: (scope, value, by) => setDaysHoldMinutes(scope, value, by),
+  },
 ];
 
 function read(kind: ValueKind, key: string, raw: string): unknown {
@@ -273,6 +285,7 @@ function refusalOf(key: string, error: unknown): unknown {
     error instanceof CallSettingError ||
     error instanceof CommsSettingError ||
     error instanceof MoneySettingError ||
+    error instanceof MatchingSettingError ||
     error instanceof QuoteWaitSettingError ||
     error instanceof RetentionSettingError
   )

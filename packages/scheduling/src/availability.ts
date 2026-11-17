@@ -1,10 +1,13 @@
 /**
  * Writing what the resolver reads: a handyman's standing week, his hand-typed days, and the dates
  * the business takes no work. Each write is a row change and its event; who made it is on the row.
+ *
+ * A write to one handyman's days also queues `offer.days_saved` in the same transaction: a job held
+ * for him because he had opened no working days is put through the offer chain again by the worker.
  */
 import { randomUUID } from 'node:crypto';
 import { isUuid, type Actor } from '@handy-os/contracts';
-import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, isNull } from 'drizzle-orm';
 import { isDay } from './uk-time';
 
@@ -23,6 +26,18 @@ function checkWindow(startTime: string, endTime: string): void {
     throw new TypeError('a time of day is written HH:MM on the 24-hour clock');
   if (!(startTime < endTime)) throw new TypeError('a day’s hours must end after they start');
 }
+
+/** His days changed: the jobs held for them are looked at again. One piece of work for one moment's save. */
+const daysSaved = (scope: BusinessScope, partyId: string, now: Date) =>
+  enqueueJob(
+    scope,
+    {
+      type: 'offer.days_saved',
+      payload: { contractorPartyId: partyId },
+      dedupeKey: `offer.days_saved:${partyId}:${now.toISOString()}`,
+    },
+    now,
+  );
 
 export interface StandingDay {
   partyId: string;
@@ -90,6 +105,7 @@ export async function setStandingDay(
     occurredAt: now,
     partyId: input.partyId,
   });
+  await daysSaved(scope, input.partyId, now);
   return { patternId };
 }
 
@@ -165,6 +181,7 @@ export async function setTypedDay(
     occurredAt: now,
     partyId: input.partyId,
   });
+  await daysSaved(scope, input.partyId, now);
   return { exceptionId };
 }
 
@@ -202,6 +219,7 @@ export async function clearTypedDay(
     occurredAt: now,
     partyId: input.partyId,
   });
+  await daysSaved(scope, input.partyId, now);
   return { cleared: true };
 }
 

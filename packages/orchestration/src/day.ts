@@ -326,6 +326,8 @@ async function loadOpenWork(
         eq(offers.businessId, scope.businessId),
         eq(offers.contractorPartyId, partyId),
         isNull(offers.response),
+        // An offer held for his days has not been sent: it is not on his day yet.
+        eq(offers.awaitingDays, false),
         gt(offers.expiresAt, now),
         isNull(jobs.closedAt),
         inArray(jobs.stage, OPEN_STAGES),
@@ -547,6 +549,8 @@ async function unofferedSince(
       and(
         eq(offers.businessId, scope.businessId),
         inArray(offers.contractorPartyId, [...partyIds]),
+        // An offer held for his days and never sent is not a job he was offered.
+        eq(offers.awaitingDays, false),
         gt(offers.offeredAt, since),
       ),
     );
@@ -573,12 +577,16 @@ export async function routedDayMatch(
   now: Date,
   options: DayOptions = {},
 ): Promise<MatchCandidate[]> {
-  const ranked = await matchJob(scope, query, now);
-  if (ranked.length <= 1) return ranked;
+  const matched = await matchJob(scope, query, now);
+  // Handymen waiting on their days have no day to fit the job into: they keep the matcher's order,
+  // after everyone who has one.
+  const waiting = matched.filter((candidate) => candidate.awaitingDays);
+  const ranked = matched.filter((candidate) => !candidate.awaitingDays);
+  if (ranked.length <= 1) return [...ranked, ...waiting];
   const settings = await readDayPlanSettings(scope);
   const matching = await readMatchingSettings(scope);
   const facts = await loadJobFacts(scope, query.jobId);
-  if (!facts) return ranked;
+  if (!facts) return [...ranked, ...waiting];
   const pays = await paysFor(
     scope,
     facts.jobId,
@@ -628,7 +636,10 @@ export async function routedDayMatch(
     ...scored.filter((candidate) => floored.has(candidate.contractorPartyId)),
     ...scored.filter((candidate) => !floored.has(candidate.contractorPartyId)),
   ]);
-  return result.sort((a, b) => compareTimeframeDays(facts.customerTimeframe, a.firstFreeDay, b.firstFreeDay));
+  return [
+    ...result.sort((a, b) => compareTimeframeDays(facts.customerTimeframe, a.firstFreeDay, b.firstFreeDay)),
+    ...waiting,
+  ];
 }
 
 /** The handyman who already holds the job: its live lead, else the one with the open offer. */
@@ -653,6 +664,7 @@ async function holderOf(scope: BusinessScope, jobId: string, now: Date): Promise
         eq(offers.businessId, scope.businessId),
         eq(offers.jobId, jobId),
         isNull(offers.response),
+        eq(offers.awaitingDays, false),
         gt(offers.expiresAt, now),
       ),
     );

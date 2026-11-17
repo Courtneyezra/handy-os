@@ -320,7 +320,8 @@ async function withBen(scope: BusinessScope, jobId: string): Promise<boolean> {
     );
   return open.some(
     (row) =>
-      row.kind === 'unassigned' ||
+      // A job held for a handyman's days is watched, not Ben's yet: the customer's wait still reaches him.
+      (row.kind === 'unassigned' && row.reason !== 'awaiting_handyman_days') ||
       row.kind === 'outside_guardrails' ||
       (row.kind === 'held' && ['visit_needed', 'quote_needs_review', 'quote_economics'].includes(row.reason)),
   );

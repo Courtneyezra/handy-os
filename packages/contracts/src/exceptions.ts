@@ -58,8 +58,16 @@ export const INFORMATIONAL_EXCEPTION_REASONS = ['commercial_acceptance_pullback'
 /**
  * Why a job is unassigned: everyone offered it said no or did not answer, there was nobody to offer it
  * to, or its offers ran out of time unanswered as many times as the business allows.
+ * `awaiting_handyman_days`: a handyman fits the job but has opened no working days, so the offer is
+ * held, unsent, until he does or the hold runs out (`matching.days_hold_minutes`). The queue watches
+ * that one (`WATCH_UNASSIGNED_REASONS`): it clears itself, and Ben may still place the job by hand.
  */
-export const UNASSIGNED_REASONS = ['offers_ran_out', 'nobody_to_offer', 'offers_expired'] as const;
+export const UNASSIGNED_REASONS = [
+  'offers_ran_out',
+  'nobody_to_offer',
+  'offers_expired',
+  'awaiting_handyman_days',
+] as const;
 export type UnassignedReason = (typeof UNASSIGNED_REASONS)[number];
 
 /**

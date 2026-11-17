@@ -27,6 +27,7 @@ import {
 } from '@handy-os/orchestration/testing';
 import { draftQuoteFromIntake, approveOrEditQuote, deliverApprovedQuote } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
+import { setStandingDay } from '@handy-os/scheduling';
 import { queueHandlers } from './handlers';
 import { createWorker, type DeadJob } from './queue';
 
@@ -262,8 +263,9 @@ describe('somebody answers', () => {
     const first = offerId(await start(jobId, T0));
     // He answers (in the app) before the worker has got to the notice.
     await answer(first, near, 'accepted', after(1));
+    // Among the work done: each handyman's saved days, looked at for jobs held for them (there are none).
     expect(await process(notifier, { now: after(2) }).worker.runDue()).toEqual({
-      done: 4,
+      done: 6,
       retried: 0,
       dead: 0,
     });
@@ -339,6 +341,89 @@ describe('somebody answers', () => {
   });
 });
 
+describe('a handyman who has opened no working days (the founder’s ruling of 16 Nov 2026)', () => {
+  async function aJobHeldForHisDays() {
+    const skill = newSkill();
+    const noDays = await addTestHandyman(t.db, seeded.first, { skills: [skill], days: [], now: T0 });
+    const jobId = await addTestJob(t.db, seeded.first, {
+      priced: true,
+      skills: [skill],
+      customerPartyId: seeded.first.parties.customer,
+    });
+    const step = await start(jobId, T0);
+    if (step.outcome !== 'held') throw new Error(`expected a hold, got ${step.outcome}`);
+    return { noDays, jobId, held: step };
+  }
+
+  it('is sent nothing until he saves his days, then the worker puts the offer in front of him', async () => {
+    const { noDays, jobId, held } = await aJobHeldForHisDays();
+    const notifier = createFakeNotifier();
+    const at = { now: T0 };
+    const { worker, dead } = process(notifier, at);
+
+    // The request to open his days is worked; no offer is made and the operator is not told.
+    await worker.runDue();
+    at.now = after(60);
+    await worker.runDue();
+    expect(notifier.notices).toEqual([]);
+
+    // He saves a standing week: the same transaction queues the look at the jobs held for him.
+    at.now = after(90);
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      for (const dayOfWeek of [1, 2, 3, 4, 5])
+        await setStandingDay(
+          scope,
+          { partyId: noDays, dayOfWeek, startTime: '09:00', endTime: '18:00', isActive: true, by: DESK },
+          after(90),
+        );
+    });
+    await worker.runDue();
+    expect(notifier.notices).toMatchObject([
+      { kind: 'offer_made', contractorPartyId: noDays, jobId, offerId: held.offerId, expiresAt: after(120) },
+    ]);
+    expect(await eventsOf(jobId)).toEqual([
+      'offer.held 1',
+      'exception.raised awaiting_handyman_days',
+      // This worker has no channel providers, so his request to open his days is kept for Ben unsent.
+      'exception.raised message_unsent',
+      'offer.made 1',
+      'exception.resolved',
+    ]);
+
+    // When the old hold's four hours come up, it is nothing: the offer's own clock is what runs.
+    at.now = held.heldUntil;
+    await worker.runDue();
+    expect(notifier.notices.slice(1)).toMatchObject([{ kind: 'job_unassigned', reason: 'chain_exhausted' }]);
+    expect(dead).toEqual([]);
+  });
+
+  it('who never saves any: the worker lapses the hold after four working hours, and the operator is told', async () => {
+    const { jobId, held } = await aJobHeldForHisDays();
+    const notifier = createFakeNotifier();
+    const at = { now: T0 };
+    const { worker, dead } = process(notifier, at);
+    await worker.runDue();
+    at.now = after(239);
+    await worker.runDue();
+    expect(notifier.notices).toEqual([]);
+
+    at.now = after(240);
+    expect(held.heldUntil).toEqual(after(240));
+    await worker.runDue();
+    expect(notifier.notices).toMatchObject([{ kind: 'job_unassigned', jobId, reason: 'no_match' }]);
+    expect(await eventsOf(jobId)).toEqual([
+      'offer.held 1',
+      'exception.raised awaiting_handyman_days',
+      // This worker has no channel providers, so his request to open his days is kept for Ben unsent.
+      'exception.raised message_unsent',
+      'offer.responded lapsed',
+      'job.escalated_to_operator no_match',
+      'exception.context_changed',
+    ]);
+    expect(dead).toEqual([]);
+  });
+});
+
 describe('when telling people fails', () => {
   it('the notice is tried again with the same key, and the offer’s clock runs regardless', async () => {
     const { near, far, jobId } = await twoHandymenAndAJob();
@@ -348,7 +433,8 @@ describe('when telling people fails', () => {
     const first = offerId(await start(jobId, T0));
 
     notifier.failNext(2);
-    expect(await worker.runDue()).toEqual({ done: 0, retried: 1, dead: 0 });
+    // Done: the two handymen's saved days, looked at for jobs held for them. Retried: the notice.
+    expect(await worker.runDue()).toEqual({ done: 2, retried: 1, dead: 0 });
     at.now = after(0.5);
     expect(await worker.runDue()).toEqual({ done: 0, retried: 1, dead: 0 });
     expect(notifier.notices).toEqual([]);

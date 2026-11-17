@@ -95,6 +95,7 @@ export async function handymanWork(
         eq(offers.businessId, scope.businessId),
         eq(offers.contractorPartyId, partyId),
         isNull(offers.response),
+        eq(offers.awaitingDays, false),
         gt(offers.expiresAt, now),
         isNull(jobs.closedAt),
         inArray(jobs.stage, OPEN_STAGES),

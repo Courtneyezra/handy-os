@@ -645,7 +645,12 @@ export async function deskHome(
   const flagOf = (jobId: string): HomeFlag | null => {
     const red = decided.find((item) => item.job?.jobId === jobId);
     if (red) return { tone: 'red', kind: red.kind, exceptionId: red.id };
-    if (watches.some((item) => item.job?.jobId === jobId)) return { tone: 'amber', watch: 'late_start' };
+    const watched = watches.find((item) => item.job?.jobId === jobId);
+    if (watched)
+      return {
+        tone: 'amber',
+        watch: watched.kind === 'unassigned' ? 'awaiting_handyman_days' : 'late_start',
+      };
     if (waiting.has(jobId)) return { tone: 'amber', watch: 'customer_waiting' };
     return null;
   };

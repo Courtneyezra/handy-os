@@ -64,7 +64,9 @@ export function OfferChain({ offers, now }: { offers: OfferTrail[]; now: Date })
           <span className="hs-tiny hs-mut">
             {offer.response
               ? `${OFFER_RESPONSE_LABELS[offer.response]}, ${timeLabel(offer.respondedAt ?? offer.expiresAt, now)}`
-              : `offered ${timeLabel(offer.offeredAt, now)}, not answered yet`}
+              : offer.awaitingDays
+                ? `held ${timeLabel(offer.offeredAt, now)}, not sent: waiting for his working days`
+                : `offered ${timeLabel(offer.offeredAt, now)}, not answered yet`}
           </span>
         </li>
       ))}

@@ -165,6 +165,11 @@ export const OfferTrail = z.object({
   /** Null while the handyman has not answered. */
   response: z.enum(OFFER_RESPONSES).nullable(),
   respondedAt: at.nullable(),
+  /**
+   * True for an offer that was never sent: the job is held for him until he opens working days
+   * (`response` null), or was and the hold ended (`lapsed`). `expiresAt` is then when the hold runs out.
+   */
+  awaitingDays: z.boolean(),
 });
 export type OfferTrail = z.infer<typeof OfferTrail>;
 
@@ -914,8 +919,11 @@ export type ExceptionsView = z.infer<typeof ExceptionsView>;
 /** What resolving or reassigning an exception answers. */
 export const ExceptionActionResult = z.object({
   id: z.string().min(1),
-  /** `reoffered`: a handyman has the offer now. `escalated`: there was nobody new, and the card stays. */
-  outcome: z.enum(['resolved', 'reassigned', 'assigned', 'reoffered', 'escalated']),
+  /**
+   * `reoffered`: a handyman has the offer now. `escalated`: there was nobody new, and the card stays.
+   * `held`: the next handyman has opened no working days, so the job waits for his, unsent.
+   */
+  outcome: z.enum(['resolved', 'reassigned', 'assigned', 'reoffered', 'escalated', 'held']),
 });
 export type ExceptionActionResult = z.infer<typeof ExceptionActionResult>;
 

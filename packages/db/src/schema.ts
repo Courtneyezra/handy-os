@@ -570,6 +570,12 @@ export const offers = pgTable(
     response: text('response', { enum: OFFER_RESPONSES }),
     respondedAt: at('responded_at'),
     nextOfferId: uuid('next_offer_id'),
+    /**
+     * True for an offer that has not been sent: the job is held for a handyman who fits it but has
+     * opened no working days. `expiresAt` is then when the hold runs out, not an answer clock. Sending
+     * it sets this false and starts the clock; a hold that ends unsent closes as `lapsed` and keeps it.
+     */
+    awaitingDays: boolean('awaiting_days').notNull().default(false),
   },
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
@@ -589,6 +595,11 @@ export const offers = pgTable(
     check('offers_rank_check', sql`${t.rank} >= 1`),
     check('offers_expiry_check', sql`${t.expiresAt} > ${t.offeredAt}`),
     check('offers_responded_check', sql`(${t.response} is null) = (${t.respondedAt} is null)`),
+    // An unsent offer is open or lapsed, and only an unsent offer lapses: he cannot answer it.
+    check(
+      'offers_awaiting_days_check',
+      sql`case when ${t.awaitingDays} then (${t.response} is null or ${t.response} = 'lapsed') else ${t.response} is distinct from 'lapsed' end`,
+    ),
   ],
 );
 

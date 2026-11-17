@@ -97,6 +97,7 @@ export async function offerPack(
       contractorPartyId: offers.contractorPartyId,
       response: offers.response,
       expiresAt: offers.expiresAt,
+      awaitingDays: offers.awaitingDays,
       title: objectives.title,
       scope: jobs.scope,
       customerName: parties.displayName,
@@ -112,6 +113,8 @@ export async function offerPack(
   // An offer made to somebody else does not exist for him.
   if (!row || input.by.businessId !== scope.businessId || row.contractorPartyId !== input.by.partyId)
     throw new OfferNotFoundError(input.offerId);
+  // An offer held for his days has not been sent: for him it does not exist yet.
+  if (row.awaitingDays) throw new OfferNotFoundError(input.offerId);
   if (row.response !== null) throw new OfferClosedError(row.offerId, row.response);
   if (now.getTime() >= row.expiresAt.getTime()) throw new OfferClosedError(row.offerId, 'timed_out');
 

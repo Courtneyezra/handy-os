@@ -258,6 +258,23 @@ describe('Ben’s home', () => {
       expect(calls.find((call) => call.method === 'POST')!.body).toEqual({ reoffer: true });
     });
 
+    it('says the job is held when offering it again finds a handyman with no working days', async () => {
+      renderApp({
+        answers: {
+          ...ME,
+          ...home({ proposals: [offer({ reason: 'nobody_to_offer', giveTo: null })] }),
+          ...answer(
+            'reassignException',
+            { id: 'unassigned:job-1', outcome: 'held' },
+            { exceptionId: 'unassigned:job-1' },
+          ),
+        },
+        at: '/desk',
+      });
+      await userEvent.click(await screen.findByRole('button', { name: 'Offer again' }));
+      expect(await screen.findByText('Held until he opens his working days.')).toBeVisible();
+    });
+
     it('nudges the handyman, or says he was nudged already', async () => {
       const nudge = (jobId: string): DeskHomeView['proposals'][number] => ({
         kind: 'nudge',
@@ -435,6 +452,18 @@ describe('Ben’s home', () => {
       expect(rows).toHaveTextContent('Quoted');
       expect(rows).toHaveTextContent('Accepted');
       expect(rows).toHaveTextContent('Unassigned');
+    });
+
+    it('flags a job held for a handyman’s working days amber, as waiting for his days', async () => {
+      open({
+        team: [handyman(1)],
+        unheld: [customer(32, { stage: 'quoted', flag: { tone: 'amber', watch: 'awaiting_handyman_days' } })],
+      });
+      const board = await screen.findByRole('region', { name: 'Team' });
+      const rows = within(board).getByRole('list', { name: 'Not with a handyman yet' });
+      expect(rows).toHaveTextContent('Waiting for his days');
+      expect(rows).not.toHaveTextContent('Unassigned');
+      expect(rows.querySelector('.dh-dot')).toBeNull();
     });
   });
 

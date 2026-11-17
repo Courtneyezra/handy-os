@@ -73,6 +73,7 @@ export const OFFER_RESPONSE_LABELS: Record<OfferResponse, string> = {
   accepted: 'accepted',
   declined: 'declined',
   timed_out: 'no answer',
+  lapsed: 'not sent',
 };
 
 /** A vocabulary word as words: `refund_request` is "Refund request", `job.stage_changed` is "Job stage changed". */

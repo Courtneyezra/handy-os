@@ -3,6 +3,10 @@
  * customer booking and paying for one, or a customer's message waiting for him in the app (her
  * words and her number stay in the app: the notice says only that there is one).
  *
+ * `open_days` is the one notice about a job that is not his yet: it fits him, he has opened no
+ * working days, and the offer is held unsent until he does. It links to his working days, not the
+ * job, and is sent only while that hold stands.
+ *
  * It leaves through the one outbound gate. Channel and approved-template configuration are owned
  * by docs/deploy.md. The words are a lead, the job's title, the area, and a link into his app. Never
  * the customer's price, the door, or the full postcode: those stay off the message until the job
@@ -34,7 +38,11 @@ const LEADS = {
   booked: 'A customer has booked your job.',
   customer_message: 'Your customer has sent you a message. Read and reply in the app.',
   office_took_call: 'The office took a call from your customer. Read what was said in the app.',
+  open_days: 'A job is waiting for you. Open your working days to see it.',
 } as const;
+
+/** His working days screen. */
+const DAYS_PAGE = '/days';
 
 const DAY = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'UTC',
@@ -156,7 +164,22 @@ export async function notifyHandyman(
   const prepared = await withBusiness(db, context, async (scope) => {
     const facts = await factsOf(scope, notice.jobId);
     if (!facts) return { skip: 'no_job' as const };
-    if (notice.kind !== 'offer') {
+    if (notice.kind === 'open_days') {
+      // Only while the job is still held for his days: once it is sent or has moved on, say nothing.
+      const [held] = await scope.tx
+        .select({ id: schema.offers.id })
+        .from(schema.offers)
+        .where(
+          and(
+            eq(schema.offers.businessId, scope.businessId),
+            eq(schema.offers.jobId, notice.jobId),
+            eq(schema.offers.contractorPartyId, notice.contractorPartyId),
+            eq(schema.offers.awaitingDays, true),
+            isNull(schema.offers.response),
+          ),
+        );
+      if (!held) return { skip: 'no_job' as const };
+    } else if (notice.kind !== 'offer') {
       const [lead] = await scope.tx
         .select({ id: schema.assignments.id })
         .from(schema.assignments)
@@ -173,9 +196,11 @@ export async function notifyHandyman(
     }
     const origin = await originOf(scope);
     const page =
-      notice.kind === 'customer_message' || notice.kind === 'office_took_call'
-        ? `/jobs/${notice.jobId}/messages`
-        : `/jobs/${notice.jobId}`;
+      notice.kind === 'open_days'
+        ? DAYS_PAGE
+        : notice.kind === 'customer_message' || notice.kind === 'office_took_call'
+          ? `/jobs/${notice.jobId}/messages`
+          : `/jobs/${notice.jobId}`;
     const link = `${origin ?? ''}${page}`;
     let lead: string = LEADS[notice.kind];
     if (notice.kind === 'offer' && notice.answerWithinMinutes)

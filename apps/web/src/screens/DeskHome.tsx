@@ -44,7 +44,11 @@ const DONE_WORDS: Record<HomeDone['kind'], (name: string | null) => string> = {
   chased: () => 'Chased the customer',
 };
 
-const WATCH_WORDS = { late_start: 'Late start', customer_waiting: 'Customer waiting' } as const;
+const WATCH_WORDS = {
+  late_start: 'Late start',
+  customer_waiting: 'Customer waiting',
+  awaiting_handyman_days: 'Waiting for his days',
+} as const;
 
 const weekdayOf = (day: string): string =>
   new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' });
@@ -238,7 +242,15 @@ function OfferAgainRow({ item }: { item: Extract<HomeProposal, { kind: 'offer_ag
     setFailed(false);
     act
       .mutateAsync(body)
-      .then((answer) => setStatus(answer.outcome === 'escalated' ? 'Nobody new to offer it to.' : done))
+      .then((answer) =>
+        setStatus(
+          answer.outcome === 'escalated'
+            ? 'Nobody new to offer it to.'
+            : answer.outcome === 'held'
+              ? 'Held until he opens his working days.'
+              : done,
+        ),
+      )
       .catch(() => setFailed(true));
   };
   const { giveTo } = item;
