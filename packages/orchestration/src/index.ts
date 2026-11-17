@@ -126,6 +126,8 @@ export {
   DEFAULT_OFFER_TIMEOUT_MINUTES,
   MatchingSettingError,
   OFFER_TIMEOUT_SETTING,
+  OFFER_TIMEOUT_MINUTES_RANGE,
+  setOfferTimeoutMinutes,
   readDayPlanSettings,
   readDaysHoldMinutes,
   readOfferTimeoutMinutes,

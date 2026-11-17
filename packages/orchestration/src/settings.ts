@@ -43,6 +43,8 @@ import { and, eq, inArray } from 'drizzle-orm';
 export const DEFAULT_OFFER_TIMEOUT_MINUTES = 30;
 /** The business's own figure for it, in working minutes, when it has set one. */
 export const OFFER_TIMEOUT_SETTING = 'matching.offer_timeout_minutes';
+/** An answer time shorter than five minutes, or longer than a working day, is refused. */
+export const OFFER_TIMEOUT_MINUTES_RANGE = { min: 5, max: 720 } as const;
 /**
  * The hours the offer timeout is counted in. The decision fixes the opening ("out of hours the
  * clock waits until 8am") and not the close or the days, so the default is the business's contact
@@ -130,6 +132,21 @@ export class MatchingSettingError extends Error {
 }
 
 /** Change how long a job is held for a handyman's days. A hold already running keeps the time it was given. */
+/** Set how long a handyman has to answer an offer, in working minutes on the offer clock. */
+export async function setOfferTimeoutMinutes(
+  scope: BusinessScope,
+  minutes: unknown,
+  by: Actor,
+): Promise<{ changed: boolean }> {
+  const { min, max } = OFFER_TIMEOUT_MINUTES_RANGE;
+  if (typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < min || minutes > max)
+    throw new MatchingSettingError(
+      `${OFFER_TIMEOUT_SETTING} is a whole number of working minutes from ${min} to ${max}`,
+    );
+  const { changed } = await writeSetting(scope, { key: OFFER_TIMEOUT_SETTING, value: minutes, by });
+  return { changed };
+}
+
 export async function setDaysHoldMinutes(
   scope: BusinessScope,
   minutes: unknown,

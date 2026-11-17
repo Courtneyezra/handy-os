@@ -30,6 +30,7 @@ import {
   MatchingSettingError,
   QuoteWaitSettingError,
   setDaysHoldMinutes,
+  setOfferTimeoutMinutes,
   setQuoteWaitSetting,
 } from '@handy-os/orchestration';
 import { setCostAssumptions, type CostAssumptions } from '@handy-os/quoting';
@@ -242,6 +243,12 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
     'the wait message when the promised time does not fit in working hours',
   ),
   quoteWait('quote_wait.no_handyman_line', 'text', 'the wait message when nobody can be offered the job'),
+  {
+    key: 'matching.offer_timeout_minutes',
+    kind: 'integer',
+    about: 'working minutes a handyman has to answer an offer before it moves on (30)',
+    write: (scope, value, by) => setOfferTimeoutMinutes(scope, value, by),
+  },
   {
     key: 'matching.days_hold_minutes',
     kind: 'integer',
