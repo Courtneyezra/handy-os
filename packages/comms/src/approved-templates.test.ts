@@ -9,6 +9,7 @@ import {
   type TestDatabase,
   type SeededBusinesses,
 } from '@handy-os/db/testing';
+import { carriesCustomerWords } from './approved-templates';
 import { sendMessage } from './gate';
 import { createFakeProviders } from './providers/fakes';
 
@@ -63,6 +64,37 @@ describe('approved templates at the outbound gate', () => {
       });
     },
   );
+
+  it.each([
+    ["It's wired in. It will need connecting", 'your job'],
+    ['Hi, my kitchen tap is dripping. Can you take a look?', 'your job'],
+    ['Hi, my kitchen tap is dripping, can you take a look', 'your job'],
+    ['your light shade', 'your light shade'],
+  ])("never fills a job slot with the customer's own words: %j reads as %j", async (topic, job) => {
+    // The seeded customer's message is "Hi, my kitchen tap is dripping. Can you take a look?".
+    expect(await send({ '1': 'Alex', '2': topic }, seeded.first, 'answer_ready_reopen_v1')).toMatchObject({
+      outcome: 'sent',
+      channel: 'whatsapp',
+    });
+    const wire = providers.messaging.sent.at(-1);
+    expect(wire).toMatchObject({ template: { variables: { '1': 'Alex', '2': job } } });
+    expect(wire?.body).toBe(
+      `Hi Alex, you asked us about ${job} and we have an answer for you. Reply to this message and we will send it straight over.`,
+    );
+  });
+
+  it("reads a job slot that is one of the customer's messages word for word as theirs", () => {
+    const said = new Set(['can you fix my tap']);
+    expect(carriesCustomerWords('Can you fix my tap', said)).toBe(true);
+    expect(carriesCustomerWords('your tap', said)).toBe(false);
+    expect(carriesCustomerWords('light shade', new Set(['light shade']))).toBe(false);
+  });
+
+  it("keeps the customer's words in a slot whose approved copy quotes them", async () => {
+    const said = 'Hi, my kitchen tap is dripping. Can you take a look?';
+    await send({ '1': 'Alex', '2': said }, seeded.first, 'web_enquiry_ack_context');
+    expect(providers.messaging.sent.at(-1)).toMatchObject({ template: { variables: { '2': said } } });
+  });
 
   it('reads the ContentSid override for exactly one business', async () => {
     const sid = 'HX00000000000000000000000000000001';

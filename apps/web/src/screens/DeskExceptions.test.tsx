@@ -1477,12 +1477,14 @@ it.each(['SMS', 'email'])(
 it.each([
   { closureProposed: true, label: 'Approve closure', resolution: 'approved' },
   { closureProposed: true, label: 'Decline', resolution: 'declined' },
-  { closureProposed: false, label: 'Done', resolution: 'cleared' },
+  // 17 Nov 2026: closing as done sends nothing; only the answer button asks the desk to reply.
+  { closureProposed: false, label: 'Done, nothing sent', resolution: 'cleared' },
+  { closureProposed: false, label: 'Send my answer to the customer', resolution: 'cleared', reply: true },
   { closureProposed: false, sendProposed: true, label: 'Approve and send', resolution: 'approved' },
   { closureProposed: false, sendProposed: true, label: 'Decline', resolution: 'declined' },
 ])(
   'submits $resolution for a recovery card with closureProposed=$closureProposed sendProposed=$sendProposed',
-  async ({ closureProposed, sendProposed = false, label, resolution }) => {
+  async ({ closureProposed, sendProposed = false, label, resolution, reply }) => {
     const item: ExceptionItem = {
       ...held,
       reason: 'communication_unresolved_hold',
@@ -1526,7 +1528,13 @@ it.each([
         screen.getByText('Outgoing message: Thanks. Is it a mixer tap with one lever?'),
       ).toBeInTheDocument();
     await userEvent.type(
-      screen.getByLabelText(sendProposed ? 'A note (needed only to decline)' : 'How you settled it'),
+      screen.getByLabelText(
+        sendProposed
+          ? 'A note (needed only to decline)'
+          : closureProposed
+            ? 'How you settled it'
+            : 'How you settled it, or the answer to send',
+      ),
       'Reviewed the proposal',
     );
     await userEvent.click(button);
@@ -1534,7 +1542,7 @@ it.each([
       expect.objectContaining({
         path: pathOf('resolveException', { exceptionId: item.id }),
         method: 'POST',
-        body: { resolution, note: 'Reviewed the proposal' },
+        body: { resolution, note: 'Reviewed the proposal', ...(reply ? { reply } : {}) },
       }),
     );
   },

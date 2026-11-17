@@ -38,6 +38,7 @@ import {
   nextCallMorning,
   render,
   sentencesOf,
+  unacceptedHandymanNamed,
   withoutEmergencyNumbers,
   withoutImmediateAction,
 } from '@handy-os/desk';
@@ -1516,6 +1517,16 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
         claimed.kind === 'refund'
           ? `"${claimed.words}" says money has moved: never say a refund has gone through; say we'll look into it and escalate to Ben`
           : `"${claimed.words}" says ${claimed.kind === 'booking' ? 'a booking has been made' : claimed.kind === 'payment' ? 'a payment has been made' : 'the quote has been accepted'}, and this case ${claimed.kind === 'acceptance' ? 'has no accepted quote' : 'is not booked'}: booking, acceptance and payment happen on the quote page, never in a message. Say what happens next instead: ${c.state === 'quoted' ? 'they pick their day and pay the deposit on their quote link, and that books it' : 'their price comes as a link on here, where they pick a day and pay the deposit to book'}`,
+      );
+    // Only the handyman who accepted the job is named to the customer (ruling 276): an open offer
+    // is not an acceptance, so nobody offered it is named, and nobody at all before he accepts.
+    const roster = ctx.ports.handymen ? await ctx.ports.handymen() : null;
+    const named = roster ? unacceptedHandymanNamed(text, roster) : null;
+    if (named)
+      return refuse(
+        roster!.accepted
+          ? `"${named}" is not the handyman who accepted this job: name only the one the case says has accepted it (ruling 276)`
+          : `"${named}" names a handyman, and no handyman has accepted this job yet (ruling 276): an offer is not an acceptance. Name nobody, and never say who will do the job or that it is with or offered to anyone`,
       );
     // A guarantee is Ben's to sign (ruling 140) and stands only on the approved entry the reply cites
     // (ruling 267). Declining one is honest and passes: "We can't promise anything until we've seen it".

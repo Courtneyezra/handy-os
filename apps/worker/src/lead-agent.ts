@@ -34,6 +34,7 @@ import { schema, withBusiness, type BusinessContext, type BusinessScope, type Da
 import {
   approvedKnowledge,
   districtOf,
+  firstNameOf,
   fullPostcodeIn,
   recordKnowledgeGap,
   isInServiceArea,
@@ -69,7 +70,7 @@ import {
   addDays,
   weekdayOf,
 } from '@handy-os/scheduling';
-import { and, eq, gt, gte, isNull, inArray, count, desc, or, sql } from 'drizzle-orm';
+import { and, eq, gt, gte, isNull, inArray, count, desc, or, sql, type AnyColumn } from 'drizzle-orm';
 import {
   workingHoursDelayMs,
   type LeadNudgeDue,
@@ -185,6 +186,48 @@ async function readQuote(
       ...(reissued ? { expired: { canRefresh: reissued.kind === null } } : {}),
     };
   });
+}
+
+/**
+ * The business's handymen, and the one who accepted this job or whom Ben placed it with (ruling 276):
+ * the live lead assignment, never an offer. Every contractor's name is read, and anyone ever offered
+ * this job, so the reply guard knows every name it must not give before he accepts. A party whose
+ * personal data was erased has no name to give.
+ */
+async function handymenOf(
+  scope: BusinessScope,
+  jobId: string | null,
+): Promise<{ names: string[]; accepted: string | null }> {
+  const { parties, roleAssignments, offers, assignments } = schema;
+  const named = (partyId: AnyColumn) =>
+    and(eq(parties.businessId, scope.businessId), eq(parties.id, partyId), isNull(parties.erasedAt));
+  const contractors = await scope.tx
+    .select({ name: parties.displayName })
+    .from(roleAssignments)
+    .innerJoin(parties, named(roleAssignments.partyId))
+    .where(and(eq(roleAssignments.businessId, scope.businessId), eq(roleAssignments.role, 'contractor')));
+  if (!jobId) return { names: [...new Set(contractors.map((c) => c.name))], accepted: null };
+  const offered = await scope.tx
+    .select({ name: parties.displayName })
+    .from(offers)
+    .innerJoin(parties, named(offers.contractorPartyId))
+    .where(and(eq(offers.businessId, scope.businessId), eq(offers.jobId, jobId)));
+  const [lead] = await scope.tx
+    .select({ name: parties.displayName })
+    .from(assignments)
+    .innerJoin(parties, named(assignments.contractorPartyId))
+    .where(
+      and(
+        eq(assignments.businessId, scope.businessId),
+        eq(assignments.jobId, jobId),
+        eq(assignments.role, 'lead'),
+        isNull(assignments.releasedAt),
+      ),
+    );
+  return {
+    names: [...new Set([...contractors, ...offered].map((c) => c.name))],
+    accepted: lead?.name ?? null,
+  };
 }
 
 /** Days the assigned handyman's diary has room on, through the one resolver. None while nobody is assigned. */
@@ -389,9 +432,12 @@ export function leadAgentFor(
                 : sent
                   ? 'quoted'
                   : leadCase.state;
+        // Only an accepted job carries a handyman's name into the case (ruling 276).
+        const accepted = (await handymenOf(scope, jobId)).accepted;
         return {
           ...leadCase,
           state,
+          handyman: { accepted: firstNameOf(accepted) },
           ...(job ? { jobStage: job.stage } : {}),
           quote: quote
             ? {
@@ -477,6 +523,23 @@ export function leadAgentFor(
           ),
         readProductLink: readLink,
         readQuote: (ref) => readQuote(db, context, ref, now()),
+        handymen: () =>
+          withBusiness(db, context, async (scope) => {
+            const [customer] = await scope.tx
+              .select({ name: schema.parties.displayName })
+              .from(schema.caseFiles)
+              .innerJoin(
+                schema.parties,
+                and(
+                  eq(schema.parties.businessId, schema.caseFiles.businessId),
+                  eq(schema.parties.id, schema.caseFiles.partyId),
+                ),
+              )
+              .where(
+                and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.id, file.id)),
+              );
+            return { ...(await handymenOf(scope, c.jobId)), customer: customer?.name ?? null };
+          }),
         readCaseNotes: async (caseId) => {
           if (caseId !== file.id) return [];
           return withBusiness(db, context, async (scope) => {

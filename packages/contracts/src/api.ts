@@ -3066,6 +3066,12 @@ export const API_ROUTES = {
        * instead of the agent's. Refused on any other card, and on a held template.
        */
       editedBody: z.string().trim().min(1).max(1500).optional(),
+      /**
+       * Closing a held question or an escalation, the note is Ben's answer and the desk replies to
+       * the customer with it. Without this, the card closes as handled and nothing is sent (ruling 38:
+       * "one tap to release or answer", two actions).
+       */
+      reply: z.literal(true).optional(),
       /** What to refund when a complaint is closed as a refund. */
       amountPence: z.number().int().positive().optional(),
       /**

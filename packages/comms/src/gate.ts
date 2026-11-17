@@ -534,7 +534,9 @@ async function decide(
       return refuse('superseded', 'new customer input superseded this reply');
   }
   if (staleInput) throw staleInput;
-  const approved = message.template ? await resolveApprovedTemplate(scope, message.template) : null;
+  const approved = message.template
+    ? await resolveApprovedTemplate(scope, message.template, message.toPartyId)
+    : null;
   let template = approved?.template ?? null;
   const postCallFollowup =
     (message.sender === 'system.call_bridge' && message.postCallFollowup === true) ||
@@ -736,7 +738,7 @@ async function decide(
         const fallback =
           message.closedWindowTemplate &&
           CLOSED_WINDOW_TEMPLATES[message.sender] === message.closedWindowTemplate.id
-            ? await resolveApprovedTemplate(scope, message.closedWindowTemplate)
+            ? await resolveApprovedTemplate(scope, message.closedWindowTemplate, message.toPartyId)
             : null;
         if (fallback) {
           template = fallback.template;

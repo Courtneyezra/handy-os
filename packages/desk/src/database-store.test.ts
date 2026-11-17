@@ -557,7 +557,8 @@ describe('job timeframe persistence', () => {
   });
 });
 
-it('releasing an ordinary held question queues exactly that item once', async () => {
+/** An ordinary held question on Ben's desk, its card and the item it holds. */
+async function heldQuestion() {
   const stored = await kept(seeded.first.parties.admin);
   const held = holdItem(stored.file, {
     approver: { kind: 'human', id: 'ben' },
@@ -571,24 +572,63 @@ it('releasing an ordinary held question queues exactly that item once', async ()
     (row) => row.kind === 'held' && row.context.recovery?.itemId === held.value.id,
   );
   expect(card).toBeDefined();
-  const close = () =>
+  const released = () =>
+    t.admin<{ payload: unknown }>(
+      "select payload from queue.jobs where business_id=$1 and type='case.released' and dedupe_key=$2",
+      [seeded.first.businessId, `case.released:${held.value.id}`],
+    );
+  return { stored, itemId: held.value.id, key: card!.key, released };
+}
+
+it('answering a held question queues exactly that item once, for the desk to reply with the answer', async () => {
+  const { stored, itemId, key, released } = await heldQuestion();
+  const answer = () =>
     inBusiness((scope) =>
       resolveException(scope, {
-        key: card!.key,
+        key,
         resolution: 'cleared',
         by: partyActor(seeded.first.parties.operator),
-        note: 'Please answer this question',
+        note: 'Yes, we hang wallpaper',
+        reply: true,
       }),
     );
-  await close();
-  await close();
-  const queued = await t.admin<{ payload: unknown }>(
-    "select payload from queue.jobs where business_id=$1 and type='case.released' and dedupe_key=$2",
-    [seeded.first.businessId, `case.released:${held.value.id}`],
-  );
-  expect(queued).toEqual([{ payload: { caseFileId: stored.file.id, itemId: held.value.id } }]);
+  await answer();
+  await answer();
+  expect(await released()).toEqual([{ payload: { caseFileId: stored.file.id, itemId } }]);
   const read = await inBusiness((scope) => loadCaseFile(scope, stored.file.id));
-  expect(read!.file.held.some((item) => item.id === held.value.id)).toBe(false);
+  expect(read!.file.held.some((item) => item.id === itemId)).toBe(false);
+});
+
+// 17 Nov 2026: Ben closed three held cards as handled and the lead agent messaged each customer at once.
+it('closing a held question as done releases it with nothing queued to the customer', async () => {
+  const { stored, itemId, key, released } = await heldQuestion();
+  await inBusiness((scope) =>
+    resolveException(scope, {
+      key,
+      resolution: 'cleared',
+      by: partyActor(seeded.first.parties.operator),
+      note: 'Handled on the phone',
+    }),
+  );
+  expect(await released()).toEqual([]);
+  const read = await inBusiness((scope) => loadCaseFile(scope, stored.file.id));
+  expect(read!.file.held.some((item) => item.id === itemId)).toBe(false);
+  expect((await inBusiness(listOpenExceptions)).some((row) => row.key === key)).toBe(false);
+});
+
+it('refuses a reply with no answer to send', async () => {
+  const { key } = await heldQuestion();
+  await expect(
+    inBusiness((scope) =>
+      resolveException(scope, {
+        key,
+        resolution: 'cleared',
+        by: partyActor(seeded.first.parties.operator),
+        note: '  ',
+        reply: true,
+      }),
+    ),
+  ).rejects.toThrow(TypeError);
 });
 
 describe("a quote version's presentation for the customer's page", () => {

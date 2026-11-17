@@ -20,7 +20,7 @@ import type {
   StateConfigEntry,
   HouseRules,
 } from '@handy-os/contracts';
-import type { ApprovedKnowledge } from '@handy-os/desk';
+import type { ApprovedKnowledge, HandymanRoster } from '@handy-os/desk';
 import type { z } from 'zod';
 import type { ProductLinkRead } from '../../product-links';
 
@@ -165,6 +165,12 @@ export interface LeadCase {
    */
   coveredEmergencies?: string[];
   quote: LeadQuoteRef | null;
+  /**
+   * Who is doing the job (ruling 276): the first name of the handyman who accepted it, or whom Ben
+   * placed it with, and null while none has. An open offer is not an acceptance, so nobody offered
+   * the job is named here. Absent where the host read no job; it reads as none accepted.
+   */
+  handyman?: { accepted: string | null };
   /** Replies the agent sent the customer in the last 24 hours. */
   repliesToday: number;
   /** A person holds the thread: the agent is muted (PRD.md section 7, rule 7). */
@@ -276,6 +282,11 @@ export interface LeadPorts {
   readQuote?(ref: string): Promise<QuoteSummary | null>;
   /** The notes on the case a person wrote for the desk, contact details removed. */
   readCaseNotes?(caseId: string): Promise<string[]>;
+  /**
+   * The business's handymen and who, if anyone, accepted this case's job: read only by the guard on
+   * the reply (`unacceptedHandymanNamed`, @handy-os/desk), never shown to the model (ruling 276).
+   */
+  handymen?(): Promise<HandymanRoster>;
   /** Days the diary has room on for this job (the one availability resolver, @handy-os/scheduling). */
   proposeSlots?(input: {
     jobId: string | null;

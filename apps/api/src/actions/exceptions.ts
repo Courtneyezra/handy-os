@@ -142,6 +142,8 @@ export async function resolveDeskException(
   refundReason?: RefundReason,
   /** The approver's own wording of a reply the autonomy ladder held: it goes instead of the agent's. */
   editedBody?: string,
+  /** Closing a held question or an escalation: the note is Ben's answer and the desk replies with it. */
+  reply?: boolean,
 ): Promise<ExceptionActionResult> {
   if (
     (resolution === 'confirm_opt_out' || resolution === 'decline_opt_out') &&
@@ -226,6 +228,7 @@ export async function resolveDeskException(
         by: partyActor(principal.partyId),
         note: note ?? '',
         at: now,
+        ...(reply ? { reply: true } : {}),
       }),
     ).catch((error: unknown) => {
       const mapped = badRequest(error);
@@ -314,7 +317,14 @@ export async function resolveDeskException(
     }
   }
   const closed = await withBusiness(db, principal, async (scope) => {
-    const resolved = await resolveException(scope, { key: exceptionId, resolution, by, at: now, note });
+    const resolved = await resolveException(scope, {
+      key: exceptionId,
+      resolution,
+      by,
+      at: now,
+      note,
+      ...(reply ? { reply: true } : {}),
+    });
     if (resolved && open.reason === 'completion_validation_failed' && open.jobId)
       await enqueueJob(
         scope,
