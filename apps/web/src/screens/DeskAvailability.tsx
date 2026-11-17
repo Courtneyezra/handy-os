@@ -355,7 +355,16 @@ function DiaryCalendar({
 }
 
 /** The panel itself, for whichever keeper. */
-function AvailabilityPanel({ partyId, keeper }: { partyId: string; keeper: Keeper }) {
+function AvailabilityPanel({
+  partyId,
+  keeper,
+  embedded = false,
+}: {
+  partyId: string;
+  keeper: Keeper;
+  /** Shown inside the desk's overview, under the handyman's name: no page title of its own. */
+  embedded?: boolean;
+}) {
   const now = useNow();
   const diary = useRoute('handymanAvailability', { partyId });
   // His own calendar shows the jobs booked on each day; a diary Ben keeps does not need them here.
@@ -374,12 +383,9 @@ function AvailabilityPanel({ partyId, keeper }: { partyId: string; keeper: Keepe
 
   return (
     <div className={`hs-stack hs-span ${keeper === 'self' ? 'hs-days-self' : 'hs-days-desk'}`}>
-      {keeper === 'desk' ? (
+      {embedded ? null : keeper === 'desk' ? (
         <>
           <DeskTabs />
-          <Link href="/desk/handymen" className="hs-tiny">
-            ← Handymen
-          </Link>
           <PageTitle
             title={`${view.name}: working days`}
             about="Tap a day to change it: off, full day, morning, afternoon. It saves by itself, in your name."
@@ -415,6 +421,11 @@ function AvailabilityPanel({ partyId, keeper }: { partyId: string; keeper: Keepe
 /** Ben keeping one handyman's working days, from the desk. */
 export function DeskAvailability({ partyId }: { partyId: string }) {
   return <AvailabilityPanel partyId={partyId} keeper="desk" />;
+}
+
+/** The same calendar inside the desk's overview, opened under a handyman's name. */
+export function DeskDiary({ partyId }: { partyId: string }) {
+  return <AvailabilityPanel partyId={partyId} keeper="desk" embedded />;
 }
 
 /** The handyman keeping his own working days. */

@@ -5,12 +5,25 @@ interface Fixture {
   inboxJobId: string;
   refundQuote: { jobId: string; token: string };
 }
+/**
+ * Ben's overview at /desk with every card in Needs you opened, and each card's folded job and
+ * conversation shown: the cards are then found by what they say, as on the old queue.
+ */
+async function openDesk(page: Page) {
+  await page.goto('/desk');
+  const lane = page.getByRole('region', { name: 'Needs you' });
+  await expect(lane).toBeVisible();
+  for (const row of await lane.locator('button.dv-row[aria-expanded="false"]').all()) await row.tap();
+  for (const more of await lane.locator('details.dv-more:not([open]) > summary').all()) await more.tap();
+  return lane;
+}
+
 async function person(page: Page, name: string) {
   await page.goto('/');
   await page.evaluate((value) => localStorage.setItem('iphone-person', value), name);
 }
 
-test('desk sections lead the content, and metrics and autonomy sit behind Settings, Advanced, on iPhone', async ({
+test('the desk bar leads the content, and metrics and autonomy sit under More, Builder tools, on iPhone', async ({
   page,
 }) => {
   await person(page, 'owner');
@@ -21,10 +34,10 @@ test('desk sections lead the content, and metrics and autonomy sit behind Settin
   const headingBox = (await page.getByRole('heading', { name: 'Today', exact: true }).boundingBox())!;
   expect(navBox.y).toBeGreaterThanOrEqual(0);
   expect(navBox.y + navBox.height).toBeLessThan(headingBox.y);
-  await expect(navigation.getByRole('link')).toHaveText(['Today', 'Jobs', 'Team', 'Money', 'Settings']);
-  await expect(navigation.getByRole('link', { name: 'Metrics', exact: true })).toHaveCount(0);
-  await navigation.getByRole('link', { name: 'Settings', exact: true }).tap();
-  const advanced = navigation.getByRole('group', { name: 'Advanced', exact: true });
+  await expect(navigation.getByRole('link', { name: 'Today', exact: true })).toBeVisible();
+  await expect(navigation.getByRole('link', { name: 'Metrics', exact: true })).toBeHidden();
+  await navigation.getByText('More', { exact: true }).tap();
+  const advanced = navigation.getByRole('group', { name: 'Builder tools', exact: true });
   const metrics = advanced.getByRole('link', { name: 'Metrics', exact: true });
   await metrics.tap();
   await expect(metrics).toHaveAttribute('aria-current', 'page');
@@ -41,6 +54,7 @@ test('desk sections lead the content, and metrics and autonomy sit behind Settin
     values.getByRole('listitem', { name: 'Exceptions per week', exact: true }).locator('.v'),
   ).toHaveText('0');
   await expect(page.getByRole('region', { name: 'Week by week' })).toContainText('Time to quote sent');
+  await navigation.getByText('More', { exact: true }).tap();
   await advanced.getByRole('link', { name: 'Autonomy', exact: true }).tap();
   await expect(page.getByRole('heading', { name: 'Autonomy', exact: true })).toBeVisible();
   await expect(
@@ -136,12 +150,13 @@ test('Ben requests a refund with a reason and resolves it from the queue', async
   await expect(page.getByLabel('Why the refund is given')).toHaveValue('quality');
   await ask.tap();
   await expect(page.getByText('The refund is on your queue.', { exact: true })).toBeVisible();
-  await page.goto('/desk/needs');
-  const refund = page.locator('.hs-ex').filter({ hasText: 'Repair the synthetic cupboard' });
+  const refund = (await openDesk(page))
+    .locator('.dv-card')
+    .filter({ hasText: 'Repair the synthetic cupboard' });
   await expect(refund).toContainText('A refund of £1.00 was asked for.');
   await refund.getByLabel('Why the refund is given').selectOption('quality');
   await expect(refund.getByLabel('Why the refund is given')).toHaveValue('quality');
-  await refund.getByRole('button', { name: 'Refund it', exact: true }).tap();
+  await refund.getByRole('button', { name: 'Refund the customer', exact: true }).tap();
   await expect(refund).toHaveCount(0);
   await page.reload();
   await expect(refund).toHaveCount(0);

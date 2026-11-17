@@ -5,7 +5,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { meAs, minutesAgo } from '../test/fixtures';
-import { answer, renderApp } from '../test/harness';
+import { answer, DESK_CARD, renderApp } from '../test/harness';
 
 const PROPOSAL_ID = '20000000-0000-4000-8000-000000000001';
 const proposal = (over: Partial<SettingProposalView> = {}): SettingProposalView => ({
@@ -26,7 +26,7 @@ const EMPTY_QUEUE = answer('deskExceptions', { items: [] });
 describe('a setting change waiting for its co-sign', () => {
   it('is on Ben’s queue with what would change and why, and his co-sign makes it live', async () => {
     const { calls } = renderApp({
-      at: '/desk/needs',
+      at: DESK_CARD,
       answers: {
         ...answer('me', meAs('operator', 'Test Operator')),
         ...EMPTY_QUEUE,

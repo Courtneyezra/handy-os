@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import type { ExceptionItem } from '@handy-os/contracts';
 import { pathOf } from '../api/client';
-import { answer, renderApp } from '../test/harness';
+import { answer, DESK_CARD, renderApp } from '../test/harness';
 import { emptyDeskHome, meAs, minutesAgo } from '../test/fixtures';
 
 const bridgeId = '00000000-0000-4000-8000-000000000091';
@@ -25,7 +25,7 @@ const callCard = (over: Partial<Extract<ExceptionItem, { kind: 'held' }>> = {}):
 it('puts the follow-up form on the call card, prefilled, and posts Ben’s corrected facts for that call', async () => {
   const otherBridge = '00000000-0000-4000-8000-000000000099';
   const { calls } = renderApp({
-    at: '/desk/needs',
+    at: DESK_CARD,
     answers: {
       ...answer('me', meAs('operator', 'Test Operator')),
       ...answer('deskExceptions', { items: [callCard()] }),
@@ -52,7 +52,7 @@ it('puts the follow-up form on the call card, prefilled, and posts Ben’s corre
 
 it('shows the same form on a call read as work we do not take', async () => {
   renderApp({
-    at: '/desk/needs',
+    at: DESK_CARD,
     answers: {
       ...answer('me', meAs('operator', 'Test Operator')),
       ...answer('deskExceptions', { items: [callCard({ reason: 'call_not_fit' })] }),
@@ -66,7 +66,7 @@ it('shows the same form on a call read as work we do not take', async () => {
 
 it('starts the form empty when the read no longer lists the call', async () => {
   renderApp({
-    at: '/desk/needs',
+    at: DESK_CARD,
     answers: {
       ...answer('me', meAs('operator', 'Test Operator')),
       ...answer('deskExceptions', { items: [callCard()] }),
@@ -78,7 +78,7 @@ it('starts the form empty when the read no longer lists the call', async () => {
 
 it('shows no call form on a card of another kind, and never asks for the calls', async () => {
   const { calls } = renderApp({
-    at: '/desk/needs',
+    at: DESK_CARD,
     answers: {
       ...answer('me', meAs('operator', 'Test Operator')),
       ...answer('deskExceptions', {
@@ -94,14 +94,14 @@ it('shows no call form on a card of another kind, and never asks for the calls',
 
 it('has no calls pane on a desk screen, however many calls are live', async () => {
   renderApp({
-    at: '/desk/team',
+    at: '/desk',
     answers: {
       ...answer('me', meAs('operator', 'Test Operator')),
       ...answer('deskHome', emptyDeskHome()),
       ...answer('deskCalls', { items: [{ bridgeId, status: 'connected', facts }] }),
     },
   });
-  expect(await screen.findByRole('heading', { level: 1, name: 'Team' })).toBeVisible();
+  expect(await screen.findByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
   expect(screen.queryByText('Your calls')).toBeNull();
   expect(screen.queryByRole('region', { name: 'Ben\u2019s calls' })).toBeNull();
   expect(screen.queryByRole('button', { name: /^(Show|Hide)$/ })).toBeNull();

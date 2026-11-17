@@ -31,7 +31,7 @@ describe('the 8am brief', () => {
     expect(within(brief).getByText(/2 things need you/)).toBeInTheDocument();
     expect(brief).not.toHaveTextContent('£');
     const list = screen.getByRole('link', { name: /Open today's list/ });
-    expect(list).toHaveAttribute('href', '/desk/needs');
+    expect(list).toHaveAttribute('href', '/desk');
     expect(list).toHaveTextContent('2 things need you');
     expect(list).toHaveTextContent('37 jobs are running fine and are not shown.');
     // The brief reads itself and nothing else.
@@ -57,6 +57,6 @@ describe('the 8am brief', () => {
       screen.getByText("Today's brief arrives at 8am. The queue is there until then."),
     ).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: "This morning's brief" })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open the queue' })).toHaveAttribute('href', '/desk/needs');
+    expect(screen.getByRole('link', { name: 'Open the queue' })).toHaveAttribute('href', '/desk');
   });
 });

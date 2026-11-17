@@ -17,14 +17,13 @@ import { DeskErasure } from './screens/DeskErasure';
 import { DeskBrief } from './screens/DeskBrief';
 import { DeskCisReturn } from './screens/DeskCisReturn';
 import { DeskException } from './screens/DeskException';
-import { DeskExceptions } from './screens/DeskExceptions';
 import { DeskAvailability, HandymanDays } from './screens/DeskAvailability';
 import { DeskHandymen } from './screens/DeskHandymen';
 import { DeskQuotePage } from './screens/DeskQuotePage';
 import { DeskHandymanNew, DeskHandymanPage } from './screens/DeskHandyman';
 import { DeskKnowledge } from './screens/DeskKnowledge';
 import { DeskQuality } from './screens/DeskQuality';
-import { DeskActivity, DeskHome, DeskTeam } from './screens/DeskHome';
+import { DeskOverview } from './screens/DeskOverview';
 import { FounderScoreboard } from './screens/FounderScoreboard';
 import { FounderSettings } from './screens/FounderSettings';
 import { FounderView } from './screens/FounderView';
@@ -305,19 +304,7 @@ function ScreenRoutes({ me, home }: { me: MeView; home: ReturnType<typeof navFor
         </Gate>
       </Route>
       <Route path="/desk/needs">
-        <Gate me={me} route="deskExceptions">
-          <DeskExceptions />
-        </Gate>
-      </Route>
-      <Route path="/desk/activity">
-        <Gate me={me} route="deskHome">
-          <DeskActivity />
-        </Gate>
-      </Route>
-      <Route path="/desk/team">
-        <Gate me={me} route="deskHome">
-          <DeskTeam />
-        </Gate>
+        <Redirect to="/desk" replace />
       </Route>
       <Route path="/desk/quality">
         <Gate me={me} route="deskExceptions">
@@ -426,9 +413,16 @@ function ScreenRoutes({ me, home }: { me: MeView; home: ReturnType<typeof navFor
           <OpsConfig />
         </Gate>
       </Route>
+      {/* The old Today, Needs you, Team and Activity pages are the one overview now. */}
+      <Route path="/desk/activity">
+        <Redirect to="/desk" replace />
+      </Route>
+      <Route path="/desk/team">
+        <Redirect to="/desk" replace />
+      </Route>
       <Route path="/desk">
         <Gate me={me} route="deskHome">
-          <DeskHome />
+          <DeskOverview />
         </Gate>
       </Route>
       <Route path="/gallery">

@@ -433,29 +433,41 @@ The page only reads; nothing on it starts a run. The
 
 ## Ben's desk home
 
-`/desk` is one calm card for whoever may see the desk (`approvals.decide`), read from `deskHome` every
-half minute. The header says **Today** and how many need him, or "All clear". One bar shows the live
-jobs by stage (New, Chatting, Quote, Sent, Booked), red where a job is stuck and green for Booked; a
-tap on a segment lists that stage's jobs with who holds each and whose turn it is. Under it, **Needs
-you** lists only what is his: an unassigned job to give or offer again, a customer waiting on a
-handyman to nudge, and the desk's own judgement items to open, each one line with one button. Quiet
-links go to `/desk/team` (each handyman's week and live customers), `/desk/activity` (what the desk
-did on its own) and the full queue at `/desk/needs`. A place is a postcode district and a customer is
-only a job's title. [Screen coverage](src/screens/DeskHome.test.tsx) exercises each part.
+`/desk` is Ben's one screen, for whoever may see the desk (`approvals.decide`). It reads
+`deskExceptions` and `deskHome` every half minute and decides nothing itself. Three lanes sit side by
+side on a desk and stack on a phone:
+
+- **Needs you**: what waits on him, grouped in the order he works it: customers waiting on a reply,
+  calls to make or write up, jobs nobody can take, then everything else. Cards about the same job
+  fold into one row, newest first, with a count of the older ones. A row opens a slim card in
+  place: what happened, why it stopped, then buttons that say what they do ("Close, nothing sent",
+  "Release reply to customer", "Give it to this handyman"). The job, the conversation and the full
+  card (`/desk/item/:exceptionId`) fold away under it. A lead with no first human contact is listed
+  only when it has no card.
+- **Moving on its own**: work with a handyman or a customer, which the desk chases by itself, and a
+  "Nudge" for a customer kept waiting on a handyman. A job on Ben's list is not repeated here.
+- **Team this week**: each handyman's Monday to Friday in the handyman app's colours (green open,
+  amber booked, dark off, grey gone by). "Change days" opens his calendar in place; one with no day
+  left this week gets an amber "Set his days".
+
+The bar above is **Today** and one **More** menu holding every other desk page once, with the builder
+tools apart at its foot. `/desk/needs`, `/desk/team` and `/desk/activity` lead to `/desk`.
+[Screen coverage](src/screens/DeskOverview.test.tsx) exercises each lane; the card's own behaviour is
+covered at its full page ([DeskExceptions.test.tsx](src/screens/DeskExceptions.test.tsx)).
+
+To look at the desk with a believable morning on it, run the preview API from
+`tools/e2e/morning-server.ts` in place of `tools/e2e/server.ts` (same ports and web harness).
 
 ## Ben's call facts
 
 There is no calls pop-up on the desk. A call rings Ben's phone and is answered there; a live call shows
-nothing on the desk. When a call ends without a clear fit, the **Needs you** queue has a card for it
+nothing on the desk. When a call ends without a clear fit, the **Needs you** lane has a card for it
 (`call_fit_uncertain`, or `call_not_fit`), and the **Call follow-up** form is on that card, under its
 options. The card's id is the exception key `call_fit:<bridgeId>`, so the card finds its call in the
 `deskCalls` read with no extra field. Name, postcode and work are prefilled from the enquiry or the
 post-call reading. Ben can edit them, choose **Yes, it fits**, **Needs a check** or **No**, and select
 **Confirm call facts**. Refreshed facts update fields he has not edited, preserving unsaved edits. Saving
 refreshes the queue. Calls for customers with live assigned work stay with the handyman.
-
-On the Team board each handyman's name, and a small **Working days** link, open his "Working days and
-days off" screen, for anyone who may open it.
 
 The [product guide](../../README.md#notification-and-message-tone) owns the fit, acknowledgement and
 scoping sequence.

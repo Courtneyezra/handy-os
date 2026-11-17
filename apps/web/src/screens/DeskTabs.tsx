@@ -1,9 +1,10 @@
 /**
- * The operator's one navigation: five sections, and under the current one its own few links.
- * Builder tools live behind Settings in a clearly separate Advanced group. Every item is gated by
- * the route it opens, so nobody is offered a screen they cannot ask for.
+ * The desk's one navigation: Today, the one screen Ben works from, and a More menu holding every
+ * other desk page once. Builder tools sit apart at the bottom of More. Every item is gated by the
+ * route it opens, so nobody is offered a screen they cannot ask for.
  */
-import { routeOpenTo, type ApiRouteKey, type Capability } from '@handy-os/contracts';
+import { routeOpenTo, type ApiRouteKey } from '@handy-os/contracts';
+import { useEffect, useRef } from 'react';
 import { Link, useLocation } from 'wouter';
 import { useRoute } from '../api/hooks';
 
@@ -14,133 +15,81 @@ interface Item {
   route: ApiRouteKey;
 }
 
-interface Section extends Item {
-  /** The addresses that belong to this section, so it stays marked while one is open. */
-  within: readonly string[];
-  /** Links shown under the section while it is current. */
-  links: readonly Item[];
-  /** Builder tools, shown apart under the links. */
-  advanced?: readonly Item[];
-}
-
-/** The desk's own address matches only itself; every other prefix matches what is under it too. */
-const startsWith = (location: string, prefix: string) =>
-  location === prefix || (prefix !== '/desk' && location.startsWith(`${prefix}/`));
-
-const SECTIONS: readonly Section[] = [
-  {
-    href: '/desk',
-    label: 'Today',
-    route: 'deskHome',
-    within: ['/desk', '/desk/needs', '/desk/activity', '/desk/brief', '/desk/item', '/desk/calls'],
-    links: [],
-  },
-  { href: '/desk/jobs', label: 'Jobs', route: 'deskJobs', within: ['/desk/jobs'], links: [] },
-  {
-    href: '/desk/team',
-    label: 'Team',
-    route: 'deskHome',
-    within: ['/desk/team', '/desk/handymen', '/desk/quote-page'],
-    links: [
-      { href: '/desk/team', label: 'Board', route: 'deskHome' },
-      { href: '/desk/handymen', label: 'Handymen, days and numbers', route: 'deskHandymen' },
-      { href: '/desk/quote-page', label: 'Quote page', route: 'deskQuoteShowcase' },
-    ],
-  },
-  {
-    href: '/desk/payouts',
-    label: 'Money',
-    route: 'deskPayouts',
-    within: ['/desk/payouts', '/desk/cis-return'],
-    links: [
-      { href: '/desk/payouts', label: 'Owed money', route: 'deskPayouts' },
-      { href: '/desk/cis-return', label: 'CIS return', route: 'deskCisReturn' },
-    ],
-  },
-  {
-    href: '/desk/config',
-    label: 'Settings',
-    route: 'opsConfig',
-    within: [
-      '/desk/config',
-      '/desk/knowledge',
-      '/desk/evals',
-      '/desk/ladder',
-      '/desk/review',
-      '/desk/metrics',
-      '/desk/quality',
-      '/desk/queue',
-      '/desk/erasure',
-    ],
-    links: [
-      { href: '/desk/config', label: 'Config', route: 'opsConfig' },
-      { href: '/desk/knowledge', label: 'Knowledge base', route: 'deskKnowledge' },
-      { href: '/founder/settings', label: 'Business settings', route: 'founderSettings' },
-    ],
-    advanced: [
-      { href: '/desk/evals', label: 'Evals', route: 'opsEvals' },
-      { href: '/desk/ladder', label: 'Autonomy', route: 'opsLadder' },
-      { href: '/desk/review', label: 'Review', route: 'opsReview' },
-      { href: '/desk/metrics', label: 'Metrics', route: 'opsMetrics' },
-      { href: '/desk/quality', label: 'Quality', route: 'deskExceptions' },
-      { href: '/desk/queue', label: 'Stuck work', route: 'deskDeadLetters' },
-      { href: '/desk/erasure', label: 'Erasure', route: 'deskErasurePerson' },
-      { href: '/founder/scoreboard', label: 'Scoreboard', route: 'founderEvals' },
-    ],
-  },
+/** The weekly and occasional pages, in the order Ben reaches for them. */
+const MORE: readonly Item[] = [
+  { href: '/desk/jobs', label: 'All jobs', route: 'deskJobs' },
+  { href: '/desk/handymen', label: 'Handymen, details and numbers', route: 'deskHandymen' },
+  { href: '/desk/payouts', label: 'Owed money', route: 'deskPayouts' },
+  { href: '/desk/cis-return', label: 'CIS return', route: 'deskCisReturn' },
+  { href: '/desk/quote-page', label: 'Quote page', route: 'deskQuoteShowcase' },
+  { href: '/desk/knowledge', label: 'Knowledge base', route: 'deskKnowledge' },
+  { href: '/desk/brief', label: 'This morning’s brief', route: 'deskBrief' },
+  { href: '/desk/erasure', label: 'Erase a person', route: 'deskErasurePerson' },
+  { href: '/founder/settings', label: 'Business settings', route: 'founderSettings' },
 ];
 
-const open = (items: readonly Item[] | undefined, capabilities: readonly Capability[]) =>
-  (items ?? []).filter((item) => routeOpenTo(item.route, capabilities));
-
-function Links({ items, location, label }: { items: readonly Item[]; location: string; label: string }) {
-  return (
-    <div className="hs-in" role="group" aria-label={label}>
-      {items.map((item) => (
-        <Link
-          key={item.href}
-          href={item.href}
-          className="hs-tab"
-          aria-current={location === item.href ? 'page' : undefined}
-        >
-          {item.label}
-        </Link>
-      ))}
-    </div>
-  );
-}
+/** The tools for building the desk, not for running the day. */
+const BUILDER: readonly Item[] = [
+  { href: '/desk/config', label: 'Config', route: 'opsConfig' },
+  { href: '/desk/evals', label: 'Evals', route: 'opsEvals' },
+  { href: '/desk/ladder', label: 'Autonomy', route: 'opsLadder' },
+  { href: '/desk/review', label: 'Review', route: 'opsReview' },
+  { href: '/desk/metrics', label: 'Metrics', route: 'opsMetrics' },
+  { href: '/desk/quality', label: 'Receipts to check', route: 'deskExceptions' },
+  { href: '/desk/queue', label: 'Stuck work', route: 'deskDeadLetters' },
+  { href: '/founder/scoreboard', label: 'Scoreboard', route: 'founderEvals' },
+];
 
 export function DeskTabs() {
   const [location] = useLocation();
   const me = useRoute('me');
+  const menu = useRef<HTMLDetailsElement>(null);
+  // A page opened from the menu closes it.
+  useEffect(() => {
+    if (menu.current) menu.current.open = false;
+  }, [location]);
   if (!me.data) return null;
   const { capabilities } = me.data;
-  const sections = SECTIONS.filter((section) => routeOpenTo(section.route, capabilities));
-  const current = sections.find((section) => section.within.some((at) => startsWith(location, at)));
-  const links = open(current?.links, capabilities);
-  const advanced = open(current?.advanced, capabilities);
+  const more = MORE.filter((item) => routeOpenTo(item.route, capabilities));
+  const builder = BUILDER.filter((item) => routeOpenTo(item.route, capabilities));
+  const current = more.find((item) => location === item.href || location.startsWith(`${item.href}/`));
   return (
-    <nav aria-label="Desk" className="hs-tabbar hs-desk-tabs">
-      <div className="hs-in">
-        {sections.map((section) => (
-          <Link
-            key={section.href}
-            href={section.href}
-            className="hs-tab"
-            aria-current={section === current ? 'page' : undefined}
-          >
-            {section.label}
-          </Link>
-        ))}
-      </div>
-      {links.length > 1 && (
-        <Links items={links} location={location} label={`${current?.label ?? ''} links`} />
+    <nav aria-label="Desk" className="hs-desk-nav">
+      {routeOpenTo('deskHome', capabilities) && (
+        <Link href="/desk" className="hs-desk-today" aria-current={location === '/desk' ? 'page' : undefined}>
+          Today
+        </Link>
       )}
-      {advanced.length > 0 && (
-        <div className="hs-desk-advanced">
-          <span className="hs-tiny hs-mut">Advanced</span>
-          <Links items={advanced} location={location} label="Advanced" />
-        </div>
+      {current && <span className="hs-desk-here">{current.label}</span>}
+      {more.length + builder.length > 0 && (
+        <details ref={menu} className="hs-desk-more">
+          <summary>More</summary>
+          <div className="hs-desk-menu" role="group" aria-label="More">
+            {more.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={location === item.href ? 'page' : undefined}
+              >
+                {item.label}
+              </Link>
+            ))}
+            {builder.length > 0 && (
+              <div role="group" aria-label="Builder tools" className="hs-desk-builder">
+                <span className="hs-tiny hs-mut">Builder tools</span>
+                {builder.map((item) => (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    aria-current={location === item.href ? 'page' : undefined}
+                  >
+                    {item.label}
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
+        </details>
       )}
     </nav>
   );
