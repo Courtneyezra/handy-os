@@ -1,7 +1,7 @@
 import { customerInputSequence } from '@handy-os/comms';
 /**
  * The case router at the worker's intake (WP1), wired as the production worker wires it: the
- * pre-filter, SMS and email as non-conversational channels, the decision recorded with its
+ * pre-filter, SMS and email answered as WhatsApp is (the founder's decision of 18 Nov 2026), the decision recorded with its
  * confidence, and an escalation that gets an acknowledgement alone with Ben's card behind it.
  *
  * The embedded test Postgres with its two seeded businesses, the fake providers and scripted models:
@@ -28,12 +28,7 @@ import {
   sendMessage,
 } from '@handy-os/comms';
 import { createFakeProviders, createFakeVoiceProvider, type FakeProviders } from '@handy-os/comms/testing';
-import {
-  ROUTER_LOW_CONFIDENCE_SETTING,
-  inboundHoldingBody,
-  partyActor,
-  systemActor,
-} from '@handy-os/contracts';
+import { ROUTER_LOW_CONFIDENCE_SETTING, partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -122,7 +117,6 @@ const worker = (client: FakeModelClient): DeskWorkerDeps => ({
   quietMs: 0,
   desk: { client },
   caseRouter: true,
-  holdingReply: true,
 });
 
 async function writesIn(from: string, body: string, channel: 'whatsapp' | 'sms' = 'whatsapp') {
@@ -201,57 +195,49 @@ describe('the pre-filter at the intake', () => {
   });
 });
 
-describe('SMS and email are not conversational', () => {
-  it('an SMS gets the one holding reply pointing to WhatsApp, lands on Ben’s queue, and a second gets nothing more', async () => {
+/** Ben's cards on a conversation, but for the call card a new lead gets (the founder's call decision of 18 Nov 2026 removes it). */
+const cardsOn = async (conversationId: string) =>
+  (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope)))
+    .filter((e) => e.conversationId === conversationId && e.reason !== 'call_task')
+    .map((e) => ({ kind: e.kind, reason: e.reason }));
+
+// The founder's decision of 18 Nov 2026: a customer's SMS or email is answered by the desk, or by
+// the handyman on a live job, not held for Ben.
+describe('SMS and email are answered by the desk', () => {
+  it('an SMS is routed and answered by SMS in the desk’s own words, with no card for Ben', async () => {
     const phone = mobile();
     const client = models();
     const first = await writesIn(phone, 'Hi, can you fix a cupboard hinge?', 'sms');
     const pass = await workDeskQueue(t.db, business, worker(client));
     expect(pass.turns).toEqual([
-      { turnId: first.turnId, outcome: { outcome: 'skipped', reason: 'not_conversational' } },
+      { turnId: first.turnId, outcome: expect.objectContaining({ outcome: 'handled' }) },
     ]);
-    expect(routedCalls(client)).toEqual([]);
+    expect(await routingOf(first.turnId)).toHaveLength(1);
     const [reply, ...more] = sentTo(phone);
     expect(more).toEqual([]);
-    expect(reply).toMatchObject({ channel: 'sms' });
-    expect(reply!.body).toBe(
-      `Hi, this is Handy Services. We're on WhatsApp at ${business.businessPhone}, message us there and we'll get you sorted.`,
-    );
-    const open = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
-    const card = open.find(
-      (item) => item.conversationId === first.conversationId && item.reason === 'inbound_sms_email',
-    );
-    expect(card).toMatchObject({
-      kind: 'held',
-      reason: 'inbound_sms_email',
-      jobId: null,
-      conversationId: first.conversationId,
-    });
+    expect(reply).toMatchObject({ channel: 'sms', body: expect.stringMatching(/postcode/) });
+    expect(reply!.body).not.toMatch(/WhatsApp/);
+    expect(await cardsOn(first.conversationId)).toEqual([]);
 
-    await writesIn(phone, 'Are you there?', 'sms');
+    // The next SMS is answered too, on SMS.
+    await writesIn(phone, 'NG9 2AB', 'sms');
     await workDeskQueue(t.db, business, worker(client));
-    expect(sentTo(phone)).toHaveLength(1);
-    const still = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
-    expect(
-      still.filter(
-        (item) => item.conversationId === first.conversationId && item.reason === 'inbound_sms_email',
-      ),
-    ).toHaveLength(1);
+    expect(sentTo(phone)).toHaveLength(2);
+    expect(sentTo(phone).at(-1)).toMatchObject({ channel: 'sms' });
+    expect(await cardsOn(first.conversationId)).toEqual([]);
   });
 
-  // The sweep, 26 Oct 2026 (s026, s057): two messages at once, and the second superseded the pointer.
-  it('an SMS sent as two messages at once still gets the one holding reply', async () => {
+  // The sweep, 26 Oct 2026 (s026, s057): two messages at once are one burst, answered once.
+  it('an SMS sent as two messages at once gets one reply', async () => {
     const phone = mobile();
     const client = models();
     await writesIn(phone, 'Hello, is this the right place for hanging things on walls?', 'sms');
     await writesIn(phone, "I've a large mirror and some pictures I'd like put up.", 'sms');
     await workDeskQueue(t.db, business, worker(client));
-    expect(sentTo(phone).map((m) => m.body)).toEqual([
-      `Hi, this is Handy Services. We're on WhatsApp at ${business.businessPhone}, message us there and we'll get you sorted.`,
-    ]);
+    expect(sentTo(phone)).toEqual([expect.objectContaining({ channel: 'sms' })]);
   });
 
-  it('an email gets the holding reply on its thread and lands on Ben’s queue', async () => {
+  it('an email is answered by email on its thread, with no card for Ben', async () => {
     const address = `lead-${randomUUID().slice(0, 8)}@example.invalid`;
     const emailId = `em_${randomUUID()}`;
     providers.email.inbox.set(emailId, {
@@ -269,13 +255,34 @@ describe('SMS and email are not conversational', () => {
     if (arrived.outcome !== 'recorded') throw new Error(`the email was ${arrived.outcome}`);
     const client = models();
     await workDeskQueue(t.db, business, worker(client));
-    expect(routedCalls(client)).toEqual([]);
+    expect(await routingOf(arrived.turnId)).toHaveLength(1);
     const sent = providers.email.sent.filter((m) => m.to === address);
     expect(sent).toHaveLength(1);
-    expect(sent[0]!.text).toMatch(/We're on WhatsApp at/);
+    expect(sent[0]!.text).toMatch(/postcode/);
+    expect(sent[0]!.text).not.toMatch(/We're on WhatsApp at/);
     expect(sent[0]!.inReplyTo).toBe(`<${emailId}@mail.example.invalid>`);
-    const open = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
-    expect(open.some((item) => item.conversationId === arrived.conversationId)).toBe(true);
+    expect(await cardsOn(arrived.conversationId)).toEqual([]);
+  });
+
+  it('a complaint by SMS is acknowledged by SMS and still cards Ben, as on WhatsApp', async () => {
+    const phone = mobile();
+    const client = models(() => reading({ intent: 'complaint' }));
+    const arrived = await writesIn(
+      phone,
+      'I want to complain about how I have been treated. Nobody turned up and nobody rang.',
+      'sms',
+    );
+    await workDeskQueue(t.db, business, worker(client));
+    expect(sentTo(phone)).toEqual([
+      expect.objectContaining({
+        channel: 'sms',
+        body: expect.stringContaining(bubblesOf(DEFAULT_FIXED_LINES.complaint)[0]!),
+      }),
+    ]);
+    expect(client.calls.filter((c) => c.role === 'composer')).toEqual([]);
+    expect(await cardsOn(arrived.conversationId)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ reason: 'complaint' })]),
+    );
   });
 });
 
@@ -519,33 +526,21 @@ describe('routing a message to a case', () => {
     expect(await cardsOf()).toEqual([{ kind: 'escalation', reason: 'safety' }]);
   });
 
-  it('an emergency by SMS gets the safety line, the push to ring us and the pointer to WhatsApp, with Ben’s card on top (ruling 279)', async () => {
+  it('an emergency by SMS gets the safety line and the push to ring us by SMS, with Ben’s card on top, and the next SMS is answered (ruling 279; the founder’s decision of 18 Nov 2026)', async () => {
     const phone = mobile();
     const client = models();
     const arrived = await writesIn(phone, 'Water is pouring through my kitchen ceiling', 'sms');
     await workDeskQueue(t.db, business, worker(client));
-    expect(routedCalls(client)).toEqual([]);
     const [reply, ...more] = sentTo(phone);
     expect(more).toEqual([]);
     expect(reply).toMatchObject({ channel: 'sms' });
-    expect(reply!.body.split('\n\n')).toEqual([
-      SAFETY_LINES.water,
-      ringUsLineText(business.businessPhone),
-      inboundHoldingBody(business.businessPhone),
-    ]);
-    const cards = (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).filter(
-      (e) => e.conversationId === arrived.conversationId,
-    );
-    expect(cards.map((e) => ({ kind: e.kind, reason: e.reason }))).toEqual(
-      expect.arrayContaining([
-        { kind: 'escalation', reason: 'safety' },
-        { kind: 'held', reason: 'inbound_sms_email' },
-      ]),
-    );
-    // An ordinary SMS after it still gets the one holding reply.
-    await writesIn(phone, 'Also can you fix a cupboard hinge?', 'sms');
+    expect(reply!.body.split(/\n+/)).toEqual([SAFETY_LINES.water, ringUsLineText(business.businessPhone)]);
+    expect(await cardsOn(arrived.conversationId)).toEqual([{ kind: 'escalation', reason: 'safety' }]);
+    // An ordinary SMS after it is answered by the desk on SMS.
+    await writesIn(phone, "The stopcock's off now, it came through by the kitchen light", 'sms');
     await workDeskQueue(t.db, business, worker(client));
-    expect(sentTo(phone).at(-1)!.body).toBe(inboundHoldingBody(business.businessPhone));
+    expect(sentTo(phone).at(-1)).toMatchObject({ channel: 'sms', body: expect.stringMatching(/postcode/) });
+    expect(await cardsOn(arrived.conversationId)).toEqual([{ kind: 'escalation', reason: 'safety' }]);
   });
 
   it.each([false, true])(
@@ -1254,30 +1249,22 @@ it.each([
   ).toBe(true);
 });
 
-it('holds SMS on a live job before routing to its handyman', async () => {
+// The founder's decision of 18 Nov 2026: on a live job a customer's SMS is her handyman's, as her WhatsApp is (rulings 274, 275).
+it('routes an SMS on a live job to its handyman, not to Ben, and sends the customer nothing', async () => {
   const phone = mobile();
   const held = await scheduledCustomer(phone);
   const count = sentTo(phone).length;
-  const client = models();
+  const client = models(() => reading({ intent: 'booked_job', case_id: `case:${held.jobId}` }));
   const arrived = await writesIn(phone, 'Please tell the handyman I am at home', 'sms');
   const pass = await workDeskQueue(t.db, business, worker(client));
-  expect(pass.turns.find((t) => t.turnId === arrived.turnId)?.outcome).toEqual({
-    outcome: 'skipped',
-    reason: 'not_conversational',
+  expect(pass.turns.find((t) => t.turnId === arrived.turnId)?.outcome).toMatchObject({
+    outcome: 'routed',
+    contractorPartyId: business.parties.contractor,
+    jobId: held.jobId,
   });
-  expect(routedCalls(client)).toEqual([]);
-  expect(
-    sentTo(phone)
-      .slice(count)
-      .map((m) => m.body),
-  ).toEqual([
-    `Hi, this is Handy Services. We're on WhatsApp at ${business.businessPhone}, message us there and we'll get you sorted.`,
-  ]);
-  expect(
-    (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).some(
-      (e) => e.reason === 'inbound_sms_email' && e.conversationId === held.conversationId,
-    ),
-  ).toBe(true);
+  expect(sentTo(phone).slice(count)).toEqual([]);
+  expect(client.calls.filter((c) => c.role === 'composer')).toEqual([]);
+  expect(await cardsOn(held.conversationId)).toEqual([]);
 });
 
 it('acknowledges an ambiguous complaint without asking which job', async () => {

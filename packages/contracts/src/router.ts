@@ -56,11 +56,12 @@ export const DEFAULT_ROUTER_LOW_CONFIDENCE = 0.7;
 export const ROUTER_LOW_CONFIDENCE_SETTING = 'router.low_confidence';
 
 /**
- * The one holding reply an SMS or an email gets (WORK-PACKAGES.md WP1; PRD.md requirement 4):
- * neither is a conversational channel in the first release. As the captain approved it on the golden
- * conversations (23 Oct 2026, Q22: "(a) As drafted"), in the business's "we" (ruling 269), with the
- * number named so an email can use it too. `{{whatsapp}}` is the business's own WhatsApp number, as its
- * sender identity holds it.
+ * The fixed line pointing a person to the business's WhatsApp number, as the captain approved it on
+ * the golden conversations (23 Oct 2026, Q22: "(a) As drafted"), in the business's "we" (ruling 269).
+ * It was the holding reply every SMS and email got (PRD.md requirement 4) until the founder's decision of 18 Nov 2026, since
+ * when the desk answers SMS and email on their own channel and nothing sends it automatically. It stays
+ * approved SMS copy (`@handy-os/comms` sms-policy). `{{whatsapp}}` is the business's own WhatsApp
+ * number, as its sender identity holds it.
  */
 export const INBOUND_HOLDING_COPY =
   "Hi, this is Handy Services. We're on WhatsApp at {{whatsapp}}, message us there and we'll get you sorted.";

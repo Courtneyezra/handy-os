@@ -84,7 +84,6 @@ const worker = (client: FakeModelClient): DeskWorkerDeps => ({
   quietMs: 0,
   desk: { client },
   caseRouter: true,
-  holdingReply: true,
 });
 
 async function writesIn(from: string, body: string) {

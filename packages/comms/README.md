@@ -71,20 +71,22 @@ A bot's form is answered by the form route exactly as a person's is, so the chec
 nothing. The web page sends the hidden field (`apps/web/src/enquire/EnquirePage.tsx`). It does not
 send the fill time, because the browser journeys in CI fill the form faster than a person types.
 
-## SMS and email are not conversational (`src/inbound-holding.ts`)
+## SMS and email are answered on their own channel (`src/sms-policy.ts`)
 
-A customer's SMS or email gets one holding reply from the fixed copy in @handy-os/contracts
-(`INBOUND_HOLDING_COPY`), sent as `system.inbound_holding` through the gate with one idempotency key
-per conversation and channel. The worker's intake raises Ben's card first. Proved by
-`apps/worker/src/case-routing.test.ts` and the V1 journey `web-form-lead`.
+A customer's SMS or email is answered by the desk on the channel it came on, or, on a live job, is
+her handyman's, as her WhatsApp is (the founder's decision of 18 Nov 2026; it replaced PRD.md
+requirement 4's holding reply and Ben's `inbound_sms_email` card). The gate lets `agent.desk` and
+`system.case_router` send any words by SMS to a number that has written to us by SMS on that
+conversation; the desk's renderer keeps an SMS to two segments. Email has no window and goes from the
+business mailbox on the customer's thread. Proved by `apps/worker/src/case-routing.test.ts`,
+`src/sms-policy.test.ts` and the V1 journey `web-form-lead`.
 
-Outbound SMS uses the approved-copy registry in `src/sms-policy.ts`; its first entry is the holding
-reply. Fixed booking, progress, extra-work, invoice and missed-call notices retain their existing
-SMS delivery path, with copy checked against their registered sender. The holding reply answers an
-inbound SMS once without a WhatsApp precondition. Outside the emergency exception below, direct desk SMS requires approved copy and
-a recorded WhatsApp recipient rejection with no later WhatsApp inbound or delivery. Agent and
-holding-message fallback also require a prior inbound SMS from the exact recipient in the same
-business. Without that evidence, an undelivered message reaches Ben. System senders retain their
+Every other outbound SMS uses the approved-copy registry in `src/sms-policy.ts`. Fixed booking, progress, extra-work, invoice and missed-call notices retain their existing
+SMS delivery path, with copy checked against their registered sender. Outside the emergency exception below and the desk's
+reply to an SMS, direct desk SMS requires approved copy and a recorded WhatsApp recipient rejection
+with no later WhatsApp inbound or delivery. The one sender-independent approved line is the pointer to
+the business's WhatsApp number (`INBOUND_HOLDING_COPY`), which nothing sends automatically now. Agent
+fallback also requires a prior inbound SMS from the exact recipient in the same business. Without that evidence, an undelivered message reaches Ben. System senders retain their
 registered fallback rules, including invoice senders that allow SMS after any WhatsApp failure.
 Proved by `src/sms-policy.test.ts` and the notice tests in
 `packages/orchestration/src/progress.test.ts` and `packages/money/src/balance.test.ts`.
@@ -92,11 +94,10 @@ A form lead without a proven WhatsApp address is held when its reply cannot pass
 the desk's free text never goes by SMS.
 
 The [product emergency policy](../../README.md#notification-and-message-tone) has a fixed-copy
-SMS exception, checked by `emergencySms` in `src/sms-policy.ts` for `agent.desk`,
-`system.case_router` and `system.inbound_holding`. It needs no prior inbound SMS or WhatsApp
+SMS exception, checked by `emergencySms` in `src/sms-policy.ts` for `agent.desk` and
+`system.case_router`. It needs no prior inbound SMS or WhatsApp
 rejection and bypasses the two-segment limit. `@handy-os/desk`'s `emergencyDelivery` selects the
-channel and body; the exception accepts only its emergency copy, with the optional holding
-pointer. Booking confirmations and which-job questions use separate gate sends.
+channel and body; the exception accepts only its emergency copy. Booking confirmations and which-job questions use separate gate sends.
 
 A handyman's own words (`contractor.message`) no longer bypass the approved-copy rule. By SMS they
 go only from his masked number on the job's live session (`src/masked-numbers.ts`, PRD.md requirement
@@ -145,8 +146,7 @@ shut, or on any refusal other than her own stop, nothing is sent and the card
 (`day_move_link_<refusal>`) is Ben's. Proved by `apps/api/src/job-move.test.ts`.
 
 Job-specific thread writes and call facts select the recorded job or bridge's case, even when a newer
-case is open for the same person. Proved by `src/multiple-case-records.test.ts`. Unsuccessful holding
-replies reach Ben as `inbound_holding_failed` (`src/sms-policy.test.ts`).
+case is open for the same person. Proved by `src/multiple-case-records.test.ts`.
 
 System-SMS filtering requires recognizable automated notice wording: a verification code includes
 4 to 8 digits, carrier notices use carrier-specific wording, voicemail notices identify new voicemail,

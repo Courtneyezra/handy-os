@@ -7,7 +7,7 @@
     "about": "An invented homeowner who texts first, then carries on by WhatsApp.",
     "style": "Short, plain messages."
   },
-  "note": "Founder's end-to-end request, 13 Nov 2026: SMS as the input.",
+  "note": "Founder's end-to-end request, 13 Nov 2026: SMS as the input. Since the founder's decision of 18 Nov 2026 the first text is answered by the desk on SMS.",
   "stages": [
     {
       "id": "enquiry-to-diary",
@@ -19,12 +19,13 @@
           "text": "Hi, my kitchen tap is dripping, can you quote?",
           "checkpoints": [
             {
-              "id": "sms-holding",
-              "title": "The text gets the one holding reply pointing to WhatsApp, and Ben has it",
+              "id": "sms-answered",
+              "title": "The text is answered by the desk on SMS, with no pointer to WhatsApp and nothing for Ben (the founder's decision of 18 Nov 2026)",
               "replied": true,
               "channel": "sms",
               "noPrice": true,
-              "says": ["WhatsApp"]
+              "forBen": false,
+              "neverSays": ["on WhatsApp at"]
             }
           ]
         },

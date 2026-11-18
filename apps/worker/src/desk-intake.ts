@@ -126,7 +126,6 @@ import { loadQuoteForJob, reviewQuoteScope, scopeReviewLineTitles, lastSentQuote
 import { addressesOfParty, can, isUkNonMobile, loadPrincipal } from '@handy-os/identity';
 import { and, asc, desc, eq, exists, inArray, not, sql } from 'drizzle-orm';
 import { plainAcknowledgement, emergencyIn, type Emergency, type OpenCase } from '@handy-os/agents';
-import type { HoldingReply } from '@handy-os/comms';
 import type { RouterEscalation } from '@handy-os/contracts';
 import {
   caseRouterInput,
@@ -134,7 +133,6 @@ import {
   raiseEmergencyCard,
   recordedRouting,
   type RoutedBurst,
-  holdNotConversational,
   openCasesOf,
   prefilterTurn,
   type CaseRouterDeps,
@@ -188,8 +186,6 @@ export type IntakeSkip =
    */
   | 'router_unattached'
   | 'masked_relay'
-  /** An SMS or an email: not a conversational channel, so Ben has it and the holding reply went (WP1). */
-  | 'not_conversational'
   | 'communication_held'
   | 'acknowledgement'
   /** A greeting and nothing else, with no case open: it got the greeting line, and no case was opened (WP1). */
@@ -244,12 +240,6 @@ export interface IntakeDeps {
    */
   caseRouter?: CaseRouterDeps;
   leadAgent?: boolean;
-  /**
-   * SMS and email are not conversational (PRD.md requirement 4; WP1): with this handed in, a
-   * customer's SMS or email the desk would read goes on Ben's queue instead, and this sends the one
-   * holding reply. Unset, the desk answers them.
-   */
-  holdingReply?: (reply: HoldingReply, claim?: ClaimGuard) => Promise<void>;
   /**
    * The case router's own reply where the desk does not run: the which-job question, the greeting
    * line to a greeting alone, or the acknowledgement of an escalation, which for a safety emergency
@@ -450,17 +440,8 @@ async function readInboundTurn(
   }
   const call = await deps.callTurn?.(turnId, deps.claim);
   if (call) return call;
-  if (deps.holdingReply) {
-    // SMS and email are not conversational (PRD.md requirement 4): Ben's card first, then the one holding reply.
-    const holding = await withBusiness(db, context, async (scope) => {
-      await deps.claim?.assertCurrent(scope);
-      return holdNotConversational(scope, turnId, (partyId) => roleOf(scope, partyId), now());
-    });
-    if (holding) {
-      await deps.holdingReply(holding, deps.claim);
-      return { outcome: 'skipped', reason: 'not_conversational' };
-    }
-  }
+  // A customer's SMS or email goes on as WhatsApp does: the router reads it, the desk answers it on the
+  // channel it came on, and on a live job it is his handyman's (the founder's decision of 18 Nov 2026).
   if (!deps.caseRouter) {
     const routed = await withBusiness(db, context, async (scope) => {
       await deps.claim?.assertCurrent(scope);

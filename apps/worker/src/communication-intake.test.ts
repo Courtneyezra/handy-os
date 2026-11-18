@@ -115,7 +115,7 @@ const clientFor = (kind = 'none', confidence = 1, reply = 'What work do you need
     specialist: () => scopingReading({ facts: [], answeredSubjects: [] }),
     composer: () => composerWrites(reply),
   });
-async function run(client: FakeModelClient, options: { holdingReply?: boolean; caseRouter?: boolean } = {}) {
+async function run(client: FakeModelClient, options: { caseRouter?: boolean } = {}) {
   clock += 10_000;
   const result = await workDeskQueue(db.db, business, {
     providers,
@@ -219,7 +219,7 @@ it.each(['sms', 'email', 'whatsapp'] as const)(
     const source = await inbound(channel, 'Please stop contacting me.');
     const before = providers.messaging.sent.length + providers.email.sent.length;
     const client = clientFor('all_contact', 0.99);
-    await run(client, { holdingReply: true, caseRouter: true });
+    await run(client, { caseRouter: true });
     expect(client.calls).toHaveLength(1);
     expect(client.calls[0]?.user).toContain('Please stop contacting me.');
     if (channel === 'email') expect(client.calls[0]?.user).toContain('Re: Quote update');
@@ -294,11 +294,11 @@ it.each(['low', 'invalid', 'failure', 'timeout'] as const)(
         });
       },
     });
-    await run(client, { holdingReply: true, caseRouter: true });
+    await run(client, { caseRouter: true });
     expect(await consents(source.partyId)).toEqual([]);
     expect(providers.messaging.sent.length).toBe(before + (mode === 'low' ? 1 : 0));
     const cards = await withBusiness(db.db, business, listOpenExceptions);
-    // An SMS is Ben's (PRD.md requirement 4): an unsure stop on it is put to him, as a failed reading is.
+    // An unsure stop is put to Ben, as a failed reading is.
     expect(
       cards.find(
         (row) =>
@@ -310,20 +310,19 @@ it.each(['low', 'invalid', 'failure', 'timeout'] as const)(
       recovery: { communicationReview: { sourceTurnIds: [source.turnId] } },
     });
     const calls = client.calls.length;
-    await run(client, { holdingReply: true, caseRouter: true });
+    await run(client, { caseRouter: true });
     expect(client.calls.length).toBe(calls);
   },
 );
 
 it.each(['none', 'delivery_status'] as const)(
-  'preserves SMS holding behavior after confident %s',
+  'hands an SMS to the desk after confident %s (the founder’s decision of 18 Nov 2026)',
   async (kind) => {
     const source = await inbound('sms', 'I have received no messages about my quote');
     const client = clientFor(kind);
-    const result = await run(client, { holdingReply: true, caseRouter: true });
+    const result = await run(client, { caseRouter: true });
     expect(result.turns.find((row) => row.turnId === source.turnId)?.outcome).toMatchObject({
-      outcome: 'skipped',
-      reason: 'not_conversational',
+      outcome: 'handled',
     });
     expect(await consents(source.partyId)).toEqual([]);
     expect(
@@ -535,7 +534,7 @@ it('classifies an attachment before media review can divert it', async () => {
   );
   if (source.outcome !== 'recorded') throw new Error(source.outcome);
   const client = clientFor('calls_allowed', 0.4);
-  await run(client, { holdingReply: true, caseRouter: true });
+  await run(client, { caseRouter: true });
   expect(client.calls[0]?.role).toBe('router');
   expect(await consents(source.partyId)).toEqual([]);
   expect(
@@ -555,7 +554,7 @@ it('bypasses the model for an exact carrier keyword even with production intake 
       throw new Error('model must not run');
     },
   });
-  await run(client, { holdingReply: true, caseRouter: true });
+  await run(client, { caseRouter: true });
   expect(client.calls).toEqual([]);
   expect(await consents(source.partyId)).toEqual([
     { scope: 'all', channel: 'sms', recorded_from_turn_id: source.turnId },
@@ -565,13 +564,13 @@ it('bypasses the model for an exact carrier keyword even with production intake 
 it.each(['STOP!', 'Unsubscribe.'])('classifies punctuated %s and holds uncertain consent', async (body) => {
   const source = await inbound('sms', body);
   const client = clientFor('all_contact', 0.5);
-  await run(client, { holdingReply: true, caseRouter: true });
-  expect(client.calls).toHaveLength(1);
+  await run(client, { caseRouter: true });
+  // The preference is read first; the desk answers an SMS after it as it would WhatsApp (the founder's decision of 18 Nov 2026).
   expect(client.calls[0]?.user).toContain(body);
   expect(await consents(source.partyId)).toEqual([]);
   expect(
     (await withBusiness(db.db, business, listOpenExceptions)).find(
-      (card) => card.conversationId === source.conversationId,
+      (card) => card.conversationId === source.conversationId && card.reason !== 'call_task',
     )?.context,
   ).toMatchObject({
     recovery: { communicationReview: { requiresConfirmation: true, sourceTurnIds: [source.turnId] } },
@@ -723,13 +722,13 @@ it('confirms a STOP with the one line, once, and sends nothing after it but its 
   const source = await inbound('whatsapp', 'STOP');
   const text = "No problem, you won't hear from us again.";
   const before = providers.messaging.sent.length;
-  await run(clientFor('none'), { holdingReply: true, caseRouter: true });
+  await run(clientFor('none'), { caseRouter: true });
   expect(await consents(source.partyId)).toEqual([expect.objectContaining({ scope: 'all' })]);
   await flushConfirmation(source.turnId);
   expect(providers.messaging.sent.slice(before).map((send) => send.body)).toEqual([text]);
   // A later message gets only the stop's one question (ruling 277), and no second confirmation.
   await inbound('whatsapp', 'What was the price for the gutters again?', source.phone);
-  await run(clientFor('none'), { holdingReply: true, caseRouter: true });
+  await run(clientFor('none'), { caseRouter: true });
   await queuePass();
   expect(providers.messaging.sent.slice(before).map((send) => send.body)).toEqual([
     text,
@@ -741,7 +740,7 @@ it.each(['whatsapp', 'sms'] as const)(
   'sends the %s STOP acknowledgement once even after Thanks arrives before delivery',
   async (channel) => {
     const source = await inbound(channel, 'STOP');
-    await run(clientFor('none'), { holdingReply: true, caseRouter: true });
+    await run(clientFor('none'), { caseRouter: true });
     await inbound(channel, 'Thanks', source.phone);
     const before = providers.messaging.sent.length;
     expect(await flushConfirmation(source.turnId)).toMatchObject({ outcome: 'sent' });
@@ -753,7 +752,7 @@ it.each(['whatsapp', 'sms'] as const)(
 
 it('keeps an explicit human thread hold on the STOP acknowledgement', async () => {
   const source = await inbound('whatsapp', 'STOP');
-  await run(clientFor('none'), { holdingReply: true, caseRouter: true });
+  await run(clientFor('none'), { caseRouter: true });
   await inbound('whatsapp', 'Thanks', source.phone);
   await withBusiness(db.db, business, (scope) =>
     takeThread(scope, {
@@ -1008,7 +1007,7 @@ it.each(['sms', 'email'] as const)(
   'confirmation obligation survives production %s holding diversion',
   async (channel) => {
     const source = await inbound(channel, 'Text rather than calls please.');
-    await run(clientFor('call_only', 0.99), { holdingReply: true, caseRouter: true });
+    await run(clientFor('call_only', 0.99), { caseRouter: true });
     const result = await flushConfirmation(source.turnId);
     expect(result.outcome).toBe('sent');
     expect(result.reason).toBeTruthy();
@@ -1288,9 +1287,9 @@ it.each([0.99, 0.5])(
   'reads a later call request with confidence %s before changing consent',
   async (confidence) => {
     const stop = await inbound('sms', 'Text only please.');
-    await run(clientFor('call_only', 0.99), { holdingReply: true, caseRouter: true });
+    await run(clientFor('call_only', 0.99), { caseRouter: true });
     const request = await inbound('sms', 'Please call me now', stop.phone);
-    await run(clientFor('calls_allowed', confidence), { holdingReply: true, caseRouter: true });
+    await run(clientFor('calls_allowed', confidence), { caseRouter: true });
     const rows = await db.admin<{ kind: string; lifted_at: string | null; recorded_from_turn_id: string }>(
       "select kind,lifted_at,recorded_from_turn_id from consents where scope='call' and party_identifier_id in (select id from party_identifiers where party_id=$1)",
       [stop.partyId],

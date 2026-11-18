@@ -8,11 +8,10 @@ import {
 } from '@handy-os/db/testing';
 import { schema, appendEvent, withBusiness } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
-import { systemActor, inboundHoldingBody, PREFERENCE_CONFIRMATIONS } from '@handy-os/contracts';
+import { agentActor, systemActor, inboundHoldingBody, PREFERENCE_CONFIRMATIONS } from '@handy-os/contracts';
 import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
 import { receiveMessage } from './inbound';
 import { sendMessage, sendResultOf, type OutboundMessage } from './gate';
-import { sendHoldingReply } from './inbound-holding';
 import { createFakeProviders } from './providers/fakes';
 
 let db: TestDatabase;
@@ -66,17 +65,20 @@ it('supersedes a prepared which-job question after the customer clarifies', asyn
   expect(providers.messaging.sent).toHaveLength(0);
 });
 
-it('supersedes an SMS holding reply after an unclassified withdrawal', async () => {
+it("supersedes the desk's SMS reply after an unclassified withdrawal", async () => {
   const source = await input('Please quote for fixing my tap.', 'sms');
-  const reply = {
-    partyId: source.partyId,
-    conversationId: source.conversationId,
-    channel: 'sms' as const,
+  const reply: OutboundMessage = {
+    sender: 'agent.desk',
+    approver: agentActor('desk'),
+    toPartyId: source.partyId,
+    channel: 'sms',
+    body: "Thanks, what's the postcode for the job?",
     preparedThrough: source.turnId,
+    idempotencyKey: randomUUID(),
   };
   await input('Please do not contact me again.', 'sms');
   const providers = createFakeProviders(randomUUID());
-  expect(await sendHoldingReply(db.db, business, reply, { providers, now })).toMatchObject({
+  expect(await sendMessage(db.db, business, reply, { providers, now })).toMatchObject({
     outcome: 'refused',
     reason: 'superseded',
   });
