@@ -321,6 +321,7 @@ describe('setting-set', () => {
         "We'll have your price over once we're open.",
       ],
       'quote_wait.no_handyman_line': ["We'll be in touch.", "We'll be in touch."],
+      'matching.offer_timeout_minutes': ['10', 10],
       'matching.days_hold_minutes': ['180', 180],
     };
     // The table above is the program's whole list: a key added to one without the other fails here.
