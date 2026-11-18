@@ -578,18 +578,11 @@ export async function handleCallTurn(
       });
       return { outcome: 'skipped', reason: 'call' };
     }
+    // No card yet (the founder's decision of 18 Nov 2026): the error goes back to the desk's queue,
+    // which runs the turn again and, once its attempts are spent, sends the holding line, pages
+    // engineering and cards Ben two hours on if the customer is still unanswered.
     await withBusiness(db, context, async (scope) => {
       await deps.claim?.assertCurrent(scope);
-      await raiseException(scope, {
-        kind: 'held',
-        reason: 'call_handoff_failed',
-        context: {},
-        key: `call_handoff:${bridge.id}`,
-        jobId: held.jobId,
-        conversationId: held.conversationId,
-        by: ACTOR,
-        at: deps.now(),
-      });
       const current = await loadCaseFile(scope, held.file.id);
       if (current?.file.waits?.some((w) => w.holder === holder)) {
         current.file.waits = current.file.waits.filter((w) => w.holder !== holder);

@@ -1131,10 +1131,16 @@ describe('collecting opening invoices', () => {
         [inbound.conversationId],
       );
       expect(outbound).toEqual([{ status: 'unknown' }]);
+      // No card while the receipt may still come; the wait for it is queued (the founder's decision of
+      // 18 Nov 2026), and Ben is carded only if it is still unknown then.
       const cards = await first((scope) => listOpenExceptions(scope));
-      expect(cards.filter((card) => card.conversationId === inbound.conversationId)).toMatchObject([
-        { context: { recovery: { failureKind: 'delivery_unknown' } } },
-      ]);
+      expect(cards.filter((card) => card.conversationId === inbound.conversationId)).toEqual([]);
+      expect(
+        await t.admin(
+          `select id from queue.jobs where business_id = $1 and type = 'desk.delivery_unknown_due'`,
+          [seeded.first.businessId],
+        ),
+      ).not.toEqual([]);
       for (const dryRun of [true, false])
         expect(
           await requestOpeningBalances(
