@@ -50,6 +50,8 @@ import {
   HandymanDetails,
   HandymanInvitationView,
   HandymanInviteRequest,
+  HANDYMAN_SCENE_SLOTS,
+  HandymanPhotoStoredRequest,
   HandymanPhotoUploadRequest,
   HandymanPhotoUploadView,
   HandymanPhotoView,
@@ -1048,6 +1050,8 @@ export const DeskHandyman = z.object({
   maskedNumber: z.string().nullable(),
   /** A signed URL for his quote-page photo; null when he has none. */
   photoUrl: z.string().nullable(),
+  /** A signed URL for each quote-page scene he has (`HANDYMAN_SCENE_SLOTS`); a slot is absent while unset. */
+  sceneUrls: z.partialRecord(z.enum(HANDYMAN_SCENE_SLOTS), z.string()).optional(),
   /** His quote-page introduction; null when he has none. */
   intro: z.string().nullable(),
   /** What his profile still lacks (`HANDYMAN_PROFILE_GAPS`), in that order; empty when complete. */
@@ -1683,7 +1687,8 @@ export const QuotePageView = z.object({
     whatsapp: z.string().nullable(),
     phone: z.string().nullable().optional(),
   }),
-  customerFirstName: z.string(),
+  /** The customer's first name to greet by; null when the record holds no name (never a placeholder). */
+  customerFirstName: z.string().nullable(),
   /** The first name of the handyman assigned to the job. */
   handymanName: z.string().nullable(),
   /**
@@ -1702,6 +1707,14 @@ export const QuotePageView = z.object({
        * keys). Absent from a page served before it was carried.
        */
       trades: z.array(z.string().min(1)).optional(),
+      /**
+       * His banner, guarantee and estimator scenes, as this link's own addresses for them. A key is
+       * absent while the business has not set it. His job scenes are not listed: the one that fits
+       * the quote is the page's `heroImageUrl`.
+       */
+      scenes: z
+        .partialRecord(z.enum(['banner', 'guarantee', 'estimator']), z.url({ protocol: /^https?$/ }))
+        .optional(),
     })
     .nullable()
     .optional(),
@@ -1849,8 +1862,9 @@ export const QuotePageView = z.object({
    */
   reviews: BusinessReviews.omit({ checkedOn: true }).optional(),
   /**
-   * The photo the business set behind the page's greeting, as this link's own address for it.
-   * Decoration only: never this customer's job or the handyman's work. Absent while none is set.
+   * The picture behind the page's greeting, as this link's own address for it: the scene of the
+   * handyman who holds the job that fits the quote's kind of work, else the photo the business set.
+   * Decoration only: never this customer's job or the handyman's real work. Absent while neither is set.
    */
   heroImageUrl: z.url({ protocol: /^https?$/ }).optional(),
   /**
@@ -2133,6 +2147,11 @@ export const QUOTE_PAGE_ROUTES = {
   workExample: '/public/v1/quotes/:token/work/:documentId',
   /** GET: the page's hero image. Redirects to a short-lived signed read; 404 while none is set. */
   heroImage: '/public/v1/quotes/:token/hero',
+  /**
+   * GET: one scene of the handyman who holds the job (`HANDYMAN_SCENE_SLOTS`). Redirects to a
+   * short-lived signed read of it; 404 when he has none in that slot.
+   */
+  handymanScene: '/public/v1/quotes/:token/scene/:slot',
   /** POST: the customer has the page open. The first one starts the price lock. Answers the view. */
   open: '/public/v1/quotes/:token/open',
   /** POST a `QuoteCheckoutRequest`: hold the date and start the payment. Answers `QuoteCheckoutStarted`. */
@@ -3396,7 +3415,7 @@ export const API_ROUTES = {
     path: '/v1/desk/handymen/:partyId/photo/:documentId/stored',
     method: 'POST',
     anyOf: ['handymen.manage'],
-    body: z.strictObject({}),
+    body: HandymanPhotoStoredRequest,
     response: HandymanPhotoView,
   },
   /** What the quote page shows the business as: its Google reviews and its gallery of example work. */

@@ -666,6 +666,13 @@
       "when": 1794837975274,
       "tag": "0094_offers_awaiting_days",
       "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1794990184856,
+      "tag": "0095_handyman_scenes",
+      "breakpoints": true
     }
   ]
 }

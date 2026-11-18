@@ -9,6 +9,7 @@
  * else the origin the host was given) and the invitation's join path; with neither there is no
  * link to send, and nothing is sent.
  */
+import { greetingFirstName } from '@handy-os/contracts';
 import {
   HANDYMAN_INVITATION_TEMPLATE,
   joinPath,
@@ -60,9 +61,8 @@ export async function sendHandymanInvitation(
     if (!party) return { skip: 'no_party' };
     const origin = (await originOf(scope)) ?? deps.publicSiteOrigin?.replace(/\/+$/, '') ?? null;
     if (!origin) return { skip: 'no_app_origin' };
-    const firstName = party.name.trim().split(/\s+/)[0] ?? '';
     return {
-      firstName: firstName && firstName !== 'Unknown' ? firstName : null,
+      firstName: greetingFirstName(party.name),
       link: `${origin}${joinPath(invitation.token)}`,
     };
   });

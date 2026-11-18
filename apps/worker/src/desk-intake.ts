@@ -63,7 +63,7 @@ import {
   turnWords,
   unendedJob,
 } from '@handy-os/comms';
-import { DESK_INBOUND_TOPIC, systemActor, type Actor, type Channel } from '@handy-os/contracts';
+import { DESK_INBOUND_TOPIC, knownName, systemActor, type Actor, type Channel } from '@handy-os/contracts';
 import {
   queueSchema,
   schema,
@@ -1659,7 +1659,7 @@ async function openFor(
     .select({ displayName: parties.displayName })
     .from(parties)
     .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, partyId)));
-  const name = person?.displayName.trim();
+  const name = knownName(person?.displayName);
   const media = input.media.get(first.id) ?? [];
   const opened = open(
     {
@@ -1673,7 +1673,7 @@ async function openFor(
         propertyId: null,
         landlordId: null,
         // A party nobody has named yet is kept as "Unknown" (@handy-os/identity), which is not a name.
-        name: name && name !== 'Unknown' ? name : null,
+        name,
       },
       channel: first.channel,
       address: input.address,

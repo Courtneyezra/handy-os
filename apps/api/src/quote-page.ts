@@ -48,12 +48,16 @@
 import { randomUUID } from 'node:crypto';
 import type { GateDeps } from '@handy-os/comms';
 import {
+  HANDYMAN_SCENE_SLOTS,
+  SCENE_FOR_CATEGORY,
+  type HandymanSceneSlot,
   APPROVED_TEMPLATES,
   CustomerCompletionRequest,
   bookAgainMessage,
   DateChangeChoice,
   DateChangeConfirmation,
   exceptionKey,
+  greetingFirstName,
   invoicePdfPath,
   isUuid,
   JOB_STAGES,
@@ -115,6 +119,8 @@ import {
   workGalleryFiles,
   hasHeroImage,
   heroImageRead,
+  sceneFile,
+  sceneSlotsOf,
   hasAcceptedExtraWork,
   declineExtraWork,
   pendingExtraWork,
@@ -309,6 +315,8 @@ interface Standing {
     intro: string | null;
     /** His trades as his profile records them. */
     trades: string[];
+    /** The quote-page scenes the business has set for him (`HANDYMAN_SCENE_SLOTS`). */
+    scenes: HandymanSceneSlot[];
   } | null;
   /** The approved version that stands. Null while the quote is a draft, or held for the operator. */
   version: QuoteVersionView | null;
@@ -436,6 +444,7 @@ async function standingOf(scope: BusinessScope, token: string): Promise<Standing
               ? { storageKey: lead.photoKey, durability: lead.photoDurability }
               : null,
           intro: lead.intro,
+          scenes: await sceneSlotsOf(scope, lead.partyId),
           // His trades as Handy names them (`HANDYMAN_SKILLS`), once each; "other" names no trade.
           trades: [...new Set((lead.skills ?? []).map((skill) => skill.replace(/_minor$/, '')))].filter(
             (skill) => skill !== 'other',
@@ -650,13 +659,14 @@ async function giftFor(
  */
 async function showcaseOnPage(
   scope: BusinessScope,
-  token: string,
+  standing: Standing,
   apiBase: string,
 ): Promise<Pick<QuotePageView, 'reviews' | 'workGallery' | 'heroImageUrl'>> {
+  const token = standing.token;
   const reviews = await loadBusinessReviews(scope);
   const files = await workGalleryFiles(scope);
   return {
-    ...((await hasHeroImage(scope))
+    ...(heroSceneOf(standing) || (await hasHeroImage(scope))
       ? { heroImageUrl: `${apiBase}${QUOTE_PAGE_ROUTES.heroImage.replace(':token', token)}` }
       : {}),
     ...(reviews
@@ -680,6 +690,37 @@ async function showcaseOnPage(
         }
       : {}),
   };
+}
+
+/**
+ * The scene of the job's handyman that heads the page: the one for the kind of work of the quote's
+ * largest line, else his banner. Null when he has neither, or no handyman holds the job: the page
+ * then shows the business's own hero, if it has one.
+ */
+function heroSceneOf(standing: Standing): HandymanSceneSlot | null {
+  const held = standing.handyman?.scenes ?? [];
+  if (!held.length) return null;
+  const lines = (standing.version?.lines ?? []).filter((line) => line.status !== 'declined');
+  const main = lines.reduce<(typeof lines)[number] | null>(
+    (best, line) => (!best || line.linePence > best.linePence ? line : best),
+    null,
+  );
+  const fits = main ? SCENE_FOR_CATEGORY[main.category] : undefined;
+  if (fits && held.includes(fits)) return fits;
+  return held.includes('banner') ? 'banner' : null;
+}
+
+/** His banner, guarantee and estimator scenes as this link's own addresses; null when he has none. */
+function sceneLinks(
+  standing: Standing,
+  apiBase: string,
+): { scenes: Partial<Record<'banner' | 'guarantee' | 'estimator', string>> } | null {
+  const scenes: Partial<Record<'banner' | 'guarantee' | 'estimator', string>> = {};
+  for (const slot of ['banner', 'guarantee', 'estimator'] as const)
+    if (standing.handyman?.scenes.includes(slot))
+      scenes[slot] =
+        `${apiBase}${QUOTE_PAGE_ROUTES.handymanScene.replace(':token', standing.token).replace(':slot', slot)}`;
+  return Object.keys(scenes).length ? { scenes } : null;
 }
 
 async function trustOnPage(scope: BusinessScope, now: Date): Promise<QuotePageView['trust']> {
@@ -816,7 +857,7 @@ async function pageBody(
   const base = {
     business: standing.business,
     repeatHandymanUnavailable: standing.repeatHandymanUnavailable,
-    customerFirstName: firstNameOf(standing.customerName),
+    customerFirstName: greetingFirstName(standing.customerName),
     handymanName: standing.handyman ? firstNameOf(standing.handyman.name) : null,
     skin: standing.handyman
       ? {
@@ -826,6 +867,7 @@ async function pageBody(
             : null,
           intro: standing.handyman.intro,
           trades: standing.handyman.trades,
+          ...(sceneLinks(standing, apiBase) ?? {}),
         }
       : null,
     jobTitle: standing.jobTitle,
@@ -837,7 +879,7 @@ async function pageBody(
     extraWork: null,
     ...(trust ? { trust } : {}),
     ...(proof ? { proof } : {}),
-    ...(await showcaseOnPage(scope, standing.token, apiBase)),
+    ...(await showcaseOnPage(scope, standing, apiBase)),
   } satisfies Partial<QuotePageView>;
 
   const booking = await loadJobBooking(scope, standing.jobId);
@@ -957,7 +999,6 @@ async function pageBody(
   // The service options are the same for everyone: the business's, at its price, before booking.
   const offered = payable && standing.handyman ? await serviceOptionsOffered(scope, version) : [];
   const options = offered.length ? { serviceOptions: offered } : {};
-  if (payable && standing.handyman) await keepBen(scope, standing.jobId, version.id, dates.length > 0, now);
   // Whether the customer gives the full service address before paying, and the postcode to fill in.
   const serviceAddress =
     payable && standing.handyman ? await serviceAddressNeed(scope, standing.jobId) : null;
@@ -966,6 +1007,11 @@ async function pageBody(
     payable && standing.handyman
       ? await renewStaleFlexDays(scope, version.id, quote, firstOpen, now, bandedPickADay(version))
       : false;
+  // A day the customer can book is one the page offers: a tier's, or the diary's where there are none.
+  const offersDay = quote.dateTiers.length
+    ? quote.dateTiers.some((tier) => tier.days.length > 0)
+    : dates.length > 0;
+  if (payable && standing.handyman) await keepBen(scope, standing.jobId, version.id, offersDay, now);
   return {
     ...base,
     state: 'open',
@@ -1274,6 +1320,9 @@ const ROUTES = {
   view: pattern(QUOTE_PAGE_ROUTES.view),
   handymanPhoto: pattern(QUOTE_PAGE_ROUTES.handymanPhoto),
   heroImage: pattern(QUOTE_PAGE_ROUTES.heroImage),
+  handymanScene: new RegExp(
+    `^${QUOTE_PAGE_ROUTES.handymanScene.replace(':token', '([A-Za-z0-9_-]+)').replace(':slot', '([a-z-]{3,12})')}$`,
+  ),
   workExample: new RegExp(
     `^${QUOTE_PAGE_ROUTES.workExample.replace(':token', '([A-Za-z0-9_-]+)').replace(':documentId', '([0-9a-fA-F-]{36})')}$`,
   ),
@@ -2041,7 +2090,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     let sent = false;
     if (deps.notices && standing.business.whatsapp) {
       const template = APPROVED_TEMPLATES.quote_accepted_ack_v1!;
-      const name = firstNameOf(standing.customerName) || 'there';
+      const name = greetingFirstName(standing.customerName) ?? 'there';
       try {
         const result = await sendMessage(
           deps.db,
@@ -2310,6 +2359,43 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     });
   }
 
+  /** The page's hero: his scene for the work when he has one, else the business's hero image. */
+  async function heroRead(scope: BusinessScope, token: string, store: ObjectStore): Promise<string | null> {
+    const standing = await standingOf(scope, token);
+    const slot = standing ? heroSceneOf(standing) : null;
+    if (standing?.handyman && slot) {
+      const file = await sceneFile(scope, standing.handyman.partyId, slot);
+      if (file) return signDocumentRead(store, file);
+    }
+    return heroImageRead(scope, store);
+  }
+
+  /** One of his scenes: a redirect to a short-lived signed read, 404 when he has none in that slot. */
+  async function handymanScene(token: string, slot: string): Promise<Response> {
+    const store = deps.photos;
+    const signed =
+      store && (HANDYMAN_SCENE_SLOTS as readonly string[]).includes(slot)
+        ? await inBusinessOf(token, async (scope) => {
+            const partyId = (await standingOf(scope, token))?.handyman?.partyId;
+            const file = partyId ? await sceneFile(scope, partyId, slot as HandymanSceneSlot) : null;
+            return file ? signDocumentRead(store, file) : null;
+          })
+        : null;
+    if (!signed)
+      return new Response('Not found', {
+        status: 404,
+        headers: { 'content-type': 'text/plain; charset=utf-8', ...cors },
+      });
+    return new Response(null, {
+      status: 302,
+      headers: {
+        location: new URL(signed, `${apiBase}/`).href,
+        'cache-control': 'private, max-age=60',
+        ...cors,
+      },
+    });
+  }
+
   /** A gallery example, or the hero image when no example is named: a redirect to a short-lived signed read. */
   async function workExample(token: string, documentId: string | null): Promise<Response> {
     const store = deps.photos;
@@ -2318,7 +2404,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           (await standingOf(scope, token))
             ? documentId
               ? workExampleRead(scope, documentId, store)
-              : heroImageRead(scope, store)
+              : heroRead(scope, token, store)
             : null,
         )
       : null;
@@ -2433,6 +2519,12 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
         name = 'quotes/hero-image';
         return await workExample(token, null);
+      }
+      const scene = ROUTES.handymanScene.exec(pathname);
+      if (scene) {
+        if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
+        name = 'quotes/handyman-scene';
+        return await handymanScene(scene[1]!, scene[2]!.toLowerCase());
       }
       const work = ROUTES.workExample.exec(pathname);
       if (work) {
