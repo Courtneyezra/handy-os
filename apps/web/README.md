@@ -451,7 +451,7 @@ side on a desk and stack on a phone:
   left this week gets an amber "Set his days".
 
 The bar above is **Today** and one **More** menu holding every other desk page once, with the builder
-tools apart at its foot. `/desk/needs`, `/desk/team` and `/desk/activity` lead to `/desk`.
+tools apart at its foot. `/desk/needs` and `/desk/team` lead to `/desk`. `/desk/activity` is "Live conversations": what the desk did on its own, linked from the top of the overview and from More.
 [Screen coverage](src/screens/DeskOverview.test.tsx) exercises each lane; the card's own behaviour is
 covered at its full page ([DeskExceptions.test.tsx](src/screens/DeskExceptions.test.tsx)).
 

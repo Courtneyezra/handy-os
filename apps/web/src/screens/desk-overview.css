@@ -9,6 +9,12 @@
   align-items: baseline;
   gap: 12px;
 }
+.dv-live-link {
+  margin-left: auto;
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--slate-800);
+}
 .dv-head h1 {
   margin: 0;
   font-size: 24px;
