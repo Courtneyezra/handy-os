@@ -23,6 +23,7 @@ import { DeskQuotePage } from './screens/DeskQuotePage';
 import { DeskHandymanNew, DeskHandymanPage } from './screens/DeskHandyman';
 import { DeskKnowledge } from './screens/DeskKnowledge';
 import { DeskQuality } from './screens/DeskQuality';
+import { DeskActivity } from './screens/DeskActivity';
 import { DeskOverview } from './screens/DeskOverview';
 import { FounderScoreboard } from './screens/FounderScoreboard';
 import { FounderSettings } from './screens/FounderSettings';
@@ -413,9 +414,11 @@ function ScreenRoutes({ me, home }: { me: MeView; home: ReturnType<typeof navFor
           <OpsConfig />
         </Gate>
       </Route>
-      {/* The old Today, Needs you, Team and Activity pages are the one overview now. */}
+      {/* The old Today, Needs you and Team pages are the one overview now. */}
       <Route path="/desk/activity">
-        <Redirect to="/desk" replace />
+        <Gate me={me} route="deskHome">
+          <DeskActivity />
+        </Gate>
       </Route>
       <Route path="/desk/team">
         <Redirect to="/desk" replace />

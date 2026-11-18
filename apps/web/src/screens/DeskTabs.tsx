@@ -17,6 +17,7 @@ interface Item {
 
 /** The weekly and occasional pages, in the order Ben reaches for them. */
 const MORE: readonly Item[] = [
+  { href: '/desk/activity', label: 'Live conversations', route: 'deskHome' },
   { href: '/desk/jobs', label: 'All jobs', route: 'deskJobs' },
   { href: '/desk/handymen', label: 'Handymen, details and numbers', route: 'deskHandymen' },
   { href: '/desk/payouts', label: 'Owed money', route: 'deskPayouts' },
