@@ -18,21 +18,11 @@ import {
 import { Button, Chip, ExceptionCard as QueueCard, type ExceptionCardProps } from '@handy-os/ui';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
+import { CallFollowUp, callBridgeOf } from './CallFacts';
 import { LIVE_REFRESH_MS, useExceptionAction, usePost, useRoute } from '../api/hooks';
-import { useNow } from '../lib/clock';
-import {
-  longDateLabel,
-  minutesLabel,
-  plural,
-  poundsToPence,
-  runningFineLabel,
-  spanLabel,
-  timeLabel,
-  wordsOf,
-} from '../lib/format';
-import { Eyebrow, PageTitle } from '../ui/chrome';
-import { Empty, Failed, Loading } from '../ui/states';
-import { DeskTabs } from './DeskTabs';
+import { minutesLabel, plural, poundsToPence, spanLabel, timeLabel, wordsOf } from '../lib/format';
+import { Eyebrow } from '../ui/chrome';
+import { Failed, Loading } from '../ui/states';
 import { SettingProposalCard } from './SettingProposal';
 import { jobHref } from './HandymanWork';
 import { JobFacts } from './JobFacts';
@@ -705,46 +695,47 @@ function waitedWords(waitingSince: string, now: Date): string {
 }
 
 /** What a call card says: what happened on the call, what it stopped, and what Ben can do. */
-const CALL_CARDS: Readonly<Record<string, { happened: string; stopped: string; options: string[] }>> = {
-  call_fit_uncertain: {
-    happened:
-      'A call ended without a clear fit: the name, the postcode, the job, or your yes to it is missing.',
-    stopped:
-      'The call is not handed to chat scoping until you confirm it. A general photo or video request may have gone.',
-    options: ['Confirm the call facts under Your calls', 'Mark it done if it needs nothing'],
-  },
-  call_not_fit: {
-    happened: 'A call was read as work we do not take.',
-    stopped: 'Nothing was sent to the customer after the call.',
-    options: ['Tell the customer yourself', 'Confirm the call facts if it does fit'],
-  },
-  post_call_follow_up_waiting: {
-    happened:
-      'The follow-up after a call could not go: no WhatsApp or text reaches this number, or you hold the thread.',
-    stopped: 'The customer has had nothing since the call.',
-    options: ['Follow the call up yourself', 'Mark it done after you have'],
-  },
-  call_handoff_failed: {
-    happened: 'The follow-up after a call failed to send.',
-    stopped: 'It is tried again; until it goes the customer has had nothing since the call.',
-    options: ['Follow the call up yourself', 'Mark it done after you have'],
-  },
-  call_template_unconfigured: {
-    happened: 'The customer missed your call, and the template to tell them is not approved yet.',
-    stopped: 'They have not been told you rang.',
-    options: ['Message them yourself', 'Mark it done after you have'],
-  },
-  withheld_call: {
-    happened: 'A withheld number rang. What they said on the call or voicemail is below.',
-    stopped: 'There is no number to ring or text back.',
-    options: ['Mark it done once you have dealt with it'],
-  },
-  call_on_handyman_job: {
-    happened: 'You took a call about a job a handyman holds. What was said is below.',
-    stopped: 'Nothing was sent and the handyman has not been told: follow it up.',
-    options: ['Pass it to the handyman or reply to the customer', 'Mark it done after the follow-up'],
-  },
-};
+export const CALL_CARDS: Readonly<Record<string, { happened: string; stopped: string; options: string[] }>> =
+  {
+    call_fit_uncertain: {
+      happened:
+        'A call ended without a clear fit: the name, the postcode, the job, or your yes to it is missing.',
+      stopped:
+        'The call is not handed to chat scoping until you confirm it. A general photo or video request may have gone.',
+      options: ['Confirm the call facts below', 'Mark it done if it needs nothing'],
+    },
+    call_not_fit: {
+      happened: 'A call was read as work we do not take.',
+      stopped: 'Nothing was sent to the customer after the call.',
+      options: ['Tell the customer yourself', 'Confirm the call facts below if it does fit'],
+    },
+    post_call_follow_up_waiting: {
+      happened:
+        'The follow-up after a call could not go: no WhatsApp or text reaches this number, or you hold the thread.',
+      stopped: 'The customer has had nothing since the call.',
+      options: ['Follow the call up yourself', 'Mark it done after you have'],
+    },
+    call_handoff_failed: {
+      happened: 'The follow-up after a call failed to send.',
+      stopped: 'It is tried again; until it goes the customer has had nothing since the call.',
+      options: ['Follow the call up yourself', 'Mark it done after you have'],
+    },
+    call_template_unconfigured: {
+      happened: 'The customer missed your call, and the template to tell them is not approved yet.',
+      stopped: 'They have not been told you rang.',
+      options: ['Message them yourself', 'Mark it done after you have'],
+    },
+    withheld_call: {
+      happened: 'A withheld number rang. What they said on the call or voicemail is below.',
+      stopped: 'There is no number to ring or text back.',
+      options: ['Mark it done once you have dealt with it'],
+    },
+    call_on_handyman_job: {
+      happened: 'You took a call about a job a handyman holds. What was said is below.',
+      stopped: 'Nothing was sent and the handyman has not been told: follow it up.',
+      options: ['Pass it to the handyman or reply to the customer', 'Mark it done after the follow-up'],
+    },
+  };
 
 /** Why the last refund tried on a card did not go back to the customer. */
 function RefundFailed({ reason, pendingPence }: { reason: string; pendingPence?: number }) {
@@ -856,7 +847,7 @@ function HeldMessage({ turnId, now }: { turnId: string; now: Date }) {
           disabled={busy || !note.trim()}
           onClick={() => done.mutate({ note: note.trim() })}
         >
-          Done, I have answered her
+          Close, I have answered her
         </Button>
       </div>
       {(route.isError || done.isError) && (
@@ -882,7 +873,9 @@ interface Action {
   sendsReply?: true;
 }
 
-const takeIt = (): Action[] => [{ label: 'Take it', key: 'reassignException', body: { to: 'desk' } }];
+const takeIt = (): Action[] => [
+  { label: 'Take it from the founder', key: 'reassignException', body: { to: 'desk' } },
+];
 
 /**
  * A held question or an escalation closes one of two ways, and the button says which (ruling 38,
@@ -890,7 +883,7 @@ const takeIt = (): Action[] => [{ label: 'Take it', key: 'reassignException', bo
  */
 const closeOrAnswer = (noteToClose: boolean): Action[] => [
   {
-    label: 'Done, nothing sent',
+    label: 'Close, nothing sent',
     key: 'resolveException',
     body: { resolution: 'cleared' },
     ...(noteToClose ? { needs: 'note' as const } : {}),
@@ -926,16 +919,21 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
   }
   if (item.kind === 'unassigned')
     return [
-      { label: 'Assign', key: 'reassignException', body: {}, needs: 'handyman' },
+      { label: 'Give it to this handyman', key: 'reassignException', body: {}, needs: 'handyman' },
       { label: 'Offer it round again', key: 'reassignException', body: { reoffer: true } },
     ];
   if (item.kind === 'complaint')
-    return [{ label: 'Close it', key: 'resolveException', body: { resolution: 'cleared' }, needs: 'note' }];
+    return [
+      { label: 'Close, no refund', key: 'resolveException', body: { resolution: 'cleared' }, needs: 'note' },
+    ];
   if (item.kind === 'refund')
-    return [done(item), { label: 'Decline', key: 'resolveException', body: { resolution: 'declined' } }];
+    return [
+      done(item),
+      { label: 'Refuse the refund', key: 'resolveException', body: { resolution: 'declined' } },
+    ];
   if (item.kind === 'held' && item.reason === 'accepted_offer_review')
     return [
-      { label: 'Assign', key: 'reassignException', body: {}, needs: 'handyman' },
+      { label: 'Give it to this handyman', key: 'reassignException', body: {}, needs: 'handyman' },
       { label: 'Offer it round again', key: 'reassignException', body: { reoffer: true } },
       { ...done(item), needs: 'note' },
     ];
@@ -967,18 +965,23 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
   }
   if (item.kind === 'held' && item.recovery?.closureProposed)
     return [
-      { label: 'Approve closure', key: 'resolveException', body: { resolution: 'approved' }, needs: 'note' },
-      { label: 'Decline', key: 'resolveException', body: { resolution: 'declined' }, needs: 'note' },
+      {
+        label: 'Close the conversation',
+        key: 'resolveException',
+        body: { resolution: 'approved' },
+        needs: 'note',
+      },
+      { label: 'Keep it open', key: 'resolveException', body: { resolution: 'declined' }, needs: 'note' },
     ];
   if (item.kind === 'held' && item.recovery?.sendProposed)
     return [
       {
-        label: 'Approve and send',
+        label: 'Release reply to customer',
         key: 'resolveException',
         body: { resolution: 'approved' },
         sendsReply: true,
       },
-      { label: 'Decline', key: 'resolveException', body: { resolution: 'declined' }, needs: 'note' },
+      { label: 'Do not send it', key: 'resolveException', body: { resolution: 'declined' }, needs: 'note' },
     ];
   if (item.kind === 'held' && item.recovery?.failureKind === 'unresolved_hold') return closeOrAnswer(true);
   if (item.kind === 'held') return [{ ...done(item), needs: 'note' }];
@@ -1002,6 +1005,19 @@ function guardrailChoices(item: Extract<ExceptionItem, { kind: 'outside_guardrai
   ];
 }
 
+/** What closing each kind of card does, on its button. A customer-facing card says nothing is sent. */
+const DONE_WORDS: Partial<Record<ExceptionKind, string>> = {
+  refund: 'Refund the customer',
+  receipt_to_check: 'Mark the receipt checked',
+  message_unsent: 'Close, I sent it myself',
+  call_to_reconcile: 'Close, call written up',
+  outside_guardrails: 'Approve',
+  held: 'Close, nothing sent',
+  escalation: 'Close, nothing sent',
+  complaint: 'Close, nothing sent',
+  unassigned: 'Close, nothing sent',
+};
+
 function done(item: ExceptionItem): Action {
   const resolution: ExceptionResolution =
     item.kind === 'refund'
@@ -1016,7 +1032,7 @@ function done(item: ExceptionItem): Action {
               ? 'approved'
               : 'cleared';
   return {
-    label: item.kind === 'refund' ? 'Refund it' : 'Done',
+    label: DONE_WORDS[item.kind] ?? 'Close it',
     key: 'resolveException',
     body: { resolution },
   };
@@ -1028,15 +1044,19 @@ export function ExceptionCard({
   now,
   canManage,
   refundLimitPence = BEN_REFUND_LIMIT_PENCE,
+  slim = false,
 }: {
   item: ExceptionItem;
   rank: number;
+  /** In a row that already names the job: what happened, then the buttons; the rest folds away. */
+  slim?: boolean;
   now: Date;
   canManage: boolean;
   /** The business's refund limit: past it on the job, a refund is the founder's. */
   refundLimitPence?: number;
 }) {
   const kind = EXCEPTION_KIND_WORDS[item.kind];
+  const callBridge = callBridgeOf(item);
   const context = contextOf(item, now);
   const actions = actionsFor(item, canManage);
   const handymen = item.kind === 'unassigned' || item.kind === 'held' ? (item.handymen ?? []) : [];
@@ -1078,6 +1098,200 @@ export function ExceptionCard({
       : item.kind === 'held'
         ? `${kind.label}: ${wordsOf(item.reason).toLowerCase()}`
         : kind.label;
+  const threadId =
+    item.conversationId ??
+    (item.kind === 'held' ? (item.recovery?.conversationId ?? item.callTask?.conversationId) : undefined);
+  const thread = item.job ? (
+    <ThreadControl jobId={item.job.jobId} />
+  ) : threadId ? (
+    <ThreadControl conversationId={threadId} />
+  ) : null;
+  const decide = (
+    <>
+      {callBridge && <CallFollowUp bridgeId={callBridge} />}
+      {actions.some((next) => next.sendsReply) && (
+        <label className="hs-stack">
+          Reply to send (change the words if you want to)
+          <textarea
+            value={reply}
+            maxLength={1500}
+            rows={4}
+            onChange={(event) => setReply(event.target.value)}
+            className="hs-field"
+          />
+        </label>
+      )}
+      {(actions.some((next) => next.needs === 'note') || canRefundComplaint) && (
+        <label className="hs-stack">
+          {item.kind === 'complaint'
+            ? 'What you did to put it right (include any refund or return visit)'
+            : actions.some((next) => next.sendsReply)
+              ? 'A note (needed only to decline)'
+              : actions.some((next) => 'reply' in next.body)
+                ? 'How you settled it, or the answer to send'
+                : 'How you settled it'}
+          <textarea
+            value={note}
+            maxLength={500}
+            rows={2}
+            onChange={(event) => setNote(event.target.value)}
+            className="hs-field"
+          />
+        </label>
+      )}
+      {actions.some((next) => next.needs === 'handyman') && (
+        <label className="hs-stack">
+          Handyman
+          <select value={handyman} onChange={(event) => setHandyman(event.target.value)} className="hs-field">
+            <option value="">Choose a handyman</option>
+            {handymen.map((person) => (
+              <option key={person.partyId} value={person.partyId}>
+                {person.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {offersRefund && <RefundReasonPicker value={refundReason} onChange={setRefundReason} />}
+      {item.kind === 'anomaly' && item.payoutId && item.assignee !== 'founder' && (
+        <ReversePayout
+          payoutId={item.payoutId}
+          {...(item.check === 'payout_exceeds_receipts' ? { netPence: item.actualPence } : {})}
+          changes={['deskExceptions', 'deskJobMoney', 'deskPayouts']}
+        />
+      )}
+      {canRefundComplaint && (
+        <label className="hs-stack">
+          Refund, in pounds
+          <input
+            value={pendingPence === undefined ? refundPounds : (pendingPence / 100).toFixed(2)}
+            readOnly={pendingPence !== undefined}
+            inputMode="decimal"
+            onChange={(event) => setRefundPounds(event.target.value)}
+            className="hs-field"
+          />
+        </label>
+      )}
+      {(item.kind === 'outside_guardrails' ||
+        actions.length > 0 ||
+        (canRefundComplaint && refundPence !== null)) && (
+        <div className="hs-row">
+          {item.kind === 'outside_guardrails' && (
+            <Link href={`/desk/item/${encodeURIComponent(item.id)}`} className="hs-btn hs-btn-ghost">
+              Open and decide
+            </Link>
+          )}
+          {actions.map((next, index) => (
+            <Button
+              key={next.label}
+              variant={index === 0 ? 'dark' : 'ghost'}
+              size={slim ? 'sm' : undefined}
+              block={false}
+              disabled={
+                action.isPending ||
+                (next.needs !== undefined && !given[next.needs]) ||
+                (next.sendsReply === true && !reply.trim())
+              }
+              onClick={() => {
+                setFailed(false);
+                setNobodyNew(false);
+                void action
+                  .mutateAsync({ key: next.key, exceptionId: item.id, body: bodyOf(next) })
+                  .then((answer) => setNobodyNew(answer.outcome === 'escalated'))
+                  .catch(() => setFailed(true));
+              }}
+            >
+              {next.label}
+            </Button>
+          ))}
+          {canRefundComplaint && refundPence !== null && (
+            <Button
+              variant="dark"
+              block={false}
+              disabled={action.isPending || !given.note}
+              onClick={() => {
+                setFailed(false);
+                void action
+                  .mutateAsync({
+                    key: 'resolveException',
+                    exceptionId: item.id,
+                    body: {
+                      resolution: 'refunded',
+                      amountPence: refundPence,
+                      note: given.note,
+                      ...(refundReason ? { refundReason } : {}),
+                    },
+                  })
+                  .catch(() => setFailed(true));
+              }}
+            >
+              {pendingPence === undefined &&
+              refundAssignee(
+                refundPence,
+                item.kind === 'complaint' ? item.refundedPence : 0,
+                refundLimitPence,
+              ) === 'founder' &&
+              !canManage
+                ? 'Send to the founder'
+                : 'Refund'}
+            </Button>
+          )}
+        </div>
+      )}
+      {failed && (
+        <p role="alert" className="hs-alert">
+          It did not save.
+        </p>
+      )}
+      {nobodyNew && (
+        <p role="alert" className="hs-alert">
+          There was nobody new to offer it to. It is still yours.
+        </p>
+      )}
+    </>
+  );
+  if (slim)
+    return (
+      <div className="dv-slim hs-stack">
+        <div className="dv-what hs-stack">{context.happened}</div>
+        <p className="dv-why">{context.stopped}</p>
+        {item.assignee === 'founder' && <Chip tone="s">With the founder</Chip>}
+        {decide}
+        <details className="dv-more">
+          <summary>Job and conversation</summary>
+          <div className="hs-stack">
+            <div className="hs-row">
+              <Link
+                href={`/desk/item/${encodeURIComponent(item.id)}`}
+                className="hs-btn hs-btn-ghost hs-btn-sm"
+              >
+                Open the full card
+              </Link>
+              {item.job && (
+                <Link href={jobHref(item.job.jobId)} className="hs-btn hs-btn-ghost hs-btn-sm">
+                  Open the job
+                </Link>
+              )}
+            </div>
+            {item.job && <JobFacts job={item.job} />}
+            {thread}
+            {(item.kind === 'held' || item.kind === 'escalation') && item.job && (
+              <MarkScoped key={item.job.jobId} jobId={item.job.jobId} stage={item.job.stage} />
+            )}
+            {context.options.length > 0 && (
+              <div>
+                <Eyebrow>Your options</Eyebrow>
+                <ul>
+                  {context.options.map((option) => (
+                    <li key={option}>{option}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        </details>
+      </div>
+    );
   return (
     <QueueCard
       kind={kind.edge}
@@ -1097,15 +1311,7 @@ export function ExceptionCard({
       }
     >
       {item.job && <JobFacts job={item.job} />}
-      {item.job ? (
-        <ThreadControl jobId={item.job.jobId} />
-      ) : item.conversationId ? (
-        <ThreadControl conversationId={item.conversationId} />
-      ) : item.kind === 'held' && item.recovery ? (
-        <ThreadControl conversationId={item.recovery.conversationId} />
-      ) : item.kind === 'held' && item.callTask ? (
-        <ThreadControl conversationId={item.callTask.conversationId} />
-      ) : null}
+      {thread}
       {(item.kind === 'held' || item.kind === 'escalation') && item.job && (
         <MarkScoped key={item.job.jobId} jobId={item.job.jobId} stage={item.job.stage} />
       )}
@@ -1125,162 +1331,14 @@ export function ExceptionCard({
               <li key={option}>{option}</li>
             ))}
           </ul>
-          {actions.some((next) => next.sendsReply) && (
-            <label className="hs-stack">
-              Reply to send (change the words if you want to)
-              <textarea
-                value={reply}
-                maxLength={1500}
-                rows={4}
-                onChange={(event) => setReply(event.target.value)}
-                className="hs-field"
-              />
-            </label>
-          )}
-          {(actions.some((next) => next.needs === 'note') || canRefundComplaint) && (
-            <label className="hs-stack">
-              {item.kind === 'complaint'
-                ? 'What you did to put it right (include any refund or return visit)'
-                : actions.some((next) => next.sendsReply)
-                  ? 'A note (needed only to decline)'
-                  : actions.some((next) => 'reply' in next.body)
-                    ? 'How you settled it, or the answer to send'
-                    : 'How you settled it'}
-              <textarea
-                value={note}
-                maxLength={500}
-                rows={2}
-                onChange={(event) => setNote(event.target.value)}
-                className="hs-field"
-              />
-            </label>
-          )}
-          {actions.some((next) => next.needs === 'handyman') && (
-            <label className="hs-stack">
-              Handyman
-              <select
-                value={handyman}
-                onChange={(event) => setHandyman(event.target.value)}
-                className="hs-field"
-              >
-                <option value="">Choose a handyman</option>
-                {handymen.map((person) => (
-                  <option key={person.partyId} value={person.partyId}>
-                    {person.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          {offersRefund && <RefundReasonPicker value={refundReason} onChange={setRefundReason} />}
-          {item.kind === 'anomaly' && item.payoutId && item.assignee !== 'founder' && (
-            <ReversePayout
-              payoutId={item.payoutId}
-              {...(item.check === 'payout_exceeds_receipts' ? { netPence: item.actualPence } : {})}
-              changes={['deskExceptions', 'deskJobMoney', 'deskPayouts']}
-            />
-          )}
-          {canRefundComplaint && (
-            <label className="hs-stack">
-              Refund, in pounds
-              <input
-                value={pendingPence === undefined ? refundPounds : (pendingPence / 100).toFixed(2)}
-                readOnly={pendingPence !== undefined}
-                inputMode="decimal"
-                onChange={(event) => setRefundPounds(event.target.value)}
-                className="hs-field"
-              />
-            </label>
-          )}
-          {(item.kind === 'outside_guardrails' ||
-            actions.length > 0 ||
-            (canRefundComplaint && refundPence !== null)) && (
-            <div className="hs-row">
-              {item.kind === 'outside_guardrails' && (
-                <Link href={`/desk/item/${encodeURIComponent(item.id)}`} className="hs-btn hs-btn-ghost">
-                  Open and decide
-                </Link>
-              )}
-              {actions.map((next) => (
-                <Button
-                  key={next.label}
-                  variant={
-                    next.label.startsWith('Done') ||
-                    next.label === 'Refund it' ||
-                    next.label === 'Assign' ||
-                    next.label.startsWith('Approve')
-                      ? 'dark'
-                      : 'ghost'
-                  }
-                  block={false}
-                  disabled={
-                    action.isPending ||
-                    (next.needs !== undefined && !given[next.needs]) ||
-                    (next.sendsReply === true && !reply.trim())
-                  }
-                  onClick={() => {
-                    setFailed(false);
-                    setNobodyNew(false);
-                    void action
-                      .mutateAsync({ key: next.key, exceptionId: item.id, body: bodyOf(next) })
-                      .then((answer) => setNobodyNew(answer.outcome === 'escalated'))
-                      .catch(() => setFailed(true));
-                  }}
-                >
-                  {next.label}
-                </Button>
-              ))}
-              {canRefundComplaint && refundPence !== null && (
-                <Button
-                  variant="dark"
-                  block={false}
-                  disabled={action.isPending || !given.note}
-                  onClick={() => {
-                    setFailed(false);
-                    void action
-                      .mutateAsync({
-                        key: 'resolveException',
-                        exceptionId: item.id,
-                        body: {
-                          resolution: 'refunded',
-                          amountPence: refundPence,
-                          note: given.note,
-                          ...(refundReason ? { refundReason } : {}),
-                        },
-                      })
-                      .catch(() => setFailed(true));
-                  }}
-                >
-                  {pendingPence === undefined &&
-                  refundAssignee(
-                    refundPence,
-                    item.kind === 'complaint' ? item.refundedPence : 0,
-                    refundLimitPence,
-                  ) === 'founder' &&
-                  !canManage
-                    ? 'Send to the founder'
-                    : 'Refund'}
-                </Button>
-              )}
-            </div>
-          )}
-          {failed && (
-            <p role="alert" className="hs-alert">
-              It did not save.
-            </p>
-          )}
-          {nobodyNew && (
-            <p role="alert" className="hs-alert">
-              There was nobody new to offer it to. It is still yours.
-            </p>
-          )}
+          {decide}
         </div>
       </div>
     </QueueCard>
   );
 }
 
-function OpeningInvoices() {
+export function OpeningInvoices() {
   const preview = usePost('openingBalances', {}, []);
   const send = usePost('openingBalances', {}, ['deskExceptions']);
   return (
@@ -1323,7 +1381,7 @@ function OpeningInvoices() {
 }
 
 /** The founder setting changes waiting for Ben's co-sign (D8): his to make live, or to decline. */
-function SettingsToCosign() {
+export function SettingsToCosign() {
   const proposals = useRoute('settingProposals', undefined, { refetchInterval: LIVE_REFRESH_MS });
   const forBen = proposals.data?.proposals.filter((proposal) => proposal.signer === 'ben') ?? [];
   if (!forBen.length) return null;
@@ -1334,74 +1392,5 @@ function SettingsToCosign() {
         <SettingProposalCard key={proposal.id} proposal={proposal} />
       ))}
     </section>
-  );
-}
-
-export function DeskExceptions() {
-  const queue = useRoute('deskExceptions', undefined, { refetchInterval: LIVE_REFRESH_MS });
-  const me = useRoute('me');
-  const now = useNow();
-  const canManage = me.data?.capabilities.includes('business.manage') ?? false;
-
-  if (queue.isPending) return <Loading label="Loading what needs you" />;
-  if (queue.isError) return <Failed what="the queue" onRetry={() => void queue.refetch()} />;
-  const { items, runningFine } = queue.data;
-  const withFounder = items.filter((item) => item.assignee === 'founder').length;
-
-  return (
-    <div className="hs-stack hs-span">
-      <DeskTabs />
-      <OpeningInvoices />
-      <p className="hs-ey">{longDateLabel(now)}</p>
-      <PageTitle
-        title="Needs you"
-        about={
-          items.length
-            ? `${plural(items.length, 'thing')} waiting, the most urgent first, and the longest wait when they are equal.`
-            : 'Only what needs a decision shows here.'
-        }
-      />
-      <SettingsToCosign />
-      {!!queue.data.leads?.length && (
-        <section aria-label="Speed to lead" className="hs-stack">
-          <h2>Speed to lead</h2>
-          {queue.data.leads.map((lead) => (
-            <div key={lead.conversationId} className="hs-card">
-              <b>{lead.customerName}</b>{' '}
-              {lead.overdue && (
-                <strong style={{ color: 'var(--hs-danger, #b91c1c)' }}>Human contact overdue. </strong>
-              )}
-              <span>
-                {lead.firstHumanContactAt
-                  ? `First human contact after ${lead.elapsedMinutes} minutes`
-                  : `Waiting ${lead.workingMinutes} working minutes for human contact`}
-              </span>
-            </div>
-          ))}
-        </section>
-      )}
-      {runningFine !== undefined && <p>{runningFineLabel(runningFine)}</p>}
-      <p>
-        <Link href="/desk/brief">This morning's brief</Link>
-      </p>
-      {items.length ? (
-        <ol aria-label="What needs you, in order" className="hs-stack">
-          {items.map((item, index) => (
-            <li key={item.id}>
-              <ExceptionCard
-                item={item}
-                rank={index + 1}
-                now={now}
-                canManage={canManage}
-                refundLimitPence={queue.data.refundLimitPence}
-              />
-            </li>
-          ))}
-        </ol>
-      ) : (
-        <Empty title="Nothing needs you">Jobs that are going fine do not show here.</Empty>
-      )}
-      {withFounder > 0 && <p>With the founder ({withFounder}). They stay in the list above.</p>}
-    </div>
   );
 }

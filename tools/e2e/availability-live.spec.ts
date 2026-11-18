@@ -3,7 +3,9 @@ import { mkdir, writeFile } from 'node:fs/promises';
 
 const evidence = process.env.HANDY_TEST_EVIDENCE ?? 'test-results/availability-evidence';
 test.beforeAll(() => mkdir(evidence, { recursive: true }));
-test('Ben confirms hours, overrides dates, and switches off an invalid edited weekday', async ({ page }) => {
+test('Ben opens a handyman’s calendar and taps a day through morning, afternoon, off and back to a full day', async ({
+  page,
+}) => {
   await page.goto('/');
   await page.evaluate(() => localStorage.setItem('iphone-person', 'operator'));
   await page.goto('/desk/handymen');
@@ -12,53 +14,31 @@ test('Ben confirms hours, overrides dates, and switches off an invalid edited we
     .filter({ hasText: 'Diary Example' })
     .getByRole('link', { name: /Working days/i })
     .click();
-  const week = page.getByRole('form', { name: /Working week for/ });
-  await expect(week).toBeVisible();
-  for (const name of ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']) {
-    await week.getByLabel(name, { exact: true }).check();
-    await week.getByLabel(`${name} starts`).fill('08:00');
-    await week.getByLabel(`${name} ends`).fill('17:00');
+  const calendar = page.getByRole('list', { name: 'Calendar' });
+  await expect(calendar).toBeVisible();
+  // The clock is Wednesday 7 October: Monday is gone and cannot be changed.
+  await expect(calendar.getByRole('button', { name: /^Mon,? 5 Oct, / })).toBeDisabled();
+  const thursday = calendar.getByRole('button', { name: /^Thu,? 8 Oct, / });
+  // His confirmed week has Thursday as a full day.
+  await expect(thursday).toHaveAccessibleName(/, full day$/);
+  // Each tap moves the day on and saves by itself, in Ben's name, a moment later.
+  for (const kind of ['morning', 'afternoon', 'off', 'full day']) {
+    const saved = page.waitForResponse(
+      (r) => r.url().endsWith('/availability') && r.request().method() === 'POST',
+    );
+    await thursday.click();
+    await expect(thursday).toHaveAccessibleName(new RegExp(`, ${kind}$`));
+    expect((await saved).status()).toBe(200);
+    await expect(page.getByRole('status')).toHaveText('Saved.');
+    await expect(thursday).toHaveAccessibleName(new RegExp(`, ${kind}$`));
+    if (kind === 'morning') await page.screenshot({ path: `${evidence}/morning-only.png`, fullPage: true });
   }
-  const confirmed = page.waitForResponse(
-    (r) => r.url().endsWith('/availability') && r.request().method() === 'POST',
-  );
-  await week.getByRole('button', { name: 'Confirm working week' }).click();
-  expect((await confirmed).status()).toBe(200);
   await expect(page.getByText('Offered to customers', { exact: true })).toBeVisible();
-  await expect(page.getByRole('list', { name: 'Next two weeks' })).toContainText('afternoon 4h free');
-  await page.screenshot({ path: `${evidence}/confirmed-week.png`, fullPage: true });
-  await page.getByText('Add a day', { exact: true }).click();
-  const day = page.getByRole('form', { name: /Add a day for/ });
-  await day.getByLabel('Day', { exact: true }).fill('2026-10-12');
-  await day.getByRole('button', { name: 'Save day' }).click();
-  await expect(page.getByRole('list', { name: 'Typed days' })).toContainText(/Mon,? 12 Oct day off/);
-  await page.screenshot({ path: `${evidence}/day-off.png`, fullPage: true });
-  await page.getByRole('button', { name: /^Take back Mon,? 12 Oct$/ }).click();
-  await expect(page.getByRole('button', { name: /^Take back Mon,? 12 Oct$/ })).toHaveCount(0);
-  await day.getByLabel('Day', { exact: true }).fill('2026-10-10');
-  await day.getByLabel('What it is').selectOption('working');
-  await day.getByRole('button', { name: 'Save day' }).click();
-  await expect(page.getByRole('list', { name: 'Typed days' })).toContainText(
-    /Sat,? 10 Oct working 08:00 to 17:00/,
-  );
+  await page.reload();
   await expect(
-    page
-      .getByRole('list', { name: 'Next two weeks' })
-      .getByRole('listitem')
-      .filter({ hasText: /Sat,? 10 Oct/ }),
-  ).toContainText('afternoon 4h free');
-  await page.screenshot({ path: `${evidence}/one-off-working-day.png`, fullPage: true });
-  await page.getByRole('button', { name: /^Take back Sat,? 10 Oct$/ }).click();
-  await expect(page.getByRole('button', { name: /^Take back Sat,? 10 Oct$/ })).toHaveCount(0);
-  await week.getByLabel('Saturday', { exact: true }).check();
-  await week.getByLabel('Saturday ends').fill('07:00');
-  await week.getByLabel('Saturday', { exact: true }).uncheck();
-  const switched = page.waitForResponse(
-    (r) => r.url().endsWith('/availability') && r.request().method() === 'POST',
-  );
-  await week.getByRole('button', { name: 'Confirm working week' }).click();
-  expect((await switched).status()).toBe(200);
-  await page.screenshot({ path: `${evidence}/disabled-weekday-saved.png`, fullPage: true });
+    page.getByRole('list', { name: 'Calendar' }).getByRole('button', { name: /^Thu,? 8 Oct, full day$/ }),
+  ).toBeVisible();
+  await page.screenshot({ path: `${evidence}/full-day-saved.png`, fullPage: true });
 });
 
 test('a date closed after the quote opens is refused at checkout, then a restored afternoon books on payment', async ({

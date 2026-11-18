@@ -43,6 +43,22 @@ async function bookAndPayByCard(page: Page) {
   await expect(booked).toBeVisible();
   return booked;
 }
+/**
+ * Ben's overview at /desk with every card in Needs you opened, and each card's folded job and
+ * conversation shown: the cards are then found by what they say, as on the old queue.
+ */
+async function openDesk(page: Page) {
+  await page.goto('/desk');
+  const lane = page.getByRole('region', { name: 'Needs you' });
+  await expect(lane).toBeVisible();
+  // Each tap takes a row out of the closed set, so tap the first closed one until none is left.
+  const closed = lane.locator('button.dv-row[aria-expanded="false"]');
+  while ((await closed.count()) > 0) await closed.first().tap();
+  const shut = lane.locator('details.dv-more:not([open]) > summary');
+  while ((await shut.count()) > 0) await shut.first().tap();
+  return lane;
+}
+
 async function person(page: Page, name: string) {
   await page.goto('/');
   await page.evaluate((value) => localStorage.setItem('iphone-person', value), name);
@@ -192,9 +208,8 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   ).toBeVisible();
   await shot(page, info, '11-handyman-finished');
   await person(page, 'operator');
-  await page.goto('/desk/needs');
-  const receipt = page.locator('.hs-ex').filter({ hasText: 'Synthetic fixings' });
-  await receipt.getByRole('button', { name: 'Done', exact: true }).tap();
+  const receipt = (await openDesk(page)).locator('.dv-card').filter({ hasText: 'Synthetic fixings' });
+  await receipt.getByRole('button', { name: 'Mark the receipt checked', exact: true }).tap();
   await expect(receipt).toHaveCount(0);
   await shot(page, info, 'receipt-checked');
   await page.goto(`/quote/${fixture.quote.token}`);
@@ -615,25 +630,23 @@ test('quote job photos, every assumption in reach, and a wrong fix sent back for
 test('Ben sees exceptions and the 8am brief; founder sees the week', async ({ page, request }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
   await person(page, 'operator');
-  await page.goto('/desk/needs');
-  await expect(page.getByRole('heading', { name: 'Needs you' })).toBeVisible();
+  const lane = await openDesk(page);
   await shot(page, info, 'ben-exceptions');
-  const fence = page.locator('.hs-ex').filter({ hasText: 'Repair the garden fence' });
+  const fence = lane.locator('.dv-card').filter({ hasText: 'Repair the garden fence' });
   await fence.getByRole('combobox', { name: /^Handyman/ }).selectOption({ label: 'Test Handyman' });
-  await fence.getByRole('button', { name: 'Assign', exact: true }).tap();
+  await fence.getByRole('button', { name: 'Give it to this handyman', exact: true }).tap();
   await expect(fence).toHaveCount(0);
   await shot(page, info, 'ben-assigned');
   await page.goto(`/jobs/${fixture.dashboard.jobs.worktop}`);
   await page.getByRole('button', { name: 'Open a complaint' }).tap();
   await expect(page.getByText('The complaint is on your queue.')).toBeVisible();
-  await page.goto('/desk/needs');
-  const complaint = page
-    .locator('.hs-ex')
+  const complaint = (await openDesk(page))
+    .locator('.dv-card')
     .filter({ has: page.getByLabel('What you did to put it right (include any refund or return visit)') });
   await complaint
     .getByLabel('What you did to put it right (include any refund or return visit)')
     .fill('Synthetic check completed; arranged a return visit.');
-  await complaint.getByRole('button', { name: 'Close it', exact: true }).tap();
+  await complaint.getByRole('button', { name: 'Close, no refund', exact: true }).tap();
   await expect(complaint).toHaveCount(0);
   await shot(page, info, 'ben-complaint-resolved');
   await page.goto('/desk/brief');
@@ -641,16 +654,9 @@ test('Ben sees exceptions and the 8am brief; founder sees the week', async ({ pa
   await shot(page, info, 'ben-8am-brief');
   await page.goto('/desk');
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Jobs by stage' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Team', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Moving on its own' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Team this week' })).toBeVisible();
   await shot(page, info, 'ben-home');
-  // A tap on a stage opens its jobs under the bar, and a second tap closes them.
-  const stage = page.getByRole('button', { name: /^\d+ in Quote/ });
-  await stage.tap();
-  await expect(
-    page.getByRole('list', { name: 'Jobs in Quote' }).or(page.getByText('Nothing in Quote.')),
-  ).toBeVisible();
-  await shot(page, info, 'ben-home-stage');
   await person(page, 'owner');
   await page.goto('/founder');
   await expect(page.getByRole('heading', { name: 'Your week' })).toBeVisible();
@@ -678,8 +684,7 @@ test('Ben takes a thread from All jobs and the job, and marks a held case scoped
   await expect(customer.getByLabel('The thread')).toContainText('The desk is replying');
   await shot(page, info, 'ben-job-thread-released');
 
-  await page.goto('/desk/needs');
-  const held = page.locator('.hs-ex').filter({ hasText: 'For Robin Example' });
+  const held = (await openDesk(page)).locator('.dv-card').filter({ hasText: 'Robin Example' });
   const gate = held.getByLabel('The scoping gate');
   await gate.getByRole('button', { name: 'Mark scoped' }).tap();
   await expect(gate).toContainText('nothing more is asked of the customer');

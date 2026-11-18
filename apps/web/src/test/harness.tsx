@@ -87,12 +87,15 @@ export function fakeApi(answers: Answers): { fetch: typeof fetch; calls: Call[] 
   return { fetch: fakeFetch, calls };
 }
 
+/** Open a desk test at its card: see `atFor`. */
+export const DESK_CARD = 'desk:card';
+
 export function renderApp({
   session = fakeSignedIn(),
   answers = {},
   at = '/',
 }: { session?: Session; answers?: Answers; at?: string } = {}) {
-  const location = memoryLocation({ path: at, record: true });
+  const location = memoryLocation({ path: at === DESK_CARD ? atFor(answers) : at, record: true });
   const api = fakeApi(answers);
   const view = render(
     <ClockProvider value={() => NOW}>
@@ -104,4 +107,14 @@ export function renderApp({
     </ClockProvider>,
   );
   return { ...view, calls: api.calls, path: () => location.history?.at(-1) };
+}
+
+/**
+ * Where a desk test opens: the one card in full when the queue holds exactly one, else the overview.
+ * The overview opens a slim card in place; the full card is the card's own route.
+ */
+export function atFor(answers: Answers = {}): string {
+  const queue = answers[API_ROUTES.deskExceptions.path] as { items?: Array<{ id: string }> } | undefined;
+  const items = queue && 'items' in queue ? (queue.items ?? []) : [];
+  return items.length === 1 ? `/desk/item/${encodeURIComponent(items[0]!.id)}` : '/desk';
 }

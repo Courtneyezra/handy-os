@@ -16,13 +16,10 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { refusalOf, usePost, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
-import { Muted, PageTitle, Section } from '../ui/chrome';
+import { PageTitle } from '../ui/chrome';
 import { Failed, Loading } from '../ui/states';
 import { DeskTabs } from './DeskTabs';
 
-/** Monday first, as a working week is read. 0 is Sunday. */
-const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
-const WEEKDAY_WORDS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 /** The hours a weekday nobody has written yet starts from: a normal trade day. */
 const DEFAULT_HOURS = { startTime: '08:00', endTime: '17:00' };
 
@@ -32,17 +29,6 @@ const STATE_WORDS: Record<StandingWeekState, { tone: 'g' | 'a' | 's'; words: str
   switched_off: { tone: 'a', words: 'Every weekday switched off' },
   never_published: { tone: 'a', words: 'No working week yet' },
   retired: { tone: 's', words: 'No longer works with us' },
-};
-
-const BASIS_WORDS: Record<HandymanAvailabilityView['diary'][number]['basis'], string> = {
-  typed_day: 'one-off working day',
-  standing_pattern: 'working week',
-  holiday: 'day off',
-  nothing: 'not a working day',
-  past: 'gone',
-  not_engaged: 'not working with us',
-  blocked: 'business closed',
-  bank_holiday: 'bank holiday',
 };
 
 const DAY = new Intl.DateTimeFormat('en-GB', {
@@ -131,7 +117,7 @@ function useDiaryChange(
           disabled={save.isPending}
           onClick={() => send({ ...pending.body, clashes: 'move' }, pending.done)}
         >
-          Ask Ben to move it
+          {keeper === 'self' ? 'Ask Ben to move it' : 'Move it to another day'}
         </Button>
         <Button
           variant="ghost"
@@ -147,250 +133,6 @@ function useDiaryChange(
     </div>
   ) : null;
   return { send, busy: save.isPending, choice };
-}
-
-type WeekRow = { dayOfWeek: number; isActive: boolean; startTime: string; endTime: string };
-
-function StandingWeekForm({
-  diary,
-  keeper,
-  said,
-  setSaid,
-}: {
-  diary: HandymanAvailabilityView;
-  keeper: Keeper;
-  /** Held by the panel: a save re-keys this form on the stored week, and what was said must outlive it. */
-  said: string | null;
-  setSaid: (words: string | null) => void;
-}) {
-  const save = useDiaryChange(diary.partyId, keeper, setSaid);
-  const [rows, setRows] = useState<WeekRow[]>(() =>
-    WEEK_ORDER.map((dayOfWeek) => {
-      const held = diary.week.find((row) => row.dayOfWeek === dayOfWeek);
-      return held
-        ? { dayOfWeek, isActive: held.isActive, startTime: held.startTime, endTime: held.endTime }
-        : { dayOfWeek, isActive: false, ...DEFAULT_HOURS };
-    }),
-  );
-  const change = (dayOfWeek: number, over: Partial<WeekRow>) =>
-    setRows((current) => current.map((row) => (row.dayOfWeek === dayOfWeek ? { ...row, ...over } : row)));
-  const submit = () => {
-    const wrong = rows.find((row) => row.isActive && !(row.startTime < row.endTime));
-    if (wrong) return setSaid(`${WEEKDAY_WORDS[wrong.dayOfWeek]}: the hours must end after they start.`);
-    setSaid(null);
-    save.send({ week: rows }, () =>
-      setSaid('Working week confirmed in your name. Customers are offered it from now.'),
-    );
-  };
-  const toggle = (row: WeekRow, on: boolean) => {
-    const held = diary.week.find((item) => item.dayOfWeek === row.dayOfWeek);
-    change(row.dayOfWeek, {
-      isActive: on,
-      ...(!on && !(row.startTime < row.endTime)
-        ? held && held.startTime < held.endTime
-          ? { startTime: held.startTime, endTime: held.endTime }
-          : DEFAULT_HOURS
-        : {}),
-    });
-  };
-  return (
-    <form
-      className="hs-stack"
-      noValidate
-      aria-label={`Working week for ${diary.name}`}
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!save.busy) submit();
-      }}
-    >
-      <Muted>
-        Tick the days he works and give his hours. His hours are split into a morning and an afternoon, so an
-        08:00 to 17:00 day takes a morning, an afternoon or a full day’s job.
-      </Muted>
-      <ul className="hs-stack" aria-label="Weekdays">
-        {rows.map((row) => {
-          const name = WEEKDAY_WORDS[row.dayOfWeek]!;
-          const held = diary.week.find((item) => item.dayOfWeek === row.dayOfWeek);
-          return (
-            <li key={row.dayOfWeek} className="hs-stack">
-              <label className="hs-row">
-                <input
-                  type="checkbox"
-                  checked={row.isActive}
-                  onChange={(event) => toggle(row, event.target.checked)}
-                />
-                <b>{name}</b>
-              </label>
-              {row.isActive && (
-                <div className="hs-row">
-                  <label className="hs-stack">
-                    {`${name} starts`}
-                    <input
-                      className="hs-field"
-                      type="time"
-                      value={row.startTime}
-                      onChange={(event) => change(row.dayOfWeek, { startTime: event.target.value })}
-                    />
-                  </label>
-                  <label className="hs-stack">
-                    {`${name} ends`}
-                    <input
-                      className="hs-field"
-                      type="time"
-                      value={row.endTime}
-                      onChange={(event) => change(row.dayOfWeek, { endTime: event.target.value })}
-                    />
-                  </label>
-                </div>
-              )}
-              {held && (
-                <span className="hs-tiny hs-mut">
-                  {held.vouchedBy
-                    ? `Confirmed by ${held.vouchedBy} on ${dayWords(held.vouchedAt!.slice(0, 10))}`
-                    : 'Not confirmed by anyone yet'}
-                </span>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      <Button variant={PRIMARY[keeper]} type="submit" disabled={save.busy}>
-        Confirm working week
-      </Button>
-      {save.choice}
-      {said && <p role="status">{said}</p>}
-    </form>
-  );
-}
-
-function TypedDayForm({
-  diary,
-  today,
-  keeper,
-}: {
-  diary: HandymanAvailabilityView;
-  today: string;
-  keeper: Keeper;
-}) {
-  const [said, setSaid] = useState<string | null>(null);
-  const save = useDiaryChange(diary.partyId, keeper, setSaid);
-  const [day, setDay] = useState('');
-  const [kind, setKind] = useState<'off' | 'working'>('off');
-  const [hours, setHours] = useState(DEFAULT_HOURS);
-  const submit = () => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < today) return setSaid('Pick a day from today on.');
-    if (kind === 'working' && !(hours.startTime < hours.endTime))
-      return setSaid('The hours must end after they start.');
-    setSaid(null);
-    const typed = kind === 'off' ? { day, isAvailable: false } : { day, isAvailable: true, ...hours };
-    save.send({ days: [typed] }, () => {
-      setSaid(`${dayWords(day)} saved in your name.`);
-      setDay('');
-    });
-  };
-  return (
-    <form
-      className="hs-stack"
-      noValidate
-      aria-label={keeper === 'self' ? 'Add a day' : `Add a day for ${diary.name}`}
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!save.busy) submit();
-      }}
-    >
-      <label className="hs-stack">
-        Day
-        <input
-          className="hs-field"
-          type="date"
-          min={today}
-          value={day}
-          onChange={(event) => setDay(event.target.value)}
-        />
-      </label>
-      <label className="hs-stack">
-        What it is
-        <select
-          className="hs-field"
-          value={kind}
-          onChange={(event) => setKind(event.target.value as 'off' | 'working')}
-        >
-          <option value="off">Day off</option>
-          <option value="working">Working day, with these hours</option>
-        </select>
-      </label>
-      {kind === 'working' && (
-        <div className="hs-row">
-          <label className="hs-stack">
-            Starts
-            <input
-              className="hs-field"
-              type="time"
-              value={hours.startTime}
-              onChange={(event) => setHours({ ...hours, startTime: event.target.value })}
-            />
-          </label>
-          <label className="hs-stack">
-            Ends
-            <input
-              className="hs-field"
-              type="time"
-              value={hours.endTime}
-              onChange={(event) => setHours({ ...hours, endTime: event.target.value })}
-            />
-          </label>
-        </div>
-      )}
-      <Button variant={PRIMARY[keeper]} type="submit" disabled={save.busy}>
-        Save day
-      </Button>
-      {save.choice}
-      {said && <p role="status">{said}</p>}
-    </form>
-  );
-}
-
-function TypedDays({ diary, keeper }: { diary: HandymanAvailabilityView; keeper: Keeper }) {
-  const [said, setSaid] = useState<string | null>(null);
-  const save = useDiaryChange(diary.partyId, keeper, setSaid);
-  if (!diary.typedDays.length) return <Muted>No days typed in from today.</Muted>;
-  return (
-    <>
-      <ul className="hs-stack" aria-label="Typed days">
-        {diary.typedDays.map((typed) => (
-          <li key={typed.day} className="hs-row">
-            <span>
-              <b>{dayWords(typed.day)}</b>{' '}
-              {typed.isAvailable ? `working ${typed.startTime} to ${typed.endTime}` : 'day off'}
-              <span className="hs-tiny hs-mut"> · by {typed.setBy}</span>
-            </span>
-            <Button
-              variant="ghost"
-              disabled={save.busy}
-              onClick={() =>
-                save.send({ clearDays: [typed.day] }, () =>
-                  setSaid(`${dayWords(typed.day)} follows his working week again.`),
-                )
-              }
-            >
-              {`Take back ${dayWords(typed.day)}`}
-            </Button>
-          </li>
-        ))}
-      </ul>
-      {save.choice}
-      {said && <p role="status">{said}</p>}
-    </>
-  );
-}
-
-function halvesWords(day: HandymanAvailabilityView['diary'][number]): string {
-  if (!day.offered) return BASIS_WORDS[day.basis];
-  const parts = [
-    day.morningMinutes > 0 ? `morning ${day.morningMinutes / 60}h free` : null,
-    day.afternoonMinutes > 0 ? `afternoon ${day.afternoonMinutes / 60}h free` : null,
-  ].filter(Boolean);
-  return `${day.startTime} to ${day.endTime}: ${parts.join(', ')}`;
 }
 
 type DayKind = 'off' | 'full' | 'am' | 'pm';
@@ -434,14 +176,16 @@ const jobDays = (job: AssignedJobCard): string[] =>
  * saved together a moment after his last tap, as typed days in his name. A day with work on it opens
  * the job instead, and the jobs booked in these weeks are listed underneath.
  */
-function SelfCalendar({
+function DiaryCalendar({
   diary,
   today,
   jobs,
+  keeper,
 }: {
   diary: HandymanAvailabilityView;
   today: string;
   jobs: readonly AssignedJobCard[];
+  keeper: Keeper;
 }) {
   const [said, setSaid] = useState<string | null>(null);
   /** What he has tapped and the server has not yet shown back. */
@@ -454,7 +198,7 @@ function SelfCalendar({
   };
   const save = useDiaryChange(
     diary.partyId,
-    'self',
+    keeper,
     (words) => {
       forget();
       setSaid(words);
@@ -464,7 +208,8 @@ function SelfCalendar({
 
   const usual = (day: string) => {
     const row = diary.week.find((item) => item.dayOfWeek === new Date(`${day}T12:00:00Z`).getUTCDay());
-    return row?.isActive && row.startTime < row.endTime
+    // A weekday nobody has confirmed is never offered, so it shows as off until somebody taps it.
+    return row?.isActive && row.vouchedBy && row.startTime < row.endTime
       ? { startTime: row.startTime, endTime: row.endTime }
       : null;
   };
@@ -610,13 +355,21 @@ function SelfCalendar({
 }
 
 /** The panel itself, for whichever keeper. */
-function AvailabilityPanel({ partyId, keeper }: { partyId: string; keeper: Keeper }) {
+function AvailabilityPanel({
+  partyId,
+  keeper,
+  embedded = false,
+}: {
+  partyId: string;
+  keeper: Keeper;
+  /** Shown inside the desk's overview, under the handyman's name: no page title of its own. */
+  embedded?: boolean;
+}) {
   const now = useNow();
   const diary = useRoute('handymanAvailability', { partyId });
   // His own calendar shows the jobs booked on each day; a diary Ben keeps does not need them here.
   const work = useRoute('handymanWork', undefined, { enabled: keeper === 'self' });
   const whose = keeper === 'self' ? 'your' : 'his';
-  const [weekSaid, setWeekSaid] = useState<string | null>(null);
 
   if (diary.isPending) return <Loading label={`Loading ${whose} working days`} />;
   if (diary.isError)
@@ -629,16 +382,13 @@ function AvailabilityPanel({ partyId, keeper }: { partyId: string; keeper: Keepe
   const state = STATE_WORDS[view.state];
 
   return (
-    <div className={`hs-stack hs-span${keeper === 'self' ? ' hs-days-self' : ''}`}>
-      {keeper === 'desk' ? (
+    <div className={`hs-stack hs-span ${keeper === 'self' ? 'hs-days-self' : 'hs-days-desk'}`}>
+      {embedded ? null : keeper === 'desk' ? (
         <>
           <DeskTabs />
-          <Link href="/desk/handymen" className="hs-tiny">
-            ← Handymen
-          </Link>
           <PageTitle
             title={`${view.name}: working days`}
-            about="What customers are offered from his diary. Saving confirms it in your name."
+            about="Tap a day to change it: off, full day, morning, afternoon. It saves by itself, in your name."
           />
         </>
       ) : (
@@ -647,49 +397,23 @@ function AvailabilityPanel({ partyId, keeper }: { partyId: string; keeper: Keepe
       )}
       {keeper === 'desk' && (
         <div className="hs-row">
-          <Chip tone={state.tone}>{state.words}</Chip>
+          {/* What customers can book now, whichever way the days were set. */}
+          {view.state === 'retired' ? (
+            <Chip tone={state.tone}>{state.words}</Chip>
+          ) : view.diary.some((day) => day.offered) ? (
+            <Chip tone="g">Offered to customers</Chip>
+          ) : (
+            <Chip tone="a">No day offered to customers yet</Chip>
+          )}
           {view.isStale && <Chip tone="a">Not confirmed for over three months</Chip>}
         </div>
       )}
-      {keeper === 'self' ? (
-        <>
-          <SelfCalendar
-            diary={view}
-            today={ukToday(now)}
-            jobs={[...(work.data?.booked ?? []), ...(work.data?.verifying ?? [])]}
-          />
-        </>
-      ) : (
-        <>
-          <Section title="Working week">
-            {/* Keyed on the week as read, so a save shows what was stored. */}
-            <StandingWeekForm
-              key={JSON.stringify(view.week)}
-              diary={view}
-              keeper={keeper}
-              said={weekSaid}
-              setSaid={setWeekSaid}
-            />
-          </Section>
-          <Section title="Days off and one-off days">
-            <TypedDays diary={view} keeper={keeper} />
-            <details>
-              <summary>Add a day</summary>
-              <TypedDayForm diary={view} today={ukToday(now)} keeper={keeper} />
-            </details>
-          </Section>
-          <Section title="Next two weeks" about="As customers are offered them, after bookings and holds.">
-            <ul className="hs-stack" aria-label="Next two weeks">
-              {view.diary.map((day) => (
-                <li key={day.day} className="hs-row">
-                  <b>{dayWords(day.day)}</b>
-                  <span className={day.offered ? '' : 'hs-mut'}>{halvesWords(day)}</span>
-                </li>
-              ))}
-            </ul>
-          </Section>
-        </>
-      )}
+      <DiaryCalendar
+        diary={view}
+        today={ukToday(now)}
+        jobs={[...(work.data?.booked ?? []), ...(work.data?.verifying ?? [])]}
+        keeper={keeper}
+      />
     </div>
   );
 }
@@ -697,6 +421,11 @@ function AvailabilityPanel({ partyId, keeper }: { partyId: string; keeper: Keepe
 /** Ben keeping one handyman's working days, from the desk. */
 export function DeskAvailability({ partyId }: { partyId: string }) {
   return <AvailabilityPanel partyId={partyId} keeper="desk" />;
+}
+
+/** The same calendar inside the desk's overview, opened under a handyman's name. */
+export function DeskDiary({ partyId }: { partyId: string }) {
+  return <AvailabilityPanel partyId={partyId} keeper="desk" embedded />;
 }
 
 /** The handyman keeping his own working days. */

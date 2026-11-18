@@ -1327,52 +1327,109 @@ a.hs-notice-link:focus-visible {
   color: var(--slate-900);
 }
 
-/* Desk sections lead the content, with every destination reachable on a phone. */
-.hs-desk-tabs {
-  order: -1;
-  margin-top: 0;
-  overflow-x: auto;
-}
-.hs-desk-tabs .hs-tab {
-  flex: 0 0 auto;
-  min-height: 44px;
-  padding-inline: 12px;
-  white-space: nowrap;
-}
-/* The links under the current section, and the builder tools apart in Advanced. */
-.hs-desk-tabs > .hs-in {
-  overflow-x: auto;
-}
-.hs-desk-tabs > .hs-in + .hs-in {
-  background: var(--slate-50);
-  border-top: 1px solid var(--slate-100);
-}
-.hs-desk-tabs > .hs-in + .hs-in .hs-tab {
-  font-size: 12px;
-  min-height: 40px;
-}
-.hs-desk-advanced {
+/* The desk's one navigation: Today, where Ben is, and a More menu holding every other page once. */
+.hs-desk-nav {
   display: flex;
-  align-items: flex-start;
-  gap: 4px;
-  padding-left: 12px;
+  align-items: center;
+  gap: 12px;
+  font-size: 15px;
+}
+.hs-desk-today {
+  font-weight: 700;
+  color: var(--slate-900);
+  text-decoration: none;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--slate-200);
+  background: var(--white);
+}
+.hs-desk-today[aria-current='page'] {
+  background: var(--slate-900);
+  color: var(--white);
+}
+.hs-desk-here {
+  font-weight: 700;
+}
+.hs-desk-more {
+  position: relative;
+  margin-left: auto;
+}
+.hs-desk-more > summary {
+  list-style: none;
+  cursor: pointer;
+  font-weight: 700;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--slate-200);
+  background: var(--white);
+}
+.hs-desk-more > summary::-webkit-details-marker {
+  display: none;
+}
+.hs-desk-more > summary::after {
+  content: ' \25BE';
+}
+.hs-desk-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  min-width: 260px;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-card);
+  background: var(--white);
+  box-shadow: 0 12px 32px rgb(15 23 42 / 0.16);
+}
+.hs-desk-menu a {
+  padding: 10px 12px;
+  border-radius: 8px;
+  color: var(--slate-900);
+  text-decoration: none;
+}
+.hs-desk-menu a:hover,
+.hs-desk-menu a[aria-current='page'] {
+  background: var(--slate-100);
+}
+.hs-desk-builder {
+  display: flex;
+  flex-direction: column;
+  margin-top: 6px;
+  padding-top: 8px;
   border-top: 1px dashed var(--slate-300);
-  background: var(--slate-50);
 }
-.hs-desk-advanced > .hs-tiny {
-  padding-top: 12px;
+.hs-desk-builder > span {
+  padding: 0 12px 4px;
 }
-.hs-desk-advanced > .hs-in {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  flex-wrap: wrap;
-  overflow-x: visible;
+.hs-desk-builder a {
+  font-size: 13px;
+  padding: 7px 12px;
 }
-.hs-desk-advanced .hs-tab {
-  flex: 0 0 auto;
-  min-height: 40px;
-  padding-inline: 10px;
-  font-size: 12px;
-  white-space: nowrap;
+
+/* On a desk-sized screen: a slim top bar, its name and sign-out on one line. */
+@container hs (min-width: 900px) {
+  .hs-l-wide > .hs-top {
+    padding: 12px 32px;
+  }
+  .hs-l-wide > .hs-top .hs-in {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    column-gap: 16px;
+  }
+  .hs-l-wide > .hs-top .hs-ey {
+    margin-top: 0 !important;
+  }
+  .hs-l-wide > .hs-top .hs-in > .hs-row {
+    grid-column: 3;
+    grid-row: 1;
+    margin-top: 0 !important;
+    align-items: center !important;
+    gap: 16px;
+  }
+  .hs-l-wide > .hs-top .hs-big {
+    font-size: 15px;
+  }
 }

@@ -5,7 +5,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { job, meAs, minutesAgo, NOW } from '../test/fixtures';
-import { answer, renderApp } from '../test/harness';
+import { answer, DESK_CARD, renderApp } from '../test/harness';
 
 const CONVERSATION = '00000000-0000-4000-8000-0000000000c1';
 const complaint: ExceptionItem = {
@@ -64,7 +64,7 @@ describe('the thread on an exception', () => {
         ...answer('deskJobThread', free, { jobId: complaint.job!.jobId }),
         ...answer('deskTakeThread', { ...held, changed: true }, { conversationId: CONVERSATION }),
       },
-      at: '/desk/needs',
+      at: DESK_CARD,
     });
     const thread = await screen.findByLabelText('The thread');
     expect(await screen.findByRole('region', { name: 'Conversation' })).toHaveTextContent(
@@ -84,7 +84,7 @@ describe('the thread on an exception', () => {
         ...answer('deskJobThread', held, { jobId: complaint.job!.jobId }),
         ...answer('deskReleaseThread', { ...free, changed: true }, { conversationId: CONVERSATION }),
       },
-      at: '/desk/needs',
+      at: DESK_CARD,
     });
     const thread = await screen.findByLabelText('The thread');
     expect(within(thread).getByText('Test Operator holds this thread')).toBeInTheDocument();
@@ -95,7 +95,7 @@ describe('the thread on an exception', () => {
   });
 
   it('shows nothing when there is no thread to hold', async () => {
-    renderApp({ answers: base, at: '/desk/needs' });
+    renderApp({ answers: base, at: DESK_CARD });
     expect(await screen.findByRole('heading', { name: 'Reseal the bath' })).toBeInTheDocument();
     expect(screen.queryByLabelText('The thread')).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Conversation' })).not.toBeInTheDocument();
@@ -120,7 +120,7 @@ describe('the thread on an exception', () => {
         ...answer('deskJobThread', stopped, { jobId: complaint.job!.jobId }),
         ...answer('deskLiftStop', { outcome: 'lifted', lifted: 1 }, { partyId: free.partyId }),
       },
-      at: '/desk/needs',
+      at: DESK_CARD,
     });
     const stop = await screen.findByLabelText('The stop');
     expect(within(stop).getByText(/nothing is sent to \+447700900947/)).toBeInTheDocument();

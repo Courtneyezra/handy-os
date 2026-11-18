@@ -33,7 +33,7 @@ it('lists the work the worker gave up on, with its kind, its attempts, its error
   expect(item).toHaveTextContent('TypeError: no such offer');
   expect(item).toHaveTextContent('offerId: 3b8c6d2e-4f5a-4b6c-9d7e-8f9a0b1c2d3e');
   expect(
-    within(screen.getByRole('group', { name: 'Advanced' })).getByRole('link', { name: 'Stuck work' }),
+    within(screen.getByRole('group', { name: 'Builder tools' })).getByRole('link', { name: 'Stuck work' }),
   ).toHaveAttribute('aria-current', 'page');
 });
 

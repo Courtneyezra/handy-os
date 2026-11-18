@@ -9,7 +9,7 @@ import { render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { job, meAs, minutesAgo, NOW, sheet } from '../test/fixtures';
-import { answer, fakeApi, refusal, renderApp, type Call } from '../test/harness';
+import { answer, DESK_CARD, fakeApi, refusal, renderApp, type Call } from '../test/harness';
 
 import { QueryClientProvider } from '@tanstack/react-query';
 import { ApiProvider, createQueryClient } from '../api/hooks';
@@ -58,7 +58,7 @@ describe('marking a held case scoped', () => {
   it('asks Ben to confirm, then marks it and says the quote is being drafted', async () => {
     const { calls } = renderApp({
       answers: desk([heldCase], answer('deskMarkScoped', marked, { jobId: scoping.jobId })),
-      at: '/desk/needs',
+      at: DESK_CARD,
     });
     const gate = await screen.findByLabelText('The scoping gate');
     await userEvent.click(within(gate).getByRole('button', { name: 'Mark scoped' }));
@@ -75,7 +75,7 @@ describe('marking a held case scoped', () => {
   it('says why a mark was refused', async () => {
     renderApp({
       answers: desk([heldCase], { [`POST ${markPath}`]: refusal(409, 'needs_type_and_location') }),
-      at: '/desk/needs',
+      at: DESK_CARD,
     });
     const gate = await screen.findByLabelText('The scoping gate');
     await userEvent.click(within(gate).getByRole('button', { name: 'Mark scoped' }));
@@ -87,7 +87,7 @@ describe('marking a held case scoped', () => {
   });
 
   it('offers no mark once the job is past scoping', async () => {
-    renderApp({ answers: desk([{ ...heldCase, job: { ...scoping, stage: 'quoted' } }]), at: '/desk/needs' });
+    renderApp({ answers: desk([{ ...heldCase, job: { ...scoping, stage: 'quoted' } }]), at: DESK_CARD });
     expect(await screen.findByRole('heading', { name: 'Fix the leaking kitchen tap' })).toBeInTheDocument();
     expect(screen.queryByLabelText('The scoping gate')).not.toBeInTheDocument();
   });
