@@ -22,6 +22,7 @@
  *
  * Customer-message routing and live-job eligibility are owned by ./live-jobs.ts.
  */
+import { greetingFirstName, knownName } from '@handy-os/contracts';
 import {
   partyActor,
   PROPOSED_TEMPLATES,
@@ -439,7 +440,7 @@ function fileFor(input: {
         canonical: key,
         propertyId: null,
         landlordId: null,
-        name: input.customerName !== 'Unknown' ? input.customerName : null,
+        name: knownName(input.customerName),
       },
       channel: input.channel,
       address: input.address,
@@ -608,9 +609,9 @@ function decide(loaded: Loaded, input: HandymanSendInput, now: Date): Decided {
  * the gate to resolve. Its words are fixed, so the checks on his own wording do not apply.
  */
 function photoAskTemplate(loaded: Extract<Loaded, { kind: 'job' }>, input: HandymanSendInput): Ready {
-  const first = loaded.customerName.trim().split(/\s+/)[0] ?? '';
+  const first = greetingFirstName(loaded.customerName);
   const variables: Record<string, string> = {
-    ...(first && first !== 'Unknown' ? { '1': first } : {}),
+    ...(first ? { '1': first } : {}),
     '2': loaded.jobTitle.trim().toLowerCase() || 'your job',
   };
   const body = PROPOSED_TEMPLATES[PHOTO_REQUEST_TEMPLATE]!.body.replace(

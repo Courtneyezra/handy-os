@@ -16,7 +16,7 @@ import {
   type HandymanLoginState,
   type HandymanProfileGap,
 } from '@handy-os/contracts';
-import { profilePhotoUrls, type ObjectStore } from '@handy-os/orchestration';
+import { profilePhotoUrls, sceneUrls, type ObjectStore } from '@handy-os/orchestration';
 import { standingWeek } from '@handy-os/scheduling';
 import { absoluteObjectUrl } from '../object-url';
 import { businessLines } from '@handy-os/comms';
@@ -151,6 +151,7 @@ export async function deskHandymen(
     : [];
 
   const photoUrls = await profilePhotoUrls(scope, partyIds, media.photos);
+  const scenes = await sceneUrls(scope, partyIds, media.photos);
   const weeks = new Map(
     await Promise.all(
       partyIds.map(async (partyId) => [partyId, (await standingWeek(scope, partyId, now)).state] as const),
@@ -196,6 +197,12 @@ export async function deskHandymen(
         .map((recipient) => ({ provider: recipient.provider, since: recipient.createdAt.toISOString() })),
       maskedNumber: row.maskedNumber,
       photoUrl: photoOf(photoUrls.get(row.partyId), media.requestUrl),
+      sceneUrls: Object.fromEntries(
+        Object.entries(scenes.get(row.partyId) ?? {}).map(([slot, url]) => [
+          slot,
+          photoOf(url, media.requestUrl)!,
+        ]),
+      ),
       intro: row.intro,
       profileGaps: profileGaps({
         photo: row.photoDocumentId !== null,

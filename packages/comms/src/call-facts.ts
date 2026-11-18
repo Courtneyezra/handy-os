@@ -1,6 +1,6 @@
 /** Ben's live call notes and the conversation they prefill. Words stay on the erasable record. */
 import { randomUUID } from 'node:crypto';
-import { systemActor, type Actor, type BenCallFacts } from '@handy-os/contracts';
+import { knownName, systemActor, type Actor, type BenCallFacts } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import {
   appendTurn,
@@ -226,7 +226,7 @@ export async function callFile(
           canonical: identity,
           propertyId: null,
           landlordId: null,
-          name: person?.displayName === 'Unknown' ? null : (person?.displayName ?? null),
+          name: knownName(person?.displayName),
         },
         channel: 'call',
         address: phone!.value,
@@ -370,7 +370,7 @@ export async function readBenCalls(scope: BusinessScope) {
                 factFor(held.file, `call_record:${bridge.id}:post_call_decided`)!.value,
               ) as BenCallFacts)
             : null))) ?? {
-        name: held?.file.parties[0]?.name ?? (party?.name === 'Unknown' ? '' : (party?.name ?? '')),
+        name: knownName(held?.file.parties[0]?.name) ?? knownName(party?.name) ?? '',
         postcode: held?.file.job.location ?? '',
         job: held?.file.job.type ?? '',
         fit: 'uncertain' as const,

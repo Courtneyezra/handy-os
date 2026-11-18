@@ -22,6 +22,7 @@ import {
   BUSINESS_HEADER,
   invoicePdfPath,
   QUOTE_PAGE_ROUTES,
+  type HandymanSceneSlot,
   quoteLinkPath,
   QuoteCheckoutStarted,
   QuoteChoicePrice,
@@ -80,7 +81,13 @@ import {
 } from '@handy-os/quoting';
 import { welcomeGiftPayPence } from '@handy-os/domain';
 import { jobPay } from './job-money';
-import { holdDateChange, recordImportedBooking, retryBookingConfirmation } from '@handy-os/scheduling';
+import {
+  holdDateChange,
+  recordImportedBooking,
+  retryBookingConfirmation,
+  setStandingDay,
+  setTypedDay,
+} from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { createApp } from './app';
 import {
@@ -341,6 +348,82 @@ describe('the quote behind a link', () => {
     });
   });
 
+  it('heads the page with the scene of his that fits the work, and shows his banner and guarantee scenes', async () => {
+    const photos = memoryObjectStore({ durability: 'stored' });
+    routes = createQuotePageRoutes({
+      db: t.db,
+      payments,
+      documents,
+      photos,
+      paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
+      publicBaseUrl: `${API}/`,
+      webBaseUrl: WEB,
+      now: () => now,
+      onError: (error) => errors.push(error),
+    });
+    const { token, handyman } = await quoted();
+    // With no scene of his and no business hero, the page has no hero and no scenes.
+    expect((await page(token)).heroImageUrl).toBeUndefined();
+    expect((await page(token)).skin?.scenes).toBeUndefined();
+    expect((await get(path('heroImage', token))).status).toBe(404);
+
+    const upload = (slot: HandymanSceneSlot) =>
+      withBusiness(t.db, seeded.first, async (scope) => {
+        const bytes = new TextEncoder().encode(`Sam, ${slot}`);
+        const asked = await prepareProfilePhoto(
+          scope,
+          {
+            partyId: handyman,
+            contentType: 'image/png',
+            byteLength: bytes.byteLength,
+            sha256: createHash('sha256').update(bytes).digest('hex'),
+            by: systemActor('test'),
+          },
+          photos,
+        );
+        await photos.receive(asked.url.split('/').at(-1)!, bytes, 'image/png');
+        await confirmProfilePhoto(
+          scope,
+          { partyId: handyman, documentId: asked.documentId, slot, by: systemActor('test') },
+          photos,
+        );
+      });
+    const shown = async (address: string) => {
+      const redirected = await get(address);
+      expect(redirected.status).toBe(302);
+      const read = new URL(redirected.headers.get('location')!);
+      const granted = await photos.readGranted(read.pathname.split('/').at(-1)!);
+      return granted && new TextDecoder().decode(granted.bytes);
+    };
+
+    await upload('banner');
+    await upload('guarantee');
+    // Confirming the same picture for the slot again changes nothing and is not refused.
+    await upload('banner');
+    const view = await page(token);
+    expect(view.skin?.scenes).toEqual({
+      banner: `${API}${path('handymanScene', token).replace(':slot', 'banner')}`,
+      guarantee: `${API}${path('handymanScene', token).replace(':slot', 'guarantee')}`,
+    });
+    // No scene for the quote's work yet: his banner heads the page.
+    expect(view.heroImageUrl).toBe(`${API}${path('heroImage', token)}`);
+    expect(await shown(path('heroImage', token))).toBe('Sam, banner');
+    expect(await shown(path('handymanScene', token).replace(':slot', 'guarantee'))).toBe('Sam, guarantee');
+    expect((await get(path('handymanScene', token).replace(':slot', 'estimator'))).status).toBe(404);
+    expect((await get(path('handymanScene', token).replace(':slot', 'nonsense'))).status).toBe(404);
+
+    // With a scene for each line's work, the one for the largest line heads the page.
+    await upload('plumbing');
+    await upload('flatpack');
+    expect(['Sam, plumbing', 'Sam, flatpack']).toContain(await shown(path('heroImage', token)));
+    // Each upload is recorded as a change to his profile.
+    const changes = await t.admin<{ n: string }>(
+      `select count(*) as n from events where type = 'contractor.profile_set' and payload->>'partyId' = $1`,
+      [handyman],
+    );
+    expect(Number(changes[0]!.n)).toBeGreaterThanOrEqual(4);
+  });
+
   it('shows the business’s Google reviews and its example work, each hidden until the business sets it', async () => {
     const photos = memoryObjectStore({ durability: 'stored' });
     routes = createQuotePageRoutes({
@@ -428,6 +511,29 @@ describe('the quote behind a link', () => {
     expect(cleared.reviews).toBeUndefined();
     expect(cleared.workGallery).toBeUndefined();
     expect((await get(address)).status).toBe(404);
+  });
+
+  it('greets a customer whose record holds only a placeholder name by no name', async () => {
+    const { token, jobId } = await quoted();
+    // A party a call intake once named "Unknown": the record as it stands in a live database.
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const [job] = await scope.tx
+        .select({ partyId: schema.jobs.customerPartyId })
+        .from(schema.jobs)
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+      await scope.tx
+        .update(schema.parties)
+        .set({ displayName: 'Unknown' })
+        .where(and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, job!.partyId)));
+      await appendEvent(scope, {
+        type: 'party.name_confirmed',
+        subjectId: job!.partyId,
+        actor: systemActor('test'),
+        payload: {},
+        idempotencyKey: `test:placeholder-name:${job!.partyId}`,
+      });
+    });
+    expect((await page(token)).customerFirstName).toBeNull();
   });
 
   it('shows the approved quote to whoever holds the link, and reading it starts no clock', async () => {
@@ -3110,5 +3216,75 @@ describe('the welcome gift', () => {
       title: 'A third job',
     });
     expect((await page(third.token)).welcomeGift).toBeUndefined();
+  });
+});
+
+describe('a handyman whose diary is only typed days', () => {
+  /** Wednesday 18 November 2026, 08:03 UTC: the moment the link went out. */
+  const SENT = new Date('2026-11-18T08:03:00Z');
+  const FIXTURE = systemActor('fixtures');
+  const openCards = (jobId: string) =>
+    t.admin<{ reason: string }>('select reason from exceptions where job_id = $1 and resolved_at is null', [
+      jobId,
+    ]);
+
+  /** Callum, with no standing week, only the days he typed in, each eight to five. */
+  async function callum(typed: string[]): Promise<QuoteFixture & { handyman: string }> {
+    const handyman = await seedFixtureHandyman(
+      t.db,
+      seeded.first,
+      'Callum Example',
+      new Date('2026-11-01T09:00:00Z'),
+    );
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      for (const dayOfWeek of [1, 2, 3, 4, 5])
+        await setStandingDay(
+          scope,
+          {
+            partyId: handyman,
+            dayOfWeek,
+            startTime: '09:00',
+            endTime: '18:00',
+            isActive: false,
+            by: FIXTURE,
+          },
+          SENT,
+        );
+      for (const day of typed)
+        await setTypedDay(
+          scope,
+          { partyId: handyman, day, isAvailable: true, startTime: '08:00', endTime: '17:00', by: FIXTURE },
+          SENT,
+        );
+    });
+    return {
+      handyman,
+      ...(await seedQuoteFixture(t.db, seeded.first, {
+        handyman,
+        choice: { explanation: 'Move the bed', now: SENT },
+      })),
+    };
+  }
+
+  it('offers his next day at the ordinary price, not as Priority, when it is days away', async () => {
+    now = SENT;
+    const fixture = await callum(['2026-11-23', '2026-12-10', '2026-12-11']);
+    const view = await page(fixture.token, 'open');
+    expect(view.state).toBe('open');
+    expect(view.dates.map((d) => d.day)).toEqual(['2026-11-23', '2026-12-10', '2026-12-11']);
+    const tiers = view.quote!.dateTiers;
+    // Monday is five days off: his next day, not a premium one. Pick a Day offers it.
+    expect(tiers.find((tier) => tier.tier === 'priority')).toBeUndefined();
+    expect(tiers.find((tier) => tier.tier === 'pick_a_day')!.days.map((d) => d.day)).toEqual(['2026-11-23']);
+    expect(await openCards(fixture.jobId)).toEqual([]);
+  });
+
+  it('goes to Ben when no tier has a day, though his diary has days further off', async () => {
+    now = SENT;
+    const fixture = await callum(['2026-12-10', '2026-12-11']);
+    const view = await page(fixture.token, 'open');
+    expect(view.dates.map((d) => d.day)).toEqual(['2026-12-10', '2026-12-11']);
+    expect(view.quote!.dateTiers.flatMap((tier) => tier.days)).toEqual([]);
+    expect(await openCards(fixture.jobId)).toEqual([{ reason: 'no_bookable_dates' }]);
   });
 });

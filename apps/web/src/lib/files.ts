@@ -3,6 +3,7 @@
  * The phone's bytes never go on the JSON command. A file already confirmed comes back as stored,
  * with nothing to PUT.
  */
+import type { HandymanPictureSlot } from '@handy-os/contracts';
 import type { ApiClient } from '../api/client';
 import { sha256Hex } from './photo';
 
@@ -35,14 +36,23 @@ export async function uploadJobFile(
  * Upload a handyman's quote-page photo as Ben: the same three steps as a job file, on the handyman's
  * own routes. The caller reads the handymen again once it is stored.
  */
-export async function uploadHandymanPhoto(client: ApiClient, partyId: string, file: File) {
+export async function uploadHandymanPhoto(
+  client: ApiClient,
+  partyId: string,
+  file: File,
+  slot: HandymanPictureSlot = 'photo',
+) {
   const granted = await client.post(
     'deskHandymanPhoto',
     { partyId },
     { contentType: file.type.toLowerCase(), byteLength: file.size, sha256: await sha256Hex(file) },
   );
   await client.put(granted.uploadUrl, file, granted.headers);
-  return client.post('deskHandymanPhotoStored', { partyId, documentId: granted.documentId }, {});
+  return client.post(
+    'deskHandymanPhotoStored',
+    { partyId, documentId: granted.documentId },
+    slot === 'photo' ? {} : { slot },
+  );
 }
 
 /**

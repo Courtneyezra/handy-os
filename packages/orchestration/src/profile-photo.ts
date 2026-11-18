@@ -7,9 +7,18 @@
  *
  * The photo is a `profile_photo` document of his party, not of a job. The same file is one row, so
  * asking again for it reuses the row. It is not a kept record: erasure of his party removes it.
+ *
+ * His quote-page scenes (`HANDYMAN_SCENE_SLOTS`) are uploaded the same way and are documents of the
+ * same kind: confirm names the slot the picture fills, his photo when none is named.
  */
 import { randomUUID } from 'node:crypto';
-import { isUuid, type Actor } from '@handy-os/contracts';
+import {
+  HANDYMAN_SCENE_SLOTS,
+  isUuid,
+  type Actor,
+  type HandymanPictureSlot,
+  type HandymanSceneSlot,
+} from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import type { ObjectStore, SignedUpload } from '@handy-os/money';
 import { and, eq } from 'drizzle-orm';
@@ -36,10 +45,21 @@ export class ProfilePhotoError extends Error {
 export const profilePhotoStorageKey = (businessId: string, partyId: string, sha256: string): string =>
   `${businessId}/party/${partyId}/profile_photo/${sha256}`;
 
-async function profileOf(scope: BusinessScope, partyId: string): Promise<{ id: string }> {
+async function profileOf(
+  scope: BusinessScope,
+  partyId: string,
+): Promise<{
+  id: string;
+  photoDocumentId: string | null;
+  sceneDocumentIds: Partial<Record<HandymanSceneSlot, string>>;
+}> {
   if (!isUuid(partyId)) throw new ProfilePhotoError('no_profile');
   const [profile] = await scope.tx
-    .select({ id: contractorProfiles.id })
+    .select({
+      id: contractorProfiles.id,
+      photoDocumentId: contractorProfiles.photoDocumentId,
+      sceneDocumentIds: contractorProfiles.sceneDocumentIds,
+    })
     .from(contractorProfiles)
     .where(and(eq(contractorProfiles.businessId, scope.businessId), eq(contractorProfiles.partyId, partyId)));
   if (!profile) throw new ProfilePhotoError('no_profile');
@@ -95,11 +115,12 @@ export async function prepareProfilePhoto(
 
 /**
  * The bytes are in the store: check they are the file that was named, mark the document stored when
- * the store is the durable one, and make it his profile's photo. Answers a signed read URL for it.
+ * the store is the durable one, and make it his profile's photo, or the scene `slot` names. Answers
+ * a signed read URL for it.
  */
 export async function confirmProfilePhoto(
   scope: BusinessScope,
-  input: { partyId: string; documentId: string; by: Actor },
+  input: { partyId: string; documentId: string; by: Actor; slot?: HandymanPictureSlot },
   store: ObjectStore,
   now: Date = new Date(),
 ): Promise<{ photoUrl: string | null }> {
@@ -141,20 +162,34 @@ export async function confirmProfilePhoto(
     durability = 'stored';
   }
 
+  const slot = input.slot ?? 'photo';
+  const previous = (slot === 'photo' ? profile.photoDocumentId : profile.sceneDocumentIds[slot]) ?? null;
+  const signed = async () => ({
+    photoUrl: await signDocumentRead(store, { storageKey: document.storageKey, durability }),
+  });
+  // Confirming the picture the slot already holds changes nothing, so it records nothing.
+  if (previous === document.id) return signed();
   await scope.tx
     .update(contractorProfiles)
-    .set({ photoDocumentId: document.id, updatedBy: input.by, updatedAt: now })
+    .set({
+      ...(slot === 'photo'
+        ? { photoDocumentId: document.id }
+        : { sceneDocumentIds: { ...profile.sceneDocumentIds, [slot]: document.id } }),
+      updatedBy: input.by,
+      updatedAt: now,
+    })
     .where(and(eq(contractorProfiles.businessId, scope.businessId), eq(contractorProfiles.id, profile.id)));
   await appendEvent(scope, {
     type: 'contractor.profile_set',
     actor: input.by,
     subjectId: profile.id,
     payload: { partyId: input.partyId },
-    idempotencyKey: `contractor.profile_set:${profile.id}:photo:${document.id}`,
+    // From what the slot held to what it holds now, so putting back an earlier picture is a change too.
+    idempotencyKey: `contractor.profile_set:${profile.id}:${slot}:${previous ?? 'none'}:${document.id}`,
     occurredAt: now,
     partyId: input.partyId,
   });
-  return { photoUrl: await signDocumentRead(store, { storageKey: document.storageKey, durability }) };
+  return signed();
 }
 
 /** A signed read URL for each party's profile photo, keyed by party; absent when he has none. */
@@ -185,6 +220,57 @@ export async function profilePhotoUrls(
     if (!partyIds.includes(row.partyId) || row.erasedAt) continue;
     const url = await signDocumentRead(store, row);
     if (url) urls.set(row.partyId, url);
+  }
+  return urls;
+}
+
+/** One of his scenes as a stored file, or null while the slot is unset or its file was erased. */
+export async function sceneFile(
+  scope: BusinessScope,
+  partyId: string,
+  slot: HandymanSceneSlot,
+): Promise<{ storageKey: string; durability: string } | null> {
+  if (!isUuid(partyId) || !(HANDYMAN_SCENE_SLOTS as readonly string[]).includes(slot)) return null;
+  const [profile] = await scope.tx
+    .select({ sceneDocumentIds: contractorProfiles.sceneDocumentIds })
+    .from(contractorProfiles)
+    .where(and(eq(contractorProfiles.businessId, scope.businessId), eq(contractorProfiles.partyId, partyId)));
+  const documentId = profile?.sceneDocumentIds[slot];
+  if (!documentId || !isUuid(documentId)) return null;
+  const [document] = await scope.tx
+    .select({
+      storageKey: documents.storageKey,
+      durability: documents.durability,
+      erasedAt: documents.erasedAt,
+    })
+    .from(documents)
+    .where(and(eq(documents.businessId, scope.businessId), eq(documents.id, documentId)));
+  return document && !document.erasedAt ? document : null;
+}
+
+/** The scene slots he has set, in `HANDYMAN_SCENE_SLOTS` order. */
+export async function sceneSlotsOf(scope: BusinessScope, partyId: string): Promise<HandymanSceneSlot[]> {
+  const slots: HandymanSceneSlot[] = [];
+  for (const slot of HANDYMAN_SCENE_SLOTS) if (await sceneFile(scope, partyId, slot)) slots.push(slot);
+  return slots;
+}
+
+/** A signed read URL for each of these parties' scenes, keyed by party then slot. */
+export async function sceneUrls(
+  scope: BusinessScope,
+  partyIds: readonly string[],
+  store: ObjectStore | undefined,
+): Promise<Map<string, Partial<Record<HandymanSceneSlot, string>>>> {
+  const urls = new Map<string, Partial<Record<HandymanSceneSlot, string>>>();
+  if (!store) return urls;
+  for (const partyId of partyIds) {
+    const held: Partial<Record<HandymanSceneSlot, string>> = {};
+    for (const slot of HANDYMAN_SCENE_SLOTS) {
+      const file = await sceneFile(scope, partyId, slot);
+      const url = file ? await signDocumentRead(store, file) : null;
+      if (url) held[slot] = url;
+    }
+    if (Object.keys(held).length) urls.set(partyId, held);
   }
   return urls;
 }
