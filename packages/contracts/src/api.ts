@@ -19,13 +19,13 @@ import {
   EXCEPTION_KINDS,
   EXCEPTION_CONTEXT,
   EXCEPTION_RESOLUTIONS,
+  ESCALATIONS,
   CommunicationRecovery,
   FAILED_PAYMENT_STAGES,
   REFUND_REASONS,
   UNASSIGNED_REASONS,
   VISIT_REASONS,
 } from './exceptions';
-import { ROUTER_ESCALATIONS } from './router';
 import {
   CancellationPolicy,
   HOUSE_RULE_SETTINGS,
@@ -785,8 +785,8 @@ export type PayoutFailedException = z.infer<typeof PayoutFailedException>;
 export const EscalationException = z.object({
   ...exception,
   kind: z.literal('escalation'),
-  reason: z.enum(ROUTER_ESCALATIONS),
-  escalations: z.array(z.enum(ROUTER_ESCALATIONS)).min(1),
+  reason: z.enum(ESCALATIONS),
+  escalations: z.array(z.enum(ESCALATIONS)).min(1),
   conversationId: id.nullable(),
   turnId: id.optional(),
 });
