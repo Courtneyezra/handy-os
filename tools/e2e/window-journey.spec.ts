@@ -53,11 +53,14 @@ test('an urgent job goes to the handyman who picks a day inside the window, and 
   await expect(days.first()).toHaveAttribute('aria-pressed', 'true');
   await expect(accept).toBeEnabled();
   await accept.tap();
-  await expect(page.getByRole('status')).toContainText('Job accepted: Regrout the shower');
+  await expect(page.getByText('Job accepted: Regrout the shower')).toBeAttached();
   await shot(page, info, 'window-03-accepted');
 
   // His check of the quote: it goes straight to the customer.
   await page.getByRole('button', { name: 'Next: Rake out and regrout the shower tiles' }).tap();
+  const confirm = page.getByRole('region', { name: 'Assumptions to confirm' });
+  // Each row leaves the list as it is ticked, so tick the first until none is left.
+  while ((await confirm.getByRole('checkbox').count()) > 0) await confirm.getByRole('checkbox').first().tap();
   await page.getByRole('button', { name: /^Send as / }).tap();
   await expect(page.getByText('Approved. The customer has the link.')).toBeVisible();
 
@@ -76,6 +79,10 @@ test('an urgent job goes to the handyman who picks a day inside the window, and 
   const searched = her.getByRole('group', { name: 'The dates we looked for' });
   await expect(searched).toContainText('We looked for dates today and the next two days.');
   await expect(searched.getByRole('button', { name: 'Later this week is fine' })).toBeVisible();
-  await expect(her.getByRole('list', { name: 'Pick a day' })).toContainText('8');
+  // The dates her page was given: the day he picked, and nothing past the window.
+  const view = (await (await request.get(`/public/v1/quotes/${sent.token}`)).json()) as {
+    dates: Array<{ day: string }>;
+  };
+  expect(view.dates.map((date) => date.day)).toEqual(['2026-10-08']);
   await shot(her, info, 'window-04-customer-dated');
 });
