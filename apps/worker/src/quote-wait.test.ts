@@ -545,7 +545,7 @@ describe('the one update, 45 minutes after the wait message', () => {
       now(),
     );
     await told({ ...job, versionId: edited.versionId });
-    pass(120 * MINUTE);
+    pass(210 * MINUTE);
     await queuePass();
     expect(sentTo(job.phone)).toContain(QUOTE_WAIT_UPDATE_LINE);
     expect(await waitCard(job.jobId)).not.toBeNull();
@@ -560,7 +560,7 @@ describe('the one update, 45 minutes after the wait message', () => {
     ['alert', 'unknown', false],
   ] as const)('handles %s with pending then %s (later version: %s)', async (kind, status, later) => {
     clock = MORNING.getTime();
-    const job = await scoped({ assigned: true });
+    const job = await scoped();
     const turnId = await told(job);
     const approved = await approveOrEditQuote(
       t.db,
@@ -902,10 +902,51 @@ describe('the update outside the 24-hour WhatsApp window', () => {
   );
 });
 
+/** The handyman-first nudges queued about this job's quote. */
+const quoteNudges = (jobId: string) =>
+  t.admin<{ kind: string; contractor: string }>(
+    `select payload->>'kind' as kind, payload->>'contractorPartyId' as contractor from queue.jobs where type = 'handyman.notify' and payload->>'jobId' = $1 and payload->>'kind' = 'quote_waiting'`,
+    [jobId],
+  );
+
 describe("Ben's alert, 90 minutes after the wait message", () => {
-  it('names the job and since when the customer has waited, once', async () => {
+  it('nudges the handyman holding the draft first, and cards Ben only two working hours later (the founder’s decision of 18 Nov 2026)', async () => {
     clock = MORNING.getTime();
     const job = await scoped({ assigned: true });
+    const turnId = await told(job);
+
+    pass(90 * MINUTE);
+    await queuePass();
+    expect(await waitCard(job.jobId)).toBeNull();
+    expect(await quoteNudges(job.jobId)).toEqual([
+      { kind: 'quote_waiting', contractor: business.parties.contractor },
+    ]);
+    // The nudge is handed to his notice, which the queue runs.
+    await queuePass();
+    expect(
+      await t.admin(
+        "select status from queue.jobs where type = 'handyman.notify' and payload->>'jobId' = $1 and payload->>'kind' = 'quote_waiting'",
+        [job.jobId],
+      ),
+    ).toEqual([{ status: 'done' }]);
+
+    pass(119 * MINUTE);
+    await queuePass();
+    expect(await waitCard(job.jobId)).toBeNull();
+
+    pass(MINUTE);
+    await queuePass();
+    expect(await waitCard(job.jobId)).toMatchObject({
+      kind: 'held',
+      reason: 'quote_wait',
+      context: { quoteWait: { turnId, waitingSince: MORNING.toISOString() } },
+    });
+    expect(await quoteNudges(job.jobId)).toHaveLength(1);
+  });
+
+  it('names the job and since when the customer has waited, once, when nobody holds the draft', async () => {
+    clock = MORNING.getTime();
+    const job = await scoped();
     const turnId = await told(job);
 
     pass(89 * MINUTE);
@@ -937,6 +978,8 @@ describe("Ben's alert, 90 minutes after the wait message", () => {
     const job = await scoped({ assigned: true });
     await told(job);
     pass(91 * MINUTE);
+    await queuePass();
+    pass(120 * MINUTE);
     await queuePass();
     expect(await waitCard(job.jobId)).not.toBeNull();
     await approveOrEditQuote(

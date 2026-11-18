@@ -47,6 +47,38 @@ type ReminderStepsMatch = [InvoiceReminderStep] extends [z.infer<typeof reminder
   : never;
 void (true satisfies ReminderStepsMatch);
 
+/** What a `handyman.notify` can tell him. */
+export const HANDYMAN_NOTIFY_KINDS = [
+  'quote_to_approve',
+  'job_change',
+  'date_change',
+  'booked',
+  'customer_message',
+  'office_took_call',
+  'open_days',
+  'message_waiting',
+  'quote_waiting',
+  'review_waiting',
+  'completion_returned',
+  'message_filed',
+  'day_move_sent',
+] as const;
+export type HandymanNotifyKind = (typeof HANDYMAN_NOTIFY_KINDS)[number];
+
+/**
+ * The cards a handyman is given first with no timer of their own to come back on: their backstop is
+ * `handyman.backstop`. The others come back on their own clock (the stall watch, `quote.wait_alert`,
+ * `assignment.review`).
+ */
+export const HANDYMAN_BACKSTOP_REASONS = ['completion_validation_failed', 'masked_job_unclear'] as const;
+export type HandymanBackstopReason = (typeof HANDYMAN_BACKSTOP_REASONS)[number];
+
+/**
+ * How long a problem on a job a handyman holds is his before Ben has the card: two working hours
+ * from the nudge that first told him (ruling 248, the founder's decision of 18 Nov 2026).
+ */
+export const HANDYMAN_FIRST_MINUTES = 120;
+
 export const QUEUE_REGISTRY = {
   'case.released': { payload: z.strictObject({ caseFileId: id, itemId: z.string().min(1) }) },
   /** A turn held because the model could not answer, run again by itself a few minutes later (desk/model-retry.ts). */
@@ -162,22 +194,37 @@ export const QUEUE_REGISTRY = {
    * days. An offer uses
    * `offer.notify`. The handler reads the rows and sends through the outbound gate; the payload
    * is ids only, never a price or an address.
+   *
+   * The handyman-first nudges (the founder's decision of 18 Nov 2026) go the same way: his customer is still waiting on his
+   * reply (`message_waiting`) or his quote (`quote_waiting`), a job he accepted still waits for his
+   * review (`review_waiting`), his completion came back with what is missing (`completion_returned`),
+   * a text to his number was put on the newest of two jobs (`message_filed`), and his customer was
+   * sent the link to choose another day (`day_move_sent`).
    */
   'handyman.notify': {
     payload: z.strictObject({
       jobId: id,
       contractorPartyId: id,
-      kind: z.enum([
-        'quote_to_approve',
-        'job_change',
-        'date_change',
-        'booked',
-        'customer_message',
-        'office_took_call',
-        'open_days',
-      ]),
+      kind: z.enum(HANDYMAN_NOTIFY_KINDS),
       subjectId: id,
     }),
+  },
+  /**
+   * A problem handed to the handyman first (the founder's decision of 18 Nov 2026) has had its two working hours
+   * (`HANDYMAN_FIRST_MINUTES`, ruling 248): if it still stands, Ben has the card. `subjectId` is the
+   * completion for `completion_validation_failed`, the customer's text for `masked_job_unclear`.
+   */
+  'handyman.backstop': {
+    payload: z.strictObject({ jobId: id, reason: z.enum(HANDYMAN_BACKSTOP_REASONS), subjectId: id }),
+  },
+  /**
+   * A booked date that cannot stand (`date_clash`: his diary shut the day; `subjectId` the booking)
+   * or a customer asking to move it (`booking_change`; `subjectId` her message): the customer is sent
+   * the link to her quote page's date picker and the handyman is told (ruling 252, the founder's decision of 18 Nov 2026).
+   * Ben has the card only when no link can be made or it cannot be sent.
+   */
+  'booking.day_move': {
+    payload: z.strictObject({ jobId: id, reason: z.enum(['date_clash', 'booking_change']), subjectId: id }),
   },
   /**
    * An approved quote's link, sent again until it has gone. Queued beside the first try, a little

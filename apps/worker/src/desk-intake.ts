@@ -65,6 +65,7 @@ import {
 } from '@handy-os/comms';
 import { DESK_INBOUND_TOPIC, systemActor, type Actor, type Channel } from '@handy-os/contracts';
 import {
+  enqueueJob,
   queueSchema,
   schema,
   withBusiness,
@@ -97,7 +98,6 @@ import {
   joinEscalation,
   asksForCall,
   raiseBookingCancelled,
-  raiseBookingChange,
   raiseEscalation,
   open,
   openConversationEscalation,
@@ -1360,13 +1360,22 @@ async function noteBookingRequest(
     .from(turns)
     .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
   if (!row) return;
-  const raise = bookingChangeMatch(row.body)
-    ? raiseBookingChange
-    : cancellationMatch(row.body)
-      ? raiseBookingCancelled
-      : null;
-  if (raise)
-    await raise(scope, {
+  // A move she asks for is the AI's: she is sent the date picker by itself, and the handyman is told
+  // (ruling 252, the founder's decision of 18 Nov 2026). Ben has the card only when no link can go (`booking.day_move`).
+  if (bookingChangeMatch(row.body)) {
+    await enqueueJob(
+      scope,
+      {
+        type: 'booking.day_move',
+        payload: { jobId, reason: 'booking_change', subjectId: turnId },
+        dedupeKey: `booking.day_move:booking_change:${turnId}`,
+      },
+      now,
+    );
+    return;
+  }
+  if (cancellationMatch(row.body))
+    await raiseBookingCancelled(scope, {
       conversationId: row.conversationId,
       jobId,
       by: DESK_INTAKE,

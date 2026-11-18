@@ -157,7 +157,14 @@ export {
   notifyCustomerOfHandyman,
   type HandymanAssignedResult,
 } from './handyman-assigned-notice';
-export { dayMoveWords, sendDayMoveLink, type DayMoveLink } from './day-move-notice';
+export {
+  dateChangeWords,
+  dayMoveWords,
+  sendDateChangeLink,
+  sendDayMoveLink,
+  type DateChangeLink,
+  type DayMoveLink,
+} from './day-move-notice';
 export {
   handymanInvitationWords,
   sendHandymanInvitation,
@@ -177,7 +184,16 @@ export {
   type WaitingNoticeSkipped,
 } from './waiting-notice';
 export {
+  handymanFirstDue,
+  handymanOf,
+  holdForHandyman,
+  nudgeHandyman,
+  HANDYMAN_FIRST_MINUTES,
+} from './handyman-first';
+export {
+  completionWords,
   HANDYMAN_NOTICE_TEMPLATE,
+  isHandymanCompletionFailure,
   isSafeHandymanNotice,
   notifyHandyman,
   originOf,
@@ -310,6 +326,7 @@ export {
   handoverLine,
   openJobMaskedSession,
   placeOnMaskedLine,
+  maskedUnclearBackstop,
   relayMaskedTurn,
   tellCustomerOfNewHandyman,
   USE_THE_APP_CALL_LINE,

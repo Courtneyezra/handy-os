@@ -17,8 +17,7 @@ import {
   type AvailabilityClash,
   type HandymanAvailabilityView,
 } from '@handy-os/contracts';
-import { schema, type BusinessScope } from '@handy-os/db';
-import { raiseDateClash } from '@handy-os/desk';
+import { enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { can, loadPrincipal, type Principal } from '@handy-os/identity';
 import {
   addDays,
@@ -269,7 +268,8 @@ async function clashesOf(
  * Change a handyman's diary, vouched for by whoever asks, and answer with the diary as it then stands.
  * The whole change is written or none of it: a day is named once, and typed days are from today on.
  * A change that would shut a day under Handy work is never silent (captain, 25 Oct 2026): unless it
- * says to keep the work or have Ben move it, nothing is written and the answer names the work.
+ * says to keep the work or move it, nothing is written and the answer names the work. Moved, its
+ * customer is sent the date picker (`booking.day_move`).
  */
 export async function changeHandymanAvailability(
   scope: BusinessScope,
@@ -313,8 +313,18 @@ export async function changeHandymanAvailability(
     await setTypedDay(scope, { partyId, day, isAvailable, startTime, endTime, by }, now);
   }
   for (const day of change.clearDays ?? []) await clearTypedDay(scope, { partyId, day, by }, now);
+  // Moving it is the customer's choice of day: she is sent the date picker by itself, and the
+  // handyman is told (ruling 252, the founder's decision of 18 Nov 2026). Ben has it only when no link can go.
   if (change.clashes === 'move')
     for (const item of work)
-      await raiseDateClash(scope, { jobId: item.jobId, bookingId: item.bookingId, by, at: now });
+      await enqueueJob(
+        scope,
+        {
+          type: 'booking.day_move',
+          payload: { jobId: item.jobId, reason: 'date_clash', subjectId: item.bookingId },
+          dedupeKey: `booking.day_move:date_clash:${item.bookingId}:${now.toISOString()}`,
+        },
+        now,
+      );
   return { saved: true, clashes, diary: await viewOf(scope, owner, now) };
 }

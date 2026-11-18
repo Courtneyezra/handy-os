@@ -117,7 +117,7 @@ function useDiaryChange(
           disabled={save.isPending}
           onClick={() => send({ ...pending.body, clashes: 'move' }, pending.done)}
         >
-          {keeper === 'self' ? 'Ask Ben to move it' : 'Move it to another day'}
+          {keeper === 'self' ? 'Ask the customer to pick a day' : 'Move it to another day'}
         </Button>
         <Button
           variant="ghost"

@@ -4,6 +4,7 @@
  */
 import {
   escalateCallRecordingInScope,
+  maskedUnclearBackstop,
   storeCallRecording,
   notifyCustomerOfHandyman,
   notifyHandyman,
@@ -27,6 +28,8 @@ import {
   type PayoutProvider,
 } from '@handy-os/money';
 import {
+  completionBackstop,
+  runDayMove,
   revalidateCustomerCompletion,
   raiseQuoteWaitAlert,
   sendQuoteWaitUpdate,
@@ -330,6 +333,33 @@ export function queueHandlers({
         { providers: providers ?? null, now: () => now },
       );
     },
+    // A problem handed to the handyman first has had its two working hours: Ben's card if it still stands.
+    'handyman.backstop': async (work, now) => {
+      const context = { businessId: work.businessId };
+      if (work.payload.reason === 'completion_validation_failed')
+        return completionBackstop(
+          db,
+          context,
+          work.payload.jobId,
+          completionEvidence ?? invoicePdf?.documents ?? null,
+          now,
+        );
+      return withBusiness(db, context, async (scope) => {
+        await work.claim?.assertCurrent(scope);
+        return maskedUnclearBackstop(
+          scope,
+          { turnId: work.payload.subjectId, jobId: work.payload.jobId },
+          now,
+        );
+      });
+    },
+    // A booked date that cannot stand, or her ask to move it: the date picker goes to her by itself.
+    'booking.day_move': (work, now) =>
+      runDayMove(db, { businessId: work.businessId }, work.payload, {
+        gate: comms ?? (providers ? { providers } : null),
+        ...(webBaseUrl ? { webBaseUrl } : {}),
+        now,
+      }),
     'customer.handyman_assigned': (work, now) =>
       notifyCustomerOfHandyman(db, { businessId: work.businessId }, work.payload.assignmentId, {
         providers: providers ?? null,

@@ -148,7 +148,15 @@ describe('booking against his diary', () => {
     expect(await t.admin('select status from bookings where job_id = $1', [jobId])).toEqual([
       { status: 'confirmed' },
     ]);
-    expect(await openCards(jobId)).toEqual([{ kind: 'held', reason: 'date_clash' }]);
+    // The shut day sends her the date picker by itself (ruling 252, the founder’s decision of 18 Nov 2026): no card for Ben.
+    expect(await openCards(jobId)).toEqual([]);
+    const [booking] = await t.admin<{ id: string }>('select id from bookings where job_id = $1', [jobId]);
+    expect(await queued('booking.day_move', `booking.day_move:date_clash:${booking!.id}:%`)).toEqual([
+      {
+        dedupe_key: `booking.day_move:date_clash:${booking!.id}:paid`,
+        payload: { jobId, reason: 'date_clash', subjectId: booking!.id },
+      },
+    ]);
   });
 });
 

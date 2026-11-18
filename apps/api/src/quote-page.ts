@@ -97,7 +97,6 @@ import {
 import {
   clearPaymentFailed,
   raiseComplaint,
-  raiseDateClash,
   raiseNoBookableDates,
   raisePaidWithoutDate,
   raisePaymentFailed,
@@ -1718,14 +1717,18 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
             },
             now,
           );
-        // A day he took off while she paid still books; Ben moves it with her (captain, 25 Oct 2026).
+        // A day he took off while she paid still books (captain, 25 Oct 2026), and she is sent the
+        // date picker to choose another by itself (ruling 252, the founder's decision of 18 Nov 2026).
         if (closedDays.length)
-          await raiseDateClash(scope, {
-            jobId: settled.jobId,
-            bookingId,
-            by: PROVIDER_ACTOR,
-            at: event.occurredAt,
-          });
+          await enqueueJob(
+            scope,
+            {
+              type: 'booking.day_move',
+              payload: { jobId: settled.jobId, reason: 'date_clash', subjectId: bookingId },
+              dedupeKey: `booking.day_move:date_clash:${bookingId}:paid`,
+            },
+            now,
+          );
       } else {
         await raisePaidWithoutDate(scope, {
           jobId: settled.jobId,
