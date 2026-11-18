@@ -14,7 +14,7 @@ import { createTestDatabase, seedTestBusinesses } from '@handy-os/db/testing';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { createFakeDocumentStore, createFakePaymentProvider, memoryObjectStore } from '@handy-os/money';
 import { apiPort, webOrigin as origin } from './addresses';
-import { seedMorning } from './morning-fixtures';
+import { seedLiveMorning, seedMorning } from './morning-fixtures';
 
 mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-10-07T10:00:00Z') });
 let clockTick = 0;
@@ -32,6 +32,16 @@ for (const [title, handyman, approve] of [
   ['Reseal the kitchen sink', dashboard.otherHandyman, true],
 ] as const)
   await seedQuoteFixture(database.db, business, { handyman, title, approve });
+
+const providers = createFakeProviders();
+const opened = await seedLiveMorning(
+  database.db,
+  business,
+  [business.parties.contractor, dashboard.otherHandyman],
+  providers,
+  now(),
+  origin,
+);
 
 const people = {
   handyman: business.parties.contractor,
@@ -55,7 +65,6 @@ const provider = createStubAuthProvider(
     ]),
   ),
 );
-const providers = createFakeProviders();
 const payments = createFakePaymentProvider({ now });
 const app = createApp({
   auth: { db: database.db, provider, clerkWebhookSigningSecret: null, now },
@@ -81,6 +90,9 @@ const app = createApp({
     webBaseUrl: origin,
   },
 });
+// The worktop customer has opened their quote: it shows as opened on the desk.
+await app.request(`${origin}/public/v1/quotes/${opened.at(-1)}/open`, { method: 'POST' });
+
 const server = serve({
   hostname: '127.0.0.1',
   port: apiPort,

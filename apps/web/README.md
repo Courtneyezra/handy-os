@@ -444,8 +444,12 @@ side on a desk and stack on a phone:
   "Release reply to customer", "Give it to this handyman"). The job, the conversation and the full
   card (`/desk/item/:exceptionId`) fold away under it. A lead with no first human contact is listed
   only when it has no card.
-- **Moving on its own**: work with a handyman or a customer, which the desk chases by itself, and a
-  "Nudge" for a customer kept waiting on a handyman. A job on Ben's list is not repeated here.
+- **Moving on its own**: "Live now", every customer conversation with a message in the last
+  fortnight and an open job or none yet (`deskLive`), newest activity first. Each row says how far it
+  has got (new enquiry, chatting, quote drafted, sent, opened, accepted, with the amount), who is
+  answering (the AI, the handyman or Ben), and who wrote last and when. It opens the job, or the
+  conversation itself (`/desk/conversations/:conversationId`) while there is no job. A "Nudge" sits
+  above it for a customer kept waiting on a handyman.
 - **Team this week**: each handyman's Monday to Friday in the handyman app's colours (green open,
   amber booked, dark off, grey gone by). "Change days" opens his calendar in place; one with no day
   left this week gets an amber "Set his days".

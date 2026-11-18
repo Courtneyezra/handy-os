@@ -155,6 +155,11 @@ export function poundsLabel(pence: number): string {
   return `£${(pence / 100).toFixed(2)}`;
 }
 
+/** Pence as whole pounds with thousands marked, for a glance: £2,531. */
+export function wholePoundsLabel(pence: number): string {
+  return `£${Math.round(pence / 100).toLocaleString('en-GB')}`;
+}
+
 /** The queue's line for jobs that need no decision. */
 export function runningFineLabel(count: number): string {
   return count === 1

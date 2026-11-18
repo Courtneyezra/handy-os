@@ -24,6 +24,7 @@ import { DeskHandymanNew, DeskHandymanPage } from './screens/DeskHandyman';
 import { DeskKnowledge } from './screens/DeskKnowledge';
 import { DeskQuality } from './screens/DeskQuality';
 import { DeskActivity } from './screens/DeskActivity';
+import { DeskConversation } from './screens/DeskConversation';
 import { DeskOverview } from './screens/DeskOverview';
 import { FounderScoreboard } from './screens/FounderScoreboard';
 import { FounderSettings } from './screens/FounderSettings';
@@ -345,6 +346,13 @@ function ScreenRoutes({ me, home }: { me: MeView; home: ReturnType<typeof navFor
         <Gate me={me} route="deskKnowledge">
           <DeskKnowledge />
         </Gate>
+      </Route>
+      <Route path="/desk/conversations/:conversationId">
+        {({ conversationId }) => (
+          <Gate me={me} route="deskThread">
+            <DeskConversation conversationId={conversationId} />
+          </Gate>
+        )}
       </Route>
       <Route path="/desk/item/:exceptionId">
         {({ exceptionId }) => (

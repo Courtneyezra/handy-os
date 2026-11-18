@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** Ben's one screen: what needs him in the order he works it, what moves on its own, and his team's week. */
-import type { ExceptionItem, HomeHandyman } from '@handy-os/contracts';
+import type { DeskLiveRow, ExceptionItem, HomeHandyman } from '@handy-os/contracts';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -113,43 +113,57 @@ describe('the overview', () => {
     );
   });
 
-  it('lists what moves on its own, and leaves out what is on Ben’s list', async () => {
-    const home = emptyDeskHome();
-    home.flow = home.flow.map((segment) =>
-      segment.stage === 'quote'
-        ? {
-            ...segment,
-            count: 2,
-            jobs: [
-              {
-                jobId: uuid(40),
-                title: 'Hang a mirror',
-                district: 'NG1',
-                holder: 'Test Handyman',
-                turn: 'handyman',
-                stuck: false,
-              },
-              {
-                jobId: uuid(41),
-                title: 'Fix the flush',
-                district: 'NG2',
-                holder: null,
-                turn: 'you',
-                stuck: true,
-              },
-            ],
-          }
-        : segment,
-    );
+  it('lists every customer conversation in play, newest first, each opening its job or conversation', async () => {
+    const row = (n: number, minutes: number, extra: Partial<DeskLiveRow>): DeskLiveRow => ({
+      conversationId: uuid(60 + n),
+      jobId: null,
+      customerName: 'Test Customer',
+      title: null,
+      stage: 'new',
+      quotePence: null,
+      holder: 'desk',
+      holderName: null,
+      lastMessageAt: minutesAgo(minutes),
+      lastFrom: 'customer',
+      newToday: false,
+      ...extra,
+    });
     renderApp({
       at: '/desk',
-      answers: { ...ME, ...answer('deskExceptions', { items: [] }), ...answer('deskHome', home) },
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [] }),
+        ...answer('deskHome', emptyDeskHome()),
+        ...answer('deskLive', {
+          at: minutesAgo(0),
+          rows: [
+            row(1, 2, { customerName: 'Robin Example', newToday: true }),
+            row(2, 30, {
+              jobId: uuid(70),
+              customerName: 'Sam Example',
+              title: 'Replace a kitchen worktop',
+              stage: 'quote_viewed',
+              quotePence: 253100,
+              holder: 'handyman',
+              holderName: 'Test Handyman',
+              lastFrom: 'us',
+            }),
+          ],
+        }),
+      },
     });
     const lane = await screen.findByRole('region', { name: 'Moving on its own' });
-    expect(within(lane).getByRole('link', { name: /Hang a mirror/ })).toHaveTextContent(
-      'Test Handyman to approve the quote',
-    );
-    expect(within(lane).queryByText('Fix the flush')).toBeNull();
+    const list = await within(lane).findByRole('list', { name: 'Live now' });
+    const links = within(list).getAllByRole('link');
+    expect(links[0]).toHaveTextContent('New enquiry');
+    expect(links[0]).toHaveTextContent('Today');
+    expect(links[0]).toHaveTextContent('Robin Example');
+    expect(links[0]).toHaveTextContent('AI · customer wrote');
+    expect(links[0]).toHaveAttribute('href', `/desk/conversations/${uuid(61)}`);
+    expect(links[1]).toHaveTextContent('Quote opened £2,531');
+    expect(links[1]).toHaveTextContent('Sam Example · Replace a kitchen worktop');
+    expect(links[1]).toHaveTextContent('Test Handyman · we replied');
+    expect(links[1]).toHaveAttribute('href', `/jobs/${uuid(70)}`);
     expect(await screen.findByText('Nothing needs you.')).toBeVisible();
   });
 

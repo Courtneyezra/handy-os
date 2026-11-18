@@ -15,8 +15,10 @@
  */
 import { randomUUID } from 'node:crypto';
 import { systemActor } from '@handy-os/contracts';
-import { receiveMessage } from '@handy-os/comms';
-import { withBusiness, type Database } from '@handy-os/db';
+import { linkConversationJob, receiveMessage, type Providers } from '@handy-os/comms';
+import { schema, withBusiness, type Database } from '@handy-os/db';
+import { deliverApprovedQuote } from '@handy-os/quoting';
+import { and, eq } from 'drizzle-orm';
 import type { SeededBusiness } from '@handy-os/db/testing';
 import {
   raiseCallToReconcile,
@@ -27,7 +29,7 @@ import {
   raiseUnassigned,
 } from '@handy-os/desk';
 import { setTypedDay } from '@handy-os/scheduling';
-import type { seedDashboardFixtures } from '@handy-os/api/testing';
+import { seedQuoteFixture, type seedDashboardFixtures } from '@handy-os/api/testing';
 
 type DashboardFixtures = Awaited<ReturnType<typeof seedDashboardFixtures>>;
 
@@ -150,4 +152,123 @@ export async function seedMorning(
           ago(24 * 60 - index),
         );
   });
+}
+
+/**
+ * Customers in play this morning, for the live list: a fresh enquiry, a quote drafted and waiting on
+ * its handyman, one sent, and one the customer has sent and replied to. Each is a real conversation
+ * tied to its job, and a sent link goes through the quote's own delivery with fake providers. Returns
+ * the tokens of quotes to open as the customer, so they show as opened.
+ */
+export async function seedLiveMorning(
+  db: Database,
+  business: SeededBusiness,
+  handymen: readonly string[],
+  providers: Providers,
+  now: Date,
+  origin: string,
+): Promise<string[]> {
+  const ago = (minutes: number) => new Date(now.getTime() - minutes * MINUTE);
+  const people = [
+    {
+      name: 'Priya Shah',
+      phone: '+447700900321',
+      body: 'Hello, I need three floating shelves put up in the bedroom, plasterboard walls.',
+      minutes: 50,
+      quote: { title: 'Put up three bedroom shelves', approve: false, send: false, reply: null },
+    },
+    {
+      name: 'Marcus Green',
+      phone: '+447700900322',
+      body: 'Can someone move a double bed upstairs and fit the headboard to the wall?',
+      minutes: 190,
+      quote: {
+        title: 'Move a bed upstairs and fit the headboard',
+        approve: true,
+        send: true,
+        reply: 'Thanks, looks good. Is Friday morning possible?',
+      },
+    },
+    {
+      name: 'Sophie Turner',
+      phone: '+447700900323',
+      body: 'The kitchen worktop needs replacing, about three metres, laminate.',
+      minutes: 300,
+      quote: { title: 'Replace a three metre kitchen worktop', approve: true, send: true, reply: null },
+    },
+    {
+      name: 'Daniel Brooks',
+      phone: '+447700900324',
+      body: 'Hi, do you do bathroom silicone? The seal round the bath has gone black.',
+      minutes: 3,
+      quote: null,
+    },
+  ];
+  const tokens: string[] = [];
+  for (const [index, person] of people.entries()) {
+    const turn = await receiveMessage(
+      db,
+      business,
+      {
+        channel: 'whatsapp',
+        from: `whatsapp:${person.phone}`,
+        to: `whatsapp:${business.businessPhone}`,
+        body: person.body,
+        profileName: person.name,
+        providerMessageId: randomUUID(),
+      },
+      { now: () => ago(person.minutes) },
+    );
+    if (turn.outcome !== 'recorded') throw new Error(`morning fixture: ${turn.outcome}`);
+    if (!person.quote) continue;
+    const [conversation] = await withBusiness(db, business, (scope) =>
+      scope.tx
+        .select({ partyId: schema.conversations.partyId })
+        .from(schema.conversations)
+        .where(
+          and(
+            eq(schema.conversations.businessId, scope.businessId),
+            eq(schema.conversations.id, turn.conversationId),
+          ),
+        ),
+    );
+    if (!conversation) throw new Error('morning fixture: no conversation');
+    const quote = await seedQuoteFixture(db, business, {
+      handyman: handymen[index % handymen.length]!,
+      customer: conversation.partyId,
+      title: person.quote.title,
+      approve: person.quote.approve,
+    });
+    await withBusiness(db, business, (scope) =>
+      linkConversationJob(scope, { conversationId: turn.conversationId, jobId: quote.jobId, by: BY }),
+    );
+    if (person.quote.send) {
+      await deliverApprovedQuote(db, business, {
+        providers,
+        publicSiteOrigin: origin,
+        now: ago(person.minutes - 20),
+        quoteId: quote.quoteId,
+        versionId: quote.versionId,
+        jobId: quote.jobId,
+      });
+      tokens.push(quote.token);
+    }
+    if (person.quote.reply) {
+      const reply = await receiveMessage(
+        db,
+        business,
+        {
+          channel: 'whatsapp',
+          from: `whatsapp:${person.phone}`,
+          to: `whatsapp:${business.businessPhone}`,
+          body: person.quote.reply,
+          profileName: person.name,
+          providerMessageId: randomUUID(),
+        },
+        { now: () => ago(12) },
+      );
+      if (reply.outcome !== 'recorded') throw new Error(`morning fixture: ${reply.outcome}`);
+    }
+  }
+  return tokens;
 }
