@@ -586,14 +586,14 @@ export async function reassignDeskException(
       const step = await withBusiness(db, principal, (scope) =>
         acceptedReview
           ? reassignAcceptedJob(scope, { jobId, by: principal }, now)
-          : // Ben is offering it round: a job held for one handyman's days moves on to the next.
+          : // Ben is offering it round: a hold from before 18 Nov 2026 moves on to the next.
             startOfferChain(scope, { jobId, by: partyActor(principal.partyId), pastHold: true }, now),
       );
       if (!('outcome' in step)) throw new DeskActionError(400, 'bad_request');
       if (step.outcome === 'stopped') throw new DeskActionError(400, 'pricing_required');
       return {
         id: exceptionId,
-        outcome: step.outcome === 'offered' ? 'reoffered' : step.outcome === 'held' ? 'held' : 'escalated',
+        outcome: step.outcome === 'offered' ? 'reoffered' : 'escalated',
       };
     } catch (error) {
       const mapped = badRequest(error);

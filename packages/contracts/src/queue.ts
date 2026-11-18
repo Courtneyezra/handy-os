@@ -117,15 +117,10 @@ export const QUEUE_REGISTRY = {
    */
   'offer.retry': { payload: z.strictObject({ jobId: id, escalatedAt: z.iso.datetime() }) },
   /**
-   * A job held for a handyman who has opened no working days has waited its limit
-   * (`matching.days_hold_minutes`): if the offer is still unsent, the hold lapses and the chain moves on.
+   * A hold made before 18 Nov 2026 (an offer kept unsent for a handyman's days) has waited its limit:
+   * if the offer is still unsent, the hold lapses and the chain moves on. Nothing queues it any more.
    */
   'offer.hold_lapse': { payload: z.strictObject({ offerId: id }) },
-  /**
-   * A handyman's working days were saved (his standing week, or a day typed in or taken back): put
-   * the jobs held for his days through the chain again.
-   */
-  'offer.days_saved': { payload: z.strictObject({ contractorPartyId: id }) },
   /** Accepted work still awaits the handyman's quote review: tell Ben after two office hours. */
   'assignment.review': { payload: z.strictObject({ assignmentId: id }) },
   /**

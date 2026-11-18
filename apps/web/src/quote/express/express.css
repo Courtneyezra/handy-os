@@ -1758,3 +1758,34 @@
     transform: none;
   }
 }
+
+/* The window the dates were looked for in, and the button that widens it. */
+.ex-window {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.ex-window-line {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.4;
+  opacity: 0.85;
+}
+.ex-window-btn {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 700;
+  background: transparent;
+  color: inherit;
+  border: 2px solid color-mix(in srgb, currentColor 30%, transparent);
+}
+.ex-window-btn[data-emphasis] {
+  background: var(--amber-400, #fbbf24);
+  color: #0f172a;
+  border-color: var(--amber-400, #fbbf24);
+}
+.ex-window-btn:disabled {
+  opacity: 0.6;
+}

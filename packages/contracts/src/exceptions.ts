@@ -58,9 +58,9 @@ export const INFORMATIONAL_EXCEPTION_REASONS = ['commercial_acceptance_pullback'
 /**
  * Why a job is unassigned: everyone offered it said no or did not answer, there was nobody to offer it
  * to, or its offers ran out of time unanswered as many times as the business allows.
- * `awaiting_handyman_days`: a handyman fits the job but has opened no working days, so the offer is
- * held, unsent, until he does or the hold runs out (`matching.days_hold_minutes`). The queue watches
- * that one (`WATCH_UNASSIGNED_REASONS`): it clears itself, and Ben may still place the job by hand.
+ * `awaiting_handyman_days`: before 18 Nov 2026, a handyman fit the job but had opened no working days,
+ * so the offer was held unsent. Nothing raises it now (he accepts by picking his days); it stays for
+ * the cards already raised. The queue watches it (`WATCH_UNASSIGNED_REASONS`).
  */
 export const UNASSIGNED_REASONS = [
   'offers_ran_out',

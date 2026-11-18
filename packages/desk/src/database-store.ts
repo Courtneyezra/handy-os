@@ -26,6 +26,7 @@ import {
   type QuotePagePresentation,
 } from '@handy-os/contracts';
 import { appendEvent, DuplicateEventError, schema, type BusinessScope } from '@handy-os/db';
+import { widerUrgency } from '@handy-os/domain';
 import { and, desc, eq, exists, inArray, or, sql } from 'drizzle-orm';
 import { isClosed, snapshot, upgradeCaseFile, type CaseFile, type Fact } from './case-file';
 import { contextReadPayload, type CustomerContextBlock } from './customer-context';
@@ -503,6 +504,57 @@ export async function markJobUrgent(
     idempotencyKey,
     jobId: input.jobId,
   });
+}
+
+/** The words a widened window carries: the customer chose it on the quote page, so nothing of theirs is copied. */
+export const WIDENED_TIMEFRAME_LABEL: Record<'this_week' | 'next_two_weeks' | 'flexible', string> = {
+  this_week: 'This week is fine',
+  next_two_weeks: 'Within two weeks is fine',
+  flexible: 'Any time is fine',
+};
+
+/**
+ * The customer widens the window the desk inferred (the founder's decision of 18 Nov 2026): on the
+ * quote page, to the next one out (`widerUrgency`, @handy-os/domain). Only ever wider: a request for
+ * anything but the next window out of the current one changes nothing, so a repeated tap is safe.
+ * It is the newest statement of when the job is wanted, so an older fact read later does not undo it,
+ * and the window the desk inferred is kept beside it (`originalCustomerTimeframe`).
+ */
+export async function widenJobCustomerTimeframe(
+  scope: BusinessScope,
+  input: { jobId: string; to: 'this_week' | 'next_two_weeks' | 'flexible'; by: Actor; at: Date },
+): Promise<{ widened: boolean }> {
+  const mine = and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId));
+  const [job] = await scope.tx
+    .select({ customerTimeframe: jobs.customerTimeframe, jobScope: jobs.scope })
+    .from(jobs)
+    .where(mine)
+    .for('update');
+  const current = job?.customerTimeframe;
+  if (!job || !current?.urgency || widerUrgency(current.urgency) !== input.to) return { widened: false };
+  const jobScope = job.jobScope as Record<string, unknown>;
+  const at = input.at.toISOString();
+  await scope.tx
+    .update(jobs)
+    .set({
+      customerTimeframe: { urgency: input.to, byDate: null, label: WIDENED_TIMEFRAME_LABEL[input.to] },
+      scope: {
+        ...jobScope,
+        customerTimeframeOrder: { sourceOrder: `${at}/${at}`, factAt: at },
+        originalCustomerTimeframe: jobScope.originalCustomerTimeframe ?? current,
+      },
+    })
+    .where(mine);
+  await appendEvent(scope, {
+    type: 'job.customer_timeframe_recorded',
+    actor: input.by,
+    subjectId: input.jobId,
+    payload: {},
+    idempotencyKey: `job.customer_timeframe_recorded:${input.jobId}:widened:${input.to}`,
+    occurredAt: input.at,
+    jobId: input.jobId,
+  });
+  return { widened: true };
 }
 
 // ---------------------------------------------------------------- the job a conversation is about

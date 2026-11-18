@@ -326,7 +326,7 @@ async function loadOpenWork(
         eq(offers.businessId, scope.businessId),
         eq(offers.contractorPartyId, partyId),
         isNull(offers.response),
-        // An offer held for his days has not been sent: it is not on his day yet.
+        // An offer that asks him to pick his days has no day yet: it is not on his day.
         eq(offers.awaitingDays, false),
         gt(offers.expiresAt, now),
         isNull(jobs.closedAt),
@@ -549,8 +549,6 @@ async function unofferedSince(
       and(
         eq(offers.businessId, scope.businessId),
         inArray(offers.contractorPartyId, [...partyIds]),
-        // An offer held for his days and never sent is not a job he was offered.
-        eq(offers.awaitingDays, false),
         gt(offers.offeredAt, since),
       ),
     );
@@ -578,8 +576,8 @@ export async function routedDayMatch(
   options: DayOptions = {},
 ): Promise<MatchCandidate[]> {
   const matched = await matchJob(scope, query, now);
-  // Handymen waiting on their days have no day to fit the job into: they keep the matcher's order,
-  // after everyone who has one.
+  // Handymen who must pick their days have no day to fit the job into: they keep the matcher's
+  // order, after everyone with a free day in the window.
   const waiting = matched.filter((candidate) => candidate.awaitingDays);
   const ranked = matched.filter((candidate) => !candidate.awaitingDays);
   if (ranked.length <= 1) return [...ranked, ...waiting];
@@ -664,7 +662,6 @@ async function holderOf(scope: BusinessScope, jobId: string, now: Date): Promise
         eq(offers.businessId, scope.businessId),
         eq(offers.jobId, jobId),
         isNull(offers.response),
-        eq(offers.awaitingDays, false),
         gt(offers.expiresAt, now),
       ),
     );

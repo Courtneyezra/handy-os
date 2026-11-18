@@ -28,7 +28,14 @@ import { loadCurrentQuoteVersions } from '@handy-os/quoting';
 import { loadJobBooking } from '@handy-os/scheduling';
 import { and, eq, isNull, ne } from 'drizzle-orm';
 import { offerDays } from './day';
-import { OfferClosedError, OfferNotFoundError, JobAlreadyAssignedError, JobNotOpenError } from './offers';
+import {
+  JobAlreadyAssignedError,
+  JobNotOpenError,
+  OfferClosedError,
+  OfferNotFoundError,
+  offerPickDays,
+  type OfferPickDays,
+} from './offers';
 
 const { assignments, jobs, objectives, offers, parties } = schema;
 
@@ -48,6 +55,11 @@ export interface OfferPack {
   suggestedDays: Array<{ day: string; grouped: boolean; reason: string }>;
   /** The days the customer has already booked, when the job is being moved to him. Null for any other offer. */
   booked: { days: string[]; slot: 'am' | 'pm' | 'full_day' } | null;
+  /**
+   * He has opened no working days: he accepts only by picking at least one of these, inside the
+   * customer's window. Null when his diary already has a free day for it.
+   */
+  pickDays: { urgency: OfferPickDays['urgency']; through: string; days: string[] } | null;
 }
 
 export type CallSummarySource = (scope: BusinessScope, jobId: string) => Promise<string | null>;
@@ -113,8 +125,6 @@ export async function offerPack(
   // An offer made to somebody else does not exist for him.
   if (!row || input.by.businessId !== scope.businessId || row.contractorPartyId !== input.by.partyId)
     throw new OfferNotFoundError(input.offerId);
-  // An offer held for his days has not been sent: for him it does not exist yet.
-  if (row.awaitingDays) throw new OfferNotFoundError(input.offerId);
   if (row.response !== null) throw new OfferClosedError(row.offerId, row.response);
   if (now.getTime() >= row.expiresAt.getTime()) throw new OfferClosedError(row.offerId, 'timed_out');
 
@@ -131,6 +141,7 @@ export async function offerPack(
         { jobId: row.jobId, contractorPartyId: row.contractorPartyId },
         now,
       );
+  const pick = row.awaitingDays && !booked ? await offerPickDays(scope, row.jobId, now) : null;
   const lines = (quote?.lines ?? []).filter((line) => !booked || line.status !== 'declined');
   const gift = booked ? (await loadPaidCheckout(scope, row.jobId))?.welcomeGift : null;
   const work = lines.map((line) => ({
@@ -161,6 +172,7 @@ export async function offerPack(
     draftQuote: work,
     suggestedDays: days,
     booked,
+    pickDays: pick ? { urgency: pick.urgency, through: pick.through, days: pick.days } : null,
   };
 }
 

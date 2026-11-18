@@ -1,0 +1,2 @@
+ALTER TABLE "offers" DROP CONSTRAINT "offers_awaiting_days_check";--> statement-breakpoint
+ALTER TABLE "offers" ADD CONSTRAINT "offers_awaiting_days_check" CHECK ("offers"."awaiting_days" or "offers"."response" is distinct from 'lapsed');

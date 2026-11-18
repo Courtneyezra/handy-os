@@ -291,7 +291,6 @@ export function queueHandlers({
     'offer.expire': (work, now) => offers['offer.expire'](work, now),
     'offer.retry': (work, now) => offers['offer.retry'](work, now),
     'offer.hold_lapse': (work, now) => offers['offer.hold_lapse'](work, now),
-    'offer.days_saved': (work, now) => offers['offer.days_saved'](work, now),
     'assignment.review': (work, now) =>
       withBusiness(db, { businessId: work.businessId }, (scope) =>
         reviewAcceptedAssignment(scope, work.payload.assignmentId, now),

@@ -166,12 +166,26 @@ export const OfferTrail = z.object({
   response: z.enum(OFFER_RESPONSES).nullable(),
   respondedAt: at.nullable(),
   /**
-   * True for an offer that was never sent: the job is held for him until he opens working days
-   * (`response` null), or was and the hold ended (`lapsed`). `expiresAt` is then when the hold runs out.
+   * True for an offer to a handyman who had opened no working days: he accepts it only by picking a
+   * day inside the customer's window. Before 18 Nov 2026 such an offer was held unsent instead.
    */
   awaitingDays: z.boolean(),
 });
 export type OfferTrail = z.infer<typeof OfferTrail>;
+
+/** The customer's window a job is matched and booked inside, as the desk inferred it at scoping. */
+export const WINDOW_URGENCY = ['urgent', 'this_week', 'next_two_weeks', 'flexible', 'by_date'] as const;
+
+/**
+ * He has opened no working days: he accepts this offer only by picking at least one of `days`, all
+ * inside the customer's window (`urgency`, to `through`). Absent when his diary already has a day.
+ */
+export const OfferPickDays = z.object({
+  urgency: z.enum(WINDOW_URGENCY),
+  through: z.iso.date(),
+  days: z.array(z.iso.date()).min(1),
+});
+export type OfferPickDays = z.infer<typeof OfferPickDays>;
 
 // ---------------------------------------------------------------- the handyman's list
 
@@ -206,6 +220,7 @@ export const OfferCard = z.object({
   payPence: z.number().int().nonnegative(),
   /** Always null: materials he buys are paid back against a receipt, not promised on the offer. */
   materialsBackPence: z.number().int().nonnegative().nullable(),
+  pickDays: OfferPickDays.optional(),
 });
 export type OfferCard = z.infer<typeof OfferCard>;
 
@@ -1758,6 +1773,22 @@ export const QuotePageView = z.object({
   /** The days the customer can pick, soonest first, and the parts of each. Empty unless the page is `open`. */
   dates: z.array(z.object({ day, slots: z.array(slot).min(1) })),
   /**
+   * The window the dates were looked for in, as the desk inferred it at scoping (the founder's
+   * decision of 18 Nov 2026): "we looked for dates this week". `dates` stay inside it. `wider` is the
+   * next window out, which the customer may widen to (`QUOTE_PAGE_ROUTES.widenWindow`); null once it
+   * is any time. Absent when no window narrows the dates, or the page is not `open`.
+   */
+  window: z
+    .object({
+      urgency: z.enum(WINDOW_URGENCY),
+      through: day,
+      byDate: day.nullable(),
+      wider: z.enum(WINDOW_URGENCY).nullable(),
+      /** Later dates his diary has, outside the window: widening would show them. */
+      laterDates: z.boolean(),
+    })
+    .optional(),
+  /**
    * The Flex and Relax days are being suggested afresh from the handyman's diary (they had gone
    * stale): read the page again shortly for them. Absent when nothing is being suggested.
    */
@@ -2117,6 +2148,10 @@ export const CustomerCompletionRequest = z
   .refine((value) => value.verdict !== 'not_happy' || !!value.reason, { message: 'A reason is required.' });
 export type CustomerCompletionRequest = z.infer<typeof CustomerCompletionRequest>;
 
+/** The customer widens the window to the next one out, the one the page offered as `window.wider`. */
+export const QuoteWidenWindowRequest = z.strictObject({ to: z.enum(WINDOW_URGENCY) });
+export type QuoteWidenWindowRequest = z.infer<typeof QuoteWidenWindowRequest>;
+
 export const QUOTE_PAGE_ROUTES = {
   completion: '/public/v1/quotes/:token/completion',
   /** GET: the quote as it stands. Reads only. */
@@ -2147,6 +2182,11 @@ export const QUOTE_PAGE_ROUTES = {
   declineExtraWork: '/public/v1/quotes/:token/extra-work/decline',
   /** POST a `QuoteConcernRequest`: the customer says the finished job is not right. Answers the view. */
   concern: '/public/v1/quotes/:token/concern',
+  /**
+   * POST a `QuoteWidenWindowRequest`: the customer widens the window the dates are looked for in, to
+   * the next one out. Answers the view.
+   */
+  widenWindow: '/public/v1/quotes/:token/window',
   holdDateChange: '/public/v1/quotes/:token/date-change/hold',
   confirmDateChange: '/public/v1/quotes/:token/date-change/confirm',
   /** POST a `QuoteChoicePriceRequest`: what the lines kept come to at a tier. Reads only. Answers `QuoteChoicePrice`. */
@@ -2391,6 +2431,11 @@ export const OfferRespondRequest = z.object({
   response: z.enum(['accepted', 'declined']),
   /** Why he declined, if he chose to say. Never read by matching. Refused on an accept. */
   declineReason: z.enum(OFFER_DECLINE_REASONS).optional(),
+  /**
+   * The days he picks to accept an offer that asks for them (`pickDays`): saved as his working days
+   * in the same tap. Refused on a decline, and on an offer that does not ask for them.
+   */
+  days: z.array(z.iso.date()).min(1).max(31).optional(),
 });
 export type OfferRespondRequest = z.infer<typeof OfferRespondRequest>;
 
@@ -2404,6 +2449,17 @@ export type OfferRespondResult = z.infer<typeof OfferRespondResult>;
 /** Why an answer to an offer was refused: somebody else has the job, his time ran out, or it closed. */
 export const OFFER_REFUSALS = ['taken', 'expired', 'closed'] as const;
 export type OfferRefusalReason = (typeof OFFER_REFUSALS)[number];
+
+/**
+ * Why the days he picked to accept were refused (422): none picked, one outside the customer's
+ * window, the job does not fit them, or the offer did not ask for days. Nothing was saved.
+ */
+export const OFFER_DAYS_REFUSALS = [
+  'days_needed',
+  'days_outside_window',
+  'days_dont_fit',
+  'days_not_asked',
+] as const;
 
 /**
  * The offer pack (PRD requirement 16): what he sees before he says yes, beside the offer card's pay
@@ -2430,6 +2486,8 @@ export const OfferPackView = z.object({
     .object({ days: z.array(z.iso.date()).min(1), slot: z.enum(DIARY_SLOTS) })
     .nullable()
     .optional(),
+  /** He has opened no working days: he accepts only by picking at least one of these. Null otherwise. */
+  pickDays: OfferPickDays.nullable().optional(),
 });
 export type OfferPackView = z.infer<typeof OfferPackView>;
 

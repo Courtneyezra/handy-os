@@ -74,7 +74,6 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'offer.expire': note,
     'offer.retry': note,
     'offer.hold_lapse': note,
-    'offer.days_saved': note,
     'escalation.notify': note,
     'desk.waiting_notice': note,
     'masked.relay': note,

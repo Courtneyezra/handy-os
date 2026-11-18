@@ -9,19 +9,26 @@
 import {
   EARLY_START_REQUEST,
   type DiarySlot,
+  type QuotePageView,
   type ServiceOption,
   type ServiceOptionOffer,
 } from '@handy-os/contracts';
 import { Check, ChevronRight, Clock, Gift, Zap } from 'lucide-react';
 import { useEffect } from 'react';
 import { pounds, SLOT_LABELS } from '../format';
+import type { QuoteClient } from '../api';
 import { optionPriceWords } from '../ServiceOptions';
+import { WindowNote } from '../WindowNote';
 import { choiceShort, dateOf, longDay, tapDay, tierNamed, type VisitChoice } from './choice';
 import type { ExpressChoice } from './useExpressChoice';
 
 const DOWS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
 export interface ExpressBarProps {
+  /** The window the dates were looked for in, and the client that widens it. */
+  searched?: QuotePageView['window'];
+  datesEmpty?: boolean;
+  client?: QuoteClient;
   theme: 'dark' | 'light';
   open: boolean;
   onOpen: () => void;
@@ -122,6 +129,9 @@ function Panel({
   onChoose,
   onPayOption,
   onClose,
+  searched,
+  datesEmpty = false,
+  client,
 }: ExpressBarProps) {
   const { choice, tiers } = state;
   const who = handymanName ?? 'Your handyman';
@@ -148,6 +158,7 @@ function Panel({
           Done
         </button>
       </div>
+      {searched && client && <WindowNote window={searched} datesEmpty={datesEmpty} client={client} />}
 
       {priority && priorityDay && (
         <button

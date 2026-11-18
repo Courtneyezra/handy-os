@@ -5,18 +5,21 @@
  *   area          the property is inside the radius he works from his base (no base, no area), or
  *                 at most `matching.soft_radius_miles` (3) past it: such a handyman is asked only
  *                 after everyone inside theirs, and the offer says how far past his area it is;
- *   availability  his diary, read through the one resolver, can take the job in the weeks ahead.
+ *   availability  his diary, read through the one resolver, can start the job on a day inside the
+ *                 customer's window (`customerWindow`, @handy-os/domain): urgent is today and the
+ *                 next two days, this week to Sunday, two weeks, by a date, or the whole horizon
+ *                 for flexible or unknown. A handyman free only outside the window is not chosen.
  *
- * NO WORKING DAYS IS NOT A REASON TO PASS HIM OVER (the founder's ruling of 16 Nov 2026). A handyman
- * who passes every other test but has opened no working day at all in the horizon is still chosen,
- * marked `awaitingDays`, when the caller asks for such candidates (`includeAwaitingDays`: only the
- * offer chain does, which then holds the offer unsent until he opens days). He comes after everyone
- * with a free day. A handyman who HAS opened days, none of them free for the job, is skipped as
- * before. Nobody else sees an `awaitingDays` candidate, so no date is ever suggested from a day
- * nobody vouched for.
+ * MATCHED INSIDE THE WINDOW (the founder's decision of 18 Nov 2026, answer 288 (6), superseding 144 and 171).
+ * A handyman who passes every other test but has opened no working day at all in the horizon is
+ * still chosen, marked `awaitingDays`, when the caller asks for such candidates
+ * (`includeAwaitingDays`: only the offer chain does). His offer is sent, and he accepts it only by
+ * picking a day inside the window (`respondToOffer`). He comes after everyone with a free day in the
+ * window. A handyman who HAS opened days, none of them free inside the window, is skipped. Nobody
+ * else sees an `awaitingDays` candidate, so no date is ever suggested from a day nobody vouched for.
  *
- * The base order is nearest first, then soonest free. Timeframe preferences adjust ordering
- * without changing eligibility; see docs/customer-timeframe.md.
+ * The base order is nearest first, then soonest free. An urgent job takes the soonest free first;
+ * see docs/customer-timeframe.md.
  * The filter and the order are lifted from
  * handyservices-app (`server/contractor-matcher.ts`: full coverage only, the service radius by
  * straight-line distance, nearest first with an unknown distance last) with availability read from
@@ -37,6 +40,7 @@
  */
 import { isUuid, type CustomerTimeframe } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
+import { customerWindow, WINDOW_HORIZON_DAYS } from '@handy-os/domain';
 import { onSiteMinutes } from '@handy-os/quoting';
 import {
   bookingFits,
@@ -55,7 +59,7 @@ const { assignments, contractorProfiles, jobs, properties, quoteLines, quoteVers
   schema;
 
 /** How far ahead his diary is read: the thirty days the date picker shows. */
-export const MATCH_HORIZON_DAYS = 30;
+export const MATCH_HORIZON_DAYS = WINDOW_HORIZON_DAYS;
 
 export interface MatchCandidate {
   contractorPartyId: string;
@@ -63,13 +67,13 @@ export interface MatchCandidate {
   skills: string[];
   /** From his base to the property, in a straight line. Null when either place is unknown. */
   distanceMiles: number | null;
-  /** The first day his diary could start the job. Empty for a candidate who is `awaitingDays`. */
+  /** The first day inside the customer's window his diary could start the job. Empty for `awaitingDays`. */
   firstFreeDay: string;
-  /** How many days in the horizon the job could start on. */
+  /** How many days inside the customer's window the job could start on. */
   freeDays: number;
   /**
-   * True when he fits the job but has opened no working day in the horizon: he is chosen, and the
-   * offer is held until he opens days. Only returned to a caller that set `includeAwaitingDays`.
+   * True when he fits the job but has opened no working day in the horizon: he is chosen, and
+   * accepts only by picking a day inside the window. Only returned to a caller that set `includeAwaitingDays`.
    */
   awaitingDays?: boolean;
   /** The business's rating of his work, 1 to 5; null when unrated. */
@@ -91,8 +95,9 @@ export interface MatchQuery {
   /** Handymen not to consider: the ones this job has already been put to. */
   exclude?: readonly string[];
   /**
-   * Also return, after everyone with a free day, the handymen who fit but have opened no working
-   * days (`awaitingDays`). The offer chain asks for them; a booked job, which keeps its day, never does.
+   * Also return, after everyone with a free day in the window, the handymen who fit but have opened
+   * no working days (`awaitingDays`). The offer chain asks for them; a booked job, which keeps its
+   * day, never does.
    */
   includeAwaitingDays?: boolean;
 }
@@ -242,6 +247,8 @@ export const matchJob: JobMatcher = async (scope, query, now) => {
   if (needs.skills.length === 0 || !needs.location) return [];
   const exclude = new Set(query.exclude ?? []);
   const today = ukDay(now);
+  // A booked job keeps its day; anything else is matched inside the customer's window.
+  const window = customerWindow(needs.customerTimeframe, today);
 
   const profiles = await scope.tx
     .select()
@@ -281,11 +288,12 @@ export const matchJob: JobMatcher = async (scope, query, now) => {
         { contractorPartyId: profile.partyId, from: today, days: MATCH_HORIZON_DAYS },
         now,
       );
-      starts = startDays(diary, Math.max(needs.minutes, 1));
+      starts = startDays(diary, Math.max(needs.minutes, 1)).filter((day) => day <= window.through);
       noDays = !diary.some((day) => day.window);
     }
     const [firstFreeDay] = starts;
-    // Days opened, none free for this job: skipped. No days opened at all: chosen, and held for.
+    // Days opened, none free for this job inside the window: skipped. No days opened at all: chosen,
+    // and he picks his days to accept.
     const awaitingDays = !firstFreeDay && noDays && !!query.includeAwaitingDays;
     if (!firstFreeDay && !awaitingDays) continue;
 
@@ -304,7 +312,7 @@ export const matchJob: JobMatcher = async (scope, query, now) => {
     });
   }
   const ranked = insideRadiusFirst(rankCandidates(candidates));
-  // Anyone with a free day comes before anyone waiting on his days; those keep nearest first.
+  // Anyone with a free day in the window comes before anyone who must pick his; those keep nearest first.
   return [
     ...ranked.sort((a, b) => compareTimeframeDays(needs.customerTimeframe, a.firstFreeDay, b.firstFreeDay)),
     ...insideRadiusFirst(rankCandidates(waiting)),

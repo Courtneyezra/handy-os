@@ -67,6 +67,7 @@ import {
   quoteLinkPath,
   quotePagePath,
   QuotePageView,
+  QuoteWidenWindowRequest,
   systemActor,
   type Actor,
   type CustomerVisit,
@@ -105,7 +106,9 @@ import {
   resolveException,
   serviceAddressNeed,
   transitionJobStage,
+  widenJobCustomerTimeframe,
 } from '@handy-os/desk';
+import { customerWindow, widerUrgency, type CustomerWindow } from '@handy-os/domain';
 import {
   confirmCustomerCompletion,
   objectStoreFromEnv,
@@ -943,10 +946,13 @@ async function pageBody(
   const firstDay = addDays(ukDay(now), 1);
   const { accepted } = await answersOf(scope, choices, version);
   const minutes = onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey)));
-  const { dates, nextWorkingDay } =
+  const diary =
     payable && standing.handyman
       ? await quoteDiary(scope, standing.handyman.partyId, minutes, now, held?.id)
       : NO_DIARY;
+  // The dates stay inside the customer's window; the page says which, and offers the next one out.
+  const windowed = await windowOf(scope, standing.jobId, now);
+  const { dates, nextWorkingDay } = insideWindow(diary, windowed);
   const quote = await quoteOnPage(
     scope,
     version,
@@ -957,14 +963,24 @@ async function pageBody(
   // The service options are the same for everyone: the business's, at its price, before booking.
   const offered = payable && standing.handyman ? await serviceOptionsOffered(scope, version) : [];
   const options = offered.length ? { serviceOptions: offered } : {};
-  if (payable && standing.handyman) await keepBen(scope, standing.jobId, version.id, dates.length > 0, now);
+  // Later dates outside the window are the customer's to widen to: only a diary with no day at all is Ben's.
+  if (payable && standing.handyman)
+    await keepBen(scope, standing.jobId, version.id, diary.dates.length > 0, now);
   // Whether the customer gives the full service address before paying, and the postcode to fill in.
   const serviceAddress =
     payable && standing.handyman ? await serviceAddressNeed(scope, standing.jobId) : null;
   const firstOpen = opening && lock.openedAt?.getTime() === now.getTime();
   const refreshing =
     payable && standing.handyman
-      ? await renewStaleFlexDays(scope, version.id, quote, firstOpen, now, bandedPickADay(version))
+      ? await renewStaleFlexDays(
+          scope,
+          version.id,
+          quote,
+          firstOpen,
+          now,
+          bandedPickADay(version),
+          !!windowed,
+        )
       : false;
   return {
     ...base,
@@ -972,6 +988,7 @@ async function pageBody(
     quote,
     priceLockedUntil,
     dates,
+    ...(windowed && payable && standing.handyman ? { window: windowOnPage(windowed, diary) } : {}),
     ...(refreshing ? { datesRefreshing: true } : {}),
     ...gift,
     ...options,
@@ -980,6 +997,42 @@ async function pageBody(
 }
 
 const QUOTE_PAGE: Actor = systemActor('quote-page');
+
+/**
+ * The customer's window, when it narrows the dates (the founder's decision of 18 Nov 2026): the one
+ * the desk inferred at scoping, or the one the customer widened it to. Null for any time, or none known.
+ */
+async function windowOf(
+  scope: BusinessScope,
+  jobId: string,
+  now: Date,
+): Promise<(CustomerWindow & { byDate: string | null }) | null> {
+  const [job] = await scope.tx
+    .select({ customerTimeframe: schema.jobs.customerTimeframe })
+    .from(schema.jobs)
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+  const timeframe = job?.customerTimeframe ?? null;
+  const window = customerWindow(timeframe, ukDay(now));
+  return window.whole ? null : { ...window, byDate: timeframe?.byDate ?? null };
+}
+
+/** The diary kept to the window: its dates, and Priority's next working day only when inside it. */
+function insideWindow(diary: Diary, window: CustomerWindow | null): Diary {
+  if (!window) return diary;
+  return {
+    dates: diary.dates.filter((date) => date.day <= window.through),
+    nextWorkingDay:
+      diary.nextWorkingDay && diary.nextWorkingDay <= window.through ? diary.nextWorkingDay : null,
+  };
+}
+
+const windowOnPage = (window: CustomerWindow & { byDate: string | null }, diary: Diary) => ({
+  urgency: window.urgency,
+  through: window.through,
+  byDate: window.byDate,
+  wider: widerUrgency(window.urgency),
+  laterDates: diary.dates.some((date) => date.day > window.through),
+});
 
 /**
  * A customer with a quote to book and no day to book it on is Ben's (gap 9): the card is raised the
@@ -1012,6 +1065,8 @@ async function renewStaleFlexDays(
   firstOpen: boolean,
   now: Date,
   banded = false,
+  /** The dates are kept to the customer's window: a tier with no day in it is not stale, so ask only on the first open. */
+  windowed = false,
 ): Promise<boolean> {
   const routed = (quote?.dateTiers ?? []).filter(
     (tier) => (tier.chooser !== 'exact_date' && !tier.premiumPence) || (banded && tier.tier === 'pick_a_day'),
@@ -1032,7 +1087,7 @@ async function renewStaleFlexDays(
       ),
     );
   if (pending) return true;
-  if (firstOpen || routed.some((tier) => tier.days.length === 0)) {
+  if (firstOpen || (!windowed && routed.some((tier) => tier.days.length === 0))) {
     await enqueueJob(
       scope,
       {
@@ -1116,7 +1171,11 @@ async function startCheckout(
     onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey))) +
     (gift?.minutes ?? 0) +
     (await optionMinutes(scope, version, optionsToAdd(version, request.options ?? [])));
-  const { dates, nextWorkingDay } = await quoteDiary(scope, handyman.partyId, minutes, now, own);
+  // The same dates the page offered: kept to the customer's window.
+  const { dates, nextWorkingDay } = insideWindow(
+    await quoteDiary(scope, handyman.partyId, minutes, now, own),
+    await windowOf(scope, standing.jobId, now),
+  );
   const choice = await resolveChoice(
     scope,
     choices,
@@ -1284,6 +1343,7 @@ const ROUTES = {
   acceptExtraWork: pattern(QUOTE_PAGE_ROUTES.acceptExtraWork),
   declineExtraWork: pattern(QUOTE_PAGE_ROUTES.declineExtraWork),
   concern: pattern(QUOTE_PAGE_ROUTES.concern),
+  widenWindow: pattern(QUOTE_PAGE_ROUTES.widenWindow),
   holdDateChange: pattern(QUOTE_PAGE_ROUTES.holdDateChange),
   confirmDateChange: pattern(QUOTE_PAGE_ROUTES.confirmDateChange),
   price: pattern(QUOTE_PAGE_ROUTES.price),
@@ -1379,6 +1439,40 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         return json(409, { error: 'date_change_fee_changed' }, cors);
       throw error;
     }
+  }
+
+  /**
+   * The customer widens the window the dates are looked for in, to the next one out, on an open
+   * quote. Answers the page, with the dates of the wider window.
+   */
+  async function widenWindow(token: string, request: Request): Promise<Response> {
+    if (!/^application\/json\b/i.test(request.headers.get('content-type') ?? ''))
+      return json(415, { error: 'unsupported_media_type' }, cors);
+    const body = await rawBody(request, MAX_CHECKOUT_BYTES);
+    if (body === null) return json(413, { error: 'too_large' }, cors);
+    let value: unknown;
+    try {
+      value = JSON.parse(body);
+    } catch {
+      return json(400, { error: 'invalid' }, cors);
+    }
+    const asked = QuoteWidenWindowRequest.safeParse(value);
+    if (!asked.success || !['this_week', 'next_two_weeks', 'flexible'].includes(asked.data.to))
+      return json(422, { error: 'invalid' }, cors);
+    const to = asked.data.to as 'this_week' | 'next_two_weeks' | 'flexible';
+    const now = clock();
+    const page = await inBusinessOf(token, async (scope) => {
+      const standing = await standingOf(scope, token);
+      if (!standing) return null;
+      await widenJobCustomerTimeframe(scope, {
+        jobId: standing.jobId,
+        to,
+        by: partyActor(standing.customerPartyId),
+        at: now,
+      });
+      return pageOf(scope, standing, now, false, apiBase, payable, choices, express(token));
+    });
+    return page ? json(200, QuotePageView.parse(page), cors) : json(404, NOT_FOUND, cors);
   }
 
   async function checkout(token: string, request: Request): Promise<Response> {
@@ -1928,9 +2022,12 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey))) +
           (gift?.minutes ?? 0) +
           (await optionMinutes(scope, version, adding));
-        const { dates, nextWorkingDay } = standing.handyman
-          ? await quoteDiary(scope, standing.handyman.partyId, minutes, now, own)
-          : NO_DIARY;
+        const { dates, nextWorkingDay } = insideWindow(
+          standing.handyman
+            ? await quoteDiary(scope, standing.handyman.partyId, minutes, now, own)
+            : NO_DIARY,
+          await windowOf(scope, standing.jobId, now),
+        );
         const dateTiers = await tiersOnPage(
           scope,
           choices,
@@ -2368,6 +2465,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         (token = tokenOf(ROUTES.acceptExtraWork)) ||
         (token = tokenOf(ROUTES.declineExtraWork)) ||
         (token = tokenOf(ROUTES.concern)) ||
+        (token = tokenOf(ROUTES.widenWindow)) ||
         (token = tokenOf(ROUTES.holdDateChange)) ||
         (token = tokenOf(ROUTES.confirmDateChange)) ||
         (token = tokenOf(ROUTES.price)) ||
@@ -2383,6 +2481,10 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
             : json(405, { error: 'method_not_allowed' }, cors);
         }
         if (method !== 'POST') return json(405, { error: 'method_not_allowed' }, cors);
+        if (ROUTES.widenWindow.test(pathname)) {
+          name = 'quotes/window';
+          return await widenWindow(token, request);
+        }
         if (ROUTES.holdDateChange.test(pathname) || ROUTES.confirmDateChange.test(pathname)) {
           name = 'quotes/date-change';
           return await changeDate(token, request, ROUTES.confirmDateChange.test(pathname));
