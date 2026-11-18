@@ -6,6 +6,11 @@
  * working hours that is 15 minutes; out of hours, or on a bank holiday, it is due 15 minutes into
  * the next working morning, while the desk scopes in chat and offers the call for then. Ben's call
  * connecting closes it (the call bridge).
+ *
+ * The founder’s decision of 18 Nov 2026 supersedes the task on every lead: none is raised unless the business switches
+ * `call.task_on_new_lead` on, or Ben must ring them (`mustRing`). The desk offers a call only
+ * where it helps (answer 270), a yes rings Ben through the bridge, and he gets a card only when that
+ * call fails to connect after its retry (`benMissed`, apps/worker/src/call-first.ts).
  */
 import { EXCEPTION_CONTEXT, exceptionKey, systemActor, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
@@ -59,8 +64,16 @@ export async function raiseCallTask(
     formFields?: readonly string[];
     at: Date;
     by?: Actor;
+    /**
+     * Ben must ring them whatever `call.task_on_new_lead` says: they were told we would (a closed
+     * line's "we'll ring you in the morning", a missed call's "we will call you back"), or the desk
+     * cannot reach them in writing (a web form lead who left only a landline).
+     */
+    mustRing?: boolean;
   },
-): Promise<{ dueAt: Date; outOfHours: boolean }> {
+): Promise<{ dueAt: Date; outOfHours: boolean } | null> {
+  const settings = await loadCallSettings(scope);
+  if (!settings.callTaskOnNewLead && !input.mustRing) return null;
   const firstTurnId = input.firstTurnId ?? input.turnIds?.[0];
   let taskId: string | undefined;
   if (firstTurnId) {
@@ -82,7 +95,6 @@ export async function raiseCallTask(
       .limit(1);
     taskId = prior?.id;
   }
-  const settings = await loadCallSettings(scope);
   const outOfHours = outOfCallHours(input.at);
   const dueAt = callTaskDue(input.at, settings.callbackTargetMinutes);
   const initialTask = {

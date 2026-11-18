@@ -2531,6 +2531,8 @@ async function openInbound(scope: BusinessScope, open: OpenInbound): Promise<str
           mediaCount: 0,
           at: open.now,
           by: BRIDGE,
+          // A closed line told them we would ring: that call is Ben's whatever the default.
+          mustRing: open.closed,
         });
     }
   }

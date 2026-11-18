@@ -107,6 +107,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'call.callback_target_minutes': value('comms'),
   'call.keyterms': value('comms'),
   'call.first_enabled': flag('comms'),
+  'call.task_on_new_lead': flag('comms'),
   'calls.offer_policy': value('desk'),
   'calls.offer_threshold_pence': value('desk'),
   'calls.quote_call_line': flag('desk'),

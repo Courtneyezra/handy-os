@@ -1189,6 +1189,8 @@ async function prepare(
       formFields: await formFieldsOf(scope, first, from.partyId),
       at: first.occurredAt,
       by: DESK_INTAKE,
+      // A form lead who left only a landline cannot be answered in writing: they are Ben's to ring.
+      mustRing: first.channel === 'form',
     });
   const route = await routeOf(scope, held, live, wait.turnIds, leadAgent);
 
