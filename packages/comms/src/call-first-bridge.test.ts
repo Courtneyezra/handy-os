@@ -28,6 +28,7 @@ import {
   onBridgeWhisper,
   onCustomerAnswered,
   onCustomerDialEnded,
+  onCustomerMachine,
   onInboundDialEnded,
   onVoicemailLeft,
   placeBenCall,
@@ -144,7 +145,7 @@ const parent = async (bridgeId: string) =>
   )[0]!.parent_call_sid;
 
 describe('Ben’s call to a lead: operative first, from the pool number', () => {
-  it('rings Ben from the pool with machine detection, connects only on a press of 1, shows the pool number to the customer and records both channels', async () => {
+  it('rings Ben from the pool without machine detection, connects only on a press of 1, shows the pool number to the customer and records both channels', async () => {
     const customer = await lead();
     const placed = await placeBenCall(
       t.db,
@@ -154,21 +155,23 @@ describe('Ben’s call to a lead: operative first, from the pool number', () => 
     );
     if (!placed.ok || placed.duplicate) throw new Error(JSON.stringify(placed));
     const benLeg = voice.placed.at(-1)!;
-    expect(benLeg).toMatchObject({ to: BEN, machineDetection: true });
+    // The press of 1 proves a person; detection would only add seconds of silence (the founder, 19 Nov 2026).
+    expect(benLeg).toMatchObject({ to: BEN, machineDetection: false });
     expect(POOL).toContain(benLeg.from);
 
-    // A machine never hears the whisper; a person hears who, what and where, the notice, and one key.
+    // Whatever answers hears the short whisper, which a key interrupts; the notice comes after the press.
     const screen = await onAssigneeAnswered(
       t.db,
       business,
       placed.bridgeId,
-      { answeredBy: 'human', callSid: await parent(placed.bridgeId) },
+      { answeredBy: null, callSid: await parent(placed.bridgeId) },
       deps(),
     );
-    expect(screen).toContain('<Gather input="dtmf" numDigits="1"');
-    expect(screen).toContain('Handy Services call to Robin Example, about a new enquiry.');
-    expect(screen).toContain(DEFAULT_RECORDING_NOTICE);
-    expect(screen).toContain('Press 1 to connect.');
+    expect(screen).toContain('<Gather input="dtmf" numDigits="1" timeout="8" bargeIn="true"');
+    expect(screen).toContain(
+      '<Say voice="Polly.Amy-Neural">Handy Services call: Robin, new enquiry. Press 1.</Say></Gather>',
+    );
+    expect(screen).not.toContain(DEFAULT_RECORDING_NOTICE);
     expect(screen).not.toContain(customer.phone);
     expect(await onBridgeAccepted(t.db, business, placed.bridgeId, '9', deps())).toContain('<Hangup/>');
 
@@ -214,6 +217,68 @@ describe('Ben’s call to a lead: operative first, from the pool number', () => 
         occurred_at: now,
       },
     ]);
+  });
+
+  it("treats the customer's voicemail answering as their miss, never a completed call", async () => {
+    const customer = await lead();
+    const placed = await placeBenCall(
+      t.db,
+      business,
+      { conversationId: customer.conversationId, runId: randomUUID() },
+      deps(),
+    );
+    if (!placed.ok) throw new Error(JSON.stringify(placed));
+    const dial = await onBridgeAccepted(t.db, business, placed.bridgeId, '1', deps());
+    expect(dial).toContain(
+      `machineDetection="Enable" amdStatusCallback="${BASE}/webhooks/twilio/${business.businessId}/bridge/${placed.bridgeId}/amd"`,
+    );
+    const status = async () =>
+      (
+        await t.admin<{ status: string; error: string | null }>(
+          'select status, error from bridge_calls where id = $1',
+          [placed.bridgeId],
+        )
+      )[0];
+    await onCustomerAnswered(
+      t.db,
+      business,
+      placed.bridgeId,
+      { callStatus: 'in-progress', callSid: `CA${randomUUID().replaceAll('-', '')}`, durationSeconds: null },
+      deps(),
+    );
+    // A person's reading changes nothing.
+    await onCustomerMachine(t.db, business, placed.bridgeId, { answeredBy: 'human', callSid: null }, deps());
+    expect(await status()).toEqual({ status: 'connected', error: null });
+    await onCustomerMachine(
+      t.db,
+      business,
+      placed.bridgeId,
+      { answeredBy: 'machine_start', callSid: null },
+      deps(),
+    );
+    expect(await status()).toEqual({ status: 'customer_missed', error: 'customer_machine' });
+    // Ben hangs up on the greeting: the call never becomes a completed one.
+    await onCustomerDialEnded(
+      t.db,
+      business,
+      placed.bridgeId,
+      { dialStatus: 'completed', dialCallSid: null, durationSeconds: 18 },
+      deps(),
+    );
+    await onAssigneeStatus(
+      t.db,
+      business,
+      placed.bridgeId,
+      { callStatus: 'completed', callSid: await parent(placed.bridgeId), durationSeconds: 30 },
+      deps(),
+    );
+    expect(await status()).toEqual({ status: 'customer_missed', error: 'customer_machine' });
+    expect(
+      await t.admin(
+        `select 1 from events where subject_id = $1 and type = 'bridge.advanced' and payload->>'to' = 'completed'`,
+        [placed.bridgeId],
+      ),
+    ).toEqual([]);
   });
 
   it.each([
@@ -472,7 +537,7 @@ describe('the office on a softphone (`call.office_sip`)', () => {
     }
   });
 
-  it("rings the SIP address first on Ben's own call, with machine detection, then the customer", async () => {
+  it("rings the SIP address first on Ben's own call, without machine detection, then the customer", async () => {
     await setTestSetting(t.db, business, 'call.office_sip', SIP, now);
     try {
       const customer = await lead();
@@ -484,17 +549,17 @@ describe('the office on a softphone (`call.office_sip`)', () => {
       );
       if (!placed.ok || placed.duplicate) throw new Error(JSON.stringify(placed));
       const officeLeg = voice.placed.at(-1)!;
-      expect(officeLeg).toMatchObject({ to: SIP, machineDetection: true });
+      expect(officeLeg).toMatchObject({ to: SIP, machineDetection: false });
       expect(POOL).toContain(officeLeg.from);
 
       const screen = await onAssigneeAnswered(
         t.db,
         business,
         placed.bridgeId,
-        { answeredBy: 'human', callSid: await parent(placed.bridgeId) },
+        { answeredBy: null, callSid: await parent(placed.bridgeId) },
         deps(),
       );
-      expect(screen).toContain('Press 1 to connect.');
+      expect(screen).toContain('Press 1.</Say></Gather>');
       const dial = await onBridgeAccepted(t.db, business, placed.bridgeId, '1', deps());
       expect(dial).toContain(`>${customer.phone}</Number>`);
       expect(dial).not.toContain('sip:');
@@ -506,7 +571,8 @@ describe('the office on a softphone (`call.office_sip`)', () => {
         deps(),
       );
 
-      // No reading from the softphone is a miss, as it is from a handset: the customer is not rung.
+      // A softphone that answers and never presses 1 (a voicemail, an auto-answer) is a miss, as a
+      // handset's is: it hears the screen, the screen times out and the leg ends unpressed.
       const other = await lead();
       const unread = await placeBenCall(
         t.db,
@@ -524,7 +590,14 @@ describe('the office on a softphone (`call.office_sip`)', () => {
           { answeredBy: null, callSid: await parent(unread.bridgeId) },
           deps(),
         ),
-      ).toContain('<Hangup/>');
+      ).toContain('<Gather');
+      await onAssigneeStatus(
+        t.db,
+        business,
+        unread.bridgeId,
+        { callStatus: 'completed', callSid: await parent(unread.bridgeId), durationSeconds: 12 },
+        deps(),
+      );
       expect(await statusOf(unread.bridgeId)).toBe('assignee_missed');
     } finally {
       await setTestSetting(t.db, business, 'call.office_sip', '', now);

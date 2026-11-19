@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CALL_OFFER_NUDGE_AFTER_MS,
   CALL_OFFER_NUDGE_LINE,
-  CALL_NOW_LINE,
+  CALL_HOLDING_LINE,
   CALL_OFFER_NUDGE_WITHIN_MS,
   nextCallMorning,
   morningSlot,
@@ -173,7 +173,8 @@ describe('the words', () => {
 
   it('keeps the one nudge and the connected-call acknowledgement short', () => {
     expect(CALL_OFFER_NUDGE_LINE).toBe('Just checking, fancy a quick call?');
-    expect(CALL_NOW_LINE).toBe("OK, we'll give you a ring now.");
+    expect(CALL_HOLDING_LINE).toBe('Lovely, just grabbing someone for you, give us a couple of minutes.');
+    expect(CALL_HOLDING_LINE).not.toMatch(/\bnow\b/);
   });
 
   it('offers a call without a slot menu', () => {

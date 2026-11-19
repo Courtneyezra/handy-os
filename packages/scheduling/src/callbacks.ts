@@ -1,8 +1,8 @@
 /** Ben's callback diary. Reservations live on the desk's exception rows, with their event. */
 import { systemActor } from '@handy-os/contracts';
 import { enqueueJob, schema, type BusinessScope } from '@handy-os/db';
-import { raiseException } from '@handy-os/desk';
-import { and, eq, isNull, or, sql } from 'drizzle-orm';
+import { raiseException, resolveException } from '@handy-os/desk';
+import { and, eq, isNull, ne, or, sql } from 'drizzle-orm';
 import { isWithinClock, nextWorkingSlot, OFFICE_HOURS } from './working-hours';
 
 const { businesses, exceptions } = schema;
@@ -125,6 +125,28 @@ export async function bookCallback(
     by: CALLBACK,
     at,
   });
+  // One booked callback per conversation: a new time (a better one the customer replied with) replaces
+  // the one booked before, so Ben is not rung twice.
+  const earlier = await scope.tx
+    .select({ publicKey: exceptions.publicKey })
+    .from(exceptions)
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        eq(exceptions.conversationId, conversationId),
+        eq(exceptions.reason, 'callback_booked'),
+        isNull(exceptions.resolvedAt),
+        ne(exceptions.id, booked.id),
+      ),
+    );
+  for (const row of earlier)
+    await resolveException(scope, {
+      key: row.publicKey,
+      resolution: 'cleared',
+      note: 'replaced by a newer callback time',
+      by: CALLBACK,
+      at,
+    });
   await enqueueJob(
     scope,
     {

@@ -48,6 +48,7 @@ import {
   onBridgeWhisper,
   onOfficeAnswered,
   onCustomerAnswered,
+  onCustomerMachine,
   onCustomerDialEnded,
   onInboundDialEnded,
   parseMailbox,
@@ -300,6 +301,16 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
           callSid: field(fields, 'CallSid') || null,
           durationSeconds: seconds(fields, 'CallDuration'),
         },
+        callDeps,
+      );
+      return empty();
+    }
+    if (route === 'amd') {
+      await onCustomerMachine(
+        deps.db,
+        context,
+        bridgeId,
+        { answeredBy: field(fields, 'AnsweredBy') || null, callSid: field(fields, 'CallSid') || null },
         callDeps,
       );
       return empty();
@@ -594,7 +605,7 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
   return async (request) => {
     const url = new URL(request.url);
     const bridge =
-      /^\/webhooks\/twilio\/([^/]+)\/bridge\/([^/]+)\/(answer|status|customer|dialled|inbound-result|notice|whisper|direct|accept|voicemail)$/.exec(
+      /^\/webhooks\/twilio\/([^/]+)\/bridge\/([^/]+)\/(answer|status|customer|amd|dialled|inbound-result|notice|whisper|direct|accept|voicemail)$/.exec(
         url.pathname,
       );
     const voice = /^\/webhooks\/twilio\/([^/]+)\/(voice)$/.exec(url.pathname);

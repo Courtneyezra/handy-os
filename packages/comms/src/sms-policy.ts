@@ -15,7 +15,8 @@ import {
   emergencyDelivery,
   whichJobLine,
   bookedLineText,
-  CALL_NOW_LINE,
+  CALL_HOLDING_LINE,
+  EMERGENCY_HOLDING_LINE,
   EMERGENCY_UNBRIDGED_LINE,
 } from '@handy-os/desk';
 import { and, desc, eq, inArray } from 'drizzle-orm';
@@ -225,7 +226,12 @@ export async function emergencyFollowupSms(
     }
   }
 
-  if ([CALL_NOW_LINE, EMERGENCY_UNBRIDGED_LINE].some((line) => normalize(line) === said)) return true;
+  if (
+    [CALL_HOLDING_LINE, EMERGENCY_HOLDING_LINE, EMERGENCY_UNBRIDGED_LINE].some(
+      (line) => normalize(line) === said,
+    )
+  )
+    return true;
   return cards.some((card) => {
     if (
       card.reason !== 'callback_booked' ||
