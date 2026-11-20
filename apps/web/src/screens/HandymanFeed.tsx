@@ -29,6 +29,7 @@ import { useApiClient } from '../api/hooks';
 import { MediaStrip, type MediaItem } from '../ui/MediaStrip';
 import { Bar, Skeleton } from '../ui/skeleton';
 import { Empty, Notice } from '../ui/states';
+import { tick } from '../ui/tick';
 import { Button } from '@handy-os/ui';
 import { QuoteTape, tapeOffset, timeWords } from './QuoteTape';
 import './quote-review.css';
@@ -606,12 +607,16 @@ function Post({ post }: { post: FeedPostView }) {
               : []),
           ]}
           onLive={(minutes) => {
-            if (minutes !== live) buzz(4);
+            if (minutes !== live) {
+              buzz(4);
+              tick('step');
+            }
             setLive(minutes);
           }}
           onCommit={(minutes) => {
             if (locked || minutes < FEED_GUESS_MIN_MINUTES) return;
             buzz(18);
+            tick('set');
             setSent({ part: part.part, minutes });
             guess.mutate({ part: part.part, minutes });
           }}
