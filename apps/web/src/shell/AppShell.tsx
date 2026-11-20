@@ -4,7 +4,7 @@
  */
 import { routeOpenTo, type MeView } from '@handy-os/contracts';
 import { Body, Button, HandymanTabs, OutlineIcon, Screen, TopBar } from '@handy-os/ui';
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import handyMark from '../assets/handy-mark.png';
@@ -132,6 +132,16 @@ export function AppShell({
     location.startsWith('/desk') || location.startsWith('/gallery') || location.startsWith('/founder');
 
   const handyman = routeOpenTo('handymanWork', me.capabilities) && !wide;
+  const his = routeOpenTo('handymanWork', me.capabilities);
+  // index.html reads this on the next cold start at the home address: his app opens on its splash.
+  useEffect(() => {
+    try {
+      if (his) localStorage.setItem('hs-shell', 'handyman');
+      else localStorage.removeItem('hs-shell');
+    } catch {
+      // Storage is refused in some private modes: the splash is then only on his own addresses.
+    }
+  }, [his]);
   if (handyman) {
     // The brand, and nothing else: his diary, his working days and Sign out are on Me.
     return (

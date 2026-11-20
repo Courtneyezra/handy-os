@@ -15,7 +15,8 @@ import { refusalOf, usePost, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
 import { minutesLabel } from '../lib/format';
 import { MIDDAY, clockOf, minuteOf, spanStyle } from '../ui/dayWindow';
-import { Failed, Loading } from '../ui/states';
+import { DiarySkeleton } from '../ui/skeleton';
+import { Failed } from '../ui/states';
 
 type DayKind = 'full' | 'am' | 'pm' | 'off';
 const NEXT_KIND: Record<DayKind, DayKind> = { full: 'am', am: 'pm', pm: 'off', off: 'full' };
@@ -119,7 +120,7 @@ export function MyDiary({ partyId }: { partyId: string }) {
     [],
   );
 
-  if (diary.isPending) return <Loading label="Loading your diary" />;
+  if (diary.isPending) return <DiarySkeleton />;
   if (diary.isError) return <Failed what="your diary" onRetry={() => void diary.refetch()} />;
   const view = diary.data;
   const today = ukToday(now);

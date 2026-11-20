@@ -7,7 +7,8 @@ import { formatPence } from '@handy-os/domain';
 import { Card, Chip } from '@handy-os/ui';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import { Muted, PageTitle, Section } from '../ui/chrome';
-import { Empty, Failed, Loading } from '../ui/states';
+import { CardsSkeleton } from '../ui/skeleton';
+import { Empty, Failed } from '../ui/states';
 
 const PAY_WORDS: Record<string, string> = {
   due: 'Approved, Handy will pay you by bank transfer',
@@ -33,7 +34,7 @@ function weekWords(week: WeeklyStatement): string {
  */
 function WeeklyPay() {
   const view = useRoute('handymanWeeklyStatements', {}, { refetchInterval: LIVE_REFRESH_MS });
-  if (view.isPending) return <Loading label="Loading your weekly pay" />;
+  if (view.isPending) return <CardsSkeleton label="Loading your weekly pay" />;
   if (view.isError) return <Failed what="your weekly pay" onRetry={() => void view.refetch()} />;
   const { weeks } = view.data;
   return (
@@ -88,7 +89,7 @@ function WeeklyPay() {
 
 export function HandymanStatements() {
   const view = useRoute('handymanStatements', {}, { refetchInterval: LIVE_REFRESH_MS });
-  if (view.isPending) return <Loading label="Loading your statements" />;
+  if (view.isPending) return <CardsSkeleton label="Loading your statements" />;
   if (view.isError) return <Failed what="your statements" onRetry={() => void view.refetch()} />;
   const { monthly, jobs } = view.data;
   return (

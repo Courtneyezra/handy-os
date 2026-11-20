@@ -28,7 +28,8 @@ import { ApiFailure } from '../api/client';
 import { offerClosed, useOfferAnswer, useRoute } from '../api/hooks';
 import { minutesLabel, onSiteWords, plural } from '../lib/format';
 import { MediaStrip, type MediaItem } from '../ui/MediaStrip';
-import { Failed, Loading } from '../ui/states';
+import { Bar, Skeleton } from '../ui/skeleton';
+import { Failed } from '../ui/states';
 
 export function secondsLeft(offer: OfferCard, now: Date): number {
   const elapsed = offer.paused ? 0 : (now.getTime() - new Date(offer.clockAt).getTime()) / 1000;
@@ -141,27 +142,27 @@ export function areaShort(area: string | null | undefined): string {
  */
 export function OfferSkeleton() {
   return (
-    <section aria-label="Loading the job" aria-busy="true" role="status" className="hs-offer">
+    <Skeleton label="Loading the job" as="section" className="hs-offer">
       <div className="hs-offer-media">
-        <div className="hs-offer-skel" />
+        <Bar fill />
       </div>
       <div className="hs-offer-pay">
-        <span className="hs-offer-bar" style={{ width: '45%', height: 52 }} />
-        <span className="hs-offer-bar" style={{ width: '70%', height: 18, marginTop: 10 }} />
+        <Bar w="45%" h={52} />
+        <Bar w="70%" h={18} mt={10} />
       </div>
       <div className="hs-offer-tiles">
-        <span className="hs-offer-bar" style={{ height: 76 }} />
-        <span className="hs-offer-bar" style={{ height: 76 }} />
-        <span className="hs-offer-bar" style={{ height: 76 }} />
+        <Bar h={76} />
+        <Bar h={76} />
+        <Bar h={76} />
       </div>
       <div className="hs-offer-jobzone">
-        <span className="hs-offer-bar" style={{ height: 18, marginTop: 12 }} />
-        <span className="hs-offer-bar" style={{ width: '80%', height: 18, marginTop: 14 }} />
+        <Bar h={18} mt={12} />
+        <Bar w="80%" h={18} mt={14} />
       </div>
       <footer className="hs-offer-foot">
-        <span className="hs-offer-bar" style={{ height: 64, borderRadius: 999 }} />
+        <Bar h={64} r={999} />
       </footer>
-    </section>
+    </Skeleton>
   );
 }
 
@@ -508,7 +509,9 @@ export function JobOffer({
         {sheet.isPending ? (
           // Until the job has been read nobody knows whether she sent photos: a placeholder, never
           // "No photos sent".
-          <div className="hs-offer-skel" role="status" aria-label="Loading the customer's photos" />
+          <Skeleton label="Loading the customer's photos" className="hs-offer-wait">
+            <Bar fill />
+          </Skeleton>
         ) : media.length > 0 ? (
           <section aria-label="From the customer" className="hs-offer-hero">
             <MediaStrip items={media} hero wholePhoto />
@@ -573,7 +576,12 @@ export function JobOffer({
         />
       </ul>
       <div className="hs-offer-jobzone">
-        {sheet.isPending && <Loading label="Loading the job details" />}
+        {sheet.isPending && (
+          <Skeleton label="Loading the job details">
+            <Bar h={18} mt={12} />
+            <Bar w="80%" h={18} />
+          </Skeleton>
+        )}
         {sheet.isError && <Failed what="the job details" onRetry={() => void sheet.refetch()} />}
         {sheet.data && (
           <section aria-label="The job">

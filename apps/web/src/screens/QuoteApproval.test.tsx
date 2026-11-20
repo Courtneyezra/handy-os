@@ -495,7 +495,8 @@ describe('checking a quote', () => {
     expect(screen.getByRole('link', { name: 'Done' })).toHaveAttribute('href', '/work');
     await userEvent.click(screen.getByRole('button', { name: 'More' }));
     expect(screen.getByRole('button', { name: 'Send back with a note' })).toBeDisabled();
-    expect(localStorage.length).toBe(0);
+    // Nothing of the quote is kept; the shell's own note of whose app this is (`hs-shell`) is not the quote's.
+    expect(Object.keys(localStorage).filter((key) => key !== 'hs-shell')).toEqual([]);
   });
 
   it('locks a draft that was sent back until its redraft stands', async () => {
@@ -655,7 +656,8 @@ describe('checking a quote', () => {
     expect(await screen.findByText('This quote has gone to the customer.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Send quote' })).not.toBeInTheDocument();
     expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1);
-    expect(localStorage.length).toBe(0);
+    // Nothing of the quote is kept; the shell's own note of whose app this is (`hs-shell`) is not the quote's.
+    expect(Object.keys(localStorage).filter((key) => key !== 'hs-shell')).toEqual([]);
   });
 
   it('makes a delivery failure distinct from a sent quote', async () => {

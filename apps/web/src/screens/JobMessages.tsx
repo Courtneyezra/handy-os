@@ -7,7 +7,8 @@ import { Button, Message, OutlineIcon, RoundButton } from '@handy-os/ui';
 import { useState } from 'react';
 import { Link, useSearch } from 'wouter';
 import { refusalOf, usePost, useRoute } from '../api/hooks';
-import { Failed, Loading } from '../ui/states';
+import { ThreadSkeleton } from '../ui/skeleton';
+import { Failed } from '../ui/states';
 import { CallButton } from './CallButton';
 
 let messageKeys = 0;
@@ -53,7 +54,7 @@ export function JobMessages({ jobId, embedded = false }: { jobId: string; embedd
     </Link>
   );
 
-  if (thread.isPending) return <Loading label="Loading the messages" />;
+  if (thread.isPending) return <ThreadSkeleton />;
   if (thread.isError)
     return (
       <div className="hs-stack">

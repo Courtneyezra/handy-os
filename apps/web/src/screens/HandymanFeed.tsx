@@ -27,6 +27,7 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useApiClient } from '../api/hooks';
 import { MediaStrip, type MediaItem } from '../ui/MediaStrip';
+import { Bar, Skeleton } from '../ui/skeleton';
 import { Empty, Notice } from '../ui/states';
 import { Button } from '@handy-os/ui';
 import { QuoteTape, tapeOffset, timeWords } from './QuoteTape';
@@ -585,14 +586,14 @@ export function HandymanFeed() {
   if (feed.isPending)
     return (
       <div className="hf-feed" ref={frame} style={height == null ? undefined : { height }}>
-        <div className="hf-post hf-skeleton" role="status" aria-label="Loading the Feed">
+        <Skeleton label="Loading the Feed" className="hf-post">
           <div className="hf-media" />
           <div className="hf-panel">
-            <i style={{ width: '70%', height: 20, marginTop: 12 }} />
-            <i style={{ width: '45%', height: 16 }} />
-            <i style={{ height: 72, marginTop: 50 }} />
+            <Bar w="70%" h={20} mt={12} />
+            <Bar w="45%" h={16} />
+            <Bar h={72} mt={50} />
           </div>
-        </div>
+        </Skeleton>
       </div>
     );
   if (feed.isError)

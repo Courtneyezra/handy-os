@@ -52,7 +52,7 @@ import { useSessionSeam, type SignedIn } from './session/session';
 import { AppShell } from './shell/AppShell';
 import { navFor } from './shell/nav';
 import { Button } from '@handy-os/ui';
-import { Empty, Loading, Notice } from './ui/states';
+import { Empty, Notice, Splash } from './ui/states';
 
 export interface AppProps {
   /** Where the API is and how it is reached; the app's own origin and the browser's fetch when not given. */
@@ -76,7 +76,7 @@ export function App({ api }: AppProps) {
         : session,
     [session, claimed],
   );
-  if (signedIn.status === 'loading') return <Loading />;
+  if (signedIn.status === 'loading') return <Splash />;
   if (signedIn.status === 'signed_out') return <SignIn />;
   if (pending)
     return (
@@ -126,7 +126,7 @@ function ClaimInvitation({
       Sign out
     </Button>
   );
-  if (state === 'claiming') return <Loading label="Accepting your invitation" />;
+  if (state === 'claiming') return <Splash label="Accepting your invitation" />;
   if (state === 'refused')
     return (
       <Notice title="This invitation can't be used" action={signOut}>
@@ -176,7 +176,7 @@ function Home({ onSignOut }: { onSignOut: () => void }) {
     </Button>
   );
 
-  if (me.isPending) return <Loading />;
+  if (me.isPending) return <Splash />;
   if (me.isError)
     return refusalOf(me.error) === 'unauthenticated' ? (
       <Notice title="This login has not been invited" action={signOut}>

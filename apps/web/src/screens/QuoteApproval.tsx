@@ -36,7 +36,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { z } from 'zod';
 import { LIVE_REFRESH_MS, useJobFileUpload, usePost, useRoute } from '../api/hooks';
-import { Failed, Loading } from '../ui/states';
+import { CardsSkeleton } from '../ui/skeleton';
+import { Failed } from '../ui/states';
 import { JobMessages } from './JobMessages';
 import { CallButton } from './CallButton';
 import { materialRequest, ReceiptForm } from './ReceiptForm';
@@ -1451,7 +1452,7 @@ export function QuoteCheck(props: {
   onReload?: () => Promise<void>;
 }) {
   const me = useRoute('me');
-  if (me.isPending) return <Loading label="Loading your review" />;
+  if (me.isPending) return <CardsSkeleton label="Loading your review" cards={3} />;
   if (!me.data) return <Failed what="your identity" onRetry={() => void me.refetch()} />;
   const storageKey = JSON.stringify([
     'quote-review',
@@ -1485,7 +1486,7 @@ export function QuoteApproval({ jobId, fallback }: { jobId: string; fallback?: R
   const editable = quote.data?.editable === true;
   if (editable && !shown) setShown(true);
 
-  if (quote.isPending) return <Loading label="Loading the quote" />;
+  if (quote.isPending) return <CardsSkeleton label="Loading the quote" cards={3} />;
   if (fallback !== undefined && !shown && (quote.isError || !editable)) return fallback;
   if (quote.isError)
     return (

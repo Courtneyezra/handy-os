@@ -361,7 +361,7 @@ describe('the job page, with an open offer', () => {
       }),
     );
     renderApp({ at, answers: { ...offerAnswers(), [`/v1/jobs/${JOB}`]: pending } });
-    expect(await screen.findByText('Loading the job details')).toHaveAttribute('role', 'status');
+    expect(await screen.findByRole('status', { name: 'Loading the job details' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'The job' })).not.toBeInTheDocument();
     // Until the job is read, the media zone is a placeholder: it never claims she sent no photos.
     expect(screen.getByRole('status', { name: "Loading the customer's photos" })).toBeInTheDocument();

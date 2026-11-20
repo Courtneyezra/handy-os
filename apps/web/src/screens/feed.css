@@ -33,15 +33,10 @@
 
 /* Until a photo or a video's first frame is there, its place shimmers. */
 .hf-media,
-.hf-media .hs-media-swipe li,
-.hf-skeleton .hf-panel i {
+.hf-media .hs-media-swipe li {
   background: linear-gradient(100deg, var(--slate-800) 30%, var(--slate-700) 50%, var(--slate-800) 70%) 0 0 /
     200% 100%;
   animation: hf-shimmer 1.4s linear infinite;
-}
-.hf-skeleton .hf-panel i {
-  display: block;
-  border-radius: 8px;
 }
 @keyframes hf-shimmer {
   to {
@@ -560,5 +555,10 @@ button.hf-count,
   .hf-feed *,
   .hf-sheet {
     animation-duration: 0.01s !important;
+  }
+  /* A placeholder that loops must stop, not loop a hundred times a second. */
+  .hf-media,
+  .hf-media .hs-media-swipe li {
+    animation: none !important;
   }
 }

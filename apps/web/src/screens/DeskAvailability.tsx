@@ -17,6 +17,7 @@ import { Link } from 'wouter';
 import { refusalOf, usePost, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
 import { PageTitle } from '../ui/chrome';
+import { CardsSkeleton } from '../ui/skeleton';
 import { Failed, Loading } from '../ui/states';
 import { DeskTabs } from './DeskTabs';
 
@@ -377,7 +378,13 @@ function AvailabilityPanel({
   const work = useRoute('handymanWork', undefined, { enabled: keeper === 'self' });
   const whose = keeper === 'self' ? 'your' : 'his';
 
-  if (diary.isPending) return <Loading label={`Loading ${whose} working days`} />;
+  // His own screen waits as the rest of his app does; the desk keeps its own loading line.
+  if (diary.isPending)
+    return keeper === 'self' ? (
+      <CardsSkeleton label="Loading your working days" cards={1} />
+    ) : (
+      <Loading label="Loading his working days" />
+    );
   if (diary.isError)
     return refusalOf(diary.error) === 'not_found' ? (
       <Failed what={keeper === 'self' ? 'your working days' : 'this handyman’s working days'} />
