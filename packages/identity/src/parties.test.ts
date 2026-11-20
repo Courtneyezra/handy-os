@@ -2,7 +2,7 @@
  * Parties, their addresses and the opt-out ledger kept on them, over two seeded businesses.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { partyActor, systemActor } from '@handy-os/contracts';
+import { partyActor, systemActor, UNNAMED_PARTY } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -17,6 +17,7 @@ import { liftOptOut, optOutBarring, optOutCovers, optOutsOfParty, recordOptOut }
 import {
   addIdentifier,
   addressesOfParty,
+  confirmPartyName,
   createParty,
   findPartyByAddress,
   partyArrivedFrom,
@@ -168,6 +169,27 @@ describe('who holds an address', () => {
         ),
       ),
     ).toMatch(/party_identifiers_value_key/);
+  });
+});
+
+describe("a party's name", () => {
+  it('stores a placeholder given as a name as no name, and refuses one as a confirmed name', async () => {
+    const partyId = await first((scope) =>
+      createParty(scope, { displayName: ' n/a ', createdFrom: 'call', by: TEST }),
+    );
+    const [party] = await first((scope) =>
+      scope.tx
+        .select({ name: schema.parties.displayName })
+        .from(schema.parties)
+        .where(eq(schema.parties.id, partyId)),
+    );
+    expect(party?.name).toBe(UNNAMED_PARTY);
+    for (const name of ['Unknown', 'unknown', 'Not given', 'caller'])
+      await expect(
+        first((scope) =>
+          confirmPartyName(scope, { partyId, name, by: TEST, idempotencyKey: `test:name:${name}` }),
+        ),
+      ).rejects.toThrow(TypeError);
   });
 });
 

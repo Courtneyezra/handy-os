@@ -20,6 +20,7 @@ import {
   type HandymanPhotoUploadRequest,
   type HandymanInvitationView,
   type HandymanInviteChannel,
+  type HandymanPictureSlot,
   type HandymanRefusal,
   type Role,
   type StagingAllowlist,
@@ -424,16 +425,23 @@ export async function askHandymanPhoto(
 ): Promise<{ documentId: string; uploadUrl: string; headers: Record<string, string> }> {
   return withBusiness(db, principal, async (scope) => {
     if (!(await handymanStanding(scope, partyId))) throw new HandymanNotFoundError();
+    // The slot is named again when the bytes are confirmed; the upload itself is the same for every slot.
     const prepared = await prepareProfilePhoto(
       scope,
-      { partyId, ...request, by: partyActor(principal.partyId) },
+      {
+        partyId,
+        contentType: request.contentType,
+        byteLength: request.byteLength,
+        sha256: request.sha256,
+        by: partyActor(principal.partyId),
+      },
       store,
     );
     return { documentId: prepared.documentId, uploadUrl: prepared.url, headers: prepared.headers };
   });
 }
 
-/** The photo's bytes are in the store: check them and make it his quote-page photo. */
+/** The picture's bytes are in the store: check them and make it his quote-page photo, or the scene named. */
 export async function storeHandymanPhoto(
   db: Database,
   principal: Principal,
@@ -441,9 +449,15 @@ export async function storeHandymanPhoto(
   documentId: string,
   store: ObjectStore,
   now: Date,
+  slot: HandymanPictureSlot = 'photo',
 ): Promise<{ photoUrl: string | null }> {
   return withBusiness(db, principal, async (scope) => {
     if (!(await handymanStanding(scope, partyId))) throw new HandymanNotFoundError();
-    return confirmProfilePhoto(scope, { partyId, documentId, by: partyActor(principal.partyId) }, store, now);
+    return confirmProfilePhoto(
+      scope,
+      { partyId, documentId, slot, by: partyActor(principal.partyId) },
+      store,
+      now,
+    );
   });
 }

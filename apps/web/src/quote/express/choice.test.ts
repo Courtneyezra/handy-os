@@ -8,6 +8,7 @@ import {
   checkoutRequestFor,
   choiceShort,
   defaultChoice,
+  noDayOnOffer,
   priceRows,
   priceTierOf,
   tapDay,
@@ -111,6 +112,20 @@ describe('the calendar', () => {
 
   it('is empty when no day is on offer', () => {
     expect(calendarDays(without('flex', 'pick_a_day'), [])).toEqual([]);
+  });
+});
+
+describe('no day on offer', () => {
+  it('is when no tier has a day, or a quote without tiers has no date', () => {
+    expect(noDayOnOffer(TIERS, DATES)).toBe(false);
+    expect(
+      noDayOnOffer(
+        TIERS.map((tier) => ({ ...tier, days: [] })),
+        DATES,
+      ),
+    ).toBe(true);
+    expect(noDayOnOffer([], DATES)).toBe(false);
+    expect(noDayOnOffer([], [])).toBe(true);
   });
 });
 

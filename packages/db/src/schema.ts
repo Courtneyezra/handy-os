@@ -34,6 +34,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import {
   type CustomerTimeframe,
+  type HandymanSceneSlot,
   ACTOR_PATTERN,
   ASSIGNMENT_ROLES,
   BOOKING_MOVE_KINDS,
@@ -672,6 +673,14 @@ export const contractorProfiles = pgTable(
      * a `profile_photo` document in the one object store; whoever shows it signs a read URL.
      */
     photoDocumentId: uuid('photo_document_id'),
+    /**
+     * His quote-page scenes (`HANDYMAN_SCENE_SLOTS`): each slot he has, to the `profile_photo`
+     * document that holds it. Empty until the business sets one.
+     */
+    sceneDocumentIds: jsonb('scene_document_ids')
+      .$type<Partial<Record<HandymanSceneSlot, string>>>()
+      .notNull()
+      .default({}),
     intro: text('intro'),
     /**
      * His masked number (PRD requirement 18): one of the business's pool numbers, E.164, that his
@@ -704,6 +713,7 @@ export const contractorProfiles = pgTable(
       [t.businessId, t.photoDocumentId],
       [documents.businessId, documents.id],
     ),
+    check('contractor_profiles_scenes_check', sql`jsonb_typeof(${t.sceneDocumentIds}) = 'object'`),
     check(
       'contractor_profiles_intro_check',
       sql`${t.intro} is null or char_length(${t.intro}) between 1 and 400`,

@@ -1,3 +1,4 @@
+import { greetingFirstName } from '@handy-os/contracts';
 import { customerInputSequence, hasNewerInbound } from './inbound-currentness';
 /**
  * Calls through business-owned numbers; masking policy is owned by ../README.md.
@@ -1828,7 +1829,7 @@ async function ensureMissedText(
         ? 'missed_call_utility_v2'
         : null;
     const variables = {
-      '1': name && name !== 'Unknown' && !name.startsWith('+') ? name.split(/\s+/)[0]! : '',
+      '1': greetingFirstName(name) ?? '',
       '2': job?.title.trim().slice(0, 60) ?? '',
     };
     const utility = purpose ? await resolveApprovedTemplate(scope, { id: purpose, variables }) : null;
@@ -1963,7 +1964,7 @@ export async function benMissedMessage(
     : [];
   const name = person?.name.trim();
   const variables = {
-    '1': name && name !== 'Unknown' && !name.startsWith('+') ? name.split(/\s+/)[0]! : '',
+    '1': greetingFirstName(name) ?? '',
     '2': job?.title.trim().slice(0, 60) ?? '',
   };
   const utility = await resolveApprovedTemplate(scope, { id: 'ben_missed_you_v2', variables });
