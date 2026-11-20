@@ -8,7 +8,7 @@
  * resistance, because resistance would give the usual time away.
  */
 import { MAX_LINE_MINUTES } from '@handy-os/contracts';
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import handyMark from '../assets/handy-mark.png';
 
 const QUARTER = 15;
@@ -17,7 +17,6 @@ const HALF_DAY = 240;
 const QUARTER_PX = 16;
 const HALF_DAY_PX = 48;
 const QUARTERS_PX = (HALF_DAY / QUARTER) * QUARTER_PX;
-const MAX_OFFSET = QUARTERS_PX + ((MAX_LINE_MINUTES - HALF_DAY) / HALF_DAY) * HALF_DAY_PX;
 /** A keyboard change stands once he stops pressing for this long, or presses Enter. */
 const KEY_SETTLE_MS = 700;
 
@@ -53,16 +52,16 @@ export function tapeOffset(minutes: number): number {
 }
 
 /** The mark nearest a point on the tape. */
-function nearest(offset: number): number {
+function nearest(offset: number, steps: readonly number[] = TAPE_STEPS): number {
   let best = 0;
-  for (const step of TAPE_STEPS)
+  for (const step of steps)
     if (Math.abs(tapeOffset(step) - offset) < Math.abs(tapeOffset(best) - offset)) best = step;
   return best;
 }
 
-function stepFrom(minutes: number, direction: 1 | -1): number {
-  if (direction === 1) return TAPE_STEPS.find((step) => step > minutes) ?? MAX_LINE_MINUTES;
-  return [...TAPE_STEPS].reverse().find((step) => step < minutes) ?? 0;
+function stepFrom(minutes: number, direction: 1 | -1, steps: readonly number[]): number {
+  if (direction === 1) return steps.find((step) => step > minutes) ?? steps.at(-1) ?? 0;
+  return [...steps].reverse().find((step) => step < minutes) ?? 0;
 }
 
 /** How much of his drag moves the tape: all of it towards the usual time, less and less away from it. */
@@ -81,6 +80,13 @@ function markLabel(minutes: number): string {
   return whole === 0 ? '½d' : `${whole}${days > whole ? '½' : ''}d`;
 }
 
+/** Something marked on the tape itself, sliding with it: the Feed's real time. */
+export interface TapeMark {
+  minutes: number;
+  /** Its class on the tape: `hq-tape-flag` and this. */
+  kind: string;
+}
+
 export function QuoteTape({
   label,
   minutes,
@@ -89,6 +95,9 @@ export function QuoteTape({
   disabled,
   onLive,
   onCommit,
+  max = MAX_LINE_MINUTES,
+  marks,
+  locked = false,
 }: {
   /** The line's name: the tape is "Time for" it. */
   label: string;
@@ -103,7 +112,15 @@ export function QuoteTape({
   onLive: (minutes: number) => void;
   /** He let go on a mark. */
   onCommit: (minutes: number) => void;
+  /** The longest time the tape runs to: the longest line the engine prices unless the Feed says less. */
+  max?: number;
+  /** Marks printed on the tape at their times. */
+  marks?: readonly TapeMark[];
+  /** A time that is set for good: the tape stays where it is, at full strength. */
+  locked?: boolean;
 }) {
+  const steps = useMemo(() => TAPE_STEPS.filter((step) => step <= max), [max]);
+  const maxOffset = tapeOffset(max);
   const [offset, setOffset] = useState(() => tapeOffset(minutes));
   const [dragging, setDragging] = useState(false);
   const position = useRef(offset);
@@ -159,17 +176,17 @@ export function QuoteTape({
     current.x = event.clientX;
     const next = Math.min(
       Math.max(position.current + delta * give(position.current, delta, usual), 0),
-      MAX_OFFSET,
+      maxOffset,
     );
     move(next);
-    onLive(nearest(next));
+    onLive(nearest(next, steps));
   };
   const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
     const current = drag.current;
     if (!current || current.pointer !== event.pointerId) return;
     drag.current = null;
     setDragging(false);
-    const time = nearest(position.current);
+    const time = nearest(position.current, steps);
     move(tapeOffset(time));
     onCommit(time);
   };
@@ -189,7 +206,7 @@ export function QuoteTape({
           : 0;
     if (direction === 0) return;
     event.preventDefault();
-    const time = stepFrom(nearest(position.current), direction);
+    const time = stepFrom(nearest(position.current, steps), direction, steps);
     move(tapeOffset(time));
     onLive(time);
     if (settle.current) clearTimeout(settle.current.timer);
@@ -203,16 +220,16 @@ export function QuoteTape({
     };
   };
 
-  const shown = nearest(offset);
+  const shown = nearest(offset, steps);
   return (
     <div className="hq-tapewrap">
       <div
-        className={`hq-tape${dragging ? ' dragging' : ''}`}
+        className={`hq-tape${dragging ? ' dragging' : ''}${locked ? ' locked' : ''}`}
         role="slider"
         tabIndex={disabled ? -1 : 0}
         aria-label={`Time for ${label}`}
         aria-valuemin={0}
-        aria-valuemax={MAX_LINE_MINUTES}
+        aria-valuemax={max}
         aria-valuenow={shown}
         aria-valuetext={shown === 0 ? 'Not set' : timeWords(shown)}
         aria-disabled={disabled || undefined}
@@ -235,7 +252,7 @@ export function QuoteTape({
           )}
           {/* The Handy mark is printed on the tape just before zero, so it slides with the tape. */}
           <img className="hq-tape-mark" src={handyMark} alt="" />
-          {TAPE_STEPS.map((step) => (
+          {steps.map((step) => (
             <span
               key={step}
               className={`hq-tick${step >= HALF_DAY || step % 60 === 0 ? ' major' : step % 30 === 0 ? ' half' : ''}`}
@@ -244,6 +261,13 @@ export function QuoteTape({
               <i />
               {markLabel(step) && <b>{markLabel(step)}</b>}
             </span>
+          ))}
+          {marks?.map((mark) => (
+            <i
+              key={`${mark.kind}:${mark.minutes}`}
+              className={`hq-tape-flag ${mark.kind}`}
+              style={{ left: tapeOffset(mark.minutes) }}
+            />
           ))}
         </div>
       </div>

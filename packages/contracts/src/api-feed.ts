@@ -72,6 +72,8 @@ export const FeedReactionCounts = z.object({ laugh: count, cowboy: count, bullse
 export const FeedCommentView = z.object({
   id,
   by: FeedPerson,
+  /** The total he gave, when he has timed every part: "said 1h 45m". Null on a tip, and for the desk. */
+  saidMinutes: minutes.nullable(),
   body: z.string(),
   at,
 });

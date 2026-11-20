@@ -6,6 +6,7 @@ import { seedScopingCase } from './scoping-fixtures';
 import { seedErasableCustomer, seedWeeklyRun } from './money-fixtures';
 import { seedHandymanJourney } from './handyman-journey-fixtures';
 import { onboardingDoors } from './onboarding-fixtures';
+import { seedFeedFixtures } from './feed-fixtures';
 import { serve } from '@hono/node-server';
 import { apiPort, webOrigin as origin } from './addresses';
 import { createApp, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
@@ -350,6 +351,13 @@ await withBusiness(database.db, business, async (scope) => {
     idempotencyKey: `synthetic-video:${id}`,
   });
 });
+// The handymen's Feed: invented posts with times, reactions and comments on them.
+const feed = await seedFeedFixtures(database.db, business, {
+  photos,
+  now: now(),
+  self: business.parties.contractor,
+  withPhoto: chooser,
+});
 const documents = createFakeDocumentStore();
 let balance: { invoiceId: string; providerReference: string | null } | null = null;
 // Optional visual-proof fixture. No customer assets and no network/model calls.
@@ -420,6 +428,7 @@ const server = serve({
         erasable,
         welcome,
         journey,
+        feed,
       });
     // The journey's quote link as the customer was sent it, and what is queued for his job.
     if (url.pathname === '/__e2e/journey') {

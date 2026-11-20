@@ -1,0 +1,296 @@
+// @vitest-environment jsdom
+/** The Feed: a blind time on the tape, the reveal in place, a job of several parts, comments and a tip. */
+import type { FeedPostView } from '@handy-os/contracts';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { meAs, minutesAgo, uuid } from '../test/fixtures';
+import { answer, refusal, renderApp, type Call } from '../test/harness';
+
+const person = (firstName: string, you = false) => ({ firstName, photoUrl: null, you });
+
+const post = (n: number, over: Partial<FeedPostView> = {}): FeedPostView => ({
+  id: uuid(n),
+  kind: 'job',
+  status: 'live',
+  title: 'Fix a dripping tap',
+  body: null,
+  district: 'NG5',
+  postedAt: minutesAgo(30),
+  media: [],
+  parts: [{ part: 0, title: 'Fix a dripping tap', yourMinutes: null, guesses: [] }],
+  timedBy: 3,
+  yours: false,
+  guessed: false,
+  revealed: false,
+  actualMinutes: null,
+  yourTotalMinutes: null,
+  totals: [],
+  reactions: null,
+  commentCount: 2,
+  latestComment: null,
+  ...over,
+});
+
+const revealed = (n: number, minutes: number, over: Partial<FeedPostView> = {}): FeedPostView => {
+  const guesses = [
+    { ...person('Callum'), minutes: 45 },
+    { ...person('Dev', true), minutes },
+  ];
+  return post(n, {
+    parts: [{ part: 0, title: 'Fix a dripping tap', yourMinutes: minutes, guesses }],
+    timedBy: 4,
+    guessed: true,
+    revealed: true,
+    actualMinutes: 50,
+    yourTotalMinutes: minutes,
+    totals: guesses,
+    reactions: { counts: { laugh: 1, cowboy: 0, bullseye: 2 }, yours: null },
+    latestComment: {
+      id: uuid(900),
+      by: person('Callum'),
+      saidMinutes: 45,
+      body: 'Take both cartridge sizes.',
+      at: minutesAgo(10),
+    },
+    ...over,
+  });
+};
+
+const feedOf = (...posts: FeedPostView[]) => answer('feed', { posts, next: null });
+const sent = (calls: Call[], path: string) =>
+  calls.filter((call) => call.method === 'POST' && call.path === path);
+
+/** Set the tape with the keyboard: a quarter of an hour a press, then Enter. */
+function setTape(name: string, quarters: number) {
+  const tape = screen.getByRole('slider', { name });
+  for (let i = 0; i < quarters; i++) fireEvent.keyDown(tape, { key: 'ArrowRight' });
+  fireEvent.keyDown(tape, { key: 'Enter' });
+}
+
+describe('the handyman Feed', () => {
+  it('is the first of his five tabs, and his work is still where he lands', async () => {
+    const view = renderApp({ answers: { ...answer('me', meAs('contractor')), ...feedOf(post(1)) }, at: '/' });
+    const tabs = within(await screen.findByRole('navigation', { name: 'Your app' })).getAllByRole('link');
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['Feed', 'Work', 'Today', 'Messages', 'Me']);
+    await waitFor(() => expect(view.path()).toBe('/work'));
+  });
+
+  it('keeps the comment and the reactions back until he has set his time, then reveals in place', async () => {
+    const guess = `/v1/feed/${uuid(1)}/guess`;
+    const { calls } = renderApp({
+      answers: {
+        ...answer('me', meAs('contractor')),
+        ...feedOf(post(1)),
+        ...answer('feedGuess', revealed(1, 60), { postId: uuid(1) }),
+      },
+      at: '/feed',
+    });
+    const card = await screen.findByRole('article', { name: 'Fix a dripping tap' });
+    expect(within(card).getByLabelText('2 comments, shown once you set a time')).toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: 'Spot on' })).toBeNull();
+    expect(within(card).queryByText('Take both cartridge sizes.')).toBeNull();
+    expect(within(card).getByText('NG5 · 3 timed')).toBeInTheDocument();
+
+    setTape('Time for Fix a dripping tap', 4);
+    await waitFor(() => expect(sent(calls, guess)).toHaveLength(1));
+    expect(sent(calls, guess)[0]!.body).toEqual({ part: 0, minutes: 60 });
+
+    expect(await within(card).findByRole('status')).toHaveTextContent('You said 1h. It took 50 min.');
+    expect(within(card).getByText('Callum said 45 min')).toBeInTheDocument();
+    expect(within(card).getByText('Take both cartridge sizes.')).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Spot on' })).toHaveTextContent('2');
+    // His time is set for good: the tape no longer moves.
+    expect(within(card).getByRole('slider')).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('does not send a time of nothing', async () => {
+    const { calls } = renderApp({
+      answers: { ...answer('me', meAs('contractor')), ...feedOf(post(1)) },
+      at: '/feed',
+    });
+    await screen.findByRole('article', { name: 'Fix a dripping tap' });
+    setTape('Time for Fix a dripping tap', 0);
+    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(0);
+  });
+
+  it('reads the Feed again when the server refuses his time', async () => {
+    const { calls } = renderApp({
+      answers: {
+        ...answer('me', meAs('contractor')),
+        ...feedOf(post(1)),
+        [`POST /v1/feed/${uuid(1)}/guess`]: refusal(409, 'locked'),
+      },
+      at: '/feed',
+    });
+    await screen.findByRole('article', { name: 'Fix a dripping tap' });
+    setTape('Time for Fix a dripping tap', 2);
+    await waitFor(() => expect(calls.filter((call) => call.path === '/v1/feed')).toHaveLength(2));
+  });
+
+  it('times a job of several parts one part at a time, and shows the real time against all of it', async () => {
+    const parts = (first: number | null, second: number | null) => [
+      { part: 0, title: 'Regrout the shower', yourMinutes: first, guesses: [] },
+      { part: 1, title: 'Re-seal the bath', yourMinutes: second, guesses: [] },
+    ];
+    const blind = post(2, { title: 'Bathroom odd jobs', parts: parts(null, null) });
+    const done = post(2, {
+      title: 'Bathroom odd jobs',
+      parts: [
+        {
+          part: 0,
+          title: 'Regrout the shower',
+          yourMinutes: 120,
+          guesses: [{ ...person('Dean'), minutes: 180 }],
+        },
+        {
+          part: 1,
+          title: 'Re-seal the bath',
+          yourMinutes: 45,
+          guesses: [{ ...person('Dean'), minutes: 60 }],
+        },
+      ],
+      guessed: true,
+      revealed: true,
+      actualMinutes: 200,
+      yourTotalMinutes: 165,
+      totals: [{ ...person('Dean'), minutes: 240 }],
+      reactions: { counts: { laugh: 0, cowboy: 0, bullseye: 0 }, yours: null },
+      commentCount: 0,
+    });
+    const guess = `POST /v1/feed/${uuid(2)}/guess`;
+    const answers: Record<string, unknown> = {
+      ...answer('me', meAs('contractor')),
+      ...feedOf(blind),
+      [guess]: post(2, { title: 'Bathroom odd jobs', parts: parts(120, null) }),
+    };
+    const { calls } = renderApp({ answers, at: '/feed' });
+    const card = await screen.findByRole('article', { name: 'Bathroom odd jobs' });
+
+    setTape('Time for Regrout the shower', 8);
+    // The tape moves on to the next part by itself.
+    await within(card).findByRole('slider', { name: 'Time for Re-seal the bath' });
+    expect(within(card).getByRole('button', { name: /Regrout the shower/ })).toHaveTextContent('2h');
+    expect(within(card).queryByRole('status')).toBeNull();
+
+    answers[guess] = done;
+    setTape('Time for Re-seal the bath', 3);
+    expect(await within(card).findByRole('status')).toHaveTextContent('You said 2h 45m. It took 3h 20m.');
+    expect(sent(calls, `/v1/feed/${uuid(2)}/guess`).map((call) => call.body)).toEqual([
+      { part: 0, minutes: 120 },
+      { part: 1, minutes: 45 },
+    ]);
+    // Everyone's totals first; a part shows that part's times.
+    expect(within(card).getByText('Dean said Half day')).toBeInTheDocument();
+    await userEvent.click(within(card).getByRole('button', { name: /Re-seal the bath/ }));
+    expect(within(card).getByText('Dean said 1h')).toBeInTheDocument();
+  });
+
+  it('opens the comments with what each said, and adds his own', async () => {
+    const comments = [
+      {
+        id: uuid(901),
+        by: person('Callum'),
+        saidMinutes: 45,
+        body: 'Take both cartridge sizes.',
+        at: minutesAgo(10),
+      },
+    ];
+    const mine = {
+      id: uuid(902),
+      by: person('Dev', true),
+      saidMinutes: 60,
+      body: 'Noted.',
+      at: minutesAgo(0),
+    };
+    const { calls } = renderApp({
+      answers: {
+        ...answer('me', meAs('contractor')),
+        ...feedOf(revealed(1, 60)),
+        ...answer('feedComments', { comments }, { postId: uuid(1) }),
+        ...answer('feedComment', { comments: [...comments, mine] }, { postId: uuid(1) }),
+      },
+      at: '/feed',
+    });
+    const card = await screen.findByRole('article', { name: 'Fix a dripping tap' });
+    await userEvent.click(within(card).getByRole('button', { name: 'Open comments' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Comments' });
+    expect(await within(sheet).findByText('· said 45 min')).toBeInTheDocument();
+    await userEvent.type(within(sheet).getByRole('textbox', { name: 'Add a comment' }), 'Noted.');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Post' }));
+    expect(await within(sheet).findByText('Noted.')).toBeInTheDocument();
+    expect(sent(calls, `/v1/feed/${uuid(1)}/comments`)[0]!.body).toEqual({ body: 'Noted.' });
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Close comments' }));
+    expect(screen.queryByRole('dialog', { name: 'Comments' })).toBeNull();
+  });
+
+  it('sets and takes back a reaction', async () => {
+    const react = `/v1/feed/${uuid(1)}/reaction`;
+    const { calls } = renderApp({
+      answers: {
+        ...answer('me', meAs('contractor')),
+        ...feedOf(revealed(1, 60)),
+        ...answer(
+          'feedReact',
+          revealed(1, 60, { reactions: { counts: { laugh: 1, cowboy: 0, bullseye: 3 }, yours: 'bullseye' } }),
+          { postId: uuid(1) },
+        ),
+      },
+      at: '/feed',
+    });
+    const card = await screen.findByRole('article', { name: 'Fix a dripping tap' });
+    await userEvent.click(within(card).getByRole('button', { name: 'Spot on' }));
+    await waitFor(() =>
+      expect(within(card).getByRole('button', { name: 'Spot on' })).toHaveAttribute('aria-pressed', 'true'),
+    );
+    await userEvent.click(within(card).getByRole('button', { name: 'Spot on' }));
+    await waitFor(() => expect(sent(calls, react)).toHaveLength(2));
+    expect(sent(calls, react).map((call) => call.body)).toEqual([{ kind: 'bullseye' }, { kind: null }]);
+  });
+
+  it('shows a tip from Handy as words with one reaction and no tape', async () => {
+    const tip = post(3, {
+      kind: 'tip',
+      title: 'Old door frames',
+      body: 'Allow an extra half hour.',
+      district: null,
+      parts: [],
+      timedBy: 0,
+      guessed: true,
+      revealed: true,
+      reactions: { counts: { laugh: 0, cowboy: 0, bullseye: 5 }, yours: null },
+      commentCount: 0,
+    });
+    renderApp({ answers: { ...answer('me', meAs('contractor')), ...feedOf(tip) }, at: '/feed' });
+    const card = await screen.findByRole('article', { name: 'Old door frames' });
+    expect(within(card).getByText('Allow an extra half hour.')).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Useful' })).toHaveTextContent('5');
+    expect(within(card).queryByRole('slider')).toBeNull();
+    expect(within(card).queryByRole('button', { name: 'Cowboy' })).toBeNull();
+  });
+
+  it('shows a job he did himself already revealed, with nothing to set', async () => {
+    const own = revealed(4, 60, {
+      yours: true,
+      parts: [
+        {
+          part: 0,
+          title: 'Fix a dripping tap',
+          yourMinutes: null,
+          guesses: [{ ...person('Callum'), minutes: 45 }],
+        },
+      ],
+      yourTotalMinutes: null,
+    });
+    renderApp({ answers: { ...answer('me', meAs('contractor')), ...feedOf(own) }, at: '/feed' });
+    const card = await screen.findByRole('article', { name: 'Fix a dripping tap' });
+    expect(within(card).getByRole('status')).toHaveTextContent('It took 50 min.');
+    expect(within(card).getByText('NG5 · Your job')).toBeInTheDocument();
+    expect(within(card).getByRole('slider')).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('is not a screen for the desk', async () => {
+    renderApp({ answers: { ...answer('me', meAs('operator')) }, at: '/feed' });
+    expect(await screen.findByText('There is nothing at this address')).toBeInTheDocument();
+  });
+});

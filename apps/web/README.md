@@ -4,6 +4,19 @@ The web app. Ben works his queue, reads the 8am brief and the handymen, the foun
 the handyman answers offers, checks quotes and works his day, and the customer has the quote page, the
 tracker and the web form:
 
+- **The handyman's Feed** (`/feed`), the first of his five tabs (Feed, Work, Today, Messages, Me);
+  he still lands on Work, where an offer waits for him. `HandymanFeed.tsx` shows one post to a
+  screen, scroll-snapped: the post's photos and videos through `MediaStrip` (pinch a photo to zoom),
+  one row of comments and reactions, the title, and the quote check's own tape (`QuoteTape.tsx`,
+  run to 24 hours). He drags to a time and lets go, and that is his guess for good; the post then
+  reveals in place: the others' times as faces (dots past six) along the same tape, the real time
+  flagged on it, the newest comment and the three reactions. A job of several parts is timed a part
+  at a time and, as the signed journey rules, shows nothing of the others until every part has his
+  time; the real time then sits against "All of it". A tip is words and one reaction, kept as the
+  bullseye. Comments open in a bottom sheet with what each handyman said.
+- **Ben's Feed page** (`/desk/feed`, under More): `DeskFeed.tsx` writes a tip, posts a staged job
+  with the time it took and its photos or videos (uploaded as `deskWorkExample`, never added to the
+  gallery), and takes any post down after asking once.
 - **The handyman's work** (`/work`), for a phone. Cards are grouped into new offers, quotes to
   check, jobs with the customer, quotes with Handy, booked jobs, done work being checked before payment,
   and finished work. Approved current quotes appear **With the customer** only after a recorded outbound

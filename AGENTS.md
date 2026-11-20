@@ -13,8 +13,9 @@ specification, the channel layer, the ledger with the money rules, the pricing e
 versions, the customer's quote page with book-and-pay through the payment provider, Ben's desk
 with the 8am brief, and the founder's week and settings. The handyman approves or edits a quote and sets its time freely; the desk decides only a quote he passes to it or a line nothing estimated.
 Ben resolves and reassigns from his exceptions queue, and decides what becomes of a held
-message. A finished job posts itself to the handymen's Feed, where they time it blind and then see
-the real time; its screens are not built yet. Stripe card payments and refunds are built; contractor payouts have no live provider.
+message. A finished job posts itself to the handymen's Feed, the first tab of the handyman app, where they
+time it blind on the tape and then see the real time; Ben posts tips and staged jobs and takes posts
+down from the desk's Feed page. Stripe card payments and refunds are built; contractor payouts have no live provider.
 
 ## Module map
 

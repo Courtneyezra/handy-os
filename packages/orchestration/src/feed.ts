@@ -587,12 +587,17 @@ async function viewOf(
         ? {
             id: latest.id,
             by: people.person(latest.partyId),
+            saidMinutes: totalOf(byParty.get(latest.partyId), partCount),
             body: latest.body,
             at: latest.createdAt.toISOString(),
           }
         : null,
   };
 }
+
+/** A handyman's total, once he has a time on every part. */
+const totalOf = (parts: Map<number, number> | undefined, partCount: number): number | null =>
+  parts && partCount > 0 && parts.size >= partCount ? [...parts.values()].reduce((a, b) => a + b, 0) : null;
 
 const cursorOf = (post: Pick<PostRow, 'postedAt' | 'id'>) => `${post.postedAt.toISOString()}_${post.id}`;
 
@@ -661,9 +666,20 @@ export async function listFeedComments(
     reader,
     files,
   );
+  const guesses = await scope.tx
+    .select({ part: feedGuesses.part, partyId: feedGuesses.partyId, minutes: feedGuesses.minutes })
+    .from(feedGuesses)
+    .where(and(eq(feedGuesses.businessId, scope.businessId), eq(feedGuesses.postId, post.id)));
+  const byParty = new Map<string, Map<number, number>>();
+  for (const g of guesses) {
+    const held = byParty.get(g.partyId) ?? new Map<number, number>();
+    held.set(g.part, g.minutes);
+    byParty.set(g.partyId, held);
+  }
   return rows.map((row) => ({
     id: row.id,
     by: people.person(row.partyId),
+    saidMinutes: totalOf(byParty.get(row.partyId), post.parts.length),
     body: row.body,
     at: row.createdAt.toISOString(),
   }));

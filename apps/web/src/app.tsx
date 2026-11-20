@@ -13,6 +13,7 @@ import { Redirect, Route, Switch, useLocation } from 'wouter';
 import { claimInvitation, forgetInvitation, pendingInvitation, rememberInvitation } from './join/invitation';
 import { createApiClient } from './api/client';
 import { ApiProvider, createQueryClient, refusalOf, useRoute } from './api/hooks';
+import { DeskFeed } from './screens/DeskFeed';
 import { DeskErasure } from './screens/DeskErasure';
 import { DeskBrief } from './screens/DeskBrief';
 import { DeskCisReturn } from './screens/DeskCisReturn';
@@ -38,6 +39,7 @@ import { DeskManualQuote } from './screens/DeskManualQuote';
 import { DeskDeadLetters } from './screens/DeskDeadLetters';
 import { DeskPayouts } from './screens/DeskPayouts';
 import { DeskJobs } from './screens/DeskJobs';
+import { HandymanFeed } from './screens/HandymanFeed';
 import { HandymanMessages } from './screens/HandymanMessages';
 import { HandymanStatements } from './screens/HandymanStatements';
 import { HandymanMe } from './screens/HandymanMe';
@@ -212,7 +214,9 @@ function NotHere() {
 }
 
 function Screens({ me, onSignOut }: { me: MeView; onSignOut: () => void }) {
-  const [home] = navFor(me.capabilities);
+  // A handyman opens on his work, where an offer waits for him; the Feed is the first tab, not home.
+  const items = navFor(me.capabilities);
+  const home = items.find((item) => item.href === '/work') ?? items[0];
   return <ScreenRoutes me={me} home={home} onSignOut={onSignOut} />;
 }
 
@@ -235,6 +239,11 @@ function ScreenRoutes({
             Your login works, but it has not been given anything to do.
           </Empty>
         )}
+      </Route>
+      <Route path="/feed">
+        <Gate me={me} route="feedGuess">
+          <HandymanFeed />
+        </Gate>
       </Route>
       <Route path="/work">
         <Gate me={me} route="handymanWork">
@@ -351,6 +360,11 @@ function ScreenRoutes({
       <Route path="/desk/quote-page">
         <Gate me={me} route="deskQuoteShowcase">
           <DeskQuotePage />
+        </Gate>
+      </Route>
+      <Route path="/desk/feed">
+        <Gate me={me} route="deskFeedPost">
+          <DeskFeed />
         </Gate>
       </Route>
       <Route path="/desk/knowledge">

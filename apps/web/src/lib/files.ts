@@ -82,3 +82,17 @@ export async function uploadHeroImage(client: ApiClient, file: File) {
   await client.put(granted.uploadUrl, file, granted.headers);
   return client.post('deskHeroImage', {}, { documentId: granted.documentId });
 }
+
+/**
+ * Upload a photo or video for one of Handy's own Feed posts: asked for like a gallery example and
+ * never added to the gallery. The post names it by the id that comes back.
+ */
+export async function uploadFeedMedia(client: ApiClient, file: File): Promise<string> {
+  const granted = await client.post(
+    'deskWorkExample',
+    {},
+    { contentType: file.type.toLowerCase(), byteLength: file.size, sha256: await sha256Hex(file) },
+  );
+  await client.put(granted.uploadUrl, file, granted.headers);
+  return granted.documentId;
+}

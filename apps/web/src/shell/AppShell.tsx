@@ -75,6 +75,11 @@ function HandymanNavigation({ items, location }: { items: NavItem[]; location: s
                     <circle cx="12" cy="12" r="4" />
                     <path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5" />
                   </>
+                ) : item.href === '/feed' ? (
+                  <>
+                    <rect x="5" y="3" width="14" height="18" rx="2.5" />
+                    <path d="M10.5 9.5v5l4-2.5z" />
+                  </>
                 ) : item.href === '/messages' ? (
                   <path d="M4 5h16v11H9l-5 4z" />
                 ) : item.href === '/me' ? (
