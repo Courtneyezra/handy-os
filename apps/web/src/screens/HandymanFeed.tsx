@@ -41,8 +41,6 @@ const REACTIONS: readonly { kind: FeedReaction; glyph: string; label: string }[]
 ];
 /** A tip has one reaction. It is kept as the bullseye: there is nothing to be way off about. */
 const USEFUL = { kind: 'bullseye', glyph: '👍', label: 'Useful' } as const;
-/** Up to this many others are shown as faces on the tape; more are shown as dots. */
-const FACES = 6;
 
 /** Put a post the API just answered with into the Feed already on screen. */
 function usePostUpdate() {
@@ -61,9 +59,9 @@ function usePostUpdate() {
     );
 }
 
-export function Avatar({ person, small = false }: { person: FeedPerson; small?: boolean }) {
+export function Avatar({ person }: { person: FeedPerson }) {
   return (
-    <span className={`hf-av${small ? ' small' : ''}${person.you ? ' you' : ''}`} aria-hidden="true">
+    <span className={`hf-av${person.you ? ' you' : ''}`} aria-hidden="true">
       {person.photoUrl ? <img src={person.photoUrl} alt="" /> : person.firstName.slice(0, 1).toUpperCase()}
     </span>
   );
@@ -162,21 +160,16 @@ function PostMedia({ post }: { post: FeedPostView }) {
 }
 
 /**
- * The others' times, above the tape and in step with it: a face each while they are few, dots when
- * they are many. Anyone off the stretch on screen is counted at that edge. His own time and the real
- * time are named over the pointer and the flag.
+ * The others' times, above the tape and in step with it: a dot each, stacked where they agree, so
+ * the peak is where most of them landed. Anyone off the stretch on screen is counted at that edge.
  */
 function Spread({
   centre,
   others,
-  mine,
-  actual,
 }: {
   /** The time under the pointer. */
   centre: number;
   others: readonly Guess[];
-  mine: number | null;
-  actual: number | null;
 }) {
   const strip = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(390);
@@ -201,69 +194,20 @@ function Spread({
   const columns = new Map<number, Guess[]>();
   for (const { x, guess } of seen) columns.set(x, [...(columns.get(x) ?? []), guess]);
   const peak = Math.max(1, ...[...columns.values()].map((column) => column.length));
-  const perDot = Math.max(1, Math.ceil(peak / 4));
-
-  const realAt = actual == null ? null : at(actual);
-  const realOff = realAt == null ? null : realAt < -half ? 'left' : realAt > half ? 'right' : null;
-  // His time sits on the other side of the pointer from the real one, so the two never overlap.
-  const realIsRight = (realAt ?? 0) >= 0;
+  const perDot = Math.max(1, Math.ceil(peak / 7));
 
   return (
     <div className="hf-strip" ref={strip}>
-      {others.length <= FACES
-        ? [...columns.entries()].flatMap(([x, column]) =>
-            column.map((guess, level) => (
-              <span
-                key={`${x}:${level}`}
-                className="hf-face"
-                style={{
-                  left: `calc(50% + ${x - 11}px)`,
-                  bottom: Math.min(level, 1) * 24 + (level > 1 ? 6 : 0),
-                }}
-                title={`${guess.firstName}: ${timeWords(guess.minutes)}`}
-              >
-                <Avatar person={guess} small />
-              </span>
-            )),
-          )
-        : [...columns.entries()].map(([x, column]) => (
-            <span
-              key={x}
-              className="hf-dots"
-              style={{ left: `calc(50% + ${x - 3}px)`, height: Math.ceil(column.length / perDot) * 6 }}
-              aria-hidden="true"
-            />
-          ))}
+      {[...columns.entries()].map(([x, column]) => (
+        <span
+          key={x}
+          className="hf-dots"
+          style={{ left: `calc(50% + ${x - 3}px)`, height: Math.ceil(column.length / perDot) * 6 }}
+          aria-hidden="true"
+        />
+      ))}
       {left > 0 && <span className="hf-edge l">‹ {left}</span>}
       {right > 0 && <span className="hf-edge r">{right} ›</span>}
-      {mine != null && (
-        <span
-          className="hf-tag you"
-          style={realIsRight ? { right: 'calc(50% + 8px)' } : { left: 'calc(50% + 8px)' }}
-        >
-          <span className="hs-sr">You said </span>
-          {timeWords(mine)}
-        </span>
-      )}
-      {actual != null && realAt != null && (
-        <span
-          className="hf-tag real"
-          style={
-            realOff === 'left'
-              ? { left: 8 }
-              : realOff === 'right'
-                ? { right: 8 }
-                : realIsRight
-                  ? { left: `calc(50% + ${Math.max(realAt, mine != null ? 8 : -30)}px)` }
-                  : { right: `calc(50% + ${Math.max(-realAt, mine != null ? 8 : -30)}px)` }
-          }
-        >
-          {realOff === 'left' && '‹ '}
-          <span className="hs-sr">It took </span>
-          {timeWords(actual)}
-          {realOff === 'right' && ' ›'}
-        </span>
-      )}
       <ul className="hs-sr">
         {others.map((guess, index) => (
           <li key={index}>
@@ -434,9 +378,6 @@ function Comments({ post, onClose }: { post: FeedPostView; onClose: () => void }
   );
 }
 
-/** Which row of a revealed job the tape shows: one of its parts, or the whole job. */
-type Shown = number | 'total';
-
 function Post({ post }: { post: FeedPostView }) {
   const client = useApiClient();
   const update = usePostUpdate();
@@ -445,7 +386,7 @@ function Post({ post }: { post: FeedPostView }) {
   const [live, setLive] = useState(0);
   /** A time he has let go on, until the API has it. */
   const [sent, setSent] = useState<{ part: number; minutes: number } | null>(null);
-  const [picked, setPicked] = useState<Shown | null>(null);
+  const [picked, setPicked] = useState<number | null>(null);
 
   const guess = useMutation({
     mutationFn: (body: { part: number; minutes: number }) =>
@@ -495,17 +436,19 @@ function Post({ post }: { post: FeedPostView }) {
 
   const multi = post.parts.length > 1;
   const next = post.parts.find((part) => part.yourMinutes == null && sent?.part !== part.part);
-  const shown: Shown = post.revealed
-    ? (picked ?? (multi ? 'total' : 0))
+  // Revealed, the tape shows one part at a time: the last he set, until he taps another.
+  const shown = post.revealed
+    ? (picked ?? post.parts.length - 1)
     : (sent?.part ?? next?.part ?? post.parts.length - 1);
-  const part = shown === 'total' ? null : post.parts[shown]!;
-  const set = part
-    ? (part.yourMinutes ?? (sent?.part === part.part ? sent.minutes : null))
-    : post.yourTotalMinutes;
-  // Revealed, the tape rests on his time; on a job he did himself, on the real time.
-  const rest = set ?? (post.revealed ? (post.actualMinutes ?? 0) : 0);
-  const others = (part ? part.guesses : post.totals).filter((person) => !person.you);
-  const real = post.revealed && (shown === 'total' || !multi) ? post.actualMinutes : null;
+  const part = post.parts[shown]!;
+  const set = part.yourMinutes ?? (sent?.part === part.part ? sent.minutes : null);
+  const others = part.guesses.filter((person) => !person.you);
+  // The real time is the whole job's, so it is flagged on the tape only when the job is one part.
+  const real = post.revealed && !multi ? post.actualMinutes : null;
+  // The tape rests on his time. On a job he did himself it rests on the real time, or, part by
+  // part, in the middle of what the others said.
+  const middle = [...others].sort((a, b) => a.minutes - b.minutes)[Math.floor(others.length / 2)]?.minutes;
+  const rest = set ?? (post.revealed ? (real ?? middle ?? 0) : 0);
   const locked = post.revealed || set != null;
   const brief = [
     from,
@@ -521,7 +464,13 @@ function Post({ post }: { post: FeedPostView }) {
       <div className="hf-panel">
         {row}
         <h2 className="hf-title">{post.title}</h2>
-        <p className="hf-brief">{post.body ?? brief}</p>
+        <p className={`hf-brief${post.revealed && !multi ? ' hf-result' : ''}`}>
+          <span>{post.body ?? brief}</span>
+          {post.revealed && !multi && post.actualMinutes != null && <em>{timeWords(post.actualMinutes)}</em>}
+          {post.revealed && !multi && post.yourTotalMinutes != null && (
+            <b>{timeWords(post.yourTotalMinutes)}</b>
+          )}
+        </p>
         {multi && (
           <div className="hf-lines">
             {post.parts.map((line) => {
@@ -543,28 +492,23 @@ function Post({ post }: { post: FeedPostView }) {
               );
             })}
             {post.revealed && (
-              <button
-                type="button"
-                className={`hf-line total${shown === 'total' ? ' active' : ''}`}
-                aria-current={shown === 'total' ? 'true' : undefined}
-                onClick={() => setPicked('total')}
-              >
+              <div className="hf-line total">
                 <span>All of it</span>
                 {post.actualMinutes != null && <em>{timeWords(post.actualMinutes)}</em>}
                 {post.yourTotalMinutes != null && <b>{timeWords(post.yourTotalMinutes)}</b>}
-              </button>
+              </div>
             )}
           </div>
         )}
         {post.revealed ? (
-          <Spread centre={rest} others={others} mine={set} actual={real} />
+          <Spread centre={rest} others={others} />
         ) : (
           <div className="hf-strip hf-big" aria-hidden="true">
             {!multi && (set ?? live) > 0 && timeWords(set ?? live)}
           </div>
         )}
         <QuoteTape
-          label={part ? part.title : post.title}
+          label={part.title}
           minutes={rest}
           band={null}
           usual={null}
@@ -574,7 +518,7 @@ function Post({ post }: { post: FeedPostView }) {
           marks={real != null ? [{ minutes: real, kind: 'real' }] : undefined}
           onLive={setLive}
           onCommit={(minutes) => {
-            if (!part || locked || minutes < FEED_GUESS_MIN_MINUTES) return;
+            if (locked || minutes < FEED_GUESS_MIN_MINUTES) return;
             setSent({ part: part.part, minutes });
             guess.mutate({ part: part.part, minutes });
           }}

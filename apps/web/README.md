@@ -9,10 +9,11 @@ tracker and the web form:
   screen, scroll-snapped: the post's photos and videos through `MediaStrip` (pinch a photo to zoom),
   one row of comments and reactions, the title, and the quote check's own tape (`QuoteTape.tsx`,
   run to 24 hours). He drags to a time and lets go, and that is his guess for good; the post then
-  reveals in place: the others' times as faces (dots past six) along the same tape, the real time
-  flagged on it, the newest comment and the three reactions. A job of several parts is timed a part
-  at a time and, as the signed journey rules, shows nothing of the others until every part has his
-  time; the real time then sits against "All of it". A tip is words and one reaction, kept as the
+  reveals in place: the others' times as dots along the same tape, stacked where they agree so the
+  peak is where most landed, the real time flagged on it and beside his own on the brief line, the
+  newest comment and the three reactions. A job of several parts is timed a part at a time and, as
+  the signed journey rules, shows nothing of the others until every part has his time; then each
+  part shows its own dots when tapped, and the real time sits against his total on "All of it". A tip is words and one reaction, kept as the
   bullseye. Comments open in a bottom sheet with what each handyman said.
 - **Ben's Feed page** (`/desk/feed`, under More): `DeskFeed.tsx` writes a tip, posts a staged job
   with the time it took and its photos or videos (uploaded as `deskWorkExample`, never added to the

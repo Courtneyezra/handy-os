@@ -230,6 +230,15 @@ export async function seedFeedFixtures(
       ),
     );
     const alex = input.withPhoto;
+    // More handymen, so the dots on a tape gather into a peak.
+    const crowd = await Promise.all(
+      ['Ade', 'Ben', 'Carl', 'Dom', 'Eli', 'Finn', 'Gaz', 'Hal', 'Ian', 'Jay', 'Kit', 'Lee'].map((name) =>
+        person(scope, `${name} Example`),
+      ),
+    );
+    /** Each of the crowd's times for a post, one row of minutes per part. */
+    const crowdTimes = (...parts: number[][]): [string, ...number[]][] =>
+      crowd.map((partyId, index) => [partyId, ...parts.map((minutes) => minutes[index % minutes.length]!)]);
     const play = (partyId: string) => ({ partyId, plays: true });
     let tick = 0;
     const at = () => new Date(input.now.getTime() - 30 * 60_000 + tick++ * 1000);
@@ -264,6 +273,7 @@ export async function seedFeedFixtures(
       [craig!, 120],
       [alex, 45],
       [mo!, 30],
+      ...crowdTimes([45, 60, 45, 60, 75, 45, 60, 90, 45, 60, 30, 75]),
     ]);
     await say(tapPost, [
       [craig!, 'I allowed for the isolation valve being seized. It was not.'],
@@ -292,6 +302,11 @@ export async function seedFeedFixtures(
       [dean!, 180, 60, 60],
       [craig!, 240, 60, 90],
       [alex, 150, 45, 30],
+      ...crowdTimes(
+        [120, 150, 120, 180, 150, 120, 90, 150, 120, 180, 150, 240],
+        [45, 60, 45, 45, 60, 30, 45, 60, 45, 75, 45, 60],
+        [45, 45, 60, 45, 30, 60, 45, 60, 45, 45, 75, 60],
+      ),
     ]);
     await say(bathroom, [
       [dean!, 'The grout is the one to watch. Raking out the old takes longer than putting the new in.'],
@@ -341,7 +356,6 @@ export async function seedFeedFixtures(
       },
       { store: photos },
     );
-    // Enough times here that the tape shows dots, not faces.
     await time(staged, [
       [tariq!, 60],
       [callum!, 60],
@@ -351,6 +365,7 @@ export async function seedFeedFixtures(
       [joel!, 60],
       [kofi!, 75],
       [alex, 120],
+      ...crowdTimes([60, 75, 60, 45, 75, 60, 90, 60, 75, 60, 105, 75]),
     ]);
     await say(staged, [[callum!, 'Two coats of filler with drying between. That is where the time goes.']]);
     await reactAll(staged, [

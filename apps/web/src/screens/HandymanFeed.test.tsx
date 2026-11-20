@@ -180,10 +180,11 @@ describe('the handyman Feed', () => {
       { part: 0, minutes: 120 },
       { part: 1, minutes: 45 },
     ]);
-    // Everyone's totals first; a part shows that part's times.
-    expect(within(card).getByText('Dean said Half day')).toBeInTheDocument();
-    await userEvent.click(within(card).getByRole('button', { name: /Re-seal the bath/ }));
+    // The tape stays on the part he just set, with the others' times for it; a tap shows another part's.
     expect(within(card).getByText('Dean said 1h')).toBeInTheDocument();
+    expect(within(card).getByText('All of it').parentElement).toHaveTextContent('All of it3h 20m2h 45m');
+    await userEvent.click(within(card).getByRole('button', { name: /Regrout the shower/ }));
+    expect(within(card).getByText('Dean said 3h')).toBeInTheDocument();
   });
 
   it('opens the comments with what each said, and adds his own', async () => {
@@ -285,7 +286,7 @@ describe('the handyman Feed', () => {
     renderApp({ answers: { ...answer('me', meAs('contractor')), ...feedOf(own) }, at: '/feed' });
     const card = await screen.findByRole('article', { name: 'Fix a dripping tap' });
     expect(within(card).getByRole('status')).toHaveTextContent('It took 50 min.');
-    expect(within(card).getByText('NG5 · Your job')).toBeInTheDocument();
+    expect(within(card).getByText('NG5 · Your job').parentElement).toHaveTextContent('NG5 · Your job50 min');
     expect(within(card).getByRole('slider')).toHaveAttribute('aria-disabled', 'true');
   });
 

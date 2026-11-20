@@ -231,6 +231,38 @@ button.hf-count,
 }
 .hf-line.total {
   border-bottom: 0;
+  cursor: default;
+  color: var(--white);
+  font-weight: 700;
+}
+.hf-line.total b {
+  color: var(--amber-400);
+}
+/* A job of one part, revealed: the real time and his, at the end of the brief. */
+.hf-brief.hf-result {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.hf-result span {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hf-result em,
+.hf-result b {
+  font-size: 15px;
+  font-style: normal;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.hf-result em {
+  color: #4ade80;
+}
+.hf-result b {
+  color: var(--amber-400);
 }
 
 /* Above the tape: his time while he drags, then everyone's along it. Always the same height. */
@@ -248,10 +280,6 @@ button.hf-count,
   font-weight: 800;
   line-height: 1;
   font-variant-numeric: tabular-nums;
-}
-.hf-face {
-  position: absolute;
-  animation: hf-fade 0.25s ease-out both;
 }
 .hf-dots {
   position: absolute;
@@ -280,25 +308,6 @@ button.hf-count,
 .hf-edge.r {
   right: var(--hf-gutter);
 }
-.hf-tag {
-  position: absolute;
-  top: 0;
-  z-index: 2;
-  padding: 2px 9px;
-  border-radius: 10px;
-  font-size: 12px;
-  font-weight: 700;
-  white-space: nowrap;
-  animation: hf-fade 0.3s ease-out both;
-}
-.hf-tag.you {
-  background: var(--bad);
-  color: var(--white);
-}
-.hf-tag.real {
-  background: #4ade80;
-  color: #14532d;
-}
 .hf-panel .hq-tapewrap {
   margin: 0 calc(-1 * var(--hf-gutter));
 }
@@ -324,13 +333,6 @@ button.hf-count,
   color: var(--white);
   font-size: 12px;
   font-weight: 700;
-}
-.hf-av.small {
-  width: 22px;
-  height: 22px;
-  font-size: 9px;
-  font-weight: 800;
-  box-shadow: 0 0 0 2px var(--slate-900);
 }
 .hf-av.you {
   background: var(--amber-400);

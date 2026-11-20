@@ -41,7 +41,7 @@ test('a handyman plays the Feed, and Ben posts to it and takes a post down', asy
   await expect(tap).toBeVisible();
   await expect(tap.getByLabel('2 comments, shown once you set a time')).toBeVisible();
   await expect(tap.getByRole('button', { name: 'Spot on' })).toHaveCount(0);
-  await expect(tap.getByText('NG5 · 5 timed')).toBeVisible();
+  await expect(tap.getByText('NG5 · 17 timed')).toBeVisible();
   await expect(tap.getByRole('status')).toHaveCount(0);
   // One post fills the screen between the top bar and the tabs.
   const box = (await tap.boundingBox())!;
@@ -91,7 +91,12 @@ test('a handyman plays the Feed, and Ben posts to it and takes a post down', asy
   await expect(bathroom.getByRole('status')).toHaveCount(0);
   await setTape(page, 'Bathroom odd jobs', 'Hang a bathroom cabinet', 3);
   await expect(bathroom.getByRole('status')).toHaveText('You said 3h 30m. It took 4h 15m.');
-  await expect(bathroom.getByRole('button', { name: /^All of it/ })).toHaveAttribute('aria-current', 'true');
+  // The tape stays on the part he just set; the real time sits against all of it.
+  await expect(bathroom.getByRole('button', { name: /^Hang a bathroom cabinet/ })).toHaveAttribute(
+    'aria-current',
+    'true',
+  );
+  await expect(bathroom.getByText('All of it').locator('..')).toHaveText('All of it4h 15m3h 30m');
   await shot(page, info, 'feed-04-parts');
   await bathroom.getByRole('button', { name: /^Regrout the shower wall/ }).tap();
   await expect(bathroom.getByText('Craig said Half day')).toBeAttached();
