@@ -1,15 +1,17 @@
 /**
- * One handyman's suggested day: the jobs in visit order, the drive between them, and his pay
- * against the aim. It shows; it does not book. The customer price is not on this screen.
+ * One handyman's suggested day: a bar of the day from 8am to 6pm, the jobs in visit order, the drive
+ * between them, and his pay against the aim. It shows; it does not book. The customer price is not on
+ * this screen.
  */
 import { formatPence } from '@handy-os/domain';
-import { Button, Meter, Timeline } from '@handy-os/ui';
+import { Button, Timeline } from '@handy-os/ui';
 import { useState } from 'react';
 import { Link } from 'wouter';
 import { LIVE_REFRESH_MS, useJobSheets, useOfferAnswer, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
 import { minutesLabel, plural, timeLabel } from '../lib/format';
 import { PageTitle, Section } from '../ui/chrome';
+import { DayBar } from './DayBar';
 import { JobSheet } from './JobSheet';
 import { Empty, Failed, Loading } from '../ui/states';
 
@@ -76,11 +78,18 @@ export function SuggestedDay() {
         title={view.day === ukToday(now) ? 'Today' : 'Your next day'}
         about={`${dayLabel(view.day)}. ${formatPence(view.totalPayPence)} towards ${formatPence(view.aimPence)}.`}
       />
-      <Meter
-        value={view.totalPayPence}
-        max={view.aimPence}
-        label={`Your pay ${formatPence(view.totalPayPence)} of ${formatPence(view.aimPence)}`}
-      />
+      {stops.length > 0 && (
+        <DayBar
+          // An offer that has moved on to someone else is not part of his day.
+          stops={stops.filter(
+            (stop) =>
+              stop.state !== 'offer' ||
+              (stop.expiresAt !== null && new Date(stop.expiresAt).getTime() > now.getTime()),
+          )}
+          now={now}
+          isToday={view.day === ukToday(now)}
+        />
+      )}
       {stops.length === 0 ? (
         <Empty title="No suggested jobs">
           The day is clear.{' '}

@@ -220,3 +220,20 @@ export {
   workGalleryFiles,
   type WorkGalleryRefusal,
 } from './work-gallery';
+export {
+  addFeedComment,
+  feedPostView,
+  FeedError,
+  listFeedComments,
+  importPastJob,
+  postJobToFeed,
+  postForHandy,
+  readFeed,
+  setFeedGuess,
+  setFeedReaction,
+  takeDownFeedPost,
+  type FeedFiles,
+  type PastJob,
+  type FeedReader,
+  type FeedRefusal,
+} from './feed';

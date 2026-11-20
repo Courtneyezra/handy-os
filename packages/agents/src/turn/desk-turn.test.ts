@@ -1057,6 +1057,8 @@ describe('the lead agent on the desk', () => {
     expect(result.delivered).toBe(true);
     expect(received).toEqual(['Thanks, that is everything we need for now.']);
     expect(file.stage).toBe('ready');
+    // A ready case never reaches Ben, even with no quoter wired (the founder’s decision of 18 Nov 2026).
+    expect(file.held).toEqual([]);
     expect(sent).not.toHaveBeenCalled();
     expect(file.job).toMatchObject({ type: 'replace kitchen tap', location: 'NG9 2AB' });
     expect(file.facts.filter((f) => f.by === 'agent:lead').map((f) => [f.key, f.confidence])).toEqual([
@@ -1675,7 +1677,7 @@ describe('the lead agent on the desk', () => {
     expect(door.gate.sent.at(-1)!.body).not.toContain('?');
   });
 
-  it('answers a low-confidence first enquiry with clarification and a non-stopping card', async () => {
+  it('answers a low-confidence first enquiry with clarification and a marker, not a card (the founder’s decision of 18 Nov 2026)', async () => {
     const { door } = leadDoor([
       { tools: [{ name: 'send_message', input: { text: 'Hi, how can we help?', template: null } }] },
       final(),
@@ -1690,7 +1692,10 @@ describe('the lead agent on the desk', () => {
     const result = await door.desk.handleTurn(first.file, incoming, { escalation: ['low_confidence'] });
     expect(result.delivered).toBe(true);
     expect(door.gate.sent.at(-1)!.body).toContain('What needs fixing');
-    expect(first.file.held.some((item) => item.reason === 'router_notice: low_confidence')).toBe(true);
+    expect(first.file.held.some((item) => item.reason.startsWith('router_notice'))).toBe(false);
+    expect(first.file.facts.find((fact) => fact.key === 'ben_notified:router_notice')?.value).toBe(
+      'low_confidence',
+    );
     expect(result.decision).not.toBe('hold');
   });
 
@@ -1811,6 +1816,52 @@ describe('the lead agent on the desk', () => {
     expect(file.held).toHaveLength(1);
     expect(file.held[0]!.reason).toMatch(/to ben, complaint/);
     expect(file.held[0]!.onTop).toBe(true);
+  });
+
+  // The founder's decision of 18 Nov 2026: one card a matter. A legal matter already on Ben's desk is not raised again when
+  // the lead agent hands it over on a later turn.
+  it('does not raise a second card for a matter already on Ben’s desk', async () => {
+    const legal = {
+      tools: [
+        {
+          name: 'escalate',
+          input: { target: 'ben', reason: 'legal', note: 'asks about their rights over the damage' },
+        },
+        { name: 'send_message', input: { text: 'Thanks, we are looking at it.', template: null } },
+      ],
+    };
+    const { door } = leadDoor([legal, final(), legal, final()]);
+    const first = await door.message({ from: DRAMA_PHONE, text: 'What are my rights over the damage?' });
+    expect(first.file.held.map((item) => item.reason)).toEqual([
+      'to ben, legal: asks about their rights over the damage',
+    ]);
+    const incoming = { ...first.turn, id: 'legal-again', body: 'And can I claim for it?' };
+    appendTurn(first.file, incoming);
+    await door.desk.handleTurn(first.file, incoming);
+    expect(first.file.held.map((item) => item.reason)).toEqual([
+      'to ben, legal: asks about their rights over the damage',
+    ]);
+  });
+
+  it('answers a yes said in chat about a sent quote without holding anything for Ben (the founder’s decision of 18 Nov 2026)', async () => {
+    const { door } = leadDoor(
+      [
+        {
+          tools: [
+            { name: 'record_response', input: { line_ids: ['l1'], response: 'accept' } },
+            {
+              name: 'send_message',
+              input: { text: 'Great, you can accept it on the quote link.', template: null },
+            },
+          ],
+        },
+        final(),
+      ],
+      { enrich: (_file, c) => ({ ...c, quote: { ref: 'q1', status: 'sent' } }) },
+    );
+    const { file, result } = await door.message({ from: DRAMA_PHONE, text: 'Yes go ahead with that' });
+    expect(result.delivered).toBe(true);
+    expect(file.held).toEqual([]);
   });
 
   it.each([

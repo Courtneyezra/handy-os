@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { ROUTER_ESCALATIONS } from './router';
 import {
   AGENT_TOOLS,
   AUTONOMY_CHANGE_CAUSES,
@@ -32,6 +31,7 @@ import {
   IDENTIFIER_KINDS,
   JOB_CATEGORIES,
   JOB_STAGES,
+  TIME_CHANGE_REASONS,
   PROGRESS_STEPS,
   QUOTE_LINE_STATUSES,
   SERVICE_OPTIONS,
@@ -57,6 +57,9 @@ import {
   INTAKE_REASONS,
   WHATSAPP_FAILURES,
   MASKED_SESSION_CLOSE_REASONS,
+  FEED_POST_KINDS,
+  FEED_REACTIONS,
+  FEED_TAKE_DOWN_REASONS,
 } from './vocabulary';
 import {
   AGREEMENT_CLAUSES,
@@ -76,6 +79,7 @@ import {
   EXCEPTION_ASSIGNEES,
   EXCEPTION_KINDS,
   EXCEPTION_RESOLUTIONS,
+  ESCALATIONS,
   PAYOUT_REVERSAL_REASONS,
   REFUND_REASONS,
 } from './exceptions';
@@ -163,6 +167,10 @@ export const DOMAIN_TABLES = [
   'knowledge_base_versions',
   'setting_versions',
   'setting_proposals',
+  'feed_posts',
+  'feed_guesses',
+  'feed_reactions',
+  'feed_comments',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -794,6 +802,54 @@ export const EVENT_REGISTRY = {
       version: z.number().int().min(1),
       signs: z.enum(KB_SIGNERS),
     }),
+  },
+  /**
+   * The handyman Feed (@handy-os/orchestration `feed.ts`). Titles, tips and comments are in the rows,
+   * never here: an event says which post, part or comment changed and to what state.
+   */
+  'feed_post.posted': {
+    subject: 'feed_posts',
+    version: 1,
+    payload: z.strictObject({
+      kind: z.enum(FEED_POST_KINDS),
+      jobId: id.nullable(),
+      parts: z.number().int().min(0),
+      media: z.number().int().min(0),
+    }),
+  },
+  /** The job a post is of was finished: the post now has its real time and the handyman who did it. */
+  'feed_post.timed': {
+    subject: 'feed_posts',
+    version: 1,
+    payload: z.strictObject({ jobId: id, actualMinutes: z.number().int().positive() }),
+  },
+  'feed_post.taken_down': {
+    subject: 'feed_posts',
+    version: 1,
+    payload: z.strictObject({ reason: z.enum(FEED_TAKE_DOWN_REASONS) }),
+  },
+  /** Erasure removed the customer's job words and media from a post (its title and parts). */
+  'feed_post.redacted': { subject: 'feed_posts', version: 1, payload: redaction },
+  /** A handyman set his time for one part of a post. Locked once set. */
+  'feed_guess.set': {
+    subject: 'feed_guesses',
+    version: 1,
+    payload: z.strictObject({
+      postId: id,
+      part: z.number().int().min(0),
+      minutes: z.number().int().positive(),
+    }),
+  },
+  /** A handyman set, changed or took back his one reaction to a post. */
+  'feed_reaction.set': {
+    subject: 'feed_reactions',
+    version: 1,
+    payload: z.strictObject({ postId: id, kind: z.enum(FEED_REACTIONS).nullable() }),
+  },
+  'feed_comment.posted': {
+    subject: 'feed_comments',
+    version: 1,
+    payload: z.strictObject({ postId: id }),
   },
   /** Approved words a later approval replaced. They stay as history. */
   'knowledge_base_version.superseded': {
@@ -1460,6 +1516,8 @@ export const EVENT_REGISTRY = {
       aiMinutes: z.number().int().min(0),
       minutes: z.number().int().min(0),
       stepMinutes: z.number().int().min(1),
+      /** What he said is different about the job, when the time is far from the usual one. */
+      reason: z.enum(TIME_CHANGE_REASONS).optional(),
     }),
   },
   'exception.raised': {
@@ -1470,7 +1528,7 @@ export const EVENT_REGISTRY = {
       jobId: id.optional(),
       conversationId: id.optional(),
       kind: z.enum(EXCEPTION_KINDS),
-      escalations: z.array(z.enum(ROUTER_ESCALATIONS)).min(1).optional(),
+      escalations: z.array(z.enum(ESCALATIONS)).min(1).optional(),
       reason: z.string().regex(/^[a-z][a-z0-9_]*$/),
       urgency: z.number().int().min(0).max(100),
       assignee: z.enum(EXCEPTION_ASSIGNEES),

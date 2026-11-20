@@ -430,10 +430,10 @@ describe('the job page, with an open offer', () => {
     expect(screen.getByRole('group', { name: 'Job accepted' })).toHaveTextContent('£96');
     expect(screen.getByRole('group', { name: 'Job accepted' })).toHaveFocus();
     expect(screen.getByText('Job accepted: Hang three internal doors')).toBeInTheDocument();
-    // hidden: the quote opens on its photos step, which keeps this slide out of the accessible tree.
+    // The quote check opens on its tape, blind: his first line has no time yet.
     expect(
-      await screen.findByRole('heading', { level: 1, name: 'Your pay £75.00', hidden: true }),
-    ).toBeInTheDocument();
+      await screen.findByRole('slider', { name: 'Time for Replace the tap cartridge', hidden: true }),
+    ).toHaveAttribute('aria-valuetext', 'Not set');
     expect(screen.queryByRole('button', { name: 'Accept job' })).not.toBeInTheDocument();
     expect(document.querySelector('.hs-offer-cover')).toBeNull();
     expect(path()).toBe(at);
@@ -770,8 +770,10 @@ describe('the job page, once the job is his', () => {
         ...answer('jobSheet', sheet(), { jobId: JOB }),
       },
     });
-    await userEvent.click(await screen.findByRole('button', { name: /^Next:/ }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Your pay £75.00' })).toBeInTheDocument();
+    expect(await screen.findByRole('slider', { name: 'Time for Replace the tap cartridge' })).toHaveAttribute(
+      'aria-valuetext',
+      'Not set',
+    );
   });
 
   it('leaves a booked job on the sheet, with its address', async () => {
@@ -787,7 +789,7 @@ describe('the job page, once the job is his', () => {
       },
     });
     expect(await screen.findByRole('region', { name: 'The visit' })).toHaveTextContent('3 Example Road');
-    expect(screen.queryByRole('button', { name: /^Send as / })).not.toBeInTheDocument();
+    expect(screen.queryByRole('slider')).not.toBeInTheDocument();
   });
 
   it('leaves the desk on the sheet, and does not ask for the handyman’s work', async () => {
@@ -809,7 +811,9 @@ describe('the job page, once the job is his', () => {
       at: `${at}/quote`,
       answers: { ...ME, ...answer('handymanQuote', handymanQuote(JOB), { jobId: JOB }) },
     });
-    await userEvent.click(await screen.findByRole('button', { name: /^Next:/ }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Your pay £75.00' })).toBeInTheDocument();
+    expect(await screen.findByRole('slider', { name: 'Time for Replace the tap cartridge' })).toHaveAttribute(
+      'aria-valuetext',
+      'Not set',
+    );
   });
 });
