@@ -1467,13 +1467,31 @@ export async function raiseConversationHolds(
         continue;
       if (item.reason?.startsWith(INBOUND_EXHAUSTED_HOLD)) continue;
       const modelFailure = !!item.turnId && !!input.modelFailureTurnIds?.includes(item.turnId);
-      if (modelFailure && input.caseFileId && item.reason?.startsWith(LEAD_TURN_FAILED_HOLD))
-        await scheduleModelRetry(scope, {
+      // A turn the model failed is run again by itself at 2, 10 and 30 minutes. While a retry is still
+      // to come, Ben has no card: the customer gets the signed holding line once and engineering is
+      // paged (answer 288 (5), revisiting 170). The card comes only once the retries are spent.
+      if (
+        modelFailure &&
+        input.caseFileId &&
+        item.reason?.startsWith(LEAD_TURN_FAILED_HOLD) &&
+        (await scheduleModelRetry(scope, {
           caseFileId: input.caseFileId,
           itemId: item.id,
           failedRuns: input.modelFailureTurnIds!.filter((id) => id === item.turnId).length,
           at: input.at ?? new Date(),
-        });
+        }))
+      ) {
+        await enqueueJob(
+          scope,
+          {
+            type: 'desk.holding_line',
+            payload: { turnId: item.turnId!, failure: 'model_failure' },
+            dedupeKey: `desk.holding_line:${item.turnId}`,
+          },
+          input.at ?? new Date(),
+        );
+        continue;
+      }
       await raiseCommunicationRecovery(scope, {
         jobId: input.jobId,
         conversationId: input.conversationId,

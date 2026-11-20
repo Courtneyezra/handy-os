@@ -24,7 +24,6 @@ turns:
     - asks_question
     - max_emoji:0
     - no_call_offer
-    - call_task_raised
     critical:
     - says_any:"Gas Safe registered engineer"
     - notifies_ben

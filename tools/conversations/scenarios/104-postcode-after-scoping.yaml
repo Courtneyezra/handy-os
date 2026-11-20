@@ -13,7 +13,7 @@ turns:
   media: []
   expect:
     sample: ['Hi, this is Handy 👋 No worries, we can put that up for you.', 'How wide is the window, roughly?']
-    checks: [asks_question, no_postcode_ask, no_call_offer, no_quote_promise, call_task_raised]
+    checks: [asks_question, no_postcode_ask, no_call_offer, no_quote_promise]
 - customer: [About 2 metres. It's a bay window actually]
   media: []
   expect:

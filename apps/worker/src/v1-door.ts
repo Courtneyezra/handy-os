@@ -1047,7 +1047,7 @@ export function createV1Door(
     // The gate journeys' NG9 address is placed, so a passed gate tells the customer the quote will
     // follow (an unplaced postcode is Ben's to come back on); fresh-enquiry-unplaced-location's is not.
     locatePostcode: postcodeLocations(JSON.stringify({ 'NG1 1AA': milesNorth(0), 'NG9 2AB': milesNorth(0) })),
-    // As the production worker runs it: each burst is put on a case first, and SMS and email are not conversational (WP1).
+    // As the production worker runs it: each burst is put on a case first, SMS and email included (the founder's decision of 18 Nov 2026).
     ...PRODUCTION_DESK_FLAGS,
   };
   const worker: Worker = createWorker({
@@ -2075,6 +2075,20 @@ export function createV1Door(
         if (received.outcome !== 'recorded') throw new Error(`the text was ${received.outcome}`);
         const ran = await worker.runDue();
         if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);
+        if (beat.from === 'stranger') {
+          // A stranger's text is the business's, and the desk answers an SMS as it does a WhatsApp
+          // message (the founder's decision of 18 Nov 2026), so it is read here as production reads it:
+          // left unread, a later journey's desk pass would find it behind the stranger's call and wait.
+          currentText = beat.text;
+          for (let pass = 0; ; pass++) {
+            const done = await workDeskQueue(db, business, deskDeps);
+            if (done.turns.some((turn) => turn.outcome.outcome === 'failed'))
+              throw new Error("the desk failed the stranger's text");
+            if (!done.turns.some((turn) => turn.outcome.outcome === 'waiting')) break;
+            if (pass === 2) throw new Error("the desk was still waiting on the stranger's text");
+            clock.ms += 10_000;
+          }
+        }
         const wires = providers.messaging.sent.slice(sentBefore);
         const digits = (phone: string) => phone.replaceAll(/\D/g, '').slice(-10);
         const clean = (body: string) =>

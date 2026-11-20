@@ -140,6 +140,13 @@ export interface CallSettings {
   maskedGraceDays: number;
   callbackTargetMinutes: number;
   keyterms: readonly string[];
+  /**
+   * Whether every routine new lead puts a call task on Ben's desk (`call.task_on_new_lead`). Off
+   * unless the business switches it on (the founder’s decision of 18 Nov 2026): the desk offers a call only where it helps
+   * (answer 270), a yes rings Ben through the bridge, and Ben is carded only when that call fails
+   * to connect after its retry.
+   */
+  callTaskOnNewLead: boolean;
 }
 
 export const DEFAULT_CALL_SETTINGS: CallSettings = {
@@ -159,6 +166,7 @@ export const DEFAULT_CALL_SETTINGS: CallSettings = {
   maskedGraceDays: DEFAULT_MASKED_GRACE_DAYS,
   callbackTargetMinutes: DEFAULT_CALLBACK_TARGET_MINUTES,
   keyterms: DEFAULT_CALL_KEYTERMS,
+  callTaskOnNewLead: false,
 };
 
 /** The call settings' keys in `settings`, each in the settings registry. */
@@ -178,6 +186,7 @@ export const CALL_SETTING_KEYS = {
   maskedGraceDays: 'call.masked_grace_days',
   callbackTargetMinutes: 'call.callback_target_minutes',
   keyterms: 'call.keyterms',
+  callTaskOnNewLead: 'call.task_on_new_lead',
 } as const;
 
 const VOICE = /^[A-Za-z0-9._-]{1,40}$/;
@@ -254,6 +263,7 @@ export async function loadCallSettings(scope: BusinessScope): Promise<CallSettin
     maskedGraceDays: graceDays(stored.get(CALL_SETTING_KEYS.maskedGraceDays)),
     callbackTargetMinutes: target(stored.get(CALL_SETTING_KEYS.callbackTargetMinutes)),
     keyterms: keytermsOf(stored.get(CALL_SETTING_KEYS.keyterms)),
+    callTaskOnNewLead: stored.get(CALL_SETTING_KEYS.callTaskOnNewLead) === true,
   };
 }
 

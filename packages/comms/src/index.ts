@@ -109,6 +109,8 @@ export { conversationThreadHolds } from './thread-hold';
 export { sendDisposition, sendInSlots, slotKey, slotKeys } from './send-slots';
 export {
   deliveryReported,
+  deliveryUnknownDue,
+  DELIVERY_UNKNOWN_WAIT_MS,
   reconcilePendingSends,
   PENDING_SEND_MAX_AGE_MS,
   sendStatuses,
@@ -157,7 +159,14 @@ export {
   notifyCustomerOfHandyman,
   type HandymanAssignedResult,
 } from './handyman-assigned-notice';
-export { dayMoveWords, sendDayMoveLink, type DayMoveLink } from './day-move-notice';
+export {
+  dateChangeWords,
+  dayMoveWords,
+  sendDateChangeLink,
+  sendDayMoveLink,
+  type DateChangeLink,
+  type DayMoveLink,
+} from './day-move-notice';
 export {
   handymanInvitationWords,
   sendHandymanInvitation,
@@ -177,7 +186,16 @@ export {
   type WaitingNoticeSkipped,
 } from './waiting-notice';
 export {
+  handymanFirstDue,
+  handymanOf,
+  holdForHandyman,
+  nudgeHandyman,
+  HANDYMAN_FIRST_MINUTES,
+} from './handyman-first';
+export {
+  completionWords,
   HANDYMAN_NOTICE_TEMPLATE,
+  isHandymanCompletionFailure,
   isSafeHandymanNotice,
   notifyHandyman,
   originOf,
@@ -292,7 +310,6 @@ export {
   type Prefiltered,
   type PrefilterInput,
 } from './prefilter';
-export { holdingReplyKey, sendHoldingReply, type HoldingReply } from './inbound-holding';
 
 export { lockContact } from './contact-lock';
 export { proposedSendKey, sendProposedReply, type ProposedSendOutcome } from './proposed-send';
@@ -310,6 +327,7 @@ export {
   handoverLine,
   openJobMaskedSession,
   placeOnMaskedLine,
+  maskedUnclearBackstop,
   relayMaskedTurn,
   tellCustomerOfNewHandyman,
   USE_THE_APP_CALL_LINE,

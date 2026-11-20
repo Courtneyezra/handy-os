@@ -92,14 +92,21 @@ const cardFor = async (itemId: string) =>
     (row): row is OpenException<'held'> => row.kind === 'held' && row.context.recovery?.itemId === itemId,
   );
 
-it("queues a run of the failed turn a couple of minutes on, beside Ben's model failure card", async () => {
+// The founder's decision of 18 Nov 2026 (revisiting ruling 170): no card while a retry is still to
+// come; the customer's holding line is queued instead, and Ben is carded once the retries are spent.
+it('queues a run of the failed turn a couple of minutes on and the holding line, with no card for Ben', async () => {
   const { caseFileId, itemId } = await failedTurn(1);
   const [job] = await queued(itemId);
   expect(job?.payload).toEqual({ caseFileId, itemId });
   const wait = new Date(job!.run_at).getTime() - Date.now();
   expect(wait).toBeGreaterThan(60 * 1000);
   expect(wait).toBeLessThanOrEqual(2 * 60 * 1000);
-  expect((await cardFor(itemId))?.context.recovery?.failureKind).toBe('model_failure');
+  expect(await cardFor(itemId)).toBeUndefined();
+  expect(
+    await t.admin("select payload from queue.jobs where business_id=$1 and type='desk.holding_line'", [
+      seeded.first.businessId,
+    ]),
+  ).not.toEqual([]);
 });
 
 it('releases the item by the rule, clears the card, and says yes again when the queue repeats the job', async () => {

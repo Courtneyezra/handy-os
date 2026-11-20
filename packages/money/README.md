@@ -269,8 +269,11 @@ invoice collection and its stricter opt-out rules are owned by
   reasons are owned by
   `INFORMATIONAL_EXCEPTION_REASONS` in `@handy-os/contracts`), and verified before/after
   photos for each task (or a finished-work photo when there are no tasks). The deterministic thin check
-  also holds an unhappy customer verdict for Ben. A failed check raises
-  `completion_validation_failed` on his exceptions queue and presents no invoice. Resolving the
+  also holds an unhappy customer verdict for Ben. A failed check presents no invoice. When every
+  failure is the handyman's to put right (his photos, the leftover report, his sign-off), it goes back
+  to him first with what is missing listed, and is checked again two working hours later
+  (`handyman.backstop`, the founder's decision of 18 Nov 2026); otherwise, or if it still fails then, it raises
+  `completion_validation_failed` on Ben's exceptions queue. Resolving the
   exception durably queues a recheck using the current persisted confirmation under the job lock,
   without rewriting the customer signature. Ben's queue shows the current failure codes and issue
   reason from the completion record, rather than the original exception snapshot. The customer can also

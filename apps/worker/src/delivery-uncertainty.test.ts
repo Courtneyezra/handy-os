@@ -1,4 +1,4 @@
-import { customerInputSequence } from '@handy-os/comms';
+import { customerInputSequence, deliveryUnknownDue } from '@handy-os/comms';
 /** Synthetic D2/D3/W2 probes: real gate, worker, recovery producer and isolated database; no wire. */
 import { randomUUID } from 'node:crypto';
 import net from 'node:net';
@@ -19,7 +19,7 @@ import {
   type OutboundMessage,
 } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
-import { partyActor } from '@handy-os/contracts';
+import { partyActor, systemActor } from '@handy-os/contracts';
 import { withBusiness, type Database } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -118,10 +118,25 @@ function beforeSettlement(wait: () => Promise<void>) {
   });
 }
 
-const cards = (conversationId: string, business = businesses.first) =>
+const openCards = (conversationId: string, business = businesses.first) =>
   withBusiness(t.db, business, async (scope) =>
     (await listOpenExceptions(scope)).filter((card) => card.conversationId === conversationId),
   );
+/**
+ * The cards once every send of unknown outcome has waited out `DELIVERY_UNKNOWN_WAIT_MS` for its
+ * receipt (the founder's decision of 18 Nov 2026): the queued waits are run, as the worker would.
+ */
+const cards = async (conversationId: string, business = businesses.first) => {
+  const waits = await t.admin<{ payload: { turnId: string }; run_at: Date }>(
+    `select payload, run_at from queue.jobs where business_id = $1 and type = 'desk.delivery_unknown_due'`,
+    [business.businessId],
+  );
+  for (const wait of waits)
+    await withBusiness(t.db, business, (scope) =>
+      deliveryUnknownDue(scope, wait.payload.turnId, systemActor('outbound_gate'), new Date(wait.run_at)),
+    );
+  return openCards(conversationId, business);
+};
 const turn = async (id: string) =>
   (
     await t.admin(
@@ -269,15 +284,8 @@ it('a signed correlated receipt recovers unknown acceptance; accepted remains di
     await deliveryReported(t.db, businesses.first, { ...report, status: 'delivered' }, { providers }),
   ).toEqual({ outcome: 'delivered', turnId: sent.turnId });
   expect(await turn(sent.turnId)).toMatchObject({ status: 'delivered' });
-  const [card] = await cards(inbound.conversationId);
-  if (card?.kind !== 'held') throw new Error('expected recovery still awaiting human disposition');
-  expect(
-    await withBusiness(t.db, businesses.first, (scope) => readCommunicationRecovery(scope, card)),
-  ).toMatchObject({
-    outgoingStatus: 'delivered',
-    notification: 'not_recorded',
-    acknowledgement: 'not_recorded',
-  });
+  // The receipt settled it inside the wait, so Ben gets no card (the founder's decision of 18 Nov 2026).
+  expect(await cards(inbound.conversationId)).toEqual([]);
   expect(providers.messaging.sent).toHaveLength(1);
 });
 
@@ -872,6 +880,8 @@ it('a crash after the pending write but before any provider call ages into an ow
       draining: () => true,
     });
   expect(await turn(outbound!.id)).toMatchObject({ status: 'unknown', send_pending_at: null });
+  // The founder's decision of 18 Nov 2026: no card while the receipt may still come.
+  expect(await openCards(inbound.conversationId, business)).toEqual([]);
   const recovery = await cards(inbound.conversationId, business);
   expect(recovery).toHaveLength(1);
   expect(recovery[0]).toMatchObject({ assignee: 'desk', conversationId: inbound.conversationId });

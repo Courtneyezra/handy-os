@@ -2,7 +2,9 @@
  * THE STALL WATCH: a customer with an open case is never left with nothing.
  *
  * Inbound customer turns on open cases are checked after `CUSTOMER_WAITING_MS` (@handy-os/desk).
- * Handyman-routed turns instead get `HANDYMAN_WAITING_MS`, counted only within offer hours.
+ * A turn routed to the handyman who holds the job is his first (the founder's decision of 18 Nov 2026): he was told of it
+ * when it was routed, he is nudged again after `HANDYMAN_WAITING_MS`, and it is a stall only two
+ * working hours after he was told (`HANDYMAN_FIRST_MINUTES`, ruling 248), counted within offer hours.
  * The watch looks for one of three things:
  *
  *   a reply     a later outbound message in the conversation with status sent or delivered;
@@ -22,7 +24,14 @@
  * It runs on its own clock in production (./production.ts), not inside the desk's pass, so a pass that
  * hangs cannot hide the turns it hangs on.
  */
-import { liveJobsOf, readHeldTurn, whichJobHolds } from '@handy-os/comms';
+import {
+  HANDYMAN_FIRST_MINUTES,
+  handymanOf,
+  liveJobsOf,
+  nudgeHandyman,
+  readHeldTurn,
+  whichJobHolds,
+} from '@handy-os/comms';
 import { systemActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import {
@@ -55,6 +64,7 @@ export const NO_REPLY_ALLOWED: ReadonlySet<string> = new Set([
   'call',
 ]);
 
+/** When the handyman who holds the job is nudged again about a message he has not answered. */
 export const HANDYMAN_WAITING_MS = 30 * 60_000;
 
 export interface StallWatchPass {
@@ -238,6 +248,7 @@ async function latestStalled(
     );
   const settlementsByRun = new Map<string, string>();
   let latest: (Waiting & { lastReason: string }) | null = null;
+  let nudged = false;
   for (const turn of pending) {
     const settled = await lastSettlement(scope, turn.id);
     const handledBy = files
@@ -254,11 +265,27 @@ async function latestStalled(
     if (reason && NO_REPLY_ALLOWED.has(reason)) continue;
     if (await carded(scope, turn, visible)) continue;
     if (reason === 'routed') {
-      if (
-        !isWithinClock(now, DEFAULT_OFFER_CLOCK) ||
-        workingMillisBetween(turn.occurredAt, now, DEFAULT_OFFER_CLOCK) < HANDYMAN_WAITING_MS
-      )
+      if (!isWithinClock(now, DEFAULT_OFFER_CLOCK)) continue;
+      const waited = workingMillisBetween(turn.occurredAt, now, DEFAULT_OFFER_CLOCK);
+      if (waited < HANDYMAN_WAITING_MS) continue;
+      const handyman = turn.jobId ? await handymanOf(scope, turn.jobId) : null;
+      if (handyman && waited < HANDYMAN_FIRST_MINUTES * 60_000) {
+        // Still his: one nudge for the oldest message he has not answered, then Ben at two hours.
+        if (!nudged)
+          await nudgeHandyman(
+            scope,
+            {
+              jobId: turn.jobId!,
+              contractorPartyId: handyman,
+              kind: 'message_waiting',
+              subjectId: turn.id,
+              key: `customer_waiting:${turn.id}`,
+            },
+            now,
+          );
+        nudged = true;
         continue;
+      }
       latest = { ...turn, lastReason: 'with_the_handyman' };
       continue;
     }

@@ -1,7 +1,13 @@
 import { customerInputSequence } from './inbound-currentness';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { INBOUND_HOLDING_COPY, inboundHoldingBody, partyActor, systemActor } from '@handy-os/contracts';
+import {
+  agentActor,
+  INBOUND_HOLDING_COPY,
+  inboundHoldingBody,
+  partyActor,
+  systemActor,
+} from '@handy-os/contracts';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -12,8 +18,6 @@ import { receiveMessage } from './inbound';
 import { sendMessage, deliveryReported } from './gate';
 import { withBusiness } from '@handy-os/db';
 import { listOpenExceptions, RE_COMES_BACK } from '@handy-os/desk';
-import { setConversationControl } from './conversations';
-import { sendHoldingReply } from './inbound-holding';
 import { createFakeProviders } from './providers/fakes';
 
 let t: TestDatabase;
@@ -99,7 +103,7 @@ it.each(['immediate', 'callback'] as const)(
   },
 );
 
-it('words the holding reply without a promise to come back (the 18 Sep 2026 ruling)', () => {
+it('words the WhatsApp pointer without a promise to come back (the 18 Sep 2026 ruling)', () => {
   expect(inboundHoldingBody('+447700900123')).toBe(
     "Hi, this is Handy Services. We're on WhatsApp at +447700900123, message us there and we'll get you sorted.",
   );
@@ -163,84 +167,37 @@ it('applies approved copy to delivery-callback fallback too', async () => {
   }
 });
 
-it.each([false, true])(
-  'answers an inbound SMS once without a WhatsApp precondition; known WhatsApp=%s',
-  async (known) => {
+it.each(['agent.desk', 'system.case_router'] as const)(
+  'lets %s answer by SMS, in any words, someone who wrote to us by SMS (the founder’s decision of 18 Nov 2026)',
+  async (sender) => {
     const c = await customer('sms');
-    if (known)
-      await receiveMessage(
+    const words = "Thanks, what's the postcode for the job?";
+    const answer = async (to: string) =>
+      sendMessage(
         t.db,
         business,
         {
-          channel: 'whatsapp',
-          from: `whatsapp:${c.phone}`,
-          to: `whatsapp:${business.businessPhone}`,
-          body: 'Hello',
-          providerMessageId: randomUUID(),
+          preparedThrough: await withBusiness(t.db, business, (scope) => customerInputSequence(scope, to)),
+          sender,
+          approver: sender === 'agent.desk' ? agentActor('desk') : systemActor('case_router'),
+          toPartyId: to,
+          channel: 'sms',
+          body: words,
+          ...(sender === 'agent.desk' ? { runId: randomUUID() } : {}),
+          idempotencyKey: randomUUID(),
         },
-        { now },
+        { providers, now },
       );
-    const reply = {
-      preparedThrough: await withBusiness(t.db, business, (scope) => customerInputSequence(scope, c.partyId)),
-      partyId: c.partyId,
-      conversationId: c.conversationId,
-      channel: 'sms' as const,
-    };
-    expect(await sendHoldingReply(t.db, business, reply, { providers, now })).toMatchObject({
-      outcome: 'sent',
-      channel: 'sms',
-    });
-    expect(await sendHoldingReply(t.db, business, reply, { providers, now })).toMatchObject({
-      outcome: 'sent',
-      duplicate: true,
-    });
-    expect(providers.messaging.sent.filter((m) => m.to === c.phone && m.channel === 'sms')).toHaveLength(1);
+    expect(await answer(c.partyId)).toMatchObject({ outcome: 'sent', channel: 'sms' });
+    expect(providers.messaging.sent.filter((m) => m.to === c.phone)).toMatchObject([
+      { channel: 'sms', body: words },
+    ]);
+    // Ben's own words keep the approved-copy rule, and someone who wrote only on WhatsApp gets no SMS.
+    expect(await c.send(words, 'sms')).toMatchObject({ outcome: 'refused', reason: 'not_permitted' });
+    const other = await customer();
+    expect(await answer(other.partyId)).toMatchObject({ outcome: 'refused', reason: 'not_permitted' });
   },
 );
-
-it('records an unsuccessful holding reply on Ben’s queue', async () => {
-  const c = await customer('sms');
-  providers.messaging.failNext('sms', c.phone, 30006);
-  const reply = {
-    preparedThrough: await withBusiness(t.db, business, (scope) => customerInputSequence(scope, c.partyId)),
-    partyId: c.partyId,
-    conversationId: c.conversationId,
-    channel: 'sms' as const,
-  };
-  expect(await sendHoldingReply(t.db, business, reply, { providers, now })).toMatchObject({
-    outcome: 'failed',
-  });
-  const open = await withBusiness(t.db, business, listOpenExceptions);
-  expect(
-    open.some((e) => e.reason === 'inbound_holding_failed' && e.conversationId === c.conversationId),
-  ).toBe(true);
-});
-
-it('records a refused holding reply instead of silently discarding it', async () => {
-  const c = await customer('sms');
-  await withBusiness(t.db, business, (scope) =>
-    setConversationControl(scope, {
-      conversationId: c.conversationId,
-      control: 'human',
-      by: partyActor(business.parties.operator),
-      at: now(),
-    }),
-  );
-  const reply = {
-    preparedThrough: await withBusiness(t.db, business, (scope) => customerInputSequence(scope, c.partyId)),
-    partyId: c.partyId,
-    conversationId: c.conversationId,
-    channel: 'sms' as const,
-  };
-  expect(await sendHoldingReply(t.db, business, reply, { providers, now })).toMatchObject({
-    outcome: 'refused',
-    reason: 'person_in_control',
-  });
-  const open = await withBusiness(t.db, business, listOpenExceptions);
-  expect(
-    open.find((e) => e.reason === 'inbound_holding_failed' && e.conversationId === c.conversationId)?.context,
-  ).toEqual({ failures: ['refused', 'person_in_control'] });
-});
 
 it.each([
   [

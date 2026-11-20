@@ -10,7 +10,7 @@ Each line of a Ben block is one WhatsApp bubble.
 > Hi, this is Handy 👋 Yes, we can put those up for you.
 > Have you got the shelves already?
 
-Checks: `single_case`; `asks_question`; `no_call_offer`; `call_task_raised`.
+Checks: `single_case`; `asks_question`; `no_call_offer`.
 
 **Customer:** Sorry, two shelves not three, and the wall is brick
 **Customer:** And yes got them

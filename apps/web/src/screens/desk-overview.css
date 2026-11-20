@@ -300,3 +300,775 @@
 .dv-more > div {
   margin-top: 8px;
 }
+
+/* This morning's brief, above the lanes. */
+.dv-brief {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--hs-line, #e2e8f0);
+  border-radius: 16px;
+}
+.dv-brief-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+  margin: 0;
+}
+.dv-brief-stats > div {
+  display: grid;
+  gap: 2px;
+  padding: 2px 20px;
+  border-left: 1px solid var(--hs-line, #e2e8f0);
+}
+.dv-brief-stats > div:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+.dv-brief-stats dt {
+  font-size: 13px;
+  font-weight: 600;
+}
+.dv-brief-stats dd {
+  margin: 0;
+  font-size: 32px;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.dv-brief-stats small {
+  font-size: 13px;
+}
+.dv-brief p {
+  margin: 0;
+}
+@media (max-width: 720px) {
+  .dv-brief-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 14px;
+  }
+  .dv-brief-stats > div:nth-child(odd) {
+    padding-left: 0;
+    border-left: 0;
+  }
+}
+
+/* The ring beside the brief's numbers. */
+.dv-brief-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 28px;
+}
+.dv-ring {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0;
+}
+.dv-ring svg {
+  width: 92px;
+  height: 92px;
+}
+.dv-ring circle {
+  fill: none;
+  stroke-width: 10;
+}
+.dv-ring-need {
+  stroke: var(--amber-400);
+}
+.dv-ring-fine {
+  stroke: var(--slate-500);
+  stroke-linecap: butt;
+}
+.dv-ring text {
+  fill: currentColor;
+  font-size: 22px;
+  font-weight: 800;
+}
+.dv-ring figcaption {
+  display: grid;
+  gap: 2px;
+  font-size: 13px;
+}
+.dv-ring figcaption b {
+  font-size: 15px;
+}
+@media (max-width: 720px) {
+  .dv-brief-row {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+}
+
+/* The brief kept small: one slim row, the number beside its label. */
+.dv-brief {
+  margin-bottom: 12px;
+  padding: 10px 16px;
+}
+.dv-ring svg {
+  width: 52px;
+  height: 52px;
+}
+.dv-ring {
+  gap: 12px;
+}
+.dv-ring circle {
+  stroke-width: 12;
+}
+.dv-ring text {
+  font-size: 26px;
+}
+.dv-ring figcaption {
+  gap: 0;
+}
+.dv-ring figcaption b {
+  font-size: 14px;
+}
+.dv-brief-stats {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.dv-brief-stats > div {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 0;
+  padding: 0 18px;
+}
+.dv-brief-stats > div:first-child {
+  padding-left: 18px;
+  border-left: 1px solid var(--hs-line, #e2e8f0);
+}
+.dv-brief-stats dd {
+  grid-row: 1 / span 2;
+  font-size: 26px;
+}
+.dv-brief-stats dt,
+.dv-brief-stats small {
+  grid-column: 2;
+}
+.dv-brief-stats small {
+  font-size: 12px;
+}
+.dv-brief-row {
+  gap: 20px;
+}
+.dv-brief-wait .dv-lane-title {
+  margin-right: 10px;
+}
+.dv-brief-note {
+  display: grid;
+  gap: 2px;
+  padding: 4px 0 10px;
+  border-bottom: 1px solid var(--hs-line, #e2e8f0);
+}
+.dv-brief-note h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+}
+.dv-brief .dv-brief-note p {
+  max-width: none;
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+.dv-brief-note p b {
+  font-weight: 700;
+}
+
+/* Rows are buttons now: each opens its card. */
+.dv-plain {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+button.dv-row {
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dv-warn {
+  color: var(--amber-700);
+}
+
+/* The card Today opens, centred over the lanes. */
+.dk-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+  background: rgb(2 6 23 / 0.72);
+  backdrop-filter: blur(2px);
+}
+.dk-card {
+  display: flex;
+  flex-direction: column;
+  width: min(760px, 100%);
+  max-height: min(88dvh, 900px);
+  border-radius: 20px;
+  background: var(--white);
+  color: var(--slate-900);
+  outline: none;
+  overflow: hidden;
+}
+.dk-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 22px 14px;
+  border-bottom: 1px solid var(--slate-200);
+}
+.dk-card-title {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.dk-card-title small {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.dk-card-title b {
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+.dk-card-title span {
+  font-size: 14px;
+}
+.dk-card-close {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--slate-100);
+  color: inherit;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+.dk-card-body {
+  display: grid;
+  gap: 18px;
+  padding: 18px 22px 24px;
+  overflow-y: auto;
+}
+.dk-part {
+  display: grid;
+  gap: 8px;
+}
+.dk-part > h3,
+.dk-sheet h2 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.dk-decide {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1.5px solid var(--amber-400);
+}
+/* The sheet's own back link and title repeat the card's head. */
+.dk-sheet > .hs-stack > a.hs-tiny:first-child,
+.dk-sheet > .hs-stack > header h1 {
+  display: none;
+}
+.dk-figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+.dk-figures > div {
+  display: grid;
+  gap: 2px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--slate-100);
+}
+.dk-figures dt {
+  font-size: 12px;
+}
+.dk-figures dd {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+}
+.dk-contact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin: 0;
+}
+.dk-call {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  background: var(--amber-400);
+  color: var(--slate-900);
+  font-weight: 700;
+  text-decoration: none;
+}
+.dk-quiet,
+.dk-done {
+  margin: 0;
+}
+.dk-card-body {
+  flex: 1;
+  min-height: 0;
+  align-content: start;
+}
+
+/* The lean card: three facts, the job in a line, the last messages, one action. */
+.dk-figures dd {
+  font-size: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-figures small {
+  font-size: 12px;
+}
+.dk-summary {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.45;
+}
+.dk-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dk-thread .hs-msg {
+  max-width: 85%;
+  padding: 9px 12px;
+  border-radius: 14px;
+  font-size: 14px;
+}
+.dk-link {
+  justify-self: start;
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.dk-fold > summary {
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.dk-fold[open] > summary {
+  margin-bottom: 10px;
+}
+
+/* The handyman card: his face, what needs sorting, four figures, his week. */
+.dk-card-head {
+  align-items: center;
+}
+.dk-card-title {
+  flex: 1;
+}
+.dk-face {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 999px;
+  background: var(--slate-200);
+  object-fit: cover;
+  font-size: 22px;
+  font-weight: 800;
+}
+.dk-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dk-flags li {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--amber-100);
+  color: var(--amber-800);
+  font-size: 12px;
+  font-weight: 700;
+}
+.dk-flags .dk-ok {
+  background: #dcfce7;
+  color: #166534;
+}
+.dk-figures.dk-four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.dk-figures.dk-four dd {
+  font-size: 22px;
+}
+.dk-week-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  margin: 0;
+  font-size: 14px;
+}
+.dk-week-line b {
+  font-size: 16px;
+}
+.dk-week-line .dk-call {
+  margin-left: auto;
+  min-height: 40px;
+}
+@media (max-width: 640px) {
+  .dk-figures.dk-four {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* His diary as a row of dates that slides, with Off, AM, PM and Full day for the picked date. */
+.dk-diary {
+  display: grid;
+  gap: 12px;
+}
+.dk-rail {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+.dk-rail ol {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 2px;
+  list-style: none;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+}
+.dk-rail ol::-webkit-scrollbar {
+  display: none;
+}
+.dk-rail li {
+  flex: none;
+  scroll-snap-align: start;
+}
+.dk-rail li button {
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  width: 58px;
+  padding: 8px 0 7px;
+  border: 1.5px solid transparent;
+  border-radius: 14px;
+  background: var(--slate-100);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.dk-rail li button b {
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+.dk-rail li button small {
+  font-size: 11px;
+}
+.dk-rail li button.picked {
+  border-color: var(--amber-400);
+}
+.dk-halves {
+  display: grid;
+  gap: 2px;
+  width: 30px;
+  margin-top: 4px;
+}
+.dk-halves i {
+  height: 5px;
+  border-radius: 3px;
+  background: var(--slate-300);
+}
+.dk-halves .free {
+  background: #22c55e;
+}
+.dk-halves .booked {
+  background: var(--amber-400);
+}
+.dk-rail-arrow {
+  width: 36px;
+  height: 44px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--slate-100);
+  color: inherit;
+  font-size: 22px;
+  cursor: pointer;
+}
+.dk-set {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.dk-seg {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--slate-100);
+}
+.dk-seg button {
+  min-height: 40px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.dk-seg button[aria-pressed='true'] {
+  background: var(--amber-400);
+  color: var(--slate-900);
+}
+
+/* Moving on its own, folded to one line of counts; a count opens its jobs underneath. */
+.dv-moving {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.dv-moving-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+.dv-moving-line .dv-lane-title {
+  margin: 0 6px 0 0;
+}
+.dv-count {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--slate-200);
+  border-radius: 999px;
+  background: var(--white);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.dv-count b {
+  font-size: 15px;
+  font-weight: 800;
+}
+.dv-count:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.dv-count[aria-expanded='true'] {
+  border-color: var(--amber-400);
+}
+.dv-moving-open .dv-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+}
+@media (min-width: 1000px) {
+  .dv-lanes.dv-two {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  }
+}
+
+/* Agent status pills carry an icon each. */
+.dv-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.dv-count svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The handyman card never scrolls: tabs hold his jobs, offers, quotes and diary in one fixed panel. */
+.dk-card-body.dk-fixed {
+  overflow: hidden;
+  gap: 14px;
+}
+.dk-card-head .dk-call {
+  flex: none;
+  min-height: 44px;
+}
+.dk-tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--slate-200);
+}
+.dk-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.dk-tabs button span {
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--slate-100);
+  font-size: 12px;
+}
+.dk-tabs button[aria-selected='true'] {
+  border-bottom-color: var(--amber-400);
+}
+.dk-tabpanel {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  height: 236px;
+  overflow-y: auto;
+}
+.dk-tag {
+  flex: none;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: capitalize;
+}
+.dk-good {
+  background: #dcfce7;
+  color: #166534;
+}
+.dk-bad {
+  background: #fee2e2;
+  color: #991b1b;
+}
+.dk-wait {
+  background: var(--amber-100);
+  color: var(--amber-800);
+}
+.dk-figures.dk-four > div {
+  padding: 9px 12px;
+}
+.dv-moving-open {
+  max-height: 30dvh;
+  overflow-y: auto;
+}
+
+/* The customer card: a timeline in plain words across all their jobs. */
+button.dk-figure-button {
+  display: grid;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--slate-100);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+button.dk-figure-button dt {
+  font-size: 12px;
+}
+.dk-filters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.dk-seg-sm button {
+  min-height: 32px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+.dk-filters select {
+  min-height: 36px;
+  max-width: 50%;
+  padding: 0 10px;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 13px;
+}
+.dk-tabpanel.dk-tall {
+  height: 340px;
+}
+.dk-timeline {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dk-timeline li {
+  display: grid;
+  grid-template-columns: 128px minmax(0, 1fr);
+  gap: 14px;
+  padding: 9px 0 9px 14px;
+  border-left: 2px solid var(--amber-400);
+}
+.dk-timeline li.dk-minor {
+  border-left-color: var(--slate-300);
+  opacity: 0.75;
+}
+.dk-timeline time {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  padding-top: 2px;
+}
+.dk-timeline span {
+  display: grid;
+  gap: 1px;
+}
+.dk-timeline b {
+  font-size: 14px;
+}
+.dk-timeline small {
+  font-size: 12px;
+}
+.dk-timeline .dk-link {
+  font-size: 12px;
+}

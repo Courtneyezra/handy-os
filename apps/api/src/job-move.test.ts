@@ -14,7 +14,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { dayMoveWords, notifyCustomerOfHandyman, receiveMessage } from '@handy-os/comms';
+import { dateChangeWords, dayMoveWords, notifyCustomerOfHandyman, receiveMessage } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import {
   API_ROUTES,
@@ -47,7 +47,7 @@ import {
   previewPayout,
   type FakePaymentProvider,
 } from '@handy-os/money';
-import { respondToOffer } from '@handy-os/orchestration';
+import { respondToOffer, runDayMove } from '@handy-os/orchestration';
 import { addTestHandyman, TEST_CENTRE } from '@handy-os/orchestration/testing';
 import { loadPricingSettings, loadQuoteVersion, payOf, setQuotingSetting } from '@handy-os/quoting';
 import {
@@ -1014,5 +1014,105 @@ describe('to another day', () => {
     expect([refused.status, await refused.json()]).toEqual([409, { error: 'offer_open' }]);
     // And her own picker is closed meanwhile: its days would come from a diary that is no longer the job's.
     expect((await page(job.token)).dateChangeFeePence).toBeUndefined();
+  });
+});
+
+describe('a booked date that cannot stand sends the date picker by itself (ruling 252, the founder’s decision of 18 Nov 2026)', () => {
+  /** She writes on WhatsApp: her window opens, and the words are hers to act on. */
+  const sheWrites = async (body: string) => {
+    const arrived = await receiveMessage(
+      t.db,
+      seeded.first,
+      {
+        channel: 'whatsapp',
+        from: HER_PHONE,
+        to: seeded.first.businessPhone,
+        body,
+        providerMessageId: `SM${randomUUID()}`,
+      },
+      { now: () => NOW },
+    );
+    if (arrived.outcome !== 'recorded') throw new Error(arrived.outcome);
+    return arrived.turnId;
+  };
+  /** The queued work of a type for the job: what the worker would run. */
+  const queuedFor = (type: string, jobId: string) =>
+    t.admin<{ payload: Record<string, string> }>(
+      `select payload from queue.jobs where type = $1 and payload->>'jobId' = $2`,
+      [type, jobId],
+    );
+  const dayMove = (payload: Record<string, string>) =>
+    runDayMove(
+      t.db,
+      seeded.first,
+      payload as { jobId: string; reason: 'date_clash' | 'booking_change'; subjectId: string },
+      { gate: { providers }, webBaseUrl: API, now: NOW },
+    );
+
+  it('his day off under a booked visit: the customer is sent the picker, he is told, and Ben has no card', async () => {
+    const job = await booked();
+    await sheWrites('Morning, just checking you still have me down.');
+    // Ben shuts Sam's Wednesday and chooses to move the work, as the diary screen asks.
+    const shut = await app.request(
+      `${API}${API_ROUTES.setHandymanAvailability.path.replace(':partyId', job.sam)}`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ days: [{ day: WED, isAvailable: false }], clashes: 'move' }),
+        headers: as('ben'),
+      },
+    );
+    expect(shut.status).toBe(200);
+    expect(await cardsOf(job.jobId)).toEqual([]);
+    const [work] = await queuedFor('booking.day_move', job.jobId);
+    expect(work?.payload).toEqual({ jobId: job.jobId, reason: 'date_clash', subjectId: job.bookingId });
+
+    expect(await dayMove(work!.payload)).toMatchObject({ outcome: 'sent' });
+    const url = `${API}${quoteLinkPath(job.token)}#change-date`;
+    expect(toHer().map((wire) => wire.body)).toEqual([dayMoveWords(url)]);
+    // The move is asked for, so her picker has no fee; the booking stands until she picks.
+    expect(await bookingOf(job.jobId)).toMatchObject({ days: [WED], move_kind: 'day' });
+    expect(await page(job.token)).toMatchObject({ dateChangeFeePence: 0, dateChangeAsked: true });
+    expect(
+      (await queuedFor('handyman.notify', job.jobId)).filter((row) => row.payload.kind === 'day_move_sent'),
+    ).toEqual([{ payload: expect.objectContaining({ contractorPartyId: job.sam, kind: 'day_move_sent' }) }]);
+    expect(await cardsOf(job.jobId)).toEqual([]);
+
+    // Run again, as a retried job would be: nothing more goes to her or to him.
+    await dayMove(work!.payload);
+    expect(toHer()).toHaveLength(1);
+    expect(
+      (await queuedFor('handyman.notify', job.jobId)).filter((row) => row.payload.kind === 'day_move_sent'),
+    ).toHaveLength(1);
+  });
+
+  it('cards Ben only when the link cannot go: her window is shut', async () => {
+    const job = await booked();
+    expect(await dayMove({ jobId: job.jobId, reason: 'date_clash', subjectId: job.bookingId })).toMatchObject(
+      { outcome: 'not_sent' },
+    );
+    expect(toHer()).toEqual([]);
+    expect(await cardsOf(job.jobId)).toEqual([
+      expect.objectContaining({ kind: 'message_unsent', reason: 'day_move_link_window_shut' }),
+    ]);
+    expect(
+      (await queuedFor('handyman.notify', job.jobId)).filter((row) => row.payload.kind === 'day_move_sent'),
+    ).toEqual([]);
+  });
+
+  it('her own ask to move the date: she is sent her picker with its fee, he is told, and Ben has no card', async () => {
+    const job = await booked();
+    const asked = await sheWrites('Can we move the booking to another day?');
+    expect(await dayMove({ jobId: job.jobId, reason: 'booking_change', subjectId: asked })).toMatchObject({
+      outcome: 'sent',
+    });
+    const url = `${API}${quoteLinkPath(job.token)}#change-date`;
+    expect(toHer().map((wire) => wire.body)).toEqual([dateChangeWords(url)]);
+    // Her move, not ours: the late fee still applies 22 hours out, and nothing is asked on our side.
+    expect(await bookingOf(job.jobId)).toMatchObject({ days: [WED], move_kind: null });
+    expect((await page(job.token)).dateChangeFeePence).toBe(1500);
+    expect(
+      (await queuedFor('handyman.notify', job.jobId)).filter((row) => row.payload.kind === 'day_move_sent'),
+    ).toHaveLength(1);
+    expect(await cardsOf(job.jobId)).toEqual([]);
   });
 });

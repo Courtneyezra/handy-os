@@ -117,7 +117,7 @@ function useDiaryChange(
           disabled={save.isPending}
           onClick={() => send({ ...pending.body, clashes: 'move' }, pending.done)}
         >
-          {keeper === 'self' ? 'Ask Ben to move it' : 'Move it to another day'}
+          {keeper === 'self' ? 'Ask the customer to pick a day' : 'Move it to another day'}
         </Button>
         <Button
           variant="ghost"
@@ -151,6 +151,35 @@ const SAVE_AFTER_MS = 600;
 /** What a pair of hours makes of a day: the system splits a working day at midday. */
 const kindOf = (hours: { startTime: string; endTime: string } | null): DayKind =>
   !hours ? 'off' : hours.startTime >= MIDDAY ? 'pm' : hours.endTime <= MIDDAY ? 'am' : 'full';
+
+/** How a diary reads a day, and the hours a kind writes: one rule for the calendar and the date row. */
+function diaryReader(diary: HandymanAvailabilityView) {
+  const usual = (day: string) => {
+    const row = diary.week.find((item) => item.dayOfWeek === new Date(`${day}T12:00:00Z`).getUTCDay());
+    // A weekday nobody has confirmed is never offered, so it shows as off until somebody taps it.
+    return row?.isActive && row.vouchedBy && row.startTime < row.endTime
+      ? { startTime: row.startTime, endTime: row.endTime }
+      : null;
+  };
+  const storedKind = (day: string): DayKind => {
+    const typed = diary.typedDays.find((item) => item.day === day);
+    if (!typed) return kindOf(usual(day));
+    return kindOf(
+      typed.isAvailable && typed.startTime && typed.endTime
+        ? { startTime: typed.startTime, endTime: typed.endTime }
+        : null,
+    );
+  };
+  /** The hours a kind writes: his usual hours for that weekday, cut at midday for a half. */
+  const hoursFor = (day: string, kind: Exclude<DayKind, 'off'>) => {
+    const base = usual(day) ?? DEFAULT_HOURS;
+    if (kind === 'full') return base.startTime < MIDDAY && base.endTime > MIDDAY ? base : DEFAULT_HOURS;
+    return kind === 'am'
+      ? { startTime: base.startTime < MIDDAY ? base.startTime : DEFAULT_HOURS.startTime, endTime: MIDDAY }
+      : { startTime: MIDDAY, endTime: base.endTime > MIDDAY ? base.endTime : DEFAULT_HOURS.endTime };
+  };
+  return { storedKind, hoursFor };
+}
 
 /** The weekdays of the four weeks from this week's Monday, as ISO days. */
 function calendarDays(today: string): string[] {
@@ -206,31 +235,8 @@ function DiaryCalendar({
     forget,
   );
 
-  const usual = (day: string) => {
-    const row = diary.week.find((item) => item.dayOfWeek === new Date(`${day}T12:00:00Z`).getUTCDay());
-    // A weekday nobody has confirmed is never offered, so it shows as off until somebody taps it.
-    return row?.isActive && row.vouchedBy && row.startTime < row.endTime
-      ? { startTime: row.startTime, endTime: row.endTime }
-      : null;
-  };
-  const storedKind = (day: string): DayKind => {
-    const typed = diary.typedDays.find((item) => item.day === day);
-    if (!typed) return kindOf(usual(day));
-    return kindOf(
-      typed.isAvailable && typed.startTime && typed.endTime
-        ? { startTime: typed.startTime, endTime: typed.endTime }
-        : null,
-    );
-  };
+  const { storedKind, hoursFor } = diaryReader(diary);
   const kindNow = (day: string): DayKind => tapped[day] ?? storedKind(day);
-  /** The hours a kind writes: his usual hours for that weekday, cut at midday for a half. */
-  const hoursFor = (day: string, kind: Exclude<DayKind, 'off'>) => {
-    const base = usual(day) ?? DEFAULT_HOURS;
-    if (kind === 'full') return base.startTime < MIDDAY && base.endTime > MIDDAY ? base : DEFAULT_HOURS;
-    return kind === 'am'
-      ? { startTime: base.startTime < MIDDAY ? base.startTime : DEFAULT_HOURS.startTime, endTime: MIDDAY }
-      : { startTime: MIDDAY, endTime: base.endTime > MIDDAY ? base.endTime : DEFAULT_HOURS.endTime };
-  };
   const flush = () => {
     const changed = Object.entries(waiting.current);
     waiting.current = {};
@@ -431,4 +437,129 @@ export function DeskDiary({ partyId }: { partyId: string }) {
 /** The handyman keeping his own working days. */
 export function HandymanDays({ partyId }: { partyId: string }) {
   return <AvailabilityPanel partyId={partyId} keeper="self" />;
+}
+
+const ROW_KINDS: readonly { kind: DayKind; label: string }[] = [
+  { kind: 'off', label: 'Off' },
+  { kind: 'am', label: 'AM' },
+  { kind: 'pm', label: 'PM' },
+  { kind: 'full', label: 'Full day' },
+];
+const WEEKDAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short' });
+const MONTH = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', month: 'short' });
+
+/**
+ * A handyman's diary as one row of dates that slides, for Ben to set a day by hand: pick a date, then
+ * Off, AM, PM or Full day. Each press is saved at once as a typed day in Ben's name, through the same
+ * route and the same clash question as the calendar. `booked` marks the halves with work on them.
+ */
+export function DiaryRow({
+  partyId,
+  booked = {},
+}: {
+  partyId: string;
+  booked?: Readonly<Record<string, { am: boolean; pm: boolean }>>;
+}) {
+  const diary = useRoute('handymanAvailability', { partyId });
+  const now = useNow();
+  const today = ukToday(now);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [tapped, setTapped] = useState<Readonly<Record<string, DayKind>>>({});
+  const [said, setSaid] = useState<string | null>(null);
+  const rail = useRef<HTMLOListElement>(null);
+  const save = useDiaryChange(
+    partyId,
+    'desk',
+    (words) => {
+      setTapped({});
+      setSaid(words);
+    },
+    () => setTapped({}),
+  );
+  if (diary.isPending) return <Loading label="Loading his diary" />;
+  if (diary.isError) return <Failed what="his diary" onRetry={() => void diary.refetch()} />;
+  const { storedKind, hoursFor } = diaryReader(diary.data);
+  const days = calendarDays(today).filter((day) => day >= today);
+  const day = picked ?? days[0] ?? today;
+  const kindNow = (one: string): DayKind => tapped[one] ?? storedKind(one);
+  const set = (kind: DayKind) => {
+    setSaid(null);
+    setTapped((current) => ({ ...current, [day]: kind }));
+    save.send(
+      {
+        days: [
+          kind === 'off' ? { day, isAvailable: false } : { day, isAvailable: true, ...hoursFor(day, kind) },
+        ],
+      },
+      () => {
+        setTapped({});
+        setSaid(`Saved: ${dayWords(day)}, ${KIND_SAYS[kind]}.`);
+      },
+    );
+  };
+  const slide = (by: number) => rail.current?.scrollBy({ left: by * 5 * 64, behavior: 'smooth' });
+  return (
+    <div className="dk-diary">
+      <div className="dk-rail">
+        <button type="button" className="dk-rail-arrow" aria-label="Earlier dates" onClick={() => slide(-1)}>
+          ‹
+        </button>
+        <ol ref={rail} aria-label="Dates">
+          {days.map((one, index) => {
+            const kind = kindNow(one);
+            const date = new Date(`${one}T12:00:00Z`);
+            const half = (slot: 'am' | 'pm') =>
+              booked[one]?.[slot] ? 'booked' : kind === 'full' || kind === slot ? 'free' : 'shut';
+            return (
+              <li key={one}>
+                <button
+                  type="button"
+                  className={one === day ? 'picked' : undefined}
+                  aria-pressed={one === day}
+                  aria-label={`${dayWords(one)}, ${KIND_SAYS[kind]}`}
+                  onClick={() => {
+                    setPicked(one);
+                    setSaid(null);
+                  }}
+                >
+                  <small>{WEEKDAY.format(date)}</small>
+                  <b>{date.getUTCDate()}</b>
+                  <small>{index === 0 || date.getUTCDate() <= 3 ? MONTH.format(date) : '\u00a0'}</small>
+                  <span className="dk-halves" aria-hidden="true">
+                    <i className={half('am')} />
+                    <i className={half('pm')} />
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+        <button type="button" className="dk-rail-arrow" aria-label="Later dates" onClick={() => slide(1)}>
+          ›
+        </button>
+      </div>
+      <div className="dk-set" role="group" aria-label={`Set ${dayWords(day)}`}>
+        <b>{dayWords(day)}</b>
+        <span className="dk-seg">
+          {ROW_KINDS.map(({ kind, label }) => (
+            <button
+              key={kind}
+              type="button"
+              aria-pressed={kindNow(day) === kind}
+              disabled={save.busy}
+              onClick={() => set(kind)}
+            >
+              {label}
+            </button>
+          ))}
+        </span>
+      </div>
+      {save.choice}
+      {said && (
+        <p role="status" className="dk-quiet">
+          {said}
+        </p>
+      )}
+    </div>
+  );
 }

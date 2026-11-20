@@ -1,4 +1,12 @@
-/** Customer confirmation is independent of the handyman's completion tap. */
+/**
+ * Customer confirmation is independent of the handyman's completion tap.
+ *
+ * A completion that fails its checks only for what the handyman can put right (his photos, the
+ * leftover report, his sign-off) goes back to him first, with what is missing listed, and reaches
+ * Ben (`completion_validation_failed`) only if it still fails two working hours later
+ * (`completionBackstop`; the founder's decision of 18 Nov 2026, ruling 248). A failure that is the customer's or Ben's (she
+ * is not happy, or the job has a card open) is Ben's at once.
+ */
 import {
   partyActor,
   systemActor,
@@ -13,9 +21,12 @@ import {
   type BusinessContext,
   type Database,
 } from '@handy-os/db';
+import { handymanOf, holdForHandyman, isHandymanCompletionFailure } from '@handy-os/comms';
 import { raiseException, transitionJobStage } from '@handy-os/desk';
 import { completionGate, validateCompletion } from '@handy-os/domain';
-import { notInArray, and, eq, isNull } from 'drizzle-orm';
+import { CONTACT_HOURS } from '@handy-os/scheduling';
+import { randomUUID } from 'node:crypto';
+import { count, notInArray, and, eq, isNull } from 'drizzle-orm';
 import { JobCommandError } from './job-progress';
 import { documentUploaded } from './storage';
 import type { DocumentStore } from '@handy-os/money';
@@ -28,7 +39,9 @@ export async function confirmCustomerCompletion(
   input: CustomerCompletionRequest & { jobId: string; byPartyId: string },
   store: DocumentStore,
 ): Promise<{ status: 'passed' | 'failed' }> {
-  const result = await validateCustomerCompletion(db, context, input.jobId, store, input);
+  const result = await validateCustomerCompletion(db, context, input.jobId, store, input, {
+    handymanFirst: true,
+  });
   if (!result) throw new JobCommandError('not_ready');
   return result;
 }
@@ -39,6 +52,7 @@ async function validateCustomerCompletion(
   jobId: string,
   store: DocumentStore,
   input?: CustomerCompletionRequest & { byPartyId: string },
+  options: { handymanFirst?: boolean } = {},
 ): Promise<{ status: 'passed' | 'failed' } | null> {
   return withBusiness(db, context, async (scope) => {
     const [job] = await scope.tx
@@ -168,7 +182,34 @@ async function validateCustomerCompletion(
         jobId: job.id,
       });
     }
-    if (!check.passed) {
+    const handyman = options.handymanFirst ? await handymanOf(scope, job.id) : null;
+    if (!check.passed && handyman && check.failures.every(isHandymanCompletionFailure)) {
+      // His to put right first: he is told what is missing, and Ben has the card only if it still
+      // fails two working hours later. Each failed round is its own hand-over.
+      const [{ rounds } = { rounds: 0 }] = await scope.tx
+        .select({ rounds: count() })
+        .from(schema.events)
+        .where(
+          and(
+            eq(schema.events.businessId, scope.businessId),
+            eq(schema.events.subjectId, completion.id),
+            eq(schema.events.type, 'job.completion_validated'),
+          ),
+        );
+      await holdForHandyman(
+        scope,
+        {
+          jobId: job.id,
+          contractorPartyId: handyman,
+          reason: 'completion_validation_failed',
+          subjectId: completion.id,
+          key: `completion_validation:${job.id}:${rounds}`,
+          notice: { kind: 'completion_returned', subjectId: randomUUID() },
+          clock: CONTACT_HOURS,
+        },
+        now,
+      );
+    } else if (!check.passed) {
       await raiseException(scope, {
         kind: 'held',
         reason: 'completion_validation_failed',
@@ -213,4 +254,44 @@ export async function revalidateCustomerCompletion(
   store: DocumentStore,
 ) {
   return validateCustomerCompletion(db, context, jobId, store);
+}
+
+/**
+ * The backstop of a completion handed back to the handyman: it is checked again, and if it still
+ * fails Ben has the card (`completion_validation_failed`); if it passes now, the job is done. Without
+ * the evidence store it cannot be checked again, so a completion still recorded as failed is carded.
+ */
+export async function completionBackstop(
+  db: Database,
+  context: BusinessContext,
+  jobId: string,
+  store: DocumentStore | null,
+  now: Date = new Date(),
+): Promise<'raised' | 'passed' | 'skipped'> {
+  if (store) {
+    try {
+      const result = await validateCustomerCompletion(db, context, jobId, store);
+      return result ? (result.status === 'passed' ? 'passed' : 'raised') : 'skipped';
+    } catch (error) {
+      if (error instanceof JobCommandError) return 'skipped';
+      throw error;
+    }
+  }
+  return withBusiness(db, context, async (scope) => {
+    const [completion] = await scope.tx
+      .select()
+      .from(jobCompletions)
+      .where(and(eq(jobCompletions.businessId, scope.businessId), eq(jobCompletions.jobId, jobId)));
+    if (completion?.validationStatus !== 'failed') return 'skipped';
+    await raiseException(scope, {
+      kind: 'held',
+      reason: 'completion_validation_failed',
+      key: `completion_validation:${jobId}`,
+      context: { completionId: completion.id, failures: completion.validationFailures },
+      jobId,
+      by: systemActor('completion_validation'),
+      at: now,
+    });
+    return 'raised';
+  });
 }
