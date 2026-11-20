@@ -12,7 +12,7 @@ import { readFile } from 'node:fs/promises';
 import { systemActor, type FeedReaction } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import type { SeededBusiness } from '@handy-os/db/testing';
-import type { ObjectStore } from '@handy-os/money';
+import type { memoryObjectStore } from '@handy-os/money';
 import {
   addFeedComment,
   postForHandy,
@@ -23,6 +23,8 @@ import {
 } from '@handy-os/orchestration';
 import { and, eq } from 'drizzle-orm';
 import { syntheticTiles } from './portrait';
+
+type MemoryStore = ReturnType<typeof memoryObjectStore>;
 
 const BY = systemActor('e2e-feed-fixtures');
 const JOURNEY_MEDIA = '../../packages/evals/journeys/media/';
@@ -57,7 +59,7 @@ async function person(scope: BusinessScope, displayName: string): Promise<string
 /** A finished job and its post, as `postCompletedJob` writes one: title, parts, district, her media. */
 async function jobPost(
   scope: BusinessScope,
-  photos: ObjectStore,
+  photos: MemoryStore,
   input: {
     title: string;
     parts: string[];
@@ -97,16 +99,14 @@ async function jobPost(
     idempotencyKey: `e2e-feed:objective.created:${objectiveId}`,
   });
   const jobId = randomUUID();
-  await tx
-    .insert(schema.jobs)
-    .values({
-      id: jobId,
-      businessId,
-      objectiveId,
-      propertyId,
-      customerPartyId: input.customer,
-      stage: 'scoping',
-    });
+  await tx.insert(schema.jobs).values({
+    id: jobId,
+    businessId,
+    objectiveId,
+    propertyId,
+    customerPartyId: input.customer,
+    stage: 'scoping',
+  });
   await appendEvent(scope, {
     type: 'job.created',
     actor: BY,
@@ -168,7 +168,7 @@ async function jobPost(
 }
 
 /** A file uploaded as Ben uploads one for a post of Handy's: prepared and received, not in the gallery. */
-async function uploaded(scope: BusinessScope, photos: ObjectStore, file: File): Promise<string> {
+async function uploaded(scope: BusinessScope, photos: MemoryStore, file: File): Promise<string> {
   const asked = await prepareWorkExample(
     scope,
     {
@@ -187,7 +187,7 @@ export async function seedFeedFixtures(
   db: Database,
   business: SeededBusiness,
   input: {
-    photos: ObjectStore;
+    photos: MemoryStore;
     now: Date;
     /** The signed-in preview handyman: one post is a job he did. */
     self: string;

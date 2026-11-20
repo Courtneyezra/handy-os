@@ -109,11 +109,9 @@ test('handyman sets his days, accepts an offer, the customer books Flex, and he 
   await expect(page.getByRole('button', { name: 'Turn sound off' })).toBeVisible();
   await timeEveryLine(page, [8, 2]);
   const sheet = await openBeforeItGoes(page);
-  const confirm = sheet.getByRole('region', { name: 'Assumptions to confirm' });
-  const go = sheet.getByRole('button', { name: /^Send to / });
-  await expect(go).toBeDisabled();
-  for (const box of await confirm.getByRole('checkbox').all()) await box.tap();
-  await go.tap();
+  // He has her video to go on, so there are no assumptions for him to tick: it can go as it stands.
+  await expect(sheet.getByRole('region', { name: 'Assumptions to confirm' })).toHaveCount(0);
+  await sheet.getByRole('button', { name: /^Send to / }).tap();
   await expect(page.getByText('Approved. The customer has the link.')).toBeVisible();
   await expect(page).toHaveURL('/work');
   await shot(page, info, 'journey-05-quote-sent');
