@@ -21,7 +21,7 @@ import {
   signTwilio,
   type FakeProviders,
 } from '@handy-os/comms/testing';
-import { exceptionKey, systemActor } from '@handy-os/contracts';
+import { systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -112,7 +112,7 @@ async function dial(dialled: string, over: { callSid?: string; from?: string } =
   return { callSid, twiml: await response.text() };
 }
 
-interface BridgeRow {
+type BridgeRow = {
   id: string;
   status: string;
   run_id: string;
@@ -122,7 +122,7 @@ interface BridgeRow {
   job_id: string | null;
   call_id: string | null;
   turn_id: string | null;
-}
+};
 const bridgesOf = (callSid: string) =>
   t.admin<BridgeRow>(
     `select id, status, run_id, recording, customer_party_id, conversation_id, job_id, call_id, turn_id
