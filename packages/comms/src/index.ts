@@ -23,6 +23,9 @@ export {
   placeAssignedCall,
   benMissedMessage,
   placeBenCall,
+  beginOfficeDial,
+  NOT_A_NUMBER_LINE,
+  NOT_OFFICE_LINE,
   benBusy,
   benRetryRun,
   benCallSuperseded,
@@ -320,3 +323,4 @@ export {
 export { recordClassifiedOptOut } from './classified-opt-out';
 
 export { hasNewerInbound, customerInputSequence } from './inbound-currentness';
+export { isOfficeSip, sipDialledNumber } from './sip-address';

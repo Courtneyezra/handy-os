@@ -6,6 +6,7 @@
  *   POST /webhooks/twilio/:businessId/voice-status       a call changed state
  *   POST /webhooks/twilio/:businessId/recording-status   a call's recording is ready
  *   POST /webhooks/twilio/:businessId/voice              an inbound call to the business number
+ *   POST /webhooks/twilio/:businessId/sip-outbound       a call the office softphone dialled itself
  *   POST /webhooks/twilio/:businessId/bridge/:bridgeId/… one leg of a bridged call
  *   POST /webhooks/resend/:businessId/inbound-email      an email arrived
  *   POST /v1/forms/:businessId/enquiry                   the web form
@@ -37,6 +38,7 @@
  */
 import {
   beginInboundCall,
+  beginOfficeDial,
   deliveryReported,
   HANGUP_TWIML,
   noteBridgeRecording,
@@ -56,6 +58,7 @@ import {
   receiveMessage,
   recordCallRecording,
   recordCallStatus,
+  sipDialledNumber,
   verifySvixSignature,
   verifyTwilioSignature,
   type CallTranscriber,
@@ -131,6 +134,7 @@ const xml = (body: string): Response =>
 /** A voice route whose answer is TwiML. A throw hangs up, so Twilio does not retry into a connect. */
 const TWIML_ROUTES = new Set([
   'voice',
+  'sip-outbound',
   'answer',
   'dialled',
   'inbound-result',
@@ -258,6 +262,20 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
       if (!phoneAllowed(field(fields, 'From'))) return xml(HANGUP_TWIML);
       return xml(
         await beginInboundCall(
+          deps.db,
+          context,
+          { callSid: field(fields, 'CallSid'), from: field(fields, 'From'), to: field(fields, 'To') },
+          callDeps,
+        ),
+      );
+    }
+    if (route === 'sip-outbound') {
+      // The softphone's SIP domain posts here: `From` is the softphone, `To` carries what it dialled.
+      // Staging keeps no number off its list, so one is refused before the bridge sees it.
+      const dialledNumber = sipDialledNumber(field(fields, 'To'));
+      if (dialledNumber && !phoneAllowed(dialledNumber)) return xml(HANGUP_TWIML);
+      return xml(
+        await beginOfficeDial(
           deps.db,
           context,
           { callSid: field(fields, 'CallSid'), from: field(fields, 'From'), to: field(fields, 'To') },
@@ -597,7 +615,7 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
       /^\/webhooks\/twilio\/([^/]+)\/bridge\/([^/]+)\/(answer|status|customer|dialled|inbound-result|notice|whisper|direct|accept|voicemail)$/.exec(
         url.pathname,
       );
-    const voice = /^\/webhooks\/twilio\/([^/]+)\/(voice)$/.exec(url.pathname);
+    const voice = /^\/webhooks\/twilio\/([^/]+)\/(voice|sip-outbound)$/.exec(url.pathname);
     if (bridge || voice) {
       const businessId = (bridge ?? voice)![1]!;
       const bridgeId = bridge?.[2];

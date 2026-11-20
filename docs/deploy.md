@@ -88,6 +88,7 @@ Webhook URLs, with the business id in the path:
 - Twilio message status: `https://SITE_ADDRESS/webhooks/twilio/HANDY_BUSINESS_ID/message-status`
 - Twilio voice: `https://SITE_ADDRESS/webhooks/twilio/HANDY_BUSINESS_ID/voice`
 - Twilio voice status: `https://SITE_ADDRESS/webhooks/twilio/HANDY_BUSINESS_ID/voice-status`
+- Twilio SIP domain, Voice Request URL (POST), for calls the office softphone dials itself: `https://SITE_ADDRESS/webhooks/twilio/HANDY_BUSINESS_ID/sip-outbound`
 - Twilio recording status: `https://SITE_ADDRESS/webhooks/twilio/HANDY_BUSINESS_ID/recording-status`
 - Resend email events (inbound and outbound status): `https://SITE_ADDRESS/webhooks/resend/HANDY_BUSINESS_ID/inbound-email`
 - The public enquiry form posts to `https://SITE_ADDRESS/v1/forms/HANDY_BUSINESS_ID/enquiry`
