@@ -6,14 +6,16 @@
  * link that signs him in on it. His working days are his to set once he is in.
  */
 import {
+  HANDYMAN_SCENE_SLOTS,
   HANDYMAN_SKILLS,
+  type HandymanSceneSlot,
   type AddHandymanRequest,
   type DeskHandyman,
   type HandymanDetails,
   type HandymanInvitationView,
   type HandymanInviteChannel,
 } from '@handy-os/contracts';
-import { Avatar, Button, Chip } from '@handy-os/ui';
+import { Avatar, Button, Chip, initialsOf } from '@handy-os/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useLocation } from 'wouter';
@@ -135,22 +137,15 @@ function detailsOf(
   };
 }
 
-/** His photo and introduction as the customer's quote page shows them. Photo uploads on its own. */
-function QuotePageFields({
-  person,
-  intro,
-  onIntro,
-}: {
-  person: DeskHandyman;
-  intro: string;
-  onIntro: (value: string) => void;
-}) {
+/**
+ * His photo, as Ben sets it: his face wherever Handy shows him, on his quotes, the desk's lists and
+ * the handymen's feed. Initials stand in until there is one. It uploads on its own.
+ */
+function PhotoField({ person }: { person: DeskHandyman }) {
   const client = useApiClient();
   const queries = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
-  const first = person.name.trim().split(/\s+/)[0] ?? person.name;
-  const initial = first.slice(0, 1).toUpperCase();
 
   const choose = (file: File | undefined) => {
     if (!file) return;
@@ -167,8 +162,8 @@ function QuotePageFields({
 
   return (
     <fieldset className="hs-stack">
-      <legend>Quote page</legend>
-      <Muted>What the customer sees of him on their quote.</Muted>
+      <legend>Photo</legend>
+      <Muted>His face wherever Handy shows him. His initials stand in until you set one.</Muted>
       <div className="hs-row">
         {person.photoUrl ? (
           <img
@@ -179,7 +174,7 @@ function QuotePageFields({
             style={{ borderRadius: '50%', objectFit: 'cover', flex: 'none' }}
           />
         ) : (
-          <Avatar initials={initial} size={64} />
+          <Avatar initials={initialsOf(person.name)} size={64} />
         )}
         <label className="hs-stack">
           {person.photoUrl ? 'Replace photo' : 'Choose photo'}
@@ -195,6 +190,26 @@ function QuotePageFields({
         </label>
       </div>
       {said && <p role="status">{said}</p>}
+    </fieldset>
+  );
+}
+
+/** His introduction as the customer's quote page shows it, beside his photo. */
+function QuotePageFields({
+  person,
+  intro,
+  onIntro,
+}: {
+  person: DeskHandyman;
+  intro: string;
+  onIntro: (value: string) => void;
+}) {
+  const first = person.name.trim().split(/\s+/)[0] ?? person.name;
+
+  return (
+    <fieldset className="hs-stack">
+      <legend>Quote page</legend>
+      <Muted>What the customer sees of him on their quote.</Muted>
       <label className="hs-stack">
         Introduction
         <textarea
@@ -208,22 +223,110 @@ function QuotePageFields({
       <Muted>Two or three sentences the customer reads on their quote. {intro.length} of 400.</Muted>
       <div className="hs-card hs-stack" aria-label="How the customer sees him">
         <div className="hs-row">
-          {person.photoUrl ? (
-            <img
-              src={person.photoUrl}
-              alt=""
-              width={40}
-              height={40}
-              style={{ borderRadius: '50%', objectFit: 'cover', flex: 'none' }}
-            />
-          ) : (
-            <Avatar initials={initial} size={40} />
-          )}
+          <Avatar initials={initialsOf(person.name)} photoUrl={person.photoUrl} size={40} />
           <b>{first}</b>
         </div>
         <p className="hs-tiny">{intro.trim() || 'No introduction yet.'}</p>
       </div>
+      <SceneImages person={person} first={first} />
     </fieldset>
+  );
+}
+
+/** What each scene is for, as Ben reads it. */
+const SCENE_WORDS: Record<HandymanSceneSlot, string> = {
+  banner: 'Banner',
+  guarantee: 'Guarantee',
+  estimator: 'Looking over the job',
+  bathroom: 'Bathroom',
+  fence: 'Fence and garden',
+  flatpack: 'Furniture',
+  gutter: 'Gutters',
+  light: 'Electrical',
+  painting: 'Painting',
+  plumbing: 'Plumbing',
+  tiling: 'Tiling',
+  'tv-mount': 'TV mounting',
+};
+
+/**
+ * His quote-page scenes: pictures of him at work in the house style. The quote page heads itself
+ * with the one for the quote's kind of work, else his banner; the banner and guarantee scenes sit by
+ * "Meet your handyman" and the guarantee.
+ */
+function SceneImages({ person, first }: { person: DeskHandyman; first: string }) {
+  const client = useApiClient();
+  const queries = useQueryClient();
+  const [busy, setBusy] = useState<HandymanSceneSlot | null>(null);
+  const [said, setSaid] = useState<string | null>(null);
+  const held = person.sceneUrls ?? {};
+  const count = HANDYMAN_SCENE_SLOTS.filter((slot) => held[slot]).length;
+
+  const choose = (slot: HandymanSceneSlot, file: File | undefined) => {
+    if (!file) return;
+    if (!PHOTO_TYPES.includes(file.type.toLowerCase())) return setSaid('Choose a JPEG, PNG or WebP picture.');
+    if (file.size > 8 * 1024 * 1024) return setSaid('That picture is over 8 MB. Choose a smaller one.');
+    setBusy(slot);
+    setSaid(null);
+    void uploadHandymanPhoto(client, person.partyId, file, slot)
+      .then(() => queries.invalidateQueries({ queryKey: ['deskHandymen'] }))
+      .then(() => setSaid(`${SCENE_WORDS[slot]} saved.`))
+      .catch(() => setSaid(`${SCENE_WORDS[slot]} was not saved. Try again.`))
+      .finally(() => setBusy(null));
+  };
+
+  return (
+    <div className="hs-stack" aria-label="Quote page scenes">
+      <b>Scenes</b>
+      <Muted>
+        {first} at work, in the house style. The quote shows the one for its kind of work. {count} of{' '}
+        {HANDYMAN_SCENE_SLOTS.length} set.
+      </Muted>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(96px, 1fr))', gap: 8 }}>
+        {HANDYMAN_SCENE_SLOTS.map((slot) => (
+          <label
+            key={slot}
+            className="hs-stack"
+            style={{ gap: 4, position: 'relative', cursor: busy ? 'wait' : 'pointer' }}
+          >
+            {held[slot] ? (
+              <img
+                src={held[slot]}
+                alt={`${SCENE_WORDS[slot]} scene of ${first}`}
+                style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', borderRadius: 8 }}
+              />
+            ) : (
+              <span
+                style={{
+                  width: '100%',
+                  aspectRatio: '1',
+                  borderRadius: 8,
+                  border: '1px dashed currentColor',
+                  opacity: 0.5,
+                  display: 'grid',
+                  placeItems: 'center',
+                }}
+              >
+                {busy === slot ? 'Saving' : 'Add'}
+              </span>
+            )}
+            <span className="hs-tiny">{SCENE_WORDS[slot]}</span>
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              aria-label={`${held[slot] ? 'Replace' : 'Choose'} ${SCENE_WORDS[slot].toLowerCase()} scene`}
+              disabled={busy !== null}
+              style={{ position: 'absolute', width: 1, height: 1, opacity: 0 }}
+              onChange={(event) => {
+                choose(slot, event.target.files?.[0]);
+                event.target.value = '';
+              }}
+            />
+          </label>
+        ))}
+      </div>
+      {said && <p role="status">{said}</p>}
+    </div>
   );
 }
 
@@ -276,6 +379,7 @@ function HandymanForm({
         if (!pending) submit();
       }}
     >
+      {person && <PhotoField person={person} />}
       <label className="hs-stack">
         Name
         <input className="hs-field" autoComplete="off" value={values.name} onChange={set('name')} />

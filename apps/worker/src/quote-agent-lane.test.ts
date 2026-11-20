@@ -84,26 +84,18 @@ describe('the days the diary tool suggests for each tier', () => {
     ]);
   });
 
-  it('suggests nothing when Priority’s reach covers the whole of the tier’s', async () => {
-    // Wednesdays only: from Wednesday 4th his next working day is Wednesday 11th, Flex's last day.
+  it('keeps a far-off next working day out of Priority’s reach, and suggests nothing once it covers the tier’s', async () => {
+    // Wednesdays only: from Wednesday 4th his next working day is Wednesday 11th, a week off. That
+    // is his next day, not Priority's: Priority reaches Thursday 5th and Friday 6th, no further.
     const handyman = await addTestHandyman(t.db, business, { skills: ['reach'], days: [3], now: WEDNESDAY });
     const rules = (await withBusiness(t.db, business, loadFlexConfig)).tiers;
-    // A Flex of 7 days, as before the 14-day window.
-    const flex = { ...rules.find((rule) => rule.tier === 'flex')!, horizonDays: 7, windowDays: 7 };
+    const flex = rules.find((rule) => rule.tier === 'flex')!;
     const reachFrom = (now: Date, rule = flex) =>
       withBusiness(t.db, business, (scope) => suggestionReach(scope, rules, rule, handyman, now));
-    expect(await reachFrom(WEDNESDAY)).toBeNull();
-    // From Thursday 5th, Flex reaches Thursday 12th: the one day after Priority's.
-    expect(await reachFrom(new Date('2026-11-05T10:00:00Z'))).toEqual({ startOffsetDays: 7, windowDays: 1 });
-    // Flex's own 14 days run past Wednesday 11th: Thursday 12th to Wednesday 18th are left.
-    expect(
-      await reachFrom(
-        WEDNESDAY,
-        rules.find((rule) => rule.tier === 'flex')!,
-      ),
-    ).toEqual({
-      startOffsetDays: 8,
-      windowDays: 7,
-    });
+    expect(await reachFrom(WEDNESDAY)).toEqual({ startOffsetDays: 3, windowDays: 12 });
+    // From Thursday 5th, Priority's 48 hours are Friday and Saturday; Monday comes before Wednesday.
+    expect(await reachFrom(new Date('2026-11-05T10:00:00Z'))).toEqual({ startOffsetDays: 3, windowDays: 12 });
+    // A tier no longer than Priority's reach has nothing left to suggest.
+    expect(await reachFrom(WEDNESDAY, { ...flex, horizonDays: 2, windowDays: 2 })).toBeNull();
   });
 });

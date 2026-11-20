@@ -63,6 +63,7 @@ import {
   type VisitReason,
   type QuoteVersionStatus,
   type ServiceOption,
+  type TimeChangeReason,
 } from '@handy-os/contracts';
 import {
   appendEvent,
@@ -2428,6 +2429,11 @@ export interface ApproveOrEditInput {
    */
   sentToOperator?: readonly string[];
   /**
+   * Why a line's time is far from the usual time, by line key, as the handyman picked it. Carried on
+   * the line's time-change event only; it changes no price and no decision.
+   */
+  timeReasons?: Readonly<Record<string, TimeChangeReason>>;
+  /**
    * `extra_work`: a line found on site. It is offered for the customer to accept, and the quote
    * that stands is not replaced. When he sends a line to the operator it is held instead, and the
    * customer is not asked. Absent, an edit approves or holds as before.
@@ -2543,6 +2549,7 @@ async function recordAdjustments(
     settings: PricingSettings;
     base: readonly BaseLine[];
     lines: readonly PlannedLine[];
+    reasons?: Readonly<Record<string, TimeChangeReason>> | undefined;
   },
 ) {
   const before = new Map(input.base.map((line) => [line.lineKey, line.minutes]));
@@ -2553,6 +2560,9 @@ async function recordAdjustments(
     if (line.facts.minutes === previous) continue;
     const id = randomUUID();
     const stepMinutes = stepMinutesFor(aiMinutes, input.settings.timeSteps);
+    const reason = Object.hasOwn(input.reasons ?? {}, line.facts.lineKey)
+      ? input.reasons?.[line.facts.lineKey]
+      : undefined;
     await scope.tx.insert(estimateAdjustments).values({
       id,
       businessId: scope.businessId,
@@ -2576,6 +2586,7 @@ async function recordAdjustments(
         aiMinutes,
         minutes: line.facts.minutes,
         stepMinutes,
+        ...(reason ? { reason } : {}),
       },
       idempotencyKey: `quote.estimate_adjusted:${id}`,
       jobId: input.jobId,
@@ -3314,6 +3325,7 @@ async function approveOrEditInScope(
     settings,
     base: baseLines,
     lines: plan.lines,
+    reasons: editor === 'handyman' ? input.timeReasons : undefined,
   });
   if (written === 'held') {
     const breach = envelope.breaches[0];

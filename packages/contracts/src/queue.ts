@@ -223,6 +223,12 @@ export const QUEUE_REGISTRY = {
   'invoice.present': { payload: z.strictObject({ jobId: id }) },
   'invoice.remind': { payload: z.strictObject({ invoiceId: id, step: reminderStep }) },
   /**
+   * The handyman marked a job complete: post it to the handymen's Feed with its customer's photos
+   * and videos, its title and lines, its district and the time from arrived to complete. Posting
+   * the same job twice adds nothing.
+   */
+  'feed.post_job': { payload: z.strictObject({ jobId: id }) },
+  /**
    * The week's payout run: every approved payout goes to the bank, the ledger is reconciled, and
    * the monthly deduction statements that fell due are issued. The handler enqueues the next
    * week's run. This is the seam a durable scheduled workflow replaces.

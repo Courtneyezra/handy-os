@@ -188,7 +188,9 @@ it('runs a turn the model failed again by itself, and the customer has the reply
   expect(await cards()).toEqual([]);
 });
 
-it('runs again only the item the failed turn held, never one held on the same turn for Ben', async () => {
+// The founder's decision of 18 Nov 2026: a low-confidence reading on the same turn is a marker on the case, never a card or
+// a held item, so the retry runs the failed item alone and leaves Ben nothing once it succeeds.
+it('runs again only the item the failed turn held, with a low-confidence reading as a marker, not a card', async () => {
   const { toCustomer, cards, retryJobs, held, worker, modelIsBack } = await failedTurn(
     '+447700900315',
     false,
@@ -197,19 +199,13 @@ it('runs again only the item the failed turn held, never one held on the same tu
   const [job, ...others] = await retryJobs();
   expect(others).toEqual([]);
   const items = await held(job!.payload.caseFileId);
-  const forBen = items.find((item) => item.reason.startsWith('router_notice: low_confidence'));
-  expect(forBen).toBeDefined();
-  expect(items.find((item) => item.id === job!.payload.itemId)?.reason).toMatch(
-    /^the lead agent's turn failed \(/,
-  );
+  expect(items.map((item) => item.id)).toEqual([job!.payload.itemId]);
+  expect(items[0]!.reason).toMatch(/^the lead agent's turn failed \(/);
 
   modelIsBack();
   later(MODEL_RETRY_DELAYS_MS[0] + 1_000);
   await worker.runDue();
-  // The low-confidence reading is still Ben's: still held, its card still open, nothing queued for it.
-  expect((await held(job!.payload.caseFileId)).some((item) => item.id === forBen!.id)).toBe(true);
-  expect(
-    (await cards()).some((card) => card.kind === 'held' && card.context.recovery?.itemId === forBen!.id),
-  ).toBe(true);
-  expect((await retryJobs()).some((j) => j.payload.itemId === forBen!.id)).toBe(false);
+  expect((await retryJobs()).map((j) => j.status)).toEqual(['done']);
+  expect(await held(job!.payload.caseFileId)).toEqual([]);
+  expect(await cards()).toEqual([]);
 });

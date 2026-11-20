@@ -42,3 +42,8 @@ The form uses the real channel route with fake providers; no worker or model is 
 a held case scoped"). The payout browser check asserts the seeded real service run's visible sent
 amount and ledger reconciliation; it does not execute a payout through the UI.
 The enquiry's existing privacy-link check remains alongside the new submission journey.
+
+`feed.spec.ts` plays the handymen's Feed as the preview handyman over invented posts
+(`feed-fixtures.ts`: journey media, drawn tiles and the drawn test-pattern video only): a time
+dragged on the tape and its reveal in place, a reaction, a comment, a job of three parts, a tip, and
+Ben posting a tip and taking a post down from `/desk/feed`.

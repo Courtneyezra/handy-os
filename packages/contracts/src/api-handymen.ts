@@ -4,7 +4,7 @@
  * invitation's claim is apart from them, because the person claiming it is nobody here yet.
  */
 import { z } from 'zod';
-import { HANDYMAN_SKILLS } from './vocabulary';
+import { HANDYMAN_SKILLS, type JobCategory } from './vocabulary';
 
 const id = z.uuid();
 const at = z.iso.datetime();
@@ -176,8 +176,65 @@ export const HANDYMAN_PROFILE_GAPS = [
 ] as const;
 export type HandymanProfileGap = (typeof HANDYMAN_PROFILE_GAPS)[number];
 
-/** The photo Ben will PUT to a signed URL: an image of at most 8 MB, named by its sha256. */
+/**
+ * His quote-page scenes: pictures of him at work in the business's house style, each one image the
+ * customer's quote page can show (ruling 45). `banner` heads "Meet your handyman", `guarantee` sits
+ * by the guarantee, `estimator` is him looking over the job while the quote is prepared, and each
+ * other slot is a scene of one kind of work, picked as the page's hero by the quote's category. Each
+ * is set by the business, never by him, and each is optional.
+ */
+export const HANDYMAN_SCENE_SLOTS = [
+  'banner',
+  'guarantee',
+  'estimator',
+  'bathroom',
+  'fence',
+  'flatpack',
+  'gutter',
+  'light',
+  'painting',
+  'plumbing',
+  'tiling',
+  'tv-mount',
+] as const;
+export type HandymanSceneSlot = (typeof HANDYMAN_SCENE_SLOTS)[number];
+
+/**
+ * The job scene that shows a quote's kind of work, by its main line's category. A category with no
+ * scene of its own (a general fix, a lock, a door) has none: the page then shows his banner.
+ */
+export const SCENE_FOR_CATEGORY: Partial<Record<JobCategory, HandymanSceneSlot>> = {
+  guttering: 'gutter',
+  fencing: 'fence',
+  garden_maintenance: 'fence',
+  pressure_washing: 'fence',
+  tv_mounting: 'tv-mount',
+  tiling: 'tiling',
+  flooring: 'tiling',
+  flat_pack: 'flatpack',
+  furniture_repair: 'flatpack',
+  shelving: 'flatpack',
+  carpentry: 'flatpack',
+  curtain_blinds: 'flatpack',
+  electrical_minor: 'light',
+  plumbing_minor: 'plumbing',
+  kitchen_fitting: 'plumbing',
+  silicone_sealant: 'bathroom',
+  bathroom_fitting: 'bathroom',
+  painting: 'painting',
+  plastering: 'painting',
+};
+
+/** What an uploaded picture of him is for: his photo (the face), or one of his scenes. */
+export const HANDYMAN_PICTURE_SLOTS = ['photo', ...HANDYMAN_SCENE_SLOTS] as const;
+export type HandymanPictureSlot = (typeof HANDYMAN_PICTURE_SLOTS)[number];
+
+/**
+ * The picture Ben will PUT to a signed URL: an image of at most 8 MB, named by its sha256. `slot`
+ * is what it is for; his photo when absent.
+ */
 export const HandymanPhotoUploadRequest = z.strictObject({
+  slot: z.enum(HANDYMAN_PICTURE_SLOTS).optional(),
   contentType: z.string().regex(/^image\/(jpeg|png|webp)$/),
   byteLength: z
     .number()
@@ -197,6 +254,17 @@ export const HandymanPhotoUploadView = z.object({
 });
 export type HandymanPhotoUploadView = z.infer<typeof HandymanPhotoUploadView>;
 
-/** The photo is in the store and is now his: a signed read URL to show it, null when unreadable. */
-export const HandymanPhotoView = z.object({ partyId: id, photoUrl: z.string().nullable() });
+/** The picture's bytes are in the store: which slot it fills; his photo when absent. */
+export const HandymanPhotoStoredRequest = z.strictObject({ slot: z.enum(HANDYMAN_PICTURE_SLOTS).optional() });
+export type HandymanPhotoStoredRequest = z.infer<typeof HandymanPhotoStoredRequest>;
+
+/**
+ * The picture is in the store and is now his: a signed read URL to show it, null when unreadable.
+ * `photoUrl` is the picture just stored, whichever slot it fills.
+ */
+export const HandymanPhotoView = z.object({
+  partyId: id,
+  photoUrl: z.string().nullable(),
+  slot: z.enum(HANDYMAN_PICTURE_SLOTS).optional(),
+});
 export type HandymanPhotoView = z.infer<typeof HandymanPhotoView>;

@@ -23,7 +23,7 @@ import {
   EXCEPTION_CONTEXT,
   EXCEPTION_REASON,
   REFUND_REASONS,
-  ROUTER_ESCALATIONS,
+  ESCALATIONS,
   EXCEPTION_URGENCY,
   exceptionKey,
   refundAssignee,
@@ -37,7 +37,7 @@ import {
   type AnomalyCheck,
   type FailedPaymentStage,
   type RefundReason,
-  type RouterEscalation,
+  type Escalation,
   type UrgencyLevel,
   type UnassignedReason,
 } from '@handy-os/contracts';
@@ -726,7 +726,7 @@ export const raiseEscalation = (
   input: ExceptionAbout & {
     /** The hold item, or the turn when no case holds it yet. */
     subjectId: string;
-    escalations: readonly RouterEscalation[];
+    escalations: readonly Escalation[];
     modelUrgency?: UrgencyLevel;
     turnId?: string;
     caseFileId?: string;
@@ -790,7 +790,7 @@ export async function openConversationEscalation(
  */
 export async function joinEscalation(
   scope: BusinessScope,
-  input: { key: string; escalations: readonly RouterEscalation[]; turnId: string; by: Actor; at?: Date },
+  input: { key: string; escalations: readonly Escalation[]; turnId: string; by: Actor; at?: Date },
 ): Promise<OpenException<'escalation'> | null> {
   const open = await findOpen(scope, input.key, true);
   if (!open || open.kind !== 'escalation') return null;
@@ -818,12 +818,21 @@ export async function joinEscalation(
   return toOpen({ ...open, kind: 'escalation' as const, reason, urgency, context });
 }
 
-/** The escalations a hold's reason names (`router_escalation: urgent, complaint`), in the router's words. */
-export function escalationsInHold(reason: string | undefined): RouterEscalation[] {
-  const match = /^router_escalation:\s*(.*)$/.exec(reason ?? '');
-  if (!match) return [];
-  const named = match[1]!.split(/[,\s]+/);
-  return ROUTER_ESCALATIONS.filter((e) => named.includes(e));
+/**
+ * The escalations a hold's reason names, each raised as an escalation card ranked as one (the
+ * founder's decision of 18 Nov 2026): the router's (`router_escalation: urgent, complaint`), a router notice the conversation
+ * went on past (`router_notice: safety`), and what the desk handed to Ben itself (`to ben, legal:
+ * ...`, the lead agent's escalation, or anger or stress in the customer's words). A hand-over for
+ * a reason that is no escalation (`to ben, pricing: ...`) names none and stays a hold.
+ */
+export function escalationsInHold(reason: string | undefined): Escalation[] {
+  const router = /^router_(?:escalation|notice):\s*([a-z_,\s]*)/.exec(reason ?? '');
+  if (router) {
+    const named = router[1]!.split(/[,\s]+/);
+    return ESCALATIONS.filter((e) => named.includes(e));
+  }
+  const desk = /^to ben, ([a-z_]+):/.exec(reason ?? '');
+  return desk ? ESCALATIONS.filter((e) => e === desk[1]) : [];
 }
 
 /**

@@ -6,6 +6,7 @@ import { seedScopingCase } from './scoping-fixtures';
 import { seedErasableCustomer, seedWeeklyRun } from './money-fixtures';
 import { seedHandymanJourney } from './handyman-journey-fixtures';
 import { onboardingDoors } from './onboarding-fixtures';
+import { seedFeedFixtures } from './feed-fixtures';
 import { serve } from '@hono/node-server';
 import { apiPort, webOrigin as origin } from './addresses';
 import { createApp, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
@@ -42,6 +43,7 @@ import {
   setHeroImage,
 } from '@handy-os/orchestration';
 import { createHash, randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { syntheticPortrait, syntheticTiles } from './portrait';
 
 // Distinct instants for diary writes, including repeated saves in one browser journey.
@@ -322,6 +324,40 @@ await seedQuoteReviewFixtures(database.db, business, {
   draftJobId: draft.jobId,
   photos,
 });
+// The handyman journey's job has a customer video: a drawn test pattern with a tone, never a person.
+await withBusiness(database.db, business, async (scope) => {
+  const id = randomUUID();
+  const storageKey = `synthetic-journey/${journey.jobId}/synthetic-pattern.mp4`;
+  await photos.put(
+    storageKey,
+    await readFile(new URL('./media/synthetic-pattern.mp4', import.meta.url)),
+    'video/mp4',
+  );
+  await scope.tx.insert(schema.documents).values({
+    id,
+    businessId: scope.businessId,
+    jobId: journey.jobId,
+    kind: 'customer_video',
+    storageKey,
+    durability: 'local_only',
+    retentionClass: 'job_record',
+  });
+  await appendEvent(scope, {
+    type: 'document.recorded',
+    subjectId: id,
+    jobId: journey.jobId,
+    actor: systemActor('iphone-handyman-journey'),
+    payload: { kind: 'customer_video' },
+    idempotencyKey: `synthetic-video:${id}`,
+  });
+});
+// The handymen's Feed: invented posts with times, reactions and comments on them.
+const feed = await seedFeedFixtures(database.db, business, {
+  photos,
+  now: now(),
+  self: business.parties.contractor,
+  withPhoto: chooser,
+});
 const documents = createFakeDocumentStore();
 let balance: { invoiceId: string; providerReference: string | null } | null = null;
 // Optional visual-proof fixture. No customer assets and no network/model calls.
@@ -392,6 +428,7 @@ const server = serve({
         erasable,
         welcome,
         journey,
+        feed,
       });
     // The journey's quote link as the customer was sent it, and what is queued for his job.
     if (url.pathname === '/__e2e/journey') {

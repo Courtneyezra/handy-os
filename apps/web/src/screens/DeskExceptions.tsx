@@ -13,7 +13,7 @@ import {
   type ExceptionKind,
   type ExceptionResolution,
   type RefundReason,
-  type RouterEscalation,
+  type Escalation,
 } from '@handy-os/contracts';
 import { Button, Chip, ExceptionCard as QueueCard, type ExceptionCardProps } from '@handy-os/ui';
 import { useState, type ReactNode } from 'react';
@@ -63,12 +63,17 @@ interface Context {
 
 const poundsLabel = (pence: number) => `£${(pence / 100).toFixed(2)}`;
 
-const ESCALATION_WORDS: Record<RouterEscalation, string> = {
+const ESCALATION_WORDS: Record<Escalation, string> = {
   safety: 'a safety matter',
   urgent: 'an urgent job',
   legal: 'a legal matter',
   complaint: 'a complaint',
   low_confidence: 'the router was not sure what it was',
+  anger: 'an angry customer',
+  stress: 'a customer under stress',
+  abuse: 'abuse',
+  minor: 'someone who may be a child',
+  identity: 'a doubt about who the customer is',
 };
 
 function contextOf(item: ExceptionItem, now: Date): Context {

@@ -1,11 +1,10 @@
 /** Ben's live call notes and the conversation they prefill. Words stay on the erasable record. */
 import { randomUUID } from 'node:crypto';
-import { systemActor, type Actor, type BenCallFacts } from '@handy-os/contracts';
+import { knownName, systemActor, type Actor, type BenCallFacts } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import {
   appendTurn,
   openException,
-  raiseException,
   resolveException,
   canonical,
   createCaseFile,
@@ -29,59 +28,25 @@ const ACTOR = systemActor('call_bridge');
 type Bridge = typeof schema.bridgeCalls.$inferSelect;
 export const benCallFactKey = (bridgeId: string) => `call_record:${bridgeId}`;
 
+/**
+ * A call Ben answered about a job a handyman holds raises no card (the founder's decision of 18 Nov 2026): the handyman is
+ * told the office took it (`tellHandymanOfficeTook`), and the call is on the job's chat. A card an
+ * earlier build raised for the call is cleared.
+ */
 export async function reconcileInboundCallCard(
   scope: BusinessScope,
   turnId: string,
-  jobId: string | null,
+  _jobId: string | null,
   now: Date,
 ): Promise<void> {
   const [bridge] = await scope.tx
-    .select()
+    .select({ id: schema.bridgeCalls.id })
     .from(schema.bridgeCalls)
-    .where(and(eq(schema.bridgeCalls.businessId, scope.businessId), eq(schema.bridgeCalls.turnId, turnId)))
-    .for('update');
-  if (
-    !bridge ||
-    bridge.direction !== 'inbound' ||
-    bridge.status !== 'completed' ||
-    bridge.contractorPartyId ||
-    !bridge.customerPartyId ||
-    !bridge.conversationId
-  )
-    return;
+    .where(and(eq(schema.bridgeCalls.businessId, scope.businessId), eq(schema.bridgeCalls.turnId, turnId)));
+  if (!bridge) return;
   const key = `call_on_handyman_job:${bridge.id}`;
-  const cards = await scope.tx
-    .select({
-      jobId: schema.exceptions.jobId,
-      resolvedAt: schema.exceptions.resolvedAt,
-      resolvedBy: schema.exceptions.resolvedBy,
-    })
-    .from(schema.exceptions)
-    .where(and(eq(schema.exceptions.businessId, scope.businessId), eq(schema.exceptions.publicKey, key)))
-    .for('update');
-  const resolved = cards.some(
-    (card) => card.jobId === jobId && card.resolvedAt !== null && card.resolvedBy?.startsWith('party:'),
-  );
-  if (
-    !jobId ||
-    resolved ||
-    !(await liveJobsOf(scope, bridge.customerPartyId, true)).some((job) => job.jobId === jobId)
-  ) {
-    if (await openException(scope, key))
-      await resolveException(scope, { key, resolution: 'cleared', by: ACTOR, at: now });
-    return;
-  }
-  await raiseException(scope, {
-    kind: 'held',
-    reason: 'call_on_handyman_job',
-    context: { callTurnId: turnId },
-    key,
-    jobId,
-    conversationId: bridge.conversationId,
-    urgency: 70,
-    by: ACTOR,
-    at: now,
-  });
+  if (await openException(scope, key))
+    await resolveException(scope, { key, resolution: 'cleared', by: ACTOR, at: now });
 }
 
 export async function storedCallFile(
@@ -226,7 +191,7 @@ export async function callFile(
           canonical: identity,
           propertyId: null,
           landlordId: null,
-          name: person?.displayName === 'Unknown' ? null : (person?.displayName ?? null),
+          name: knownName(person?.displayName),
         },
         channel: 'call',
         address: phone!.value,
@@ -370,7 +335,7 @@ export async function readBenCalls(scope: BusinessScope) {
                 factFor(held.file, `call_record:${bridge.id}:post_call_decided`)!.value,
               ) as BenCallFacts)
             : null))) ?? {
-        name: held?.file.parties[0]?.name ?? (party?.name === 'Unknown' ? '' : (party?.name ?? '')),
+        name: knownName(held?.file.parties[0]?.name) ?? knownName(party?.name) ?? '',
         postcode: held?.file.job.location ?? '',
         job: held?.file.job.type ?? '',
         fit: 'uncertain' as const,

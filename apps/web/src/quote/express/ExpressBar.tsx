@@ -16,7 +16,16 @@ import { Check, ChevronRight, Clock, Gift, Zap } from 'lucide-react';
 import { useEffect } from 'react';
 import { pounds, SLOT_LABELS } from '../format';
 import { optionPriceWords } from '../ServiceOptions';
-import { choiceShort, dateOf, longDay, tapDay, tierNamed, type VisitChoice } from './choice';
+import {
+  choiceShort,
+  dateOf,
+  longDay,
+  NO_DAY_WORDS,
+  noDayOnOffer,
+  tapDay,
+  tierNamed,
+  type VisitChoice,
+} from './choice';
 import type { ExpressChoice } from './useExpressChoice';
 
 const DOWS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
@@ -148,6 +157,10 @@ function Panel({
           Done
         </button>
       </div>
+
+      {state.availability && noDayOnOffer(state.availability.tiers, state.availability.dates) && (
+        <p className="ex-nodays">{NO_DAY_WORDS}</p>
+      )}
 
       {priority && priorityDay && (
         <button

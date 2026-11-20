@@ -17,7 +17,13 @@ import {
   sendMessage,
   type Providers,
 } from '@handy-os/comms';
-import { APPROVED_TEMPLATES, systemActor, type BenCallFacts } from '@handy-os/contracts';
+import {
+  APPROVED_TEMPLATES,
+  greetingFirstName,
+  knownName,
+  systemActor,
+  type BenCallFacts,
+} from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
 import {
   factFor,
@@ -60,8 +66,7 @@ const NO_GENERIC_INTENTS: ReadonlySet<string> = new Set([
 
 /** The first name a message greets, or nothing when the record has none. */
 export function greetingName(name: string): string {
-  const first = name.trim().split(/\s+/)[0] ?? '';
-  return first && first !== 'Unknown' && !first.startsWith('+') ? first : '';
+  return greetingFirstName(name) ?? '';
 }
 
 const DETERMINER =
@@ -277,7 +282,7 @@ export async function handleCallTurn(
     const clear =
       facts?.fit === 'clear' &&
       !!fullPostcodeIn(facts.postcode) &&
-      facts.name !== 'Unknown' &&
+      !!knownName(facts.name) &&
       facts.job !== 'Unknown' &&
       !regulatedMatch(facts.job);
     // Save the reading before the send: a crash after acknowledgement reuses these facts and the same gate key.
@@ -314,7 +319,7 @@ export async function handleCallTurn(
         ['location', fullPostcodeIn(facts.postcode)!],
         ['job_type', facts.job],
       ] as const) {
-        if (!value || value === 'Unknown') continue;
+        if (!value || value === 'Unknown' || (key === 'customer_name' && !knownName(value))) continue;
         const latest = factFor(held.file, key);
         if (noted && latest) continue;
         if (
@@ -341,7 +346,8 @@ export async function handleCallTurn(
         if (!recorded.ok) throw new Error(recorded.reason);
       }
       if (!noted) {
-        if (facts.name !== 'Unknown') held.file.parties[0]!.name = facts.name;
+        const named = knownName(facts.name);
+        if (named) held.file.parties[0]!.name = named;
         if (facts.job !== 'Unknown') answered(held.file, 'job', { now: deps.now });
         if (fullPostcodeIn(facts.postcode)) answered(held.file, 'postcode', { now: deps.now });
       }

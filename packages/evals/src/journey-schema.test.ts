@@ -61,6 +61,7 @@ describe('journey files', () => {
       'date-change',
       'emergency-any-hour',
       'goes-quiet-then-returns',
+      'handyman-feed',
       'knowledge-base-question',
       'landlord-several-properties',
       'old-stop-new-enquiry',
@@ -71,7 +72,7 @@ describe('journey files', () => {
       'stop-and-opt-out',
       'web-form-lead',
     ]);
-    expect(loaded.files).toHaveLength(15);
+    expect(loaded.files).toHaveLength(16);
   });
 
   it("the golden journey carries the captain's eight stages, each startable on its own", () => {
