@@ -13,7 +13,8 @@ import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
 import { onSiteWords, plural } from '../lib/format';
 import { Muted } from '../ui/chrome';
-import { Empty, Failed, Loading } from '../ui/states';
+import { WorkSkeleton } from '../ui/skeleton';
+import { Empty, Failed } from '../ui/states';
 import { CategoryIcon } from '../quote/CategoryIcon';
 import { ukDayOf } from '../quote/format';
 import { secondsLeft } from './JobOffer';
@@ -253,7 +254,7 @@ export function HandymanWork() {
   const work = useRoute('handymanWork', undefined, { refetchInterval: LIVE_REFRESH_MS });
   const now = useNow(1_000);
 
-  if (work.isPending) return <Loading label="Loading your work" />;
+  if (work.isPending) return <WorkSkeleton />;
   if (work.isError) return <Failed what="your work" onRetry={() => void work.refetch()} />;
   const { offers, toApprove, quoted, booked, verifying = [], completed = [], withDesk = [] } = work.data;
   const open = offers.filter((offer) => new Date(offer.expiresAt).getTime() > now.getTime());

@@ -81,6 +81,8 @@ export interface FeedFiles {
   link?: (signed: string) => string;
 }
 
+type FeedPostPart = (typeof feedPosts.$inferSelect)['parts'][number];
+
 const PAGE = 10;
 const FEED = systemActor('feed');
 const PAGE_MAX = 20;
@@ -128,17 +130,37 @@ async function leadOf(scope: BusinessScope, jobId: string): Promise<string | nul
   return lead?.partyId ?? null;
 }
 
+/** A job nobody has titled yet: its title says nothing, so the Feed makes one from its parts. */
+const UNTITLED = 'New enquiry';
+
+/** A title or a part as the Feed shows it: trimmed, and starting with a capital. */
+const worded = (text: string): string => {
+  const trimmed = text.trim();
+  return trimmed.slice(0, 1).toUpperCase() + trimmed.slice(1);
+};
+
 /**
- * The parts to time: the job's tasks once it is booked; before that the lines of its newest quote
- * version, less any the customer declined; failing both, the job as one part.
+ * The post's one-line title: the job's own when it has one that fits, otherwise its first part,
+ * with a count when there are more.
  */
-async function partsOf(scope: BusinessScope, jobId: string, title: string): Promise<{ title: string }[]> {
-  const booked = await scope.tx
-    .select({ title: tasks.title })
-    .from(tasks)
-    .where(and(eq(tasks.businessId, scope.businessId), eq(tasks.jobId, jobId)))
-    .orderBy(asc(tasks.createdAt), asc(tasks.id));
-  if (booked.length) return booked.map((line) => ({ title: line.title }));
+function titleOf(jobTitle: string, parts: readonly FeedPostPart[]): string {
+  const own = jobTitle.trim();
+  const named = own !== '' && own.toLowerCase() !== UNTITLED.toLowerCase();
+  if (named && (parts.length <= 1 || own.length <= FEED_TITLE_LINE)) return worded(own);
+  const first = parts[0]!.title;
+  return parts.length > 1 ? `${first.slice(0, FEED_TITLE_LINE)} +${parts.length - 1} more` : first;
+}
+
+/**
+ * The parts to time, each with Handy's own estimate when there is one: the job's tasks once it is
+ * booked; before that the lines of its newest quote version, less any the customer declined. A job
+ * with neither has nothing to time, and is not posted.
+ */
+async function partsOf(scope: BusinessScope, jobId: string): Promise<FeedPostPart[]> {
+  const part = (title: string, minutes: number | null): FeedPostPart => ({
+    title: worded(title),
+    ...(minutes && minutes > 0 ? { estimateMinutes: minutes } : {}),
+  });
   const [version] = await scope.tx
     .select({ id: quoteVersions.id })
     .from(quoteVersions)
@@ -151,13 +173,80 @@ async function partsOf(scope: BusinessScope, jobId: string, title: string): Prom
     .limit(1);
   const lines = version
     ? await scope.tx
-        .select({ title: quoteLines.description, status: quoteLines.status })
+        .select({
+          title: quoteLines.description,
+          status: quoteLines.status,
+          minutes: quoteLines.minutes,
+          aiMinutes: quoteLines.aiMinutes,
+        })
         .from(quoteLines)
         .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.quoteVersionId, version.id)))
         .orderBy(asc(quoteLines.position), asc(quoteLines.id))
     : [];
-  const sold = lines.filter((line) => line.status !== 'declined');
-  return sold.length ? sold.map((line) => ({ title: line.title })) : [{ title }];
+  const sold = lines.filter((line) => line.status !== 'declined' && line.title.trim());
+  const booked = await scope.tx
+    .select({ title: tasks.title, minutes: tasks.estimatedMinutes })
+    .from(tasks)
+    .where(and(eq(tasks.businessId, scope.businessId), eq(tasks.jobId, jobId)))
+    .orderBy(asc(tasks.createdAt), asc(tasks.id));
+  if (booked.length)
+    return booked.map((task, index) =>
+      // A task carries no estimate of its own until it is verified: its quote line's stands in.
+      part(task.title, task.minutes ?? (booked.length === sold.length ? estimateOf(sold[index]!) : null)),
+    );
+  return sold.map((line) => part(line.title, estimateOf(line)));
+}
+
+/** Handy's estimate for a quote line: the one it made itself, before anyone changed it. */
+const estimateOf = (line: { minutes: number; aiMinutes: number | null }): number =>
+  line.aiMinutes ?? line.minutes;
+
+/**
+ * Put right a job's post that was made before the rules it is now held to: taken down when its job
+ * has nothing to time, retitled when its title says nothing, and given Handy's estimates when its
+ * parts are still the job's. The parts themselves are never changed.
+ */
+export async function tidyJobPost(
+  scope: BusinessScope,
+  input: { postId: string; by: Actor; now: Date },
+): Promise<'taken_down' | 'revised' | 'unchanged'> {
+  const post = await postRow(scope, input.postId, { forUpdate: true });
+  if (post.kind !== 'job' || !post.jobId || post.status !== 'live' || post.redactedAt) return 'unchanged';
+  const [job] = await scope.tx
+    .select({ title: objectives.title })
+    .from(jobs)
+    .innerJoin(
+      objectives,
+      and(eq(objectives.businessId, jobs.businessId), eq(objectives.id, jobs.objectiveId)),
+    )
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, post.jobId)));
+  const now = await partsOf(scope, post.jobId);
+  if (!job || !now.length) {
+    await takeDownFeedPost(scope, input);
+    return 'taken_down';
+  }
+  const same = now.length === post.parts.length;
+  const parts: FeedPostPart[] = post.parts.map((held, index) => ({
+    title: worded(held.title),
+    ...((held.estimateMinutes ?? (same ? now[index]!.estimateMinutes : undefined))
+      ? { estimateMinutes: held.estimateMinutes ?? now[index]!.estimateMinutes }
+      : {}),
+  }));
+  const title = titleOf(job.title, same ? now : parts);
+  if (title === post.title && JSON.stringify(parts) === JSON.stringify(post.parts)) return 'unchanged';
+  await scope.tx
+    .update(feedPosts)
+    .set({ title, parts })
+    .where(and(eq(feedPosts.businessId, scope.businessId), eq(feedPosts.id, post.id)));
+  await appendEvent(scope, {
+    type: 'feed_post.revised',
+    actor: input.by,
+    subjectId: post.id,
+    payload: { parts: parts.length },
+    idempotencyKey: `feed_post.revised:${post.id}:${input.now.toISOString()}`,
+    jobId: post.jobId,
+  });
+  return 'revised';
 }
 
 /**
@@ -227,13 +316,11 @@ export async function postJobToFeed(
       ),
     )
     .orderBy(asc(documents.createdAt), asc(documents.id));
-  const parts = await partsOf(scope, jobId, job.title);
+  const parts = await partsOf(scope, jobId);
+  // A job with no line to time is not a post: it is asked again when it is finished.
+  if (!parts.length) return 'skipped';
   const postId = randomUUID();
-  // The Feed shows a title on one line: a long one over several parts is its first part and a count.
-  const title =
-    parts.length > 1 && job.title.length > FEED_TITLE_LINE
-      ? `${parts[0]!.title.slice(0, FEED_TITLE_LINE)} +${parts.length - 1} more`
-      : job.title;
+  const title = titleOf(job.title, parts);
   await scope.tx.insert(feedPosts).values({
     id: postId,
     businessId: scope.businessId,
@@ -268,7 +355,8 @@ export interface PastJob {
   /** Its reference in those records: the same reference is imported once. */
   sourceRef: string;
   title: string;
-  parts: string[];
+  /** Each part, with the estimate the old records made for it when there is one. */
+  parts: { title: string; estimateMinutes?: number }[];
   /** Its postcode district, never more. */
   district: string | null;
   postedAt: Date;
@@ -285,16 +373,46 @@ export async function importPastJob(
   job: PastJob,
   by: Actor,
   store: ObjectStore,
-): Promise<'posted' | 'skipped'> {
+): Promise<'posted' | 'revised' | 'skipped'> {
   const sourceRef = job.sourceRef.trim();
-  const title = job.title.trim();
-  const parts = job.parts.map((part) => part.trim()).filter(Boolean);
-  if (!sourceRef || !title || !parts.length || !job.files.length) throw new FeedError('invalid');
+  const title = worded(job.title);
+  const parts: FeedPostPart[] = job.parts
+    .filter((part) => part.title.trim())
+    .map((part) => ({
+      title: worded(part.title),
+      ...(part.estimateMinutes && part.estimateMinutes > 0 ? { estimateMinutes: part.estimateMinutes } : {}),
+    }));
+  if (!sourceRef || !title || !parts.length) throw new FeedError('invalid');
   const [held] = await scope.tx
-    .select({ id: feedPosts.id })
+    .select({ id: feedPosts.id, parts: feedPosts.parts, title: feedPosts.title })
     .from(feedPosts)
-    .where(and(eq(feedPosts.businessId, scope.businessId), eq(feedPosts.sourceRef, sourceRef)));
-  if (held) return 'skipped';
+    .where(and(eq(feedPosts.businessId, scope.businessId), eq(feedPosts.sourceRef, sourceRef)))
+    .for('update');
+  if (held) {
+    // Already in: its parts stay as they are, and gain an estimate where the list now has one.
+    if (held.parts.length !== parts.length) return 'skipped';
+    const revised = held.parts.map((part, index) => ({
+      ...part,
+      title: worded(part.title),
+      ...(part.estimateMinutes == null && parts[index]!.estimateMinutes
+        ? { estimateMinutes: parts[index]!.estimateMinutes }
+        : {}),
+    }));
+    if (JSON.stringify(revised) === JSON.stringify(held.parts)) return 'skipped';
+    await scope.tx
+      .update(feedPosts)
+      .set({ parts: revised })
+      .where(and(eq(feedPosts.businessId, scope.businessId), eq(feedPosts.id, held.id)));
+    await appendEvent(scope, {
+      type: 'feed_post.revised',
+      actor: by,
+      subjectId: held.id,
+      payload: { parts: revised.length },
+      idempotencyKey: `feed_post.revised:${held.id}:${createHash('sha256').update(JSON.stringify(revised)).digest('hex').slice(0, 16)}`,
+    });
+    return 'revised';
+  }
+  if (!job.files.length) throw new FeedError('invalid');
 
   const media: { documentId: string; media: 'photo' | 'video' }[] = [];
   for (const file of job.files) {
@@ -336,7 +454,7 @@ export async function importPastJob(
     sourceRef,
     title,
     district: job.district,
-    parts: parts.map((part) => ({ title: part })),
+    parts,
     media,
     actualMinutes: null,
     postedBy: by,
@@ -638,7 +756,8 @@ async function mediaOf(
     const signed = await signDocumentRead(files.store, row);
     out.push({ documentId: item.documentId, media: item.media, url: signed ? link(signed) : null });
   }
-  return out;
+  // A video says more than a photo, so videos come first; within each the order they were sent in.
+  return [...out.filter((item) => item.media === 'video'), ...out.filter((item) => item.media !== 'video')];
 }
 
 /** One post as this reader sees it. */
@@ -722,6 +841,7 @@ async function viewOf(
     parts: post.parts.map((part, index) => ({
       part: index,
       title: part.title,
+      estimateMinutes: revealed ? (part.estimateMinutes ?? null) : null,
       yourMinutes: mine.get(index) ?? null,
       guesses: revealed
         ? guesses

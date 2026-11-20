@@ -22,7 +22,9 @@ async function main(): Promise<number> {
       // Only the import touches the file store.
       request.command === 'feed-import'
         ? { store: s3ObjectStore(config.objectStorage), readFile: (path) => readFile(path, 'utf8') }
-        : {},
+        : request.command === 'feed-seed'
+          ? { readFile: (path) => readFile(path, 'utf8') }
+          : {},
     );
   } finally {
     await handle.close();

@@ -52,7 +52,7 @@ import { useSessionSeam, type SignedIn } from './session/session';
 import { AppShell } from './shell/AppShell';
 import { navFor } from './shell/nav';
 import { Button } from '@handy-os/ui';
-import { Empty, Loading, Notice } from './ui/states';
+import { Empty, Notice, Splash } from './ui/states';
 
 export interface AppProps {
   /** Where the API is and how it is reached; the app's own origin and the browser's fetch when not given. */
@@ -76,7 +76,7 @@ export function App({ api }: AppProps) {
         : session,
     [session, claimed],
   );
-  if (signedIn.status === 'loading') return <Loading />;
+  if (signedIn.status === 'loading') return <Splash />;
   if (signedIn.status === 'signed_out') return <SignIn />;
   if (pending)
     return (
@@ -126,7 +126,7 @@ function ClaimInvitation({
       Sign out
     </Button>
   );
-  if (state === 'claiming') return <Loading label="Accepting your invitation" />;
+  if (state === 'claiming') return <Splash label="Accepting your invitation" />;
   if (state === 'refused')
     return (
       <Notice title="This invitation can't be used" action={signOut}>
@@ -176,7 +176,7 @@ function Home({ onSignOut }: { onSignOut: () => void }) {
     </Button>
   );
 
-  if (me.isPending) return <Loading />;
+  if (me.isPending) return <Splash />;
   if (me.isError)
     return refusalOf(me.error) === 'unauthenticated' ? (
       <Notice title="This login has not been invited" action={signOut}>
@@ -214,9 +214,9 @@ function NotHere() {
 }
 
 function Screens({ me, onSignOut }: { me: MeView; onSignOut: () => void }) {
-  // A handyman opens on his work, where an offer waits for him; the Feed is the first tab, not home.
-  const items = navFor(me.capabilities);
-  const home = items.find((item) => item.href === '/work') ?? items[0];
+  // The first screen a person may open is their home: for a handyman, the Feed. His Work tab carries
+  // the count of what is waiting for him.
+  const [home] = navFor(me.capabilities);
   return <ScreenRoutes me={me} home={home} onSignOut={onSignOut} />;
 }
 
@@ -298,7 +298,8 @@ function ScreenRoutes({
           <Gate me={me} route="jobSheet">
             <JobPage
               jobId={jobId}
-              backHref={home?.href ?? '/'}
+              // A handyman's job is reached from his work; everyone else goes back to their home.
+              backHref={routeOpenTo('handymanWork', me.capabilities) ? '/work' : (home?.href ?? '/')}
               handyman={routeOpenTo('handymanWork', me.capabilities)}
               canDecide={routeOpenTo('deskTakeThread', me.capabilities)}
             />

@@ -1011,22 +1011,58 @@
   width: 40px;
   height: 40px;
 }
-/* While the job, a photo or a video's first frame is still loading: a slow sweep, never a blank. */
-.hs-offer-skel,
-.hs-offer-bar,
+/*
+ * While something is still loading: placeholder blocks with a slow sweep, never a blank and never a
+ * spinner. One set of pieces for every handyman screen (apps/web/src/ui/skeleton.tsx).
+ */
+.hs-skel,
 .hs-offer .hs-media-whole li {
   background: linear-gradient(100deg, var(--slate-800) 35%, var(--slate-700) 50%, var(--slate-800) 65%) 0 0 /
     300% 100%;
-  animation: hs-offer-sweep 1.4s linear infinite;
+  animation: hs-skel-sweep 1.4s linear infinite;
 }
-.hs-offer-skel {
-  height: 100%;
-}
-.hs-offer-bar {
+.hs-skel {
   display: block;
   border-radius: 12px;
 }
-@keyframes hs-offer-sweep {
+.hs-skel-fill {
+  height: 100%;
+  border-radius: 0;
+}
+/* A panel that is itself slate-800 needs its blocks a shade lighter to show. */
+.hs-diary .hs-skel {
+  background-image: linear-gradient(100deg, var(--slate-700) 35%, var(--slate-600) 50%, var(--slate-700) 65%);
+}
+/* A screen's skeleton: its blocks in a column, as the screen stacks its own content. */
+.hs-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.hs-skel-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 72px;
+  padding: 8px 0;
+}
+.hs-skel-row > .hs-skel {
+  flex: none;
+}
+.hs-skel-row > span:last-child {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.hs-offer-wait {
+  height: 100%;
+}
+.hs-skel-end {
+  display: flex;
+  justify-content: flex-end;
+}
+@keyframes hs-skel-sweep {
   from {
     background-position: 100% 0;
   }
@@ -1035,8 +1071,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .hs-offer-skel,
-  .hs-offer-bar,
+  .hs-skel,
   .hs-offer .hs-media-whole li {
     animation: none;
   }

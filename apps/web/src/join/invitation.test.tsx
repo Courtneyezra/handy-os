@@ -17,6 +17,7 @@ const CLAIM = `POST ${INVITATION_CLAIM_PATH}`;
 const handyman = {
   ...answer('me', meAs('contractor', 'Casey Example')),
   ...answer('handymanWork', { offers: [], toApprove: [], quoted: [], booked: [] }),
+  ...answer('feed', { posts: [], next: null }),
 };
 
 beforeEach(() => localStorage.clear());
@@ -29,15 +30,15 @@ describe('his invitation link', () => {
     expect(pendingInvitation()).toBe(TOKEN);
   });
 
-  it('is claimed with his session once he is signed in, and lands him on his work', async () => {
+  it('is claimed with his session once he is signed in, and lands him on the Feed', async () => {
     const remember = vi.fn(async () => {});
     const { calls, path } = renderApp({
       session: fakeSignedIn({ businessId: null, rememberBusiness: remember }),
       at: `/join/${TOKEN}`,
       answers: { ...handyman, [CLAIM]: { businessId: BUSINESS_ID } },
     });
-    expect(await screen.findByRole('heading', { name: 'My work' })).toBeInTheDocument();
-    expect(path()).toBe('/work');
+    expect(await screen.findByText('Nothing in the Feed yet')).toBeInTheDocument();
+    expect(path()).toBe('/feed');
     const [claim, ...rest] = calls;
     expect(claim).toEqual(
       expect.objectContaining({ path: INVITATION_CLAIM_PATH, method: 'POST', body: { token: TOKEN } }),
@@ -53,7 +54,7 @@ describe('his invitation link', () => {
   it('is claimed after the provider has brought him back to the front page', async () => {
     localStorage.setItem('handy.invitation', TOKEN);
     const { calls } = renderApp({ at: '/', answers: { ...handyman, [CLAIM]: { businessId: BUSINESS_ID } } });
-    expect(await screen.findByRole('heading', { name: 'My work' })).toBeInTheDocument();
+    expect(await screen.findByText('Nothing in the Feed yet')).toBeInTheDocument();
     expect(calls[0]!.path).toBe(INVITATION_CLAIM_PATH);
   });
 
@@ -78,7 +79,7 @@ describe('his invitation link', () => {
     expect(pendingInvitation()).toBe(TOKEN);
     answers[CLAIM] = { businessId: BUSINESS_ID };
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByRole('heading', { name: 'My work' })).toBeInTheDocument();
+    expect(await screen.findByText('Nothing in the Feed yet')).toBeInTheDocument();
   });
 
   it('is not a join link when the token is not one', () => {

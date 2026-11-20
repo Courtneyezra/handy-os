@@ -8,7 +8,8 @@ import { Link } from 'wouter';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
 import { PageTitle } from '../ui/chrome';
-import { Empty, Failed, Loading } from '../ui/states';
+import { InboxSkeleton } from '../ui/skeleton';
+import { Empty, Failed } from '../ui/states';
 
 function timeWords(at: string, now: Date): string {
   const date = new Date(at);
@@ -65,7 +66,13 @@ function Conversation({ row, now }: { row: HandymanConversation; now: Date }) {
 export function HandymanMessages() {
   const inbox = useRoute('handymanInbox', undefined, { refetchInterval: LIVE_REFRESH_MS });
   const now = useNow();
-  if (inbox.isPending) return <Loading label="Loading your messages" />;
+  if (inbox.isPending)
+    return (
+      <div className="hs-stack">
+        <PageTitle title="Messages" about="All through the Handy number" />
+        <InboxSkeleton />
+      </div>
+    );
   if (inbox.isError) return <Failed what="your messages" onRetry={() => void inbox.refetch()} />;
   const needs = inbox.data.conversations.filter((row) => row.needsReply);
   const rest = inbox.data.conversations.filter((row) => !row.needsReply);

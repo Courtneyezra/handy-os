@@ -13,7 +13,8 @@ import { minutesLabel, plural, timeLabel } from '../lib/format';
 import { PageTitle, Section } from '../ui/chrome';
 import { DayBar } from './DayBar';
 import { JobSheet } from './JobSheet';
-import { Empty, Failed, Loading } from '../ui/states';
+import { DaySkeleton } from '../ui/skeleton';
+import { Empty, Failed } from '../ui/states';
 
 const DAY = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Europe/London',
@@ -45,7 +46,7 @@ export function SuggestedDay() {
   const answer = useOfferAnswer();
   const [acceptError, setAcceptError] = useState(false);
 
-  if (day.isPending) return <Loading label="The route is being arranged" />;
+  if (day.isPending) return <DaySkeleton />;
   if (day.isError) return <Failed what="the day" onRetry={() => void day.refetch()} />;
   const view = day.data;
   const stops = view.stops;

@@ -63,6 +63,8 @@ async function jobPost(
   input: {
     title: string;
     parts: string[];
+    /** Handy's estimate for each part, when the job was quoted. */
+    estimates?: number[];
     postcode: string;
     customer: string;
     doneBy: string | null;
@@ -151,7 +153,10 @@ async function jobPost(
     doneByPartyId: input.doneBy,
     title: input.title,
     district: input.postcode.split(' ')[0]!,
-    parts: input.parts.map((title) => ({ title })),
+    parts: input.parts.map((title, index) => ({
+      title,
+      ...(input.estimates?.[index] ? { estimateMinutes: input.estimates[index] } : {}),
+    })),
     media,
     actualMinutes: input.actualMinutes,
     postedBy: systemActor('feed'),
@@ -261,6 +266,7 @@ export async function seedFeedFixtures(
     const tapPost = await jobPost(scope, photos, {
       title: 'Fix a dripping kitchen mixer tap',
       parts: ['Fix a dripping kitchen mixer tap'],
+      estimates: [60],
       postcode: 'NG5 1AA',
       customer,
       doneBy: tariq!,
@@ -290,7 +296,12 @@ export async function seedFeedFixtures(
     // Several parts: he times each in turn, and the real time is the whole job's.
     const bathroom = await jobPost(scope, photos, {
       title: 'Bathroom odd jobs',
-      parts: ['Regrout the shower wall', 'Re-seal the bath', 'Hang a bathroom cabinet'],
+      parts: [
+        'Rake out and regrout the tiled shower wall, treating the mould first',
+        'Re-seal the bath',
+        'Hang a bathroom cabinet',
+      ],
+      estimates: [150, 45, 60],
       postcode: 'NG9 1AA',
       customer,
       doneBy: callum!,
@@ -379,6 +390,7 @@ export async function seedFeedFixtures(
     const door = await jobPost(scope, photos, {
       title: 'Rehang a sticking bedroom door',
       parts: ['Rehang a sticking bedroom door'],
+      estimates: [90],
       postcode: 'NG3 1AA',
       customer,
       doneBy: null,

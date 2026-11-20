@@ -33,15 +33,10 @@
 
 /* Until a photo or a video's first frame is there, its place shimmers. */
 .hf-media,
-.hf-media .hs-media-swipe li,
-.hf-skeleton .hf-panel i {
+.hf-media .hs-media-swipe li {
   background: linear-gradient(100deg, var(--slate-800) 30%, var(--slate-700) 50%, var(--slate-800) 70%) 0 0 /
     200% 100%;
   animation: hf-shimmer 1.4s linear infinite;
-}
-.hf-skeleton .hf-panel i {
-  display: block;
-  border-radius: 8px;
 }
 @keyframes hf-shimmer {
   to {
@@ -100,6 +95,10 @@
   gap: 8px;
   padding: 6px var(--hf-gutter) 14px;
 }
+.hf-title::first-letter,
+.hf-line span::first-letter {
+  text-transform: uppercase;
+}
 .hf-title {
   margin: 0;
   height: 22px;
@@ -110,38 +109,26 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* On a job of several parts: the real time for all of it and his total, once revealed. */
-.hf-status {
-  margin: 0;
-  height: 20px;
+/* The title, and on a job of several lines the real time for all of it against his total. */
+.hf-head {
   display: flex;
   align-items: baseline;
-  justify-content: flex-end;
   gap: 10px;
-  font-size: 13px;
-  line-height: 20px;
-  color: var(--slate-300);
+  height: 22px;
 }
-.hf-status span {
+.hf-head .hf-title {
   flex: 1;
   min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
-.hf-status em,
-.hf-status b {
+.hf-head em {
   flex: none;
   font-size: 15px;
   font-style: normal;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
-.hf-status em {
+.hf-head em {
   color: #4ade80;
-}
-.hf-status b {
-  color: var(--amber-400);
 }
 
 /* The comment row. */
@@ -225,64 +212,112 @@ button.hf-count,
   animation: hf-fade 0.25s ease-out both;
 }
 
-/* One part of a job at a time, in a row that never grows. */
-.hf-part {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 40px;
-  color: var(--amber-400);
-  font-size: 14px;
-  font-weight: 700;
+/* The lines of a job, in a window that never grows: the one he is on in the middle, the next
+   rising into its place when he lets go. */
+.hf-lines {
+  position: relative;
+  height: 94px;
+  overflow: hidden;
+  padding: 29px 0;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28%, #000 72%, transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 28%, #000 72%, transparent);
 }
-.hf-part-name {
+.hf-lines::-webkit-scrollbar {
+  display: none;
+}
+/* Every line has his time: the list is his to scroll, and settles on a line. */
+.hf-lines.free {
+  overflow-y: auto;
+  scroll-snap-type: y mandatory;
+  overscroll-behavior: contain;
+}
+.hf-line {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--slate-300);
+  font: inherit;
+  font-size: 14px;
+  line-height: 18px;
+  text-align: left;
+  opacity: 0.4;
+  scroll-snap-align: center;
+  transition:
+    opacity 0.35s ease,
+    color 0.35s ease;
+}
+.hf-line:disabled {
+  cursor: default;
+}
+.hf-line.active {
+  color: var(--amber-400);
+  font-weight: 700;
+  opacity: 1;
+}
+/* A long line is read in full: up to two lines of words, never cut on one. */
+.hf-line span {
   flex: 1;
   min-width: 0;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
-.hf-part-of {
-  flex: none;
-  color: var(--slate-300);
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.hf-part b {
+.hf-line b {
   flex: none;
   min-width: 44px;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-.hf-step {
-  flex: none;
-  width: 36px;
-  height: 40px;
-  padding: 0;
-  border: 0;
-  border-radius: 10px;
-  background: rgb(248 250 252 / 0.1);
-  color: var(--white);
-  font: inherit;
-  font-size: 22px;
-  line-height: 1;
-  cursor: pointer;
+/* Handy's own estimate: the Handy hand printed along the bottom edge of the tape, at its time. */
+.hf-panel .hq-tape-flag.estimate {
+  top: auto;
+  bottom: 3px;
+  width: 18px;
+  height: 18px;
+  margin-left: -9px;
+  border-radius: 999px;
+  background: url('../assets/handy-mark.png') center / contain no-repeat;
+  box-shadow: none;
 }
-/* While he is timing there is nowhere to step to, so the part's name has the whole row. */
-.hf-step:disabled {
-  display: none;
-}
-.hf-feed article[data-revealed] .hf-step:disabled {
+/* The pull at the top of the Feed: a bar that fills as he pulls and holds while it reads. */
+.hf-pull {
+  position: sticky;
+  top: 0;
+  z-index: 5;
   display: block;
-  opacity: 0.3;
-  cursor: default;
+  height: 3px;
+  margin-bottom: -3px;
+  background: var(--amber-400);
+  transform-origin: left;
+  transition: transform 0.15s ease-out;
+}
+.hf-pull.busy {
+  animation: hf-pulse 0.9s ease-in-out infinite alternate;
+}
+@keyframes hf-pulse {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}
+/* In the Feed a video is watched, not driven: a tap opens it full screen with the phone's own controls. */
+.hf-media .hs-media-play {
+  display: none;
 }
 
 /* Above the tape: his time while he drags, then everyone's along it. Always the same height. */
 .hf-strip {
   position: relative;
-  height: 50px;
+  height: 32px;
   margin: 0 calc(-1 * var(--hf-gutter));
   overflow: hidden;
 }
@@ -290,7 +325,7 @@ button.hf-count,
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 40px;
+  font-size: 26px;
   font-weight: 800;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -560,5 +595,10 @@ button.hf-count,
   .hf-feed *,
   .hf-sheet {
     animation-duration: 0.01s !important;
+  }
+  /* A placeholder that loops must stop, not loop a hundred times a second. */
+  .hf-media,
+  .hf-media .hs-media-swipe li {
+    animation: none !important;
   }
 }

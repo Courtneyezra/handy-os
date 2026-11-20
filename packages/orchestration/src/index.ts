@@ -229,6 +229,7 @@ export {
   FeedError,
   listFeedComments,
   importPastJob,
+  tidyJobPost,
   postJobToFeed,
   postForHandy,
   readFeed,

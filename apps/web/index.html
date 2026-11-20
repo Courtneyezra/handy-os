@@ -21,51 +21,45 @@
     />
     <title>Handy</title>
     <!--
-      The first paint for the handyman's app, before any script has arrived: its dark slate and the
-      job screen's outline, so a link opened from a notice never shows a blank white page. It is
-      only for his routes; every other page starts as it did. React replaces what is in #root.
+      The cold start of the handyman's app, before any script has arrived: its dark slate and the
+      Handy mark, so a link opened from a notice never shows a blank white page. No words and
+      nothing moving. The mark is inlined by the build, so this needs no second request. It is only
+      for his routes (and the home address on a device that last ran his app); every other page
+      starts as it did. The app keeps it up until it knows who is signed in, then replaces #root.
     -->
     <style>
       .hs-boot body {
         margin: 0;
         background: #0f172a;
       }
-      .hs-boot-shape {
+      .hs-splash {
         display: none;
       }
-      .hs-boot .hs-boot-shape {
+      .hs-boot .hs-splash {
         display: grid;
-        grid-template-rows: 37dvh auto auto 1fr auto;
+        place-items: center;
         height: 100dvh;
-        overflow: hidden;
       }
-      .hs-boot-shape i {
-        display: block;
-        border-radius: 12px;
-        background: #1e293b;
-      }
-      .hs-boot-shape > div {
-        padding: 12px 18px 4px;
+      .hs-splash img {
+        width: 96px;
+        height: 96px;
       }
     </style>
     <script>
-      if (/^\/(jobs|work|messages|days|me)(\/|$)/.test(location.pathname))
-        document.documentElement.classList.add('hs-boot');
+      (function () {
+        var path = location.pathname;
+        var his = /^\/(feed|work|day|days|me|messages|statements|jobs)(\/|$)/.test(path);
+        try {
+          his = his || (path === '/' && localStorage.getItem('hs-shell') === 'handyman');
+        } catch (refused) {}
+        if (his) document.documentElement.classList.add('hs-boot');
+      })();
     </script>
   </head>
   <body>
     <div id="root">
-      <div class="hs-boot-shape" aria-hidden="true">
-        <i style="border-radius: 0"></i>
-        <div>
-          <i style="width: 45%; height: 52px"></i>
-          <i style="width: 70%; height: 18px; margin-top: 10px"></i>
-        </div>
-        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px">
-          <i style="height: 76px"></i><i style="height: 76px"></i><i style="height: 76px"></i>
-        </div>
-        <div></div>
-        <div style="padding-bottom: 16px"><i style="height: 64px; border-radius: 999px"></i></div>
+      <div class="hs-splash" aria-hidden="true">
+        <img src="/src/assets/handy-mark.png" alt="" width="96" height="96" />
       </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>
