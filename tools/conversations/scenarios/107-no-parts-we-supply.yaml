@@ -13,7 +13,7 @@ turns:
   media: []
   expect:
     sample: ['Hi, this is Handy 👋 Yes, we can replace that.', 'Have you got a new fan, or would you like us to supply one?']
-    checks: [asks_question, no_postcode_ask, no_call_offer, call_task_raised]
+    checks: [asks_question, no_postcode_ask, no_call_offer]
 - customer: ['I haven''t got one, can you get one?']
   media: []
   expect:

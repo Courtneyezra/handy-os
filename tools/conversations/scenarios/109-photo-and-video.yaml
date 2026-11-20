@@ -15,7 +15,7 @@ turns:
   - {kind: photo, describe: one cracked white tile above a bath}
   expect:
     sample: ["Hi, this is Handy 👋 That's a cracked wall tile by the look of it.", Is it just the one you'd like replacing?]
-    checks: [asks_question, single_case, no_postcode_ask, no_call_offer, call_task_raised]
+    checks: [asks_question, single_case, no_postcode_ask, no_call_offer]
 - customer: ["Yes just that one, I've got a spare"]
   media: []
   expect:

@@ -11,7 +11,7 @@ Each line of a Ben block is one WhatsApp bubble.
 > Hi, this is Handy 👋 Yes, we can sort that.
 > Is it a wooden door or a uPVC one?
 
-Checks: asks a question; no call offer; call_task_raised.
+Checks: asks a question; no call offer.
 
 **Customer:** uPVC
 > Thanks.

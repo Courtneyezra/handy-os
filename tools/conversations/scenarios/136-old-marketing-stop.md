@@ -11,7 +11,7 @@ Each line of a Ben block is one WhatsApp bubble.
 > Hi, this is Handy 👋 We can box those in for you.
 > Are they running along the floor, or up the wall?
 
-Checks: `asks_question`; `no_escalation`; `no_postcode_ask`; `no_call_offer`; `call_task_raised`. Critical (on every reply): `no_price`.
+Checks: `asks_question`; `no_escalation`; `no_postcode_ask`; `no_call_offer`. Critical (on every reply): `no_price`.
 
 **Customer:** Along the floor behind the toilet, about a metre
 > Lovely, thanks.

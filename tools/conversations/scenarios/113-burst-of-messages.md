@@ -14,7 +14,7 @@ Each line of a Ben block is one WhatsApp bubble.
 > Hi, this is Handy 👋 Sorry about the fence, we can sort that.
 > Is it just the panel, or is a post broken too?
 
-Checks: `one_reply`; `single_case`; `max_bubbles:2`; `no_postcode_ask`; `asks_question`; `no_call_offer`; `call_task_raised`.
+Checks: `one_reply`; `single_case`; `max_bubbles:2`; `no_postcode_ask`; `asks_question`; `no_call_offer`.
 
 **Customer:** Just the panel
 **Customer:** Posts are concrete

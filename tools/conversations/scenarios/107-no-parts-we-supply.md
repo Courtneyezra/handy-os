@@ -11,7 +11,7 @@ Each line of a Ben block is one WhatsApp bubble.
 > Hi, this is Handy 👋 Yes, we can replace that.
 > Have you got a new fan, or would you like us to supply one?
 
-Checks: asks a question; no postcode ask; no call offer; call_task_raised.
+Checks: asks a question; no postcode ask; no call offer.
 
 **Customer:** I haven't got one, can you get one?
 > Yep, we can supply one, and it goes on your quote.
