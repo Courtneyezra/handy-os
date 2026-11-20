@@ -19,13 +19,14 @@ import type {
   OfferCard,
   OfferDeclineReason,
   OfferPackView,
+  OfferPickDays,
   OfferRefusalReason,
 } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
 import { Button, HandymanChip, OfferClock, OutlineIcon } from '@handy-os/ui';
 import { Link } from 'wouter';
 import { ApiFailure } from '../api/client';
-import { offerClosed, useOfferAnswer, useRoute } from '../api/hooks';
+import { offerClosed, offerDaysRefusal, useOfferAnswer, useRoute, type OfferDaysRefusal } from '../api/hooks';
 import { minutesLabel, onSiteWords, plural } from '../lib/format';
 import { MediaStrip, type MediaItem } from '../ui/MediaStrip';
 import { Bar, Skeleton } from '../ui/skeleton';
@@ -119,12 +120,37 @@ const DAY = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',
   month: 'short',
 });
-const dayLabel = (day: string) => DAY.format(new Date(`${day}T12:00:00Z`));
+// Some browsers write "Thu, 8 Oct" for en-GB and some "Thu 8 Oct": the label is the same on all of them.
+const dayLabel = (day: string) => DAY.format(new Date(`${day}T12:00:00Z`)).replace(',', '');
 /** The tile's day: "Mon 2 Nov", or "Mon 2 +1" for several days, which have no room for the month. */
 const dayTile = (days: string[]) =>
   days.length > 1
     ? `${dayLabel(days[0]!).split(' ').slice(0, 2).join(' ')} +${days.length - 1}`
     : dayLabel(days[0]!);
+/** The customer's window in words, as the handyman reads it: "wants this done this week". */
+export function windowWords(pick: OfferPickDays): string {
+  switch (pick.urgency) {
+    case 'urgent':
+      return 'The customer wants this done urgently: today or in the next two days.';
+    case 'this_week':
+      return 'The customer wants this done this week.';
+    case 'next_two_weeks':
+      return 'The customer wants this done within two weeks.';
+    case 'by_date':
+      return `The customer wants this done by ${dayLabel(pick.through)}.`;
+    default:
+      return 'The customer is flexible on the date.';
+  }
+}
+
+/** Why his days were refused, in a plain sentence. Nothing was saved. */
+export const DAYS_REFUSAL_WORDS: Record<OfferDaysRefusal, string> = {
+  days_needed: 'Pick at least one day you can do this job.',
+  days_outside_window: 'One of those days is outside the customer’s dates. Pick again from the days shown.',
+  days_dont_fit: 'The job does not fit those days. It may need more days than you picked. Pick again.',
+  days_not_asked: 'This offer does not need days picked. Try accepting again.',
+};
+
 const SLOT_WORDS = { am: 'morning', pm: 'afternoon', full_day: 'full day' } as const;
 
 /**
@@ -363,6 +389,14 @@ export function JobOffer({
     },
   );
   const [declining, setDeclining] = useState(false);
+  // He has opened no working days: he accepts by picking days inside the customer's window.
+  const pickDays = offer.pickDays ?? pack.data?.pickDays ?? undefined;
+  const [picked, setPicked] = useState<string[]>([]);
+  const chosen = pickDays ? picked.filter((day) => pickDays.days.includes(day)) : [];
+  const needsDays = !!pickDays && chosen.length === 0;
+  const daysRefusal = offerDaysRefusal(answer.error);
+  const togglePicked = (day: string) =>
+    setPicked((now) => (now.includes(day) ? now.filter((d) => d !== day) : [...now, day].sort()));
   const [detailsOpen, setDetailsOpen] = useState(false);
   const opener = useRef<HTMLButtonElement | null>(null);
   const openDetails = (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -410,7 +444,7 @@ export function JobOffer({
 
   // The tap is the start: the amber grows from the button's own rectangle before the server replies.
   const accept = (event: React.MouseEvent<HTMLButtonElement>) => {
-    if (answer.isPending || phase !== 'idle' || awaitingBookedDays) return;
+    if (answer.isPending || phase !== 'idle' || awaitingBookedDays || needsDays) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const radius = parseFloat(getComputedStyle(event.currentTarget).borderTopLeftRadius) || 0;
     setBox({
@@ -428,7 +462,10 @@ export function JobOffer({
     accepting.current = true;
     live.current.onHolding?.(true);
     setPhase('start');
-    answer.mutate({ offerId: offer.offerId, response: 'accepted' }, { onError: () => setResult('failed') });
+    answer.mutate(
+      { offerId: offer.offerId, response: 'accepted', ...(pickDays ? { days: chosen } : {}) },
+      { onError: () => setResult('failed') },
+    );
   };
 
   // Mounted clipped to the button; once painted that way, the next phase starts the transition.
@@ -611,8 +648,53 @@ export function JobOffer({
         )}
       </div>
       <footer className="hs-offer-foot">
-        {answer.isError && !offerClosed(answer.error) && (
+        {daysRefusal && <p role="alert">{DAYS_REFUSAL_WORDS[daysRefusal]}</p>}
+        {answer.isError && !offerClosed(answer.error) && !daysRefusal && (
           <p role="alert">Accept or decline did not go through. The offer is still yours. Try again.</p>
+        )}
+        {pickDays && !declining && (
+          <section
+            aria-label="Pick your days"
+            className="hs-offer-pick"
+            style={{ maxHeight: '38dvh', overflowY: 'auto' }}
+          >
+            <p style={{ margin: '0 0 6px', fontWeight: 700 }}>
+              You have no working days open. Pick the days you can do this job, then accept.
+            </p>
+            <p className="hs-mut" style={{ margin: '0 0 8px', fontSize: 13 }}>
+              {windowWords(pickDays)} The days you pick become your working days.
+            </p>
+            <div
+              role="group"
+              aria-label="Days you can do this job"
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(3, 1fr)',
+                gap: 8,
+                marginBottom: 10,
+              }}
+            >
+              {pickDays.days.map((pickable) => {
+                const on = chosen.includes(pickable);
+                return (
+                  <button
+                    key={pickable}
+                    type="button"
+                    className="hs-offer-reason"
+                    aria-pressed={on}
+                    disabled={answer.isPending}
+                    onClick={() => togglePicked(pickable)}
+                    style={{
+                      minHeight: 48,
+                      ...(on ? { background: 'var(--amber-400)', color: 'var(--slate-900)' } : {}),
+                    }}
+                  >
+                    {dayLabel(pickable)}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
         )}
         {declining ? (
           <div role="group" aria-label="Why not?" className="hs-offer-decline">
@@ -653,7 +735,7 @@ export function JobOffer({
               size="lg"
               onClick={accept}
               busy={answer.isPending}
-              disabled={awaitingBookedDays}
+              disabled={awaitingBookedDays || needsDays}
             >
               Accept job
             </Button>

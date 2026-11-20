@@ -22,6 +22,7 @@ import {
   type QuoteConcernRequest,
   type QuoteExtraWorkAnswer,
   type QuoteServiceAddressRequest,
+  type QuoteWidenWindowRequest,
 } from '@handy-os/contracts';
 
 /** A request the API refused, or an answer that was not what the contract promises. */
@@ -67,6 +68,8 @@ export interface QuoteClient {
   interaction?(interaction: QuotePageInteraction): Promise<void>;
   /** Give the job's full service address before paying. Answers the page as it then stands. */
   serviceAddress?(address: QuoteServiceAddressRequest): Promise<QuotePageView>;
+  /** Look for dates in the next window out. Answers the page as it then stands. */
+  widenWindow?(request: QuoteWidenWindowRequest): Promise<QuotePageView>;
 }
 
 export interface QuoteClientOptions {
@@ -142,6 +145,7 @@ export function createQuoteClient({
       }),
     serviceAddress: (body) =>
       ask('serviceAddress', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
+    widenWindow: (body) => ask('widenWindow', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
     interaction: async (body) => {
       await ask('interaction', ANY_ANSWER, { method: 'POST', body: JSON.stringify(body), keepalive: true });
     },

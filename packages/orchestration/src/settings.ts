@@ -22,9 +22,6 @@
  *   asked first among those who could do it.
  * - `matching.soft_radius_miles` is 3. A handyman this far past his radius may still be asked, after
  *   everyone inside theirs, and the offer says how far past his usual area it is.
- * - `matching.days_hold_minutes` is 240. A job held for a handyman who has opened no working days
- *   waits this many working minutes on the offer clock, then the chain moves on (the founder's
- *   ruling of 16 Nov 2026).
  */
 import type { Actor } from '@handy-os/contracts';
 import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
@@ -51,13 +48,6 @@ export const OFFER_TIMEOUT_MINUTES_RANGE = { min: 5, max: 720 } as const;
  * hours: every day, 08:00 to 20:00.
  */
 export const DEFAULT_OFFER_CLOCK: WorkingClock = CONTACT_HOURS;
-
-/** Four working hours: how long a job waits on a handyman who has opened no working days. */
-export const DEFAULT_DAYS_HOLD_MINUTES = 240;
-/** The business's own figure for it, in working minutes on the offer clock. */
-export const DAYS_HOLD_SETTING = 'matching.days_hold_minutes';
-/** A hold shorter than a quarter of an hour, or longer than a working week, is refused. */
-export const DAYS_HOLD_MINUTES_RANGE = { min: 15, max: 3600 } as const;
 
 export const ROUTING_SETTING_KEYS = {
   dayAimPence: 'routing.day_aim_pence',
@@ -113,25 +103,10 @@ export async function readOfferTimeoutMinutes(scope: BusinessScope): Promise<num
   return positiveInt(row?.value, DEFAULT_OFFER_TIMEOUT_MINUTES);
 }
 
-/** How long a job is held for a handyman's days, in working minutes. A missing or unreadable row is the default. */
-export async function readDaysHoldMinutes(scope: BusinessScope): Promise<number> {
-  const [row] = await scope.tx
-    .select({ value: schema.settings.value })
-    .from(schema.settings)
-    .where(and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, DAYS_HOLD_SETTING)));
-  return wholeFrom(
-    row?.value,
-    DEFAULT_DAYS_HOLD_MINUTES,
-    DAYS_HOLD_MINUTES_RANGE.min,
-    DAYS_HOLD_MINUTES_RANGE.max,
-  );
-}
-
 export class MatchingSettingError extends Error {
   override name = 'MatchingSettingError';
 }
 
-/** Change how long a job is held for a handyman's days. A hold already running keeps the time it was given. */
 /** Set how long a handyman has to answer an offer, in working minutes on the offer clock. */
 export async function setOfferTimeoutMinutes(
   scope: BusinessScope,
@@ -144,20 +119,6 @@ export async function setOfferTimeoutMinutes(
       `${OFFER_TIMEOUT_SETTING} is a whole number of working minutes from ${min} to ${max}`,
     );
   const { changed } = await writeSetting(scope, { key: OFFER_TIMEOUT_SETTING, value: minutes, by });
-  return { changed };
-}
-
-export async function setDaysHoldMinutes(
-  scope: BusinessScope,
-  minutes: unknown,
-  by: Actor,
-): Promise<{ changed: boolean }> {
-  const { min, max } = DAYS_HOLD_MINUTES_RANGE;
-  if (typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < min || minutes > max)
-    throw new MatchingSettingError(
-      `${DAYS_HOLD_SETTING} is a whole number of working minutes from ${min} to ${max}`,
-    );
-  const { changed } = await writeSetting(scope, { key: DAYS_HOLD_SETTING, value: minutes, by });
   return { changed };
 }
 

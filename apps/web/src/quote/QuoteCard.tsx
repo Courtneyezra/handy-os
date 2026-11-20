@@ -50,6 +50,7 @@ import { useNow } from '../lib/clock';
 import { QuoteFailure, type QuoteClient } from './api';
 import { CardBrandStrip } from './CardBrands';
 import { CategoryIcon } from './CategoryIcon';
+import { WindowNote } from './WindowNote';
 import { bookingLabel, clockLabel, pounds, SLOT_LABELS } from './format';
 import { optionPriceWords } from './ServiceOptions';
 
@@ -553,6 +554,14 @@ export function QuoteCard({
                         />
                       ))}
                     </div>
+                  )}
+                  {view.window && (
+                    <WindowNote
+                      window={view.window}
+                      datesEmpty={view.dates.length === 0}
+                      client={client}
+                      className="mb-3 text-center"
+                    />
                   )}
                   {chooser === 'business_picks' ? null : gridDays.length === 0 ? (
                     <p className="text-sm text-center text-slate-300">

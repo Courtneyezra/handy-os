@@ -29,7 +29,6 @@ import { MoneySettingError, setMoneySetting } from '@handy-os/money';
 import {
   MatchingSettingError,
   QuoteWaitSettingError,
-  setDaysHoldMinutes,
   setOfferTimeoutMinutes,
   setQuoteWaitSetting,
 } from '@handy-os/orchestration';
@@ -248,13 +247,6 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
     kind: 'integer',
     about: 'working minutes a handyman has to answer an offer before it moves on (30)',
     write: (scope, value, by) => setOfferTimeoutMinutes(scope, value, by),
-  },
-  {
-    key: 'matching.days_hold_minutes',
-    kind: 'integer',
-    about:
-      'working minutes a job is held for a handyman who has opened no working days before it moves on (240)',
-    write: (scope, value, by) => setDaysHoldMinutes(scope, value, by),
   },
 ];
 
