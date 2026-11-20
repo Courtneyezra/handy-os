@@ -60,8 +60,28 @@ describe('the call task on Ben’s list', () => {
   beforeAll(async () => {
     t = await createTestDatabase();
     ({ first: business, second: other } = await seedTestBusinesses(t.db));
+    // The task on every new lead is off by default (the founder’s decision of 18 Nov 2026); these tests switch it back on.
+    for (const seeded of [business, other]) await setTestSetting(t.db, seeded, 'call.task_on_new_lead', true);
   });
   afterAll(() => t.close());
+
+  it('raises no call task unless the business switches call tasks on (the founder’s decision of 18 Nov 2026)', async () => {
+    await setTestSetting(t.db, business, 'call.task_on_new_lead', false);
+    const conversationId = await conversation();
+    const raised = await withBusiness(t.db, business, (scope) =>
+      raiseCallTask(scope, {
+        conversationId,
+        jobId: null,
+        mediaCount: 0,
+        at: new Date('2026-10-05T09:00:00Z'),
+      }),
+    );
+    expect(raised).toBeNull();
+    expect(
+      (await withBusiness(t.db, business, listOpenExceptions)).filter((row) => row.reason === 'call_task'),
+    ).toEqual([]);
+    await setTestSetting(t.db, business, 'call.task_on_new_lead', true);
+  });
 
   const conversation = async () => {
     const [row] = await t.admin<{ id: string }>(

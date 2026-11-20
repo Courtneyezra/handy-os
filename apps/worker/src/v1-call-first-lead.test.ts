@@ -31,7 +31,8 @@ it('measures the brief and the follow-up on the door’s clock, inside two minut
   await door.prepare(journey);
   const [lead, call] = journey.stages[0]!.beats;
   const first = await door.play({ ...lead!, checkpoints: [] }, journey);
-  expect(first.callTaskDueMinutes).toBe(15);
+  // No call task by default (the founder’s decision of 18 Nov 2026).
+  expect(first.callTaskDueMinutes).toBeNull();
   const seen = await door.play({ ...call!, checkpoints: [] }, journey);
   expect(seen).toMatchObject({ recordingNotice: true, pressOneToConnect: true, briefSeeded: true });
   // The recording comes back 15s after the call ends, its transcript at 47s, the desk runs at 54s.

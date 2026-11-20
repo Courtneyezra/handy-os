@@ -215,6 +215,8 @@ export async function routeCallTurn(
         mediaCount: 0,
         at: bridge.occurredAt,
         by: CASE_ROUTER,
+        // A missed call was told "we will call you back": that call is Ben's whatever the default.
+        mustRing: true,
       });
   }
   if (!decided && jobId !== bridge.jobId) {

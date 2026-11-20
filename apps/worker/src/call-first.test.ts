@@ -155,8 +155,9 @@ it('callback transport fencing settles the preparation without a successful retr
 });
 
 describe('production call-first', () => {
-  it('uses arrival time and keeps every opening-burst turn when processing after closing', async () => {
+  it('uses arrival time and keeps every opening-burst turn when processing after closing, with call tasks switched on', async () => {
     const previous = at;
+    await setTestSetting(t.db, seeded.first, 'call.task_on_new_lead', true);
     try {
       at = new Date('2026-10-06T16:58:00Z');
       const phone = `+447700900${n++}`;
@@ -181,10 +182,12 @@ describe('production call-first', () => {
       );
     } finally {
       at = previous;
+      await setTestSetting(t.db, seeded.first, 'call.task_on_new_lead', false);
     }
   });
 
-  it('puts an out-of-hours call task on Ben’s desk for every routine lead, due the next working morning (ruling 266)', async () => {
+  // The founder’s decision of 18 Nov 2026 supersedes ruling 266's task on every routine lead: none by default, in hours or out.
+  it('puts no call task on Ben’s desk for a routine lead by default, in hours or out', async () => {
     const previous = at;
     try {
       // A Tuesday evening, after Ben's call hours.
@@ -197,21 +200,14 @@ describe('production call-first', () => {
       at = new Date('2026-10-06T19:31:00Z');
       await work(models());
       const tasks = (await withBusiness(t.db, seeded.first, listOpenExceptions)).filter(
-        (task) => task.reason === 'call_task',
+        (task) =>
+          task.reason === 'call_task' &&
+          [quiet, asked].some(
+            (lead) =>
+              (task.context as { callTask?: { firstTurnId?: string } }).callTask?.firstTurnId === lead.turnId,
+          ),
       );
-      for (const lead of [quiet, asked]) {
-        const task = tasks.find(
-          (task) =>
-            (task.context as { callTask?: { firstTurnId?: string } }).callTask?.firstTurnId === lead.turnId,
-        );
-        // Call first: 15 working minutes into Wednesday morning, whether or not they asked.
-        expect(
-          (task?.context as { callTask?: { dueAt?: string; outOfHours?: boolean } }).callTask,
-        ).toMatchObject({
-          dueAt: '2026-10-07T07:15:00.000Z',
-          outOfHours: true,
-        });
-      }
+      expect(tasks).toEqual([]);
     } finally {
       at = previous;
     }

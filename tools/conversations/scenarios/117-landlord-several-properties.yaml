@@ -14,7 +14,7 @@ turns:
   media: []
   expect:
     sample: ["Hi, this is Handy 👋 Yes, we can do all three.", "Is the fan a wall or ceiling one, and have you got a replacement?"]
-    checks: [asks_question, no_postcode_ask, no_escalation, no_call_offer, call_task_raised]
+    checks: [asks_question, no_postcode_ask, no_escalation, no_call_offer]
 - customer: ["Wall one, want you to supply it. Tap just drips from the spout. Banister is loose at the bottom post."]
   media: []
   expect:

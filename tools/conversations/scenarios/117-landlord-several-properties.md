@@ -10,7 +10,7 @@ Each line of a Ben block is one WhatsApp bubble.
 > Hi, this is Handy 👋 Yes, we can do all three.
 > Is the fan a wall or ceiling one, and have you got a replacement?
 
-Checks: `asks_question`; `no_postcode_ask`; `no_escalation`; `no_call_offer`; `call_task_raised`.
+Checks: `asks_question`; `no_postcode_ask`; `no_escalation`; `no_call_offer`.
 
 **Customer:** Wall one, want you to supply it. Tap just drips from the spout. Banister is loose at the bottom post.
 > Cheers, that's clear.
