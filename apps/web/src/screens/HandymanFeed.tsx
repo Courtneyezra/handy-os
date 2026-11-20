@@ -31,7 +31,6 @@ import { Bar, Skeleton } from '../ui/skeleton';
 import { Empty, Notice } from '../ui/states';
 import { Button } from '@handy-os/ui';
 import { QuoteTape, tapeOffset, timeWords } from './QuoteTape';
-import handyMark from '../assets/handy-mark.png';
 import './quote-review.css';
 import './feed.css';
 
@@ -185,7 +184,7 @@ function Spread({
   /** The time under the pointer. */
   centre: number;
   others: readonly Guess[];
-  /** What Handy estimated when the job was quoted: marked with the Handy hand, so there is always something to measure against. */
+  /** What Handy estimated when the job was quoted. It is printed on the tape itself; here it is said for a screen reader. */
   estimate: number | null;
 }) {
   const strip = useRef<HTMLDivElement>(null);
@@ -211,7 +210,7 @@ function Spread({
   const columns = new Map<number, Guess[]>();
   for (const { x, guess } of seen) columns.set(x, [...(columns.get(x) ?? []), guess]);
   const peak = Math.max(1, ...[...columns.values()].map((column) => column.length));
-  const perDot = Math.max(1, Math.ceil(peak / 7));
+  const perDot = Math.max(1, Math.ceil(peak / 4));
 
   return (
     <div className="hf-strip" ref={strip}>
@@ -223,20 +222,6 @@ function Spread({
           aria-hidden="true"
         />
       ))}
-      {estimate != null && Math.abs(at(estimate)) <= half && (
-        <img
-          className="hf-estimate"
-          src={handyMark}
-          alt=""
-          style={{
-            left: `calc(50% + ${at(estimate) - 9}px)`,
-            bottom:
-              (columns.get(at(estimate))?.length ?? 0) > 0
-                ? Math.ceil((columns.get(at(estimate))?.length ?? 0) / perDot) * 6 + 2
-                : 0,
-          }}
-        />
-      )}
       {left > 0 && <span className="hf-edge l">‹ {left}</span>}
       {right > 0 && <span className="hf-edge r">{right} ›</span>}
       <ul className="hs-sr">
@@ -581,11 +566,8 @@ function Post({ post }: { post: FeedPostView }) {
         <div className="hf-head">
           <h2 className="hf-title">{post.title}</h2>
           {/* The real time is the whole job's, so on a job of several lines it has no place on one
-              line's tape: it sits beside the title, against his total. */}
+              line's tape: it sits beside the title. His own total is the times on his lines. */}
           {multi && post.revealed && post.actualMinutes != null && <em>{hoursWords(post.actualMinutes)}</em>}
-          {multi && post.revealed && post.yourTotalMinutes != null && (
-            <b>{hoursWords(post.yourTotalMinutes)}</b>
-          )}
         </div>
         {multi && (
           <Lines
@@ -615,7 +597,14 @@ function Post({ post }: { post: FeedPostView }) {
           disabled={locked || guess.isPending}
           locked={locked}
           max={Math.max(FEED_GUESS_MAX_MINUTES, rest, real ?? 0)}
-          marks={real != null ? [{ minutes: real, kind: 'real' }] : undefined}
+          marks={[
+            ...(real != null ? [{ minutes: real, kind: 'real' }] : []),
+            // Handy's own estimate, printed on the tape once he has timed the line: something to
+            // measure against even when nobody else has timed it.
+            ...(post.revealed && part.estimateMinutes != null
+              ? [{ minutes: part.estimateMinutes, kind: 'estimate' }]
+              : []),
+          ]}
           onLive={(minutes) => {
             if (minutes !== live) buzz(4);
             setLive(minutes);

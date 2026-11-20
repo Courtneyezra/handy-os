@@ -102,7 +102,6 @@ test('a handyman plays the Feed, and Ben posts to it and takes a post down', asy
     'true',
   );
   await expect(bathroom.getByText('4h 15m', { exact: true })).toBeVisible();
-  await expect(bathroom.getByText('3h 30m', { exact: true })).toBeVisible();
   expect((await bathroom.locator('.hf-media').boundingBox())!.height).toBeGreaterThan(200);
   await shot(page, info, 'feed-04-parts');
   // Now the list is his: he goes back to the first line, and Handy's estimate is there with the others'.

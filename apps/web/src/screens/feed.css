@@ -120,8 +120,7 @@
   flex: 1;
   min-width: 0;
 }
-.hf-head em,
-.hf-head b {
+.hf-head em {
   flex: none;
   font-size: 15px;
   font-style: normal;
@@ -130,9 +129,6 @@
 }
 .hf-head em {
   color: #4ade80;
-}
-.hf-head b {
-  color: var(--amber-400);
 }
 
 /* The comment row. */
@@ -220,9 +216,9 @@ button.hf-count,
    rising into its place when he lets go. */
 .hf-lines {
   position: relative;
-  height: 76px;
+  height: 94px;
   overflow: hidden;
-  padding: 20px 0;
+  padding: 29px 0;
   scrollbar-width: none;
   -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28%, #000 72%, transparent);
   mask-image: linear-gradient(to bottom, transparent, #000 28%, #000 72%, transparent);
@@ -279,14 +275,16 @@ button.hf-count,
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-/* Handy's own estimate, on the same line as the handymen's dots. */
-.hf-estimate {
-  position: absolute;
+/* Handy's own estimate: the Handy hand printed along the bottom edge of the tape, at its time. */
+.hf-panel .hq-tape-flag.estimate {
+  top: auto;
+  bottom: 3px;
   width: 18px;
   height: 18px;
+  margin-left: -9px;
   border-radius: 999px;
-  box-shadow: 0 0 0 2px var(--slate-900);
-  animation: hf-fade 0.3s ease-out both;
+  background: url('../assets/handy-mark.png') center / contain no-repeat;
+  box-shadow: none;
 }
 /* The pull at the top of the Feed: a bar that fills as he pulls and holds while it reads. */
 .hf-pull {
@@ -319,7 +317,7 @@ button.hf-count,
 /* Above the tape: his time while he drags, then everyone's along it. Always the same height. */
 .hf-strip {
   position: relative;
-  height: 50px;
+  height: 32px;
   margin: 0 calc(-1 * var(--hf-gutter));
   overflow: hidden;
 }
@@ -327,7 +325,7 @@ button.hf-count,
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 40px;
+  font-size: 26px;
   font-weight: 800;
   line-height: 1;
   font-variant-numeric: tabular-nums;

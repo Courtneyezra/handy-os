@@ -194,7 +194,8 @@ describe('the handyman Feed', () => {
     // whole job sits against his total. Now the list is his to move through.
     expect(within(card).getByText('Dean said 1h')).toBeInTheDocument();
     expect(within(card).getByText('3h 20m')).toBeInTheDocument();
-    expect(within(card).getByText('2h 45m')).toBeInTheDocument();
+    // His own total is not repeated: it is the times on his lines.
+    expect(within(card).queryByText('2h 45m')).toBeNull();
     await userEvent.click(within(lines).getByRole('button', { name: /Regrout the shower/ }));
     expect(within(card).getByText('Dean said 3h')).toBeInTheDocument();
     // Handy's own estimate for that line is there to measure against.
