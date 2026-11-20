@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { BriefNote } from './brief-note';
 import { CustomerTimeframe } from './customer-timeframe';
 import { PRESENTATION_PROOF, QuotePagePresentation, standardQuotePresentation } from './customer-picture';
 import { QuotePageVariation } from './quote-express';
@@ -982,6 +983,12 @@ export const DeskBriefView = z.object({
   runningFine: z.number().int().nonnegative(),
   /** The short lines, in order. Empty before 8am. */
   lines: z.array(z.string()),
+  /**
+   * The morning note the desk's agent wrote from these figures. Absent before 8am, until it is
+   * written, when the agent's note was discarded, and once the figures have moved on from the ones
+   * it was written from: the screen then falls back to its own phrasing.
+   */
+  note: BriefNote.optional(),
   overnight: z.object({
     enquiries: z.number().int().nonnegative(),
     scoped: z.number().int().nonnegative(),

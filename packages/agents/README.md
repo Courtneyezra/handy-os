@@ -53,6 +53,16 @@ its own, `apps/worker/src/quote-draft.ts`) and the file meets the
 held. With the lead agent wired, sent-quote questions follow [the lead-agent path](#the-lead-agent-wp3). The [media guide](../../docs/object-storage.md) owns stored-media description routing.
 Transcription is handed to the layer as a route; the call bridge belongs to `packages/comms`.
 
+## Ben's morning note
+
+`src/brief-note.ts` writes the three sentences at the top of Ben's Today screen from the 8am
+brief's figures: counts and exception kinds, never a person, a job title or anybody's words. The
+brief's first read once it has opened puts a `brief.note` job on the queue with those figures, the
+worker runs `writeBriefNote` (composer role), and `briefNoteFaults` checks every number the note
+states against them; a note that fails twice is discarded and the day has none. The API shows a
+stored note only while the brief's figures still equal the ones it was written from.
+Regressions: `src/brief-note.test.ts`, the worker's `src/brief-note.test.ts` and the brief's route test.
+
 ## Reading call replies
 
 `src/call-reply.ts` owns the shared reading for ordinary offers, direct requests and emergencies;

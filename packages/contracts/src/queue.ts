@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { BriefNoteFigures } from './brief-note';
 import { ESCALATION_REASONS } from './vocabulary';
 
 /**
@@ -217,6 +218,15 @@ export const QUEUE_REGISTRY = {
       runOn: z.iso.date(),
       slice: z.number().int().min(0).optional(),
     }),
+    maxAttempts: 3,
+  },
+  /**
+   * Ben's morning note for one London day: the agent writes a few sentences from the brief's
+   * figures, which the brief hands over the first time it is read once it has opened. Counts and
+   * exception kinds only. Tried few times: a morning with no note falls back to the fixed lines.
+   */
+  'brief.note': {
+    payload: z.strictObject({ day: z.iso.date(), figures: BriefNoteFigures }),
     maxAttempts: 3,
   },
 } as const satisfies Record<string, QueueJobDefinition>;

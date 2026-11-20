@@ -1385,6 +1385,36 @@ export const skus = pgTable(
 );
 
 /**
+ * Ben's morning note for one London day: the sentences the desk's agent wrote from the 8am brief's
+ * figures, and those figures. One per business per day, written once and never changed; the brief
+ * shows it only while its own figures still match. No person is named and nobody's words are kept.
+ */
+export const briefNotes = pgTable(
+  'brief_notes',
+  {
+    id: id(),
+    businessId: businessId(),
+    /** The London date the brief is for. */
+    day: date('day').notNull(),
+    /** Overnight, today, what needs Ben: the sentences in order. */
+    sentences: jsonb('sentences').$type<string[]>().notNull(),
+    /** The counts and exception kinds the note was written from (`BriefNoteFigures`). */
+    figures: jsonb('figures').notNull(),
+    /** The model that wrote it. */
+    model: text('model').notNull(),
+    writtenAt: at('written_at').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    unique('brief_notes_day_key').on(t.businessId, t.day),
+    check(
+      'brief_notes_sentences_check',
+      sql`jsonb_typeof(${t.sentences}) = 'array' and jsonb_array_length(${t.sentences}) = 3`,
+    ),
+  ],
+);
+
+/**
  * One run of the materials import: a supplier's items brought onto the price list, from Apify's
  * Screwfix crawl or a merchant's trade price list. Counts only; each item's own change is its
  * `sku.added` or `sku.priced` event; `sku.priced` names this run.

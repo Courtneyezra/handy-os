@@ -7,6 +7,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   API_ROUTES,
   BUSINESS_HEADER,
+  agentActor,
+  briefNoteFigures,
   exceptionKey,
   partyActor,
   systemActor,
@@ -27,6 +29,7 @@ import {
   setRefundLimit,
   setServiceArea,
   resolveException,
+  storeBriefNote,
 } from '@handy-os/desk';
 import {
   createTestDatabase,
@@ -3677,6 +3680,52 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
 
     const other = await read('deskBrief', { as: 'operator', in: seeded.second });
     expect(other.items.map((item) => item.id)).not.toEqual(brief.items.map((item) => item.id));
+  });
+
+  it('asks the worker for the morning note once, shows it while the figures stand, and never a stale one', async () => {
+    const asked = (businessId: string) =>
+      t.admin<{ payload: { day: string; figures: unknown }; dedupe_key: string }>(
+        `select payload, dedupe_key from queue.jobs where business_id = $1 and type = 'brief.note'`,
+        [businessId],
+      );
+    const first = await read('deskBrief', { as: 'operator' });
+    expect(first.note).toBeUndefined();
+    await read('deskBrief', { as: 'operator' });
+    const jobs = await asked(seeded.first.businessId);
+    expect(jobs.map((job) => job.dedupe_key)).toEqual(['brief.note:2026-10-06']);
+    const figures = briefNoteFigures(first);
+    expect(jobs[0]!.payload).toEqual({ day: '2026-10-06', figures });
+    // Counts and kinds only: no job title, no id and no name goes to the agent.
+    expect(JSON.stringify(jobs[0]!.payload)).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}|Operator/);
+
+    const sentences: [string, string, string] = [
+      '2 new enquiries came in overnight and the desk has scoped both.',
+      'No jobs are on today.',
+      'Have a look at the queue when you are ready.',
+    ];
+    const write = (business: typeof seeded.first, from: typeof figures) =>
+      withBusiness(t.db, business, (scope) =>
+        storeBriefNote(scope, {
+          day: '2026-10-06',
+          sentences,
+          figures: from,
+          model: 'claude-sonnet-5-5',
+          by: agentActor('brief_note'),
+          at: NOW,
+        }),
+      );
+    expect(await write(seeded.first, figures)).toEqual({ stored: true });
+    expect(await write(seeded.first, figures)).toEqual({ stored: false });
+    const brief = await read('deskBrief', { as: 'operator' });
+    expect(brief.note).toEqual({ greeting: 'Morning, Test', sentences });
+    // The fixed lines are still served beside it.
+    expect(brief.lines).toHaveLength(4);
+
+    // The second business's note was written from figures its brief no longer has: it is left out.
+    const other = await read('deskBrief', { as: 'operator', in: seeded.second });
+    const otherFigures = briefNoteFigures(other);
+    await write(seeded.second, { ...otherFigures, needsYou: otherFigures.needsYou + 1 });
+    expect((await read('deskBrief', { as: 'operator', in: seeded.second })).note).toBeUndefined();
   });
 
   it('leaves a cancelled overnight job out of the enquiries, so the night adds up', async () => {
