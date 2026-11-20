@@ -3,7 +3,7 @@ import type { JobCategory } from '@handy-os/contracts';
 import { OutlineIcon, RoundButton, Sheet } from '@handy-os/ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CategoryIcon } from '../quote/CategoryIcon';
-import { SoundButton, useSoundOn } from '../ui/sound';
+import { SoundButton, setSoundOn, useSoundOn } from '../ui/sound';
 
 export function QuotePhotos({
   photos,
@@ -59,6 +59,8 @@ export function QuotePhotos({
                   playsInline
                   preload="metadata"
                   aria-label={photo.label}
+                  // Its own mute control is the same switch as the speaker.
+                  onVolumeChange={(event) => setSoundOn(!event.currentTarget.muted)}
                   onError={() => setFailed((current) => [...current, photo.url])}
                 />
               ) : (

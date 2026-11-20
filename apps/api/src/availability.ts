@@ -173,9 +173,6 @@ async function viewOf(
 const clockOf = (minute: number) =>
   `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
 const minuteOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
-/** A day nobody has given hours for is a normal trade day. */
-const TRADE_DAY = { startTime: '08:00', endTime: '17:00' };
-
 /**
  * The Handy work on his days from this week's Monday through the fortnight shown, a row a day. A
  * visit starts where its booking says; a booking older than that starts at the opening of its half.
@@ -220,14 +217,20 @@ async function bookedDays(
     scope,
     rows.map((row) => row.jobId),
   );
-  /** His hours on a day: as the resolver opens it, else his standing weekday, else a trade day. */
-  const hoursOn = (day: string) => {
+  /**
+   * His hours on a day: as the resolver opens it, else his standing weekday, else none, which the
+   * scheduler reads as the standard morning and afternoon. The same halves place a visit whose
+   * booking has no start of its own, as his day's route does.
+   */
+  const halvesOn = (day: string) => {
     const window = diary.find((item) => item.day === day)?.window;
-    if (window?.startTime && window.endTime) return { startTime: window.startTime, endTime: window.endTime };
+    if (window?.startTime && window.endTime) return dayHalves(window);
     const usual = week.find((row) => row.dayOfWeek === weekdayOf(day));
-    return usual?.isActive && usual.startTime < usual.endTime
-      ? { startTime: usual.startTime, endTime: usual.endTime }
-      : TRADE_DAY;
+    return dayHalves(
+      usual?.isActive && usual.startTime < usual.endTime
+        ? { startTime: usual.startTime, endTime: usual.endTime }
+        : undefined,
+    );
   };
   const out: HandymanAvailabilityView['bookings'] = [];
   for (const row of rows) {
@@ -236,15 +239,16 @@ async function bookedDays(
     const status = row.status === 'held' ? 'held' : 'confirmed';
     let left = row.minutes;
     row.days.forEach((day, index) => {
-      const hours = hoursOn(day);
+      const halves = halvesOn(day);
+      const opens = (halves.am ?? halves.pm)?.start ?? minuteOf('09:00');
+      const closes = (halves.pm ?? halves.am)?.end ?? minuteOf('18:00');
       let start: number;
       if (index === 0 && row.startsAt && ukDay(row.startsAt) === day) {
         const clock = ukParts(row.startsAt);
         start = clock.hour * 60 + clock.minute;
-      } else if (row.slot === 'full_day' || index > 0) start = minuteOf(hours.startTime);
-      else start = dayHalves(hours)[row.slot]?.start ?? minuteOf(hours.startTime);
-      const room = Math.max(60, minuteOf(hours.endTime) - start);
-      const minutes = row.slot === 'full_day' ? Math.min(left, room) : left;
+      } else if (row.slot === 'full_day' || index > 0) start = opens;
+      else start = halves[row.slot]?.start ?? opens;
+      const minutes = row.slot === 'full_day' ? Math.min(left, Math.max(60, closes - start)) : left;
       left -= minutes;
       if (minutes < 1 || day < monday || day > last) return;
       out.push({

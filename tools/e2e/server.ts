@@ -42,6 +42,7 @@ import {
   setHeroImage,
 } from '@handy-os/orchestration';
 import { createHash, randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { syntheticPortrait, syntheticTiles } from './portrait';
 
 // Distinct instants for diary writes, including repeated saves in one browser journey.
@@ -321,6 +322,33 @@ await withBusiness(database.db, business, async (scope) => {
 await seedQuoteReviewFixtures(database.db, business, {
   draftJobId: draft.jobId,
   photos,
+});
+// The handyman journey's job has a customer video: a drawn test pattern with a tone, never a person.
+await withBusiness(database.db, business, async (scope) => {
+  const id = randomUUID();
+  const storageKey = `synthetic-journey/${journey.jobId}/synthetic-pattern.mp4`;
+  await photos.put(
+    storageKey,
+    await readFile(new URL('./media/synthetic-pattern.mp4', import.meta.url)),
+    'video/mp4',
+  );
+  await scope.tx.insert(schema.documents).values({
+    id,
+    businessId: scope.businessId,
+    jobId: journey.jobId,
+    kind: 'customer_video',
+    storageKey,
+    durability: 'local_only',
+    retentionClass: 'job_record',
+  });
+  await appendEvent(scope, {
+    type: 'document.recorded',
+    subjectId: id,
+    jobId: journey.jobId,
+    actor: systemActor('iphone-handyman-journey'),
+    payload: { kind: 'customer_video' },
+    idempotencyKey: `synthetic-video:${id}`,
+  });
 });
 const documents = createFakeDocumentStore();
 let balance: { invoiceId: string; providerReference: string | null } | null = null;

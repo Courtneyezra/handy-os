@@ -2223,8 +2223,8 @@
 .hs-diary-bar .job {
   background: var(--amber-400);
   box-shadow:
-    inset 1.5px 0 0 var(--slate-800),
-    inset -1.5px 0 0 var(--slate-800);
+    inset 1px 0 0 var(--slate-800),
+    inset -1px 0 0 var(--slate-800);
 }
 .hs-diary-day {
   display: flex;

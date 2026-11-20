@@ -4,7 +4,7 @@
  * muted; the speaker button on a video turns sound on for every video in the app (`./sound`).
  */
 import { useEffect, useRef, useState } from 'react';
-import { SoundButton, useSoundOn } from './sound';
+import { SoundButton, setSoundOn, useSoundOn } from './sound';
 
 export interface MediaItem {
   url: string;
@@ -131,7 +131,16 @@ function Viewer({ item, onClose }: { item: MediaItem; onClose: () => void }) {
       </button>
       {item.kind === 'video' ? (
         <>
-          <video ref={video} src={item.url} controls muted={!soundOn} playsInline aria-label={item.label} />
+          <video
+            ref={video}
+            src={item.url}
+            controls
+            muted={!soundOn}
+            playsInline
+            aria-label={item.label}
+            // Its own mute control is the same switch as the speaker.
+            onVolumeChange={(event) => setSoundOn(!event.currentTarget.muted)}
+          />
           <div ref={sound} className="hs-lightbox-sound">
             <SoundButton />
           </div>

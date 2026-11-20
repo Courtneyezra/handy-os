@@ -86,7 +86,8 @@ textarea.hs-field {
   text-align: center;
 }
 
-/* Quote check: the speaker on a job video sits above the video's own controls. */
+/* Quote check: the video keeps its own control bar at the bottom, so the speaker sits top right. */
 .hq-media-viewport .hq-sound {
-  bottom: 56px;
+  top: 12px;
+  bottom: auto;
 }
