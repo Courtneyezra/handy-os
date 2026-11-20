@@ -106,6 +106,9 @@ export {
   profilePhotoUrls,
   PROFILE_PHOTO_MAX_BYTES,
   ProfilePhotoError,
+  sceneFile,
+  sceneSlotsOf,
+  sceneUrls,
   type ProfilePhotoRefusal,
 } from './profile-photo';
 export {

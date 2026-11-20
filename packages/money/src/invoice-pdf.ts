@@ -50,6 +50,7 @@ export interface InvoicePdfParty {
   /** The business's own number and mailbox, when it has them. Never a handyman's. */
   phone: string | null;
   email: string | null;
+  /** The customer's name, or empty when the record holds none. */
   customerName: string;
   /** The property the work was done at, one line per row. */
   addressLines: readonly string[];
@@ -217,7 +218,8 @@ export async function renderBalanceInvoicePdf(input: InvoicePdfInput): Promise<U
   y -= 26;
   text(cursor, label, M, y, 16, { bold: true, color: AMBER });
   y -= 18;
-  text(cursor, `Prepared for ${party.customerName}   ${issued}`, M, y, 10, { color: MUTED });
+  const preparedFor = party.customerName ? `Prepared for ${party.customerName}   ` : '';
+  text(cursor, `${preparedFor}${issued}`, M, y, 10, { color: MUTED });
 
   if (badges.length > 0) {
     y -= 28;

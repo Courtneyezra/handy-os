@@ -1,3 +1,4 @@
+import { knownName } from '@handy-os/contracts';
 import {
   APPROVED_TEMPLATES,
   APPROVED_TEMPLATE_SETTING,
@@ -75,10 +76,10 @@ export async function resolveApprovedTemplate(scope: BusinessScope, ref: Templat
         ? ''
         : trimmed;
     variables[slot] =
-      value && !['undefined', 'null', 'unknown'].includes(value.toLowerCase())
-        ? value
-        : kind === 'name'
-          ? 'there'
+      kind === 'name'
+        ? (knownName(value) ?? 'there')
+        : value && !['undefined', 'null', 'unknown'].includes(value.toLowerCase())
+          ? value
           : kind === 'job'
             ? 'your job'
             : kind === 'time'

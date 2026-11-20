@@ -26,6 +26,7 @@ export * from './knowledge-base';
 export * from './lead-agent';
 export * from './model-route';
 export * from './money';
+export * from './person-name';
 export * from './privacy';
 export * from './production-env';
 export * from './quote-showcase';

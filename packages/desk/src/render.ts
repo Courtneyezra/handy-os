@@ -10,6 +10,7 @@
  * across. What `chooseChannel` and `windowOf` say is what the composer and the guards are told
  * about the channel; the gate decides the send.
  */
+import { greetingFirstName } from '@handy-os/contracts';
 import type { Party, RenderedBubble, ReplyChannel, Turn } from './case-file';
 import { bulletsAsProse, withoutDashPunctuation } from './dashes';
 import { EMAIL_SIGN_OFF, RE_SIGN_OFF_PARAGRAPH, SIGN_OFF_LINES, splitTrailingSignOff } from './sign-off';
@@ -393,10 +394,9 @@ export function shortenBriefFor(
 /** A reply's own closing "Thanks / Ben", once its line break is folded into a paragraph. */
 const RE_REPLY_SIGN_OFF = /^thanks,?\s+ben\.?$/i;
 
-/** The first name from a full name, for a greeting. Null when there is none. */
+/** The first name from a full name, for a greeting. Null when there is none, or only a placeholder such as "Unknown". */
 export function firstNameOf(name: string | null | undefined): string | null {
-  const first = (name ?? '').trim().split(/\s+/)[0] ?? '';
-  return first ? first : null;
+  return greetingFirstName(name);
 }
 
 /**

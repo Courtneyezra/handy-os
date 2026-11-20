@@ -179,7 +179,11 @@ export function QuotePage({
         <WhyNotCheaper view={view} />
         <MeetHandyman view={view} minutes={visitMinutes} />
         <BuyCheap />
-        <Guarantee businessName={view.business.name} trust={view.trust} />
+        <Guarantee
+          businessName={view.business.name}
+          trust={view.trust}
+          imageUrl={view.skin?.scenes?.guarantee}
+        />
         <SocialProof view={view} />
         <Compare />
         <Footer business={view.business} />
@@ -248,19 +252,21 @@ export function Explanation({ text, light = false }: { text: string; light?: boo
     <section
       aria-labelledby="explanation-heading"
       className={
-        light ? 'text-left space-y-2' : 'relative z-10 max-w-xl mx-auto mb-24 md:mb-32 text-left space-y-2'
+        light
+          ? 'text-left space-y-2'
+          : 'relative z-10 w-full max-w-xl mx-auto mb-24 md:mb-32 text-center space-y-3 rounded-2xl bg-white/[0.06] ring-1 ring-white/10 backdrop-blur-sm px-6 py-6'
       }
     >
       <h2
         id="explanation-heading"
-        className={`text-sm font-bold uppercase tracking-wide ${light ? 'text-slate-500' : 'text-[#7DB00E]'}`}
+        className={`text-xs font-bold uppercase tracking-[0.2em] ${light ? 'text-slate-500' : 'text-[#7DB00E]'}`}
       >
         What we will do
       </h2>
       {text.split(/\n{2,}/).map((paragraph) => (
         <p
           key={paragraph}
-          className={`text-[15px] leading-relaxed ${light ? 'text-slate-700' : 'text-slate-200'}`}
+          className={`text-[15px] leading-relaxed text-pretty ${light ? 'text-slate-700' : 'text-slate-200'}`}
         >
           {paragraph}
         </p>

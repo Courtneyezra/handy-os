@@ -129,6 +129,17 @@ export function validChoice(
   }
 }
 
+/**
+ * Whether the quote offers the customer no day at all: no tier has one, or, for a quote without
+ * tiers, its own dates are empty. The page then says so plainly instead of showing an empty picker.
+ */
+export function noDayOnOffer(tiers: readonly Tier[], dates: readonly PlainDay[]): boolean {
+  return tiers.length ? tiers.every((tier) => tier.days.length === 0) : dates.length === 0;
+}
+
+/** What the page says when it has no day to offer. */
+export const NO_DAY_WORDS = 'We have no dates to show online just now. Message us and we will find you one.';
+
 /** One cell of the two-week calendar. */
 export interface CalendarDay {
   day: string;

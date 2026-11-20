@@ -3,6 +3,7 @@
  * A recorded call says the notice before the parties are joined; the whisper is for the assignee
  * only, and it is said before the customer is connected.
  */
+import { knownName } from '@handy-os/contracts';
 
 /** How long the assignee's or the office's phone rings before that leg is a miss. */
 export const ASSIGNEE_RING_SECONDS = 25;
@@ -249,12 +250,11 @@ export function closedLine(opening: { hour: number; weekday: number | null }): s
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 /**
- * A display name that is safe to speak. A blank, "Unknown", a number, or a name too long to be one
+ * A display name that is safe to speak. A blank, a placeholder such as "Unknown", a number, or a name too long to be one
  * is spoken as "A customer". A phone number is never spoken.
  */
 function spokenName(name: string | null): string {
-  const trimmed = name?.trim() ?? '';
-  if (!trimmed || trimmed === 'Unknown' || trimmed.startsWith('+') || trimmed.length > 40)
-    return 'A customer';
-  return trimmed;
+  const known = knownName(name);
+  if (!known || known.length > 40) return 'A customer';
+  return known;
 }

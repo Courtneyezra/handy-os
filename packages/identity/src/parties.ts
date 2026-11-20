@@ -1,5 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import type { Actor, Channel, PartyKind, PartySource } from '@handy-os/contracts';
+import {
+  knownName,
+  UNNAMED_PARTY,
+  type Actor,
+  type Channel,
+  type PartyKind,
+  type PartySource,
+} from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import type { Address } from './addresses';
@@ -85,7 +92,7 @@ export interface NewParty {
   by: Actor;
 }
 
-/** Record a new party. The name is what they gave, or "Unknown" until they give one. */
+/** Record a new party. The name is what they gave, or "Unknown" until they give one: a placeholder is not one. */
 export async function createParty(scope: BusinessScope, party: NewParty): Promise<string> {
   const id = randomUUID();
   const kind = party.kind ?? 'person';
@@ -93,7 +100,7 @@ export async function createParty(scope: BusinessScope, party: NewParty): Promis
     id,
     businessId: scope.businessId,
     kind,
-    displayName: party.displayName?.trim() || 'Unknown',
+    displayName: knownName(party.displayName) ?? UNNAMED_PARTY,
     createdFrom: party.createdFrom,
   });
   await appendEvent(scope, {
@@ -272,8 +279,8 @@ export async function confirmPartyName(
   scope: BusinessScope,
   input: { partyId: string; name: string; by: Actor; idempotencyKey: string },
 ): Promise<void> {
-  const name = input.name.trim();
-  if (!name || name.length > 120 || name === 'Unknown') throw new TypeError('a confirmed name is required');
+  const name = knownName(input.name);
+  if (!name || name.length > 120) throw new TypeError('a confirmed name is required');
   const mine = and(eq(parties.businessId, scope.businessId), eq(parties.id, input.partyId));
   const [party] = await scope.tx
     .select({ name: parties.displayName })

@@ -609,9 +609,10 @@ export function createApp(options: AppOptions): Hono<Env> {
       deskHandymanPhotoStored: async (
         principal: Principal,
         partyId: string | null,
-        _body: unknown,
+        body: unknown,
         call: Call,
       ) => {
+        const slot = API_ROUTES.deskHandymanPhotoStored.body.parse(body ?? {}).slot ?? 'photo';
         const stored = await storeHandymanPhoto(
           auth.db,
           principal,
@@ -619,10 +620,12 @@ export function createApp(options: AppOptions): Hono<Env> {
           call.params.documentId ?? '',
           photos,
           auth.now?.() ?? new Date(),
+          slot,
         );
         return {
           partyId: partyId!,
           photoUrl: stored.photoUrl ? absoluteObjectUrl(call.requestUrl, stored.photoUrl) : null,
+          ...(slot !== 'photo' ? { slot } : {}),
         };
       },
       deskAddHandyman: (principal: Principal, _partyId: string | null, body: unknown) =>
