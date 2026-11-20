@@ -769,6 +769,14 @@ img.hq-drafted-badge {
   transition: transform 0.18s ease-out;
   pointer-events: none;
 }
+.hq-tape-mark {
+  position: absolute;
+  top: 50%;
+  left: -46px;
+  width: 30px;
+  height: 30px;
+  margin-top: -15px;
+}
 .hq-tape.dragging .hq-tape-strip {
   transition: none;
 }

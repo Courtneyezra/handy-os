@@ -9,6 +9,7 @@
  */
 import { MAX_LINE_MINUTES } from '@handy-os/contracts';
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import handyMark from '../assets/handy-mark.png';
 
 const QUARTER = 15;
 const HALF_DAY = 240;
@@ -232,6 +233,8 @@ export function QuoteTape({
               }}
             />
           )}
+          {/* The Handy mark is printed on the tape just before zero, so it slides with the tape. */}
+          <img className="hq-tape-mark" src={handyMark} alt="" />
           {TAPE_STEPS.map((step) => (
             <span
               key={step}
