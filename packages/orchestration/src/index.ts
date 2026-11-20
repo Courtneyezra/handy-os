@@ -231,7 +231,7 @@ export {
   feedPostView,
   FeedError,
   listFeedComments,
-  postCompletedJob,
+  postJobToFeed,
   postForHandy,
   readFeed,
   setFeedGuess,

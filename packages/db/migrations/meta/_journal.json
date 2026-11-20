@@ -687,6 +687,13 @@
       "when": 1795158387848,
       "tag": "0097_guard_feed",
       "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1795171383018,
+      "tag": "0098_feed_live_jobs",
+      "breakpoints": true
     }
   ]
 }
