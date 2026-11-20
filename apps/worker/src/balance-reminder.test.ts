@@ -285,7 +285,8 @@ describe('the balance reminder on the queue', () => {
       clock: () => now,
     });
     now = new Date(at.getTime() + 7 * DAY);
-    expect(await worker.runDue()).toMatchObject({ done: 1 });
+    // The reminder, and the quoted job's posting to the handymen's Feed, which is due by now too.
+    expect(await worker.runDue()).toMatchObject({ done: 2 });
     expect(providers.email.sent).toHaveLength(2);
 
     now = new Date(at.getTime() + 14 * DAY);

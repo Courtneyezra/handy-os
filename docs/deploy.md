@@ -272,14 +272,16 @@ node /app/dist/operator.js <command> --business "$HANDY_BUSINESS_ID" [options]
 - Exit codes: 0 done or previewed, 1 a failure, 2 a refusal (nothing changed), 3 the preflight found
   unresolved turns.
 
-| Command                 | What it does                                                                                                                                                                            |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `staff-add`             | `--name`, `--role owner` or `operator`, `--clerk-user user_...`. Creates the party, gives it the role and links the Clerk user. Prints the party id when confirmed.                     |
-| `setting-set`           | `--key`, `--value`. Writes one of the settings below.                                                                                                                                   |
-| `vat-registration`      | `--number <VAT number>` or `--not-registered`. Records the business's VAT registration; this is what starts VAT being charged.                                                          |
-| `legal-entity`          | `--name "<registered name>"` or `--clear`. Records the business's legal entity: the registered name its invoices, statements and privacy notice give behind the trading name.           |
-| `sender-retire`         | `--channels` with any of `whatsapp,sms,call,email`. Retires the business's sender on each. See [Changing a sender](#changing-a-sender).                                                 |
-| `attribution-preflight` | Read-only, no `--confirm`. Prints the [cutover's inventory](cutover.md#one-time-inbound-currentness-cutover-before-real-traffic) of unattributed inbound turns as JSON; exits 3 if any. |
+| Command                 | What it does                                                                                                                                                                                                                                                                                                      |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `staff-add`             | `--name`, `--role owner` or `operator`, `--clerk-user user_...`. Creates the party, gives it the role and links the Clerk user. Prints the party id when confirmed.                                                                                                                                               |
+| `handyman-add`          | `--name`, `--mobile`, `--base <postcode>`, `--skills a,b`, `--radius <miles>`, optional `--email`. Adds a handyman as Ben's desk does and prints his invitation link; nothing is sent to him, and he is offered no work until he sets his working days. For a test handyman, or one Ben cannot add from the desk. |
+| `feed-backfill`         | No options. Queues every job that has a quote and no post for the handymen's Feed, under one key per job, so running it again queues nothing twice. The worker posts them: finished jobs with their real time. A job whose customer was erased is left out.                                                       |
+| `setting-set`           | `--key`, `--value`. Writes one of the settings below.                                                                                                                                                                                                                                                             |
+| `vat-registration`      | `--number <VAT number>` or `--not-registered`. Records the business's VAT registration; this is what starts VAT being charged.                                                                                                                                                                                    |
+| `legal-entity`          | `--name "<registered name>"` or `--clear`. Records the business's legal entity: the registered name its invoices, statements and privacy notice give behind the trading name.                                                                                                                                     |
+| `sender-retire`         | `--channels` with any of `whatsapp,sms,call,email`. Retires the business's sender on each. See [Changing a sender](#changing-a-sender).                                                                                                                                                                           |
+| `attribution-preflight` | Read-only, no `--confirm`. Prints the [cutover's inventory](cutover.md#one-time-inbound-currentness-cutover-before-real-traffic) of unattributed inbound turns as JSON; exits 3 if any.                                                                                                                           |
 
 ### First staff
 
@@ -297,7 +299,7 @@ node /app/dist/operator.js staff-add --business "$HANDY_BUSINESS_ID" \
 ```
 
 Running it again for a Clerk user who is already linked changes nothing, or adds the role named to
-the party they already are. Handymen are not added here: Ben adds each one on the desk, which sends
+the party they already are. Handymen are normally added by Ben on the desk, which sends
 his invitation.
 
 ### Settings with no screen

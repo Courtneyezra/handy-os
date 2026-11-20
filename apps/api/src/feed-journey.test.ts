@@ -42,7 +42,7 @@ import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import {
   confirmJobFile,
   memoryObjectStore,
-  postCompletedJob,
+  postJobToFeed,
   prepareJobFile,
   reportProgress,
 } from '@handy-os/orchestration';
@@ -92,6 +92,8 @@ function feedDoor(): JourneyDoor {
   let jobId = '';
   let customer = '';
   let handyPostId: string | null = null;
+  /** The Feed postings the door has already run, by their queue key. */
+  const ran = new Set<string>();
   let jobClosed = false;
   let app!: ReturnType<typeof createApp>;
   let stages: Journey['stages'] = [];
@@ -384,14 +386,20 @@ function feedDoor(): JourneyDoor {
           );
           return observed;
         case 'run': {
-          // The worker's `feed.post_job` handler, for each posting the completion queued.
-          const queued = await t.admin<{ payload: { jobId: string } }>(
-            "select payload from queue.jobs where business_id = $1 and type = 'feed.post_job'",
-            [business.businessId],
+          // The worker's `feed.post_job` handler, for each posting queued since the last run: the one
+          // the job's first quote version queued, then the one its completion queued.
+          const queued = await t.admin<{ dedupe_key: string; payload: { jobId: string } }>(
+            "select dedupe_key, payload from queue.jobs where business_id = $1 and type = 'feed.post_job' and payload->>'jobId' = $2 order by created_at",
+            [business.businessId, jobId],
           );
-          expect(queued).toHaveLength(1);
-          for (const work of queued)
-            await withBusiness(t.db, business, (scope) => postCompletedJob(scope, work.payload.jobId));
+          const fresh = queued.filter((work) => !ran.has(work.dedupe_key));
+          expect(fresh).toHaveLength(1);
+          for (const work of fresh) {
+            ran.add(work.dedupe_key);
+            await withBusiness(t.db, business, (scope) =>
+              postJobToFeed(scope, work.payload.jobId, new Date()),
+            );
+          }
           return observed;
         }
         case 'handyman_feed':
@@ -487,7 +495,7 @@ it('plays the handyman Feed journey through the completion, the worker and the F
     'select count(*)::int as n from feed_guesses g join feed_posts p on p.id = g.post_id where p.job_id is not null and p.business_id = $1',
     [business.businessId],
   );
-  expect(guesses[0]!.n).toBe(4);
+  expect(guesses[0]!.n).toBe(6);
   // The event record names posts, parts and minutes, never a comment's or a tip's words.
   const events = await t.admin<{ payload: unknown }>(
     "select payload from events where business_id = $1 and type like 'feed_%'",
