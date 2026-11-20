@@ -84,6 +84,8 @@ export interface FeedFiles {
 const PAGE = 10;
 const FEED = systemActor('feed');
 const PAGE_MAX = 20;
+/** About what fits on one line of a phone at the Feed's title size. */
+const FEED_TITLE_LINE = 40;
 const CUSTOMER_MEDIA = ['customer_photo', 'customer_video'] as const;
 
 // ---------------------------------------------------------------- posting
@@ -227,6 +229,11 @@ export async function postJobToFeed(
     .orderBy(asc(documents.createdAt), asc(documents.id));
   const parts = await partsOf(scope, jobId, job.title);
   const postId = randomUUID();
+  // The Feed shows a title on one line: a long one over several parts is its first part and a count.
+  const title =
+    parts.length > 1 && job.title.length > FEED_TITLE_LINE
+      ? `${parts[0]!.title.slice(0, FEED_TITLE_LINE)} +${parts.length - 1} more`
+      : job.title;
   await scope.tx.insert(feedPosts).values({
     id: postId,
     businessId: scope.businessId,
@@ -234,7 +241,7 @@ export async function postJobToFeed(
     jobId,
     customerPartyId: job.customerPartyId,
     doneByPartyId: real ? await leadOf(scope, jobId) : null,
-    title: job.title,
+    title,
     district: job.postcode ? postcodeDistrict(job.postcode) : null,
     parts,
     media: media.map((m) => ({

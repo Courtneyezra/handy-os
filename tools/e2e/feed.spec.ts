@@ -41,7 +41,6 @@ test('a handyman plays the Feed, and Ben posts to it and takes a post down', asy
   await expect(tap).toBeVisible();
   await expect(tap.getByLabel('2 comments, shown once you set a time')).toBeVisible();
   await expect(tap.getByRole('button', { name: 'Spot on' })).toHaveCount(0);
-  await expect(tap.getByText('NG5 · 17 timed')).toBeVisible();
   await expect(tap.getByRole('status')).toHaveCount(0);
   // One post fills the screen between the top bar and the tabs.
   const box = (await tap.boundingBox())!;
@@ -91,14 +90,18 @@ test('a handyman plays the Feed, and Ben posts to it and takes a post down', asy
   await expect(bathroom.getByRole('status')).toHaveCount(0);
   await setTape(page, 'Bathroom odd jobs', 'Hang a bathroom cabinet', 3);
   await expect(bathroom.getByRole('status')).toHaveText('You said 3h 30m. It took 4h 15m.');
-  // The tape stays on the part he just set; the real time sits against all of it.
-  await expect(bathroom.getByRole('button', { name: /^Hang a bathroom cabinet/ })).toHaveAttribute(
-    'aria-current',
-    'true',
-  );
-  await expect(bathroom.getByText('All of it').locator('..')).toHaveText('All of it4h 15m3h 30m');
+  // One part at a time in a row of fixed height: the last he set, with the real time and his total
+  // on the line above. The photos keep their room however many parts the job has.
+  const parts = bathroom.getByRole('group', { name: 'Parts' });
+  await expect(parts).toContainText('Hang a bathroom cabinet');
+  await expect(parts).toContainText('3 of 3');
+  await expect(bathroom.getByText('4h 15m', { exact: true })).toBeVisible();
+  await expect(bathroom.getByText('3h 30m', { exact: true })).toBeVisible();
+  expect((await bathroom.locator('.hf-media').boundingBox())!.height).toBeGreaterThan(200);
   await shot(page, info, 'feed-04-parts');
-  await bathroom.getByRole('button', { name: /^Regrout the shower wall/ }).tap();
+  await parts.getByRole('button', { name: 'Previous part' }).tap();
+  await parts.getByRole('button', { name: 'Previous part' }).tap();
+  await expect(parts).toContainText('Regrout the shower wall');
   await expect(bathroom.getByText('Craig said Half day')).toBeAttached();
 
   // A tip from Handy: words and one reaction.
@@ -114,7 +117,6 @@ test('a handyman plays the Feed, and Ben posts to it and takes a post down', asy
   await door.scrollIntoViewIfNeeded();
   await setTape(page, 'Rehang a sticking bedroom door', 'Rehang a sticking bedroom door', 6);
   await expect(door.getByRole('status')).toHaveText('You said 1h 30m. Not finished yet.');
-  await expect(door.getByText('NG3 · Live')).toBeVisible();
 
   // A job he did himself is there already revealed, with nothing to set.
   const own = postOf(page, 'Put up three floating shelves');

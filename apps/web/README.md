@@ -6,16 +6,19 @@ tracker and the web form:
 
 - **The handyman's Feed** (`/feed`), the first of his five tabs (Feed, Work, Today, Messages, Me);
   he still lands on Work, where an offer waits for him. `HandymanFeed.tsx` shows one post to a
-  screen, scroll-snapped: the post's photos and videos through `MediaStrip` (pinch a photo to zoom),
-  one row of comments and reactions, the title, and the quote check's own tape (`QuoteTape.tsx`,
-  run to 24 hours). He drags to a time and lets go, and that is his guess for good; the post then
-  reveals in place: the others' times as dots along the same tape, stacked where they agree so the
-  peak is where most landed, the real time flagged on it and beside his own on the brief line, the
-  newest comment and the three reactions. A job of several parts is timed a part at a time and, as
-  the signed journey rules, shows nothing of the others until every part has his time; then each
-  part shows its own dots when tapped, and the real time sits against his total on "All of it". A tip is words and one reaction, kept as the
-  bullseye. Comments open in a bottom sheet with what each handyman said. A job is in the Feed from
-  its first quote, so one he times before it is finished reads "Live" and has no real time yet.
+  screen, scroll-snapped, in a frame of fixed heights: the post's photos and videos through
+  `MediaStrip` (pinch a photo to zoom; only the photo on screen is fetched, and its place shimmers
+  until it has loaded), one row of comments and reactions, the title on one line, and the quote
+  check's own tape (`QuoteTape.tsx`, run to 24 hours). No postcode and no counts. He drags to a
+  time and lets go, and that is his guess for good; the post then reveals in place: the others'
+  times as dots along the same tape, stacked where they agree, the real time flagged on it, the
+  newest comment and the three reactions. A job of several parts shows one part at a time in a row
+  of fixed height, so the media never shrinks; timing moves it on by itself and, as the signed
+  journey rules, nothing of the others shows until every part has his time. Revealed, he steps
+  through the parts, and the real time for the whole job sits against his total above them. A job
+  is in the Feed from its first quote, so one he times before it is finished has no real time yet.
+  A tip is words and one reaction, kept as the bullseye. Comments open in a bottom sheet with what
+  each handyman said.
 - **Ben's Feed page** (`/desk/feed`, under More): `DeskFeed.tsx` writes a tip, posts a staged job
   with the time it took and its photos or videos (uploaded as `deskWorkExample`, never added to the
   gallery), and takes any post down after asking once.
