@@ -3,20 +3,11 @@
  * retain the reference shell and wide layout.
  */
 import { routeOpenTo, type MeView } from '@handy-os/contracts';
-import {
-  Avatar,
-  Body,
-  Button,
-  HandymanTabs,
-  OutlineIcon,
-  RoundButton,
-  Screen,
-  Sheet,
-  TopBar,
-} from '@handy-os/ui';
-import { useState, type ReactNode } from 'react';
+import { Body, Button, HandymanTabs, OutlineIcon, Screen, TopBar } from '@handy-os/ui';
+import type { ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
+import handyMark from '../assets/handy-mark.png';
 import { useNow } from '../lib/clock';
 import { navFor, type NavItem } from './nav';
 
@@ -125,7 +116,6 @@ export function AppShell({
   children: ReactNode;
 }) {
   const [location] = useLocation();
-  const [account, setAccount] = useState(false);
   const items = navFor(me.capabilities);
   // The desk's own navigation (DeskTabs) is Ben's only one. Founder screens are not the desk's, so
   // the main bar stays there for whoever has no other way back.
@@ -137,18 +127,12 @@ export function AppShell({
 
   const handyman = routeOpenTo('handymanWork', me.capabilities) && !wide;
   if (handyman) {
-    const initials = me.displayName
-      .split(/\s+/)
-      .map((part) => part[0])
-      .join('')
-      .slice(0, 2);
+    // The brand on the left, his diary on the right. Sign out is on Me.
     return (
       <Screen surface="dark" className="hs-handyman" style={{ minHeight: '100dvh' }}>
         <header className="hs-handyman-top">
-          <RoundButton aria-label="Your account: profile and sign out" onClick={() => setAccount(true)}>
-            <Avatar initials={initials} size={32} />
-          </RoundButton>
-          <b>{me.displayName}</b>
+          <img className="hs-handyman-brand" src={handyMark} alt="" />
+          <b>Handy</b>
           {me.capabilities.includes('diary.manage_own') && (
             <Link href="/days" className="hs-round hs-handyman-days" aria-label="My days">
               <OutlineIcon>
@@ -160,21 +144,6 @@ export function AppShell({
         </header>
         <Body>{children}</Body>
         <HandymanNavigation items={items} location={location} />
-        {account && (
-          <Sheet title={me.displayName} onClose={() => setAccount(false)}>
-            <Link href="/work" className="hs-btn hs-btn-ghost" onClick={() => setAccount(false)}>
-              My work
-            </Link>
-            {me.capabilities.includes('diary.manage_own') && (
-              <Link href="/days" className="hs-btn hs-btn-ghost" onClick={() => setAccount(false)}>
-                My working days
-              </Link>
-            )}
-            <Button variant="amber" onClick={onSignOut}>
-              Sign out
-            </Button>
-          </Sheet>
-        )}
       </Screen>
     );
   }

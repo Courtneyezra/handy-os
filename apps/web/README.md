@@ -129,18 +129,27 @@ tracker and the web form:
   Calls use their latest recorded status: no answer, busy or failed appears as Missed call.
   See
   [S9 in the product guide](../../README.md#s9--messages-and-calls) for messaging behavior when the WhatsApp window closes.
-- **The handyman's Statements** (`/statements`), opened from his avatar account sheet, shows weekly pay, monthly
+- **The handyman's Statements** (`/statements`), opened from My pay on Me, shows weekly pay, monthly
   deduction statements and per-job statements or self-billed invoices. Weekly pay lists each job’s
   labour, materials, tax withheld, VAT and net pay, with paid and still-owed totals. Bank failures,
   transfers in flight and reversals have their own labels; reconciliation alone does not mean he was paid.
   Manual payments appear separately from runs, in the week ending on the first run day on or after
   payment, even after an earlier failed run. Reversed payments are neither upcoming nor owed. See
   [the money guide](../../packages/money/README.md#the-rules) for issuance and corrected versions.
-- **The handyman's working days** (`/days`), opened from his avatar account sheet: he keeps his own
-  diary using the same [working-days panel](#working-days-panel) as Ben.
+- **The handyman's working days** (`/days`), opened from the calendar on the right of his top bar: he
+  keeps his own diary using the same [working-days panel](#working-days-panel) as Ben.
+- **Me** (`/me`): sign out beside the title, then **My diary**, this week and next, Monday first. Each
+  day shows its date and a bar of 8am to 6pm: Handy work amber at its real times (the
+  `handymanAvailability` view's `bookings`), free time grey, time he does not work dark; a day off has
+  no bar and a dashed edge, today is outlined amber and gone days are faded. A tap on a day still to
+  come moves it on (all day, morning, afternoon, off, split at 12:00) and is saved a moment later as a
+  one-off for that date through the same route; his standing week is unchanged. On a day with work the
+  first tap lists it under the grid, and a half with work in it never closes: he is told to ask Ben.
+  My pay sits under the diary.
 - **The handyman's Today view** (`/day`): his next packed day, headed **Your next day** when it is
-  not today in UK time; his jobs in visit order, the drive between them, and his
-  pay against the aim, with stops labelled Held while the customer pays and Booked once confirmed.
+  not today in UK time; a day bar from 8am to 6pm (each stop amber at its real start and length, its
+  drive striped before it, free time grey, a white line for now, and the longest stretch still free);
+  his jobs in visit order, the drive between them, and his pay against the aim in words, with stops labelled Held while the customer pays and Booked once confirmed.
   It expands the job under way from returned job-sheet progress, including
   multi-day visits, otherwise the next unfinished accepted stop whose scheduled end is still ahead.
   Each accepted stop opens its job sheet with a progress bar and next-step action: I'm on my way,
@@ -520,7 +529,10 @@ Screens are built from `@handy-os/ui`; its [README](../../packages/ui/README.md)
 surfaces follow `docs/design-system/` and which use the approved handyman previews.
 Customer pages use the Handy Services surface (navy, amber, Poppins). The handyman app, Ben's desk
 and the founder view use slate and amber. The handyman uses the dark shell with Work, Today and Messages
-bottom tabs and an avatar account sheet containing My work, Statements and sign-out; the other internal
+bottom tabs and a top bar of the Handy mark and word with his days on the right; sign out is on Me.
+A handyman's face is his photo, which Ben sets on the desk's handyman page, or his initials until
+there is one. Every job video starts muted with a speaker at its bottom right (top right on the quote
+check, above the video's own controls); one tap is sound for every video until it is tapped off. The other internal
 surfaces retain their existing shell. The approved handyman visual source is recorded in
 [the re-skin handoff](../../docs/handoff/handyman-reskin.md). `/gallery` renders each component
 on invented data; it is not in the navigation.

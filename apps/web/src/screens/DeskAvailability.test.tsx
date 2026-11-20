@@ -52,6 +52,7 @@ const imported: HandymanAvailabilityView = {
       afternoonMinutes: 0,
     },
   ],
+  bookings: [],
 };
 
 /** What the route answers once the week is confirmed. */
@@ -246,10 +247,9 @@ describe('his own working days', () => {
     expect(job).toHaveTextContent('Fit a worktopThu 8 Oct · morning');
   });
 
-  it('is reached from his account sheet, on his own screen', async () => {
+  it('is reached from the calendar in his top bar, on his own screen', async () => {
     const { path } = renderApp({ answers: mine(), at: '/work' });
-    await userEvent.click(await screen.findByRole('button', { name: /Your account/ }));
-    await userEvent.click(screen.getByRole('link', { name: 'My working days' }));
+    await userEvent.click(await screen.findByRole('link', { name: 'My days' }));
     expect(path()).toBe('/days');
     expect(await screen.findByRole('heading', { name: 'My working days' })).toBeInTheDocument();
     // His screen, not Ben's: no desk tabs and no way back to the handymen list.

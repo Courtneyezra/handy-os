@@ -85,3 +85,9 @@ textarea.hs-field {
   margin: 0;
   text-align: center;
 }
+
+/* Quote check: the video keeps its own control bar at the bottom, so the speaker sits top right. */
+.hq-media-viewport .hq-sound {
+  top: 12px;
+  bottom: auto;
+}

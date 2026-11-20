@@ -57,7 +57,10 @@ describe('a handyman', () => {
     const { path } = renderApp({ answers });
     expect(await screen.findByRole('heading', { name: 'My work' })).toBeInTheDocument();
     expect(path()).toBe('/work');
-    expect(screen.getByText('Test Handyman')).toBeInTheDocument();
+    // The top bar is Handy's, not his: no name, no account button. Sign out is on Me.
+    expect(screen.getByText('Handy')).toBeInTheDocument();
+    expect(screen.queryByText('Test Handyman')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Your account/ })).not.toBeInTheDocument();
     const bar = screen.getByRole('navigation', { name: 'Your app' });
     expect(
       within(bar)
@@ -227,17 +230,17 @@ describe('when the API cannot answer', () => {
 });
 
 describe('signing out', () => {
-  it('opens from the handyman account sheet', async () => {
+  it('is beside the title on the handyman’s Me', async () => {
     const signOut = vi.fn(async () => {});
     renderApp({
       session: fakeSignedIn({ signOut }),
+      at: '/me',
       answers: {
         ...answer('me', meAs('contractor')),
         ...answer('handymanWork', { offers: [offerCard(1)], toApprove: [], quoted: [], booked: [] }),
       },
     });
-    await userEvent.click(await screen.findByRole('button', { name: 'Your account: profile and sign out' }));
-    expect(screen.getByRole('dialog')).toHaveAccessibleName('Test Person');
+    expect(await screen.findByRole('heading', { name: 'Me' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     expect(signOut).toHaveBeenCalledOnce();
   });

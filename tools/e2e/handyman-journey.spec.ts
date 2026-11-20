@@ -43,10 +43,12 @@ test('handyman sets his days, accepts an offer, the customer books Flex, and he 
     page.getByRole('navigation').getByRole('link', { name: new RegExp(`(^|\\s)${name}$`) });
   await person(page, 'journey');
 
-  // His own working days, from the account sheet: an 08:00 to 17:00 day sells afternoons too.
+  // His own working days, from the calendar in the top bar: an 08:00 to 17:00 day sells afternoons too.
   await page.goto('/work');
-  await page.getByRole('button', { name: /Your account/ }).tap();
-  await page.getByRole('link', { name: 'My working days' }).tap();
+  // The top bar is Handy's: the mark and the word, and his days on the right. No account button.
+  await expect(page.getByRole('banner').getByText('Handy', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Your account/ })).toHaveCount(0);
+  await page.getByRole('link', { name: 'My days' }).tap();
   await expect(page.getByRole('heading', { name: 'My working days' })).toBeVisible();
   // One calendar of weekdays. His working days are full; a tap moves a day on, and it saves itself.
   const calendar = page.getByRole('list', { name: 'Calendar' });
@@ -79,7 +81,15 @@ test('handyman sets his days, accepts an offer, the customer books Flex, and he 
   await expect(tiles.getByText('on site')).toBeInViewport();
   await expect(offer).not.toContainText('/hr');
   await expect(page.getByRole('button', { name: 'Accept job' })).toBeInViewport();
+  // The customer's video plays muted, with a speaker at its bottom right. One tap is sound on for
+  // every video in the app, until he taps it off.
+  const offerVideo = offer.locator('video[aria-label="Video 1 of 1"]');
+  await expect(offerVideo).toHaveJSProperty('muted', true);
+  await expect(offer.getByRole('button', { name: 'Turn sound on' })).toBeVisible();
   await shot(page, info, 'journey-03-offer');
+  await offer.getByRole('button', { name: 'Turn sound on' }).tap();
+  await expect(offerVideo).toHaveJSProperty('muted', false);
+  await expect(offer.getByRole('button', { name: 'Turn sound off' })).toHaveAttribute('aria-pressed', 'true');
   // Decline asks why, optionally; he changes his mind and keeps the offer.
   await page.getByRole('button', { name: 'Decline', exact: true }).tap();
   const why = page.getByRole('group', { name: 'Why not?' });
@@ -93,7 +103,8 @@ test('handyman sets his days, accepts an offer, the customer books Flex, and he 
   await expect(page.getByRole('group', { name: 'Job accepted' })).toContainText('Rehang the back door');
   await shot(page, info, 'journey-04-accepted');
 
-  // His check of the quote: it goes straight to the customer.
+  // His check of the quote: it goes straight to the customer. Her video is there too, still with sound.
+  await expect(page.getByRole('button', { name: 'Turn sound off' })).toBeVisible();
   for (const line of ['Rehang the sticking back door', 'Fit a new latch'])
     await page.getByRole('button', { name: `Next: ${line}` }).tap();
   const confirm = page.getByRole('region', { name: 'Assumptions to confirm' });
@@ -142,7 +153,19 @@ test('handyman sets his days, accepts an offer, the customer books Flex, and he 
   );
   await tab('Today').tap();
   await expect(page.getByText('Rehang the back door').first()).toBeVisible();
+  // The day bar, 8am to 6pm, holds the job at its time; the pay meter is gone.
+  await expect(page.getByRole('img', { name: /^Your day from 8am to 6pm; work / })).toBeVisible();
+  await expect(page.getByRole('meter')).toHaveCount(0);
   await shot(page, info, 'journey-08-day');
+  // His diary on Me shows the booked day; the first tap on it shows the job under the grid.
+  await tab('Me').tap();
+  const diary = page.getByRole('region', { name: 'My diary' });
+  const bookedDay = diary.getByRole('button', { name: /: 1 booked/ });
+  await expect(bookedDay).toBeVisible();
+  await bookedDay.tap();
+  await expect(diary).toContainText('Rehang the back door');
+  await expect(diary.getByRole('alert')).toHaveCount(0);
+  await shot(page, info, 'journey-08b-diary');
   await tab('Work').tap();
   await page.getByRole('tab', { name: /^Booked/ }).tap();
   const bookedJob = page
@@ -154,6 +177,15 @@ test('handyman sets his days, accepts an offer, the customer books Flex, and he 
 
   // The day: on his way, arrived, before and after photos, signed off.
   await bookedJob.tap();
+  // His job page's video opens with the sound he chose on the offer; he turns it off there.
+  await page.getByRole('button', { name: /^Enlarge video 1 from the customer$/ }).tap();
+  const viewer = page.getByRole('dialog', { name: 'Video 1 from the customer' });
+  const viewerVideo = viewer.locator('video');
+  await expect(viewerVideo).toHaveJSProperty('muted', false);
+  await viewer.getByRole('button', { name: 'Turn sound off' }).tap();
+  await expect(viewerVideo).toHaveJSProperty('muted', true);
+  await shot(page, info, 'journey-09b-job-video');
+  await viewer.getByRole('button', { name: 'Close' }).tap();
   await page.getByRole('button', { name: "I'm on my way" }).tap();
   await page.getByRole('button', { name: "I'm here" }).tap();
   await shot(page, info, 'journey-10-arrived');
