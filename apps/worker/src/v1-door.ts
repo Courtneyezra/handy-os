@@ -2075,6 +2075,20 @@ export function createV1Door(
         if (received.outcome !== 'recorded') throw new Error(`the text was ${received.outcome}`);
         const ran = await worker.runDue();
         if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);
+        if (beat.from === 'stranger') {
+          // A stranger's text is the business's, and the desk answers an SMS as it does a WhatsApp
+          // message (the founder's decision of 18 Nov 2026), so it is read here as production reads it:
+          // left unread, a later journey's desk pass would find it behind the stranger's call and wait.
+          currentText = beat.text;
+          for (let pass = 0; ; pass++) {
+            const done = await workDeskQueue(db, business, deskDeps);
+            if (done.turns.some((turn) => turn.outcome.outcome === 'failed'))
+              throw new Error("the desk failed the stranger's text");
+            if (!done.turns.some((turn) => turn.outcome.outcome === 'waiting')) break;
+            if (pass === 2) throw new Error("the desk was still waiting on the stranger's text");
+            clock.ms += 10_000;
+          }
+        }
         const wires = providers.messaging.sent.slice(sentBefore);
         const digits = (phone: string) => phone.replaceAll(/\D/g, '').slice(-10);
         const clean = (body: string) =>
