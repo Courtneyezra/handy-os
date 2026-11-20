@@ -691,8 +691,15 @@
     {
       "idx": 98,
       "version": "7",
-      "when": 1795177172799,
-      "tag": "0098_offers_pick_days",
+      "when": 1795171383018,
+      "tag": "0098_feed_live_jobs",
+      "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1795179629794,
+      "tag": "0099_offers_pick_days",
       "breakpoints": true
     }
   ]

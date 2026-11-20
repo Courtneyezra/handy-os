@@ -92,8 +92,13 @@ const eventsOf = async (jobId: string) =>
       [jobId],
     )
   ).map((e) => [e.type, e.payload.response ?? e.payload.reason ?? e.payload.rank].filter(Boolean).join(' '));
+// The chain's own work: a quoted job's posting to the Feed is queued beside it and is not counted.
 const pending = async () =>
-  (await t.admin<{ n: number }>(`select count(*)::int as n from queue.jobs where status = 'pending'`))[0]!.n;
+  (
+    await t.admin<{ n: number }>(
+      `select count(*)::int as n from queue.jobs where status = 'pending' and type <> 'feed.post_job'`,
+    )
+  )[0]!.n;
 
 describe('nobody answers', () => {
   it('each handyman is told and given thirty minutes in turn, then the operator is told', async () => {
@@ -139,9 +144,11 @@ describe('nobody answers', () => {
     // Nobody declined, so the chain asks again once, at the next morning's opening (08:00 BST).
     const morning = new Date('2026-10-07T07:00:00Z');
     expect(
-      await t.admin(`select type, run_at from queue.jobs where status = 'pending' and dedupe_key like $1`, [
-        `%${jobId}%`,
-      ]),
+      // The quoted job's posting to the Feed is queued too; it is not the chain's.
+      await t.admin(
+        `select type, run_at from queue.jobs where status = 'pending' and type <> 'feed.post_job' and dedupe_key like $1`,
+        [`%${jobId}%`],
+      ),
     ).toEqual([{ type: 'offer.retry', run_at: morning }]);
     expect(await pending()).toBe(1);
     at.now = morning;

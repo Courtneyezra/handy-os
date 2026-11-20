@@ -1,5 +1,5 @@
 {
-  "id": "a987fe2e-d450-43a8-aacc-7f83fe05b3e3",
+  "id": "abb2adc0-d5fc-4a85-8a3a-08bb140aa418",
   "prevId": "3b4ec782-d811-4f72-9bc2-df79920b043c",
   "version": "7",
   "dialect": "postgresql",
@@ -5614,7 +5614,7 @@
         },
         "feed_posts_kind_shape_check": {
           "name": "feed_posts_kind_shape_check",
-          "value": "(\"feed_posts\".\"kind\" = 'job') = (\"feed_posts\".\"job_id\" is not null) and (\"feed_posts\".\"kind\" = 'job') = (\"feed_posts\".\"customer_party_id\" is not null) and (\"feed_posts\".\"kind\" = 'tip') = (\"feed_posts\".\"actual_minutes\" is null)"
+          "value": "(\"feed_posts\".\"kind\" = 'job') = (\"feed_posts\".\"job_id\" is not null) and (\"feed_posts\".\"kind\" = 'job') = (\"feed_posts\".\"customer_party_id\" is not null) and (\"feed_posts\".\"kind\" <> 'tip' or \"feed_posts\".\"actual_minutes\" is null) and (\"feed_posts\".\"kind\" <> 'staged' or \"feed_posts\".\"actual_minutes\" is not null)"
         },
         "feed_posts_taken_down_check": {
           "name": "feed_posts_taken_down_check",
@@ -8242,7 +8242,7 @@
         },
         "offers_awaiting_days_check": {
           "name": "offers_awaiting_days_check",
-          "value": "\"offers\".\"awaiting_days\" or \"offers\".\"response\" is distinct from 'lapsed'"
+          "value": "case when \"offers\".\"awaiting_days\" then (\"offers\".\"response\" is null or \"offers\".\"response\" = 'lapsed') else \"offers\".\"response\" is distinct from 'lapsed' end"
         }
       },
       "isRLSEnabled": false

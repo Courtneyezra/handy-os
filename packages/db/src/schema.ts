@@ -2307,7 +2307,7 @@ export const feedPosts = pgTable(
     jobId: uuid('job_id'),
     /** That job's customer, so their erasure finds the post. */
     customerPartyId: uuid('customer_party_id'),
-    /** The handyman who did the job: he sees it revealed and cannot guess it. */
+    /** The handyman who did the job, once it is finished: he sees it revealed and cannot guess it. */
     doneByPartyId: uuid('done_by_party_id'),
     title: text('title').notNull(),
     /** A tip's words, or Handy's note on a staged job. */
@@ -2315,7 +2315,7 @@ export const feedPosts = pgTable(
     district: text('district'),
     parts: jsonb('parts').$type<FeedPostPart[]>().notNull().default([]),
     media: jsonb('media').$type<FeedPostMedia[]>().notNull().default([]),
-    /** The real time: arrived to complete on a job, Handy's timing on a staged job. Null on a tip. */
+    /** The real time: arrived to complete on a job (null until it is finished), Handy's timing on a staged job. Null on a tip. */
     actualMinutes: integer('actual_minutes'),
     status: text('status', { enum: FEED_POST_STATUSES }).notNull().default('live'),
     takenDownReason: text('taken_down_reason', { enum: FEED_TAKE_DOWN_REASONS }),
@@ -2342,10 +2342,11 @@ export const feedPosts = pgTable(
     check('feed_posts_parts_check', sql`jsonb_typeof(${t.parts}) = 'array'`),
     check('feed_posts_media_check', sql`jsonb_typeof(${t.media}) = 'array'`),
     check('feed_posts_actual_check', sql`${t.actualMinutes} is null or ${t.actualMinutes} > 0`),
-    // A job's post is of a job and its customer; Handy's own are of neither. Only a tip has no time.
+    // A job's post is of a job and its customer; Handy's own are of neither. A tip never has a time,
+    // a staged job always has one, and a job has one once it is finished.
     check(
       'feed_posts_kind_shape_check',
-      sql`(${t.kind} = 'job') = (${t.jobId} is not null) and (${t.kind} = 'job') = (${t.customerPartyId} is not null) and (${t.kind} = 'tip') = (${t.actualMinutes} is null)`,
+      sql`(${t.kind} = 'job') = (${t.jobId} is not null) and (${t.kind} = 'job') = (${t.customerPartyId} is not null) and (${t.kind} <> 'tip' or ${t.actualMinutes} is null) and (${t.kind} <> 'staged' or ${t.actualMinutes} is not null)`,
     ),
     // Taken down says why, by whom and when; live says none of them.
     check(

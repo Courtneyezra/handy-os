@@ -249,6 +249,15 @@ describe('the handyman Feed', () => {
     expect(sent(calls, react).map((call) => call.body)).toEqual([{ kind: 'bullseye' }, { kind: null }]);
   });
 
+  it('shows a job timed before it is finished with his time and no real time', async () => {
+    const live = revealed(5, 60, { actualMinutes: null });
+    renderApp({ answers: { ...answer('me', meAs('contractor')), ...feedOf(live) }, at: '/feed' });
+    const card = await screen.findByRole('article', { name: 'Fix a dripping tap' });
+    expect(within(card).getByRole('status')).toHaveTextContent('You said 1h. Not finished yet.');
+    expect(within(card).getByText('NG5 · Live').parentElement).toHaveTextContent('NG5 · Live1h');
+    expect(within(card).getByText('Callum said 45 min')).toBeInTheDocument();
+  });
+
   it('shows a tip from Handy as words with one reaction and no tape', async () => {
     const tip = post(3, {
       kind: 'tip',

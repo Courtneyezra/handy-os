@@ -1,9 +1,13 @@
 {
   "id": "handyman-feed",
-  "title": "A finished job posts itself to the handymen's Feed: each handyman times its parts blind, then sees the real time and everyone's guesses, reacts and comments; Ben posts for Handy and takes posts down, and an erased customer's post goes",
+  "title": "A job posts itself to the handymen's Feed as soon as it has a quote: each handyman times its parts blind, then sees everyone's guesses and, once the job is finished, the real time, reacts and comments; Ben posts for Handy and takes posts down, and an erased customer's post goes",
   "kind": "regression",
-  "tags": ["feed", "handyman", "erasure"],
-  "note": "The founder's decisions of 20 Nov 2026: Handy's own handymen only; a job posts itself when its handyman marks it complete, with the customer's photos and videos, its title, its lines and its postcode district, never the street, the customer's name, a price or the customer's other words; the real time is arrived to complete for the whole job; one guess per part, locked; reactions and comments only after guessing; no points; Ben posts tips and staged jobs and takes any post down; erasure takes the customer's posts down. Callum did the job; Dev and Tariq are two more of Handy's handymen. The quote is the fixture's: a dripping tap and three shelves, at the seeded property (1 Test Street, NG1 1AA).",
+  "tags": [
+    "feed",
+    "handyman",
+    "erasure"
+  ],
+  "note": "The founder's decisions of 20 Nov 2026: Handy's own handymen only; a job posts itself as soon as it has a quote (the founder's ruling later the same day: any incoming job, not only a finished one), with the customer's photos and videos, its title, its lines and its postcode district, never the street, the customer's name, a price or the customer's other words; the real time is arrived to complete for the whole job, and is added to the post when its handyman marks it complete; one guess per part, locked; reactions and comments only after guessing; no points; Ben posts tips and staged jobs and takes any post down; erasure takes the customer's posts down. Callum did the job; Joel times it while it is still live; Dev and Tariq are two more of Handy's handymen. The quote is the fixture's: a dripping tap and three shelves, at the seeded property (1 Test Street, NG1 1AA).",
   "persona": {
     "name": "Rosa Pennant",
     "about": "A homeowner in Nottingham whose kitchen tap and shelves job is finished. They later ask to be erased.",
@@ -12,52 +16,155 @@
   "fixture": "feed",
   "stages": [
     {
-      "id": "posts-itself",
-      "title": "Callum finishes the job and it posts itself to the Feed",
+      "id": "posts-when-quoted",
+      "title": "The job has a quote, so it posts itself to the Feed before any work is done",
       "seed": {
-        "handymen": ["Callum Reid", "Dev Mistry", "Tariq Khan"],
+        "handymen": [
+          "Callum Reid",
+          "Dev Mistry",
+          "Tariq Khan",
+          "Joel Okafor"
+        ],
         "doneBy": "Callum",
         "customerPhoto": "dripping-tap.jpg"
       },
       "beats": [
-        { "do": "handyman_progress", "step": "on_my_way" },
-        { "do": "handyman_progress", "step": "arrived" },
-        { "do": "clock", "minutes": 95 },
-        { "do": "handyman_progress", "step": "photo" },
-        { "do": "handyman_progress", "step": "complete" },
         {
           "do": "handyman_feed",
           "handyman": "Dev",
           "checkpoints": [
             {
               "id": "feed-not-before-the-worker",
-              "title": "Nothing is posted until the finished job's posting has run",
+              "title": "Nothing is posted until the quoted job's posting has run",
               "feedPost": false
             }
           ]
         },
-        { "do": "run" },
+        {
+          "do": "run"
+        },
         {
           "do": "handyman_feed",
           "handyman": "Dev",
           "checkpoints": [
             {
               "id": "feed-job-posted",
-              "title": "Dev sees the finished job with the customer's photo, its title, both lines to time and its district",
+              "title": "Dev sees the quoted job, not yet done, with the customer's photo, its title, both lines to time and its district",
               "feedPost": true,
-              "feedShows": ["Fix the tap and put up shelves", "dripping kitchen tap", "three shelves", "\\bNG1\\b"],
+              "feedShows": [
+                "Fix the tap and put up shelves",
+                "dripping kitchen tap",
+                "three shelves",
+                "\\bNG1\\b"
+              ],
               "feedMedia": 1,
               "feedParts": 2
             },
             {
               "id": "feed-nothing-of-the-customer",
               "title": "The post shows no street, no customer name, no full postcode and no price",
-              "feedNeverShows": ["Rosa", "Pennant", "Test Street", "NG1 1AA", "£", "\\bpence\\b"]
+              "feedNeverShows": [
+                "Rosa",
+                "Pennant",
+                "Test Street",
+                "NG1 1AA",
+                "£",
+                "\\bpence\\b"
+              ]
             },
             {
               "id": "feed-blind-before-guessing",
               "title": "Before he times it Dev sees no real time and nobody's guesses",
               "feedRevealed": false,
+              "feedGuessesSeen": 0
+            }
+          ]
+        },
+        {
+          "do": "handyman_guess",
+          "handyman": "Joel",
+          "part": 0,
+          "minutes": 45
+        },
+        {
+          "do": "handyman_guess",
+          "handyman": "Joel",
+          "part": 1,
+          "minutes": 60,
+          "checkpoints": [
+            {
+              "id": "feed-live-no-real-time",
+              "title": "With both parts timed on a job not yet done, Joel sees his guesses and no real time",
+              "refusedWithReason": false,
+              "feedRevealed": true,
+              "feedRealTime": false,
+              "feedGuessesSeen": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "real-time-on-completion",
+      "title": "Callum finishes the job and its real time lands on the post",
+      "beats": [
+        {
+          "do": "handyman_progress",
+          "step": "on_my_way"
+        },
+        {
+          "do": "handyman_progress",
+          "step": "arrived"
+        },
+        {
+          "do": "clock",
+          "minutes": 95
+        },
+        {
+          "do": "handyman_progress",
+          "step": "photo"
+        },
+        {
+          "do": "handyman_progress",
+          "step": "complete"
+        },
+        {
+          "do": "handyman_feed",
+          "handyman": "Joel",
+          "checkpoints": [
+            {
+              "id": "feed-no-real-time-before-the-worker",
+              "title": "The real time is not on the post until the finished job's posting has run",
+              "feedPost": true,
+              "feedRealTime": false
+            }
+          ]
+        },
+        {
+          "do": "run"
+        },
+        {
+          "do": "handyman_feed",
+          "handyman": "Joel",
+          "checkpoints": [
+            {
+              "id": "feed-real-time-lands",
+              "title": "Joel, who timed it live, now sees the real time against his guesses",
+              "feedRevealed": true,
+              "feedRealMinutes": 95,
+              "feedGuessesSeen": 2
+            }
+          ]
+        },
+        {
+          "do": "handyman_feed",
+          "handyman": "Dev",
+          "checkpoints": [
+            {
+              "id": "feed-finished-still-blind",
+              "title": "Dev, who has not timed it, still sees no real time and nobody's guesses",
+              "feedRevealed": false,
+              "feedRealTime": false,
               "feedGuessesSeen": 0
             }
           ]
@@ -140,11 +247,11 @@
           "checkpoints": [
             {
               "id": "feed-revealed-after-every-part",
-              "title": "With both parts timed Dev sees the real time and his two guesses",
+              "title": "With both parts timed Dev sees the real time, his two guesses and Joel's",
               "refusedWithReason": false,
               "feedRevealed": true,
               "feedRealMinutes": 95,
-              "feedGuessesSeen": 2
+              "feedGuessesSeen": 4
             }
           ]
         },
@@ -167,13 +274,18 @@
           "checkpoints": [
             {
               "id": "feed-others-blind",
-              "title": "Tariq sees the job timed by one handyman, but not Dev's guesses or the real time",
+              "title": "Tariq sees the job timed by two handymen, but not their guesses or the real time",
               "feedRevealed": false,
               "feedGuessesSeen": 0
             }
           ]
         },
-        { "do": "handyman_guess", "handyman": "Tariq", "part": 0, "minutes": 30 },
+        {
+          "do": "handyman_guess",
+          "handyman": "Tariq",
+          "part": 0,
+          "minutes": 30
+        },
         {
           "do": "handyman_guess",
           "handyman": "Tariq",
@@ -185,7 +297,7 @@
               "title": "Tariq sees the real time and everyone's guesses on both parts",
               "feedRevealed": true,
               "feedRealMinutes": 95,
-              "feedGuessesSeen": 4
+              "feedGuessesSeen": 6
             }
           ]
         },
@@ -249,7 +361,10 @@
               "id": "feed-tip-shown",
               "title": "Dev sees Handy's tip with nothing to time",
               "feedPost": true,
-              "feedShows": ["Old door frames", "extra half hour"],
+              "feedShows": [
+                "Old door frames",
+                "extra half hour"
+              ],
               "feedParts": 0,
               "feedRevealed": true
             }
@@ -260,7 +375,9 @@
           "kind": "staged",
           "title": "Patch a fist-sized hole in plasterboard",
           "minutes": 45,
-          "media": ["hole-in-wall.png"]
+          "media": [
+            "hole-in-wall.png"
+          ]
         },
         {
           "do": "handyman_feed",
@@ -292,7 +409,10 @@
             }
           ]
         },
-        { "do": "ben_feed_take_down", "post": "handy" },
+        {
+          "do": "ben_feed_take_down",
+          "post": "handy"
+        },
         {
           "do": "handyman_feed",
           "handyman": "Tariq",
@@ -310,7 +430,9 @@
     {
       "id": "erasure-takes-it-down",
       "title": "The customer is erased and their job's post leaves the Feed",
-      "seed": { "closeJob": true },
+      "seed": {
+        "closeJob": true
+      },
       "beats": [
         {
           "do": "handyman_feed",
@@ -323,7 +445,10 @@
             }
           ]
         },
-        { "do": "ben_erase", "verifiedBy": "same_number" },
+        {
+          "do": "ben_erase",
+          "verifiedBy": "same_number"
+        },
         {
           "do": "handyman_feed",
           "handyman": "Tariq",
