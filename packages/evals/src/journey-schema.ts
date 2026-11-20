@@ -217,6 +217,8 @@ export interface Checkpoint {
   feedRevealed?: boolean;
   /** The real time he is shown, in minutes. */
   feedRealMinutes?: number;
+  /** He is shown a real time (true), or none because the job is not finished yet (false). */
+  feedRealTime?: boolean;
   /** How many guesses he sees on the post's parts, his own included. */
   feedGuessesSeen?: number;
   /** How many reactions he sees on the post. */
@@ -630,6 +632,7 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'feedParts',
   'feedRevealed',
   'feedRealMinutes',
+  'feedRealTime',
   'feedGuessesSeen',
   'feedReactions',
   'feedComments',
@@ -1064,7 +1067,7 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
           ] as const)
             if (c[f] !== undefined && (!Number.isInteger(c[f]) || c[f] < 0))
               problems.push(`${cat}: ${f} must be a whole number from 0`);
-          for (const f of ['feedPost', 'feedRevealed'] as const)
+          for (const f of ['feedPost', 'feedRevealed', 'feedRealTime'] as const)
             if (c[f] !== undefined && typeof c[f] !== 'boolean')
               problems.push(`${cat}: ${f} must be true or false`);
           for (const f of [

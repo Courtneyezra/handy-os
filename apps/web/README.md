@@ -14,7 +14,8 @@ tracker and the web form:
   newest comment and the three reactions. A job of several parts is timed a part at a time and, as
   the signed journey rules, shows nothing of the others until every part has his time; then each
   part shows its own dots when tapped, and the real time sits against his total on "All of it". A tip is words and one reaction, kept as the
-  bullseye. Comments open in a bottom sheet with what each handyman said.
+  bullseye. Comments open in a bottom sheet with what each handyman said. A job is in the Feed from
+  its first quote, so one he times before it is finished reads "Live" and has no real time yet.
 - **Ben's Feed page** (`/desk/feed`, under More): `DeskFeed.tsx` writes a tip, posts a staged job
   with the time it took and its photos or videos (uploaded as `deskWorkExample`, never added to the
   gallery), and takes any post down after asking once.

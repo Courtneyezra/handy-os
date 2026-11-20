@@ -1,11 +1,12 @@
 /**
  * The handyman Feed: Handy's own handymen guess how long a past job took, blind, on a tape measure,
- * then see the real time and where everyone else's guesses landed, then react and comment.
+ * then see where everyone else's guesses landed, and the real time once the job is done, then react and comment.
  *
- * A job posts itself when its handyman marks it complete (`feed.post_job`, queued with the
- * completion and run by the worker): its customer's photos and videos, its title, its lines as sold
- * (one part each to guess), its postcode district, and the real time from his `arrived` tap to his
- * `complete` tap. Never the street, the customer's name, a price, or anything the customer wrote
+ * A job posts itself as soon as it has a quote (`feed.post_job`, queued by the price writer with
+ * the job's first quote version and run by the worker): its customer's photos and videos, its
+ * title, its lines (one part each to guess) and its postcode district. Handymen time it while it is
+ * live; the real time, from his `arrived` tap to his `complete` tap, is added when its handyman
+ * marks it complete (`feed.post_job` again, queued with the completion). Never the street, the customer's name, a price, or anything the customer wrote
  * beyond the title and lines. Ben posts Handy's own: a tip (words, optional media) or a staged job
  * (media, a title and the time Handy timed on camera). Ben takes any post down; a customer's
  * erasure takes theirs down (@handy-os/compliance, `erasure.ts`).
@@ -52,6 +53,9 @@ const {
   objectives,
   parties,
   properties,
+  quoteLines,
+  quoteVersions,
+  quotes,
   tasks,
 } = schema;
 
@@ -83,17 +87,91 @@ const CUSTOMER_MEDIA = ['customer_photo', 'customer_video'] as const;
 
 // ---------------------------------------------------------------- posting
 
+/** The real time of a finished job: his `arrived` tap to his `complete` tap. Null while it is not finished. */
+async function realTime(
+  scope: BusinessScope,
+  jobId: string,
+  progressStep: string | null,
+): Promise<{ minutes: number; at: Date } | null> {
+  if (progressStep !== 'complete') return null;
+  const taps = await scope.tx
+    .select({ key: events.idempotencyKey, at: events.occurredAt })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        inArray(events.idempotencyKey, [`progress:${jobId}:arrived`, `progress:${jobId}:complete`]),
+      ),
+    );
+  const arrived = taps.find((tap) => tap.key.endsWith(':arrived'))?.at;
+  const complete = taps.find((tap) => tap.key.endsWith(':complete'))?.at;
+  if (!arrived || !complete) return null;
+  const minutes = Math.round((complete.getTime() - arrived.getTime()) / 60_000);
+  return minutes > 0 ? { minutes, at: complete } : null;
+}
+
+async function leadOf(scope: BusinessScope, jobId: string): Promise<string | null> {
+  const [lead] = await scope.tx
+    .select({ partyId: assignments.contractorPartyId })
+    .from(assignments)
+    .where(
+      and(
+        eq(assignments.businessId, scope.businessId),
+        eq(assignments.jobId, jobId),
+        eq(assignments.role, 'lead'),
+        isNull(assignments.releasedAt),
+      ),
+    );
+  return lead?.partyId ?? null;
+}
+
 /**
- * Post a finished job, once. Skipped when it is already posted, or when its taps do not give a real
- * time (no `arrived` before `complete`).
+ * The parts to time: the job's tasks once it is booked; before that the lines of its newest quote
+ * version, less any the customer declined; failing both, the job as one part.
  */
-export async function postCompletedJob(scope: BusinessScope, jobId: string): Promise<'posted' | 'skipped'> {
+async function partsOf(scope: BusinessScope, jobId: string, title: string): Promise<{ title: string }[]> {
+  const booked = await scope.tx
+    .select({ title: tasks.title })
+    .from(tasks)
+    .where(and(eq(tasks.businessId, scope.businessId), eq(tasks.jobId, jobId)))
+    .orderBy(asc(tasks.createdAt), asc(tasks.id));
+  if (booked.length) return booked.map((line) => ({ title: line.title }));
+  const [version] = await scope.tx
+    .select({ id: quoteVersions.id })
+    .from(quoteVersions)
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    )
+    .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, jobId)))
+    .orderBy(desc(quoteVersions.versionNo))
+    .limit(1);
+  const lines = version
+    ? await scope.tx
+        .select({ title: quoteLines.description, status: quoteLines.status })
+        .from(quoteLines)
+        .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.quoteVersionId, version.id)))
+        .orderBy(asc(quoteLines.position), asc(quoteLines.id))
+    : [];
+  const sold = lines.filter((line) => line.status !== 'declined');
+  return sold.length ? sold.map((line) => ({ title: line.title })) : [{ title }];
+}
+
+/**
+ * Put a job in the Feed, or bring its post up to date. It runs when the job first has a quote and
+ * again when its handyman marks it complete (`feed.post_job`, both times).
+ *
+ * A job with no post gets one: its title, its parts, its district and the customer's media, and
+ * its real time if it is already finished. A job whose post has no real time yet gets it, with the
+ * handyman who did it, once it is finished. Anything else is left as it is: a post's parts never
+ * change, because the guesses are held against them.
+ */
+export async function postJobToFeed(
+  scope: BusinessScope,
+  jobId: string,
+  now: Date = new Date(),
+): Promise<'posted' | 'timed' | 'skipped'> {
   if (!isUuid(jobId)) return 'skipped';
-  const [held] = await scope.tx
-    .select({ id: feedPosts.id })
-    .from(feedPosts)
-    .where(and(eq(feedPosts.businessId, scope.businessId), eq(feedPosts.jobId, jobId)));
-  if (held) return 'skipped';
   const [job] = await scope.tx
     .select({
       customerPartyId: jobs.customerPartyId,
@@ -108,28 +186,31 @@ export async function postCompletedJob(scope: BusinessScope, jobId: string): Pro
     )
     .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
-  if (!job || job.progressStep !== 'complete') return 'skipped';
+  if (!job) return 'skipped';
+  const real = await realTime(scope, jobId, job.progressStep);
 
-  const taps = await scope.tx
-    .select({ key: events.idempotencyKey, at: events.occurredAt })
-    .from(events)
-    .where(
-      and(
-        eq(events.businessId, scope.businessId),
-        inArray(events.idempotencyKey, [`progress:${jobId}:arrived`, `progress:${jobId}:complete`]),
-      ),
-    );
-  const arrived = taps.find((tap) => tap.key.endsWith(':arrived'))?.at;
-  const complete = taps.find((tap) => tap.key.endsWith(':complete'))?.at;
-  if (!arrived || !complete) return 'skipped';
-  const actualMinutes = Math.round((complete.getTime() - arrived.getTime()) / 60_000);
-  if (actualMinutes <= 0) return 'skipped';
+  const [held] = await scope.tx
+    .select({ id: feedPosts.id, actualMinutes: feedPosts.actualMinutes, redactedAt: feedPosts.redactedAt })
+    .from(feedPosts)
+    .where(and(eq(feedPosts.businessId, scope.businessId), eq(feedPosts.jobId, jobId)))
+    .for('update');
+  if (held) {
+    if (!real || held.actualMinutes != null || held.redactedAt) return 'skipped';
+    await scope.tx
+      .update(feedPosts)
+      .set({ actualMinutes: real.minutes, doneByPartyId: await leadOf(scope, jobId) })
+      .where(and(eq(feedPosts.businessId, scope.businessId), eq(feedPosts.id, held.id)));
+    await appendEvent(scope, {
+      type: 'feed_post.timed',
+      actor: FEED,
+      subjectId: held.id,
+      payload: { jobId, actualMinutes: real.minutes },
+      idempotencyKey: `feed_post.timed:${held.id}`,
+      jobId,
+    });
+    return 'timed';
+  }
 
-  const lines = await scope.tx
-    .select({ title: tasks.title })
-    .from(tasks)
-    .where(and(eq(tasks.businessId, scope.businessId), eq(tasks.jobId, jobId)))
-    .orderBy(asc(tasks.createdAt), asc(tasks.id));
   const media = await scope.tx
     .select({ documentId: documents.id, kind: documents.kind })
     .from(documents)
@@ -143,19 +224,7 @@ export async function postCompletedJob(scope: BusinessScope, jobId: string): Pro
       ),
     )
     .orderBy(asc(documents.createdAt), asc(documents.id));
-  const [lead] = await scope.tx
-    .select({ partyId: assignments.contractorPartyId })
-    .from(assignments)
-    .where(
-      and(
-        eq(assignments.businessId, scope.businessId),
-        eq(assignments.jobId, jobId),
-        eq(assignments.role, 'lead'),
-        isNull(assignments.releasedAt),
-      ),
-    );
-
-  const parts = lines.length ? lines.map((line) => ({ title: line.title })) : [{ title: job.title }];
+  const parts = await partsOf(scope, jobId, job.title);
   const postId = randomUUID();
   await scope.tx.insert(feedPosts).values({
     id: postId,
@@ -163,7 +232,7 @@ export async function postCompletedJob(scope: BusinessScope, jobId: string): Pro
     kind: 'job',
     jobId,
     customerPartyId: job.customerPartyId,
-    doneByPartyId: lead?.partyId ?? null,
+    doneByPartyId: real ? await leadOf(scope, jobId) : null,
     title: job.title,
     district: job.postcode ? postcodeDistrict(job.postcode) : null,
     parts,
@@ -171,9 +240,9 @@ export async function postCompletedJob(scope: BusinessScope, jobId: string): Pro
       documentId: m.documentId,
       media: m.kind === 'customer_video' ? ('video' as const) : ('photo' as const),
     })),
-    actualMinutes,
+    actualMinutes: real?.minutes ?? null,
     postedBy: FEED,
-    postedAt: complete,
+    postedAt: real?.at ?? now,
   });
   await appendEvent(scope, {
     type: 'feed_post.posted',

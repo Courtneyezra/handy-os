@@ -109,6 +109,13 @@ test('a handyman plays the Feed, and Ben posts to it and takes a post down', asy
   await expect(tip.getByRole('button', { name: 'Useful' })).toHaveText(/4$/);
   await shot(page, info, 'feed-05-tip');
 
+  // A job that is not finished yet: he times it all the same, and there is no real time to show.
+  const door = postOf(page, 'Rehang a sticking bedroom door');
+  await door.scrollIntoViewIfNeeded();
+  await setTape(page, 'Rehang a sticking bedroom door', 'Rehang a sticking bedroom door', 6);
+  await expect(door.getByRole('status')).toHaveText('You said 1h 30m. Not finished yet.');
+  await expect(door.getByText('NG3 · Live')).toBeVisible();
+
   // A job he did himself is there already revealed, with nothing to set.
   const own = postOf(page, 'Put up three floating shelves');
   await own.scrollIntoViewIfNeeded();
