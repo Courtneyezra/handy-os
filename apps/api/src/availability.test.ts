@@ -308,6 +308,23 @@ describe('a day off over Handy work is never silent', () => {
       [jobId],
     );
 
+  it('shows the Handy work on his days at its real start and length, this week and next', async () => {
+    const THU_NEXT = '2026-11-05';
+    const { jobId } = await booked(imported, THU_NEXT);
+    const diary = await view(await read(imported));
+    expect(diary.bookings.filter((row) => row.jobId === jobId)).toEqual([
+      {
+        jobId,
+        title: 'Test job',
+        area: expect.anything() as unknown,
+        day: THU_NEXT,
+        startTime: '08:00',
+        minutes: 60,
+        status: 'confirmed',
+      },
+    ]);
+  });
+
   it('names the booked job and writes nothing until told to keep it or move it', async () => {
     const { jobId } = await booked(imported, THU);
     const asked = await changed(await write(imported, { days: [{ day: THU, isAvailable: false }] }));

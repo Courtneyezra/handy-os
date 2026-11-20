@@ -41,6 +41,7 @@ import { OPS_MONEY_ROUTES } from './api-ops-money';
 import { OPS_THREAD_ROUTES } from './api-ops-threads';
 import { KNOWLEDGE_ROUTES } from './api-knowledge';
 import { DESK_HOME_ROUTES } from './api-desk-home';
+import { FEED_ROUTES } from './api-feed';
 import {
   AddHandymanRequest,
   HANDYMAN_LOGIN_STATES,
@@ -88,6 +89,7 @@ import {
   SERVICE_OPTIONS,
   SIGN_OFF_VERDICTS,
   TASK_STATUSES,
+  TIME_CHANGE_REASONS,
   TURN_STATUSES,
 } from './vocabulary';
 
@@ -1144,6 +1146,23 @@ export const HandymanAvailabilityView = z.object({
       endTime: timeOfDay.nullable(),
       morningMinutes: z.number().int().nonnegative(),
       afternoonMinutes: z.number().int().nonnegative(),
+    }),
+  ),
+  /**
+   * The Handy work booked or held on his days from this week's Monday through the fortnight shown: one
+   * row a day a job takes, at its start on the UK wall clock and for the minutes it takes that day.
+   * The job's title and area, never a door.
+   */
+  bookings: z.array(
+    z.object({
+      jobId: id,
+      title: z.string(),
+      area: z.string().nullable(),
+      day: z.iso.date(),
+      startTime: timeOfDay,
+      minutes: z.number().int().positive(),
+      /** Held while a customer pays, or booked. */
+      status: z.enum(['held', 'confirmed']),
     }),
   ),
 });
@@ -2773,6 +2792,15 @@ export const HandymanQuoteDecisionRequest = z.strictObject({
    * quote for Ben, who finishes and sends it: nothing goes to the customer until he has.
    */
   sendToBen: z.array(z.string().trim().min(1).max(80)).min(1).max(100).optional(),
+  /**
+   * Why a line's time is far from the usual time, by key, as he picked it. Recorded with the time
+   * change for calibration; it never changes a price or where the quote goes.
+   */
+  timeReasons: z
+    .array(z.strictObject({ lineKey: z.string().trim().min(1).max(80), reason: z.enum(TIME_CHANGE_REASONS) }))
+    .min(1)
+    .max(100)
+    .optional(),
 });
 export type HandymanQuoteDecisionRequest = z.infer<typeof HandymanQuoteDecisionRequest>;
 
@@ -3560,6 +3588,8 @@ export const API_ROUTES = {
   ...KNOWLEDGE_ROUTES,
   // Ben's home: the report, then the team board.
   ...DESK_HOME_ROUTES,
+  // The handyman Feed, and Ben's posting and taking down.
+  ...FEED_ROUTES,
 } as const satisfies Record<string, ApiRoute>;
 
 export type ApiRouteKey = keyof typeof API_ROUTES;

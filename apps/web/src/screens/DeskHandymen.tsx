@@ -15,7 +15,7 @@ import {
   type CisVerificationSource,
   type DeskHandyman,
 } from '@handy-os/contracts';
-import { Button, Chip } from '@handy-os/ui';
+import { Avatar, Button, Chip, initialsOf } from '@handy-os/ui';
 import { useState } from 'react';
 import { Link } from 'wouter';
 import { refusalOf, usePost, useRoute } from '../api/hooks';
@@ -316,6 +316,7 @@ function Handyman({ person, spare }: { person: DeskHandyman; spare: readonly str
   return (
     <li className="hs-card hs-stack">
       <div className="hs-row">
+        <Avatar initials={initialsOf(person.name)} photoUrl={person.photoUrl} size={36} />
         <b>{person.name}</b>
         <Chip tone={person.stage === 'onboarded' ? 'g' : 's'}>
           {person.stage === 'onboarded' ? 'Onboarded' : 'Applied'}

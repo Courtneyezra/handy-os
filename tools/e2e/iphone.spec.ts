@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page, type TestInfo } from '@playwright/test';
+import { openBeforeItGoes, timeEveryLine } from './quote-tape';
 
 // The root test project has no DOM lib; describe only the browser APIs used here.
 interface BrowserElement {
@@ -465,43 +466,49 @@ test('handyman accepts, reviews and sends the same quote through the real API', 
   await expect(page.getByRole('group', { name: 'Job accepted' })).toContainText('Hang three internal doors');
   await expect(page.getByRole('status').getByRole('button')).toHaveCount(0);
   await shot(page, info, 'handyman-offer-accepted');
-  await expect(page.getByRole('navigation', { name: 'Quote pages' })).toBeVisible();
+  await expect(page.getByRole('slider', { name: 'Time for Hang three internal doors' })).toBeVisible();
   await expect(page).toHaveURL(offerUrl);
   await shot(page, info, 'handyman-offer-real-quote-destination');
   await shot(page, info, 'quote-accepted-same-job');
-  // No photos: the media area keeps its place, with the category icon and his ask for photos in it,
-  // and every assumption is on the card to tick.
+  // No photos: the media area keeps its place and says so. There is no photo control on this screen:
+  // he asks by message or call. Every line starts blind, with no time and no range.
   const noPhotos = page.getByRole('region', { name: 'No photos' }).first();
   await expect(noPhotos).toContainText('No photos – quoting from description');
-  await expect(noPhotos.getByRole('button', { name: 'Ask for photos' })).toBeVisible();
-  await expect(page.getByRole('checkbox', { name: 'No changes to the openings.' }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: /Ask for photos/ })).toHaveCount(0);
+  await expect(page.getByRole('slider')).toHaveAttribute('aria-valuetext', 'Not set');
+  await expect(page.locator('.hq-tape-band, .hq-rail')).toHaveCount(0);
+  // His pay is the only money, and it shows only once every line has a time.
+  await expect(page.locator('.hq-review').getByText(/£|\bAI\b/)).toHaveCount(0);
   // The quote editor (PRD requirement 17): time and materials change, the lines and their wording do
   // not, and his hourly rate and the materials markup are not shown.
-  const doorsLine = page.getByRole('region', { name: /: Hang three internal doors$/ });
+  await page.getByRole('button', { name: /^Details and materials for Hang three internal doors/ }).tap();
+  const doorsLine = page.getByRole('dialog', { name: 'Hang three internal doors' });
+  await expect(doorsLine.getByRole('region', { name: 'Assumptions' })).toContainText(
+    'No changes to the openings.',
+  );
   await expect(doorsLine.getByText(/an hour|markup/)).toHaveCount(0);
   await expect(page.getByRole('button', { name: /remove .* from the quote/i })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /add (a )?line|add work/i })).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: /assumption|not included|rate|markup/i })).toHaveCount(0);
   await shot(page, info, 'quote-editor-times-and-materials-only');
-  await page.getByRole('button', { name: 'More time', exact: true }).tap();
-  await page.getByRole('button', { name: 'Less time', exact: true }).tap();
-  await page.getByRole('button', { name: 'Edit materials for Hang three internal doors' }).tap();
-  await page.getByRole('button', { name: 'Browse the list' }).tap();
-  await page.getByRole('button', { name: 'Add 75mm butt hinges, pair', exact: true }).tap();
-  await page.getByRole('button', { name: 'Done', exact: true }).tap();
-  await page.getByRole('button', { name: 'Next: Hang three internal doors' }).tap();
-  await page.getByRole('button', { name: 'Next: Fit handles and latches' }).tap();
-  const send = page.getByRole('button', { name: /^Send as / });
+  await doorsLine.getByRole('button', { name: 'Browse the list' }).tap();
+  await doorsLine.getByRole('button', { name: 'Add 75mm butt hinges, pair', exact: true }).tap();
+  await doorsLine.getByRole('button', { name: 'Done', exact: true }).tap();
+  // His own times, half a day and an hour: each line's range shows only once he lets go.
+  await timeEveryLine(page, [16, 4]);
+  await expect(page.locator('.hq-rail')).toHaveCount(2);
+  await shot(page, info, 'quote-times-set');
+  let sheet = await openBeforeItGoes(page);
+  const send = sheet.getByRole('button', { name: /^Send to / });
   // With no photos, every assumption is ticked before the quote can go.
   await expect(send).toBeDisabled();
-  const confirm = page.getByRole('region', { name: 'Assumptions to confirm' });
+  const confirm = sheet.getByRole('region', { name: 'Assumptions to confirm' });
   await expect(confirm).toContainText('No changes to the openings.');
-  // Each row leaves the list as it is ticked, so tick the first until none is left.
-  while ((await confirm.getByRole('checkbox').count()) > 0) await confirm.getByRole('checkbox').first().tap();
-  await expect(confirm).toHaveCount(0);
+  for (const box of await confirm.getByRole('checkbox').all()) await box.tap();
   await shot(page, info, 'quote-assumptions-confirmed');
   await expect(send).toBeEnabled();
-  await expect(page.getByRole('region', { name: 'Not included' })).toContainText('Painting the doors.');
+  await expect(sheet.getByRole('region', { name: 'Not included' })).toContainText('Painting the doors.');
+  await expect(sheet.getByText('£')).toHaveCount(0);
   await shot(page, info, 'quote-finished-review');
   const decisionUrl = `**/v1/jobs/${fixture.dashboard.jobs.doors}/quote`;
   await page.route(decisionUrl, (route) =>
@@ -509,7 +516,7 @@ test('handyman accepts, reviews and sends the same quote through the real API', 
   );
   await send.tap();
   await expect(page.getByRole('alert')).toContainText('We could not confirm that change');
-  await expect(send).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Send quote' })).toBeEnabled();
   await shot(page, info, 'quote-send-refused');
   await page.unroute(decisionUrl);
   let release!: () => void;
@@ -520,8 +527,10 @@ test('handyman accepts, reviews and sends the same quote through the real API', 
     if (route.request().method() === 'POST') await gate;
     await route.continue();
   });
-  await send.tap();
-  await expect(send).toBeDisabled();
+  // The ticks stand: he opens the sheet again and sends.
+  sheet = await openBeforeItGoes(page);
+  await sheet.getByRole('button', { name: /^Send to / }).tap();
+  await expect(sheet.getByRole('button', { name: /^Send to / })).toBeDisabled();
   await expect(page.getByRole('region', { name: 'Quote decision' })).toHaveCount(0);
   await shot(page, info, 'quote-send-pending');
   const response = page.waitForResponse(
@@ -557,7 +566,7 @@ test('quote job photos, every assumption in reach, and a wrong fix sent back for
   await page.getByRole('button', { name: 'Next job photo' }).tap();
   await expect(page.getByRole('img', { name: 'Job photo 2', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Previous job photo' }).tap();
-  const card = page.locator('.hq-slide:not([aria-hidden="true"]) .hq-card').first();
+  const card = page.locator('.hq-media');
   const assertHit = async (target: Locator) => {
     expect(
       await target.evaluate((element) => {
@@ -569,21 +578,18 @@ test('quote job photos, every assumption in reach, and a wrong fix sent back for
       }),
     ).toBe(true);
   };
-  // At the phone's own height, every assumption can be reached and read: the card never clips one.
-  const assumptions = card.getByRole('button', { name: /Check assumption/ });
-  await expect(assumptions).toHaveCount(2);
-  for (const assumption of await assumptions.all()) {
-    await assumption.scrollIntoViewIfNeeded();
-    await assertHit(assumption);
-  }
-  await shot(page, info, 'quote-assumptions-in-reach');
+  // At the phone's own height, the photos, the lines, the tape and every control are in reach.
+  await assertHit(card.getByRole('button', { name: 'Next job photo' }));
+  await assertHit(page.getByRole('button', { name: 'More', exact: true }));
+  await assertHit(page.getByRole('slider'));
+  for (const basket of await page.getByRole('button', { name: /^Details and materials for / }).all())
+    await assertHit(basket);
   await page.setViewportSize({ width: 393, height: 852 });
   await assertHit(card.getByRole('button', { name: 'Next job photo' }));
   await card.getByRole('button', { name: 'Next job photo' }).tap();
   await expect(card.getByRole('img', { name: 'Job photo 2', exact: true })).toBeVisible();
   await assertHit(card.getByRole('button', { name: 'Previous job photo' }));
   await card.getByRole('button', { name: 'Previous job photo' }).tap();
-  await assertHit(card.getByRole('button', { name: /Check assumption/ }).first());
   await card.locator('.hq-media-viewport').evaluate((element) => {
     const viewport = element as unknown as BrowserElement;
     const video = viewport.ownerDocument.createElement('video');
@@ -606,25 +612,42 @@ test('quote job photos, every assumption in reach, and a wrong fix sent back for
   await assertHit(card.getByRole('button', { name: 'Next job photo' }));
   await playback.evaluate((element) => (element as unknown as BrowserElement).remove());
   await shot(page, info, 'quote-real-job-media');
-  // Problem is the one route for anything wrong with the quote.
-  await page.getByRole('button', { name: 'Problem', exact: true }).tap();
+  // Every assumption can be reached and read in the line's sheet.
+  await page
+    .getByRole('button', { name: /^Details and materials for / })
+    .first()
+    .tap();
+  const lineSheet = page
+    .getByRole('dialog')
+    .filter({ has: page.getByRole('region', { name: 'Assumptions' }) });
+  for (const assumption of await lineSheet
+    .getByRole('region', { name: 'Assumptions' })
+    .getByRole('listitem')
+    .all()) {
+    await assumption.scrollIntoViewIfNeeded();
+    await expect(assumption).toBeInViewport();
+  }
+  await shot(page, info, 'quote-assumptions-in-reach');
+  await lineSheet.getByRole('button', { name: 'Done', exact: true }).tap();
+  // Sending back is the quiet More action at the top.
+  await page.getByRole('button', { name: 'More', exact: true }).tap();
+  await page.getByRole('button', { name: 'Send back with a note' }).tap();
   const sendBack = page.getByRole('dialog', { name: "What's wrong?" });
   await sendBack.getByRole('button', { name: 'Wrong fix' }).tap();
   await expect(sendBack.getByRole('button', { name: 'Wrong fix' })).toHaveAttribute('aria-pressed', 'true');
   await sendBack.getByLabel('Your note').fill('The drip is the connector under the sink, not the cartridge.');
   await shot(page, info, 'quote-send-back-note');
   await sendBack.getByRole('button', { name: 'Send back for a redraft' }).tap();
-  await expect(page.getByText('The AI is redrafting from your note', { exact: false })).toBeVisible();
-  // A locked quote still steps through to the last page.
-  while ((await page.getByRole('button', { name: /^Next: / }).count()) > 0)
-    await page.getByRole('button', { name: /^Next: / }).tap();
-  await expect(page.getByRole('button', { name: /^Send as / })).toBeDisabled();
+  await expect(page.getByText('It is being redrafted from your note', { exact: false })).toBeVisible();
+  // A locked quote has nothing to set or send.
+  await expect(page.getByRole('slider')).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByRole('button', { name: 'Send quote' })).toHaveCount(0);
   await shot(page, info, 'quote-sent-back-for-redraft');
   await page.getByRole('button', { name: 'Conversation', exact: true }).tap();
   await expect(page.getByRole('dialog', { name: 'Conversation' })).toBeVisible();
   await shot(page, info, 'quote-real-conversation');
   await page.getByRole('button', { name: 'Close', exact: true }).tap();
-  await expect(page.getByRole('button', { name: /^Send as / })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Send quote' })).toHaveCount(0);
 });
 
 test('Ben sees exceptions and the 8am brief; founder sees the week', async ({ page, request }, info) => {

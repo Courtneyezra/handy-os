@@ -226,3 +226,18 @@ export {
   type WorkGalleryRefusal,
 } from './work-gallery';
 export { runDayMove, type DayMoveOutcome } from './day-move';
+export {
+  addFeedComment,
+  feedPostView,
+  FeedError,
+  listFeedComments,
+  postCompletedJob,
+  postForHandy,
+  readFeed,
+  setFeedGuess,
+  setFeedReaction,
+  takeDownFeedPost,
+  type FeedFiles,
+  type FeedReader,
+  type FeedRefusal,
+} from './feed';

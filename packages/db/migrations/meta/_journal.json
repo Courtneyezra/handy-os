@@ -673,6 +673,20 @@
       "when": 1794990184856,
       "tag": "0095_handyman_scenes",
       "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1795158386914,
+      "tag": "0096_feed",
+      "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1795158387848,
+      "tag": "0097_guard_feed",
+      "breakpoints": true
     }
   ]
 }
