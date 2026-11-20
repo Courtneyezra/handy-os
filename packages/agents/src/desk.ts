@@ -437,6 +437,8 @@ export const REGULATED_NOTICE_FACT = 'ben_notified:regulated_work';
 
 /** The fact that records what the lead agent put on Ben's desk beside a reply, the card itself holding no words. */
 export const LEAD_FLAG_FACT = 'ben_notified:lead_flag';
+/** A router notice the conversation went on past: a marker on the case, not a card (the founder's decision of 18 Nov 2026). */
+export const ROUTER_NOTICE_FACT = 'ben_notified:router_notice';
 
 const OPT_OUT_HELD =
   'the opt-out hold stands: no specialist read this turn, no reply was composed and nothing was sent, until a person releases it';
@@ -1615,11 +1617,26 @@ export class Desk implements DeskLike {
       (reason) => reason === 'low_confidence' || ((reason === 'safety' || reason === 'urgent') && !dangerNow),
     );
     if (nonStopping.length) {
-      if (nonStopping.some((reason) => reason !== 'safety') || !regulatedKind)
-        this.holdFor(file, 'router_escalation', `router_notice: ${nonStopping.join(', ')}`, {
-          turn,
-          onTop: true,
-        });
+      // Safety with no danger now is answered and scoped with Ben's card on top (ruling 283); gas
+      // alone has his fixed line instead. An urgent job or a low-confidence reading is a marker,
+      // never a card (ruling 284, the founder's decision of 18 Nov 2026): the intake puts the Priority marker on an urgent
+      // job, and a low-confidence reading is a note on the case for Ben to read.
+      if (nonStopping.includes('safety') && !regulatedKind)
+        this.holdFor(file, 'router_escalation', 'router_notice: safety', { turn, onTop: true });
+      const marked = nonStopping.filter((reason) => reason !== 'safety');
+      if (marked.length) {
+        const fact = recordFact(
+          file,
+          {
+            key: ROUTER_NOTICE_FACT,
+            value: marked.join(', '),
+            source: { kind: 'thread', turnId: turn.id },
+            by: DESK_APPROVER,
+          },
+          this.fileDeps(),
+        );
+        if (!fact.ok) this.log(`router notice: the marker was not kept on the case file (${fact.reason})`);
+      }
       ctx.escalation = ctx.escalation.filter((reason) => !nonStopping.includes(reason));
     }
     // Ben's gas line goes once a case (ruling 254): a later turn naming the boiler again is answered as

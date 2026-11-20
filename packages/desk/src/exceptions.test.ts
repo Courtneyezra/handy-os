@@ -220,6 +220,58 @@ describe('the ops console kinds (WP9; PRD section 6 requirement 26)', () => {
     expect(escalationsInHold(undefined)).toEqual([]);
   });
 
+  // The founder's decision of 18 Nov 2026: what the desk hands Ben itself is an escalation, ranked as one, not a generic hold.
+  it('reads the escalation in what the desk handed to Ben, and none for a hand-over that is no escalation', () => {
+    expect(escalationsInHold('to ben, complaint: the fence was left half done')).toEqual(['complaint']);
+    expect(escalationsInHold('to ben, legal: asks about their rights')).toEqual(['legal']);
+    expect(escalationsInHold("to ben, anger: the customer's words carry anger (ruling 238)")).toEqual([
+      'anger',
+    ]);
+    expect(escalationsInHold('to ben, minor: may be a child')).toEqual(['minor']);
+    expect(escalationsInHold('to ben, pricing: asks for instalments')).toEqual([]);
+    expect(escalationsInHold('to ben, no_dates: the diary has no day to offer this job')).toEqual([]);
+    expect(escalationsInHold('router_notice: safety')).toEqual(['safety']);
+    expect(escalationsInHold('router_escalation: anger')).toEqual(['anger']);
+  });
+
+  it.each([
+    ['to ben, complaint: the fence was left half done', 'complaint', 88],
+    ['to ben, legal: asks about their rights', 'legal', 88],
+    ["to ben, anger: the customer's words carry anger (ruling 238)", 'anger', 88],
+    ["to ben, stress: the customer's words carry stress (ruling 238)", 'stress', 85],
+  ] as const)(
+    'raises a lead hand-over as an escalation card above every hold: %s',
+    async (reason, expected, urgency) => {
+      const itemId = `held_${randomUUID()}`;
+      await inFirst((scope) =>
+        raiseConversationHolds(scope, {
+          jobId: seeded.first.jobId,
+          conversationId: seeded.first.conversationId,
+          held: [{ id: itemId, exception: null, asked: 'words', reason }],
+          by: BY,
+        }),
+      );
+      const open = (await inFirst(listOpenExceptions)).filter((row) =>
+        JSON.stringify(row.context).includes(itemId),
+      );
+      expect(open.map((c) => ({ kind: c.kind, reason: c.reason, urgency: c.urgency }))).toEqual([
+        { kind: 'escalation', reason: expected, urgency },
+      ]);
+      // A generic hold (`raiseCommunicationRecovery`) ranks at 60.
+      expect(urgency).toBeGreaterThan(60);
+      await inFirst((scope) =>
+        raiseConversationHolds(scope, {
+          jobId: seeded.first.jobId,
+          conversationId: seeded.first.conversationId,
+          held: [],
+          released: [{ itemId, reason }],
+          by: BY,
+        }),
+      );
+      expect(await keysOf()).not.toContain(`escalation:${itemId}`);
+    },
+  );
+
   it('ranks an escalation by what is at stake, and raises it from the case file’s hold, once', async () => {
     const itemId = `held_${randomUUID()}`;
     const hold = (released: { itemId: string; reason: string }[] = []) =>
