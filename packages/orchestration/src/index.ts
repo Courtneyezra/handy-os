@@ -105,6 +105,9 @@ export {
   profilePhotoUrls,
   PROFILE_PHOTO_MAX_BYTES,
   ProfilePhotoError,
+  sceneFile,
+  sceneSlotsOf,
+  sceneUrls,
   type ProfilePhotoRefusal,
 } from './profile-photo';
 export {
@@ -217,3 +220,18 @@ export {
   workGalleryFiles,
   type WorkGalleryRefusal,
 } from './work-gallery';
+export {
+  addFeedComment,
+  feedPostView,
+  FeedError,
+  listFeedComments,
+  postCompletedJob,
+  postForHandy,
+  readFeed,
+  setFeedGuess,
+  setFeedReaction,
+  takeDownFeedPost,
+  type FeedFiles,
+  type FeedReader,
+  type FeedRefusal,
+} from './feed';

@@ -27,6 +27,7 @@ const {
   decisionRationales,
   jobCompletions,
   objectives,
+  feedPosts,
 } = schema;
 
 /** The name an erased person is shown under. */
@@ -58,6 +59,7 @@ async function record(
     | 'bridge.redacted'
     | 'exception.redacted'
     | 'agent.rationale_redacted'
+    | 'feed_post.redacted'
   >,
   subjectId: string,
   how: Redaction,
@@ -437,4 +439,48 @@ export function redactWords(value: unknown, key?: string): unknown {
   if (value && typeof value === 'object')
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, redactWords(v, k)]));
   return value;
+}
+
+/**
+ * A Feed post of the customer's job leaves the Feed and loses what came from them: its title, its
+ * lines and its photos and videos (whose files go with their documents). The handymen's guesses and
+ * comments stay, naming no customer.
+ */
+export async function redactFeedPost(scope: BusinessScope, postId: string, how: Redaction): Promise<boolean> {
+  const mine = and(eq(feedPosts.businessId, scope.businessId), eq(feedPosts.id, postId));
+  const [row] = await scope.tx
+    .select({ status: feedPosts.status, parts: feedPosts.parts, redactedAt: feedPosts.redactedAt })
+    .from(feedPosts)
+    .where(mine)
+    .for('update');
+  if (!row || row.redactedAt) return false;
+  await scope.tx
+    .update(feedPosts)
+    .set({
+      title: ERASED_WORDS,
+      body: null,
+      parts: row.parts.map(() => ({ title: ERASED_WORDS })),
+      media: [],
+      redactedAt: how.now,
+      ...(row.status === 'live'
+        ? {
+            status: 'taken_down' as const,
+            takenDownReason: 'erasure' as const,
+            takenDownBy: how.actor,
+            takenDownAt: how.now,
+          }
+        : {}),
+    })
+    .where(mine);
+  if (row.status === 'live')
+    await appendEvent(scope, {
+      type: 'feed_post.taken_down',
+      actor: how.actor,
+      subjectId: postId,
+      payload: { reason: 'erasure' },
+      idempotencyKey: `feed_post.taken_down:${postId}`,
+      occurredAt: how.now,
+    });
+  await record(scope, 'feed_post.redacted', postId, how);
+  return true;
 }

@@ -28,7 +28,7 @@ import {
   sendMessage,
 } from '@handy-os/comms';
 import { createFakeProviders, createFakeVoiceProvider, type FakeProviders } from '@handy-os/comms/testing';
-import { ROUTER_LOW_CONFIDENCE_SETTING, partyActor, systemActor } from '@handy-os/contracts';
+import { ROUTER_LOW_CONFIDENCE_SETTING, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -39,7 +39,6 @@ import {
 import {
   listOpenExceptions,
   openCaseFileOf,
-  resolveException,
   raiseEscalation,
   openCaseFilesOf,
   readDecisionLog,
@@ -743,13 +742,16 @@ describe('routing a message to a case', () => {
     expect(sentTo(phone)).toHaveLength(2);
   });
 
-  it('a failed reading gets a non-stopping card and continued scoping', async () => {
+  it('a failed reading gets a marker, not a card, and continued scoping (the founder’s decision of 18 Nov 2026)', async () => {
     const client = models(() => ({ error: 'overloaded' }));
     const phone = mobile();
     const arrived = await writesIn(phone, 'Can you fix a gate?');
     await workDeskQueue(t.db, business, worker(client));
     const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;
-    expect(stored.file.held.map((item) => item.reason)).toEqual(['router_notice: low_confidence']);
+    expect(stored.file.held.map((item) => item.reason)).toEqual([]);
+    expect(
+      stored.file.facts.filter((f) => f.key === 'ben_notified:router_notice').map((f) => f.value),
+    ).toEqual(['low_confidence']);
     expect(sentTo(phone).at(-1)?.body).toMatch(/postcode.*\?/);
     expect(sentTo(phone).map((m) => m.body)).not.toContain(DEFAULT_FIXED_LINES.escalation_ack);
   });
@@ -776,7 +778,7 @@ describe('routing a message to a case', () => {
     expect(sentTo(phone).map((m) => m.body)).not.toContain(DEFAULT_FIXED_LINES.escalation_ack);
     expect(sentTo(phone).at(-1)?.body).toBe('Thanks, that helps.');
     const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;
-    expect(stored.file.held.map((item) => item.reason)).toEqual(['router_notice: low_confidence']);
+    expect(stored.file.held.map((item) => item.reason)).toEqual([]);
     await writesIn(phone, 'Also I can smell gas in the kitchen');
     await workDeskQueue(t.db, business, worker(client));
     expect(sentTo(phone)[0]!.body).toMatch(/postcode.*\?/);
@@ -997,7 +999,8 @@ describe('case attachment controls intake', () => {
 
   // The captain's messaging test (22 Oct 2026): between two open cases, each message the router could
   // not place sent the acknowledgement again and put another card on Ben's list.
-  it('while an ambiguous escalation is open, later ones join its one card without the acknowledgement again; once Ben closes it the next escalates', async () => {
+  // The founder's decision of 18 Nov 2026: a reading the router was unsure of is no card; the customer is asked which job once.
+  it('low-confidence messages between two cases ask which job once, join one hold and raise no card', async () => {
     const phone = mobile();
     const tap = await writesIn(phone, 'Please fix my tap');
     await workDeskQueue(t.db, business, worker(models()));
@@ -1021,15 +1024,12 @@ describe('case attachment controls intake', () => {
       sentTo(phone)
         .slice(count)
         .map((m) => m.body),
-    ).toEqual([DEFAULT_FIXED_LINES.escalation_ack]);
-    const cardsOf = async () =>
+    ).toEqual(['Which job is this about?']);
+    expect(
       (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).filter(
         (e) => e.kind === 'escalation' && e.conversationId === tap.conversationId,
-      );
-    const [card, ...others] = await cardsOf();
-    expect(others).toEqual([]);
-    expect(card!.key).toBe(`escalation:${said[0]!.turnId}`);
-    expect(card!.context).toMatchObject({ escalations: ['low_confidence'], turnId: said[2]!.turnId });
+      ),
+    ).toEqual([]);
     const holds = await withBusiness(t.db, business, (scope) =>
       unresolvedJobHolds(scope, tap.conversationId, 'whatsapp'),
     );
@@ -1039,7 +1039,7 @@ describe('case attachment controls intake', () => {
       'Both of them please',
       'Same visit if you can',
     ]);
-    // A joined turn handled again is answered as the hold was raised: the first acknowledgement, sent once.
+    // A joined turn handled again is answered as the hold was raised: the first question, sent once.
     const replies: [string, RouterReplyKind][] = [];
     await handleInboundTurn(t.db, business, said[1]!.turnId, {
       desk: {
@@ -1071,27 +1071,11 @@ describe('case attachment controls intake', () => {
         );
       },
     });
-    expect(replies).toEqual([[said[0]!.turnId, 'acknowledgement']]);
+    expect(replies).toEqual([[said[0]!.turnId, 'question']]);
     expect(sentTo(phone).length).toBe(count + 1);
-
-    await withBusiness(t.db, business, (scope) =>
-      resolveException(scope, {
-        key: card!.key,
-        resolution: 'cleared',
-        by: partyActor(business.parties.operator),
-      }),
-    );
-    const next = await writesIn(phone, 'Can you do them on Friday?');
-    await workDeskQueue(t.db, business, unsure);
-    expect(
-      sentTo(phone)
-        .slice(count)
-        .map((m) => m.body),
-    ).toEqual([DEFAULT_FIXED_LINES.escalation_ack, DEFAULT_FIXED_LINES.escalation_ack]);
-    expect((await cardsOf()).map((e) => e.key)).toEqual([`escalation:${next.turnId}`]);
   });
 
-  it('a safety emergency between two cases still gets its line while an ambiguous escalation is open', async () => {
+  it('a safety emergency between two cases still gets its line after a low-confidence message', async () => {
     const phone = mobile();
     const tap = await writesIn(phone, 'Please fix my tap');
     await workDeskQueue(t.db, business, worker(models()));
@@ -1109,7 +1093,7 @@ describe('case attachment controls intake', () => {
       .slice(count)
       .map((m) => m.body);
     expect(more).toEqual([]);
-    expect(ack).toBe(DEFAULT_FIXED_LINES.escalation_ack);
+    expect(ack).toBe('Which job is this about?');
     // The safety line first, the push to ring us, and which job it is about (ruling 279).
     expect(emergency!.split('\n\n').slice(0, 2)).toEqual([
       SAFETY_LINES.gas,
@@ -1120,10 +1104,11 @@ describe('case attachment controls intake', () => {
     const cards = (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).filter(
       (e) => e.kind === 'escalation' && e.conversationId === tap.conversationId,
     );
-    expect(cards).toHaveLength(2);
+    // The emergency's card alone: the unsure reading before it is no card (the founder’s decision of 18 Nov 2026).
+    expect(cards).toHaveLength(1);
   });
 
-  it('a complaint between two cases still gets an acknowledgement and its own card while an ambiguous escalation is open', async () => {
+  it('a complaint between two cases after a low-confidence message gets its acknowledgement and its own card', async () => {
     const phone = mobile();
     const tap = await writesIn(phone, 'Please fix my tap');
     await workDeskQueue(t.db, business, worker(models()));
@@ -1132,7 +1117,7 @@ describe('case attachment controls intake', () => {
     await workDeskQueue(t.db, business, worker(models()));
     aWeekLater();
     const count = sentTo(phone).length;
-    const ambiguous = await writesIn(phone, 'I want them doing together please');
+    await writesIn(phone, 'I want them doing together please');
     await workDeskQueue(
       t.db,
       business,
@@ -1146,8 +1131,8 @@ describe('case attachment controls intake', () => {
       sentTo(phone)
         .slice(count)
         .map((m) => m.body),
-    ).toEqual([DEFAULT_FIXED_LINES.escalation_ack]);
-    expect((await cardsOf()).map((e) => e.key)).toEqual([`escalation:${ambiguous.turnId}`]);
+    ).toEqual(['Which job is this about?']);
+    expect(await cardsOf()).toEqual([]);
 
     const complaint = await writesIn(phone, 'I want to complain about your last visit');
     await workDeskQueue(t.db, business, worker(models(() => reading({ intent: 'complaint' }))));
@@ -1155,24 +1140,13 @@ describe('case attachment controls intake', () => {
       sentTo(phone)
         .slice(count)
         .map((m) => m.body),
-    ).toEqual([DEFAULT_FIXED_LINES.escalation_ack, ...bubblesOf(DEFAULT_FIXED_LINES.complaint)]);
-    const cards = await cardsOf();
-    expect(cards).toHaveLength(2);
-    expect(cards).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          key: `escalation:${ambiguous.turnId}`,
-          context: expect.objectContaining({
-            turnId: ambiguous.turnId,
-            escalations: ['low_confidence'],
-          }),
-        }),
-        expect.objectContaining({
-          key: `escalation:${complaint.turnId}`,
-          context: expect.objectContaining({ turnId: complaint.turnId, escalations: ['complaint'] }),
-        }),
-      ]),
-    );
+    ).toEqual(['Which job is this about?', ...bubblesOf(DEFAULT_FIXED_LINES.complaint)]);
+    expect(await cardsOf()).toEqual([
+      expect.objectContaining({
+        key: `escalation:${complaint.turnId}`,
+        context: expect.objectContaining({ turnId: complaint.turnId, escalations: ['complaint'] }),
+      }),
+    ]);
   });
 
   it('acknowledges a complaint beside new work without scoping or composing', async () => {

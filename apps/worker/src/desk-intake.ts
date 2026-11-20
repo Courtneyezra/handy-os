@@ -63,7 +63,7 @@ import {
   turnWords,
   unendedJob,
 } from '@handy-os/comms';
-import { DESK_INBOUND_TOPIC, systemActor, type Actor, type Channel } from '@handy-os/contracts';
+import { DESK_INBOUND_TOPIC, knownName, systemActor, type Actor, type Channel } from '@handy-os/contracts';
 import {
   queueSchema,
   schema,
@@ -269,12 +269,18 @@ function ambiguousEmergency(text: string, classification: RoutedBurst): Emergenc
   );
 }
 
-function ambiguousReplyKind(classification: RoutedBurst): RouterReplyKind {
-  return classification.escalations.includes('complaint')
-    ? 'complaint'
-    : classification.escalations.length
-      ? 'acknowledgement'
-      : 'question';
+/**
+ * What an ambiguous message's router reading puts on Ben's desk: a low-confidence or urgent reading
+ * alone is no card (ruling 284, the founder's decision of 18 Nov 2026); the customer is asked which job instead.
+ */
+function cardedEscalations(classification: RoutedBurst): RoutedBurst['escalations'] {
+  return classification.escalations.filter((reason) => reason !== 'low_confidence' && reason !== 'urgent');
+}
+
+function ambiguousReplyKind(classification: RoutedBurst, emergency: boolean): RouterReplyKind {
+  // An emergency keeps its card and its acknowledgement beside the safety line (ruling 279).
+  const carded = emergency ? classification.escalations : cardedEscalations(classification);
+  return carded.includes('complaint') ? 'complaint' : carded.length ? 'acknowledgement' : 'question';
 }
 
 const skipped = (reason: IntakeSkip): { go: false; outcome: IntakeOutcome } => ({
@@ -490,7 +496,10 @@ async function readInboundTurn(
           if (row) await reviewHandoff(scope, row, held.jobId!, file, now());
         }
         // An urgent job carries the Priority marker on Ben's jobs list, in place of a card (ruling 284).
-        if (prepared.classification?.urgency === 'urgent')
+        if (
+          prepared.classification?.urgency === 'urgent' ||
+          prepared.classification?.escalations.includes('urgent')
+        )
           await markJobUrgent(scope, { jobId: held.jobId!, turnId: turnIds.at(-1)!, by: DESK_INTAKE });
         if (file.scopeReviewTurnId !== reviewed || file.stage !== stage || file.gateReopen !== gateReopen)
           Object.assign(held, await saveCaseFile(scope, held, { by: DESK_INTAKE, now: now() }));
@@ -787,7 +796,7 @@ async function prepare(
         routerReply: {
           partyId: from.partyId,
           turnId: decisionTurnId,
-          kind: ambiguousReplyKind(classification),
+          kind: ambiguousReplyKind(classification, !!emergency),
           ...(emergency
             ? { emergency, callbackTurnId: held.find((source) => asksForCall(turnWords(source)))?.id }
             : {}),
@@ -989,6 +998,20 @@ async function prepare(
           if (joined) return { go: false, outcome: { outcome: 'held_for_job', turnIds, jobIds } };
         }
       }
+      const carded = cardedEscalations(classification);
+      // A reading the router was unsure of, or found urgent, is no card (the founder's decision of 18 Nov 2026); while the
+      // customer has still to say which job an earlier message was about, a later one waits with
+      // it, without the question again.
+      if (classification.escalations.length && !carded.length && !emergency) {
+        const pending = (await unresolvedJobHolds(scope, row.conversationId, row.channel)).find(
+          (hold) => !hold.turnIds.some((id) => turnIds.includes(id)),
+        );
+        if (
+          pending &&
+          (await joinWhichJobHold(scope, { heldTurnId: pending.turnId, turnIds, jobIds, by: DESK_INTAKE }))
+        )
+          return { go: false, outcome: { outcome: 'held_for_job', turnIds, jobIds } };
+      }
       await holdForWhichJob(scope, { turnIds, jobIds, by: DESK_INTAKE });
       if (emergency)
         await raiseEmergencyCard(scope, {
@@ -998,10 +1021,12 @@ async function prepare(
           by: DESK_INTAKE,
           at: now,
         });
-      else if (classification.escalations.length)
+      // A low-confidence or urgent reading alone is no card (ruling 284, the founder's decision of 18 Nov 2026): the customer
+      // is asked which job, and the message is answered on the one they name.
+      else if (carded.length)
         await raiseEscalation(scope, {
           subjectId: row.id,
-          escalations: classification.escalations,
+          escalations: carded,
           turnId: row.id,
           conversationId: row.conversationId,
           jobId: null,
@@ -1014,7 +1039,7 @@ async function prepare(
         routerReply: {
           partyId: from.partyId,
           turnId: burst.at(-1)!.id,
-          kind: ambiguousReplyKind(classification),
+          kind: ambiguousReplyKind(classification, !!emergency),
           ...(emergency
             ? { emergency, callbackTurnId: burst.find((source) => asksForCall(turnWords(source)))?.id }
             : {}),
@@ -1640,7 +1665,7 @@ async function openFor(
     .select({ displayName: parties.displayName })
     .from(parties)
     .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, partyId)));
-  const name = person?.displayName.trim();
+  const name = knownName(person?.displayName);
   const media = input.media.get(first.id) ?? [];
   const opened = open(
     {
@@ -1654,7 +1679,7 @@ async function openFor(
         propertyId: null,
         landlordId: null,
         // A party nobody has named yet is kept as "Unknown" (@handy-os/identity), which is not a name.
-        name: name && name !== 'Unknown' ? name : null,
+        name,
       },
       channel: first.channel,
       address: input.address,

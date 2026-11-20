@@ -79,6 +79,10 @@ export const CAPABILITIES = [
   'issues.report',
   /** Approve or decline work at one's own properties. */
   'approvals.decide_own_properties',
+  /** Read the handyman Feed, guess a past job's time, react and comment: Handy's own handymen. */
+  'feed.take_part',
+  /** Post Handy's own tips and staged jobs to the Feed, and take any post down. */
+  'feed.manage',
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
@@ -96,6 +100,7 @@ const STAFF: readonly Capability[] = [
   'diaries.manage',
   'handymen.manage',
   'showcase.manage',
+  'feed.manage',
 ];
 
 export const ROLE_CAPABILITIES: Readonly<Record<Role, readonly Capability[]>> = {
@@ -114,6 +119,7 @@ export const ROLE_CAPABILITIES: Readonly<Record<Role, readonly Capability[]>> = 
     'diaries.manage',
     'handymen.manage',
     'showcase.manage',
+    'feed.manage',
   ],
   contractor: [
     'diary.manage_own',
@@ -123,6 +129,7 @@ export const ROLE_CAPABILITIES: Readonly<Record<Role, readonly Capability[]>> = 
     'customers.contact_assigned',
     'threads.hold',
     'jobs.report_progress',
+    'feed.take_part',
   ],
   customer: ['jobs.view_own', 'quotes.accept', 'issues.report'],
   landlord: ['jobs.view_own', 'quotes.accept', 'issues.report', 'approvals.decide_own_properties'],

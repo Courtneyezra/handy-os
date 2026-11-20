@@ -44,6 +44,10 @@ export interface OpsAsk<B = unknown> {
   params: Record<string, string>;
   now: Date;
   body: B;
+  /** The query string's parameters, for a route that names them. */
+  query: Record<string, string>;
+  /** The request's own URL: a memory-store read link is made absolute against it. */
+  requestUrl: string;
 }
 
 const allowed = (route: ApiRoute, principal: Principal) =>
@@ -63,7 +67,15 @@ export function opsRead<K extends ApiRouteKey>(
     const now = options.auth.now?.() ?? new Date();
     try {
       const answer = await withBusiness(options.auth.db, principal, (scope) =>
-        read({ principal, scope, params: c.req.param(), now, body: undefined }),
+        read({
+          principal,
+          scope,
+          params: c.req.param(),
+          now,
+          body: undefined,
+          query: c.req.query(),
+          requestUrl: c.req.url,
+        }),
       );
       if (answer === null) return refuse(404, 'not_found');
       return c.json(route.response.parse(answer));
@@ -95,7 +107,15 @@ export function opsWrite<K extends ApiRouteKey>(
     const now = options.auth.now?.() ?? new Date();
     try {
       const answer = await withBusiness(options.auth.db, principal, (scope) =>
-        act({ principal, scope, params: c.req.param(), now, body: parsed.data }),
+        act({
+          principal,
+          scope,
+          params: c.req.param(),
+          now,
+          body: parsed.data,
+          query: c.req.query(),
+          requestUrl: c.req.url,
+        }),
       );
       return c.json(route.response.parse(answer));
     } catch (error) {

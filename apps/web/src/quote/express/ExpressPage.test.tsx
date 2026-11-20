@@ -715,6 +715,20 @@ describe('the sticky bar and Change', () => {
     expect(bookButton()).toHaveTextContent('Book · £54');
   });
 
+  it('says plainly when no day is on offer, never an empty picker', async () => {
+    const quote = EXPRESS_VIEW.quote!;
+    const { user } = show(
+      expressView({
+        welcomeGift: undefined,
+        quote: { ...quote, dateTiers: quote.dateTiers.map((tier) => ({ ...tier, days: [] })) },
+      }),
+    );
+    await screen.findByRole('heading', { name: 'Hi Priya,' });
+    expect(await screen.findByRole('status')).toHaveTextContent('We have no dates to show online just now.');
+    await user.click(bookButton());
+    expect(screen.getAllByText(/no dates to show online just now/)).toHaveLength(2);
+  });
+
   it('wears the light bar in that arm of the A/B test', async () => {
     show(expressView({}, { variation: { barTheme: 'light' } }));
     await ready();
