@@ -3,7 +3,7 @@
   "title": "A call-first lead reaches chat scoping with a seeded brief",
   "kind": "regression",
   "tags": ["call-first", "whatsapp", "wp2"],
-  "note": "WORK-PACKAGES.md WP2 done-when; PRD.md section 6, requirements 5 to 7. A new WhatsApp lead puts Ben's call on his list, due within 15 working minutes. Ben's call is played back from a recorded exchange (v1/recorded/call-first-lead: Twilio's callbacks and Deepgram's Nova-3 answer, both invented): his leg is rung first, he hears the job, the customer and the area with the recording notice and presses 1, then the customer is dialled with the notice and a dual-channel recording. The recording's transcript seeds the brief and Ben's WhatsApp follow-up goes, both within two minutes of the call ending on the door's own clock, and the next message is scoped in chat. The lead wrote on WhatsApp within the day, so the follow-up is Ben's own words rather than the approved template (the captain, 23 Oct 2026: free text inside the 24-hour window).",
+  "note": "WORK-PACKAGES.md WP2 done-when; PRD.md section 6, requirements 5 to 7. A new WhatsApp lead puts no call on Ben's list by default (the founder’s decision of 18 Nov 2026, superseding PRD requirement 5's call task on every lead); Ben rings them from the conversation. Ben's call is played back from a recorded exchange (v1/recorded/call-first-lead: Twilio's callbacks and Deepgram's Nova-3 answer, both invented): his leg is rung first, he hears the job, the customer and the area with the recording notice and presses 1, then the customer is dialled with the notice and a dual-channel recording. The recording's transcript seeds the brief and Ben's WhatsApp follow-up goes, both within two minutes of the call ending on the door's own clock, and the next message is scoped in chat. The lead wrote on WhatsApp within the day, so the follow-up is Ben's own words rather than the approved template (the captain, 23 Oct 2026: free text inside the 24-hour window).",
   "persona": {
     "name": "Priya Example",
     "about": "An invented homeowner in Beeston, Nottingham, new to the business. Two fence panels came down in the wind.",
@@ -26,10 +26,9 @@
               "noPrice": true
             },
             {
-              "id": "ben-has-the-call-to-make",
-              "title": "Ben has a call to make to them on his list, due within 15 minutes",
-              "callTaskDueWithinMinutes": 15,
-              "callTaskWaiting": true
+              "id": "no-call-card-by-default",
+              "title": "No call to them is put on Ben's list by default: the desk offers a call only where it helps (the founder’s decision of 18 Nov 2026)",
+              "callTaskWaiting": false
             }
           ]
         },

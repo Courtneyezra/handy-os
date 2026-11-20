@@ -19,6 +19,7 @@
 import {
   isUuid,
   partyActor,
+  type Actor,
   type BookingMoveKind,
   type BookingMoveReason,
   type MoveJobRefusal,
@@ -37,7 +38,7 @@ import {
   type BookingMove,
   type BookingRow,
 } from '@handy-os/scheduling';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, count, eq, isNull } from 'drizzle-orm';
 import { JobNotFoundError } from './matcher';
 import {
   isJobOpen,
@@ -48,7 +49,7 @@ import {
   type OfferChainOptions,
 } from './offers';
 
-const { assignments, jobs, offers } = schema;
+const { assignments, events, jobs, offers } = schema;
 
 /** A move the desk asked for that cannot be made as things stand, with the reason the screen shows. */
 export class JobMoveRefusedError extends Error {
@@ -105,6 +106,31 @@ export async function askCustomerForAnotherDay(
   requireCapability(input.by, 'approvals.decide');
   if (input.by.businessId !== scope.businessId)
     throw new PermissionDeniedError(input.by.partyId, 'approvals.decide');
+  return dayMoveFor(
+    scope,
+    { jobId: input.jobId, reason: input.reason, by: partyActor(input.by.partyId) },
+    now,
+  );
+}
+
+/**
+ * The system asks the customer to choose another day itself: a booked date its handyman's diary has
+ * shut (ruling 252, the founder's decision of 18 Nov 2026). The same rule as the desk's ask, and the same refusals; a day
+ * move this actor already has open is not asked again, so a retried send sends the same link.
+ */
+export async function askForAnotherDayAutomatically(
+  scope: BusinessScope,
+  input: { jobId: string; reason: BookingMoveReason; by: Actor },
+  now: Date = new Date(),
+): Promise<DayMoveAsked> {
+  return dayMoveFor(scope, { ...input, reuseOpen: true }, now);
+}
+
+async function dayMoveFor(
+  scope: BusinessScope,
+  input: { jobId: string; reason: BookingMoveReason; by: Actor; reuseOpen?: boolean },
+  now: Date,
+): Promise<DayMoveAsked> {
   if (!isUuid(input.jobId)) throw new JobNotFoundError(input.jobId);
   const [job] = await scope.tx
     .select({
@@ -131,8 +157,12 @@ export async function askCustomerForAnotherDay(
   const quote = await loadQuoteForJob(scope, job.id);
   if (!quote) throw new JobMoveRefusedError(job.id, 'not_paid_online');
 
-  const by = partyActor(input.by.partyId);
-  const move = await requestBookingMove(scope, { booking, kind: 'day', reason: input.reason, by }, now);
+  const by = input.by;
+  const open = openMoveOf(booking);
+  const move =
+    input.reuseOpen && open?.kind === 'day' && open.requestedBy === by
+      ? { requestedAt: open.requestedAt, round: await movesAsked(scope, booking.id) }
+      : await requestBookingMove(scope, { booking, kind: 'day', reason: input.reason, by }, now);
   const link = await createQuoteLink(scope, { quoteId: quote.quoteId, by });
   return {
     jobId: job.id,
@@ -142,6 +172,21 @@ export async function askCustomerForAnotherDay(
     requestedAt: move.requestedAt,
     round: move.round,
   };
+}
+
+/** How many times a move has been asked for on the booking: the open one's round. */
+async function movesAsked(scope: BusinessScope, bookingId: string): Promise<number> {
+  const [row] = await scope.tx
+    .select({ n: count() })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectId, bookingId),
+        eq(events.type, 'booking.move_requested'),
+      ),
+    );
+  return row?.n ?? 0;
 }
 
 export type JobMoveStep = { to: 'handyman'; step: ChainStep } | { to: 'day'; asked: DayMoveAsked };

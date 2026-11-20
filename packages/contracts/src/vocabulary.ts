@@ -234,6 +234,7 @@ export const INTAKE_REASONS = [
   'prefiltered',
   'router_unattached',
   'masked_relay',
+  /** Historical: an SMS or email held for Ben with a holding reply, before the founder's decision of 18 Nov 2026. */
   'not_conversational',
   'communication_held',
   'acknowledgement',
@@ -628,8 +629,10 @@ export type AgentName = (typeof AGENT_NAMES)[number];
  *            arrived to complete
  *   tip      a tip from Handy: words and optional media, nothing to guess
  *   staged   a job Handy filmed itself: media, a title and the time it took on camera
+ *   past     a job brought in from the business's records before Handy OS: its title, lines, district
+ *            and the customer's media, with no job row behind it and, usually, no real time
  */
-export const FEED_POST_KINDS = ['job', 'tip', 'staged'] as const;
+export const FEED_POST_KINDS = ['job', 'tip', 'staged', 'past'] as const;
 export type FeedPostKind = (typeof FEED_POST_KINDS)[number];
 
 /** A post is live in the Feed, or taken down: by the desk, or because its customer was erased. */

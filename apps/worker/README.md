@@ -60,24 +60,25 @@ the working-hours count across a weekend and the October clock change.
 ## The case router at the intake (WP1)
 
 `src/case-routing.ts`, called by `src/desk-intake.ts` for each inbound turn the queue hands over
-(docs/handover/WORK-PACKAGES.md WP1; PRD.md section 6, requirements 1 to 4):
+(docs/handover/WORK-PACKAGES.md WP1; PRD.md section 6, requirements 1 to 3; the founder's decision of 18 Nov 2026):
 
 - **Pre-filter.** A number on the business's `router.known_suppliers` list and a system SMS are
   skipped before anything reads them: no model, no conversation, no reply. A handyman's and staff's
   numbers are the intake's `not_a_customer`, as before.
-- **SMS and email.** Intake raises Ben’s `inbound_sms_email` card and calls `sendHoldingReply`.
-  The [comms guide](../../packages/comms/README.md) owns holding-copy and outbound-channel policy.
-- **Routing.** A WhatsApp burst or a web form is read by the case router (@handy-os/agents
+- **SMS and email.** Answered as WhatsApp is (the founder's decision of 18 Nov 2026): routed, then answered by the desk on
+  the channel they came on, or on a live job routed to its handyman. No card and no holding reply.
+  The [comms guide](../../packages/comms/README.md) owns outbound-channel policy.
+- **Routing.** A WhatsApp, SMS or email burst, or a web form, is read by the case router (@handy-os/agents
   `routeCase`). It reads against the cases the person had open before it arrived. The decision is
   recorded first on the inbound turn, as `router.decided` (agent `router`, the intent, urgency, confidence, attachment and
   escalation as ids and short words). An escalation reaches the desk as `TurnOptions.escalation`.
 
-`PRODUCTION_DESK_FLAGS` in `src/desk-worker.ts` enables `caseRouter`, `holdingReply` and
+`PRODUCTION_DESK_FLAGS` in `src/desk-worker.ts` enables `caseRouter` and
 `leadAgent` on `workDeskQueue`. `startWorker`, the V1 door and the live messaging runners spread
 this shared value. The [agents guide](../../packages/agents/README.md#the-case-router-wp1)
 owns the greeting exception that opens no case, scoping continuation, and escalation replies.
 Proved by `src/case-routing.test.ts`, which covers the
-pre-filter, the holding reply on SMS and on an email thread, the decision record, an escalation's
+pre-filter, the desk's reply on SMS and on an email thread, an SMS on a live job routed to its handyman, a complaint by SMS carded for Ben, the decision record, an escalation's
 acknowledgement and hold, suppression of repeated acknowledgements, the confidence floor
 setting, a failed reading, and a low-confidence follow-up on a case still being scoped. Also by the V1
 journeys

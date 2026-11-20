@@ -18,7 +18,12 @@ import { Empty, Failed, Loading } from '../ui/states';
 import { DeskTabs } from './DeskTabs';
 import { timeWords } from './QuoteTape';
 
-const KIND: Record<FeedPostView['kind'], string> = { job: 'Finished job', tip: 'Tip', staged: 'Staged job' };
+const KIND: Record<FeedPostView['kind'], string> = {
+  job: 'Job',
+  tip: 'Tip',
+  staged: 'Staged job',
+  past: 'Past job',
+};
 const MAX_FILES = 6;
 const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'Europe/London' });
 

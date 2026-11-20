@@ -173,7 +173,7 @@ do not drop retained evidence or restore the old raw held-reason writer. Recover
 0042; the additive fencing claim-token migration follows as 0043. Further parallel migrations must
 retain that order when rebased after recovery lands.
 
-SMS eligibility remains governed by the [channel policy](../packages/comms/README.md#sms-and-email-are-not-conversational-srcinbound-holdingts).
+SMS eligibility remains governed by the [channel policy](../packages/comms/README.md#sms-and-email-are-answered-on-their-own-channel-srcsms-policyts).
 The signed-callback tests in `apps/api/src/fallback-currentness.test.ts` distinguish
 an approved invoice producer's single SMS fallback from quote, desk-reply and
 approval copy without an approved SMS template. Those messages retain their original

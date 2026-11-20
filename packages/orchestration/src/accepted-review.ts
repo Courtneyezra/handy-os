@@ -1,7 +1,12 @@
-/** One soft assistance deadline: accepted work left unreviewed reaches Ben after two office hours. */
+/**
+ * One soft assistance deadline: accepted work left unreviewed after two office hours is the
+ * handyman's first. He is nudged to review it, and Ben has the card only if it is still unreviewed
+ * two office hours after that nudge (the founder's decision of 18 Nov 2026, ruling 248).
+ */
 import { loadCurrentQuoteVersions } from '@handy-os/quoting';
 import { systemActor } from '@handy-os/contracts';
 import { enqueueJob, schema, type BusinessScope } from '@handy-os/db';
+import { handymanFirstDue, nudgeHandyman } from '@handy-os/comms';
 import { raiseException } from '@handy-os/desk';
 import { addWorkingMinutes, isWithinClock, nextWorkingSlot, OFFICE_HOURS } from '@handy-os/scheduling';
 import { and, eq, gte, isNull, like, or } from 'drizzle-orm';
@@ -10,7 +15,7 @@ export async function reviewAcceptedAssignment(
   scope: BusinessScope,
   assignmentId: string,
   now: Date,
-): Promise<'held' | 'skipped' | 'deferred'> {
+): Promise<'held' | 'skipped' | 'deferred' | 'nudged'> {
   const { assignments, jobs, quotes, quoteVersions } = schema;
   const [assignment] = await scope.tx
     .select({ jobId: assignments.jobId })
@@ -29,6 +34,7 @@ export async function reviewAcceptedAssignment(
       offerId: assignments.offerId,
       jobId: assignments.jobId,
       assignedAt: assignments.assignedAt,
+      contractorPartyId: assignments.contractorPartyId,
     })
     .from(assignments)
     .where(
@@ -100,6 +106,28 @@ export async function reviewAcceptedAssignment(
     )
     .limit(1);
   if (reviewed) return 'skipped';
+  // His first: the nudge at two office hours, and Ben's card two office hours after it.
+  const backstopAt = handymanFirstDue(dueAt, OFFICE_HOURS);
+  if (now < backstopAt) {
+    await nudgeHandyman(
+      scope,
+      {
+        jobId: lead.jobId,
+        contractorPartyId: lead.contractorPartyId,
+        kind: 'review_waiting',
+        subjectId: lead.id,
+        key: `assignment_review:${lead.id}`,
+      },
+      now,
+    );
+    await enqueueJob(scope, {
+      type: 'assignment.review',
+      payload: { assignmentId },
+      dedupeKey: `assignment.review:${assignmentId}:${backstopAt.toISOString()}`,
+      runAt: backstopAt,
+    });
+    return 'nudged';
+  }
   await raiseException(scope, {
     jobId: lead.jobId,
     kind: 'held',
@@ -107,7 +135,7 @@ export async function reviewAcceptedAssignment(
     key,
     context: {},
     by: systemActor('assignment_review'),
-    at: dueAt,
+    at: backstopAt,
   });
   return 'held';
 }

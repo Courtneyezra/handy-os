@@ -65,6 +65,7 @@ import {
 } from '@handy-os/comms';
 import { DESK_INBOUND_TOPIC, knownName, systemActor, type Actor, type Channel } from '@handy-os/contracts';
 import {
+  enqueueJob,
   queueSchema,
   schema,
   withBusiness,
@@ -97,7 +98,6 @@ import {
   joinEscalation,
   asksForCall,
   raiseBookingCancelled,
-  raiseBookingChange,
   raiseEscalation,
   open,
   openConversationEscalation,
@@ -126,7 +126,6 @@ import { loadQuoteForJob, reviewQuoteScope, scopeReviewLineTitles, lastSentQuote
 import { addressesOfParty, can, isUkNonMobile, loadPrincipal } from '@handy-os/identity';
 import { and, asc, desc, eq, exists, inArray, not, sql } from 'drizzle-orm';
 import { plainAcknowledgement, emergencyIn, type Emergency, type OpenCase } from '@handy-os/agents';
-import type { HoldingReply } from '@handy-os/comms';
 import type { RouterEscalation } from '@handy-os/contracts';
 import {
   caseRouterInput,
@@ -134,7 +133,6 @@ import {
   raiseEmergencyCard,
   recordedRouting,
   type RoutedBurst,
-  holdNotConversational,
   openCasesOf,
   prefilterTurn,
   type CaseRouterDeps,
@@ -188,8 +186,6 @@ export type IntakeSkip =
    */
   | 'router_unattached'
   | 'masked_relay'
-  /** An SMS or an email: not a conversational channel, so Ben has it and the holding reply went (WP1). */
-  | 'not_conversational'
   | 'communication_held'
   | 'acknowledgement'
   /** A greeting and nothing else, with no case open: it got the greeting line, and no case was opened (WP1). */
@@ -244,12 +240,6 @@ export interface IntakeDeps {
    */
   caseRouter?: CaseRouterDeps;
   leadAgent?: boolean;
-  /**
-   * SMS and email are not conversational (PRD.md requirement 4; WP1): with this handed in, a
-   * customer's SMS or email the desk would read goes on Ben's queue instead, and this sends the one
-   * holding reply. Unset, the desk answers them.
-   */
-  holdingReply?: (reply: HoldingReply, claim?: ClaimGuard) => Promise<void>;
   /**
    * The case router's own reply where the desk does not run: the which-job question, the greeting
    * line to a greeting alone, or the acknowledgement of an escalation, which for a safety emergency
@@ -456,17 +446,8 @@ async function readInboundTurn(
   }
   const call = await deps.callTurn?.(turnId, deps.claim);
   if (call) return call;
-  if (deps.holdingReply) {
-    // SMS and email are not conversational (PRD.md requirement 4): Ben's card first, then the one holding reply.
-    const holding = await withBusiness(db, context, async (scope) => {
-      await deps.claim?.assertCurrent(scope);
-      return holdNotConversational(scope, turnId, (partyId) => roleOf(scope, partyId), now());
-    });
-    if (holding) {
-      await deps.holdingReply(holding, deps.claim);
-      return { outcome: 'skipped', reason: 'not_conversational' };
-    }
-  }
+  // A customer's SMS or email goes on as WhatsApp does: the router reads it, the desk answers it on the
+  // channel it came on, and on a live job it is his handyman's (the founder's decision of 18 Nov 2026).
   if (!deps.caseRouter) {
     const routed = await withBusiness(db, context, async (scope) => {
       await deps.claim?.assertCurrent(scope);
@@ -1214,6 +1195,8 @@ async function prepare(
       formFields: await formFieldsOf(scope, first, from.partyId),
       at: first.occurredAt,
       by: DESK_INTAKE,
+      // A form lead who left only a landline cannot be answered in writing: they are Ben's to ring.
+      mustRing: first.channel === 'form',
     });
   const route = await routeOf(scope, held, live, wait.turnIds, leadAgent);
 
@@ -1385,13 +1368,22 @@ async function noteBookingRequest(
     .from(turns)
     .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
   if (!row) return;
-  const raise = bookingChangeMatch(row.body)
-    ? raiseBookingChange
-    : cancellationMatch(row.body)
-      ? raiseBookingCancelled
-      : null;
-  if (raise)
-    await raise(scope, {
+  // A move she asks for is the AI's: she is sent the date picker by itself, and the handyman is told
+  // (ruling 252, the founder's decision of 18 Nov 2026). Ben has the card only when no link can go (`booking.day_move`).
+  if (bookingChangeMatch(row.body)) {
+    await enqueueJob(
+      scope,
+      {
+        type: 'booking.day_move',
+        payload: { jobId, reason: 'booking_change', subjectId: turnId },
+        dedupeKey: `booking.day_move:booking_change:${turnId}`,
+      },
+      now,
+    );
+    return;
+  }
+  if (cancellationMatch(row.body))
+    await raiseBookingCancelled(scope, {
       conversationId: row.conversationId,
       jobId,
       by: DESK_INTAKE,

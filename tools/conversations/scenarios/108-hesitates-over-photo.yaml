@@ -13,7 +13,7 @@ turns:
   media: []
   expect:
     sample: ['Hi, this is Handy 👋 Yes, we can sort that.', 'Is it a wooden door or a uPVC one?']
-    checks: [asks_question, no_call_offer, call_task_raised]
+    checks: [asks_question, no_call_offer]
 - customer: [uPVC]
   media: []
   expect:

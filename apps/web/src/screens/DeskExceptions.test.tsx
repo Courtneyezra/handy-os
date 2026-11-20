@@ -1384,10 +1384,10 @@ it.each(['SMS', 'email'])(
     const conversationId = '00000000-0000-4000-8000-000000000908';
     const item: ExceptionItem = {
       ...held,
-      id: `held:inbound_sms_email:${conversationId}`,
+      id: `held:email_attachment_inbox:${conversationId}`,
       job: null,
       conversationId,
-      reason: 'inbound_sms_email',
+      reason: 'email_attachment_inbox',
     };
     const body = `Please fix the invented cupboard hinge from my ${channel} enquiry.`;
     const thread = {

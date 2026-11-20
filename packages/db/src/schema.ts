@@ -2313,6 +2313,8 @@ export const feedPosts = pgTable(
     /** A tip's words, or Handy's note on a staged job. */
     body: text('body'),
     district: text('district'),
+    /** A `past` post's reference in the records it was brought in from: imported once, and found again by it. */
+    sourceRef: text('source_ref'),
     parts: jsonb('parts').$type<FeedPostPart[]>().notNull().default([]),
     media: jsonb('media').$type<FeedPostMedia[]>().notNull().default([]),
     /** The real time: arrived to complete on a job (null until it is finished), Handy's timing on a staged job. Null on a tip. */
@@ -2332,6 +2334,8 @@ export const feedPosts = pgTable(
     within('feed_posts_customer_fk', [t.businessId, t.customerPartyId], [parties.businessId, parties.id]),
     within('feed_posts_done_by_fk', [t.businessId, t.doneByPartyId], [parties.businessId, parties.id]),
     unique('feed_posts_job_key').on(t.businessId, t.jobId),
+    unique('feed_posts_source_ref_key').on(t.businessId, t.sourceRef),
+    check('feed_posts_source_ref_check', sql`(${t.kind} = 'past') = (${t.sourceRef} is not null)`),
     index('feed_posts_feed_idx').on(t.businessId, t.postedAt),
     index('feed_posts_customer_idx').on(t.businessId, t.customerPartyId),
     oneOf('feed_posts_kind_check', t.kind, FEED_POST_KINDS),

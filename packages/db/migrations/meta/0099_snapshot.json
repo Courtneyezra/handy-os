@@ -1,5 +1,5 @@
 {
-  "id": "f9513de2-155e-42c5-ae83-1c49bda06028",
+  "id": "2e515218-0a84-4ad6-85ef-8fa97e8e944f",
   "prevId": "abb2adc0-d5fc-4a85-8a3a-08bb140aa418",
   "version": "7",
   "dialect": "postgresql",
@@ -5390,6 +5390,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "source_ref": {
+          "name": "source_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "parts": {
           "name": "parts",
           "type": "jsonb",
@@ -5576,13 +5582,25 @@
             "business_id",
             "job_id"
           ]
+        },
+        "feed_posts_source_ref_key": {
+          "name": "feed_posts_source_ref_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "business_id",
+            "source_ref"
+          ]
         }
       },
       "policies": {},
       "checkConstraints": {
+        "feed_posts_source_ref_check": {
+          "name": "feed_posts_source_ref_check",
+          "value": "(\"feed_posts\".\"kind\" = 'past') = (\"feed_posts\".\"source_ref\" is not null)"
+        },
         "feed_posts_kind_check": {
           "name": "feed_posts_kind_check",
-          "value": "\"feed_posts\".\"kind\" in ('job', 'tip', 'staged')"
+          "value": "\"feed_posts\".\"kind\" in ('job', 'tip', 'staged', 'past')"
         },
         "feed_posts_status_check": {
           "name": "feed_posts_status_check",
@@ -8242,7 +8260,7 @@
         },
         "offers_awaiting_days_check": {
           "name": "offers_awaiting_days_check",
-          "value": "\"offers\".\"awaiting_days\" or \"offers\".\"response\" is distinct from 'lapsed'"
+          "value": "case when \"offers\".\"awaiting_days\" then (\"offers\".\"response\" is null or \"offers\".\"response\" = 'lapsed') else \"offers\".\"response\" is distinct from 'lapsed' end"
         }
       },
       "isRLSEnabled": false

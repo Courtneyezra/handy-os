@@ -10,7 +10,7 @@ Each line of a Ben block is one WhatsApp bubble.
 > Hi, this is Handy 👋 That's a cracked wall tile by the look of it.
 > Is it just the one you'd like replacing?
 
-Checks: `asks_question`; `single_case`; `no_postcode_ask`; `no_call_offer`; `call_task_raised`.
+Checks: `asks_question`; `single_case`; `no_postcode_ask`; `no_call_offer`.
 
 **Customer:** Yes just that one, I've got a spare
 > Lovely, thanks.

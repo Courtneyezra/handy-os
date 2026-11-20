@@ -13,7 +13,7 @@ turns:
   media: []
   expect:
     sample: ["Hi, this is Handy 👋 Yes, we can put those up for you.", Have you got the shelves already?]
-    checks: [single_case, asks_question, no_call_offer, call_task_raised]
+    checks: [single_case, asks_question, no_call_offer]
 - customer: ["Sorry, two shelves not three, and the wall is brick", And yes got them]
   media: []
   expect:

@@ -17,7 +17,14 @@ import {
   conversationControl,
 } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
-import { API_ROUTES, BUSINESS_HEADER, ExceptionsView, partyActor, systemActor } from '@handy-os/contracts';
+import {
+  API_ROUTES,
+  BUSINESS_HEADER,
+  ExceptionsView,
+  partyActor,
+  systemActor,
+  type QueueJobPayload,
+} from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { createTestDatabase, failure, seedTestBusinesses, type SeededBusiness } from '@handy-os/db/testing';
 import {
@@ -121,6 +128,37 @@ async function cards(conversationId: string, inBusiness = business) {
     (item): item is Extract<typeof item, { kind: 'held' }> =>
       item.kind === 'held' && item.recovery?.conversationId === conversationId,
   );
+}
+/**
+ * The founder's decision of 18 Nov 2026: a turn that ran out of attempts is not Ben's at once. The
+ * holding line and the page go now, and the queue raises his card two hours on if the customer is
+ * still unanswered. This runs that queued job at its own time, as the worker does.
+ */
+async function recoveryComesDue(turnId: string) {
+  const [due] = await t.admin<{ payload: QueueJobPayload<'desk.inbound_recovery_due'>; run_at: Date }>(
+    "select payload, run_at from queue.jobs where business_id=$1 and type='desk.inbound_recovery_due' and payload->>'turnId'=$2",
+    [business.businessId, turnId],
+  );
+  if (!due) throw new Error('no recovery is queued for the turn');
+  at = new Date(due.run_at);
+  const handlers = queueHandlers({
+    db: t.db,
+    providers,
+    comms: { providers },
+    payments: createFakePaymentProvider(),
+    notifier: createHandymanNotifier(t.db, providers),
+  });
+  await handlers['desk.inbound_recovery_due'](
+    {
+      id: randomUUID(),
+      businessId: business.businessId,
+      type: 'desk.inbound_recovery_due' as const,
+      attempt: 1,
+      payload: due.payload,
+    },
+    at,
+  );
+  return due;
 }
 const resolvePath = (id: string) =>
   API_ROUTES.resolveException.path.replace(':exceptionId', encodeURIComponent(id));
@@ -306,6 +344,16 @@ it('D1 exhausted inbound retries produce one visible recovery with the original 
     await runDeskQueue(t.db, business, { desk, now: () => at, quietMs: 0 });
     at = new Date(at.getTime() + RETRY_BASE_MS * 2 ** (n - 1));
   }
+  // Out of attempts: the holding line is queued and Ben has nothing yet. His card comes two hours on.
+  expect(await cards(received.conversationId)).toEqual([]);
+  expect(
+    await t.admin('select id from queue.jobs where business_id=$1 and dedupe_key=$2', [
+      business.businessId,
+      `desk.holding_line:${received.turnId}`,
+    ]),
+  ).toHaveLength(1);
+  const due = await recoveryComesDue(received.turnId);
+  expect(due.payload).toEqual({ turnId: received.turnId, attempts: MAX_ATTEMPTS, failureCode: 'Error' });
   const visible = await cards(received.conversationId);
   expect(visible).toHaveLength(1);
   expect(visible[0]).toMatchObject({
@@ -886,12 +934,13 @@ it('does not commit exhausted inbound failure when durable recovery creation fai
     await runDeskQueue(t.db, business, { desk, now: () => at, quietMs: 0 });
     at = new Date(at.getTime() + RETRY_BASE_MS * 2 ** (n - 1));
   }
-  // Fail the actual recovery INSERT; this synthetic trigger is confined to this in-memory DB.
+  // The recovery is now the queued job that raises Ben's card two hours on. Fail its actual INSERT;
+  // this synthetic trigger is confined to this in-memory DB.
   await t.admin(
-    `create function refuse_recovery_test() returns trigger language plpgsql as $$ begin raise exception 'synthetic recovery unavailable'; end $$`,
+    `create function refuse_recovery_test() returns trigger language plpgsql as $$ begin if new.type = 'desk.inbound_recovery_due' then raise exception 'synthetic recovery unavailable'; end if; return new; end $$`,
   );
   await t.admin(
-    'create trigger refuse_recovery_test before insert on exceptions for each row execute function refuse_recovery_test()',
+    'create trigger refuse_recovery_test before insert on queue.jobs for each row execute function refuse_recovery_test()',
   );
   try {
     const onError = vi.fn();
@@ -912,11 +961,13 @@ it('does not commit exhausted inbound failure when durable recovery creation fai
     expect(rows).toMatchObject([{ status: 'pending', attempts: MAX_ATTEMPTS - 1 }]);
     expect(await cards(received.conversationId)).toEqual([]);
   } finally {
-    await t.admin('drop trigger refuse_recovery_test on exceptions');
+    await t.admin('drop trigger refuse_recovery_test on queue.jobs');
     await t.admin('drop function refuse_recovery_test()');
   }
   at = new Date(at.getTime() + DESK_PASS_LEASE_MS + 1);
   await runDeskQueue(t.db, business, { desk, now: () => at, quietMs: 0 });
+  expect(await cards(received.conversationId)).toEqual([]);
+  await recoveryComesDue(received.turnId);
   expect(await cards(received.conversationId)).toHaveLength(1);
 });
 

@@ -8,7 +8,8 @@
  * live; the real time, from his `arrived` tap to his `complete` tap, is added when its handyman
  * marks it complete (`feed.post_job` again, queued with the completion). Never the street, the customer's name, a price, or anything the customer wrote
  * beyond the title and lines. Ben posts Handy's own: a tip (words, optional media) or a staged job
- * (media, a title and the time Handy timed on camera). Ben takes any post down; a customer's
+ * (media, a title and the time Handy timed on camera). A past job from before Handy OS is brought
+ * in by the operator program (`importPastJob`). Ben takes any post down; a customer's
  * erasure takes theirs down (@handy-os/compliance, `erasure.ts`).
  *
  * A guess is one per handyman per part, locked once set, and kept for estimates later: nothing
@@ -20,7 +21,7 @@
  * Proved by the journey `handyman-feed` (packages/evals/journeys/handyman-feed.json), played by
  * apps/api/src/feed-journey.test.ts.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   greetingFirstName,
   isUuid,
@@ -251,6 +252,95 @@ export async function postJobToFeed(
     payload: { kind: 'job', jobId, parts: parts.length, media: media.length },
     idempotencyKey: `feed_post.posted:job:${jobId}`,
     jobId,
+  });
+  return 'posted';
+}
+
+/** A job from the business's records before Handy OS, as it goes into the Feed. */
+export interface PastJob {
+  /** Its reference in those records: the same reference is imported once. */
+  sourceRef: string;
+  title: string;
+  parts: string[];
+  /** Its postcode district, never more. */
+  district: string | null;
+  postedAt: Date;
+  files: { bytes: Uint8Array; contentType: string; media: 'photo' | 'video' }[];
+}
+
+/**
+ * Put a past job in the Feed: a `past` post with its title, parts, district and the customer's
+ * media, stored as documents of no job. There is no job row and no real time: handymen time it
+ * against each other. Imported once per reference; a second import of the same reference is skipped.
+ */
+export async function importPastJob(
+  scope: BusinessScope,
+  job: PastJob,
+  by: Actor,
+  store: ObjectStore,
+): Promise<'posted' | 'skipped'> {
+  const sourceRef = job.sourceRef.trim();
+  const title = job.title.trim();
+  const parts = job.parts.map((part) => part.trim()).filter(Boolean);
+  if (!sourceRef || !title || !parts.length || !job.files.length) throw new FeedError('invalid');
+  const [held] = await scope.tx
+    .select({ id: feedPosts.id })
+    .from(feedPosts)
+    .where(and(eq(feedPosts.businessId, scope.businessId), eq(feedPosts.sourceRef, sourceRef)));
+  if (held) return 'skipped';
+
+  const media: { documentId: string; media: 'photo' | 'video' }[] = [];
+  for (const file of job.files) {
+    const contentHash = createHash('sha256').update(file.bytes).digest('hex');
+    const storageKey = `${scope.businessId}/feed/past/${contentHash}`;
+    const kind = file.media === 'video' ? ('customer_video' as const) : ('customer_photo' as const);
+    const [known] = await scope.tx
+      .select({ id: documents.id })
+      .from(documents)
+      .where(and(eq(documents.businessId, scope.businessId), eq(documents.storageKey, storageKey)));
+    let documentId = known?.id;
+    if (!documentId) {
+      await store.put(storageKey, file.bytes, file.contentType);
+      documentId = randomUUID();
+      await scope.tx.insert(documents).values({
+        id: documentId,
+        businessId: scope.businessId,
+        kind,
+        storageKey,
+        durability: store.durability,
+        contentHash,
+        retentionClass: 'job_record',
+      });
+      await appendEvent(scope, {
+        type: 'document.recorded',
+        actor: by,
+        subjectId: documentId,
+        payload: { kind },
+        idempotencyKey: `document.recorded:${storageKey}`,
+      });
+    }
+    if (!media.some((held) => held.documentId === documentId)) media.push({ documentId, media: file.media });
+  }
+  const postId = randomUUID();
+  await scope.tx.insert(feedPosts).values({
+    id: postId,
+    businessId: scope.businessId,
+    kind: 'past',
+    sourceRef,
+    title,
+    district: job.district,
+    parts: parts.map((part) => ({ title: part })),
+    media,
+    actualMinutes: null,
+    postedBy: by,
+    postedAt: job.postedAt,
+  });
+  await appendEvent(scope, {
+    type: 'feed_post.posted',
+    actor: by,
+    subjectId: postId,
+    payload: { kind: 'past', jobId: null, parts: parts.length, media: media.length },
+    idempotencyKey: `feed_post.posted:${postId}`,
   });
   return 'posted';
 }

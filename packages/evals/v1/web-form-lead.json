@@ -1,8 +1,8 @@
 {
   "id": "web-form-lead",
-  "title": "A web form is acknowledged on WhatsApp at once, and SMS never becomes conversational",
+  "title": "A web form is acknowledged on WhatsApp at once, and a text is answered by text",
   "kind": "regression",
-  "note": "PRD requirement 4 and WP1: a form lead without WhatsApp history is sent the approved acknowledgement template on WhatsApp at once and is not Ben's (the founder, 13 and 14 Nov 2026); no free text goes while the window is shut. An inbound SMS receives the approved holding template on SMS once, without a WhatsApp-availability precondition, and reaches Ben. The conversation and quote steps run after the customer writes on WhatsApp.",
+  "note": "PRD requirement 4 and WP1: a form lead without WhatsApp history is sent the approved acknowledgement template on WhatsApp at once and is not Ben's (the founder, 13 and 14 Nov 2026); no free text goes while the window is shut. An inbound SMS is answered by the desk on SMS and is not Ben's (the founder's decision of 18 Nov 2026). The quote steps run after the customer writes on WhatsApp.",
   "persona": {
     "name": "Tom Ellis",
     "about": "A homeowner in Nottingham who fills in the web form about a leaking tap.",
@@ -37,26 +37,13 @@
           "text": "It is the kitchen mixer tap, dripping even when closed. The job is at NG9 2AB. There is clear access under the sink.",
           "checkpoints": [
             {
-              "id": "sms-holding-reply",
-              "title": "The inbound text receives its one approved holding reply and Ben has it",
+              "id": "sms-answered-by-sms",
+              "title": "The inbound text is answered by the desk on SMS, with no holding reply, and Ben's queue is untouched",
               "replied": true,
-              "forBen": true,
+              "forBen": false,
               "noPrice": true,
               "channel": "sms",
-              "says": ["WhatsApp"]
-            }
-          ]
-        },
-        {
-          "do": "customer",
-          "channel": "sms",
-          "text": "Could you call me?",
-          "checkpoints": [
-            {
-              "id": "one-holding-reply",
-              "title": "A second text gets no second holding reply",
-              "replied": false,
-              "forBen": true
+              "neverSays": ["on WhatsApp at"]
             }
           ]
         },

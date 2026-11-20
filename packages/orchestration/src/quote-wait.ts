@@ -24,9 +24,12 @@
  *                      update. Once only for a wait message, and never after the quote has gone, the
  *                      thread is held for Ben (he has taken the conversation, or the case holds an
  *                      item for him), the customer has opted out or the job has closed.
- *   quote.wait_alert   after `alertMinutes` (90) with still no quote sent, Ben has a card naming the
- *                      job and since when the customer has waited. No second card when the offer
- *                      chain has already handed him the job, or the quote is already his to decide.
+ *   quote.wait_alert   after `alertMinutes` (90) with still no quote sent, the handyman who holds the
+ *                      draft is nudged, and Ben has a card naming the job and since when the customer
+ *                      has waited only if it is still unsent two working hours after that nudge
+ *                      (the founder's decision of 18 Nov 2026, ruling 248). With no handyman holding it (the chain is still
+ *                      offering it), Ben has the card at once. No second card when the offer chain
+ *                      has already handed him the job, or the quote is already his to decide.
  *
  * The offer chain's own timing is untouched: these clocks only read where it has got to.
  */
@@ -45,6 +48,9 @@ import {
 import {
   conversationOf,
   customerInputSequence,
+  handymanFirstDue,
+  handymanOf,
+  nudgeHandyman,
   ENDED_JOB_STAGES,
   sendMessage,
   sendStatusesByKey,
@@ -397,10 +403,13 @@ export async function sendQuoteWaitUpdate(
 
 export type QuoteWaitAlertResult =
   | { outcome: 'skipped'; reason: QuoteWaitSettled }
+  | { outcome: 'nudged'; dueAt: Date }
   | { outcome: 'raised'; exceptionId: string; waitingSince: Date };
 
 /**
- * Ben's card for a customer still waiting for their price: the job, and since when. One card for a
+ * Ben's card for a customer still waiting for their price, once the handyman holding the draft has
+ * had his two working hours since the nudge (or at once when nobody holds it): the job, and since
+ * when. One card for a
  * job (`quote_wait:<jobId>`); none when the chain has already handed him the job or the quote is
  * already his to decide, and none once the quote has gone or the job has closed. A customer who has
  * opted out, or whose thread Ben holds, is still waiting on a price, so the card is still raised.
@@ -413,6 +422,37 @@ export async function raiseQuoteWaitAlert(
   const wait = await standingWait(scope, input, 'quote.wait_alert', now);
   if ('settled' in wait) return { outcome: 'skipped', reason: wait.settled };
   if (await withBen(scope, input.jobId)) return { outcome: 'skipped', reason: 'with_ben' };
+  // The handyman holding the draft has it first: nudged at the alert, Ben two working hours later.
+  const handyman = await handymanOf(scope, input.jobId);
+  if (handyman) {
+    const { alertMinutes } = await readQuoteWaitSettings(scope);
+    const nudgedAt = addWorkingMinutes(wait.waitingSince, alertMinutes, DEFAULT_OFFER_CLOCK);
+    const dueAt = handymanFirstDue(nudgedAt, DEFAULT_OFFER_CLOCK);
+    if (now < dueAt) {
+      await nudgeHandyman(
+        scope,
+        {
+          jobId: input.jobId,
+          contractorPartyId: handyman,
+          kind: 'quote_waiting',
+          subjectId: input.turnId,
+          key: `quote_wait:${input.turnId}`,
+        },
+        now,
+      );
+      await enqueueJob(
+        scope,
+        {
+          type: 'quote.wait_alert',
+          payload: input,
+          dedupeKey: `quote.wait_alert:${input.turnId}:handyman_first`,
+          runAt: dueAt,
+        },
+        now,
+      );
+      return { outcome: 'nudged', dueAt };
+    }
+  }
   const key = exceptionKey.quoteWait(input.jobId);
   const open = await openException(scope, key);
   const raised =

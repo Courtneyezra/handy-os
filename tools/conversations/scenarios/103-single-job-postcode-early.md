@@ -11,7 +11,7 @@ Each line of a Ben block is one WhatsApp bubble.
 > Hi, this is Handy 👋 Yes, we can fit that for you.
 > Is it a straight swap for the old tap, same type?
 
-Checks: Postcode already given, so never asked; one question. one case; asks a question; at most 1 question; no postcode ask; no call offer; no price promised yet; call_task_raised.
+Checks: Postcode already given, so never asked; one question. one case; asks a question; at most 1 question; no postcode ask; no call offer; no price promised yet.
 
 **Customer:** Yes same type, just a mixer
 > Lovely.

@@ -186,7 +186,7 @@ export const SENDER_REGISTRY = {
     purpose: 'service_reply',
     kind: 'operational',
   },
-  /** SMS and email are not conversational channels in the first release (PRD.md requirement 4; WP1). */
+  /** Its fixed lines go on the channel the customer wrote on, SMS and email included (the founder's decision of 18 Nov 2026). */
   'system.case_router': {
     what: 'ask which open case a message belongs to, acknowledge an escalation, or answer a greeting alone',
     actor: { is: 'system', name: 'case_router' },
@@ -210,12 +210,6 @@ export const SENDER_REGISTRY = {
   'system.quote_wait': {
     what: "the one fixed update to a customer still waiting for a handyman's price",
     actor: { is: 'system', name: 'quote_wait' },
-    purpose: 'service_reply',
-    kind: 'operational',
-  },
-  'system.inbound_holding': {
-    what: 'the one holding reply to an SMS or an email, pointing to WhatsApp, while a person takes it',
-    actor: { is: 'system', name: 'inbound_holding' },
     purpose: 'service_reply',
     kind: 'operational',
   },

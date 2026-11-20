@@ -91,6 +91,7 @@ export {
 } from './offers';
 export {
   askCustomerForAnotherDay,
+  askForAnotherDayAutomatically,
   jobBookingState,
   JobMoveRefusedError,
   moveBookedJob,
@@ -163,7 +164,11 @@ export {
   type TravelPlace,
   type TravelTimeProvider,
 } from './travel';
-export { confirmCustomerCompletion, revalidateCustomerCompletion } from './customer-completion';
+export {
+  completionBackstop,
+  confirmCustomerCompletion,
+  revalidateCustomerCompletion,
+} from './customer-completion';
 export {
   suggestSlots,
   vroomIds,
@@ -217,11 +222,13 @@ export {
   workGalleryFiles,
   type WorkGalleryRefusal,
 } from './work-gallery';
+export { runDayMove, type DayMoveOutcome } from './day-move';
 export {
   addFeedComment,
   feedPostView,
   FeedError,
   listFeedComments,
+  importPastJob,
   postJobToFeed,
   postForHandy,
   readFeed,
@@ -229,6 +236,7 @@ export {
   setFeedReaction,
   takeDownFeedPost,
   type FeedFiles,
+  type PastJob,
   type FeedReader,
   type FeedRefusal,
 } from './feed';

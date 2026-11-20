@@ -7,7 +7,7 @@
  * legs (./notice-check.ts).
  */
 import { randomUUID } from 'node:crypto';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { exceptionKey, systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import {
@@ -592,11 +592,12 @@ describe('a missed inbound call', () => {
       expect(providers.messaging.sent.filter((message) => message.to === phone)).toEqual([]);
       expect(call.twiml).toContain('<Record ');
       expect(call.twiml).not.toContain('sent you a message');
-      // The one card for the miss is the new lead's call task; the template is noted on the bridge.
+      // The one card for the miss is "Call back now." (no call task by default, the founder’s decision of 18 Nov 2026); the
+      // template is noted on the bridge.
       const open = (await withBusiness(t.db, business, listOpenExceptions)).filter(
         (item) => item.conversationId === call.conversationId,
       );
-      expect(open.map((item) => item.reason)).toEqual(['call_task']);
+      expect(open.map((item) => item.reason)).toEqual(['call_back_now']);
       const [bridge] = await t.admin<{ error: string | null }>(
         'select error from bridge_calls where id = $1',
         [call.bridgeId],
@@ -610,9 +611,19 @@ describe('a missed inbound call', () => {
     }
   });
 
+  it('raises no call task for a missed new caller by default, only the one "Call back now." card (the founder’s decision of 18 Nov 2026)', async () => {
+    const call = await missed(`+447700900${serial++}`);
+    const open = (await withBusiness(t.db, business, listOpenExceptions)).filter(
+      (item) => item.conversationId === call.conversationId,
+    );
+    expect(open.map((item) => item.reason)).toEqual(['call_back_now']);
+  });
+
   it.each([false, true])(
-    'creates one callback task at inbound arrival with voicemail=%s',
+    'creates one callback task at inbound arrival when call tasks are switched on, voicemail=%s',
     async (voicemail) => {
+      await setTestSetting(t.db, business, 'call.task_on_new_lead', true);
+      onTestFinished(() => setTestSetting(t.db, business, 'call.task_on_new_lead', false));
       const phone = `+447700900${serial++}`;
       const call = await missed(phone);
       const [bridge] = await t.admin<{ conversation_id: string; turn_id: string }>(
@@ -658,6 +669,8 @@ describe('a missed inbound call', () => {
   );
 
   it('does not duplicate a lead’s existing callback task', async () => {
+    await setTestSetting(t.db, business, 'call.task_on_new_lead', true);
+    onTestFinished(() => setTestSetting(t.db, business, 'call.task_on_new_lead', false));
     const customer = await lead();
     await missed(customer.phone);
     expect(

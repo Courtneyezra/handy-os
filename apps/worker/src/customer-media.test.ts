@@ -896,10 +896,10 @@ it('asks for an audio-only voice note typed under the production flags when it c
   expect(client.calls.some((call) => call.system === CASE_ROUTER_SYSTEM)).toBe(false);
   const kept = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, received.partyId));
   expect(kept!.file.held).toEqual([]);
-  // Only the routine call-first task every new lead gets: nothing holds the message for Ben.
+  // Nothing holds the message for Ben, and no call task by default (the founder’s decision of 18 Nov 2026).
   expect(
     (await withBusiness(t.db, seeded.first, listOpenExceptions))
       .filter((item) => item.conversationId === kept!.conversationId)
       .map((item) => item.reason),
-  ).toEqual(['call_task']);
+  ).toEqual([]);
 });
