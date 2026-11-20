@@ -29,7 +29,7 @@ import { useApiClient } from '../api/hooks';
 import { MediaStrip, type MediaItem } from '../ui/MediaStrip';
 import { Bar, Skeleton } from '../ui/skeleton';
 import { Empty, Notice } from '../ui/states';
-import { tick } from '../ui/tick';
+import { chime, tick } from '../ui/tick';
 import { Button } from '@handy-os/ui';
 import { QuoteTape, tapeOffset, timeWords } from './QuoteTape';
 import './quote-review.css';
@@ -37,6 +37,9 @@ import './feed.css';
 
 type Guess = FeedPostView['totals'][number];
 type FeedPages = InfiniteData<FeedView, string | null>;
+
+/** How near the real time his own must land for the brighter chime: within this share of it. */
+const CLOSE = 0.15;
 
 /** How far down he pulls, at the top of the Feed, to read it again. */
 const PULL_PX = 90;
@@ -497,6 +500,12 @@ function Post({ post }: { post: FeedPostView }) {
     onSuccess: (answer) => {
       update(answer);
       setLive(0);
+      // Every line has his time: the job is done, and the sound says how close he was.
+      if (answer.revealed && !post.revealed) {
+        const real = answer.actualMinutes;
+        const his = answer.yourTotalMinutes;
+        chime(real != null && his != null && Math.abs(his - real) <= real * CLOSE);
+      }
     },
     // Refused: somebody's Feed is out of step with the server. Read it again.
     onError: () => queries.invalidateQueries({ queryKey: ['feed'] }),
