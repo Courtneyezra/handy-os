@@ -9,12 +9,15 @@ export function QuotePhotos({
   photos,
   category,
   empty,
+  fromDescription = false,
 }: {
   photos: readonly { url: string; label: string; kind: 'photo' | 'video' }[];
   /** The job category, whose icon fills the same space when there is no photo or video. */
   category?: JobCategory | undefined;
   /** His ask for photos, when he is quoting from the description: it goes under the icon, with the words. */
   empty?: ReactNode;
+  /** He is quoting from her description: with no media, the space says so. */
+  fromDescription?: boolean;
 }) {
   const [at, setAt] = useState(0);
   const [open, setOpen] = useState(false);
@@ -27,7 +30,7 @@ export function QuotePhotos({
   }, [soundOn, photo?.url]);
   // No media at all: the space stays the same size and shows the job's category icon instead.
   if (!photo)
-    return empty ? (
+    return empty || fromDescription ? (
       <section className="hq-photos" aria-label="No photos">
         <div className="hq-media-viewport hq-media-empty">
           <CategoryIcon category={category} className="hq-job-icon" strokeWidth={1.5} />

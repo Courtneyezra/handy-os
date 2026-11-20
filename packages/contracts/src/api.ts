@@ -89,6 +89,7 @@ import {
   SERVICE_OPTIONS,
   SIGN_OFF_VERDICTS,
   TASK_STATUSES,
+  TIME_CHANGE_REASONS,
   TURN_STATUSES,
 } from './vocabulary';
 
@@ -2791,6 +2792,15 @@ export const HandymanQuoteDecisionRequest = z.strictObject({
    * quote for Ben, who finishes and sends it: nothing goes to the customer until he has.
    */
   sendToBen: z.array(z.string().trim().min(1).max(80)).min(1).max(100).optional(),
+  /**
+   * Why a line's time is far from the usual time, by key, as he picked it. Recorded with the time
+   * change for calibration; it never changes a price or where the quote goes.
+   */
+  timeReasons: z
+    .array(z.strictObject({ lineKey: z.string().trim().min(1).max(80), reason: z.enum(TIME_CHANGE_REASONS) }))
+    .min(1)
+    .max(100)
+    .optional(),
 });
 export type HandymanQuoteDecisionRequest = z.infer<typeof HandymanQuoteDecisionRequest>;
 

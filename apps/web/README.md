@@ -39,33 +39,29 @@ tracker and the web form:
   2.6-second confirmation before the existing quote check on the same job route.
   On the offer (under Material costs) and the assigned handyman's job sheet, returned material costs appear as a
   unit cost and line total when the quantity is known; materials without a cost have no money figure.
-  On quote check he reviews photo cards one line at a time using page controls, round judgement
-  buttons or swipes, adjusts time, changes materials in a sheet, and finishes on the **Ready to
-  send** card. Swiping a card right, or the green round button, says the line **Looks right**;
-  swiping it left, or the left round button, sends that line to Ben (**Send to Ben**), and **Looks
-  right** takes it back. Every rabbit tap removes 15 minutes and every turtle tap adds 15 minutes.
-  Its navy surface uses shared UI green for **Looks right** and yellow for the final primary button.
-  Times within the server's allowed range are his; going beyond it is not blocked and marks
-  the line **Goes to Ben**. **Ready to send** lists the lines (a line
-  of Ben's says **For Ben**), his pay from the server, the version the customer gets in plain words
-  (short, standard or detailed, and what it leads with, from the directives kept with the quote
-  version, never why), and whether the welcome gift is on. After edits, gift eligibility comes
-  from the same server preview as his pay; until that preview arrives it shows an updating or
-  unavailable state. Its one yellow button reads **Send as
-  {his first name}**, or **Ben finishes and sends it** when any line is Ben's: the quote is then
-  held on Ben's queue with those lines named and nothing reaches the customer. The card's tilt is
-  dropped when the device asks for reduced motion. Job photos retain whole-photo framing over blurred fill; media
-  navigation, native video controls and scope controls occupy separate areas. Photos and videos
-  open full screen. They are job media, with no line or assumption association.
-  Stored assumptions appear on each line; stored exclusions appear under **Not included** on the
-  review document. Empty notes are hidden. The edit limits and read-only rates are owned by
-  [the quoting guide](../../packages/quoting/README.md#the-handymans-envelope).
-  With no customer photo or video he can open, a banner says he is quoting from the description and
-  offers **Ask for photos** (successful asks are deduplicated per quote version; see
-  [the comms guide](../../packages/comms/README.md) for the shut-window path), and the review asks him
-  to tick every assumption, or the line itself where it states none, before the send button is
-  active. The ticks are not saved. Proved by `QuoteApproval.test.tsx` and the iPhone
-  journey.
+  The quote check is one screen: the job's photos on top (whole-photo framing over blurred fill,
+  full screen on request; job media, with no line association), the job title and who and where,
+  the lines as a plain list, and a tape measure under them. Back is top left; Conversation, Call
+  and a quiet **More** (send back with a note, or need to see it first) are top right. There is no
+  photo control: with no customer photo or video he can open, the media area says he is quoting
+  from the description, and he asks by message or call. He sets each line's time by dragging the
+  tape (quarter hours to four hours, then half days; arrow keys step it). Every line he can time
+  starts blind, with no time and no range; once he lets go, the usual range shows on the tape and
+  on the line's small rail, the tape resists dragging away from the usual time, and the next unset
+  line comes up. A time outside the range and at least an hour (or half the usual time) from it asks
+  **What's different?** from six icons; the answer is sent as a closed-list reason on the decision
+  and recorded on the time-change event, and **Usual** puts the line back. Each row's basket opens
+  the line's sheet: materials first, then assumptions, what we'll do, not included, and passing the
+  line to Ben. A line with no estimate has no tape and goes to Ben. When every line has a time,
+  **You earn** (his pay from the server preview, the only money on the screen) and **Send quote**
+  appear; that opens **Before it goes** (the ticks below, the customer's version and the welcome
+  gift state, not included) whose button, **Send to {her first name}** or **Send to Ben** when any
+  line is Ben's or the preview says so, is the only thing that sends. Times are kept on the device
+  per identity and version until it goes. With no photos he ticks every assumption, or the line
+  itself where it states none, before that button is active; the ticks are not saved. Animations
+  are short and stop when the device asks for reduced motion. The edit limits and read-only rates
+  are owned by [the quoting guide](../../packages/quoting/README.md#the-handymans-envelope). Proved
+  by `QuoteApproval.test.tsx` and the iPhone journeys.
   On quote check, returned receipt costs appear wherever materials
   are shown; catalogue costs are unavailable. **Not on the list? Add it with a price photo** takes the
   material, how many, a photo of the shelf price or the web page (uploaded as `price_photo`, before
