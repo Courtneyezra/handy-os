@@ -106,6 +106,20 @@ export interface BeatObservation {
   maskedCall?: boolean;
   /** The handyman's own text or call to his masked number was answered: use the app. */
   toldToUseApp?: boolean;
+  /** The Feed post the beat names, as the beat's handyman sees it; null when it is not in his Feed. */
+  feed?: ObservedFeedPost | null;
+}
+
+/** One Feed post as a handyman sees it. `shown` is every word it shows him, one per line. */
+export interface ObservedFeedPost {
+  shown: string;
+  media: number;
+  parts: number;
+  revealed: boolean;
+  realMinutes: number | null;
+  guessesSeen: number;
+  reactions: number;
+  comments: number;
 }
 
 /** The door a journey is played through. One is built by the worker; a test may hand a fake. */
@@ -446,6 +460,7 @@ export function scoreCheckpoint(
         ? 'the quote that stands is not approved in the handyman’s name'
         : 'the quote that stands is approved in the handyman’s name',
     );
+  failures.push(...scoreFeed(checkpoint, observed));
   if (
     checkpoint.refusedWithReason !== undefined &&
     observed.refusedWithReason !== checkpoint.refusedWithReason
@@ -530,4 +545,56 @@ export async function playJourney(door: JourneyDoor, journey: Journey): Promise<
       prior.push(...observed.received);
     }
   return { id: journey.id, pending: null, failures };
+}
+
+/** What the Feed checkpoints missed: what the beat's handyman saw of the post the beat names. */
+function scoreFeed(checkpoint: Checkpoint, observed: BeatObservation): string[] {
+  const failures: string[] = [];
+  const asks = [
+    'feedPost',
+    'feedShows',
+    'feedNeverShows',
+    'feedMedia',
+    'feedParts',
+    'feedRevealed',
+    'feedRealMinutes',
+    'feedGuessesSeen',
+    'feedReactions',
+    'feedComments',
+  ] as const;
+  if (!asks.some((f) => checkpoint[f] !== undefined)) return failures;
+  if (observed.feed === undefined) return ['the door did not look at the Feed'];
+  const post = observed.feed;
+  if (checkpoint.feedPost !== undefined && (post !== null) !== checkpoint.feedPost)
+    failures.push(checkpoint.feedPost ? 'the post is not in his Feed' : 'the post is still in his Feed');
+  if (!post) {
+    const needsPost = asks.filter((f) => f !== 'feedPost' && f !== 'feedNeverShows');
+    if (needsPost.some((f) => checkpoint[f] !== undefined)) failures.push('there is no post to look at');
+    return failures;
+  }
+  for (const source of checkpoint.feedShows ?? []) {
+    const re = compiles(source);
+    if (!re || !re.test(post.shown)) failures.push(`the post does not show /${source}/`);
+  }
+  for (const source of checkpoint.feedNeverShows ?? []) {
+    const re = compiles(source);
+    if (re?.test(post.shown)) failures.push(`the post shows /${source}/`);
+  }
+  const counts = [
+    ['feedMedia', post.media, 'photos and videos'],
+    ['feedParts', post.parts, 'parts to time'],
+    ['feedGuessesSeen', post.guessesSeen, 'guesses seen'],
+    ['feedReactions', post.reactions, 'reactions'],
+    ['feedComments', post.comments, 'comments'],
+  ] as const;
+  for (const [field, got, what] of counts)
+    if (checkpoint[field] !== undefined && got !== checkpoint[field])
+      failures.push(`${got} ${what}, wanted ${checkpoint[field]}`);
+  if (checkpoint.feedRevealed !== undefined && post.revealed !== checkpoint.feedRevealed)
+    failures.push(post.revealed ? 'the post is revealed to him' : 'the post is not revealed to him');
+  if (checkpoint.feedRealMinutes !== undefined && post.realMinutes !== checkpoint.feedRealMinutes)
+    failures.push(
+      `the real time shown is ${post.realMinutes ?? 'nothing'}, wanted ${checkpoint.feedRealMinutes}`,
+    );
+  return failures;
 }

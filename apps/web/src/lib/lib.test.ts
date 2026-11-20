@@ -65,7 +65,7 @@ describe('the navigation', () => {
       owner: ['The week', 'Desk', 'Owed money', 'Erasure', 'All jobs', 'Settings', 'Scoreboard'],
       admin: ['Desk', 'Owed money', 'Erasure', 'All jobs', 'Settings', 'Scoreboard'],
       operator: ['Desk', 'Owed money', 'Erasure', 'All jobs', 'Scoreboard'],
-      contractor: ['Work', 'Today', 'Messages', 'Me'],
+      contractor: ['Feed', 'Work', 'Today', 'Messages', 'Me'],
       customer: [],
       landlord: [],
       tenant: [],

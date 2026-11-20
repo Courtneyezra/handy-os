@@ -29,6 +29,7 @@ import {
 import {
   appendEvent,
   DuplicateEventError,
+  enqueueJob,
   schema,
   withBusiness,
   type BusinessContext,
@@ -230,6 +231,8 @@ async function markInProgress(
     payload: { step },
     idempotencyKey: `progress:${jobId}:${step}`,
     jobId,
+    // When he tapped, on the process's clock: arrived to complete is the job's real time (the Feed).
+    occurredAt: new Date(),
   });
 }
 
@@ -426,6 +429,13 @@ export async function completeJob(
       payload: { step: 'complete' },
       idempotencyKey: `progress:${input.jobId}:complete`,
       jobId: input.jobId,
+      occurredAt: now,
+    });
+    // The finished job goes to the handymen's Feed, apart from this request (orchestration feed.ts).
+    await enqueueJob(scope, {
+      type: 'feed.post_job',
+      payload: { jobId: input.jobId },
+      dedupeKey: `feed.post_job:${input.jobId}`,
     });
     return {
       words,

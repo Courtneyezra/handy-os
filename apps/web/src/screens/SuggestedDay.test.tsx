@@ -146,7 +146,13 @@ describe('the suggested day', () => {
     expect(screen.getByText('Your pay £25.00')).toBeInTheDocument();
     expect(screen.queryByText(/customer/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/690|Yours for/)).not.toBeInTheDocument();
-    expect(screen.getByRole('meter', { name: /Your pay £125.00 of £200.00/ })).toBeInTheDocument();
+    // The pay meter is gone; the words stay. The day bar shows the work at its UK times.
+    expect(screen.queryByRole('meter')).not.toBeInTheDocument();
+    expect(screen.getByText(/£125.00 towards £200.00/)).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', { name: /Your day from 8am to 6pm; work 9am to 1pm, 2:10pm to 3:10pm/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('2h 50m free from 3:10pm')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open an offer on My work' })).toHaveAttribute('href', '/work');
     expect(screen.getByText(/Declining costs nothing/)).toBeInTheDocument();
   });

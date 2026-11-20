@@ -27,7 +27,8 @@
  *
  * A stage may carry `seed`: the state the earlier stages would have left. A runner plays a journey
  * end to end, and also each stage on its own from its seed, so an early failure never hides a later
- * stage.
+ * stage. A journey on a `fixture` is played end to end by that fixture's door only: its stages are
+ * chapters of one play, and a stage's seed is whatever that door reads.
  *
  * A journey may carry `start`: how a play from its first stage opens when it is not a plain WhatsApp
  * message to a fresh door (a web form, an SMS, an email, or a WhatsApp message on a door seeded
@@ -202,6 +203,26 @@ export interface Checkpoint {
   jobLines?: number;
   /** What they are charged is the lines they kept less a date tier's discount (true), or at the full price (false) (WP7). */
   tierDiscount?: boolean;
+  /** The handyman Feed, as the beat's handyman sees the post the beat names. It is in his Feed (true), or not (false). */
+  feedPost?: boolean;
+  /** Regexes (flags 'i') each of which must match what the post shows him: title, parts, district, words. */
+  feedShows?: string[];
+  /** Regexes none of which may match anything the post shows him. */
+  feedNeverShows?: string[];
+  /** How many photos and videos the post shows him. */
+  feedMedia?: number;
+  /** How many parts he is asked to time. */
+  feedParts?: number;
+  /** The real time and everyone's guesses are shown to him (true), or he is still blind (false). */
+  feedRevealed?: boolean;
+  /** The real time he is shown, in minutes. */
+  feedRealMinutes?: number;
+  /** How many guesses he sees on the post's parts, his own included. */
+  feedGuessesSeen?: number;
+  /** How many reactions he sees on the post. */
+  feedReactions?: number;
+  /** How many comments the post has, as he sees it. */
+  feedComments?: number;
 }
 
 /** One line of a `handyman_approve` beat. */
@@ -317,7 +338,37 @@ export type Beat =
   /** Ben releases the thread he took: it goes back to the assigned handyman, or to the desk. */
   | (BeatBase & { do: 'ben_release_thread' })
   /** Ben lifts the customer's all-contact stop from their thread, naming every address it is on and why (ruling 131). */
-  | (BeatBase & { do: 'ben_lift_stop'; reason: StopLiftReason });
+  | (BeatBase & { do: 'ben_lift_stop'; reason: StopLiftReason })
+  /** A handyman opens his Feed, by his first name. `post` is the job's post (default) or Handy's latest. */
+  | (BeatBase & { do: 'handyman_feed'; handyman: string; post?: FeedPostChoice })
+  /** A handyman sets his time for one part of the post, in minutes. */
+  | (BeatBase & {
+      do: 'handyman_guess';
+      handyman: string;
+      part: number;
+      minutes: number;
+      post?: FeedPostChoice;
+    })
+  | (BeatBase & { do: 'handyman_react'; handyman: string; reaction: FeedReactionKind; post?: FeedPostChoice })
+  | (BeatBase & { do: 'handyman_comment'; handyman: string; text: string; post?: FeedPostChoice })
+  /** Ben posts for Handy: a tip (title and text, media optional) or a staged job (media, title, minutes). */
+  | (BeatBase & {
+      do: 'ben_feed_post';
+      kind: 'tip' | 'staged';
+      title: string;
+      text?: string;
+      minutes?: number;
+      media?: string[];
+    })
+  /** Ben takes the post down. */
+  | (BeatBase & { do: 'ben_feed_take_down'; post?: FeedPostChoice });
+
+/** Which Feed post a beat is about: the journey's finished job, or the last one Ben posted for Handy. */
+export type FeedPostChoice = 'job' | 'handy';
+export const FEED_REACTION_KINDS = ['laugh', 'cowboy', 'bullseye'] as const;
+export type FeedReactionKind = (typeof FEED_REACTION_KINDS)[number];
+/** The Feed beats: each is seen by the handyman it names. */
+export const FEED_BEATS = ['handyman_feed', 'handyman_guess', 'handyman_react', 'handyman_comment'] as const;
 
 /** The customer's records a compliance checkpoint names: who they are, what they said and sent, and what they paid. */
 export const PERSONAL_RECORDS = [
@@ -360,6 +411,8 @@ export const JOURNEY_FIXTURES = [
   'scoped-job',
   /** An approved quote of three lines whose customer chooses lines and a date tier on the page (WP7). */
   'quote-choice',
+  /** A booked job of two lines with the customer's photo, its handyman, and two more of Handy's handymen: the Feed. */
+  'feed',
 ] as const;
 export type JourneyFixture = (typeof JOURNEY_FIXTURES)[number];
 
@@ -403,6 +456,12 @@ export const BEAT_KINDS: readonly BeatKind[] = [
   'ben_take_thread',
   'ben_release_thread',
   'ben_lift_stop',
+  'handyman_feed',
+  'handyman_guess',
+  'handyman_react',
+  'handyman_comment',
+  'ben_feed_post',
+  'ben_feed_take_down',
 ];
 /** Beats after which the customer may have received something, and so may carry checkpoints about a reply. */
 export const REPLYING_BEATS: readonly BeatKind[] = [
@@ -431,6 +490,10 @@ export const REPLYING_BEATS: readonly BeatKind[] = [
   'ben_record_transfer',
   'ben_erase',
   'payout_run',
+  'handyman_feed',
+  'handyman_guess',
+  'handyman_react',
+  'handyman_comment',
 ];
 
 export interface Stage {
@@ -560,6 +623,16 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'held',
   'jobLines',
   'tierDiscount',
+  'feedPost',
+  'feedShows',
+  'feedNeverShows',
+  'feedMedia',
+  'feedParts',
+  'feedRevealed',
+  'feedRealMinutes',
+  'feedGuessesSeen',
+  'feedReactions',
+  'feedComments',
 ]);
 
 /**
@@ -668,9 +741,17 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
     else stageIds.add(s.id);
     if (typeof s.title !== 'string' || !s.title.trim())
       problems.push(`${at}: title must be a non-empty string`);
-    if (s.seed !== undefined && (!s.seed || typeof s.seed !== 'object' || !Array.isArray(s.seed.thread)))
-      problems.push(`${at}: seed must be a POST /seed body with a thread`);
-    if (si > 0 && s.seed === undefined)
+    // A journey on a fixture is played end to end by that fixture's door, which reads its own seed:
+    // its stages are chapters of one play, so none needs the WhatsApp door's seed.
+    const onFixture = k.fixture !== undefined;
+    if (
+      s.seed !== undefined &&
+      (!s.seed || typeof s.seed !== 'object' || (!onFixture && !Array.isArray(s.seed.thread)))
+    )
+      problems.push(
+        onFixture ? `${at}: seed must be an object` : `${at}: seed must be a POST /seed body with a thread`,
+      );
+    if (si > 0 && s.seed === undefined && !onFixture)
       problems.push(`${at}: every stage after the first needs a seed, so it can be played on its own`);
     if (!Array.isArray(s.beats) || !s.beats.length) {
       problems.push(`${at}: beats must be a non-empty array`);
@@ -824,6 +905,49 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
         problems.push(`${bat}: ben_erase verifiedBy must be one of ${ERASURE_VERIFICATIONS.join(', ')}`);
       if (b.do === 'ben_lift_stop' && !(STOP_LIFT_REASONS as readonly string[]).includes(b.reason))
         problems.push(`${bat}: ben_lift_stop reason must be one of ${STOP_LIFT_REASONS.join(', ')}`);
+      if ((FEED_BEATS as readonly string[]).includes(b.do)) {
+        if (typeof b.handyman !== 'string' || !b.handyman.trim())
+          problems.push(`${bat}: ${b.do} names the handyman by his first name`);
+      }
+      if (
+        (FEED_BEATS as readonly string[]).includes(b.do) || b.do === 'ben_feed_take_down'
+          ? b.post !== undefined && b.post !== 'job' && b.post !== 'handy'
+          : false
+      )
+        problems.push(`${bat}: post must be job or handy`);
+      if (
+        b.do === 'handyman_guess' &&
+        (!Number.isInteger(b.part) || b.part < 0 || !Number.isInteger(b.minutes) || b.minutes < 1)
+      )
+        problems.push(`${bat}: handyman_guess needs a whole part from 0 and whole minutes from 1`);
+      if (b.do === 'handyman_react' && !(FEED_REACTION_KINDS as readonly string[]).includes(b.reaction))
+        problems.push(`${bat}: reaction must be one of ${FEED_REACTION_KINDS.join(', ')}`);
+      if (b.do === 'handyman_comment' && (typeof b.text !== 'string' || !b.text.trim()))
+        problems.push(`${bat}: handyman_comment needs text`);
+      if (b.do === 'ben_feed_post') {
+        if (b.kind !== 'tip' && b.kind !== 'staged')
+          problems.push(`${bat}: ben_feed_post kind is tip or staged`);
+        if (typeof b.title !== 'string' || !b.title.trim())
+          problems.push(`${bat}: ben_feed_post needs a title`);
+        if (b.kind === 'tip' && (typeof b.text !== 'string' || !b.text.trim()))
+          problems.push(`${bat}: a tip needs its text`);
+        if (b.kind === 'staged' && (!Number.isInteger(b.minutes) || b.minutes < 1))
+          problems.push(`${bat}: a staged job needs the whole minutes it took`);
+        if (
+          b.media !== undefined &&
+          (!Array.isArray(b.media) ||
+            b.media.some((m: unknown) => typeof m !== 'string' || !/^[a-z0-9][a-z0-9._-]*$/i.test(m)))
+        )
+          problems.push(`${bat}: media must be file names under ${MEDIA_DIR_NAME}`);
+        else if (b.media && mediaDir)
+          for (const m of b.media as string[])
+            if (
+              !(typeof mediaDir === 'string' ? [mediaDir] : mediaDir).some((dir) =>
+                fs.existsSync(path.join(dir, m)),
+              )
+            )
+              problems.push(`${bat}: media file ${m} is not in ${MEDIA_DIR_NAME}`);
+      }
       if (b.do === 'handyman_progress' && !(PROGRESS_STEPS as readonly string[]).includes(b.step))
         problems.push(`${bat}: handyman_progress step must be one of ${PROGRESS_STEPS.join(', ')}`);
       if (b.checkpoints !== undefined) {
@@ -930,7 +1054,27 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
               problems.push(`${cat}: saysLinePrice must be a regex over a quote line's label`);
             }
           }
-          for (const f of ['says', 'saysAny', 'neverSays', 'quoteLines'] as const) {
+          for (const f of [
+            'feedMedia',
+            'feedParts',
+            'feedRealMinutes',
+            'feedGuessesSeen',
+            'feedReactions',
+            'feedComments',
+          ] as const)
+            if (c[f] !== undefined && (!Number.isInteger(c[f]) || c[f] < 0))
+              problems.push(`${cat}: ${f} must be a whole number from 0`);
+          for (const f of ['feedPost', 'feedRevealed'] as const)
+            if (c[f] !== undefined && typeof c[f] !== 'boolean')
+              problems.push(`${cat}: ${f} must be true or false`);
+          for (const f of [
+            'says',
+            'saysAny',
+            'neverSays',
+            'quoteLines',
+            'feedShows',
+            'feedNeverShows',
+          ] as const) {
             if (c[f] === undefined) continue;
             if (!Array.isArray(c[f]) || c[f].some((r: unknown) => typeof r !== 'string')) {
               problems.push(`${cat}: ${f} must be regex sources`);

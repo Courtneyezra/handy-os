@@ -708,6 +708,49 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       );
     }
 
+    // The handyman Feed: one job Handy staged and timed, with the seeded handyman's guess, his
+    // reaction and a comment, so every Feed table is seeded like every other.
+    const feedPostId = randomUUID();
+    await tx.insert(s.feedPosts).values({
+      id: feedPostId,
+      businessId,
+      kind: 'staged',
+      title: 'Fit a TV bracket to a plasterboard wall',
+      body: 'Filmed start to finish by Handy. Bracket supplied, cables left on show.',
+      parts: [{ title: 'Fit a TV bracket to a plasterboard wall' }],
+      actualMinutes: 70,
+      postedBy: SEED,
+    });
+    await record('feed_post.posted', feedPostId, { kind: 'staged', jobId: null, parts: 1, media: 0 });
+    const feedGuessId = randomUUID();
+    await tx.insert(s.feedGuesses).values({
+      id: feedGuessId,
+      businessId,
+      postId: feedPostId,
+      part: 0,
+      partyId: parties.contractor,
+      minutes: 90,
+    });
+    await record('feed_guess.set', feedGuessId, { postId: feedPostId, part: 0, minutes: 90 });
+    const feedReactionId = randomUUID();
+    await tx.insert(s.feedReactions).values({
+      id: feedReactionId,
+      businessId,
+      postId: feedPostId,
+      partyId: parties.contractor,
+      kind: 'bullseye',
+    });
+    await record('feed_reaction.set', feedReactionId, { postId: feedPostId, kind: 'bullseye' });
+    const feedCommentId = randomUUID();
+    await tx.insert(s.feedComments).values({
+      id: feedCommentId,
+      businessId,
+      postId: feedPostId,
+      partyId: parties.contractor,
+      body: 'Use the long fixings on old plasterboard.',
+    });
+    await record('feed_comment.posted', feedCommentId, { postId: feedPostId });
+
     // One stored drive, between two sectors, so the table is seeded like every other. Not a door.
     const travelTimeId = randomUUID();
     await tx.insert(s.travelTimes).values({
