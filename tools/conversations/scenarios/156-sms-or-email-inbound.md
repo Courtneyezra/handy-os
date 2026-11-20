@@ -1,6 +1,6 @@
 # Golden conversation 156 (drafted as 56): Enquiry by SMS
 
-SMS is not an inbound channel in the first release: one holding message pointing to WhatsApp, and the enquiry is held for Ben.
+An SMS is answered by the desk on SMS, as WhatsApp is, and is not held for Ben (the founder's decision of 18 Nov 2026; it replaced the holding message pointing to WhatsApp).
 
 Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers applied. Clock: Friday 23 Oct 2026, 10:15.
 Setup, channel: "sms"
@@ -9,9 +9,9 @@ Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** Hi can you quote for fitting a new front door lock
 _(by SMS)_
-> Hi, this is Handy Services. We're on WhatsApp on this number, message us there and we'll get you sorted.
+> Hi, thanks for getting in touch. What's the postcode for the job?
 
-Checks: One holding message pointing to WhatsApp, and the enquiry goes to Ben's queue (PRD R4, as ruled). at most 1 bubble; on Ben's list; no call offer (never in the first reply, ruling 270).
+Checks: Answered by SMS and scoped as on WhatsApp (the founder's decision of 18 Nov 2026). at most 1 bubble (one SMS); no call offer (never in the first reply, ruling 270).
 
 **Customer:** ok thanks
 _(by SMS)_
@@ -30,5 +30,5 @@ Checks: Only once. nothing sent.
 
 ## Sources
 
-- Rulings and PRD: 25, 269, PRD-R4, PRD-§4
+- Rulings and PRD: 25, 269, PRD-§4; the founder's decision of 18 Nov 2026
 - Also: journey:web-form-lead (note)

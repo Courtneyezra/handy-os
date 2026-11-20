@@ -25,7 +25,7 @@ import {
   setConversationControl,
 } from '@handy-os/comms';
 import { createFakeProviders, setTestSetting, type FakeProviders } from '@handy-os/comms/testing';
-import { bookAgainMessage, inboundHoldingBody, partyActor } from '@handy-os/contracts';
+import { bookAgainMessage, partyActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { eq } from 'drizzle-orm';
 import { loadPrincipal } from '@handy-os/identity';
@@ -738,36 +738,22 @@ describe('a turn the desk cannot handle', () => {
 });
 
 describe('every channel a lead can arrive on', () => {
-  it('answers an SMS with the holding reply and leaves it for Ben', async () => {
+  // The founder's decision of 18 Nov 2026: a customer's SMS is answered by the desk on SMS, not held for Ben.
+  it("answers an SMS by SMS, in the desk's own words, with no card for Ben", async () => {
     const phone = mobile();
-    const client = tapModels(['Must not be sent']);
+    const client = tapModels(["Thanks for getting in touch. What's the postcode for the job?"]);
     const lead = await writesIn(phone, 'My kitchen tap is leaking', 'sms');
     later(QUIET_MS);
-    const { outcome } = only(
-      (await workDeskQueue(t.db, business, { ...worker(client), holdingReply: true })).turns,
-    );
-    expect(outcome).toMatchObject({ outcome: 'skipped', reason: 'not_conversational' });
-    expect(only(wiresTo(phone))).toMatchObject({
-      channel: 'sms',
-      body: inboundHoldingBody(business.businessPhone),
-    });
+    const { outcome } = only((await workDeskQueue(t.db, business, worker(client))).turns);
+    expect(outcome).toMatchObject({ outcome: 'handled', result: { decision: 'send', delivered: true } });
+    expect(only(wiresTo(phone))).toMatchObject({ channel: 'sms', body: expect.stringMatching(/postcode/) });
     expect((await turnsOf(lead.conversationId)).map((turn) => turn.channel)).toEqual(['sms', 'sms']);
-    expect(client.calls.map((call) => call.role)).toEqual(['router']);
-  });
-
-  it('keeps a second SMS on the human queue without another holding reply', async () => {
-    const phone = mobile();
-    const client = tapModels(['Must not be sent']);
-    await writesIn(phone, 'My kitchen tap is leaking', 'sms');
-    later(QUIET_MS);
-    const deps = { ...worker(client), holdingReply: true };
-    await workDeskQueue(t.db, business, deps);
-    await writesIn(phone, 'Hello again, I have another job', 'sms');
-    later(QUIET_MS);
-    const { outcome } = only((await workDeskQueue(t.db, business, deps)).turns);
-    expect(outcome).toMatchObject({ outcome: 'skipped', reason: 'not_conversational' });
-    expect(wiresTo(phone).map((m) => m.body)).toEqual([inboundHoldingBody(business.businessPhone)]);
-    expect(client.calls.map((call) => call.role)).toEqual(['router', 'router']);
+    // The call card a new lead gets is the founder's call decision of 18 Nov 2026 to remove, not this one's.
+    expect(
+      await t.admin("select reason from exceptions where conversation_id = $1 and reason <> 'call_task'", [
+        lead.conversationId,
+      ]),
+    ).toEqual([]);
   });
 
   it('answers an email on its thread, at once', async () => {

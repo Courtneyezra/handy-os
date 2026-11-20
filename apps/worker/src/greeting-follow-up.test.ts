@@ -67,7 +67,6 @@ const desk = (): DeskWorkerDeps => ({
   quietMs: 0,
   desk: { client },
   caseRouter: true,
-  holdingReply: true,
 });
 
 async function writesIn(

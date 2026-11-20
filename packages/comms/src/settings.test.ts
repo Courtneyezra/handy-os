@@ -218,8 +218,8 @@ describe("comms's checked setters", () => {
       await expect(setSenderSwitch(scope, 'desk.human_reply', false, BY)).rejects.toThrow(
         /cannot be switched off/,
       );
-      expect(await setSenderSwitch(scope, 'system.inbound_holding', false, BY)).toEqual({ changed: true });
-      expect(await readSettingHistory(scope, 'comms.senders.system.inbound_holding.enabled')).toEqual([
+      expect(await setSenderSwitch(scope, 'system.quote_wait', false, BY)).toEqual({ changed: true });
+      expect(await readSettingHistory(scope, 'comms.senders.system.quote_wait.enabled')).toEqual([
         expect.objectContaining({ version: 1, value: false }),
       ]);
     });

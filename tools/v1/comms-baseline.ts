@@ -422,7 +422,7 @@ export async function baselineMain(
               // No configured call consent exists in these base cases; observe any attempted bridge locally.
               bridge: { voice, publicBaseUrl: 'https://voice.example.invalid' },
               publicBaseUrl: 'https://quotes.example.invalid',
-              // The desk as production runs it: the case router, the holding reply and the lead agent.
+              // The desk as production runs it: the case router and the lead agent.
               ...PRODUCTION_DESK_FLAGS,
             });
           } catch (error) {

@@ -308,7 +308,6 @@ export {
   type Prefiltered,
   type PrefilterInput,
 } from './prefilter';
-export { holdingReplyKey, sendHoldingReply, type HoldingReply } from './inbound-holding';
 
 export { lockContact } from './contact-lock';
 export { proposedSendKey, sendProposedReply, type ProposedSendOutcome } from './proposed-send';

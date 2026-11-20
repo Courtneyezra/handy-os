@@ -37,6 +37,15 @@ const fixedSms = (sender: SenderKey, pattern: RegExp) => ({
   matches: (body: string) => pattern.test(body),
 });
 
+/**
+ * The fixed line pointing to the business's WhatsApp number (`INBOUND_HOLDING_COPY`). Nothing sends
+ * it automatically since the founder's decision of 18 Nov 2026, when the desk began answering SMS and email itself; it stays
+ * approved copy any sender may use by SMS once WhatsApp has refused the number.
+ */
+function whatsappPointer(body: string, address: string): boolean {
+  return inboundHoldingBody(address) === body;
+}
+
 /** Fixed system copy, with slots only where the existing notice supplies job data. */
 export const APPROVED_SMS_TEMPLATES = {
   preference_confirmation: {
@@ -46,10 +55,6 @@ export const APPROVED_SMS_TEMPLATES = {
   opt_out_confirmation: {
     sender: 'system.opt_out_confirmation',
     matches: (body: string) => STOP_LINES.includes(body),
-  },
-  inbound_holding: {
-    sender: 'system.inbound_holding',
-    matches: (body: string, address?: string) => !!address && inboundHoldingBody(address) === body,
   },
   booking_confirmation: fixedSms(
     'system.notification',
@@ -132,36 +137,26 @@ export const APPROVED_SMS_TEMPLATES = {
 } as const;
 
 /**
- * An emergency's reply by SMS (ruling 279): the fixed safety line or ruling 256's advice for it, the
- * push to ring us on the business's own number for calls, and, on the holding reply, the pointer to
- * WhatsApp, in that order. Each part is fixed copy and nothing else may ride with it. It goes from
- * the desk to a web form or an SMS, and from the holding reply to an SMS, with no other evidence:
- * the person has just written to us about an emergency.
+ * An emergency's reply by SMS (ruling 279): the fixed safety line or ruling 256's advice for it, and
+ * the push to ring us on the business's own number for calls, in that order. Each part is fixed copy
+ * and nothing else may ride with it. It goes from the desk or the case router to a web form or an
+ * SMS with no other evidence: the person has just written to us about an emergency.
  */
 export async function emergencySms(scope: BusinessScope, body: string, sender?: SenderKey): Promise<boolean> {
-  if (sender !== 'agent.desk' && sender !== 'system.inbound_holding' && sender !== 'system.case_router')
-    return false;
+  if (sender !== 'agent.desk' && sender !== 'system.case_router') return false;
   const said = (text: string) =>
     text
       .replace(/\n\s*---\s*\n/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
   const call = await senderIdentityFor(scope, 'call');
-  const whatsapp = sender === 'system.inbound_holding' ? await senderIdentityFor(scope, 'whatsapp') : null;
   const advice = [...Object.values(SAFETY_LINES), ...Object.values(EMERGENCY_ADVICE)];
   const ring = call ? ringUsLineText(call.address) : null;
-  const pointer = whatsapp ? inboundHoldingBody(whatsapp.address) : null;
   const heard = said(body);
-  return [null, ...advice].some((first) =>
-    [null, pointer].some((last) => {
-      return (
-        (!!first || !!ring) &&
-        said(
-          emergencyDelivery({ channel: 'sms', advice: first ?? '', number: call?.address, pointer: last })
-            .body,
-        ) === heard
-      );
-    }),
+  return [null, ...advice].some(
+    (first) =>
+      (!!first || !!ring) &&
+      said(emergencyDelivery({ channel: 'sms', advice: first ?? '', number: call?.address }).body) === heard,
   );
 }
 
@@ -261,12 +256,11 @@ export async function approvedSms(
 ): Promise<boolean> {
   const own = await senderIdentityFor(scope, 'whatsapp');
   return (
-    (!!own && APPROVED_SMS_TEMPLATES.inbound_holding.matches(body, own.address)) ||
+    (!!own && whatsappPointer(body, own.address)) ||
     (await emergencySms(scope, body, sender)) ||
     (await emergencyFollowupSms(scope, body, sender, conversationId)) ||
     Object.values(APPROVED_SMS_TEMPLATES).some(
-      (template) =>
-        template.sender !== 'system.inbound_holding' && template.sender === sender && template.matches(body),
+      (template) => template.sender === sender && template.matches(body),
     )
   );
 }
@@ -276,9 +270,7 @@ export async function approvedSms(
  * them: they go by SMS only from the job's masked pool number (the gate's `masked`).
  */
 export function systemSms(sender: SenderKey): boolean {
-  return Object.values(APPROVED_SMS_TEMPLATES).some(
-    (template) => template.sender !== 'system.inbound_holding' && template.sender === sender,
-  );
+  return Object.values(APPROVED_SMS_TEMPLATES).some((template) => template.sender === sender);
 }
 
 export async function notOnWhatsApp(

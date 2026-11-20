@@ -366,7 +366,7 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
 - **Error.** A missing postcode or an empty description, said in plain words, with what she already typed kept.
 - **Expired.** No expiry. A half-finished form can be abandoned.
 - **Waiting.** The success view, until the first reply lands in the thread (then S1).
-- **Rules.** PRD requirement 4 overrides ruling 250’s SMS conversation path; 257, 175, 202, 176.
+- **Rules.** The founder's decision of 18 Nov 2026: a text is answered by the desk on SMS; 250, 257, 175, 202, 176.
   Journey: `web-form-lead`.
 - **Chosen variant.** None drawn. Design the form to match the customer brand and to hand straight into S1.
 
@@ -1114,8 +1114,8 @@ including its variables, retain their punctuation.
   first) and a push to ring us now on the business's own number for calls, its sender identity
   (ruling 279, the captain, 26 Oct 2026: "push user to call us just incase ... but still rpoceed with
   messaging"), at any hour. Ben gets a card on top of his desk that holds nothing, and the
-  conversation carries on: the next message is scoped as any other. A web form's goes by SMS, and an
-  SMS's holding reply carries it before the pointer to WhatsApp. A request to ring them follows the callback path: an immediate request rings the recorded Ben
+  conversation carries on: the next message is scoped as any other. A web form's and an SMS's go by SMS,
+  and an email's by email (the founder's decision of 18 Nov 2026). A request to ring them follows the callback path: an immediate request rings the recorded Ben
   bridge at any hour; a stated time is arranged as a callback. With no number of its own, the business offers the
   call with Ben now instead and rings on their yes (the captain, 23 Oct 2026: "(a) Offer then ring").
   The trouble a connected call already covered (the post-call template's job) is no emergency; a

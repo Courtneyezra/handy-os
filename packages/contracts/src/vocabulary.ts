@@ -234,6 +234,7 @@ export const INTAKE_REASONS = [
   'prefiltered',
   'router_unattached',
   'masked_relay',
+  /** Historical: an SMS or email held for Ben with a holding reply, before the founder's decision of 18 Nov 2026. */
   'not_conversational',
   'communication_held',
   'acknowledgement',

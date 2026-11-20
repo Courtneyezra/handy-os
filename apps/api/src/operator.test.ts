@@ -293,7 +293,7 @@ describe('setting-set', () => {
         JSON.stringify({ handyman_assigned_v1: { id: SID('a'), approved: true } }),
         { handyman_assigned_v1: { id: SID('a'), approved: true } },
       ],
-      'comms.senders.system.inbound_holding.enabled': ['false', false],
+      'comms.senders.system.quote_wait.enabled': ['false', false],
       'invoice.whatsapp_template': [JSON.stringify(template), template],
       'invoice.reminder_whatsapp_template': [JSON.stringify(template), template],
       'vat.scheme': ['standard', 'standard'],
@@ -329,7 +329,7 @@ describe('setting-set', () => {
     // The table above is the program's whole list: a key added to one without the other fails here.
     expect(
       Object.keys(values).map((key) =>
-        key.replace('system.inbound_holding', '<sender>').replace('call_recording_days', '<kind>_days'),
+        key.replace('system.quote_wait', '<sender>').replace('call_recording_days', '<kind>_days'),
       ),
     ).toEqual(OPERATOR_SETTINGS.map((entry) => entry.key));
     for (const [key, [typed, stored]] of Object.entries(values)) {
