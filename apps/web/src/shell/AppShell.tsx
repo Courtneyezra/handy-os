@@ -10,6 +10,7 @@ import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import handyMark from '../assets/handy-mark.png';
 import { useNow } from '../lib/clock';
 import { navFor, type NavItem } from './nav';
+import './desk-dark.css';
 
 function NavLinks({ items, location }: { items: NavItem[]; location: string }) {
   return (
@@ -141,6 +142,23 @@ export function AppShell({
         </header>
         <Body>{children}</Body>
         <HandymanNavigation items={items} location={location} />
+      </Screen>
+    );
+  }
+
+  // Ben's one screen wears the handyman app's look: dark slate, amber, the Handy mark top left.
+  if (location === '/desk') {
+    return (
+      <Screen surface="dark" layout="wide" className="hs-desk-dark" style={{ minHeight: '100dvh' }}>
+        <header className="dk-top">
+          <img src={handyMark} alt="" />
+          <b>Handy</b>
+          <span className="dk-who">{me.displayName}</span>
+          <button type="button" className="dk-out" onClick={onSignOut}>
+            Sign out
+          </button>
+        </header>
+        <Body>{children}</Body>
       </Screen>
     );
   }
