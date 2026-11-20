@@ -51,6 +51,8 @@ export interface Skin {
   photoUrl: string | null;
   intro: string | null;
   trades: string[];
+  /** His banner, guarantee and estimator scenes, each absent while the business has not set it. */
+  scenes: NonNullable<NonNullable<QuotePageView['skin']>['scenes']>;
 }
 
 export function skinOf(view: QuotePageView): Skin | null {
@@ -60,6 +62,7 @@ export function skinOf(view: QuotePageView): Skin | null {
     photoUrl: view.skin?.photoUrl ?? null,
     intro: view.skin?.intro ?? null,
     trades: view.skin?.trades ?? [],
+    scenes: view.skin?.scenes ?? {},
   };
 }
 
@@ -211,7 +214,7 @@ export function ValueHero({ view, children }: { view: QuotePageView; children?: 
         className="max-w-2xl lg:max-w-3xl z-10 relative"
       >
         <h1 className="text-5xl md:text-7xl lg:text-8xl font-extrabold tracking-tight mb-4 drop-shadow-sm text-white leading-tight">
-          {view.customerFirstName ? `Hi ${view.customerFirstName},` : 'Hello,'}
+          {view.customerFirstName ? `Hi ${view.customerFirstName},` : 'Hi there,'}
         </h1>
         <p className="text-2xl lg:text-3xl font-bold text-white/90 italic mb-3 drop-shadow-sm">
           "{headline}"
@@ -329,6 +332,14 @@ export function MeetHandyman({
   const trades = skin.trades.map(tradeWords);
   const profile = (
     <div className="w-full max-w-2xl md:max-w-3xl mx-auto">
+      {skin.scenes.banner && (
+        <img
+          src={skin.scenes.banner}
+          alt={`${skin.name} at work`}
+          className={`w-full aspect-[16/9] object-cover object-[center_30%] rounded-2xl shadow-xl ring-1 ring-white/10 ${compact ? 'mb-5' : 'mb-8'}`}
+          data-testid="handyman-banner"
+        />
+      )}
       {!compact && (
         <div className="text-center mb-8">
           <div className="text-xs md:text-sm font-bold uppercase tracking-[0.12em] mb-2 text-[#a3d65f]">
@@ -426,7 +437,16 @@ export function BuyCheap() {
  * guarantee, and the business's insurance as it set it, with the policy's own details when it has
  * entered current proof. The same words as every other mention on the page.
  */
-export function Guarantee({ businessName, trust }: { businessName: string; trust?: QuotePageView['trust'] }) {
+export function Guarantee({
+  businessName,
+  trust,
+  imageUrl,
+}: {
+  businessName: string;
+  trust?: QuotePageView['trust'];
+  /** The handyman's guarantee scene, when the business has set one. */
+  imageUrl?: string | undefined;
+}) {
   const cover = coverWords(trust);
   const policy = trust?.insurance;
   return (
@@ -466,6 +486,14 @@ export function Guarantee({ businessName, trust }: { businessName: string; trust
           </span>
         </h2>
         <div className="grid gap-3 text-left max-w-xl mx-auto">
+          {imageUrl && (
+            <img
+              src={imageUrl}
+              alt=""
+              className="w-full aspect-[4/3] object-cover object-[center_30%] rounded-2xl shadow-xl ring-1 ring-white/10"
+              data-testid="guarantee-image"
+            />
+          )}
           <div className="rounded-2xl bg-white/[0.06] ring-1 ring-white/10 p-5">
             <p className="flex items-center gap-2 font-bold text-white">
               <RotateCcw className="w-5 h-5 text-[#7DB00E]" aria-hidden="true" />

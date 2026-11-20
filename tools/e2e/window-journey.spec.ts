@@ -1,4 +1,5 @@
 import { devices, test, expect, type Page, type TestInfo } from '@playwright/test';
+import { openBeforeItGoes, timeEveryLine } from './quote-tape';
 
 async function shot(page: Page, info: TestInfo, step: string) {
   await info.attach(step, { body: await page.screenshot({ fullPage: false }), contentType: 'image/png' });
@@ -56,12 +57,13 @@ test('an urgent job goes to the handyman who picks a day inside the window, and 
   await expect(page.getByText('Job accepted: Regrout the shower')).toBeAttached();
   await shot(page, info, 'window-03-accepted');
 
-  // His check of the quote: it goes straight to the customer.
-  await page.getByRole('button', { name: 'Next: Rake out and regrout the shower tiles' }).tap();
-  const confirm = page.getByRole('region', { name: 'Assumptions to confirm' });
-  // Each row leaves the list as it is ticked, so tick the first until none is left.
-  while ((await confirm.getByRole('checkbox').count()) > 0) await confirm.getByRole('checkbox').first().tap();
-  await page.getByRole('button', { name: /^Send as / }).tap();
+  // His check of the quote: he sets the line's time on the tape (three hours), ticks the assumptions
+  // he has no photo for, and it goes straight to the customer.
+  await timeEveryLine(page, [12]);
+  const sheet = await openBeforeItGoes(page);
+  const confirm = sheet.getByRole('region', { name: 'Assumptions to confirm' });
+  for (const box of await confirm.getByRole('checkbox').all()) await box.tap();
+  await sheet.getByRole('button', { name: /^Send to / }).tap();
   await expect(page.getByText('Approved. The customer has the link.')).toBeVisible();
 
   // The customer's page: the day he picked, and the window it was looked for in, with a way to widen it.

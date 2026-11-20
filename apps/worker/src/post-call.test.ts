@@ -607,6 +607,30 @@ describe('Ben call handoff', () => {
     expect(factFor(held.file, 'customer_name')?.value).toBe(corrected.name);
     expect(held.file.job).toMatchObject({ location: corrected.postcode, type: corrected.job });
   });
+  it('stores no name when the intake facts hold a placeholder for it, and greets nobody by it', async () => {
+    for (const name of ['Unknown', 'n/a']) {
+      const call = await inbound();
+      await withBusiness(t.db, seeded.first, (scope) =>
+        confirmBenCallFacts(scope, call.id, { ...facts, name }, actor, now()),
+      );
+      await finish(call);
+      await work();
+      const [person] = await t.admin<{ display_name: string }>(
+        'select display_name from parties where business_id=$1 and id=$2',
+        [seeded.first.businessId, call.customer_party_id],
+      );
+      // The party stays unnamed: "Unknown" is identity's mark for no name, never a confirmed one.
+      expect(person?.display_name).toBe('Unknown');
+      const [confirmed] = await t.admin<{ n: number }>(
+        "select count(*)::int as n from events where business_id=$1 and subject_id=$2 and type='party.name_confirmed'",
+        [seeded.first.businessId, call.customer_party_id],
+      );
+      expect(confirmed?.n).toBe(0);
+      expect((await file(call))?.file.parties[0]?.name ?? null).toBeNull();
+      expect(factFor((await file(call))!.file, 'customer_name')).toBeNull();
+      for (const message of sent(call)) expect(message.body).not.toMatch(/unknown|n\/a/i);
+    }
+  });
   it('does not confirm customer facts spoken only by Handyman', async () => {
     const call = await inbound();
     const suggestion = 'Alex, your postcode is NG9 2AB and the job is a leaking kitchen tap.';

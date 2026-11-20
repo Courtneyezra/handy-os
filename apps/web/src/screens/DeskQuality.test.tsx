@@ -30,7 +30,7 @@ describe('quality', () => {
     expect(screen.getByText('Receipts do not hold the job up.')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Replace the kitchen tap' })).toBeInTheDocument();
     expect(screen.queryByText('Replace a cracked window pane')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mark the receipt checked' })).toBeInTheDocument();
   });
 
   it('says when there is nothing to check', async () => {

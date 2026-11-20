@@ -34,6 +34,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import {
   type CustomerTimeframe,
+  type HandymanSceneSlot,
   ACTOR_PATTERN,
   ASSIGNMENT_ROLES,
   BOOKING_MOVE_KINDS,
@@ -57,6 +58,10 @@ import {
   DOCUMENT_KINDS,
   DOMAIN_TABLES,
   ERASURE_VERIFICATIONS,
+  FEED_POST_KINDS,
+  FEED_POST_STATUSES,
+  FEED_REACTIONS,
+  FEED_TAKE_DOWN_REASONS,
   E164_PATTERN,
   EXCEPTION_ASSIGNEES,
   EXCEPTION_KINDS,
@@ -670,6 +675,14 @@ export const contractorProfiles = pgTable(
      * a `profile_photo` document in the one object store; whoever shows it signs a read URL.
      */
     photoDocumentId: uuid('photo_document_id'),
+    /**
+     * His quote-page scenes (`HANDYMAN_SCENE_SLOTS`): each slot he has, to the `profile_photo`
+     * document that holds it. Empty until the business sets one.
+     */
+    sceneDocumentIds: jsonb('scene_document_ids')
+      .$type<Partial<Record<HandymanSceneSlot, string>>>()
+      .notNull()
+      .default({}),
     intro: text('intro'),
     /**
      * His masked number (PRD requirement 18): one of the business's pool numbers, E.164, that his
@@ -702,6 +715,7 @@ export const contractorProfiles = pgTable(
       [t.businessId, t.photoDocumentId],
       [documents.businessId, documents.id],
     ),
+    check('contractor_profiles_scenes_check', sql`jsonb_typeof(${t.sceneDocumentIds}) = 'object'`),
     check(
       'contractor_profiles_intro_check',
       sql`${t.intro} is null or char_length(${t.intro}) between 1 and 400`,
@@ -2261,6 +2275,148 @@ export const knowledgeBaseVersions = pgTable(
       'knowledge_base_versions_approval_check',
       sql`(${t.status} = 'draft') = (${t.approvedBy} is null) and (${t.approvedBy} is null) = (${t.approvedAt} is null)`,
     ),
+  ],
+);
+
+// ---------------------------------------------------------------- the handyman Feed
+
+/** One part of a post to guess: a line of the job as it was sold, or the whole of a staged job. */
+export interface FeedPostPart {
+  title: string;
+}
+
+/** One photo or video on a post: a document of the one object store. */
+export interface FeedPostMedia {
+  documentId: string;
+  media: 'photo' | 'video';
+}
+
+/**
+ * A post in the handymen's Feed (@handy-os/orchestration `feed.ts`). A job's post holds what the
+ * Feed may show of it, copied when it was posted: the title, the lines as sold, the postcode
+ * district and the time from arrived to complete. Never the street, the customer's name, a price or
+ * the customer's own words. Its parts and media are held here, in order, so a post is one row.
+ */
+export const feedPosts = pgTable(
+  'feed_posts',
+  {
+    id: id(),
+    businessId: businessId(),
+    kind: text('kind', { enum: FEED_POST_KINDS }).notNull(),
+    /** The finished job a `job` post is of; one post per job. */
+    jobId: uuid('job_id'),
+    /** That job's customer, so their erasure finds the post. */
+    customerPartyId: uuid('customer_party_id'),
+    /** The handyman who did the job: he sees it revealed and cannot guess it. */
+    doneByPartyId: uuid('done_by_party_id'),
+    title: text('title').notNull(),
+    /** A tip's words, or Handy's note on a staged job. */
+    body: text('body'),
+    district: text('district'),
+    parts: jsonb('parts').$type<FeedPostPart[]>().notNull().default([]),
+    media: jsonb('media').$type<FeedPostMedia[]>().notNull().default([]),
+    /** The real time: arrived to complete on a job, Handy's timing on a staged job. Null on a tip. */
+    actualMinutes: integer('actual_minutes'),
+    status: text('status', { enum: FEED_POST_STATUSES }).notNull().default('live'),
+    takenDownReason: text('taken_down_reason', { enum: FEED_TAKE_DOWN_REASONS }),
+    takenDownBy: text('taken_down_by'),
+    takenDownAt: at('taken_down_at'),
+    /** Set when erasure removed the customer's job words and media from the post. */
+    redactedAt: at('redacted_at'),
+    postedBy: text('posted_by').notNull(),
+    postedAt: at('posted_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('feed_posts_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within('feed_posts_customer_fk', [t.businessId, t.customerPartyId], [parties.businessId, parties.id]),
+    within('feed_posts_done_by_fk', [t.businessId, t.doneByPartyId], [parties.businessId, parties.id]),
+    unique('feed_posts_job_key').on(t.businessId, t.jobId),
+    index('feed_posts_feed_idx').on(t.businessId, t.postedAt),
+    index('feed_posts_customer_idx').on(t.businessId, t.customerPartyId),
+    oneOf('feed_posts_kind_check', t.kind, FEED_POST_KINDS),
+    oneOf('feed_posts_status_check', t.status, FEED_POST_STATUSES),
+    oneOf('feed_posts_taken_down_reason_check', t.takenDownReason, FEED_TAKE_DOWN_REASONS),
+    isActor('feed_posts_posted_by_check', t.postedBy),
+    isActor('feed_posts_taken_down_by_check', t.takenDownBy),
+    check('feed_posts_parts_check', sql`jsonb_typeof(${t.parts}) = 'array'`),
+    check('feed_posts_media_check', sql`jsonb_typeof(${t.media}) = 'array'`),
+    check('feed_posts_actual_check', sql`${t.actualMinutes} is null or ${t.actualMinutes} > 0`),
+    // A job's post is of a job and its customer; Handy's own are of neither. Only a tip has no time.
+    check(
+      'feed_posts_kind_shape_check',
+      sql`(${t.kind} = 'job') = (${t.jobId} is not null) and (${t.kind} = 'job') = (${t.customerPartyId} is not null) and (${t.kind} = 'tip') = (${t.actualMinutes} is null)`,
+    ),
+    // Taken down says why, by whom and when; live says none of them.
+    check(
+      'feed_posts_taken_down_check',
+      sql`(${t.status} = 'taken_down') = (${t.takenDownReason} is not null) and (${t.takenDownReason} is null) = (${t.takenDownAt} is null) and (${t.takenDownReason} is null) = (${t.takenDownBy} is null)`,
+    ),
+  ],
+);
+
+/**
+ * A handyman's time for one part of a post, blind, locked once set. Kept as data for estimates
+ * later; nothing prices from it.
+ */
+export const feedGuesses = pgTable(
+  'feed_guesses',
+  {
+    id: id(),
+    businessId: businessId(),
+    postId: uuid('post_id').notNull(),
+    part: integer('part').notNull(),
+    partyId: uuid('party_id').notNull(),
+    minutes: integer('minutes').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('feed_guesses_post_fk', [t.businessId, t.postId], [feedPosts.businessId, feedPosts.id]),
+    within('feed_guesses_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    unique('feed_guesses_one_key').on(t.businessId, t.postId, t.part, t.partyId),
+    check('feed_guesses_part_check', sql`${t.part} >= 0`),
+    check('feed_guesses_minutes_check', sql`${t.minutes} > 0`),
+  ],
+);
+
+/** A handyman's one reaction to a post; null once he took it back. */
+export const feedReactions = pgTable(
+  'feed_reactions',
+  {
+    id: id(),
+    businessId: businessId(),
+    postId: uuid('post_id').notNull(),
+    partyId: uuid('party_id').notNull(),
+    kind: text('kind', { enum: FEED_REACTIONS }),
+    changedAt: at('changed_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('feed_reactions_post_fk', [t.businessId, t.postId], [feedPosts.businessId, feedPosts.id]),
+    within('feed_reactions_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    unique('feed_reactions_one_key').on(t.businessId, t.postId, t.partyId),
+    oneOf('feed_reactions_kind_check', t.kind, FEED_REACTIONS),
+  ],
+);
+
+/** A comment on a post, in a handyman's (or Ben's) own words. */
+export const feedComments = pgTable(
+  'feed_comments',
+  {
+    id: id(),
+    businessId: businessId(),
+    postId: uuid('post_id').notNull(),
+    partyId: uuid('party_id').notNull(),
+    body: text('body').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('feed_comments_post_fk', [t.businessId, t.postId], [feedPosts.businessId, feedPosts.id]),
+    within('feed_comments_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    index('feed_comments_post_idx').on(t.businessId, t.postId, t.createdAt),
+    check('feed_comments_body_check', sql`length(${t.body}) between 1 and 500`),
   ],
 );
 

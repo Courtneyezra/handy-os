@@ -19,13 +19,13 @@ import {
   EXCEPTION_KINDS,
   EXCEPTION_CONTEXT,
   EXCEPTION_RESOLUTIONS,
+  ESCALATIONS,
   CommunicationRecovery,
   FAILED_PAYMENT_STAGES,
   REFUND_REASONS,
   UNASSIGNED_REASONS,
   VISIT_REASONS,
 } from './exceptions';
-import { ROUTER_ESCALATIONS } from './router';
 import {
   CancellationPolicy,
   HOUSE_RULE_SETTINGS,
@@ -41,6 +41,7 @@ import { OPS_MONEY_ROUTES } from './api-ops-money';
 import { OPS_THREAD_ROUTES } from './api-ops-threads';
 import { KNOWLEDGE_ROUTES } from './api-knowledge';
 import { DESK_HOME_ROUTES } from './api-desk-home';
+import { FEED_ROUTES } from './api-feed';
 import {
   AddHandymanRequest,
   HANDYMAN_LOGIN_STATES,
@@ -50,6 +51,8 @@ import {
   HandymanDetails,
   HandymanInvitationView,
   HandymanInviteRequest,
+  HANDYMAN_SCENE_SLOTS,
+  HandymanPhotoStoredRequest,
   HandymanPhotoUploadRequest,
   HandymanPhotoUploadView,
   HandymanPhotoView,
@@ -86,6 +89,7 @@ import {
   SERVICE_OPTIONS,
   SIGN_OFF_VERDICTS,
   TASK_STATUSES,
+  TIME_CHANGE_REASONS,
   TURN_STATUSES,
 } from './vocabulary';
 
@@ -800,8 +804,8 @@ export type PayoutFailedException = z.infer<typeof PayoutFailedException>;
 export const EscalationException = z.object({
   ...exception,
   kind: z.literal('escalation'),
-  reason: z.enum(ROUTER_ESCALATIONS),
-  escalations: z.array(z.enum(ROUTER_ESCALATIONS)).min(1),
+  reason: z.enum(ESCALATIONS),
+  escalations: z.array(z.enum(ESCALATIONS)).min(1),
   conversationId: id.nullable(),
   turnId: id.optional(),
 });
@@ -1063,6 +1067,8 @@ export const DeskHandyman = z.object({
   maskedNumber: z.string().nullable(),
   /** A signed URL for his quote-page photo; null when he has none. */
   photoUrl: z.string().nullable(),
+  /** A signed URL for each quote-page scene he has (`HANDYMAN_SCENE_SLOTS`); a slot is absent while unset. */
+  sceneUrls: z.partialRecord(z.enum(HANDYMAN_SCENE_SLOTS), z.string()).optional(),
   /** His quote-page introduction; null when he has none. */
   intro: z.string().nullable(),
   /** What his profile still lacks (`HANDYMAN_PROFILE_GAPS`), in that order; empty when complete. */
@@ -1155,6 +1161,23 @@ export const HandymanAvailabilityView = z.object({
       endTime: timeOfDay.nullable(),
       morningMinutes: z.number().int().nonnegative(),
       afternoonMinutes: z.number().int().nonnegative(),
+    }),
+  ),
+  /**
+   * The Handy work booked or held on his days from this week's Monday through the fortnight shown: one
+   * row a day a job takes, at its start on the UK wall clock and for the minutes it takes that day.
+   * The job's title and area, never a door.
+   */
+  bookings: z.array(
+    z.object({
+      jobId: id,
+      title: z.string(),
+      area: z.string().nullable(),
+      day: z.iso.date(),
+      startTime: timeOfDay,
+      minutes: z.number().int().positive(),
+      /** Held while a customer pays, or booked. */
+      status: z.enum(['held', 'confirmed']),
     }),
   ),
 });
@@ -1698,7 +1721,8 @@ export const QuotePageView = z.object({
     whatsapp: z.string().nullable(),
     phone: z.string().nullable().optional(),
   }),
-  customerFirstName: z.string(),
+  /** The customer's first name to greet by; null when the record holds no name (never a placeholder). */
+  customerFirstName: z.string().nullable(),
   /** The first name of the handyman assigned to the job. */
   handymanName: z.string().nullable(),
   /**
@@ -1717,6 +1741,14 @@ export const QuotePageView = z.object({
        * keys). Absent from a page served before it was carried.
        */
       trades: z.array(z.string().min(1)).optional(),
+      /**
+       * His banner, guarantee and estimator scenes, as this link's own addresses for them. A key is
+       * absent while the business has not set it. His job scenes are not listed: the one that fits
+       * the quote is the page's `heroImageUrl`.
+       */
+      scenes: z
+        .partialRecord(z.enum(['banner', 'guarantee', 'estimator']), z.url({ protocol: /^https?$/ }))
+        .optional(),
     })
     .nullable()
     .optional(),
@@ -1880,8 +1912,9 @@ export const QuotePageView = z.object({
    */
   reviews: BusinessReviews.omit({ checkedOn: true }).optional(),
   /**
-   * The photo the business set behind the page's greeting, as this link's own address for it.
-   * Decoration only: never this customer's job or the handyman's work. Absent while none is set.
+   * The picture behind the page's greeting, as this link's own address for it: the scene of the
+   * handyman who holds the job that fits the quote's kind of work, else the photo the business set.
+   * Decoration only: never this customer's job or the handyman's real work. Absent while neither is set.
    */
   heroImageUrl: z.url({ protocol: /^https?$/ }).optional(),
   /**
@@ -2168,6 +2201,11 @@ export const QUOTE_PAGE_ROUTES = {
   workExample: '/public/v1/quotes/:token/work/:documentId',
   /** GET: the page's hero image. Redirects to a short-lived signed read; 404 while none is set. */
   heroImage: '/public/v1/quotes/:token/hero',
+  /**
+   * GET: one scene of the handyman who holds the job (`HANDYMAN_SCENE_SLOTS`). Redirects to a
+   * short-lived signed read of it; 404 when he has none in that slot.
+   */
+  handymanScene: '/public/v1/quotes/:token/scene/:slot',
   /** POST: the customer has the page open. The first one starts the price lock. Answers the view. */
   open: '/public/v1/quotes/:token/open',
   /** POST a `QuoteCheckoutRequest`: hold the date and start the payment. Answers `QuoteCheckoutStarted`. */
@@ -2812,6 +2850,15 @@ export const HandymanQuoteDecisionRequest = z.strictObject({
    * quote for Ben, who finishes and sends it: nothing goes to the customer until he has.
    */
   sendToBen: z.array(z.string().trim().min(1).max(80)).min(1).max(100).optional(),
+  /**
+   * Why a line's time is far from the usual time, by key, as he picked it. Recorded with the time
+   * change for calibration; it never changes a price or where the quote goes.
+   */
+  timeReasons: z
+    .array(z.strictObject({ lineKey: z.string().trim().min(1).max(80), reason: z.enum(TIME_CHANGE_REASONS) }))
+    .min(1)
+    .max(100)
+    .optional(),
 });
 export type HandymanQuoteDecisionRequest = z.infer<typeof HandymanQuoteDecisionRequest>;
 
@@ -3454,7 +3501,7 @@ export const API_ROUTES = {
     path: '/v1/desk/handymen/:partyId/photo/:documentId/stored',
     method: 'POST',
     anyOf: ['handymen.manage'],
-    body: z.strictObject({}),
+    body: HandymanPhotoStoredRequest,
     response: HandymanPhotoView,
   },
   /** What the quote page shows the business as: its Google reviews and its gallery of example work. */
@@ -3599,6 +3646,8 @@ export const API_ROUTES = {
   ...KNOWLEDGE_ROUTES,
   // Ben's home: the report, then the team board.
   ...DESK_HOME_ROUTES,
+  // The handyman Feed, and Ben's posting and taking down.
+  ...FEED_ROUTES,
 } as const satisfies Record<string, ApiRoute>;
 
 export type ApiRouteKey = keyof typeof API_ROUTES;

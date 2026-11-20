@@ -31,9 +31,6 @@ export function useApiClient(): ApiClient {
 /** How often a list that changes under someone refreshes by itself. */
 export const LIVE_REFRESH_MS = 30_000;
 
-/** How often the desk asks whether its phone is ringing: a call cannot wait half a minute to show. */
-export const CALLS_REFRESH_MS = 4_000;
-
 /** One cache per sign-in: what one person was shown is gone when the next signs in. */
 export const createQueryClient = (): QueryClient =>
   new QueryClient({

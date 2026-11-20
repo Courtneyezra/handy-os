@@ -405,6 +405,13 @@
 }
 
 /* ---------------------------------------------------------------- day strip */
+.ex-nodays {
+  margin: 12px 0 0;
+  font-size: 14px;
+  line-height: 1.4;
+  color: inherit;
+  text-align: center;
+}
 .ex-strip {
   margin-top: 16px;
   text-align: left;

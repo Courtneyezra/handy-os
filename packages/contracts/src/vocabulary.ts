@@ -561,6 +561,13 @@ export const ESTIMATE_CONFIDENCES = ['low', 'medium', 'high'] as const;
 export type EstimateConfidence = (typeof ESTIMATE_CONFIDENCES)[number];
 
 /**
+ * What the handyman says is different about a job when the time he sets for a line is far from the
+ * usual time: picked from icons, never typed, so an event can carry it.
+ */
+export const TIME_CHANGE_REASONS = ['access', 'surface', 'more_work', 'materials', 'other'] as const;
+export type TimeChangeReason = (typeof TIME_CHANGE_REASONS)[number];
+
+/**
  * What reissuing a lapsed quote did to its price. `uplift` is the one reissue at five per cent over
  * what the customer first saw (answer 153); `held` is that same one reissue at the original price,
  * because our own delay caused the lapse (answer 141); `renewal` is the one renewal after either, at
@@ -611,3 +618,36 @@ export type CheckoutStatus = (typeof CHECKOUT_STATUSES)[number];
 /** The agents that decide (PRD.md section 6): the router, the lead agent and the quote agent. */
 export const AGENT_NAMES = ['router', 'lead', 'quote'] as const;
 export type AgentName = (typeof AGENT_NAMES)[number];
+
+/**
+ * The handyman Feed (@handy-os/orchestration `feed.ts`): where Handy's own handymen guess how long a
+ * past job took on a tape measure, blind, then see the real time and each other's guesses.
+ *
+ *   job      a finished job, posted by itself when the handyman marks it complete: the customer's
+ *            photos and videos, the job's title and lines, its postcode district, and the time from
+ *            arrived to complete
+ *   tip      a tip from Handy: words and optional media, nothing to guess
+ *   staged   a job Handy filmed itself: media, a title and the time it took on camera
+ */
+export const FEED_POST_KINDS = ['job', 'tip', 'staged'] as const;
+export type FeedPostKind = (typeof FEED_POST_KINDS)[number];
+
+/** A post is live in the Feed, or taken down: by the desk, or because its customer was erased. */
+export const FEED_POST_STATUSES = ['live', 'taken_down'] as const;
+export type FeedPostStatus = (typeof FEED_POST_STATUSES)[number];
+
+export const FEED_TAKE_DOWN_REASONS = ['desk', 'erasure'] as const;
+export type FeedTakeDownReason = (typeof FEED_TAKE_DOWN_REASONS)[number];
+
+/** The three reactions, one per handyman per post: way off, cowboy, spot on. */
+export const FEED_REACTIONS = ['laugh', 'cowboy', 'bullseye'] as const;
+export type FeedReaction = (typeof FEED_REACTIONS)[number];
+
+/**
+ * A guess on the tape, in minutes: a quarter of an hour at least, in quarter-hour steps, at most
+ * three working days of eight hours. The tape's own steps (quarters to half a day, then half days)
+ * are the screen's; the record keeps the minutes.
+ */
+export const FEED_GUESS_MIN_MINUTES = 15;
+export const FEED_GUESS_MAX_MINUTES = 24 * 60;
+export const FEED_GUESS_STEP_MINUTES = 15;

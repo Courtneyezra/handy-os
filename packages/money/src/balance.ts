@@ -17,6 +17,7 @@
  *   - the PDF is kept in the document store under a token, and the invoice links to it;
  *   - the handyman's pay is an input here. Pay tiers are not built.
  */
+import { knownName } from '@handy-os/contracts';
 import { serviceAddressOf, transitionJobStage } from '@handy-os/desk';
 import { createHash, randomUUID } from 'node:crypto';
 import {
@@ -228,7 +229,7 @@ async function loadParty(
     vatNumber: issuer.vatNumber,
     phone,
     email: senders.find((row) => row.channel === 'email')?.address ?? null,
-    customerName: customer.displayName,
+    customerName: knownName(customer.displayName) ?? '',
     addressLines: addressLines(property.address, property.postcode),
   };
 }

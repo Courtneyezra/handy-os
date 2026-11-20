@@ -35,6 +35,7 @@ import {
   BenCallFacts,
   HandymanMessageRequest,
   HandymanQuoteDecisionRequest,
+  type TimeChangeReason,
   JobReceiptRequest,
   ManualPayoutRequest,
   CisVerificationRequest,
@@ -215,6 +216,7 @@ import { jobsWithDraftQuotes, payOf, quoteForHandyman, standingForLead } from '.
 import { jobSheet } from './views/sheet';
 import { createQuotePageRoutes, type QuotePageDeps } from './quote-page';
 import { createChannelRoutes, handleClerkWebhook, type ChannelRouteDeps } from './webhooks';
+import { mountFeed } from './feed';
 import { mountOpsConsole } from './ops';
 import {
   scoreboardSourceFrom,
@@ -354,7 +356,12 @@ function refusalOf(error: unknown): Response | null {
   return null;
 }
 
-function editOf(body: unknown): { versionId: string; edit?: unknown; sendToBen?: string[] } {
+function editOf(body: unknown): {
+  versionId: string;
+  edit?: unknown;
+  sendToBen?: string[];
+  timeReasons?: Record<string, TimeChangeReason>;
+} {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new RouteRefusal(400, 'rejected');
   const record = { ...(body as Record<string, unknown>) };
   const { versionId } = record;
@@ -364,10 +371,18 @@ function editOf(body: unknown): { versionId: string; edit?: unknown; sendToBen?:
   const sent = HandymanQuoteDecisionRequest.shape.sendToBen.safeParse(record.sendToBen);
   if (!sent.success) throw new RouteRefusal(400, 'rejected');
   delete record.sendToBen;
+  // Why a time is far from the usual one is a note on the change, not a change to the inputs.
+  const why = HandymanQuoteDecisionRequest.shape.timeReasons.safeParse(record.timeReasons);
+  if (!why.success) throw new RouteRefusal(400, 'rejected');
+  delete record.timeReasons;
+  const timeReasons = why.data
+    ? Object.fromEntries(why.data.map((item) => [item.lineKey, item.reason]))
+    : undefined;
   return {
     versionId,
     ...(Object.keys(record).length ? { edit: record } : {}),
     ...(sent.data ? { sendToBen: [...new Set(sent.data)] } : {}),
+    ...(timeReasons ? { timeReasons } : {}),
   };
 }
 
@@ -610,9 +625,10 @@ export function createApp(options: AppOptions): Hono<Env> {
       deskHandymanPhotoStored: async (
         principal: Principal,
         partyId: string | null,
-        _body: unknown,
+        body: unknown,
         call: Call,
       ) => {
+        const slot = API_ROUTES.deskHandymanPhotoStored.body.parse(body ?? {}).slot ?? 'photo';
         const stored = await storeHandymanPhoto(
           auth.db,
           principal,
@@ -620,10 +636,12 @@ export function createApp(options: AppOptions): Hono<Env> {
           call.params.documentId ?? '',
           photos,
           auth.now?.() ?? new Date(),
+          slot,
         );
         return {
           partyId: partyId!,
           photoUrl: stored.photoUrl ? absoluteObjectUrl(call.requestUrl, stored.photoUrl) : null,
+          ...(slot !== 'photo' ? { slot } : {}),
         };
       },
       deskAddHandyman: (principal: Principal, _partyId: string | null, body: unknown) =>
@@ -1070,6 +1088,7 @@ export function createApp(options: AppOptions): Hono<Env> {
       byPartyId: principal.partyId,
       ...(parsed.edit ? { edit: parsed.edit } : {}),
       ...(parsed.sendToBen ? { sentToOperator: parsed.sendToBen } : {}),
+      ...(parsed.timeReasons ? { timeReasons: parsed.timeReasons } : {}),
     };
   };
 
@@ -1590,6 +1609,7 @@ export function createApp(options: AppOptions): Hono<Env> {
   );
 
   mountOpsConsole(app, { ...options, photos, notices });
+  mountFeed({ app, options: { ...options, photos, notices } }, photos);
 
   app.notFound(() => refuse(404, 'not_found'));
   app.onError((error, c) => {

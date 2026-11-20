@@ -65,41 +65,29 @@ textarea.hs-field {
   padding: 4px 0;
 }
 
-/* The desk's phone: over whichever desk screen is open, out of the way of its content. */
-.hs-callpop {
-  position: fixed;
-  right: 16px;
-  bottom: 16px;
-  z-index: 40;
-  width: min(380px, calc(100vw - 32px));
-  max-height: calc(100dvh - 32px);
-  overflow: auto;
-  padding: 14px;
-  border-radius: var(--radius-card);
-  border: 2px solid var(--amber-400);
-  background: var(--white);
-  box-shadow: 0 18px 40px rgb(15 23 42 / 0.22);
-}
-.hs-callpop h2 {
-  margin: 0;
-  font-size: 15px;
-}
-.hs-callpop-aside {
-  width: auto;
-}
-.hs-callpop-note {
-  width: auto;
-  margin: 0;
-  padding: 8px 14px;
-  border-color: var(--slate-300);
-  font-size: 12px;
-  color: var(--slate-600);
-}
-
 /* The lines of a held quote that left the handyman's envelope: the ones Ben is to look at. */
 .hs-marked-lines {
   margin: 6px 0 0;
   padding-left: 18px;
   list-style: disc;
   font-weight: 600;
+}
+
+/* Ben keeping a handyman's working days: the handyman's own calendar, sized for a desk screen. */
+.hs-days-desk .hs-cal-wrap {
+  max-width: 720px;
+  padding: 20px;
+  border-radius: var(--radius-card);
+  background: var(--slate-900);
+  color: var(--white);
+}
+.hs-days-desk .hs-cal-wrap [role='status'] {
+  margin: 0;
+  text-align: center;
+}
+
+/* Quote check: the video keeps its own control bar at the bottom, so the speaker sits top right. */
+.hq-media-viewport .hq-sound {
+  top: 12px;
+  bottom: auto;
 }

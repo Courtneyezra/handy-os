@@ -18,7 +18,7 @@
  *
  * Proved by offer-pack.test.ts and the V1 journey `sequential-offers-with-expiry`.
  */
-import { isUuid, type BenCallFacts } from '@handy-os/contracts';
+import { isUuid, knownName, type BenCallFacts } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { caseFileOfJob } from '@handy-os/desk';
 import { withoutContactDetails } from '@handy-os/domain';
@@ -128,7 +128,8 @@ export async function offerPack(
   if (row.response !== null) throw new OfferClosedError(row.offerId, row.response);
   if (now.getTime() >= row.expiresAt.getTime()) throw new OfferClosedError(row.offerId, 'timed_out');
 
-  const names = row.customerName && row.customerName !== 'Unknown' ? [row.customerName] : [];
+  const customerName = knownName(row.customerName);
+  const names = customerName ? [customerName] : [];
   const note = await (sources.callSummary ?? benCallSummary)(scope, row.jobId);
   const quote = (await loadCurrentQuoteVersions(scope, [row.jobId])).get(row.jobId);
   // A job the customer has already booked is offered with its day: it is not his to choose.

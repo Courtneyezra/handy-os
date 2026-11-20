@@ -1,0 +1,269 @@
+/**
+ * My diary, on Me: this week and next, Monday first. Each day is a cell with its date and a small bar
+ * of 8am to 6pm: Handy work amber at its real times, free time grey, time he does not work dark. A day
+ * off has no bar and a dashed edge; today is outlined amber; days gone are faded.
+ *
+ * A tap on a day still to come moves it on: all day, morning, afternoon, off, split at 12:00. On a day
+ * with work on it the first tap shows that work under the grid, and later taps move it on. A half with
+ * Handy work in it never closes: he is told to ask Ben. Each tap is a one-off for that date, saved in
+ * his name through the one route for his days, a moment after his last tap; his standing week is not
+ * changed.
+ */
+import type { HandymanAvailabilityView } from '@handy-os/contracts';
+import { useEffect, useRef, useState } from 'react';
+import { refusalOf, usePost, useRoute } from '../api/hooks';
+import { useNow } from '../lib/clock';
+import { minutesLabel } from '../lib/format';
+import { MIDDAY, clockOf, minuteOf, spanStyle } from '../ui/dayWindow';
+import { Failed, Loading } from '../ui/states';
+
+type DayKind = 'full' | 'am' | 'pm' | 'off';
+const NEXT_KIND: Record<DayKind, DayKind> = { full: 'am', am: 'pm', pm: 'off', off: 'full' };
+const KIND_SAYS: Record<DayKind, string> = { full: 'all day', am: 'morning', pm: 'afternoon', off: 'off' };
+/** The hours a day nobody has given hours for starts from: a normal trade day. */
+const TRADE_DAY = { startTime: '08:00', endTime: '17:00' };
+const NOON = clockOf(MIDDAY);
+/** How long after his last tap the days he changed are saved, so a run of taps is one save. */
+const SAVE_AFTER_MS = 600;
+const SHUTS_WORK = 'That shuts a day with Handy work on it. Ask Ben to move it.';
+
+type Hours = { startTime: string; endTime: string };
+type Booking = HandymanAvailabilityView['bookings'][number];
+
+const kindOf = (hours: Hours | null): DayKind =>
+  !hours ? 'off' : hours.startTime >= NOON ? 'pm' : hours.endTime <= NOON ? 'am' : 'full';
+
+const ukToday = (now: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(now);
+const NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const LONG = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'UTC',
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+});
+const SHORT = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'long' });
+const noon = (day: string) => new Date(`${day}T12:00:00Z`);
+
+/** This week's Monday and the thirteen days after it. */
+function fortnight(today: string): string[] {
+  const monday = noon(today);
+  monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
+  return Array.from({ length: 14 }, (_, index) => {
+    const day = new Date(monday);
+    day.setUTCDate(monday.getUTCDate() + index);
+    return day.toISOString().slice(0, 10);
+  });
+}
+
+/** "16 to 29 November", or across a month "30 November to 13 December". */
+function rangeWords(first: string, last: string): string {
+  const a = SHORT.format(noon(first));
+  const b = SHORT.format(noon(last));
+  return a.split(' ')[1] === b.split(' ')[1] ? `${a.split(' ')[0]} to ${b}` : `${a} to ${b}`;
+}
+
+/** Which halves of a day have Handy work in them. */
+function workHalves(work: readonly Booking[]) {
+  return {
+    am: work.some((job) => minuteOf(job.startTime) < MIDDAY),
+    pm: work.some((job) => minuteOf(job.startTime) + job.minutes > MIDDAY),
+  };
+}
+
+export function MyDiary({ partyId }: { partyId: string }) {
+  const now = useNow();
+  const diary = useRoute('handymanAvailability', { partyId });
+  const save = usePost('setHandymanAvailability', { partyId }, ['handymanAvailability']);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [warn, setWarn] = useState<string | null>(null);
+  /** What he has tapped and the server has not yet shown back. */
+  const [tapped, setTapped] = useState<Readonly<Record<string, DayKind>>>({});
+  const waiting = useRef<Record<string, Hours | null>>({});
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flush = () => {
+    const changed = Object.entries(waiting.current);
+    waiting.current = {};
+    if (!changed.length) {
+      setTapped({});
+      return;
+    }
+    void save
+      .mutateAsync({
+        days: changed.map(([day, hours]) =>
+          hours ? { day, isAvailable: true, ...hours } : { day, isAvailable: false },
+        ),
+      })
+      .then((result) => {
+        // A change that would shut work he could not see here is not written.
+        if (!result.saved) setWarn(SHUTS_WORK);
+        setTapped({});
+      })
+      .catch((error: unknown) => {
+        setTapped({});
+        setWarn(
+          refusalOf(error) === 'past_day'
+            ? 'A day already gone cannot be changed.'
+            : 'That was not saved. Try again.',
+        );
+      });
+  };
+  // Leaving the screen before the pause is up still saves what he tapped.
+  const latestFlush = useRef(flush);
+  latestFlush.current = flush;
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+      latestFlush.current();
+    },
+    [],
+  );
+
+  if (diary.isPending) return <Loading label="Loading your diary" />;
+  if (diary.isError) return <Failed what="your diary" onRetry={() => void diary.refetch()} />;
+  const view = diary.data;
+  const today = ukToday(now);
+  const days = fortnight(today);
+
+  /** His standing hours for a weekday, when somebody has vouched for them. */
+  const usual = (day: string): Hours | null => {
+    const row = view.week.find((item) => item.dayOfWeek === noon(day).getUTCDay());
+    return row?.isActive && row.vouchedBy && row.startTime < row.endTime
+      ? { startTime: row.startTime, endTime: row.endTime }
+      : null;
+  };
+  /** The hours a day is open, as saved: a typed day wins over his standing week. */
+  const storedHours = (day: string): Hours | null => {
+    const typed = view.typedDays.find((item) => item.day === day);
+    if (!typed) return usual(day);
+    return typed.isAvailable && typed.startTime && typed.endTime
+      ? { startTime: typed.startTime, endTime: typed.endTime }
+      : null;
+  };
+  /** The hours a kind opens: his usual hours for that day, cut at 12:00 for a half. */
+  const hoursFor = (day: string, kind: DayKind): Hours | null => {
+    if (kind === 'off') return null;
+    const base = usual(day) ?? TRADE_DAY;
+    if (kind === 'full') return base.startTime < NOON && base.endTime > NOON ? base : TRADE_DAY;
+    return kind === 'am'
+      ? { startTime: base.startTime < NOON ? base.startTime : TRADE_DAY.startTime, endTime: NOON }
+      : { startTime: NOON, endTime: base.endTime > NOON ? base.endTime : TRADE_DAY.endTime };
+  };
+  const hoursNow = (day: string): Hours | null => {
+    const kind = tapped[day];
+    return kind ? hoursFor(day, kind) : storedHours(day);
+  };
+  const workOn = (day: string) => view.bookings.filter((job) => job.day === day);
+
+  const tap = (day: string) => {
+    setWarn(null);
+    const work = workOn(day);
+    if (work.length && picked !== day) {
+      // The first tap on a day with work on it shows the work; it changes nothing.
+      setPicked(day);
+      return;
+    }
+    setPicked(day);
+    const busy = workHalves(work);
+    const allowed = (['full', 'am', 'pm', 'off'] as const).filter(
+      (kind) =>
+        !((busy.am && (kind === 'pm' || kind === 'off')) || (busy.pm && (kind === 'am' || kind === 'off'))),
+    );
+    const current = kindOf(hoursNow(day));
+    let next = NEXT_KIND[current];
+    while (!allowed.includes(next) && next !== current) next = NEXT_KIND[next];
+    if (allowed.length < 2 || next === current) {
+      setWarn(SHUTS_WORK);
+      return;
+    }
+    // Back where it was saved: nothing to write for that day.
+    const others = Object.fromEntries(Object.entries(waiting.current).filter(([key]) => key !== day));
+    waiting.current = next === kindOf(storedHours(day)) ? others : { ...others, [day]: hoursFor(day, next) };
+    setTapped((now) => ({ ...now, [day]: next }));
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(flush, SAVE_AFTER_MS);
+  };
+
+  const pickedWork = picked ? workOn(picked) : [];
+  return (
+    <section className="hs-diary" aria-label="My diary">
+      <header>
+        <b>My diary</b>
+        <small>{rangeWords(days[0]!, days[13]!)}</small>
+      </header>
+      <div className="hs-diary-grid">
+        {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((letter, index) => (
+          <span key={NAMES[index]} className="hs-diary-dn" aria-hidden="true">
+            {letter}
+          </span>
+        ))}
+        {days.map((day, index) => {
+          const hours = hoursNow(day);
+          const work = workOn(day);
+          const off = !hours && !work.length;
+          const past = day < today;
+          const className = [off ? 'off' : '', past ? 'past' : '', day === today ? 'today' : '']
+            .filter(Boolean)
+            .join(' ');
+          const words = `${NAMES[index % 7]} ${noon(day).getUTCDate()}: ${[
+            work.length ? `${work.length} booked` : null,
+            hours ? KIND_SAYS[kindOf(hours)] : 'off',
+          ]
+            .filter(Boolean)
+            .join(', ')}`;
+          return (
+            <button
+              key={day}
+              type="button"
+              className={className || undefined}
+              disabled={past}
+              aria-pressed={picked === day}
+              aria-label={words}
+              onClick={() => tap(day)}
+            >
+              {noon(day).getUTCDate()}
+              {!off && (
+                <span className="hs-diary-bar" aria-hidden="true">
+                  {hours && (
+                    <i
+                      className="free"
+                      style={spanStyle(minuteOf(hours.startTime), minuteOf(hours.endTime))}
+                    />
+                  )}
+                  {work.map((job) => (
+                    <i
+                      key={`${job.jobId}-${job.startTime}`}
+                      className="job"
+                      style={spanStyle(minuteOf(job.startTime), minuteOf(job.startTime) + job.minutes)}
+                    />
+                  ))}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+      {picked && pickedWork.length > 0 && (
+        <div className="hs-diary-day">
+          <b>{picked === today ? 'Today' : LONG.format(noon(picked))}</b>
+          {pickedWork.map((job) => (
+            <div key={`${job.jobId}-${job.startTime}`}>
+              <time>
+                {job.startTime} · {minutesLabel(job.minutes)}
+              </time>
+              <span>
+                <b>{job.title}</b>
+                {job.area ? ` · ${job.area}` : ''}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      {warn && (
+        <p role="alert" className="hs-diary-warn">
+          {warn}
+        </p>
+      )}
+    </section>
+  );
+}

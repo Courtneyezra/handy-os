@@ -274,47 +274,50 @@ async function withCases(labels: string[], handyman: boolean) {
 }
 
 describe('after a customer rings in', () => {
-  it.each([true, false])('leaves Ben a card for a handyman’s job with recording=%s', async (recording) => {
-    await setTestSetting(t.db, business, 'call.recording', recording, now());
-    const customer = await withCases(['tap repair'], true);
-    const call = await ring(customer.phone);
-    // The handyman's phone is first; he does not pick up, so Ben's rings and he takes it.
-    await onInboundDialEnded(
-      t.db,
-      business,
-      call.id,
-      'assignee',
-      { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
-      deps(),
-    );
-    const words =
-      '[Customer]: Hi, it is about the tap repair, what time is he coming tomorrow?\n[Ben]: I will check with him and come back to you.';
-    await onBridgeAccepted(t.db, business, call.id, '1', deps());
-    await onInboundDialEnded(
-      t.db,
-      business,
-      call.id,
-      'business',
-      { dialStatus: 'completed', dialCallSid: null, durationSeconds: 60 },
-      deps(),
-    );
-    expect(
-      (await cards(customer.conversationId)).filter((c) => c.reason === 'call_on_handyman_job'),
-    ).toHaveLength(1);
-    if (recording) await transcribe(call.callSid, words);
-    tick(30_000);
-    await work();
-    const card = (await cards(customer.conversationId)).find((c) => c.reason === 'call_on_handyman_job');
-    expect(card).toMatchObject({ jobId: customer.jobIds[0] });
-    expect(card?.context).toMatchObject({ callTurnId: expect.any(String) });
-    if (card?.kind !== 'held') throw new Error('missing held call card');
-    const [callTurn] = await t.admin<{ body: string }>('select body from turns where id=$1', [
-      card!.context.callTurnId,
-    ]);
-    expect(callTurn!.body).toBe(recording ? words : '');
-    expect(sentTo(customer.phone)).toEqual([]);
-    await setTestSetting(t.db, business, 'call.recording', true, now());
-  });
+  it.each([true, false])(
+    'tells the handyman and leaves Ben no card for a call about his job (the founder’s decision of 18 Nov 2026), recording=%s',
+    async (recording) => {
+      await setTestSetting(t.db, business, 'call.recording', recording, now());
+      const customer = await withCases(['tap repair'], true);
+      const call = await ring(customer.phone);
+      // The handyman's phone is first; he does not pick up, so Ben's rings and he takes it.
+      await onInboundDialEnded(
+        t.db,
+        business,
+        call.id,
+        'assignee',
+        { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
+        deps(),
+      );
+      const words =
+        '[Customer]: Hi, it is about the tap repair, what time is he coming tomorrow?\n[Ben]: I will check with him and come back to you.';
+      await onBridgeAccepted(t.db, business, call.id, '1', deps());
+      await onInboundDialEnded(
+        t.db,
+        business,
+        call.id,
+        'business',
+        { dialStatus: 'completed', dialCallSid: null, durationSeconds: 60 },
+        deps(),
+      );
+      expect(
+        (await cards(customer.conversationId)).filter((c) => c.reason === 'call_on_handyman_job'),
+      ).toHaveLength(0);
+      if (recording) await transcribe(call.callSid, words);
+      tick(30_000);
+      await work();
+      expect(
+        (await cards(customer.conversationId)).filter((c) => c.reason === 'call_on_handyman_job'),
+      ).toHaveLength(0);
+      const told = await t.admin<{ payload: { kind: string; jobId: string } }>(
+        `select payload from queue.jobs where business_id = $1 and type = 'handyman.notify' and dedupe_key = $2`,
+        [business.businessId, `handyman.office_took_call:${call.id}`],
+      );
+      expect(told).toMatchObject([{ payload: { kind: 'office_took_call', jobId: customer.jobIds[0] } }]);
+      expect(sentTo(customer.phone)).toEqual([]);
+      await setTestSetting(t.db, business, 'call.recording', true, now());
+    },
+  );
 
   it.each([false, true])(
     'keeps call offers available while Ben rings without accepting, live notes=%s',

@@ -1,5 +1,5 @@
 {
-  "id": "baadb3e7-819b-4022-8baf-f4b9a473a369",
+  "id": "fb3e46c8-ecc8-4e2e-831f-ff218e517de0",
   "prevId": "6e7ca0e1-584c-4e7a-9bef-f72146d7732e",
   "version": "7",
   "dialect": "postgresql",
@@ -2978,6 +2978,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "scene_document_ids": {
+          "name": "scene_document_ids",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
         "intro": {
           "name": "intro",
           "type": "text",
@@ -3098,6 +3105,10 @@
         "contractor_profiles_base_check": {
           "name": "contractor_profiles_base_check",
           "value": "(\"contractor_profiles\".\"base_latitude\" is null) = (\"contractor_profiles\".\"base_longitude\" is null)"
+        },
+        "contractor_profiles_scenes_check": {
+          "name": "contractor_profiles_scenes_check",
+          "value": "jsonb_typeof(\"contractor_profiles\".\"scene_document_ids\") = 'object'"
         },
         "contractor_profiles_intro_check": {
           "name": "contractor_profiles_intro_check",
@@ -7556,7 +7567,7 @@
         },
         "offers_awaiting_days_check": {
           "name": "offers_awaiting_days_check",
-          "value": "\"offers\".\"awaiting_days\" or \"offers\".\"response\" is distinct from 'lapsed'"
+          "value": "case when \"offers\".\"awaiting_days\" then (\"offers\".\"response\" is null or \"offers\".\"response\" = 'lapsed') else \"offers\".\"response\" is distinct from 'lapsed' end"
         }
       },
       "isRLSEnabled": false

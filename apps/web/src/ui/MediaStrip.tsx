@@ -1,8 +1,10 @@
 /**
  * Media opens in a modal with focus returned to its opener. Hero mode uses full-width swipe slides;
- * visible videos autoplay unless reduced motion or a manual pause prevents it.
+ * visible videos autoplay unless reduced motion or a manual pause prevents it. Every video starts
+ * muted; the speaker button on a video turns sound on for every video in the app (`./sound`).
  */
 import { useEffect, useRef, useState } from 'react';
+import { SoundButton, setSoundOn, useSoundOn } from './sound';
 
 export interface MediaItem {
   url: string;
@@ -11,10 +13,20 @@ export interface MediaItem {
   label: string;
 }
 
+/** Keeps a video's muting with the app's sound setting. React does not keep `muted` in step itself. */
+function useSound(video: React.RefObject<HTMLVideoElement | null>) {
+  const on = useSoundOn();
+  useEffect(() => {
+    if (video.current) video.current.muted = !on;
+  }, [on, video]);
+  return on;
+}
+
 function AutoVideo({ item }: { item: MediaItem }) {
   const video = useRef<HTMLVideoElement>(null);
   const [paused, setPaused] = useState(true);
   const [manualPause, setManualPause] = useState(false);
+  const soundOn = useSound(video);
   useEffect(() => {
     const node = video.current;
     if (!node || typeof IntersectionObserver === 'undefined') return undefined;
@@ -38,7 +50,7 @@ function AutoVideo({ item }: { item: MediaItem }) {
       <video
         ref={video}
         src={item.url}
-        muted
+        muted={!soundOn}
         loop
         playsInline
         preload="metadata"
@@ -63,6 +75,13 @@ function AutoVideo({ item }: { item: MediaItem }) {
       >
         {paused ? 'Play' : 'Pause'}
       </button>
+      <SoundButton
+        onUnmute={() => {
+          // Sound on starts a paused video, unless he paused it himself.
+          if (video.current?.paused && !manualPause)
+            void Promise.resolve(video.current.play()).catch(() => setPaused(true));
+        }}
+      />
     </>
   );
 }
@@ -70,6 +89,8 @@ function AutoVideo({ item }: { item: MediaItem }) {
 function Viewer({ item, onClose }: { item: MediaItem; onClose: () => void }) {
   const close = useRef<HTMLButtonElement>(null);
   const video = useRef<HTMLVideoElement>(null);
+  const sound = useRef<HTMLDivElement>(null);
+  const soundOn = useSound(video);
 
   useEffect(() => {
     close.current?.focus();
@@ -86,6 +107,8 @@ function Viewer({ item, onClose }: { item: MediaItem; onClose: () => void }) {
     const stops: HTMLElement[] = [];
     if (close.current) stops.push(close.current);
     if (video.current) stops.push(video.current);
+    const speaker = sound.current?.querySelector('button');
+    if (speaker) stops.push(speaker);
     const at = stops.indexOf(document.activeElement as HTMLElement);
     const next = event.shiftKey ? (at <= 0 ? stops.length - 1 : at - 1) : (at + 1) % stops.length;
     event.preventDefault();
@@ -107,7 +130,21 @@ function Viewer({ item, onClose }: { item: MediaItem; onClose: () => void }) {
         Close
       </button>
       {item.kind === 'video' ? (
-        <video ref={video} src={item.url} controls playsInline aria-label={item.label} />
+        <>
+          <video
+            ref={video}
+            src={item.url}
+            controls
+            muted={!soundOn}
+            playsInline
+            aria-label={item.label}
+            // Its own mute control is the same switch as the speaker.
+            onVolumeChange={(event) => setSoundOn(!event.currentTarget.muted)}
+          />
+          <div ref={sound} className="hs-lightbox-sound">
+            <SoundButton />
+          </div>
+        </>
       ) : (
         <img src={item.url} alt={item.label} />
       )}

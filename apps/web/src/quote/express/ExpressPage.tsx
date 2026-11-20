@@ -61,6 +61,8 @@ import {
   choiceLong,
   dateOf,
   longDay,
+  NO_DAY_WORDS,
+  noDayOnOffer,
   tierNamed,
   weekdayOf,
   type Quote,
@@ -534,6 +536,14 @@ export function ExpressPage({
                       />
                     )}
 
+                    {!view.checkout &&
+                      !view.datesRefreshing &&
+                      state.availability &&
+                      noDayOnOffer(state.availability.tiers, state.availability.dates) && (
+                        <p className="ex-nodays" role="status">
+                          {NO_DAY_WORDS}
+                        </p>
+                      )}
                     {!view.checkout && strip.length > 0 && (
                       <div className="ex-strip">
                         <p>
@@ -672,7 +682,11 @@ export function ExpressPage({
           />
           <WorkGallery view={view} />
           <BuyCheap />
-          <Guarantee businessName={view.business.name} trust={view.trust} />
+          <Guarantee
+            businessName={view.business.name}
+            trust={view.trust}
+            imageUrl={view.skin?.scenes?.guarantee}
+          />
           <SocialProof view={view} />
           <Compare />
           <Footer business={view.business} />

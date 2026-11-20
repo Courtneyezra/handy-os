@@ -119,7 +119,8 @@ const DAY = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',
   month: 'short',
 });
-const dayLabel = (day: string) => DAY.format(new Date(`${day}T12:00:00Z`));
+// Some browsers write "Thu, 8 Oct" for en-GB and some "Thu 8 Oct": the label is the same on all of them.
+const dayLabel = (day: string) => DAY.format(new Date(`${day}T12:00:00Z`)).replace(',', '');
 /** The tile's day: "Mon 2 Nov", or "Mon 2 +1" for several days, which have no room for the month. */
 const dayTile = (days: string[]) =>
   days.length > 1

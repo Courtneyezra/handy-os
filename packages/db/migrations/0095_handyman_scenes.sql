@@ -1,0 +1,2 @@
+ALTER TABLE "contractor_profiles" ADD COLUMN "scene_document_ids" jsonb DEFAULT '{}'::jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "contractor_profiles" ADD CONSTRAINT "contractor_profiles_scenes_check" CHECK (jsonb_typeof("contractor_profiles"."scene_document_ids") = 'object');

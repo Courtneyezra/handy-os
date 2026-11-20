@@ -670,8 +670,29 @@
     {
       "idx": 95,
       "version": "7",
-      "when": 1794978336435,
-      "tag": "0095_offers_pick_days",
+      "when": 1794990184856,
+      "tag": "0095_handyman_scenes",
+      "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1795158386914,
+      "tag": "0096_feed",
+      "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1795158387848,
+      "tag": "0097_guard_feed",
+      "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1795177172799,
+      "tag": "0098_offers_pick_days",
       "breakpoints": true
     }
   ]

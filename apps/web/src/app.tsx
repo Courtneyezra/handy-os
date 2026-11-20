@@ -13,19 +13,19 @@ import { Redirect, Route, Switch, useLocation } from 'wouter';
 import { claimInvitation, forgetInvitation, pendingInvitation, rememberInvitation } from './join/invitation';
 import { createApiClient } from './api/client';
 import { ApiProvider, createQueryClient, refusalOf, useRoute } from './api/hooks';
-import { BenCalls } from './screens/BenCalls';
+import { DeskFeed } from './screens/DeskFeed';
 import { DeskErasure } from './screens/DeskErasure';
 import { DeskBrief } from './screens/DeskBrief';
 import { DeskCisReturn } from './screens/DeskCisReturn';
 import { DeskException } from './screens/DeskException';
-import { DeskExceptions } from './screens/DeskExceptions';
 import { DeskAvailability, HandymanDays } from './screens/DeskAvailability';
 import { DeskHandymen } from './screens/DeskHandymen';
 import { DeskQuotePage } from './screens/DeskQuotePage';
 import { DeskHandymanNew, DeskHandymanPage } from './screens/DeskHandyman';
 import { DeskKnowledge } from './screens/DeskKnowledge';
 import { DeskQuality } from './screens/DeskQuality';
-import { DeskActivity, DeskHome, DeskTeam } from './screens/DeskHome';
+import { DeskActivity } from './screens/DeskActivity';
+import { DeskOverview } from './screens/DeskOverview';
 import { FounderScoreboard } from './screens/FounderScoreboard';
 import { FounderSettings } from './screens/FounderSettings';
 import { FounderView } from './screens/FounderView';
@@ -39,6 +39,7 @@ import { DeskManualQuote } from './screens/DeskManualQuote';
 import { DeskDeadLetters } from './screens/DeskDeadLetters';
 import { DeskPayouts } from './screens/DeskPayouts';
 import { DeskJobs } from './screens/DeskJobs';
+import { HandymanFeed } from './screens/HandymanFeed';
 import { HandymanMessages } from './screens/HandymanMessages';
 import { HandymanStatements } from './screens/HandymanStatements';
 import { HandymanMe } from './screens/HandymanMe';
@@ -198,7 +199,7 @@ function Home({ onSignOut }: { onSignOut: () => void }) {
 
   return (
     <AppShell me={me.data} onSignOut={onSignOut}>
-      <Screens me={me.data} />
+      <Screens me={me.data} onSignOut={onSignOut} />
     </AppShell>
   );
 }
@@ -212,21 +213,22 @@ function NotHere() {
   return <Empty title="There is nothing at this address" />;
 }
 
-function Screens({ me }: { me: MeView }) {
-  const [home] = navFor(me.capabilities);
-  const [location] = useLocation();
-  // The desk's phone shows on every desk screen, for whoever may see the desk's calls.
-  const calls =
-    (location === '/desk' || location.startsWith('/desk/')) && routeOpenTo('deskCalls', me.capabilities);
-  return (
-    <>
-      {calls && <BenCalls />}
-      <ScreenRoutes me={me} home={home} />
-    </>
-  );
+function Screens({ me, onSignOut }: { me: MeView; onSignOut: () => void }) {
+  // A handyman opens on his work, where an offer waits for him; the Feed is the first tab, not home.
+  const items = navFor(me.capabilities);
+  const home = items.find((item) => item.href === '/work') ?? items[0];
+  return <ScreenRoutes me={me} home={home} onSignOut={onSignOut} />;
 }
 
-function ScreenRoutes({ me, home }: { me: MeView; home: ReturnType<typeof navFor>[number] | undefined }) {
+function ScreenRoutes({
+  me,
+  home,
+  onSignOut,
+}: {
+  me: MeView;
+  home: ReturnType<typeof navFor>[number] | undefined;
+  onSignOut: () => void;
+}) {
   return (
     <Switch>
       <Route path="/">
@@ -237,6 +239,11 @@ function ScreenRoutes({ me, home }: { me: MeView; home: ReturnType<typeof navFor
             Your login works, but it has not been given anything to do.
           </Empty>
         )}
+      </Route>
+      <Route path="/feed">
+        <Gate me={me} route="feedGuess">
+          <HandymanFeed />
+        </Gate>
       </Route>
       <Route path="/work">
         <Gate me={me} route="handymanWork">
@@ -260,7 +267,11 @@ function ScreenRoutes({ me, home }: { me: MeView; home: ReturnType<typeof navFor
       </Route>
       <Route path="/me">
         <Gate me={me} route="handymanStatements">
-          <HandymanMe days={me.capabilities.includes('diary.manage_own')} />
+          <HandymanMe
+            partyId={me.partyId}
+            days={me.capabilities.includes('diary.manage_own')}
+            onSignOut={onSignOut}
+          />
         </Gate>
       </Route>
       <Route path="/statements">
@@ -315,19 +326,7 @@ function ScreenRoutes({ me, home }: { me: MeView; home: ReturnType<typeof navFor
         </Gate>
       </Route>
       <Route path="/desk/needs">
-        <Gate me={me} route="deskExceptions">
-          <DeskExceptions />
-        </Gate>
-      </Route>
-      <Route path="/desk/activity">
-        <Gate me={me} route="deskHome">
-          <DeskActivity />
-        </Gate>
-      </Route>
-      <Route path="/desk/team">
-        <Gate me={me} route="deskHome">
-          <DeskTeam />
-        </Gate>
+        <Redirect to="/desk" replace />
       </Route>
       <Route path="/desk/quality">
         <Gate me={me} route="deskExceptions">
@@ -361,6 +360,11 @@ function ScreenRoutes({ me, home }: { me: MeView; home: ReturnType<typeof navFor
       <Route path="/desk/quote-page">
         <Gate me={me} route="deskQuoteShowcase">
           <DeskQuotePage />
+        </Gate>
+      </Route>
+      <Route path="/desk/feed">
+        <Gate me={me} route="deskFeedPost">
+          <DeskFeed />
         </Gate>
       </Route>
       <Route path="/desk/knowledge">
@@ -436,9 +440,18 @@ function ScreenRoutes({ me, home }: { me: MeView; home: ReturnType<typeof navFor
           <OpsConfig />
         </Gate>
       </Route>
+      {/* The old Today, Needs you and Team pages are the one overview now. */}
+      <Route path="/desk/activity">
+        <Gate me={me} route="deskHome">
+          <DeskActivity />
+        </Gate>
+      </Route>
+      <Route path="/desk/team">
+        <Redirect to="/desk" replace />
+      </Route>
       <Route path="/desk">
         <Gate me={me} route="deskHome">
-          <DeskHome />
+          <DeskOverview />
         </Gate>
       </Route>
       <Route path="/gallery">

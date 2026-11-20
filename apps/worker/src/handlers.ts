@@ -33,6 +33,7 @@ import {
   startDraftOfferChain,
   reviewAcceptedAssignment,
   offerChainWork,
+  postCompletedJob,
   type MatchingNotifier,
   type OfferChainOptions,
 } from '@handy-os/orchestration';
@@ -380,6 +381,10 @@ export function queueHandlers({
       materialsImportRun(db, { businessId: work.businessId }, now, screwfix, work.claim, work.payload),
     'payout.weekly_run': (work, now) =>
       weeklyPayoutRun(db, { businessId: work.businessId }, work.payload.weekEndingOn, now, payouts),
+    'feed.post_job': (work) =>
+      withBusiness(db, { businessId: work.businessId }, (scope) =>
+        postCompletedJob(scope, work.payload.jobId),
+      ),
     'invoice.remind': async (work, now) => {
       if (!comms) throw new Error('invoice.remind has no channel providers');
       return runInvoiceReminder(

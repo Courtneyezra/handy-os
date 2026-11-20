@@ -1574,9 +1574,10 @@ describe('the WP5 journeys on the quote agent door', () => {
     ))!;
     expect(version.pricedFor).toBe(partyActor(assigned));
     const days = (version.flexOptions as FlexOptions).tiers.find((o) => o.tier === 'flex')!.days;
-    // Monday 9th is his next working day, which the page keeps for Priority.
-    // Flex's 14 days reach his Wednesday and the next week's Monday and Wednesday.
-    expect(days.map((d) => d.date)).toEqual(['2026-11-11', '2026-11-16', '2026-11-18']);
+    // From Wednesday 4th, Priority's 48 hours are Thursday 5th and Friday 6th, a working day of the
+    // week, so his Monday 9th is his next day at the ordinary price, not Priority's (date-tiers.ts).
+    // Flex offers it first, then his Wednesday 11th and the next Monday.
+    expect(days.map((d) => d.date)).toEqual(['2026-11-09', '2026-11-11', '2026-11-16']);
     expect(
       days.every(
         (d) =>
