@@ -5,6 +5,8 @@
  */
 import { loadProductionConfig, reportAndExit } from '@handy-os/contracts';
 import { openDatabase } from '@handy-os/db/production';
+import { s3ObjectStore } from '@handy-os/money';
+import { readFile } from 'node:fs/promises';
 import { OperatorRefusal, parseOperatorArgs, runOperator } from './operator-commands';
 
 async function main(): Promise<number> {
@@ -12,7 +14,16 @@ async function main(): Promise<number> {
   const config = loadProductionConfig(process.env);
   const handle = openDatabase(config.databaseUrl);
   try {
-    return await runOperator(handle.db, config, request, (line) => console.log(line));
+    return await runOperator(
+      handle.db,
+      config,
+      request,
+      (line) => console.log(line),
+      // Only the import touches the file store.
+      request.command === 'feed-import'
+        ? { store: s3ObjectStore(config.objectStorage), readFile: (path) => readFile(path, 'utf8') }
+        : {},
+    );
   } finally {
     await handle.close();
   }

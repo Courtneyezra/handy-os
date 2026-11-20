@@ -409,7 +409,11 @@ function Post({ post }: { post: FeedPostView }) {
   const row = <CommentRow post={post} onOpen={() => setSheet(true)} onReact={(kind) => react.mutate(kind)} />;
   const comments = sheet && <Comments post={post} onClose={() => setSheet(false)} />;
   const from =
-    post.kind === 'job' ? post.district : post.kind === 'staged' ? 'Staged by Handy' : 'From Handy';
+    post.kind === 'job' || post.kind === 'past'
+      ? post.district
+      : post.kind === 'staged'
+        ? 'Staged by Handy'
+        : 'From Handy';
 
   if (post.kind === 'tip' || post.parts.length === 0)
     return (

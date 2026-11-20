@@ -694,6 +694,13 @@
       "when": 1795171383018,
       "tag": "0098_feed_live_jobs",
       "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1795177117296,
+      "tag": "0099_feed_past_jobs",
+      "breakpoints": true
     }
   ]
 }
