@@ -37,7 +37,7 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { raiseInboundRecovery } from '@handy-os/desk';
+import { recordInboundFailureEvidence } from '@handy-os/desk';
 import { withTraceAttributes } from '@handy-os/telemetry';
 import { and, asc, eq, gt, lte } from 'drizzle-orm';
 import { LostQueueClaimError, type ClaimGuard } from './claim';
@@ -57,6 +57,8 @@ const { eventOutbox, events } = schema;
 export const MAX_ATTEMPTS = 5;
 /** The pause after a first failure; it doubles with each one after. */
 export const RETRY_BASE_MS = 30_000;
+/** How long an exhausted turn waits, with its holding line sent, before it is Ben's (ruling 248). */
+export const INBOUND_RECOVERY_DUE_MS = 2 * 60 * 60 * 1000;
 /** The most turns one pass takes. */
 export const PASS_LIMIT = 25;
 
@@ -257,15 +259,36 @@ export async function runDeskQueue(
           if (gaveUp) {
             if (deps.onExhausted)
               await deps.onExhausted(scope, { turnId: row.turnId, attempts, failureCode });
-            else
-              await raiseInboundRecovery(scope, {
+            else {
+              // Answer 288 (5): the customer gets the signed holding line now and engineering is
+              // paged; Ben's card comes two hours on, only if they have still had no reply. The
+              // failure's evidence is kept on the turn now, for that card to show.
+              await recordInboundFailureEvidence(scope, {
                 turnId: row.turnId,
-                attempts,
-                failureCode,
                 failureEvidence: error instanceof Error ? error.message : undefined,
                 by: systemActor('desk-recovery'),
                 at: now(),
               });
+              await enqueueJob(
+                scope,
+                {
+                  type: 'desk.holding_line',
+                  payload: { turnId: row.turnId, failure: 'inbound_exhausted' },
+                  dedupeKey: `desk.holding_line:${row.turnId}`,
+                },
+                now(),
+              );
+              await enqueueJob(
+                scope,
+                {
+                  type: 'desk.inbound_recovery_due',
+                  payload: { turnId: row.turnId, attempts, failureCode },
+                  dedupeKey: `desk.inbound_recovery_due:${row.turnId}`,
+                  runAt: new Date(now().getTime() + INBOUND_RECOVERY_DUE_MS),
+                },
+                now(),
+              );
+            }
             // A malformed burst must not hide exhausted work. A savepoint preserves terminal
             // recovery and settlement while retaining the original diagnostic/drop behaviour.
             await scope.tx

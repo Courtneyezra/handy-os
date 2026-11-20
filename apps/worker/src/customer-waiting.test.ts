@@ -18,7 +18,7 @@ import {
   setConversationControl,
 } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
-import { systemActor } from '@handy-os/contracts';
+import { systemActor, type QueueJobPayload } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -38,7 +38,8 @@ import {
 } from '@handy-os/desk';
 import { HANDYMAN_WAITING_MS, watchCustomerWaiting } from './customer-waiting';
 import { handleInboundTurn } from './desk-intake';
-import { MAX_ATTEMPTS, RETRY_BASE_MS, runDeskQueue } from './desk-queue';
+import { INBOUND_RECOVERY_DUE_MS, MAX_ATTEMPTS, RETRY_BASE_MS, runDeskQueue } from './desk-queue';
+import { inboundRecoveryDue } from './failure-holding';
 import { workDeskQueue, type DeskWorkerDeps } from './desk-worker';
 
 let t: TestDatabase;
@@ -620,6 +621,21 @@ describe('the stall watch', () => {
     expect(await settlementOf(failing.turnId)).toEqual([
       { payload: { outcome: 'failed', reason: 'exhausted' } },
     ]);
+    // The founder's decision of 18 Nov 2026: the holding line and the page go now; the queue's card
+    // comes two hours on, if the customer is still unanswered, and the stall card gives way to it.
+    const [due] = await t.admin<{ payload: QueueJobPayload<'desk.inbound_recovery_due'>; run_at: Date }>(
+      `select payload, run_at from queue.jobs where business_id = $1 and type = 'desk.inbound_recovery_due'`,
+      [business.businessId],
+    );
+    expect(due!.payload.turnId).toBe(failing.turnId);
+    expect(new Date(due!.run_at).getTime() - clock).toBe(INBOUND_RECOVERY_DUE_MS);
+    expect(
+      await t.admin(`select id from queue.jobs where business_id = $1 and dedupe_key = $2`, [
+        business.businessId,
+        `desk.holding_line:${failing.turnId}`,
+      ]),
+    ).toHaveLength(1);
+    expect(await inboundRecoveryDue(t.db, business, due!.payload, new Date(due!.run_at))).toBe('raised');
     expect((await watch(1_000)).cleared).toEqual([failing.turnId]);
     expect(await stallCards(customer.conversationId)).toEqual([]);
     const cards = (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).filter(

@@ -109,6 +109,8 @@ export { conversationThreadHolds } from './thread-hold';
 export { sendDisposition, sendInSlots, slotKey, slotKeys } from './send-slots';
 export {
   deliveryReported,
+  deliveryUnknownDue,
+  DELIVERY_UNKNOWN_WAIT_MS,
   reconcilePendingSends,
   PENDING_SEND_MAX_AGE_MS,
   sendStatuses,

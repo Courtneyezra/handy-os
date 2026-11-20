@@ -73,6 +73,50 @@ export async function eraseCommunicationRecoveryDiagnostic(
   return true;
 }
 
+/** The redacted diagnostic of a failed inbound turn, kept on the turn itself, where it can be erased. */
+async function keepDiagnostic(
+  scope: BusinessScope,
+  turn: { id: string; body: string },
+  input: { failureEvidence?: string; by: Actor; at?: Date },
+): Promise<void> {
+  const diagnostic = recoveryDiagnostic(input.failureEvidence, turn.body);
+  if (!diagnostic) return;
+  await scope.tx
+    .update(schema.turns)
+    .set({ recoveryDiagnostic: diagnostic })
+    .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, turn.id)));
+  await appendEvent(scope, {
+    type: 'turn.recovery_diagnostic_changed',
+    actor: input.by,
+    subjectId: turn.id,
+    payload: { retained: true },
+    idempotencyKey: `turn.recovery_diagnostic_recorded:${turn.id}`,
+    occurredAt: input.at,
+  });
+}
+
+/**
+ * The evidence of an inbound turn that ran out of attempts, kept when it gives up: Ben's card is
+ * raised later, from the queue (`desk.inbound_recovery_due`), whose payload carries no error text,
+ * and reads the diagnostic from the turn.
+ */
+export async function recordInboundFailureEvidence(
+  scope: BusinessScope,
+  input: { turnId: string; failureEvidence?: string; by: Actor; at?: Date },
+): Promise<void> {
+  const [turn] = await scope.tx
+    .select({ id: schema.turns.id, body: schema.turns.body })
+    .from(schema.turns)
+    .where(
+      and(
+        eq(schema.turns.businessId, scope.businessId),
+        eq(schema.turns.id, input.turnId),
+        eq(schema.turns.direction, 'inbound'),
+      ),
+    );
+  if (turn) await keepDiagnostic(scope, turn, input);
+}
+
 /** Called in the queue's terminal transaction, never by its logging callback. */
 export async function raiseInboundRecovery(
   scope: BusinessScope,
@@ -133,21 +177,7 @@ export async function raiseInboundRecovery(
     )
     .limit(1);
   if (prior) return raiseCommunicationRecovery(scope, base);
-  const diagnostic = recoveryDiagnostic(input.failureEvidence, turn.body);
-  if (diagnostic) {
-    await scope.tx
-      .update(schema.turns)
-      .set({ recoveryDiagnostic: diagnostic })
-      .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, turn.id)));
-    await appendEvent(scope, {
-      type: 'turn.recovery_diagnostic_changed',
-      actor: input.by,
-      subjectId: turn.id,
-      payload: { retained: true },
-      idempotencyKey: `turn.recovery_diagnostic_recorded:${turn.id}`,
-      occurredAt: input.at,
-    });
-  }
+  await keepDiagnostic(scope, turn, input);
   if (!row) return raiseCommunicationRecovery(scope, base);
   const stored = (await loadCaseFile(scope, row.id))!;
   const held = holdItem(

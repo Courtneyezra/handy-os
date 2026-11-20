@@ -55,6 +55,7 @@ import {
 } from '@handy-os/contracts';
 import {
   appendEvent,
+  enqueueJob,
   schema,
   withBusiness,
   type BusinessContext,
@@ -1664,6 +1665,38 @@ async function unknownSend(
     channel,
     ...(turn.jobId ? { jobId: turn.jobId } : {}),
   });
+  // The receipt usually follows: Ben's card waits for it, and is raised only if the outcome is still
+  // unknown then (the founder's decision of 18 Nov 2026, revisiting ruling 170).
+  await enqueueJob(
+    scope,
+    {
+      type: 'desk.delivery_unknown_due',
+      payload: { turnId: turn.id },
+      dedupeKey: `desk.delivery_unknown_due:${turn.id}`,
+      runAt: new Date(at.getTime() + DELIVERY_UNKNOWN_WAIT_MS),
+    },
+    at,
+  );
+}
+
+/** How long a send of unknown outcome waits for its delivery receipt before it is Ben's. */
+export const DELIVERY_UNKNOWN_WAIT_MS = 30 * 60 * 1000;
+
+/**
+ * A send of unknown outcome whose wait is over: Ben's recovery card, unless a receipt settled it
+ * (delivered, or failed and carded as unsent) in the meantime.
+ */
+export async function deliveryUnknownDue(
+  scope: BusinessScope,
+  turnId: string,
+  by: Actor,
+  at: Date,
+): Promise<'raised' | 'settled'> {
+  const [turn] = await scope.tx
+    .select()
+    .from(turns)
+    .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
+  if (!turn || turn.status !== 'unknown') return 'settled';
   await raiseCommunicationRecovery(scope, {
     conversationId: turn.conversationId,
     jobId: turn.jobId,
@@ -1673,6 +1706,7 @@ async function unknownSend(
     by,
     at,
   });
+  return 'raised';
 }
 
 /** Five minutes exceeds the adapters' 15-second timeout. Age is uncertainty, never failure. */

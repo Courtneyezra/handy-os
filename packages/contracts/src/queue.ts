@@ -83,6 +83,30 @@ export const QUEUE_REGISTRY = {
   'case.released': { payload: z.strictObject({ caseFileId: id, itemId: z.string().min(1) }) },
   /** A turn held because the model could not answer, run again by itself a few minutes later (desk/model-retry.ts). */
   'case.model_retry': { payload: z.strictObject({ caseFileId: id, itemId: z.string().min(1) }) },
+  /**
+   * A customer's turn the system is still retrying, or gave up on: the customer gets the signed
+   * holding line once and engineering is paged, while Ben is carded only once the retries are spent
+   * (answer 288 (5), revisiting 170).
+   */
+  'desk.holding_line': {
+    payload: z.strictObject({ turnId: id, failure: z.enum(['model_failure', 'inbound_exhausted']) }),
+  },
+  /**
+   * An inbound turn whose handling ran out of attempts: Ben's card, two hours on, only if the customer
+   * has still had no reply (answer 288 (5), ruling 248's two hours).
+   */
+  /**
+   * A send whose outcome the provider did not give: Ben's card only if no delivery receipt has
+   * settled it by now (the founder's decision of 18 Nov 2026).
+   */
+  'desk.delivery_unknown_due': { payload: z.strictObject({ turnId: id }) },
+  'desk.inbound_recovery_due': {
+    payload: z.strictObject({
+      turnId: id,
+      attempts: z.number().int().min(1),
+      failureCode: z.string().min(1).max(80),
+    }),
+  },
   'lead.nudges.start': {
     payload: z.strictObject({
       caseFileId: id,
