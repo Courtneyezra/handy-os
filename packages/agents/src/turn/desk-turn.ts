@@ -24,6 +24,7 @@ import {
   APPROVED_TEMPLATES,
   GATE_TAXONOMY,
   QUOTE_WAIT_NO_HANDYMAN_LINE,
+  type Escalation,
   type LeadState,
   type StateConfigEntry,
 } from '@handy-os/contracts';
@@ -34,6 +35,7 @@ import {
   closeCaseGateReopen,
   closeFile,
   carriedLocation,
+  escalationsInHold,
   fullPostcodeIn,
   startFromPerson,
   quoterReopensSpent,
@@ -346,21 +348,20 @@ function applyEffect(
         hooks.hold('lead_turn_failed', `the case did not move to ready: ${moved.reason}`, true);
         return true;
       }
-      if (ready) return false;
-      hooks.hold(
-        'ready_to_quote',
-        'the brief passed the gate and the case is ready to quote; no quote agent is wired, so draft it by hand',
-      );
-      return true;
+      // A ready case never reaches Ben (the founder's decision of 18 Nov 2026): the quoter drafts it. With no quoter wired
+      // the fault is the host's, logged for engineering, and the conversation goes on.
+      if (!ready) hooks.log('lead agent: the case is ready to quote and no quote agent is wired');
+      return false;
     }
     case 'offer_call':
       return false;
     case 'record_response':
-      hooks.hold(
-        'quote_response',
-        `the customer said ${effect.response} in chat about ${effect.lineIds.length} line(s) of quote ${effect.quoteRef}; acceptance is on the quote page`,
+      // A yes or no said in chat is answered by pointing at the quote page, where acceptance is; it
+      // never reaches Ben (the founder's decision of 18 Nov 2026).
+      hooks.log(
+        `lead agent: the customer said ${effect.response} in chat about ${effect.lineIds.length} line(s) of quote ${effect.quoteRef}; acceptance is on the quote page`,
       );
-      return true;
+      return false;
     case 'flag_human':
       if (effect.reason === 'new_job') return false;
       // A photo the desk could not describe is on Ben's list already, from the intake: one card, not two.
@@ -638,7 +639,10 @@ async function leadTurn(
             return lead.escalateHandyman
               ? lead.escalateHandyman(file, turn, c.jobId)
               : { ok: false, reason: 'handyman dispatch is not configured' };
-          hooks.hold('lead_escalation', `to ben, ${reason}: ${note}`, ON_TOP.has(reason));
+          // One card a matter: a reason the router or an earlier turn already put on Ben's desk is
+          // not raised again (the founder's decision of 18 Nov 2026 raises each as an escalation, ranked as one).
+          if (!file.held.some((item) => escalationsInHold(item.reason).includes(reason as Escalation)))
+            hooks.hold('lead_escalation', `to ben, ${reason}: ${note}`, ON_TOP.has(reason));
           return { ok: true };
         },
       },

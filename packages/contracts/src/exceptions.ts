@@ -164,15 +164,41 @@ export const FAILED_PAYMENT_STAGES = ['deposit', 'balance'] as const;
 export type FailedPaymentStage = (typeof FAILED_PAYMENT_STAGES)[number];
 
 /**
+ * What the desk itself hands to Ben beside what the router flags (the founder's decision of 18 Nov 2026): the lead agent's
+ * escalation of abuse, a minor or an identity doubt, and anger or stress in the customer's words
+ * (answer 238). Each is raised as an escalation, ranked as one, never as a generic hold.
+ */
+export const DESK_ESCALATIONS = ['anger', 'stress', 'abuse', 'minor', 'identity'] as const;
+/** Every reason an escalation card can carry: the router's, then the desk's. */
+export const ESCALATIONS = [...ROUTER_ESCALATIONS, ...DESK_ESCALATIONS] as const;
+export type Escalation = (typeof ESCALATIONS)[number];
+
+/**
  * The order an escalation's reason is picked in, when the router gave more than one: the most at
  * stake first. Safety and an urgent job rank the card above a complaint.
  */
-export const ESCALATION_RANK = ['safety', 'urgent', 'legal', 'complaint', 'low_confidence'] as const;
-export const ESCALATION_URGENCY: Record<(typeof ROUTER_ESCALATIONS)[number], number> = {
+export const ESCALATION_RANK = [
+  'safety',
+  'minor',
+  'urgent',
+  'legal',
+  'abuse',
+  'complaint',
+  'anger',
+  'stress',
+  'identity',
+  'low_confidence',
+] as const satisfies readonly Escalation[];
+export const ESCALATION_URGENCY: Record<Escalation, number> = {
   safety: 95,
+  minor: 95,
   urgent: 95,
   legal: 88,
+  abuse: 88,
   complaint: 88,
+  anger: 88,
+  stress: 85,
+  identity: 85,
   low_confidence: 85,
 };
 
@@ -297,7 +323,7 @@ export const EXCEPTION_CONTEXT = {
   }),
   /** What the router flagged, and the held turn and case it is on. */
   escalation: z.strictObject({
-    escalations: z.array(z.enum(ROUTER_ESCALATIONS)).min(1),
+    escalations: z.array(z.enum(ESCALATIONS)).min(1),
     modelUrgency: z.enum(URGENCY_LEVELS).optional(),
     turnId: id.optional(),
     caseFileId: id.optional(),
