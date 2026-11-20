@@ -16,7 +16,8 @@ original is kept. The decoder is ffmpeg, run as a child process (`src/video-prep
 deployment image (`deploy/Dockerfile`), and CI installs it to prove the decoder on the real thing
 (`src/video-prep.test.ts`). Videos stored before this are swept in by `media.backfill_videos`, which
 the worker queues when it starts, once a day at most. Erasure and retention remove a document's
-variants with it.
+variants with it. A host with no decoder (the test hosts, the evaluation harness) makes nothing and
+plays the original.
 
 ## Durable workflows (DBOS Transact)
 

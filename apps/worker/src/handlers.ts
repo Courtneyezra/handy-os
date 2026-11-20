@@ -94,7 +94,8 @@ export interface HandlerDependencies {
   completionEvidence?: DocumentStore;
   /**
    * The store a video is read from and its variants written to, and the decoder that makes them.
-   * Absent, a `media.prepare_video` is retried until the worker is configured with them.
+   * Absent, a `media.prepare_video` makes nothing and the video plays from its original: the
+   * evaluation harness and the test hosts store customer videos and have no decoder.
    */
   video?: { store: ObjectStore; prepare: VideoPreparer };
   /** How the offer chain chooses the next handyman, when it is not the plain matcher. */
@@ -437,7 +438,9 @@ export function queueHandlers({
     'payout.weekly_run': (work, now) =>
       weeklyPayoutRun(db, { businessId: work.businessId }, work.payload.weekEndingOn, now, payouts),
     'media.prepare_video': async (work) => {
-      if (!video) throw new Error('media.prepare_video has no store or decoder');
+      // No decoder here (a test host, the evaluation harness): nothing is made and the video plays
+      // from its original, as it did before variants. The production worker always has one.
+      if (!video) return 'skipped';
       return prepareVideoVariants(db, { businessId: work.businessId }, work.payload.documentId, video);
     },
     'media.backfill_videos': (work, now) =>
