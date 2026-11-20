@@ -356,6 +356,7 @@ describe('GET /v1/me', () => {
       'diaries.manage',
       'handymen.manage',
       'showcase.manage',
+      'feed.manage',
     ]);
   });
 });

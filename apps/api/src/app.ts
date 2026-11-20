@@ -214,6 +214,7 @@ import { jobsWithDraftQuotes, payOf, quoteForHandyman, standingForLead } from '.
 import { jobSheet } from './views/sheet';
 import { createQuotePageRoutes, type QuotePageDeps } from './quote-page';
 import { createChannelRoutes, handleClerkWebhook, type ChannelRouteDeps } from './webhooks';
+import { mountFeed } from './feed';
 import { mountOpsConsole } from './ops';
 import {
   scoreboardSourceFrom,
@@ -1584,6 +1585,7 @@ export function createApp(options: AppOptions): Hono<Env> {
   );
 
   mountOpsConsole(app, { ...options, photos, notices });
+  mountFeed({ app, options: { ...options, photos, notices } }, photos);
 
   app.notFound(() => refuse(404, 'not_found'));
   app.onError((error, c) => {
