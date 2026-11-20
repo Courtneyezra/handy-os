@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Locator } from '@playwright/test';
 
 interface Fixture {
   businessId: string;
@@ -6,19 +6,28 @@ interface Fixture {
   refundQuote: { jobId: string; token: string };
 }
 /**
- * Ben's overview at /desk with every card in Needs you opened, and each card's folded job and
- * conversation shown: the cards are then found by what they say, as on the old queue.
+ * Ben's overview at /desk, with the card opened for the row in Needs you whose card matches. Each
+ * row opens one card over the lanes, so the rows are tried in turn; the card's own fold is opened,
+ * and the card is then found by what it says.
  */
-async function openDesk(page: Page) {
+async function openDeskCard(page: Page, matches: (card: Locator) => Locator): Promise<Locator> {
   await page.goto('/desk');
   const lane = page.getByRole('region', { name: 'Needs you' });
   await expect(lane).toBeVisible();
-  // Each tap takes a row out of the closed set, so tap the first closed one until none is left.
-  const closed = lane.locator('button.dv-row[aria-expanded="false"]');
-  while ((await closed.count()) > 0) await closed.first().tap();
-  const shut = lane.locator('details.dv-more:not([open]) > summary');
-  while ((await shut.count()) > 0) await shut.first().tap();
-  return lane;
+  const rows = lane.locator('button.dv-row');
+  await expect(rows.first()).toBeVisible();
+  const card = page.getByRole('dialog', { name: 'Needs you' });
+  const total = await rows.count();
+  for (let index = 0; index < total; index += 1) {
+    await rows.nth(index).tap();
+    await expect(card).toBeVisible();
+    const shut = card.locator('details.dv-more:not([open]) > summary');
+    while ((await shut.count()) > 0) await shut.first().tap();
+    if ((await matches(card).count()) > 0) return card;
+    await card.getByRole('button', { name: 'Close', exact: true }).tap();
+    await expect(card).toHaveCount(0);
+  }
+  throw new Error('No card in Needs you matches');
 }
 
 async function person(page: Page, name: string) {
@@ -154,14 +163,14 @@ test('Ben requests a refund with a reason and resolves it from the queue', async
   await expect(page.getByLabel('Why the refund is given')).toHaveValue('quality');
   await ask.tap();
   await expect(page.getByText('The refund is on your queue.', { exact: true })).toBeVisible();
-  const refund = (await openDesk(page))
-    .locator('.dv-card')
-    .filter({ hasText: 'Repair the synthetic cupboard' });
+  const refund = await openDeskCard(page, (card) => card.getByText('A refund of £1.00 was asked for.'));
   await expect(refund).toContainText('A refund of £1.00 was asked for.');
   await refund.getByLabel('Why the refund is given').selectOption('quality');
   await expect(refund.getByLabel('Why the refund is given')).toHaveValue('quality');
   await refund.getByRole('button', { name: 'Refund the customer', exact: true }).tap();
-  await expect(refund).toHaveCount(0);
+  await expect(refund).toContainText('Done. Nothing more needs you here.');
   await page.reload();
-  await expect(refund).toHaveCount(0);
+  await expect(
+    page.getByRole('region', { name: 'Needs you' }).getByText('Repair the synthetic cupboard'),
+  ).toHaveCount(0);
 });

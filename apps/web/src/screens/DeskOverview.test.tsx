@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** Ben's one screen: what needs him in the order he works it, what moves on its own, and his team's week. */
+/** Ben's one screen: what needs him in the order he works it, the agents' status, and his team's week. */
 import type { ExceptionItem, HomeHandyman } from '@handy-os/contracts';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -91,7 +91,7 @@ describe('the overview', () => {
     expect(replies).toHaveTextContent('+1 older card');
   });
 
-  it('opens a card in place, slim, with buttons that say what they do and a way to the full card', async () => {
+  it('opens a row as a card over the lanes, with what needs deciding and its buttons first', async () => {
     renderApp({
       at: '/desk',
       answers: {
@@ -100,20 +100,15 @@ describe('the overview', () => {
         ...answer('deskHome', emptyDeskHome()),
       },
     });
-    const row = await screen.findByRole('button', { name: /Replace a cracked window pane/ });
-    expect(row).toHaveAttribute('aria-expanded', 'false');
-    await userEvent.click(row);
-    expect(row).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('button', { name: 'Give it to this handyman' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Offer it round again' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'Open the full card' })).toHaveAttribute(
-      'href',
-      `/desk/item/${encodeURIComponent(unassigned(20, 90, []).id)}`,
-    );
+    await userEvent.click(await screen.findByRole('button', { name: /Replace a cracked window pane/ }));
+    const card = await screen.findByRole('dialog', { name: 'Needs you' });
+    expect(within(card).getByRole('button', { name: 'Give it to this handyman' })).toBeVisible();
+    expect(within(card).getByRole('button', { name: 'Offer it round again' })).toBeVisible();
+    await userEvent.click(within(card).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('lists what moves on its own, and leaves out what is on Ben’s list', async () => {
+  it('counts what the agents have in hand, opens a count’s jobs, and leaves out what is on Ben’s list', async () => {
     const home = emptyDeskHome();
     home.flow = home.flow.map((segment) =>
       segment.stage === 'quote'
@@ -145,15 +140,19 @@ describe('the overview', () => {
       at: '/desk',
       answers: { ...ME, ...answer('deskExceptions', { items: [] }), ...answer('deskHome', home) },
     });
-    const lane = await screen.findByRole('region', { name: 'Moving on its own' });
-    expect(within(lane).getByRole('link', { name: /Hang a mirror/ })).toHaveTextContent(
+    const lane = await screen.findByRole('region', { name: 'Agent status' });
+    const count = within(lane).getByRole('button', { name: /1 with a handyman/ });
+    expect(count).toHaveAttribute('aria-expanded', 'false');
+    expect(within(lane).queryByText('Hang a mirror')).toBeNull();
+    await userEvent.click(count);
+    expect(within(lane).getByRole('button', { name: /Hang a mirror/ })).toHaveTextContent(
       'Test Handyman to approve the quote',
     );
     expect(within(lane).queryByText('Fix the flush')).toBeNull();
     expect(await screen.findByText('Nothing needs you.')).toBeVisible();
   });
 
-  it('shows each handyman’s week, and asks for the days of one with none left', async () => {
+  it('shows each handyman’s week, flags one with no days left, and opens his card', async () => {
     const team: HomeHandyman[] = [
       {
         partyId: uuid(50),
@@ -184,7 +183,10 @@ describe('the overview', () => {
     const lane = await screen.findByRole('region', { name: 'Team this week' });
     expect(within(lane).getByRole('list', { name: 'Craig Example’s week' })).toBeVisible();
     expect(within(lane).getAllByLabelText('Mon: gone')).toHaveLength(2);
-    expect(within(lane).getByRole('button', { name: 'Set Craig’s days' })).toBeVisible();
-    expect(within(lane).getByRole('button', { name: 'Change days' })).toBeVisible();
+    const craig = within(lane).getByRole('button', { name: /Craig Example/ });
+    expect(craig).toHaveTextContent('No working days left this week');
+    await userEvent.click(craig);
+    const card = await screen.findByRole('dialog', { name: 'Handyman' });
+    expect(within(card).getByRole('tab', { name: /Diary/ })).toBeVisible();
   });
 });

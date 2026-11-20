@@ -1066,6 +1066,67 @@ export const DeskHandymenView = z.object({
 });
 export type DeskHandymenView = z.infer<typeof DeskHandymenView>;
 
+/**
+ * How one handyman has been running over the last `days` days, for Ben's glance at him: the offers
+ * sent to him and what became of them, how fast he answers, the quotes he approved and how long one
+ * waited on him, and the business's own rating of his work. Counts and times only.
+ */
+export const HandymanStatsView = z.object({
+  days: z.number().int().positive(),
+  /** Offers that were sent to him. `missed` ran out unanswered. */
+  offers: z.object({ sent: count, accepted: count, declined: count, missed: count }),
+  /** The middle time he took to answer an offer, in minutes; null when he answered none. */
+  answerMinutes: z.number().nonnegative().nullable(),
+  /** Quotes he approved, and the middle time from the job becoming his to his approval, in minutes. */
+  quotes: z.object({ sent: count, medianMinutes: z.number().nonnegative().nullable() }),
+  /** The business's rating of his work, 1 to 5; null until somebody rates him. */
+  rating: z.number().min(1).max(5).nullable(),
+  /** The offers behind the counts, newest first. `response` is null while he has not answered. */
+  offerList: z.array(
+    z.object({
+      offerId: id,
+      jobId: id,
+      title: z.string(),
+      offeredAt: at,
+      response: z.enum(OFFER_RESPONSES).nullable(),
+    }),
+  ),
+  /** The quotes he approved, newest first. `accepted` once the customer has taken it. */
+  quoteList: z.array(
+    z.object({
+      jobId: id,
+      title: z.string(),
+      approvedAt: at,
+      totalPence: z.number().int().nonnegative(),
+      accepted: z.boolean(),
+    }),
+  ),
+});
+export type HandymanStatsView = z.infer<typeof HandymanStatsView>;
+
+/**
+ * One customer as the desk sees them: how to reach them, their jobs, and what has happened across
+ * all of those jobs, newest first. The timeline carries event types and times, never a person's words.
+ */
+export const DeskCustomerView = z.object({
+  partyId: id,
+  name: z.string(),
+  /** How they can be reached, the best first. */
+  contact: z.array(z.object({ kind: z.string(), value: z.string() })),
+  jobs: z.array(z.object({ jobId: id, title: z.string(), stage: z.enum(JOB_STAGES), createdAt: at })),
+  timeline: z.array(
+    z.object({
+      id,
+      type: z.string(),
+      at,
+      actor: z.enum(EVENT_ACTOR_KINDS),
+      /** The job it happened on, when it was about one. */
+      jobId: id.nullable(),
+    }),
+  ),
+});
+export type DeskCustomerView = z.infer<typeof DeskCustomerView>;
+
 /** A time of day on the 24-hour clock, 'HH:MM'. */
 const timeOfDay = z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/);
 
@@ -3181,6 +3242,24 @@ export const API_ROUTES = {
   deskBrief: { path: '/v1/desk/brief', anyOf: ['approvals.decide'], response: DeskBriefView },
   /** The handymen Ben can offer work to, and whether identity and insurance are on file. */
   deskHandymen: { path: '/v1/desk/handymen', anyOf: ['approvals.decide'], response: DeskHandymenView },
+  /** One customer: contact, jobs, and the timeline across all their jobs. */
+  deskCustomer: {
+    path: '/v1/desk/customers/:partyId',
+    anyOf: ['desk.view_all'],
+    response: DeskCustomerView,
+  },
+  /** The same, found by one of their jobs. */
+  deskJobCustomer: {
+    path: '/v1/desk/jobs/:jobId/customer',
+    anyOf: ['desk.view_all'],
+    response: DeskCustomerView,
+  },
+  /** One handyman's last thirty days: offers, answer speed, quotes approved and the business's rating. */
+  deskHandymanStats: {
+    path: '/v1/desk/handymen/:partyId/stats',
+    anyOf: ['approvals.decide'],
+    response: HandymanStatsView,
+  },
   /** The founder's last closed week and month. The owner, who holds the business. */
   founderView: { path: '/v1/founder', anyOf: ['business.manage'], response: FounderView },
   /** The evaluation harness's latest run per tier, read only: the founder and Ben. */

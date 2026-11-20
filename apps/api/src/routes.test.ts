@@ -1580,6 +1580,65 @@ describe('GET /v1/desk/jobs', () => {
   });
 });
 
+describe('GET /v1/desk/handymen/:partyId/stats', () => {
+  const path = (partyId: string) => `/v1/desk/handymen/${partyId}/stats`;
+
+  it('counts the offers sent to one handyman, and lists them and his quotes, for the desk only', async () => {
+    const response = await ask(path(seeded.first.parties.contractor), { as: 'operator' });
+    expect(response.status).toBe(200);
+    const view = API_ROUTES.deskHandymanStats.response.parse(await response.json());
+    expect(view.days).toBe(30);
+    expect(view.offerList).toHaveLength(view.offers.sent);
+    expect(view.offers.accepted + view.offers.declined + view.offers.missed).toBeLessThanOrEqual(
+      view.offers.sent,
+    );
+    expect(view.quoteList).toHaveLength(view.quotes.sent);
+    expect(view.offerList.every((offer) => offer.title.length > 0)).toBe(true);
+
+    expect((await ask(path(seeded.first.parties.contractor), { as: 'handyman' })).status).toBe(403);
+    expect((await ask(path('not-a-uuid'), { as: 'operator' })).status).toBe(404);
+  });
+
+  it('never counts another business’s offers', async () => {
+    const response = await ask(path(seeded.first.parties.contractor), { as: 'operator', in: seeded.second });
+    expect(response.status).toBe(200);
+    const view = API_ROUTES.deskHandymanStats.response.parse(await response.json());
+    expect(view.offers.sent).toBe(0);
+    expect(view.offerList).toEqual([]);
+    expect(view.quoteList).toEqual([]);
+  });
+});
+
+describe('GET /v1/desk/customers/:partyId and /v1/desk/jobs/:jobId/customer', () => {
+  it('gives a customer’s contact, jobs and timeline, the same by party or by one of their jobs', async () => {
+    const byParty = await ask(`/v1/desk/customers/${seeded.first.parties.customer}`, { as: 'operator' });
+    expect(byParty.status).toBe(200);
+    const view = API_ROUTES.deskCustomer.response.parse(await byParty.json());
+    expect(view.partyId).toBe(seeded.first.parties.customer);
+    expect(view.jobs.map((job) => job.jobId)).toContain(seeded.first.jobId);
+    expect(view.timeline.length).toBeGreaterThan(0);
+    // Newest first, and only events about this customer or one of their jobs.
+    const times = view.timeline.map((event) => Date.parse(event.at));
+    expect(times).toEqual([...times].sort((a, b) => b - a));
+    const theirs = new Set(view.jobs.map((job) => job.jobId));
+    expect(view.timeline.every((event) => event.jobId === null || theirs.has(event.jobId))).toBe(true);
+
+    const byJob = await read('deskJobCustomer', { as: 'operator', jobId: seeded.first.jobId });
+    expect(byJob.partyId).toBe(view.partyId);
+    expect(byJob.jobs).toEqual(view.jobs);
+  });
+
+  it('is the desk’s only, never crosses a business, and is not a way to look up staff', async () => {
+    const path = `/v1/desk/customers/${seeded.first.parties.customer}`;
+    expect((await ask(path, { as: 'handyman' })).status).toBe(403);
+    expect((await ask(path, { as: 'operator', in: seeded.second })).status).toBe(404);
+    expect(
+      (await ask(`/v1/desk/customers/${seeded.first.parties.contractor}`, { as: 'operator' })).status,
+    ).toBe(404);
+    expect((await ask('/v1/desk/customers/not-a-uuid', { as: 'operator' })).status).toBe(404);
+  });
+});
+
 describe('the readers of what a lane will shape', () => {
   it('read a scope’s summary and materials, and treat anything else as not there', () => {
     expect(readScope({})).toEqual({ summary: null, materials: [] });

@@ -175,6 +175,8 @@ import {
   signOffFromDesk,
 } from './job-money';
 import { deskBrief } from './views/brief';
+import { deskCustomer, deskJobCustomer } from './views/customer';
+import { handymanStats } from './views/handyman-stats';
 import { deadLetters } from './views/dead-letters';
 import { founderView } from './views/founder';
 import {
@@ -991,6 +993,15 @@ export function createApp(options: AppOptions): Hono<Env> {
   serve('deskHome', ({ scope, now }) => deskHome(scope, now, exceptionSources));
   serve('deskBrief', ({ scope, principal, now }) =>
     deskBrief(scope, now, principal.partyId, exceptionSources),
+  );
+  serve('deskCustomer', ({ scope, params }) =>
+    isUuid(params.partyId) ? deskCustomer(scope, params.partyId) : Promise.resolve(null),
+  );
+  serve('deskJobCustomer', ({ scope, params }) =>
+    isUuid(params.jobId) ? deskJobCustomer(scope, params.jobId) : Promise.resolve(null),
+  );
+  serve('deskHandymanStats', ({ scope, params, now }) =>
+    isUuid(params.partyId) ? handymanStats(scope, params.partyId, now) : Promise.resolve(null),
   );
   serve('deskHandymen', ({ scope, now, requestUrl }) => deskHandymen(scope, now, { photos, requestUrl }));
   serve('handymanAvailability', ({ scope, principal, params, now }) =>

@@ -44,19 +44,28 @@ async function bookAndPayByCard(page: Page) {
   return booked;
 }
 /**
- * Ben's overview at /desk with every card in Needs you opened, and each card's folded job and
- * conversation shown: the cards are then found by what they say, as on the old queue.
+ * Ben's overview at /desk, with the card opened for the row in Needs you whose card matches. Each
+ * row opens one card over the lanes, so the rows are tried in turn; the card's own fold is opened,
+ * and the card is then found by what it says.
  */
-async function openDesk(page: Page) {
+async function openDeskCard(page: Page, matches: (card: Locator) => Locator): Promise<Locator> {
   await page.goto('/desk');
   const lane = page.getByRole('region', { name: 'Needs you' });
   await expect(lane).toBeVisible();
-  // Each tap takes a row out of the closed set, so tap the first closed one until none is left.
-  const closed = lane.locator('button.dv-row[aria-expanded="false"]');
-  while ((await closed.count()) > 0) await closed.first().tap();
-  const shut = lane.locator('details.dv-more:not([open]) > summary');
-  while ((await shut.count()) > 0) await shut.first().tap();
-  return lane;
+  const rows = lane.locator('button.dv-row');
+  await expect(rows.first()).toBeVisible();
+  const card = page.getByRole('dialog', { name: 'Needs you' });
+  const total = await rows.count();
+  for (let index = 0; index < total; index += 1) {
+    await rows.nth(index).tap();
+    await expect(card).toBeVisible();
+    const shut = card.locator('details.dv-more:not([open]) > summary');
+    while ((await shut.count()) > 0) await shut.first().tap();
+    if ((await matches(card).count()) > 0) return card;
+    await card.getByRole('button', { name: 'Close', exact: true }).tap();
+    await expect(card).toHaveCount(0);
+  }
+  throw new Error('No card in Needs you matches');
 }
 
 async function person(page: Page, name: string) {
@@ -208,9 +217,9 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   ).toBeVisible();
   await shot(page, info, '11-handyman-finished');
   await person(page, 'operator');
-  const receipt = (await openDesk(page)).locator('.dv-card').filter({ hasText: 'Synthetic fixings' });
+  const receipt = await openDeskCard(page, (card) => card.getByText('Synthetic fixings'));
   await receipt.getByRole('button', { name: 'Mark the receipt checked', exact: true }).tap();
-  await expect(receipt).toHaveCount(0);
+  await expect(receipt).toContainText('Done. Nothing more needs you here.');
   await shot(page, info, 'receipt-checked');
   await page.goto(`/quote/${fixture.quote.token}`);
   await expect(page.getByRole('link', { name: /Pay.*balance/ })).toHaveCount(0);
@@ -630,31 +639,32 @@ test('quote job photos, every assumption in reach, and a wrong fix sent back for
 test('Ben sees exceptions and the 8am brief; founder sees the week', async ({ page, request }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
   await person(page, 'operator');
-  const lane = await openDesk(page);
+  const fence = await openDeskCard(page, (card) =>
+    card.locator('.dk-card-title').getByText('Repair the garden fence'),
+  );
   await shot(page, info, 'ben-exceptions');
-  const fence = lane.locator('.dv-card').filter({ hasText: 'Repair the garden fence' });
   await fence.getByRole('combobox', { name: /^Handyman/ }).selectOption({ label: 'Test Handyman' });
   await fence.getByRole('button', { name: 'Give it to this handyman', exact: true }).tap();
-  await expect(fence).toHaveCount(0);
+  await expect(fence).toContainText('Done. Nothing more needs you here.');
   await shot(page, info, 'ben-assigned');
   await page.goto(`/jobs/${fixture.dashboard.jobs.worktop}`);
   await page.getByRole('button', { name: 'Open a complaint' }).tap();
   await expect(page.getByText('The complaint is on your queue.')).toBeVisible();
-  const complaint = (await openDesk(page))
-    .locator('.dv-card')
-    .filter({ has: page.getByLabel('What you did to put it right (include any refund or return visit)') });
+  const complaint = await openDeskCard(page, (card) =>
+    card.getByLabel('What you did to put it right (include any refund or return visit)'),
+  );
   await complaint
     .getByLabel('What you did to put it right (include any refund or return visit)')
     .fill('Synthetic check completed; arranged a return visit.');
   await complaint.getByRole('button', { name: 'Close, no refund', exact: true }).tap();
-  await expect(complaint).toHaveCount(0);
+  await expect(complaint).toContainText('Done. Nothing more needs you here.');
   await shot(page, info, 'ben-complaint-resolved');
   await page.goto('/desk/brief');
   await expect(page.getByRole('heading', { name: '8am brief' })).toBeVisible();
   await shot(page, info, 'ben-8am-brief');
   await page.goto('/desk');
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Moving on its own' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Agent status' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Team this week' })).toBeVisible();
   await shot(page, info, 'ben-home');
   await person(page, 'owner');
@@ -684,7 +694,8 @@ test('Ben takes a thread from All jobs and the job, and marks a held case scoped
   await expect(customer.getByLabel('The thread')).toContainText('The desk is replying');
   await shot(page, info, 'ben-job-thread-released');
 
-  const held = (await openDesk(page)).locator('.dv-card').filter({ hasText: 'Robin Example' });
+  // By the card's own title: a handyman of the same name is an option in another card's picker.
+  const held = await openDeskCard(page, (card) => card.locator('.dk-card-title').getByText('Robin Example'));
   const gate = held.getByLabel('The scoping gate');
   await gate.getByRole('button', { name: 'Mark scoped' }).tap();
   await expect(gate).toContainText('nothing more is asked of the customer');
