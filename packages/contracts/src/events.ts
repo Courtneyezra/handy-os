@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { ROUTER_ESCALATIONS } from './router';
 import {
   AGENT_TOOLS,
   AUTONOMY_CHANGE_CAUSES,
@@ -80,6 +79,7 @@ import {
   EXCEPTION_ASSIGNEES,
   EXCEPTION_KINDS,
   EXCEPTION_RESOLUTIONS,
+  ESCALATIONS,
   PAYOUT_REVERSAL_REASONS,
   REFUND_REASONS,
 } from './exceptions';
@@ -1522,7 +1522,7 @@ export const EVENT_REGISTRY = {
       jobId: id.optional(),
       conversationId: id.optional(),
       kind: z.enum(EXCEPTION_KINDS),
-      escalations: z.array(z.enum(ROUTER_ESCALATIONS)).min(1).optional(),
+      escalations: z.array(z.enum(ESCALATIONS)).min(1).optional(),
       reason: z.string().regex(/^[a-z][a-z0-9_]*$/),
       urgency: z.number().int().min(0).max(100),
       assignee: z.enum(EXCEPTION_ASSIGNEES),
