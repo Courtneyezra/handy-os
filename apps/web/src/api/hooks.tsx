@@ -1,4 +1,5 @@
 import {
+  OFFER_DAYS_REFUSALS,
   OFFER_REFUSALS,
   type ApiResponse,
   type ApiRouteKey,
@@ -105,6 +106,16 @@ export const offerRefusal = (error: unknown): OfferRefusalReason | null => {
     : 'closed';
 };
 
+export type OfferDaysRefusal = (typeof OFFER_DAYS_REFUSALS)[number];
+
+/** Why the days he picked to accept were refused (422 `days`), else null. */
+export const offerDaysRefusal = (error: unknown): OfferDaysRefusal | null => {
+  if (!(error instanceof ApiFailure) || error.status !== 422 || error.code !== 'days') return null;
+  return (OFFER_DAYS_REFUSALS as readonly string[]).includes(error.reason ?? '')
+    ? (error.reason as OfferDaysRefusal)
+    : 'days_needed';
+};
+
 /**
  * Accept or decline an offer, then read his work and his day again: on a closed offer too. A
  * closed offer drops out of that read, so `onClosed` is told first, while the caller is still there.
@@ -126,6 +137,8 @@ export function useOfferAnswer(
       offerId: string;
       response: 'accepted' | 'declined';
       declineReason?: OfferDeclineReason;
+      /** The days he picks to accept an offer that asks for them. */
+      days?: string[];
     }) =>
       client.post(
         'offerRespond',
@@ -135,6 +148,7 @@ export function useOfferAnswer(
           ...(input.response === 'declined' && input.declineReason
             ? { declineReason: input.declineReason }
             : {}),
+          ...(input.response === 'accepted' && input.days?.length ? { days: input.days } : {}),
         },
       ),
     onSuccess: (result) => {
@@ -142,6 +156,8 @@ export function useOfferAnswer(
       return reread();
     },
     onError: (error) => {
+      // A refusal of his days saves nothing: read again, so an offer that no longer asks shows so.
+      if (offerDaysRefusal(error)) return reread();
       const reason = offerRefusal(error);
       if (!reason) return undefined;
       onClosed?.(reason);

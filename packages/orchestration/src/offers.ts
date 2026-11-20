@@ -9,8 +9,7 @@
  *   expireOffer       the clock ran out (the queue calls this when the offer's time comes)
  *   assignByOperator  the operator places a job by hand once the chain has stopped
  *   retryOfferChain   the morning after it went to the operator, ask again who did not answer
- *   releaseHeldOffer  he saved working days: send the offer held for them, or move the chain on
- *   lapseOfferHold    a job waited its limit on days nobody opened: move the chain on
+ *   lapseOfferHold    drains a hold made before 18 Nov 2026, when an offer could wait unsent for days
  *   moveJobToAnotherHandyman  the desk passes a booked job to another handyman, the same day
  *
  * Every step is a row change and its event in one `withBusiness` transaction, with the queue work
@@ -33,21 +32,17 @@
  * (`offer.retry`). With two or three handymen, the man who was up a ladder is otherwise never asked
  * again. A handyman who declined is not asked again for that job.
  *
- * HELD FOR HIS DAYS (the founder's ruling of 16 Nov 2026). A handyman who fits a job but has opened
- * no working days is still chosen, after everyone with a free day. The offer row is made and NOT
- * sent (`awaitingDays`): no offer notice, no answer clock, nothing in his app. He is told once to
- * open his working days, and Ben's queue shows the job as waiting for them, watched rather than his
- * to decide. Then one of three things ends the hold:
+ * HE PICKS HIS DAYS (the founder's decision of 18 Nov 2026, answer 288 (6), superseding 144 and 171). A job
+ * is offered only inside the customer's window (`customerWindow`, @handy-os/domain): to a handyman
+ * with a free day in it, or, after all of those, to one who has opened no working days at all
+ * (`awaitingDays`). That offer is sent like any other, with its notice and its answer clock, and he
+ * accepts it only by picking at least one day inside the window in the same tap: the days are saved
+ * as his typed days (`setTypedDay`, the availability route's own writer) in the accepting
+ * transaction, and refused unless the job then fits one of them. So a quote always goes out with
+ * dates, and nobody waits on days nobody opened. Ben is the last resort when nobody can.
  *
- *   releaseHeldOffer   he saved days (`offer.days_saved`, queued by the availability writers). A free
- *                      day that fits: the same row becomes the real offer, with its notice and its
- *                      clock starting then. Days that do not fit: the hold lapses and the chain moves on.
- *   lapseOfferHold     `matching.days_hold_minutes` (240) of working time on the offer clock passed
- *                      (`offer.hold_lapse`): the hold lapses and the chain moves on.
- *   the desk           Ben places the job by hand, or offers it round, and the hold lapses.
- *
- * A lapsed hold is not an answer: it never counts towards the three expiries and is not asked again
- * the next morning. A booked job, which keeps its day, is never held for anybody's days.
+ * An offer row marked `awaitingDays` that was never sent (no `offer.made`) is a hold made before this
+ * decision. It is drained by `lapseOfferHold`, by Ben offering the job round, or by Ben placing it.
  *
  * A BOOKED JOB KEEPS ITS DAY. Once the customer has a confirmed booking the chain only asks a
  * handyman whose diary can take that place exactly as it stands, never the handyman who holds it,
@@ -87,11 +82,14 @@ import {
   addWorkingMinutes,
   bookingFits,
   bookingStart,
+  capacityOverDays,
   isWithinClock,
   loadJobBooking,
   lockDiary,
   lockedBooking,
   requestBookingMove,
+  setTypedDay,
+  startDays,
   transferBooking,
   ukDay,
   ukParts,
@@ -100,10 +98,17 @@ import {
   type BookingRow,
 } from '@handy-os/scheduling';
 import { loadCurrentQuoteVersions } from '@handy-os/quoting';
+import { customerWindow, pickableDays, type WindowUrgency } from '@handy-os/domain';
 import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { routedDayMatch, ukWallToUtc } from './day';
-import { compareTimeframeDays, JobNotFoundError, type JobMatcher, type MatchCandidate } from './matcher';
-import { DEFAULT_OFFER_CLOCK, readDaysHoldMinutes, readOfferTimeoutMinutes } from './settings';
+import {
+  compareTimeframeDays,
+  jobNeeds,
+  JobNotFoundError,
+  type JobMatcher,
+  type MatchCandidate,
+} from './matcher';
+import { DEFAULT_OFFER_CLOCK, readOfferTimeoutMinutes } from './settings';
 
 const { assignments, jobs, offers } = schema;
 
@@ -139,8 +144,6 @@ export interface OfferChainOptions {
 /** What the chain did when it was asked to move. */
 export type ChainStep =
   | { outcome: 'offered'; offerId: string; contractorPartyId: string; rank: number; expiresAt: Date }
-  /** Chosen, not sent: he has opened no working days. The job waits for his until `heldUntil`. */
-  | { outcome: 'held'; offerId: string; contractorPartyId: string; rank: number; heldUntil: Date }
   | { outcome: 'escalated'; reason: EscalationReason }
   /** The job is closed or cancelled: nobody else is offered it. */
   | { outcome: 'stopped' };
@@ -196,6 +199,22 @@ export class JobNotBookedError extends Error {
   constructor(readonly jobId: string) {
     super(`job ${jobId} has no booking that can still be moved`);
     this.name = 'JobNotBookedError';
+  }
+}
+
+/** Why the days he picked to accept an offer were refused. Nothing was written. */
+export class OfferDaysRefusedError extends Error {
+  constructor(
+    readonly offerId: string,
+    /**
+     * `days_needed`: he has no days opened and picked none; `days_outside_window`: a day is not one
+     * the offer lets him pick; `days_dont_fit`: the job does not fit the days he picked;
+     * `days_not_asked`: the offer did not ask for days.
+     */
+    readonly code: 'days_needed' | 'days_outside_window' | 'days_dont_fit' | 'days_not_asked',
+  ) {
+    super(`offer ${offerId}: ${code.replaceAll('_', ' ')}`);
+    this.name = 'OfferDaysRefusedError';
   }
 }
 
@@ -264,23 +283,36 @@ const offersOf = (scope: BusinessScope, jobId: string) =>
 
 type Offer = Awaited<ReturnType<typeof offersOf>>[number];
 
-/** Where an open offer stands: in front of him, or held unsent for his days. */
-const offered = (offer: Offer): ChainStep =>
-  offer.awaitingDays
-    ? {
-        outcome: 'held',
-        offerId: offer.id,
-        contractorPartyId: offer.contractorPartyId,
-        rank: offer.rank,
-        heldUntil: offer.expiresAt,
-      }
-    : {
-        outcome: 'offered',
-        offerId: offer.id,
-        contractorPartyId: offer.contractorPartyId,
-        rank: offer.rank,
-        expiresAt: offer.expiresAt,
-      };
+/** Where an open offer stands: in front of him. */
+const offered = (offer: Offer): ChainStep => ({
+  outcome: 'offered',
+  offerId: offer.id,
+  contractorPartyId: offer.contractorPartyId,
+  rank: offer.rank,
+  expiresAt: offer.expiresAt,
+});
+
+/**
+ * Whether the offer was put in front of him (`offer.made`). Every offer made since 18 Nov 2026 is;
+ * one marked `awaitingDays` that is not is a hold from before, which nobody may answer.
+ */
+async function wasSent(scope: BusinessScope, offerId: string): Promise<boolean> {
+  const [made] = await scope.tx
+    .select({ id: schema.events.id })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.subjectId, offerId),
+        eq(schema.events.type, 'offer.made'),
+      ),
+    );
+  return !!made;
+}
+
+/** An open offer from before 18 Nov 2026, held unsent for a handyman's days. */
+const isLegacyHold = async (scope: BusinessScope, offer: Offer) =>
+  offer.awaitingDays && !(await wasSent(scope, offer.id));
 
 const oneDecimal = (value: number) => Math.round(value * 10) / 10;
 
@@ -437,7 +469,7 @@ async function advance(scope: BusinessScope, job: LockedJob, step: Advance): Pro
     now,
   );
   // Somebody never asked comes before somebody asked again; each keeps the matcher's order. Anyone
-  // with a free day comes before anyone waiting on his days, whoever was asked before.
+  // with a free day in the window comes before anyone who must pick his days, whoever was asked before.
   const asked = new Set(made.map((o) => o.contractorPartyId));
   const neverAskedFirst = [
     ...matched.filter((candidate) => !asked.has(candidate.contractorPartyId)),
@@ -488,10 +520,11 @@ async function advance(scope: BusinessScope, job: LockedJob, step: Advance): Pro
       scope,
       job,
       step,
-      made.some((o) => !o.awaitingDays) ? 'chain_exhausted' : 'no_match',
+      made.some((o) => o.response !== 'lapsed') ? 'chain_exhausted' : 'no_match',
       made,
     );
 
+  // He has opened no working days: the offer goes to him all the same, and he accepts it by picking his.
   const awaitingDays = !!next.awaitingDays;
   const offer = {
     id: randomUUID(),
@@ -501,12 +534,7 @@ async function advance(scope: BusinessScope, job: LockedJob, step: Advance): Pro
     rank: Math.max(0, ...made.map((o) => o.rank)) + 1,
     reasons: reasonsFor(next),
     offeredAt: now,
-    // An offer's answer clock, or for a held one how long the job waits on his days.
-    expiresAt: addWorkingMinutes(
-      now,
-      awaitingDays ? await readDaysHoldMinutes(scope) : await readOfferTimeoutMinutes(scope),
-      DEFAULT_OFFER_CLOCK,
-    ),
+    expiresAt: addWorkingMinutes(now, await readOfferTimeoutMinutes(scope), DEFAULT_OFFER_CLOCK),
     awaitingDays,
   };
   await scope.tx.insert(offers).values(offer);
@@ -516,7 +544,6 @@ async function advance(scope: BusinessScope, job: LockedJob, step: Advance): Pro
       .set({ nextOfferId: offer.id })
       .where(and(eq(offers.businessId, scope.businessId), eq(offers.id, step.after.id)));
   }
-  if (awaitingDays) return hold(scope, offer, step.by, now);
   await send(scope, offer, priced.id, step.by, now);
   return {
     outcome: 'offered',
@@ -528,53 +555,6 @@ async function advance(scope: BusinessScope, job: LockedJob, step: Advance): Pro
 }
 
 type OfferRow = Pick<Offer, 'id' | 'jobId' | 'contractorPartyId' | 'rank' | 'expiresAt'>;
-
-/**
- * Hold a job for a handyman who has opened no working days: the row's event, the one notice asking
- * him to open them, the clock on the hold, and Ben's queue saying what the job is waiting for.
- * Nothing here offers him the job, and his answer clock has not started.
- */
-async function hold(scope: BusinessScope, offer: OfferRow, by: Actor, now: Date): Promise<ChainStep> {
-  await appendEvent(scope, {
-    type: 'offer.held',
-    actor: by,
-    subjectId: offer.id,
-    payload: { jobId: offer.jobId, contractorPartyId: offer.contractorPartyId, rank: offer.rank },
-    idempotencyKey: `offer.held:${offer.id}`,
-    occurredAt: now,
-    jobId: offer.jobId,
-    partyId: offer.contractorPartyId,
-  });
-  // Once for this job and this handyman, however often it comes to be held for him.
-  await enqueueJob(
-    scope,
-    {
-      type: 'handyman.notify',
-      payload: {
-        jobId: offer.jobId,
-        contractorPartyId: offer.contractorPartyId,
-        kind: 'open_days',
-        subjectId: offer.id,
-      },
-      dedupeKey: `handyman.open_days:${offer.jobId}:${offer.contractorPartyId}`,
-    },
-    now,
-  );
-  await enqueueJob(scope, {
-    type: 'offer.hold_lapse',
-    payload: { offerId: offer.id },
-    dedupeKey: `offer.hold_lapse:${offer.id}`,
-    runAt: offer.expiresAt,
-  });
-  await raiseUnassigned(scope, { jobId: offer.jobId, reason: 'awaiting_handyman_days', by, at: now });
-  return {
-    outcome: 'held',
-    offerId: offer.id,
-    contractorPartyId: offer.contractorPartyId,
-    rank: offer.rank,
-    heldUntil: offer.expiresAt,
-  };
-}
 
 /** Put an offer in front of him: its event, his notice, its clock, and the job off Ben's list. */
 async function send(
@@ -624,8 +604,8 @@ async function send(
  * been put to. Asked again while an offer is open, or held for a handyman's days, it answers with
  * that offer and changes nothing, so a caller that is retried does no harm.
  *
- * `pastHold` is the desk offering the job round: a job held for a handyman's days leaves him (the
- * hold lapses) and goes to the next, as it would when the hold ran out.
+ * `pastHold` is the desk offering the job round: a hold made before 18 Nov 2026, never sent, lapses
+ * and the job goes to the next handyman.
  */
 export async function startOfferChain(
   scope: BusinessScope,
@@ -638,7 +618,7 @@ export async function startOfferChain(
   if (await liveLead(scope, job.id)) throw new JobAlreadyAssignedError(job.id);
   const open = (await offersOf(scope, job.id)).find((o) => o.response === null);
   const match = options.match ?? routedDayMatch;
-  if (open?.awaitingDays && input.pastHold) {
+  if (open && input.pastHold && (await isLegacyHold(scope, open))) {
     await close(scope, open, 'lapsed', input.by, now);
     return advance(scope, job, { now, by: input.by, after: open, match });
   }
@@ -999,6 +979,11 @@ export async function respondToOffer(
     by: Principal;
     /** Why he declined, when he chose to say. Kept on the event; never read by matching. */
     declineReason?: OfferDeclineReason;
+    /**
+     * The days he picks to accept an offer that asks for them (he has opened no working days): at
+     * least one, each inside the customer's window. Saved as his typed days in the same transaction.
+     */
+    days?: readonly string[];
   },
   now: Date = new Date(),
   options: OfferChainOptions = {},
@@ -1011,8 +996,10 @@ export async function respondToOffer(
   // An offer made to somebody else is answered as if it did not exist: he is not told it does.
   if (by.businessId !== scope.businessId || offer.contractorPartyId !== by.partyId)
     throw new OfferNotFoundError(input.offerId);
-  // An offer held for his days was never sent: there is nothing of his to answer.
-  if (offer.awaitingDays) throw new OfferNotFoundError(input.offerId);
+  // A hold from before 18 Nov 2026 was never sent: there is nothing of his to answer.
+  if (await isLegacyHold(scope, offer)) throw new OfferNotFoundError(input.offerId);
+  if (input.days?.length && (response !== 'accepted' || !offer.awaitingDays))
+    throw new OfferDaysRefusedError(offer.id, 'days_not_asked');
 
   if (offer.response !== null) {
     if (offer.response === 'accepted' && response === 'declined') {
@@ -1074,6 +1061,7 @@ export async function respondToOffer(
       !(await bookingFits(scope, booked, by.partyId, now))
     )
       throw new OfferClosedError(offer.id, 'diary_full');
+    if (offer.awaitingDays) await saveHisDays(scope, offer, input.days ?? [], himself, now);
     await close(scope, offer, 'accepted', himself, now);
     const assignmentId = await assign(
       scope,
@@ -1093,6 +1081,67 @@ export async function respondToOffer(
 }
 
 /**
+ * The days he picked to accept an offer that asked for them: each one a day the offer lets him pick
+ * (`offerPickDays`), saved as his typed day for the whole working day through the availability
+ * route's own writer, and the job must then fit one of them. Anything else is refused and, the
+ * transaction rolling back, nothing is saved.
+ */
+async function saveHisDays(
+  scope: BusinessScope,
+  offer: Offer,
+  days: readonly string[],
+  himself: Actor,
+  now: Date,
+): Promise<void> {
+  if (days.length === 0) throw new OfferDaysRefusedError(offer.id, 'days_needed');
+  const pick = await offerPickDays(scope, offer.jobId, now);
+  const picked = [...new Set(days)].sort();
+  if (picked.some((day) => !pick.days.includes(day)))
+    throw new OfferDaysRefusedError(offer.id, 'days_outside_window');
+  await lockDiary(scope, offer.contractorPartyId);
+  for (const day of picked)
+    await setTypedDay(scope, { partyId: offer.contractorPartyId, day, isAvailable: true, by: himself }, now);
+  const needs = await jobNeeds(scope, offer.jobId);
+  const diary = await capacityOverDays(
+    scope,
+    { contractorPartyId: offer.contractorPartyId, from: pick.from, days: pick.span },
+    now,
+  );
+  const fits = startDays(diary, Math.max(needs.minutes, 1)).some((day) => pick.days.includes(day));
+  if (!fits) throw new OfferDaysRefusedError(offer.id, 'days_dont_fit');
+}
+
+/** The days an offer that asks for them lets him pick: from tomorrow to the end of the customer's window. */
+export interface OfferPickDays {
+  /** The customer's window, as the desk inferred it and they may have widened it. */
+  urgency: WindowUrgency;
+  /** The last day of the window. */
+  through: string;
+  /** The days he may pick, in order. */
+  days: string[];
+  /** Today, the window's first day, and how many days from it the window reaches. */
+  from: string;
+  span: number;
+}
+
+export async function offerPickDays(scope: BusinessScope, jobId: string, now: Date): Promise<OfferPickDays> {
+  const [job] = await scope.tx
+    .select({ customerTimeframe: jobs.customerTimeframe })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  const window = customerWindow(job?.customerTimeframe ?? null, ukDay(now));
+  const days = pickableDays(window);
+  const last = days[days.length - 1]!;
+  return {
+    urgency: window.urgency,
+    through: window.through,
+    days,
+    from: window.from,
+    span: (Date.parse(`${last}T12:00:00Z`) - Date.parse(`${window.from}T12:00:00Z`)) / 86_400_000 + 1,
+  };
+}
+
+/**
  * Apply an offer's clock: if he has not answered, the offer is timed out and the job goes to the
  * next handyman. `expired` is false when he answered first, and nothing is changed.
  */
@@ -1103,8 +1152,8 @@ export async function expireOffer(
   options: OfferChainOptions = {},
 ): Promise<{ expired: boolean; next: ChainStep | null }> {
   const { job, offer } = await lockOffer(scope, input.offerId);
-  // A held offer has no answer clock: its own limit is `lapseOfferHold`.
-  if (offer.response !== null || offer.awaitingDays) return { expired: false, next: null };
+  // A hold from before 18 Nov 2026 has no answer clock: its own limit is `lapseOfferHold`.
+  if (offer.response !== null || (await isLegacyHold(scope, offer))) return { expired: false, next: null };
   if (now.getTime() < offer.expiresAt.getTime()) throw new OfferNotDueError(offer.id, offer.expiresAt);
   await close(scope, offer, 'timed_out', OFFER_CLOCK, now);
   const next = await advance(scope, job, {
@@ -1117,9 +1166,10 @@ export async function expireOffer(
 }
 
 /**
- * A job held for a handyman's days has waited its limit: the hold lapses and the chain moves on, to
- * the next handyman or, with nobody else, to the operator as a job with nobody to offer it to.
- * `lapsed` is false when the offer was sent, or the hold ended another way, first: nothing changes.
+ * A hold made before 18 Nov 2026 (an offer kept unsent for a handyman's days) has waited its limit:
+ * the hold lapses and the chain moves on, to the next handyman or, with nobody else, to the operator.
+ * `lapsed` is false for any offer that was sent, or a hold that ended another way first. Once no such
+ * hold is left in production, this and `offer.hold_lapse` can go.
  */
 export async function lapseOfferHold(
   scope: BusinessScope,
@@ -1128,7 +1178,7 @@ export async function lapseOfferHold(
   options: OfferChainOptions = {},
 ): Promise<{ lapsed: boolean; next: ChainStep | null }> {
   const { job, offer } = await lockOffer(scope, input.offerId);
-  if (offer.response !== null || !offer.awaitingDays) return { lapsed: false, next: null };
+  if (offer.response !== null || !(await isLegacyHold(scope, offer))) return { lapsed: false, next: null };
   if (now.getTime() < offer.expiresAt.getTime()) throw new OfferNotDueError(offer.id, offer.expiresAt);
   await close(scope, offer, 'lapsed', OFFER_CLOCK, now);
   const next = await advance(scope, job, {
@@ -1138,88 +1188,6 @@ export async function lapseOfferHold(
     match: options.match ?? routedDayMatch,
   });
   return { lapsed: true, next };
-}
-
-/** The offers held, unsent, for this handyman's days. */
-export async function heldOffersOf(scope: BusinessScope, contractorPartyId: string): Promise<string[]> {
-  if (!isUuid(contractorPartyId)) return [];
-  const rows = await scope.tx
-    .select({ id: offers.id })
-    .from(offers)
-    .where(
-      and(
-        eq(offers.businessId, scope.businessId),
-        eq(offers.contractorPartyId, contractorPartyId),
-        eq(offers.awaitingDays, true),
-        isNull(offers.response),
-      ),
-    )
-    .orderBy(offers.offeredAt, offers.id);
-  return rows.map((row) => row.id);
-}
-
-/**
- * He saved working days: put the job held for them through the chain again.
- *
- *   a free day that fits      the held row becomes the real offer: `offer.made`, his offer notice, and
- *                             the answer clock starting now. `offered`.
- *   days, none that fit       the hold lapses and the chain moves on, exactly as it does for a
- *                             handyman with no free day. The next step is returned.
- *   still no working days     (he saved a day off, or took a day back): the hold stands. `held`.
- *
- * Safe to run twice: an offer already sent or closed is answered as it stands (`stopped` when it is
- * no longer open) and nothing is written.
- */
-export async function releaseHeldOffer(
-  scope: BusinessScope,
-  input: { offerId: string },
-  now: Date = new Date(),
-  options: OfferChainOptions = {},
-): Promise<ChainStep> {
-  const { job, offer } = await lockOffer(scope, input.offerId);
-  if (offer.response !== null) return { outcome: 'stopped' };
-  if (!offer.awaitingDays) return offered(offer);
-  const match = options.match ?? routedDayMatch;
-  const moveOn = async () => {
-    await close(scope, offer, 'lapsed', OFFER_CHAIN, now);
-    return advance(scope, job, { now, by: OFFER_CHAIN, after: offer, match });
-  };
-  const priced = (await loadCurrentQuoteVersions(scope, [job.id])).get(job.id);
-  // The job is over, or has nothing priced to offer: the hold ends, and `advance` offers nobody.
-  if (!isJobOpen(job) || !priced || priced.lines.length === 0) return moveOn();
-
-  const others = (await offersOf(scope, job.id)).filter((o) => o.id !== offer.id);
-  const matched = await match(
-    scope,
-    {
-      jobId: job.id,
-      exclude: notAskedAgain(others, job.escalatedToOperatorAt),
-      includeAwaitingDays: true,
-    },
-    now,
-  );
-  const mine = matched.find((candidate) => candidate.contractorPartyId === offer.contractorPartyId);
-  if (!mine) return moveOn();
-  if (mine.awaitingDays) return offered(offer);
-
-  const sent = {
-    ...offer,
-    reasons: reasonsFor(mine),
-    offeredAt: now,
-    expiresAt: addWorkingMinutes(now, await readOfferTimeoutMinutes(scope), DEFAULT_OFFER_CLOCK),
-    awaitingDays: false,
-  };
-  await scope.tx
-    .update(offers)
-    .set({
-      reasons: sent.reasons,
-      offeredAt: sent.offeredAt,
-      expiresAt: sent.expiresAt,
-      awaitingDays: false,
-    })
-    .where(and(eq(offers.businessId, scope.businessId), eq(offers.id, offer.id)));
-  await send(scope, sent, priced.id, OFFER_CHAIN, now);
-  return offered(sent);
 }
 
 /**
@@ -1259,8 +1227,8 @@ export async function assignByOperator(
   if (!isJobOpen(job)) throw new JobNotOpenError(job.id, job.closedAt ? 'closed' : job.stage);
   if (await liveLead(scope, job.id)) throw new JobAlreadyAssignedError(job.id);
   const open = (await offersOf(scope, job.id)).find((o) => o.response === null);
-  // In front of a handyman it waits for his answer. Held for a handyman's days, nobody has it yet.
-  if (open && !open.awaitingDays) throw new OfferStillOpenError(job.id, open.id);
+  // In front of a handyman it waits for his answer. A hold from before 18 Nov 2026: nobody has it yet.
+  if (open && !(await isLegacyHold(scope, open))) throw new OfferStillOpenError(job.id, open.id);
   const contractor = await loadPrincipal(scope, input.contractorPartyId);
   if (!contractor || !can(contractor, 'offers.respond'))
     throw new TypeError(`party ${input.contractorPartyId} is not a handyman of this business`);

@@ -6,7 +6,7 @@
  */
 import type { AssignedJobCard, HandymanWorkView, JobStage, OfferCard } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { offerClockAt, signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
+import { offerClockAt, offerPickDays, signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
 import {
   loadCurrentQuoteVersions,
   listHeldQuoteVersions,
@@ -14,7 +14,7 @@ import {
   loadPricingSettings,
   onSiteMinutes,
 } from '@handy-os/quoting';
-import { and, asc, eq, gt, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import { absoluteObjectUrl } from '../object-url';
 import { loadJobs, OPEN_STAGES } from './jobs';
 import { loadJobBooking } from '@handy-os/scheduling';
@@ -72,6 +72,15 @@ const reasons = (
   };
 };
 
+/** The offer was put in front of him: its `offer.made` event. */
+async function pickDaysOf(scope: BusinessScope, jobId: string, now: Date) {
+  const { urgency, through, days } = await offerPickDays(scope, jobId, now);
+  return { urgency, through, days };
+}
+
+const madeEvent = sql`exists (select 1 from ${schema.events} where ${schema.events.businessId} = ${offers.businessId}
+  and ${schema.events.subjectId} = ${offers.id} and ${schema.events.type} = 'offer.made')`;
+
 export async function handymanWork(
   scope: BusinessScope,
   partyId: string,
@@ -87,6 +96,7 @@ export async function handymanWork(
       offeredAt: offers.offeredAt,
       expiresAt: offers.expiresAt,
       reasons: offers.reasons,
+      awaitingDays: offers.awaitingDays,
     })
     .from(offers)
     .innerJoin(jobs, and(eq(jobs.businessId, offers.businessId), eq(jobs.id, offers.jobId)))
@@ -95,7 +105,8 @@ export async function handymanWork(
         eq(offers.businessId, scope.businessId),
         eq(offers.contractorPartyId, partyId),
         isNull(offers.response),
-        eq(offers.awaitingDays, false),
+        // A hold from before 18 Nov 2026 was never sent: it is not his to see.
+        or(eq(offers.awaitingDays, false), madeEvent),
         gt(offers.expiresAt, now),
         isNull(jobs.closedAt),
         inArray(jobs.stage, OPEN_STAGES),
@@ -208,6 +219,8 @@ export async function handymanWork(
           null
         : null,
       materialsBackPence: null,
+      // He has opened no working days: he accepts by picking his, inside the customer's window.
+      ...(offer.awaitingDays && !booked ? { pickDays: await pickDaysOf(scope, offer.jobId, now) } : {}),
     });
   }
   const pay = await jobPays(

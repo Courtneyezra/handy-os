@@ -300,3 +300,4 @@ export * from './transcription-cost';
 
 export * from './sku-auto-send';
 export * from './commercial-pricing';
+export * from './customer-window';

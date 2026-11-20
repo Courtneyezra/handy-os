@@ -701,6 +701,13 @@
       "when": 1795177117296,
       "tag": "0099_feed_past_jobs",
       "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1795183376427,
+      "tag": "0100_offers_pick_days",
+      "breakpoints": true
     }
   ]
 }

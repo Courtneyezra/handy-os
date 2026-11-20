@@ -411,24 +411,11 @@ describe('the nudge', () => {
   });
 });
 
-describe('a job held for a handyman who has opened no working days', () => {
-  const reassign = (exceptionId: string, body: unknown) =>
-    request(
-      'POST',
-      API_ROUTES.reassignException.path.replace(':exceptionId', encodeURIComponent(exceptionId)),
-      'ben',
-      body,
-    );
-  const card = async (jobId: string) => {
-    const response = await request('GET', API_ROUTES.deskExceptions.path, 'ben');
-    expect(response.status).toBe(200);
-    const view = ExceptionsView.parse(await response.json());
-    return view.items.find((item) => item.kind === 'unassigned' && item.job?.jobId === jobId);
-  };
-  /** A job only one invented handyman can do, who has saved no working days, held for him. */
-  async function heldJob() {
-    const skill = `held_days_${Math.random().toString(36).slice(2)}`;
-    const partyId = await addTestHandyman(t.db, seeded.first, {
+describe('a job offered to a handyman who has opened no working days (answer 288 (6))', () => {
+  it('is an ordinary open offer he answers by picking his days: nothing waits on Ben', async () => {
+    const before = await home();
+    const skill = `pick_days_${Math.random().toString(36).slice(2)}`;
+    await addTestHandyman(t.db, seeded.first, {
       skills: [skill],
       days: [],
       now: NOW,
@@ -442,54 +429,12 @@ describe('a job held for a handyman who has opened no working days', () => {
     const step = await withBusiness(t.db, seeded.first, (scope) =>
       startOfferChain(scope, { jobId, by }, NOW),
     );
-    expect(step.outcome).toBe('held');
-    return { jobId, partyId };
-  }
-
-  it('is on the queue as waiting for his days, never as nobody to offer, and is watched rather than needing Ben', async () => {
-    const before = await home();
-    const { jobId } = await heldJob();
-
-    const item = await card(jobId);
-    expect(item).toMatchObject({ kind: 'unassigned', reason: 'awaiting_handyman_days' });
-    expect(item?.kind === 'unassigned' ? item.offers : []).toMatchObject([
-      { contractorName: 'Test Handyman No Days', rank: 1, response: null, awaitingDays: true },
-    ]);
-
-    const view = await home();
-    // Amber on the board, and not one of the things that need him.
-    expect(view.unheld.find((row) => row.jobId === jobId)?.flag).toEqual({
-      tone: 'amber',
-      watch: 'awaiting_handyman_days',
-    });
-    expect(view.proposals.map((proposal) => proposal.jobId)).not.toContain(jobId);
-    expect(view.judgement.map((entry) => entry.jobId)).not.toContain(jobId);
-    expect(view.numbers.needsYou).toBe(before.numbers.needsYou);
-    // It is the handyman's move, not Ben's.
-    const onFlow = view.flow.flatMap((segment) => segment.jobs).find((row) => row.jobId === jobId);
-    expect(onFlow).toMatchObject({ turn: 'handyman' });
-  });
-
-  it('can still be offered round by Ben: with nobody else it becomes the nobody-to-offer card', async () => {
-    const { jobId } = await heldJob();
-    const item = (await card(jobId))!;
-    const response = await reassign(item.id, { reoffer: true });
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ outcome: 'escalated' });
-    expect(await card(jobId)).toMatchObject({ reason: 'nobody_to_offer' });
-    const view = await home();
-    expect(view.proposals.map((proposal) => proposal.jobId)).toContain(jobId);
-  });
-
-  it('can still be given to another handyman by Ben, which ends the hold', async () => {
-    const { jobId } = await heldJob();
-    const item = (await card(jobId))!;
-    const response = await reassign(item.id, { contractorPartyId: seeded.first.parties.contractor });
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ outcome: 'assigned' });
-    expect(await card(jobId)).toBeUndefined();
-    expect(await t.admin(`select response, awaiting_days from offers where job_id = $1`, [jobId])).toEqual([
-      { response: 'lapsed', awaiting_days: true },
-    ]);
+    expect(step.outcome).toBe('offered');
+    const response = await request('GET', API_ROUTES.deskExceptions.path, 'ben');
+    const view = ExceptionsView.parse(await response.json());
+    expect(view.items.filter((item) => item.job?.jobId === jobId)).toEqual([]);
+    const after = await home();
+    expect(after.proposals.map((proposal) => proposal.jobId)).not.toContain(jobId);
+    expect(after.numbers.needsYou).toBe(before.numbers.needsYou);
   });
 });

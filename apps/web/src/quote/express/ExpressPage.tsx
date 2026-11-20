@@ -701,6 +701,9 @@ export function ExpressPage({
               onOpen={openPanel}
               onClose={() => setOpen(false)}
               state={state}
+              client={client}
+              datesEmpty={view.dates.length === 0}
+              {...(view.window ? { searched: view.window } : {})}
               handymanName={who}
               offered={offeredOptions}
               onToggleOption={toggleOption}

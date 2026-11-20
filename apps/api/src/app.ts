@@ -85,6 +85,7 @@ import {
   objectStoreFromEnv,
   OfferClosedError,
   OfferNotFoundError,
+  OfferDaysRefusedError,
   offerPack,
   offerRefusalReason,
   ProfilePhotoError,
@@ -834,7 +835,11 @@ export function createApp(options: AppOptions): Hono<Env> {
     const { offerId } = c.req.param();
     if (!isUuid(offerId)) return refuse(404, 'not_found');
     const body = OfferRespondRequest.safeParse(await c.req.json().catch(() => null));
-    if (!body.success || (body.data.declineReason && body.data.response !== 'declined'))
+    if (
+      !body.success ||
+      (body.data.declineReason && body.data.response !== 'declined') ||
+      (body.data.days && body.data.response !== 'accepted')
+    )
       return refuse(400, 'rejected');
     const now = auth.now?.() ?? new Date();
     try {
@@ -846,6 +851,7 @@ export function createApp(options: AppOptions): Hono<Env> {
             response: body.data.response,
             by: principal,
             ...(body.data.declineReason ? { declineReason: body.data.declineReason } : {}),
+            ...(body.data.days ? { days: body.data.days } : {}),
           },
           now,
         );
@@ -859,6 +865,9 @@ export function createApp(options: AppOptions): Hono<Env> {
       return c.json(offerRespond.response.parse(answer));
     } catch (error) {
       if (error instanceof OfferNotFoundError) return refuse(404, 'not_found');
+      // The days he picked were refused: nothing was saved, and he can pick again.
+      if (error instanceof OfferDaysRefusedError)
+        return Response.json({ error: 'days', reason: error.code }, { status: 422 });
       if (error instanceof OfferClosedError || error instanceof JobNotOpenError) {
         // A second or late accept is refused with the reason: taken, expired or closed (PRD 16).
         const reason = await withBusiness(auth.db, principal, (scope) =>
