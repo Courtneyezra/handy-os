@@ -558,6 +558,7 @@ function scoreFeed(checkpoint: Checkpoint, observed: BeatObservation): string[] 
     'feedParts',
     'feedRevealed',
     'feedRealMinutes',
+    'feedRealTime',
     'feedGuessesSeen',
     'feedReactions',
     'feedComments',
@@ -595,6 +596,10 @@ function scoreFeed(checkpoint: Checkpoint, observed: BeatObservation): string[] 
   if (checkpoint.feedRealMinutes !== undefined && post.realMinutes !== checkpoint.feedRealMinutes)
     failures.push(
       `the real time shown is ${post.realMinutes ?? 'nothing'}, wanted ${checkpoint.feedRealMinutes}`,
+    );
+  if (checkpoint.feedRealTime !== undefined && (post.realMinutes !== null) !== checkpoint.feedRealTime)
+    failures.push(
+      checkpoint.feedRealTime ? 'no real time is shown to him' : `a real time is shown: ${post.realMinutes}`,
     );
   return failures;
 }
