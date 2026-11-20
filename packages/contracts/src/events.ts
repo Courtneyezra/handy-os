@@ -823,6 +823,12 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ jobId: id, actualMinutes: z.number().int().positive() }),
   },
+  /** A post's title or its parts' estimates were put right after posting. The parts themselves never change. */
+  'feed_post.revised': {
+    subject: 'feed_posts',
+    version: 1,
+    payload: z.strictObject({ parts: z.number().int().min(0) }),
+  },
   'feed_post.taken_down': {
     subject: 'feed_posts',
     version: 1,

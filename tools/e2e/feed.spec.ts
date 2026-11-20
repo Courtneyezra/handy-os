@@ -29,11 +29,10 @@ async function setTape(page: Page, title: string, part: string, quarters: number
 
 test('a handyman plays the Feed, and Ben posts to it and takes a post down', async ({ page }, info) => {
   await signInAs(page, 'handyman', '/');
-  // His work is still where he lands; the Feed is the first tab.
-  await expect(page).toHaveURL('/work');
+  // The Feed is where he lands, and the first tab.
+  await expect(page).toHaveURL('/feed');
   const tabs = page.getByRole('navigation', { name: 'Your app' });
   await expect(tabs.getByRole('link')).toHaveText([/^Feed/, /^Work/, /^Today/, /^Messages/, /^Me/]);
-  await tabs.getByRole('link', { name: 'Feed' }).tap();
   await expect(page).toHaveURL('/feed');
 
   // The newest job, blind: a count of comments, no comment, no reactions, no real time.
@@ -85,23 +84,30 @@ test('a handyman plays the Feed, and Ben posts to it and takes a post down', asy
   // A job of three parts: each on the same tape in turn, the real time against all of it.
   const bathroom = postOf(page, 'Bathroom odd jobs');
   await bathroom.scrollIntoViewIfNeeded();
-  await setTape(page, 'Bathroom odd jobs', 'Regrout the shower wall', 8);
+  await setTape(
+    page,
+    'Bathroom odd jobs',
+    'Rake out and regrout the tiled shower wall, treating the mould first',
+    8,
+  );
   await setTape(page, 'Bathroom odd jobs', 'Re-seal the bath', 3);
   await expect(bathroom.getByRole('status')).toHaveCount(0);
   await setTape(page, 'Bathroom odd jobs', 'Hang a bathroom cabinet', 3);
   await expect(bathroom.getByRole('status')).toHaveText('You said 3h 30m. It took 4h 15m.');
-  // One part at a time in a row of fixed height: the last he set, with the real time and his total
-  // on the line above. The photos keep their room however many parts the job has.
-  const parts = bathroom.getByRole('group', { name: 'Parts' });
-  await expect(parts).toContainText('Hang a bathroom cabinet');
-  await expect(parts).toContainText('3 of 3');
+  // The lines sit in a window of fixed height, so the photos keep their room; the long first line
+  // is read in full. The tape stays on the line he just set, and the real time is against his total.
+  const lines = bathroom.getByRole('group', { name: 'Lines' });
+  await expect(lines.getByRole('button', { name: /^Hang a bathroom cabinet/ })).toHaveAttribute(
+    'aria-current',
+    'true',
+  );
   await expect(bathroom.getByText('4h 15m', { exact: true })).toBeVisible();
   await expect(bathroom.getByText('3h 30m', { exact: true })).toBeVisible();
   expect((await bathroom.locator('.hf-media').boundingBox())!.height).toBeGreaterThan(200);
   await shot(page, info, 'feed-04-parts');
-  await parts.getByRole('button', { name: 'Previous part' }).tap();
-  await parts.getByRole('button', { name: 'Previous part' }).tap();
-  await expect(parts).toContainText('Regrout the shower wall');
+  // Now the list is his: he goes back to the first line, and Handy's estimate is there with the others'.
+  await lines.getByRole('button', { name: /^Rake out and regrout/ }).tap();
+  await expect(bathroom.getByText('Handy estimated 2h 30m')).toBeAttached();
   await expect(bathroom.getByText('Craig said Half day')).toBeAttached();
 
   // A tip from Handy: words and one reaction.

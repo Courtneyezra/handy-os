@@ -2283,6 +2283,8 @@ export const knowledgeBaseVersions = pgTable(
 /** One part of a post to guess: a line of the job as it was sold, or the whole of a staged job. */
 export interface FeedPostPart {
   title: string;
+  /** What Handy estimated for this part when it was quoted, in minutes: shown beside the handymen's times. */
+  estimateMinutes?: number;
 }
 
 /** One photo or video on a post: a document of the one object store. */

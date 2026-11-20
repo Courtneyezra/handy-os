@@ -42,6 +42,7 @@ describe('the handyman’s work', () => {
     ['quote to check', [], [assigned(2)], '1 need you'],
   ] as const)('keeps today’s booking in the glance line with %s', async (_label, offers, toApprove, lead) => {
     renderApp({
+      at: '/work',
       answers: {
         ...ME,
         ...work({
@@ -70,6 +71,7 @@ describe('the handyman’s work', () => {
       date.setUTCDate(date.getUTCDate() + 2);
       const lastDay = ukDayOf(date);
       renderApp({
+        at: '/work',
         answers: {
           ...ME,
           ...work({
@@ -111,6 +113,7 @@ describe('the handyman’s work', () => {
       paidOn: null,
     };
     renderApp({
+      at: '/work',
       answers: {
         ...ME,
         ...work({
@@ -156,6 +159,7 @@ describe('the handyman’s work', () => {
     const booked = assigned(4, { title: 'Fit a new kitchen worktop' });
     const quoted = assigned(3, { title: 'Re-grout the bathroom tiles' });
     renderApp({
+      at: '/work',
       answers: {
         ...ME,
         ...work({ offers: [offer], toApprove: [quote], booked: [booked], quoted: [quoted] }),
@@ -208,7 +212,7 @@ describe('the handyman’s work', () => {
         paidOn: '2026-10-06',
       },
     });
-    renderApp({ answers: { ...ME, ...work({ completed: [finished] }) } });
+    renderApp({ at: '/work', answers: { ...ME, ...work({ completed: [finished] }) } });
     const region = await found('Finished work');
     expect(region).toHaveTextContent('Owed £0.00 · Paid £92.00');
     expect(region).toHaveTextContent('Materials £2.00');
@@ -231,6 +235,7 @@ describe('the handyman’s work', () => {
       paidOn: null,
     };
     renderApp({
+      at: '/work',
       answers: {
         ...ME,
         ...work({
@@ -274,6 +279,7 @@ describe('the handyman’s work', () => {
     });
     const verifying = assigned(6, { title: 'Payment check', stage: 'verifying' });
     renderApp({
+      at: '/work',
       answers: {
         ...ME,
         ...work({
@@ -302,6 +308,7 @@ describe('the handyman’s work', () => {
 
   it('shows a paused priced offer while its clock waits for the morning', async () => {
     renderApp({
+      at: '/work',
       answers: {
         ...ME,
         ...work({ offers: [offerCard(1, { paused: true, expiresAt: minutesAgo(-690), payPence: 5000 })] }),
@@ -316,6 +323,7 @@ describe('the handyman’s work', () => {
   it('opens an offer on the job page, where it is answered', async () => {
     const offer = offerCard(1, { job: job(1, { title: 'Hang three internal doors' }), payPence: 9600 });
     const { path } = renderApp({
+      at: '/work',
       answers: {
         ...ME,
         ...work({ offers: [offer] }),
@@ -339,6 +347,7 @@ describe('the handyman’s work', () => {
 
   it('says an offer that has run out has gone, and still lists the jobs that are his', async () => {
     renderApp({
+      at: '/work',
       answers: {
         ...ME,
         ...work({ offers: [offerCard(1, { expiresAt: minutesAgo(1) })], quoted: [assigned(3)] }),
@@ -355,6 +364,7 @@ describe('the handyman’s work', () => {
 
   it('lists what is already his when nothing is offered, with the customer named', async () => {
     renderApp({
+      at: '/work',
       answers: {
         ...ME,
         ...work({
@@ -386,7 +396,7 @@ describe('the handyman’s work', () => {
       area: 'Sherwood NG5',
       quoteDraft: { lineCount: 3, payPence: 10800 },
     });
-    renderApp({ answers: { ...ME, ...work({ toApprove: [drafted] }) } });
+    renderApp({ at: '/work', answers: { ...ME, ...work({ toApprove: [drafted] }) } });
     // The same card as every other job: the job as its title, then who, how many and where, then his pay.
     const card = await screen.findByRole('link', { name: /Extractor fan, wardrobe door, smoke alarms/ });
     expect(card).toHaveAttribute('href', `/jobs/${drafted.jobId}`);
@@ -398,7 +408,7 @@ describe('the handyman’s work', () => {
   });
 
   it('says so when there is nothing at all, and offers his day', async () => {
-    renderApp({ answers: { ...ME, ...work() } });
+    renderApp({ at: '/work', answers: { ...ME, ...work() } });
     expect(await screen.findByText('Nothing waiting')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'My day' })).toHaveAttribute('href', '/day');
     expect(screen.queryByRole('region')).not.toBeInTheDocument();
@@ -407,6 +417,7 @@ describe('the handyman’s work', () => {
   it('opens a job’s sheet from its card, and comes back', async () => {
     const quoted = assigned(3, { title: 'Re-grout the bathroom tiles' });
     const { path } = renderApp({
+      at: '/work',
       answers: {
         ...ME,
         ...work({ quoted: [quoted] }),
@@ -425,7 +436,7 @@ describe('the handyman’s work', () => {
 
   it('says it could not load, and loads when asked again', async () => {
     const answers: Record<string, unknown> = { ...ME, '/v1/handyman/work': refusal(500, 'internal') };
-    renderApp({ answers });
+    renderApp({ at: '/work', answers });
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load your work.');
     Object.assign(answers, work({ toApprove: [assigned(2)] }));
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));

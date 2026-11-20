@@ -18,7 +18,7 @@ const post = (n: number, over: Partial<FeedPostView> = {}): FeedPostView => ({
   district: 'NG5',
   postedAt: minutesAgo(30),
   media: [],
-  parts: [{ part: 0, title: 'Fix a dripping tap', yourMinutes: null, guesses: [] }],
+  parts: [{ part: 0, title: 'Fix a dripping tap', yourMinutes: null, guesses: [], estimateMinutes: null }],
   timedBy: 3,
   yours: false,
   guessed: false,
@@ -38,7 +38,7 @@ const revealed = (n: number, minutes: number, over: Partial<FeedPostView> = {}):
     { ...person('Dev', true), minutes },
   ];
   return post(n, {
-    parts: [{ part: 0, title: 'Fix a dripping tap', yourMinutes: minutes, guesses }],
+    parts: [{ part: 0, title: 'Fix a dripping tap', yourMinutes: minutes, guesses, estimateMinutes: null }],
     timedBy: 4,
     guessed: true,
     revealed: true,
@@ -69,11 +69,11 @@ function setTape(name: string, quarters: number) {
 }
 
 describe('the handyman Feed', () => {
-  it('is the first of his five tabs, and his work is still where he lands', async () => {
+  it('is the first of his five tabs, and where he lands', async () => {
     const view = renderApp({ answers: { ...answer('me', meAs('contractor')), ...feedOf(post(1)) }, at: '/' });
     const tabs = within(await screen.findByRole('navigation', { name: 'Your app' })).getAllByRole('link');
     expect(tabs.map((tab) => tab.textContent)).toEqual(['Feed', 'Work', 'Today', 'Messages', 'Me']);
-    await waitFor(() => expect(view.path()).toBe('/work'));
+    await waitFor(() => expect(view.path()).toBe('/feed'));
   });
 
   it('keeps the comment and the reactions back until he has set his time, then reveals in place', async () => {
@@ -132,8 +132,8 @@ describe('the handyman Feed', () => {
 
   it('times a job of several parts one part at a time, and shows the real time against all of it', async () => {
     const parts = (first: number | null, second: number | null) => [
-      { part: 0, title: 'Regrout the shower', yourMinutes: first, guesses: [] },
-      { part: 1, title: 'Re-seal the bath', yourMinutes: second, guesses: [] },
+      { part: 0, title: 'Regrout the shower', yourMinutes: first, guesses: [], estimateMinutes: null },
+      { part: 1, title: 'Re-seal the bath', yourMinutes: second, guesses: [], estimateMinutes: null },
     ];
     const blind = post(2, { title: 'Bathroom odd jobs', parts: parts(null, null) });
     const done = post(2, {
@@ -144,12 +144,14 @@ describe('the handyman Feed', () => {
           title: 'Regrout the shower',
           yourMinutes: 120,
           guesses: [{ ...person('Dean'), minutes: 180 }],
+          estimateMinutes: 150,
         },
         {
           part: 1,
           title: 'Re-seal the bath',
           yourMinutes: 45,
           guesses: [{ ...person('Dean'), minutes: 60 }],
+          estimateMinutes: null,
         },
       ],
       guessed: true,
@@ -172,7 +174,13 @@ describe('the handyman Feed', () => {
     setTape('Time for Regrout the shower', 8);
     // The tape moves on to the next part by itself.
     await within(card).findByRole('slider', { name: 'Time for Re-seal the bath' });
-    expect(within(card).getByRole('group', { name: 'Parts' })).toHaveTextContent('Re-seal the bath2 of 2');
+    // Both lines are listed; the one he is on is the current one, with the first's time beside it.
+    const lines = within(card).getByRole('group', { name: 'Lines' });
+    expect(within(lines).getByRole('button', { name: /Re-seal the bath/ })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+    expect(within(lines).getByRole('button', { name: /Regrout the shower/ })).toHaveTextContent('2h');
     expect(within(card).queryByRole('status')).toBeNull();
 
     answers[guess] = done;
@@ -182,17 +190,15 @@ describe('the handyman Feed', () => {
       { part: 0, minutes: 120 },
       { part: 1, minutes: 45 },
     ]);
-    // The tape stays on the part he just set, with the others' times for it; a tap shows another part's.
+    // The tape stays on the line he just set, with the others' times for it; the real time for the
+    // whole job sits against his total. Now the list is his to move through.
     expect(within(card).getByText('Dean said 1h')).toBeInTheDocument();
-    // One part at a time: the last he set, with the real time and his total on the line above.
-    const row = within(card).getByRole('group', { name: 'Parts' });
-    expect(row).toHaveTextContent('Re-seal the bath2 of 245 min');
     expect(within(card).getByText('3h 20m')).toBeInTheDocument();
     expect(within(card).getByText('2h 45m')).toBeInTheDocument();
-    expect(within(row).getByRole('button', { name: 'Next part' })).toBeDisabled();
-    await userEvent.click(within(row).getByRole('button', { name: 'Previous part' }));
-    expect(row).toHaveTextContent('Regrout the shower1 of 22h');
+    await userEvent.click(within(lines).getByRole('button', { name: /Regrout the shower/ }));
     expect(within(card).getByText('Dean said 3h')).toBeInTheDocument();
+    // Handy's own estimate for that line is there to measure against.
+    expect(within(card).getByText('Handy estimated 2h 30m')).toBeInTheDocument();
   });
 
   it('opens the comments with what each said, and adds his own', async () => {
@@ -266,6 +272,23 @@ describe('the handyman Feed', () => {
     expect(within(card).getByText('Callum said 45 min')).toBeInTheDocument();
   });
 
+  it("shows Handy's estimate when nobody else has timed the job yet", async () => {
+    const alone = revealed(6, 60, {
+      parts: [
+        {
+          part: 0,
+          title: 'Fix a dripping tap',
+          yourMinutes: 60,
+          guesses: [{ ...person('Dev', true), minutes: 60 }],
+          estimateMinutes: 45,
+        },
+      ],
+    });
+    renderApp({ answers: { ...answer('me', meAs('contractor')), ...feedOf(alone) }, at: '/feed' });
+    const card = await screen.findByRole('article', { name: 'Fix a dripping tap' });
+    expect(within(card).getByText('Handy estimated 45 min')).toBeInTheDocument();
+  });
+
   it('shows a tip from Handy as words with one reaction and no tape', async () => {
     const tip = post(3, {
       kind: 'tip',
@@ -296,6 +319,7 @@ describe('the handyman Feed', () => {
           title: 'Fix a dripping tap',
           yourMinutes: null,
           guesses: [{ ...person('Callum'), minutes: 45 }],
+          estimateMinutes: null,
         },
       ],
       yourTotalMinutes: null,

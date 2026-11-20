@@ -5,6 +5,7 @@
  *   staff-add              the first owner and operator: a party, its role, its Clerk login
  *   handyman-add           a handyman as Ben's desk adds one, with his invitation printed as a link
  *   feed-backfill          queue every quoted job that has no post for the handymen's Feed
+ *   feed-tidy              put right the job posts made before today's rules: empty ones down, titles and estimates set
  *   feed-import            past jobs from a prepared list, with their media, into the handymen's Feed
  *   setting-set            one of the settings in operator-settings.ts, through its owner's setter
  *   vat-registration       the business's VAT number, or that it is not registered
@@ -47,7 +48,7 @@ import {
 } from '@handy-os/money';
 import { and, eq, isNull, ne, sql } from 'drizzle-orm';
 import type { ObjectStore } from '@handy-os/money';
-import { importPastJob, type PastJob } from '@handy-os/orchestration';
+import { importPastJob, tidyJobPost, type PastJob } from '@handy-os/orchestration';
 import { z } from 'zod';
 import { HandymanRefusedError, addHandymanForOperator } from './handymen';
 import { OperatorRefusal } from './operator-refusal';
@@ -76,6 +77,9 @@ A command that writes prints what it would change and changes nothing until it i
   feed-backfill [--confirm]
       Queue every job that has a quote and no post for the handymen's Feed, as a new quote queues
       one. The worker posts them; a job whose customer was erased is left out.
+  feed-tidy [--confirm]
+      Put right the Feed's job posts: take down one whose job has no line to time, retitle one whose
+      title says nothing, and add Handy's estimate to each part.
   feed-import --manifest <file> [--confirm]
       Bring past jobs into the Feed from a prepared JSON list: for each, its reference, title, parts,
       postcode district, date and media links. Each is imported once by its reference; an item none
@@ -97,6 +101,7 @@ export type OperatorRequest = { businessId: string } & (
   | { command: 'staff-add'; name: string; role: OperatorRole; clerkUser: string; confirm: boolean }
   | { command: 'handyman-add'; details: HandymanDetails; confirm: boolean }
   | { command: 'feed-backfill'; confirm: boolean }
+  | { command: 'feed-tidy'; confirm: boolean }
   | { command: 'feed-import'; manifest: string; confirm: boolean }
   | { command: 'setting-set'; change: SettingChange; confirm: boolean }
   | { command: 'vat-registration'; vatNumber: string | null; confirm: boolean }
@@ -113,6 +118,7 @@ const OPTIONS = {
     switches: ['--confirm'],
   },
   'feed-backfill': { values: [], switches: ['--confirm'] },
+  'feed-tidy': { values: [], switches: ['--confirm'] },
   'feed-import': { values: ['--manifest'], switches: ['--confirm'] },
   'setting-set': { values: ['--key', '--value'], switches: ['--confirm'] },
   'vat-registration': { values: ['--number'], switches: ['--not-registered', '--confirm'] },
@@ -174,6 +180,8 @@ export function parseOperatorArgs(args: readonly string[]): OperatorRequest {
     }
     case 'feed-backfill':
       return { command: 'feed-backfill', businessId, confirm };
+    case 'feed-tidy':
+      return { command: 'feed-tidy', businessId, confirm };
     case 'feed-import':
       return { command: 'feed-import', businessId, manifest: need('--manifest'), confirm };
     case 'handyman-add': {
@@ -407,21 +415,51 @@ async function feedBackfill(scope: BusinessScope, say: (line: string) => void): 
   return waiting.length > 0;
 }
 
+/** Put right each live job post, as `tidyJobPost` rules. */
+async function feedTidy(scope: BusinessScope, say: (line: string) => void): Promise<boolean> {
+  const posts = await scope.tx
+    .select({ id: schema.feedPosts.id })
+    .from(schema.feedPosts)
+    .where(
+      and(
+        eq(schema.feedPosts.businessId, scope.businessId),
+        eq(schema.feedPosts.kind, 'job'),
+        eq(schema.feedPosts.status, 'live'),
+      ),
+    );
+  const tally = { taken_down: 0, revised: 0, unchanged: 0 };
+  const now = new Date();
+  for (const post of posts) tally[await tidyJobPost(scope, { postId: post.id, by: OPERATOR_ACTOR, now })]++;
+  say(
+    `  ${posts.length} job posts: ${tally.taken_down} taken down for having nothing to time, ${tally.revised} retitled or given estimates, ${tally.unchanged} left as they are`,
+  );
+  return tally.taken_down + tally.revised > 0;
+}
+
 /** One past job in the manifest `feed-import` reads. */
 const PastJobEntry = z.strictObject({
   ref: z.string().trim().min(1).max(120),
   title: z.string().trim().min(1).max(120),
-  parts: z.array(z.string().trim().min(1).max(200)).min(1).max(20),
+  /** Each part: its title alone, or its title with the minutes the old records estimated for it. */
+  parts: z
+    .array(
+      z.union([
+        z.string().trim().min(1).max(200),
+        z.strictObject({
+          title: z.string().trim().min(1).max(200),
+          minutes: z.number().int().positive().max(6000).nullable(),
+        }),
+      ]),
+    )
+    .min(1)
+    .max(20),
   district: z
     .string()
     .trim()
     .regex(/^[A-Z]{1,2}[0-9][0-9A-Z]?$/)
     .nullable(),
   postedAt: z.iso.datetime(),
-  media: z
-    .array(z.strictObject({ url: z.url(), kind: z.enum(['photo', 'video']) }))
-    .min(1)
-    .max(6),
+  media: z.array(z.strictObject({ url: z.url(), kind: z.enum(['photo', 'video']) })).max(6),
 });
 const PAST_MEDIA_TYPES: Record<string, 'photo' | 'video'> = {
   'image/jpeg': 'photo',
@@ -471,17 +509,48 @@ async function feedImport(
     ).map((row) => row.ref),
   );
   const fresh = entries.filter((entry) => !held.has(entry.ref));
+  const partsOf = (entry: (typeof entries)[number]): PastJob['parts'] =>
+    entry.parts.map((part) =>
+      typeof part === 'string'
+        ? { title: part }
+        : { title: part.title, ...(part.minutes ? { estimateMinutes: part.minutes } : {}) },
+    );
+  // One already in keeps its parts, and gains an estimate where the manifest now has one.
+  const known = entries.filter(
+    (entry) => held.has(entry.ref) && partsOf(entry).some((p) => p.estimateMinutes),
+  );
   say(
     `  ${entries.length} past jobs in the manifest; ${entries.length - fresh.length} already in the Feed; ${fresh.length} to bring in`,
   );
-  if (!fresh.length) {
+  if (!fresh.length && !known.length) {
     say('Nothing to change.');
     return 0;
   }
   if (!request.confirm) {
+    if (known.length) say(`  ${known.length} already in the Feed would be checked for estimates to add`);
     say('Nothing was changed. Run again with --confirm to make this change.');
     return 0;
   }
+  let revised = 0;
+  for (const entry of known) {
+    const outcome = await withBusiness(db, request, (scope) =>
+      importPastJob(
+        scope,
+        {
+          sourceRef: entry.ref,
+          title: entry.title,
+          parts: partsOf(entry),
+          district: entry.district,
+          postedAt: new Date(entry.postedAt),
+          files: [],
+        },
+        OPERATOR_ACTOR,
+        deps.store!,
+      ),
+    );
+    if (outcome === 'revised') revised++;
+  }
+  if (known.length) say(`  ${revised} already in the Feed given their estimates`);
   const fetchImpl = deps.fetch ?? fetch;
   let posted = 0;
   for (const entry of fresh) {
@@ -509,7 +578,7 @@ async function feedImport(
         {
           sourceRef: entry.ref,
           title: entry.title,
-          parts: entry.parts,
+          parts: partsOf(entry),
           district: entry.district,
           postedAt: new Date(entry.postedAt),
           files,
@@ -671,6 +740,8 @@ export async function runOperator(
       return change(db, request, say, (scope) => handymanAdd(scope, request, config, say));
     case 'feed-backfill':
       return change(db, request, say, (scope) => feedBackfill(scope, say));
+    case 'feed-tidy':
+      return change(db, request, say, (scope) => feedTidy(scope, say));
     case 'feed-import':
       return feedImport(db, request, deps, say);
     case 'setting-set':

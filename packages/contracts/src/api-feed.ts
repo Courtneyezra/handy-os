@@ -65,6 +65,8 @@ export const FeedPartView = z.object({
   yourMinutes: minutes.nullable(),
   /** Everyone's times for this part, his included. Empty until the post is revealed to him. */
   guesses: z.array(FeedGuessView),
+  /** What Handy estimated for this part when it was quoted. Null until revealed, and when there is none. */
+  estimateMinutes: minutes.nullable(),
 });
 
 export const FeedReactionCounts = z.object({ laugh: count, cowboy: count, bullseye: count });

@@ -29,6 +29,7 @@ import {
 import { OPERATOR_SETTINGS } from './operator-settings';
 import { ensureProductionSenders } from './production-senders';
 import { memoryObjectStore } from '@handy-os/money';
+import { postJobToFeed } from '@handy-os/orchestration';
 import { seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
 
 const SID = (digit: string) => `HX${digit.repeat(32)}`;
@@ -836,5 +837,55 @@ describe('feed-import', () => {
   it('refuses a manifest that is not a list of past jobs', async () => {
     const bad = { ...deps(), readFile: async () => JSON.stringify([{ ref: 'x' }]) };
     await expect(run(['--confirm'], bad)).rejects.toThrow(/not a list of past jobs/);
+  });
+});
+
+describe('feed-tidy', () => {
+  it('takes down a job post whose job has nothing to time, and leaves a good one', async () => {
+    const seededConfig = { ...config, businessId: seeded.first.businessId };
+    const args = ['feed-tidy', '--business', seeded.first.businessId];
+    // A job with a quote and lines, posted as the worker posts it; and a post of a job with no quote.
+    const quoted = await seedQuoteFixture(t.db, seeded.first, {
+      handyman: await seedFixtureHandyman(t.db, seeded.first, 'Tidy Example'),
+    });
+    await withBusiness(t.db, seeded.first, (scope) => postJobToFeed(scope, quoted.jobId, new Date()));
+    const emptyPost = '0f0f0f0f-0000-4000-8000-00000000feed';
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await scope.tx.insert(schema.feedPosts).values({
+        id: emptyPost,
+        businessId: scope.businessId,
+        kind: 'job',
+        jobId: seeded.first.jobId,
+        customerPartyId: seeded.first.parties.customer,
+        title: 'New enquiry',
+        parts: [{ title: 'New enquiry' }],
+        media: [],
+        postedBy: OPERATOR_ACTOR,
+      });
+      await appendEvent(scope, {
+        type: 'feed_post.posted',
+        actor: OPERATOR_ACTOR,
+        subjectId: emptyPost,
+        payload: { kind: 'job', jobId: seeded.first.jobId, parts: 1, media: 0 },
+        idempotencyKey: `test:feed_post.posted:${emptyPost}`,
+      });
+    });
+    const status = async (id: string) =>
+      (await t.admin<{ status: string }>('select status from feed_posts where id = $1', [id]))[0]?.status;
+    const [good] = await t.admin<{ id: string; parts: { estimateMinutes?: number }[] }>(
+      'select id, parts from feed_posts where job_id = $1',
+      [quoted.jobId],
+    );
+    // Posted under today's rules: each part carries Handy's estimate.
+    expect(good!.parts.every((part) => (part.estimateMinutes ?? 0) > 0)).toBe(true);
+
+    const preview = await operate(args, seededConfig);
+    expect(preview.text).toMatch(/taken down for having nothing to time/);
+    expect(await status(emptyPost)).toBe('live');
+    await operate([...args, '--confirm'], seededConfig);
+    // The seeded job has no quote in this database unless another test gave it one.
+    const quotedSeed = await t.admin('select 1 from quotes where job_id = $1', [seeded.first.jobId]);
+    expect(await status(emptyPost)).toBe(quotedSeed.length ? 'live' : 'taken_down');
+    expect(await status(good!.id)).toBe('live');
   });
 });

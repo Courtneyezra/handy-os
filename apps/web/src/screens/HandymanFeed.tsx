@@ -31,11 +31,15 @@ import { Bar, Skeleton } from '../ui/skeleton';
 import { Empty, Notice } from '../ui/states';
 import { Button } from '@handy-os/ui';
 import { QuoteTape, tapeOffset, timeWords } from './QuoteTape';
+import handyMark from '../assets/handy-mark.png';
 import './quote-review.css';
 import './feed.css';
 
 type Guess = FeedPostView['totals'][number];
 type FeedPages = InfiniteData<FeedView, string | null>;
+
+/** How far down he pulls, at the top of the Feed, to read it again. */
+const PULL_PX = 90;
 
 const REACTIONS: readonly { kind: FeedReaction; glyph: string; label: string }[] = [
   { kind: 'laugh', glyph: '😂', label: 'Way off' },
@@ -176,10 +180,13 @@ function PostMedia({ post }: { post: FeedPostView }) {
 function Spread({
   centre,
   others,
+  estimate,
 }: {
   /** The time under the pointer. */
   centre: number;
   others: readonly Guess[];
+  /** What Handy estimated when the job was quoted: marked with the Handy hand, so there is always something to measure against. */
+  estimate: number | null;
 }) {
   const strip = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(390);
@@ -216,9 +223,24 @@ function Spread({
           aria-hidden="true"
         />
       ))}
+      {estimate != null && Math.abs(at(estimate)) <= half && (
+        <img
+          className="hf-estimate"
+          src={handyMark}
+          alt=""
+          style={{
+            left: `calc(50% + ${at(estimate) - 9}px)`,
+            bottom:
+              (columns.get(at(estimate))?.length ?? 0) > 0
+                ? Math.ceil((columns.get(at(estimate))?.length ?? 0) / perDot) * 6 + 2
+                : 0,
+          }}
+        />
+      )}
       {left > 0 && <span className="hf-edge l">‹ {left}</span>}
       {right > 0 && <span className="hf-edge r">{right} ›</span>}
       <ul className="hs-sr">
+        {estimate != null && <li>Handy estimated {timeWords(estimate)}</li>}
         {others.map((guess, index) => (
           <li key={index}>
             {guess.firstName} said {timeWords(guess.minutes)}
@@ -388,6 +410,91 @@ function Comments({ post, onClose }: { post: FeedPostView; onClose: () => void }
   );
 }
 
+/** A short buzz where the phone can give one (Android; iOS gives a web page none). */
+const buzz = (ms: number) => {
+  try {
+    navigator.vibrate?.(ms);
+  } catch {
+    // Not allowed here: silence is fine.
+  }
+};
+
+/**
+ * The lines of a job of several parts, in a window of fixed height. The line he is timing sits in
+ * the middle; when he lets go the next one rises into its place. Once every line has his time the
+ * list scrolls under his finger, and the line in the middle is the one the tape shows.
+ */
+function Lines({
+  parts,
+  shown,
+  times,
+  free,
+  onPick,
+}: {
+  parts: FeedPostView['parts'];
+  shown: number;
+  /** His time for each line, or the one under the pointer for the line he is on. */
+  times: (number | null)[];
+  /** Every line has his time: he may move through them. */
+  free: boolean;
+  onPick: (part: number) => void;
+}) {
+  const list = useRef<HTMLDivElement>(null);
+  const settling = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const centreOf = (node: HTMLElement, box: HTMLElement) =>
+    node.offsetTop - (box.clientHeight - node.offsetHeight) / 2;
+  useEffect(() => {
+    const box = list.current;
+    const node = box?.children[shown] as HTMLElement | undefined;
+    if (!box || !node || typeof box.scrollTo !== 'function') return;
+    box.scrollTo({ top: centreOf(node, box), behavior: 'smooth' });
+  }, [shown]);
+  const onScroll = () => {
+    if (!free) return;
+    if (settling.current) clearTimeout(settling.current);
+    // Once it comes to rest, the line nearest the middle is the one he means.
+    settling.current = setTimeout(() => {
+      const box = list.current;
+      if (!box) return;
+      const middle = box.scrollTop + box.clientHeight / 2;
+      let nearest = shown;
+      let gap = Infinity;
+      [...box.children].forEach((child, index) => {
+        const node = child as HTMLElement;
+        const away = Math.abs(node.offsetTop + node.offsetHeight / 2 - middle);
+        if (away < gap) {
+          gap = away;
+          nearest = index;
+        }
+      });
+      if (nearest !== shown) onPick(nearest);
+    }, 120);
+  };
+  return (
+    <div
+      className={`hf-lines${free ? ' free' : ''}`}
+      ref={list}
+      role="group"
+      aria-label="Lines"
+      onScroll={onScroll}
+    >
+      {parts.map((line, index) => (
+        <button
+          key={line.part}
+          type="button"
+          className={`hf-line${index === shown ? ' active' : ''}${index < shown && !free ? ' done' : ''}`}
+          aria-current={index === shown ? 'true' : undefined}
+          disabled={!free}
+          onClick={() => onPick(index)}
+        >
+          <span>{line.title}</span>
+          <b>{times[index] != null ? timeWords(times[index]!) : ''}</b>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function Post({ post }: { post: FeedPostView }) {
   const client = useApiClient();
   const update = usePostUpdate();
@@ -461,7 +568,6 @@ function Post({ post }: { post: FeedPostView }) {
   const locked = post.revealed || set != null;
   const unfinished = post.kind === 'job' && post.revealed && post.actualMinutes == null;
   const shownTime = set ?? (!post.revealed && live > 0 ? live : null);
-  const stepTo = (to: number) => setPicked(Math.min(Math.max(to, 0), post.parts.length - 1));
 
   return (
     <article
@@ -472,46 +578,30 @@ function Post({ post }: { post: FeedPostView }) {
       <PostMedia post={post} />
       <div className="hf-panel">
         {row}
-        <h2 className="hf-title">{post.title}</h2>
+        <div className="hf-head">
+          <h2 className="hf-title">{post.title}</h2>
+          {/* The real time is the whole job's, so on a job of several lines it has no place on one
+              line's tape: it sits beside the title, against his total. */}
+          {multi && post.revealed && post.actualMinutes != null && <em>{hoursWords(post.actualMinutes)}</em>}
+          {multi && post.revealed && post.yourTotalMinutes != null && (
+            <b>{hoursWords(post.yourTotalMinutes)}</b>
+          )}
+        </div>
         {multi && (
-          // The real time is the whole job's, so on a job of several parts it has no place on one
-          // part's tape: it sits here against his total. A job of one part shows both on the tape.
-          <p className="hf-status">
-            {post.revealed && post.actualMinutes != null && <em>{hoursWords(post.actualMinutes)}</em>}
-            {post.revealed && post.yourTotalMinutes != null && <b>{hoursWords(post.yourTotalMinutes)}</b>}
-          </p>
-        )}
-        {multi && (
-          // One part at a time, in a row of fixed height, so a job of many parts takes no more room
-          // than a job of two. Timing moves it on by itself; revealed, he steps through the parts.
-          <div className="hf-part" role="group" aria-label="Parts">
-            <button
-              type="button"
-              className="hf-step"
-              aria-label="Previous part"
-              disabled={!post.revealed || shown === 0}
-              onClick={() => stepTo(shown - 1)}
-            >
-              ‹
-            </button>
-            <span className="hf-part-name">{part.title}</span>
-            <span className="hf-part-of">
-              {shown + 1} of {post.parts.length}
-            </span>
-            <b>{shownTime != null ? timeWords(shownTime) : '–'}</b>
-            <button
-              type="button"
-              className="hf-step"
-              aria-label="Next part"
-              disabled={!post.revealed || shown === post.parts.length - 1}
-              onClick={() => stepTo(shown + 1)}
-            >
-              ›
-            </button>
-          </div>
+          <Lines
+            parts={post.parts}
+            shown={shown}
+            free={post.revealed}
+            times={post.parts.map((line) =>
+              line.part === shown
+                ? shownTime
+                : (line.yourMinutes ?? (sent?.part === line.part ? sent.minutes : null)),
+            )}
+            onPick={setPicked}
+          />
         )}
         {post.revealed ? (
-          <Spread centre={rest} others={others} />
+          <Spread centre={rest} others={others} estimate={part.estimateMinutes} />
         ) : (
           <div className="hf-strip hf-big" aria-hidden="true">
             {!multi && (set ?? live) > 0 && timeWords(set ?? live)}
@@ -526,9 +616,13 @@ function Post({ post }: { post: FeedPostView }) {
           locked={locked}
           max={Math.max(FEED_GUESS_MAX_MINUTES, rest, real ?? 0)}
           marks={real != null ? [{ minutes: real, kind: 'real' }] : undefined}
-          onLive={setLive}
+          onLive={(minutes) => {
+            if (minutes !== live) buzz(4);
+            setLive(minutes);
+          }}
           onCommit={(minutes) => {
             if (locked || minutes < FEED_GUESS_MIN_MINUTES) return;
+            buzz(18);
             setSent({ part: part.part, minutes });
             guess.mutate({ part: part.part, minutes });
           }}
@@ -583,6 +677,32 @@ export function HandymanFeed() {
     return () => observer.disconnect();
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
+  // At the top of the Feed a pull down reads it again: an installed app has no browser to do it.
+  const [pull, setPull] = useState(0);
+  const pulling = useRef<{ y: number; on: boolean } | null>(null);
+  const { refetch, isRefetching } = feed;
+  const onTouchStart = (event: React.TouchEvent) => {
+    const top = frame.current?.scrollTop ?? 0;
+    pulling.current =
+      top <= 0 && event.touches.length === 1 ? { y: event.touches[0]!.clientY, on: false } : null;
+  };
+  const onTouchMove = (event: React.TouchEvent) => {
+    const start = pulling.current;
+    if (!start || (frame.current?.scrollTop ?? 0) > 0) return;
+    const down = event.touches[0]!.clientY - start.y;
+    if (down <= 0) return;
+    start.on = true;
+    setPull(Math.min(1, down / PULL_PX));
+  };
+  const onTouchEnd = () => {
+    if (pulling.current?.on && pull >= 1) {
+      buzz(10);
+      void refetch();
+    }
+    pulling.current = null;
+    setPull(0);
+  };
+
   if (feed.isPending)
     return (
       <div className="hf-feed" ref={frame} style={height == null ? undefined : { height }}>
@@ -613,8 +733,18 @@ export function HandymanFeed() {
       ref={frame}
       role="feed"
       aria-label="Feed"
+      aria-busy={isRefetching || undefined}
       style={height == null ? undefined : { height }}
+      onTouchStart={onTouchStart}
+      onTouchMove={onTouchMove}
+      onTouchEnd={onTouchEnd}
+      onTouchCancel={onTouchEnd}
     >
+      <i
+        className={`hf-pull${isRefetching ? ' busy' : ''}`}
+        style={{ transform: `scaleX(${isRefetching ? 1 : pull})` }}
+        aria-hidden="true"
+      />
       {posts.map((post) => (
         <Post key={post.id} post={post} />
       ))}

@@ -52,7 +52,8 @@ test('Ben adds a handyman, who accepts the invitation on his phone, sets his wee
   await context.addInitScript(() => localStorage.setItem('iphone-person', 'newcomer'));
   const his = await context.newPage();
   await his.goto(invitation.path!);
-  await expect(his).toHaveURL(/\/work$/);
+  // He lands on the Feed, the first of his tabs.
+  await expect(his).toHaveURL(/\/feed$/);
   await expect(his.getByRole('navigation').getByRole('link', { name: /Work$/ })).toBeVisible();
   await shot(his, info, 'onboarding-03-signed-in-from-the-link');
 

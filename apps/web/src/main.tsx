@@ -13,6 +13,7 @@ import { EnquireApp, enquiryBusinessIdOf } from './enquire/EnquireApp';
 import { isPrivacyPath } from './privacy/path';
 import { quoteTokenOf } from './quote/token';
 import { chooseSession } from './session/choose';
+import { watchForUpdates } from './lib/update';
 
 type Adapter = ComponentType<{ children: ReactNode }>;
 
@@ -30,6 +31,7 @@ async function loadSession(): Promise<Adapter> {
 const baseUrl = import.meta.env.VITE_API_BASE_URL?.trim();
 const api = baseUrl ? { baseUrl } : undefined;
 const root = createRoot(document.getElementById('root')!);
+watchForUpdates();
 
 // A customer's quote is read by whoever holds its link, and the web form and the privacy notice by
 // whoever opens them. None of them loads a login provider. The signed-in app is everything else.

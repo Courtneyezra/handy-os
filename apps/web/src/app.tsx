@@ -214,9 +214,9 @@ function NotHere() {
 }
 
 function Screens({ me, onSignOut }: { me: MeView; onSignOut: () => void }) {
-  // A handyman opens on his work, where an offer waits for him; the Feed is the first tab, not home.
-  const items = navFor(me.capabilities);
-  const home = items.find((item) => item.href === '/work') ?? items[0];
+  // The first screen a person may open is their home: for a handyman, the Feed. His Work tab carries
+  // the count of what is waiting for him.
+  const [home] = navFor(me.capabilities);
   return <ScreenRoutes me={me} home={home} onSignOut={onSignOut} />;
 }
 
@@ -298,7 +298,8 @@ function ScreenRoutes({
           <Gate me={me} route="jobSheet">
             <JobPage
               jobId={jobId}
-              backHref={home?.href ?? '/'}
+              // A handyman's job is reached from his work; everyone else goes back to their home.
+              backHref={routeOpenTo('handymanWork', me.capabilities) ? '/work' : (home?.href ?? '/')}
               handyman={routeOpenTo('handymanWork', me.capabilities)}
               canDecide={routeOpenTo('deskTakeThread', me.capabilities)}
             />
