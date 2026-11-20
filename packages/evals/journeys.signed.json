@@ -14,7 +14,7 @@
     "date-change.json": "5d3c5e649f0efccc1f71d99dae6de8e33034b051b4b5ffa82afab1f460513c17",
     "emergency-any-hour.json": "8466846dc3db4546f40796749e034c9b7a823d53ef3fa178fd0ace57b697b00c",
     "goes-quiet-then-returns.json": "8df223bb6d07cf02afa4373afb63040835fc2d5f41ac9bac92ddea8d9e92fb36",
-    "handyman-feed.json": "b0b85283c52b1563652c611c2d6c80ee679ccd268e45d49dd94537c87d2580e4",
+    "handyman-feed.json": "3e7152d806f8bda909fa48b38bd8d062b865ad4f2c41f1a0313d9d3e01eeef3b",
     "knowledge-base-question.json": "9ce0a77fc4e3d77edfc0f26175e5ef19234b5eebb179fc9dabaaf04a1a36ae6f",
     "landlord-several-properties.json": "3a5aeb3f959a7569dd1f0924e1dd1a83f997d4a7b86fa59f4fa981760a2f8cfb",
     "media/README.md": "eb952a77910e21da91fb0817753dd499c0c329721283c1ef3bed35adf29bd497",
@@ -53,6 +53,11 @@
     {
       "date": "2026-11-20",
       "decision": "Founder's decisions on the handyman Feed (20 Nov 2026): a finished job posts itself to Handy's own handymen, who time it blind per part and then see the real time, each other's guesses, reactions and comments; Ben posts tips and staged jobs and takes posts down; erasure takes a customer's posts down. Draft for the founder's sign-off in the pull request.",
+      "files": ["handyman-feed.json"]
+    },
+    {
+      "date": "2026-11-20",
+      "decision": "Founder's ruling in session, 20 Nov 2026: the Feed shows any incoming job, not only a finished one. A job posts itself as soon as it has a quote (the founder chose \"quote drafted\" over \"enquiry arrives\" and \"customer books\"); handymen time it while it is live and see each other's guesses, and the real time is added when its handyman marks it complete.",
       "files": ["handyman-feed.json"]
     }
   ]
