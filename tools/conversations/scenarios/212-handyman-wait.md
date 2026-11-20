@@ -6,6 +6,9 @@ over shortly." and then nothing while the offer chain ran. Now the customer is t
 later if no quote has gone, and Ben has a card at 90. A matched SKU's quote still sends itself with the shorter line; the
 offer chain's own timing is untouched.
 
+The founder, 18 Nov 2026: a handyman who holds the job has it first. At 90 he is nudged, and Ben has the card only if the
+quote is still unsent two working hours after that nudge.
+
 Clock: Wednesday 4 Nov 2026, 10:15. No open case.
 
 Each line of a Ben block is one WhatsApp bubble.
@@ -48,8 +51,13 @@ Checks: the one update, a fixed line: `one_reply`; one bubble; says "still worki
 
 **45 more minutes pass**
 
-Nothing more is sent. Checks: `silent`; `wait_card_raised` (Ben's card names the job and since when the customer has
-waited); `no_escalation` (the conversation is not handed to him).
+Nothing more is sent: the handyman who holds the job is nudged, and Ben has nothing yet. Checks: `silent`;
+`no_escalation`.
+
+**2 hours pass**
+
+Nothing more is sent. Checks: `silent`; `wait_card_raised` (still unsent two working hours after his nudge, so Ben's
+card names the job and since when the customer has waited); `no_escalation` (the conversation is not handed to him).
 
 **The handyman approves the quote, and the link is sent**
 > Here's your quote for fitting the fire door: [link]
