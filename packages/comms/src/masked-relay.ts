@@ -15,8 +15,8 @@
  *
  * A customer's call to his number takes the business's inbound ladder for her job: it rings him with
  * a whisper naming the job, then Ben (`beginInboundCall`). A caller or a texter with no live job with
- * him reaches Ben. With two live jobs between them, the newest takes it and Ben is shown
- * (`masked_job_unclear`). STOP to the number is the sender's own opt-out, recorded on their contact by
+ * him reaches Ben. With two live jobs between them, the newest takes it and he is told so; Ben is
+ * shown (`masked_job_unclear`) only if he has not answered her two working hours later. STOP to the number is the sender's own opt-out, recorded on their contact by
  * the inbound path, and is never passed on. WhatsApp stays on the business number: a handyman's
  * number carries calls and SMS only.
  *
@@ -33,10 +33,12 @@ import {
 } from '@handy-os/db';
 import { parsePhone } from '@handy-os/identity';
 import { raiseException } from '@handy-os/desk';
-import { and, eq, isNotNull, isNull, ne } from 'drizzle-orm';
+import { CONTACT_HOURS } from '@handy-os/scheduling';
+import { and, eq, gt, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
 import { loadCallSettings } from './call-settings';
 import { customerContactHeld, lockContact } from './contact-lock';
 import { sendMessage, type GateDeps, type SendResult } from './gate';
+import { handymanOf, holdForHandyman } from './handyman-first';
 import { appLink, notifyHandyman, type NoticeResult } from './handyman-notice';
 import { customerInputSequence } from './inbound-currentness';
 import { handymanOnLine, maskedNumberOf } from './masked-numbers';
@@ -203,12 +205,31 @@ export async function placeOnMaskedLine(
 
 /**
  * A customer's text to a handyman's number, sent while she has two live jobs with him: it is on the
- * newest, and Ben is shown so he can move it if it is about the other.
+ * newest, and it is his first (the founder's decision of 18 Nov 2026). His relay tells him it is on the newest of the two
+ * (`message_filed`); Ben is shown (`masked_job_unclear`) only if he has not answered her two working
+ * hours later (`maskedUnclearBackstop`), or at once when nobody holds the job.
  */
 export async function holdUnclearMaskedTurn(
   scope: BusinessScope,
   input: { turnId: string; jobId: string; at: Date },
 ): Promise<void> {
+  const handyman = await handymanOf(scope, input.jobId);
+  if (!handyman) return raiseUnclear(scope, input);
+  await holdForHandyman(
+    scope,
+    {
+      jobId: input.jobId,
+      contractorPartyId: handyman,
+      reason: 'masked_job_unclear',
+      subjectId: input.turnId,
+      key: `masked_unclear:${input.turnId}`,
+      clock: CONTACT_HOURS,
+    },
+    input.at,
+  );
+}
+
+const raiseUnclear = async (scope: BusinessScope, input: { turnId: string; jobId: string; at: Date }) => {
   await raiseException(scope, {
     kind: 'held',
     reason: 'masked_job_unclear',
@@ -218,6 +239,38 @@ export async function holdUnclearMaskedTurn(
     by: RELAY,
     at: input.at,
   });
+};
+
+/**
+ * The backstop of a text put on the newest of two jobs: Ben is shown it unless something has gone
+ * to the customer since (the handyman answered her). `raised` or `answered`.
+ */
+export async function maskedUnclearBackstop(
+  scope: BusinessScope,
+  input: { turnId: string; jobId: string },
+  now: Date,
+): Promise<'raised' | 'answered' | 'skipped'> {
+  const [turn] = await scope.tx
+    .select({ conversationId: turns.conversationId, occurredAt: turns.occurredAt })
+    .from(turns)
+    .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, input.turnId)));
+  if (!turn) return 'skipped';
+  const [answer] = await scope.tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.conversationId, turn.conversationId),
+        eq(turns.direction, 'outbound'),
+        inArray(turns.status, ['sent', 'delivered']),
+        gt(turns.occurredAt, turn.occurredAt),
+      ),
+    )
+    .limit(1);
+  if (answer) return 'answered';
+  await raiseUnclear(scope, { ...input, at: now });
+  return 'raised';
 }
 
 export type RelayOutcome =
@@ -271,7 +324,12 @@ export async function relayMaskedTurn(
       return { kind: 'skip' as const, reason: 'session_over' as const };
     if (await customerContactHeld(scope, session.jobId))
       return { kind: 'skip' as const, reason: 'contact_held' as const };
-    return { kind: 'notify' as const, session };
+    // With two live jobs with him on this number, it is on the newest: he is told so (the founder's decision of 18 Nov 2026).
+    const unclear =
+      (
+        await maskedSessionsAt(scope, { number: session.poolNumber, customerPartyId: turn.partyId }, now)
+      ).filter((other) => other.contractorPartyId === session.contractorPartyId).length > 1;
+    return { kind: 'notify' as const, session, unclear };
   });
   if (found.kind === 'skip') return { outcome: 'skipped', reason: found.reason };
   if (found.kind === 'notify') {
@@ -284,7 +342,7 @@ export async function relayMaskedTurn(
           {
             jobId: found.session.jobId,
             contractorPartyId: found.session.contractorPartyId,
-            kind: 'customer_message',
+            kind: found.unclear ? 'message_filed' : 'customer_message',
             idempotencyKey: `masked.relay:${turnId}`,
           },
           {

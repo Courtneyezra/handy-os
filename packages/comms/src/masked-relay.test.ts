@@ -34,6 +34,7 @@ import { closeMaskedSession, maskedSessionForJob } from './masked-sessions';
 import { receiveMessage } from './inbound';
 import {
   endJobMaskedSession,
+  maskedUnclearBackstop,
   openJobMaskedSession,
   relayMaskedTurn,
   tellCustomerOfNewHandyman,
@@ -509,15 +510,78 @@ describe('a text to his number (PRD requirement 18)', () => {
     await Promise.all([one, two].map((job) => release(job.jobId)));
   });
 
-  it('from a customer with two live jobs with him lands on the newest, and Ben is shown', async () => {
+  it('from a customer with two live jobs with him lands on the newest, he is told so, and Ben is shown only at the backstop', async () => {
     const first = await placedJob();
     const second = await placedJob({ partyId: first.partyId, phone: first.phone });
     const received = await text(first.phone, HIS, 'About the job.');
     if (received.outcome !== 'recorded') throw new Error(received.outcome);
     expect(received.masked).toEqual({ jobId: second.jobId, from: 'customer' });
-    expect(await t.admin('select reason from exceptions where job_id = $1', [second.jobId])).toContainEqual({
+    // His first (the founder’s decision of 18 Nov 2026): no card yet, and the backstop is on the clock two working hours on.
+    const cards = () =>
+      t.admin<{ reason: string }>('select reason from exceptions where job_id = $1 and resolved_at is null', [
+        second.jobId,
+      ]);
+    expect(await cards()).not.toContainEqual({ reason: 'masked_job_unclear' });
+    const [backstop] = await t.admin<{ payload: Record<string, string>; run_at: Date }>(
+      "select payload, run_at from queue.jobs where type = 'handyman.backstop' and payload->>'subjectId' = $1",
+      [received.turnId],
+    );
+    expect(backstop?.payload).toEqual({
+      jobId: second.jobId,
       reason: 'masked_job_unclear',
+      subjectId: received.turnId,
     });
+    expect(new Date(backstop!.run_at)).toEqual(new Date(now.getTime() + 120 * 60_000));
+    // His relay says it is on the newest of the two, with a link to its messages.
+    const before = providers.messaging.sent.length;
+    expect(
+      await relayMaskedTurn(t.db, business(), received.turnId, { providers, now: () => now }),
+    ).toMatchObject({ outcome: 'notified', send: { outcome: 'sent' } });
+    const [notice] = providers.messaging.sent.slice(before);
+    expect(notice?.body).toContain('They have two jobs with you, so it is on the newest one.');
+    expect(notice?.body).toContain(`${ORIGIN}/jobs/${second.jobId}/messages`);
+    // Unanswered at the backstop: Ben is shown it.
+    const due = new Date(now.getTime() + 120 * 60_000);
+    expect(
+      await inFirst((scope) =>
+        maskedUnclearBackstop(scope, { turnId: received.turnId, jobId: second.jobId }, due),
+      ),
+    ).toBe('raised');
+    expect(await cards()).toContainEqual({ reason: 'masked_job_unclear' });
+    await Promise.all([first, second].map((job) => release(job.jobId)));
+  });
+
+  it('from a customer with two live jobs he answers in time reaches Ben not at all', async () => {
+    const first = await placedJob();
+    const second = await placedJob({ partyId: first.partyId, phone: first.phone });
+    const received = await text(first.phone, HIS, 'Which day is it again?');
+    if (received.outcome !== 'recorded') throw new Error(received.outcome);
+    const answered = await sendHandymanMessage(
+      t.db,
+      business(),
+      {
+        jobId: second.jobId,
+        contractorPartyId: handyman(),
+        text: 'Which door should I use?',
+        idempotencyKey: randomUUID(),
+      },
+      { providers, now: () => new Date(now.getTime() + 60_000) },
+    );
+    expect([answered.outcome, 'explanations' in answered ? answered.explanations : []]).toEqual(['sent', []]);
+    expect(
+      await inFirst((scope) =>
+        maskedUnclearBackstop(
+          scope,
+          { turnId: received.turnId, jobId: second.jobId },
+          new Date(now.getTime() + 120 * 60_000),
+        ),
+      ),
+    ).toBe('answered');
+    expect(
+      await t.admin("select id from exceptions where job_id = $1 and reason = 'masked_job_unclear'", [
+        second.jobId,
+      ]),
+    ).toEqual([]);
     await Promise.all([first, second].map((job) => release(job.jobId)));
   });
 

@@ -178,6 +178,15 @@ const stallCards = async (conversationId: string) =>
       row.context.recovery?.failureKind === 'customer_waiting',
   );
 
+/** The handyman-first nudges queued about a turn he has not answered. */
+const nudgesFor = async (turnId: string) =>
+  (
+    await t.admin<{ payload: { contractorPartyId: string; kind: string; subjectId: string } }>(
+      `select payload from queue.jobs where type = 'handyman.notify' and payload->>'kind' = 'message_waiting' and payload->>'subjectId' = $1`,
+      [turnId],
+    )
+  ).map(({ payload: { contractorPartyId, kind, subjectId } }) => ({ contractorPartyId, kind, subjectId }));
+
 const settlementOf = (turnId: string) =>
   t.admin<{ payload: { outcome: string; reason?: string } }>(
     `select payload from events where subject_id = $1 and type = 'turn.intake_settled' order by seq`,
@@ -328,7 +337,7 @@ describe('the stall watch', () => {
     expect((await watch(PAST_BOUND + 2_000)).cleared).toEqual([answer.turnId]);
   });
 
-  it('bounds a handyman handoff using offer hours and raises only one card', async () => {
+  it('nudges the handyman at 30 working minutes and cards Ben only two working hours after he was told, once', async () => {
     nextDay();
     clock = new Date('2026-11-15T19:50:00Z').getTime();
     const customer = await openCase();
@@ -344,7 +353,17 @@ describe('the stall watch', () => {
     expect((await watch(HANDYMAN_WAITING_MS - 1_000)).raised).toEqual([]);
     expect((await watch(12 * 60 * 60_000)).raised).toEqual([]);
     expect((await watch(12 * 60 * 60_000 + 29 * 60_000)).raised).toEqual([]);
-    expect((await watch(12 * 60 * 60_000 + 30 * 60_000)).raised).toEqual([question.turnId]);
+    expect(await nudgesFor(question.turnId)).toEqual([]);
+    // 30 working minutes: he is nudged again, and Ben has nothing yet (the founder’s decision of 18 Nov 2026).
+    expect((await watch(12 * 60 * 60_000 + 30 * 60_000)).raised).toEqual([]);
+    expect(await nudgesFor(question.turnId)).toEqual([
+      { contractorPartyId: business.parties.contractor, kind: 'message_waiting', subjectId: question.turnId },
+    ]);
+    expect((await watch(13 * 60 * 60_000 + 59 * 60_000)).raised).toEqual([]);
+    expect(await nudgesFor(question.turnId)).toHaveLength(1);
+    expect(await stallCards(customer.conversationId)).toEqual([]);
+    // Two working hours after he was told: Ben has the card.
+    expect((await watch(14 * 60 * 60_000)).raised).toEqual([question.turnId]);
     expect((await stallCards(customer.conversationId))[0]?.context.recovery).toMatchObject({
       turnId: question.turnId,
       failureCode: 'with_the_handyman',
@@ -352,9 +371,9 @@ describe('the stall watch', () => {
     const [card] = await stallCards(customer.conversationId);
     const recovery = await withBusiness(t.db, business, (scope) => readCommunicationRecovery(scope, card!));
     expect(recovery?.reason).toBe(
-      'No reply was sent after the handyman’s 30-minute allowance within offer hours (08:00–20:00 UK time).',
+      'The handyman did not reply within two working hours of being told, nor after a reminder, within offer hours (08:00 to 20:00 UK time).',
     );
-    expect((await watch(12 * 60 * 60_000 + 31 * 60_000)).raised).toEqual([]);
+    expect((await watch(14 * 60 * 60_000 + 60_000)).raised).toEqual([]);
     expect(await stallCards(customer.conversationId)).toHaveLength(1);
   });
 
@@ -389,12 +408,15 @@ describe('the stall watch', () => {
       expect((await watch(HANDYMAN_WAITING_MS - 1_000)).raised).toEqual([]);
       expect((await watch(12 * 60 * 60_000)).raised).toEqual([]);
       expect((await watch(12 * 60 * 60_000 + 29 * 60_000)).raised).toEqual([]);
-      expect((await watch(12 * 60 * 60_000 + 30 * 60_000)).raised).toEqual([question.turnId]);
+      expect((await watch(12 * 60 * 60_000 + 30 * 60_000)).raised).toEqual([]);
+      expect(await nudgesFor(question.turnId)).toHaveLength(1);
+      expect((await watch(13 * 60 * 60_000 + 59 * 60_000)).raised).toEqual([]);
+      expect((await watch(14 * 60 * 60_000)).raised).toEqual([question.turnId]);
       expect((await stallCards(customer.conversationId))[0]?.context.recovery).toMatchObject({
         turnId: question.turnId,
         failureCode: 'with_the_handyman',
       });
-      expect((await watch(12 * 60 * 60_000 + 31 * 60_000)).raised).toEqual([]);
+      expect((await watch(14 * 60 * 60_000 + 60_000)).raised).toEqual([]);
       expect(await stallCards(customer.conversationId)).toHaveLength(1);
     },
   );

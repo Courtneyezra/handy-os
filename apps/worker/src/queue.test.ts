@@ -78,6 +78,8 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'escalation.notify': note,
     'desk.waiting_notice': note,
     'masked.relay': note,
+    'handyman.backstop': note,
+    'booking.day_move': note,
     'handyman.notify': note,
     'customer.handyman_assigned': note,
     'checkout.expire': note,

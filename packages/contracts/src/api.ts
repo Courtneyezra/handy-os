@@ -1201,9 +1201,9 @@ export const AvailabilityChangeRequest = z
     clearDays: z.array(z.iso.date()).max(92).optional(),
     /**
      * What to do with Handy work on a day the change shuts (captain, 25 Oct 2026: never silent).
-     * `keep`: he still does it, and the day is shut to anything new. `move`: Ben is asked to move it
-     * with the customer. Absent, a change that shuts a day with work on it is not written: the
-     * answer names the work, for a person to choose.
+     * `keep`: he still does it, and the day is shut to anything new. `move`: its customer is sent the
+     * date picker to choose another day (ruling 252). Absent, a change that shuts a day with work on
+     * it is not written: the answer names the work, for a person to choose.
      */
     clashes: z.enum(['keep', 'move']).optional(),
   })

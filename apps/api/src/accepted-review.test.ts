@@ -54,7 +54,8 @@ async function waiting() {
     ),
   );
   if (accepted.response !== 'accepted') throw new Error('fixture needs acceptance');
-  const now = new Date('2026-10-06T11:00:00Z');
+  // Two office hours after his nudge (the founder’s decision of 18 Nov 2026): the card is Ben's.
+  const now = new Date('2026-10-06T13:00:00Z');
   await withBusiness(t.db, business, (scope) => reviewAcceptedAssignment(scope, accepted.assignmentId, now));
   const operator = (await withBusiness(t.db, business, (scope) =>
     loadPrincipal(scope, business.parties.operator),

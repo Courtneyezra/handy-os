@@ -3,8 +3,10 @@
 # fixed line chosen in code ("within the hour" only in working hours with someone to offer the job to), gets one fixed
 # update 45 working minutes later if no quote has gone, and Ben has a card at 90. A matched SKU's quote still sends itself
 # with the shorter line (apps/worker/src/sku-auto-send.test.ts); the offer chain's own timing is untouched.
+# The founder, 18 Nov 2026: a handyman who holds the job has it first. At 90 he is nudged, and Ben has the card only
+# if the quote is still unsent two working hours after that nudge.
 id: 212-handyman-wait
-title: A handyman has to price it, so the customer is told when, updated once, and Ben is told at ninety minutes
+title: A handyman has to price it, so the customer is told when, updated once, and Ben is told two hours after the handyman's nudge
 rulings: [3, 268, 269, 276]
 sources: ['captain:6 Nov 2026 add the wait message', 'packages/orchestration/src/quote-wait.ts']
 setup:
@@ -52,7 +54,12 @@ turns:
 - event: 45 more minutes pass
   expect:
     sample: []
-    # Ninety minutes: nothing more to the customer, and Ben has the card naming the job and how long they have waited.
+    # Ninety minutes: nothing more to the customer. The handyman who holds the job is nudged, and Ben has nothing yet.
+    checks: [silent, no_escalation]
+- event: 2 hours pass
+  expect:
+    sample: []
+    # Two working hours after his nudge, still unsent: Ben has the card naming the job and how long they have waited.
     checks: [silent, wait_card_raised, no_escalation]
 - event: quote drafted, handyman approves, link sent
   expect:

@@ -954,10 +954,12 @@ describe('V1: accepted review deadline assists Ben within working hours', () => 
     const accepted = await f.answer('accepted');
     if (accepted.response !== 'accepted') throw new Error('expected acceptance');
     const due = addWorkingMinutes(NOW, 120, OFFICE_HOURS);
+    const backstop = addWorkingMinutes(due, 120, OFFICE_HOURS);
     expect(await orderedReview(accepted.assignmentId, NOW)).toBe('deferred');
-    expect(await orderedReview(accepted.assignmentId, due)).toBe('held');
-    expect(await orderedReview(accepted.assignmentId, due)).toBe('held');
-    expect(await orderedReview(randomUUID(), due)).toBe('skipped');
+    expect(await orderedReview(accepted.assignmentId, due)).toBe('nudged');
+    expect(await orderedReview(accepted.assignmentId, backstop)).toBe('held');
+    expect(await orderedReview(accepted.assignmentId, backstop)).toBe('held');
+    expect(await orderedReview(randomUUID(), backstop)).toBe('skipped');
     expect((await cards()).filter((card) => card.jobId === f.jobId)).toHaveLength(1);
   });
 
@@ -997,7 +999,7 @@ describe('V1: accepted review deadline assists Ben within working hours', () => 
     },
   );
 
-  it('reaches Ben once after two office hours, and quote review clears the card', async () => {
+  it('nudges him after two office hours, reaches Ben once two office hours later, and quote review clears the card', async () => {
     const f = await fixture();
     const accepted = await f.answer('accepted');
     if (accepted.response !== 'accepted') throw new Error('expected acceptance');
@@ -1024,8 +1026,30 @@ describe('V1: accepted review deadline assists Ben within working hours', () => 
       attempt: 1,
       payload: { assignmentId: accepted.assignmentId },
     };
+    // His first (the founder’s decision of 18 Nov 2026): at two office hours he is nudged, and Ben has nothing yet.
     await handlers['assignment.review'](work, due);
     await handlers['assignment.review'](work, due);
+    expect((await cards()).filter((card) => card.jobId === f.jobId)).toHaveLength(0);
+    const nudges = await t.admin<{ kind: string; contractor: string }>(
+      "select payload->>'kind' as kind, payload->>'contractorPartyId' as contractor from queue.jobs where type = 'handyman.notify' and payload->>'jobId' = $1 and payload->>'kind' = 'review_waiting'",
+      [f.jobId],
+    );
+    expect(nudges).toEqual([{ kind: 'review_waiting', contractor: f.handyman }]);
+    const backstop = addWorkingMinutes(due, 120, OFFICE_HOURS);
+    const later = await t.admin<{ run_at: Date }>(
+      "select run_at from queue.jobs where type = $1 and payload->>'assignmentId' = $2 order by run_at",
+      ['assignment.review', accepted.assignmentId],
+    );
+    expect(later.map((row) => row.run_at)).toContainEqual(backstop);
+    expect(
+      await inside((scope) =>
+        reviewAcceptedAssignment(scope, accepted.assignmentId, new Date(backstop.getTime() - 60_000)),
+      ),
+    ).toBe('nudged');
+    expect((await cards()).filter((card) => card.jobId === f.jobId)).toHaveLength(0);
+    // Two office hours after the nudge, still unreviewed: Ben has the card, once.
+    await handlers['assignment.review'](work, backstop);
+    await handlers['assignment.review'](work, backstop);
     expect((await cards()).filter((card) => card.jobId === f.jobId)).toHaveLength(1);
     expect((await cards()).find((card) => card.jobId === f.jobId)).toMatchObject({
       reason: 'accepted_offer_review',
