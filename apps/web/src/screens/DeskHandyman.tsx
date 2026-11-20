@@ -15,7 +15,7 @@ import {
   type HandymanInvitationView,
   type HandymanInviteChannel,
 } from '@handy-os/contracts';
-import { Avatar, Button, Chip } from '@handy-os/ui';
+import { Avatar, Button, Chip, initialsOf } from '@handy-os/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useLocation } from 'wouter';
@@ -137,22 +137,15 @@ function detailsOf(
   };
 }
 
-/** His photo and introduction as the customer's quote page shows them. Photo uploads on its own. */
-function QuotePageFields({
-  person,
-  intro,
-  onIntro,
-}: {
-  person: DeskHandyman;
-  intro: string;
-  onIntro: (value: string) => void;
-}) {
+/**
+ * His photo, as Ben sets it: his face wherever Handy shows him, on his quotes, the desk's lists and
+ * the handymen's feed. Initials stand in until there is one. It uploads on its own.
+ */
+function PhotoField({ person }: { person: DeskHandyman }) {
   const client = useApiClient();
   const queries = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
-  const first = person.name.trim().split(/\s+/)[0] ?? person.name;
-  const initial = first.slice(0, 1).toUpperCase();
 
   const choose = (file: File | undefined) => {
     if (!file) return;
@@ -169,8 +162,8 @@ function QuotePageFields({
 
   return (
     <fieldset className="hs-stack">
-      <legend>Quote page</legend>
-      <Muted>What the customer sees of him on their quote.</Muted>
+      <legend>Photo</legend>
+      <Muted>His face wherever Handy shows him. His initials stand in until you set one.</Muted>
       <div className="hs-row">
         {person.photoUrl ? (
           <img
@@ -181,7 +174,7 @@ function QuotePageFields({
             style={{ borderRadius: '50%', objectFit: 'cover', flex: 'none' }}
           />
         ) : (
-          <Avatar initials={initial} size={64} />
+          <Avatar initials={initialsOf(person.name)} size={64} />
         )}
         <label className="hs-stack">
           {person.photoUrl ? 'Replace photo' : 'Choose photo'}
@@ -197,6 +190,26 @@ function QuotePageFields({
         </label>
       </div>
       {said && <p role="status">{said}</p>}
+    </fieldset>
+  );
+}
+
+/** His introduction as the customer's quote page shows it, beside his photo. */
+function QuotePageFields({
+  person,
+  intro,
+  onIntro,
+}: {
+  person: DeskHandyman;
+  intro: string;
+  onIntro: (value: string) => void;
+}) {
+  const first = person.name.trim().split(/\s+/)[0] ?? person.name;
+
+  return (
+    <fieldset className="hs-stack">
+      <legend>Quote page</legend>
+      <Muted>What the customer sees of him on their quote.</Muted>
       <label className="hs-stack">
         Introduction
         <textarea
@@ -210,17 +223,7 @@ function QuotePageFields({
       <Muted>Two or three sentences the customer reads on their quote. {intro.length} of 400.</Muted>
       <div className="hs-card hs-stack" aria-label="How the customer sees him">
         <div className="hs-row">
-          {person.photoUrl ? (
-            <img
-              src={person.photoUrl}
-              alt=""
-              width={40}
-              height={40}
-              style={{ borderRadius: '50%', objectFit: 'cover', flex: 'none' }}
-            />
-          ) : (
-            <Avatar initials={initial} size={40} />
-          )}
+          <Avatar initials={initialsOf(person.name)} photoUrl={person.photoUrl} size={40} />
           <b>{first}</b>
         </div>
         <p className="hs-tiny">{intro.trim() || 'No introduction yet.'}</p>
@@ -376,6 +379,7 @@ function HandymanForm({
         if (!pending) submit();
       }}
     >
+      {person && <PhotoField person={person} />}
       <label className="hs-stack">
         Name
         <input className="hs-field" autoComplete="off" value={values.name} onChange={set('name')} />

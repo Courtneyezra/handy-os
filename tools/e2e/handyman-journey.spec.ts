@@ -43,10 +43,12 @@ test('handyman sets his days, accepts an offer, the customer books Flex, and he 
     page.getByRole('navigation').getByRole('link', { name: new RegExp(`(^|\\s)${name}$`) });
   await person(page, 'journey');
 
-  // His own working days, from the account sheet: an 08:00 to 17:00 day sells afternoons too.
+  // His own working days, from the calendar in the top bar: an 08:00 to 17:00 day sells afternoons too.
   await page.goto('/work');
-  await page.getByRole('button', { name: /Your account/ }).tap();
-  await page.getByRole('link', { name: 'My working days' }).tap();
+  // The top bar is Handy's: the mark and the word, and his days on the right. No account button.
+  await expect(page.getByRole('banner').getByText('Handy', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Your account/ })).toHaveCount(0);
+  await page.getByRole('link', { name: 'My days' }).tap();
   await expect(page.getByRole('heading', { name: 'My working days' })).toBeVisible();
   // One calendar of weekdays. His working days are full; a tap moves a day on, and it saves itself.
   const calendar = page.getByRole('list', { name: 'Calendar' });
@@ -142,7 +144,19 @@ test('handyman sets his days, accepts an offer, the customer books Flex, and he 
   );
   await tab('Today').tap();
   await expect(page.getByText('Rehang the back door').first()).toBeVisible();
+  // The day bar, 8am to 6pm, holds the job at its time; the pay meter is gone.
+  await expect(page.getByRole('img', { name: /^Your day from 8am to 6pm; work / })).toBeVisible();
+  await expect(page.getByRole('meter')).toHaveCount(0);
   await shot(page, info, 'journey-08-day');
+  // His diary on Me shows the booked day; the first tap on it shows the job under the grid.
+  await tab('Me').tap();
+  const diary = page.getByRole('region', { name: 'My diary' });
+  const bookedDay = diary.getByRole('button', { name: /: 1 booked/ });
+  await expect(bookedDay).toBeVisible();
+  await bookedDay.tap();
+  await expect(diary).toContainText('Rehang the back door');
+  await expect(diary.getByRole('alert')).toHaveCount(0);
+  await shot(page, info, 'journey-08b-diary');
   await tab('Work').tap();
   await page.getByRole('tab', { name: /^Booked/ }).tap();
   const bookedJob = page

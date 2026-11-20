@@ -1,0 +1,143 @@
+// @vitest-environment jsdom
+/** Me: his diary for this week and next, with one-off days by tap, his pay, and sign out. */
+import type { HandymanAvailabilityView } from '@handy-os/contracts';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { meAs } from '../test/fixtures';
+import { answer, renderApp, type Call } from '../test/harness';
+
+const ME = '00000000-0000-4000-8000-000000000900';
+const OWN = `/v1/handymen/${ME}/availability`;
+const WORKTOP = '00000000-0000-4000-8000-000000000a01';
+const SHELF = '00000000-0000-4000-8000-000000000a02';
+
+// The harness clock is Tuesday 6 October 2026, 11:00 in London: the diary runs Mon 5 to Sun 18.
+const diary: HandymanAvailabilityView = {
+  partyId: ME,
+  name: 'Test Person',
+  state: 'published',
+  isStale: false,
+  week: [1, 2, 3, 4, 5].map((dayOfWeek) => ({
+    dayOfWeek,
+    isActive: true,
+    startTime: '08:00',
+    endTime: '17:00',
+    vouchedBy: 'Test Person',
+    vouchedAt: '2026-10-01T09:00:00.000Z',
+  })),
+  typedDays: [
+    {
+      day: '2026-10-07',
+      isAvailable: false,
+      startTime: null,
+      endTime: null,
+      setBy: 'Test Person',
+      setAt: '2026-10-05T09:00:00.000Z',
+    },
+  ],
+  diary: [],
+  bookings: [
+    {
+      jobId: WORKTOP,
+      title: 'Fit a worktop',
+      area: 'Nottingham NG2',
+      day: '2026-10-08',
+      startTime: '09:00',
+      minutes: 120,
+      status: 'confirmed',
+    },
+    {
+      jobId: SHELF,
+      title: 'Put up a shelf',
+      area: 'Nottingham NG5',
+      day: '2026-10-12',
+      startTime: '11:00',
+      minutes: 120,
+      status: 'confirmed',
+    },
+  ],
+};
+
+const answers = () => ({
+  ...answer('me', meAs('contractor')),
+  ...answer('handymanWork', { offers: [], toApprove: [], quoted: [], booked: [] }),
+  ...answer('handymanAvailability', diary, { partyId: ME }),
+  ...answer('setHandymanAvailability', { saved: true, clashes: [], diary }, { partyId: ME }),
+});
+const posts = (calls: Call[]) =>
+  calls.filter((call) => call.method === 'POST' && call.path === OWN).map((call) => call.body);
+
+describe('Me', () => {
+  it('shows his diary for this week and next, Monday first, and no working-days row', async () => {
+    renderApp({ at: '/me', answers: answers() });
+    const panel = await screen.findByRole('region', { name: 'My diary' });
+    expect(panel).toHaveTextContent('5 to 18 October');
+    const days = within(panel).getAllByRole('button');
+    expect(days).toHaveLength(14);
+    expect(days[0]).toHaveAccessibleName('Monday 5: all day');
+    // Gone days are faded and cannot be changed; today is outlined.
+    expect(days[0]).toHaveClass('past');
+    expect(days[0]).toBeDisabled();
+    expect(days[1]).toHaveClass('today');
+    // His typed day off and the weekend have no bar and a dashed edge.
+    expect(days[2]).toHaveAccessibleName('Wednesday 7: off');
+    expect(days[2]).toHaveClass('off');
+    expect(days[5]).toHaveClass('off');
+    expect(days[5]!.querySelector('.hs-diary-bar')).toBeNull();
+    // Booked work sits on the bar at its real time: 9am to 11am of an 8am to 6pm day.
+    expect(days[3]).toHaveAccessibleName('Thursday 8: 1 booked, all day');
+    const job = days[3]!.querySelector<HTMLElement>('.hs-diary-bar .job')!;
+    expect(job.style.left).toBe('10%');
+    expect(job.style.right).toBe('70%');
+    // No colour key and no words on a free day.
+    expect(days[4]).toHaveTextContent(/^9$/);
+    expect(screen.queryByRole('link', { name: 'My working days' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'My pay' })).toHaveAttribute('href', '/statements');
+  });
+
+  it('moves a free day on with each tap and saves it as a one-off for that date', async () => {
+    const { calls } = renderApp({ at: '/me', answers: answers() });
+    const panel = await screen.findByRole('region', { name: 'My diary' });
+    const friday = within(panel).getByRole('button', { name: 'Friday 9: all day' });
+    await userEvent.click(friday);
+    expect(friday).toHaveAccessibleName('Friday 9: morning');
+    await userEvent.click(friday);
+    expect(friday).toHaveAccessibleName('Friday 9: afternoon');
+    await userEvent.click(friday);
+    expect(friday).toHaveAccessibleName('Friday 9: off');
+    expect(friday).toHaveClass('off');
+    await waitFor(() =>
+      expect(posts(calls)).toEqual([{ days: [{ day: '2026-10-09', isAvailable: false }] }]),
+    );
+    // Nothing is said under a free day.
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows a booked day’s work on the first tap, and never closes a half with work in it', async () => {
+    const { calls } = renderApp({ at: '/me', answers: answers() });
+    const panel = await screen.findByRole('region', { name: 'My diary' });
+    const thursday = within(panel).getByRole('button', { name: 'Thursday 8: 1 booked, all day' });
+    await userEvent.click(thursday);
+    expect(thursday).toHaveAttribute('aria-pressed', 'true');
+    expect(panel).toHaveTextContent('Thursday 8 October');
+    expect(panel).toHaveTextContent('09:00 · 2h');
+    expect(panel).toHaveTextContent('Fit a worktop · Nottingham NG2');
+    // The work is in the morning: the next tap makes it a morning, then back to all day, never an
+    // afternoon or off.
+    await userEvent.click(thursday);
+    expect(thursday).toHaveAccessibleName('Thursday 8: 1 booked, morning');
+    await waitFor(() =>
+      expect(posts(calls)).toEqual([
+        { days: [{ day: '2026-10-08', isAvailable: true, startTime: '08:00', endTime: '12:00' }] },
+      ]),
+    );
+    // Work across midday holds both halves: there is nothing a tap can move it to.
+    const monday = within(panel).getByRole('button', { name: 'Monday 12: 1 booked, all day' });
+    await userEvent.click(monday);
+    await userEvent.click(monday);
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'That shuts a day with Handy work on it. Ask Ben to move it.',
+    );
+  });
+});

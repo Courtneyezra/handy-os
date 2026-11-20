@@ -592,14 +592,14 @@
   object-fit: cover;
   display: block;
 }
-.hs-media-swipe video + .hs-media-play + .hs-media-t {
+.hs-media-swipe video ~ .hs-media-t {
   position: absolute;
   inset: 0;
   background: none;
 }
 .hs-media-play {
   position: absolute;
-  right: 12px;
+  left: 12px;
   bottom: 14px;
   z-index: 2;
   min-width: 64px;
@@ -2083,4 +2083,200 @@
 }
 .hs-chat .hs-call-note-office header {
   color: var(--amber-400);
+}
+
+/* Today's day bar: 8am to 6pm, full width. Work amber, drives striped, free grey, now a white line. */
+.hs-daybar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.hs-daybar-track {
+  position: relative;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--slate-500);
+  overflow: hidden;
+}
+.hs-daybar-track i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+.hs-daybar-job {
+  background: var(--amber-400);
+  box-shadow:
+    inset 2px 0 0 var(--slate-900),
+    inset -2px 0 0 var(--slate-900);
+}
+.hs-daybar-drive {
+  background: repeating-linear-gradient(135deg, var(--slate-700) 0 4px, var(--slate-800) 4px 8px);
+}
+.hs-daybar-track .hs-daybar-now {
+  width: 2px;
+  margin-left: -1px;
+  background: var(--white);
+  box-shadow: 0 0 0 1px var(--slate-900);
+}
+.hs-daybar-hours {
+  position: relative;
+  height: 14px;
+  font-size: 10px;
+  color: var(--slate-400);
+}
+.hs-daybar-hours span {
+  position: absolute;
+  transform: translateX(-50%);
+}
+.hs-daybar-hours span:first-child {
+  transform: none;
+}
+.hs-daybar-hours span:last-child {
+  transform: translateX(-100%);
+}
+.hs-daybar-sum {
+  font-size: 12px;
+  color: var(--slate-300);
+}
+
+/* My diary on Me: this week and next, each day a cell with a small 8am to 6pm bar. */
+.hs-diary {
+  background: var(--slate-800);
+  border-radius: 16px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.hs-diary > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.hs-diary > header b {
+  font-size: 15px;
+}
+.hs-diary > header small {
+  font-size: 12px;
+  color: var(--slate-400);
+}
+.hs-diary-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+}
+.hs-diary-dn {
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--slate-400);
+}
+.hs-diary-grid button {
+  position: relative;
+  min-height: 58px;
+  padding: 6px 0 0;
+  border-radius: 10px;
+  border: 1.5px solid var(--slate-600);
+  background: none;
+  color: var(--white);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  cursor: pointer;
+}
+.hs-diary-grid button.off {
+  border-style: dashed;
+  color: var(--slate-400);
+}
+.hs-diary-grid button.past {
+  opacity: 0.45;
+  cursor: default;
+}
+.hs-diary-grid button.today {
+  border-color: var(--amber-400);
+  color: var(--amber-400);
+}
+.hs-diary-grid button[aria-pressed='true'] {
+  box-shadow: 0 0 0 2px var(--white);
+}
+.hs-diary-bar {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 6px;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--slate-900);
+  overflow: hidden;
+}
+.hs-diary-bar i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+.hs-diary-bar .free {
+  background: var(--slate-500);
+}
+.hs-diary-bar .job {
+  background: var(--amber-400);
+  box-shadow:
+    inset 1.5px 0 0 var(--slate-800),
+    inset -1.5px 0 0 var(--slate-800);
+}
+.hs-diary-day {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--slate-300);
+}
+.hs-diary-day > div {
+  display: flex;
+  gap: 10px;
+}
+.hs-diary-day time {
+  width: 92px;
+  flex: none;
+  white-space: nowrap;
+  font-weight: 700;
+  color: var(--amber-100);
+}
+.hs-diary-day span b {
+  color: var(--white);
+  font-weight: 600;
+}
+.hs-diary-warn {
+  margin: 0;
+  font-size: 13px;
+  color: var(--amber-100);
+}
+/* Me: the title with sign out beside it. */
+.hs-me-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.hs-me-head button {
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--slate-300);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+/* The top bar's brand: the Handy mark and the word. */
+.hs-handyman-brand {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  display: block;
 }

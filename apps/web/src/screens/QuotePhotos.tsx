@@ -1,8 +1,9 @@
 /** Real job media. Quote lines have no photo association yet, so these are labelled as job photos. */
 import type { JobCategory } from '@handy-os/contracts';
 import { OutlineIcon, RoundButton, Sheet } from '@handy-os/ui';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CategoryIcon } from '../quote/CategoryIcon';
+import { SoundButton, useSoundOn } from '../ui/sound';
 
 export function QuotePhotos({
   photos,
@@ -19,6 +20,11 @@ export function QuotePhotos({
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState<string[]>([]);
   const photo = photos[Math.min(at, Math.max(0, photos.length - 1))];
+  const soundOn = useSoundOn();
+  const video = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    if (video.current) video.current.muted = !soundOn;
+  }, [soundOn, photo?.url]);
   // No media at all: the space stays the same size and shows the job's category icon instead.
   if (!photo)
     return empty ? (
@@ -45,10 +51,11 @@ export function QuotePhotos({
             <>
               {photo.kind === 'video' ? (
                 <video
+                  ref={video}
                   className="hq-photo"
                   src={photo.url}
                   controls
-                  muted
+                  muted={!soundOn}
                   playsInline
                   preload="metadata"
                   aria-label={photo.label}
@@ -68,6 +75,7 @@ export function QuotePhotos({
             </>
           )}
           {unavailable && <p className="hq-no-photo">Photo unavailable</p>}
+          {!unavailable && photo.kind === 'video' && <SoundButton className="hq-sound" />}
         </div>
         {!unavailable && (
           <RoundButton
@@ -116,7 +124,7 @@ export function QuotePhotos({
         <Sheet title={photo.label} onClose={() => setOpen(false)}>
           <div className="hq-full-photo">
             {photo.kind === 'video' ? (
-              <video src={photo.url} controls playsInline aria-label={photo.label} />
+              <video src={photo.url} controls muted={!soundOn} playsInline aria-label={photo.label} />
             ) : (
               <img src={photo.url} alt={photo.label} />
             )}

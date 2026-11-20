@@ -85,3 +85,8 @@ textarea.hs-field {
   margin: 0;
   text-align: center;
 }
+
+/* Quote check: the speaker on a job video sits above the video's own controls. */
+.hq-media-viewport .hq-sound {
+  bottom: 56px;
+}

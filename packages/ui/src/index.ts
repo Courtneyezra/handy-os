@@ -9,6 +9,7 @@ export { color, fontFamily, layout, radius, space, tokenSource, typeNames, typeS
 export type { TypeStyle } from './tokens';
 export {
   Avatar,
+  initialsOf,
   Body,
   Button,
   Card,

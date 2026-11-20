@@ -197,7 +197,7 @@ function Home({ onSignOut }: { onSignOut: () => void }) {
 
   return (
     <AppShell me={me.data} onSignOut={onSignOut}>
-      <Screens me={me.data} />
+      <Screens me={me.data} onSignOut={onSignOut} />
     </AppShell>
   );
 }
@@ -211,12 +211,20 @@ function NotHere() {
   return <Empty title="There is nothing at this address" />;
 }
 
-function Screens({ me }: { me: MeView }) {
+function Screens({ me, onSignOut }: { me: MeView; onSignOut: () => void }) {
   const [home] = navFor(me.capabilities);
-  return <ScreenRoutes me={me} home={home} />;
+  return <ScreenRoutes me={me} home={home} onSignOut={onSignOut} />;
 }
 
-function ScreenRoutes({ me, home }: { me: MeView; home: ReturnType<typeof navFor>[number] | undefined }) {
+function ScreenRoutes({
+  me,
+  home,
+  onSignOut,
+}: {
+  me: MeView;
+  home: ReturnType<typeof navFor>[number] | undefined;
+  onSignOut: () => void;
+}) {
   return (
     <Switch>
       <Route path="/">
@@ -250,7 +258,11 @@ function ScreenRoutes({ me, home }: { me: MeView; home: ReturnType<typeof navFor
       </Route>
       <Route path="/me">
         <Gate me={me} route="handymanStatements">
-          <HandymanMe days={me.capabilities.includes('diary.manage_own')} />
+          <HandymanMe
+            partyId={me.partyId}
+            days={me.capabilities.includes('diary.manage_own')}
+            onSignOut={onSignOut}
+          />
         </Gate>
       </Route>
       <Route path="/statements">

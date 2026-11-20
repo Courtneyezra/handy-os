@@ -1146,6 +1146,23 @@ export const HandymanAvailabilityView = z.object({
       afternoonMinutes: z.number().int().nonnegative(),
     }),
   ),
+  /**
+   * The Handy work booked or held on his days from this week's Monday through the fortnight shown: one
+   * row a day a job takes, at its start on the UK wall clock and for the minutes it takes that day.
+   * The job's title and area, never a door.
+   */
+  bookings: z.array(
+    z.object({
+      jobId: id,
+      title: z.string(),
+      area: z.string().nullable(),
+      day: z.iso.date(),
+      startTime: timeOfDay,
+      minutes: z.number().int().positive(),
+      /** Held while a customer pays, or booked. */
+      status: z.enum(['held', 'confirmed']),
+    }),
+  ),
 });
 export type HandymanAvailabilityView = z.infer<typeof HandymanAvailabilityView>;
 
