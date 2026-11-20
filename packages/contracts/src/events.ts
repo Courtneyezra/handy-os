@@ -817,6 +817,12 @@ export const EVENT_REGISTRY = {
       media: z.number().int().min(0),
     }),
   },
+  /** The job a post is of was finished: the post now has its real time and the handyman who did it. */
+  'feed_post.timed': {
+    subject: 'feed_posts',
+    version: 1,
+    payload: z.strictObject({ jobId: id, actualMinutes: z.number().int().positive() }),
+  },
   'feed_post.taken_down': {
     subject: 'feed_posts',
     version: 1,

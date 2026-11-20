@@ -28,6 +28,7 @@ import {
 } from './operator-commands';
 import { OPERATOR_SETTINGS } from './operator-settings';
 import { ensureProductionSenders } from './production-senders';
+import { seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
 
 const SID = (digit: string) => `HX${digit.repeat(32)}`;
 
@@ -645,5 +646,105 @@ describe('attribution-preflight', () => {
       requiredEvidence: 'explicit_attribution_or_recorded_candidates_or_hold_and_owner_disposition',
     });
     expect([await counted('events'), await counted('turns')]).toEqual(before);
+  });
+});
+
+describe('handyman-add', () => {
+  const dummy = [
+    'handyman-add',
+    ...business,
+    '--name',
+    'Wilf Tester',
+    '--mobile',
+    '07700 900321',
+    '--base',
+    'NG1',
+    '--skills',
+    'carpentry,door_fitting',
+    '--radius',
+    '5',
+  ];
+
+  it('refuses a trade Handy does not match on, a radius that is not a number, and a missing mobile', () => {
+    const bad = (args: string[]) => () => parseOperatorArgs(args);
+    expect(bad(dummy.map((arg) => (arg === 'carpentry,door_fitting' ? 'juggling' : arg)))).toThrow(
+      /--skills/,
+    );
+    expect(bad(dummy.map((arg) => (arg === '5' ? 'far' : arg)))).toThrow(/--radiusMiles/);
+    expect(bad(dummy.filter((arg) => arg !== '--mobile' && arg !== '07700 900321'))).toThrow(
+      /needs --mobile/,
+    );
+  });
+
+  it('previews without writing, then adds him as the desk does and prints his invitation link', async () => {
+    const before = await counted('events');
+    const preview = await operate(dummy);
+    expect(preview.code).toBe(0);
+    expect(preview.text).toContain('creates the handyman "Wilf Tester" with the contractor role');
+    expect(preview.text).not.toContain('/join/');
+    expect(await counted('events')).toBe(before);
+
+    const done = await operate([...dummy, '--confirm']);
+    expect(done.code).toBe(0);
+    expect(done.lines.at(-1)).toBe('Done.');
+    const link = /his invitation link, good until \S+: (\S+)/.exec(done.text)?.[1];
+    expect(link).toMatch(/\/join\/[A-Za-z0-9._~-]+$/);
+    const [party] = await t.admin<{ id: string }>(
+      `select id from parties where business_id = $1 and display_name = 'Wilf Tester'`,
+      [config.businessId],
+    );
+    expect(done.text).toContain(`party ${party!.id}`);
+    const principal = await withBusiness(t.db, config, (scope) => loadPrincipal(scope, party!.id));
+    expect(principal?.roles).toEqual(['contractor']);
+    // An invitation waits for him, unclaimed, and nothing was sent.
+    expect(
+      await t.admin(
+        'select count(*)::int as n from login_identities where business_id = $1 and party_id = $2',
+        [config.businessId, party!.id],
+      ),
+    ).toEqual([{ n: 1 }]);
+    // No working days: the matcher has nothing of his to offer against.
+    expect(
+      await t.admin('select count(*)::int as n from availability_patterns where business_id = $1', [
+        config.businessId,
+      ]),
+    ).toEqual([{ n: 0 }]);
+
+    // The same mobile again is somebody else's.
+    await expect(operate([...dummy, '--confirm'])).rejects.toThrow(/mobile_taken/);
+  });
+});
+
+describe('feed-backfill', () => {
+  it('queues nothing when no quoted job is without a post, and says so', async () => {
+    const run = await operate(['feed-backfill', ...business, '--confirm']);
+    expect(run.code).toBe(0);
+    expect(run.text).toContain('0 quoted jobs have no post in the Feed');
+    expect(run.lines.at(-1)).toBe('Nothing to change.');
+  });
+
+  it('previews, then queues each quoted job that has no post once', async () => {
+    const seededConfig = { ...config, businessId: seeded.first.businessId };
+    const args = ['feed-backfill', '--business', seeded.first.businessId];
+    await seedQuoteFixture(t.db, seeded.first, {
+      handyman: await seedFixtureHandyman(t.db, seeded.first, 'Backfill Example'),
+    });
+    const queued = () =>
+      t.admin<{ n: number }>(
+        `select count(*)::int as n from queue.jobs where business_id = $1 and dedupe_key like 'feed.post_job:backfill:%'`,
+        [seeded.first.businessId],
+      );
+    const preview = await operate(args, seededConfig);
+    expect(preview.text).toMatch(/\d+ quoted jobs? ha(s|ve) no post in the Feed/);
+    expect(preview.text).toContain('Nothing was changed');
+    expect((await queued())[0]!.n).toBe(0);
+
+    const done = await operate([...args, '--confirm'], seededConfig);
+    expect(done.lines.at(-1)).toBe('Done.');
+    const first = (await queued())[0]!.n;
+    expect(first).toBeGreaterThan(0);
+    // Again: the same jobs, the same keys, nothing queued twice.
+    await operate([...args, '--confirm'], seededConfig);
+    expect((await queued())[0]!.n).toBe(first);
   });
 });

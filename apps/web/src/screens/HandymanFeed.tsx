@@ -4,7 +4,9 @@
  * the real time is marked on it, the comments unblur and he can react.
  *
  * A job of several parts is timed a part at a time on the one tape; the real time is the whole
- * job's, so it shows against his total. A tip from Handy has nothing to time.
+ * job's, so it shows against his total. A job is in the Feed from the moment it has a quote, so
+ * one he times before it is finished has no real time yet: that is added when the job is done.
+ * A tip from Handy has nothing to time.
  */
 import {
   FEED_GUESS_MAX_MINUTES,
@@ -450,9 +452,12 @@ function Post({ post }: { post: FeedPostView }) {
   const middle = [...others].sort((a, b) => a.minutes - b.minutes)[Math.floor(others.length / 2)]?.minutes;
   const rest = set ?? (post.revealed ? (real ?? middle ?? 0) : 0);
   const locked = post.revealed || set != null;
+  const unfinished = post.kind === 'job' && post.revealed && post.actualMinutes == null;
   const brief = [
     from,
     post.yours ? 'Your job' : null,
+    // Timed, and the job itself is not finished: there is no real time to show yet.
+    unfinished ? 'Live' : null,
     !post.revealed && post.timedBy > 0 ? `${post.timedBy} timed` : null,
   ]
     .filter(Boolean)
@@ -523,10 +528,10 @@ function Post({ post }: { post: FeedPostView }) {
             guess.mutate({ part: part.part, minutes });
           }}
         />
-        {post.revealed && post.actualMinutes != null && (
+        {post.revealed && (post.actualMinutes != null || unfinished) && (
           <p className="hs-sr" role="status">
             {post.yourTotalMinutes != null && `You said ${timeWords(post.yourTotalMinutes)}. `}
-            It took {timeWords(post.actualMinutes)}.
+            {post.actualMinutes != null ? `It took ${timeWords(post.actualMinutes)}.` : 'Not finished yet.'}
           </p>
         )}
       </div>

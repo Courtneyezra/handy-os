@@ -1,6 +1,6 @@
 /**
  * Ben's side of the handymen's Feed: write a tip, post a job Handy staged with the time it really
- * took, and take any post down. Finished jobs post themselves; nothing here posts one.
+ * took, and take any post down. Jobs post themselves once they have a quote; nothing here posts one.
  */
 import {
   FEED_GUESS_MAX_MINUTES,
@@ -169,7 +169,11 @@ function PostRow({ post }: { post: FeedPostView }) {
     KIND[post.kind],
     post.district,
     day.format(new Date(post.postedAt)),
-    post.actualMinutes != null ? `took ${timeWords(post.actualMinutes).toLowerCase()}` : null,
+    post.actualMinutes != null
+      ? `took ${timeWords(post.actualMinutes).toLowerCase()}`
+      : post.kind === 'job'
+        ? 'not finished yet'
+        : null,
     post.parts.length ? `${post.timedBy} timed` : null,
     `${post.commentCount} ${post.commentCount === 1 ? 'comment' : 'comments'}`,
   ].filter(Boolean);
@@ -209,7 +213,10 @@ export function DeskFeed() {
   return (
     <>
       <DeskTabs />
-      <PageTitle title="Feed" about="What the handymen see between jobs. Finished jobs post themselves." />
+      <PageTitle
+        title="Feed"
+        about="What the handymen see between jobs. Jobs post themselves once they have a quote."
+      />
       <Section title="Post for Handy">
         <NewPost />
       </Section>

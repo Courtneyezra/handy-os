@@ -56,7 +56,7 @@ async function person(scope: BusinessScope, displayName: string): Promise<string
   return partyId;
 }
 
-/** A finished job and its post, as `postCompletedJob` writes one: title, parts, district, her media. */
+/** A finished job and its post, as `postJobToFeed` writes one: title, parts, district, her media. */
 async function jobPost(
   scope: BusinessScope,
   photos: MemoryStore,
@@ -66,7 +66,8 @@ async function jobPost(
     postcode: string;
     customer: string;
     doneBy: string | null;
-    actualMinutes: number;
+    /** Null while the job is live: quoted, not yet finished. */
+    actualMinutes: number | null;
     postedAt: Date;
     files: File[];
   },
@@ -374,14 +375,14 @@ export async function seedFeedFixtures(
       [alex, 'laugh'],
     ]);
 
-    // One time so far, nobody has said anything.
+    // A live job, quoted and not yet done: one time so far, nobody has said anything.
     const door = await jobPost(scope, photos, {
       title: 'Rehang a sticking bedroom door',
       parts: ['Rehang a sticking bedroom door'],
       postcode: 'NG3 1AA',
       customer,
-      doneBy: dean!,
-      actualMinutes: 100,
+      doneBy: null,
+      actualMinutes: null,
       postedAt: ago(120),
       files: [video, tiles([254, 243, 199], [120, 53, 15], 24)],
     });

@@ -995,6 +995,12 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
   });
   const about = { jobId: v.jobId, ...(v.at ? { occurredAt: v.at } : {}) };
   const summary = { quoteId: v.quoteId, versionNo: v.versionNo, totalPence: totals.finalPricePence };
+  // A job with a quote goes to the handymen's Feed, once, apart from this write (orchestration feed.ts).
+  await enqueueJob(scope, {
+    type: 'feed.post_job',
+    payload: { jobId: v.jobId },
+    dedupeKey: `feed.post_job:quoted:${v.jobId}`,
+  });
   if (v.status === 'draft') {
     await appendEvent(scope, {
       type: 'quote.version_drafted',
