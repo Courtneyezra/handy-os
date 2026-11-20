@@ -2,8 +2,13 @@
  * Media opens in a modal with focus returned to its opener. Hero mode uses full-width swipe slides;
  * visible videos autoplay unless reduced motion or a manual pause prevents it. Every video starts
  * muted; the speaker button on a video turns sound on for every video in the app (`./sound`).
+ *
+ * A video starts fast: its still image shows at once, a video far down a list fetches nothing until
+ * it is within a screen, and the one coming up is buffered while the one on screen plays, unless he
+ * is saving data (`./reach`). The file itself is the smaller copy the API serves to phones.
  */
 import { useEffect, useRef, useState } from 'react';
+import { sparingData, useReach } from './reach';
 import { SoundButton, setSoundOn, useSoundOn } from './sound';
 
 export interface MediaItem {
@@ -11,6 +16,8 @@ export interface MediaItem {
   kind: 'photo' | 'video';
   /** What a screen reader says for this one: "Photo 2 of 3". */
   label: string;
+  /** A video's still image, shown until it plays. */
+  poster?: string;
 }
 
 /** Keeps a video's muting with the app's sound setting. React does not keep `muted` in step itself. */
@@ -27,6 +34,9 @@ function AutoVideo({ item }: { item: MediaItem }) {
   const [paused, setPaused] = useState(true);
   const [manualPause, setManualPause] = useState(false);
   const soundOn = useSound(video);
+  const reach = useReach(video);
+  const attached = reach !== 'far';
+  const [sparing] = useState(sparingData);
   useEffect(() => {
     const node = video.current;
     if (!node || typeof IntersectionObserver === 'undefined') return undefined;
@@ -44,16 +54,21 @@ function AutoVideo({ item }: { item: MediaItem }) {
       observer.disconnect();
       node.pause();
     };
-  }, [manualPause]);
+    // Watched again once its source is attached: a video jumped to from far away is on screen
+    // before it has anything to play, and must start when it does.
+  }, [manualPause, attached]);
   return (
     <>
       <video
         ref={video}
-        src={item.url}
+        // Far down a list it fetches nothing. Within a screen: its still and the start of the file.
+        // The one coming up is buffered, so the swipe plays at once, unless he is saving data.
+        src={attached ? item.url : undefined}
+        poster={attached ? item.poster : undefined}
         muted={!soundOn}
         loop
         playsInline
-        preload="metadata"
+        preload={sparing ? 'none' : reach === 'next' ? 'auto' : 'metadata'}
         aria-label={item.label}
         onPlay={() => setPaused(false)}
         onPause={() => setPaused(true)}
@@ -134,6 +149,7 @@ function Viewer({ item, onClose }: { item: MediaItem; onClose: () => void }) {
           <video
             ref={video}
             src={item.url}
+            poster={item.poster}
             controls
             muted={!soundOn}
             playsInline
@@ -216,7 +232,12 @@ export function MediaStrip({
                   )
                 ) : entry.kind === 'video' ? (
                   <>
-                    <video src={entry.url} preload="metadata" muted playsInline tabIndex={-1} aria-hidden />
+                    {entry.poster ? (
+                      // Its still image is the thumbnail: the video is fetched only when opened.
+                      <img src={entry.poster} alt="" loading="lazy" decoding="async" />
+                    ) : (
+                      <video src={entry.url} preload="metadata" muted playsInline tabIndex={-1} aria-hidden />
+                    )}
                     <span className="hs-media-v" aria-hidden="true">
                       Video
                     </span>

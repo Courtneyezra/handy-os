@@ -115,6 +115,15 @@ test('a handyman plays the Feed, and Ben posts to it and takes a post down', asy
   // A job that is not finished yet: he times it all the same, and there is no real time to show.
   const door = postOf(page, 'Rehang a sticking bedroom door');
   await door.scrollIntoViewIfNeeded();
+  // Its first slide is a video: its still image is there at once, and what plays is the smaller
+  // copy made for phones (a different file from the original, with its own read link).
+  const doorVideo = door.locator('video').first();
+  await expect(doorVideo).toHaveAttribute('poster', /\/object-reads\//);
+  await expect(doorVideo).toHaveAttribute('src', /\/object-reads\//);
+  await expect(doorVideo, 'the video on screen has loaded its first frame').toHaveJSProperty(
+    'videoWidth',
+    320,
+  );
   await setTape(page, 'Rehang a sticking bedroom door', 'Rehang a sticking bedroom door', 6);
   await expect(door.getByRole('status')).toHaveText('You said 1h 30m. Not finished yet.');
 

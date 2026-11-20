@@ -160,6 +160,7 @@ function PostMedia({ post }: { post: FeedPostView }) {
     url: item.url!,
     kind: item.media,
     label: `${item.media === 'video' ? 'Video' : 'Photo'} ${index + 1} of ${shown.length}`,
+    ...(item.posterUrl ? { poster: item.posterUrl } : {}),
   }));
   return (
     <div className="hf-media" ref={frame}>

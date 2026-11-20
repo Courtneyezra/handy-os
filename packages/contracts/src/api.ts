@@ -608,7 +608,10 @@ export const JobSheet = z.object({
     z.object({
       documentId: id,
       kind: z.enum(DOCUMENT_KINDS),
+      /** For a video, the smaller copy made for phones once that exists; the original until then. */
       url: z.string().nullable(),
+      /** A video's still image, once it has been made. */
+      posterUrl: z.string().optional(),
       taskId: id.optional(),
     }),
   ),
@@ -2471,7 +2474,16 @@ export const ThreadMessage = z.object({
   /** A call the office took or made on his job, not his own: he should read what was said. */
   office: z.literal(true).optional(),
   /** The customer's photos and videos on this message, each a signed read link. */
-  media: z.array(z.object({ url: z.string(), kind: z.enum(['photo', 'video']) })).optional(),
+  media: z
+    .array(
+      z.object({
+        url: z.string(),
+        kind: z.enum(['photo', 'video']),
+        /** A video's still image, once it has been made. */
+        posterUrl: z.string().optional(),
+      }),
+    )
+    .optional(),
   status: z.enum(['received', 'pending', 'sent', 'delivered']),
 });
 export type ThreadMessage = z.infer<typeof ThreadMessage>;

@@ -133,9 +133,11 @@ export function JobMessages({ jobId, embedded = false }: { jobId: string; embedd
                         key={file.url}
                         className="hs-msg-media"
                         src={file.url}
+                        poster={file.posterUrl}
                         controls
                         playsInline
-                        preload="metadata"
+                        // With its still showing, nothing of the file is fetched until he plays it.
+                        preload={file.posterUrl ? 'none' : 'metadata'}
                         aria-label="Customer's video"
                       />
                     ) : (

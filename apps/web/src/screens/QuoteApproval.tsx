@@ -953,6 +953,7 @@ function PersistedQuoteCheck({
             url: photo.url,
             label: `Job ${photo.kind === 'customer_video' ? 'video' : 'photo'} ${index + 1}`,
             kind: photo.kind === 'customer_video' ? ('video' as const) : ('photo' as const),
+            ...(photo.posterUrl ? { poster: photo.posterUrl } : {}),
           },
         ]
       : [],

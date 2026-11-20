@@ -271,6 +271,19 @@ export const QUEUE_REGISTRY = {
    */
   'feed.post_job': { payload: z.strictObject({ jobId: id }) },
   /**
+   * A video is in the store: make its still image and its smaller copy for phones, so the handyman
+   * app can show it at once and play it before it has all arrived. Nothing once they are made, the
+   * document is erased, or it is not a video. Tried few times: a file that cannot be decoded is
+   * marked so, not retried.
+   */
+  'media.prepare_video': { payload: z.strictObject({ documentId: id }), maxAttempts: 3 },
+  /**
+   * Queue `media.prepare_video` for every stored video that has no variants yet: the videos stored
+   * before variants were made, and any whose job was lost. Queued when the worker starts; one run
+   * per day does nothing new once every video has been prepared.
+   */
+  'media.backfill_videos': { payload: z.strictObject({ on: z.iso.date() }), maxAttempts: 3 },
+  /**
    * The week's payout run: every approved payout goes to the bank, the ledger is reconciled, and
    * the monthly deduction statements that fell due are issued. The handler enqueues the next
    * week's run. This is the seam a durable scheduled workflow replaces.
@@ -292,6 +305,9 @@ export const QUEUE_REGISTRY = {
     maxAttempts: 3,
   },
 } as const satisfies Record<string, QueueJobDefinition>;
+
+/** The one `media.prepare_video` job a document gets, whoever queues it. */
+export const videoPrepDedupeKey = (documentId: string): string => `media.prepare_video:${documentId}`;
 
 export type QueueJobType = keyof typeof QUEUE_REGISTRY;
 export const QUEUE_JOB_TYPES = Object.keys(QUEUE_REGISTRY) as QueueJobType[];

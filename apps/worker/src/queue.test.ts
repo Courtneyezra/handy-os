@@ -17,6 +17,7 @@ import {
 import {
   createWorker,
   defaultRetryDelayMs,
+  SLOW_QUEUE_TYPES,
   type DeadJob,
   type QueueHandlers,
   type QueueWork,
@@ -88,6 +89,8 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'checkout.cancel_payment': note,
     'invoice.remind': note,
     'feed.post_job': note,
+    'media.prepare_video': note,
+    'media.backfill_videos': note,
     'invoice.present': note,
     'call.recording.store': note,
     'payout.weekly_run': note,
@@ -190,6 +193,38 @@ describe('running due work', () => {
     clock.set(after(24 * 60 * MINUTE));
     expect(await w.runDue()).toEqual({ done: 0, retried: 0, dead: 0 });
     expect(ran).toHaveLength(2);
+  });
+
+  it('keeps slow work in a lane of its own, so nothing quick waits behind it', async () => {
+    await drain();
+    const clock = testClock();
+    const quick = recording();
+    const slow = recording();
+    const documentId = randomUUID();
+    await withBusiness(t.db, seeded.first, (scope) =>
+      enqueueJob(
+        scope,
+        { type: 'media.prepare_video', payload: { documentId }, dedupeKey: `test:video:${documentId}` },
+        T0,
+      ),
+    );
+    const notice = await queue('offer.notify');
+
+    // The everyday worker passes the video over and runs the notice queued after it.
+    const everyday = worker({
+      handlers: quick.handlers,
+      clock: clock.read,
+      lane: { except: SLOW_QUEUE_TYPES },
+    });
+    expect(await everyday.runDue()).toEqual({ done: 1, retried: 0, dead: 0 });
+    expect(quick.ran).toMatchObject([{ type: 'offer.notify', payload: { offerId: notice.offerId } }]);
+    expect(await stateOf(`test:video:${documentId}`)).toMatchObject({ status: 'pending', attempts: 0 });
+
+    // The slow worker takes only the video.
+    await queue('offer.notify');
+    const videos = worker({ handlers: slow.handlers, clock: clock.read, lane: { only: SLOW_QUEUE_TYPES } });
+    expect(await videos.runDue()).toEqual({ done: 1, retried: 0, dead: 0 });
+    expect(slow.ran).toMatchObject([{ type: 'media.prepare_video', payload: { documentId } }]);
   });
 
   it('runs the oldest due work first, and work a handler queues for now in the same run', async () => {

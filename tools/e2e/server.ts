@@ -38,7 +38,9 @@ import {
   confirmProfilePhoto,
   confirmWorkExample,
   prepareProfilePhoto,
+  prepareVideoVariants,
   prepareWorkExample,
+  queueVideoBackfill,
   setBusinessReviews,
   setContractorProfile,
   setHeroImage,
@@ -363,6 +365,33 @@ const feed = await seedFeedFixtures(database.db, business, {
   self: business.parties.contractor,
   withPhoto: chooser,
 });
+// Every fixture video gets its still image and its smaller copy, as the worker's queued job makes
+// them. The worker and ffmpeg are not hosted here: the two files were made once from the test
+// pattern by the worker's own decoder (./media/README.md).
+{
+  const prepared = {
+    poster: {
+      bytes: await readFile(new URL('./media/synthetic-pattern.poster.jpg', import.meta.url)),
+      width: 320,
+      height: 180,
+    },
+    playback: {
+      bytes: await readFile(new URL('./media/synthetic-pattern.playback.mp4', import.meta.url)),
+      width: 320,
+      height: 180,
+    },
+  };
+  await withBusiness(database.db, business, (scope) => queueVideoBackfill(scope));
+  const videos = await database.admin<{ document_id: string }>(
+    `select payload->>'documentId' as document_id from queue.jobs where business_id = $1 and type = 'media.prepare_video'`,
+    [business.businessId],
+  );
+  for (const { document_id } of videos)
+    await prepareVideoVariants(database.db, business, document_id, {
+      store: photos,
+      prepare: async () => prepared,
+    });
+}
 const documents = createFakeDocumentStore();
 let balance: { invoiceId: string; providerReference: string | null } | null = null;
 // Optional visual-proof fixture. No customer assets and no network/model calls.

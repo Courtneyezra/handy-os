@@ -240,3 +240,12 @@ export {
   type FeedReader,
   type FeedRefusal,
 } from './feed';
+export {
+  prepareVideoVariants,
+  queueVideoBackfill,
+  queueVideoPrep,
+  signMediaRead,
+  type PreparedVideo,
+  type VideoPreparer,
+  type VideoPrepOutcome,
+} from './video-variants';

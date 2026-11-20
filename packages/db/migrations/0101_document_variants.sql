@@ -1,0 +1,1 @@
+ALTER TABLE "documents" ADD COLUMN "variants" jsonb DEFAULT '{}'::jsonb NOT NULL;

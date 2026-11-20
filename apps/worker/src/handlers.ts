@@ -38,7 +38,11 @@ import {
   reviewAcceptedAssignment,
   offerChainWork,
   postJobToFeed,
+  prepareVideoVariants,
+  queueVideoBackfill,
   type MatchingNotifier,
+  type ObjectStore,
+  type VideoPreparer,
   type OfferChainOptions,
 } from '@handy-os/orchestration';
 import { retryBookingConfirmation } from '@handy-os/scheduling';
@@ -88,6 +92,11 @@ export interface HandlerDependencies {
   /** The customer's web origin: a balance payment comes back to her quote page there. Absent, the provider's own. */
   webBaseUrl?: string;
   completionEvidence?: DocumentStore;
+  /**
+   * The store a video is read from and its variants written to, and the decoder that makes them.
+   * Absent, a `media.prepare_video` is retried until the worker is configured with them.
+   */
+  video?: { store: ObjectStore; prepare: VideoPreparer };
   /** How the offer chain chooses the next handyman, when it is not the plain matcher. */
   offerChain?: OfferChainOptions;
   /** The call bridge Ben is rung through. Absent, a due callback goes on his desk, and Ben's missed call waits for it. */
@@ -122,6 +131,7 @@ export function queueHandlers({
   leadNudges,
   scopedCase,
   screwfix = null,
+  video,
 }: HandlerDependencies): QueueHandlers {
   const offers = offerChainWork(db, notifier, offerChain);
   return {
@@ -426,6 +436,12 @@ export function queueHandlers({
       materialsImportRun(db, { businessId: work.businessId }, now, screwfix, work.claim, work.payload),
     'payout.weekly_run': (work, now) =>
       weeklyPayoutRun(db, { businessId: work.businessId }, work.payload.weekEndingOn, now, payouts),
+    'media.prepare_video': async (work) => {
+      if (!video) throw new Error('media.prepare_video has no store or decoder');
+      return prepareVideoVariants(db, { businessId: work.businessId }, work.payload.documentId, video);
+    },
+    'media.backfill_videos': (work, now) =>
+      withBusiness(db, { businessId: work.businessId }, (scope) => queueVideoBackfill(scope, now)),
     'feed.post_job': (work, now) =>
       withBusiness(db, { businessId: work.businessId }, (scope) =>
         postJobToFeed(scope, work.payload.jobId, now),

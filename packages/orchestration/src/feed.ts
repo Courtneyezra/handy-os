@@ -39,7 +39,7 @@ import { postcodeDistrict } from '@handy-os/domain';
 import type { ObjectStore } from '@handy-os/money';
 import { and, asc, count, desc, eq, inArray, isNull, lt, or } from 'drizzle-orm';
 import { profilePhotoUrls } from './profile-photo';
-import { signDocumentRead } from './storage';
+import { queueVideoPrep, signMediaRead } from './video-variants';
 import { uploadedWorkExample, WorkGalleryError } from './work-gallery';
 
 const {
@@ -326,6 +326,7 @@ export async function importPastJob(
         idempotencyKey: `document.recorded:${storageKey}`,
       });
     }
+    if (file.media === 'video') await queueVideoPrep(scope, documentId);
     if (!media.some((held) => held.documentId === documentId)) media.push({ documentId, media: file.media });
   }
   const postId = randomUUID();
@@ -363,7 +364,9 @@ export async function postForHandy(
   const media = [];
   for (const documentId of request.media) {
     try {
-      media.push(await uploadedWorkExample(scope, documentId, input.by, files.store));
+      const example = await uploadedWorkExample(scope, documentId, input.by, files.store);
+      if (example.media === 'video') await queueVideoPrep(scope, example.documentId, input.now);
+      media.push(example);
     } catch (error) {
       if (error instanceof WorkGalleryError)
         throw new FeedError(error.refusal === 'not_found' ? 'not_found' : 'not_uploaded');
@@ -617,6 +620,7 @@ async function mediaOf(
       id: documents.id,
       storageKey: documents.storageKey,
       durability: documents.durability,
+      variants: documents.variants,
       erasedAt: documents.erasedAt,
     })
     .from(documents)
@@ -635,8 +639,14 @@ async function mediaOf(
   for (const item of post.media) {
     const row = byId.get(item.documentId);
     if (!row || row.erasedAt) continue;
-    const signed = await signDocumentRead(files.store, row);
-    out.push({ documentId: item.documentId, media: item.media, url: signed ? link(signed) : null });
+    // A video is read as its smaller copy, with its still image, once the worker has made them.
+    const signed = await signMediaRead(files.store, scope.businessId, row);
+    out.push({
+      documentId: item.documentId,
+      media: item.media,
+      url: signed.url ? link(signed.url) : null,
+      ...(signed.posterUrl ? { posterUrl: link(signed.posterUrl) } : {}),
+    });
   }
   return out;
 }

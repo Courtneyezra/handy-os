@@ -266,6 +266,8 @@ describe('production deploy stack', () => {
         for (const command of shellCommands(item.args)) {
           const [program, ...args] = command.argv;
           if (program === 'corepack' || program === 'groupadd' || program === 'useradd') continue;
+          // The image's system packages (ffmpeg, for the worker's video decoder) are not npm's.
+          if (program === 'apt-get' || (program === 'rm' && args.includes('/var/lib/apt/lists/*'))) continue;
           const output = execFileSync(program!, args, { cwd: app, encoding: 'utf8', stdio: 'pipe' });
           if (command.appendTo) appendFileSync(atApp(command.appendTo), output);
           if (isPnpmInstall(command)) installed = true;

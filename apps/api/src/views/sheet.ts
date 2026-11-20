@@ -10,7 +10,7 @@
 import type { EventActorKind, JobSheet, JobStage, JobViewer, ProgressStep } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { can, type Principal } from '@handy-os/identity';
-import { jobBookingState, signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
+import { jobBookingState, signDocumentRead, signMediaRead, type ObjectStore } from '@handy-os/orchestration';
 import { and, asc, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { absoluteObjectUrl } from '../object-url';
 import { loadJobs, PHOTO_KINDS } from './jobs';
@@ -115,6 +115,7 @@ export async function jobSheet(
       taskId: documents.taskId,
       storageKey: documents.storageKey,
       durability: documents.durability,
+      variants: documents.variants,
     })
     .from(documents)
     .where(
@@ -174,12 +175,21 @@ export async function jobSheet(
     materials: record.materials,
     photos: await Promise.all(
       pictures.map(async (picture) => {
-        const signed = store ? await signDocumentRead(store, picture) : null;
-        const url = signed && requestUrl ? absoluteObjectUrl(requestUrl, signed) : signed;
+        // A handyman's phone reads a video as its smaller copy; the desk reads the original.
+        // Either shows the still image once the worker has made it.
+        const read = store
+          ? await signMediaRead(store, scope.businessId, { ...picture, id: picture.documentId })
+          : null;
+        const original = store && viewer === 'desk' ? await signDocumentRead(store, picture) : null;
+        const absolute = (signed: string | null | undefined) =>
+          signed && requestUrl ? absoluteObjectUrl(requestUrl, signed) : (signed ?? null);
+        const url = absolute(viewer === 'desk' ? original : read?.url);
+        const posterUrl = absolute(read?.posterUrl);
         return {
           documentId: picture.documentId,
           kind: picture.kind,
           url,
+          ...(posterUrl ? { posterUrl } : {}),
           ...(picture.taskId ? { taskId: picture.taskId } : {}),
         };
       }),
