@@ -250,6 +250,45 @@ async function deliver(
   return { ...view, sent: result.outcome === 'sent', reason: reasonOf(result) };
 }
 
+/** A new handyman: his party and addresses, the handyman's role, his profile and his rates. */
+async function createHandyman(scope: BusinessScope, checked: Checked, by: Actor): Promise<string> {
+  await ownAddresses(scope, checked, null);
+  const partyId = await createParty(scope, { displayName: checked.name, createdFrom: 'staff', by });
+  await addIdentifier(scope, {
+    partyId,
+    address: { kind: 'phone_e164', value: checked.phone },
+    source: 'staff',
+    by,
+  });
+  if (checked.email)
+    await addIdentifier(scope, {
+      partyId,
+      address: { kind: 'email', value: checked.email },
+      source: 'staff',
+      by,
+    });
+  await assignRole(scope, { partyId, role: HANDYMAN, by });
+  await writeProfile(scope, partyId, checked, by);
+  return partyId;
+}
+
+/**
+ * The operator program adds a handyman as Ben's desk does, inside its own transaction, and is handed
+ * his invitation's token to print as a link: nothing is sent to him. He is offered no work until he
+ * sets his working days.
+ */
+export async function addHandymanForOperator(
+  scope: BusinessScope,
+  details: HandymanDetails,
+  by: Actor,
+  options: { stagingAllowlist?: StagingAllowlist; now?: Date } = {},
+): Promise<{ partyId: string; token: string; expiresAt: Date }> {
+  const now = options.now ?? new Date();
+  const partyId = await createHandyman(scope, check(details, options.stagingAllowlist), by);
+  const { token, expiresAt } = await inviteLogin(scope, { partyId, provider: 'clerk', by }, now);
+  return { partyId, token, expiresAt };
+}
+
 /** Ben adds a handyman: his party and addresses, the handyman's role, his profile, his rates, and his invitation if asked. */
 export async function addHandyman(
   db: Database,
@@ -261,23 +300,7 @@ export async function addHandyman(
   const now = deps.now?.() ?? new Date();
   const by = partyActor(principal.partyId);
   const made = await withBusiness(db, principal, async (scope) => {
-    await ownAddresses(scope, checked, null);
-    const partyId = await createParty(scope, { displayName: checked.name, createdFrom: 'staff', by });
-    await addIdentifier(scope, {
-      partyId,
-      address: { kind: 'phone_e164', value: checked.phone },
-      source: 'staff',
-      by,
-    });
-    if (checked.email)
-      await addIdentifier(scope, {
-        partyId,
-        address: { kind: 'email', value: checked.email },
-        source: 'staff',
-        by,
-      });
-    await assignRole(scope, { partyId, role: HANDYMAN, by });
-    await writeProfile(scope, partyId, checked, by);
+    const partyId = await createHandyman(scope, checked, by);
     return {
       partyId,
       invitation: request.invite
