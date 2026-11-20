@@ -22,7 +22,12 @@
  * The queue is one business's: like every query, a pass runs for the business it is given.
  */
 import { randomUUID } from 'node:crypto';
-import { DESK_INBOUND_TOPIC, type IntakeOutcomeKind, type IntakeReason } from '@handy-os/contracts';
+import {
+  DESK_INBOUND_TOPIC,
+  systemActor,
+  type IntakeOutcomeKind,
+  type IntakeReason,
+} from '@handy-os/contracts';
 import {
   appendEvent,
   enqueueJob,
@@ -32,6 +37,7 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
+import { recordInboundFailureEvidence } from '@handy-os/desk';
 import { withTraceAttributes } from '@handy-os/telemetry';
 import { and, asc, eq, gt, lte } from 'drizzle-orm';
 import { LostQueueClaimError, type ClaimGuard } from './claim';
@@ -255,7 +261,14 @@ export async function runDeskQueue(
               await deps.onExhausted(scope, { turnId: row.turnId, attempts, failureCode });
             else {
               // Answer 288 (5): the customer gets the signed holding line now and engineering is
-              // paged; Ben's card comes two hours on, only if they have still had no reply.
+              // paged; Ben's card comes two hours on, only if they have still had no reply. The
+              // failure's evidence is kept on the turn now, for that card to show.
+              await recordInboundFailureEvidence(scope, {
+                turnId: row.turnId,
+                failureEvidence: error instanceof Error ? error.message : undefined,
+                by: systemActor('desk-recovery'),
+                at: now(),
+              });
               await enqueueJob(
                 scope,
                 {
