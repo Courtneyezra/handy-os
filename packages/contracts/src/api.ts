@@ -41,6 +41,7 @@ import { OPS_MONEY_ROUTES } from './api-ops-money';
 import { OPS_THREAD_ROUTES } from './api-ops-threads';
 import { KNOWLEDGE_ROUTES } from './api-knowledge';
 import { DESK_HOME_ROUTES } from './api-desk-home';
+import { DESK_LIVE_ROUTES } from './api-desk-live';
 import {
   AddHandymanRequest,
   HANDYMAN_LOGIN_STATES,
@@ -3560,6 +3561,7 @@ export const API_ROUTES = {
   ...KNOWLEDGE_ROUTES,
   // Ben's home: the report, then the team board.
   ...DESK_HOME_ROUTES,
+  ...DESK_LIVE_ROUTES,
 } as const satisfies Record<string, ApiRoute>;
 
 export type ApiRouteKey = keyof typeof API_ROUTES;

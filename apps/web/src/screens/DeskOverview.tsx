@@ -3,19 +3,21 @@
  *
  *   1. Needs you: what waits on him, in order: customers waiting on a reply, calls to make or write
  *      up, jobs nobody can take, then the rest. Cards about the same job fold into one.
- *   2. Moving on its own: work with a handyman or a customer, which the desk chases by itself.
+ *   2. Moving on its own: every customer conversation in play, newest activity first: new
+ *      enquiries, chats, quotes drafted, sent, opened or accepted, and who is answering each.
  *   3. Team this week: each handyman's week in the handyman app's colours, his calendar opening in
  *      place to change his days.
  *
- * It reads `deskExceptions` and `deskHome` and decides nothing itself: every button is an action the
+ * It reads `deskExceptions`, `deskHome` and `deskLive` and decides nothing itself: every button is an action the
  * API already offers, through the card that carries it (`ExceptionCard`).
  */
 import type {
   DeskHomeView,
+  DeskLiveRow,
   ExceptionItem,
-  HomeFlowJob,
   HomeHandyman,
   HomeProposal,
+  LiveStage,
 } from '@handy-os/contracts';
 import { routeOpenTo } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
@@ -24,7 +26,7 @@ import { useState } from 'react';
 import { Link } from 'wouter';
 import { LIVE_REFRESH_MS, usePost, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
-import { longDateLabel, plural, spanLabel, wordsOf } from '../lib/format';
+import { longDateLabel, plural, spanLabel, wholePoundsLabel, wordsOf } from '../lib/format';
 import { Failed, Loading } from '../ui/states';
 import { DeskDiary } from './DeskAvailability';
 import {
@@ -251,15 +253,44 @@ function NudgeButton({ item }: { item: Extract<HomeProposal, { kind: 'nudge' }> 
   );
 }
 
-function MovingRows({ jobs, says }: { jobs: readonly HomeFlowJob[]; says: (job: HomeFlowJob) => string }) {
+const STAGE_WORDS: Record<LiveStage, string> = {
+  new: 'New enquiry',
+  chatting: 'Chatting',
+  quote_drafted: 'Quote drafted',
+  quote_sent: 'Quote sent',
+  quote_viewed: 'Quote opened',
+  accepted: 'Accepted',
+};
+
+/** Where a row opens: the job, or the conversation itself while there is no job. */
+const liveHref = (row: DeskLiveRow) =>
+  row.jobId ? `/jobs/${row.jobId}` : `/desk/conversations/${row.conversationId}`;
+
+function holderWords(row: DeskLiveRow): string {
+  if (row.holder === 'handyman') return row.holderName ?? 'The handyman';
+  if (row.holder === 'ben') return row.holderName ? `${row.holderName} (you)` : 'You';
+  return 'AI';
+}
+
+function LiveRows({ rows, now }: { rows: readonly DeskLiveRow[]; now: Date }) {
   return (
-    <ul className="dv-list">
-      {jobs.map((job) => (
-        <li key={job.jobId} className="dv-card">
-          <Link href={`/jobs/${job.jobId}`} className="dv-row">
+    <ul className="dv-list" aria-label="Live now">
+      {rows.map((row) => (
+        <li key={row.conversationId} className="dv-card">
+          <Link href={liveHref(row)} className="dv-row">
             <span className="dv-row-main">
-              <b>{job.title}</b>
-              <small>{[job.district, says(job)].filter(Boolean).join(' · ')}</small>
+              <span className="dv-live-top">
+                <span className={`dv-tag dv-stage-${row.stage}`}>
+                  {row.quotePence !== null
+                    ? `${STAGE_WORDS[row.stage]} ${wholePoundsLabel(row.quotePence)}`
+                    : STAGE_WORDS[row.stage]}
+                </span>
+                {row.newToday && row.stage === 'new' && <span className="dv-tag dv-tag-a">Today</span>}
+              </span>
+              <b>{row.title ? `${row.customerName} · ${row.title}` : row.customerName}</b>
+              <small>
+                {`${holderWords(row)} · ${row.lastFrom === 'customer' ? 'customer wrote' : 'we replied'} ${spanLabel(new Date(row.lastMessageAt), now)}`}
+              </small>
             </span>
           </Link>
         </li>
@@ -269,23 +300,16 @@ function MovingRows({ jobs, says }: { jobs: readonly HomeFlowJob[]; says: (job: 
 }
 
 function MovingLane({ view, now }: { view: DeskHomeView; now: Date }) {
-  const stage = (name: DeskHomeView['flow'][number]['stage']) =>
-    (view.flow.find((one) => one.stage === name)?.jobs ?? []).filter(
-      (job) => job.turn !== 'you' && !job.stuck,
-    );
-  const withHandyman = stage('quote');
-  const withCustomer = stage('sent');
-  const chatting = [...stage('new'), ...stage('chatting')];
+  const live = useRoute('deskLive', undefined, { refetchInterval: LIVE_REFRESH_MS });
   const nudges = view.proposals.filter(
     (one): one is Extract<HomeProposal, { kind: 'nudge' }> => one.kind === 'nudge',
   );
-  const total = withHandyman.length + withCustomer.length + chatting.length + nudges.length;
+  const rows = live.data?.rows ?? [];
   return (
     <section aria-label="Moving on its own" className="dv-lane hs-stack">
       <h2 className="dv-lane-title">
-        Moving on its own <span>{total}</span>
+        Moving on its own <span>{rows.length}</span>
       </h2>
-      {total === 0 && <p className="dv-empty">Nothing in flight.</p>}
       {nudges.length > 0 && (
         <div className="dv-group">
           <h3>Waiting on a handyman</h3>
@@ -302,33 +326,16 @@ function MovingLane({ view, now }: { view: DeskHomeView; now: Date }) {
           </ul>
         </div>
       )}
-      {withHandyman.length > 0 && (
+      {live.isPending ? (
+        <Loading label="Loading conversations" />
+      ) : live.isError ? (
+        <Failed what="the conversations" onRetry={() => void live.refetch()} />
+      ) : rows.length === 0 ? (
+        <p className="dv-empty">No customer conversations in the last fortnight.</p>
+      ) : (
         <div className="dv-group">
-          <h3>{`With a handyman · ${withHandyman.length}`}</h3>
-          <MovingRows
-            jobs={withHandyman}
-            says={(job) => (job.holder ? `${job.holder} to approve the quote` : 'Offered round')}
-          />
-        </div>
-      )}
-      {withCustomer.length > 0 && (
-        <div className="dv-group">
-          <h3>{`Quotes with customers · ${withCustomer.length}`}</h3>
-          <MovingRows
-            jobs={withCustomer}
-            says={(job) =>
-              job.holder ? `${job.holder} · waiting on the customer` : 'Waiting on the customer'
-            }
-          />
-        </div>
-      )}
-      {chatting.length > 0 && (
-        <div className="dv-group">
-          <h3>{`The desk is scoping · ${chatting.length}`}</h3>
-          <MovingRows
-            jobs={chatting}
-            says={(job) => (job.turn === 'customer' ? 'Waiting on the customer' : 'The desk is replying')}
-          />
+          <h3>{`Live now · ${rows.length}`}</h3>
+          <LiveRows rows={rows} now={now} />
         </div>
       )}
     </section>

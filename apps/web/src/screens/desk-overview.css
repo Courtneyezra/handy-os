@@ -300,3 +300,27 @@
 .dv-more > div {
   margin-top: 8px;
 }
+
+/* The live list: a stage tag in slate, blue or green by how far it has got. */
+.dv-live-top {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.dv-tag[class*='dv-stage-'] {
+  background: var(--slate-100);
+  color: var(--slate-700);
+}
+.dv-tag.dv-stage-quote_drafted,
+.dv-tag.dv-stage-quote_sent {
+  background: #dbeafe;
+  color: #1e40af;
+}
+.dv-tag.dv-stage-quote_viewed {
+  background: var(--amber-100);
+  color: var(--amber-800);
+}
+.dv-tag.dv-stage-accepted {
+  background: var(--good-bg);
+  color: var(--good);
+}
