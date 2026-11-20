@@ -132,20 +132,12 @@ export function AppShell({
 
   const handyman = routeOpenTo('handymanWork', me.capabilities) && !wide;
   if (handyman) {
-    // The brand on the left, his diary on the right. Sign out is on Me.
+    // The brand, and nothing else: his diary, his working days and Sign out are on Me.
     return (
       <Screen surface="dark" className="hs-handyman" style={{ minHeight: '100dvh' }}>
         <header className="hs-handyman-top">
           <img className="hs-handyman-brand" src={handyMark} alt="" />
           <b>Handy</b>
-          {me.capabilities.includes('diary.manage_own') && (
-            <Link href="/days" className="hs-round hs-handyman-days" aria-label="My days">
-              <OutlineIcon>
-                <rect x="3" y="5" width="18" height="16" rx="2" />
-                <path d="M3 10h18M8 3v4M16 3v4" />
-              </OutlineIcon>
-            </Link>
-          )}
         </header>
         <Body>{children}</Body>
         <HandymanNavigation items={items} location={location} />

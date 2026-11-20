@@ -69,7 +69,7 @@ const posts = (calls: Call[]) =>
   calls.filter((call) => call.method === 'POST' && call.path === OWN).map((call) => call.body);
 
 describe('Me', () => {
-  it('shows his diary for this week and next, Monday first, and no working-days row', async () => {
+  it('shows his diary for this week and next, Monday first, with his working days a row below', async () => {
     renderApp({ at: '/me', answers: answers() });
     const panel = await screen.findByRole('region', { name: 'My diary' });
     expect(panel).toHaveTextContent('5 to 18 October');
@@ -92,7 +92,7 @@ describe('Me', () => {
     expect(job.style.right).toBe('70%');
     // No colour key and no words on a free day.
     expect(days[4]).toHaveTextContent(/^9$/);
-    expect(screen.queryByRole('link', { name: 'My working days' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'My working days' })).toHaveAttribute('href', '/days');
     expect(screen.getByRole('link', { name: 'My pay' })).toHaveAttribute('href', '/statements');
   });
 

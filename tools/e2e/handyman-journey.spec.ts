@@ -44,12 +44,14 @@ test('handyman sets his days, accepts an offer, the customer books Flex, and he 
     page.getByRole('navigation').getByRole('link', { name: new RegExp(`(^|\\s)${name}$`) });
   await person(page, 'journey');
 
-  // His own working days, from the calendar in the top bar: an 08:00 to 17:00 day sells afternoons too.
+  // His own working days, from Me: an 08:00 to 17:00 day sells afternoons too.
   await page.goto('/work');
-  // The top bar is Handy's: the mark and the word, and his days on the right. No account button.
+  // The top bar is Handy's: the mark and the word, and nothing else. No account button, no calendar.
   await expect(page.getByRole('banner').getByText('Handy', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /Your account/ })).toHaveCount(0);
-  await page.getByRole('link', { name: 'My days' }).tap();
+  await expect(page.getByRole('banner').getByRole('link')).toHaveCount(0);
+  await tab('Me').tap();
+  await page.getByRole('link', { name: 'My working days' }).tap();
   await expect(page.getByRole('heading', { name: 'My working days' })).toBeVisible();
   // One calendar of weekdays. His working days are full; a tap moves a day on, and it saves itself.
   const calendar = page.getByRole('list', { name: 'Calendar' });

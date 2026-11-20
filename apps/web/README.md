@@ -146,7 +146,7 @@ tracker and the web form:
   Manual payments appear separately from runs, in the week ending on the first run day on or after
   payment, even after an earlier failed run. Reversed payments are neither upcoming nor owed. See
   [the money guide](../../packages/money/README.md#the-rules) for issuance and corrected versions.
-- **The handyman's working days** (`/days`), opened from the calendar on the right of his top bar: he
+- **The handyman's working days** (`/days`), opened from the My working days row on Me: he
   keeps his own diary using the same [working-days panel](#working-days-panel) as Ben.
 - **Me** (`/me`): sign out beside the title, then **My diary**, this week and next, Monday first. Each
   day shows its date and a bar of 8am to 6pm: Handy work amber at its real times (the

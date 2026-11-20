@@ -56,8 +56,9 @@ test('Ben adds a handyman, who accepts the invitation on his phone, sets his wee
   await expect(his.getByRole('navigation').getByRole('link', { name: /Work$/ })).toBeVisible();
   await shot(his, info, 'onboarding-03-signed-in-from-the-link');
 
-  // His own working days, from the calendar in the top bar.
-  await his.getByRole('link', { name: 'My days' }).tap();
+  // His own working days, from Me.
+  await his.getByRole('navigation').getByRole('link', { name: /Me$/ }).tap();
+  await his.getByRole('link', { name: 'My working days' }).tap();
   await expect(his.getByRole('heading', { name: 'My working days' })).toBeVisible();
   // Nothing is offered until he says. His calendar starts empty; a tap on a day makes it a full day,
   // and the days he tapped are saved together.

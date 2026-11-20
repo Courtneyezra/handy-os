@@ -42,6 +42,12 @@ export function HandymanMe({
       </header>
       {days && <MyDiary partyId={partyId} />}
       <ul className="hs-me-list">
+        {days && (
+          <Row href="/days" label="My working days">
+            <rect x="3" y="5" width="18" height="16" rx="2" />
+            <path d="M3 10h18M8 3v4M16 3v4" />
+          </Row>
+        )}
         <Row href="/statements" label="My pay">
           <rect x="3" y="6" width="18" height="13" rx="2" />
           <path d="M3 10h18M7 15h4" />

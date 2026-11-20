@@ -247,9 +247,10 @@ describe('his own working days', () => {
     expect(job).toHaveTextContent('Fit a worktopThu 8 Oct · morning');
   });
 
-  it('is reached from the calendar in his top bar, on his own screen', async () => {
-    const { path } = renderApp({ answers: mine(), at: '/work' });
-    await userEvent.click(await screen.findByRole('link', { name: 'My days' }));
+  it('is reached from Me, not from his top bar, on his own screen', async () => {
+    const { path } = renderApp({ answers: mine(), at: '/me' });
+    expect(screen.queryByRole('link', { name: 'My days' })).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('link', { name: 'My working days' }));
     expect(path()).toBe('/days');
     expect(await screen.findByRole('heading', { name: 'My working days' })).toBeInTheDocument();
     // His screen, not Ben's: no desk tabs and no way back to the handymen list.

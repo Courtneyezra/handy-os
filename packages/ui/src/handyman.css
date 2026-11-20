@@ -2006,16 +2006,6 @@
   text-decoration: none;
 }
 
-/* His diary, one tap from anywhere: the calendar on the right of the top bar. */
-.hs-handyman-days {
-  margin-left: auto;
-  width: 44px;
-  height: 44px;
-  display: grid;
-  place-items: center;
-  color: var(--white);
-}
-
 /* His calendar sits in the middle of the screen, between the title and the bar. */
 .hs-handyman > .hs-body:has(.hs-days-self) {
   flex: 1;
