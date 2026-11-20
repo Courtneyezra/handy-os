@@ -3,6 +3,8 @@
  * that no screen does (the go-live checklist's gaps G1 to G4).
  *
  *   staff-add              the first owner and operator: a party, its role, its Clerk login
+ *   handyman-add           a handyman as Ben's desk adds one, with his invitation printed as a link
+ *   feed-backfill          queue every quoted job that has no post for the handymen's Feed
  *   setting-set            one of the settings in operator-settings.ts, through its owner's setter
  *   vat-registration       the business's VAT number, or that it is not registered
  *   legal-entity           the registered name behind the trading name, for invoices and the privacy notice
@@ -21,15 +23,18 @@
  * Proved by operator.test.ts.
  */
 import {
+  HANDYMAN_SKILLS,
+  HandymanDetails,
   SENDER_CHANNELS,
   isUuid,
+  joinPath,
   systemActor,
   type ProductionConfig,
   type Role,
   type SenderChannel,
 } from '@handy-os/contracts';
 import { retireSenderIdentity, senderIdentityFor } from '@handy-os/comms';
-import { schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
+import { enqueueJob, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import { unresolvedAttributionPreflight } from '@handy-os/desk';
 import { assignRole, createParty, linkLogin, loadPrincipal, resolveLogin } from '@handy-os/identity';
 import {
@@ -40,6 +45,7 @@ import {
   setVatRegistration,
 } from '@handy-os/money';
 import { and, eq, isNull, ne, sql } from 'drizzle-orm';
+import { HandymanRefusedError, addHandymanForOperator } from './handymen';
 import { OperatorRefusal } from './operator-refusal';
 import { OPERATOR_SETTINGS, settingChange, type SettingChange } from './operator-settings';
 
@@ -60,6 +66,12 @@ A command that writes prints what it would change and changes nothing until it i
 
   staff-add --name <name> --role <${OPERATOR_ROLES.join('|')}> --clerk-user <user_...> [--confirm]
       Create a staff party with that role and link the Clerk user to it.
+  handyman-add --name <name> --mobile <number> --base <postcode> --skills <a,b> --radius <miles> [--email <address>] [--confirm]
+      Add a handyman as the desk does and print his invitation link. Nothing is sent to him, and he
+      is offered no work until he sets his working days. The skills: ${HANDYMAN_SKILLS.join(', ')}
+  feed-backfill [--confirm]
+      Queue every job that has a quote and no post for the handymen's Feed, as a new quote queues
+      one. The worker posts them; a job whose customer was erased is left out.
   setting-set --key <key> --value <value> [--confirm]
       Write one setting through its owner's checked setter. The keys:
 ${OPERATOR_SETTINGS.map((entry) => `        ${entry.key}  (${entry.kind}) ${entry.about}`).join('\n')}
@@ -75,6 +87,8 @@ ${OPERATOR_SETTINGS.map((entry) => `        ${entry.key}  (${entry.kind}) ${entr
 
 export type OperatorRequest = { businessId: string } & (
   | { command: 'staff-add'; name: string; role: OperatorRole; clerkUser: string; confirm: boolean }
+  | { command: 'handyman-add'; details: HandymanDetails; confirm: boolean }
+  | { command: 'feed-backfill'; confirm: boolean }
   | { command: 'setting-set'; change: SettingChange; confirm: boolean }
   | { command: 'vat-registration'; vatNumber: string | null; confirm: boolean }
   | { command: 'legal-entity'; legalEntity: string | null; confirm: boolean }
@@ -85,6 +99,11 @@ export type OperatorRequest = { businessId: string } & (
 /** Each command's options: the ones that take a value, and the ones that are a bare switch. */
 const OPTIONS = {
   'staff-add': { values: ['--name', '--role', '--clerk-user'], switches: ['--confirm'] },
+  'handyman-add': {
+    values: ['--name', '--mobile', '--base', '--skills', '--radius', '--email'],
+    switches: ['--confirm'],
+  },
+  'feed-backfill': { values: [], switches: ['--confirm'] },
   'setting-set': { values: ['--key', '--value'], switches: ['--confirm'] },
   'vat-registration': { values: ['--number'], switches: ['--not-registered', '--confirm'] },
   'legal-entity': { values: ['--name'], switches: ['--clear', '--confirm'] },
@@ -143,6 +162,27 @@ export function parseOperatorArgs(args: readonly string[]): OperatorRequest {
         throw new OperatorRefusal('--clerk-user must be the Clerk user id, user_...');
       return { command: 'staff-add', businessId, name, role: role as OperatorRole, clerkUser, confirm };
     }
+    case 'feed-backfill':
+      return { command: 'feed-backfill', businessId, confirm };
+    case 'handyman-add': {
+      const details = HandymanDetails.safeParse({
+        name: need('--name'),
+        mobile: need('--mobile'),
+        email: given.get('--email') ?? null,
+        skills: need('--skills')
+          .split(',')
+          .map((skill) => skill.trim())
+          .filter(Boolean),
+        basePostcode: need('--base'),
+        radiusMiles: Number(need('--radius')),
+        rates: null,
+      });
+      if (!details.success)
+        throw new OperatorRefusal(
+          `handyman-add: ${details.error.issues.map((issue) => `--${String(issue.path[0] ?? '?')}: ${issue.message}`).join('; ')}`,
+        );
+      return { command: 'handyman-add', businessId, details: details.data, confirm };
+    }
     case 'setting-set':
       return {
         command: 'setting-set',
@@ -190,7 +230,12 @@ export function parseOperatorArgs(args: readonly string[]): OperatorRequest {
 
 export type OperatorConfig = Pick<
   ProductionConfig,
-  'businessId' | 'businessTradingName' | 'staging' | 'twilioFromNumber' | 'resendFromEmail'
+  | 'businessId'
+  | 'businessTradingName'
+  | 'staging'
+  | 'stagingAllowlist'
+  | 'twilioFromNumber'
+  | 'resendFromEmail'
 >;
 
 /** Thrown inside a preview's transaction so that everything it did is rolled back. */
@@ -293,6 +338,61 @@ async function staffAdd(
   const changed = !held || assigned;
   if (changed && request.confirm) say(`  party ${partyId}`);
   return changed;
+}
+
+async function handymanAdd(
+  scope: BusinessScope,
+  request: Extract<OperatorRequest, { command: 'handyman-add' }>,
+  config: OperatorConfig,
+  say: (line: string) => void,
+): Promise<boolean> {
+  let made;
+  try {
+    made = await addHandymanForOperator(scope, request.details, OPERATOR_ACTOR, {
+      ...(config.stagingAllowlist ? { stagingAllowlist: config.stagingAllowlist } : {}),
+    });
+  } catch (error) {
+    if (error instanceof HandymanRefusedError)
+      throw new OperatorRefusal(`the handyman was refused: ${error.refusal}`);
+    throw error;
+  }
+  say(`  creates the handyman ${JSON.stringify(request.details.name)} with the contractor role`);
+  say(
+    `  trades: ${request.details.skills.join(', ')}; base ${request.details.basePostcode}, ${request.details.radiusMiles} miles`,
+  );
+  say('  makes his invitation and sends him nothing; he is offered no work until he sets his working days');
+  if (request.confirm) {
+    const origin = await storedSetting(scope, 'app.public_origin');
+    say(`  party ${made.partyId}`);
+    say(
+      `  his invitation link, good until ${made.expiresAt.toISOString()}: ${typeof origin === 'string' ? origin.replace(/\/+$/, '') : 'https://<app-address>'}${joinPath(made.token)}`,
+    );
+  }
+  return true;
+}
+
+/**
+ * Queue the Feed's posting for every quoted job that has no post: the same queue job, under the same
+ * key, that a job's first quote queues, so a job is never queued twice. The worker does the posting.
+ */
+async function feedBackfill(scope: BusinessScope, say: (line: string) => void): Promise<boolean> {
+  const { jobs, quotes, feedPosts, parties } = schema;
+  const waiting = await scope.tx
+    .selectDistinct({ jobId: jobs.id })
+    .from(jobs)
+    .innerJoin(quotes, and(eq(quotes.businessId, jobs.businessId), eq(quotes.jobId, jobs.id)))
+    .innerJoin(parties, and(eq(parties.businessId, jobs.businessId), eq(parties.id, jobs.customerPartyId)))
+    .leftJoin(feedPosts, and(eq(feedPosts.businessId, jobs.businessId), eq(feedPosts.jobId, jobs.id)))
+    .where(and(eq(jobs.businessId, scope.businessId), isNull(feedPosts.id), isNull(parties.erasedAt)));
+  say(`  ${waiting.length} quoted ${waiting.length === 1 ? 'job has' : 'jobs have'} no post in the Feed`);
+  for (const { jobId } of waiting)
+    await enqueueJob(scope, {
+      type: 'feed.post_job',
+      payload: { jobId },
+      dedupeKey: `feed.post_job:backfill:${jobId}`,
+    });
+  if (waiting.length) say('  queues each for the worker to post');
+  return waiting.length > 0;
 }
 
 async function settingSet(
@@ -425,6 +525,10 @@ export async function runOperator(
   switch (request.command) {
     case 'staff-add':
       return change(db, request, say, (scope) => staffAdd(scope, request, say));
+    case 'handyman-add':
+      return change(db, request, say, (scope) => handymanAdd(scope, request, config, say));
+    case 'feed-backfill':
+      return change(db, request, say, (scope) => feedBackfill(scope, say));
     case 'setting-set':
       return change(db, request, say, (scope) => settingSet(scope, request, say));
     case 'vat-registration':
