@@ -32,6 +32,7 @@ import {
   IDENTIFIER_KINDS,
   JOB_CATEGORIES,
   JOB_STAGES,
+  TIME_CHANGE_REASONS,
   PROGRESS_STEPS,
   QUOTE_LINE_STATUSES,
   SERVICE_OPTIONS,
@@ -1460,6 +1461,8 @@ export const EVENT_REGISTRY = {
       aiMinutes: z.number().int().min(0),
       minutes: z.number().int().min(0),
       stepMinutes: z.number().int().min(1),
+      /** What he said is different about the job, when the time is far from the usual one. */
+      reason: z.enum(TIME_CHANGE_REASONS).optional(),
     }),
   },
   'exception.raised': {

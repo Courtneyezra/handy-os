@@ -561,6 +561,13 @@ export const ESTIMATE_CONFIDENCES = ['low', 'medium', 'high'] as const;
 export type EstimateConfidence = (typeof ESTIMATE_CONFIDENCES)[number];
 
 /**
+ * What the handyman says is different about a job when the time he sets for a line is far from the
+ * usual time: picked from icons, never typed, so an event can carry it.
+ */
+export const TIME_CHANGE_REASONS = ['access', 'surface', 'more_work', 'materials', 'other'] as const;
+export type TimeChangeReason = (typeof TIME_CHANGE_REASONS)[number];
+
+/**
  * What reissuing a lapsed quote did to its price. `uplift` is the one reissue at five per cent over
  * what the customer first saw (answer 153); `held` is that same one reissue at the original price,
  * because our own delay caused the lapse (answer 141); `renewal` is the one renewal after either, at

@@ -1,4 +1,5 @@
 import { devices, test, expect, type Page, type TestInfo } from '@playwright/test';
+import { openBeforeItGoes, timeEveryLine } from './quote-tape';
 
 interface Journey {
   token: string | null;
@@ -93,14 +94,15 @@ test('handyman sets his days, accepts an offer, the customer books Flex, and he 
   await expect(page.getByRole('group', { name: 'Job accepted' })).toContainText('Rehang the back door');
   await shot(page, info, 'journey-04-accepted');
 
-  // His check of the quote: it goes straight to the customer.
-  for (const line of ['Rehang the sticking back door', 'Fit a new latch'])
-    await page.getByRole('button', { name: `Next: ${line}` }).tap();
-  const confirm = page.getByRole('region', { name: 'Assumptions to confirm' });
-  // Each row leaves the list as it is ticked, so tick the first until none is left.
-  while ((await confirm.getByRole('checkbox').count()) > 0) await confirm.getByRole('checkbox').first().tap();
-  await expect(confirm).toHaveCount(0);
-  await page.getByRole('button', { name: /^Send as / }).tap();
+  // His check of the quote: he sets each line's time on the tape (two hours, half an hour), and it
+  // goes straight to the customer.
+  await timeEveryLine(page, [8, 2]);
+  const sheet = await openBeforeItGoes(page);
+  const confirm = sheet.getByRole('region', { name: 'Assumptions to confirm' });
+  const go = sheet.getByRole('button', { name: /^Send to / });
+  await expect(go).toBeDisabled();
+  for (const box of await confirm.getByRole('checkbox').all()) await box.tap();
+  await go.tap();
   await expect(page.getByText('Approved. The customer has the link.')).toBeVisible();
   await expect(page).toHaveURL('/work');
   await shot(page, info, 'journey-05-quote-sent');
