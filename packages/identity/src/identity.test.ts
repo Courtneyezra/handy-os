@@ -65,6 +65,7 @@ describe('roles and permissions as data', () => {
       'desk.reply',
       'desk.view_all',
       'diaries.manage',
+      'feed.manage',
       'handymen.manage',
       'knowledge.approve',
       'knowledge.approve_reserved',
@@ -96,6 +97,7 @@ describe('roles and permissions as data', () => {
       'diaries.manage',
       'handymen.manage',
       'showcase.manage',
+      'feed.manage',
     ];
     for (const capability of office) expect(can(principal('contractor'), capability), capability).toBe(false);
     expect(granted('contractor')).toEqual(
@@ -104,6 +106,8 @@ describe('roles and permissions as data', () => {
         'quotes.approve_within_guardrails',
         'customers.contact_assigned',
         'jobs.report_progress',
+        // He takes part in the handymen's Feed; only the office posts for Handy or takes posts down.
+        'feed.take_part',
         // Ben or a handyman can take a thread (PRD.md requirement 11).
         'threads.hold',
         // He keeps his own diary; Ben keeps anyone's.

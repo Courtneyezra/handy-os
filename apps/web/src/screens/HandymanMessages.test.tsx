@@ -84,7 +84,10 @@ describe('Messages inbox', () => {
     expect(screen.getByRole('region', { name: 'Everything else' })).toHaveTextContent(
       'You: See you shortly.',
     );
-    expect(screen.getByRole('presentation')).toHaveAttribute('src', second.photoUrl);
+    // The Handy mark in the top bar is decoration too: the job's picture is the one in the list.
+    expect(
+      within(screen.getByRole('region', { name: 'Everything else' })).getByRole('presentation'),
+    ).toHaveAttribute('src', second.photoUrl);
     const bar = screen.getByRole('navigation', { name: 'Your app' });
     expect(within(bar).getByLabelText('1 need you')).toHaveTextContent('1');
     expect(within(bar).getByLabelText('1 need a reply')).toHaveTextContent('1');
@@ -106,7 +109,7 @@ describe('Messages inbox', () => {
     expect(within(bar).queryByLabelText(/need a reply/)).not.toBeInTheDocument();
   });
 
-  it('counts current offers and quotes, excludes expired offers, and opens My work from the account', async () => {
+  it('counts current offers and quotes, excludes expired offers, and opens My work from its tab', async () => {
     const expired = offerCard(2, { expiresAt: minutesAgo(1) });
     const quote = { ...job(3), customerName: 'Test Customer', assignedAt: minutesAgo(30) };
     const { path } = renderApp({
@@ -124,10 +127,9 @@ describe('Messages inbox', () => {
     });
     expect(await screen.findByText('No conversations yet')).toBeInTheDocument();
     expect(screen.getByLabelText('2 need you')).toHaveTextContent('2');
-    await userEvent.click(screen.getByRole('button', { name: 'Your account: profile and sign out' }));
-    const account = screen.getByRole('dialog');
-    expect(within(account).queryByText('Profile and picks')).not.toBeInTheDocument();
-    await userEvent.click(within(account).getByRole('link', { name: 'My work' }));
+    await userEvent.click(
+      within(screen.getByRole('navigation', { name: 'Your app' })).getByRole('link', { name: /Work$/ }),
+    );
     expect(await screen.findByRole('heading', { name: 'My work' })).toBeInTheDocument();
     expect(path()).toBe('/work');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

@@ -252,12 +252,27 @@ export function SlotPicker({ slots, value, onChange, label }: SlotPickerProps): 
 
 export interface AvatarProps {
   initials: string;
+  /** His photo, when the business has set one: it stands in for the initials. */
+  photoUrl?: string | null;
   size?: number;
   bg?: string;
   color?: string;
 }
 
-export function Avatar({ initials, size = 42, bg, color }: AvatarProps): ReactElement {
+/** A person's face: their photo when there is one, else their initials. Decorative: the name is beside it. */
+export function Avatar({ initials, photoUrl, size = 42, bg, color }: AvatarProps): ReactElement {
+  if (photoUrl)
+    return (
+      <img
+        className="hs-av hs-av-photo"
+        src={photoUrl}
+        alt=""
+        aria-hidden="true"
+        width={size}
+        height={size}
+        style={{ width: size, height: size }}
+      />
+    );
   return (
     <div
       className="hs-av"
@@ -267,6 +282,17 @@ export function Avatar({ initials, size = 42, bg, color }: AvatarProps): ReactEl
       {initials}
     </div>
   );
+}
+
+/** Up to two initials from a name: "Alex Smith" is "AS", "Sam" is "S". */
+export function initialsOf(name: string): string {
+  return name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((part) => part[0]!.toUpperCase())
+    .slice(0, 2)
+    .join('');
 }
 
 export interface PhotosProps {

@@ -356,6 +356,7 @@ describe('GET /v1/me', () => {
       'diaries.manage',
       'handymen.manage',
       'showcase.manage',
+      'feed.manage',
     ]);
   });
 });
@@ -2408,6 +2409,39 @@ describe('the handyman’s quote', () => {
       lines: ['Put up three shelves'],
     });
     expect(JSON.stringify(card)).not.toMatch(PRICE_LEAK);
+  });
+
+  it('records why a time is far from the usual one on the time change, as a word from a closed list', async () => {
+    const { jobId, versionId } = await freshDraft();
+    // A reason that is not on the list, or a list naming no line, is refused before anything is read.
+    for (const timeReasons of [[], [{ lineKey: 'line_1', reason: 'the stairs are steep' }]]) {
+      const refused = await ask(pathOf('handymanQuoteDecision', jobId), {
+        as: 'handyman',
+        method: 'POST',
+        body: { versionId, lines: [{ lineKey: 'line_1', minutes: 180 }], timeReasons },
+      });
+      expect(refused.status).toBe(400);
+    }
+    const body = {
+      versionId,
+      lines: [{ lineKey: 'line_1', minutes: 180 }],
+      timeReasons: [{ lineKey: 'line_1', reason: 'access' as const }],
+    };
+    // The preview takes the same body and writes nothing.
+    const before = await recordSize();
+    await command('handymanQuotePreview', body, { as: 'handyman', jobId });
+    expect(await recordSize()).toEqual(before);
+    await command('handymanQuoteDecision', body, { as: 'handyman', jobId });
+    const adjusted = await withBusiness(t.db, seeded.first, (scope) =>
+      scope.tx
+        .select({ payload: schema.events.payload })
+        .from(schema.events)
+        .where(eq(schema.events.type, 'quote.estimate_adjusted')),
+    );
+    const mine = adjusted
+      .map((row) => row.payload as Record<string, unknown>)
+      .filter((payload) => payload.jobId === jobId);
+    expect(mine).toEqual([expect.objectContaining({ lineKey: 'line_1', minutes: 180, reason: 'access' })]);
   });
 
   it('sends a draft back with his note for the quote agent to redraft, once, and only his own', async () => {
