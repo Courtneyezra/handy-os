@@ -5,6 +5,7 @@
  *   staff-add              the first owner and operator: a party, its role, its Clerk login
  *   handyman-add           a handyman as Ben's desk adds one, with his invitation printed as a link
  *   feed-backfill          queue every quoted job that has no post for the handymen's Feed
+ *   feed-import            past jobs from a prepared list, with their media, into the handymen's Feed
  *   setting-set            one of the settings in operator-settings.ts, through its owner's setter
  *   vat-registration       the business's VAT number, or that it is not registered
  *   legal-entity           the registered name behind the trading name, for invoices and the privacy notice
@@ -45,6 +46,9 @@ import {
   setVatRegistration,
 } from '@handy-os/money';
 import { and, eq, isNull, ne, sql } from 'drizzle-orm';
+import type { ObjectStore } from '@handy-os/money';
+import { importPastJob, type PastJob } from '@handy-os/orchestration';
+import { z } from 'zod';
 import { HandymanRefusedError, addHandymanForOperator } from './handymen';
 import { OperatorRefusal } from './operator-refusal';
 import { OPERATOR_SETTINGS, settingChange, type SettingChange } from './operator-settings';
@@ -72,6 +76,10 @@ A command that writes prints what it would change and changes nothing until it i
   feed-backfill [--confirm]
       Queue every job that has a quote and no post for the handymen's Feed, as a new quote queues
       one. The worker posts them; a job whose customer was erased is left out.
+  feed-import --manifest <file> [--confirm]
+      Bring past jobs into the Feed from a prepared JSON list: for each, its reference, title, parts,
+      postcode district, date and media links. Each is imported once by its reference; an item none
+      of whose media can be fetched is left out and named.
   setting-set --key <key> --value <value> [--confirm]
       Write one setting through its owner's checked setter. The keys:
 ${OPERATOR_SETTINGS.map((entry) => `        ${entry.key}  (${entry.kind}) ${entry.about}`).join('\n')}
@@ -89,6 +97,7 @@ export type OperatorRequest = { businessId: string } & (
   | { command: 'staff-add'; name: string; role: OperatorRole; clerkUser: string; confirm: boolean }
   | { command: 'handyman-add'; details: HandymanDetails; confirm: boolean }
   | { command: 'feed-backfill'; confirm: boolean }
+  | { command: 'feed-import'; manifest: string; confirm: boolean }
   | { command: 'setting-set'; change: SettingChange; confirm: boolean }
   | { command: 'vat-registration'; vatNumber: string | null; confirm: boolean }
   | { command: 'legal-entity'; legalEntity: string | null; confirm: boolean }
@@ -104,6 +113,7 @@ const OPTIONS = {
     switches: ['--confirm'],
   },
   'feed-backfill': { values: [], switches: ['--confirm'] },
+  'feed-import': { values: ['--manifest'], switches: ['--confirm'] },
   'setting-set': { values: ['--key', '--value'], switches: ['--confirm'] },
   'vat-registration': { values: ['--number'], switches: ['--not-registered', '--confirm'] },
   'legal-entity': { values: ['--name'], switches: ['--clear', '--confirm'] },
@@ -164,6 +174,8 @@ export function parseOperatorArgs(args: readonly string[]): OperatorRequest {
     }
     case 'feed-backfill':
       return { command: 'feed-backfill', businessId, confirm };
+    case 'feed-import':
+      return { command: 'feed-import', businessId, manifest: need('--manifest'), confirm };
     case 'handyman-add': {
       const details = HandymanDetails.safeParse({
         name: need('--name'),
@@ -395,6 +407,126 @@ async function feedBackfill(scope: BusinessScope, say: (line: string) => void): 
   return waiting.length > 0;
 }
 
+/** One past job in the manifest `feed-import` reads. */
+const PastJobEntry = z.strictObject({
+  ref: z.string().trim().min(1).max(120),
+  title: z.string().trim().min(1).max(120),
+  parts: z.array(z.string().trim().min(1).max(200)).min(1).max(20),
+  district: z
+    .string()
+    .trim()
+    .regex(/^[A-Z]{1,2}[0-9][0-9A-Z]?$/)
+    .nullable(),
+  postedAt: z.iso.datetime(),
+  media: z
+    .array(z.strictObject({ url: z.url(), kind: z.enum(['photo', 'video']) }))
+    .min(1)
+    .max(6),
+});
+const PAST_MEDIA_TYPES: Record<string, 'photo' | 'video'> = {
+  'image/jpeg': 'photo',
+  'image/png': 'photo',
+  'image/webp': 'photo',
+  'video/mp4': 'video',
+  'video/quicktime': 'video',
+};
+const PAST_MEDIA_MAX_BYTES = { photo: 15_000_000, video: 80_000_000 } as const;
+
+/**
+ * Bring past jobs into the Feed. Each item is its own transaction, so one that fails leaves the
+ * others in. Without `--confirm` nothing is fetched or written: it says what is new.
+ */
+async function feedImport(
+  db: Database,
+  request: Extract<OperatorRequest, { command: 'feed-import' }>,
+  deps: OperatorDeps,
+  say: (line: string) => void,
+): Promise<number> {
+  if (!deps.store || !deps.readFile) throw new OperatorRefusal('feed-import needs the file store configured');
+  let parsed;
+  try {
+    parsed = z
+      .array(PastJobEntry)
+      .max(500)
+      .safeParse(JSON.parse(await deps.readFile(request.manifest)));
+  } catch {
+    throw new OperatorRefusal('--manifest could not be read as JSON');
+  }
+  if (!parsed.success)
+    throw new OperatorRefusal(
+      `--manifest is not a list of past jobs: ${parsed.error.issues
+        .slice(0, 5)
+        .map((issue) => `${issue.path.join('.')}: ${issue.message}`)
+        .join('; ')}`,
+    );
+  const entries = parsed.data;
+  const held = new Set(
+    (
+      await withBusiness(db, request, (scope) =>
+        scope.tx
+          .select({ ref: schema.feedPosts.sourceRef })
+          .from(schema.feedPosts)
+          .where(eq(schema.feedPosts.businessId, scope.businessId)),
+      )
+    ).map((row) => row.ref),
+  );
+  const fresh = entries.filter((entry) => !held.has(entry.ref));
+  say(
+    `  ${entries.length} past jobs in the manifest; ${entries.length - fresh.length} already in the Feed; ${fresh.length} to bring in`,
+  );
+  if (!fresh.length) {
+    say('Nothing to change.');
+    return 0;
+  }
+  if (!request.confirm) {
+    say('Nothing was changed. Run again with --confirm to make this change.');
+    return 0;
+  }
+  const fetchImpl = deps.fetch ?? fetch;
+  let posted = 0;
+  for (const entry of fresh) {
+    const files: PastJob['files'] = [];
+    for (const item of entry.media) {
+      try {
+        const response = await fetchImpl(item.url);
+        const contentType = (response.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
+        const media = PAST_MEDIA_TYPES[contentType];
+        if (!response.ok || !media || media !== item.kind) continue;
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        if (!bytes.byteLength || bytes.byteLength > PAST_MEDIA_MAX_BYTES[media]) continue;
+        files.push({ bytes, contentType, media });
+      } catch {
+        // A link that does not answer is a file the old records no longer hold: left out.
+      }
+    }
+    if (!files.length) {
+      say(`  ${entry.ref}: none of its media could be fetched; left out`);
+      continue;
+    }
+    await withBusiness(db, request, (scope) =>
+      importPastJob(
+        scope,
+        {
+          sourceRef: entry.ref,
+          title: entry.title,
+          parts: entry.parts,
+          district: entry.district,
+          postedAt: new Date(entry.postedAt),
+          files,
+        },
+        OPERATOR_ACTOR,
+        deps.store!,
+      ),
+    );
+    posted++;
+    if (files.length < entry.media.length)
+      say(`  ${entry.ref}: ${files.length} of its ${entry.media.length} media brought in`);
+  }
+  say(`  ${posted} brought in; ${fresh.length - posted} left out`);
+  say('Done.');
+  return 0;
+}
+
 async function settingSet(
   scope: BusinessScope,
   { change: setting }: Extract<OperatorRequest, { command: 'setting-set' }>,
@@ -489,11 +621,21 @@ async function senderRetire(
 }
 
 /** Run one request against the business this environment is configured for. Answers the exit code. */
+/** What only some commands need, made by the entry point when one of them is asked for. */
+export interface OperatorDeps {
+  /** Where `feed-import` puts the media it brings in. */
+  store?: ObjectStore;
+  /** Reads the manifest file. */
+  readFile?: (path: string) => Promise<string>;
+  fetch?: typeof fetch;
+}
+
 export async function runOperator(
   db: Database,
   config: OperatorConfig,
   request: OperatorRequest,
   say: (line: string) => void,
+  deps: OperatorDeps = {},
 ): Promise<number> {
   if (request.businessId !== config.businessId)
     throw new OperatorRefusal(
@@ -529,6 +671,8 @@ export async function runOperator(
       return change(db, request, say, (scope) => handymanAdd(scope, request, config, say));
     case 'feed-backfill':
       return change(db, request, say, (scope) => feedBackfill(scope, say));
+    case 'feed-import':
+      return feedImport(db, request, deps, say);
     case 'setting-set':
       return change(db, request, say, (scope) => settingSet(scope, request, say));
     case 'vat-registration':

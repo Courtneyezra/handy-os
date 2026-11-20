@@ -28,6 +28,7 @@ import {
 } from './operator-commands';
 import { OPERATOR_SETTINGS } from './operator-settings';
 import { ensureProductionSenders } from './production-senders';
+import { memoryObjectStore } from '@handy-os/money';
 import { seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
 
 const SID = (digit: string) => `HX${digit.repeat(32)}`;
@@ -746,5 +747,95 @@ describe('feed-backfill', () => {
     // Again: the same jobs, the same keys, nothing queued twice.
     await operate([...args, '--confirm'], seededConfig);
     expect((await queued())[0]!.n).toBe(first);
+  });
+});
+
+describe('feed-import', () => {
+  const PNG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]);
+  const manifest = [
+    {
+      ref: 'old-quote-1',
+      title: 'Rehang a sticking door',
+      parts: ['Rehang the door', 'Fit a new latch'],
+      district: 'NG5',
+      postedAt: '2026-09-01T10:00:00.000Z',
+      media: [
+        { url: 'https://old.example.invalid/api/media/a.png', kind: 'photo' },
+        { url: 'https://old.example.invalid/api/media/gone.png', kind: 'photo' },
+      ],
+    },
+    {
+      ref: 'old-quote-2',
+      title: 'Seal a bath',
+      parts: ['Seal the bath'],
+      district: null,
+      postedAt: '2026-09-02T10:00:00.000Z',
+      media: [{ url: 'https://old.example.invalid/api/media/gone.png', kind: 'photo' }],
+    },
+  ];
+  const seededConfig = () => ({ ...config, businessId: seeded.first.businessId });
+  const args = () => ['feed-import', '--business', seeded.first.businessId, '--manifest', 'past.json'];
+  const fetched: string[] = [];
+  const deps = (store = memoryObjectStore()) => ({
+    store,
+    readFile: async () => JSON.stringify(manifest),
+    fetch: (async (url: string) => {
+      fetched.push(url);
+      return url.endsWith('a.png')
+        ? new Response(PNG, { headers: { 'content-type': 'image/png' } })
+        : new Response('gone', { status: 404 });
+    }) as unknown as typeof fetch,
+  });
+  const run = async (extra: string[], with_ = deps()) => {
+    const lines: string[] = [];
+    const code = await runOperator(
+      t.db,
+      seededConfig(),
+      parseOperatorArgs([...args(), ...extra]),
+      (line) => lines.push(line),
+      with_,
+    );
+    return { code, text: lines.join('\n') };
+  };
+  const pastPosts = () =>
+    t.admin<{
+      source_ref: string;
+      kind: string;
+      media: unknown[];
+      parts: unknown[];
+      actual_minutes: number | null;
+    }>(
+      `select source_ref, kind, media, parts, actual_minutes from feed_posts where business_id = $1 and kind = 'past' order by source_ref`,
+      [seeded.first.businessId],
+    );
+
+  it('previews without fetching or writing', async () => {
+    const preview = await run([]);
+    expect(preview.text).toContain('2 past jobs in the manifest; 0 already in the Feed; 2 to bring in');
+    expect(preview.text).toContain('Nothing was changed');
+    expect(fetched).toEqual([]);
+    expect(await pastPosts()).toEqual([]);
+  });
+
+  it('brings in each job once with the media that could be fetched, and leaves out one with none', async () => {
+    const store = memoryObjectStore();
+    const done = await run(['--confirm'], deps(store));
+    expect(done.text).toContain('old-quote-1: 1 of its 2 media brought in');
+    expect(done.text).toContain('old-quote-2: none of its media could be fetched; left out');
+    expect(done.text).toContain('1 brought in; 1 left out');
+    const posts = await pastPosts();
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ source_ref: 'old-quote-1', kind: 'past', actual_minutes: null });
+    expect(posts[0]!.media).toHaveLength(1);
+    expect(posts[0]!.parts).toEqual([{ title: 'Rehang the door' }, { title: 'Fit a new latch' }]);
+
+    const again = await run(['--confirm'], deps(store));
+    expect(again.text).toContain('1 already in the Feed; 1 to bring in');
+    expect(await pastPosts()).toHaveLength(1);
+  });
+
+  it('refuses a manifest that is not a list of past jobs', async () => {
+    const bad = { ...deps(), readFile: async () => JSON.stringify([{ ref: 'x' }]) };
+    await expect(run(['--confirm'], bad)).rejects.toThrow(/not a list of past jobs/);
   });
 });

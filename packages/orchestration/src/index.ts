@@ -225,6 +225,7 @@ export {
   feedPostView,
   FeedError,
   listFeedComments,
+  importPastJob,
   postJobToFeed,
   postForHandy,
   readFeed,
@@ -232,6 +233,7 @@ export {
   setFeedReaction,
   takeDownFeedPost,
   type FeedFiles,
+  type PastJob,
   type FeedReader,
   type FeedRefusal,
 } from './feed';
