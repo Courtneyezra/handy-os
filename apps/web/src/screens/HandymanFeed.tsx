@@ -27,7 +27,7 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useApiClient } from '../api/hooks';
 import { MediaStrip, type MediaItem } from '../ui/MediaStrip';
-import { Empty, Loading, Notice } from '../ui/states';
+import { Empty, Notice } from '../ui/states';
 import { Button } from '@handy-os/ui';
 import { QuoteTape, tapeOffset, timeWords } from './QuoteTape';
 import './quote-review.css';
@@ -43,6 +43,13 @@ const REACTIONS: readonly { kind: FeedReaction; glyph: string; label: string }[]
 ];
 /** A tip has one reaction. It is kept as the bullseye: there is nothing to be way off about. */
 const USEFUL = { kind: 'bullseye', glyph: '👍', label: 'Useful' } as const;
+
+/** A time in hours and minutes, never in days: the real time and his total sit side by side. */
+const hoursWords = (minutes: number): string => {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return hours === 0 ? `${rest} min` : rest ? `${hours}h ${rest}m` : `${hours}h`;
+};
 
 /** Put a post the API just answered with into the Feed already on screen. */
 function usePostUpdate() {
@@ -408,12 +415,7 @@ function Post({ post }: { post: FeedPostView }) {
 
   const row = <CommentRow post={post} onOpen={() => setSheet(true)} onReact={(kind) => react.mutate(kind)} />;
   const comments = sheet && <Comments post={post} onClose={() => setSheet(false)} />;
-  const from =
-    post.kind === 'job' || post.kind === 'past'
-      ? post.district
-      : post.kind === 'staged'
-        ? 'Staged by Handy'
-        : 'From Handy';
+  const from = post.kind === 'staged' ? 'Staged by Handy' : 'From Handy';
 
   if (post.kind === 'tip' || post.parts.length === 0)
     return (
@@ -457,56 +459,54 @@ function Post({ post }: { post: FeedPostView }) {
   const rest = set ?? (post.revealed ? (real ?? middle ?? 0) : 0);
   const locked = post.revealed || set != null;
   const unfinished = post.kind === 'job' && post.revealed && post.actualMinutes == null;
-  const brief = [
-    from,
-    post.yours ? 'Your job' : null,
-    // Timed, and the job itself is not finished: there is no real time to show yet.
-    unfinished ? 'Live' : null,
-    !post.revealed && post.timedBy > 0 ? `${post.timedBy} timed` : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const shownTime = set ?? (!post.revealed && live > 0 ? live : null);
+  const stepTo = (to: number) => setPicked(Math.min(Math.max(to, 0), post.parts.length - 1));
 
   return (
-    <article className={`hf-post${post.yours ? ' hf-own' : ''}`} aria-label={post.title}>
+    <article
+      className={`hf-post${post.yours ? ' hf-own' : ''}`}
+      aria-label={post.title}
+      data-revealed={post.revealed ? '' : undefined}
+    >
       <PostMedia post={post} />
       <div className="hf-panel">
         {row}
         <h2 className="hf-title">{post.title}</h2>
-        <p className={`hf-brief${post.revealed && !multi ? ' hf-result' : ''}`}>
-          <span>{post.body ?? brief}</span>
-          {post.revealed && !multi && post.actualMinutes != null && <em>{timeWords(post.actualMinutes)}</em>}
-          {post.revealed && !multi && post.yourTotalMinutes != null && (
-            <b>{timeWords(post.yourTotalMinutes)}</b>
-          )}
-        </p>
         {multi && (
-          <div className="hf-lines">
-            {post.parts.map((line) => {
-              const mine = line.yourMinutes ?? (sent?.part === line.part ? sent.minutes : null);
-              const active = shown === line.part;
-              const time = active && mine == null && live > 0 ? live : mine;
-              return (
-                <button
-                  key={line.part}
-                  type="button"
-                  className={`hf-line${active ? ' active' : ''}`}
-                  aria-current={active ? 'true' : undefined}
-                  disabled={!post.revealed}
-                  onClick={() => setPicked(line.part)}
-                >
-                  <span>{line.title}</span>
-                  <b>{time != null ? timeWords(time) : '–'}</b>
-                </button>
-              );
-            })}
-            {post.revealed && (
-              <div className="hf-line total">
-                <span>All of it</span>
-                {post.actualMinutes != null && <em>{timeWords(post.actualMinutes)}</em>}
-                {post.yourTotalMinutes != null && <b>{timeWords(post.yourTotalMinutes)}</b>}
-              </div>
-            )}
+          // The real time is the whole job's, so on a job of several parts it has no place on one
+          // part's tape: it sits here against his total. A job of one part shows both on the tape.
+          <p className="hf-status">
+            {post.revealed && post.actualMinutes != null && <em>{hoursWords(post.actualMinutes)}</em>}
+            {post.revealed && post.yourTotalMinutes != null && <b>{hoursWords(post.yourTotalMinutes)}</b>}
+          </p>
+        )}
+        {multi && (
+          // One part at a time, in a row of fixed height, so a job of many parts takes no more room
+          // than a job of two. Timing moves it on by itself; revealed, he steps through the parts.
+          <div className="hf-part" role="group" aria-label="Parts">
+            <button
+              type="button"
+              className="hf-step"
+              aria-label="Previous part"
+              disabled={!post.revealed || shown === 0}
+              onClick={() => stepTo(shown - 1)}
+            >
+              ‹
+            </button>
+            <span className="hf-part-name">{part.title}</span>
+            <span className="hf-part-of">
+              {shown + 1} of {post.parts.length}
+            </span>
+            <b>{shownTime != null ? timeWords(shownTime) : '–'}</b>
+            <button
+              type="button"
+              className="hf-step"
+              aria-label="Next part"
+              disabled={!post.revealed || shown === post.parts.length - 1}
+              onClick={() => stepTo(shown + 1)}
+            >
+              ›
+            </button>
           </div>
         )}
         {post.revealed ? (
@@ -582,7 +582,19 @@ export function HandymanFeed() {
     return () => observer.disconnect();
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
-  if (feed.isPending) return <Loading />;
+  if (feed.isPending)
+    return (
+      <div className="hf-feed" ref={frame} style={height == null ? undefined : { height }}>
+        <div className="hf-post hf-skeleton" role="status" aria-label="Loading the Feed">
+          <div className="hf-media" />
+          <div className="hf-panel">
+            <i style={{ width: '70%', height: 20, marginTop: 12 }} />
+            <i style={{ width: '45%', height: 16 }} />
+            <i style={{ height: 72, marginTop: 50 }} />
+          </div>
+        </div>
+      </div>
+    );
   if (feed.isError)
     return (
       <Notice

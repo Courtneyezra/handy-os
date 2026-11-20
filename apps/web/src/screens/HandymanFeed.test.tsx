@@ -90,7 +90,9 @@ describe('the handyman Feed', () => {
     expect(within(card).getByLabelText('2 comments, shown once you set a time')).toBeInTheDocument();
     expect(within(card).queryByRole('button', { name: 'Spot on' })).toBeNull();
     expect(within(card).queryByText('Take both cartridge sizes.')).toBeNull();
-    expect(within(card).getByText('NG5 · 3 timed')).toBeInTheDocument();
+    // Nothing under the title but the tape: no postcode district and no count.
+    expect(within(card).queryByText(/NG5/)).toBeNull();
+    expect(within(card).queryByText(/timed/)).toBeNull();
 
     setTape('Time for Fix a dripping tap', 4);
     await waitFor(() => expect(sent(calls, guess)).toHaveLength(1));
@@ -170,7 +172,7 @@ describe('the handyman Feed', () => {
     setTape('Time for Regrout the shower', 8);
     // The tape moves on to the next part by itself.
     await within(card).findByRole('slider', { name: 'Time for Re-seal the bath' });
-    expect(within(card).getByRole('button', { name: /Regrout the shower/ })).toHaveTextContent('2h');
+    expect(within(card).getByRole('group', { name: 'Parts' })).toHaveTextContent('Re-seal the bath2 of 2');
     expect(within(card).queryByRole('status')).toBeNull();
 
     answers[guess] = done;
@@ -182,8 +184,14 @@ describe('the handyman Feed', () => {
     ]);
     // The tape stays on the part he just set, with the others' times for it; a tap shows another part's.
     expect(within(card).getByText('Dean said 1h')).toBeInTheDocument();
-    expect(within(card).getByText('All of it').parentElement).toHaveTextContent('All of it3h 20m2h 45m');
-    await userEvent.click(within(card).getByRole('button', { name: /Regrout the shower/ }));
+    // One part at a time: the last he set, with the real time and his total on the line above.
+    const row = within(card).getByRole('group', { name: 'Parts' });
+    expect(row).toHaveTextContent('Re-seal the bath2 of 245 min');
+    expect(within(card).getByText('3h 20m')).toBeInTheDocument();
+    expect(within(card).getByText('2h 45m')).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Next part' })).toBeDisabled();
+    await userEvent.click(within(row).getByRole('button', { name: 'Previous part' }));
+    expect(row).toHaveTextContent('Regrout the shower1 of 22h');
     expect(within(card).getByText('Dean said 3h')).toBeInTheDocument();
   });
 
@@ -254,7 +262,7 @@ describe('the handyman Feed', () => {
     renderApp({ answers: { ...answer('me', meAs('contractor')), ...feedOf(live) }, at: '/feed' });
     const card = await screen.findByRole('article', { name: 'Fix a dripping tap' });
     expect(within(card).getByRole('status')).toHaveTextContent('You said 1h. Not finished yet.');
-    expect(within(card).getByText('NG5 · Live').parentElement).toHaveTextContent('NG5 · Live1h');
+    expect(within(card).queryByText('50 min')).toBeNull();
     expect(within(card).getByText('Callum said 45 min')).toBeInTheDocument();
   });
 
@@ -295,7 +303,7 @@ describe('the handyman Feed', () => {
     renderApp({ answers: { ...answer('me', meAs('contractor')), ...feedOf(own) }, at: '/feed' });
     const card = await screen.findByRole('article', { name: 'Fix a dripping tap' });
     expect(within(card).getByRole('status')).toHaveTextContent('It took 50 min.');
-    expect(within(card).getByText('NG5 · Your job').parentElement).toHaveTextContent('NG5 · Your job50 min');
+    expect(within(card).queryByText(/Your job/)).toBeNull();
     expect(within(card).getByRole('slider')).toHaveAttribute('aria-disabled', 'true');
   });
 

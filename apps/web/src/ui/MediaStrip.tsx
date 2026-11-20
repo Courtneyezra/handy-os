@@ -209,7 +209,8 @@ export function MediaStrip({
               >
                 {hero ? (
                   entry.kind === 'photo' ? (
-                    <img src={entry.url} alt="" />
+                    // Only the photo on screen is fetched at once; the rest wait until they are near.
+                    <img src={entry.url} alt="" loading={index === 0 ? 'eager' : 'lazy'} decoding="async" />
                   ) : (
                     <span className="hs-sr">Full screen</span>
                   )
