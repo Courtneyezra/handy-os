@@ -58,6 +58,8 @@ import { sendBalanceNotices } from './balance-notice';
 import { benMissed, ringCallback } from './call-first';
 import { weeklyPayoutRun } from './payout-run';
 import { materialsImportRun } from './materials-import';
+import { writeMorningNote } from './brief-note';
+import type { ModelClient } from '@handy-os/agents';
 import { refreshQuoteFlex, draftWithQuoteAgent, type QuoteAgentLaneDeps } from './quote-agent-lane';
 import type { DeadHandlers, QueueHandlers } from './queue';
 
@@ -95,6 +97,8 @@ export interface HandlerDependencies {
   scopedCase?: () =>
     | ((context: { businessId: string }, caseFileId: string, releasedItemId?: string) => Promise<unknown>)
     | undefined;
+  /** The model that writes Ben's morning note. Absent, the note's work is retried until it is configured. */
+  briefNote?: { client: ModelClient };
   /** The Apify client the weekly Screwfix crawl runs through. Null when `APIFY_TOKEN` is not set: the import is off. */
   screwfix?: ScrewfixApify | null;
 }
@@ -116,6 +120,7 @@ export function queueHandlers({
   leadNudges,
   scopedCase,
   screwfix = null,
+  briefNote,
 }: HandlerDependencies): QueueHandlers {
   const offers = offerChainWork(db, notifier, offerChain);
   return {
@@ -376,6 +381,10 @@ export function queueHandlers({
             : {}),
         },
       );
+    },
+    'brief.note': async (work, now) => {
+      if (!briefNote) throw new Error('the morning note has no model configured');
+      return writeMorningNote(db, { businessId: work.businessId }, work.payload, now, briefNote.client);
     },
     'materials.import': (work, now) =>
       materialsImportRun(db, { businessId: work.businessId }, now, screwfix, work.claim, work.payload),

@@ -1233,6 +1233,27 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       priced: 0,
       skipped: 0,
     });
+    // A morning's note, as the desk's agent wrote it from that brief's figures.
+    const briefNoteId = randomUUID();
+    await tx.insert(s.briefNotes).values({
+      id: briefNoteId,
+      businessId,
+      day: '2026-10-05',
+      sentences: [
+        'A quiet night, with no new enquiries.',
+        '1 job is on today and it has its handyman.',
+        'Nothing needs you this morning.',
+      ],
+      figures: {
+        needsYou: 0,
+        kinds: [],
+        overnight: { enquiries: 0, scoped: 0, waiting: 0 },
+        today: { jobs: 1, everyOneHasAHandyman: true },
+      },
+      model: 'claude-sonnet-5-5',
+      writtenAt: new Date('2026-10-05T07:00:20Z'),
+    });
+    await record('brief.note_written', briefNoteId, { day: '2026-10-05', model: 'claude-sonnet-5-5' });
     const sku = (code: string) => {
       const id = skuIds[code];
       if (!id) throw new Error(`the fixture catalogue has no ${code}`);

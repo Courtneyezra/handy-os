@@ -1,9 +1,24 @@
 /**
  * Ben's 8am brief, read for the desk. The lines are the same words the morning message would carry.
  * This read sends nothing: a message leaves only through the outbound gate.
+ *
+ * The morning note is the desk's agent's, written by the worker and never here: this read calls no
+ * model. The first read of an open brief with no note asks the worker for one, handing it these
+ * figures on the queue (one job per business per London day). The note is shown only while the
+ * brief's figures are still the ones it was written from; once the day has moved on it is left out
+ * and the screen falls back to its own phrasing.
  */
-import { isWatchItem, type DeskBriefView, type ExceptionKind } from '@handy-os/contracts';
-import { schema, type BusinessScope } from '@handy-os/db';
+import {
+  briefNoteFigures,
+  isWatchItem,
+  sameBriefFigures,
+  type BriefNote,
+  type BriefNoteFigures,
+  type DeskBriefView,
+  type ExceptionKind,
+} from '@handy-os/contracts';
+import { enqueueJob, schema, type BusinessScope } from '@handy-os/db';
+import { readBriefNote } from '@handy-os/desk';
 import { and, arrayContains, eq, gte, inArray, isNull, lt } from 'drizzle-orm';
 import { exceptionsQueue, type ExceptionSource } from './desk';
 import { briefWindow } from './london';
@@ -133,13 +148,45 @@ export async function deskBrief(
     everyOneHasAHandyman: todayIds.every((jobId) => held.has(jobId)),
   };
 
+  const note = await morningNote(
+    scope,
+    window.day,
+    briefNoteFigures({ needsYou: base.needsYou, items, overnight, today }),
+    name,
+    now,
+  );
   return {
     ...base,
     available: true,
     overnight,
     today,
     lines: linesOf({ name, now, needsYou: base.needsYou, items, overnight, today }),
+    ...(note ? { note } : {}),
   };
+}
+
+export const BRIEF_NOTE_DEDUPE = (day: string) => `brief.note:${day}`;
+
+/** The day's note while the figures still stand; with none written, the worker is asked for it once. */
+async function morningNote(
+  scope: BusinessScope,
+  day: string,
+  figures: BriefNoteFigures,
+  name: string,
+  now: Date,
+): Promise<BriefNote | null> {
+  const stored = await readBriefNote(scope, day);
+  if (!stored) {
+    await enqueueJob(
+      scope,
+      { type: 'brief.note', payload: { day, figures }, dedupeKey: BRIEF_NOTE_DEDUPE(day) },
+      now,
+    );
+    return null;
+  }
+  if (!sameBriefFigures(stored.figures, figures)) return null;
+  const first = name.split(/\s+/)[0] ?? '';
+  return { greeting: first ? `Morning, ${first}` : 'Morning', sentences: stored.sentences };
 }
 
 function linesOf(input: {

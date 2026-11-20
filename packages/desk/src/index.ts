@@ -14,6 +14,7 @@ export * from './customer-context';
 export * from './dashes';
 export * from './database-store';
 export * from './desk-types';
+export * from './brief-note';
 export * from './exceptions';
 export { readRefundLimit, RefundLimitError, setRefundLimit } from './refund-limit';
 export * from './communication-recovery';

@@ -159,6 +159,7 @@ export const DOMAIN_TABLES = [
   'state_config',
   'masked_sessions',
   'material_imports',
+  'brief_notes',
   'knowledge_base_entries',
   'knowledge_base_versions',
   'setting_versions',
@@ -1249,6 +1250,12 @@ export const EVENT_REGISTRY = {
       priced: z.number().int().min(0),
       skipped: z.number().int().min(0),
     }),
+  },
+  /** The agent wrote Ben's morning note for a London day. The note's words stay on its row. */
+  'brief.note_written': {
+    subject: 'brief_notes',
+    version: 1,
+    payload: z.strictObject({ day: z.iso.date(), model: z.string().min(1) }),
   },
   'pricing.fact_confirmed': {
     subject: 'jobs',

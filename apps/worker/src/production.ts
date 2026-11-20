@@ -194,6 +194,7 @@ export function workerComposition(
       completionEvidence: objects,
       bridge,
       quoteAgent: { client: modelLayer(), vroom: configuredVroom() },
+      briefNote: { client: modelLayer() },
       screwfix,
     }),
     /** Whether the weekly Screwfix import is on: `APIFY_TOKEN` is set. */
