@@ -1,53 +1,14 @@
 /**
- * For tests only: a stand-in for whatever tells people (it sends nothing and remembers what it was
- * asked to send; the real one is the outbound gate's adapter in @handy-os/comms), and invented
- * handymen and jobs to match. Nobody here is real.
+ * For tests only: invented handymen and jobs to match. Nobody here is real.
  */
 import { randomUUID } from 'node:crypto';
-import { refuseProductionHost, systemActor } from '@handy-os/contracts';
+import { systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
 import { priceTestJob } from '@handy-os/quoting/testing';
 import { assignRole } from '@handy-os/identity';
-import { setStandingDay } from '@handy-os/scheduling';
+import { setStandingDay, ukDay } from '@handy-os/scheduling';
 import type { LatLng } from './distance';
 import { setContractorProfile } from './profiles';
-import type { JobUnassignedNotice, MatchingNotifier, OfferMadeNotice } from './notifications';
-
-export type RecordedNotice =
-  ({ kind: 'offer_made' } & OfferMadeNotice) | ({ kind: 'job_unassigned' } & JobUnassignedNotice);
-
-export interface FakeNotifier extends MatchingNotifier {
-  /** Everything it was asked to send, in order, repeats included. */
-  readonly notices: RecordedNotice[];
-  /** What a channel that honours the idempotency key would have sent: each notice once. */
-  delivered(): RecordedNotice[];
-  /** Refuse the next so many notices, as a channel that is down would. */
-  failNext(times: number): void;
-}
-
-export function createFakeNotifier(): FakeNotifier {
-  refuseProductionHost('the fake notifier');
-  const notices: RecordedNotice[] = [];
-  let failing = 0;
-  const take = (notice: RecordedNotice) => {
-    if (failing > 0) {
-      failing--;
-      return Promise.reject(new Error('the channel is down'));
-    }
-    notices.push(notice);
-    return Promise.resolve();
-  };
-  return {
-    notices,
-    delivered: () => [...new Map(notices.map((n) => [n.idempotencyKey, n])).values()],
-    failNext: (times) => {
-      failing = times;
-    },
-    offerMade: (notice) => take({ kind: 'offer_made', ...notice }),
-    jobUnassigned: (notice) => take({ kind: 'job_unassigned', ...notice }),
-  };
-}
-
 // ---------------------------------------------------------------- invented people and jobs
 
 const FIXTURE = systemActor('test-fixture');
@@ -213,5 +174,39 @@ export async function addTestJob(db: Database, business: BusinessContext, job: T
     });
     if (job.priced) await priceTestJob(scope, jobId, job.minutes ?? 60);
     return jobId;
+  });
+}
+
+/**
+ * Offers alerts a handyman has already had today, on other jobs that are not this test's: each a row
+ * and its event, as `choosePicksAlerts` records them, so the daily cap counts them.
+ */
+export async function recordEarlierOfferAlerts(
+  db: Database,
+  business: BusinessContext,
+  input: { partyId: string; onJobId: string; count: number; now: Date },
+): Promise<void> {
+  await withBusiness(db, business, async (scope) => {
+    for (let i = 0; i < input.count; i += 1) {
+      const id = randomUUID();
+      const subjectId = randomUUID();
+      await scope.tx.insert(schema.picksAlerts).values({
+        id,
+        businessId: scope.businessId,
+        jobId: input.onJobId,
+        contractorPartyId: input.partyId,
+        kind: 'offers',
+        subjectId,
+        day: ukDay(input.now),
+        createdAt: input.now,
+      });
+      await appendEvent(scope, {
+        type: 'picks_alert.chosen',
+        actor: FIXTURE,
+        subjectId: id,
+        payload: { jobId: input.onJobId, contractorPartyId: input.partyId, kind: 'offers', subjectId },
+        idempotencyKey: `test:picks_alert.chosen:${id}`,
+      });
+    }
   });
 }

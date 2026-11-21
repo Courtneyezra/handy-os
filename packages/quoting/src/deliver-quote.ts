@@ -12,7 +12,8 @@ import { loadQuoteVersion } from './quotes';
  * here does not undo the approval.
  *
  * Nothing is sent for a version nobody approved: the version must be `approved` with its `approved_by`
- * recorded (PRD section 7, non-negotiable 3; WP5), whoever the caller is. Proved by
+ * recorded (PRD section 7, non-negotiable 3; WP5), whoever the caller is. Under customer picks that
+ * approver is the system (`agent:picks`, `approveForPicks`), with the authorization the database checks. Proved by
  * `price-writer.test.ts` and `agent-quote.test.ts`.
  */
 import {

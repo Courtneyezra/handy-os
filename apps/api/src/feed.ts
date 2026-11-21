@@ -6,8 +6,15 @@
  *
  * Proved by the journey `handyman-feed`, played by feed-journey.test.ts.
  */
-import { partyActor } from '@handy-os/contracts';
+import { partyActor, type DiarySlot } from '@handy-os/contracts';
 import {
+  claimJob,
+  dropClaim,
+  feedMine,
+  jobOfPost,
+  makeOffer,
+  PicksRefusal,
+  vetHandyman,
   addFeedComment,
   feedPostView,
   FeedError,
@@ -40,6 +47,12 @@ async function refused<T>(work: () => Promise<T>): Promise<T> {
     return await work();
   } catch (error) {
     if (error instanceof FeedError) throw new OpsRefusal(STATUS[error.refusal], error.refusal);
+    // Customer picks: a refusal is a word he is told. Input he got wrong is 422; the job's state, 409.
+    if (error instanceof PicksRefusal)
+      throw new OpsRefusal(
+        ['outside_band', 'extra_not_listed', 'day_unavailable'].includes(error.refusal) ? 422 : 409,
+        error.refusal,
+      );
     throw error;
   }
 }
@@ -84,6 +97,67 @@ export function mountFeed(ctx: OpsContext, photos: ObjectStore): void {
       await setFeedReaction(scope, { postId: params.postId!, reader: readerOf(principal), kind, now });
       return feedPostView(scope, params.postId!, readerOf(principal), files(requestUrl));
     }),
+  );
+
+  // Customer picks (./api-picks in @handy-os/contracts): he puts himself forward, claims, or drops.
+  const jobOf = async (scope: Parameters<typeof jobOfPost>[0], postId: string) => {
+    const jobId = await jobOfPost(scope, postId);
+    if (!jobId) throw new OpsRefusal(404, 'not_found');
+    return jobId;
+  };
+
+  opsWrite(ctx, 'feedPutForward', ({ principal, scope, params, body, now, requestUrl }) =>
+    refused(async () => {
+      const offer = body as { pricePence: number; day: string; slot: DiarySlot; extra: string };
+      await makeOffer(
+        scope,
+        { jobId: await jobOf(scope, params.postId!), contractorPartyId: principal.partyId, ...offer },
+        now,
+      );
+      return feedPostView(scope, params.postId!, readerOf(principal), files(requestUrl));
+    }),
+  );
+
+  opsWrite(ctx, 'feedClaim', ({ principal, scope, params, now, requestUrl }) =>
+    refused(async () => {
+      await claimJob(
+        scope,
+        { jobId: await jobOf(scope, params.postId!), contractorPartyId: principal.partyId },
+        now,
+      );
+      return feedPostView(scope, params.postId!, readerOf(principal), files(requestUrl));
+    }),
+  );
+
+  opsWrite(ctx, 'feedDrop', ({ principal, scope, params, now, requestUrl }) =>
+    refused(async () => {
+      await dropClaim(
+        scope,
+        { jobId: await jobOf(scope, params.postId!), contractorPartyId: principal.partyId },
+        now,
+      );
+      return feedPostView(scope, params.postId!, readerOf(principal), files(requestUrl));
+    }),
+  );
+
+  // Ben vets a handyman for customer picks: nobody unapproved or uninsured is put to a customer.
+  opsWrite(ctx, 'deskHandymanVetting', async ({ principal, scope, params, body, now }) => {
+    const { approved, insuredUntil } = body as { approved: boolean; insuredUntil: string | null };
+    try {
+      await vetHandyman(
+        scope,
+        { partyId: params.partyId!, approved, insuredUntil, by: partyActor(principal.partyId) },
+        now,
+      );
+    } catch (error) {
+      if (error instanceof RangeError) throw new OpsRefusal(404, 'not_found');
+      throw error;
+    }
+    return { partyId: params.partyId!, approved, insuredUntil };
+  });
+
+  opsRead(ctx, 'feedMine', ({ principal, scope, now }) =>
+    refused(() => feedMine(scope, principal.partyId, now)),
   );
 
   opsRead(ctx, 'feedComments', ({ principal, scope, params, requestUrl }) =>

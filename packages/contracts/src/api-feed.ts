@@ -12,7 +12,9 @@
  * a price, or words the customer wrote beyond the title and lines. About a handyman: his first name
  * and his photo, when the business has one.
  *
- * Spread into `API_ROUTES` (./api). Imports only from ./vocabulary and zod.
+ * Customer picks adds `picks` to a job's post and the offer, claim and drop routes (./api-picks).
+ *
+ * Spread into `API_ROUTES` (./api). Imports only from ./vocabulary, ./api-picks and zod.
  */
 import { z } from 'zod';
 import {
@@ -23,6 +25,7 @@ import {
   FEED_POST_STATUSES,
   FEED_REACTIONS,
 } from './vocabulary';
+import { FeedMineView, FeedOfferRequest, FeedPicksView } from './api-picks';
 
 const id = z.uuid();
 const at = z.iso.datetime();
@@ -113,6 +116,8 @@ export const FeedPostView = z.object({
   commentCount: count,
   /** The newest comment, once revealed: the teaser under the media. */
   latestComment: FeedCommentView.nullable(),
+  /** Customer picks: what he can do with the job (claim, put himself forward) and where his offer stands. */
+  picks: FeedPicksView.nullable().optional(),
 });
 export type FeedPostView = z.infer<typeof FeedPostView>;
 
@@ -203,4 +208,30 @@ export const FEED_ROUTES = {
     body: DeskFeedPostRequest,
     response: FeedPostView,
   },
+  /** He puts himself forward for a job open for offers. Refused with a `PICKS_HANDYMAN_REFUSALS` word. */
+  feedPutForward: {
+    path: '/v1/feed/:postId/offer',
+    method: 'POST',
+    anyOf: ['feed.take_part'],
+    body: FeedOfferRequest,
+    response: FeedPostView,
+  },
+  /** He claims a paid job at Handy's price: the first eligible claim wins. */
+  feedClaim: {
+    path: '/v1/feed/:postId/claim',
+    method: 'POST',
+    anyOf: ['feed.take_part'],
+    body: z.strictObject({}),
+    response: FeedPostView,
+  },
+  /** He gives back a job he claimed. Inside 48 hours of it: a week without claiming. */
+  feedDrop: {
+    path: '/v1/feed/:postId/drop',
+    method: 'POST',
+    anyOf: ['feed.take_part'],
+    body: z.strictObject({}),
+    response: FeedPostView,
+  },
+  /** His offers and claims, newest first, with why he was not picked. */
+  feedMine: { path: '/v1/feed/mine', anyOf: ['feed.take_part'], response: FeedMineView },
 } as const;

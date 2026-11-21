@@ -159,6 +159,13 @@ export {
   notifyCustomerOfHandyman,
   type HandymanAssignedResult,
 } from './handyman-assigned-notice';
+export { picksAlertLine, sendPicksAlert, type PicksAlertResult } from './picks-alert';
+export {
+  PICKS_CUSTOMER_WORDS,
+  sendPicksCustomerNotice,
+  type PicksCustomerNoticeKind,
+  type PicksCustomerNoticeResult,
+} from './picks-notice';
 export {
   dateChangeWords,
   dayMoveWords,

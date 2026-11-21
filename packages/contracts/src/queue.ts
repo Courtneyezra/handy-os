@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ESCALATION_REASONS } from './vocabulary';
+import { PICKS_ALERT_KINDS } from './vocabulary';
 
 /**
  * The work the queue can carry: closed, like the event vocabulary.
@@ -142,8 +142,6 @@ export const QUEUE_REGISTRY = {
   /** Ben missed a call-first bridge: he is rung once more, then the customer picks a time (ruling 250). */
   'call.ben_missed': { payload: z.strictObject({ bridgeId: id }) },
   'call.recording.store': { payload: z.strictObject({ documentId: id }) },
-  /** A scoped draft is ready: start the existing matching and offer chain. */
-  'offer.start': { payload: z.strictObject({ jobId: id, versionId: id }) },
   /**
    * The customer was told their price is on its way from a handyman (`turnId` is that wait message):
    * if no quote has gone when this falls due, they get the one fixed update. Never after the quote,
@@ -163,24 +161,8 @@ export const QUEUE_REGISTRY = {
   'quote.flex_renew': { payload: z.strictObject({ versionId: id }) },
   /** The handyman answered the draft's open questions: the quote agent redrafts from his answer (WP5). */
   'quote.redraft': { payload: z.strictObject({ jobId: id, versionId: id }) },
-  /** Tell the handyman a job has been offered to him. */
-  'offer.notify': { payload: z.strictObject({ offerId: id }) },
-  /** The offer's clock has run out: if he has not answered, it goes to the next handyman. */
-  'offer.expire': { payload: z.strictObject({ offerId: id }) },
   /**
-   * The next morning after a job went to Ben with offers that ran out unanswered: put it once more to
-   * the handymen who did not answer. Skipped if Ben has moved it since (`escalatedAt` no longer matches).
-   */
-  'offer.retry': { payload: z.strictObject({ jobId: id, escalatedAt: z.iso.datetime() }) },
-  /**
-   * A hold made before 18 Nov 2026 (an offer kept unsent for a handyman's days) has waited its limit:
-   * if the offer is still unsent, the hold lapses and the chain moves on. Nothing queues it any more.
-   */
-  'offer.hold_lapse': { payload: z.strictObject({ offerId: id }) },
-  /** Accepted work still awaits the handyman's quote review: tell Ben after two office hours. */
-  'assignment.review': { payload: z.strictObject({ assignmentId: id }) },
-  /**
-   * A handyman has taken the job, by accepting it or by Ben placing it with him: tell the customer
+   * A handyman has taken the job, by claiming it, being picked, or Ben placing it with him: tell the customer
    * his first name, once for the assignment (ruling 276).
    */
   'customer.handyman_assigned': { payload: z.strictObject({ assignmentId: id }) },
@@ -203,15 +185,10 @@ export const QUEUE_REGISTRY = {
   'desk.waiting_notice': {
     payload: z.strictObject({ exceptionId: id, step: z.enum(['approver', 'owner']) }),
   },
-  /** Tell the operator a job has nobody to do it. */
-  'escalation.notify': {
-    payload: z.strictObject({ jobId: id, reason: z.enum(ESCALATION_REASONS) }),
-  },
   /**
    * Tell the handyman a quote is ready for him, that a job of his has changed, that a customer
    * has booked and paid for one, or (`open_days`) that a job is waiting until he opens his working
-   * days. An offer uses
-   * `offer.notify`. The handler reads the rows and sends through the outbound gate; the payload
+   * days. The handler reads the rows and sends through the outbound gate; the payload
    * is ids only, never a price or an address.
    *
    * The handyman-first nudges (the founder's decision of 18 Nov 2026) go the same way: his customer is still waiting on his
@@ -270,6 +247,36 @@ export const QUEUE_REGISTRY = {
    * the same job twice adds nothing.
    */
   'feed.post_job': { payload: z.strictObject({ jobId: id }) },
+  /**
+   * Customer picks' clocks (@handy-os/orchestration `picks.ts`), each a no-op once the job has moved
+   * on: the 10-minute offers window closes (an unclear job with no offer: the customer is told prices
+   * are coming and Ben alerted); at 30 minutes, still no offer and no booking, the job is Ben's.
+   */
+  'picks.offers_close': { payload: z.strictObject({ jobId: id }) },
+  'picks.ben_owns': { payload: z.strictObject({ jobId: id }) },
+  /** A paid job still unclaimed 30 minutes after it went up: Ben is alerted. */
+  'picks.unclaimed': { payload: z.strictObject({ claimId: id }) },
+  /**
+   * WhatsApp alerts to handymen about a job on the Feed (@handy-os/orchestration `picks-alerts.ts`
+   * chooses who, @handy-os/comms `picks-alert.ts` sends): a paid job up to claim (`subjectId` is the
+   * claim), or a job open for offers (`subjectId` is the job). Run twice, it chooses and sends once.
+   */
+  'picks.alert': {
+    payload: z.strictObject({ jobId: id, kind: z.enum(PICKS_ALERT_KINDS), subjectId: id }),
+  },
+  /** A handyman's offer has stood 24 hours unpicked: it lapses and his day is freed. */
+  'picks.offer_lapse': { payload: z.strictObject({ offerId: id }) },
+  /**
+   * Tell the customer what picks did: booked at Handy's price (no name yet), or that prices from our
+   * handymen are on their way. His name, once one holds the job, is `customer.handyman_assigned`.
+   */
+  'picks.tell_customer': {
+    payload: z.strictObject({
+      jobId: id,
+      kind: z.enum(['booked_instant', 'prices_coming']),
+      subjectId: id,
+    }),
+  },
   /**
    * The week's payout run: every approved payout goes to the bank, the ledger is reconciled, and
    * the monthly deduction statements that fell due are issued. The handler enqueues the next

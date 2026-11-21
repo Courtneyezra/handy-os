@@ -117,7 +117,10 @@ export {
 export {
   acceptOfferedQuote,
   acceptOfferedWithin,
+  approveForPicks,
+  sendHandyPrice,
   approveOrEditQuote,
+  PICKS_APPROVER,
   decideHeldQuote,
   declineOfferedQuote,
   declineOfferedWithin,
@@ -243,9 +246,32 @@ export {
   payOf,
   payRateCardOf,
   payTiersOf,
+  labourAsPriced,
+  ownPriceOf,
+  type OwnPriceRecord,
   type DateRouteChosen,
 } from './pay';
 export {
+  guideRangeOf,
+  instantPriceOf,
+  judgeInstantPrice,
+  listOwnPrices,
+  NoQuoteToOverrideError,
+  overrideInstantPrice,
+  type GuideRange,
+  type InstantJudgementInput,
+  type InstantPrice,
+  type OwnPriceView,
+} from './picks';
+export {
+  ownPricePayByPound,
+  proposeOwnPrice,
+  adoptOwnPrice,
+  withdrawOwnPrice,
+  type OwnPriceDecision,
+  type OwnPriceInput,
+  type OwnPriceRefusal,
+  type OwnPriceResult,
   draftAgentQuote,
   storedAgentDraft,
   decideQuoteLines,
@@ -312,6 +338,7 @@ export {
   loadPriceCard,
   loadPriceFactors,
   PriceCardSchema,
+  loadPriceBandPercent,
   loadQuoteDrafter,
   loadWelcomeGiftConfig,
   DEFAULT_WELCOME_GIFT,
@@ -442,5 +469,4 @@ export { emergencyChargeLines } from './emergency-charge';
 export * from './economics';
 
 export { recordCheckoutEconomics } from './price-writer';
-export { authorizeSkuAutoSend } from './price-writer';
 export * from './commercial-policy';

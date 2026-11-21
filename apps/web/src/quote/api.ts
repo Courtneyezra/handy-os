@@ -12,10 +12,13 @@ import {
   QuoteCheckoutStarted,
   QuoteNeedsConfirmation,
   QuoteChoicePrice,
+  QuotePicksView,
   QuoteMessageUsSent,
   QuotePageView,
   QuoteWalletCheckoutStarted,
   type CustomerCompletionRequest,
+  type QuoteBookInstantRequest,
+  type QuoteBookOfferRequest,
   type QuotePageInteraction,
   type QuoteChoicePriceRequest,
   type QuoteCheckoutRequest,
@@ -70,6 +73,14 @@ export interface QuoteClient {
   serviceAddress?(address: QuoteServiceAddressRequest): Promise<QuotePageView>;
   /** Look for dates in the next window out. Answers the page as it then stands. */
   widenWindow?(request: QuoteWidenWindowRequest): Promise<QuotePageView>;
+  /** The customer-picks model: Handy's price or guide, and the named offers so far. Starts nothing. */
+  picks?(): Promise<QuotePicksView>;
+  /** Book Handy's price as the first available handyman: the day is held and the one payment starts. */
+  bookInstant?(request: Omit<QuoteBookInstantRequest, 'wallet'>): Promise<QuoteCheckoutStarted>;
+  /** The same, paid in the device wallet. */
+  bookInstantWallet?(request: Omit<QuoteBookInstantRequest, 'wallet'>): Promise<QuoteWalletCheckoutStarted>;
+  /** Book a named handyman on his offer: his held day is the job's, and the one payment starts. */
+  bookOffer?(offerId: string, request: Omit<QuoteBookOfferRequest, 'wallet'>): Promise<QuoteCheckoutStarted>;
 }
 
 export interface QuoteClientOptions {
@@ -96,8 +107,11 @@ export function createQuoteClient({
     route: keyof typeof QUOTE_PAGE_ROUTES,
     answer: Shape<T>,
     init: RequestInit = {},
+    offerId = '',
   ): Promise<T> => {
-    const path = QUOTE_PAGE_ROUTES[route].replace(':token', encodeURIComponent(token));
+    const path = QUOTE_PAGE_ROUTES[route]
+      .replace(':token', encodeURIComponent(token))
+      .replace(':offerId', encodeURIComponent(offerId));
     let response: Response;
     try {
       response = await request(`${baseUrl}${path}`, {
@@ -146,6 +160,16 @@ export function createQuoteClient({
     serviceAddress: (body) =>
       ask('serviceAddress', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
     widenWindow: (body) => ask('widenWindow', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
+    picks: () => ask('picks', QuotePicksView),
+    bookInstant: (body) =>
+      ask('bookInstant', QuoteCheckoutStarted, { method: 'POST', body: JSON.stringify(body) }),
+    bookInstantWallet: (body) =>
+      ask('bookInstant', QuoteWalletCheckoutStarted, {
+        method: 'POST',
+        body: JSON.stringify({ ...body, wallet: true }),
+      }),
+    bookOffer: (offerId, body) =>
+      ask('bookOffer', QuoteCheckoutStarted, { method: 'POST', body: JSON.stringify(body) }, offerId),
     interaction: async (body) => {
       await ask('interaction', ANY_ANSWER, { method: 'POST', body: JSON.stringify(body), keepalive: true });
     },

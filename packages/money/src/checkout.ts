@@ -91,8 +91,11 @@ export interface OpenCheckout {
   /** The quote version the customer is accepting, and its lines as money charges them (`pricedLinesOfQuote`). */
   quoteVersionId: string;
   lines: readonly PricedLine[];
-  /** The held place in the diary this payment books. */
-  bookingId: string;
+  /**
+   * The held place in the diary this payment books. Null for an instant booking at Handy's price
+   * (customer picks): no handyman holds a day until one claims the paid job.
+   */
+  bookingId: string | null;
   paymentOption: PaymentOption;
   /**
    * When the payment window ends: with the held date, and never after the version's price lock. The
@@ -454,7 +457,8 @@ interface SettledAbout {
   checkoutId: string;
   jobId: string;
   quoteVersionId: string;
-  bookingId: string;
+  /** Null for an instant booking (customer picks): its day is on the job's claim. */
+  bookingId: string | null;
   /** False when this payment was already settled and nothing was written. */
   recorded: boolean;
 }
@@ -693,7 +697,7 @@ export async function failCheckout(
   scope: BusinessScope,
   input: { provider: string; providerReference: string; by: Actor },
   now: Date = new Date(),
-): Promise<{ checkoutId: string; jobId: string; bookingId: string } | null> {
+): Promise<{ checkoutId: string; jobId: string; bookingId: string | null } | null> {
   const checkout = await byPayment(scope, input.provider, input.providerReference);
   if (!checkout || checkout.status !== 'open') return null;
   await close(scope, checkout, 'failed', input.by, now);

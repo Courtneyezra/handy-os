@@ -23,6 +23,8 @@
  *                        each. `DEFAULT_SERVICE_OPTIONS` when unset
  *   quoting.reviews      the business's Google rating and reviews for the quote page, as copied from
  *                        Google. No default: the page hides them while unset
+ *   quoting.price_band_percent  customer picks: how far either side of Handy's price a handyman's own
+ *                        price may sit, and so the guide range an unclear job shows. 10 when unset
  *   quoting.work_gallery the quote page's gallery of example work (`work_example` documents), in
  *                        order, with captions. Empty when unset
  *
@@ -623,6 +625,9 @@ const QUOTING_SETTINGS = {
   'quoting.price_card': PriceCardSettingSchema,
   'quoting.emergency_rate': EmergencyRateSchema,
   'quoting.service_options': ServiceOptionsConfigSchema,
+  // Customer picks: how far either side of Handy's price a handyman's own price may sit, which is
+  // also the guide range a customer sees on an unclear job. Whole percent.
+  'quoting.price_band_percent': z.number().int().min(0).max(50),
 } as const;
 export type QuotingSettingKey = keyof typeof QUOTING_SETTINGS;
 export const QUOTING_SETTING_KEYS = Object.keys(QUOTING_SETTINGS) as QuotingSettingKey[];
@@ -699,6 +704,11 @@ export const loadServiceOptionsConfig = async (scope: BusinessScope): Promise<Se
   ...DEFAULT_SERVICE_OPTIONS,
   ...(await read(scope, 'quoting.service_options')),
 });
+
+/** Customer picks: the band either side of Handy's price, in whole percent. 10 when unset. */
+export const DEFAULT_PRICE_BAND_PERCENT = 10;
+export const loadPriceBandPercent = async (scope: BusinessScope): Promise<number> =>
+  (await read(scope, 'quoting.price_band_percent')) ?? DEFAULT_PRICE_BAND_PERCENT;
 
 export const loadQuoteDrafter = async (scope: BusinessScope): Promise<QuoteDrafter> =>
   (await read(scope, 'quoting.drafter')) ?? 'quote_agent';

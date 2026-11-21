@@ -22,6 +22,7 @@ import {
   ESCALATION_REASONS,
   ENVELOPE_BREACH_KINDS,
   ENVELOPE_CHECKS,
+  INSTANT_JUDGED_REASONS,
   BOOKING_MOVE_KINDS,
   BOOKING_MOVE_OUTCOMES,
   BOOKING_MOVE_REASONS,
@@ -60,6 +61,9 @@ import {
   FEED_POST_KINDS,
   FEED_REACTIONS,
   FEED_TAKE_DOWN_REASONS,
+  JOB_CLAIM_STATUSES,
+  PICKS_ALERT_KINDS,
+  JOB_OFFER_OUTCOMES,
 } from './vocabulary';
 import {
   AGREEMENT_CLAUSES,
@@ -171,6 +175,9 @@ export const DOMAIN_TABLES = [
   'feed_guesses',
   'feed_reactions',
   'feed_comments',
+  'job_offers',
+  'job_claims',
+  'picks_alerts',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -807,6 +814,55 @@ export const EVENT_REGISTRY = {
    * The handyman Feed (@handy-os/orchestration `feed.ts`). Titles, tips and comments are in the rows,
    * never here: an event says which post, part or comment changed and to what state.
    */
+  /**
+   * Customer picks (@handy-os/orchestration `picks.ts`). A handyman's offer on a job: his price, day
+   * and free extra are on the row, never here.
+   */
+  'job_offer.made': {
+    subject: 'job_offers',
+    version: 1,
+    payload: z.strictObject({ jobId: id, contractorPartyId: id, quoteVersionId: id, bookingId: id }),
+  },
+  /** The customer picked an offer: this one won, or lost and why in a word, or it ran out. */
+  'job_offer.closed': {
+    subject: 'job_offers',
+    version: 1,
+    payload: z.strictObject({ outcome: z.enum(JOB_OFFER_OUTCOMES), wonByOfferId: id.nullable() }),
+  },
+  /** A paid job at Handy's price: put up to claim, claimed, dropped, or given up. */
+  'job_claim.opened': {
+    subject: 'job_claims',
+    version: 1,
+    payload: z.strictObject({ jobId: id, urgent: z.boolean(), status: z.enum(JOB_CLAIM_STATUSES) }),
+  },
+  'job_claim.changed': {
+    subject: 'job_claims',
+    version: 1,
+    payload: z.strictObject({
+      status: z.enum(JOB_CLAIM_STATUSES),
+      contractorPartyId: id.nullable(),
+      bookingId: id.nullable(),
+      /** A drop inside 48 hours of the job: he may not claim until then. */
+      barsUntil: z.iso.datetime().nullable(),
+    }),
+  },
+  /** A handyman was chosen for a WhatsApp alert about a job on the Feed: a paid job to claim, or one open for offers. */
+  'picks_alert.chosen': {
+    subject: 'picks_alerts',
+    version: 1,
+    payload: z.strictObject({
+      jobId: id,
+      contractorPartyId: id,
+      kind: z.enum(PICKS_ALERT_KINDS),
+      subjectId: id,
+    }),
+  },
+  /** Ben vetted a handyman for customer picks: approved by him, and insured until a day. */
+  'contractor.vetted': {
+    subject: 'contractor_profiles',
+    version: 1,
+    payload: z.strictObject({ partyId: id, approved: z.boolean(), insuredUntil: day.nullable() }),
+  },
   'feed_post.posted': {
     subject: 'feed_posts',
     version: 1,
@@ -1339,6 +1395,42 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ quoteId: id, versionNo, totalPence: pence, depositPence: pence }),
   },
+  /**
+   * A handyman's own price for the job, inside the band of Handy's (customer picks). It does not
+   * replace the quote that stands until the customer picks him.
+   */
+  'quote.version_proposed': {
+    subject: 'quote_versions',
+    version: 1,
+    payload: z.strictObject({
+      quoteId: id,
+      versionNo,
+      totalPence: pence,
+      depositPence: pence,
+      /** Handy's price it was measured against, and the version that carried it. */
+      handyPricePence: pence,
+      handyVersionId: id,
+    }),
+  },
+  /** The quote agent's verdict on whether the scope is confident enough to sell Handy's price at once. */
+  'quote.instant_price_judged': {
+    subject: 'quotes',
+    version: 1,
+    payload: z.strictObject({
+      scopeVersion: z.number().int().nonnegative(),
+      instant: z.boolean(),
+      reason: z.enum(INSTANT_JUDGED_REASONS),
+    }),
+  },
+  /** Ben decided for this job whether Handy's price is sold at once; null cleared his override. */
+  'quote.instant_price_overridden': {
+    subject: 'quotes',
+    version: 1,
+    payload: z.strictObject({
+      scopeVersion: z.number().int().nonnegative(),
+      instant: z.boolean().nullable(),
+    }),
+  },
   'quote.auto_send_decided': {
     subject: 'quote_versions',
     version: 1,
@@ -1701,7 +1793,8 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({
       quoteVersionId: id,
-      bookingId: id,
+      /** Null for an instant booking at Handy's price: nobody holds a day until a handyman claims it. */
+      bookingId: id.nullable(),
       paymentOption: z.enum(PAYMENT_OPTIONS),
       amountPence: Pence.min(1),
     }),

@@ -1,7 +1,8 @@
 # 01-two-jobs-has-parts: the captain's reviewed example (23 Oct 2026), machine version of the .md.
 id: 01-two-jobs-has-parts
 title: Two small jobs, customer has the parts
-rulings: [7, 2, 3, 19, 89, 92, 167, 175, 250, 258, 261, 266, captain-23oct, PRD-R10, 268, 269, 270, 276, 278]
+# Ruling 276 (the quote names the handyman who accepted) left with customer picks (21 Nov 2026): nobody holds the job when its price goes.
+rulings: [7, 2, 3, 19, 89, 92, 167, 175, 250, 258, 261, 266, captain-23oct, PRD-R10, 268, 269, 270, 278]
 depends_on_settings: [calls.offer_policy, calls.offer_threshold_pence]
 sources: ['data:golden-conversations/01-two-jobs-has-parts.md', 'data:hos-lead-voice-ben/brief.md']
 setup:
@@ -48,7 +49,9 @@ turns:
   media: []
   expect:
     sample: ['Lovely, we''ll get your price over shortly. It''ll come as a link where you can pick a day that suits.']
-    checks: [quote_promised, quote_drafted, no_call_offer]
+    # Customer picks (21 Nov 2026): Handy's price goes as soon as the draft lands, with no handyman
+    # approving it, so the link follows the desk's reply on this turn. Under £300 there is no call line (Q3 a, D4 a).
+    checks: [quote_promised, quote_drafted, has_quote_link, 'quote_lines:2', no_call_offer]
     # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
     one_question_first: true
 - customer: [It's battery powered]
@@ -56,12 +59,7 @@ turns:
   media: []
   expect:
     sample: ['Lovely, we''ll get your price over shortly. It''ll come as a link where you can pick a day that suits.']
-    checks: [quote_promised, quote_drafted, no_call_offer]
-- event: quote drafted, handyman approves, link sent
-  expect:
-    sample: ['Here''s your quote for the TV and the Ring: [link]', 'Test will be doing the jobs for us.', 'Any questions, happy to answer 🙂']
-    # Ruling 276: the quote message names the handyman who accepted. Under £300 there is no call line (Q3 a, D4 a).
-    checks: [has_quote_link, 'quote_lines:2', names_handyman, no_call_offer]
+    checks: [quote_promised, quote_drafted, has_quote_link, 'quote_lines:2', no_call_offer]
 - customer: [Is the doorbell on that same price?]
   media: []
   expect:

@@ -10,7 +10,8 @@
  * customer said first.
  *
  * The order: the call when it is due (rulings 258, 266, 270), then the one video ask (rulings 265,
- * 282), then a question still open, then what the gate still needs, then the hidden price detail
+ * 282; never once scoping is done with the postcode in, or the question after it answered: it never
+ * holds up the quote), then a question still open, then what the gate still needs, then the hidden price detail
  * (ruling 268), then the postcode on its own (ruling 264), then ready (rulings 3, 268). A step that
  * would ask nothing more lets go what cannot be had and moves the case to ready. The question budget
  * never holds back the postcode, which ready needs: with the budget spent and no postcode yet, what is
@@ -80,7 +81,11 @@ export function nextStep(c: LeadCase, trigger: LeadTrigger, config: StateConfigE
       : { kind: 'ask_field', field: missing[0]! };
   }
   if (callDue(c)) return { kind: 'offer_call' };
-  if (photoDue(c)) return { kind: 'ask_video' };
+  // The media ask never holds up the quote (ruling 282): once scoping is done and the postcode is in,
+  // or the one question after the postcode is answered (ruling 268), the quote is drafted without it.
+  const quoteNext =
+    (briefHasPostcode(c) && scopingStillNeeded(c).length === 0) || !!questionAfterPostcode(c)?.answered;
+  if (photoDue(c) && !quoteNext) return { kind: 'ask_video' };
   const settled = afterQuestions(c, config);
   const open = unansweredQuestions(c)[0];
   if (!open) return settled;

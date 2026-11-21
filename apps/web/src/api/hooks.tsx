@@ -1,11 +1,4 @@
-import {
-  OFFER_DAYS_REFUSALS,
-  OFFER_REFUSALS,
-  type ApiResponse,
-  type ApiRouteKey,
-  type OfferDeclineReason,
-  type OfferRefusalReason,
-} from '@handy-os/contracts';
+import type { ApiResponse, ApiRouteKey } from '@handy-os/contracts';
 import {
   QueryClient,
   useMutation,
@@ -92,79 +85,6 @@ export function useJobFileUpload(jobId: string) {
 
 /** The API's word for why a read failed, when it failed by refusal. */
 export const refusalOf = (error: unknown): string | null => (error instanceof ApiFailure ? error.code : null);
-
-/** The server's word that an offer has closed: its clock ran out, or someone else has it. */
-export const offerClosed = (error: unknown): boolean =>
-  error instanceof ApiFailure && error.status === 409 && error.code === 'closed';
-
-/** Why an answer to an offer was refused (PRD 16): somebody else has it, his time ran out, or it closed. */
-export const offerRefusal = (error: unknown): OfferRefusalReason | null => {
-  if (!offerClosed(error)) return null;
-  const reason = (error as ApiFailure).reason;
-  return (OFFER_REFUSALS as readonly string[]).includes(reason ?? '')
-    ? (reason as OfferRefusalReason)
-    : 'closed';
-};
-
-export type OfferDaysRefusal = (typeof OFFER_DAYS_REFUSALS)[number];
-
-/** Why the days he picked to accept were refused (422 `days`), else null. */
-export const offerDaysRefusal = (error: unknown): OfferDaysRefusal | null => {
-  if (!(error instanceof ApiFailure) || error.status !== 422 || error.code !== 'days') return null;
-  return (OFFER_DAYS_REFUSALS as readonly string[]).includes(error.reason ?? '')
-    ? (error.reason as OfferDaysRefusal)
-    : 'days_needed';
-};
-
-/**
- * Accept or decline an offer, then read his work and his day again: on a closed offer too. A
- * closed offer drops out of that read, so `onClosed` is told first, while the caller is still there.
- */
-export function useOfferAnswer(
-  onClosed?: (reason: OfferRefusalReason) => void,
-  onAnswered?: (result: { response: 'accepted' | 'declined' }) => void,
-) {
-  const client = useApiClient();
-  const queries = useQueryClient();
-  const reread = () =>
-    Promise.all(
-      (['handymanWork', 'handymanDay', 'jobSheet'] as const).map((key) =>
-        queries.invalidateQueries({ queryKey: [key] }),
-      ),
-    );
-  return useMutation({
-    mutationFn: (input: {
-      offerId: string;
-      response: 'accepted' | 'declined';
-      declineReason?: OfferDeclineReason;
-      /** The days he picks to accept an offer that asks for them. */
-      days?: string[];
-    }) =>
-      client.post(
-        'offerRespond',
-        { offerId: input.offerId },
-        {
-          response: input.response,
-          ...(input.response === 'declined' && input.declineReason
-            ? { declineReason: input.declineReason }
-            : {}),
-          ...(input.response === 'accepted' && input.days?.length ? { days: input.days } : {}),
-        },
-      ),
-    onSuccess: (result) => {
-      onAnswered?.(result);
-      return reread();
-    },
-    onError: (error) => {
-      // A refusal of his days saves nothing: read again, so an offer that no longer asks shows so.
-      if (offerDaysRefusal(error)) return reread();
-      const reason = offerRefusal(error);
-      if (!reason) return undefined;
-      onClosed?.(reason);
-      return reread();
-    },
-  });
-}
 
 /** Change one exception, then refresh Ben's queue: a failure too, since a refund that failed may now be pending. */
 export function useExceptionAction() {

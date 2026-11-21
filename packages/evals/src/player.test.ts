@@ -147,6 +147,93 @@ describe('score a checkpoint', () => {
   });
 });
 
+describe('the customer-picks checkpoints', () => {
+  const page = {
+    offers: 'instant' as const,
+    namedOffers: ['Joel', 'Dev'],
+    shown: 'First available\nJoel\nNew to Handy',
+  };
+
+  it('passes the price page, who holds the job, offers, alerts and pay as the door saw them', () => {
+    const misses = scoreCheckpoint(
+      {
+        id: 'picks',
+        title: 'All of it',
+        priceShown: 'instant',
+        namedOffers: ['Joel', 'Dev'],
+        pageShows: ['new to handy'],
+        pageNeverShows: ['\\bSam\\b'],
+        heldBy: 'Joel',
+        offerSlotHeld: false,
+        outcomeTold: 'won',
+        claimBarred: false,
+        alerted: ['Dev'],
+        notAlerted: ['Sam'],
+        payShareOf: 'own_price',
+      },
+      blank({
+        pricePage: page,
+        heldBy: 'joel',
+        offerSlotHeld: false,
+        outcomeTold: 'won',
+        claimBarred: false,
+        alerted: ['Dev', 'Joel'],
+        payShareOf: 'own_price',
+      }),
+      [],
+    );
+    expect(misses).toEqual([]);
+  });
+
+  it('names each miss, and a field the door did not look at', () => {
+    const misses = scoreCheckpoint(
+      {
+        id: 'picks',
+        title: 'All of it',
+        priceShown: 'guide',
+        namedOffers: ['Dev', 'Joel'],
+        heldBy: 'Dev',
+        outcomeTold: 'price',
+        notAlerted: ['Joel'],
+        feedAction: 'claim',
+      },
+      blank({ pricePage: page, heldBy: null, outcomeTold: null, alerted: ['Joel'], feed: null }),
+      [],
+    );
+    expect(misses).toEqual([
+      'there is no post to look at',
+      'the price page offers instant, wanted guide',
+      'the named offers shown are [Joel, Dev], wanted [Dev, Joel]',
+      'the job is held by nobody, wanted Dev',
+      'he was told nothing of his offer, wanted price',
+      'Joel was alerted',
+    ]);
+    expect(scoreCheckpoint({ id: 'p', title: 'Page', priceShown: 'instant' }, blank(), [])).toEqual([
+      'the door did not look at the price page',
+    ]);
+  });
+
+  it('accepts the claim, offer and drop beats and refuses a named offer with a date of its own', () => {
+    const j = journey();
+    j.stages[0]!.beats.push(
+      { do: 'handyman_offer', handyman: 'Dev', percent: -5, daysAhead: 3, extra: 'Bleed the radiators' },
+      { do: 'handyman_claim', handyman: 'Dev' },
+      {
+        do: 'handyman_drop',
+        handyman: 'Dev',
+        checkpoints: [{ id: 'barred', title: 'Barred', claimBarred: true }],
+      },
+      { do: 'book', with: 'Dev' },
+    );
+    expect(validateJourney(j)).toEqual([]);
+    j.stages[0]!.beats.push(
+      { do: 'book', with: 'Dev', daysAhead: 3 },
+      { do: 'handyman_offer', handyman: 'Dev', percent: 1.5, daysAhead: 3 },
+    );
+    expect(validateJourney(j).join('\n')).toMatch(/takes no daysAhead[\s\S]*percent is a whole number/);
+  });
+});
+
 describe('the call-first checkpoints (WP2)', () => {
   const call = {
     id: 'call',
@@ -256,7 +343,7 @@ describe('play a journey', () => {
 describe('the V1 journeys', () => {
   const loaded = loadV1Journeys();
 
-  it('every file is valid and every V1 journey is ready to play', () => {
+  it('every file is valid, and every V1 journey not waiting on customer picks is ready to play', () => {
     expect(loaded.problems).toEqual([]);
     expect(loaded.journeys.map((item) => item.id).sort()).toEqual(
       [
@@ -266,9 +353,6 @@ describe('the V1 journeys', () => {
         'ben-manual-quote-to-deposit',
         'ben-marks-case-scoped',
         'ben-takes-thread-agent-muted-releases',
-        'accepted-offer-contact-and-review',
-        'cold-window-handyman-notice',
-        'cold-window-handyman-notice-held-for-ben',
         'balance-invoice-close-recorded-on-property',
         'booking-from-handyman-diary',
         'complaint',
@@ -276,8 +360,6 @@ describe('the V1 journeys', () => {
         'completed-job-rebooking',
         'customer-accepts-two-of-three-lines-and-pays-deposit',
         'customer-photo-video-readable',
-        'draft-quote-flex-dates-reach-handyman',
-        'handyman-clarifies-and-redraft',
         'customer-asks-about-a-sent-quote',
         'customer-picks-flex-and-hold-confirms',
         'web-form-lead',
@@ -299,11 +381,8 @@ describe('the V1 journeys', () => {
         'fresh-enquiry-unplaced-location',
         'gate-reopens-on-quoter-questions',
         'urgent-enquiry-to-ben-first',
-        'handyman-declines-next-then-ben',
         'handyman-messages-through-business-number',
-        'handyman-sends-line-to-ben-exception',
         'invoice-under-stop',
-        'lead-to-handyman-approved-quote',
         'price-haggle',
         'progress-tracked-to-completion-with-photos',
         'quote-to-booking',
@@ -314,9 +393,6 @@ describe('the V1 journeys', () => {
         'scoping-stalled-to-ben',
         'scoping-to-gate-pass',
         'ben-takes-thread-agent-muted',
-        'sequential-offers-with-expiry',
-        'third-expiry-reaches-ben',
-        'handyman-edits-times-and-materials-only',
         'customer-reaches-handyman-on-his-number',
         'stop-and-opt-out',
         'old-stop-new-enquiry',
@@ -329,20 +405,14 @@ describe('the V1 journeys', () => {
         'two-small-jobs-one-visit',
       ].sort(),
     );
-    expect(loaded.journeys.filter((item) => item.pending).map((item) => item.id)).toEqual([]);
-    expect(loaded.journeys.find((item) => item.id === 'lead-to-handyman-approved-quote')?.kind).toBe(
-      'capability',
-    );
+    // Customer picks (21 Nov 2026): the journeys rewritten from the offer chain wait for their doors.
+    for (const item of loaded.journeys.filter((row) => row.pending))
+      expect(item.pending, item.id).toMatch(/^Customer picks: /);
     expect(loaded.journeys.find((item) => item.id === 'customer-asks-about-a-sent-quote')?.kind).toBe(
       'capability',
     );
     for (const item of loaded.journeys.filter(
-      (row) =>
-        ![
-          'lead-to-handyman-approved-quote',
-          'ben-manual-quote-to-deposit',
-          'customer-asks-about-a-sent-quote',
-        ].includes(row.id),
+      (row) => !['ben-manual-quote-to-deposit', 'customer-asks-about-a-sent-quote'].includes(row.id),
     ))
       expect(item.kind).toBe('regression');
   });

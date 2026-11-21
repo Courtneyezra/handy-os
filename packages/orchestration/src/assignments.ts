@@ -1,0 +1,311 @@
+/**
+ * Who holds a job: the one writer of a job's lead, for customer picks (a handyman claims a paid job
+ * or is picked by the customer, `./picks`) and for Ben placing a job by hand.
+ *
+ *   assignLead        make a handyman the job's lead, with everything that comes with it
+ *   releaseLead       let the lead go, and return contact to the desk when nothing else holds it
+ *   assignByOperator  Ben places a job with a handyman himself
+ *
+ * Every step is a row change and its event in one `withBusiness` transaction, with the queue work
+ * that follows it queued in that same transaction, behind the job's row lock.
+ */
+import { randomUUID } from 'node:crypto';
+import { exceptionKey, isUuid, partyActor, type Actor, type JobStage } from '@handy-os/contracts';
+import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
+import { resolveException } from '@handy-os/desk';
+import {
+  closeMaskedSession,
+  ensureConversation,
+  liveJobsOf,
+  openJobMaskedSession,
+  setConversationControl,
+} from '@handy-os/comms';
+import {
+  can,
+  loadPrincipal,
+  PermissionDeniedError,
+  requireCapability,
+  type Principal,
+} from '@handy-os/identity';
+import { loadQuoteForJob, sendHandyPrice } from '@handy-os/quoting';
+import { loadJobBooking, transferBooking } from '@handy-os/scheduling';
+import { and, eq, isNull } from 'drizzle-orm';
+import { JobNotFoundError } from './matcher';
+
+const { assignments, jobClaims, jobs } = schema;
+
+export class JobAlreadyAssignedError extends Error {
+  constructor(readonly jobId: string) {
+    super(`job ${jobId} already has a handyman`);
+    this.name = 'JobAlreadyAssignedError';
+  }
+}
+
+export class JobNotOpenError extends Error {
+  constructor(
+    readonly jobId: string,
+    readonly stage: string,
+  ) {
+    super(`job ${jobId} is ${stage}: it is not looking for a handyman`);
+    this.name = 'JobNotOpenError';
+  }
+}
+
+/** The job has no confirmed booking still ahead of it: there is no booked place to move. */
+export class JobNotBookedError extends Error {
+  constructor(readonly jobId: string) {
+    super(`job ${jobId} has no booking that can still be moved`);
+    this.name = 'JobNotBookedError';
+  }
+}
+
+export interface LockedJob {
+  id: string;
+  scopeVersion: number;
+  stage: JobStage;
+  closedAt: Date | null;
+  customerPartyId: string;
+}
+
+const OVER: readonly JobStage[] = ['done', 'closed', 'cancelled'];
+/** Whether a job is still live: not closed, and not done, closed or cancelled. */
+export const isJobOpen = (job: { stage: JobStage; closedAt: Date | null }) =>
+  job.closedAt === null && !OVER.includes(job.stage);
+
+/** Take the job's row lock: the one every change to who holds it queues behind. */
+export async function lockJobRow(scope: BusinessScope, jobId: string): Promise<LockedJob> {
+  if (!isUuid(jobId)) throw new JobNotFoundError(jobId);
+  const [job] = await scope.tx
+    .select({
+      id: jobs.id,
+      scopeVersion: jobs.scopeVersion,
+      stage: jobs.stage,
+      closedAt: jobs.closedAt,
+      customerPartyId: jobs.customerPartyId,
+    })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
+    .for('no key update');
+  if (!job) throw new JobNotFoundError(jobId);
+  return job;
+}
+
+/** The job's live lead, or null. */
+export async function liveLead(scope: BusinessScope, jobId: string): Promise<string | null> {
+  const [lead] = await scope.tx
+    .select({ contractorPartyId: assignments.contractorPartyId })
+    .from(assignments)
+    .where(
+      and(
+        eq(assignments.businessId, scope.businessId),
+        eq(assignments.jobId, jobId),
+        eq(assignments.role, 'lead'),
+        isNull(assignments.releasedAt),
+      ),
+    );
+  return lead?.contractorPartyId ?? null;
+}
+
+export interface AssignLeadOptions {
+  /** Tell the customer his first name now (ruling 276). False while the customer is still paying. */
+  tellCustomer?: boolean;
+}
+
+/**
+ * Make a handyman the job's lead. The caller holds the job's lock and has checked the job is his to
+ * take. Ben's unassigned card closes; a booking the customer already has passes to him as it stands;
+ * the customer's conversation and the job's masked number pass to him (PRD requirement 18); he is
+ * told when someone else placed him; the customer hears his name unless told not to yet.
+ */
+export async function assignLead(
+  scope: BusinessScope,
+  input: { jobId: string; contractorPartyId: string; by: Actor },
+  now: Date,
+  options: AssignLeadOptions = {},
+): Promise<string> {
+  const assignmentId = randomUUID();
+  // Close Ben's unassigned row before the assignment event, so the assignment is the last word.
+  await resolveException(scope, {
+    key: exceptionKey.unassigned(input.jobId),
+    resolution: 'assigned',
+    by: input.by,
+    at: now,
+  });
+  await scope.tx.insert(assignments).values({
+    id: assignmentId,
+    businessId: scope.businessId,
+    jobId: input.jobId,
+    contractorPartyId: input.contractorPartyId,
+    offerId: null,
+    role: 'lead',
+    assignedAt: now,
+  });
+  await appendEvent(scope, {
+    type: 'assignment.made',
+    actor: input.by,
+    subjectId: assignmentId,
+    payload: { jobId: input.jobId, contractorPartyId: input.contractorPartyId, role: 'lead' },
+    idempotencyKey: `assignment.made:${assignmentId}`,
+    occurredAt: now,
+    jobId: input.jobId,
+    partyId: input.contractorPartyId,
+  });
+  // A job the customer has already booked comes with its place: the same day, now in his diary.
+  const booked = await loadJobBooking(scope, input.jobId);
+  if (booked?.status === 'confirmed' && booked.contractorPartyId !== input.contractorPartyId)
+    await transferBooking(
+      scope,
+      { bookingId: booked.id, toContractorPartyId: input.contractorPartyId, by: input.by },
+      now,
+    );
+  const [customer] = await scope.tx
+    .select({ partyId: jobs.customerPartyId })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
+  const conversation = await ensureConversation(scope, customer!.partyId, input.by);
+  // Ben's explicit takeover survives placement. Otherwise both directions transfer in this transaction.
+  if (conversation.control !== 'human')
+    await setConversationControl(scope, {
+      conversationId: conversation.conversationId,
+      control: 'handyman',
+      by: input.by,
+      at: now,
+      jobId: input.jobId,
+    });
+  await openJobMaskedSession(
+    scope,
+    { jobId: input.jobId, contractorPartyId: input.contractorPartyId, by: input.by },
+    now,
+  );
+  // He took it himself (a claim): nothing to tell him. Placed by Ben or picked by the customer: told.
+  if (input.by !== partyActor(input.contractorPartyId))
+    await enqueueJob(
+      scope,
+      {
+        type: 'handyman.notify',
+        payload: {
+          jobId: input.jobId,
+          contractorPartyId: input.contractorPartyId,
+          kind: 'job_change',
+          subjectId: assignmentId,
+        },
+        dedupeKey: `handyman.job_change:${assignmentId}`,
+      },
+      now,
+    );
+  if (options.tellCustomer !== false)
+    await enqueueJob(
+      scope,
+      {
+        type: 'customer.handyman_assigned',
+        payload: { assignmentId },
+        dedupeKey: `customer.handyman_assigned:${assignmentId}`,
+      },
+      now,
+    );
+  return assignmentId;
+}
+
+/** Release a lead and return contact to the desk unless another live job or Ben still holds it. Caller holds the job lock. */
+export async function releaseLead(
+  scope: BusinessScope,
+  jobId: string,
+  by: Actor,
+  now: Date,
+  reason: 'declined' | 'reassigned' | 'moved' | 'claim_dropped',
+): Promise<string[]> {
+  const released = await scope.tx
+    .update(assignments)
+    .set({ releasedAt: now, releasedReason: reason })
+    .where(
+      and(
+        eq(assignments.businessId, scope.businessId),
+        eq(assignments.jobId, jobId),
+        eq(assignments.role, 'lead'),
+        isNull(assignments.releasedAt),
+      ),
+    )
+    .returning({ id: assignments.id, contractorPartyId: assignments.contractorPartyId });
+  for (const lead of released)
+    await appendEvent(scope, {
+      type: 'assignment.released',
+      actor: by,
+      subjectId: lead.id,
+      payload: {},
+      idempotencyKey: `assignment.released:${lead.id}`,
+      jobId,
+      occurredAt: now,
+      partyId: lead.contractorPartyId,
+    });
+  // His masked number for the job stops relaying now.
+  if (released.length) await closeMaskedSession(scope, { jobId, reason: 'released', by }, now);
+  const [customer] = await scope.tx
+    .select({ partyId: jobs.customerPartyId })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  const conversation = await ensureConversation(scope, customer!.partyId, by);
+  if (conversation.control === 'handyman' && !(await liveJobsOf(scope, customer!.partyId)).length)
+    await setConversationControl(scope, {
+      conversationId: conversation.conversationId,
+      control: 'desk',
+      by,
+      at: now,
+    });
+  return released.map((lead) => lead.id);
+}
+
+/** Ben places a job with a handyman himself: from his unassigned card, or any open job nobody holds. */
+export async function assignByOperator(
+  scope: BusinessScope,
+  input: { jobId: string; contractorPartyId: string; by: Principal },
+  now: Date = new Date(),
+): Promise<{ assignmentId: string }> {
+  requireCapability(input.by, 'approvals.decide');
+  if (input.by.businessId !== scope.businessId)
+    throw new PermissionDeniedError(input.by.partyId, 'approvals.decide');
+  const job = await lockJobRow(scope, input.jobId);
+  if (!isJobOpen(job)) throw new JobNotOpenError(job.id, job.closedAt ? 'closed' : job.stage);
+  if (await liveLead(scope, job.id)) throw new JobAlreadyAssignedError(job.id);
+  const contractor = await loadPrincipal(scope, input.contractorPartyId);
+  if (!contractor || !can(contractor, 'jobs.view_assigned'))
+    throw new TypeError(`party ${input.contractorPartyId} is not a handyman of this business`);
+  const by = partyActor(input.by.partyId);
+  const assignmentId = await assignLead(
+    scope,
+    { jobId: job.id, contractorPartyId: contractor.partyId, by },
+    now,
+  );
+  // A paid job up on the Feed is his now: its claim closes as claimed by him, with the booking he took.
+  const [claim] = await scope.tx
+    .select({ id: jobClaims.id })
+    .from(jobClaims)
+    .where(
+      and(
+        eq(jobClaims.businessId, scope.businessId),
+        eq(jobClaims.jobId, job.id),
+        eq(jobClaims.status, 'open'),
+      ),
+    );
+  if (claim) {
+    const booking = await loadJobBooking(scope, job.id);
+    const bookingId = booking?.status === 'confirmed' ? booking.id : null;
+    await scope.tx
+      .update(jobClaims)
+      .set({ status: 'claimed', contractorPartyId: contractor.partyId, claimedAt: now, bookingId })
+      .where(and(eq(jobClaims.businessId, scope.businessId), eq(jobClaims.id, claim.id)));
+    await appendEvent(scope, {
+      type: 'job_claim.changed',
+      actor: by,
+      subjectId: claim.id,
+      payload: { status: 'claimed', contractorPartyId: contractor.partyId, bookingId, barsUntil: null },
+      idempotencyKey: `job_claim.changed:${claim.id}:claimed:placed:${now.toISOString()}`,
+      occurredAt: now,
+      jobId: job.id,
+    });
+  }
+  // A draft held for Ben (a postcode nobody could place) goes to the customer now he has placed it:
+  // Handy's price, approved by the system, as any other.
+  const standing = (await loadQuoteForJob(scope, job.id))?.current;
+  if (standing?.status === 'draft') await sendHandyPrice(scope, standing.id, now);
+  return { assignmentId };
+}

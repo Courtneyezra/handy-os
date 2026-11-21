@@ -1,4 +1,4 @@
-/** The inbound price request reaches a durable draft/offer or Ben's exception. */
+/** The inbound price request reaches a durable draft sent at Handy's price or Ben's exception. */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import {
@@ -19,10 +19,8 @@ import {
   type SeededBusinesses,
 } from '@handy-os/db/testing';
 import { listOpenExceptions, openCaseFileOf, saveCaseFile, resolveException } from '@handy-os/desk';
-import { createFakePaymentProvider } from '@handy-os/money';
-import { addTestHandyman, createFakeNotifier, TEST_CENTRE } from '@handy-os/orchestration/testing';
+import { addTestHandyman, TEST_CENTRE } from '@handy-os/orchestration/testing';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
-import { queueHandlers } from './handlers';
 import { draftScopedQuote } from './quote-draft';
 import { workDeskQueue } from './desk-worker';
 
@@ -125,34 +123,26 @@ async function journey(phone: string, draftSucceeds: boolean) {
   return { kept, providers };
 }
 
-it('produces a real draft and starts an eligible handyman offer without the soft call delaying it', async () => {
+it("produces a real draft and sends Handy's price with nobody approving it, without the soft call delaying it", async () => {
   await addTestHandyman(t.db, seeded.first, { skills: ['tv_mounting'], now: NOW });
   const { kept, providers } = await journey('+447700900830', true);
   expect(kept.file.job.quoteRef).toBeTruthy();
-  const drafts = await t.admin<{ id: string }>(
-    "select id from quote_versions where quote_id=$1 and status='draft'",
+  const versions = await t.admin<{ id: string; status: string; approved_by: string | null }>(
+    'select id, status, approved_by from quote_versions where quote_id=$1',
     [kept.file.job.quoteRef],
   );
-  expect(drafts).toHaveLength(1);
-  const queued = await t.admin<{ id: string; payload: { jobId: string; versionId: string } }>(
-    "select id, payload from queue.jobs where type='offer.start' and payload->>'jobId'=$1",
-    [kept.jobId],
+  expect(versions).toHaveLength(1);
+  expect(versions[0]).toMatchObject({ status: 'approved', approved_by: 'agent:picks' });
+  const queued = await t.admin<{ id: string }>(
+    "select id from queue.jobs where type='quote.send_link' and payload->>'versionId'=$1",
+    [versions[0]!.id],
   );
   expect(queued).toHaveLength(1);
-  const handlers = queueHandlers({
-    db: t.db,
-    notifier: createFakeNotifier(),
-    payments: createFakePaymentProvider(),
-  });
-  const work = {
-    ...queued[0]!,
-    businessId: seeded.first.businessId,
-    type: 'offer.start' as const,
-    attempt: 1,
-  };
-  await handlers['offer.start'](work, NOW);
-  await handlers['offer.start'](work, NOW);
-  expect(await t.admin('select id from offers where job_id=$1', [kept.jobId])).toHaveLength(1);
+  expect(
+    await t.admin("select id from queue.jobs where type='handyman.notify' and payload->>'jobId'=$1", [
+      kept.jobId,
+    ]),
+  ).toHaveLength(0);
   expect(providers.messaging.sent.map((message) => message.body).join(' ')).toMatch(/quote.*checked/i);
   expect(kept.file.callOffer).toBeUndefined();
 });

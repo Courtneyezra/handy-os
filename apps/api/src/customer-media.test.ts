@@ -9,7 +9,7 @@ import {
   receiveMessage,
   storeCustomerTurnMedia,
 } from '@handy-os/comms';
-import { partyActor, systemActor } from '@handy-os/contracts';
+import { systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -20,8 +20,6 @@ import {
 import { JOURNEY_MEDIA_DIR, V1_MEDIA_DIR } from '@handy-os/evals';
 import { loadPrincipal } from '@handy-os/identity';
 import { memoryObjectStore } from '@handy-os/money';
-import { startOfferChain } from '@handy-os/orchestration';
-import { addTestJob } from '@handy-os/orchestration/testing';
 import { jobSheet } from './views/sheet';
 
 const NOW = new Date('2026-10-09T09:00:00Z');
@@ -97,30 +95,4 @@ it('gives Ben and the assigned handyman readable photos and videos, and refuses 
   await expectFiles(seeded.first.parties.contractor, seeded.first.jobId, ids);
   expect(await sheet(seeded.first.parties.vatContractor, seeded.first.jobId)).toBeNull();
   expect(await sheet(seeded.second.parties.operator, seeded.first.jobId, seeded.second)).toBeNull();
-});
-
-it('includes the customer video in an open offer’s media, with the existing privacy projection', async () => {
-  const jobId = await addTestJob(t.db, seeded.first, {
-    priced: true,
-    customerPartyId: seeded.first.parties.customer,
-    skills: ['general'],
-  });
-  await withBusiness(t.db, seeded.first, (scope) =>
-    startOfferChain(scope, { jobId, by: partyActor(seeded.first.parties.owner) }, NOW, {
-      match: async () => [
-        {
-          contractorPartyId: seeded.first.parties.contractor,
-          skills: ['general'],
-          distanceMiles: 1,
-          firstFreeDay: '2026-10-12',
-          freeDays: 4,
-        },
-      ],
-    }),
-  );
-  const ids = await storedArrival('+447700900799', jobId);
-  await expectFiles(seeded.first.parties.contractor, jobId, ids);
-  const view = await sheet(seeded.first.parties.contractor, jobId);
-  expect(view).toMatchObject({ viewer: 'offered', visit: null, lead: null });
-  expect(view!.photos.every((file) => file.kind !== 'receipt' && file.kind !== 'signature')).toBe(true);
 });

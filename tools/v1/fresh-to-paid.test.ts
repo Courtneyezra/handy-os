@@ -9,7 +9,6 @@ import {
   QUOTE_PAGE_ROUTES,
   BUSINESS_HEADER,
   QuotePageView,
-  QuoteCheckoutStarted,
   JobPayView,
   DeskJobMoneyView,
   partyActor,
@@ -98,17 +97,19 @@ it('takes a fresh enquiry through worker intake and production routes to a paid 
     },
   });
   await door.prepare(journey);
-  for (const beat of journey.stages[0]!.beats.slice(0, 3)) {
-    const seen = await door.play(beat, journey);
-    if (beat.do === 'run') expect(seen.offerPackReady).toBe(true);
-  }
-  const [offer] = await t.admin<{ id: string; job_id: string; contractor_party_id: string }>(
-    'select id, job_id, contractor_party_id from offers where business_id=$1 and response is null',
-    [business.businessId],
+  // Customer picks: the price link goes, she books Handy's price, and the door's handyman claims it.
+  for (const stage of journey.stages)
+    for (const beat of stage.beats) {
+      const seen = await door.play(beat, journey);
+      if (beat.do === 'run') expect(seen.hasQuoteLink).toBe(true);
+    }
+  const [lead] = await t.admin<{ job_id: string; contractor_party_id: string }>(
+    `select job_id, contractor_party_id from assignments where business_id=$1 and role='lead' and released_at is null and job_id <> $2`,
+    [business.businessId, business.jobId],
   );
-  expect(offer).toBeDefined();
-  const jobId = offer!.job_id;
-  const handyman = offer!.contractor_party_id;
+  expect(lead).toBeDefined();
+  const jobId = lead!.job_id;
+  const handyman = lead!.contractor_party_id;
   const [job] = await t.admin<{ property_id: string; customer_party_id: string }>(
     'select property_id, customer_party_id from jobs where business_id=$1 and id=$2',
     [business.businessId, jobId],
@@ -164,10 +165,7 @@ it('takes a fresh enquiry through worker intake and production routes to a paid 
     },
   });
   const api = async (key: keyof typeof API_ROUTES, as = 'handyman', body?: unknown, documentId?: string) => {
-    const path = API_ROUTES[key].path
-      .replace(':jobId', jobId)
-      .replace(':offerId', offer!.id)
-      .replace(':documentId', documentId ?? '');
+    const path = API_ROUTES[key].path.replace(':jobId', jobId).replace(':documentId', documentId ?? '');
     const res = await app.request(path, {
       method: body === undefined ? 'GET' : 'POST',
       headers: {
@@ -180,32 +178,16 @@ it('takes a fresh enquiry through worker intake and production routes to a paid 
     expect(res.status, `${key}: ${await res.clone().text()}`).toBe(200);
     return res.json();
   };
-  await api('offerRespond', 'handyman', { response: 'accepted' });
-  const quote = await api('handymanQuote');
-  expect(JSON.stringify(quote)).not.toMatch(/totalPence|labourPence|unitPricePence/);
-  const [version] = await t.admin<{ id: string }>(
-    'select v.id from quote_versions v join quotes q on q.business_id=v.business_id and q.id=v.quote_id where q.business_id=$1 and q.job_id=$2 order by v.created_at desc limit 1',
+  const [link] = await t.admin<{ token: string }>(
+    'select l.token from quote_links l join quotes q on q.business_id=l.business_id and q.id=l.quote_id where q.business_id=$1 and q.job_id=$2',
     [business.businessId, jobId],
   );
-  const approval = await api('handymanQuoteDecision', 'handyman', { versionId: version!.id });
-  expect(approval).toMatchObject({ status: 'approved', sent: true });
-  const message = providers.messaging.sent.find((m) => m.body.includes('/q/'));
-  expect(message).toBeDefined();
-  const token = message!.body.match(/\/q\/([A-Za-z0-9_-]+)/)![1];
+  const token = link!.token;
   const page = async () => {
-    const r = await app.request(QUOTE_PAGE_ROUTES.view.replace(':token', token!));
+    const r = await app.request(QUOTE_PAGE_ROUTES.view.replace(':token', token));
     expect(r.status).toBe(200);
     return QuotePageView.parse(await r.json());
   };
-  const view = await page();
-  const day = view.dates[0]!;
-  const checkout = await app.request(QUOTE_PAGE_ROUTES.checkout.replace(':token', token!), {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ day: day.day, slot: day.slots[0], paymentOption: 'deposit_then_balance' }),
-  });
-  expect(checkout.status).toBe(200);
-  const started = QuoteCheckoutStarted.parse(await checkout.json());
   const settle = async (ref: string) => {
     payments.settlePayment(ref, now);
     const webhook = payments.webhookFor(ref, 'v1-secret', now);
@@ -218,7 +200,6 @@ it('takes a fresh enquiry through worker intake and production routes to a paid 
       expect(res.status).toBe(200);
     }
   };
-  await settle(started.payUrl.split('/').at(-1)!);
   expect((await page()).booking).not.toBeNull();
   await api('jobProgress', 'handyman', { step: 'on_my_way' });
   await api('jobProgress', 'handyman', { step: 'arrived' });
@@ -257,7 +238,8 @@ it('takes a fresh enquiry through worker intake and production routes to a paid 
     headers: { 'content-type': 'application/json' },
   });
   expect(customerSigned.status).toBe(200);
-  expect(QuotePageView.parse(await customerSigned.json()).completion?.status).toBe('passed');
+  const signedView = QuotePageView.parse(await customerSigned.json());
+  expect(signedView.completion?.status).toBe('passed');
   expect(await t.admin('select id from payouts where job_id=$1', [jobId])).toHaveLength(0);
   const [invoice] = await t.admin<{ balance_provider_reference: string }>(
     'select balance_provider_reference from invoices where business_id=$1 and job_id=$2',

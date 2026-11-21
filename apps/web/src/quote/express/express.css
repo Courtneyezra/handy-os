@@ -538,6 +538,9 @@
     inset 0 1px 0 color-mix(in srgb, var(--quote-green) 25%, transparent);
 }
 .ex-bar[data-open='true'] {
+  /* Opens at its full height at once, so the choices inside it are never laid out above the bar while
+     it grows; the panel fades in, and the bar still eases shut. */
+  transition: none;
   max-height: min(760px, 92vh);
   height: min(760px, 92vh);
   padding-top: 16px;
@@ -669,12 +672,12 @@
   align-items: center;
   justify-content: center;
 }
+/* In the bar's own flow, so it grows the bar and never floats over what is scrolling beneath it. */
 .ex-nudge {
-  position: absolute;
-  right: 16px;
-  bottom: 100%;
+  position: static;
+  align-self: flex-start;
   margin-bottom: 8px;
-  max-width: calc(100% - 32px);
+  max-width: 100%;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -705,6 +708,7 @@
 /* ---------------------------------------------------------------- the bar, grown */
 /* A grid whose rows keep their own height: a flex column squashed the last section. */
 .ex-panel {
+  animation: ex-fade 0.25s ease-out both;
   flex: 1;
   min-height: 0;
   overflow-y: auto;

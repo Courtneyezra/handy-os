@@ -38,6 +38,7 @@ import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { postcodeDistrict } from '@handy-os/domain';
 import type { ObjectStore } from '@handy-os/money';
 import { and, asc, count, desc, eq, inArray, isNull, lt, or } from 'drizzle-orm';
+import { feedPicksOf } from './picks';
 import { profilePhotoUrls } from './profile-photo';
 import { signDocumentRead } from './storage';
 import { uploadedWorkExample, WorkGalleryError } from './work-gallery';
@@ -877,6 +878,10 @@ async function viewOf(
             body: latest.body,
             at: latest.createdAt.toISOString(),
           }
+        : null,
+    picks:
+      post.kind === 'job' && reader.plays && post.status === 'live'
+        ? await feedPicksOf(scope, post, reader, new Date())
         : null,
   };
 }

@@ -16,8 +16,7 @@
  *
  * Which drafter a business runs is its `quoting.drafter` setting: the quote agent unless it says
  * `engine` (call C4a, 22 Oct 2026).
- * Proved by the journeys `draft-quote-flex-dates-reach-handyman` and
- * `handyman-clarifies-and-redraft` (packages/evals/v1), played in `quote-agent-journeys.test.ts`.
+ * Proved by `quote-agent-journeys.test.ts` and `quote-agent-lane.test.ts`.
  */
 import {
   assumeReopeningQuestions,
@@ -497,6 +496,8 @@ export async function draftWithQuoteAgent(
       attemptKey: agentDraftAttemptKey(input.jobId, input.sourceVersionId),
       sourceVersionId: input.sourceVersionId,
       awaitingAnswers,
+      scopeConfident: draft.scopeConfident,
+      scopeNote: draft.scopeNote || null,
     },
     now,
     async (scope) => {

@@ -42,6 +42,7 @@ import { OPS_THREAD_ROUTES } from './api-ops-threads';
 import { KNOWLEDGE_ROUTES } from './api-knowledge';
 import { DESK_HOME_ROUTES } from './api-desk-home';
 import { FEED_ROUTES } from './api-feed';
+import { PICKS_DESK_ROUTES, PICKS_QUOTE_PAGE_ROUTES } from './api-picks';
 import {
   AddHandymanRequest,
   HANDYMAN_LOGIN_STATES,
@@ -81,7 +82,6 @@ import {
   FLEX_TIERS,
   JOB_CATEGORIES,
   JOB_STAGES,
-  OFFER_DECLINE_REASONS,
   OFFER_RESPONSES,
   OPEN_QUESTION_IMPACTS,
   PROGRESS_STEPS,
@@ -91,6 +91,7 @@ import {
   TASK_STATUSES,
   TIME_CHANGE_REASONS,
   TURN_STATUSES,
+  INSTANT_PRICE_REASONS,
 } from './vocabulary';
 
 /**
@@ -640,6 +641,26 @@ export const JobSheet = z.object({
   timeline: z.array(z.object({ type: z.string(), at, actor: z.enum(EVENT_ACTOR_KINDS) })),
 });
 export type JobSheet = z.infer<typeof JobSheet>;
+
+// ---------------------------------------------------------------- customer picks: instant price
+
+/**
+ * Whether a job's quote is sold at Handy's price at once, as the first available handyman, and why
+ * (customer picks, 21 Nov 2026). `note` is the quote agent's reason, for Ben only.
+ */
+export const InstantPriceView = z.object({
+  jobId: z.uuid(),
+  instant: z.boolean(),
+  reason: z.enum(INSTANT_PRICE_REASONS),
+  note: z.string().nullable(),
+  overriddenBy: z.string().nullable(),
+  scopeVersion: z.number().int().nonnegative(),
+});
+export type InstantPriceView = z.infer<typeof InstantPriceView>;
+
+/** Ben's decision for one job: true sells at once, false guide range only, null hands it back to the verdict. */
+export const InstantPriceOverrideRequest = z.strictObject({ instant: z.boolean().nullable() });
+export type InstantPriceOverrideRequest = z.infer<typeof InstantPriceOverrideRequest>;
 
 // ---------------------------------------------------------------- the desk's exceptions
 
@@ -2169,6 +2190,11 @@ export const QuoteChoicePrice = z.object({
   routeBandPence: pence.optional(),
   vatPence: pence,
   deposit: z.object({ duePence: pence, balancePence: pence }),
+  /**
+   * Customer picks, on a job sold by guide range only: Handy's guide range for this choice (the lines
+   * kept and the tier), inclusive, whole pounds. Absent when Handy's price is bookable now.
+   */
+  guide: z.object({ lowPence: pence, highPence: pence }).optional(),
 });
 export type QuoteChoicePrice = z.infer<typeof QuoteChoicePrice>;
 
@@ -2299,6 +2325,8 @@ export const QUOTE_PAGE_ROUTES = {
    * paying, on an open quote. Answers the view; refused with a `QuoteServiceAddressRefusal`.
    */
   serviceAddress: '/public/v1/quotes/:token/address',
+  /** Customer picks: the named offers and instant booking (./api-picks). */
+  ...PICKS_QUOTE_PAGE_ROUTES,
 } as const;
 
 /** A full UK postcode, written as a person might: outward code, an optional space, inward code. */
@@ -2524,71 +2552,6 @@ export const HandymanInboxView = z.object({
   conversations: z.array(HandymanConversation),
 });
 export type HandymanInboxView = z.infer<typeof HandymanInboxView>;
-
-/** His answer to one offer. Decline is free: the job moves on and nothing is held against him. */
-export const OfferRespondRequest = z.object({
-  response: z.enum(['accepted', 'declined']),
-  /** Why he declined, if he chose to say. Never read by matching. Refused on an accept. */
-  declineReason: z.enum(OFFER_DECLINE_REASONS).optional(),
-  /**
-   * The days he picks to accept an offer that asks for them (`pickDays`): saved as his working days
-   * in the same tap. Refused on a decline, and on an offer that does not ask for them.
-   */
-  days: z.array(z.iso.date()).min(1).max(31).optional(),
-});
-export type OfferRespondRequest = z.infer<typeof OfferRespondRequest>;
-
-export const OfferRespondResult = z.object({
-  response: z.enum(['accepted', 'declined']),
-  changed: z.boolean(),
-  jobId: id,
-});
-export type OfferRespondResult = z.infer<typeof OfferRespondResult>;
-
-/** Why an answer to an offer was refused: somebody else has the job, his time ran out, or it closed. */
-export const OFFER_REFUSALS = ['taken', 'expired', 'closed'] as const;
-export type OfferRefusalReason = (typeof OFFER_REFUSALS)[number];
-
-/**
- * Why the days he picked to accept were refused (422): none picked, one outside the customer's
- * window, the job does not fit them, or the offer did not ask for days. Nothing was saved.
- */
-export const OFFER_DAYS_REFUSALS = [
-  'days_needed',
-  'days_outside_window',
-  'days_dont_fit',
-  'days_not_asked',
-] as const;
-
-/**
- * The offer pack (PRD requirement 16): what he sees before he says yes, beside the offer card's pay
- * and clock and the job sheet's photos. No customer name, door, number or price.
- */
-export const OfferPackView = z.object({
-  offerId: id,
-  jobId: id,
-  brief: z.object({ title: z.string(), summary: z.string().nullable() }),
-  /** Ben's note of the work from the call, contact details taken out. Null when there was no call. */
-  callSummary: z.string().nullable(),
-  /** The draft quote: the work, its time and its materials. */
-  draftQuote: z.array(
-    z.object({
-      description: z.string(),
-      minutes: z.number().int().nonnegative(),
-      materials: z.array(z.object({ name: z.string(), quantity: z.number().int().positive() })),
-    }),
-  ),
-  /** Days his diary could take it, best first, each with its route reason. */
-  suggestedDays: z.array(z.object({ day: z.iso.date(), grouped: z.boolean(), reason: z.string() })),
-  /** The day the customer has already booked, when the job is being moved to him: it is not his to choose. */
-  booked: z
-    .object({ days: z.array(z.iso.date()).min(1), slot: z.enum(DIARY_SLOTS) })
-    .nullable()
-    .optional(),
-  /** He has opened no working days: he accepts only by picking at least one of these. Null otherwise. */
-  pickDays: OfferPickDays.nullable().optional(),
-});
-export type OfferPackView = z.infer<typeof OfferPackView>;
 
 /**
  * A receipt he added on the day: the material, how many, what he paid, and the receipt photo already
@@ -3129,20 +3092,6 @@ export const API_ROUTES = {
     anyOf: ['offers.respond', 'jobs.view_assigned'],
     response: SuggestedDayView,
   },
-  /** The offer pack: the brief, the call summary, the draft quote and the days, for the offer open to him. */
-  handymanOfferPack: {
-    path: '/v1/offers/:offerId/pack',
-    anyOf: ['offers.respond'],
-    response: OfferPackView,
-  },
-  /** Accept or decline the offer that is in front of him. A refusal says why (`OFFER_REFUSALS`). */
-  offerRespond: {
-    path: '/v1/offers/:offerId/respond',
-    method: 'POST',
-    anyOf: ['offers.respond'],
-    body: OfferRespondRequest,
-    response: OfferRespondResult,
-  },
   jobDates: {
     path: '/v1/jobs/:jobId/dates',
     anyOf: ['desk.view_all', 'quotes.accept'],
@@ -3190,6 +3139,20 @@ export const API_ROUTES = {
     response: HandymanQuotePreview,
   },
   deskCalls: { path: '/v1/desk/calls', anyOf: ['desk.view_all'], response: BenCallsView },
+  /** Whether the job's quote is sold at Handy's price at once, and why. */
+  deskInstantPrice: {
+    path: '/v1/desk/jobs/:jobId/instant-price',
+    anyOf: ['desk.view_all'],
+    response: InstantPriceView,
+  },
+  /** Ben decides for one job whether Handy's price is sold at once. */
+  deskInstantPriceOverride: {
+    path: '/v1/desk/jobs/:jobId/instant-price',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: InstantPriceOverrideRequest,
+    response: InstantPriceView,
+  },
   deskCallFacts: {
     path: '/v1/desk/calls/:bridgeId/facts',
     method: 'POST',
@@ -3727,6 +3690,7 @@ export const API_ROUTES = {
   ...DESK_HOME_ROUTES,
   // The handyman Feed, and Ben's posting and taking down.
   ...FEED_ROUTES,
+  ...PICKS_DESK_ROUTES,
 } as const satisfies Record<string, ApiRoute>;
 
 export type ApiRouteKey = keyof typeof API_ROUTES;

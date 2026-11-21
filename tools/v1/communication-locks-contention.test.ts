@@ -25,7 +25,7 @@ import {
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { loadCurrentQuoteVersions } from '@handy-os/quoting';
-import { workDeskQueue, queueHandlers, createHandymanNotifier, type QueueWork } from '@handy-os/worker';
+import { workDeskQueue, queueHandlers, type QueueWork } from '@handy-os/worker';
 import { createFakePaymentProvider } from '@handy-os/money';
 import { realPostgres } from './postgres';
 
@@ -384,7 +384,6 @@ it('unattributed preference confirmation locks the conversation job before its c
     providers,
     comms: { providers, now: () => NOW },
     payments: createFakePaymentProvider(),
-    notifier: createHandymanNotifier(t.db, providers),
   })['communication.confirm_preference'];
   const held = latch(),
     resume = latch();

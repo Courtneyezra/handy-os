@@ -128,6 +128,12 @@ export async function seedQuoteFixture(
     customer?: string;
     title?: string;
     approve?: boolean;
+    /**
+     * False: nobody holds the job, as under customer picks. The draft is then neither approved by a
+     * handyman nor offered to one: the system approves it (customer picks) and its link
+     * is queued to go (`quote.send_link`).
+     */
+    lead?: boolean;
     assumptions?: string[];
     reviewNote?: string;
     notIncluded?: string[];
@@ -179,6 +185,7 @@ export async function seedQuoteFixture(
       idempotencyKey: `fixtures:job.created:${id}`,
       jobId: id,
     });
+    if (options.lead === false) return id;
     const assignmentId = randomUUID();
     await scope.tx.insert(s.assignments).values({
       id: assignmentId,
@@ -266,7 +273,7 @@ export async function seedQuoteFixture(
         },
       );
   const versionId =
-    options.approve === false
+    options.approve === false || options.lead === false
       ? drafted.versionId
       : (await approveOrEditQuote(db, seeded, { versionId: drafted.versionId, byPartyId: options.handyman }))
           .versionId;

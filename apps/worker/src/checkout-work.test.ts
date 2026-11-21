@@ -21,7 +21,7 @@ import {
   openCheckout,
   recordPaymentRequested,
 } from '@handy-os/money';
-import { addTestJob, createFakeNotifier } from '@handy-os/orchestration/testing';
+import { addTestJob } from '@handy-os/orchestration/testing';
 import { queueHandlers } from './handlers';
 import { createWorker } from './queue';
 
@@ -149,7 +149,7 @@ async function checkoutWaiting() {
 function worker(at: { now: Date }) {
   return createWorker({
     db: t.db,
-    handlers: queueHandlers({ db: t.db, notifier: createFakeNotifier(), payments }),
+    handlers: queueHandlers({ db: t.db, payments }),
     clock: () => at.now,
   });
 }

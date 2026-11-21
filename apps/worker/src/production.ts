@@ -59,7 +59,6 @@ import { registerCaseLifecycle } from './dbos/case-lifecycle';
 import { registerLeadNudges, type LeadNudges } from './dbos/lead-nudges';
 import { leadNudgeDue, leadScopedTurn } from './lead-agent';
 import { configureDbos, launchDbos, shutdownDbos } from './dbos/runtime';
-import { createHandymanNotifier } from './handyman-notifier';
 import { startHealthServer } from './health';
 import { deadQueueHandlers, queueHandlers, type HandlerDependencies } from './handlers';
 import { createWorker } from './queue';
@@ -184,7 +183,6 @@ export function workerComposition(
         provider: createTwilioRecordingProvider(twilio),
         bridge: { ...bridge, transcriber },
       },
-      notifier: createHandymanNotifier(db, providers),
       providers,
       payments,
       payouts,

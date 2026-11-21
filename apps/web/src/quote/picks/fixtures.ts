@@ -1,0 +1,94 @@
+/**
+ * Invented offers for the picks tests and the e2e fixture server. The cast is the journeys':
+ * Dev and Tariq are rated, Joel is new. Every figure is made up.
+ */
+import { QuotePicksView } from '@handy-os/contracts';
+import type { QuoteClient } from '../api';
+
+const offer = (over: Record<string, unknown>, handyman: Record<string, unknown>) => ({
+  slot: 'am',
+  expiresAt: '2026-10-07T10:00:00.000Z',
+  ...over,
+  handyman: { photoUrl: null, newToHandy: false, ...handyman },
+});
+
+/** Offers as the API answers them (`QuotePicksView.offers`). */
+export const DEV = offer(
+  {
+    offerId: 'a1111111-1111-4111-8111-111111111111',
+    totalPence: 18_900,
+    depositPence: 5_700,
+    day: '2026-10-14',
+    freeExtra: 'Reseal round the shower tray',
+  },
+  { firstName: 'Dev', rating: 4.9, jobsDone: 212, distanceMiles: 1.8 },
+);
+export const TARIQ = offer(
+  {
+    offerId: 'a2222222-2222-4222-8222-222222222222',
+    totalPence: 18_000,
+    depositPence: 5_400,
+    day: '2026-10-16',
+    freeExtra: 'Tighten loose door handles',
+  },
+  { firstName: 'Tariq', rating: 4.7, jobsDone: 96, distanceMiles: 3.1 },
+);
+export const JOEL = offer(
+  {
+    offerId: 'a3333333-3333-4333-8333-333333333333',
+    totalPence: 21_000,
+    depositPence: 6_300,
+    day: '2026-10-13',
+    freeExtra: 'Bleed the radiators',
+  },
+  { firstName: 'Joel', rating: null, newToHandy: true, jobsDone: 0, distanceMiles: 4.4 },
+);
+
+export const picksView = (over: Record<string, unknown> = {}): QuotePicksView => {
+  const guide = over.mode === 'guide';
+  return QuotePicksView.parse({
+    held: false,
+    mode: 'instant',
+    jobs: ['Fix the dripping kitchen tap', 'Put up three shelves'],
+    instant: guide ? null : { totalPence: 20_000, depositPence: 6_000, days: [] },
+    guide: guide ? { lowPence: 18_000, highPence: 22_000 } : null,
+    offers: [],
+    offersCloseAt: '2026-10-06T10:10:00.000Z',
+    pricesComing: false,
+    booked: null,
+    ...over,
+  });
+};
+
+export interface FakePicks {
+  view: QuotePicksView;
+  instantBookings: Record<string, unknown>[];
+  offerBookings: Record<string, unknown>[];
+  reads: number;
+}
+
+/** A client that carries the picks routes over another, and keeps what was booked. */
+export function withPicks(client: QuoteClient, start: QuotePicksView): QuoteClient & { fake: FakePicks } {
+  const fake: FakePicks = { view: start, instantBookings: [], offerBookings: [], reads: 0 };
+  const started = (path: string) => ({
+    payUrl: `https://pay.example.invalid/${path}`,
+    amountPence: 6_000,
+    holdExpiresAt: '2026-10-06T10:31:00.000Z',
+  });
+  return {
+    ...client,
+    fake,
+    picks: async () => {
+      fake.reads += 1;
+      return fake.view;
+    },
+    bookInstant: async (request) => {
+      fake.instantBookings.push(request);
+      return started('instant');
+    },
+    bookOffer: async (offerId, request) => {
+      fake.offerBookings.push({ offerId, ...request });
+      return started('offer');
+    },
+  };
+}

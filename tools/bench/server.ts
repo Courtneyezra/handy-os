@@ -48,7 +48,6 @@ import { createStubAuthProvider } from '@handy-os/identity';
 import { createFakeDocumentStore, createFakePaymentProvider, memoryObjectStore } from '@handy-os/money';
 import { configuredVroom } from '@handy-os/orchestration';
 import {
-  createHandymanNotifier,
   createWorker,
   deskFor,
   queueHandlers,
@@ -422,7 +421,6 @@ const worker = createWorker({
   handlers: tracedQueue(
     queueHandlers({
       db: database.db,
-      notifier: createHandymanNotifier(database.db, providers),
       providers,
       payments,
       comms: { providers },

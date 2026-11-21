@@ -31,6 +31,7 @@ import { Empty, Notice } from '../ui/states';
 import { FEED_AGAIN } from '../shell/nav';
 import { chime, tick } from '../ui/tick';
 import { Button } from '@handy-os/ui';
+import { FeedPicksBar } from './FeedPicks';
 import { QuoteTape, timeWords } from './QuoteTape';
 import handyMark from '../assets/handy-mark.png';
 import './quote-review.css';
@@ -480,6 +481,7 @@ function Settled({
       <button type="button" className="hf-say" onClick={onOpen}>
         Add a comment
       </button>
+      <FeedPicksBar post={post} />
       {(post.actualMinutes != null || post.kind === 'job') && (
         <p className="hs-sr" role="status">
           {post.yourTotalMinutes != null && `You said ${timeWords(post.yourTotalMinutes)}. `}
@@ -572,7 +574,7 @@ function Post({ post }: { post: FeedPostView }) {
 
   if (post.kind === 'tip' || post.parts.length === 0)
     return (
-      <article className="hf-post hf-tip" aria-label={post.title}>
+      <article className="hf-post hf-tip" aria-label={post.title} data-post={post.id}>
         {post.media.some((item) => item.url) ? (
           <PostMedia post={post} />
         ) : (
@@ -599,7 +601,7 @@ function Post({ post }: { post: FeedPostView }) {
   // job reads like any post.
   if (post.revealed)
     return (
-      <article className="hf-post" aria-label={post.title}>
+      <article className="hf-post" aria-label={post.title} data-post={post.id}>
         <PostMedia post={post} />
         <Settled post={post} onOpen={() => setSheet(true)} onReact={(kind) => react.mutate(kind)} />
         {comments}
@@ -616,7 +618,7 @@ function Post({ post }: { post: FeedPostView }) {
   const shownTime = set ?? (live > 0 ? live : null);
 
   return (
-    <article className="hf-post" aria-label={post.title}>
+    <article className="hf-post" aria-label={post.title} data-post={post.id}>
       <PostMedia post={post} />
       <div className="hf-panel">
         {row}
@@ -658,6 +660,7 @@ function Post({ post }: { post: FeedPostView }) {
             guess.mutate({ part: part.part, minutes });
           }}
         />
+        <FeedPicksBar post={post} />
       </div>
       {comments}
     </article>
@@ -727,6 +730,19 @@ export function HandymanFeed() {
     pulling.current = null;
     setPull(0);
   };
+
+  // An alert's link (`/feed?post=<id>`) opens the Feed at that job's post, once, when it is loaded.
+  const opened = useRef(false);
+  const loaded = feed.data?.pages.length ?? 0;
+  useEffect(() => {
+    if (opened.current || !loaded) return;
+    const wanted = new URLSearchParams(window.location.search).get('post');
+    if (!wanted || !/^[0-9a-f-]{36}$/i.test(wanted)) return;
+    const node = frame.current?.querySelector<HTMLElement>(`[data-post="${wanted}"]`);
+    if (!node) return;
+    opened.current = true;
+    node.scrollIntoView?.({ block: 'start' });
+  }, [loaded]);
 
   // The Feed tab, tapped while he is here: back to the top, and read again.
   useEffect(() => {

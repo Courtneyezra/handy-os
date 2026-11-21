@@ -160,7 +160,7 @@ export function validateQuoteEdit(body: unknown, baseLineKeys: readonly string[]
  * in an edit at all (`validateQuoteEdit` refuses any price). Work found on site is the extra-work
  * path, not this one.
  *
- * Proved by quote-edit.test.ts and the V1 journey `handyman-edits-times-and-materials-only`.
+ * Proved by quote-edit.test.ts.
  */
 export function handymanEditLimits(
   edit: QuoteEdit,

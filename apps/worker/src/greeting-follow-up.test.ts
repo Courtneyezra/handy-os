@@ -24,7 +24,6 @@ import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
 import { createFakePaymentProvider } from '@handy-os/money';
 import { workDeskQueue, type DeskWorkerDeps } from './desk-worker';
 import { GREETING_FOLLOW_UP_MS, queueGreetingFollowUp } from './greeting-follow-up';
-import { createHandymanNotifier } from './handyman-notifier';
 import { queueHandlers } from './handlers';
 import { createWorker } from './queue';
 
@@ -103,7 +102,6 @@ async function queuePass() {
       providers,
       comms: { providers, now },
       payments: createFakePaymentProvider(),
-      notifier: createHandymanNotifier(t.db, providers),
     }),
   }).runDue();
 }

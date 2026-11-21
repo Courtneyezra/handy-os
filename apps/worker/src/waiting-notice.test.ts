@@ -34,7 +34,6 @@ import {
 } from '@handy-os/desk';
 import { addressesOfParty } from '@handy-os/identity';
 import { createFakePaymentProvider } from '@handy-os/money';
-import { createFakeNotifier } from '@handy-os/orchestration/testing';
 import { queueHandlers } from './handlers';
 import { createWorker } from './queue';
 
@@ -80,8 +79,6 @@ async function tick() {
       providers,
       comms: { providers, now },
       payments: createFakePaymentProvider(),
-      notifier: createFakeNotifier(),
-      offerChain: { match: async () => [] },
     }),
   }).runDue();
 }
