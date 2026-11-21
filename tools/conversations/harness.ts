@@ -579,7 +579,13 @@ async function preparePlay(
     transcript.push({ at: now().toISOString(), from: 'handyman', text: '[takes the job]' });
   }
 
-  /** The handyman takes the job if he does not hold it yet, and approves the newest draft as it is. */
+  /**
+   * The handyman approves the newest draft as it is, taking the job first if he does not hold it.
+   * Under customer picks (21 Nov 2026) Handy's price on a job nobody holds went out when the draft
+   * landed, approved by `agent:picks`: there is nothing for him to approve, and approving is not one
+   * of the ways a handyman becomes a job's lead, so nobody takes the job and nothing is sent. A
+   * scenario that put him on the job another way finds the same price already gone.
+   */
   async function handymanApprovesQuote(): Promise<void> {
     if (!partyId) throw new Error('no customer yet');
     const jobId = await latestJob();
@@ -587,23 +593,27 @@ async function preparePlay(
       `select id from assignments where business_id=$1 and job_id=$2 and role='lead' and released_at is null`,
       [business.businessId, jobId],
     );
-    await handymanTakesJob();
-    if (!held) await settle();
-    const [version] = await database.admin<{ id: string; status: string; approved_by: string | null }>(
-      `select v.id, v.status, v.approved_by from quote_versions v join quotes q on q.business_id=v.business_id and q.id=v.quote_id
-        where q.business_id=$1 and q.job_id=$2 order by v.version_no desc limit 1`,
-      [business.businessId, jobId],
-    );
-    if (!version) throw new Error('no quote version to approve');
-    // Customer picks: Handy's price went out with nobody approving it. There is nothing for him to do.
-    if (version.status === 'approved' && version.approved_by === 'agent:picks') {
+    const newest = async () => {
+      const [version] = await database.admin<{ id: string; status: string; approved_by: string | null }>(
+        `select v.id, v.status, v.approved_by from quote_versions v join quotes q on q.business_id=v.business_id and q.id=v.quote_id
+          where q.business_id=$1 and q.job_id=$2 order by v.version_no desc limit 1`,
+        [business.businessId, jobId],
+      );
+      if (!version) throw new Error('no quote version to approve');
+      return version;
+    };
+    const priced = await newest();
+    if (priced.status === 'approved' && priced.approved_by === 'agent:picks') {
       transcript.push({
         at: now().toISOString(),
-        from: 'handyman',
-        text: '[takes the job; the price had already gone]',
+        from: 'event',
+        text: "[Handy's price went when the draft landed: there is nothing to approve]",
       });
       return;
     }
+    await handymanTakesJob();
+    if (!held) await settle();
+    const version = await newest();
     if (version.status !== 'draft')
       throw new Error(`the newest quote version is ${version.status}, not a draft`);
     await api('handymanQuoteDecision', 'handyman', { jobId }, { versionId: version.id });
@@ -785,8 +795,9 @@ async function preparePlay(
         id: string;
         lines: Reply['lines'];
         template_id: string | null;
+        approver: string | null;
       }>(
-        `select id, lines, template_id from turns where business_id=$1
+        `select id, lines, template_id, approver from turns where business_id=$1
            and (delivery_id=$2 or delivery_receipts @> jsonb_build_array(jsonb_build_object('deliveryId', $2::text)))`,
         [business.businessId, m.id],
       );
@@ -796,6 +807,7 @@ async function preparePlay(
         lines: row?.lines ?? [],
         template: row?.template_id ? templateName(row.template_id) : null,
         turnId: row?.id ?? m.id,
+        quoteLink: row?.approver === systemActor('quote'),
       });
       transcript.push({ at: now().toISOString(), from: 'ben', text: m.body });
     }

@@ -215,6 +215,7 @@ export {
   FREE_EXTRAS_SETTING,
   instantBookingPaid,
   instantDays,
+  picksDiary,
   jobOfPost,
   lapseOffer,
   makeOffer,

@@ -131,8 +131,12 @@ export function pathsOf(
   ];
 }
 
-/** The quote's checks, which a `one_question_first` turn defers when its reply asks one question instead. */
+/**
+ * The quote's checks, which a `one_question_first` turn defers when its reply asks one question instead.
+ * The link is one of them: under customer picks it goes when the draft lands.
+ */
 const QUOTE_CHECKS = new Set<Check['kind']>([
+  'has_quote_link',
   'quote_promised',
   'quote_drafted',
   'quote_lines',

@@ -29,6 +29,12 @@ export interface Reply {
   template: string | null;
   /** The outbound turn it belongs to: the bubbles of one WhatsApp reply go as sends of one turn. */
   turnId: string;
+  /**
+   * Handy's quote link, sent by the quote itself (approved as `system:quote`), not the desk's reply.
+   * Under customer picks (21 Nov 2026) it goes as soon as the draft lands, so it can ride the same
+   * turn as the desk's reply; `one_reply` and `max_bubbles` count the desk's replies, not it.
+   */
+  quoteLink?: boolean;
 }
 
 export interface QuoteLineView {
@@ -204,6 +210,8 @@ function journeyCheck(field: Partial<Checkpoint>, o: TurnObservation): string[] 
 }
 
 const escalationsOf = (o: TurnObservation) => [...o.cards, ...o.held];
+/** The desk's own replies: every send but Handy's quote link, which the quote sends itself. */
+const deskReplies = (replies: Reply[]) => replies.filter((r) => !r.quoteLink);
 const words = (replies: Reply[]) => replies.map((r) => r.body).join('\n\n');
 /**
  * The asks a reply makes. Only a question ("…?") is split into the parts it joins with "and": a
@@ -235,12 +243,13 @@ export function evaluate(
   };
   switch (check.kind) {
     case 'max_bubbles': {
-      const n = o.replies.reduce((sum, r) => sum + bubblesOf(r.body).length, 0);
+      const n = deskReplies(o.replies).reduce((sum, r) => sum + bubblesOf(r.body).length, 0);
       return result(n <= check.n, `${n} bubbles`);
     }
     case 'one_reply': {
-      const n = new Set(o.replies.map((r) => r.turnId)).size;
-      return result(n === 1, `${n} replies in ${o.replies.length} sends`);
+      const desk = deskReplies(o.replies);
+      const n = new Set(desk.map((r) => r.turnId)).size;
+      return result(n === 1, `${n} replies in ${desk.length} sends`);
     }
     case 'max_questions':
       return result(asks(o.replies).length <= check.n, `${asks(o.replies).length} questions`);

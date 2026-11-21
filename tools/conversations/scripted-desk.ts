@@ -343,6 +343,9 @@ export interface BriefFact {
  * the customer's latest message; and the postcode when they gave a full one. With `unsaidLeft`,
  * unanswered photo fields are left out: once the photo ask is spent the gate takes them from the
  * description. Otherwise an unanswered photo field is recorded as not_known, never a guessed value.
+ * With `saidOnly`, while scoping goes on, every field is recorded only as the customer said it: no
+ * assumed answer fills the brief before the turn that ends the scoping, so code cannot move the case
+ * to ready (and, under customer picks, send Handy's price) on an answer nobody gave.
  */
 export function briefFor(
   jobs: string[],
@@ -350,6 +353,7 @@ export function briefFor(
   evidence: number,
   postcode: string | null,
   unsaidLeft = false,
+  saidOnly = false,
 ): { category: string; fields: BriefFact[] } {
   const { category, jobType } = categoryFor(jobs);
   const fact = (key: string, value: unknown, job?: number): BriefFact => ({
@@ -370,8 +374,8 @@ export function briefFor(
       ? rule.key.slice(0, rule.key.length - jobFieldKey('', owner.job, owner.occurrence).length)
       : rule.key;
     const value =
-      valueFor(base, rule.values, text, owner?.job ?? jobs[0] ?? '', rule.evidence === 'photo') ??
-      (unsaidLeft ? null : 'not_known');
+      valueFor(base, rule.values, text, owner?.job ?? jobs[0] ?? '', saidOnly || rule.evidence === 'photo') ??
+      (unsaidLeft || saidOnly ? null : 'not_known');
     if (value === null) continue;
     if (owner) {
       const kind = owner.category?.id ?? category;
@@ -631,13 +635,9 @@ export function planTurn(e: TurnExpect, view: CaseView): Plan {
       );
       // When the scripted scoping ends (postcode or quote), record unresolved photo details as
       // unknown for the handyman. A spent photo ask instead lets the gate use the description.
-      const { category, fields } = briefFor(
-        jobs,
-        words,
-        latest.n,
-        postcode,
-        spent || !(quoteDue(e) || expects(e, 'asks_postcode')),
-      );
+      // Before then, only what the customer said is recorded.
+      const scoping = !(quoteDue(e) || expects(e, 'asks_postcode'));
+      const { category, fields } = briefFor(jobs, words, latest.n, postcode, spent || scoping, scoping);
       tools.push({
         name: 'update_brief',
         input: { category, fields, settled_questions: settle },

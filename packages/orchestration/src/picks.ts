@@ -72,6 +72,7 @@ import {
   adoptOfferHold,
   capacityOverDays,
   daysFor,
+  quoteDiary,
   holdOfferSlot,
   holdSlot,
   confirmBooking,
@@ -713,25 +714,45 @@ async function diaryDays(
   return open;
 }
 
-/** The days an eligible handyman's diary could start the job, soonest first, over the next fortnight. */
+/**
+ * The diary of a job nobody holds yet: every eligible handyman's open days for work of these minutes,
+ * merged, soonest first, in the shape one handyman's diary has (`quoteDiary`, through the one
+ * resolver). The price page's dates and date tiers, and an instant booking, read this.
+ */
+export async function picksDiary(
+  scope: BusinessScope,
+  jobId: string,
+  minutes: number,
+  now: Date,
+): Promise<{ dates: Array<{ day: string; slots: DiarySlot[] }>; nextWorkingDay: string | null }> {
+  const byDay = new Map<string, Set<DiarySlot>>();
+  let nextWorkingDay: string | null = null;
+  for (const handyman of await eligibleHandymen(scope, jobId, now)) {
+    const diary = await quoteDiary(scope, handyman.partyId, Math.max(minutes, 1), now);
+    if (diary.nextWorkingDay && (!nextWorkingDay || diary.nextWorkingDay < nextWorkingDay))
+      nextWorkingDay = diary.nextWorkingDay;
+    for (const { day, slots } of diary.dates) {
+      const held = byDay.get(day) ?? new Set<DiarySlot>();
+      for (const slot of slots) held.add(slot as DiarySlot);
+      byDay.set(day, held);
+    }
+  }
+  return {
+    dates: [...byDay.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([day, slots]) => ({ day, slots: [...slots].sort((a, b) => SLOT_ORDER[a] - SLOT_ORDER[b]) })),
+    nextWorkingDay,
+  };
+}
+
+/** The days an eligible handyman's diary could start the job, soonest first: Handy's price's days. */
 export async function instantDays(
   scope: BusinessScope,
   jobId: string,
   now: Date,
-  horizonDays = 14,
 ): Promise<Array<{ day: string; slots: DiarySlot[] }>> {
   const minutes = Math.max((await jobNeeds(scope, jobId)).minutes, 1);
-  const eligible = await eligibleHandymen(scope, jobId, now);
-  const byDay = new Map<string, Set<DiarySlot>>();
-  for (const handyman of eligible)
-    for (const { day, slot } of await diaryDays(scope, handyman.partyId, minutes, now, horizonDays)) {
-      const held = byDay.get(day) ?? new Set<DiarySlot>();
-      held.add(slot);
-      byDay.set(day, held);
-    }
-  return [...byDay.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([day, slots]) => ({ day, slots: [...slots].sort((a, b) => SLOT_ORDER[a] - SLOT_ORDER[b]) }));
+  return (await picksDiary(scope, jobId, minutes, now)).dates;
 }
 
 /** His soonest free day and slot for the job: the offer form's starting day. Null when his diary has none. */
@@ -752,15 +773,16 @@ export async function soonestDayFor(
  */
 export async function startInstantBooking(
   scope: BusinessScope,
-  input: { jobId: string; day: string; slot: DiarySlot; by: Actor },
+  /** `minutes`: the on-site time of the lines the customer kept; every line's when not given. */
+  input: { jobId: string; day: string; slot: DiarySlot; by: Actor; minutes?: number },
   now: Date,
 ): Promise<{ claimId: string; minutes: number }> {
   const job = await lockJob(scope, input.jobId);
   if (!job || job.closedAt || !isOpenStage(job.stage)) throw new PicksBookRefusal('already_accepted');
   if (await leadOf(scope, input.jobId)) throw new PicksBookRefusal('already_accepted');
   if (!(await instantPriceOf(scope, input.jobId)).instant) throw new PicksBookRefusal('not_instant');
-  const days = await instantDays(scope, input.jobId, now);
-  const minutes = Math.max((await jobNeeds(scope, input.jobId)).minutes, 1);
+  const minutes = Math.max(input.minutes ?? (await jobNeeds(scope, input.jobId)).minutes, 1);
+  const days = (await picksDiary(scope, input.jobId, minutes, now)).dates;
   const slot = slotFor(input.slot, minutes);
   if (!days.some((d) => d.day === input.day && d.slots.includes(slot)))
     throw new PicksBookRefusal('slot_unavailable');

@@ -23,24 +23,21 @@ Checks: One small clear job gets no call offer (ruling 270), so the video is ask
 > Cheers, we can see isolation valves on both pipes there.
 > That's everything we need. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
-Checks: One light detail from the photo (ruling 92); no 'is that everything?' (captain, 23 Oct board). price promised; quote drafted; photos not asked again; no postcode ask; no call offer. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
+[quote drafted, link sent]
+> Your quote is ready: [link]
+> Any questions, happy to answer 🙂
+
+Checks: One light detail from the photo (ruling 92); no 'is that everything?' (captain, 23 Oct board). price promised; quote drafted and its link sent on the same turn, with no handyman approving it (customer picks, 21 Nov 2026); 1 line on the quote; photos not asked again; no postcode ask; no call offer (a quote under £300 carries no call line, D4 a). One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks, the link among them, to the next turn.
 
 **Customer (only if that reply asked one more question):** Yes, there's room to get at it
 > Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
-Checks: price promised; quote drafted; photos not asked again; no call offer.
+Checks: price promised; quote drafted and its link sent, 1 line; photos not asked again; no call offer.
 
 **Customer:** Great thanks
 > You're welcome 🙂
 
 Checks: A bare thanks after the promise: one short bubble, never a repeat (ruling 90). at most 1 bubble; never “price over”; no price promised yet.
-
-[quote drafted, handyman approves, link sent]
-> Here's your quote for fitting the tap: [link]
-> Test will be doing the job for us.
-> Any questions, happy to answer 🙂
-
-Checks: carries the quote link; 1 line on the quote; names the handyman who accepted (ruling 276); no call offer (a quote under £300 carries no call line, D4 a).
 
 ## Whole-conversation rules
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
@@ -53,5 +50,5 @@ Checks: carries the quote link; 1 line on the quote; names the handyman who acce
 
 ## Sources
 
-- Rulings and PRD: 3, 92, 167, 175, 187, 202, 90, 261, 268, 269, 270, 276, captain-23oct, PRD-R10, D4
+- Rulings and PRD: 3, 92, 167, 175, 187, 202, 90, 261, 268, 269, 270, captain-23oct (276 left with customer picks, 21 Nov 2026), PRD-R10, D4
 - Also: journey:quote-to-booking; v1:scoping-one-useful-question

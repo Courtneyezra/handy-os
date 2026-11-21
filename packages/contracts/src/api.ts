@@ -2190,6 +2190,11 @@ export const QuoteChoicePrice = z.object({
   routeBandPence: pence.optional(),
   vatPence: pence,
   deposit: z.object({ duePence: pence, balancePence: pence }),
+  /**
+   * Customer picks, on a job sold by guide range only: Handy's guide range for this choice (the lines
+   * kept and the tier), inclusive, whole pounds. Absent when Handy's price is bookable now.
+   */
+  guide: z.object({ lowPence: pence, highPence: pence }).optional(),
 });
 export type QuoteChoicePrice = z.infer<typeof QuoteChoicePrice>;
 

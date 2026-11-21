@@ -30,6 +30,7 @@ const PLAYED = [
   ...ISOLATED,
   'fresh-enquiry-job-pack',
   'customer-asks-about-a-sent-quote',
+  'old-stop-new-enquiry',
   'scoping-clear-photo',
   'scoping-one-useful-question',
   'scoping-bed-and-tap-next-question',

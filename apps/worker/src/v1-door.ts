@@ -429,7 +429,12 @@ const E2E_DIARY_JOURNEYS = [
  * nobody approving it, the job posts to the Feed, and a paid instant booking is claimed from it.
  * These play on the real clock (`preparePicks`), since the price writer queues the link at once.
  */
-const PICKS_JOURNEYS = ['fresh-enquiry-job-pack', 'customer-asks-about-a-sent-quote', ...E2E_DIARY_JOURNEYS];
+const PICKS_JOURNEYS = [
+  'fresh-enquiry-job-pack',
+  'customer-asks-about-a-sent-quote',
+  'old-stop-new-enquiry',
+  ...E2E_DIARY_JOURNEYS,
+];
 
 /**
  * The handymen of the picks journeys, invented: approved by Ben, insured, doing plumbing and living
@@ -688,16 +693,28 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
         leadSend('Thanks Karen. Is it a two-storey house, and is the downpipe blocked too?'),
       ],
     };
+  // Boxing in pipework is everyday work no other category names (odd_jobs), never a tap job.
   if (/boxing in some exposed pipes/i.test(text))
     return {
       tools: [
-        leadBrief(n, [
-          ['job_type', 'box in exposed bathroom pipework'],
-          ['postcode', 'NG11 8DR'],
-        ]),
+        oddJobsBrief(n, { job_type: 'box in exposed bathroom pipework', postcode: 'NG11 8DR' }),
         leadSend(
           'Thanks Nadia. Roughly how long is the run of pipe, and would you like it painted to match?',
         ),
+      ],
+    };
+  // Her answer to the one question (ruling 268): the brief is settled, the case ready, the quote to follow.
+  if (/metre and a half.*painted white/i.test(text))
+    return {
+      tools: [
+        // What the job involves, and her "painted white please" read as ours to supply and finish.
+        oddJobsBrief(n, {
+          job_details__1: 'box in about 1.5 metres of exposed bathroom pipework, painted white',
+          customer_supplies_materials: false,
+        }),
+        settle,
+        { name: 'transition', input: { to_stage: 'ready' } },
+        leadSend('Thanks Nadia, that is everything we need. Your quote will follow.'),
       ],
     };
   if (/back gate is hanging off/i.test(text))
@@ -898,6 +915,32 @@ export function createV1Door(
           terms: [{ fact: 'room', value: 'kitchen', basis: 'said', message: 1 }],
         };
       }
+      // Her answer to the one question (old-stop-new-enquiry): what the boxing-in involves, ours to supply.
+      if (call.system === EXTRACTION_SYSTEM && /metre and a half.*painted white/i.test(call.user)) {
+        if (call.user.startsWith('Choose the job category')) return { category: 'odd_jobs' };
+        return {
+          statements: [
+            {
+              message: 2,
+              fact: 'about 1.5 metres, painted white',
+              kind: 'job_detail',
+              recorded_as: 'job_details__1',
+            },
+          ],
+          fields: [
+            {
+              key: 'job_details__1',
+              value: 'box in about 1.5 metres of exposed bathroom pipework, painted white',
+              basis: 'said',
+              message: 2,
+            },
+            { key: 'customer_supplies_materials', value: false, basis: 'hedged', message: 2 },
+          ],
+          flags: [],
+          counts: [],
+          terms: [],
+        };
+      }
       if (call.system.startsWith(QUOTE_AGENT_SYSTEM)) {
         if (PICKS_JOURNEYS.includes(journeyId)) return CONFIDENT_TAP_DRAFT;
         return call.user.includes('customer_answers') ? ANSWERED_DRAFT : REOPENING_DRAFT;
@@ -1088,9 +1131,12 @@ export function createV1Door(
             : { ok: false, reason: 'No scripted description for this attachment' },
       },
     },
-    // The gate journeys' NG9 address is placed, so a passed gate tells the customer the quote will
-    // follow (an unplaced postcode is Ben's to come back on); fresh-enquiry-unplaced-location's is not.
-    locatePostcode: postcodeLocations(JSON.stringify({ 'NG1 1AA': milesNorth(0), 'NG9 2AB': milesNorth(0) })),
+    // The gate journeys' NG9 address and old-stop-new-enquiry's NG11 one are placed, so a passed gate
+    // tells the customer the quote will follow (an unplaced postcode is Ben's to come back on);
+    // fresh-enquiry-unplaced-location's is not.
+    locatePostcode: postcodeLocations(
+      JSON.stringify({ 'NG1 1AA': milesNorth(0), 'NG9 2AB': milesNorth(0), 'NG11 8DR': milesNorth(0) }),
+    ),
     // As the production worker runs it: each burst is put on a case first, SMS and email included (the founder's decision of 18 Nov 2026).
     ...PRODUCTION_DESK_FLAGS,
   };

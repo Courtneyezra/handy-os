@@ -17,7 +17,7 @@
  */
 import { z } from 'zod';
 import { PAYMENT_OPTIONS } from './money';
-import { DIARY_SLOTS, JOB_OFFER_OUTCOMES } from './vocabulary';
+import { DIARY_SLOTS, FLEX_TIERS, JOB_OFFER_OUTCOMES } from './vocabulary';
 
 const id = z.uuid();
 const at = z.iso.datetime();
@@ -235,16 +235,33 @@ export const QuotePicksView = z.object({
 });
 export type QuotePicksView = z.infer<typeof QuotePicksView>;
 
-export const QuoteBookInstantRequest = z.strictObject({
-  day,
-  slot,
-  paymentOption: z.enum(PAYMENT_OPTIONS),
-  wallet: z.literal(true).optional(),
-});
+/**
+ * Book Handy's price as the first available handyman. The customer's quote page abilities stay: the
+ * lines she declines (`declined`, by line key) are not charged or done, and a date tier she picks
+ * (`tier`, with `days` for one that offers up to some days) is priced and taken as on any checkout.
+ * A day and a part of the day, or a tier.
+ */
+export const QuoteBookInstantRequest = z
+  .strictObject({
+    day: day.optional(),
+    slot: slot.optional(),
+    paymentOption: z.enum(PAYMENT_OPTIONS),
+    tier: z.enum(FLEX_TIERS).optional(),
+    days: z.array(day).min(1).max(14).optional(),
+    declined: z.array(z.string().min(1).max(80)).max(50).optional(),
+    /** The customer ticked the early-start request: Priority is booked only with it. */
+    startWithinCancellationPeriod: z.literal(true).optional(),
+    wallet: z.literal(true).optional(),
+  })
+  .refine((request) => request.tier !== undefined || (request.day && request.slot), {
+    message: 'a date and a part of the day, or a tier',
+  });
 export type QuoteBookInstantRequest = z.infer<typeof QuoteBookInstantRequest>;
 
+/** Book a named offer. His price is on the lines she keeps: those she declines are not charged or done. */
 export const QuoteBookOfferRequest = z.strictObject({
   paymentOption: z.enum(PAYMENT_OPTIONS),
+  declined: z.array(z.string().min(1).max(80)).max(50).optional(),
   wallet: z.literal(true).optional(),
 });
 export type QuoteBookOfferRequest = z.infer<typeof QuoteBookOfferRequest>;

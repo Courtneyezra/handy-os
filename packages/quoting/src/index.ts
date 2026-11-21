@@ -338,6 +338,7 @@ export {
   loadPriceCard,
   loadPriceFactors,
   PriceCardSchema,
+  loadPriceBandPercent,
   loadQuoteDrafter,
   loadWelcomeGiftConfig,
   DEFAULT_WELCOME_GIFT,
