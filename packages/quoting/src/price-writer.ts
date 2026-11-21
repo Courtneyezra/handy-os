@@ -5058,12 +5058,11 @@ export async function proposeOwnPrice(
   const lineDeltas = Object.fromEntries(lines.map((line, i) => [line.lineKey, shares[i]!]));
   const { settings } = await loadPricingSettings(scope);
   const payBasis = await payBasisFor(scope, input.handymanPartyId);
-  const {
-    autoSend: _autoSend,
-    payRateCard: _card,
-    payTiers: _tiers,
-    ...inherited
-  } = base.pricing as Record<string, unknown>;
+  // His price is not Handy's auto-send, and it pays him by his own basis, not the draft's.
+  const inherited = { ...(base.pricing as Record<string, unknown>) };
+  delete inherited.autoSend;
+  delete inherited.payRateCard;
+  delete inherited.payTiers;
   const versionId = randomUUID();
   const pricedFor = partyActor(input.handymanPartyId);
   const pricing: Record<string, unknown> = {
