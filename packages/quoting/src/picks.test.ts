@@ -20,6 +20,7 @@ import { and, eq } from 'drizzle-orm';
 import {
   adoptOwnPrice,
   approveForPicks,
+  ownPricePayByPound,
   draftAgentQuote,
   PICKS_APPROVER,
   proposeOwnPrice,
@@ -323,6 +324,34 @@ describe('a handyman’s own price', () => {
     expect(
       await at(business)((scope) => withdrawOwnPrice(scope, { versionId: devAgain.versionId, by: TEST })),
     ).toEqual({ withdrawn: false });
+  });
+
+  it('shows his pay at every whole pound of the band, as his offer would be written', async () => {
+    const business = seeded.first;
+    const dev = business.parties.contractor;
+    const jobId = await newJob(business);
+    await draftAgentQuote(t.db, business, draftInput(jobId));
+    const range = (await at(business)((scope) => guideRangeOf(scope, jobId)))!;
+    const shown = (await at(business)((scope) =>
+      ownPricePayByPound(scope, { jobId, handymanPartyId: dev }),
+    ))!;
+    expect(shown).toMatchObject({ minPence: range.lowPence, maxPence: range.highPence });
+    expect(shown.payByPound).toHaveLength((range.highPence - range.lowPence) / 100 + 1);
+    // More to the customer is never less for him.
+    for (let i = 1; i < shown.payByPound.length; i++)
+      expect(shown.payByPound[i]).toBeGreaterThanOrEqual(shown.payByPound[i - 1]!);
+    // What he is shown is what his offer pays, at the low end, the top and in between.
+    for (const index of [0, Math.floor(shown.payByPound.length / 2), shown.payByPound.length - 1]) {
+      const pricePence = shown.minPence + index * 100;
+      const offer = await at(business)((scope) =>
+        proposeOwnPrice(scope, { jobId, handymanPartyId: dev, pricePence, by: partyActor(dev) }),
+      );
+      if (!offer.ok) throw new Error(`refused at ${pricePence}: ${offer.reason}`);
+      expect(offer.payPence, `pay at ${pricePence}`).toBe(shown.payByPound[index]);
+    }
+    expect(
+      await at(business)((scope) => ownPricePayByPound(scope, { jobId: randomUUID(), handymanPartyId: dev })),
+    ).toBeNull();
   });
 
   it('lapses, and is refused against a price that has changed or a job with none', async () => {

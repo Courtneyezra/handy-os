@@ -135,7 +135,16 @@ export const FeedPicksView = z.object({
    */
   soonest: z.object({ day, slot }).nullable(),
   /** The prices he may offer: inclusive, whole pounds. */
-  band: z.object({ minPence: pence, maxPence: pence }),
+  band: z.object({
+    minPence: pence,
+    maxPence: pence,
+    /**
+     * His pay, in pence, at each whole-pound price from `minPence` to `maxPence` inclusive (index 0
+     * is `minPence`, then a pound more each step), worked as his offer would be written. For the
+     * offer form's live "to the customer, for you". Null unless he can put himself forward.
+     */
+    payByPound: z.array(pence).nullable(),
+  }),
   /** Handy's list of free extras: an offer names exactly one. */
   extras: z.array(z.string()),
   /** When the 10-minute window for offers closes. For display: offers still stand after it. */

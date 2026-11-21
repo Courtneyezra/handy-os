@@ -87,6 +87,7 @@ import {
 import {
   checkEnvelope,
   checkOwnPrice,
+  priceBand,
   depositFor,
   ownPriceLineDeltas,
   type PriceBand,
@@ -4998,12 +4999,12 @@ export type OwnPriceResult =
 const OPEN_FOR_PRICES: readonly JobStage[] = ['enquiry', 'scoping', 'chat_scoping', 'quoted'];
 
 /** The job's quote and the version that carries Handy's price now (the draft or the approved one), with the job locked. */
-async function handyPriceOfJob(scope: BusinessScope, jobId: string) {
-  const [job] = await scope.tx
+async function handyPriceOfJob(scope: BusinessScope, jobId: string, lock = true) {
+  const read = scope.tx
     .select({ stage: jobs.stage })
     .from(jobs)
-    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
-    .for('update');
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  const [job] = lock ? await read.for('update') : await read;
   if (!job) throw new JobNotFoundError(jobId);
   const [quote] = await scope.tx
     .select({ id: quotes.id })
@@ -5031,6 +5032,77 @@ async function proposedVersions(scope: BusinessScope, quoteId: string) {
         eq(quoteVersions.status, 'proposed'),
       ),
     );
+}
+
+/**
+ * His own price's record on Handy's version: the difference spread over the labour of the lines kept
+ * (`ownPriceLineDeltas`), his own pay basis, and the pay share. One place, so the pay he is shown
+ * before he offers (`ownPricePayByPound`) is the pay his offer is written at (`proposeOwnPrice`).
+ */
+function ownPriceRecord(
+  base: QuoteVersionView,
+  deltaPence: number,
+  payBasis: Awaited<ReturnType<typeof payBasisFor>>,
+  sharePercent: number,
+) {
+  const lines = base.lines.filter((line) => line.status !== 'declined');
+  const shares = ownPriceLineDeltas(
+    deltaPence,
+    lines.map((line) => line.labourPence),
+  );
+  const lineDeltas = Object.fromEntries(lines.map((line, i) => [line.lineKey, shares[i]!]));
+  // His version inherits Handy's pricing record but not its approval's authorization or pay basis.
+  const inherited = Object.fromEntries(
+    Object.entries(base.pricing as Record<string, unknown>).filter(
+      ([key]) => !['autoSend', 'picksSend', 'payRateCard', 'payTiers'].includes(key),
+    ),
+  );
+  const pricing: Record<string, unknown> = {
+    ...inherited,
+    ...(payBasis.kind === 'rate_card' ? { payRateCard: payBasis.card } : { payTiers: payBasis.tiers }),
+    payRateCardRef: payBasis.ref,
+    handymanLabourSharePercent: sharePercent,
+    ownPrice: { handyVersionId: base.id, handyPricePence: base.totalPence, lineDeltas },
+  };
+  return { lines, shares, pricing };
+}
+
+/**
+ * His pay at each whole-pound price he may offer for the job, from the band's low end to its high
+ * end inclusive, worked as `proposeOwnPrice` writes it (`ownPriceRecord`, then `payOf`). Null when
+ * the job has no Handy price open for offers. Reads only.
+ */
+export async function ownPricePayByPound(
+  scope: BusinessScope,
+  input: { jobId: string; handymanPartyId: string },
+): Promise<{ minPence: number; maxPence: number; payByPound: number[] } | null> {
+  if (!isUuid(input.jobId) || !isUuid(input.handymanPartyId)) return null;
+  const found = await handyPriceOfJob(scope, input.jobId, false).catch((error: unknown) => {
+    if (error instanceof JobNotFoundError) return null;
+    throw error;
+  });
+  if (!found) return null;
+  const { stage, base } = found;
+  if (!OPEN_FOR_PRICES.includes(stage) || !base || base.totalPence <= 0) return null;
+  const band = priceBand(base.totalPence, await loadPriceBandPercent(scope));
+  const { settings } = await loadPricingSettings(scope);
+  const payBasis = await payBasisFor(scope, input.handymanPartyId);
+  const payByPound: number[] = [];
+  for (let price = band.lowPence; price <= band.highPence; price += 100) {
+    const { pricing } = ownPriceRecord(
+      base,
+      price - base.totalPence,
+      payBasis,
+      settings.handymanLabourSharePercent,
+    );
+    payByPound.push(
+      payOf(
+        { ...base, pricing, approvedBy: partyActor(input.handymanPartyId) },
+        settings.handymanLabourSharePercent,
+      ),
+    );
+  }
+  return { minPence: band.lowPence, maxPence: band.highPence, payByPound };
 }
 
 /**
@@ -5068,29 +5140,16 @@ export async function proposeOwnPrice(
   });
   if (!check.ok) return { ok: false, reason: check.reason, band: check.band };
 
-  const lines = base.lines.filter((line) => line.status !== 'declined');
-  const shares = ownPriceLineDeltas(
-    check.deltaPence,
-    lines.map((line) => line.labourPence),
-  );
-  const lineDeltas = Object.fromEntries(lines.map((line, i) => [line.lineKey, shares[i]!]));
   const { settings } = await loadPricingSettings(scope);
   const payBasis = await payBasisFor(scope, input.handymanPartyId);
-  // His version inherits Handy's pricing record but not its approval's authorization or pay basis.
-  const inherited = Object.fromEntries(
-    Object.entries(base.pricing as Record<string, unknown>).filter(
-      ([key]) => !['autoSend', 'picksSend', 'payRateCard', 'payTiers'].includes(key),
-    ),
+  const { lines, shares, pricing } = ownPriceRecord(
+    base,
+    check.deltaPence,
+    payBasis,
+    settings.handymanLabourSharePercent,
   );
   const versionId = randomUUID();
   const pricedFor = partyActor(input.handymanPartyId);
-  const pricing: Record<string, unknown> = {
-    ...inherited,
-    ...(payBasis.kind === 'rate_card' ? { payRateCard: payBasis.card } : { payTiers: payBasis.tiers }),
-    payRateCardRef: payBasis.ref,
-    handymanLabourSharePercent: settings.handymanLabourSharePercent,
-    ownPrice: { handyVersionId: base.id, handyPricePence: base.totalPence, lineDeltas },
-  };
   const totalPence = input.pricePence;
   const depositPence = depositFor(totalPence, base.materialsPence, settings.depositPercent);
   // The business still has to make its contribution at his price: the economics see the labour as he priced it.

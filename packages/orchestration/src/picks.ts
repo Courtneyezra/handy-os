@@ -64,6 +64,7 @@ import {
   adoptOwnPrice,
   guideRangeOf,
   instantPriceOf,
+  ownPricePayByPound,
   proposeOwnPrice,
   withdrawOwnPrice,
 } from '@handy-os/quoting';
@@ -1226,7 +1227,15 @@ export async function feedPicksOf(
     day: claim && claim.status !== 'awaiting_payment' ? claim.day : null,
     slot: claim && claim.status !== 'awaiting_payment' ? claim.slot : null,
     soonest: action === 'offer' ? await soonestDayFor(scope, jobId, reader.partyId, now) : null,
-    band: { minPence: guide.lowPence, maxPence: guide.highPence },
+    band: {
+      minPence: guide.lowPence,
+      maxPence: guide.highPence,
+      payByPound:
+        action === 'offer'
+          ? ((await ownPricePayByPound(scope, { jobId, handymanPartyId: reader.partyId }))?.payByPound ??
+            null)
+          : null,
+    },
     extras,
     offersCloseAt: new Date(opened.getTime() + JOB_OFFER_WINDOW_MINUTES * MINUTE).toISOString(),
     offersStanding: standing.length,

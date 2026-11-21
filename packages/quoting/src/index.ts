@@ -264,6 +264,7 @@ export {
   type OwnPriceView,
 } from './picks';
 export {
+  ownPricePayByPound,
   proposeOwnPrice,
   adoptOwnPrice,
   withdrawOwnPrice,

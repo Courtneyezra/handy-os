@@ -333,9 +333,14 @@ function picksDoor(): JourneyDoor {
     if (picks) {
       // The offer form starts on his soonest free day, from his own diary; only an offer has one.
       if (picks.action === 'offer') {
+        // His pay at every whole pound he may offer, for the form's live "for you".
+        expect(picks.band.payByPound).toHaveLength((picks.band.maxPence - picks.band.minPence) / 100 + 1);
         expect(picks.soonest, 'his soonest day for the offer form').not.toBeNull();
         expect(picks.soonest!.day > ukDay(new Date())).toBe(true);
-      } else expect(picks.soonest).toBeNull();
+      } else {
+        expect(picks.soonest).toBeNull();
+        expect(picks.band.payByPound).toBeNull();
+      }
       // A paid job shows him his pay, never the price the customer paid.
       if (picks.state === 'claimable' || picks.state === 'claimed') {
         expect(picks.handyPricePence).toBeNull();
