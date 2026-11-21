@@ -743,6 +743,13 @@
       "when": 1795268356350,
       "tag": "0105_guard_picks_alerts",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1795270114757,
+      "tag": "0106_picks_approver",
+      "breakpoints": true
     }
   ]
 }

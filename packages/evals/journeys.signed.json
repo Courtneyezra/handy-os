@@ -31,7 +31,7 @@
     "quote-to-booking.json": "008b31675103d212c0dd0577eaf648c10c7bd8a1455f57db6417fd32ed8036ec",
     "returning-customer.json": "a22744dbbbd21f9dfd2788542fbd1be8bef036bfc88e3a0429c6a0d5d89fc2bb",
     "stop-and-opt-out.json": "6f1b3025fcb472ebc7037e5cbdc50b6e135b2eeabf87f87c37d572fb7f51e515",
-    "unclear-job-no-offers.json": "dc35fdd184e5e4b9ce1b6568bfcdae7f7917c99118d4da30ff7516543d73ec9d",
+    "unclear-job-no-offers.json": "54c44acb00007fdeae23dd3c7ca86f842ea0033339f6d822efe5e8c19b04ad0e",
     "web-form-lead.json": "50b9dddde08775aecd7d87073c1e70808988c9100832a5d5a33ccac8210defc7"
   },
   "revisions": [
@@ -92,6 +92,11 @@
         "offer-lapses-after-a-day.json",
         "dropped-claim.json"
       ]
+    },
+    {
+      "date": "2026-11-21",
+      "decision": "Customer picks' price link built: a draft on a job nobody holds is approved by the system (agent:picks) and its price page sent through the one gate, with no handyman approving it. unclear-job-no-offers plays green on its door, so it is no longer pending.",
+      "files": ["unclear-job-no-offers.json"]
     }
   ]
 }

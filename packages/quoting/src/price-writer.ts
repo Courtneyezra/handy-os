@@ -189,6 +189,7 @@ import {
   type FlexOptions,
 } from './flex-options';
 import {
+  loadCustomerPicks,
   loadEmergencyRate,
   loadFlexConfig,
   loadPriceBandPercent,
@@ -2430,6 +2431,24 @@ export async function startManualQuote(
 }
 
 async function notifyDraft(scope: BusinessScope, jobId: string, versionId: string, now = new Date()) {
+  // Customer picks: on a job nobody holds, Handy's price goes out now. Nothing waits for a handyman.
+  if ((await loadCustomerPicks(scope)) && !(await liveLeadPartyId(scope, jobId))) {
+    if (await approveForPicks(scope, versionId, now)) {
+      const version = (await loadQuoteVersion(scope, versionId))!;
+      // The quote-link sender, through the one gate; it retries itself until the link has gone.
+      await enqueueJob(
+        scope,
+        {
+          type: 'quote.send_link',
+          payload: { jobId, quoteId: version.quoteId, versionId },
+          dedupeKey: `quote.send_link:${versionId}`,
+          runAt: now,
+        },
+        now,
+      );
+    }
+    return;
+  }
   const auto = await authorizeSkuAutoSend(scope, versionId, now);
   const leadId = await liveLeadPartyId(scope, jobId);
   if (leadId && !auto)
@@ -3467,6 +3486,64 @@ export async function authorizeSkuAutoSend(
     occurredAt: now,
   });
   // Its lines remain proposed until the customer accepts: no handyman price check took place.
+  return true;
+}
+
+/** The actor that approves Handy's own price for customer picks: the system, never a person. */
+export const PICKS_APPROVER = agentActor('picks');
+
+/**
+ * Customer picks: approve Handy's current draft as the price the customer is sent, with nobody
+ * approving it (the founder's decision, 21 Nov 2026). Whether the page offers it to book now or shows
+ * only the guide range and named offers is the instant-price verdict's (`instantPriceOf`), read when
+ * the page is opened. A held version (outside the envelope) is not approved here: Ben decides it.
+ * True when the draft is approved (or already was, by this path).
+ */
+export async function approveForPicks(scope: BusinessScope, versionId: string, now = new Date()) {
+  const version = await loadQuoteVersion(scope, versionId);
+  if (!version) return false;
+  await scope.tx
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, version.jobId)))
+    .for('update');
+  const current = await loadQuoteVersion(scope, versionId);
+  if (!current) return false;
+  if (current.status === 'approved') return current.approvedBy === PICKS_APPROVER;
+  if (current.status !== 'draft' || current.clarification != null) return false;
+  await assertQuoteScopeCurrent(scope, current);
+  const { settings } = await loadPricingSettings(scope);
+  await scope.tx
+    .update(quoteVersions)
+    .set({
+      status: 'approved',
+      approvedBy: PICKS_APPROVER,
+      approvedAt: now,
+      envelopeCheck: 'inside',
+      envelopeBreaches: [],
+      pricing: {
+        ...(current.pricing as Record<string, unknown>),
+        picksSend: true,
+        handymanLabourSharePercent: settings.handymanLabourSharePercent,
+      },
+    })
+    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, versionId)));
+  await appendEvent(scope, {
+    type: 'quote.version_approved',
+    actor: PICKS_APPROVER,
+    subjectId: versionId,
+    jobId: current.jobId,
+    payload: {
+      quoteId: current.quoteId,
+      versionNo: current.versionNo,
+      totalPence: current.totalPence,
+      depositPence: current.depositPence,
+      envelope: 'inside',
+    },
+    idempotencyKey: `quote.version_approved:${versionId}`,
+    occurredAt: now,
+  });
+  // Its lines stay proposed: no handyman stood behind them. Whoever is picked does the job as priced.
   return true;
 }
 
@@ -5058,12 +5135,12 @@ export async function proposeOwnPrice(
   const lineDeltas = Object.fromEntries(lines.map((line, i) => [line.lineKey, shares[i]!]));
   const { settings } = await loadPricingSettings(scope);
   const payBasis = await payBasisFor(scope, input.handymanPartyId);
-  const {
-    autoSend: _autoSend,
-    payRateCard: _card,
-    payTiers: _tiers,
-    ...inherited
-  } = base.pricing as Record<string, unknown>;
+  // His version inherits Handy's pricing record but not its approval's authorization or pay basis.
+  const inherited = Object.fromEntries(
+    Object.entries(base.pricing as Record<string, unknown>).filter(
+      ([key]) => !['autoSend', 'picksSend', 'payRateCard', 'payTiers'].includes(key),
+    ),
+  );
   const versionId = randomUUID();
   const pricedFor = partyActor(input.handymanPartyId);
   const pricing: Record<string, unknown> = {

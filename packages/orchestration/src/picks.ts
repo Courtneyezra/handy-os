@@ -717,6 +717,32 @@ export async function pickOffer(
 
 // ---------------------------------------------------------------- instant booking and claims
 
+/**
+ * The days one handyman's diary could start a job of these minutes, soonest first, over the next
+ * fortnight, read through the one resolver (`capacityOverDays`).
+ */
+async function diaryDays(
+  scope: BusinessScope,
+  partyId: string,
+  minutes: number,
+  now: Date,
+  horizonDays = 14,
+): Promise<Array<{ day: string; slot: DiarySlot }>> {
+  const tomorrow = ukDay(new Date(now.getTime() + DAY));
+  const capacities = await capacityOverDays(
+    scope,
+    { contractorPartyId: partyId, from: tomorrow, days: horizonDays },
+    now,
+  );
+  const slots: DiarySlot[] = minutes > 240 ? ['full_day'] : (['am', 'pm'] as DiarySlot[]);
+  const open: Array<{ day: string; slot: DiarySlot }> = [];
+  for (let i = 0; i < capacities.length; i += 1) {
+    const from = capacities.slice(i);
+    for (const slot of slots) if (daysFor(from, slot, minutes)) open.push({ day: capacities[i]!.day, slot });
+  }
+  return open;
+}
+
 /** The days an eligible handyman's diary could start the job, soonest first, over the next fortnight. */
 export async function instantDays(
   scope: BusinessScope,
@@ -727,28 +753,27 @@ export async function instantDays(
   const minutes = Math.max((await jobNeeds(scope, jobId)).minutes, 1);
   const eligible = await eligibleHandymen(scope, jobId, now);
   const byDay = new Map<string, Set<DiarySlot>>();
-  const tomorrow = ukDay(new Date(now.getTime() + DAY));
-  for (const handyman of eligible) {
-    const capacities = await capacityOverDays(
-      scope,
-      { contractorPartyId: handyman.partyId, from: tomorrow, days: horizonDays },
-      now,
-    );
-    for (let i = 0; i < capacities.length; i += 1) {
-      const from = capacities.slice(i);
-      const slots: DiarySlot[] = minutes > 240 ? ['full_day'] : (['am', 'pm'] as DiarySlot[]);
-      for (const slot of slots)
-        if (daysFor(from, slot, minutes)) {
-          const day = capacities[i]!.day;
-          const held = byDay.get(day) ?? new Set<DiarySlot>();
-          held.add(slot);
-          byDay.set(day, held);
-        }
+  for (const handyman of eligible)
+    for (const { day, slot } of await diaryDays(scope, handyman.partyId, minutes, now, horizonDays)) {
+      const held = byDay.get(day) ?? new Set<DiarySlot>();
+      held.add(slot);
+      byDay.set(day, held);
     }
-  }
   return [...byDay.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([day, slots]) => ({ day, slots: [...slots].sort((a, b) => SLOT_ORDER[a] - SLOT_ORDER[b]) }));
+}
+
+/** His soonest free day and slot for the job: the offer form's starting day. Null when his diary has none. */
+export async function soonestDayFor(
+  scope: BusinessScope,
+  jobId: string,
+  partyId: string,
+  now: Date,
+): Promise<{ day: string; slot: DiarySlot } | null> {
+  const minutes = Math.max((await jobNeeds(scope, jobId)).minutes, 1);
+  const [first] = await diaryDays(scope, partyId, minutes, now);
+  return first ?? null;
 }
 
 /**
@@ -1201,16 +1226,19 @@ export async function feedPicksOf(
     why = 'taken';
   }
 
+  // A paid job (to claim, or claimed) shows him his pay, never the price the customer paid.
+  const paid = !!claim && claim.status !== 'awaiting_payment';
   return {
     jobId,
     state,
     action,
     why,
     urgent: !!claim?.urgent && claim.status === 'open',
-    handyPricePence: guide.handyPricePence,
+    handyPricePence: paid ? null : guide.handyPricePence,
     handyPayPence: guide.handyPayPence,
     day: claim && claim.status !== 'awaiting_payment' ? claim.day : null,
     slot: claim && claim.status !== 'awaiting_payment' ? claim.slot : null,
+    soonest: action === 'offer' ? await soonestDayFor(scope, jobId, reader.partyId, now) : null,
     band: { minPence: guide.lowPence, maxPence: guide.highPence },
     extras,
     offersCloseAt: new Date(opened.getTime() + JOB_OFFER_WINDOW_MINUTES * MINUTE).toISOString(),

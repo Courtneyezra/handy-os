@@ -117,12 +117,23 @@ export const FeedPicksView = z.object({
   why: z.enum(PICKS_UNAVAILABLE_WHY).nullable(),
   /** A dropped claim put back up: show it as urgent. */
   urgent: z.boolean(),
-  /** Handy's price for the job, and his pay at it (the usual pay share). */
-  handyPricePence: pence,
+  /**
+   * Handy's price for the job: what his offer's band is round. Null on a paid job (to claim, or
+   * claimed): there he is shown his pay, never the price the customer paid (the founder's decision,
+   * 21 Nov 2026).
+   */
+  handyPricePence: pence.nullable(),
+  /** His pay at Handy's price (the usual pay share): what a paid job pays him if he claims it. */
   handyPayPence: pence,
   /** The customer's booked day on a job to claim, or that he holds; null while it is open for offers. */
   day: day.nullable(),
   slot: slot.nullable(),
+  /**
+   * His soonest free day for this job in his own diary over the next fortnight, through the one
+   * resolver: the offer form's starting day. Null unless he can put himself forward, or when his
+   * diary has no room.
+   */
+  soonest: z.object({ day, slot }).nullable(),
   /** The prices he may offer: inclusive, whole pounds. */
   band: z.object({ minPence: pence, maxPence: pence }),
   /** Handy's list of free extras: an offer names exactly one. */

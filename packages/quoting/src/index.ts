@@ -117,7 +117,9 @@ export {
 export {
   acceptOfferedQuote,
   acceptOfferedWithin,
+  approveForPicks,
   approveOrEditQuote,
+  PICKS_APPROVER,
   decideHeldQuote,
   declineOfferedQuote,
   declineOfferedWithin,
@@ -334,6 +336,7 @@ export {
   loadPriceCard,
   loadPriceFactors,
   PriceCardSchema,
+  loadCustomerPicks,
   loadQuoteDrafter,
   loadWelcomeGiftConfig,
   DEFAULT_WELCOME_GIFT,

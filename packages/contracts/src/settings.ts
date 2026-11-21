@@ -77,6 +77,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'quoting.service_options': value('quoting'),
   'quoting.cost_assumptions': value('quoting'),
   'quoting.price_band_percent': value('quoting'),
+  'quoting.customer_picks': value('quoting'),
 
   'vat.scheme': value('money'),
   'vat.flat_rate_bps': value('money'),

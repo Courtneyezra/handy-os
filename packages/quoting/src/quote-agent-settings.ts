@@ -25,6 +25,9 @@
  *                        Google. No default: the page hides them while unset
  *   quoting.price_band_percent  customer picks: how far either side of Handy's price a handyman's own
  *                        price may sit, and so the guide range an unclear job shows. 10 when unset
+ *   quoting.customer_picks  customer picks: a draft on a job nobody holds is approved by the system
+ *                        and its price page sent at once (`agent:picks`), instead of waiting for
+ *                        the one-at-a-time offer chain and a handyman's approval. On when unset
  *   quoting.work_gallery the quote page's gallery of example work (`work_example` documents), in
  *                        order, with captions. Empty when unset
  *
@@ -628,6 +631,9 @@ const QUOTING_SETTINGS = {
   // Customer picks: how far either side of Handy's price a handyman's own price may sit, which is
   // also the guide range a customer sees on an unclear job. Whole percent.
   'quoting.price_band_percent': z.number().int().min(0).max(50),
+  // Customer picks (the founder, 21 Nov 2026): Handy's price goes out with nobody approving it.
+  // `false` keeps the one-at-a-time offer chain, which the V1 journeys still play.
+  'quoting.customer_picks': z.boolean(),
 } as const;
 export type QuotingSettingKey = keyof typeof QUOTING_SETTINGS;
 export const QUOTING_SETTING_KEYS = Object.keys(QUOTING_SETTINGS) as QuotingSettingKey[];
@@ -709,6 +715,10 @@ export const loadServiceOptionsConfig = async (scope: BusinessScope): Promise<Se
 export const DEFAULT_PRICE_BAND_PERCENT = 10;
 export const loadPriceBandPercent = async (scope: BusinessScope): Promise<number> =>
   (await read(scope, 'quoting.price_band_percent')) ?? DEFAULT_PRICE_BAND_PERCENT;
+
+/** Customer picks: Handy's price goes out at once on a job nobody holds. On when unset. */
+export const loadCustomerPicks = async (scope: BusinessScope): Promise<boolean> =>
+  (await read(scope, 'quoting.customer_picks')) ?? true;
 
 export const loadQuoteDrafter = async (scope: BusinessScope): Promise<QuoteDrafter> =>
   (await read(scope, 'quoting.drafter')) ?? 'quote_agent';

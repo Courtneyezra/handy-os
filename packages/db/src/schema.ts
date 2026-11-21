@@ -1610,10 +1610,11 @@ export const quoteVersions = pgTable(
     check('quote_versions_number_check', sql`${t.versionNo} >= 1`),
     check('quote_versions_approved_check', sql`(${t.approvedAt} is null) = (${t.approvedBy} is null)`),
     check('quote_versions_declined_check', sql`(${t.declinedAt} is null) = (${t.declinedBy} is null)`),
-    // Only the SKU auto-send actor may bypass a person, with its recorded authorization.
+    // Only the SKU auto-send actor and customer picks' system approval may bypass a person, each
+    // with its recorded authorization.
     check(
       'quote_versions_approver_check',
-      sql`${t.approvedBy} is null or ${t.approvedBy} like 'party:%' or (${t.approvedBy} = 'agent:sku-auto-send' and coalesce(${t.pricing}->>'autoSend', 'false') = 'true')`,
+      sql`${t.approvedBy} is null or ${t.approvedBy} like 'party:%' or (${t.approvedBy} = 'agent:sku-auto-send' and coalesce(${t.pricing}->>'autoSend', 'false') = 'true') or (${t.approvedBy} = 'agent:picks' and coalesce(${t.pricing}->>'picksSend', 'false') = 'true')`,
     ),
     check(
       'quote_versions_status_approver_check',
