@@ -29,6 +29,7 @@ import { useApiClient } from '../api/hooks';
 import { MediaStrip, type MediaItem } from '../ui/MediaStrip';
 import { Bar, Skeleton } from '../ui/skeleton';
 import { Empty, Notice } from '../ui/states';
+import { FEED_AGAIN } from '../shell/nav';
 import { chime, tick } from '../ui/tick';
 import { Button } from '@handy-os/ui';
 import { QuoteTape, tapeOffset, timeWords } from './QuoteTape';
@@ -705,6 +706,16 @@ export function HandymanFeed() {
     pulling.current = null;
     setPull(0);
   };
+
+  // The Feed tab, tapped while he is here: back to the top, and read again.
+  useEffect(() => {
+    const again = () => {
+      frame.current?.scrollTo?.({ top: 0, behavior: 'smooth' });
+      void refetch();
+    };
+    window.addEventListener(FEED_AGAIN, again);
+    return () => window.removeEventListener(FEED_AGAIN, again);
+  }, [refetch]);
 
   if (feed.isPending)
     return (

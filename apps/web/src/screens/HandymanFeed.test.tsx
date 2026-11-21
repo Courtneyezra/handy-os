@@ -332,6 +332,19 @@ describe('the handyman Feed', () => {
     expect(within(card).getByRole('slider')).toHaveAttribute('aria-disabled', 'true');
   });
 
+  it('reads the Feed again when he taps its tab while he is on it', async () => {
+    const { calls } = renderApp({
+      answers: { ...answer('me', meAs('contractor')), ...feedOf(post(1)) },
+      at: '/feed',
+    });
+    await screen.findByRole('article', { name: 'Fix a dripping tap' });
+    const asked = () => calls.filter((call) => call.path === '/v1/feed').length;
+    expect(asked()).toBe(1);
+    const tabs = screen.getByRole('navigation', { name: 'Your app' });
+    await userEvent.click(within(tabs).getByRole('link', { name: 'Feed' }));
+    await waitFor(() => expect(asked()).toBe(2));
+  });
+
   it('is not a screen for the desk', async () => {
     renderApp({ answers: { ...answer('me', meAs('operator')) }, at: '/feed' });
     expect(await screen.findByText('There is nothing at this address')).toBeInTheDocument();
