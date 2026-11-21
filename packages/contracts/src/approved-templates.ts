@@ -180,6 +180,12 @@ export const HANDYMAN_NOTICE_COPY = {
   variables: { '1': 'job', '2': 'job', '3': 'job', '4': 'link' },
 } as const;
 
+/**
+ * The proposed utility copy of a handyman's alert to a job on the Feed (customer picks): a paid job to
+ * claim, or one open for offers (`PROPOSED_TEMPLATES`). Sent by `system.handyman_notice`.
+ */
+export const PICKS_JOB_ALERT_TEMPLATE = 'picks_job_alert_v1';
+
 /** The proposed utility copy of the quote wait's one update, for a shut window (`PROPOSED_TEMPLATES`). */
 export const QUOTE_WAIT_UPDATE_TEMPLATE = 'quote_wait_update_v1';
 
@@ -215,6 +221,17 @@ export const PROPOSED_TEMPLATES: Readonly<
   >
 > = {
   handy_handyman_notice: HANDYMAN_NOTICE_COPY,
+  /**
+   * A job on the Feed for him: {{1}} is the alert's line (a paid job up to claim on its day, the
+   * same reposted urgent, or a job open for offers), {{2}} the job's title, {{3}} the area (town and
+   * outward postcode only), {{4}} the link that opens the job's post on the Feed. Never a price.
+   * Inside his 24-hour window the same words go as free text. The founder submits it to Meta.
+   */
+  [PICKS_JOB_ALERT_TEMPLATE]: {
+    body: 'Handy Services: {{1}}\nJob: {{2}}\nArea: {{3}}\nSee it on the Feed: {{4}}\nOpen the Feed in your Handy Services app for the details.',
+    category: 'utility',
+    variables: { '1': 'job', '2': 'job', '3': 'job', '4': 'link' },
+  },
   missed_call_utility_v2: {
     body: "Hi {{1}}, it's Ben from Handy Services. Sorry I missed your call just now. Reply here with what needs doing, or leave it with me and I'll ring you back.",
     category: 'utility',

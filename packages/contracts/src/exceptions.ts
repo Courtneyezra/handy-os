@@ -67,6 +67,12 @@ export const UNASSIGNED_REASONS = [
   'nobody_to_offer',
   'offers_expired',
   'awaiting_handyman_days',
+  // Customer picks (21 Nov 2026): a paid job unclaimed at 30 minutes; an unclear job with no offer at
+  // 10; still none at 30, so the job is Ben's to price or place; a claimed job dropped inside 48 hours.
+  'unclaimed',
+  'no_offers',
+  'ben_owns',
+  'dropped_claim',
 ] as const;
 export type UnassignedReason = (typeof UNASSIGNED_REASONS)[number];
 

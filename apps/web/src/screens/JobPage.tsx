@@ -10,6 +10,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
+import { DropClaim } from './FeedPicks';
 import { JobOffer, NoPhotoIcon, OfferSkeleton, type AcceptedJob } from './JobOffer';
 import { JobSheet } from './JobSheet';
 import { QuoteApproval } from './QuoteApproval';
@@ -55,6 +56,11 @@ export function JobPage({
     refetchInterval: LIVE_REFRESH_MS,
     enabled: handyman,
   });
+  // A job he claimed from the Feed: he can give it back from here, with the same warning.
+  const mine = useRoute('feedMine', undefined, { enabled: handyman });
+  const claim = mine.data?.items.find(
+    (item) => item.picks.jobId === jobId && item.picks.state === 'claimed' && item.picks.yourClaim,
+  );
   const now = useNow(1_000);
   // Held here, not read off the work: the offer drops out of his work the moment it is answered.
   const [accepted, setAccepted] = useState<AcceptedJob | null>(null);
@@ -125,6 +131,11 @@ export function JobPage({
         {announcement}
       </p>
       {body}
+      {claim?.picks.yourClaim && (
+        <div className="hs-stack hp-jobdrop">
+          <DropClaim postId={claim.postId} dropBars={claim.picks.yourClaim.dropBars} />
+        </div>
+      )}
     </>
   );
 }

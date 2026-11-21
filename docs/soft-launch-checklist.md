@@ -116,6 +116,9 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
 - `handyman_invitation_v1` was approved by Meta as **marketing**, not utility. It still sends, at the
   marketing rate, and Meta may limit how many marketing templates a number receives; if an invitation
   does not arrive, Ben sends it again from the handyman's row.
+- `picks_job_alert_v1` (customer picks' WhatsApp alerts to handymen, 21 Nov 2026) is **not yet
+  submitted**: the founder submits it to Meta as utility. Until it is approved and added above, the
+  alerts go as the approved `handy_handyman_notice`, so they work at launch either way.
 - `quote_wait_update_v1` was **never submitted**. Leave it out. The one "still working on your price"
   update then goes only while the customer's window is open, which it normally is (they wrote within
   the day); out of window the update is skipped and Ben's card at 90 working minutes still appears.

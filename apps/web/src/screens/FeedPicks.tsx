@@ -7,10 +7,10 @@
  * post, so for everyone else this renders nothing and the post is the timing post it always was.
  * The answers and refusals come from the API; nothing here decides who wins.
  *
- * Built against stand-in routes (`POST /v1/feed/:postId/{offer,claim,drop}`) until `picks-claims`
- * lands the contract.
+ * Routes and the `picks` block are the contract's (`api-picks.ts`, `feedPutForward`, `feedClaim`,
+ * `feedDrop`). A paid job shows his pay, never the job's price (the founder's decision).
  */
-import { FeedPostView, type FeedPicks, type PickOutcome } from '@handy-os/contracts';
+import type { FeedOfferRequest, FeedPicksView, FeedPostView, JobOfferOutcome } from '@handy-os/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { ApiFailure } from '../api/client';
@@ -18,7 +18,7 @@ import { useApiClient } from '../api/hooks';
 import { dayTimeLabel } from '../lib/format';
 
 /** The customer's reason, in a word. */
-export const REASON_WORDS: Record<PickOutcome, string> = {
+export const REASON_WORDS: Record<JobOfferOutcome, string> = {
   won: 'Customer chose you',
   sooner_date: 'Customer chose a sooner date',
   price: 'Customer chose a lower price',
@@ -44,21 +44,33 @@ const DAY = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',
   month: 'short',
 });
+/** A day and the part of it: "Thu 3 Dec, morning". */
+const SLOT_WORDS = { am: 'morning', pm: 'afternoon', full_day: 'all day' } as const;
 const dayOf = (date: string) => DAY.format(new Date(`${date}T12:00:00Z`));
 
-/** The three things he can do, each posted to its own stand-in route and answered with the post. */
-function usePicksAction(post: FeedPostView) {
+/** The three things he can do, each answered with the post as it now stands. */
+type Action = { action: 'offer'; body: FeedOfferRequest } | { action: 'claim' } | { action: 'drop' };
+
+function usePicksAction(postId: string) {
   const client = useApiClient();
   const queries = useQueryClient();
-  const base = `/v1/feed/${encodeURIComponent(post.id)}`;
   const run = useMutation({
-    mutationFn: ({ action, body }: { action: 'offer' | 'claim' | 'drop'; body: unknown }) =>
-      client.send(`${base}/${action}`, body, FeedPostView),
-    onSuccess: () => queries.invalidateQueries({ queryKey: ['feed'] }),
-    // Somebody was first, or the job moved on: read the Feed again and show what is true now.
-    onError: () => queries.invalidateQueries({ queryKey: ['feed'] }),
+    mutationFn: (what: Action) => {
+      const params = { postId };
+      return what.action === 'offer'
+        ? client.post('feedPutForward', params, what.body)
+        : what.action === 'claim'
+          ? client.post('feedClaim', params, {})
+          : client.post('feedDrop', params, {});
+    },
+    // Done, or somebody was first and the job moved on: read what is true now.
+    onSettled: () =>
+      Promise.all([
+        queries.invalidateQueries({ queryKey: ['feed'] }),
+        queries.invalidateQueries({ queryKey: ['feedMine'] }),
+      ]),
   });
-  const refused = run.error instanceof ApiFailure ? (run.error.reason ?? run.error.code) : null;
+  const refused = run.error instanceof ApiFailure ? run.error.code : null;
   return { run, refused };
 }
 
@@ -96,13 +108,23 @@ function Sheet({
   );
 }
 
-function OfferSheet({ post, picks, onClose }: { post: FeedPostView; picks: FeedPicks; onClose: () => void }) {
-  const { run, refused } = usePicksAction(post);
+function OfferSheet({
+  post,
+  picks,
+  onClose,
+}: {
+  post: FeedPostView;
+  picks: FeedPicksView;
+  onClose: () => void;
+}) {
+  const { run, refused } = usePicksAction(post.id);
   const { minPence, maxPence } = picks.band;
   const low = Math.ceil(minPence / 100);
   const high = Math.floor(maxPence / 100);
   const soonest = picks.soonest;
-  const [price, setPrice] = useState(Math.min(high, Math.max(low, Math.round(picks.handyPricePence / 100))));
+  const [price, setPrice] = useState(
+    Math.min(high, Math.max(low, Math.round((picks.handyPricePence ?? (minPence + maxPence) / 2) / 100))),
+  );
   const [extra, setExtra] = useState<string | null>(picks.extras[0] ?? null);
   return (
     <Sheet label="Your price" onClose={onClose}>
@@ -127,7 +149,7 @@ function OfferSheet({ post, picks, onClose }: { post: FeedPostView; picks: FeedP
         <p className="hp-line">
           {soonest ? (
             <>
-              {dayOf(soonest.day)} <span>from your diary</span>
+              {dayOf(soonest.day)}, {SLOT_WORDS[soonest.slot]} <span>from your diary</span>
             </>
           ) : (
             <span>Your diary cannot take this job</span>
@@ -180,20 +202,29 @@ function OfferSheet({ post, picks, onClose }: { post: FeedPostView; picks: FeedP
   );
 }
 
-function DropSheet({ post, onClose }: { post: FeedPostView; onClose: () => void }) {
-  const { run, refused } = usePicksAction(post);
+function DropSheet({
+  postId,
+  dropBars = true,
+  onClose,
+}: {
+  postId: string;
+  dropBars?: boolean;
+  onClose: () => void;
+}) {
+  const { run, refused } = usePicksAction(postId);
   return (
     <Sheet label="Drop this job" onClose={onClose}>
       <div className="hp-form">
         <p className="hp-warn" role="note">
-          Drop this job within 48 hours of the visit and you cannot claim jobs for a week. The job goes back
-          up as urgent.
+          {dropBars
+            ? 'Drop this job within 48 hours of the visit and you cannot claim jobs for a week. The job goes back up as urgent.'
+            : 'The job goes back up as urgent. Dropping within 48 hours of the visit would bar you from claiming for a week.'}
         </p>
         <button
           type="button"
           className="hp-go danger"
           disabled={run.isPending}
-          onClick={() => run.mutate({ action: 'drop', body: {} }, { onSuccess: onClose })}
+          onClick={() => run.mutate({ action: 'drop' }, { onSuccess: onClose })}
         >
           Drop it
         </button>
@@ -213,7 +244,7 @@ function DropSheet({ post, onClose }: { post: FeedPostView; onClose: () => void 
 export function FeedPicksBar({ post }: { post: FeedPostView }) {
   const picks = post.picks;
   const [sheet, setSheet] = useState<'offer' | 'drop' | null>(null);
-  const claim = usePicksAction(post);
+  const claim = usePicksAction(post.id);
   // Not eligible, or nothing to do with picks: the post is the timing post it always was.
   if (!picks || picks.why === 'not_eligible') return null;
   const offer = picks.yourOffer;
@@ -222,7 +253,12 @@ export function FeedPicksBar({ post }: { post: FeedPostView }) {
     return (
       <div className="hp-bar" role="group" aria-label="Offer on this job">
         <p>
-          Handy&apos;s range <b>{pounds(picks.band.minPence)}</b> to <b>{pounds(picks.band.maxPence)}</b>
+          {picks.handyPricePence != null && (
+            <>
+              Handy&apos;s price <b>{pounds(picks.handyPricePence)}</b> ·{' '}
+            </>
+          )}
+          range <b>{pounds(picks.band.minPence)}</b> to <b>{pounds(picks.band.maxPence)}</b>
         </p>
         <button type="button" className="hp-go" onClick={() => setSheet('offer')}>
           Put yourself forward
@@ -236,13 +272,14 @@ export function FeedPicksBar({ post }: { post: FeedPostView }) {
       <div className="hp-bar" role="group" aria-label="Claim this job">
         <p>
           <span className="hp-paid">{picks.urgent ? 'Paid · urgent' : 'Paid'}</span>
-          <b>{pounds(picks.handyPricePence)}</b> · {dayOf(picks.day)}
+          <b>{pounds(picks.handyPayPence)}</b> for you · {dayOf(picks.day)}
+          {picks.slot ? `, ${SLOT_WORDS[picks.slot]}` : ''}
         </p>
         <button
           type="button"
           className="hp-go"
           disabled={claim.run.isPending}
-          onClick={() => claim.run.mutate({ action: 'claim', body: {} })}
+          onClick={() => claim.run.mutate({ action: 'claim' })}
         >
           Claim this job
         </button>
@@ -258,7 +295,8 @@ export function FeedPicksBar({ post }: { post: FeedPostView }) {
     return (
       <div className="hp-bar in" role="status" aria-label="Your offer">
         <p>
-          <b>You are in.</b> {pounds(offer.pricePence)} · {dayOf(offer.day)} · free: {offer.extra}
+          <b>You are in.</b> {pounds(offer.pricePence)} · {dayOf(offer.day)}, {SLOT_WORDS[offer.slot]} · free:{' '}
+          {offer.extra}
         </p>
         <small>
           Holds until {dayTimeLabel(offer.expiresAt)}. We will tell you if the customer picks you.
@@ -277,12 +315,13 @@ export function FeedPicksBar({ post }: { post: FeedPostView }) {
     return (
       <div className="hp-bar won" role="status" aria-label="Booked">
         <p>
-          <b>You claimed it.</b> Booked for {dayOf(picks.yourClaim.day)} · {pounds(picks.handyPricePence)}
+          <b>You claimed it.</b> Booked for {dayOf(picks.yourClaim.day)}, {SLOT_WORDS[picks.yourClaim.slot]} ·{' '}
+          {pounds(picks.handyPayPence)} for you
         </p>
         <button type="button" className="hp-drop" onClick={() => setSheet('drop')}>
           Drop this job
         </button>
-        {sheet === 'drop' && <DropSheet post={post} onClose={() => setSheet(null)} />}
+        {sheet === 'drop' && <DropSheet postId={post.id} onClose={() => setSheet(null)} />}
       </div>
     );
 
@@ -290,7 +329,8 @@ export function FeedPicksBar({ post }: { post: FeedPostView }) {
     return (
       <div className="hp-bar won" role="status" aria-label="Booked">
         <p>
-          <b>The customer picked you.</b> Booked for {dayOf(offer.day)} · {pounds(offer.pricePence)}
+          <b>The customer picked you.</b> Booked for {dayOf(offer.day)}, {SLOT_WORDS[offer.slot]} ·{' '}
+          {pounds(offer.pricePence)}
         </p>
       </div>
     );
@@ -318,4 +358,20 @@ export function FeedPicksBar({ post }: { post: FeedPostView }) {
     );
 
   return null;
+}
+
+/**
+ * "Drop this job" for a job he claimed, with the same warning wherever it is: on the Feed card and on
+ * the job's own page. `postId` is the Feed post the claim was made on.
+ */
+export function DropClaim({ postId, dropBars }: { postId: string; dropBars: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="hp-drop" onClick={() => setOpen(true)}>
+        Drop this job
+      </button>
+      {open && <DropSheet postId={postId} dropBars={dropBars} onClose={() => setOpen(false)} />}
+    </>
+  );
 }

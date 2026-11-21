@@ -497,6 +497,8 @@ export async function draftWithQuoteAgent(
       attemptKey: agentDraftAttemptKey(input.jobId, input.sourceVersionId),
       sourceVersionId: input.sourceVersionId,
       awaitingAnswers,
+      scopeConfident: draft.scopeConfident,
+      scopeNote: draft.scopeNote || null,
     },
     now,
     async (scope) => {

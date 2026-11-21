@@ -43,11 +43,6 @@ export interface ApiClient {
     body: unknown,
   ): Promise<ApiResponse<K>>;
   /**
-   * POST to a path the contract does not yet name, and hold the answer to a schema. A stand-in for the
-   * customer-picks routes until `picks-claims` lands them in the contract.
-   */
-  send<T>(path: string, body: unknown, answer: { parse(value: unknown): T }): Promise<T>;
-  /**
    * PUT bytes to a signed upload URL. The URL is the credential: no session header is sent.
    */
   put(url: string, body: Blob, headers: Readonly<Record<string, string>>): Promise<void>;
@@ -126,39 +121,6 @@ export function createApiClient({
   return {
     get: (key, params, query) => call(key, params, undefined, query),
     post: (key, params, body) => call(key, params, { method: 'POST', body: JSON.stringify(body) }),
-    async send(path, body, answer) {
-      const token = await session.getToken();
-      if (!token || !session.businessId) throw new ApiFailure(401, 'unauthenticated');
-      let response: Response;
-      try {
-        response = await request(`${baseUrl}${path}`, {
-          method: 'POST',
-          body: JSON.stringify(body),
-          headers: {
-            authorization: `Bearer ${token}`,
-            [BUSINESS_HEADER]: session.businessId,
-            accept: 'application/json',
-            'content-type': 'application/json',
-          },
-        });
-      } catch {
-        throw new ApiFailure(0, 'unreachable');
-      }
-      const json: unknown = await response.json().catch(() => null);
-      if (!response.ok) {
-        const refusal = ApiError.safeParse(json);
-        throw new ApiFailure(
-          response.status,
-          refusal.success ? refusal.data.error : 'error',
-          refusal.success ? refusal.data.reason : undefined,
-        );
-      }
-      try {
-        return answer.parse(json);
-      } catch {
-        throw new ApiFailure(0, 'unexpected_answer');
-      }
-    },
     async put(url, body, headers) {
       let response: Response;
       try {

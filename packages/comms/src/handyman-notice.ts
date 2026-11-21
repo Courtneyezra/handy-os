@@ -99,7 +99,7 @@ const SLOT_WORDS = { am: 'morning', pm: 'afternoon', full_day: 'full day' } as c
 const dayWords = (day: string): string => DAY.format(new Date(`${day}T12:00:00Z`)).replace(',', '');
 
 /** A booking as words: "Wednesday 14 October, full day", or its first and last day when it takes several. */
-function bookingWords(days: readonly string[], slot: keyof typeof SLOT_WORDS): string {
+export function bookingWords(days: readonly string[], slot: keyof typeof SLOT_WORDS): string {
   const [first, last] = [days[0]!, days.at(-1)!];
   return days.length > 1
     ? `${dayWords(first)} to ${dayWords(last)}, ${SLOT_WORDS[slot]}`

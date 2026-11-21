@@ -8,6 +8,7 @@ import { seedHandymanJourney } from './handyman-journey-fixtures';
 import { seedWindowJourney } from './window-journey-fixtures';
 import { onboardingDoors } from './onboarding-fixtures';
 import { seedFeedFixtures } from './feed-fixtures';
+import { PICKS_LOGINS, customerPicks, seedPicksHandymen, seedPicksJobs } from './picks-fixtures';
 import { serve } from '@hono/node-server';
 import { apiPort, webOrigin as origin } from './addresses';
 import { createApp, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
@@ -173,7 +174,11 @@ await seedLadderPromotion(database.db, business);
 const journey = await seedHandymanJourney(database.db, business, now());
 // An urgent job matched inside its window: offered to the handyman with no days, never to the later one.
 const windowJourney = await seedWindowJourney(database.db, business, now());
+// Customer picks on the Feed: two invented handymen, eligible for the picks jobs seeded after the app.
+const picksHandymen = await seedPicksHandymen(database.db, business, now());
 const people = {
+  [PICKS_LOGINS.me]: picksHandymen.me,
+  [PICKS_LOGINS.rival]: picksHandymen.rival,
   journey: journey.partyId,
   window: windowJourney.partyId,
   windowLater: windowJourney.laterPartyId,
@@ -409,6 +414,19 @@ const app = createApp({
     webBaseUrl: origin,
   },
 });
+// Jobs nobody holds, posted to the Feed and put to the handymen as the worker does, and the customer's
+// payments made through the real routes and webhook.
+const picksContext = {
+  db: database.db,
+  business,
+  app,
+  origin,
+  now,
+  photos,
+  payments: fake,
+  paymentSecret: secret,
+};
+const picks = await seedPicksJobs(picksContext);
 const onboarding = onboardingDoors({ db: database.db, business, providers, now });
 const server = serve({
   hostname: '127.0.0.1',
@@ -435,7 +453,18 @@ const server = serve({
         journey,
         windowJourney,
         feed,
+        picks,
       });
+    // Test-only door for what the UI cannot do: the customer, on her price page, picks one of the
+    // handymen who put himself forward. The real `bookOffer` route and payment webhook run, so the real
+    // `pickOffer` closes the other offers and records why each was not picked.
+    if (url.pathname === '/__e2e/picks/pick' && request.method === 'POST') {
+      const { job, firstName } = (await request.json()) as {
+        job: keyof typeof picks.jobs;
+        firstName: string;
+      };
+      return Response.json(await customerPicks(picksContext, { token: picks.jobs[job].token, firstName }));
+    }
     // The window journey's quote link as the customer was sent it.
     if (url.pathname === '/__e2e/window-journey') {
       const token = await withBusiness(database.db, business, async (scope) => {

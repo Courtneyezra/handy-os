@@ -42,6 +42,7 @@ import { OPS_THREAD_ROUTES } from './api-ops-threads';
 import { KNOWLEDGE_ROUTES } from './api-knowledge';
 import { DESK_HOME_ROUTES } from './api-desk-home';
 import { FEED_ROUTES } from './api-feed';
+import { PICKS_DESK_ROUTES, PICKS_QUOTE_PAGE_ROUTES } from './api-picks';
 import {
   AddHandymanRequest,
   HANDYMAN_LOGIN_STATES,
@@ -91,6 +92,7 @@ import {
   TASK_STATUSES,
   TIME_CHANGE_REASONS,
   TURN_STATUSES,
+  INSTANT_PRICE_REASONS,
 } from './vocabulary';
 
 /**
@@ -640,6 +642,26 @@ export const JobSheet = z.object({
   timeline: z.array(z.object({ type: z.string(), at, actor: z.enum(EVENT_ACTOR_KINDS) })),
 });
 export type JobSheet = z.infer<typeof JobSheet>;
+
+// ---------------------------------------------------------------- customer picks: instant price
+
+/**
+ * Whether a job's quote is sold at Handy's price at once, as the first available handyman, and why
+ * (customer picks, 21 Nov 2026). `note` is the quote agent's reason, for Ben only.
+ */
+export const InstantPriceView = z.object({
+  jobId: z.uuid(),
+  instant: z.boolean(),
+  reason: z.enum(INSTANT_PRICE_REASONS),
+  note: z.string().nullable(),
+  overriddenBy: z.string().nullable(),
+  scopeVersion: z.number().int().nonnegative(),
+});
+export type InstantPriceView = z.infer<typeof InstantPriceView>;
+
+/** Ben's decision for one job: true sells at once, false guide range only, null hands it back to the verdict. */
+export const InstantPriceOverrideRequest = z.strictObject({ instant: z.boolean().nullable() });
+export type InstantPriceOverrideRequest = z.infer<typeof InstantPriceOverrideRequest>;
 
 // ---------------------------------------------------------------- the desk's exceptions
 
@@ -2299,6 +2321,8 @@ export const QUOTE_PAGE_ROUTES = {
    * paying, on an open quote. Answers the view; refused with a `QuoteServiceAddressRefusal`.
    */
   serviceAddress: '/public/v1/quotes/:token/address',
+  /** Customer picks: the named offers and instant booking (./api-picks). */
+  ...PICKS_QUOTE_PAGE_ROUTES,
 } as const;
 
 /** A full UK postcode, written as a person might: outward code, an optional space, inward code. */
@@ -3190,6 +3214,20 @@ export const API_ROUTES = {
     response: HandymanQuotePreview,
   },
   deskCalls: { path: '/v1/desk/calls', anyOf: ['desk.view_all'], response: BenCallsView },
+  /** Whether the job's quote is sold at Handy's price at once, and why. */
+  deskInstantPrice: {
+    path: '/v1/desk/jobs/:jobId/instant-price',
+    anyOf: ['desk.view_all'],
+    response: InstantPriceView,
+  },
+  /** Ben decides for one job whether Handy's price is sold at once. */
+  deskInstantPriceOverride: {
+    path: '/v1/desk/jobs/:jobId/instant-price',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: InstantPriceOverrideRequest,
+    response: InstantPriceView,
+  },
   deskCallFacts: {
     path: '/v1/desk/calls/:bridgeId/facts',
     method: 'POST',
@@ -3727,6 +3765,7 @@ export const API_ROUTES = {
   ...DESK_HOME_ROUTES,
   // The handyman Feed, and Ben's posting and taking down.
   ...FEED_ROUTES,
+  ...PICKS_DESK_ROUTES,
 } as const satisfies Record<string, ApiRoute>;
 
 export type ApiRouteKey = keyof typeof API_ROUTES;

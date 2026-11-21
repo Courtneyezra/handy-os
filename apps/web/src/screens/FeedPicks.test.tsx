@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 /** Customer picks on the Feed: each state a job can be in for a handyman. */
-import type { FeedPicks, FeedPostView } from '@handy-os/contracts';
+import type { FeedPicksView, FeedPostView } from '@handy-os/contracts';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { meAs, minutesAgo, uuid } from '../test/fixtures';
 import { answer, refusal, renderApp, type Call } from '../test/harness';
 
-const post = (picks: FeedPicks | null, over: Partial<FeedPostView> = {}): FeedPostView => ({
+const post = (picks: FeedPicksView | null, over: Partial<FeedPostView> = {}): FeedPostView => ({
   id: uuid(1),
   kind: 'job',
   status: 'live',
@@ -31,7 +31,7 @@ const post = (picks: FeedPicks | null, over: Partial<FeedPostView> = {}): FeedPo
   ...over,
 });
 
-const picksOf = (over: Partial<FeedPicks>): FeedPicks => ({
+const picksOf = (over: Partial<FeedPicksView>): FeedPicksView => ({
   jobId: uuid(50),
   state: 'unavailable',
   action: 'none',
@@ -52,9 +52,9 @@ const picksOf = (over: Partial<FeedPicks>): FeedPicks => ({
   ...over,
 });
 const offerOf = (
-  over: Partial<NonNullable<FeedPicks['yourOffer']>>,
-): NonNullable<FeedPicks['yourOffer']> => ({
-  offerId: 'o1',
+  over: Partial<NonNullable<FeedPicksView['yourOffer']>>,
+): NonNullable<FeedPicksView['yourOffer']> => ({
+  offerId: uuid(60),
   pricePence: 20500,
   payPence: 14350,
   day: '2026-12-03',
@@ -68,7 +68,13 @@ const offerOf = (
   ...over,
 });
 const open = picksOf({ state: 'open', action: 'offer' });
-const claimable = picksOf({ state: 'claimable', action: 'claim', day: '2026-12-03', slot: 'am' });
+const claimable = picksOf({
+  state: 'claimable',
+  action: 'claim',
+  handyPricePence: null,
+  day: '2026-12-03',
+  slot: 'am',
+});
 const claimed = picksOf({
   state: 'claimed',
   why: 'held_by_you',
@@ -96,6 +102,7 @@ describe('customer picks on the Feed', () => {
       ),
     });
     const bar = await screen.findByRole('group', { name: 'Offer on this job' });
+    expect(bar).toHaveTextContent("Handy's price £205");
     expect(bar).toHaveTextContent('£185');
     expect(bar).toHaveTextContent('£225');
     await userEvent.click(within(bar).getByRole('button', { name: 'Put yourself forward' }));
@@ -104,7 +111,7 @@ describe('customer picks on the Feed', () => {
     expect(slider).toHaveAttribute('min', '185');
     expect(slider).toHaveAttribute('max', '225');
     expect(within(sheet).getByText('£205')).toBeVisible();
-    expect(within(sheet).getByText(/Thu 3 Dec/)).toBeVisible();
+    expect(within(sheet).getByText(/Thu 3 Dec, morning/)).toBeVisible();
     expect(within(sheet).getAllByRole('radio')).toHaveLength(3);
     fireEvent.change(slider, { target: { value: '199' } });
     await userEvent.click(within(sheet).getByRole('radio', { name: 'Bleed the radiators' }));
@@ -133,15 +140,17 @@ describe('customer picks on the Feed', () => {
     });
     const bar = await screen.findByRole('group', { name: 'Claim this job' });
     expect(bar).toHaveTextContent('Paid');
-    expect(bar).toHaveTextContent('£205');
-    expect(bar).toHaveTextContent('Thu 3 Dec');
+    // His pay, never the job's price.
+    expect(bar).toHaveTextContent('£143.50 for you');
+    expect(bar).not.toHaveTextContent('£205');
+    expect(bar).toHaveTextContent('Thu 3 Dec, morning');
     await userEvent.click(within(bar).getByRole('button', { name: 'Claim this job' }));
     await waitFor(() => expect(sent(view.calls, `/v1/feed/${uuid(1)}/claim`)).toHaveLength(1));
   });
 
   it('a claim somebody else got first says so', async () => {
     render(post({ ...claimable, urgent: true }), {
-      [`POST /v1/feed/${uuid(1)}/claim`]: refusal(409, 'conflict', 'taken'),
+      [`POST /v1/feed/${uuid(1)}/claim`]: refusal(409, 'taken'),
     });
     await userEvent.click(await screen.findByRole('button', { name: 'Claim this job' }));
     expect(await screen.findByText('Somebody was first.')).toBeVisible();
@@ -213,5 +222,25 @@ describe('customer picks on the Feed', () => {
       'Not set',
     );
     expect(screen.getByRole('button', { name: 'Put yourself forward' })).toBeVisible();
+  });
+
+  it('a claimed job can be dropped from its own page, with the same warning', async () => {
+    const view = renderApp({
+      answers: {
+        ...answer('me', meAs('contractor')),
+        ...answer('feedMine', {
+          barredUntil: null,
+          items: [{ postId: uuid(1), title: 'Taps fixed, shelves up', district: 'NG5', picks: claimed }],
+        }),
+        [`POST /v1/feed/${uuid(1)}/drop`]: post(null),
+      },
+      at: `/jobs/${claimed.jobId}`,
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Drop this job' }));
+    expect(screen.getByRole('dialog', { name: 'Drop this job' })).toHaveTextContent(
+      'cannot claim jobs for a week',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Drop it' }));
+    await waitFor(() => expect(sent(view.calls, `/v1/feed/${uuid(1)}/drop`)).toHaveLength(1));
   });
 });

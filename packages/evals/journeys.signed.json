@@ -12,26 +12,26 @@
     "call-first.json": "c0f1ca8773811da7b055bdcb4d937a49ab04541b2346452d7bfc8a0dd761d908",
     "complaint.json": "09b54d1128fec195800f7a5de1805fd7bc755539cd83a019f3b118596b471046",
     "date-change.json": "5d3c5e649f0efccc1f71d99dae6de8e33034b051b4b5ffa82afab1f460513c17",
-    "dropped-claim.json": "16b504d53e967fce45efcee34136c0a65224035259eb1b095199282b64fec39b",
+    "dropped-claim.json": "314551f0990e868a109ebbaa1223716b50db5504761f03f2753236bcce21cb5b",
     "emergency-any-hour.json": "8466846dc3db4546f40796749e034c9b7a823d53ef3fa178fd0ace57b697b00c",
     "goes-quiet-then-returns.json": "527a60bf0d4065e68086559f78e63d8c95be0f2fb501f715105e091fb934324c",
     "handyman-feed.json": "3e7152d806f8bda909fa48b38bd8d062b865ad4f2c41f1a0313d9d3e01eeef3b",
-    "instant-booking-claimed.json": "4f3bac3bb9a7eaa8df29ade6546cb1e66c0aa7155799ab9c49f17c01b5661aa2",
+    "instant-booking-claimed.json": "ed358447a71f28e3c0eddf5ecd55222681cb39aa901f917ccd007d04ad83e5f3",
     "knowledge-base-question.json": "9ce0a77fc4e3d77edfc0f26175e5ef19234b5eebb179fc9dabaaf04a1a36ae6f",
     "landlord-several-properties.json": "96d07e4183f0d9d93eac2365c7e679cb1ec209b5aa28004f8638bebcaf54d647",
     "media/README.md": "eb952a77910e21da91fb0817753dd499c0c329721283c1ef3bed35adf29bd497",
     "media/dripping-tap.jpg": "f604fa76941e63744976dd32a8426ca2a9b59c7faf141452b859e31e6adf448b",
     "media/hole-in-wall.png": "853c49bb67e9b36198bdcbdb1ab2e05322b2ee245974db87686e129e50fef0ba",
     "media/mould-on-grout.jpg": "58f6e0600ec0b23653e6a534a15e45fcebb13df960ade95d8d23c1bcaa567503",
-    "named-offers-and-pick.json": "e2c3f3a035f56dec6abf8ecaf9059f259c7a6efbb6a9085c6af7f340296c030e",
-    "offer-lapses-after-a-day.json": "f1a0ad5e8b0c241d72a73d9527ae5fedc2368e24f6a306330a67d06807826bde",
+    "named-offers-and-pick.json": "883c8b14635790f27c84a58ad92d3c347b48ecbf780de07471646f2e490bbe0a",
+    "offer-lapses-after-a-day.json": "ce4212f494b275da523486cc37b4d5acd1b447ef9ef12de1cf2106d83fa2d35e",
     "old-stop-new-enquiry.json": "c03ceca21e6e071c28959548c00b504067f9e33b08af96d82d47adb45bce52b6",
     "price-haggle.json": "52310c3de22b7da41a6211559c136268623e39f4a9112bca0c289cb004e49905",
     "quote-revision.json": "2c2da0a3440dd946967072ac285fdc96bf5510c773955cf9a499b3a20b789e3c",
     "quote-to-booking.json": "008b31675103d212c0dd0577eaf648c10c7bd8a1455f57db6417fd32ed8036ec",
     "returning-customer.json": "a22744dbbbd21f9dfd2788542fbd1be8bef036bfc88e3a0429c6a0d5d89fc2bb",
     "stop-and-opt-out.json": "6f1b3025fcb472ebc7037e5cbdc50b6e135b2eeabf87f87c37d572fb7f51e515",
-    "unclear-job-no-offers.json": "dc35fdd184e5e4b9ce1b6568bfcdae7f7917c99118d4da30ff7516543d73ec9d",
+    "unclear-job-no-offers.json": "54c44acb00007fdeae23dd3c7ca86f842ea0033339f6d822efe5e8c19b04ad0e",
     "web-form-lead.json": "50b9dddde08775aecd7d87073c1e70808988c9100832a5d5a33ccac8210defc7"
   },
   "revisions": [
@@ -82,6 +82,21 @@
         "unclear-job-no-offers.json",
         "web-form-lead.json"
       ]
+    },
+    {
+      "date": "2026-11-21",
+      "decision": "Customer picks' WhatsApp alerts to handymen built (paid jobs always alert; jobs open for offers alert each handyman at most five times a UK day): instant-booking-claimed, named-offers-and-pick, offer-lapses-after-a-day and dropped-claim play green on their door, so they are no longer pending. unclear-job-no-offers stays pending on its price link.",
+      "files": [
+        "instant-booking-claimed.json",
+        "named-offers-and-pick.json",
+        "offer-lapses-after-a-day.json",
+        "dropped-claim.json"
+      ]
+    },
+    {
+      "date": "2026-11-21",
+      "decision": "Customer picks' price link built: a draft on a job nobody holds is approved by the system (agent:picks) and its price page sent through the one gate, with no handyman approving it. unclear-job-no-offers plays green on its door, so it is no longer pending.",
+      "files": ["unclear-job-no-offers.json"]
     }
   ]
 }

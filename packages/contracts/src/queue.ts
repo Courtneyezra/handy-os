@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ESCALATION_REASONS } from './vocabulary';
+import { ESCALATION_REASONS, PICKS_ALERT_KINDS } from './vocabulary';
 
 /**
  * The work the queue can carry: closed, like the event vocabulary.
@@ -270,6 +270,36 @@ export const QUEUE_REGISTRY = {
    * the same job twice adds nothing.
    */
   'feed.post_job': { payload: z.strictObject({ jobId: id }) },
+  /**
+   * Customer picks' clocks (@handy-os/orchestration `picks.ts`), each a no-op once the job has moved
+   * on: the 10-minute offers window closes (an unclear job with no offer: the customer is told prices
+   * are coming and Ben alerted); at 30 minutes, still no offer and no booking, the job is Ben's.
+   */
+  'picks.offers_close': { payload: z.strictObject({ jobId: id }) },
+  'picks.ben_owns': { payload: z.strictObject({ jobId: id }) },
+  /** A paid job still unclaimed 30 minutes after it went up: Ben is alerted. */
+  'picks.unclaimed': { payload: z.strictObject({ claimId: id }) },
+  /**
+   * WhatsApp alerts to handymen about a job on the Feed (@handy-os/orchestration `picks-alerts.ts`
+   * chooses who, @handy-os/comms `picks-alert.ts` sends): a paid job up to claim (`subjectId` is the
+   * claim), or a job open for offers (`subjectId` is the job). Run twice, it chooses and sends once.
+   */
+  'picks.alert': {
+    payload: z.strictObject({ jobId: id, kind: z.enum(PICKS_ALERT_KINDS), subjectId: id }),
+  },
+  /** A handyman's offer has stood 24 hours unpicked: it lapses and his day is freed. */
+  'picks.offer_lapse': { payload: z.strictObject({ offerId: id }) },
+  /**
+   * Tell the customer what picks did: booked at Handy's price (no name yet), or that prices from our
+   * handymen are on their way. His name, once one holds the job, is `customer.handyman_assigned`.
+   */
+  'picks.tell_customer': {
+    payload: z.strictObject({
+      jobId: id,
+      kind: z.enum(['booked_instant', 'prices_coming']),
+      subjectId: id,
+    }),
+  },
   /**
    * The week's payout run: every approved payout goes to the bank, the ledger is reconciled, and
    * the monthly deduction statements that fell due are issued. The handler enqueues the next

@@ -406,7 +406,8 @@ describe('a hold ends by itself, and paying books it', () => {
     const seen = await withBusiness(t.db, seeded.second, ({ tx }) =>
       tx.select({ id: schema.bookings.id, jobId: schema.bookings.jobId }).from(schema.bookings),
     );
-    expect(seen.map((b) => b.jobId)).toEqual([seeded.second.jobId]);
+    // The seed's job holds its booking and the day its lapsed customer-picks offer held.
+    expect([...new Set(seen.map((b) => b.jobId))]).toEqual([seeded.second.jobId]);
   });
 });
 

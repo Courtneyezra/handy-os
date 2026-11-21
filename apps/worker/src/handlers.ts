@@ -9,6 +9,8 @@ import {
   storeCallRecording,
   notifyCustomerOfHandyman,
   notifyHandyman,
+  sendPicksAlert,
+  sendPicksCustomerNotice,
   relayMaskedTurn,
   sendWaitingNotice,
   tellCustomerOfNewHandyman,
@@ -38,6 +40,12 @@ import {
   reviewAcceptedAssignment,
   offerChainWork,
   postJobToFeed,
+  alertUnclaimed,
+  benOwnsJob,
+  choosePicksAlerts,
+  closeOffersWindow,
+  lapseOffer,
+  startPicksClocks,
   type MatchingNotifier,
   type OfferChainOptions,
 } from '@handy-os/orchestration';
@@ -426,10 +434,46 @@ export function queueHandlers({
       materialsImportRun(db, { businessId: work.businessId }, now, screwfix, work.claim, work.payload),
     'payout.weekly_run': (work, now) =>
       weeklyPayoutRun(db, { businessId: work.businessId }, work.payload.weekEndingOn, now, payouts),
+    // A quoted job's post is its price page going out to the handymen: customer picks' clocks start.
     'feed.post_job': (work, now) =>
+      withBusiness(db, { businessId: work.businessId }, async (scope) => {
+        const posted = await postJobToFeed(scope, work.payload.jobId, now);
+        if (posted === 'posted') await startPicksClocks(scope, work.payload.jobId, now);
+        return posted;
+      }),
+    'picks.offers_close': (work, now) =>
       withBusiness(db, { businessId: work.businessId }, (scope) =>
-        postJobToFeed(scope, work.payload.jobId, now),
+        closeOffersWindow(scope, work.payload.jobId, now),
       ),
+    'picks.ben_owns': (work, now) =>
+      withBusiness(db, { businessId: work.businessId }, (scope) =>
+        benOwnsJob(scope, work.payload.jobId, now),
+      ),
+    'picks.unclaimed': (work, now) =>
+      withBusiness(db, { businessId: work.businessId }, (scope) =>
+        alertUnclaimed(scope, work.payload.claimId, now),
+      ),
+    'picks.offer_lapse': (work, now) =>
+      withBusiness(db, { businessId: work.businessId }, (scope) =>
+        lapseOffer(scope, work.payload.offerId, now),
+      ),
+    // Who hears of a job on the Feed is chosen and recorded first, then each alert goes through the gate on its own.
+    'picks.alert': async (work, now) => {
+      const context = { businessId: work.businessId };
+      const chosen = await withBusiness(db, context, (scope) => choosePicksAlerts(scope, work.payload, now));
+      const deps = { providers: providers ?? comms?.providers ?? null, now: () => now };
+      const outcomes: Record<string, number> = {};
+      for (const alert of chosen) {
+        const result = await sendPicksAlert(db, context, alert.alertId, deps);
+        outcomes[result.outcome] = (outcomes[result.outcome] ?? 0) + 1;
+      }
+      return { alerted: chosen.length, outcomes };
+    },
+    'picks.tell_customer': (work, now) =>
+      sendPicksCustomerNotice(db, { businessId: work.businessId }, work.payload, {
+        providers: providers ?? comms?.providers ?? null,
+        now: () => now,
+      }),
     'invoice.remind': async (work, now) => {
       if (!comms) throw new Error('invoice.remind has no channel providers');
       return runInvoiceReminder(
