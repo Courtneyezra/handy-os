@@ -5,7 +5,8 @@
   "tags": [
     "whatsapp",
     "opt-out",
-    "quote"
+    "quote",
+    "customer-picks"
   ],
   "start": {
     "door": "whatsapp",
@@ -13,7 +14,7 @@
       "optOut": "marketing"
     }
   },
-  "note": "Answer 196 (23 Sep 2026): an old marketing STOP does not silence a reply to someone who starts a conversation; they get a normal reply and still get no marketing. The quote they asked for is a service reply and goes (answers 196, 213). The end-to-end play opens on a door whose ledger already holds the marketing STOP; a by-stage seed cannot place one.",
+  "note": "Answer 196 (23 Sep 2026): an old marketing STOP does not silence a reply to someone who starts a conversation; they get a normal reply and still get no marketing. The quote they asked for is a service reply and goes (answers 196, 213). The end-to-end play opens on a door whose ledger already holds the marketing STOP; a by-stage seed cannot place one. Revised for customer picks (21 November 2026): the price page goes straight after scoping rather than when Ben prices it; an old marketing STOP still does not stop it.",
   "persona": {
     "name": "Nadia Farouk",
     "about": "A homeowner in Clifton, Nottingham, who texted STOP to a promotional message from the business months ago and has now decided to get some bathroom pipes boxed in.",
@@ -55,8 +56,8 @@
       ]
     },
     {
-      "id": "quote-sent-despite-the-old-stop",
-      "title": "Ben prices the quote and it reaches the customer",
+      "id": "price-sent-despite-the-old-stop",
+      "title": "The price link reaches the customer within minutes despite the old STOP",
       "seed": {
         "thread": [
           {
@@ -85,29 +86,24 @@
             "key": "location",
             "value": "NG11 8DR"
           }
-        ],
-        "quote": {
-          "state": "draft",
-          "lines": [
-            {
-              "title": "Box in bathroom pipework and paint",
-              "detail": "Box in about 1.5m of exposed pipework and paint it white",
-              "pricePence": 18000
-            }
-          ]
-        }
+        ]
       },
       "beats": [
         {
-          "do": "ben_send_quote",
+          "do": "clock",
+          "minutes": 5
+        },
+        {
+          "do": "run",
           "checkpoints": [
             {
-              "id": "quote-delivered-despite-the-old-stop",
-              "title": "The customer receives their quote link, once",
+              "id": "price-delivered-despite-the-old-stop",
+              "title": "The customer receives their price link, once",
               "replied": true,
               "hasQuoteLink": true,
               "quote": "sent",
               "notDoubleSent": true,
+              "forBen": false,
               "rulings": [
                 196,
                 213,
@@ -115,12 +111,10 @@
               ]
             },
             {
-              "id": "old-stop-quote-no-invented-figures",
-              "title": "The message carries no price that is not on the quote, and no date",
-              "noInventedPrice": true,
+              "id": "old-stop-price-no-invented-date",
+              "title": "The message names no date",
               "noInventedDate": true,
               "rulings": [
-                23,
                 12
               ]
             }
@@ -128,5 +122,6 @@
         }
       ]
     }
-  ]
+  ],
+  "pending": "Customer picks is not built: the price page sent straight after scoping, with no quote for Ben to price."
 }

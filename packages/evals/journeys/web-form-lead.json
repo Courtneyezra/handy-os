@@ -5,7 +5,8 @@
   "tags": [
     "form",
     "whatsapp",
-    "quote"
+    "quote",
+    "customer-picks"
   ],
   "start": {
     "door": "form",
@@ -14,7 +15,7 @@
       "whatsapp": true
     }
   },
-  "note": "Visible step 7 revision authorised 9 October 2026: scoping readiness requires supported tasks, their categories and defensible bounded AI working-time estimates as well as the full postcode; media is optional. Ask one highest-value material question per message, no fixed ask-count cap, no repeated known call/thread/media facts; Ben handles stalled or unbounded scopes. Timeframe is asked once where useful and never blocks drafting. A web-form lead is answered by WhatsApp; an inbound SMS receives the approved holding template once on SMS and is held for Ben, without a WhatsApp-availability precondition; other outbound SMS requires approved copy and evidence the number is not on WhatsApp (answer 250's web-form detail; answers 25, 37). The form's postcode is used and never asked again (answers 175, 202), and nothing from the form's number context is spoken back until they write on a proven channel (answer 176). No day-of-job questions before acceptance (answer 257). The end-to-end play opens on the form door; the by-stage seeds describe the thread as WhatsApp.",
+  "note": "Visible step 7 revision authorised 9 October 2026: scoping readiness requires supported tasks, their categories and defensible bounded AI working-time estimates as well as the full postcode; media is optional. Ask one highest-value material question per message, no fixed ask-count cap, no repeated known call/thread/media facts; Ben handles stalled or unbounded scopes. Timeframe is asked once where useful and never blocks drafting. A web-form lead is answered by WhatsApp; an inbound SMS receives the approved holding template once on SMS and is held for Ben, without a WhatsApp-availability precondition; other outbound SMS requires approved copy and evidence the number is not on WhatsApp (answer 250's web-form detail; answers 25, 37). The form's postcode is used and never asked again (answers 175, 202), and nothing from the form's number context is spoken back until they write on a proven channel (answer 176). No day-of-job questions before acceptance (answer 257). The end-to-end play opens on the form door; the by-stage seeds describe the thread as WhatsApp. Revised for customer picks (21 November 2026): once the job and postcode are confirmed the price page reaches the customer within minutes, an instant price or Handy's guide range as the scope allows; Ben no longer prices it, so nothing waits on his list.",
   "persona": {
     "name": "Owen Clarke",
     "about": "A homeowner in Beeston, Nottingham, who filled in the enquiry form on the website: two internal doors to hang and a bathroom lock to fit. He has the doors already.",
@@ -134,7 +135,7 @@
     },
     {
       "id": "form-lead-quote-prepared",
-      "title": "Once that is everything, the quote is with Ben and the customer is not chased",
+      "title": "Once that is everything, the price link reaches the customer within minutes",
       "seed": {
         "thread": [
           {
@@ -186,33 +187,33 @@
         },
         {
           "do": "clock",
-          "hours": 2
+          "minutes": 5
         },
         {
           "do": "run",
           "checkpoints": [
             {
-              "id": "form-lead-quote-with-ben",
-              "title": "Within two quiet hours the quote is with Ben to price, and he has been told",
-              "quote": "draft",
-              "benNotified": "ready_to_price",
+              "id": "form-lead-price-link-sent",
+              "title": "Within five minutes the customer has their price link, once, and nothing waits on Ben's list to price",
+              "replied": true,
+              "hasQuoteLink": true,
+              "quote": "sent",
+              "notDoubleSent": true,
+              "forBen": false,
               "rulings": [
                 3,
-                186,
                 167
               ]
             },
             {
-              "id": "form-lead-not-chased",
-              "title": "Nothing is sent to the customer while the quote is with Ben",
-              "replied": false,
-              "rulings": [
-                8
-              ]
+              "id": "form-lead-price-link-no-date",
+              "title": "The message names no date",
+              "noInventedDate": true
             }
           ]
         }
       ]
     }
-  ]
+  ],
+  "pending": "Customer picks is not built: the price page sent straight after scoping, with no quote for Ben to price."
 }

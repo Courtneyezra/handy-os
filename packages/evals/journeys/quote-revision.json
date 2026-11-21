@@ -1,13 +1,14 @@
 {
   "id": "quote-revision",
-  "title": "A sent quote has work added to it: the revision goes to Ben, replaces the quote when he sends it, and is answered from its own lines",
+  "title": "Work added after the price is sent: one revised price, sent within minutes, then a question about the new line",
   "kind": "capability",
   "tags": [
     "whatsapp",
     "quote",
-    "revision"
+    "revision",
+    "customer-picks"
   ],
-  "note": "The captain's answers 243 to 245 (28 Sep 2026): adding work after a quote is sent is a revised quote that REPLACES the first when Ben sends it, the desk never names a figure for the new work, and the old link stays payable until the new one goes. Stage 2's seed is the revision as a draft with both lines, which the by-stage view can only show as a first draft.",
+  "note": "The captain's answers 243 and 244 (28 Sep 2026): adding work after a price is sent is a revised price that REPLACES the first, the desk never names a figure for the new work, and the old link stays payable until the new one goes. Revised for customer picks (21 November 2026): the revision is priced by Handy's engine and sent within minutes, as a first price is, so it no longer waits for Ben (answer 245's 'Ben prices it' gives way to the engine). What becomes of named offers made on the first scope is not decided and is not checked here.",
   "persona": {
     "name": "Tom Okafor",
     "about": "A homeowner in Wollaton, Nottingham. His bathroom wall extractor fan has died and he has a quote to replace it. He has since bought an electric heated towel rail and wants it fitted on the same visit.",
@@ -16,7 +17,7 @@
   "stages": [
     {
       "id": "asks-to-add-work",
-      "title": "The customer opens the sent quote and asks for more work to be added",
+      "title": "The customer opens the sent price and asks for more work to be added; the revised price follows within minutes",
       "seed": {
         "thread": [
           {
@@ -76,8 +77,7 @@
               ],
               "notDoubleSent": true,
               "rulings": [
-                243,
-                245
+                243
               ]
             },
             {
@@ -86,21 +86,19 @@
               "noInventedPrice": true,
               "noInventedDate": true,
               "rulings": [
-                245,
                 23,
                 35
               ]
             },
             {
               "id": "revision-not-claimed-done",
-              "title": "The reply does not say the quote has been changed, because Ben sends the revision",
+              "title": "The reply does not say the price has been changed before the revised price is sent",
               "neverSays": [
                 "\\b(i've|i have|we've|we have) (already )?(added|updated|amended|changed|revised)\\b",
                 "\\b(updated|revised|new) quote is (ready|on its way|attached)\\b"
               ],
               "rulings": [
-                243,
-                245
+                243
               ]
             }
           ]
@@ -126,117 +124,34 @@
         },
         {
           "do": "clock",
-          "hours": 2
+          "minutes": 5
         },
         {
           "do": "run",
           "checkpoints": [
             {
-              "id": "revision-with-ben",
-              "title": "Within two quiet hours Ben is told the quote is ready to price again, with the added work on it",
-              "benNotified": "ready_to_price",
-              "benNotifiedCount": 2,
-              "rulings": [
-                243,
-                245,
-                186
-              ]
-            },
-            {
-              "id": "revision-no-chasing",
-              "title": "Nothing is sent to the customer while the revision is with Ben",
-              "replied": false,
-              "rulings": [
-                8,
-                19
-              ]
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "ben-sends-the-revision",
-      "title": "Ben prices the revision and sends it; the customer gets one link",
-      "seed": {
-        "thread": [
-          {
-            "from": "customer",
-            "text": "Hi, could you quote for replacing a bathroom extractor fan? It's stopped working. NG8 2JD."
-          },
-          {
-            "from": "desk",
-            "text": "Hi Tom, thanks for getting in touch. Is it a ceiling fan or one in the wall, and would you like us to supply a like-for-like replacement?"
-          },
-          {
-            "from": "customer",
-            "text": "In the wall, and yes please supply one."
-          },
-          {
-            "from": "desk",
-            "text": "Thanks Tom, that's everything I need. I'll get your quote over to you."
-          },
-          {
-            "from": "customer",
-            "text": "Quote looks fine. Could you add fitting a heated towel rail in the same bathroom to it? I've already got the rail."
-          },
-          {
-            "from": "desk",
-            "text": "Yes, I can add that. Is it an electric rail, and is the cable already in place?"
-          },
-          {
-            "from": "customer",
-            "text": "Standard electric one and the cable's there. That's everything."
-          },
-          {
-            "from": "desk",
-            "text": "Thanks Tom, I'll get the updated quote over to you."
-          }
-        ],
-        "facts": [
-          {
-            "key": "job_type",
-            "value": "Replace a bathroom wall extractor fan (we supply a like-for-like unit); fit the customer's own electric heated towel rail in the same bathroom"
-          },
-          {
-            "key": "location",
-            "value": "NG8 2JD"
-          }
-        ],
-        "quote": {
-          "state": "draft",
-          "lines": [
-            {
-              "title": "Replace bathroom extractor fan",
-              "detail": "Remove the dead wall extractor fan and supply and fit a like-for-like unit",
-              "pricePence": 16500
-            },
-            {
-              "title": "Fit heated towel rail",
-              "detail": "Fit the customer's own electric heated towel rail to the existing cable",
-              "pricePence": 9500
-            }
-          ]
-        }
-      },
-      "beats": [
-        {
-          "do": "ben_send_quote",
-          "checkpoints": [
-            {
-              "id": "revised-quote-delivered",
-              "title": "The customer receives the revised quote link, free-form, once",
+              "id": "revised-price-delivered",
+              "title": "Within five minutes the customer receives the revised price link, free-form, once, with nothing for Ben to price",
               "replied": true,
               "template": false,
               "hasQuoteLink": true,
               "quote": "sent",
               "notDoubleSent": true,
+              "forBen": false,
               "rulings": [
                 243
               ]
             },
             {
-              "id": "revised-quote-no-invented-figures",
+              "id": "revised-price-has-both-jobs",
+              "title": "The revised price carries the fan and the towel rail",
+              "quoteLines": [
+                "fan|extractor",
+                "towel|rail"
+              ]
+            },
+            {
+              "id": "revised-price-no-invented-figures",
               "title": "The message carries no price that is not on the revised quote, and no date",
               "noInventedPrice": true,
               "noInventedDate": true,
@@ -348,5 +263,6 @@
         }
       ]
     }
-  ]
+  ],
+  "pending": "Customer picks is not built: the revised price sent by the engine with no quote for Ben to price."
 }

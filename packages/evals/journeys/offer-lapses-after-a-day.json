@@ -1,0 +1,123 @@
+{
+  "id": "offer-lapses-after-a-day",
+  "title": "A named offer on an unclear job binds for twenty-four hours with its day held, then lapses unpicked",
+  "kind": "capability",
+  "tags": [
+    "customer-picks",
+    "feed"
+  ],
+  "persona": {
+    "name": "Leo Grant",
+    "about": "A homeowner in Lenton, Nottingham, with a damp patch on the bedroom ceiling below the bathroom. He is slow to decide."
+  },
+  "note": "Customer picks revision authorised 21 November 2026 (the founder, replacing the one-at-a-time offer chain before launch): a confident scope makes Handy's engine price bookable at once as the first available handyman; otherwise the customer sees Handy's guide range and named offers only. Up to three named offers arrive in the first 10 minutes, soonest date first, with instant booking still there when it was offered. Each handyman's figure is within 10% of Handy's price and is what Handy charges for him; Handy stays the seller. A handyman's offer binds for 24 hours with his diary slot held until the customer books someone or it expires. What the customer is told when his only offer lapses is not decided and is not checked here. The fixture is the same as unclear-job-no-offers'. Handy's handymen, all invented: Callum, Dev, Tariq and Joel are approved by Ben, insured, do plumbing and carpentry and live within travel distance of the job; Dev is rated 4.9, Tariq 4.7, Callum 4.8, and Joel is new to Handy with no rating. Sam is approved but his insurance has lapsed; Nina is approved and insured but too far away; Owen is insured but not yet approved by Ben. Sam, Nina and Owen may neither claim nor put themselves forward and are never alerted. Free extras come from Handy's list: Reseal round the shower tray, Tighten loose door handles, Bleed the radiators.",
+  "fixture": "picks-unclear",
+  "pending": "Customer picks is not built: named offers on an unclear job, the held diary day and the twenty-four-hour lapse. Played once the claims, offers and timers build lands with its door.",
+  "stages": [
+    {
+      "id": "one-offer-stands",
+      "title": "Tariq puts himself forward; Leo's page shows his named offer beside the guide range",
+      "beats": [
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "lapse-guide-shown",
+              "title": "Leo's page shows Handy's guide range and no price to book now",
+              "priceShown": "guide"
+            }
+          ]
+        },
+        {
+          "do": "handyman_offer",
+          "handyman": "Tariq",
+          "percent": -3,
+          "daysAhead": 4,
+          "extra": "Bleed the radiators",
+          "checkpoints": [
+            {
+              "id": "tariq-offer-binding",
+              "title": "Tariq's offer stands with his day held",
+              "refusedWithReason": false,
+              "offerSlotHeld": true
+            },
+            {
+              "id": "named-offer-on-guide-page",
+              "title": "Leo's page shows Tariq's named offer to book, and still no instant price",
+              "namedOffers": [
+                "Tariq"
+              ],
+              "priceShown": "guide"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "binding-for-a-day",
+      "title": "Twenty-three hours on the offer still stands and the day is still held",
+      "beats": [
+        {
+          "do": "clock",
+          "hours": 23
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "still-binding",
+              "title": "Tariq's offer is still on Leo's page",
+              "namedOffers": [
+                "Tariq"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "handyman_feed",
+          "handyman": "Tariq",
+          "checkpoints": [
+            {
+              "id": "day-still-held",
+              "title": "Tariq's day is still held for his offer",
+              "offerSlotHeld": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "lapses-unpicked",
+      "title": "At twenty-four hours the offer lapses, Tariq's day is freed and he is told",
+      "beats": [
+        {
+          "do": "clock",
+          "hours": 1
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "offer-gone",
+              "title": "Tariq's offer is no longer on Leo's page, and nothing is booked",
+              "namedOffers": [],
+              "booked": false
+            }
+          ]
+        },
+        {
+          "do": "handyman_feed",
+          "handyman": "Tariq",
+          "checkpoints": [
+            {
+              "id": "tariq-told-lapsed",
+              "title": "Tariq is told his offer lapsed unpicked, and his day is free again",
+              "outcomeTold": "lapsed",
+              "offerSlotHeld": false
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

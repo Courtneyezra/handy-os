@@ -59,32 +59,36 @@ describe('journey files', () => {
       'call-first',
       'complaint',
       'date-change',
+      'dropped-claim',
       'emergency-any-hour',
       'goes-quiet-then-returns',
       'handyman-feed',
+      'instant-booking-claimed',
       'knowledge-base-question',
       'landlord-several-properties',
+      'named-offers-and-pick',
+      'offer-lapses-after-a-day',
       'old-stop-new-enquiry',
       'price-haggle',
       'quote-revision',
       'quote-to-booking',
       'returning-customer',
       'stop-and-opt-out',
+      'unclear-job-no-offers',
       'web-form-lead',
     ]);
-    expect(loaded.files).toHaveLength(16);
+    expect(loaded.files).toHaveLength(21);
   });
 
-  it("the golden journey carries the captain's eight stages, each startable on its own", () => {
+  it("the golden journey carries the captain's stages as customer picks revised them, each startable on its own", () => {
     const golden = loaded.journeys.find((j) => j.id === 'quote-to-booking')!;
     expect(golden.stages.map((s) => s.id)).toEqual([
       'first-contact',
       'explains-with-photos',
       'adds-more-work',
-      'ben-asks-a-question',
-      'ben-sends-the-quote',
+      'named-offers-arrive',
       'quote-question',
-      'books-on-the-link',
+      'picks-a-named-offer',
       'booked-questions',
     ]);
     expect(golden.stages.slice(1).every((s) => !!s.seed)).toBe(true);

@@ -147,6 +147,93 @@ describe('score a checkpoint', () => {
   });
 });
 
+describe('the customer-picks checkpoints', () => {
+  const page = {
+    offers: 'instant' as const,
+    namedOffers: ['Joel', 'Dev'],
+    shown: 'First available\nJoel\nNew to Handy',
+  };
+
+  it('passes the price page, who holds the job, offers, alerts and pay as the door saw them', () => {
+    const misses = scoreCheckpoint(
+      {
+        id: 'picks',
+        title: 'All of it',
+        priceShown: 'instant',
+        namedOffers: ['Joel', 'Dev'],
+        pageShows: ['new to handy'],
+        pageNeverShows: ['\\bSam\\b'],
+        heldBy: 'Joel',
+        offerSlotHeld: false,
+        outcomeTold: 'won',
+        claimBarred: false,
+        alerted: ['Dev'],
+        notAlerted: ['Sam'],
+        payShareOf: 'own_price',
+      },
+      blank({
+        pricePage: page,
+        heldBy: 'joel',
+        offerSlotHeld: false,
+        outcomeTold: 'won',
+        claimBarred: false,
+        alerted: ['Dev', 'Joel'],
+        payShareOf: 'own_price',
+      }),
+      [],
+    );
+    expect(misses).toEqual([]);
+  });
+
+  it('names each miss, and a field the door did not look at', () => {
+    const misses = scoreCheckpoint(
+      {
+        id: 'picks',
+        title: 'All of it',
+        priceShown: 'guide',
+        namedOffers: ['Dev', 'Joel'],
+        heldBy: 'Dev',
+        outcomeTold: 'price',
+        notAlerted: ['Joel'],
+        feedAction: 'claim',
+      },
+      blank({ pricePage: page, heldBy: null, outcomeTold: null, alerted: ['Joel'], feed: null }),
+      [],
+    );
+    expect(misses).toEqual([
+      'there is no post to look at',
+      'the price page offers instant, wanted guide',
+      'the named offers shown are [Joel, Dev], wanted [Dev, Joel]',
+      'the job is held by nobody, wanted Dev',
+      'he was told nothing of his offer, wanted price',
+      'Joel was alerted',
+    ]);
+    expect(scoreCheckpoint({ id: 'p', title: 'Page', priceShown: 'instant' }, blank(), [])).toEqual([
+      'the door did not look at the price page',
+    ]);
+  });
+
+  it('accepts the claim, offer and drop beats and refuses a named offer with a date of its own', () => {
+    const j = journey();
+    j.stages[0]!.beats.push(
+      { do: 'handyman_offer', handyman: 'Dev', percent: -5, daysAhead: 3, extra: 'Bleed the radiators' },
+      { do: 'handyman_claim', handyman: 'Dev' },
+      {
+        do: 'handyman_drop',
+        handyman: 'Dev',
+        checkpoints: [{ id: 'barred', title: 'Barred', claimBarred: true }],
+      },
+      { do: 'book', with: 'Dev' },
+    );
+    expect(validateJourney(j)).toEqual([]);
+    j.stages[0]!.beats.push(
+      { do: 'book', with: 'Dev', daysAhead: 3 },
+      { do: 'handyman_offer', handyman: 'Dev', percent: 1.5, daysAhead: 3 },
+    );
+    expect(validateJourney(j).join('\n')).toMatch(/takes no daysAhead[\s\S]*percent is a whole number/);
+  });
+});
+
 describe('the call-first checkpoints (WP2)', () => {
   const call = {
     id: 'call',

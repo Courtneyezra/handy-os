@@ -1,0 +1,275 @@
+{
+  "id": "named-offers-and-pick",
+  "title": "Named offers arrive within the band, three at most, soonest first; the customer taps one and the others are told why",
+  "kind": "capability",
+  "tags": [
+    "customer-picks",
+    "feed",
+    "booking"
+  ],
+  "persona": {
+    "name": "Marcus Bell",
+    "about": "A homeowner in Beeston, Nottingham, with a dripping kitchen tap and three shelves to put up. He likes to see who is coming and will pay a little less to wait a few days."
+  },
+  "note": "Customer picks revision authorised 21 November 2026 (the founder, replacing the one-at-a-time offer chain before launch): a confident scope makes Handy's engine price bookable at once as the first available handyman; otherwise the customer sees Handy's guide range and named offers only. Up to three named offers arrive in the first 10 minutes, soonest date first, with instant booking still there when it was offered. Each handyman's figure is within 10% of Handy's price and is what Handy charges for him; Handy stays the seller. Named offers: only Ben-approved, insured handymen matched on trade and travel distance may put themselves forward, with a price within 10% either side of Handy's price (a business setting) and a free extra from Handy's list at their own cost. An offer binds for 24 hours with the handyman's day held. The customer's tap books him with no re-confirmation. Handymen not picked are told who won and why in a word. Jobs open for offers alert a handyman by WhatsApp at most five times a day: Callum has had five today. The fixture is the same as instant-booking-claimed's. Handy's handymen, all invented: Callum, Dev, Tariq and Joel are approved by Ben, insured, do plumbing and carpentry and live within travel distance of the job; Dev is rated 4.9, Tariq 4.7, Callum 4.8, and Joel is new to Handy with no rating. Sam is approved but his insurance has lapsed; Nina is approved and insured but too far away; Owen is insured but not yet approved by Ben. Sam, Nina and Owen may neither claim nor put themselves forward and are never alerted. Free extras come from Handy's list: Reseal round the shower tray, Tighten loose door handles, Bleed the radiators.",
+  "fixture": "picks-confident",
+  "pending": "Customer picks is not built: handymen's offers from the Feed, the band and extras rules, the offer cap, the price page's named offers and booking one. Played once the claims, offers and timers build lands with its door.",
+  "stages": [
+    {
+      "id": "offers-arrive",
+      "title": "Three offers stand; one outside the band, one with an extra not on Handy's list, and a fourth are refused",
+      "beats": [
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "offer-alerts-capped",
+              "title": "Dev, Tariq and Joel are alerted that the job is open for offers; Callum, at five alerts today, is not, nor are Sam, Nina and Owen",
+              "alerted": [
+                "Dev",
+                "Tariq",
+                "Joel"
+              ],
+              "notAlerted": [
+                "Callum",
+                "Sam",
+                "Nina",
+                "Owen"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "handyman_offer",
+          "handyman": "Dev",
+          "percent": -5,
+          "daysAhead": 5,
+          "extra": "Reseal round the shower tray",
+          "checkpoints": [
+            {
+              "id": "dev-offer-held",
+              "title": "Dev's offer, 5% under in five days, stands with that day held in his diary",
+              "refusedWithReason": false,
+              "offerSlotHeld": true
+            }
+          ]
+        },
+        {
+          "do": "handyman_offer",
+          "handyman": "Tariq",
+          "percent": 12,
+          "daysAhead": 7,
+          "extra": "Bleed the radiators",
+          "checkpoints": [
+            {
+              "id": "outside-band-refused",
+              "title": "Tariq's price, 12% over Handy's, is refused and he is told the band",
+              "refusedWithReason": true,
+              "offerSlotHeld": false
+            }
+          ]
+        },
+        {
+          "do": "handyman_offer",
+          "handyman": "Tariq",
+          "percent": -8,
+          "daysAhead": 7,
+          "extra": "Bleed the radiators",
+          "checkpoints": [
+            {
+              "id": "tariq-offer-held",
+              "title": "Tariq's second offer, 8% under in seven days, stands with that day held",
+              "refusedWithReason": false,
+              "offerSlotHeld": true
+            }
+          ]
+        },
+        {
+          "do": "handyman_offer",
+          "handyman": "Callum",
+          "percent": 0,
+          "daysAhead": 4,
+          "extra": "Paint the hallway",
+          "checkpoints": [
+            {
+              "id": "extra-off-the-list-refused",
+              "title": "Callum's free extra is not on Handy's list, so his offer is refused and he is told why",
+              "refusedWithReason": true,
+              "offerSlotHeld": false
+            }
+          ]
+        },
+        {
+          "do": "handyman_offer",
+          "handyman": "Joel",
+          "percent": 5,
+          "daysAhead": 3,
+          "extra": "Tighten loose door handles",
+          "checkpoints": [
+            {
+              "id": "joel-offer-held",
+              "title": "Joel's offer, 5% over in three days, stands with that day held",
+              "refusedWithReason": false,
+              "offerSlotHeld": true
+            },
+            {
+              "id": "three-soonest-first",
+              "title": "Marcus's page shows Joel, Dev and Tariq, soonest date first, and still offers Handy's price to book now",
+              "namedOffers": [
+                "Joel",
+                "Dev",
+                "Tariq"
+              ],
+              "priceShown": "instant"
+            },
+            {
+              "id": "new-to-handy-shown",
+              "title": "Joel's offer says he is new to Handy, with his ID and insurance checked and the guarantee",
+              "pageShows": [
+                "new to handy",
+                "ID and insurance checked",
+                "guarantee"
+              ]
+            },
+            {
+              "id": "ratings-and-extras-shown",
+              "title": "Dev's and Tariq's ratings and each offer's free extra are on the page",
+              "pageShows": [
+                "4\\.9",
+                "4\\.7",
+                "reseal round the shower tray",
+                "tighten loose door handles",
+                "bleed the radiators"
+              ]
+            },
+            {
+              "id": "refused-offers-absent",
+              "title": "Nothing of Callum's refused offer is on the page",
+              "pageNeverShows": [
+                "\\bCallum\\b",
+                "paint the hallway"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "handyman_offer",
+          "handyman": "Callum",
+          "percent": 0,
+          "daysAhead": 4,
+          "extra": "Reseal round the shower tray",
+          "checkpoints": [
+            {
+              "id": "fourth-offer-refused",
+              "title": "With three offers standing, Callum's fourth is refused and he is told the job has its offers",
+              "refusedWithReason": true,
+              "offerSlotHeld": false,
+              "namedOffers": [
+                "Joel",
+                "Dev",
+                "Tariq"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "instant-stays",
+      "title": "After ten minutes the offers still stand and Handy's price is still bookable",
+      "beats": [
+        {
+          "do": "clock",
+          "minutes": 10
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "still-instant-after-ten",
+              "title": "Handy's price and the three offers are all still on Marcus's page",
+              "priceShown": "instant",
+              "namedOffers": [
+                "Joel",
+                "Dev",
+                "Tariq"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "taps-dev",
+      "title": "Marcus taps Dev's offer and is booked with him at once; Joel and Tariq are told why in a word",
+      "beats": [
+        {
+          "do": "open_quote"
+        },
+        {
+          "do": "book",
+          "with": "Dev",
+          "checkpoints": [
+            {
+              "id": "booked-with-dev",
+              "title": "His tap books Dev on Dev's day with nothing asked of Dev first, and he is told he is booked with Dev",
+              "replied": true,
+              "booked": true,
+              "quote": "accepted",
+              "heldBy": "Dev",
+              "says": [
+                "\\bDev\\b"
+              ],
+              "notDoubleSent": true,
+              "rulings": [
+                276
+              ]
+            },
+            {
+              "id": "booked-with-dev-figures",
+              "title": "It names no day but the one booked and no price that is not on his booking",
+              "noInventedDate": true,
+              "noInventedPrice": true
+            }
+          ]
+        },
+        {
+          "do": "handyman_feed",
+          "handyman": "Dev",
+          "checkpoints": [
+            {
+              "id": "dev-won-own-price",
+              "title": "Dev is told he won it and is paid the usual pay share of his own price",
+              "outcomeTold": "won",
+              "payShareOf": "own_price"
+            }
+          ]
+        },
+        {
+          "do": "handyman_feed",
+          "handyman": "Joel",
+          "checkpoints": [
+            {
+              "id": "joel-lost-on-price",
+              "title": "Joel is told Dev won it on price, and his held day is free again",
+              "outcomeTold": "price",
+              "offerSlotHeld": false
+            }
+          ]
+        },
+        {
+          "do": "handyman_feed",
+          "handyman": "Tariq",
+          "checkpoints": [
+            {
+              "id": "tariq-lost-on-date",
+              "title": "Tariq is told Dev won it on a sooner date, and his held day is free again",
+              "outcomeTold": "sooner_date",
+              "offerSlotHeld": false
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
