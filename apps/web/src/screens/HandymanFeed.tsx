@@ -1,12 +1,11 @@
 /**
- * The Feed: finished jobs, one to a screen. He drags the tape to how long he thinks a job took and
- * lets go; that is his time, for good. Then, in place, the others' times appear along the same tape,
- * the real time is marked on it, the comments unblur and he can react.
+ * The Feed: jobs, one to a screen. He drags the tape to how long he thinks a job will take and lets
+ * go; that is his time, for good. A job of several lines is timed a line at a time on the one tape.
  *
- * A job of several parts is timed a part at a time on the one tape; the real time is the whole
- * job's, so it shows against his total. A job is in the Feed from the moment it has a quote, so
- * one he times before it is finished has no real time yet: that is added when the job is done.
- * A tip from Handy has nothing to time.
+ * The moment every line has his time the tape is gone and the job reads like any post: his time,
+ * the real time once the job is done, what most of the others said, the reactions and the talk. A
+ * job is in the Feed from the moment it has a quote, so one he times before it is finished has no
+ * real time yet. A tip from Handy has nothing to time.
  */
 import {
   FEED_GUESS_MAX_MINUTES,
@@ -32,12 +31,11 @@ import { Empty, Notice } from '../ui/states';
 import { FEED_AGAIN } from '../shell/nav';
 import { chime, tick } from '../ui/tick';
 import { Button } from '@handy-os/ui';
-import { QuoteTape, tapeOffset, timeWords } from './QuoteTape';
+import { QuoteTape, timeWords } from './QuoteTape';
 import handyMark from '../assets/handy-mark.png';
 import './quote-review.css';
 import './feed.css';
 
-type Guess = FeedPostView['totals'][number];
 type FeedPages = InfiniteData<FeedView, string | null>;
 
 /** How near the real time his own must land for the brighter chime: within this share of it. */
@@ -174,70 +172,6 @@ function PostMedia({ post }: { post: FeedPostView }) {
   return (
     <div className="hf-media" ref={frame}>
       <MediaStrip items={items} hero />
-    </div>
-  );
-}
-
-/**
- * The others' times, above the tape and in step with it: a dot each, stacked where they agree, so
- * the peak is where most of them landed. Anyone off the stretch on screen is counted at that edge.
- */
-function Spread({
-  centre,
-  others,
-  estimate,
-}: {
-  /** The time under the pointer. */
-  centre: number;
-  others: readonly Guess[];
-  /** What Handy estimated when the job was quoted. It is printed on the tape itself; here it is said for a screen reader. */
-  estimate: number | null;
-}) {
-  const strip = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(390);
-  useLayoutEffect(() => {
-    const measure = () => setWidth(strip.current?.clientWidth || 390);
-    measure();
-    window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
-  }, []);
-  const half = width / 2 - 14;
-  const at = (minutes: number) => tapeOffset(minutes) - tapeOffset(centre);
-
-  let left = 0;
-  let right = 0;
-  const seen: { x: number; guess: Guess }[] = [];
-  for (const guess of others) {
-    const x = at(guess.minutes);
-    if (x < -half) left++;
-    else if (x > half) right++;
-    else seen.push({ x, guess });
-  }
-  const columns = new Map<number, Guess[]>();
-  for (const { x, guess } of seen) columns.set(x, [...(columns.get(x) ?? []), guess]);
-  const peak = Math.max(1, ...[...columns.values()].map((column) => column.length));
-  const perDot = Math.max(1, Math.ceil(peak / 4));
-
-  return (
-    <div className="hf-strip" ref={strip}>
-      {[...columns.entries()].map(([x, column]) => (
-        <span
-          key={x}
-          className="hf-dots"
-          style={{ left: `calc(50% + ${x - 3}px)`, height: Math.ceil(column.length / perDot) * 6 }}
-          aria-hidden="true"
-        />
-      ))}
-      {left > 0 && <span className="hf-edge l">‹ {left}</span>}
-      {right > 0 && <span className="hf-edge r">{right} ›</span>}
-      <ul className="hs-sr">
-        {estimate != null && <li>Handy estimated {timeWords(estimate)}</li>}
-        {others.map((guess, index) => (
-          <li key={index}>
-            {guess.firstName} said {timeWords(guess.minutes)}
-          </li>
-        ))}
-      </ul>
     </div>
   );
 }
@@ -512,75 +446,36 @@ const buzz = (ms: number) => {
 
 /**
  * The lines of a job of several parts, in a window of fixed height. The line he is timing sits in
- * the middle; when he lets go the next one rises into its place. Once every line has his time the
- * list scrolls under his finger, and the line in the middle is the one the tape shows.
+ * the middle; when he lets go the next one rises into its place.
  */
 function Lines({
   parts,
   shown,
   times,
-  free,
-  onPick,
 }: {
   parts: FeedPostView['parts'];
   shown: number;
   /** His time for each line, or the one under the pointer for the line he is on. */
   times: (number | null)[];
-  /** Every line has his time: he may move through them. */
-  free: boolean;
-  onPick: (part: number) => void;
 }) {
   const list = useRef<HTMLDivElement>(null);
-  const settling = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const centreOf = (node: HTMLElement, box: HTMLElement) =>
-    node.offsetTop - (box.clientHeight - node.offsetHeight) / 2;
   useEffect(() => {
     const box = list.current;
     const node = box?.children[shown] as HTMLElement | undefined;
     if (!box || !node || typeof box.scrollTo !== 'function') return;
-    box.scrollTo({ top: centreOf(node, box), behavior: 'smooth' });
+    box.scrollTo({ top: node.offsetTop - (box.clientHeight - node.offsetHeight) / 2, behavior: 'smooth' });
   }, [shown]);
-  const onScroll = () => {
-    if (!free) return;
-    if (settling.current) clearTimeout(settling.current);
-    // Once it comes to rest, the line nearest the middle is the one he means.
-    settling.current = setTimeout(() => {
-      const box = list.current;
-      if (!box) return;
-      const middle = box.scrollTop + box.clientHeight / 2;
-      let nearest = shown;
-      let gap = Infinity;
-      [...box.children].forEach((child, index) => {
-        const node = child as HTMLElement;
-        const away = Math.abs(node.offsetTop + node.offsetHeight / 2 - middle);
-        if (away < gap) {
-          gap = away;
-          nearest = index;
-        }
-      });
-      if (nearest !== shown) onPick(nearest);
-    }, 120);
-  };
   return (
-    <div
-      className={`hf-lines${free ? ' free' : ''}`}
-      ref={list}
-      role="group"
-      aria-label="Lines"
-      onScroll={onScroll}
-    >
+    <div className="hf-lines" ref={list} role="group" aria-label="Lines">
       {parts.map((line, index) => (
-        <button
+        <p
           key={line.part}
-          type="button"
-          className={`hf-line${index === shown ? ' active' : ''}${index < shown && !free ? ' done' : ''}`}
+          className={`hf-line${index === shown ? ' active' : ''}`}
           aria-current={index === shown ? 'true' : undefined}
-          disabled={!free}
-          onClick={() => onPick(index)}
         >
           <span>{line.title}</span>
           <b>{times[index] != null ? timeWords(times[index]!) : ''}</b>
-        </button>
+        </p>
       ))}
     </div>
   );
@@ -594,23 +489,6 @@ function Post({ post }: { post: FeedPostView }) {
   const [live, setLive] = useState(0);
   /** A time he has let go on, until the API has it. */
   const [sent, setSent] = useState<{ part: number; minutes: number } | null>(null);
-  const [picked, setPicked] = useState<number | null>(null);
-  // A post he had timed before he got here is settled from the start. One he times now keeps its
-  // tape, with everyone's dots on it, until he scrolls on; when he comes back it has settled too.
-  const [settled, setSettled] = useState(post.revealed);
-  const card = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const node = card.current;
-    if (settled || !post.revealed || !node || typeof IntersectionObserver === 'undefined') return undefined;
-    let seen = false;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry?.isIntersecting) seen = true;
-      else if (seen) setSettled(true);
-    });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [settled, post.revealed]);
-
   const guess = useMutation({
     mutationFn: (body: { part: number; minutes: number }) =>
       client.post('feedGuess', { postId: post.id }, body),
@@ -662,9 +540,11 @@ function Post({ post }: { post: FeedPostView }) {
       </article>
     );
 
-  if (settled)
+  // Every line has his time (or it is his own job): the tape has done its work. From that moment the
+  // job reads like any post.
+  if (post.revealed)
     return (
-      <article className="hf-post" aria-label={post.title} data-revealed="">
+      <article className="hf-post" aria-label={post.title}>
         <PostMedia post={post} />
         <Settled post={post} onOpen={() => setSheet(true)} onReact={(kind) => react.mutate(kind)} />
         {comments}
@@ -673,75 +553,41 @@ function Post({ post }: { post: FeedPostView }) {
 
   const multi = post.parts.length > 1;
   const next = post.parts.find((part) => part.yourMinutes == null && sent?.part !== part.part);
-  // Revealed, the tape shows one part at a time: the last he set, until he taps another.
-  const shown = post.revealed
-    ? (picked ?? post.parts.length - 1)
-    : (sent?.part ?? next?.part ?? post.parts.length - 1);
+  // The line he is on: the one just let go of while it is sent, else the first without his time.
+  const shown = sent?.part ?? next?.part ?? post.parts.length - 1;
   const part = post.parts[shown]!;
   const set = part.yourMinutes ?? (sent?.part === part.part ? sent.minutes : null);
-  const others = part.guesses.filter((person) => !person.you);
-  // The real time is the whole job's, so it is flagged on the tape only when the job is one part.
-  const real = post.revealed && !multi ? post.actualMinutes : null;
-  // The tape rests on his time. On a job he did himself it rests on the real time, or, part by
-  // part, in the middle of what the others said.
-  const middle = [...others].sort((a, b) => a.minutes - b.minutes)[Math.floor(others.length / 2)]?.minutes;
-  const rest = set ?? (post.revealed ? (real ?? middle ?? 0) : 0);
-  const locked = post.revealed || set != null;
-  const unfinished = post.kind === 'job' && post.revealed && post.actualMinutes == null;
-  const shownTime = set ?? (!post.revealed && live > 0 ? live : null);
+  const locked = set != null;
+  const shownTime = set ?? (live > 0 ? live : null);
 
   return (
-    <article
-      ref={card}
-      className={`hf-post${post.yours ? ' hf-own' : ''}`}
-      aria-label={post.title}
-      data-revealed={post.revealed ? '' : undefined}
-    >
+    <article className="hf-post" aria-label={post.title}>
       <PostMedia post={post} />
       <div className="hf-panel">
         {row}
-        <div className="hf-head">
-          <h2 className="hf-title">{post.title}</h2>
-          {/* The real time is the whole job's, so on a job of several lines it has no place on one
-              line's tape: it sits beside the title. His own total is the times on his lines. */}
-          {multi && post.revealed && post.actualMinutes != null && <em>{hoursWords(post.actualMinutes)}</em>}
-        </div>
+        <h2 className="hf-title">{post.title}</h2>
         {multi && (
           <Lines
             parts={post.parts}
             shown={shown}
-            free={post.revealed}
             times={post.parts.map((line) =>
               line.part === shown
                 ? shownTime
                 : (line.yourMinutes ?? (sent?.part === line.part ? sent.minutes : null)),
             )}
-            onPick={setPicked}
           />
         )}
-        {post.revealed ? (
-          <Spread centre={rest} others={others} estimate={part.estimateMinutes} />
-        ) : (
-          <div className="hf-strip hf-big" aria-hidden="true">
-            {!multi && (set ?? live) > 0 && timeWords(set ?? live)}
-          </div>
-        )}
+        <div className="hf-strip hf-big" aria-hidden="true">
+          {!multi && (set ?? live) > 0 && timeWords(set ?? live)}
+        </div>
         <QuoteTape
           label={part.title}
-          minutes={rest}
+          minutes={set ?? 0}
           band={null}
           usual={null}
           disabled={locked || guess.isPending}
           locked={locked}
-          max={Math.max(FEED_GUESS_MAX_MINUTES, rest, real ?? 0)}
-          marks={[
-            ...(real != null ? [{ minutes: real, kind: 'real' }] : []),
-            // Handy's own estimate, printed on the tape once he has timed the line: something to
-            // measure against even when nobody else has timed it.
-            ...(post.revealed && part.estimateMinutes != null
-              ? [{ minutes: part.estimateMinutes, kind: 'estimate' }]
-              : []),
-          ]}
+          max={FEED_GUESS_MAX_MINUTES}
           onLive={(minutes) => {
             if (minutes !== live) {
               buzz(4);
@@ -757,12 +603,6 @@ function Post({ post }: { post: FeedPostView }) {
             guess.mutate({ part: part.part, minutes });
           }}
         />
-        {post.revealed && (post.actualMinutes != null || unfinished) && (
-          <p className="hs-sr" role="status">
-            {post.yourTotalMinutes != null && `You said ${timeWords(post.yourTotalMinutes)}. `}
-            {post.actualMinutes != null ? `It took ${timeWords(post.actualMinutes)}.` : 'Not finished yet.'}
-          </p>
-        )}
       </div>
       {comments}
     </article>

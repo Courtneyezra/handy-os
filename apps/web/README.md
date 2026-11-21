@@ -4,24 +4,19 @@ The web app. Ben works his queue, reads the 8am brief and the handymen, the foun
 the handyman answers offers, checks quotes and works his day, and the customer has the quote page, the
 tracker and the web form:
 
-- **The handyman's Feed** (`/feed`), the first of his five tabs (Feed, Work, Today, Messages, Me);
-  he still lands on Work, where an offer waits for him. `HandymanFeed.tsx` shows one post to a
-  screen, scroll-snapped, in a frame of fixed heights: the post's photos and videos through
-  `MediaStrip` (pinch a photo to zoom; only the photo on screen is fetched, and its place shimmers
-  until it has loaded), one row of comments and reactions, the title on one line, and the quote
-  check's own tape (`QuoteTape.tsx`, run to 24 hours). No postcode and no counts. He drags to a
-  time and lets go, and that is his guess for good; the post then reveals in place: the others'
-  times as dots along the same tape, stacked where they agree, the real time flagged on it, the
-  newest comment and the three reactions. A job of several parts shows one part at a time in a row
-  of fixed height, so the media never shrinks; timing moves it on by itself and, as the signed
-  journey rules, nothing of the others shows until every part has his time. Revealed, he steps
-  through the parts, and the real time for the whole job sits against his total above them. A job
-  is in the Feed from its first quote, so one he times before it is finished has no real time yet.
-  A job he timed earlier and comes back to has no tape: it reads like any post, with his time, the
-  real time and what most said in a line, the reactions, the newest comment and a way to add one.
-  A pull at the top draws the Handy hand down and turns it while the Feed is read again.
-  A tip is words and one reaction, kept as the bullseye. Comments open in a bottom sheet with what
-  each handyman said.
+- **The handyman's Feed** (`/feed`), the first of his five tabs (Feed, Work, Today, Messages, Me)
+  and where he lands. `HandymanFeed.tsx` shows one post to a screen, scroll-snapped, in a frame of
+  fixed heights: the post's photos and videos through `MediaStrip` (videos first, pinch a photo to
+  zoom, only the one on screen fetched), one row for the comment count, the title on one line, and
+  the quote check's own tape (`QuoteTape.tsx`, run to 24 hours) with a tick on each mark. He drags
+  to a time and lets go, and that is his guess for good. A job of several lines lists them in a
+  window of fixed height, the one he is on in the middle and the next rising into place, so the
+  media never shrinks. The moment every line has his time the tape is gone, a chime plays (brighter
+  when he is close to the real time) and the job reads like any post: his time, the real time once
+  the job is done and what most said (or Handy's own estimate) in a line, the three reactions, the
+  newest comment and a way to add one. A tip is words and one reaction, kept as the bullseye.
+  Comments open in a bottom sheet with what each handyman said. A pull at the top, or a tap on the
+  Feed tab, reads the Feed again.
 - **Ben's Feed page** (`/desk/feed`, under More): `DeskFeed.tsx` writes a tip, posts a staged job
   with the time it took and its photos or videos (uploaded as `deskWorkExample`, never added to the
   gallery), and takes any post down after asking once.

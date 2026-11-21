@@ -47,7 +47,7 @@ test('a handyman plays the Feed, and Ben posts to it and takes a post down', asy
   expect(Math.abs(box.y + box.height - bar.y)).toBeLessThanOrEqual(1);
   await shot(page, info, 'feed-01-blind');
 
-  // He drags the tape to an hour and lets go: that is his time, and the post reveals where it stands.
+  // He drags the tape to an hour and lets go: that is his time, and at once the job is a post.
   const tape = tap.getByRole('slider');
   const strip = (await tape.boundingBox())!;
   const y = strip.y + strip.height / 2;
@@ -58,11 +58,12 @@ test('a handyman plays the Feed, and Ben posts to it and takes a post down', asy
   await expect(tape).toHaveAttribute('aria-valuetext', '1h');
   await page.mouse.up();
   await expect(tap.getByRole('status')).toHaveText('You said 1h. It took 50 min.');
-  await expect(tape).toHaveAttribute('aria-disabled', 'true');
-  await expect(tap.getByText('Callum said 45 min')).toBeAttached();
+  // The tape is gone: his time, the real time and what most said are in a line, with the reactions.
+  await expect(tap.getByRole('slider')).toHaveCount(0);
+  await expect(tap.getByText('You', { exact: true }).locator('..')).toHaveText('You 1h');
+  await expect(tap.getByText('Took', { exact: true }).locator('..')).toHaveText('Took 50 min');
+  await expect(tap.getByText('Most', { exact: true }).locator('..')).toContainText('45 min');
   await expect(tap.getByRole('button', { name: 'Spot on' })).toHaveText(/2$/);
-  // Nothing moved: the tape is where it was.
-  expect((await tape.boundingBox())!.y).toBeCloseTo(strip.y, 0);
   await shot(page, info, 'feed-02-revealed');
 
   await tap.getByRole('button', { name: 'Spot on' }).tap();
@@ -79,7 +80,7 @@ test('a handyman plays the Feed, and Ben posts to it and takes a post down', asy
   await expect(sheet.getByText('· said 1h')).toBeVisible();
   await shot(page, info, 'feed-03-comments');
   await sheet.getByRole('button', { name: 'Close comments' }).tap();
-  await expect(tap.getByLabel('3 comments')).toBeVisible();
+  await expect(tap.getByText('View all 3 comments')).toBeVisible();
 
   // A job of three parts: each on the same tape in turn, the real time against all of it.
   const bathroom = postOf(page, 'Bathroom odd jobs');
@@ -92,22 +93,16 @@ test('a handyman plays the Feed, and Ben posts to it and takes a post down', asy
   );
   await setTape(page, 'Bathroom odd jobs', 'Re-seal the bath', 3);
   await expect(bathroom.getByRole('status')).toHaveCount(0);
+  // The lines sit in a window of fixed height, so the photos keep their room.
+  await expect(bathroom.getByRole('group', { name: 'Lines' })).toContainText('Hang a bathroom cabinet');
+  expect((await bathroom.locator('.hf-media').boundingBox())!.height).toBeGreaterThan(200);
   await setTape(page, 'Bathroom odd jobs', 'Hang a bathroom cabinet', 3);
   await expect(bathroom.getByRole('status')).toHaveText('You said 3h 30m. It took 4h 15m.');
-  // The lines sit in a window of fixed height, so the photos keep their room; the long first line
-  // is read in full. The tape stays on the line he just set, and the real time is against his total.
-  const lines = bathroom.getByRole('group', { name: 'Lines' });
-  await expect(lines.getByRole('button', { name: /^Hang a bathroom cabinet/ })).toHaveAttribute(
-    'aria-current',
-    'true',
-  );
-  await expect(bathroom.getByText('4h 15m', { exact: true })).toBeVisible();
-  expect((await bathroom.locator('.hf-media').boundingBox())!.height).toBeGreaterThan(200);
+  // The last line timed, the job is a post: his total against the real time, and no tape.
+  await expect(bathroom.getByRole('slider')).toHaveCount(0);
+  await expect(bathroom.getByText('You', { exact: true }).locator('..')).toHaveText('You 3h 30m');
+  await expect(bathroom.getByText('Took', { exact: true }).locator('..')).toHaveText('Took 4h 15m');
   await shot(page, info, 'feed-04-parts');
-  // Now the list is his: he goes back to the first line, and Handy's estimate is there with the others'.
-  await lines.getByRole('button', { name: /^Rake out and regrout/ }).tap();
-  await expect(bathroom.getByText('Handy estimated 2h 30m')).toBeAttached();
-  await expect(bathroom.getByText('Craig said Half day')).toBeAttached();
 
   // A tip from Handy: words and one reaction.
   const tip = postOf(page, 'Old door frames: check before you quote');

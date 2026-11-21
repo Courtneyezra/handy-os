@@ -109,27 +109,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* The title, and on a job of several lines the real time for all of it against his total. */
-.hf-head {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  height: 22px;
-}
-.hf-head .hf-title {
-  flex: 1;
-  min-width: 0;
-}
-.hf-head em {
-  flex: none;
-  font-size: 15px;
-  font-style: normal;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.hf-head em {
-  color: #4ade80;
-}
 
 /* The comment row. */
 .hf-crow {
@@ -226,12 +205,6 @@ button.hf-count,
 .hf-lines::-webkit-scrollbar {
   display: none;
 }
-/* Every line has his time: the list is his to scroll, and settles on a line. */
-.hf-lines.free {
-  overflow-y: auto;
-  scroll-snap-type: y mandatory;
-  overscroll-behavior: contain;
-}
 .hf-line {
   display: flex;
   align-items: baseline;
@@ -252,9 +225,6 @@ button.hf-count,
     opacity 0.35s ease,
     color 0.35s ease;
 }
-.hf-line:disabled {
-  cursor: default;
-}
 .hf-line.active {
   color: var(--amber-400);
   font-weight: 700;
@@ -274,17 +244,6 @@ button.hf-count,
   min-width: 44px;
   text-align: right;
   font-variant-numeric: tabular-nums;
-}
-/* Handy's own estimate: the Handy hand printed along the bottom edge of the tape, at its time. */
-.hf-panel .hq-tape-flag.estimate {
-  top: auto;
-  bottom: 3px;
-  width: 18px;
-  height: 18px;
-  margin-left: -9px;
-  border-radius: 999px;
-  background: url('../assets/handy-mark.png') center / contain no-repeat;
-  box-shadow: none;
 }
 /* The pull at the top of the Feed: the Handy hand in a disc, drawn down by his finger and turning
    while the Feed is read. */
@@ -333,10 +292,11 @@ button.hf-count,
     transform: rotate(360deg);
   }
 }
-/* A job he has already timed: no tape, a post like any other. */
+/* A job he has timed: no tape, a post like any other. It comes in as the tape goes. */
 .hf-settled {
   gap: 10px;
   padding-top: 12px;
+  animation: hf-fade 0.35s ease-out both;
 }
 .hf-result {
   margin: 0;
@@ -435,42 +395,11 @@ button.hf-count,
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
-.hf-dots {
-  position: absolute;
-  bottom: 0;
-  width: 6px;
-  background-image: radial-gradient(circle, var(--slate-200) 2.3px, transparent 2.8px);
-  background-size: 6px 6px;
-  background-position: center bottom;
-  transform-origin: bottom;
-  animation: hf-grow 0.3s ease-out both;
-}
-.hf-edge {
-  position: absolute;
-  bottom: 0;
-  padding: 2px 4px;
-  border-radius: 6px;
-  background: var(--slate-900);
-  color: var(--slate-300);
-  font-size: 12px;
-  font-weight: 700;
-  z-index: 1;
-}
-.hf-edge.l {
-  left: var(--hf-gutter);
-}
-.hf-edge.r {
-  right: var(--hf-gutter);
-}
 .hf-panel .hq-tapewrap {
   margin: 0 calc(-1 * var(--hf-gutter));
 }
 .hf-panel .hq-tape.locked {
   opacity: 1;
-}
-/* The job he did himself: there is no time of his to point at. */
-.hf-own .hq-pointer {
-  display: none;
 }
 
 /* A face: his photo, or his initial. */
