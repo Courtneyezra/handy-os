@@ -477,11 +477,37 @@ export const QUOTE_VERSION_STATUSES = [
   'draft',
   'offered',
   'approved',
+  // A handyman's own price for the job, within the band of Handy's (customer picks, 21 Nov 2026).
+  // It stands beside the quote that stands until the customer picks him.
+  'proposed',
   'held',
   'declined',
   'superseded',
 ] as const;
 export type QuoteVersionStatus = (typeof QUOTE_VERSION_STATUSES)[number];
+
+/**
+ * Why a job's quote is or is not sold at Handy's price at once, as the first available handyman
+ * (customer picks, 21 Nov 2026). The quote agent judges the scope; the price writer refuses instant
+ * on an unsure line or an open question that could change the work; Ben may override per job.
+ */
+export const INSTANT_PRICE_REASONS = [
+  'confident_scope',
+  'model_unsure',
+  'open_questions',
+  'line_unsure',
+  'not_judged',
+  'ben_instant',
+  'ben_guide',
+] as const;
+export type InstantPriceReason = (typeof INSTANT_PRICE_REASONS)[number];
+/** The reasons a judgement records: Ben's two are his override's, never the model's. */
+export const INSTANT_JUDGED_REASONS = [
+  'confident_scope',
+  'model_unsure',
+  'open_questions',
+  'line_unsure',
+] as const satisfies readonly InstantPriceReason[];
 
 /** Whether an edited version sits inside what the assigned handyman may approve himself. */
 export const ENVELOPE_CHECKS = ['inside', 'outside'] as const;
@@ -589,7 +615,16 @@ export const BOOKING_STATUSES = ['held', 'confirmed', 'released'] as const;
 export type BookingStatus = (typeof BOOKING_STATUSES)[number];
 
 /** Why a place in the diary was given up. */
-export const BOOKING_RELEASE_REASONS = ['replaced', 'payment_failed', 'slot_taken'] as const;
+export const BOOKING_RELEASE_REASONS = [
+  'replaced',
+  'payment_failed',
+  'slot_taken',
+  // Customer picks: a held day for a handyman's offer that the customer did not pick, that lapsed,
+  // or a claimed job's day he dropped.
+  'offer_not_picked',
+  'offer_lapsed',
+  'claim_dropped',
+] as const;
 export type BookingReleaseReason = (typeof BOOKING_RELEASE_REASONS)[number];
 
 /**
@@ -654,3 +689,44 @@ export type FeedReaction = (typeof FEED_REACTIONS)[number];
 export const FEED_GUESS_MIN_MINUTES = 15;
 export const FEED_GUESS_MAX_MINUTES = 24 * 60;
 export const FEED_GUESS_STEP_MINUTES = 15;
+
+// ---------------------------------------------------------------- customer picks (21 Nov 2026)
+
+/**
+ * A handyman's offer on a job (customer picks): it stands, binding, with his day held, for 24
+ * hours; then the customer picked him (`won`), picked someone else (`not_picked`), or it ran out
+ * (`lapsed`).
+ */
+export const JOB_OFFER_STATUSES = ['standing', 'won', 'not_picked', 'lapsed'] as const;
+export type JobOfferStatus = (typeof JOB_OFFER_STATUSES)[number];
+
+/** What a handyman is told of his offer, in a word: he won, or why he did not. */
+export const JOB_OFFER_OUTCOMES = ['won', 'sooner_date', 'price', 'rating', 'lapsed'] as const;
+export type JobOfferOutcome = (typeof JOB_OFFER_OUTCOMES)[number];
+
+/** At most this many offers stand on a job at once. */
+export const JOB_OFFER_CAP = 3;
+/** An offer binds, with his day held, for this long. */
+export const JOB_OFFER_HOLD_HOURS = 24;
+/** The window named offers are asked for in, from the price page going out. */
+export const JOB_OFFER_WINDOW_MINUTES = 10;
+/** An unclear job with no offer is Ben's this long after its price page went out. */
+export const JOB_BEN_OWNS_MINUTES = 30;
+/** A paid job nobody has claimed is put in front of Ben after this long on the Feed. */
+export const JOB_UNCLAIMED_ALERT_MINUTES = 30;
+/** Dropping a claimed job inside this many hours of its start bars him from claiming. */
+export const CLAIM_DROP_BAR_WITHIN_HOURS = 48;
+/** How long that bar lasts. */
+export const CLAIM_DROP_BAR_DAYS = 7;
+
+/**
+ * A paid job at Handy's price on the Feed, to claim (customer picks):
+ *
+ *   awaiting_payment  the customer pressed book on Handy's price and is paying
+ *   open              paid: the first eligible handyman to claim it gets it
+ *   claimed           a handyman holds it
+ *   dropped           he gave it back; a new `open` claim, urgent, follows
+ *   cancelled         the payment never came, or Ben placed it himself
+ */
+export const JOB_CLAIM_STATUSES = ['awaiting_payment', 'open', 'claimed', 'dropped', 'cancelled'] as const;
+export type JobClaimStatus = (typeof JOB_CLAIM_STATUSES)[number];

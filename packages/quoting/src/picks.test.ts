@@ -1,0 +1,379 @@
+/**
+ * Customer picks, the pricing side: the guide range and band from the setting, a handyman's own
+ * price through the one price writer (refusals, pay at his price, one per handyman), the customer's
+ * pick and a lapse, and the quote agent's instant-price verdict with Ben's override. An embedded
+ * Postgres; no model is called.
+ */
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { partyActor, systemActor } from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusiness,
+  type SeededBusinesses,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { checkOwnPrice, judgeInstantPrice as judgeScope, priceBand } from '@handy-os/domain';
+import { and, eq } from 'drizzle-orm';
+import {
+  adoptOwnPrice,
+  draftAgentQuote,
+  proposeOwnPrice,
+  StaleQuoteVersionError,
+  withdrawOwnPrice,
+  type AgentDraftInput,
+} from './price-writer';
+import { guideRangeOf, instantPriceOf, listOwnPrices, overrideInstantPrice } from './picks';
+import { loadPriceBandPercent, setQuotingSetting } from './quote-agent-settings';
+import { loadQuoteVersion } from './quotes';
+import { ownPriceOf, payOf } from './pay';
+import { loadPricingSettings } from './settings';
+
+const TEST = systemActor('test');
+const BEN = systemActor('ben-test');
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+}, 120_000);
+afterAll(() => t.close());
+
+async function newJob(business: SeededBusiness): Promise<string> {
+  return withBusiness(t.db, business, async (scope) => {
+    const objectiveId = randomUUID();
+    await scope.tx.insert(schema.objectives).values({
+      id: objectiveId,
+      businessId: scope.businessId,
+      title: 'Dripping tap and shelves',
+      requestedByPartyId: business.parties.customer,
+    });
+    await appendEvent(scope, {
+      type: 'objective.created',
+      actor: TEST,
+      subjectId: objectiveId,
+      payload: {},
+      idempotencyKey: `test:objective:${objectiveId}`,
+    });
+    const jobId = randomUUID();
+    await scope.tx.insert(schema.jobs).values({
+      id: jobId,
+      businessId: scope.businessId,
+      objectiveId,
+      customerPartyId: business.parties.customer,
+      stage: 'scoping',
+    });
+    await appendEvent(scope, {
+      type: 'job.created',
+      actor: TEST,
+      subjectId: jobId,
+      payload: { objectiveId, stage: 'scoping' },
+      idempotencyKey: `test:job:${jobId}`,
+      jobId,
+    });
+    return jobId;
+  });
+}
+
+function draftInput(jobId: string, overrides: Partial<AgentDraftInput> = {}): AgentDraftInput {
+  return {
+    jobId,
+    pricedForPartyId: null,
+    lines: [
+      {
+        lineKey: 'line-1',
+        description: 'Replace kitchen tap cartridge',
+        category: 'plumbing_minor',
+        minutes: 90,
+        materials: [{ ref: 'sku:MAT-TAP-CART-35', quantity: 1 }],
+        confidence: 0.9,
+        assumptions: ['The isolation valve works'],
+      },
+      {
+        lineKey: 'line-2',
+        description: 'Put up three shelves',
+        category: 'carpentry',
+        minutes: 120,
+        materials: [],
+        confidence: 0.9,
+        assumptions: ['Brackets supplied by the customer'],
+      },
+    ],
+    openQuestions: [],
+    explanation: 'We will replace the worn cartridge and put up your shelves.',
+    flexDays: {},
+    attemptKey: `test:${jobId}:${randomUUID()}`,
+    scopeConfident: true,
+    scopeNote: 'A standard cartridge swap and three shelves on brick.',
+    ...overrides,
+  };
+}
+
+const at =
+  (business: SeededBusiness) =>
+  <T>(work: Parameters<typeof withBusiness<T>>[2]) =>
+    withBusiness(t.db, business, work);
+
+describe('the band', () => {
+  it('rounds inward to whole pounds and is inclusive', () => {
+    expect(priceBand(16_500, 10)).toEqual({ lowPence: 14_900, highPence: 18_100 });
+    expect(checkOwnPrice({ handyPricePence: 20_000, pricePence: 18_000, bandPercent: 10 })).toMatchObject({
+      ok: true,
+      deltaPence: -2_000,
+    });
+    expect(checkOwnPrice({ handyPricePence: 20_000, pricePence: 22_000, bandPercent: 10 }).ok).toBe(true);
+    expect(checkOwnPrice({ handyPricePence: 20_000, pricePence: 22_100, bandPercent: 10 })).toMatchObject({
+      ok: false,
+      reason: 'above_band',
+    });
+    expect(checkOwnPrice({ handyPricePence: 20_000, pricePence: 17_900, bandPercent: 10 })).toMatchObject({
+      ok: false,
+      reason: 'below_band',
+    });
+    expect(checkOwnPrice({ handyPricePence: 20_000, pricePence: 19_950, bandPercent: 10 })).toMatchObject({
+      ok: false,
+      reason: 'not_whole_pounds',
+    });
+  });
+
+  it('is a business setting, 10% by default, written through the quoting setter', async () => {
+    const business = seeded.second;
+    expect(await at(business)((scope) => loadPriceBandPercent(scope))).toBe(10);
+    await at(business)((scope) => setQuotingSetting(scope, 'quoting.price_band_percent', 15, TEST));
+    expect(await at(business)((scope) => loadPriceBandPercent(scope))).toBe(15);
+    await expect(
+      at(business)((scope) => setQuotingSetting(scope, 'quoting.price_band_percent', 80, TEST)),
+    ).rejects.toThrow();
+    await at(business)((scope) => setQuotingSetting(scope, 'quoting.price_band_percent', 10, TEST));
+  });
+});
+
+describe('the instant-price verdict', () => {
+  it('is the model’s, and the rule only ever takes instant away', () => {
+    const sure = {
+      lineConfidences: [0.9, 0.85],
+      openQuestionImpacts: [] as Array<'high' | 'medium' | 'low'>,
+    };
+    expect(judgeScope({ modelConfident: true, ...sure })).toEqual({
+      instant: true,
+      reason: 'confident_scope',
+    });
+    expect(judgeScope({ modelConfident: false, ...sure })).toEqual({
+      instant: false,
+      reason: 'model_unsure',
+    });
+    expect(judgeScope({ modelConfident: true, ...sure, openQuestionImpacts: ['medium'] })).toEqual({
+      instant: false,
+      reason: 'open_questions',
+    });
+    expect(judgeScope({ modelConfident: true, ...sure, openQuestionImpacts: ['low'] }).instant).toBe(true);
+    expect(judgeScope({ modelConfident: true, ...sure, lineConfidences: [0.9, 0.6] })).toEqual({
+      instant: false,
+      reason: 'line_unsure',
+    });
+  });
+
+  it('is recorded on the quote with the draft, for its scope, and Ben may override it', async () => {
+    const business = seeded.first;
+    const jobId = await newJob(business);
+    expect((await at(business)((scope) => instantPriceOf(scope, jobId))).reason).toBe('not_judged');
+    await draftAgentQuote(t.db, business, draftInput(jobId));
+    const judged = await at(business)((scope) => instantPriceOf(scope, jobId));
+    expect(judged).toMatchObject({ instant: true, reason: 'confident_scope', overriddenBy: null });
+    expect(judged.note).toMatch(/cartridge/);
+
+    const guide = await at(business)((scope) =>
+      overrideInstantPrice(scope, { jobId, instant: false, by: BEN }),
+    );
+    expect(guide).toMatchObject({ instant: false, reason: 'ben_guide', overriddenBy: BEN });
+    const back = await at(business)((scope) =>
+      overrideInstantPrice(scope, { jobId, instant: null, by: BEN }),
+    );
+    expect(back).toMatchObject({ instant: true, reason: 'confident_scope', overriddenBy: null });
+
+    // A new scope is not judged until its own draft is, and Ben's word on the old one lapses.
+    await at(business)((scope) => overrideInstantPrice(scope, { jobId, instant: true, by: BEN }));
+    await at(business)(async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ scopeVersion: 2 })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: TEST,
+        subjectId: jobId,
+        payload: { scopeVersion: 2 },
+        idempotencyKey: `test:scope:${jobId}:2`,
+        jobId,
+      });
+    });
+    expect(await at(business)((scope) => instantPriceOf(scope, jobId))).toMatchObject({
+      instant: false,
+      reason: 'not_judged',
+      scopeVersion: 2,
+    });
+  });
+
+  it('keeps an unclear job to the guide range', async () => {
+    const business = seeded.first;
+    const jobId = await newJob(business);
+    await draftAgentQuote(
+      t.db,
+      business,
+      draftInput(jobId, {
+        scopeConfident: false,
+        scopeNote: 'The cause of the damp is not known until the bath panel is off.',
+        openQuestions: [{ question: 'Is the bath sealant failing?', impact: 'high', field: null }],
+      }),
+    );
+    expect(await at(business)((scope) => instantPriceOf(scope, jobId))).toMatchObject({
+      instant: false,
+      reason: 'model_unsure',
+    });
+  });
+});
+
+describe('a handyman’s own price', () => {
+  it('stands beside Handy’s price inside the band, pays his share of his price, and is picked', async () => {
+    const business = seeded.first;
+    const dev = business.parties.contractor;
+    const joel = business.parties.vatContractor;
+    const jobId = await newJob(business);
+    await draftAgentQuote(t.db, business, draftInput(jobId));
+    const range = (await at(business)((scope) => guideRangeOf(scope, jobId)))!;
+    expect(range.bandPercent).toBe(10);
+    expect(range.lowPence).toBeLessThan(range.handyPricePence);
+    expect(range.highPence).toBeGreaterThan(range.handyPricePence);
+    const handy = range.handyPricePence;
+    const fivePercent = (p: number) => Math.round((handy * (100 + p)) / 100 / 100) * 100;
+
+    const above = await at(business)((scope) =>
+      proposeOwnPrice(scope, {
+        jobId,
+        handymanPartyId: dev,
+        pricePence: range.highPence + 100,
+        by: partyActor(dev),
+      }),
+    );
+    expect(above).toMatchObject({ ok: false, reason: 'above_band', band: { highPence: range.highPence } });
+
+    const devOffer = await at(business)((scope) =>
+      proposeOwnPrice(scope, {
+        jobId,
+        handymanPartyId: dev,
+        pricePence: fivePercent(-5),
+        by: partyActor(dev),
+      }),
+    );
+    if (!devOffer.ok) throw new Error(`refused: ${devOffer.reason}`);
+    expect(devOffer.totalPence).toBe(fivePercent(-5));
+    expect(devOffer.payPence).toBeLessThan(range.handyPayPence);
+
+    const version = (await at(business)((scope) => loadQuoteVersion(scope, devOffer.versionId)))!;
+    expect(version.status).toBe('proposed');
+    expect(version.pricedFor).toBe(partyActor(dev));
+    expect(version.lines.reduce((sum, line) => sum + line.linePence, 0)).toBe(fivePercent(-5));
+    expect(ownPriceOf(version.pricing)?.handyPricePence).toBe(handy);
+    // Handy's price still stands for everyone else.
+    expect((await at(business)((scope) => guideRangeOf(scope, jobId)))?.handyPricePence).toBe(handy);
+
+    // His second price replaces his first.
+    const devAgain = await at(business)((scope) =>
+      proposeOwnPrice(scope, {
+        jobId,
+        handymanPartyId: dev,
+        pricePence: fivePercent(-3),
+        by: partyActor(dev),
+      }),
+    );
+    if (!devAgain.ok) throw new Error('refused');
+    const joelOffer = await at(business)((scope) =>
+      proposeOwnPrice(scope, {
+        jobId,
+        handymanPartyId: joel,
+        pricePence: fivePercent(5),
+        by: partyActor(joel),
+      }),
+    );
+    if (!joelOffer.ok) throw new Error(`refused: ${joelOffer.reason}`);
+    expect(joelOffer.payPence).toBeGreaterThan(range.handyPayPence);
+    const standing = await at(business)((scope) => listOwnPrices(scope, jobId));
+    expect(standing.map((s) => s.versionId)).toEqual([devAgain.versionId, joelOffer.versionId]);
+
+    // She picks Joel: his price stands, Handy's and Dev's do not.
+    await at(business)((scope) =>
+      adoptOwnPrice(scope, { versionId: joelOffer.versionId, by: partyActor(business.parties.customer) }),
+    );
+    const picked = (await at(business)((scope) => loadQuoteVersion(scope, joelOffer.versionId)))!;
+    expect(picked.status).toBe('approved');
+    const { settings } = await at(business)((scope) => loadPricingSettings(scope));
+    expect(payOf(picked, settings.handymanLabourSharePercent)).toBe(joelOffer.payPence);
+    expect((await at(business)((scope) => loadQuoteVersion(scope, devAgain.versionId)))?.status).toBe(
+      'superseded',
+    );
+    expect((await at(business)((scope) => loadQuoteVersion(scope, range.versionId)))?.status).toBe(
+      'superseded',
+    );
+    expect(await at(business)((scope) => listOwnPrices(scope, jobId))).toEqual([]);
+    // Withdrawing a price that no longer stands does nothing.
+    expect(
+      await at(business)((scope) => withdrawOwnPrice(scope, { versionId: devAgain.versionId, by: TEST })),
+    ).toEqual({ withdrawn: false });
+  });
+
+  it('lapses, and is refused against a price that has changed or a job with none', async () => {
+    const business = seeded.first;
+    const dev = business.parties.contractor;
+    const noPrice = await newJob(business);
+    expect(
+      await at(business)((scope) =>
+        proposeOwnPrice(scope, {
+          jobId: noPrice,
+          handymanPartyId: dev,
+          pricePence: 10_000,
+          by: partyActor(dev),
+        }),
+      ),
+    ).toEqual({ ok: false, reason: 'no_handy_price', band: null });
+
+    const jobId = await newJob(business);
+    const first = await draftAgentQuote(t.db, business, draftInput(jobId));
+    const range = (await at(business)((scope) => guideRangeOf(scope, jobId)))!;
+    const offer = await at(business)((scope) =>
+      proposeOwnPrice(scope, {
+        jobId,
+        handymanPartyId: dev,
+        pricePence: range.handyPricePence,
+        by: partyActor(dev),
+      }),
+    );
+    if (!offer.ok) throw new Error('refused');
+    expect(
+      await at(business)((scope) => withdrawOwnPrice(scope, { versionId: offer.versionId, by: TEST })),
+    ).toEqual({ withdrawn: true });
+    expect((await at(business)((scope) => loadQuoteVersion(scope, offer.versionId)))?.status).toBe(
+      'declined',
+    );
+
+    // Handy's price is redrafted after he priced it: his price cannot be picked.
+    const second = await at(business)((scope) =>
+      proposeOwnPrice(scope, {
+        jobId,
+        handymanPartyId: dev,
+        pricePence: range.lowPence,
+        by: partyActor(dev),
+      }),
+    );
+    if (!second.ok) throw new Error('refused');
+    await draftAgentQuote(
+      t.db,
+      business,
+      draftInput(jobId, { sourceVersionId: first.versionId, attemptKey: `test:${jobId}:redraft` }),
+    );
+    await expect(
+      at(business)((scope) => adoptOwnPrice(scope, { versionId: second.versionId, by: TEST })),
+    ).rejects.toBeInstanceOf(StaleQuoteVersionError);
+  });
+});

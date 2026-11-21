@@ -708,6 +708,27 @@
       "when": 1795183376427,
       "tag": "0100_offers_pick_days",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1795247552983,
+      "tag": "0101_happy_starjammers",
+      "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1795250024286,
+      "tag": "0102_customer_picks",
+      "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1795250136608,
+      "tag": "0103_guard_customer_picks",
+      "breakpoints": true
     }
   ]
 }

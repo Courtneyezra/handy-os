@@ -9,6 +9,7 @@ import {
   storeCallRecording,
   notifyCustomerOfHandyman,
   notifyHandyman,
+  sendPicksCustomerNotice,
   relayMaskedTurn,
   sendWaitingNotice,
   tellCustomerOfNewHandyman,
@@ -38,6 +39,11 @@ import {
   reviewAcceptedAssignment,
   offerChainWork,
   postJobToFeed,
+  alertUnclaimed,
+  benOwnsJob,
+  closeOffersWindow,
+  lapseOffer,
+  startPicksClocks,
   type MatchingNotifier,
   type OfferChainOptions,
 } from '@handy-os/orchestration';
@@ -426,10 +432,34 @@ export function queueHandlers({
       materialsImportRun(db, { businessId: work.businessId }, now, screwfix, work.claim, work.payload),
     'payout.weekly_run': (work, now) =>
       weeklyPayoutRun(db, { businessId: work.businessId }, work.payload.weekEndingOn, now, payouts),
+    // A quoted job's post is its price page going out to the handymen: customer picks' clocks start.
     'feed.post_job': (work, now) =>
+      withBusiness(db, { businessId: work.businessId }, async (scope) => {
+        const posted = await postJobToFeed(scope, work.payload.jobId, now);
+        if (posted === 'posted') await startPicksClocks(scope, work.payload.jobId, now);
+        return posted;
+      }),
+    'picks.offers_close': (work, now) =>
       withBusiness(db, { businessId: work.businessId }, (scope) =>
-        postJobToFeed(scope, work.payload.jobId, now),
+        closeOffersWindow(scope, work.payload.jobId, now),
       ),
+    'picks.ben_owns': (work, now) =>
+      withBusiness(db, { businessId: work.businessId }, (scope) =>
+        benOwnsJob(scope, work.payload.jobId, now),
+      ),
+    'picks.unclaimed': (work, now) =>
+      withBusiness(db, { businessId: work.businessId }, (scope) =>
+        alertUnclaimed(scope, work.payload.claimId, now),
+      ),
+    'picks.offer_lapse': (work, now) =>
+      withBusiness(db, { businessId: work.businessId }, (scope) =>
+        lapseOffer(scope, work.payload.offerId, now),
+      ),
+    'picks.tell_customer': (work, now) =>
+      sendPicksCustomerNotice(db, { businessId: work.businessId }, work.payload, {
+        providers: providers ?? comms?.providers ?? null,
+        now: () => now,
+      }),
     'invoice.remind': async (work, now) => {
       if (!comms) throw new Error('invoice.remind has no channel providers');
       return runInvoiceReminder(

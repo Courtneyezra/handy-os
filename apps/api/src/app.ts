@@ -119,6 +119,9 @@ import {
   StaleQuoteVersionError,
   StaleQuoteScopeError,
   QuotingSettingError,
+  instantPriceOf,
+  NoQuoteToOverrideError,
+  overrideInstantPrice,
 } from '@handy-os/quoting';
 import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
@@ -529,6 +532,11 @@ export function createApp(options: AppOptions): Hono<Env> {
     isUuid(params.jobId) ? jobPay(scope, principal.partyId, params.jobId) : Promise.resolve(null),
   );
   serve('deskPayouts', ({ scope, now }) => deskPayouts(scope, now));
+  serve('deskInstantPrice', async ({ scope, params }) => {
+    if (!isUuid(params.jobId)) return null;
+    const answer = await instantPriceOf(scope, params.jobId);
+    return answer.scopeVersion === 0 ? null : { jobId: params.jobId, ...answer };
+  });
   serve('deskPayoutRuns', ({ scope, now }) => deskPayoutRuns(scope, now));
   serve('handymanStatements', ({ scope, principal }) => handymanStatements(scope, principal.partyId));
   serve('handymanWeeklyStatements', ({ scope, principal, now }) =>
@@ -1248,6 +1256,7 @@ export function createApp(options: AppOptions): Hono<Env> {
       | 'reassignException'
       | 'openingBalances'
       | 'deskCallFacts'
+      | 'deskInstantPriceOverride'
       | 'deskNudgeHandyman',
   >(
     key: K,
@@ -1283,6 +1292,23 @@ export function createApp(options: AppOptions): Hono<Env> {
     ),
   );
 
+  servePost('deskInstantPriceOverride', async ({ principal, params, body, now }) => {
+    if (!isUuid(params.jobId)) throw new DeskActionError(404, 'not_found');
+    const { instant } = API_ROUTES.deskInstantPriceOverride.body.parse(body);
+    try {
+      const answer = await withBusiness(auth.db, principal, (scope) =>
+        overrideInstantPrice(
+          scope,
+          { jobId: params.jobId!, instant, by: partyActor(principal.partyId) },
+          now,
+        ),
+      );
+      return { jobId: params.jobId!, ...answer };
+    } catch (error) {
+      if (error instanceof NoQuoteToOverrideError) throw new DeskActionError(404, 'not_found');
+      throw error;
+    }
+  });
   servePost('deskCallFacts', async ({ principal, params, body, now }) => {
     if (!isUuid(params.bridgeId)) throw new DeskActionError(404, 'not_found');
     const answer = await withBusiness(auth.db, principal, (scope) =>

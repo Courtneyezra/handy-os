@@ -68,12 +68,16 @@ import {
   EXCEPTION_RESOLUTIONS,
   EMAIL_PATTERN,
   ENVELOPE_CHECKS,
+  INSTANT_JUDGED_REASONS,
   ESTIMATE_CONFIDENCES,
   EXTRA_WORK_STATUSES,
   IDENTIFIER_KINDS,
   INVOICE_STATUSES,
   JOB_CATEGORIES,
+  JOB_CLAIM_STATUSES,
   JOB_COMPLEXITIES,
+  JOB_OFFER_OUTCOMES,
+  JOB_OFFER_STATUSES,
   JOB_STAGES,
   LEAD_STATES,
   LEDGER_ACCOUNTS,
@@ -690,6 +694,12 @@ export const contractorProfiles = pgTable(
      * when Ben takes it back it is the business's again.
      */
     maskedNumber: text('masked_number'),
+    /**
+     * Customer picks (21 Nov 2026): Ben approved him to offer for and claim jobs, and his insurance
+     * holds to this day. Null until Ben vets him; either missing, he is never put to a customer.
+     */
+    approvedAt: at('approved_at'),
+    insuredUntil: date('insured_until'),
     updatedBy: text('updated_by').notNull(),
     updatedAt: at('updated_at').notNull().defaultNow(),
   },
@@ -1447,12 +1457,36 @@ export const quotes = pgTable(
     id: id(),
     businessId: businessId(),
     jobId: uuid('job_id').notNull(),
+    /**
+     * Customer picks: the quote agent's verdict on whether the scope is confident enough to sell
+     * Handy's price at once as the first available handyman, its reason, and the agent's words for
+     * Ben (never shown to the customer). It holds for the scope version it judged and no other.
+     */
+    instantJudged: boolean('instant_judged'),
+    instantReason: text('instant_reason', { enum: INSTANT_JUDGED_REASONS }),
+    instantNote: text('instant_note'),
+    instantScopeVersion: integer('instant_scope_version'),
+    /** Ben's override for this job, on the scope version he made it on: true sells at once, false never. */
+    instantOverride: boolean('instant_override'),
+    instantOverrideBy: text('instant_override_by'),
+    instantOverrideAt: at('instant_override_at'),
+    instantOverrideScopeVersion: integer('instant_override_scope_version'),
     createdAt: createdAt(),
   },
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
     within('quotes_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
     unique('quotes_job_key').on(t.businessId, t.jobId),
+    oneOf('quotes_instant_reason_check', t.instantReason, INSTANT_JUDGED_REASONS),
+    check(
+      'quotes_instant_judged_check',
+      sql`(${t.instantJudged} is null) = (${t.instantReason} is null) and (${t.instantJudged} is null) = (${t.instantScopeVersion} is null)`,
+    ),
+    check(
+      'quotes_instant_override_check',
+      sql`(${t.instantOverride} is null) = (${t.instantOverrideBy} is null) and (${t.instantOverride} is null) = (${t.instantOverrideAt} is null) and (${t.instantOverride} is null) = (${t.instantOverrideScopeVersion} is null)`,
+    ),
+    isActor('quotes_instant_override_by_check', t.instantOverrideBy),
   ],
 );
 
@@ -1547,6 +1581,14 @@ export const quoteVersions = pgTable(
     uniqueIndex('quote_versions_held_key')
       .on(t.businessId, t.quoteId)
       .where(sql`${t.status} = 'held'`),
+    // A handyman has one own price standing on a quote at a time (customer picks).
+    uniqueIndex('quote_versions_proposed_key')
+      .on(t.businessId, t.quoteId, t.pricedFor)
+      .where(sql`${t.status} = 'proposed'`),
+    check(
+      'quote_versions_proposed_check',
+      sql`${t.status} <> 'proposed' or (${t.pricedFor} is not null and ${t.approvedBy} is not null and ${t.pricing} ? 'ownPrice')`,
+    ),
     // One extra-work offer at a time. It is not the version that stands.
     uniqueIndex('quote_versions_offered_key')
       .on(t.businessId, t.quoteId)
@@ -1895,10 +1937,20 @@ export const bookings = pgTable(
     moveReason: text('move_reason', { enum: BOOKING_MOVE_REASONS }),
     moveRequestedAt: at('move_requested_at'),
     moveRequestedBy: text('move_requested_by'),
+    /**
+     * Customer picks: a day held in his diary for his standing offer on the job, not the job's own
+     * place. Several handymen's offers may each hold one; it counts against his diary until it ends.
+     * The customer's pick makes the winner's the job's place (false) and frees the others'.
+     */
+    offerHold: boolean('offer_hold').notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
+    check(
+      'bookings_offer_hold_check',
+      sql`not ${t.offerHold} or (${t.status} <> 'confirmed' and ${t.changeOfBookingId} is null)`,
+    ),
     oneOf('bookings_move_kind_check', t.moveKind, BOOKING_MOVE_KINDS),
     oneOf('bookings_move_reason_check', t.moveReason, BOOKING_MOVE_REASONS),
     isActor('bookings_move_requested_by_check', t.moveRequestedBy),
@@ -1921,7 +1973,9 @@ export const bookings = pgTable(
     // A job has one place in the diary at a time.
     uniqueIndex('bookings_live_job_key')
       .on(t.businessId, t.jobId)
-      .where(sql`${t.status} in ('held', 'confirmed') and ${t.changeOfBookingId} is null`),
+      .where(
+        sql`${t.status} in ('held', 'confirmed') and ${t.changeOfBookingId} is null and not ${t.offerHold}`,
+      ),
     uniqueIndex('bookings_live_change_key')
       .on(t.businessId, t.changeOfBookingId)
       .where(sql`${t.status} = 'held'`),
@@ -2676,7 +2730,11 @@ export const checkouts = pgTable(
     businessId: businessId(),
     jobId: uuid('job_id').notNull(),
     quoteVersionId: uuid('quote_version_id').notNull(),
-    bookingId: uuid('booking_id').notNull(),
+    /**
+     * The held place this payment books. Null for an instant booking at Handy's price (customer
+     * picks): the day is on its `job_claims` row, and a handyman's place is booked when he claims it.
+     */
+    bookingId: uuid('booking_id'),
     paymentOption: text('payment_option', { enum: PAYMENT_OPTIONS }).notNull(),
     /** The quote's lines as money sees them, before any pay-in-full discount. */
     lines: jsonb('lines').$type<PricedLine[]>().notNull(),
@@ -2745,6 +2803,131 @@ export const checkouts = pgTable(
     check(
       'checkouts_unallocated_check',
       sql`(${t.unallocatedAt} is null) = (${t.unallocatedEntryId} is null) and (${t.unallocatedAt} is null or ${t.closedAt} is not null)`,
+    ),
+  ],
+);
+
+// ---------------------------------------------------------------- customer picks (21 Nov 2026)
+
+/**
+ * A handyman's offer on a job: his own price (a `proposed` quote version, written by the price
+ * writer), the day his diary holds for it, and one free extra from Handy's list at his cost. It binds
+ * for 24 hours. The customer's pick closes every offer on the job: one `won`, the rest `not_picked`
+ * with the word he is told; one nobody picked in time `lapsed`.
+ */
+export const jobOffers = pgTable(
+  'job_offers',
+  {
+    id: id(),
+    businessId: businessId(),
+    jobId: uuid('job_id').notNull(),
+    contractorPartyId: uuid('contractor_party_id').notNull(),
+    quoteVersionId: uuid('quote_version_id').notNull(),
+    /** His day held in his diary for this offer (`bookings.offer_hold`). */
+    bookingId: uuid('booking_id').notNull(),
+    pricePence: integer('price_pence').notNull(),
+    payPence: integer('pay_pence').notNull(),
+    /** Handy's price when he made it: what his price is compared with. */
+    handyPricePence: integer('handy_price_pence').notNull(),
+    day: date('day').notNull(),
+    slot: text('slot', { enum: DIARY_SLOTS }).notNull(),
+    /** One of Handy's free extras, as the list named it when he offered. */
+    extra: text('extra').notNull(),
+    status: text('status', { enum: JOB_OFFER_STATUSES }).notNull().default('standing'),
+    outcome: text('outcome', { enum: JOB_OFFER_OUTCOMES }),
+    wonByOfferId: uuid('won_by_offer_id'),
+    madeAt: at('made_at').notNull(),
+    expiresAt: at('expires_at').notNull(),
+    closedAt: at('closed_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('job_offers_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within('job_offers_contractor_fk', [t.businessId, t.contractorPartyId], [parties.businessId, parties.id]),
+    within(
+      'job_offers_version_fk',
+      [t.businessId, t.quoteVersionId],
+      [quoteVersions.businessId, quoteVersions.id],
+    ),
+    within('job_offers_booking_fk', [t.businessId, t.bookingId], [bookings.businessId, bookings.id]),
+    within('job_offers_won_by_fk', [t.businessId, t.wonByOfferId], [t.businessId, t.id]),
+    // One standing offer per handyman per job.
+    uniqueIndex('job_offers_standing_key')
+      .on(t.businessId, t.jobId, t.contractorPartyId)
+      .where(sql`${t.status} = 'standing'`),
+    index('job_offers_contractor_idx').on(t.businessId, t.contractorPartyId, t.madeAt),
+    oneOf('job_offers_status_check', t.status, JOB_OFFER_STATUSES),
+    oneOf('job_offers_outcome_check', t.outcome, JOB_OFFER_OUTCOMES),
+    oneOf('job_offers_slot_check', t.slot, DIARY_SLOTS),
+    check(
+      'job_offers_price_check',
+      sql`${t.pricePence} > 0 and ${t.payPence} >= 0 and ${t.handyPricePence} > 0`,
+    ),
+    check('job_offers_expiry_check', sql`${t.expiresAt} > ${t.madeAt}`),
+    check('job_offers_extra_check', sql`char_length(${t.extra}) between 1 and 120`),
+    // Standing has no outcome; closed has one and a time.
+    check(
+      'job_offers_closed_check',
+      sql`(${t.status} = 'standing') = (${t.outcome} is null) and (${t.status} = 'standing') = (${t.closedAt} is null) and (${t.status} <> 'won' or ${t.outcome} = 'won') and (${t.status} <> 'lapsed' or ${t.outcome} = 'lapsed') and (${t.status} <> 'not_picked' or ${t.outcome} in ('sooner_date', 'price', 'rating'))`,
+    ),
+  ],
+);
+
+/**
+ * A paid job at Handy's price on the Feed, to claim. The customer picked the day; the first eligible
+ * handyman to claim it is booked on it. A drop closes the row (`dropped`, with the bar it earned
+ * when inside 48 hours of the job) and a new `open` one, urgent, follows.
+ */
+export const jobClaims = pgTable(
+  'job_claims',
+  {
+    id: id(),
+    businessId: businessId(),
+    jobId: uuid('job_id').notNull(),
+    status: text('status', { enum: JOB_CLAIM_STATUSES }).notNull(),
+    day: date('day').notNull(),
+    slot: text('slot', { enum: DIARY_SLOTS }).notNull(),
+    /** The work's minutes, as the customer booked it. */
+    minutes: integer('minutes').notNull(),
+    /** The checkout that pays for it; null on a repost after a drop. */
+    checkoutId: uuid('checkout_id'),
+    urgent: boolean('urgent').notNull().default(false),
+    /** When it went up to claim: paid, or reposted. Null while the customer is paying. */
+    openedAt: at('opened_at'),
+    contractorPartyId: uuid('contractor_party_id'),
+    claimedAt: at('claimed_at'),
+    bookingId: uuid('booking_id'),
+    droppedAt: at('dropped_at'),
+    /** A drop inside 48 hours of the job: he may not claim again until then. */
+    barsUntil: at('bars_until'),
+    closedAt: at('closed_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('job_claims_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within('job_claims_checkout_fk', [t.businessId, t.checkoutId], [checkouts.businessId, checkouts.id]),
+    within('job_claims_contractor_fk', [t.businessId, t.contractorPartyId], [parties.businessId, parties.id]),
+    within('job_claims_booking_fk', [t.businessId, t.bookingId], [bookings.businessId, bookings.id]),
+    // A job is up to claim, or held from a claim, once at a time.
+    uniqueIndex('job_claims_live_key')
+      .on(t.businessId, t.jobId)
+      .where(sql`${t.status} in ('awaiting_payment', 'open', 'claimed')`),
+    index('job_claims_contractor_idx').on(t.businessId, t.contractorPartyId, t.barsUntil),
+    oneOf('job_claims_status_check', t.status, JOB_CLAIM_STATUSES),
+    oneOf('job_claims_slot_check', t.slot, DIARY_SLOTS),
+    check('job_claims_minutes_check', sql`${t.minutes} > 0`),
+    check(
+      'job_claims_opened_check',
+      sql`${t.status} = 'awaiting_payment' or ${t.status} = 'cancelled' or ${t.openedAt} is not null`,
+    ),
+    check(
+      'job_claims_holder_check',
+      sql`(${t.contractorPartyId} is null) = (${t.claimedAt} is null) and (${t.contractorPartyId} is null) = (${t.bookingId} is null) and (${t.status} not in ('claimed', 'dropped') or ${t.contractorPartyId} is not null)`,
+    ),
+    check(
+      'job_claims_dropped_check',
+      sql`(${t.status} = 'dropped') = (${t.droppedAt} is not null) and (${t.barsUntil} is null or ${t.droppedAt} is not null)`,
     ),
   ],
 );
