@@ -47,3 +47,18 @@ The enquiry's existing privacy-link check remains alongside the new submission j
 (`feed-fixtures.ts`: journey media, drawn tiles and the drawn test-pattern video only): a time
 dragged on the tape and its reveal in place, a reaction, a comment, a job of three parts, a tip, and
 Ben posting a tip and taking a post down from `/desk/feed`.
+
+Its second test plays customer picks on that Feed through the real code, with no route stand-ins, as a
+handyman of its own (`picks-fixtures.ts`: Ravi, approved by Ben, insured, plumbing and shelving, a free
+diary, with Dev as a second eligible handyman; both sign in through the stub provider as `picks` and
+`picksRival`). Four jobs nobody holds are drafted under `quoting.customer_picks` (on only while they are
+drafted, then back off, so no other journey's quotes change), posted with `postJobToFeed` and
+`startPicksClocks` well before the other posts, and exposed on `/__e2e/fixture` as `picks`: one open for
+offers, two paid at Handy's price (the customer books them through the price page's `bookInstant` route and
+the fake provider's signed payment webhook) and one on which both handymen have put themselves forward
+through the Feed's own route. He puts himself forward through the form, claims both paid jobs, drops one
+from its card and one from `/jobs/:jobId` (both start inside 48 hours, so the real code bars him for a
+week), and is told why he was not picked. The one step the UI cannot make is the customer's pick:
+`POST /__e2e/picks/pick` (`{ job: 'notPicked', firstName: 'Dev' }`) is a loopback-only door that calls her
+price page's `bookOffer` route and the payment webhook, so the real `pickOffer` closes the other offer.
+The queue is not consumed here, so no alert or notice is sent.

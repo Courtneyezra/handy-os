@@ -4,12 +4,11 @@
  * this screen.
  */
 import { formatPence } from '@handy-os/domain';
-import { Button, Timeline } from '@handy-os/ui';
-import { useState } from 'react';
+import { Timeline } from '@handy-os/ui';
 import { Link } from 'wouter';
-import { LIVE_REFRESH_MS, useJobSheets, useOfferAnswer, useRoute } from '../api/hooks';
+import { LIVE_REFRESH_MS, useJobSheets, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
-import { minutesLabel, plural, timeLabel } from '../lib/format';
+import { minutesLabel, timeLabel } from '../lib/format';
 import { PageTitle, Section } from '../ui/chrome';
 import { DayBar } from './DayBar';
 import { JobSheet } from './JobSheet';
@@ -43,35 +42,10 @@ export function SuggestedDay() {
   );
   const expandedJobId = (current ?? next)?.jobId;
 
-  const answer = useOfferAnswer();
-  const [acceptError, setAcceptError] = useState(false);
-
   if (day.isPending) return <DaySkeleton />;
   if (day.isError) return <Failed what="the day" onRetry={() => void day.refetch()} />;
   const view = day.data;
   const stops = view.stops;
-  const openOffers = stops.filter(
-    (stop) =>
-      stop.state === 'offer' &&
-      stop.offerId !== null &&
-      stop.expiresAt !== null &&
-      new Date(stop.expiresAt).getTime() > now.getTime(),
-  );
-
-  const acceptOpen = () => {
-    setAcceptError(false);
-    void (async () => {
-      for (const stop of openOffers) {
-        if (!stop.offerId) continue;
-        try {
-          await answer.mutateAsync({ offerId: stop.offerId, response: 'accepted' });
-        } catch {
-          setAcceptError(true);
-        }
-      }
-    })();
-  };
-
   return (
     <div className="hs-stack">
       <PageTitle
@@ -155,22 +129,6 @@ export function SuggestedDay() {
             )}
           </section>
           {!view.withinDriveLimit && <p>A drive on this day is over the {view.maxDriveMinutes} min limit.</p>}
-          {openOffers.length > 0 && (
-            <Button onClick={acceptOpen} busy={answer.isPending}>
-              Accept the {plural(openOffers.length, 'open offer')}
-            </Button>
-          )}
-          {acceptError && (
-            <p role="alert">
-              One offer did not go through. The ones that went through still stand. Try again.
-            </p>
-          )}
-          {stops.some((stop) => stop.state === 'offer') && (
-            <p>
-              <Link href="/work">Open an offer on My work</Link> to accept or decline it on its own. Declining
-              costs nothing.
-            </p>
-          )}
         </Section>
       )}
     </div>
