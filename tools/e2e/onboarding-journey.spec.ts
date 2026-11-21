@@ -10,8 +10,9 @@ const MOBILE = '07700 900861';
 // Ben adds a handyman on the desk; the invitation goes by text through the one gate; he opens its link
 // on his own phone, which signs him in to his app; he sets his working week himself; and the real
 // matcher then offers him a job. Ben's desk is one phone, his is another, as in life.
-// FIXME: port the offer step to a Feed claim (the offer screen is gone).
-test.fixme('Ben adds a handyman, who accepts the invitation on his phone, sets his week and is offered work', async ({
+// Customer picks (21 Nov 2026) retired the offer this journey taps: it is being ported to the Feed.
+test.fixme(true, 'Customer picks: port the offer step to a Feed claim');
+test('Ben adds a handyman, who accepts the invitation on his phone, sets his week and is offered work', async ({
   page,
   request,
   browser,

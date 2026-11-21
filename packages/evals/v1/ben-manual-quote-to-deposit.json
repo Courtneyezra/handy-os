@@ -1,6 +1,6 @@
 {
   "id": "ben-manual-quote-to-deposit",
-  "title": "Ben builds a quote from work inputs and the customer books and pays",
+  "title": "Ben builds the price from work inputs on a job he owns, and the customer books and pays",
   "kind": "capability",
   "fixture": "manual-quote",
   "persona": {
@@ -11,7 +11,7 @@
   "stages": [
     {
       "id": "manual-to-booked",
-      "title": "Manual scope through handyman review to deposit",
+      "title": "Ben's price to a claimed booking",
       "beats": [
         {
           "do": "ben_manual_quote",
@@ -39,29 +39,12 @@
           ],
           "checkpoints": [
             {
-              "id": "draft-only",
-              "title": "The manual quote waits for the handyman",
-              "quote": "draft",
-              "replied": false
-            }
-          ]
-        },
-        {
-          "do": "run"
-        },
-        {
-          "do": "handyman_respond",
-          "response": "accepted"
-        },
-        {
-          "do": "handyman_approve",
-          "checkpoints": [
-            {
-              "id": "approved-sent",
-              "title": "The approved quote reaches the customer",
+              "id": "ben-price-sent",
+              "title": "Ben's price reaches the customer as her price link, bookable at once",
               "quote": "sent",
               "hasQuoteLink": true,
-              "replied": true
+              "replied": true,
+              "priceShown": "instant"
             }
           ]
         },
@@ -70,18 +53,31 @@
         },
         {
           "do": "book",
-          "daysAhead": 1,
+          "daysAhead": 3,
           "checkpoints": [
             {
               "id": "deposit-booked",
-              "title": "The customer pays the deposit and books a diary slot",
+              "title": "She pays the deposit and books both lines",
               "quote": "accepted",
               "booked": true,
               "quoteLines": ["shelves", "tap"]
             }
           ]
+        },
+        {
+          "do": "handyman_claim",
+          "handyman": "Sam",
+          "checkpoints": [
+            {
+              "id": "claimed",
+              "title": "Sam claims the paid job and holds it",
+              "heldBy": "Sam",
+              "payShareOf": "handy_price"
+            }
+          ]
         }
       ]
     }
-  ]
+  ],
+  "note": "Rewritten for customer picks (the founder's decision of 21 Nov 2026, which retires the one-at-a-time offer chain and the handyman's approval of a drafted quote): a scoped job's price page goes to the customer at once; a confident scope is bookable at Handy's price as the first available handyman, who claims it from the Feed; named offers from handymen within 10% of Handy's price can be tapped instead. Ben prices a job only when it is his: an unclear job with no offers at 30 minutes. What he sends is Handy's price, booked and claimed like any other; the handyman's review is gone with his approval. Sam is the fixture's invented handyman, approved by Ben and insured."
 }

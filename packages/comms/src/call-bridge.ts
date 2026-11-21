@@ -129,7 +129,6 @@ const {
   events,
   jobs,
   objectives,
-  offers,
   parties,
   properties,
   turns,
@@ -446,33 +445,11 @@ async function liveLead(scope: BusinessScope, jobId: string): Promise<string | n
   return row?.contractorPartyId ?? null;
 }
 
-/** A live lead only qualifies for inbound calls through the offer they accepted for this job. */
-async function acceptedLead(scope: BusinessScope, jobId: string): Promise<string | null> {
-  const [row] = await scope.tx
-    .select({ contractorPartyId: offers.contractorPartyId })
-    .from(assignments)
-    .innerJoin(offers, acceptedOfferJoin())
-    .where(
-      and(
-        eq(assignments.businessId, scope.businessId),
-        eq(assignments.jobId, jobId),
-        eq(assignments.role, 'lead'),
-        isNull(assignments.releasedAt),
-      ),
-    )
-    .limit(1);
-  return row?.contractorPartyId ?? null;
-}
-
-function acceptedOfferJoin() {
-  return and(
-    eq(offers.businessId, assignments.businessId),
-    eq(offers.id, assignments.offerId),
-    eq(offers.jobId, assignments.jobId),
-    eq(offers.contractorPartyId, assignments.contractorPartyId),
-    eq(offers.response, 'accepted'),
-  );
-}
+/**
+ * The handyman who takes the job's inbound calls: its live lead. Under customer picks he took it
+ * himself (a claim), was picked by the customer, or was placed by Ben; every way is his to answer.
+ */
+const acceptedLead = liveLead;
 
 /**
  * The one card a missed inbound call puts on Ben's desk: a withheld caller's own card (there is no
@@ -2176,7 +2153,7 @@ export async function beginInboundCall(
             title: objectives.title,
             address: properties.address,
             postcode: properties.postcode,
-            acceptedContractorPartyId: offers.contractorPartyId,
+            acceptedContractorPartyId: assignments.contractorPartyId,
           })
           .from(jobs)
           .innerJoin(
@@ -2196,7 +2173,6 @@ export async function beginInboundCall(
               isNull(assignments.releasedAt),
             ),
           )
-          .leftJoin(offers, acceptedOfferJoin())
           .where(
             and(
               eq(jobs.businessId, scope.businessId),

@@ -625,9 +625,6 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
     );
 
     await writeSetting(scope, { key: APPROVED_TEMPLATE_SETTING, value: APPROVED_TEMPLATES, by: SEED });
-    // Customer picks is on for a real business (unset). The test businesses keep the one-at-a-time
-    // offer chain, which the signed V1 journeys still play; the picks door turns picks on.
-    await writeSetting(scope, { key: 'quoting.customer_picks', value: false, by: SEED });
     const { settingId } = await writeSetting(scope, {
       key: 'matching.offer_timeout_minutes',
       value: 30,

@@ -70,21 +70,12 @@ import {
   assignRole,
   createStubAuthProvider,
   linkLogin,
-  loadPrincipal,
   revokeRole,
   type AuthIdentity,
 } from '@handy-os/identity';
-import { startOfferChain, respondToOffer, type JobMatcher } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
-import {
-  draftAgentQuote,
-  draftQuoteFromIntake,
-  quoteLink,
-  loadQuoteForJob,
-  loadQuoteVersion,
-  reviewQuoteScope,
-} from '@handy-os/quoting';
-import { createFakeModel, createFakeRunner, priceTestJob } from '@handy-os/quoting/testing';
+import { draftAgentQuote, draftQuoteFromIntake, quoteLink } from '@handy-os/quoting';
+import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 import { createApp } from './app';
 import type { Auth } from './auth';
 import { seedDashboardFixtures, type DashboardFixtures } from './fixtures';
@@ -261,10 +252,6 @@ describe('every route under /v1', () => {
       ['jobDates', 'handyman'],
       ['handymanQuote', 'operator'],
       ['handymanQuote', 'customer'],
-      ['offerRespond', 'operator'],
-      ['offerRespond', 'customer'],
-      ['handymanOfferPack', 'operator'],
-      ['handymanOfferPack', 'customer'],
       ['jobReceipt', 'operator'],
       ['jobReceipt', 'customer'],
       ['deskBrief', 'handyman'],
@@ -287,7 +274,6 @@ describe('every route under /v1', () => {
     ];
     for (const [key, as] of refused) {
       const post =
-        key === 'offerRespond' ||
         key === 'jobReceipt' ||
         key === 'jobFileUpload' ||
         key === 'jobFileStored' ||
@@ -362,39 +348,15 @@ describe('GET /v1/me', () => {
 });
 
 describe('GET /v1/handyman/work', () => {
-  it('lists what is in front of him: open offers, quoted jobs and booked jobs', async () => {
+  it('lists what is in front of him: quoted jobs and booked jobs, and never a chain offer', async () => {
     const work = await read('handymanWork', { as: 'handyman' });
-    expect(titles(work.offers.map((offer) => offer.job))).toEqual(['Hang three internal doors']);
+    // The one-at-a-time offer chain is gone: jobs reach him on the Feed, not as offers here.
+    expect(work.offers).toEqual([]);
     // The tap is still a draft, so it is his to approve.
     expect(titles(work.toApprove)).toEqual(['Fix the dripping kitchen tap']);
     expect(work.toApprove[0]).toMatchObject({ customerName: 'Test Customer', stage: 'scoping' });
     expect(titles(work.quoted)).toEqual(['Re-grout the bathroom tiles']);
     expect(titles(work.booked)).toEqual(['Fit a new kitchen worktop']);
-
-    const [offer] = work.offers;
-    expect(offer).toMatchObject({
-      offerId: fixtures.first.openOfferId,
-      skills: ['general'],
-      distanceMiles: 2,
-      job: {
-        area: 'Nottingham NG2',
-        estimatedMinutes: 240,
-        photoCount: 2,
-        materialCount: 2,
-        stage: 'scoping',
-      },
-    });
-    expect(new Date(offer!.expiresAt).getTime()).toBe(NOW.getTime() + 20 * 60_000);
-    expect(offer).toMatchObject({
-      paused: false,
-      workingSecondsLeft: 1200,
-      workingSecondsTotal: 1800,
-      clockAt: NOW.toISOString(),
-      payPence: expect.any(Number),
-      payMinutes: expect.any(Number),
-      outsideRadiusMiles: null,
-      materialsBackPence: null,
-    });
     expect(work.quoted[0]).toMatchObject({ customerName: 'Test Customer', estimatedMinutes: 210 });
   });
 
@@ -424,7 +386,7 @@ describe('GET /v1/handyman/work', () => {
     expect(titles(everything)).not.toContain('Clear and refix the gutter');
 
     const others = await read('handymanWork', { as: 'other' });
-    expect(titles(others.offers.map((offer) => offer.job))).toEqual(['Clear and refix the gutter']);
+    expect(others.offers).toEqual([]);
     expect(titles(others.quoted)).toEqual(['Put up shelves in the study']);
     expect(others.toApprove).toEqual([]);
     expect(others.booked).toEqual([]);
@@ -437,13 +399,13 @@ describe('GET /v1/handyman/work', () => {
       [...work.offers.map((o) => o.job), ...work.toApprove, ...work.quoted, ...work.booked].map(
         (c) => c.jobId,
       );
-    expect(ids(second)).toHaveLength(4);
+    expect(ids(second)).toHaveLength(3);
     expect(ids(second).filter((id) => ids(first).includes(id))).toEqual([]);
-    expect(second.offers[0]?.offerId).toBe(fixtures.second.openOfferId);
+    expect(second.offers).toEqual([]);
   });
-  it('uses the first readable customer photo after unreadable photos on offered and assigned jobs', async () => {
+  it('uses the first readable customer photo after unreadable photos on assigned jobs', async () => {
     await isolatedRouteFixtures(async () => {
-      const jobIds = [fixtures.first.jobs.doors, fixtures.first.jobs.grout];
+      const jobIds = [fixtures.first.jobs.grout];
       for (const jobId of jobIds) {
         await withBusiness(t.db, seeded.first, async (scope) => {
           for (let n = 0; n < 2; n++) {
@@ -472,9 +434,7 @@ describe('GET /v1/handyman/work', () => {
       }
       const work = await read('handymanWork', { as: 'handyman' });
       for (const jobId of jobIds) {
-        const card = [...work.offers.map((offer) => offer.job), ...work.quoted].find(
-          (job) => job.jobId === jobId,
-        );
+        const card = work.quoted.find((job) => job.jobId === jobId);
         expect(card?.thumbnailUrl).toMatch(/^https:\/\/api\.handy-os\.example\.invalid\/object-reads\//);
         const response = await createApp({ auth, photos: files }).request(card!.thumbnailUrl!);
         expect(response.status).toBe(200);
@@ -2954,8 +2914,8 @@ describe('the handyman’s pay preview', () => {
   });
 });
 
-describe('the pay on an offer', () => {
-  it('is the quote check’s pay, with a receipt paid back and nothing promised for materials', async () => {
+describe('the pay on a quote check', () => {
+  it('is the quote check’s pay, with a receipt paid back', async () => {
     const { jobId, versionId } = await freshDraft();
     const stored = await storeJobFile(jobId, 'receipt', Uint8Array.from([5, 6, 7, 8]));
     const before = await read('handymanQuote', { as: 'handyman', jobId });
@@ -2982,30 +2942,6 @@ describe('the pay on an offer', () => {
     );
     const quote = await read('handymanQuote', { as: 'handyman', jobId });
     expect(quote.payPence).toBe(before.payPence + 2 * 450);
-    await withBusiness(t.db, seeded.first, async (scope) => {
-      const id = randomUUID();
-      const contractorPartyId = seeded.first.parties.contractor;
-      await scope.tx.insert(schema.offers).values({
-        id,
-        businessId: scope.businessId,
-        jobId,
-        contractorPartyId,
-        rank: 1,
-        offeredAt: NOW,
-        expiresAt: new Date(NOW.getTime() + 30 * 60_000),
-      });
-      await appendEvent(scope, {
-        type: 'offer.made',
-        actor: systemActor('test'),
-        subjectId: id,
-        payload: { jobId, contractorPartyId, rank: 1 },
-        idempotencyKey: `test:offer.made:${id}`,
-        jobId,
-      });
-    });
-    const work = await read('handymanWork', { as: 'handyman' });
-    const offer = work.offers.find((card) => card.job.jobId === jobId);
-    expect(offer).toMatchObject({ payPence: quote.payPence, materialsBackPence: null });
   });
 });
 
@@ -3318,434 +3254,6 @@ describe('a job file in the object store', () => {
       },
     });
     expect([refused.status, await refused.json()]).toEqual([409, { error: 'not_uploaded' }]);
-  });
-});
-
-describe('POST /v1/offers/:offerId/respond', () => {
-  const match: JobMatcher = async (_scope, query) => {
-    const contractor = seeded.first.parties.contractor;
-    if (query.exclude?.includes(contractor)) return [];
-    return [
-      {
-        contractorPartyId: contractor,
-        skills: ['general'],
-        distanceMiles: 1,
-        firstFreeDay: '2026-10-08',
-        freeDays: 4,
-      },
-    ];
-  };
-
-  async function offeredJob(at: Date = NOW): Promise<{ jobId: string; offerId: string }> {
-    const jobId = await addTestJob(t.db, seeded.first, {
-      priced: true,
-      customerPartyId: seeded.first.parties.customer,
-      skills: ['general'],
-    });
-    const started = await withBusiness(t.db, seeded.first, (scope) =>
-      startOfferChain(scope, { jobId, by: partyActor(seeded.first.parties.owner) }, at, { match }),
-    );
-    expect(started.outcome).toBe('offered');
-    if (started.outcome !== 'offered') throw new Error('the chain did not offer the job');
-    return { jobId, offerId: started.offerId };
-  }
-
-  it.each(['pending', 'reviewed', 'repriced'] as const)(
-    'offer acceptance fences withdrawn work (%s)',
-    async (state) =>
-      isolatedRouteFixtures(async () => {
-        const offered = await offeredJob();
-        const quote = await withBusiness(t.db, seeded.first, (scope) =>
-          loadQuoteForJob(scope, offered.jobId),
-        );
-        const history = await withBusiness(t.db, seeded.first, (scope) =>
-          loadQuoteVersion(scope, quote!.current!.id),
-        );
-        await withBusiness(t.db, seeded.first, (scope) =>
-          linkConversationJob(scope, {
-            conversationId: seeded.first.conversationId,
-            jobId: offered.jobId,
-            by: systemActor('test'),
-          }),
-        );
-        const assignments = await t.admin('select * from assignments where business_id=$1 and job_id=$2', [
-          seeded.first.businessId,
-          offered.jobId,
-        ]);
-        const previousControl = await withBusiness(
-          t.db,
-          seeded.first,
-          async (scope) => (await conversationOf(scope, seeded.first.parties.customer))!.control,
-        );
-        await withBusiness(t.db, seeded.first, (scope) =>
-          setConversationControl(scope, {
-            conversationId: seeded.first.conversationId,
-            control: 'human',
-            by: systemActor('test'),
-          }),
-        );
-        const inbound = await receiveMessage(
-          t.db,
-          seeded.first,
-          {
-            channel: 'whatsapp',
-            from: seeded.first.customerPhone,
-            to: seeded.first.businessPhone,
-            body: 'Please withdraw all the work',
-            providerMessageId: randomUUID(),
-          },
-          { now: () => NOW },
-        );
-        expect(inbound.outcome).toBe('recorded');
-        if (inbound.outcome !== 'recorded') throw new Error(inbound.outcome);
-        await withBusiness(t.db, seeded.first, (scope) =>
-          attributeTurnToJob(scope, {
-            turnId: inbound.turnId,
-            jobId: offered.jobId,
-            by: systemActor('test'),
-          }),
-        );
-        await withBusiness(t.db, seeded.first, (scope) =>
-          setConversationControl(scope, {
-            conversationId: seeded.first.conversationId,
-            control: previousControl,
-            by: systemActor('test'),
-          }),
-        );
-        const owners = await t.admin('select id,control from conversations where business_id=$1 and id=$2', [
-          seeded.first.businessId,
-          seeded.first.conversationId,
-        ]);
-        if (state !== 'pending')
-          await withBusiness(t.db, seeded.first, (scope) =>
-            reviewQuoteScope(scope, {
-              jobId: offered.jobId,
-              turnId: inbound.turnId,
-              by: partyActor(seeded.first.parties.operator),
-            }),
-          );
-        if (state === 'repriced') {
-          await withBusiness(t.db, seeded.first, (scope) => priceTestJob(scope, offered.jobId, 90));
-          const replacement = await withBusiness(t.db, seeded.first, (scope) =>
-            loadQuoteForJob(scope, offered.jobId),
-          );
-          expect(replacement!.current!.id).not.toBe(history!.id);
-        }
-        const beforeAcceptance = await withBusiness(t.db, seeded.first, (scope) =>
-          loadQuoteVersion(scope, history!.id),
-        );
-        expect(beforeAcceptance).toEqual({
-          ...history,
-          status: state === 'repriced' ? 'superseded' : history!.status,
-        });
-        const response = await ask(API_ROUTES.offerRespond.path.replace(':offerId', offered.offerId), {
-          as: 'handyman',
-          method: 'POST',
-          body: { response: 'accepted' },
-        });
-        expect(response.status).toBe(409);
-        expect(await response.json()).toEqual({ error: 'closed', reason: 'closed' });
-        expect(
-          await t.admin('select * from assignments where business_id=$1 and job_id=$2', [
-            seeded.first.businessId,
-            offered.jobId,
-          ]),
-        ).toEqual(assignments);
-        expect(
-          await t.admin('select id,control from conversations where business_id=$1 and id=$2', [
-            seeded.first.businessId,
-            seeded.first.conversationId,
-          ]),
-        ).toEqual(owners);
-        expect(
-          (
-            await t.admin('select response from offers where business_id=$1 and id=$2', [
-              seeded.first.businessId,
-              offered.offerId,
-            ])
-          )[0],
-        ).toEqual({ response: null });
-        expect(
-          await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, history!.id)),
-        ).toEqual(beforeAcceptance);
-        if (state === 'repriced') {
-          const next = await withBusiness(t.db, seeded.first, async (scope) =>
-            respondToOffer(
-              scope,
-              {
-                offerId: offered.offerId,
-                response: 'declined',
-                by: (await loadPrincipal(scope, seeded.first.parties.contractor))!,
-              },
-              NOW,
-              {
-                match: async () => [
-                  {
-                    contractorPartyId: fixtures.first.otherHandyman,
-                    skills: ['general'],
-                    distanceMiles: 1,
-                    firstFreeDay: '2026-10-08',
-                    freeDays: 4,
-                  },
-                ],
-              },
-            ),
-          );
-          if (next.response !== 'declined' || next.next?.outcome !== 'offered')
-            throw new Error('replacement not offered');
-          const accepted = await command(
-            'offerRespond',
-            { response: 'accepted' },
-            { as: 'other', offerId: next.next.offerId },
-          );
-          expect(accepted).toMatchObject({ response: 'accepted', changed: true, jobId: offered.jobId });
-        }
-      }),
-  );
-
-  it('offer acceptance replays its prior receipt after withdrawal and scope advancement', async () =>
-    isolatedRouteFixtures(async () => {
-      const offered = await offeredJob();
-      await withBusiness(t.db, seeded.first, (scope) =>
-        linkConversationJob(scope, {
-          conversationId: seeded.first.conversationId,
-          jobId: offered.jobId,
-          by: systemActor('test'),
-        }),
-      );
-      expect(
-        await command('offerRespond', { response: 'accepted' }, { as: 'handyman', offerId: offered.offerId }),
-      ).toMatchObject({ response: 'accepted', changed: true });
-      const assignments = await t.admin('select * from assignments where business_id=$1 and job_id=$2', [
-        seeded.first.businessId,
-        offered.jobId,
-      ]);
-      const owners = await t.admin('select control from conversations where business_id=$1 and id=$2', [
-        seeded.first.businessId,
-        seeded.first.conversationId,
-      ]);
-      const inbound = await receiveMessage(
-        t.db,
-        seeded.first,
-        {
-          channel: 'whatsapp',
-          from: seeded.first.customerPhone,
-          to: seeded.first.businessPhone,
-          body: 'Please withdraw all the work',
-          providerMessageId: randomUUID(),
-        },
-        { now: () => NOW },
-      );
-      if (inbound.outcome !== 'recorded') throw new Error(inbound.outcome);
-      for (const reviewed of [false, true]) {
-        if (reviewed)
-          await withBusiness(t.db, seeded.first, (scope) =>
-            reviewQuoteScope(scope, {
-              jobId: offered.jobId,
-              turnId: inbound.turnId,
-              by: partyActor(seeded.first.parties.operator),
-            }),
-          );
-        expect(
-          await command(
-            'offerRespond',
-            { response: 'accepted' },
-            { as: 'handyman', offerId: offered.offerId },
-          ),
-        ).toMatchObject({ response: 'accepted', changed: false });
-        expect(
-          await t.admin('select * from assignments where business_id=$1 and job_id=$2', [
-            seeded.first.businessId,
-            offered.jobId,
-          ]),
-        ).toEqual(assignments);
-        expect(
-          await t.admin('select control from conversations where business_id=$1 and id=$2', [
-            seeded.first.businessId,
-            seeded.first.conversationId,
-          ]),
-        ).toEqual(owners);
-      }
-    }));
-
-  it('offer acceptance requires provenance for a legacy unanswered offer', async () =>
-    isolatedRouteFixtures(async () => {
-      const offerId = randomUUID();
-      await withBusiness(t.db, seeded.first, async (scope) => {
-        const [original] = await scope.tx
-          .select()
-          .from(schema.offers)
-          .where(
-            and(
-              eq(schema.offers.businessId, scope.businessId),
-              eq(schema.offers.id, fixtures.first.openOfferId),
-            ),
-          );
-        await respondToOffer(
-          scope,
-          {
-            offerId: original!.id,
-            response: 'declined',
-            by: (await loadPrincipal(scope, seeded.first.parties.contractor))!,
-          },
-          NOW,
-          { match: async () => [] },
-        );
-        await scope.tx.insert(schema.offers).values({ ...original!, id: offerId, rank: 2 });
-        await appendEvent(scope, {
-          type: 'offer.made',
-          subjectId: offerId,
-          jobId: original!.jobId,
-          actor: systemActor('legacy-offer-fixture'),
-          payload: { jobId: original!.jobId, contractorPartyId: original!.contractorPartyId, rank: 2 },
-          idempotencyKey: `legacy-offer:${offerId}`,
-        });
-      });
-      const response = await ask(API_ROUTES.offerRespond.path.replace(':offerId', offerId), {
-        as: 'handyman',
-        method: 'POST',
-        body: { response: 'accepted' },
-      });
-      expect(response.status).toBe(409);
-      expect((await t.admin('select response from offers where id=$1', [offerId]))[0]).toEqual({
-        response: null,
-      });
-    }));
-
-  it('lets him accept his own offer, and decline another, without touching the fixture offer', async () => {
-    const accepted = await offeredJob();
-    const answer = await command(
-      'offerRespond',
-      { response: 'accepted' },
-      { as: 'handyman', offerId: accepted.offerId },
-    );
-    expect(answer).toMatchObject({ response: 'accepted', changed: true, jobId: accepted.jobId });
-
-    const declined = await offeredJob();
-    const no = await command(
-      'offerRespond',
-      { response: 'declined' },
-      { as: 'handyman', offerId: declined.offerId },
-    );
-    expect(no).toMatchObject({ response: 'declined', changed: true, jobId: declined.jobId });
-
-    const work = await read('handymanWork', { as: 'handyman' });
-    expect(work.offers.some((offer) => offer.offerId === fixtures.first.openOfferId)).toBe(true);
-  });
-
-  it('keeps the reason he gives for a decline, and refuses a reason on an accept', async () => {
-    const declined = await offeredJob();
-    const no = await command(
-      'offerRespond',
-      { response: 'declined', declineReason: 'busy' },
-      { as: 'handyman', offerId: declined.offerId },
-    );
-    expect(no).toMatchObject({ response: 'declined', changed: true, jobId: declined.jobId });
-    const [event] = await t.admin<{ payload: unknown }>(
-      `select payload from events where subject_id = $1 and type = 'offer.responded'`,
-      [declined.offerId],
-    );
-    expect(event?.payload).toEqual({ response: 'declined', declineReason: 'busy' });
-
-    const accepted = await offeredJob();
-    const refused = await ask(API_ROUTES.offerRespond.path.replace(':offerId', accepted.offerId), {
-      as: 'handyman',
-      method: 'POST',
-      body: { response: 'accepted', declineReason: 'busy' },
-    });
-    expect(refused.status).toBe(400);
-  });
-
-  it('refuses an accept once the offer’s clock has run out, and leaves it unanswered', async () => {
-    const late = await offeredJob(new Date(NOW.getTime() - 7 * 24 * 60 * 60 * 1000));
-    const response = await ask(API_ROUTES.offerRespond.path.replace(':offerId', late.offerId), {
-      as: 'handyman',
-      method: 'POST',
-      body: { response: 'accepted' },
-    });
-    expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({ error: 'closed', reason: 'expired' });
-
-    const [offer] = await withBusiness(t.db, seeded.first, (scope) =>
-      scope.tx
-        .select({ response: schema.offers.response, expiresAt: schema.offers.expiresAt })
-        .from(schema.offers)
-        .where(and(eq(schema.offers.businessId, scope.businessId), eq(schema.offers.id, late.offerId))),
-    );
-    expect(offer!.expiresAt.getTime()).toBeLessThanOrEqual(NOW.getTime());
-    expect(offer!.response).toBeNull();
-    const assigned = await withBusiness(t.db, seeded.first, (scope) =>
-      scope.tx
-        .select({ id: schema.assignments.id })
-        .from(schema.assignments)
-        .where(
-          and(eq(schema.assignments.businessId, scope.businessId), eq(schema.assignments.jobId, late.jobId)),
-        ),
-    );
-    expect(assigned).toEqual([]);
-  });
-
-  it('his own second yes is answered as before, and changes nothing', async () => {
-    const offered = await offeredJob();
-    await command('offerRespond', { response: 'accepted' }, { as: 'handyman', offerId: offered.offerId });
-    const again = await ask(API_ROUTES.offerRespond.path.replace(':offerId', offered.offerId), {
-      as: 'handyman',
-      method: 'POST',
-      body: { response: 'accepted' },
-    });
-    // His own yes, again: answered as before, nothing changed.
-    expect(again.status).toBe(200);
-    expect(await again.json()).toMatchObject({ response: 'accepted', changed: false });
-    const declined = await ask(API_ROUTES.offerRespond.path.replace(':offerId', offered.offerId), {
-      as: 'handyman',
-      method: 'POST',
-      body: { response: 'declined' },
-    });
-    expect(declined.status).toBe(200);
-  });
-
-  it('serves the offer pack to the handyman it is open to, and to nobody else (PRD 16)', async () => {
-    const offered = await offeredJob();
-    const asked = await ask(API_ROUTES.handymanOfferPack.path.replace(':offerId', offered.offerId), {
-      as: 'handyman',
-    });
-    expect(asked.status).toBe(200);
-    const pack = API_ROUTES.handymanOfferPack.response.parse(await asked.json());
-    expect(pack).toMatchObject({ offerId: offered.offerId, jobId: offered.jobId, callSummary: null });
-    expect(pack.draftQuote.length).toBeGreaterThan(0);
-    expect(JSON.stringify(pack)).not.toMatch(PRICE_LEAK);
-    const foreign = await ask(API_ROUTES.handymanOfferPack.path.replace(':offerId', offered.offerId), {
-      as: 'other',
-    });
-    expect(foreign.status).toBe(404);
-    await command('offerRespond', { response: 'declined' }, { as: 'handyman', offerId: offered.offerId });
-    const closed = await ask(API_ROUTES.handymanOfferPack.path.replace(':offerId', offered.offerId), {
-      as: 'handyman',
-    });
-    expect(closed.status).toBe(409);
-  });
-
-  it('hides an offer that is not his, and refuses a body that is not an answer', async () => {
-    const missing = await ask(
-      API_ROUTES.offerRespond.path.replace(':offerId', '00000000-0000-4000-8000-000000009999'),
-      { as: 'handyman', method: 'POST', body: { response: 'accepted' } },
-    );
-    expect(missing.status).toBe(404);
-
-    const foreign = await ask(API_ROUTES.offerRespond.path.replace(':offerId', fixtures.first.openOfferId), {
-      as: 'other',
-      method: 'POST',
-      body: { response: 'declined' },
-    });
-    expect(foreign.status).toBe(404);
-    const bad = await ask(API_ROUTES.offerRespond.path.replace(':offerId', fixtures.first.openOfferId), {
-      as: 'handyman',
-      method: 'POST',
-      body: { response: 'maybe' },
-    });
-    expect(bad.status).toBe(400);
-    const work = await read('handymanWork', { as: 'handyman' });
-    expect(work.offers.some((offer) => offer.offerId === fixtures.first.openOfferId)).toBe(true);
   });
 });
 
@@ -4417,19 +3925,22 @@ describe('opening invoice payment-link desk action', () => {
   });
 });
 
-describe('customer timeframe on job and offer APIs', () => {
-  it('refuses a manual re-offer until pricing exists', async () => {
+describe('customer timeframe on job APIs, and offering a job round', () => {
+  it('leaves a job with nothing booked with Ben when he offers it round: there is nothing to put on the Feed', async () => {
     const key = `unassigned:${fixtures.first.jobs.window}`;
     const response = await ask(API_ROUTES.reassignException.path.replace(':exceptionId', key), {
       as: 'operator',
       method: 'POST',
       body: { reoffer: true },
     });
-    expect(response.status).toBe(400);
-    expect(await response.json()).toEqual({ error: 'pricing_required' });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ outcome: 'escalated' });
+    expect(await t.admin('select id from job_claims where job_id=$1', [fixtures.first.jobs.window])).toEqual(
+      [],
+    );
   });
 
-  it('shows the same preference to the offered handyman and Ben', async () => {
+  it("shows the customer's preference to Ben on the job sheet", async () => {
     const jobId = fixtures.first.jobs.doors;
     const customerTimeframe = { urgency: 'flexible' as const, byDate: null, label: 'No rush' };
     await withBusiness(t.db, seeded.first, async (scope) => {
@@ -4442,11 +3953,6 @@ describe('customer timeframe on job and offer APIs', () => {
         idempotencyKey: `test:timeframe:${jobId}`,
       });
     });
-    const work = await read('handymanWork', { as: 'handyman' });
-    const offer = work.offers.find((o) => o.job.jobId === jobId)!;
-    expect(offer).not.toHaveProperty('customerTimeframe');
-    expect(offer.job.customerTimeframe).toEqual(customerTimeframe);
-    expect(offer.payPence).toBeGreaterThan(0);
     const desk = await read('jobSheet', { as: 'operator', jobId });
     expect(desk.job.customerTimeframe).toEqual(customerTimeframe);
     expect(desk).not.toHaveProperty('customerTimeframe');

@@ -49,7 +49,6 @@ import { openConversation } from '@handy-os/desk/testing';
 import { workDeskQueue } from './desk-worker';
 import { createWorker } from './queue';
 import { queueHandlers } from './handlers';
-import { createHandymanNotifier } from './handyman-notifier';
 import { createFakePaymentProvider } from '@handy-os/money';
 import { PREFERENCE_CONFIRMATION } from './preference-confirmation';
 import { LostQueueClaimError } from './claim';
@@ -780,7 +779,6 @@ async function queuePass() {
       providers,
       comms: { providers, now },
       payments: createFakePaymentProvider(),
-      notifier: createHandymanNotifier(db.db, providers),
     }),
   }).runDue();
 }
@@ -970,7 +968,6 @@ async function flushConfirmation(turnId: string) {
       providers,
       comms: { providers, now },
       payments: createFakePaymentProvider(),
-      notifier: createHandymanNotifier(db.db, providers),
     }),
   });
   await worker.runDue();

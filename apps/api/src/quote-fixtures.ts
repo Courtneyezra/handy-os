@@ -130,7 +130,7 @@ export async function seedQuoteFixture(
     approve?: boolean;
     /**
      * False: nobody holds the job, as under customer picks. The draft is then neither approved by a
-     * handyman nor offered to one; with `quoting.customer_picks` on, the system approves it and its link
+     * handyman nor offered to one: the system approves it (customer picks) and its link
      * is queued to go (`quote.send_link`).
      */
     lead?: boolean;

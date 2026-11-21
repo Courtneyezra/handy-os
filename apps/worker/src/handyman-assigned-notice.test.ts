@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { conversationOf, receiveMessage, setConversationControl } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
-import { systemActor } from '@handy-os/contracts';
+import { partyActor, systemActor } from '@handy-os/contracts';
 import { schema, withBusiness, writeSetting, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -14,13 +14,8 @@ import {
 import { listOpenExceptions } from '@handy-os/desk';
 import { addIdentifier, createParty, loadPrincipal } from '@handy-os/identity';
 import { createFakePaymentProvider } from '@handy-os/money';
-import {
-  assignByOperator,
-  reassignAcceptedJob,
-  respondToOffer,
-  startOfferChain,
-} from '@handy-os/orchestration';
-import { addTestHandyman, addTestJob, createFakeNotifier } from '@handy-os/orchestration/testing';
+import { assignByOperator, assignLead, releaseLead } from '@handy-os/orchestration';
+import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import { and, eq } from 'drizzle-orm';
 import { queueHandlers } from './handlers';
 import { createWorker } from './queue';
@@ -45,7 +40,6 @@ function workerWith(providers: FakeProviders | null) {
     db: t.db,
     handlers: queueHandlers({
       db: t.db,
-      notifier: createFakeNotifier(),
       payments: createFakePaymentProvider(),
       providers,
     }),
@@ -53,8 +47,8 @@ function workerWith(providers: FakeProviders | null) {
   });
 }
 
-/** An invented customer with an offered job, and the handyman it is offered to. */
-async function fixture(opts: { handymanName?: string; offered?: boolean } = {}) {
+/** An invented customer with an open job, and the handyman who takes it. */
+async function fixture(opts: { handymanName?: string } = {}) {
   const phone = `+447700900${serial++}`;
   const customer = await inside(async (scope) => {
     const id = await createParty(scope, { displayName: 'Invented Customer', createdFrom: 'staff', by: TEST });
@@ -78,34 +72,11 @@ async function fixture(opts: { handymanName?: string; offered?: boolean } = {}) 
     skills: [skill],
     priced: true,
   });
-  const candidates = [handyman, next].map((contractorPartyId) => ({
-    contractorPartyId,
-    skills: [skill],
-    distanceMiles: 1,
-    firstFreeDay: '2026-10-14',
-    freeDays: 2,
-  }));
-  const match = async (_scope: BusinessScope, query: { exclude?: readonly string[] }) =>
-    candidates.filter((c) => !query.exclude?.includes(c.contractorPartyId));
-  const offerId =
-    opts.offered === false
-      ? null
-      : await inside(async (scope) => {
-          const step = await startOfferChain(scope, { jobId, by: TEST }, NOW, { match });
-          if (step.outcome !== 'offered') throw new Error('fixture needs an offer');
-          return step.offerId;
-        });
+  /** He takes the job himself, as a claim on the Feed makes him its lead. */
   const accept = () =>
-    inside(async (scope) => {
-      const answered = await respondToOffer(
-        scope,
-        { offerId: offerId!, response: 'accepted', by: (await loadPrincipal(scope, handyman))! },
-        NOW,
-        { match },
-      );
-      if (answered.response !== 'accepted') throw new Error('expected acceptance');
-      return answered.assignmentId;
-    });
+    inside((scope) =>
+      assignLead(scope, { jobId, contractorPartyId: handyman, by: partyActor(handyman) }, NOW),
+    );
   /** She writes on WhatsApp, which opens her 24-hour window. */
   const writes = async (words: string) => {
     const arrived = await receiveMessage(
@@ -123,7 +94,7 @@ async function fixture(opts: { handymanName?: string; offered?: boolean } = {}) 
     if (arrived.outcome !== 'recorded') throw new Error('fixture needs a recorded turn');
     return arrived;
   };
-  return { customer, phone, handyman, next, jobId, accept, writes, match };
+  return { customer, phone, handyman, next, jobId, accept, writes };
 }
 
 const toHer = (providers: FakeProviders, phone: string) =>
@@ -140,7 +111,7 @@ const noticeCards = async (jobId: string) =>
   );
 
 describe("ruling 276: the customer hears the handyman's name", () => {
-  it('tells her once on WhatsApp when he accepts, however often the queue runs', async () => {
+  it('tells her once on WhatsApp when he takes the job, however often the queue runs', async () => {
     const f = await fixture();
     await f.writes('Hi, any news on the tap?');
     const assignmentId = await f.accept();
@@ -158,7 +129,6 @@ describe("ruling 276: the customer hears the handyman's name", () => {
     // A redelivered job is safe to run twice: the gate's record answers it.
     await queueHandlers({
       db: t.db,
-      notifier: createFakeNotifier(),
       payments: createFakePaymentProvider(),
       providers,
     })['customer.handyman_assigned'](
@@ -176,7 +146,7 @@ describe("ruling 276: the customer hears the handyman's name", () => {
   });
 
   it('tells her when Ben places the job, naming the handyman he placed it with', async () => {
-    const f = await fixture({ offered: false });
+    const f = await fixture();
     await f.writes('Hello, is anyone free this week?');
     const operator = (await inside((scope) => loadPrincipal(scope, business.parties.operator)))!;
     await inside((scope) =>
@@ -194,11 +164,10 @@ describe("ruling 276: the customer hears the handyman's name", () => {
     await f.writes('Thanks.');
     await f.accept();
     const operator = (await inside((scope) => loadPrincipal(scope, business.parties.operator)))!;
-    await inside((scope) =>
-      reassignAcceptedJob(scope, { jobId: f.jobId, contractorPartyId: f.next, by: operator }, NOW, {
-        match: f.match,
-      }),
-    );
+    await inside(async (scope) => {
+      await releaseLead(scope, f.jobId, partyActor(operator.partyId), NOW, 'reassigned');
+      await assignByOperator(scope, { jobId: f.jobId, contractorPartyId: f.next, by: operator }, NOW);
+    });
     const providers = createFakeProviders(randomUUID());
     await workerWith(providers).runDue();
     expect(toHer(providers, f.phone).map((wire) => wire.body)).toEqual([

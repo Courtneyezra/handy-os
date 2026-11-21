@@ -27,8 +27,9 @@ const photo = {
 
 // One job, one handyman, from the offer the matcher made him to the balance paid: nothing seeded past the
 // offer. He moves through his app by its tabs and links; the customer is on her own phone.
-// FIXME: port the offer step to a Feed claim (the offer screen is gone).
-test.fixme('handyman sets his days, accepts an offer, the customer books Flex, and he finishes the job', async ({
+// Customer picks (21 Nov 2026) retired the offer this journey taps: it is being ported to the Feed.
+test.fixme(true, 'Customer picks: port the offer step to a Feed claim');
+test('handyman sets his days, accepts an offer, the customer books Flex, and he finishes the job', async ({
   page,
   request,
   browser,

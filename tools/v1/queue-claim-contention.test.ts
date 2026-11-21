@@ -67,8 +67,8 @@ it.each(['success', 'retry', 'dead'] as const)(
       enqueueJob(
         scope,
         {
-          type: 'offer.notify',
-          payload: { offerId: randomUUID() },
+          type: 'checkout.expire',
+          payload: { checkoutId: randomUUID() },
           dedupeKey: key,
           maxAttempts: result === 'dead' ? 1 : 8,
         },
@@ -95,7 +95,7 @@ it.each(['success', 'retry', 'dead'] as const)(
       handlers,
       clock: () => at,
       leaseMs: 100,
-      deadHandlers: { 'offer.notify': recovery },
+      deadHandlers: { 'checkout.expire': recovery },
       onDead,
     });
     const running = worker.runDue();

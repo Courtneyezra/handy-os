@@ -122,9 +122,12 @@ function OfferSheet({
   const low = Math.ceil(minPence / 100);
   const high = Math.floor(maxPence / 100);
   const soonest = picks.soonest;
+  // His pay at the price under the slider, worked by the server for each whole pound of the band.
+  const payAt = (whole: number) => picks.band.payByPound?.[whole - Math.round(minPence / 100)] ?? null;
   const [price, setPrice] = useState(
     Math.min(high, Math.max(low, Math.round((picks.handyPricePence ?? (minPence + maxPence) / 2) / 100))),
   );
+  const payNow = payAt(price);
   const [extra, setExtra] = useState<string | null>(picks.extras[0] ?? null);
   return (
     <Sheet label="Your price" onClose={onClose}>
@@ -135,12 +138,10 @@ function OfferSheet({
         </p>
         <p className="hp-pay" aria-live="polite">
           to the customer
-          {/* His pay at this price comes from the server (`band.payByPound`, when it lands); until
-              then it is shown only where it is known: at Handy's own price. */}
-          {price * 100 === picks.handyPricePence && (
+          {payNow != null && (
             <>
               {' '}
-              · <b>{pounds(picks.handyPayPence)}</b> for you
+              · <b>{pounds(payNow)}</b> for you
             </>
           )}
         </p>

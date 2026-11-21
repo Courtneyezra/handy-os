@@ -20,6 +20,7 @@ import { and, eq } from 'drizzle-orm';
 import {
   adoptOwnPrice,
   approveForPicks,
+  ownPricePayByPound,
   draftAgentQuote,
   PICKS_APPROVER,
   proposeOwnPrice,
@@ -325,6 +326,34 @@ describe('a handyman’s own price', () => {
     ).toEqual({ withdrawn: false });
   });
 
+  it('shows his pay at every whole pound of the band, as his offer would be written', async () => {
+    const business = seeded.first;
+    const dev = business.parties.contractor;
+    const jobId = await newJob(business);
+    await draftAgentQuote(t.db, business, draftInput(jobId));
+    const range = (await at(business)((scope) => guideRangeOf(scope, jobId)))!;
+    const shown = (await at(business)((scope) =>
+      ownPricePayByPound(scope, { jobId, handymanPartyId: dev }),
+    ))!;
+    expect(shown).toMatchObject({ minPence: range.lowPence, maxPence: range.highPence });
+    expect(shown.payByPound).toHaveLength((range.highPence - range.lowPence) / 100 + 1);
+    // More to the customer is never less for him.
+    for (let i = 1; i < shown.payByPound.length; i++)
+      expect(shown.payByPound[i]).toBeGreaterThanOrEqual(shown.payByPound[i - 1]!);
+    // What he is shown is what his offer pays, at the low end, the top and in between.
+    for (const index of [0, Math.floor(shown.payByPound.length / 2), shown.payByPound.length - 1]) {
+      const pricePence = shown.minPence + index * 100;
+      const offer = await at(business)((scope) =>
+        proposeOwnPrice(scope, { jobId, handymanPartyId: dev, pricePence, by: partyActor(dev) }),
+      );
+      if (!offer.ok) throw new Error(`refused at ${pricePence}: ${offer.reason}`);
+      expect(offer.payPence, `pay at ${pricePence}`).toBe(shown.payByPound[index]);
+    }
+    expect(
+      await at(business)((scope) => ownPricePayByPound(scope, { jobId: randomUUID(), handymanPartyId: dev })),
+    ).toBeNull();
+  });
+
   it('lapses, and is refused against a price that has changed or a job with none', async () => {
     const business = seeded.first;
     const dev = business.parties.contractor;
@@ -388,9 +417,7 @@ describe('Handy’s price goes out with nobody approving it', () => {
     );
 
   it('approves the draft as the system on a job nobody holds and queues its link, confident or not', async () => {
-    // The second business: picks is switched on there only, so the rest of this file keeps the chain.
     const business = seeded.second;
-    await at(business)((scope) => setQuotingSetting(scope, 'quoting.customer_picks', true, TEST));
     for (const scopeConfident of [true, false]) {
       const jobId = await newJob(business);
       const drafted = await draftAgentQuote(
@@ -413,28 +440,13 @@ describe('Handy’s price goes out with nobody approving it', () => {
     }
   });
 
-  it('leaves the draft to the offer chain where picks is off', async () => {
-    const business = seeded.first;
-    const jobId = await newJob(business);
-    const drafted = await draftAgentQuote(t.db, business, draftInput(jobId));
-    const version = await at(business)((scope) => loadQuoteVersion(scope, drafted.versionId));
-    expect(version?.status).toBe('draft');
-    const work = (await queued(business, drafted.versionId)).map((job) => job.type);
-    expect(work).toContain('offer.start');
-    expect(work).not.toContain('quote.send_link');
-  });
-
   it('is refused by the database without its recorded authorization', async () => {
     const business = seeded.second;
     const jobId = await newJob(business);
-    await at(business)((scope) => setQuotingSetting(scope, 'quoting.customer_picks', false, TEST));
     const drafted = await draftAgentQuote(t.db, business, draftInput(jobId));
-    // `agent:picks` without its recorded authorization is refused, as any approver but a person is.
+    // Its approval by `agent:picks` stands only with its recorded authorization.
     const refused = await t
-      .admin(
-        `update quote_versions set status = 'approved', approved_by = 'agent:picks', approved_at = now() where id = $1`,
-        [drafted.versionId],
-      )
+      .admin(`update quote_versions set pricing = pricing - 'picksSend' where id = $1`, [drafted.versionId])
       .then(
         () => '',
         (error: Error) => error.message,

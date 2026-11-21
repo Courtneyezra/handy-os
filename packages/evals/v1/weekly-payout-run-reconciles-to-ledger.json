@@ -7,7 +7,7 @@
     "about": "An invented homeowner whose finished job is paid for; the handyman is paid by the week's run.",
     "style": "Pays the invoice received."
   },
-  "note": "The bank is the recorded fake playing Revolut Business (packages/money/src/bank/recordings/weekly-run.json). No real bank is called. The run pays only what Ben approved; the amount reaching the bank is the ledger's own figure.",
+  "note": "The bank is the recorded fake playing Revolut Business (packages/money/src/bank/recordings/weekly-run.json). No real bank is called. The run pays only what Ben approved; the amount reaching the bank is the ledger's own figure. Rewritten for customer picks (the founder's decision of 21 Nov 2026, which retires the one-at-a-time offer chain and the handyman's approval of a drafted quote): a scoped job's price page goes to the customer at once; a confident scope is bookable at Handy's price as the first available handyman, who claims it from the Feed; named offers from handymen within 10% of Handy's price can be tapped instead. The handyman's approval at the start is gone: the fixture's price page is Handy's, and the handyman who does the work claims the paid booking. Sam is the fixture's invented handyman, approved by Ben and insured.",
   "fixture": "quote-page",
   "stages": [
     {
@@ -15,13 +15,33 @@
       "title": "From dual completion to the week's run",
       "beats": [
         {
-          "do": "handyman_approve",
-          "lines": [{ "line": "shelves", "minutes": 105 }]
+          "do": "book",
+          "daysAhead": 1
         },
-        { "do": "book", "daysAhead": 1 },
-        { "do": "handyman_progress", "step": "on_my_way" },
-        { "do": "handyman_progress", "step": "arrived" },
-        { "do": "handyman_progress", "step": "photo" },
+        {
+          "do": "handyman_claim",
+          "handyman": "Sam",
+          "checkpoints": [
+            {
+              "id": "claimed",
+              "title": "Sam claims the paid job and holds it, paid his share of Handy's price",
+              "heldBy": "Sam",
+              "payShareOf": "handy_price"
+            }
+          ]
+        },
+        {
+          "do": "handyman_progress",
+          "step": "on_my_way"
+        },
+        {
+          "do": "handyman_progress",
+          "step": "arrived"
+        },
+        {
+          "do": "handyman_progress",
+          "step": "photo"
+        },
         {
           "do": "handyman_progress",
           "step": "complete",
@@ -35,7 +55,9 @@
             }
           ]
         },
-        { "do": "pay_balance" },
+        {
+          "do": "pay_balance"
+        },
         {
           "do": "ben_sign_off",
           "checkpoints": [

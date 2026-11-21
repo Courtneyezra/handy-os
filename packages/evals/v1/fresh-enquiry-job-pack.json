@@ -1,6 +1,6 @@
 {
   "id": "fresh-enquiry-job-pack",
-  "title": "A fresh enquiry becomes a useful local offer and an invoice-capable property",
+  "title": "A fresh enquiry becomes a useful Feed post for local handymen and an invoice-capable property",
   "kind": "regression",
   "persona": {
     "name": "Morgan Example",
@@ -24,32 +24,28 @@
           "checkpoints": [
             {
               "id": "job-pack",
-              "title": "The handyman can see the work, area, recommended time and materials before accepting",
-              "quote": "draft",
-              "offerPackReady": true
+              "title": "Once scoped, the customer has their price link, and the job is posted for suitable handymen near it",
+              "quote": "sent",
+              "hasQuoteLink": true
             }
           ]
         },
         {
-          "do": "handyman_respond",
-          "response": "accepted"
-        },
-        {
-          "do": "run"
-        },
-        {
-          "do": "handyman_approve",
+          "do": "handyman_feed",
+          "handyman": "Dev",
           "checkpoints": [
             {
-              "id": "approved",
-              "title": "The customer receives the quote the handyman chose to approve",
-              "hasQuoteLink": true,
-              "quote": "sent"
+              "id": "job-pack-on-the-feed",
+              "title": "Dev can see the work, its area and its parts on the post before he commits, and nothing of the customer's address or name",
+              "feedPost": true,
+              "feedShows": ["tap", "\\bNG1\\b"],
+              "feedNeverShows": ["Fiction Lane", "NG1 1AA"]
             }
           ]
         },
         {
           "do": "book",
+          "daysAhead": 3,
           "checkpoints": [
             {
               "id": "invoiced-and-booked",
@@ -58,8 +54,20 @@
               "invoiceIssued": true
             }
           ]
+        },
+        {
+          "do": "handyman_claim",
+          "handyman": "Dev",
+          "checkpoints": [
+            {
+              "id": "claimed",
+              "title": "Dev claims the paid job and holds it",
+              "heldBy": "Dev"
+            }
+          ]
         }
       ]
     }
-  ]
+  ],
+  "note": "Rewritten for customer picks (the founder's decision of 21 Nov 2026, which retires the one-at-a-time offer chain and the handyman's approval of a drafted quote): a scoped job's price page goes to the customer at once; a confident scope is bookable at Handy's price as the first available handyman, who claims it from the Feed; named offers from handymen within 10% of Handy's price can be tapped instead. Dev is an invented handyman, approved by Ben, insured, doing plumbing and living near NG1."
 }

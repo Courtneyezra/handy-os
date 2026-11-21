@@ -133,7 +133,7 @@ Nothing is sent, and nothing raised, when the assignment was released or the job
 Ben has taken her over, after her stop, or when she has no phone number. A handyman with no first
 name on record, or whose personal data was erased, is never stood in for: the skip is recorded as
 `assignment.customer_notice_skipped`. Proved by `apps/worker/src/handyman-assigned-notice.test.ts`
-and the V1 journey `accepted-offer-contact-and-review`.
+and the picks journeys `instant-booking-claimed` and `dropped-claim` (`apps/api/src/picks-journeys.test.ts`).
 
 When the desk moved a booked job to him (the handyman before him was released as `moved`), the same
 notice says instead "Your handyman is now Dave." The day and the price are unchanged, so nothing else

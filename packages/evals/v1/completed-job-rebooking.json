@@ -1,6 +1,6 @@
 {
   "id": "completed-job-rebooking",
-  "title": "A completed job starts fresh work, asking the previous handyman first",
+  "title": "A completed job starts fresh work",
   "kind": "regression",
   "fixture": "rebooking",
   "persona": {
@@ -8,11 +8,11 @@
     "about": "An invented customer asks Handy for more work at the same property.",
     "style": "Plain and brief."
   },
-  "note": "C04\u2013C06. The completed-job button addresses the Handy number with one message naming the handyman, the job reference and the new work; only that message opens the repeat, and what follows routes as any other message. The proven sender must own the completed job before property context is copied. New work starts at enquiry with no inherited quote or tasks. An eligible previous handyman is offered first; a free decline moves the same chain to another eligible handyman. The replacement is identified on the fresh quote before the customer chooses to book.",
+  "note": "C04 to C06. The completed-job button addresses the Handy number with one message naming the handyman, the job reference and the new work; only that message opens the repeat, and what follows routes as any other message. The proven sender must own the completed job before property context is copied. New work starts at enquiry with no inherited quote or tasks. Rewritten for customer picks (the founder's decision of 21 Nov 2026, which retires the one-at-a-time offer chain and the handyman's approval of a drafted quote): a scoped job's price page goes to the customer at once; a confident scope is bookable at Handy's price as the first available handyman, who claims it from the Feed; named offers from handymen within 10% of Handy's price can be tapped instead. Offering the work to the previous handyman first was a step of the chain and is gone; whether he should get first refusal on the Feed is not decided and is not checked here.",
   "stages": [
     {
       "id": "repeat",
-      "title": "New enquiry, preferred offer, then fallback",
+      "title": "New enquiry from the completed-job button, starting fresh",
       "beats": [
         {
           "do": "customer",
@@ -31,23 +31,8 @@
           "do": "run",
           "checkpoints": [
             {
-              "id": "preferred",
-              "title": "The previous eligible handyman has the first offer",
-              "replied": false,
-              "booked": false
-            }
-          ]
-        },
-        {
-          "do": "handyman_respond",
-          "response": "declined"
-        },
-        {
-          "do": "run",
-          "checkpoints": [
-            {
-              "id": "fallback",
-              "title": "A free decline moves the offer to another vetted handyman",
+              "id": "no-chain",
+              "title": "Nothing is booked and nothing is sent until the new work is scoped and priced",
               "replied": false,
               "booked": false
             }

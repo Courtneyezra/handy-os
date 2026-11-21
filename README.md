@@ -40,10 +40,12 @@ handyman's price check; the human-check screens below describe the default flow.
 
 Also in V1, from the same definition and the 6 October additions:
 
-- The offer chain. The system suggests a handyman from skills, area and availability. He accepts or
-  declines. No answer in the set time goes to the next handyman, then to Ben. The timeout is 30 working
-  minutes by default, set per business by `matching.offer_timeout_minutes` (see the
-  [offer clock](packages/orchestration/README.md)). Outside those hours the clock waits until 8am. Declining is free.
+- Customer picks (the founder's decision of 21 Nov 2026, which retired the one-at-a-time offer chain).
+  Handy's price goes to the customer with no handyman approving it. A confident scope is bookable at
+  once as the first available handyman, who claims the paid job from the Feed; otherwise the customer
+  sees Handy's guide range and up to three named offers from handymen within 10% of it. Ben is
+  alerted on a paid job unclaimed at 30 minutes, and on an unclear job with no offers at 10 (he owns
+  it at 30). See [orchestration](packages/orchestration/README.md).
 - A suggested day for each handyman: jobs grouped by area, shown as a timeline, with his day total
   against a £200 aim. He accepts or declines the offers.
 - A job sheet before he sets off: photos, scope, and the materials to bring or pick up.
@@ -1197,8 +1199,9 @@ offers the next handyman and then Ben; she can pay the deposit against a real sl
 
 **Journeys.** `quote-to-booking` (through the quote and the deposit), `web-form-lead`, `price-haggle`,
 `quote-revision`, `returning-customer`, `goes-quiet-then-returns`, `knowledge-base-question`,
-`emergency-any-hour`, `complaint` (the held item). Plan names: _lead-to-handyman-approved-quote_,
-_handyman-sends-line-to-ben-exception_, _handyman-declines-next-then-ben_.
+`emergency-any-hour`, `complaint` (the held item), and the customer picks journeys
+(`instant-booking-claimed`, `named-offers-and-pick`, `unclear-job-no-offers`, `offer-lapses-after-a-day`,
+`dropped-claim`).
 
 ### Phase 1, milestone 2 — Booking, the day, the balance
 

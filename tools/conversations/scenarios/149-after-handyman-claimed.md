@@ -31,4 +31,4 @@ Checks: His words go from the job's masked number, never his own (PRD R18).
 ## Sources
 
 - Rulings and PRD: 262, 274, 275, 115, 152, PRD-R11, PRD-R18, PRD-N6, PRD-N7
-- Also: v1:accepted-offer-contact-and-review; v1:handyman-messages-through-business-number
+- Also: v1:handyman-messages-through-business-number; instant-booking-claimed

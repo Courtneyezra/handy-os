@@ -5,7 +5,6 @@ import { seedOfferQuote, seedQuoteReviewFixtures } from './quote-review-fixtures
 import { seedScopingCase } from './scoping-fixtures';
 import { seedErasableCustomer, seedWeeklyRun } from './money-fixtures';
 import { seedHandymanJourney } from './handyman-journey-fixtures';
-import { seedWindowJourney } from './window-journey-fixtures';
 import { onboardingDoors } from './onboarding-fixtures';
 import { seedFeedFixtures } from './feed-fixtures';
 import { PICKS_LOGINS, customerPicks, seedPicksHandymen, seedPicksJobs } from './picks-fixtures';
@@ -170,18 +169,14 @@ await withBusiness(database.db, business, async (scope) => {
   });
 });
 await seedLadderPromotion(database.db, business);
-// One handyman's job from the offer to the paid balance, on a job the real matcher offers him.
+// One handyman's job, from the Feed to the paid balance (the journey is being ported to customer picks).
 const journey = await seedHandymanJourney(database.db, business, now());
-// An urgent job matched inside its window: offered to the handyman with no days, never to the later one.
-const windowJourney = await seedWindowJourney(database.db, business, now());
 // Customer picks on the Feed: two invented handymen, eligible for the picks jobs seeded after the app.
 const picksHandymen = await seedPicksHandymen(database.db, business, now());
 const people = {
   [PICKS_LOGINS.me]: picksHandymen.me,
   [PICKS_LOGINS.rival]: picksHandymen.rival,
   journey: journey.partyId,
-  window: windowJourney.partyId,
-  windowLater: windowJourney.laterPartyId,
   handyman: business.parties.contractor,
   operator: business.parties.operator,
   owner: business.parties.owner,
@@ -451,7 +446,6 @@ const server = serve({
         erasable,
         welcome,
         journey,
-        windowJourney,
         feed,
         picks,
       });
@@ -464,32 +458,6 @@ const server = serve({
         firstName: string;
       };
       return Response.json(await customerPicks(picksContext, { token: picks.jobs[job].token, firstName }));
-    }
-    // The window journey's quote link as the customer was sent it.
-    if (url.pathname === '/__e2e/window-journey') {
-      const token = await withBusiness(database.db, business, async (scope) => {
-        const [link] = await scope.tx
-          .select({ token: schema.quoteLinks.token })
-          .from(schema.quoteLinks)
-          .innerJoin(
-            schema.quotes,
-            and(
-              eq(schema.quotes.businessId, schema.quoteLinks.businessId),
-              eq(schema.quotes.id, schema.quoteLinks.quoteId),
-            ),
-          )
-          .where(
-            and(
-              eq(schema.quoteLinks.businessId, scope.businessId),
-              eq(schema.quotes.jobId, windowJourney.jobId),
-            ),
-          );
-        return link?.token ?? null;
-      });
-      return Response.json({
-        token,
-        linkSent: !!token && providers.messaging.sent.some((message) => message.body.includes(token)),
-      });
     }
     // The journey's quote link as the customer was sent it, and what is queued for his job.
     if (url.pathname === '/__e2e/journey') {

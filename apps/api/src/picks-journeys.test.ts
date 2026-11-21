@@ -72,7 +72,7 @@ import {
   vetHandyman,
 } from '@handy-os/orchestration';
 import { addTestHandyman, recordEarlierOfferAlerts } from '@handy-os/orchestration/testing';
-import { judgeInstantPrice, retryApprovedQuoteLink, setQuotingSetting } from '@handy-os/quoting';
+import { judgeInstantPrice, retryApprovedQuoteLink } from '@handy-os/quoting';
 import { ukDay } from '@handy-os/scheduling';
 import { and, eq, type AnyColumn } from 'drizzle-orm';
 import { createApp } from './app';
@@ -333,9 +333,14 @@ function picksDoor(): JourneyDoor {
     if (picks) {
       // The offer form starts on his soonest free day, from his own diary; only an offer has one.
       if (picks.action === 'offer') {
+        // His pay at every whole pound he may offer, for the form's live "for you".
+        expect(picks.band.payByPound).toHaveLength((picks.band.maxPence - picks.band.minPence) / 100 + 1);
         expect(picks.soonest, 'his soonest day for the offer form').not.toBeNull();
         expect(picks.soonest!.day > ukDay(new Date())).toBe(true);
-      } else expect(picks.soonest).toBeNull();
+      } else {
+        expect(picks.soonest).toBeNull();
+        expect(picks.band.payByPound).toBeNull();
+      }
       // A paid job shows him his pay, never the price the customer paid.
       if (picks.state === 'claimable' || picks.state === 'claimed') {
         expect(picks.handyPricePence).toBeNull();
@@ -630,8 +635,6 @@ function picksDoor(): JourneyDoor {
       await seedCast();
       await scoped(async (scope) => {
         await writeSetting(scope, { key: 'app.public_origin', value: APP_ORIGIN, by: BY });
-        // Customer picks, as a real business runs it: the test seed keeps the old chain for V1.
-        await setQuotingSetting(scope, 'quoting.customer_picks', true, BY);
         // The founder has had the alert template approved and configured its ContentSid.
         await writeSetting(scope, {
           key: APPROVED_TEMPLATE_SETTING,

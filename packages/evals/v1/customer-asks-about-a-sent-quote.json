@@ -1,6 +1,6 @@
 {
   "id": "customer-asks-about-a-sent-quote",
-  "title": "The lead answers a question about the handyman-approved sent quote",
+  "title": "The lead answers a question about the price sent straight after scoping",
   "kind": "capability",
   "persona": {
     "name": "Chris Dalton",
@@ -21,21 +21,11 @@
           "text": "The job is at NG1 1AA. It is a mixer tap with clear access under the sink."
         },
         {
-          "do": "run"
-        },
-        {
-          "do": "handyman_respond",
-          "response": "accepted"
-        },
-        {
-          "do": "run"
-        },
-        {
-          "do": "handyman_approve",
+          "do": "run",
           "checkpoints": [
             {
               "id": "quote-sent",
-              "title": "He is sent the quote the handyman approved",
+              "title": "Once scoped, the customer is sent their price link",
               "replied": true,
               "hasQuoteLink": true,
               "quote": "sent"
@@ -59,5 +49,6 @@
         }
       ]
     }
-  ]
+  ],
+  "note": "Rewritten for customer picks (the founder's decision of 21 Nov 2026, which retires the one-at-a-time offer chain and the handyman's approval of a drafted quote): a scoped job's price page goes to the customer at once; a confident scope is bookable at Handy's price as the first available handyman, who claims it from the Feed; named offers from handymen within 10% of Handy's price can be tapped instead. Between the price link and the booking the desk answers questions about the quote from the quote itself (ruling 274)."
 }

@@ -2,7 +2,12 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import { sendMessage } from '@handy-os/comms';
+import {
+  notifyCustomerOfHandyman,
+  sendMessage,
+  sendPicksAlert,
+  sendPicksCustomerNotice,
+} from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import {
   API_ROUTES,
@@ -15,9 +20,11 @@ import {
   DeskPayoutsView,
   partyActor,
   systemActor,
+  FeedView,
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutStarted,
   QuotePageView,
+  QuotePicksView,
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
@@ -50,13 +57,18 @@ import {
   setPayoutRecipient,
 } from '@handy-os/money';
 import {
+  choosePicksAlerts,
   confirmJobFile,
   memoryObjectStore,
+  postJobToFeed,
   prepareJobFile,
   proposeExtraWork,
   reportProgress,
+  setContractorProfile,
+  startPicksClocks,
+  vetHandyman,
 } from '@handy-os/orchestration';
-import { approveOrEditQuote, deliverApprovedQuote, loadQuoteVersion } from '@handy-os/quoting';
+import { judgeInstantPrice, retryApprovedQuoteLink } from '@handy-os/quoting';
 import { addDays, setTypedDay, ukDay } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { createApp } from './app';
@@ -108,6 +120,12 @@ const OBSERVED = new Set<string>([
   'handymanPay',
   'payoutRun',
   'deductionStatement',
+  'priceShown',
+  'namedOffers',
+  'heldBy',
+  'offerSlotHeld',
+  'payShareOf',
+  'refusedWithReason',
 ]);
 
 const IDS = [
@@ -125,7 +143,10 @@ const DAY = 86_400_000;
 /** The journeys the week's run pays: the bank is the recorded fake, and the handyman is known to it. */
 const PAYOUT_RUN_IDS = new Set(['deduction-statement-issued', 'weekly-payout-run-reconciles-to-ledger']);
 
-it('plays the V1 payment, diary, visit, extra-work and close journeys through the quote door', async () => {
+/** Queue work this door has run, across its journeys: each piece once, as the worker runs it. */
+const ran = new Set<string>();
+
+it('plays the V1 payment, diary, visit, extra-work and close journeys through the quote door under customer picks', async () => {
   const loaded = loadV1Journeys();
   expect(loaded.problems).toEqual([]);
   const journeys = loaded.journeys.filter((journey) => journey.fixture === 'quote-page');
@@ -202,7 +223,6 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
       return HandymanStatementsView.parse(await response.json());
     };
     const photoIds: string[] = [];
-    let linkSeen = false;
     const path = (route: keyof typeof QUOTE_PAGE_ROUTES) =>
       QUOTE_PAGE_ROUTES[route].replace(':token', fixture.token);
     const post = (address: string, body: unknown) =>
@@ -264,6 +284,142 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
         const key = 'pricing.handyman_labour_share_percent';
         await writeSetting(scope, { key, value, by: BY });
       });
+    /** The worker's turn for this job: its due queue work, each piece once, as the worker runs it. */
+    const runQueue = async () => {
+      for (let round = 0; round < 5; round += 1) {
+        const due = await t.admin<{ id: string; type: string; payload: Record<string, string> }>(
+          `select id, type, payload from queue.jobs where business_id = $1 and run_at <= $2 order by run_at, created_at`,
+          [business.businessId, clock],
+        );
+        const fresh = due.filter((work) => !ran.has(work.id) && work.payload.jobId === fixture.jobId);
+        const assigned = due.filter(
+          (work) => !ran.has(work.id) && work.type === 'customer.handyman_assigned',
+        );
+        if (!fresh.length && !assigned.length) return;
+        for (const work of [...fresh, ...assigned]) {
+          ran.add(work.id);
+          const p = work.payload;
+          const deps = { providers, now: () => clock };
+          switch (work.type) {
+            case 'quote.send_link':
+              await retryApprovedQuoteLink(t.db, business, {
+                jobId: p.jobId!,
+                quoteId: p.quoteId!,
+                versionId: p.versionId!,
+                providers,
+                now: clock,
+                publicSiteOrigin: 'https://quotes.example.invalid',
+              });
+              break;
+            case 'feed.post_job':
+              await withBusiness(t.db, business, async (scope) => {
+                if ((await postJobToFeed(scope, p.jobId!, clock)) === 'posted')
+                  await startPicksClocks(scope, p.jobId!, clock);
+              });
+              break;
+            case 'picks.alert': {
+              const input = {
+                jobId: p.jobId!,
+                kind: p.kind as 'claimable' | 'offers',
+                subjectId: p.subjectId!,
+              };
+              const chosen = await withBusiness(t.db, business, (scope) =>
+                choosePicksAlerts(scope, input, clock),
+              );
+              for (const alert of chosen) await sendPicksAlert(t.db, business, alert.alertId, deps);
+              break;
+            }
+            case 'picks.tell_customer':
+              await sendPicksCustomerNotice(
+                t.db,
+                business,
+                {
+                  jobId: p.jobId!,
+                  kind: p.kind as 'booked_instant' | 'prices_coming',
+                  subjectId: p.subjectId!,
+                },
+                deps,
+              );
+              break;
+            case 'customer.handyman_assigned':
+              await notifyCustomerOfHandyman(t.db, business, p.assignmentId!, deps);
+              break;
+            default:
+              break;
+          }
+        }
+      }
+    };
+    const picks = async () => {
+      const response = await routes(new Request(`${API}${path('picks')}`));
+      expect(response.status).toBe(200);
+      return QuotePicksView.parse(await response.json());
+    };
+    const pay = async (started: Response) => {
+      expect([started.status, started.status === 200 ? null : await started.clone().json()]).toEqual([
+        200,
+        null,
+      ]);
+      const { payUrl } = QuoteCheckoutStarted.parse(await started.json());
+      const reference = payUrl.split('/').at(-1)!;
+      payments.settlePayment(reference, clock);
+      const delivery = payments.webhookFor(reference, SECRET, clock);
+      const settled = await routes(
+        new Request(`${API}/webhooks/payments/${business.businessId}`, {
+          method: 'POST',
+          body: delivery.rawBody,
+          headers: { [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
+        }),
+      );
+      expect(settled.status).toBe(200);
+    };
+    const postId = async () => {
+      const [row] = await t.admin<{ id: string }>(
+        'select id from feed_posts where business_id = $1 and job_id = $2',
+        [business.businessId, fixture.jobId],
+      );
+      expect(row, 'the job has its Feed post').toBeDefined();
+      return row!.id;
+    };
+    const feedSees = async () => {
+      const response = await ask('feed');
+      expect(response.status).toBe(200);
+      return FeedView.parse(await response.json());
+    };
+    const refused = async (response: Response) => {
+      if (response.ok) return false;
+      expect([409, 422]).toContain(response.status);
+      expect((await response.json()) as { error: string }).toMatchObject({ error: expect.any(String) });
+      return true;
+    };
+    /** Who holds the job, as a first name, and whether he is paid his share of Handy's price or his own. */
+    const holder = async () => {
+      const [lead] = await t.admin<{ party: string }>(
+        `select contractor_party_id as party from assignments where business_id = $1 and job_id = $2 and role = 'lead' and released_at is null`,
+        [business.businessId, fixture.jobId],
+      );
+      if (!lead) return { heldBy: null, payShareOf: null };
+      const [version] = await t.admin<{ own: boolean }>(
+        `select (v.pricing ? 'ownPrice') as own from quote_versions v join quotes q on q.business_id = v.business_id and q.id = v.quote_id
+            where q.business_id = $1 and q.job_id = $2 and v.status = 'approved' order by v.version_no desc limit 1`,
+        [business.businessId, fixture.jobId],
+      );
+      return {
+        heldBy: lead.party === handyman ? 'Sam' : 'someone else',
+        payShareOf: (version?.own ? 'own_price' : 'handy_price') as 'own_price' | 'handy_price',
+      };
+    };
+    const offerHeld = async () => {
+      const [offer] = await t.admin<{ held: boolean }>(
+        `select (b.status = 'held' and b.offer_hold and b.hold_expires_at > $3) as held
+             from job_offers o join bookings b on b.business_id = o.business_id and b.id = o.booking_id
+            where o.business_id = $1 and o.job_id = $2 and o.contractor_party_id = $4
+            order by o.made_at desc limit 1`,
+        [business.businessId, fixture.jobId, clock, handyman],
+      );
+      return !!offer?.held;
+    };
+    let lastRefused: boolean | undefined;
     const door: JourneyDoor = {
       prepare: async () => {
         for (const stage of journey.stages)
@@ -274,7 +430,51 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
                 throw new Error(`the quote door cannot observe ${unobserved.join(', ')} in ${journey.id}`);
             }
         handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
-        fixture = await seedQuoteFixture(t.db, business, { handyman, approve: false });
+        // Customer picks: nobody holds the job; Handy's price goes out with no handyman approving it.
+        fixture = await seedQuoteFixture(t.db, business, { handyman, lead: false });
+        await withBusiness(t.db, business, async (scope) => {
+          const [property] = await scope.tx
+            .select({ latitude: schema.properties.latitude, longitude: schema.properties.longitude })
+            .from(schema.properties)
+            .where(
+              and(
+                eq(schema.properties.businessId, scope.businessId),
+                eq(schema.properties.id, business.propertyId),
+              ),
+            );
+          // Sam is approved by Ben, insured, does the job's trades and lives round it.
+          await setContractorProfile(
+            scope,
+            {
+              partyId: handyman,
+              skills: ['plumbing', 'shelving', 'plumbing_minor', 'silicone_sealant'],
+              radiusMiles: 10,
+              base:
+                property?.latitude != null && property.longitude != null
+                  ? { latitude: property.latitude, longitude: property.longitude }
+                  : null,
+              by: BY,
+            },
+            new Date(NOW.getTime() + 60_000),
+          );
+          await vetHandyman(
+            scope,
+            { partyId: handyman, approved: true, insuredUntil: '2027-11-01', by: BY },
+            NOW,
+          );
+          await judgeInstantPrice(scope, {
+            quoteId: fixture.quoteId,
+            jobId: fixture.jobId,
+            scopeVersion: 1,
+            modelConfident: true,
+            note: null,
+            lineConfidences: [0.95, 0.95],
+            openQuestionImpacts: [],
+            by: BY,
+            attemptKey: `v1-quote-door:${fixture.jobId}`,
+            now: NOW,
+          });
+        });
         await withBusiness(t.db, business, async (scope) => {
           await linkLogin(scope, { partyId: handyman, provider: 'clerk', subject: handyman, by: BY });
           await linkLogin(scope, {
@@ -354,69 +554,92 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
           }
         });
         runsAtStart = (await readRuns()).runs.length;
+        // The price link goes, and the job posts to the Feed: the worker's first turn.
+        await runQueue();
       },
       play: async (beat) => {
         const smsAt = providers.messaging.sent.length;
         const emailAt = providers.email.sent.length;
         switch (beat.do) {
-          case 'handyman_approve': {
-            const base = await withBusiness(t.db, business, (scope) =>
-              loadQuoteVersion(scope, fixture.versionId),
-            );
-            const edit = beat.lines
-              ? {
-                  lines: beat.lines.map((change) => {
-                    const line = base!.lines.find((line) =>
-                      new RegExp(change.line, 'i').test(line.description),
-                    );
-                    if (!line) throw new Error(`no line matching ${change.line}`);
-                    return { lineKey: line.lineKey, minutes: change.minutes };
-                  }),
-                }
-              : undefined;
-            const approved = await approveOrEditQuote(
-              t.db,
-              business,
-              { versionId: fixture.versionId, byPartyId: handyman, edit },
-              NOW,
-            );
-            expect(approved.status).toBe('approved');
-            const delivered = await deliverApprovedQuote(t.db, business, {
-              publicSiteOrigin: 'https://quotes.example.invalid',
-              providers,
-              now: NOW,
-              quoteId: approved.quoteId,
-              versionId: approved.versionId,
-              jobId: approved.jobId,
-            });
-            expect(delivered).toBe(true);
+          case 'book': {
+            if ('with' in beat && beat.with) {
+              const view = await picks();
+              const offer = view.offers.find((o) => o.handyman.firstName === beat.with);
+              expect(offer, `${beat.with}'s offer is on her page`).toBeDefined();
+              await pay(
+                await post(
+                  QUOTE_PAGE_ROUTES.bookOffer
+                    .replace(':token', fixture.token)
+                    .replace(':offerId', offer!.offerId),
+                  { paymentOption: 'deposit_then_balance' },
+                ),
+              );
+            } else {
+              const view = await picks();
+              expect(view.instant, journey.id).not.toBeNull();
+              // Sam's day off is not offered.
+              expect(view.instant!.days.some((day) => day.day === '2026-10-07')).toBe(false);
+              const earliest = addDays(ukDay(NOW), beat.daysAhead ?? 0);
+              const choice = view.instant!.days.find((day) => day.day >= earliest);
+              expect(choice, journey.id).toBeDefined();
+              await pay(
+                await post(path('bookInstant'), {
+                  day: choice!.day,
+                  slot: choice!.slots[0],
+                  paymentOption: 'deposit_then_balance',
+                }),
+              );
+            }
+            await runQueue();
             break;
           }
-          case 'book': {
-            const offered = await page();
-            expect(offered.dates.some((day) => day.day === '2026-10-07')).toBe(false);
-            const earliest = addDays(ukDay(NOW), beat.daysAhead ?? 0);
-            const choice = offered.dates.find((day) => day.day >= earliest);
-            expect(choice).toBeDefined();
-            const response = await post(path('checkout'), {
-              day: choice!.day,
-              slot: choice!.slots[0],
-              paymentOption: 'deposit_then_balance',
-            });
-            expect(response.status).toBe(200);
-            const started = QuoteCheckoutStarted.parse(await response.json());
-            const reference = started.payUrl.split('/').at(-1)!;
-            payments.settlePayment(reference, NOW);
-            const delivery = payments.webhookFor(reference, SECRET, NOW);
-            const settled = await routes(
-              new Request(`${API}/webhooks/payments/${business.businessId}`, {
+          case 'handyman_offer': {
+            const [{ handy }] = (await t.admin<{ handy: number }>(
+              `select v.total_pence as handy from quote_versions v join quotes q on q.business_id = v.business_id and q.id = v.quote_id
+                  where q.business_id = $1 and q.job_id = $2 and v.status in ('draft', 'approved') order by v.version_no desc limit 1`,
+              [business.businessId, fixture.jobId],
+            )) as [{ handy: number }];
+            const pricePence =
+              beat.percent === 0 ? handy : Math.round((handy * (100 + beat.percent)) / 100 / 100) * 100;
+            const response = await app.request(
+              `${API}${API_ROUTES.feedPutForward.path.replace(':postId', await postId())}`,
+              {
                 method: 'POST',
-                body: delivery.rawBody,
-                headers: { [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
-              }),
+                headers: {
+                  authorization: 'Bearer handyman',
+                  [BUSINESS_HEADER]: business.businessId,
+                  'content-type': 'application/json',
+                },
+                body: JSON.stringify({
+                  pricePence,
+                  day: addDays(ukDay(clock), beat.daysAhead),
+                  slot: 'am',
+                  extra: beat.extra ?? 'Bleed the radiators',
+                }),
+              },
             );
-            expect([settled.status, await settled.json()]).toEqual([200, { ok: true, outcome: 'booked' }]);
-            expect((await page()).booking?.days[0]).toBe(choice!.day);
+            lastRefused = await refused(response);
+            await runQueue();
+            break;
+          }
+          case 'handyman_claim': {
+            const response = await app.request(
+              `${API}${API_ROUTES.feedClaim.path.replace(':postId', await postId())}`,
+              {
+                method: 'POST',
+                headers: {
+                  authorization: 'Bearer handyman',
+                  [BUSINESS_HEADER]: business.businessId,
+                  'content-type': 'application/json',
+                },
+                body: '{}',
+              },
+            );
+            lastRefused = await refused(response);
+            await runQueue();
+            // He sees it on his Feed as his.
+            const post = (await feedSees()).posts.find((p) => p.picks?.jobId === fixture.jobId);
+            if (!lastRefused) expect(post?.picks?.state, journey.id).toBe('claimed');
             break;
           }
           case 'handyman_progress': {
@@ -611,6 +834,13 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
             break;
           }
           case 'run': {
+            await runQueue();
+            const [job] = await t.admin<{ stage: string }>(
+              'select stage from jobs where business_id = $1 and id = $2',
+              [business.businessId, fixture.jobId],
+            );
+            // Before the visit the worker's turn is all a run is; after it, the balance is presented.
+            if (!['done', 'closed'].includes(job!.stage)) break;
             if (journey.id === 'invoice-under-stop') {
               await withBusiness(t.db, business, (scope) =>
                 recordOptOut(scope, {
@@ -802,7 +1032,16 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
           default:
             throw new Error(`the quote door does not play ${beat.do}`);
         }
+        const refusedNow = lastRefused;
+        lastRefused = undefined;
         const view = await page();
+        const shown = await picks();
+        const held = await holder();
+        const [jobRow] = await t.admin<{ stage: string }>(
+          'select stage from jobs where business_id = $1 and id = $2',
+          [business.businessId, fixture.jobId],
+        );
+        const accepted = ['accepted', 'scheduled', 'in_progress', 'done', 'closed'].includes(jobRow!.stage);
         if (view.state === 'expired')
           throw new Error(`the quote door cannot report an expired quote in ${journey.id}`);
         const email = providers.email.sent
@@ -816,14 +1055,14 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
           ...email.map((message) => message.text),
         ];
         const hasQuoteLink = received.some((body) => /\/q\//.test(body));
-        linkSeen ||= hasQuoteLink;
         const runs = PAYOUT_RUN_IDS.has(journey.id) ? (await readRuns()).runs : [];
         const latestRun = runs.length > runsAtStart ? runs[0] : undefined;
         const statements = PAYOUT_RUN_IDS.has(journey.id) ? (await readStatements()).monthly : [];
         return {
           received,
+          // His pay is his to read once he holds the job.
           handymanPay:
-            (await readPay()).status === 'not_approved'
+            held.heldBy !== 'Sam' || (await readPay()).status === 'not_approved'
               ? undefined
               : ((await readPay()).status as 'awaiting_sign_off' | 'owed' | 'paid'),
           payoutRun: latestRun ? (latestRun.status === 'running' ? 'none' : latestRun.status) : 'none',
@@ -831,15 +1070,17 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
           channel: email.length ? 'email' : (messages.at(-1)?.channel ?? null),
           template: null,
           elapsedMs: 0,
-          quote:
-            view.state === 'accepted'
-              ? 'accepted'
-              : view.state !== 'open'
-                ? 'none'
-                : linkSeen
-                  ? 'sent'
-                  : 'draft',
-          booked: (view.booking?.days.length ?? 0) > 0,
+          quote: accepted || view.state === 'accepted' ? 'accepted' : view.state !== 'open' ? 'none' : 'sent',
+          booked: (view.booking?.days.length ?? 0) > 0 || shown.booked !== null,
+          pricePage: {
+            offers: shown.instant ? 'instant' : shown.mode === 'guide' ? 'guide' : null,
+            namedOffers: shown.offers.map((offer) => offer.handyman.firstName),
+            shown: '',
+          },
+          heldBy: held.heldBy,
+          payShareOf: held.payShareOf,
+          offerSlotHeld: await offerHeld(),
+          ...(refusedNow === undefined ? {} : { refusedWithReason: refusedNow }),
           forBen: false,
           notices: [],
           quoteLines: [],
@@ -849,8 +1090,8 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
         } satisfies BeatObservation;
       },
     };
-    const report = await playJourney(door, journey);
-    expect(report.pending, journey.id).toBeNull();
+    const report = await playJourney(door, { ...journey, pending: undefined });
     expect(report.failures, journey.id).toEqual([]);
+    expect(journey.pending, `${journey.id} plays green: remove its pending mark`).toBeUndefined();
   }
 }, 180_000);

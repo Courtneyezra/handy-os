@@ -36,9 +36,6 @@ import {
   revalidateCustomerCompletion,
   raiseQuoteWaitAlert,
   sendQuoteWaitUpdate,
-  startDraftOfferChain,
-  reviewAcceptedAssignment,
-  offerChainWork,
   postJobToFeed,
   alertUnclaimed,
   benOwnsJob,
@@ -46,8 +43,6 @@ import {
   closeOffersWindow,
   lapseOffer,
   startPicksClocks,
-  type MatchingNotifier,
-  type OfferChainOptions,
 } from '@handy-os/orchestration';
 import { retryBookingConfirmation } from '@handy-os/scheduling';
 import { inboundRecoveryDue, sendHoldingLine } from './failure-holding';
@@ -55,8 +50,6 @@ import { startApprovedReplyNudges } from './lead-agent';
 import { releaseForModelRetry } from '@handy-os/desk';
 import type { LeadNudges } from './dbos/lead-nudges';
 import {
-  authorizeSkuAutoSend,
-  deliverApprovedQuote,
   retryApprovedQuoteLink,
   assertQuoteScopeCurrent,
   findQuoteLinkForJob,
@@ -79,8 +72,6 @@ export interface HandlerDependencies {
   db: Database;
   leadNudges?: () => LeadNudges | undefined;
   recordings?: Parameters<typeof storeCallRecording>[3];
-  /** What tells people. The outbound gate's adapter, when there is one; a fake in tests. */
-  notifier: MatchingNotifier;
   /**
    * The gate's providers, for a quote or a job change. Absent in a test that only runs the chain:
    * the notice is then held on Ben's queue, so a missing channel does not silently lose it.
@@ -96,8 +87,6 @@ export interface HandlerDependencies {
   /** The customer's web origin: a balance payment comes back to her quote page there. Absent, the provider's own. */
   webBaseUrl?: string;
   completionEvidence?: DocumentStore;
-  /** How the offer chain chooses the next handyman, when it is not the plain matcher. */
-  offerChain?: OfferChainOptions;
   /** The call bridge Ben is rung through. Absent, a due callback goes on his desk, and Ben's missed call waits for it. */
   bridge?: BridgeDeps;
   /** The quote agent's model and routing (WP5). Absent, a redraft is retried until it is configured. */
@@ -115,12 +104,10 @@ export interface HandlerDependencies {
 
 export function queueHandlers({
   db,
-  notifier,
   providers,
   payments,
   payouts = null,
   comms,
-  offerChain,
   bridge,
   recordings,
   invoicePdf,
@@ -131,7 +118,6 @@ export function queueHandlers({
   scopedCase,
   screwfix = null,
 }: HandlerDependencies): QueueHandlers {
-  const offers = offerChainWork(db, notifier, offerChain);
   return {
     'lead.nudges.start': async (work, now) => {
       const scheduler = leadNudges?.();
@@ -191,37 +177,6 @@ export function queueHandlers({
       ringCallback(db, { businessId: work.businessId }, work.payload.exceptionId, bridge, () => now),
     'call.ben_missed': (work, now) =>
       benMissed(db, { businessId: work.businessId }, work.payload.bridgeId, bridge, () => now),
-    'offer.start': async (work, now) => {
-      const context = { businessId: work.businessId };
-      const auto = await withBusiness(db, context, async (scope) => {
-        const version = await loadQuoteVersion(scope, work.payload.versionId);
-        if (!version || version.jobId !== work.payload.jobId) return null;
-        try {
-          await assertQuoteScopeCurrent(scope, version);
-        } catch (error) {
-          if (!(error instanceof StaleQuoteScopeError)) throw error;
-          // A superseded draft needs nothing; one held back by newer words is looked at again later.
-          await startDraftOfferChain(scope, work.payload, now, offerChain);
-          return null;
-        }
-        const authorized = await authorizeSkuAutoSend(scope, version.id, now);
-        await startDraftOfferChain(scope, work.payload, now, offerChain);
-        return authorized ? version : null;
-      });
-      if (auto) {
-        const transport = providers ?? comms?.providers;
-        if (!transport) throw new Error('auto-send quote delivery has no channel providers');
-        // A link that does not go now is retried by the `quote.send_link` this queues.
-        await deliverApprovedQuote(db, context, {
-          providers: transport,
-          jobId: auto.jobId,
-          quoteId: auto.quoteId,
-          versionId: auto.id,
-          now,
-          ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
-        });
-      }
-    },
     'quote.send_link': async (work, now) => {
       const transport = providers ?? comms?.providers;
       if (!transport) throw new Error('the quote link has no channel providers');
@@ -314,15 +269,6 @@ export function queueHandlers({
       if (!result.drafted) throw new Error(`the redraft failed: ${result.run.error ?? 'no draft'}`);
       return { versionId: result.drafted.versionId, created: result.drafted.created };
     },
-    'offer.notify': (work, now) => offers['offer.notify'](work, now),
-    'offer.expire': (work, now) => offers['offer.expire'](work, now),
-    'offer.retry': (work, now) => offers['offer.retry'](work, now),
-    'offer.hold_lapse': (work, now) => offers['offer.hold_lapse'](work, now),
-    'assignment.review': (work, now) =>
-      withBusiness(db, { businessId: work.businessId }, (scope) =>
-        reviewAcceptedAssignment(scope, work.payload.assignmentId, now),
-      ),
-    'escalation.notify': (work) => offers['escalation.notify'](work),
     // Ben's notice, then the owner's, for a card that blocks a customer and is still open.
     'desk.waiting_notice': (work, now) => {
       const transport = providers ?? comms?.providers;

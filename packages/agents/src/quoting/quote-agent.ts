@@ -24,8 +24,7 @@ import { PresentationDirectives } from '@handy-os/contracts';
  * A second attempt after the handyman's clarification reads `prior_attempt` and keeps a line's key
  * when it is the same piece of work, so the version it becomes carries a diff against the first.
  *
- * Proved by `quote-agent.test.ts`, the quote suite bound in `tools/evals/agents.ts`, and the journeys
- * `draft-quote-flex-dates-reach-handyman` and `handyman-clarifies-and-redraft` (packages/evals/v1).
+ * Proved by `quote-agent.test.ts` and the quote suite bound in `tools/evals/agents.ts`.
  */
 import {
   FLEX_TIERS,

@@ -41,7 +41,12 @@ const picksOf = (over: Partial<FeedPicksView>): FeedPicksView => ({
   handyPayPence: 14350,
   day: null,
   slot: null,
-  band: { minPence: 18500, maxPence: 22500 },
+  // Pay climbs by 70p a pound from £100.00 at £185.
+  band: {
+    minPence: 18500,
+    maxPence: 22500,
+    payByPound: Array.from({ length: 41 }, (_, i) => 10000 + i * 70),
+  },
   extras: ['Reseal round the shower tray', 'Tighten loose door handles', 'Bleed the radiators'],
   soonest: { day: '2026-12-03', slot: 'am' },
   offersCloseAt: null,
@@ -111,11 +116,13 @@ describe('customer picks on the Feed', () => {
     expect(slider).toHaveAttribute('min', '185');
     expect(slider).toHaveAttribute('max', '225');
     expect(within(sheet).getByText('£205')).toBeVisible();
-    // At Handy's own price his pay is shown beside it.
-    expect(within(sheet).getByText(/£143.50/)).toBeVisible();
+    // His pay at that price, from the server's per-pound list: £205 is 20 pounds up the band.
+    expect(within(sheet).getByText(/£114/)).toBeVisible();
     expect(within(sheet).getByText(/Thu 3 Dec, morning/)).toBeVisible();
     expect(within(sheet).getAllByRole('radio')).toHaveLength(3);
     fireEvent.change(slider, { target: { value: '199' } });
+    // £199 is 14 pounds up: £109.80 for him, shown live.
+    expect(within(sheet).getByText(/£109.80/)).toBeVisible();
     await userEvent.click(within(sheet).getByRole('radio', { name: 'Bleed the radiators' }));
     await userEvent.click(within(sheet).getByRole('button', { name: 'Put me forward' }));
     await waitFor(() => expect(sent(view.calls, `/v1/feed/${uuid(1)}/offer`)).toHaveLength(1));

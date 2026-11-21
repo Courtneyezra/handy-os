@@ -139,7 +139,6 @@ it.each([
       const advancing = createFakeProviders(randomUUID());
       const handlers = queueHandlers({
         db: t.db,
-        notifier: { offerMade: async () => {}, jobUnassigned: async () => {} },
         payments: createFakePaymentProvider(),
         comms: { providers: advancing, now: () => clock },
       });

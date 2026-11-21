@@ -47,7 +47,6 @@ import {
   workDeskQueue,
   createWorker,
   queueHandlers,
-  createHandymanNotifier,
 } from '@handy-os/worker';
 
 const T0 = new Date('2026-10-15T10:00:00Z');
@@ -146,7 +145,6 @@ async function recoveryComesDue(turnId: string) {
     providers,
     comms: { providers },
     payments: createFakePaymentProvider(),
-    notifier: createHandymanNotifier(t.db, providers),
   });
   await handlers['desk.inbound_recovery_due'](
     {
@@ -1261,7 +1259,6 @@ it.each(['call_only', 'calls_allowed'] as const)(
         providers,
         comms: { providers },
         payments: createFakePaymentProvider(),
-        notifier: createHandymanNotifier(t.db, providers),
       }),
     });
     const before = providers.messaging.sent.length;

@@ -43,6 +43,7 @@ import {
   listOpenExceptions,
   openEnquiryJob,
   openException,
+  raiseUnassigned,
   transitionJobStage,
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
@@ -54,10 +55,8 @@ import {
   QuoteWaitSettingError,
   readQuoteWaitSettings,
   setQuoteWaitSetting,
-  startOfferChain,
   startQuoteWait,
 } from '@handy-os/orchestration';
-import { createFakeNotifier } from '@handy-os/orchestration/testing';
 import { approveOrEditQuote, deliverApprovedQuote, draftQuote, loadQuoteVersion } from '@handy-os/quoting';
 import { createFakeModel } from '@handy-os/quoting/testing';
 import { queueHandlers } from './handlers';
@@ -94,9 +93,6 @@ async function queuePass() {
       providers,
       comms: { providers, now },
       payments: createFakePaymentProvider(),
-      notifier: createFakeNotifier(),
-      // The chain itself is not under test: nobody is matched, so no offer notice muddies the wire.
-      offerChain: { match: async () => [] },
     }),
   }).runDue();
 }
@@ -229,15 +225,12 @@ async function told(job: Scoped, line = QUOTE_WAIT_LINE) {
   return sent.turnId;
 }
 
-/** The offer chain's own first step when the matcher finds nobody: the job goes to Ben. */
-const chainFindsNobody = (jobId: string) =>
-  within((scope) => startOfferChain(scope, { jobId, by }, now(), { match: async () => [] }));
-
 const waitCard = (jobId: string) => within((scope) => openException(scope, exceptionKey.quoteWait(jobId)));
 
 describe('the wait line, decided in code', () => {
   it('promises the price within the hour when a handyman has to price it, in working hours', async () => {
-    const job = await scoped();
+    // Held by a handyman: the draft waits for him. Nobody holding it, picks would have sent it already.
+    const job = await scoped({ assigned: true });
     expect((await within((scope) => loadQuoteVersion(scope, job.versionId)))?.status).toBe('draft');
     const wait = await within((scope) =>
       quoteWaitFor(scope, { jobId: job.jobId, versionId: job.versionId, covered: true }, MORNING),
@@ -262,7 +255,7 @@ describe('the wait line, decided in code', () => {
     ['when the hour ends at close', '2026-11-04T19:00:00Z', 'within_the_hour'],
     ['at opening', '2026-11-05T08:00:00Z', 'within_the_hour'],
   ] as const)('never promises the hour outside working hours: %s', async (_when, at, promise) => {
-    const job = await scoped();
+    const job = await scoped({ assigned: true });
     const wait = await within((scope) =>
       quoteWaitFor(scope, { jobId: job.jobId, versionId: job.versionId, covered: true }, new Date(at)),
     );
@@ -273,20 +266,13 @@ describe('the wait line, decided in code', () => {
     expect(QUOTE_WAIT_CLOSED_LINE).not.toMatch(/within the hour/i);
   });
 
-  it('promises no time when nobody can be offered the job, or it is already with Ben', async () => {
+  it('promises no time when nobody can be offered the job', async () => {
     const job = await scoped();
     const uncovered = await within((scope) =>
       quoteWaitFor(scope, { jobId: job.jobId, versionId: job.versionId, covered: false }, MORNING),
     );
     expect(uncovered).toEqual({ promise: 'no_handyman', line: QUOTE_WAIT_NO_HANDYMAN_LINE });
     expect(QUOTE_WAIT_NO_HANDYMAN_LINE).not.toMatch(/within the hour/i);
-
-    // The chain ran and found nobody: the job is on Ben's list, whoever the matcher finds later.
-    expect(await chainFindsNobody(job.jobId)).toEqual({ outcome: 'escalated', reason: 'no_match' });
-    const withBen = await within((scope) =>
-      quoteWaitFor(scope, { jobId: job.jobId, versionId: job.versionId, covered: true }, MORNING),
-    );
-    expect(withBen).toEqual({ promise: 'no_handyman', line: QUOTE_WAIT_NO_HANDYMAN_LINE });
   });
 
   it('reads each line and each timing from its setting, over the default', async () => {
@@ -312,7 +298,7 @@ describe('the wait line, decided in code', () => {
         await setQuoteWaitSetting(scope, 'quote_wait.promise_minutes', 120, ben);
         await setQuoteWaitSetting(scope, 'quote_wait.line', "We'll have your price over in two hours.", ben);
       });
-      const job = await scoped();
+      const job = await scoped({ assigned: true });
       const at = (iso: string) =>
         within((scope) =>
           quoteWaitFor(scope, { jobId: job.jobId, versionId: job.versionId, covered: true }, new Date(iso)),
@@ -514,6 +500,8 @@ describe('the one update, 45 minutes after the wait message', () => {
 
   it('keeps waiting for a later version when only the earlier version was delivered', async () => {
     clock = MORNING.getTime();
+    // Earlier tests' clocks are not this one's: leave none of their queue work to run here.
+    await t.admin("update queue.jobs set status = 'done' where status = 'pending'");
     const job = await scoped({ assigned: true });
     await approveOrEditQuote(
       t.db,
@@ -562,16 +550,23 @@ describe('the one update, 45 minutes after the wait message', () => {
     clock = MORNING.getTime();
     const job = await scoped();
     const turnId = await told(job);
-    const approved = await approveOrEditQuote(
-      t.db,
-      business,
-      {
-        versionId: job.versionId,
-        byPartyId: business.parties.operator,
-        ...(later ? { edit: { lines: [{ lineKey: 'line_1', minutes: 90 }] } } : {}),
-      },
-      now(),
-    );
+    // Nobody holds the job, so picks approved its draft at Handy's price as it was drafted.
+    expect(await within((scope) => loadQuoteVersion(scope, job.versionId))).toMatchObject({
+      status: 'approved',
+      approvedBy: 'agent:picks',
+    });
+    const approved = later
+      ? await approveOrEditQuote(
+          t.db,
+          business,
+          {
+            versionId: job.versionId,
+            byPartyId: business.parties.operator,
+            edit: { lines: [{ lineKey: 'line_1', minutes: 90 }] },
+          },
+          now(),
+        )
+      : { versionId: job.versionId };
     let lost = false;
     const fault = new Proxy(t.db, {
       get(target, key) {
@@ -999,12 +994,12 @@ describe("Ben's alert, 90 minutes after the wait message", () => {
     expect(await waitCard(job.jobId)).toBeNull();
   });
 
-  it('raises no second card when the offer chain has already handed the job to Ben', async () => {
+  it('raises no second card when picks has already handed the job to Ben', async () => {
     clock = MORNING.getTime();
     const job = await scoped();
     await told(job);
-    // The chain runs, matches nobody, and puts the job on Ben's list itself.
-    await chainFindsNobody(job.jobId);
+    // Nobody offered on it in time, and picks puts the job on Ben's list itself.
+    await within((scope) => raiseUnassigned(scope, { jobId: job.jobId, reason: 'ben_owns', by, at: now() }));
     const unassigned = await within((scope) => openException(scope, exceptionKey.unassigned(job.jobId)));
     expect(unassigned?.kind).toBe('unassigned');
 

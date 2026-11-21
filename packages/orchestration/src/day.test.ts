@@ -1,11 +1,10 @@
 /**
- * The suggested day on a database: a cached drive, the offer going to the handyman it brings
+ * The suggested day on a database: a cached drive, the handyman ranked first being the one it brings
  * closest to £200, and a grouped day offered before an empty one. Fakes only. No network.
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
-import { priceTestJob } from '@handy-os/quoting/testing';
 import { eq } from 'drizzle-orm';
 import { appendEvent, schema, withBusiness, writeSetting, type BusinessScope } from '@handy-os/db';
 import {
@@ -16,7 +15,6 @@ import {
 } from '@handy-os/db/testing';
 import { addDays, confirmBooking, holdSlot, resolveDay, setTypedDay, weekdayOf } from '@handy-os/scheduling';
 import { forwardUtilisation, routedDayMatch, suggestedDates, suggestedDay, ukWallToUtc } from './day';
-import { startOfferChain } from './offers';
 import { readDayPlanSettings } from './settings';
 import {
   addTestHandyman,
@@ -38,7 +36,6 @@ afterAll(() => t.close());
 
 /** Tuesday 6 October 2026, 10:00 in the UK. */
 const NOW = new Date('2026-10-06T09:00:00Z');
-const DESK = systemActor('desk');
 const FIXTURE = systemActor('test');
 
 let n = 0;
@@ -258,7 +255,7 @@ describe('the travel cache', () => {
 });
 
 describe('who the job is offered to', () => {
-  it('offers to the handyman the job brings closest to £200, even when he is further away', async () => {
+  it('ranks first the handyman the job brings closest to £200, even when he is further away', async () => {
     const skill = newSkill();
     const far = await handyman({ skills: [skill], base: milesNorth(8), radiusMiles: 20 });
     const near = await handyman({ skills: [skill], base: milesNorth(1), radiusMiles: 15 });
@@ -266,10 +263,9 @@ describe('who the job is offered to', () => {
     await lead(held, far);
     const jobId = await job({ skills: [skill], minutes: 60 });
 
-    await inFirst((scope) => priceTestJob(scope, jobId));
-    const step = await inFirst((scope) => startOfferChain(scope, { jobId, by: DESK }, NOW));
-    expect(step).toMatchObject({ outcome: 'offered', contractorPartyId: far });
-    expect(step).not.toMatchObject({ contractorPartyId: near });
+    const ranked = await inFirst((scope) => routedDayMatch(scope, { jobId }, NOW));
+    expect(ranked[0]?.contractorPartyId).toBe(far);
+    expect(ranked.map((c) => c.contractorPartyId)).toEqual([far, near]);
   });
 
   it('fairness: once diaries are full enough, of two whose days take it equally, the one given a job longest ago is asked first (PRD 15)', async () => {
@@ -362,16 +358,9 @@ describe('who the job is offered to', () => {
       const a = await handyman({ skills: [skill], base: milesNorth(1), rating: ratingA });
       const b = await handyman({ skills: [skill], base: milesNorth(1), rating: ratingB });
       const jobId = await job({ skills: [skill], minutes: 60 });
-      await inFirst((scope) => priceTestJob(scope, jobId));
-      const step = await inFirst((scope) => startOfferChain(scope, { jobId, by: DESK }, NOW));
+      const ranked = await inFirst((scope) => routedDayMatch(scope, { jobId }, NOW));
       const better = ratingA > ratingB ? a : b;
-      expect(step).toMatchObject({ outcome: 'offered', contractorPartyId: better });
-      if (step.outcome !== 'offered') throw new Error('expected an offer');
-      const [offer] = await t.admin<{ reasons: Record<string, unknown> }>(
-        'select reasons from offers where id = $1',
-        [step.offerId],
-      );
-      expect(offer?.reasons).toMatchObject({ rating: 5, daysSinceLastJob: null });
+      expect(ranked[0]).toMatchObject({ contractorPartyId: better, rating: 5, daysSinceLastJob: null });
     }
   });
 
@@ -391,9 +380,8 @@ describe('who the job is offered to', () => {
     await lead(held, far);
     const jobId = await job({ skills: [skill], minutes: 60 });
 
-    await inFirst((scope) => priceTestJob(scope, jobId));
-    const step = await inFirst((scope) => startOfferChain(scope, { jobId, by: DESK }, NOW));
-    expect(step).toMatchObject({ outcome: 'offered', contractorPartyId: near });
+    const ranked = await inFirst((scope) => routedDayMatch(scope, { jobId }, NOW));
+    expect(ranked[0]?.contractorPartyId).toBe(near);
   });
 });
 
@@ -633,9 +621,8 @@ describe('a routing table that is not ours', () => {
     await lead(await job({ skills: [skill], minutes: 120, location: milesNorth(4) }), second);
     const jobId = await job({ skills: [skill], minutes: 60 });
 
-    await inFirst((scope) => priceTestJob(scope, jobId));
-    const step = await inFirst((scope) => startOfferChain(scope, { jobId, by: DESK }, NOW));
-    expect(step).toMatchObject({ outcome: 'offered' });
+    const ranked = await inFirst((scope) => routedDayMatch(scope, { jobId }, NOW));
+    expect(ranked.length).toBeGreaterThan(0);
     expect((await inFirst((scope) => suggestedDates(scope, jobId, NOW))).length).toBeGreaterThan(0);
     expect((await inFirst((scope) => suggestedDay(scope, first, NOW))).stops.length).toBeGreaterThan(0);
     expect(fetch).not.toHaveBeenCalled();

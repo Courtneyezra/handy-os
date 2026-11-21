@@ -136,8 +136,7 @@ is played by `src/v1-journeys.test.ts` (WP9, PRD.md requirement 11).
   the send result without another delivery. `src/desk-turn-retry.test.ts` covers failures before
   and after sending, recovered brief facts, quote reference and reopened gate, and queue settlement.
 
-Proved by the journeys `draft-quote-flex-dates-reach-handyman` and `handyman-clarifies-and-redraft`
-(`packages/evals/v1`, fixture `scoped-job`). `src/quote-agent-journeys.test.ts` plays both through
+Proved by `src/quote-agent-journeys.test.ts`, which plays drafts through
 this lane, the queue, the price writer and the outbound gate, with a scripted model and recorded
 sidecar responses. It also checks that every suggested day was measured by the sidecar. See the
 [recording guide](../../deploy/vroom/README.md#recorded-answers-for-the-tests) for the fixtures and

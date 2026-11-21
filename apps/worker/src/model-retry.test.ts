@@ -26,7 +26,6 @@ import {
 } from '@handy-os/db/testing';
 import { listOpenExceptions, loadCaseFile, MODEL_RETRY_DELAYS_MS } from '@handy-os/desk';
 import { createFakePaymentProvider } from '@handy-os/money';
-import { createFakeNotifier } from '@handy-os/orchestration/testing';
 import { deskFor, PRODUCTION_DESK_FLAGS, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
 import { queueHandlers } from './handlers';
 import { leadScopedTurn } from './lead-agent';
@@ -101,7 +100,6 @@ async function failedTurn(phone: string, confidentRouter: boolean) {
     clock: now,
     handlers: queueHandlers({
       db: t.db,
-      notifier: createFakeNotifier(),
       payments: createFakePaymentProvider(),
       providers,
       scopedCase: () => (context, caseFileId, releasedItemId) =>

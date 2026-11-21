@@ -31,7 +31,7 @@ import type { SeededBusiness } from '@handy-os/db/testing';
 import type { FakePaymentProvider, memoryObjectStore } from '@handy-os/money';
 import { postJobToFeed, startPicksClocks, vetHandyman } from '@handy-os/orchestration';
 import { addTestHandyman } from '@handy-os/orchestration/testing';
-import { judgeInstantPrice, setQuotingSetting } from '@handy-os/quoting';
+import { judgeInstantPrice } from '@handy-os/quoting';
 import { and, eq } from 'drizzle-orm';
 import { syntheticTiles } from './portrait';
 
@@ -204,8 +204,7 @@ export async function customerPicks(
 /**
  * Four jobs nobody holds, each posted to the Feed and put to the handymen as the worker does it. They
  * are posted well before every other post, so the first journey's newest post stays the newest. With
- * `quoting.customer_picks` on only while they are drafted, the system approves each draft as it would
- * for a job nobody holds; the setting goes back as it was.
+ * customer picks always on, the system approves each draft as it would for a job nobody holds.
  */
 export async function seedPicksJobs(ctx: PicksContext): Promise<PicksFixtures> {
   const { db, business } = ctx;
@@ -217,7 +216,6 @@ export async function seedPicksJobs(ctx: PicksContext): Promise<PicksFixtures> {
     new URL('../../packages/evals/journeys/media/dripping-tap.jpg', import.meta.url),
   );
   const tiles = syntheticTiles([226, 232, 240], [14, 116, 144]);
-  await withBusiness(db, business, (scope) => setQuotingSetting(scope, 'quoting.customer_picks', true, BY));
 
   async function seedJob(spec: {
     title: string;
@@ -383,7 +381,5 @@ export async function seedPicksJobs(ctx: PicksContext): Promise<PicksFixtures> {
       throw new Error(`${login} could not put himself forward: ${answer.status} ${await answer.text()}`);
   }
 
-  // Back as the seed left it: the other journeys' jobs are not drafted under customer picks.
-  await withBusiness(db, business, (scope) => setQuotingSetting(scope, 'quoting.customer_picks', false, BY));
   return { jobs: { open, claimFeed, claimPage, notPicked }, paidPence };
 }

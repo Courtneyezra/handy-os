@@ -21,7 +21,7 @@ beforeAll(async () => {
 });
 afterAll(() => t.close());
 
-it('stores timing through the desk writer before pricing queues an offer, without waiting for a case-file save', async () => {
+it('stores timing through the desk writer before pricing sends the price link, without waiting for a case-file save', async () => {
   const { jobId } = await withBusiness(t.db, business, (scope) =>
     openEnquiryJob(scope, { customerPartyId: business.parties.customer, by: systemActor('test') }),
   );
@@ -57,10 +57,10 @@ it('stores timing through the desk writer before pricing queues an offer, withou
   expect(readBeforePricing).toBe(true);
   expect((await draftScopedQuote(t.db, business, input, deps)).versionId).toBe(draft.versionId);
   const queue = await t.admin<{ payload: unknown }>(
-    "select payload from queue.jobs where type = 'offer.start' and payload->>'jobId' = $1",
+    "select payload from queue.jobs where type = 'quote.send_link' and payload->>'jobId' = $1",
     [jobId],
   );
-  expect(queue).toEqual([{ payload: { jobId, versionId: draft.versionId } }]);
+  expect(queue).toEqual([{ payload: { jobId, quoteId: draft.quoteId, versionId: draft.versionId } }]);
   const changed = await t.admin<{ payload: unknown }>(
     "select payload from events where subject_id = $1 and type = 'job.customer_timeframe_recorded'",
     [jobId],
