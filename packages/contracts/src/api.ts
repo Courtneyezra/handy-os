@@ -42,6 +42,7 @@ import { OPS_THREAD_ROUTES } from './api-ops-threads';
 import { KNOWLEDGE_ROUTES } from './api-knowledge';
 import { DESK_HOME_ROUTES } from './api-desk-home';
 import { FEED_ROUTES } from './api-feed';
+import { PICKS_QUOTE_PAGE_ROUTES } from './api-picks';
 import {
   AddHandymanRequest,
   HANDYMAN_LOGIN_STATES,
@@ -2299,6 +2300,8 @@ export const QUOTE_PAGE_ROUTES = {
    * paying, on an open quote. Answers the view; refused with a `QuoteServiceAddressRefusal`.
    */
   serviceAddress: '/public/v1/quotes/:token/address',
+  /** Customer picks: the named offers and instant booking (./api-picks). */
+  ...PICKS_QUOTE_PAGE_ROUTES,
 } as const;
 
 /** A full UK postcode, written as a person might: outward code, an optional space, inward code. */

@@ -1,0 +1,260 @@
+/**
+ * Customer picks (the founder's decision of 21 Nov 2026): the handyman's offers and claims on the
+ * Feed, the customer's named offers and instant booking on the price page, and what the desk sees.
+ *
+ * A clear job's price page sells Handy's price now, as the first available handyman; an unclear
+ * job's shows Handy's guide range and named offers only. Up to three eligible handymen put
+ * themselves forward, each with his own price inside the band around Handy's, a day his diary holds
+ * for 24 hours, and one free extra from Handy's list. The customer's tap on an offer books him with
+ * nothing asked of him. A booking at Handy's price goes on the Feed as a paid job: the first eligible
+ * handyman to claim it gets it.
+ *
+ * Nothing here shows a handyman the customer's name, street or words; nothing shows the customer a
+ * handyman's surname or contact.
+ *
+ * The Feed's routes are in `FEED_ROUTES` (./api-feed); the price page's are `PICKS_QUOTE_PAGE_ROUTES`. Imports only from
+ * ./vocabulary, ./money and zod.
+ */
+import { z } from 'zod';
+import { PAYMENT_OPTIONS } from './money';
+import { DIARY_SLOTS, JOB_OFFER_OUTCOMES } from './vocabulary';
+
+const id = z.uuid();
+const at = z.iso.datetime();
+const day = z.iso.date();
+const slot = z.enum(DIARY_SLOTS);
+const pence = z.number().int().nonnegative();
+const count = z.number().int().nonnegative();
+
+/**
+ * What a handyman sees a job as, on the Feed:
+ *
+ *   open         open for offers: he may put himself forward
+ *   put_forward  his offer stands, binding, with his day held
+ *   claimable    paid at Handy's price: the first eligible handyman to claim it gets it
+ *   claimed      he holds it, from a claim
+ *   won          the customer picked his offer
+ *   not_picked   the customer picked someone else (`yourOffer.outcome` says why, in a word)
+ *   lapsed       his offer ran 24 hours unpicked
+ *   taken        someone else holds it, or it is Ben's now
+ *   unavailable  he may not act on it (`why`)
+ */
+export const PICKS_FEED_STATES = [
+  'open',
+  'put_forward',
+  'claimable',
+  'claimed',
+  'won',
+  'not_picked',
+  'lapsed',
+  'taken',
+  'unavailable',
+] as const;
+export type PicksFeedState = (typeof PICKS_FEED_STATES)[number];
+
+/** Why he can neither claim nor put himself forward. */
+export const PICKS_UNAVAILABLE_WHY = [
+  'not_eligible',
+  'barred',
+  'taken',
+  'offers_full',
+  'already_offered',
+  'closed',
+  'held_by_you',
+] as const;
+
+/**
+ * Why a handyman's offer, claim or drop was refused (409 or 422, `{ error }`):
+ *
+ *   not_eligible      not approved by Ben, not insured, not his trade, or too far
+ *   barred            he dropped a job inside 48 hours of it: a week without claiming
+ *   taken             someone holds it, or the customer has booked
+ *   offers_full       three offers already stand
+ *   already_offered   his offer already stands on this job
+ *   outside_band      his price is not inside the band around Handy's, in whole pounds
+ *   extra_not_listed  his free extra is not on Handy's list
+ *   day_unavailable   his diary cannot take the job that day
+ *   closed            the job is not open for offers, or not up to claim
+ *   not_yours         a drop of a job he does not hold
+ */
+export const PICKS_HANDYMAN_REFUSALS = [
+  'not_eligible',
+  'barred',
+  'taken',
+  'offers_full',
+  'already_offered',
+  'outside_band',
+  'extra_not_listed',
+  'day_unavailable',
+  'closed',
+  'not_yours',
+] as const;
+export type PicksHandymanRefusal = (typeof PICKS_HANDYMAN_REFUSALS)[number];
+
+export const PicksYourOffer = z.object({
+  offerId: id,
+  pricePence: pence,
+  /** His pay share of his own price. */
+  payPence: pence,
+  day,
+  slot,
+  extra: z.string(),
+  /** 24 hours after he made it. */
+  expiresAt: at,
+  status: z.enum(['standing', 'won', 'not_picked', 'lapsed']),
+  /** The one word he is told. Null while it stands. */
+  outcome: z.enum(JOB_OFFER_OUTCOMES).nullable(),
+  /** Who won, by first name, when he was not picked. */
+  wonBy: z.string().nullable(),
+  slotHeld: z.boolean(),
+});
+
+/** The picks block on a job's Feed post. Null on a post with nothing to claim or offer for. */
+export const FeedPicksView = z.object({
+  jobId: id,
+  state: z.enum(PICKS_FEED_STATES),
+  action: z.enum(['claim', 'offer', 'none']),
+  why: z.enum(PICKS_UNAVAILABLE_WHY).nullable(),
+  /** A dropped claim put back up: show it as urgent. */
+  urgent: z.boolean(),
+  /** Handy's price for the job, and his pay at it (the usual pay share). */
+  handyPricePence: pence,
+  handyPayPence: pence,
+  /** The customer's booked day on a job to claim, or that he holds; null while it is open for offers. */
+  day: day.nullable(),
+  slot: slot.nullable(),
+  /** The prices he may offer: inclusive, whole pounds. */
+  band: z.object({ minPence: pence, maxPence: pence }),
+  /** Handy's list of free extras: an offer names exactly one. */
+  extras: z.array(z.string()),
+  /** When the 10-minute window for offers closes. For display: offers still stand after it. */
+  offersCloseAt: at.nullable(),
+  offersStanding: count,
+  yourOffer: PicksYourOffer.nullable(),
+  yourClaim: z
+    .object({
+      day,
+      slot,
+      /** Dropping now bars him from claiming for a week (inside 48 hours of the job). */
+      dropBars: z.boolean(),
+    })
+    .nullable(),
+  /** He is barred from claiming until then. Null when he is free to. */
+  barredUntil: at.nullable(),
+});
+export type FeedPicksView = z.infer<typeof FeedPicksView>;
+
+/** His offers and claims, newest first: what the Feed's own list of his shows. */
+export const FeedMineView = z.object({
+  barredUntil: at.nullable(),
+  items: z.array(
+    z.object({ postId: id, title: z.string(), district: z.string().nullable(), picks: FeedPicksView }),
+  ),
+});
+export type FeedMineView = z.infer<typeof FeedMineView>;
+
+/** He puts himself forward: his price (whole pounds, inside the band), his day, and one free extra. */
+export const FeedOfferRequest = z.strictObject({
+  pricePence: z.number().int().positive(),
+  day,
+  slot,
+  extra: z.string().trim().min(1).max(120),
+});
+export type FeedOfferRequest = z.infer<typeof FeedOfferRequest>;
+
+// ---------------------------------------------------------------- the customer's price page
+
+/** A named offer as the customer sees it: first name, rating or New to Handy, his price, day and extra. */
+export const QuotePickOffer = z.object({
+  offerId: id,
+  handyman: z.object({
+    firstName: z.string(),
+    /** A short-lived read link, or null: the page shows his initials. */
+    photoUrl: z.string().nullable(),
+    /** Null for a handyman new to Handy. */
+    rating: z.number().nullable(),
+    /** Show "New to Handy", "ID and insurance checked" and the guarantee. */
+    newToHandy: z.boolean(),
+  }),
+  /** His price: what Handy charges for him. */
+  totalPence: pence,
+  depositPence: pence,
+  day,
+  slot,
+  freeExtra: z.string(),
+  expiresAt: at,
+});
+export type QuotePickOffer = z.infer<typeof QuotePickOffer>;
+
+export const QuotePicksView = z.object({
+  /** instant: Handy's price bookable now as the first available handyman. guide: the range, and named offers only. */
+  mode: z.enum(['instant', 'guide']),
+  instant: z
+    .object({
+      totalPence: pence,
+      depositPence: pence,
+      /** The days an eligible handyman could start it, soonest first. */
+      days: z.array(z.object({ day, slots: z.array(slot).min(1) })),
+    })
+    .nullable(),
+  guide: z.object({ lowPence: pence, highPence: pence }).nullable(),
+  /** Up to three, soonest day first. */
+  offers: z.array(QuotePickOffer).max(3),
+  offersCloseAt: at.nullable(),
+  /** The window closed with no offer: tell them prices from our handymen are on their way. */
+  pricesComing: z.boolean(),
+  booked: z
+    .object({
+      kind: z.enum(['instant', 'offer']),
+      day,
+      slot,
+      /** Null on an instant booking nobody has claimed yet. */
+      handyman: z.object({ firstName: z.string() }).nullable(),
+    })
+    .nullable(),
+});
+export type QuotePicksView = z.infer<typeof QuotePicksView>;
+
+export const QuoteBookInstantRequest = z.strictObject({
+  day,
+  slot,
+  paymentOption: z.enum(PAYMENT_OPTIONS),
+  wallet: z.literal(true).optional(),
+});
+export type QuoteBookInstantRequest = z.infer<typeof QuoteBookInstantRequest>;
+
+export const QuoteBookOfferRequest = z.strictObject({
+  paymentOption: z.enum(PAYMENT_OPTIONS),
+  wallet: z.literal(true).optional(),
+});
+export type QuoteBookOfferRequest = z.infer<typeof QuoteBookOfferRequest>;
+
+/**
+ * Why a booking from the price page was refused:
+ *
+ *   offer_gone           the offer lapsed, or the customer already picked
+ *   slot_unavailable     no eligible handyman can start it then: pick another day
+ *   not_instant          the job sells only named offers (guide range)
+ *   already_accepted     it is already paid for
+ *   payment_in_progress  a payment is already under way
+ *   quote_changed        the price changed: reload
+ */
+export const PICKS_BOOK_REFUSALS = [
+  'offer_gone',
+  'slot_unavailable',
+  'not_instant',
+  'already_accepted',
+  'payment_in_progress',
+  'quote_changed',
+] as const;
+export type PicksBookRefusal = (typeof PICKS_BOOK_REFUSALS)[number];
+
+/** The price page's picks routes. `:token` is the quote link's token. */
+export const PICKS_QUOTE_PAGE_ROUTES = {
+  /** GET: Handy's price or guide range, the named offers, and what is booked. Reads only. */
+  picks: '/public/v1/quotes/:token/picks',
+  /** POST a `QuoteBookInstantRequest`: book Handy's price as the first available handyman. Answers a checkout started. */
+  bookInstant: '/public/v1/quotes/:token/picks/instant',
+  /** POST a `QuoteBookOfferRequest`: book this named offer. Answers a checkout started. */
+  bookOffer: '/public/v1/quotes/:token/picks/offers/:offerId/book',
+} as const;

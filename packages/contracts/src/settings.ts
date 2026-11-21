@@ -129,6 +129,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'matching.fill_first_below_percent': value('orchestration'),
   'matching.offer_floor_days': value('orchestration'),
   'matching.soft_radius_miles': value('orchestration'),
+  // Customer picks: Handy's list of free extras a handyman's offer may name, one each, at his cost.
+  'picks.free_extras': value('orchestration'),
   'routing.new_day_cost_minutes': value('orchestration'),
   'quote_wait.promise_minutes': value('orchestration'),
   'quote_wait.update_minutes': value('orchestration'),

@@ -708,6 +708,20 @@
       "when": 1795183376427,
       "tag": "0100_offers_pick_days",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1795247875982,
+      "tag": "0101_customer_picks",
+      "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1795247885207,
+      "tag": "0102_guard_customer_picks",
+      "breakpoints": true
     }
   ]
 }
