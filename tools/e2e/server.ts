@@ -106,6 +106,76 @@ const welcome = await seedQuoteFixture(database.db, business, {
   customer: newcomer,
   title: 'Fix the tap and put up shelves',
 });
+// Customer picks. Two quotes: one Handy can price at once, one it cannot. The picks routes are the
+// fixture's own until `picks-claims`' contract lands, and `/__e2e/picks/<name>/arrive` is the
+// handymen's offers arriving; booking a pick goes through the real checkout on the quote's own day.
+const picksInstantHandyman = await seedFixtureHandyman(database.db, business, 'Pick Example', now());
+const picksInstant = await seedQuoteFixture(database.db, business, {
+  handyman: picksInstantHandyman,
+  title: 'Fix the tap and put up shelves',
+});
+const picksOffersHandyman = await seedFixtureHandyman(database.db, business, 'Offers Example', now());
+const picksOffersQuote = await seedQuoteFixture(database.db, business, {
+  handyman: picksOffersHandyman,
+  title: 'Fit the bathroom shelf',
+});
+const picksGuideHandyman = await seedFixtureHandyman(database.db, business, 'Guide Example', now());
+const picksGuide = await seedQuoteFixture(database.db, business, {
+  handyman: picksGuideHandyman,
+  title: 'Sort the noisy extractor fan',
+});
+const pickOffers = [
+  {
+    offerId: 'offer-joel',
+    handyman: {
+      firstName: 'Joel',
+      photoUrl: null,
+      rating: null,
+      newToHandy: true,
+      jobsDone: 0,
+      distanceMiles: 4.4,
+    },
+    totalPence: 21_000,
+    depositPence: 6_300,
+    day: '2026-10-13',
+    slot: 'am',
+    freeExtra: 'Bleed the radiators',
+    expiresAt: '2099-01-01T00:00:00.000Z',
+  },
+  {
+    offerId: 'offer-dev',
+    handyman: {
+      firstName: 'Dev',
+      photoUrl: null,
+      rating: 4.9,
+      newToHandy: false,
+      jobsDone: 212,
+      distanceMiles: 1.8,
+    },
+    totalPence: 18_900,
+    depositPence: 5_700,
+    day: '2026-10-14',
+    slot: 'am',
+    freeExtra: 'Reseal round the shower tray',
+    expiresAt: '2099-01-01T00:00:00.000Z',
+  },
+];
+const picksState = new Map<string, { token: string; instant: boolean; arrived: boolean }>([
+  ['instant', { token: picksInstant.token, instant: true, arrived: false }],
+  ['offers', { token: picksOffersQuote.token, instant: true, arrived: false }],
+  ['guide', { token: picksGuide.token, instant: false, arrived: false }],
+]);
+const picksViewFor = (entry: { instant: boolean; arrived: boolean }) => ({
+  mode: entry.instant ? 'instant' : 'guide',
+  instant: entry.instant ? { totalPence: 20_400, depositPence: 6_900, days: [] } : null,
+  guide: entry.instant ? null : { lowPence: 18_500, highPence: 22_500 },
+  offers: entry.arrived ? pickOffers : [],
+  // The browser keeps real time, not the fixture clock: the window is open for the whole run.
+  offersCloseAt: '2099-01-01T00:00:00.000Z',
+  pricesComing: false,
+  booked: null,
+  jobs: ['Fix the dripping kitchen tap', 'Put up three shelves'],
+});
 const draft = await seedQuoteFixture(database.db, business, {
   handyman: business.parties.contractor,
   approve: false,
@@ -435,7 +505,40 @@ const server = serve({
         journey,
         windowJourney,
         feed,
+        picks: {
+          instant: { token: picksInstant.token },
+          offers: { token: picksOffersQuote.token },
+          guide: { token: picksGuide.token },
+        },
       });
+    const arrive = /^\/__e2e\/picks\/(instant|offers|guide)\/arrive$/.exec(url.pathname);
+    if (arrive && request.method === 'POST') {
+      picksState.get(arrive[1]!)!.arrived = true;
+      return Response.json({ ok: true });
+    }
+    const picksRoute = /^\/public\/v1\/quotes\/([^/]+)\/picks(\/offers\/([^/]+)\/book)?$/.exec(url.pathname);
+    const picksEntry = picksRoute
+      ? [...picksState.values()].find((entry) => entry.token === decodeURIComponent(picksRoute[1]!))
+      : undefined;
+    if (picksRoute && picksEntry) {
+      if (!picksRoute[2]) return Response.json(picksViewFor(picksEntry));
+      const chosen = (await request.json()) as { paymentOption: string };
+      if (!pickOffers.some((offer) => offer.offerId === picksRoute[3]))
+        return Response.json({ error: 'offer_unavailable' }, { status: 409 });
+      // The picked handyman's booking is the real checkout, on the first day the quote's diary has.
+      const quoteUrl = `${origin}/public/v1/quotes/${picksEntry.token}`;
+      const read = (await app.fetch(new Request(quoteUrl)).then((r) => r.json())) as {
+        dates: { day: string; slots: string[] }[];
+      };
+      const first = read.dates[0]!;
+      return app.fetch(
+        new Request(`${quoteUrl}/checkout`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ day: first.day, slot: first.slots[0], paymentOption: chosen.paymentOption }),
+        }),
+      );
+    }
     // The window journey's quote link as the customer was sent it.
     if (url.pathname === '/__e2e/window-journey') {
       const token = await withBusiness(database.db, business, async (scope) => {

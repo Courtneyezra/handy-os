@@ -1,0 +1,146 @@
+// @vitest-environment jsdom
+/**
+ * The customer's side of the picks model on the quote page: Handy's price with the first available
+ * handyman, the named offers under it, the guide range with none to book, and a selection that
+ * moves the price, the deposit, the diary, the section about him and the bar.
+ */
+import '@testing-library/jest-dom/vitest';
+import '../../test/dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { ClockProvider } from '../../lib/clock';
+import { fakeApi } from '../express/fixtures';
+import { QuoteRouter } from '../express/QuoteRouter';
+import { DEV, JOEL, picksView, TARIQ, withPicks } from './fixtures';
+import type { PicksView } from './contract';
+
+const NOW = new Date('2026-10-06T10:00:00.000Z');
+const SLOW = { toastAfterMs: 60_000, toastForMs: 60_000, nudgeAfterMs: 600_000 };
+
+function show(start: PicksView) {
+  const api = fakeApi();
+  const client = withPicks(api.client, start);
+  const paid: string[] = [];
+  const queries = new QueryClient({
+    defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
+  });
+  render(
+    <QueryClientProvider client={queries}>
+      <ClockProvider value={() => NOW}>
+        <QuoteRouter
+          client={client}
+          returnedFromPaying={false}
+          onPay={(url) => paid.push(url)}
+          firstVisit={false}
+          onSeen={() => undefined}
+          storedGift={null}
+          onGiftChange={() => undefined}
+          live={{ intro: false, gift: null }}
+          pace={SLOW}
+        />
+      </ClockProvider>
+    </QueryClientProvider>,
+  );
+  return { client, paid, queries };
+}
+
+afterEach(() => cleanup());
+
+const section = () => screen.getByRole('region', { name: 'Your price' });
+const card = (name: RegExp) =>
+  within(screen.getByRole('list', { name: 'Handymen' })).getByRole('button', { name });
+const cardNames = () =>
+  within(screen.getByRole('list', { name: 'Handymen' }))
+    .getAllByRole('button')
+    .map((b) => b.querySelector('.pk-name')!.firstChild!.textContent);
+
+describe('instant price and named offers', () => {
+  it('opens on Handy’s price with the first available handyman, and the bar books it as today', async () => {
+    show(picksView());
+    await screen.findByText(/Handy’s price · first available handyman/);
+    expect(screen.getByText(/Handy’s price · first available handyman/)).toBeInTheDocument();
+    expect(card(/First available handyman/)).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: /^Book/ })).toBeInTheDocument();
+  });
+
+  it('lists the offers soonest date first with rating, jobs, distance, price, date and free extra', async () => {
+    show(picksView({ offers: [DEV, TARIQ, JOEL] }));
+    await screen.findByText('Joel');
+    expect(cardNames()).toEqual(['First available handyman', 'Joel', 'Dev', 'Tariq']);
+    const dev = card(/^Dev/);
+    expect(dev).toHaveTextContent('★ 4.9 · 212 jobs · 1.8 mi');
+    expect(dev).toHaveTextContent('£189');
+    expect(dev).toHaveTextContent('Wed 14 Oct');
+    expect(dev).toHaveTextContent('Free extra Reseal round the shower tray');
+  });
+
+  it('shows a new handyman as New to Handy, vetted and guaranteed, with no rating', async () => {
+    show(picksView({ offers: [JOEL] }));
+    await screen.findByText('Joel');
+    const joel = card(/^Joel/);
+    expect(joel).toHaveTextContent('New to Handy');
+    expect(joel).toHaveTextContent('ID and insurance checked');
+    expect(joel).toHaveTextContent(/guarantee/i);
+    expect(joel).not.toHaveTextContent('★');
+  });
+
+  it('follows the selection: his price, deposit, diary, section and the bar’s Book Dev', async () => {
+    const { client } = show(picksView({ offers: [DEV, JOEL] }));
+    await screen.findByText('Dev');
+    fireEvent.click(card(/^Dev/));
+    expect(within(section()).getByTestId('quote-total')).toHaveTextContent('£189');
+    expect(section()).toHaveTextContent('Dev’s price');
+    expect(section()).toHaveTextContent('Just £57 to reserve today.');
+    expect(screen.getByText('Dev’s diary')).toBeInTheDocument();
+    const bar = screen.getByRole('region', { name: 'Book and pay' });
+    expect(bar).toHaveTextContent('£57 today');
+    expect(bar).toHaveTextContent('Wed 14 with Dev');
+    expect(within(bar).getByRole('button', { name: 'Book Dev' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Dev does your job/ })).toBeInTheDocument();
+    fireEvent.click(card(/First available handyman/));
+    await waitFor(() => expect(within(section()).getByTestId('quote-total')).toHaveTextContent('£180'));
+    expect(client.fake.bookings).toEqual([]);
+  });
+
+  it('books the picked handyman on his day, and goes to pay', async () => {
+    const { client, paid } = show(picksView({ offers: [DEV, TARIQ] }));
+    await screen.findByText('Tariq');
+    fireEvent.click(card(/^Tariq/));
+    fireEvent.click(screen.getByRole('button', { name: 'Book Tariq' }));
+    await waitFor(() => expect(paid).toEqual(['https://pay.example.invalid/pick']));
+    expect(client.fake.bookings).toEqual([{ offerId: 'offer-tariq', paymentOption: 'deposit_then_balance' }]);
+  });
+
+  it('fills in live: a price that arrives later appears without a reload', async () => {
+    const { client, queries } = show(picksView({ offers: [DEV] }));
+    await screen.findByText('Dev');
+    expect(screen.queryByText('Joel')).not.toBeInTheDocument();
+    client.fake.view = picksView({ offers: [DEV, JOEL] });
+    await act(() => queries.invalidateQueries({ queryKey: ['quote-picks'] }));
+    await screen.findByText('Joel');
+  });
+});
+
+describe('no instant price', () => {
+  it('opens on Handy’s guide, says prices are coming, and offers nothing to book now', async () => {
+    show(picksView({ mode: 'guide' }));
+    await screen.findByText('Prices are coming');
+    expect(screen.getByTestId('quote-guide')).toHaveTextContent('£180 to £220');
+    expect(screen.getByText('Handy’s guide for this job')).toBeInTheDocument();
+    expect(screen.queryByText(/first available/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Book/ })).not.toBeInTheDocument();
+    expect(screen.getAllByText('Fix the dripping kitchen tap').length).toBeGreaterThan(0);
+  });
+
+  it('fills in the cards, and a pick turns the guide into his price and a Book button', async () => {
+    show(picksView({ mode: 'guide', offers: [JOEL, DEV] }));
+    await screen.findByText('Dev');
+    expect(screen.queryByText('Prices are coming')).not.toBeInTheDocument();
+    expect(cardNames()).toEqual(['Joel', 'Dev']);
+    fireEvent.click(card(/^Joel/));
+    expect(within(section()).getByTestId('quote-total')).toHaveTextContent('£210');
+    expect(section()).toHaveTextContent('Handy’s guide for this job: £180 to £220');
+    expect(screen.getByRole('button', { name: 'Book Joel' })).toBeInTheDocument();
+  });
+});

@@ -201,6 +201,8 @@ function renderQuote(
       if (body) return Response.json(body);
       // What the page reports of itself is not a read of the quote.
       if (url.endsWith('/interactions')) return Response.json({ ok: true });
+      // An API without the picks model has no such route.
+      if (url.endsWith('/picks')) return Response.json({ error: 'not_found' }, { status: 404 });
       if (init?.method === 'POST') return Response.json(await client.open());
       return Response.json(await client.view());
     }) as typeof globalThis.fetch;

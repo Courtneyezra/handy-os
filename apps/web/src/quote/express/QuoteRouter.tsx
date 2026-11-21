@@ -15,6 +15,8 @@ import { QuotePage, type QuotePageProps } from '../QuotePage';
 import { BookedSheet, type PaidFor } from './BookedSheet';
 import { ExpressPage, type EXPRESS_PACE } from './ExpressPage';
 import { ExpressSkeleton } from './Skeleton';
+import { PicksOnlyPage } from '../picks/PicksOnlyPage';
+import { usePicksPage } from '../picks/usePicksPage';
 import { useTrack } from './track';
 import { PAYMENT_POLL_FOR_MS, useQuoteView } from './useQuoteView';
 import type { WalletLoader } from './wallet';
@@ -68,6 +70,7 @@ export function QuoteRouter({
   const [waitedTooLong, setWaitedTooLong] = useState(false);
   const page = useQuoteView(client, paidAt);
   const view = page.data;
+  const picks = usePicksPage(client, onPay);
   const track = useTrack(client, view?.quote?.versionId);
   const variation = view?.express?.variation ?? QUOTE_PAGE_BASELINE;
   const express = walletActive || variation.page === 'express';
@@ -154,6 +157,14 @@ export function QuoteRouter({
         onClose={() => setBookedShown(false)}
       />
     ) : null;
+  // No price to book at once: Handy's guide and the named offers, and nothing else to book.
+  if (view?.state === 'open' && !view.checkout && picks && picks.view.instant === null && !bookedShown)
+    return (
+      <>
+        {failureNotice}
+        <PicksOnlyPage view={view} picks={picks} />
+      </>
+    );
   if (!express || !open)
     return (
       <>
@@ -185,6 +196,7 @@ export function QuoteRouter({
         onWalletPaid={walletPaid}
         onWalletActive={walletActivity}
         onWalletFailed={walletFailed}
+        picks={picks}
         {...(pace ? { pace } : {})}
       />
       {booked}

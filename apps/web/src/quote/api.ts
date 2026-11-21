@@ -24,6 +24,7 @@ import {
   type QuoteServiceAddressRequest,
   type QuoteWidenWindowRequest,
 } from '@handy-os/contracts';
+import { PickBooked, PicksView, type PickBookRequest } from './picks/contract';
 
 /** A request the API refused, or an answer that was not what the contract promises. */
 export class QuoteFailure extends Error {
@@ -70,7 +71,17 @@ export interface QuoteClient {
   serviceAddress?(address: QuoteServiceAddressRequest): Promise<QuotePageView>;
   /** Look for dates in the next window out. Answers the page as it then stands. */
   widenWindow?(request: QuoteWidenWindowRequest): Promise<QuotePageView>;
+  /** The customer-picks model: Handy's price or guide, and the named offers so far. Starts nothing. */
+  picks?(): Promise<PicksView>;
+  /** Book a named handyman on his offer: his day is held and the one payment starts. */
+  bookPick?(request: PickBookRequest): Promise<PickBooked>;
 }
+
+/** The picks routes, until the contract carries them. */
+const PICKS_PATHS = {
+  picks: '/public/v1/quotes/:token/picks',
+  bookPick: '/public/v1/quotes/:token/picks/offers/:offerId/book',
+};
 
 export interface QuoteClientOptions {
   token: string;
@@ -93,11 +104,16 @@ export function createQuoteClient({
   fetch: request = fetch,
 }: QuoteClientOptions): QuoteClient {
   const ask = async <T>(
-    route: keyof typeof QUOTE_PAGE_ROUTES,
+    route: keyof typeof QUOTE_PAGE_ROUTES | keyof typeof PICKS_PATHS,
     answer: Shape<T>,
     init: RequestInit = {},
+    offerId = '',
   ): Promise<T> => {
-    const path = QUOTE_PAGE_ROUTES[route].replace(':token', encodeURIComponent(token));
+    const template =
+      route === 'picks' || route === 'bookPick' ? PICKS_PATHS[route] : QUOTE_PAGE_ROUTES[route];
+    const path = template
+      .replace(':token', encodeURIComponent(token))
+      .replace(':offerId', encodeURIComponent(offerId));
     let response: Response;
     try {
       response = await request(`${baseUrl}${path}`, {
@@ -146,6 +162,9 @@ export function createQuoteClient({
     serviceAddress: (body) =>
       ask('serviceAddress', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
     widenWindow: (body) => ask('widenWindow', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
+    picks: () => ask('picks', PicksView),
+    bookPick: ({ offerId, paymentOption = 'deposit_then_balance' }) =>
+      ask('bookPick', PickBooked, { method: 'POST', body: JSON.stringify({ paymentOption }) }, offerId),
     interaction: async (body) => {
       await ask('interaction', ANY_ANSWER, { method: 'POST', body: JSON.stringify(body), keepalive: true });
     },

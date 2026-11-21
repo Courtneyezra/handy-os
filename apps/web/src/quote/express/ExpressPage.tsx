@@ -74,6 +74,9 @@ import { GiftCard, giftTiles } from './GiftCard';
 import { presentationFacts, PresentationAnswers, PresentationLead } from './Presentation';
 import { AddressForm } from './AddressForm';
 import { ReviewSheet } from './ReviewSheet';
+import { ChooseHandyman } from '../picks/ChooseHandyman';
+import { PicksBar } from '../picks/PicksBar';
+import { viewAs, type PicksPage } from '../picks/usePicksPage';
 import type { Track } from './track';
 import { useExpressChoice } from './useExpressChoice';
 import type { WalletHandlers, WalletKind, WalletLoader, WalletStart } from './wallet';
@@ -114,6 +117,8 @@ export interface ExpressPageProps {
   onWalletActive: (active: boolean) => void;
   onWalletFailed: () => void;
   pace?: typeof EXPRESS_PACE;
+  /** The customer-picks model: named offers under Handy's price. Absent where the API has none. */
+  picks?: PicksPage | null;
 }
 
 type WalletSelection = Pick<VisitOption, 'choice' | 'due' | 'rows'> & {
@@ -137,6 +142,7 @@ export function ExpressPage({
   onWalletActive,
   onWalletFailed,
   pace = EXPRESS_PACE,
+  picks = null,
 }: ExpressPageProps) {
   const [picked, setPicked] = useState<ServiceOption[]>([]);
   const [chosenDeclines, setDeclined] = useState<string[]>([]);
@@ -166,7 +172,10 @@ export function ExpressPage({
     )
     .map((line) => line.key);
   // The gift card is one arm of an A/B test: in the other, no gift is offered and none is booked.
-  const offer = variation.giftCard === 'shown' ? view.welcomeGift : undefined;
+  // A named handyman selected: his price, his diary and his own booking replace Handy's, and the
+  // welcome gift (which rides on Handy's checkout) is not offered with it.
+  const pick = picks?.selection.offer ?? null;
+  const offer = variation.giftCard === 'shown' && !pick ? view.welcomeGift : undefined;
   const dropGift = useCallback(() => {
     onGiftChange(null);
     setProblem(GIFT_GONE);
@@ -190,7 +199,7 @@ export function ExpressPage({
   const giftOption = offer?.options.find((option) => option.id === gift) ?? null;
   const giftLabel = state.activeGift && giftOption ? giftOption.label : null;
   const heldUntil = heldUntilWords(view.priceLockedUntil);
-  const who = view.handymanName;
+  const who = pick ? pick.firstName : view.handymanName;
   const offeredOptions = useMemo(
     () =>
       client.price && !quote.lines.some((line) => line.serviceOption) ? (view.serviceOptions ?? []) : [],
@@ -487,19 +496,31 @@ export function ExpressPage({
                   <div className="p-6 text-center" role="region" aria-label="Your price">
                     <PresentationLead view={view} quote={quote} tiers={tiers} facts={facts} />
                     <div className="text-slate-400 text-sm mb-1">
-                      {view.customerFirstName ? `${view.customerFirstName}, your quote` : 'Your quote'}
+                      {pick
+                        ? `${pick.firstName}’s price`
+                        : picks
+                          ? 'Handy’s price · first available handyman'
+                          : view.customerFirstName
+                            ? `${view.customerFirstName}, your quote`
+                            : 'Your quote'}
                     </div>
                     <div className="text-5xl font-black tabular-nums text-white" data-testid="quote-total">
-                      {due ? pounds(due.totalPence) : '…'}
+                      {pick ? pounds(pick.pricePence) : due ? pounds(due.totalPence) : '…'}
                     </div>
                     <div className="text-xs mt-1 leading-snug">
                       <span className="font-bold text-white">All-in fixed price.</span>{' '}
-                      {due && (
+                      {pick ? (
                         <span style={{ color: 'var(--quote-green)' }}>
-                          {state.paymentOption === 'pay_in_full'
-                            ? `Pay ${pounds(due.todayPence)} in full today.`
-                            : `Just ${pounds(due.todayPence)} to reserve today.`}
+                          Just {pounds(pick.depositPence)} to reserve today.
                         </span>
+                      ) : (
+                        due && (
+                          <span style={{ color: 'var(--quote-green)' }}>
+                            {state.paymentOption === 'pay_in_full'
+                              ? `Pay ${pounds(due.todayPence)} in full today.`
+                              : `Just ${pounds(due.todayPence)} to reserve today.`}
+                          </span>
+                        )
                       )}
                     </div>
                     <PriceAdjustments adjustments={state.adjustments} />
@@ -511,7 +532,7 @@ export function ExpressPage({
                       <span>We accept</span>
                       <CardBrandStrip flat />
                     </div>
-                    {due && cheapest < due.totalPence && (
+                    {!pick && due && cheapest < due.totalPence && (
                       <p className="ex-flexhint">From {pounds(cheapest)} if you’re flexible on the day</p>
                     )}
                     {facts?.oneVisit && <span className="ex-pill">All done in one visit</span>}
@@ -544,7 +565,7 @@ export function ExpressPage({
                           {NO_DAY_WORDS}
                         </p>
                       )}
-                    {!view.checkout && strip.length > 0 && (
+                    {!view.checkout && !pick && strip.length > 0 && (
                       <div className="ex-strip">
                         <p>
                           <strong>Earliest: {longDay(strip[0]!.day)}</strong>
@@ -588,6 +609,14 @@ export function ExpressPage({
                           })}
                         </ul>
                       </div>
+                    )}
+
+                    {picks && !view.checkout && (
+                      <ChooseHandyman
+                        picks={picks.view}
+                        selection={picks.selection}
+                        windowOpen={picks.windowOpen}
+                      />
                     )}
 
                     <CoverBadge trust={view.trust} />
@@ -677,7 +706,7 @@ export function ExpressPage({
           </div>
           <WhyNotCheaper view={view} />
           <MeetHandyman
-            view={view}
+            view={viewAs(view, pick)}
             minutes={quote.estimatedMinutes + (giftOption && state.activeGift ? giftOption.minutes : 0)}
           />
           <WorkGallery view={view} />
@@ -694,7 +723,17 @@ export function ExpressPage({
               link to the privacy notice can be scrolled clear of them. */}
           <div className="h-48 bg-slate-50" aria-hidden="true" />
 
-          {!activeWallet.current && !view.checkout && !review && (
+          {pick && picks?.day && !view.checkout && (
+            <PicksBar
+              offer={pick}
+              day={picks.day}
+              theme={variation.barTheme}
+              busy={picks.busy}
+              problem={picks.problem}
+              onBook={picks.book}
+            />
+          )}
+          {!pick && !activeWallet.current && !view.checkout && !review && (
             <ExpressBar
               theme={variation.barTheme}
               open={open}
