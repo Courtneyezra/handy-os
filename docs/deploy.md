@@ -126,6 +126,14 @@ A closed-window notice missing approval or origin, an unconfigured provider, a r
 send or a delivery failure puts the notice on Ben's queue;
 closed-window free text is never sent as SMS. No template submission is performed by the worker.
 
+Customer picks' alerts to handymen (a paid job up to claim, a job open for offers) go by the same
+route as his notices, as `system.handyman_notice`. Outside his window they use the proposed
+`picks_job_alert_v1` utility copy (`PICKS_JOB_ALERT_TEMPLATE` in the same file) once it is approved and
+configured as `{ "picks_job_alert_v1": { "id": "<approved HX ContentSid>", "approved": true } }`; until
+then they use the approved `handy_handyman_notice`. With neither, an alert outside the window is
+refused and nothing is put on Ben's queue: the job is on the Feed, and Ben's own picks alerts come at
+their minutes.
+
 For a handyman's sign-in invitation, configure delivery and the app origin as described in the
 [comms guide](../packages/comms/README.md#a-handymans-sign-in-invitation).
 The link signs him in through Clerk, so the Clerk application must let a person

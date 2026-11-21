@@ -729,6 +729,20 @@
       "when": 1795250136608,
       "tag": "0103_guard_customer_picks",
       "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1795268346597,
+      "tag": "0104_picks_alerts",
+      "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1795268356350,
+      "tag": "0105_guard_picks_alerts",
+      "breakpoints": true
     }
   ]
 }

@@ -63,6 +63,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'picks.unclaimed': note,
     'picks.offer_lapse': note,
     'picks.tell_customer': note,
+    'picks.alert': note,
     'media.review_due': note,
     'communication.confirm_preference': note,
     'communication.stop_resume_check': note,

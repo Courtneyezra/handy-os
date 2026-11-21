@@ -3,7 +3,7 @@
 import type { FeedPostView } from '@handy-os/contracts';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { meAs, minutesAgo, uuid } from '../test/fixtures';
 import { answer, refusal, renderApp, type Call } from '../test/harness';
 
@@ -74,6 +74,25 @@ describe('the handyman Feed', () => {
     const tabs = within(await screen.findByRole('navigation', { name: 'Your app' })).getAllByRole('link');
     expect(tabs.map((tab) => tab.textContent)).toEqual(['Feed', 'Work', 'Today', 'Messages', 'Me']);
     await waitFor(() => expect(view.path()).toBe('/feed'));
+  });
+
+  it("opens at the job's post when he arrives from an alert's link", async () => {
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    window.history.replaceState(null, '', `/feed?post=${uuid(2)}`);
+    try {
+      renderApp({
+        answers: {
+          ...answer('me', meAs('contractor')),
+          ...feedOf(post(1), post(2, { title: 'Hang a door' })),
+        },
+        at: '/feed',
+      });
+      await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(1));
+      expect(scrolled.mock.contexts[0]).toBe(screen.getByRole('article', { name: 'Hang a door' }));
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
   });
 
   it('keeps the comment and the reactions back until he has set his time, then reveals in place', async () => {

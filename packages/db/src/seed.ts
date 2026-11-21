@@ -1575,6 +1575,24 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       { status: 'claimed', contractorPartyId: parties.contractor, bookingId, barsUntil: null },
       { jobId },
     );
+    // The seeded handyman was alerted to that paid job when it went up to claim.
+    const picksAlertId = randomUUID();
+    await tx.insert(s.picksAlerts).values({
+      id: picksAlertId,
+      businessId,
+      jobId,
+      contractorPartyId: parties.contractor,
+      kind: 'claimable',
+      subjectId: claimId,
+      day: '2026-10-05',
+      createdAt: paidAt,
+    });
+    await record(
+      'picks_alert.chosen',
+      picksAlertId,
+      { jobId, contractorPartyId: parties.contractor, kind: 'claimable', subjectId: claimId },
+      { jobId },
+    );
     const offerHoldId = randomUUID();
     const pickOfferedAt = new Date('2026-10-03T10:00:00Z');
     await tx.insert(s.bookings).values({

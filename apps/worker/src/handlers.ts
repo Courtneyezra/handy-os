@@ -9,6 +9,7 @@ import {
   storeCallRecording,
   notifyCustomerOfHandyman,
   notifyHandyman,
+  sendPicksAlert,
   sendPicksCustomerNotice,
   relayMaskedTurn,
   sendWaitingNotice,
@@ -41,6 +42,7 @@ import {
   postJobToFeed,
   alertUnclaimed,
   benOwnsJob,
+  choosePicksAlerts,
   closeOffersWindow,
   lapseOffer,
   startPicksClocks,
@@ -455,6 +457,18 @@ export function queueHandlers({
       withBusiness(db, { businessId: work.businessId }, (scope) =>
         lapseOffer(scope, work.payload.offerId, now),
       ),
+    // Who hears of a job on the Feed is chosen and recorded first, then each alert goes through the gate on its own.
+    'picks.alert': async (work, now) => {
+      const context = { businessId: work.businessId };
+      const chosen = await withBusiness(db, context, (scope) => choosePicksAlerts(scope, work.payload, now));
+      const deps = { providers: providers ?? comms?.providers ?? null, now: () => now };
+      const outcomes: Record<string, number> = {};
+      for (const alert of chosen) {
+        const result = await sendPicksAlert(db, context, alert.alertId, deps);
+        outcomes[result.outcome] = (outcomes[result.outcome] ?? 0) + 1;
+      }
+      return { alerted: chosen.length, outcomes };
+    },
     'picks.tell_customer': (work, now) =>
       sendPicksCustomerNotice(db, { businessId: work.businessId }, work.payload, {
         providers: providers ?? comms?.providers ?? null,

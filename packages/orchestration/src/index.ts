@@ -265,10 +265,13 @@ export {
   quotePicksView,
   readFreeExtras,
   setFreeExtras,
+  choosePicksAlerts,
   startInstantBooking,
   startPicksClocks,
   vetHandyman,
   whyNotPicked,
+  type ChosenPicksAlert,
   type OfferInput,
+  type PicksAlertInput,
   type PicksHandyman,
 } from './picks';

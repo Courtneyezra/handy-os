@@ -41,6 +41,7 @@ import {
   Actor,
   EXCEPTION_REASON,
   HANDYMAN_INVITATION_TEMPLATE,
+  PICKS_JOB_ALERT_TEMPLATE,
   PREFERENCE_CONFIRMATIONS,
   STOP_LINES,
   isUuid,
@@ -364,9 +365,9 @@ type Decision = { go: true; plan: Plan } | { go: false; result: SendResult };
  * The approved copy a sender may fall back to when the WhatsApp session is shut: a notice to a
  * handyman and his sign-in invitation. Any other sender's free text is refused once it has shut.
  */
-const CLOSED_WINDOW_TEMPLATES: Partial<Record<SenderKey, string>> = {
-  'system.handyman_notice': 'handy_handyman_notice',
-  'system.handyman_invitation': HANDYMAN_INVITATION_TEMPLATE,
+const CLOSED_WINDOW_TEMPLATES: Partial<Record<SenderKey, readonly string[]>> = {
+  'system.handyman_notice': ['handy_handyman_notice', PICKS_JOB_ALERT_TEMPLATE],
+  'system.handyman_invitation': [HANDYMAN_INVITATION_TEMPLATE],
 };
 
 const recordedKey = (key: string) => `turn.recorded:send:${key}`;
@@ -766,7 +767,7 @@ async function decide(
       if (!template && !(await whatsappWindowOpen(scope, target, now))) {
         const fallback =
           message.closedWindowTemplate &&
-          CLOSED_WINDOW_TEMPLATES[message.sender] === message.closedWindowTemplate.id
+          CLOSED_WINDOW_TEMPLATES[message.sender]?.includes(message.closedWindowTemplate.id)
             ? await resolveApprovedTemplate(scope, message.closedWindowTemplate, message.toPartyId)
             : null;
         if (fallback) {

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ESCALATION_REASONS } from './vocabulary';
+import { ESCALATION_REASONS, PICKS_ALERT_KINDS } from './vocabulary';
 
 /**
  * The work the queue can carry: closed, like the event vocabulary.
@@ -279,6 +279,14 @@ export const QUEUE_REGISTRY = {
   'picks.ben_owns': { payload: z.strictObject({ jobId: id }) },
   /** A paid job still unclaimed 30 minutes after it went up: Ben is alerted. */
   'picks.unclaimed': { payload: z.strictObject({ claimId: id }) },
+  /**
+   * WhatsApp alerts to handymen about a job on the Feed (@handy-os/orchestration `picks-alerts.ts`
+   * chooses who, @handy-os/comms `picks-alert.ts` sends): a paid job up to claim (`subjectId` is the
+   * claim), or a job open for offers (`subjectId` is the job). Run twice, it chooses and sends once.
+   */
+  'picks.alert': {
+    payload: z.strictObject({ jobId: id, kind: z.enum(PICKS_ALERT_KINDS), subjectId: id }),
+  },
   /** A handyman's offer has stood 24 hours unpicked: it lapses and his day is freed. */
   'picks.offer_lapse': { payload: z.strictObject({ offerId: id }) },
   /**
