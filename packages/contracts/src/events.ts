@@ -22,6 +22,7 @@ import {
   ESCALATION_REASONS,
   ENVELOPE_BREACH_KINDS,
   ENVELOPE_CHECKS,
+  INSTANT_JUDGED_REASONS,
   BOOKING_MOVE_KINDS,
   BOOKING_MOVE_OUTCOMES,
   BOOKING_MOVE_REASONS,
@@ -1338,6 +1339,42 @@ export const EVENT_REGISTRY = {
     subject: 'quote_versions',
     version: 1,
     payload: z.strictObject({ quoteId: id, versionNo, totalPence: pence, depositPence: pence }),
+  },
+  /**
+   * A handyman's own price for the job, inside the band of Handy's (customer picks). It does not
+   * replace the quote that stands until the customer picks him.
+   */
+  'quote.version_proposed': {
+    subject: 'quote_versions',
+    version: 1,
+    payload: z.strictObject({
+      quoteId: id,
+      versionNo,
+      totalPence: pence,
+      depositPence: pence,
+      /** Handy's price it was measured against, and the version that carried it. */
+      handyPricePence: pence,
+      handyVersionId: id,
+    }),
+  },
+  /** The quote agent's verdict on whether the scope is confident enough to sell Handy's price at once. */
+  'quote.instant_price_judged': {
+    subject: 'quotes',
+    version: 1,
+    payload: z.strictObject({
+      scopeVersion: z.number().int().nonnegative(),
+      instant: z.boolean(),
+      reason: z.enum(INSTANT_JUDGED_REASONS),
+    }),
+  },
+  /** Ben decided for this job whether Handy's price is sold at once; null cleared his override. */
+  'quote.instant_price_overridden': {
+    subject: 'quotes',
+    version: 1,
+    payload: z.strictObject({
+      scopeVersion: z.number().int().nonnegative(),
+      instant: z.boolean().nullable(),
+    }),
   },
   'quote.auto_send_decided': {
     subject: 'quote_versions',

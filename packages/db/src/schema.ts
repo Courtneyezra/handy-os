@@ -68,6 +68,7 @@ import {
   EXCEPTION_RESOLUTIONS,
   EMAIL_PATTERN,
   ENVELOPE_CHECKS,
+  INSTANT_JUDGED_REASONS,
   ESTIMATE_CONFIDENCES,
   EXTRA_WORK_STATUSES,
   IDENTIFIER_KINDS,
@@ -1447,12 +1448,36 @@ export const quotes = pgTable(
     id: id(),
     businessId: businessId(),
     jobId: uuid('job_id').notNull(),
+    /**
+     * Customer picks: the quote agent's verdict on whether the scope is confident enough to sell
+     * Handy's price at once as the first available handyman, its reason, and the agent's words for
+     * Ben (never shown to the customer). It holds for the scope version it judged and no other.
+     */
+    instantJudged: boolean('instant_judged'),
+    instantReason: text('instant_reason', { enum: INSTANT_JUDGED_REASONS }),
+    instantNote: text('instant_note'),
+    instantScopeVersion: integer('instant_scope_version'),
+    /** Ben's override for this job, on the scope version he made it on: true sells at once, false never. */
+    instantOverride: boolean('instant_override'),
+    instantOverrideBy: text('instant_override_by'),
+    instantOverrideAt: at('instant_override_at'),
+    instantOverrideScopeVersion: integer('instant_override_scope_version'),
     createdAt: createdAt(),
   },
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
     within('quotes_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
     unique('quotes_job_key').on(t.businessId, t.jobId),
+    oneOf('quotes_instant_reason_check', t.instantReason, INSTANT_JUDGED_REASONS),
+    check(
+      'quotes_instant_judged_check',
+      sql`(${t.instantJudged} is null) = (${t.instantReason} is null) and (${t.instantJudged} is null) = (${t.instantScopeVersion} is null)`,
+    ),
+    check(
+      'quotes_instant_override_check',
+      sql`(${t.instantOverride} is null) = (${t.instantOverrideBy} is null) and (${t.instantOverride} is null) = (${t.instantOverrideAt} is null) and (${t.instantOverride} is null) = (${t.instantOverrideScopeVersion} is null)`,
+    ),
+    isActor('quotes_instant_override_by_check', t.instantOverrideBy),
   ],
 );
 
@@ -1547,6 +1572,14 @@ export const quoteVersions = pgTable(
     uniqueIndex('quote_versions_held_key')
       .on(t.businessId, t.quoteId)
       .where(sql`${t.status} = 'held'`),
+    // A handyman has one own price standing on a quote at a time (customer picks).
+    uniqueIndex('quote_versions_proposed_key')
+      .on(t.businessId, t.quoteId, t.pricedFor)
+      .where(sql`${t.status} = 'proposed'`),
+    check(
+      'quote_versions_proposed_check',
+      sql`${t.status} <> 'proposed' or (${t.pricedFor} is not null and ${t.approvedBy} is not null and ${t.pricing} ? 'ownPrice')`,
+    ),
     // One extra-work offer at a time. It is not the version that stands.
     uniqueIndex('quote_versions_offered_key')
       .on(t.businessId, t.quoteId)
