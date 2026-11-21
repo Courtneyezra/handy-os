@@ -111,6 +111,8 @@ describe('customer picks on the Feed', () => {
     expect(slider).toHaveAttribute('min', '185');
     expect(slider).toHaveAttribute('max', '225');
     expect(within(sheet).getByText('£205')).toBeVisible();
+    // At Handy's own price his pay is shown beside it.
+    expect(within(sheet).getByText(/£143.50/)).toBeVisible();
     expect(within(sheet).getByText(/Thu 3 Dec, morning/)).toBeVisible();
     expect(within(sheet).getAllByRole('radio')).toHaveLength(3);
     fireEvent.change(slider, { target: { value: '199' } });
@@ -129,7 +131,8 @@ describe('customer picks on the Feed', () => {
     render(post(picksOf({ state: 'put_forward', why: 'already_offered', yourOffer: offerOf({}) })));
     const bar = await screen.findByRole('status', { name: 'Your offer' });
     expect(bar).toHaveTextContent('You are in.');
-    expect(bar).toHaveTextContent('£205');
+    expect(bar).toHaveTextContent('£205 to the customer');
+    expect(bar).toHaveTextContent('£143.50 for you');
     expect(bar).toHaveTextContent('Holds until Sun 22 Nov, 10:00');
     expect(screen.queryByRole('button', { name: 'Put yourself forward' })).toBeNull();
   });

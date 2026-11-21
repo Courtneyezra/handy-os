@@ -806,3 +806,12 @@ button.hf-count,
   min-height: 0;
   overflow-y: auto;
 }
+.hp-pay {
+  margin: 0;
+  text-align: center;
+  font-size: 14px;
+  color: var(--slate-300);
+}
+.hp-pay b {
+  color: #4ade80;
+}

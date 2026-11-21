@@ -133,6 +133,17 @@ function OfferSheet({
         <p className="hp-price" aria-live="polite">
           £{price}
         </p>
+        <p className="hp-pay" aria-live="polite">
+          to the customer
+          {/* His pay at this price comes from the server (`band.payByPound`, when it lands); until
+              then it is shown only where it is known: at Handy's own price. */}
+          {price * 100 === picks.handyPricePence && (
+            <>
+              {' '}
+              · <b>{pounds(picks.handyPayPence)}</b> for you
+            </>
+          )}
+        </p>
         <input
           type="range"
           aria-label="Your price"
@@ -295,8 +306,8 @@ export function FeedPicksBar({ post }: { post: FeedPostView }) {
     return (
       <div className="hp-bar in" role="status" aria-label="Your offer">
         <p>
-          <b>You are in.</b> {pounds(offer.pricePence)} · {dayOf(offer.day)}, {SLOT_WORDS[offer.slot]} · free:{' '}
-          {offer.extra}
+          <b>You are in.</b> {pounds(offer.pricePence)} to the customer · <b>{pounds(offer.payPence)}</b> for
+          you · {dayOf(offer.day)}, {SLOT_WORDS[offer.slot]} · free: {offer.extra}
         </p>
         <small>
           Holds until {dayTimeLabel(offer.expiresAt)}. We will tell you if the customer picks you.
