@@ -31,6 +31,7 @@ import { Empty, Notice } from '../ui/states';
 import { FEED_AGAIN } from '../shell/nav';
 import { chime, tick } from '../ui/tick';
 import { Button } from '@handy-os/ui';
+import { FeedPicksBar } from './FeedPicks';
 import { QuoteTape, timeWords } from './QuoteTape';
 import handyMark from '../assets/handy-mark.png';
 import './quote-review.css';
@@ -480,6 +481,7 @@ function Settled({
       <button type="button" className="hf-say" onClick={onOpen}>
         Add a comment
       </button>
+      <FeedPicksBar post={post} />
       {(post.actualMinutes != null || post.kind === 'job') && (
         <p className="hs-sr" role="status">
           {post.yourTotalMinutes != null && `You said ${timeWords(post.yourTotalMinutes)}. `}
@@ -658,6 +660,7 @@ function Post({ post }: { post: FeedPostView }) {
             guess.mutate({ part: part.part, minutes });
           }}
         />
+        <FeedPicksBar post={post} />
       </div>
       {comments}
     </article>

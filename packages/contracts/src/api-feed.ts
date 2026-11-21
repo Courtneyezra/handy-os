@@ -15,6 +15,7 @@
  * Spread into `API_ROUTES` (./api). Imports only from ./vocabulary and zod.
  */
 import { z } from 'zod';
+import { FeedPicks } from './feed-picks';
 import {
   FEED_GUESS_MAX_MINUTES,
   FEED_GUESS_MIN_MINUTES,
@@ -113,6 +114,8 @@ export const FeedPostView = z.object({
   commentCount: count,
   /** The newest comment, once revealed: the teaser under the media. */
   latestComment: FeedCommentView.nullable(),
+  /** What he can do about the job under customer picks. Absent when there is nothing for him to do. */
+  picks: FeedPicks.nullish(),
 });
 export type FeedPostView = z.infer<typeof FeedPostView>;
 

@@ -644,3 +644,165 @@ button.hf-count,
     animation: none !important;
   }
 }
+
+/* Customer picks: one bar under the tape, in thumb reach; the price form and the drop warning are
+   sheets over the post. Navy and amber, like the rest of the Feed. */
+.hp-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 12px;
+  border: 1px solid var(--amber-400);
+  border-radius: 16px;
+  background: rgb(251 191 36 / 0.08);
+}
+.hp-bar p,
+.hp-bar small {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--slate-200);
+}
+.hp-bar small {
+  color: var(--slate-300);
+}
+.hp-bar b {
+  color: var(--white);
+}
+.hp-bar.quiet {
+  border-color: var(--slate-600);
+  background: none;
+}
+.hp-bar.in,
+.hp-bar.won {
+  border-color: #4ade80;
+  background: rgb(74 222 128 / 0.08);
+}
+.hp-paid {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--amber-400);
+  color: var(--slate-900);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.hp-go {
+  min-height: 48px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 14px;
+  background: #fde047;
+  color: var(--slate-900);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.hp-go:disabled {
+  opacity: 0.55;
+}
+.hp-go.danger {
+  background: #f87171;
+}
+.hp-keep,
+.hp-drop {
+  min-height: 44px;
+  border: 0;
+  background: none;
+  color: var(--slate-300);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.hp-err {
+  color: #fca5a5 !important;
+}
+.hp-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 16px 18px;
+}
+.hp-cap {
+  margin: 10px 0 2px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--slate-300);
+}
+.hp-price {
+  margin: 0;
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1.1;
+  text-align: center;
+}
+.hp-form input[type='range'] {
+  width: 100%;
+  min-height: 44px;
+  accent-color: var(--amber-400);
+}
+.hp-note,
+.hp-warn,
+.hp-form .hp-err {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  text-align: center;
+  color: var(--slate-300);
+}
+.hp-warn {
+  padding: 12px;
+  border: 1px solid var(--amber-400);
+  border-radius: 12px;
+  color: var(--white);
+  text-align: left;
+}
+.hp-line {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.hp-line span {
+  font-weight: 400;
+  color: var(--slate-300);
+}
+.hp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.hp-chip {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1.5px solid var(--slate-600);
+  border-radius: 999px;
+  background: none;
+  color: var(--white);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.hp-chip[aria-checked='true'] {
+  border-color: var(--amber-400);
+  background: rgb(251 191 36 / 0.12);
+}
+.hp-form .hp-go {
+  margin-top: 14px;
+}
+.hp-sheet {
+  max-height: 90%;
+  overflow: hidden;
+}
+.hp-sheet .hp-form {
+  min-height: 0;
+  overflow-y: auto;
+}
