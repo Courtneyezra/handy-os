@@ -18,6 +18,7 @@ import {
   STOP_LIFT_REASONS,
   CONVERSATION_CONTROLS,
   DOCUMENT_KINDS,
+  DOCUMENT_VARIANTS,
   ERASURE_VERIFICATIONS,
   ESCALATION_REASONS,
   ENVELOPE_BREACH_KINDS,
@@ -566,6 +567,15 @@ export const EVENT_REGISTRY = {
     subject: 'documents',
     version: 1,
     payload: z.strictObject({ durability: z.literal('stored') }),
+  },
+  /**
+   * The worker made a video's still image and its smaller copy for phones, or found it could not be
+   * decoded (`variants` empty). The copies are in the store under the document's variant keys.
+   */
+  'document.variants_prepared': {
+    subject: 'documents',
+    version: 1,
+    payload: z.strictObject({ variants: z.array(z.enum(DOCUMENT_VARIANTS)) }),
   },
   'conversation.opened': { subject: 'conversations', version: 1, payload: z.strictObject({ partyId: id }) },
   'conversation.control_changed': {

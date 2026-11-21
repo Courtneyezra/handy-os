@@ -11,7 +11,7 @@ export function QuotePhotos({
   empty,
   fromDescription = false,
 }: {
-  photos: readonly { url: string; label: string; kind: 'photo' | 'video' }[];
+  photos: readonly { url: string; label: string; kind: 'photo' | 'video'; poster?: string }[];
   /** The job category, whose icon fills the same space when there is no photo or video. */
   category?: JobCategory | undefined;
   /** His ask for photos, when he is quoting from the description: it goes under the icon, with the words. */
@@ -57,6 +57,7 @@ export function QuotePhotos({
                   ref={video}
                   className="hq-photo"
                   src={photo.url}
+                  poster={photo.poster}
                   controls
                   muted={!soundOn}
                   playsInline
@@ -129,7 +130,14 @@ export function QuotePhotos({
         <Sheet title={photo.label} onClose={() => setOpen(false)}>
           <div className="hq-full-photo">
             {photo.kind === 'video' ? (
-              <video src={photo.url} controls muted={!soundOn} playsInline aria-label={photo.label} />
+              <video
+                src={photo.url}
+                poster={photo.poster}
+                controls
+                muted={!soundOn}
+                playsInline
+                aria-label={photo.label}
+              />
             ) : (
               <img src={photo.url} alt={photo.label} />
             )}

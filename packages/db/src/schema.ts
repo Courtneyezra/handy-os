@@ -129,6 +129,7 @@ import {
   type PricedLine,
   type WelcomeGiftGrant,
   type SendLine,
+  type DocumentVariants,
 } from '@handy-os/contracts';
 
 // ---------------------------------------------------------------- column and constraint helpers
@@ -1032,6 +1033,11 @@ export const documents = pgTable(
     durability: text('durability', { enum: DOCUMENT_DURABILITIES }).notNull(),
     contentHash: text('content_hash'),
     describedByRunId: text('described_by_run_id'),
+    /**
+     * Copies made from the stored file for showing it quickly: a video's still image and its smaller
+     * copy for phones. Their place in the store follows from the document (`documentVariantKey`).
+     */
+    variants: jsonb('variants').$type<DocumentVariants>().notNull().default({}),
     retentionClass: text('retention_class', { enum: RETENTION_CLASSES }).notNull(),
     jobId: uuid('job_id'),
     /** The task a before or after photo belongs to. Null for a photo of the job as a whole. */

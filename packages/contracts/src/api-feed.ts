@@ -50,8 +50,13 @@ export type FeedPerson = z.infer<typeof FeedPerson>;
 export const FeedMedia = z.object({
   documentId: id,
   media: z.enum(['photo', 'video']),
-  /** A short-lived read link, or null while the file is not yet in the durable store. */
+  /**
+   * A short-lived read link, or null while the file is not yet in the durable store. For a video it
+   * is the smaller copy made for phones once that exists, the original until then.
+   */
   url: z.string().nullable(),
+  /** A video's still image, shown until it plays. Absent for a photo and until the still is made. */
+  posterUrl: z.string().optional(),
 });
 
 /** One guess on a part, or on the whole post, as the reveal shows it. */

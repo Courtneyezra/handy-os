@@ -45,7 +45,7 @@ import {
   reportFailure,
   type ProductionConfig,
 } from '@handy-os/contracts';
-import { withBusiness, type Database } from '@handy-os/db';
+import { enqueueJob, withBusiness, type Database } from '@handy-os/db';
 import { openDatabase, openSystemPool } from '@handy-os/db/production';
 import { shutdownTelemetry } from '@handy-os/telemetry/node';
 import {
@@ -62,10 +62,11 @@ import { configureDbos, launchDbos, shutdownDbos } from './dbos/runtime';
 import { createHandymanNotifier } from './handyman-notifier';
 import { startHealthServer } from './health';
 import { deadQueueHandlers, queueHandlers, type HandlerDependencies } from './handlers';
-import { createWorker } from './queue';
+import { createWorker, SLOW_LEASE_MS, SLOW_QUEUE_TYPES } from './queue';
 import { startDeskLoop } from './desk-loop';
 import { scheduleWeeklyPayoutRun } from './payout-run';
 import { scheduleMaterialsImport } from './materials-import';
+import { ffmpegVideoPreparer } from './video-prep';
 import { postcodeDirectory } from './postcode-locations';
 import { deskFor, workDeskQueue, PRODUCTION_DESK_FLAGS, type DeskWorkerDeps } from './desk-worker';
 import { STALL_WATCH_INTERVAL_MS, watchCustomerWaiting } from './customer-waiting';
@@ -185,6 +186,7 @@ export function workerComposition(
         bridge: { ...bridge, transcriber },
       },
       notifier: createHandymanNotifier(db, providers),
+      video: { store: objects, prepare: ffmpegVideoPreparer() },
       providers,
       payments,
       payouts,
@@ -247,12 +249,12 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     due: leadNudgeDue(handle.db, context, () => deskFor(handle.db, context, deskDeps)),
   });
   await launchDbos();
-  const worker = createWorker({
+  const queue = {
     db: handle.db,
     handlers,
     deadHandlers: deadQueueHandlers({ db: handle.db }),
-    onError: (error) => reportFailure({ about: 'queue' }, error),
-    onDead: (job) =>
+    onError: (error: unknown) => reportFailure({ about: 'queue' }, error),
+    onDead: (job: { id: string; businessId: string; type: string; attempts: number; error: string }) =>
       reportFailure(
         {
           about: 'job dead',
@@ -263,12 +265,32 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         },
         job.error,
       ),
+  };
+  const worker = createWorker({ ...queue, lane: { except: SLOW_QUEUE_TYPES } });
+  // Decoding a video takes its time: one at a time on a worker of its own, so no clock or notice
+  // waits behind it.
+  const slowWorker = createWorker({
+    ...queue,
+    lane: { only: SLOW_QUEUE_TYPES },
+    batchSize: 1,
+    leaseMs: SLOW_LEASE_MS,
   });
   worker.start();
+  slowWorker.start(5_000);
   started = true;
   await scheduleWeeklyPayoutRun(handle.db, { businessId: config.businessId }, new Date());
   if (materialsImport)
     await scheduleMaterialsImport(handle.db, { businessId: config.businessId }, new Date());
+  // Videos stored before their variants were made get them: one sweep a day at most, which queues
+  // nothing once every video has been prepared.
+  await withBusiness(handle.db, { businessId: config.businessId }, async (scope) => {
+    const on = new Date().toISOString().slice(0, 10);
+    await enqueueJob(scope, {
+      type: 'media.backfill_videos',
+      payload: { on },
+      dedupeKey: `media.backfill_videos:${on}`,
+    });
+  });
   // The prompt cache is warmed once per deploy (decision 8), off the critical path: a prompt that
   // fails to warm is reported and the desk runs anyway.
   if (config.prewarmPrompts)
@@ -321,6 +343,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     server.close(() => {
       void Promise.all([
         worker.stop(),
+        slowWorker.stop(),
         deskStopped,
         retentionStopped,
         stallWatchStopped,

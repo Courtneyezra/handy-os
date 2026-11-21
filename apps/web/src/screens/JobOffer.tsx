@@ -56,6 +56,7 @@ function mediaOf(sheet: JobSheet): MediaItem[] {
     url: photo.url!,
     kind: photo.kind === 'customer_video' ? 'video' : 'photo',
     label: `${photo.kind === 'customer_video' ? 'Video' : 'Photo'} ${index + 1} of ${sent.length}`,
+    ...(photo.posterUrl ? { poster: photo.posterUrl } : {}),
   }));
 }
 

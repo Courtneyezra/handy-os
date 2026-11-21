@@ -4,7 +4,7 @@
  */
 import type { HandymanThreadView } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
+import { signMediaRead, type ObjectStore } from '@handy-os/orchestration';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { absoluteObjectUrl } from '../object-url';
 
@@ -44,6 +44,7 @@ export async function withThreadMedia(
       kind: documents.kind,
       storageKey: documents.storageKey,
       durability: documents.durability,
+      variants: documents.variants,
     })
     .from(documents)
     .where(
@@ -58,14 +59,15 @@ export async function withThreadMedia(
   const byId = new Map(files.map((file) => [file.id, file]));
   const messages = [];
   for (const message of thread.messages) {
-    const media: { url: string; kind: 'photo' | 'video' }[] = [];
+    const media: { url: string; kind: 'photo' | 'video'; posterUrl?: string }[] = [];
     for (const documentId of idsOf.get(message.id) ?? []) {
       const file = byId.get(documentId);
-      const signed = file ? await signDocumentRead(store, file) : null;
-      if (file && signed)
+      const signed = file ? await signMediaRead(store, scope.businessId, file) : null;
+      if (file && signed?.url)
         media.push({
-          url: absoluteObjectUrl(requestUrl, signed),
+          url: absoluteObjectUrl(requestUrl, signed.url),
           kind: file.kind === 'customer_video' ? 'video' : 'photo',
+          ...(signed.posterUrl ? { posterUrl: absoluteObjectUrl(requestUrl, signed.posterUrl) } : {}),
         });
     }
     messages.push(media.length ? { ...message, media } : message);

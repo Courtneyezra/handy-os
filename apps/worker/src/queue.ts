@@ -31,7 +31,7 @@ import {
 } from '@handy-os/db';
 import { LostQueueClaimError, type ClaimGuard } from './claim';
 import { assertRoutingConfigured } from '@handy-os/orchestration';
-import { and, asc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, lte, notInArray, or, sql } from 'drizzle-orm';
 
 const { queueJobs } = queueSchema;
 
@@ -73,6 +73,12 @@ export interface WorkerOptions {
   leaseMs?: number;
   /** How many jobs one claim takes. */
   batchSize?: number;
+  /**
+   * The job types this worker takes: only these, or every type but these. Absent, all of them. A
+   * slow kind of work (`SLOW_QUEUE_TYPES`) is given a worker of its own this way, so a job that
+   * takes minutes never holds up a clock or a notice claimed in the same batch.
+   */
+  lane?: { only: readonly QueueJobType[] } | { except: readonly QueueJobType[] };
   /** How long to wait before the next try, given the attempt that just failed (from 1). */
   retryDelayMs?: (attempt: number) => number;
   /** Told when a job has failed for the last time. */
@@ -97,6 +103,10 @@ export interface Worker {
 }
 
 export const DEFAULT_LEASE_MS = 5 * 60_000;
+/** Work that can take minutes: decoding a video. It runs on its own worker, one job at a time. */
+export const SLOW_QUEUE_TYPES = ['media.prepare_video'] as const satisfies readonly QueueJobType[];
+/** Longer than the decoder is ever given (apps/worker/src/video-prep.ts), so a job in hand is not claimed twice. */
+export const SLOW_LEASE_MS = 10 * 60_000;
 export const DEFAULT_BATCH_SIZE = 20;
 /** Half a minute, doubling, to an hour at most. */
 export const defaultRetryDelayMs = (attempt: number): number =>
@@ -118,6 +128,12 @@ export function createWorker(options: WorkerOptions): Worker {
   const leaseMs = options.leaseMs ?? DEFAULT_LEASE_MS;
   const batchSize = options.batchSize ?? DEFAULT_BATCH_SIZE;
   const retryDelayMs = options.retryDelayMs ?? defaultRetryDelayMs;
+  const { lane } = options;
+  const inLane = !lane
+    ? undefined
+    : 'only' in lane
+      ? inArray(queueJobs.type, [...lane.only])
+      : notInArray(queueJobs.type, [...lane.except]);
   if (!Number.isFinite(leaseMs) || leaseMs <= 0) throw new Error('leaseMs must be positive and finite');
   if (!Number.isInteger(batchSize) || batchSize < 1) throw new Error('batchSize must be a positive integer');
 
@@ -142,6 +158,7 @@ export function createWorker(options: WorkerOptions): Worker {
             eq(queueJobs.status, 'pending'),
             lte(queueJobs.runAt, now),
             or(isNull(queueJobs.lockedUntil), lte(queueJobs.lockedUntil, now)),
+            inLane,
           ),
         )
         .orderBy(asc(queueJobs.runAt), asc(queueJobs.createdAt))

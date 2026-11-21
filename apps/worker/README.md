@@ -5,6 +5,20 @@ queue's consumer is `src/queue.ts`; `src/handlers.ts` is what it runs for each k
 desk's queue is `src/desk-queue.ts`; the production process is `src/production.ts`, started under
 the telemetry preload (`node --import ./dist/telemetry.js dist/worker.js`).
 
+## Video variants
+
+A stored video gets a still image and a smaller copy for phones (720 on its shorter side, H.264 and
+AAC, its index at the front), so the handyman app shows it at once and plays it before it has all
+arrived. One queued job per video, `media.prepare_video`, queued in the transaction that stores it
+(the customer's inbound media, a past job's import, Ben's Feed posts); `prepareVideoVariants` in
+@handy-os/orchestration records what was made on the document (`documents.variants`) and the
+original is kept. The decoder is ffmpeg, run as a child process (`src/video-prep.ts`); it is in the
+deployment image (`deploy/Dockerfile`), and CI installs it to prove the decoder on the real thing
+(`src/video-prep.test.ts`). Videos stored before this are swept in by `media.backfill_videos`, which
+the worker queues when it starts, once a day at most. Erasure and retention remove a document's
+variants with it. A host with no decoder (the test hosts, the evaluation harness) makes nothing and
+plays the original.
+
 ## Durable workflows (DBOS Transact)
 
 TECHNICAL-DECISIONS.md decisions 2, 3 and 4, in `src/dbos/`:

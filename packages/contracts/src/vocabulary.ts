@@ -178,6 +178,40 @@ export const DOCUMENT_KINDS = [
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 
 /** `stored`: the durable file store holds it. `local_only`: it does not yet, and the row says so. */
+/**
+ * Copies made from a stored document for showing it quickly: a video's still image, and its smaller
+ * copy for phones. The original is always kept; a variant can be made again from it. Photos have
+ * none yet: a sized copy or a blurred placeholder would be another name in this list.
+ */
+export const DOCUMENT_VARIANTS = ['poster', 'playback'] as const;
+export type DocumentVariant = (typeof DOCUMENT_VARIANTS)[number];
+
+/** What a document row records of one variant: enough to serve it and to lay out its place. */
+export interface DocumentVariantFile {
+  contentType: string;
+  byteLength: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * The variants a document row holds. `unreadable` is set, with no variant, when the file could not
+ * be decoded, so it is not tried again on every sweep.
+ */
+export type DocumentVariants = Partial<Record<DocumentVariant, DocumentVariantFile>> & {
+  unreadable?: true;
+};
+
+const VARIANT_FILE: Record<DocumentVariant, string> = { poster: 'poster.jpg', playback: 'playback.mp4' };
+
+/**
+ * Where a document's variant is in the store. It follows from the business and the document alone,
+ * so erasure and retention can remove a document's variants without reading what was made.
+ */
+export function documentVariantKey(businessId: string, documentId: string, variant: DocumentVariant): string {
+  return `${businessId}/variants/${documentId}/${VARIANT_FILE[variant]}`;
+}
+
 export const DOCUMENT_DURABILITIES = ['stored', 'local_only'] as const;
 export type DocumentDurability = (typeof DOCUMENT_DURABILITIES)[number];
 

@@ -708,6 +708,13 @@
       "when": 1795183376427,
       "tag": "0100_offers_pick_days",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1795186213309,
+      "tag": "0101_document_variants",
+      "breakpoints": true
     }
   ]
 }

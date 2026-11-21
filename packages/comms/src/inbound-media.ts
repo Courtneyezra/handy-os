@@ -8,8 +8,15 @@ import {
 } from '@handy-os/desk';
 /** Customer files are copied only from recorded, authenticated inbound turns. */
 import { createHash } from 'node:crypto';
-import { systemActor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness, type Database, type BusinessContext } from '@handy-os/db';
+import { systemActor, videoPrepDedupeKey } from '@handy-os/contracts';
+import {
+  appendEvent,
+  enqueueJob,
+  schema,
+  withBusiness,
+  type Database,
+  type BusinessContext,
+} from '@handy-os/db';
 import type { ObjectStore } from '@handy-os/money';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { loadCallSettings } from './call-settings';
@@ -311,6 +318,13 @@ export async function storeCustomerTurnMedia(
         idempotencyKey: `document.stored:${doc.id}`,
         ...(doc.jobId ? { jobId: doc.jobId } : {}),
       });
+      // A stored video gets its still image and its smaller copy for phones, made by the worker.
+      if (doc.kind === 'customer_video')
+        await enqueueJob(scope, {
+          type: 'media.prepare_video',
+          payload: { documentId: doc.id },
+          dedupeKey: videoPrepDedupeKey(doc.id),
+        });
     });
   }
 }

@@ -311,6 +311,7 @@ export function JobSheet({
                   url: photo.url!,
                   kind: 'video',
                   label: `Video ${index + 1} from the customer`,
+                  ...(photo.posterUrl ? { poster: photo.posterUrl } : {}),
                 }))}
             />
             {photos

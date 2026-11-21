@@ -25,6 +25,8 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The worker's video decoder is proved on the real thing (apps/worker/src/video-prep.test.ts).
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       # Every gate is at zero: no baseline of known failures.
       - run: pnpm lint
       - run: pnpm format:check

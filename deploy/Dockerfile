@@ -40,6 +40,11 @@ RUN node tools/bundle-server.mjs /app/dist
 FROM node:24-bookworm-slim AS runtime
 WORKDIR /app
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+# ffmpeg (with ffprobe) is the worker's video decoder: it makes a stored video's still image and
+# its smaller copy for phones (apps/worker/src/video-prep.ts). The API and the web never run it.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg \
+ && rm -rf /var/lib/apt/lists/*
 RUN corepack enable && corepack prepare pnpm@12.9.1 --activate \
  && groupadd --gid 10001 handy \
  && useradd --uid 10001 --gid handy --home-dir /app --no-create-home --shell /usr/sbin/nologin handy

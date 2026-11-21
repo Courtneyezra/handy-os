@@ -41,7 +41,12 @@
  *
  * Proved by the V1 journey `erasure-request-forgets-the-customer` and erasure.test.ts.
  */
-import type { Actor, ErasureVerification } from '@handy-os/contracts';
+import {
+  DOCUMENT_VARIANTS,
+  documentVariantKey,
+  type Actor,
+  type ErasureVerification,
+} from '@handy-os/contracts';
 import {
   appendEvent,
   schema,
@@ -166,6 +171,9 @@ export async function eraseParty(
         await deps.files.delete(current.storageKey);
         if (current.kind === 'customer_photo' || current.kind === 'customer_video')
           await deps.files.delete(`${scope.businessId}/customer-media/${current.id}`);
+        // What was made from it for showing it quickly goes with it.
+        for (const variant of DOCUMENT_VARIANTS)
+          await deps.files.delete(documentVariantKey(scope.businessId, current.id, variant));
       }
     }
     return completeRequest(scope, ask, subject);
