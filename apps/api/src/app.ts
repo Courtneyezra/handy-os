@@ -40,7 +40,6 @@ import {
   ManualPayoutRequest,
   CisVerificationRequest,
   PayoutRecipientRequest,
-  OfferRespondRequest,
   partyActor,
   RouteHeldTurnRequest,
   CloseHeldTurnRequest,
@@ -63,7 +62,7 @@ import {
   reportFailure,
 } from '@handy-os/contracts';
 import { eraseParty, loadPrivacyNotice } from '@handy-os/compliance';
-import { databaseReady, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
+import { databaseReady, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import {
   businessOfInvitationToken,
   can,
@@ -81,13 +80,7 @@ import {
 import {
   assertRoutingConfigured,
   isMemoryObjectStore,
-  JobNotOpenError,
   objectStoreFromEnv,
-  OfferClosedError,
-  OfferNotFoundError,
-  OfferDaysRefusedError,
-  offerPack,
-  offerRefusalReason,
   ProfilePhotoError,
   arrangeWorkGallery,
   confirmWorkExample,
@@ -97,9 +90,7 @@ import {
   setHeroImage,
   WorkGalleryError,
   requireJobFileLead,
-  respondToOffer,
   type ObjectStore,
-  type OfferPackSources,
 } from '@handy-os/orchestration';
 import {
   approveOrEditQuote,
@@ -123,7 +114,6 @@ import {
   NoQuoteToOverrideError,
   overrideInstantPrice,
 } from '@handy-os/quoting';
-import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { JobMoveError, moveDeskJob } from './actions/job-move';
 import {
@@ -239,11 +229,6 @@ export interface AppOptions {
   exceptionSources?: readonly ExceptionSource[];
   /** Which of a handyman's jobs have a draft quote waiting for him. The drafts on record, when not given. */
   draftQuotes?: DraftQuoteSource;
-  /**
-   * Where the offer pack reads Ben's call summary and the suggested days. Ben's confirmed call notes
-   * and the straight-line routed day when not given (the seams WP2 and WP5 fill).
-   */
-  offerPackSources?: OfferPackSources;
   /**
    * What places a bridged call. Absent, `placeCall` answers 503: the host has not handed a voice
    * provider in, and nothing is dialled.
@@ -414,7 +399,6 @@ export function createApp(options: AppOptions): Hono<Env> {
     auth,
     exceptionSources = [],
     draftQuotes = jobsWithDraftQuotes,
-    offerPackSources = {},
     calls,
     quotePage,
     providers,
@@ -525,8 +509,8 @@ export function createApp(options: AppOptions): Hono<Env> {
   };
 
   serve('me', ({ scope, principal }) => me(scope, principal));
-  serve('handymanWork', ({ scope, principal, now, requestUrl }) =>
-    handymanWork(scope, principal.partyId, now, draftQuotes, photos, requestUrl),
+  serve('handymanWork', ({ scope, principal, requestUrl }) =>
+    handymanWork(scope, principal.partyId, draftQuotes, photos, requestUrl),
   );
   serve('jobPay', ({ scope, principal, params }) =>
     isUuid(params.jobId) ? jobPay(scope, principal.partyId, params.jobId) : Promise.resolve(null),
@@ -836,77 +820,6 @@ export function createApp(options: AppOptions): Hono<Env> {
   }
   serve('handymanDay', ({ scope, principal, now }) => handymanDay(scope, principal.partyId, now));
 
-  const offerRespond = API_ROUTES.offerRespond;
-  app.post(offerRespond.path, async (c) => {
-    const principal = c.get('principal');
-    if (!offerRespond.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
-    const { offerId } = c.req.param();
-    if (!isUuid(offerId)) return refuse(404, 'not_found');
-    const body = OfferRespondRequest.safeParse(await c.req.json().catch(() => null));
-    if (
-      !body.success ||
-      (body.data.declineReason && body.data.response !== 'declined') ||
-      (body.data.days && body.data.response !== 'accepted')
-    )
-      return refuse(400, 'rejected');
-    const now = auth.now?.() ?? new Date();
-    try {
-      const answer = await withBusiness(auth.db, principal, async (scope) => {
-        const result = await respondToOffer(
-          scope,
-          {
-            offerId,
-            response: body.data.response,
-            by: principal,
-            ...(body.data.declineReason ? { declineReason: body.data.declineReason } : {}),
-            ...(body.data.days ? { days: body.data.days } : {}),
-          },
-          now,
-        );
-        const [row] = await scope.tx
-          .select({ jobId: schema.offers.jobId })
-          .from(schema.offers)
-          .where(and(eq(schema.offers.businessId, scope.businessId), eq(schema.offers.id, offerId)));
-        if (!row) throw new OfferNotFoundError(offerId);
-        return { response: result.response, changed: result.changed, jobId: row.jobId };
-      });
-      return c.json(offerRespond.response.parse(answer));
-    } catch (error) {
-      if (error instanceof OfferNotFoundError) return refuse(404, 'not_found');
-      // The days he picked were refused: nothing was saved, and he can pick again.
-      if (error instanceof OfferDaysRefusedError)
-        return Response.json({ error: 'days', reason: error.code }, { status: 422 });
-      if (error instanceof OfferClosedError || error instanceof JobNotOpenError) {
-        // A second or late accept is refused with the reason: taken, expired or closed (PRD 16).
-        const reason = await withBusiness(auth.db, principal, (scope) =>
-          offerRefusalReason(scope, { offerId, partyId: principal.partyId }, error),
-        );
-        return Response.json({ error: 'closed', reason: reason ?? 'closed' }, { status: 409 });
-      }
-      const refused = refusalOf(error);
-      if (refused) return refused;
-      throw error;
-    }
-  });
-  app.get(API_ROUTES.handymanOfferPack.path, async (c) => {
-    const principal = c.get('principal');
-    const route = API_ROUTES.handymanOfferPack;
-    if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
-    const { offerId } = c.req.param();
-    if (!isUuid(offerId)) return refuse(404, 'not_found');
-    const now = auth.now?.() ?? new Date();
-    try {
-      const pack = await withBusiness(auth.db, principal, (scope) =>
-        offerPack(scope, { offerId, by: principal }, now, offerPackSources),
-      );
-      c.header('cache-control', 'no-store');
-      return c.json(route.response.parse(pack));
-    } catch (error) {
-      if (error instanceof OfferNotFoundError) return refuse(404, 'not_found');
-      if (error instanceof OfferClosedError) return refuse(409, 'closed');
-      throw error;
-    }
-  });
   serve('jobDates', async ({ scope, principal, params, now }) => {
     const { jobId } = params;
     return isUuid(jobId) ? jobDates(scope, principal, jobId, now) : null;

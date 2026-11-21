@@ -25,16 +25,18 @@ import {
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutStarted,
   QuotePageView,
+  partyActor,
   systemActor,
   type JobCategory,
 } from '@handy-os/contracts';
-import { enqueueJob, withBusiness, type Database } from '@handy-os/db';
+import { withBusiness, type Database } from '@handy-os/db';
 import { requiredFields } from '@handy-os/domain';
 import type { RealPostgres, SeededBusiness } from '@handy-os/db/testing';
 import { addIdentifier, createParty, recordOptOut } from '@handy-os/identity';
 import type { createFakePaymentProvider, memoryObjectStore } from '@handy-os/money';
 import { setQuotingSetting } from '@handy-os/quoting';
 import { createFakeModel, draftTestQuote } from '@handy-os/quoting/testing';
+import { assignLead } from '@handy-os/orchestration';
 import { addDays, setTypedDay } from '@handy-os/scheduling';
 import { z } from 'zod';
 import { leadScript, leadSend } from '../v1/scripted-production';
@@ -496,28 +498,6 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
     await withBusiness(kit.db, business, (scope) =>
       setQuotingSetting(scope, 'quoting.drafter', 'quote_agent', SEED),
     );
-    const [standing] = await kit.admin<{ id: string; offers: number }>(
-      `select v.id, (select count(*)::int from offers o where o.business_id=v.business_id and o.job_id=$2) as offers
-         from quote_versions v join quotes q on q.business_id=v.business_id and q.id=v.quote_id
-        where q.business_id=$1 and q.job_id=$2 order by v.version_no desc limit 1`,
-      [business.businessId, jobId],
-    );
-    // The draft was already standing when the case became ready, so nothing asked for an offer:
-    // ask as the price writer does for a new draft.
-    if (standing && !standing.offers) {
-      await withBusiness(kit.db, business, (scope) =>
-        enqueueJob(
-          scope,
-          {
-            type: 'offer.start',
-            payload: { jobId, versionId: standing.id },
-            dedupeKey: `offer.start:${jobId}:${standing.id}`,
-          },
-          kit.now(),
-        ),
-      );
-      await kit.settle();
-    }
   }
   const [version] = await kit.admin<{ id: string }>(
     `select v.id from quote_versions v join quotes q on q.business_id=v.business_id and q.id=v.quote_id
@@ -540,22 +520,37 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
     .join('; ');
 
   // ---- the handyman takes the job and approves the quote: the link goes to the customer ---------
-  const [offer] = await kit.admin<{ id: string; contractor_party_id: string }>(
-    'select id, contractor_party_id from offers where business_id=$1 and job_id=$2 and response is null order by offered_at desc limit 1',
+  // Customer picks: a draft on a job nobody holds has gone out at Handy's price already, approved by
+  // nobody. Where it is still a draft, the runner's handyman takes the job (as a claim makes him its
+  // lead) and approves it himself.
+  const contractor = business.parties.contractor;
+  const [held] = await kit.admin<{ contractor_party_id: string }>(
+    `select contractor_party_id from assignments
+      where business_id=$1 and job_id=$2 and role='lead' and released_at is null`,
     [business.businessId, jobId],
   );
-  if (!offer) throw new Error('seeding: the job was offered to nobody');
-  if (offer.contractor_party_id !== business.parties.contractor)
-    throw new Error('seeding: the offer went to a handyman the runner has no login for');
-  await api('offerRespond', 'handyman', { offerId: offer.id }, { response: 'accepted' });
+  if (held && held.contractor_party_id !== contractor)
+    throw new Error('seeding: the job is held by a handyman the runner has no login for');
+  if (!held)
+    await withBusiness(kit.db, business, (scope) =>
+      assignLead(scope, { jobId, contractorPartyId: contractor, by: partyActor(contractor) }, kit.now()),
+    );
   await kit.settle();
+  const [standing] = await kit.admin<{ status: string }>(
+    'select status from quote_versions where business_id=$1 and id=$2',
+    [business.businessId, version.id],
+  );
   if (c.kind === 'quote' && c.state === 'awaiting_handyman_approval') {
-    kit.note(`the handyman accepted the job; quote awaiting approval: ${linesNote}`);
+    if (standing?.status !== 'draft')
+      kit.note(`the quote went out at Handy's price before a handyman held the job: ${standing?.status}`);
+    kit.note(`the handyman took the job; quote awaiting approval: ${linesNote}`);
     kit.moveTo(at);
     return;
   }
-  await api('handymanQuoteDecision', 'handyman', { jobId }, { versionId: version.id });
-  await kit.settle();
+  if (standing?.status === 'draft') {
+    await api('handymanQuoteDecision', 'handyman', { jobId }, { versionId: version.id });
+    await kit.settle();
+  }
   const [link] = await kit.admin<{ body: string }>(
     `select t.body from turns t join conversations v on v.business_id=t.business_id and v.id=t.conversation_id
       where t.business_id=$1 and v.party_id=$2 and t.direction='outbound' and t.body like '%/q/%'

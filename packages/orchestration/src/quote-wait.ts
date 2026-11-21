@@ -2,17 +2,16 @@
  * THE QUOTE WAIT: what a customer hears between "that's everything we need" and their quote, when a
  * handyman has to price the job.
  *
- * A quote that sends itself (a matched SKU, `authorizeSkuAutoSend`) is with the customer in moments
- * and is not waited for: that path is untouched. Every other draft goes to a handyman, down the offer
- * chain or straight to the job's lead, and takes as long as he takes. The customer is told so once,
- * honestly, in the desk's own reply:
+ * Under customer picks (21 Nov 2026) Handy's price on a job nobody holds is approved by the system at
+ * once (`agent:picks`) and its link goes within minutes; a requote of a job a handyman holds waits for
+ * him. Until the link has gone, the customer is told once, honestly, in the desk's own reply:
  *
  *   within_the_hour  working hours, with somebody to offer the job to, and the promised time still
  *                    inside working hours: "We'll have your price over within the hour."
  *   when_open        the promised time does not fit before the day closes, or the business is shut:
  *                    no "within the hour"; the price follows once it is open.
- *   no_handyman      nobody can be offered the job, or the chain is already with Ben: he comes back
- *                    to the customer, and nothing more is promised.
+ *   no_handyman      no handyman can do the job: Ben comes back to the customer, and nothing more
+ *                    is promised.
  *
  * `quoteWaitFor` makes that decision in code; no model chooses the line or writes it. Each line is a
  * setting read over its default (`QUOTE_WAIT_SETTINGS` in @handy-os/contracts).
@@ -27,11 +26,8 @@
  *   quote.wait_alert   after `alertMinutes` (90) with still no quote sent, the handyman who holds the
  *                      draft is nudged, and Ben has a card naming the job and since when the customer
  *                      has waited only if it is still unsent two working hours after that nudge
- *                      (the founder's decision of 18 Nov 2026, ruling 248). With no handyman holding it (the chain is still
- *                      offering it), Ben has the card at once. No second card when the offer chain
- *                      has already handed him the job, or the quote is already his to decide.
- *
- * The offer chain's own timing is untouched: these clocks only read where it has got to.
+ *                      (the founder's decision of 18 Nov 2026, ruling 248). With no handyman holding it,
+ *                      Ben has the card at once. No second card when the quote is already his to decide.
  */
 import {
   exceptionKey,
@@ -68,12 +64,12 @@ import {
 } from '@handy-os/db';
 import { caseFileOfJob, firstNameOf, openException, raiseException } from '@handy-os/desk';
 import { optOutsOfParty } from '@handy-os/identity';
-import { loadQuoteVersion } from '@handy-os/quoting';
+import { loadQuoteVersion, PICKS_APPROVER, quoteLinkWasSent } from '@handy-os/quoting';
 import { addWorkingMinutes, isWithinClock, workingMillisBetween } from '@handy-os/scheduling';
 import { and, eq, gte, inArray, isNull } from 'drizzle-orm';
 import { DEFAULT_OFFER_CLOCK } from './settings';
 
-const { assignments, exceptions, jobs, parties, quoteVersions, quotes, settings, turns } = schema;
+const { exceptions, jobs, parties, quoteVersions, quotes, settings, turns } = schema;
 
 /** Who sends the update and raises Ben's card. */
 export const QUOTE_WAIT = systemActor('quote_wait');
@@ -125,22 +121,6 @@ export interface QuoteWaitWords {
   line: string;
 }
 
-async function liveLead(scope: BusinessScope, jobId: string): Promise<boolean> {
-  const [lead] = await scope.tx
-    .select({ id: assignments.id })
-    .from(assignments)
-    .where(
-      and(
-        eq(assignments.businessId, scope.businessId),
-        eq(assignments.jobId, jobId),
-        eq(assignments.role, 'lead'),
-        isNull(assignments.releasedAt),
-      ),
-    )
-    .limit(1);
-  return !!lead;
-}
-
 /**
  * The wait line for a draft the desk has just made, or null when there is nothing to wait for: the
  * draft sends itself (the instant SKU path), has already been decided, or its job has ended.
@@ -154,16 +134,19 @@ export async function quoteWaitFor(
   const wait = await readQuoteWaitSettings(scope);
   if (!input.covered) return { promise: 'no_handyman', line: wait.noHandymanLine };
   const version = await loadQuoteVersion(scope, input.versionId);
-  // Only a draft waits on a handyman: an auto-sent SKU quote is approved the moment it is drafted.
-  if (!version || version.jobId !== input.jobId || version.status !== 'draft') return null;
+  // A draft waits on the handyman who holds the job. Handy's own price, approved by the system for
+  // customer picks, is on its way until its link has gone: the same promise holds.
+  if (!version || version.jobId !== input.jobId) return null;
+  const onItsWay =
+    version.status === 'approved' &&
+    version.approvedBy === PICKS_APPROVER &&
+    !(await quoteLinkWasSent(scope, version.id));
+  if (version.status !== 'draft' && !onItsWay) return null;
   const [job] = await scope.tx
-    .select({ stage: jobs.stage, closedAt: jobs.closedAt, escalatedToOperatorAt: jobs.escalatedToOperatorAt })
+    .select({ stage: jobs.stage, closedAt: jobs.closedAt })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
   if (!job || job.closedAt || (ENDED_JOB_STAGES as readonly string[]).includes(job.stage)) return null;
-  // The chain went to Ben on an earlier round and no handyman holds the job: it is still his to place.
-  if (job.escalatedToOperatorAt && !(await liveLead(scope, input.jobId)))
-    return { promise: 'no_handyman', line: wait.noHandymanLine };
   // The promise is kept only if the whole promised time is working time: the offer clock stops at
   // the day's close, and a handyman asked at five to is not answering until the morning.
   const promised = new Date(now.getTime() + wait.promiseMinutes * 60_000);

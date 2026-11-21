@@ -1,10 +1,10 @@
 /**
  * The desk moves a booked job. One rule, two ways:
  *
- *   another handyman, the same day   `moveJobToAnotherHandyman` (./offers): the handyman who holds it
- *                                    is released, the job goes round the others through the offer
- *                                    chain for the version the customer accepted, and whoever takes
- *                                    it is given the booking as it stands. Nobody: Ben's queue.
+ *   another handyman, the same day   `moveJobToAnotherHandyman` (here): the handyman who holds it
+ *                                    is released with his pay for it, and the job goes back up on the
+ *                                    Feed, urgent, on its booked day (`putBackOnFeed`); whoever
+ *                                    claims it is given the booking as it stands. Ben is alerted.
  *   another day                      `askCustomerForAnotherDay` (here): the customer must agree, so
  *                                    they are sent the link to their quote page's date picker. The
  *                                    move is only recorded as asked for; the booking changes when
@@ -24,7 +24,7 @@ import {
   type BookingMoveReason,
   type MoveJobRefusal,
 } from '@handy-os/contracts';
-import { schema, type BusinessScope } from '@handy-os/db';
+import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { PermissionDeniedError, requireCapability, type Principal } from '@handy-os/identity';
 import { loadPaidCheckout } from '@handy-os/money';
 import { createQuoteLink, loadQuoteForJob } from '@handy-os/quoting';
@@ -39,17 +39,11 @@ import {
   type BookingRow,
 } from '@handy-os/scheduling';
 import { and, count, eq, isNull } from 'drizzle-orm';
+import { isJobOpen, JobNotBookedError, lockJobRow, releaseLead } from './assignments';
 import { JobNotFoundError } from './matcher';
-import {
-  isJobOpen,
-  JobNotBookedError,
-  moveJobToAnotherHandyman,
-  OfferStillOpenError,
-  type ChainStep,
-  type OfferChainOptions,
-} from './offers';
+import { putBackOnFeed } from './picks';
 
-const { assignments, events, jobs, offers } = schema;
+const { assignments, events, jobs } = schema;
 
 /** A move the desk asked for that cannot be made as things stand, with the reason the screen shows. */
 export class JobMoveRefusedError extends Error {
@@ -189,25 +183,81 @@ async function movesAsked(scope: BusinessScope, bookingId: string): Promise<numb
   return row?.n ?? 0;
 }
 
-export type JobMoveStep = { to: 'handyman'; step: ChainStep } | { to: 'day'; asked: DayMoveAsked };
+/** The job's claim open on the Feed, if it has one. */
+async function openClaimOf(scope: BusinessScope, jobId: string): Promise<{ id: string } | null> {
+  const [open] = await scope.tx
+    .select({ id: schema.jobClaims.id })
+    .from(schema.jobClaims)
+    .where(
+      and(
+        eq(schema.jobClaims.businessId, scope.businessId),
+        eq(schema.jobClaims.jobId, jobId),
+        eq(schema.jobClaims.status, 'open'),
+      ),
+    );
+  return open ?? null;
+}
+
+export type JobMoveStep = { to: 'handyman'; claimId: string | null } | { to: 'day'; asked: DayMoveAsked };
+
+/**
+ * The desk moves a booked job to another handyman, the same day. The handyman who holds it is
+ * released at once, and his pay for the job with him: no penalty, whether the business moved it or
+ * he gave notice. The job goes back up on the Feed, urgent, on its booked day, and whoever claims it
+ * is given the booking as it stands: the same day, the same price and the same deposit.
+ */
+export async function moveJobToAnotherHandyman(
+  scope: BusinessScope,
+  input: { jobId: string; reason: BookingMoveReason; by: Principal },
+  now: Date = new Date(),
+): Promise<{ claimId: string | null }> {
+  requireCapability(input.by, 'approvals.decide');
+  if (input.by.businessId !== scope.businessId)
+    throw new PermissionDeniedError(input.by.partyId, 'approvals.decide');
+  const job = await lockJobRow(scope, input.jobId);
+  if (!isJobOpen(job) || job.stage !== 'scheduled') throw new JobNotBookedError(job.id);
+  // Already back up on the Feed for another handyman to claim: not moved again until one does.
+  if (await openClaimOf(scope, job.id)) throw new JobMoveRefusedError(job.id, 'offer_open');
+  const standing = await loadJobBooking(scope, job.id);
+  if (!standing || standing.status !== 'confirmed') throw new JobNotBookedError(job.id);
+  await lockDiary(scope, standing.contractorPartyId);
+  const booking = await lockedBooking(scope, standing.id);
+  if (booking.status !== 'confirmed' || (await bookingStart(scope, booking)) <= now)
+    throw new JobNotBookedError(job.id);
+  const by = partyActor(input.by.partyId);
+  if (!booking.moveKind)
+    await requestBookingMove(scope, { booking, kind: 'handyman', reason: input.reason, by }, now);
+  for (const assignmentId of await releaseLead(scope, job.id, by, now, 'moved'))
+    await appendEvent(scope, {
+      type: 'assignment.pay_released',
+      actor: by,
+      subjectId: assignmentId,
+      payload: { jobId: job.id, reason: input.reason, penaltyPence: 0 },
+      idempotencyKey: `assignment.pay_released:${assignmentId}`,
+      occurredAt: now,
+      jobId: job.id,
+      partyId: booking.contractorPartyId,
+    });
+  const posted = await putBackOnFeed(scope, { jobId: job.id, by }, now);
+  return { claimId: posted?.claimId ?? null };
+}
 
 /**
  * Move a booked job: the one action behind "Move this job", wherever it is shown. To another
- * handyman it answers with what the chain did; to another day, with the link to send the customer
- * (the caller sends it once this transaction has committed: a send is the gate's own transaction).
+ * handyman it answers with the claim it went back up as; to another day, with the link to send the
+ * customer (the caller sends it once this transaction has committed: a send is the gate's own
+ * transaction).
  */
 export async function moveBookedJob(
   scope: BusinessScope,
   input: { jobId: string; to: BookingMoveKind; reason: BookingMoveReason; by: Principal },
   now: Date = new Date(),
-  options: OfferChainOptions = {},
 ): Promise<JobMoveStep> {
   if (input.to === 'day') return { to: 'day', asked: await askCustomerForAnotherDay(scope, input, now) };
   try {
-    return { to: 'handyman', step: await moveJobToAnotherHandyman(scope, input, now, options) };
+    return { to: 'handyman', ...(await moveJobToAnotherHandyman(scope, input, now)) };
   } catch (error) {
     if (error instanceof JobNotBookedError) throw new JobMoveRefusedError(input.jobId, 'not_booked');
-    if (error instanceof OfferStillOpenError) throw new JobMoveRefusedError(input.jobId, 'offer_open');
     throw error;
   }
 }
@@ -238,10 +288,8 @@ export async function jobBookingState(
     .select({ stage: jobs.stage, closedAt: jobs.closedAt })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
-  const [open] = await scope.tx
-    .select({ id: offers.id })
-    .from(offers)
-    .where(and(eq(offers.businessId, scope.businessId), eq(offers.jobId, jobId), isNull(offers.response)));
+  // A job back up on the Feed for another handyman to claim is not moved again until he does.
+  const open = await openClaimOf(scope, jobId);
   const ahead =
     !!job && isJobOpen(job) && job.stage === 'scheduled' && (await bookingStart(scope, booking)) > now;
   const held = (await liveLeadOf(scope, jobId)) === booking.contractorPartyId;

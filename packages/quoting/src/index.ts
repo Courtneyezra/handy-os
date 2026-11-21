@@ -118,6 +118,7 @@ export {
   acceptOfferedQuote,
   acceptOfferedWithin,
   approveForPicks,
+  sendHandyPrice,
   approveOrEditQuote,
   PICKS_APPROVER,
   decideHeldQuote,
@@ -336,7 +337,6 @@ export {
   loadPriceCard,
   loadPriceFactors,
   PriceCardSchema,
-  loadCustomerPicks,
   loadQuoteDrafter,
   loadWelcomeGiftConfig,
   DEFAULT_WELCOME_GIFT,
@@ -467,5 +467,4 @@ export { emergencyChargeLines } from './emergency-charge';
 export * from './economics';
 
 export { recordCheckoutEconomics } from './price-writer';
-export { authorizeSkuAutoSend } from './price-writer';
 export * from './commercial-policy';

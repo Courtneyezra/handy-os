@@ -1,18 +1,15 @@
 /**
  * @handy-os/orchestration
  *
- * Who does the work. Today: matching a job to a handyman on skills, area and availability, the
- * offer chain that puts it to one handyman at a time, and the suggested day that re-orders that
- * chain and the dates a customer is shown. The objective-to-task-graph planner and re-planning are
- * phase 4.
+ * Who does the work. Today: customer picks (`./picks`: who is eligible, the Feed's claims and
+ * offers, their clocks and alerts), the one writer of a job's lead (`./assignments`), the handymen's
+ * Feed, and the suggested day behind the dates a customer is shown. The objective-to-task-graph
+ * planner and re-planning are phase 4.
  *
- * It sends nothing itself except the job-progress notices, which leave through the one gate
- * (`MatchingNotifier` is the port for an offer; apps/worker implements it through the outbound gate,
- * and a job handed to the operator is Ben's queue rather than a message). It reads
- * a diary only through @handy-os/scheduling's resolver, and runs its clocks on the queue: the work
- * apps/worker runs for it is `offerChainWork`. From booked to done is `reportProgress`.
+ * It sends nothing itself: notices leave through the one gate in @handy-os/comms, from queue work
+ * apps/worker runs. It reads a diary only through @handy-os/scheduling's resolver. From booked to
+ * done is `reportProgress`.
  */
-export { offerChainWork, type OfferChainWork, type QueuedWork } from './clock';
 export {
   offerDays,
   OFFER_DAYS,
@@ -53,48 +50,21 @@ export {
   type MatchQuery,
 } from './matcher';
 export {
-  deliverEscalationNotice,
-  deliverOfferNotice,
-  type Delivery,
-  type JobUnassignedNotice,
-  type MatchingNotifier,
-  type OfferMadeNotice,
-} from './notifications';
-export {
   assignByOperator,
-  expireOffer,
-  lapseOfferHold,
-  offerPickDays,
-  OfferDaysRefusedError,
-  type OfferPickDays,
-  retryOfferChain,
-  nextMorning,
+  assignLead,
+  isJobOpen,
   JobAlreadyAssignedError,
   JobNotBookedError,
   JobNotOpenError,
-  moveJobToAnotherHandyman,
-  OfferClosedError,
-  OfferNotDueError,
-  OfferNotFoundError,
-  OfferStillOpenError,
-  offerClockAt,
-  respondToOffer,
-  reassignAcceptedJob,
-  startOfferChain,
-  startDraftOfferChain,
-  unassignedJobs,
-  type ChainStep,
-  type OfferAnswer,
-  type OfferChainOptions,
-  type OfferClockReading,
-  type UnassignedJob,
-} from './offers';
+  releaseLead,
+} from './assignments';
 export {
   askCustomerForAnotherDay,
   askForAnotherDayAutomatically,
   jobBookingState,
   JobMoveRefusedError,
   moveBookedJob,
+  moveJobToAnotherHandyman,
   type DayMoveAsked,
   type JobBookingState,
   type JobMoveStep,
@@ -112,18 +82,6 @@ export {
   sceneUrls,
   type ProfilePhotoRefusal,
 } from './profile-photo';
-export {
-  benCallSummary,
-  offerPack,
-  offerRefusal,
-  offerRefusalReason,
-  type CallSummarySource,
-  type OfferDaysSource,
-  type OfferPack,
-  type OfferPackSources,
-  type OfferRefusal,
-} from './offer-pack';
-export { reviewAcceptedAssignment } from './accepted-review';
 export {
   DEFAULT_OFFER_CLOCK,
   DEFAULT_OFFER_TIMEOUT_MINUTES,
@@ -250,6 +208,7 @@ export {
   closeOffersWindow,
   DEFAULT_FREE_EXTRAS,
   dropClaim,
+  putBackOnFeed,
   eligibleHandymen,
   feedMine,
   feedPicksOf,

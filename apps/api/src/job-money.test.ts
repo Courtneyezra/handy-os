@@ -92,7 +92,7 @@ it('batches accumulated work with currentness locks and retains mutation locks a
     });
   });
   const readWork = () =>
-    withBusiness(db, first, (scope) => handymanWork(scope, first.parties.contractor, now, NO_DRAFT_QUOTES));
+    withBusiness(db, first, (scope) => handymanWork(scope, first.parties.contractor, NO_DRAFT_QUOTES));
   queries = 0;
   const small = await readWork();
   const smallQueries = queries;
@@ -142,7 +142,7 @@ it('batches accumulated work with currentness locks and retains mutation locks a
   await withBusiness(db, first, async (scope) => {
     expect(await jobPay(scope, first.parties.contractor, fixture.jobId)).toEqual(approved);
     expect((await deskJobMoney(scope, fixture.jobId)).approvedPayPence).toBe(approved?.approvedPayPence);
-    await handymanWork(scope, first.parties.contractor, now, NO_DRAFT_QUOTES);
+    await handymanWork(scope, first.parties.contractor, NO_DRAFT_QUOTES);
     // Quote currentness locks the job; invoice locks remain exclusive to money mutations.
     expect(await locks(scope)).toEqual([{ table_name: 'jobs' }]);
     expect(await jobPay(scope, first.parties.vatContractor, fixture.jobId)).toBeNull();

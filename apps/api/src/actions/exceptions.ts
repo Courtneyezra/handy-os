@@ -48,13 +48,11 @@ import { SlotUnavailableError } from '@handy-os/scheduling';
 import { and, eq, isNotNull } from 'drizzle-orm';
 import {
   assignByOperator,
-  reassignAcceptedJob,
   decideHeldExtraWork,
   JobAlreadyAssignedError,
   JobCommandError,
   JobNotOpenError,
-  OfferStillOpenError,
-  startOfferChain,
+  putBackOnFeed,
   type ExtraWorkNotices,
 } from '@handy-os/orchestration';
 import { sendProposedReply, type GateDeps } from '@handy-os/comms';
@@ -93,7 +91,6 @@ const badRequest = (error: unknown): DeskActionError | null => {
     error instanceof QuoteEditRejectedError ||
     error instanceof JobNotOpenError ||
     error instanceof JobAlreadyAssignedError ||
-    error instanceof OfferStillOpenError ||
     // A booked job is placed with its day: this handyman's diary cannot take it there.
     error instanceof SlotUnavailableError ||
     error instanceof TypeError
@@ -558,17 +555,11 @@ export async function reassignDeskException(
   )
     throw new DeskActionError(403, 'forbidden');
   if (body.contractorPartyId) {
-    const acceptedReview = open.kind === 'held' && open.reason === 'accepted_offer_review';
-    if ((open.kind !== 'unassigned' && !acceptedReview) || !open.jobId)
-      throw new DeskActionError(400, 'bad_request');
+    if (open.kind !== 'unassigned' || !open.jobId) throw new DeskActionError(400, 'bad_request');
     const jobId = open.jobId;
     try {
       await withBusiness(db, principal, (scope) =>
-        (acceptedReview ? reassignAcceptedJob : assignByOperator)(
-          scope,
-          { jobId, contractorPartyId: body.contractorPartyId!, by: principal },
-          now,
-        ),
+        assignByOperator(scope, { jobId, contractorPartyId: body.contractorPartyId!, by: principal }, now),
       );
     } catch (error) {
       const mapped = badRequest(error);
@@ -578,28 +569,14 @@ export async function reassignDeskException(
     return { id: exceptionId, outcome: 'assigned' };
   }
   if (body.reoffer) {
-    const acceptedReview = open.kind === 'held' && open.reason === 'accepted_offer_review';
-    if ((open.kind !== 'unassigned' && !acceptedReview) || !open.jobId)
-      throw new DeskActionError(400, 'bad_request');
+    if (open.kind !== 'unassigned' || !open.jobId) throw new DeskActionError(400, 'bad_request');
     const jobId = open.jobId;
-    try {
-      const step = await withBusiness(db, principal, (scope) =>
-        acceptedReview
-          ? reassignAcceptedJob(scope, { jobId, by: principal }, now)
-          : // Ben is offering it round: a hold from before 18 Nov 2026 moves on to the next.
-            startOfferChain(scope, { jobId, by: partyActor(principal.partyId), pastHold: true }, now),
-      );
-      if (!('outcome' in step)) throw new DeskActionError(400, 'bad_request');
-      if (step.outcome === 'stopped') throw new DeskActionError(400, 'pricing_required');
-      return {
-        id: exceptionId,
-        outcome: step.outcome === 'offered' ? 'reoffered' : 'escalated',
-      };
-    } catch (error) {
-      const mapped = badRequest(error);
-      if (mapped) throw mapped;
-      throw error;
-    }
+    // Ben offers it round: a paid, booked job nobody holds goes back up on the Feed, urgent. A job
+    // still open for offers is on the Feed already, so it stays with him.
+    const posted = await withBusiness(db, principal, (scope) =>
+      putBackOnFeed(scope, { jobId, by: partyActor(principal.partyId) }, now),
+    );
+    return { id: exceptionId, outcome: posted ? 'reoffered' : 'escalated' };
   }
   if (!body.to) throw new DeskActionError(400, 'bad_request');
   if (open.assignee === 'founder' && body.to === 'desk' && !can(principal, 'business.manage'))

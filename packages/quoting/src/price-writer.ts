@@ -1,5 +1,5 @@
 import { welcomeGiftOffer } from './welcome-gift';
-import { assessSkuAutoSend, reviewSkuDraft } from './sku-auto-send';
+import { reviewSkuDraft } from './sku-auto-send';
 import { assertCommercialSelection, monitorCommercialPricing } from './commercial-policy';
 /**
  * THE ONE PRICE WRITER. A price is stored in exactly this file. Every price it stores is one the
@@ -189,7 +189,6 @@ import {
   type FlexOptions,
 } from './flex-options';
 import {
-  loadCustomerPicks,
   loadEmergencyRate,
   loadFlexConfig,
   loadPriceBandPercent,
@@ -210,7 +209,7 @@ import {
   type RateCardTotals,
 } from './rate-card-pricing';
 import { payBasisFor, rateCardFor } from './rate-cards';
-import { judgeInstantPrice } from './picks';
+import { judgeInstantPrice, overrideInstantPrice } from './picks';
 
 const {
   assignments,
@@ -1304,6 +1303,7 @@ async function liveVersions(scope: BusinessScope, quoteId: string) {
       quoteId: quoteVersions.quoteId,
       versionNo: quoteVersions.versionNo,
       status: quoteVersions.status,
+      approvedBy: quoteVersions.approvedBy,
     })
     .from(quoteVersions)
     .where(
@@ -1710,9 +1710,10 @@ export async function storedAgentDraft(
  * Store the quote agent's draft as the job's draft quote, priced at the rate card: labour at his
  * hourly rate, price-list materials at his markup, the minimum charge, and the date tiers' prices from
  * config (PRD requirements 13, 17 and 21). A redraft supersedes the draft that stands, so the new
- * version carries a diff against it (requirement 14). The draft then waits for the handyman, as the
- * engine's does: the offer chain, or his approval notice when he already holds the job; a draft
- * awaiting the customer's answers waits for its redraft instead.
+ * version carries a diff against it (requirement 14). The draft then goes out as the engine's does
+ * (`notifyDraft`): approved by the system and sent on a job nobody holds, or to the handyman to
+ * approve when he already holds the job; a draft awaiting the customer's answers waits for its
+ * redraft instead.
  *
  * The agent ran before this and outside any transaction; nothing here calls a model.
  */
@@ -1743,6 +1744,7 @@ export async function draftAgentQuote(
       .select({
         id: jobs.id,
         scopeVersion: jobs.scopeVersion,
+        stage: jobs.stage,
         customerPartyId: jobs.customerPartyId,
         propertyId: jobs.propertyId,
         customerTimeframe: jobs.customerTimeframe,
@@ -1786,12 +1788,18 @@ export async function draftAgentQuote(
     }
 
     const live = await liveVersions(scope, quote.id);
+    // Handy's own price under customer picks, approved by the system before the customer has accepted
+    // it, is redrafted like a draft: nobody stands behind it, and the redraft replaces it.
+    const handyPrice =
+      live.current?.status === 'approved' &&
+      live.current.approvedBy === PICKS_APPROVER &&
+      BEFORE_ACCEPTANCE.includes(job.stage);
     // A quote the handyman already stands behind is not redrafted underneath him.
-    if (live.current?.status === 'approved')
+    if (live.current?.status === 'approved' && !handyPrice)
       throw new StaleQuoteVersionError(live.current.id, 'approved', 'a draft');
     if (input.sourceVersionId && live.current?.id !== input.sourceVersionId)
       throw new StaleQuoteVersionError(input.sourceVersionId, 'superseded', 'the redraft source');
-    const supersedes = input.sourceVersionId ? live.current : null;
+    const supersedes = input.sourceVersionId || handyPrice ? live.current : null;
     const sourceVersion = supersedes ? await loadQuoteVersion(scope, supersedes.id) : null;
     const priorBasis = sourceVersion
       ? (PricingRecord.parse(sourceVersion.pricing).factorBasis as PriceFactorBasis | undefined)
@@ -2425,44 +2433,53 @@ export async function startManualQuote(
       lines: totals.lineItems.map((priced, i) => ({ priced, facts: plan.lines[i]!.facts })),
       idempotencyKey: `quote.manual:${job.id}:${preview.previewKey}`,
     });
+    // Ben priced it himself: his price is bookable at once, as the first available handyman.
+    await overrideInstantPrice(scope, { jobId: job.id, instant: true, by });
     await notifyDraft(scope, job.id, versionId);
     return { quoteId, versionId, versionNo: 1, created: true };
   });
 }
 
+/**
+ * A draft has landed. On a job nobody holds (customer picks), Handy's price goes out now: the system
+ * approves it and its link is queued through the quote-link sender and the one gate. On a job a
+ * handyman already holds (a requote of his booked job), he is asked to approve it.
+ */
 async function notifyDraft(scope: BusinessScope, jobId: string, versionId: string, now = new Date()) {
-  // Customer picks: on a job nobody holds, Handy's price goes out now. Nothing waits for a handyman.
-  if ((await loadCustomerPicks(scope)) && !(await liveLeadPartyId(scope, jobId))) {
-    if (await approveForPicks(scope, versionId, now)) {
-      const version = (await loadQuoteVersion(scope, versionId))!;
-      // The quote-link sender, through the one gate; it retries itself until the link has gone.
-      await enqueueJob(
-        scope,
-        {
-          type: 'quote.send_link',
-          payload: { jobId, quoteId: version.quoteId, versionId },
-          dedupeKey: `quote.send_link:${versionId}`,
-          runAt: now,
-        },
-        now,
-      );
-    }
-    return;
-  }
-  const auto = await authorizeSkuAutoSend(scope, versionId, now);
   const leadId = await liveLeadPartyId(scope, jobId);
-  if (leadId && !auto)
+  if (leadId) {
     await enqueueJob(scope, {
       type: 'handyman.notify',
       payload: { jobId, contractorPartyId: leadId, kind: 'quote_to_approve', subjectId: versionId },
       dedupeKey: `handyman.quote_to_approve:${versionId}`,
     });
-  else
-    await enqueueJob(scope, {
-      type: 'offer.start',
-      payload: { jobId, versionId },
-      dedupeKey: `offer.start:${jobId}:${versionId}`,
-    });
+    return;
+  }
+  // An in-area postcode nobody can place is Ben's to place first (`nobody_to_offer`): the draft waits
+  // for him, and goes when he places the job (`sendHandyPrice`).
+  const card = await openException(scope, exceptionKey.unassigned(jobId));
+  if (card?.reason === 'nobody_to_offer') return;
+  await sendHandyPrice(scope, versionId, now);
+}
+
+/**
+ * Customer picks: approve Handy's draft as the system and queue its price link (the quote-link
+ * sender, through the one gate). Nothing happens to a version that is not a standing draft.
+ */
+export async function sendHandyPrice(scope: BusinessScope, versionId: string, now = new Date()) {
+  if (!(await approveForPicks(scope, versionId, now))) return false;
+  const version = (await loadQuoteVersion(scope, versionId))!;
+  await enqueueJob(
+    scope,
+    {
+      type: 'quote.send_link',
+      payload: { jobId: version.jobId, quoteId: version.quoteId, versionId },
+      dedupeKey: `quote.send_link:${versionId}`,
+      runAt: now,
+    },
+    now,
+  );
+  return true;
 }
 
 // ---------------------------------------------------------------- the handyman's approve or edit
@@ -3411,82 +3428,6 @@ async function approveOrEditInScope(
     totalPence: totals.finalPricePence,
     depositPence,
   };
-}
-
-/** Authorize only the stored, current catalogue draft that passes the complete SKU gate. */
-export async function authorizeSkuAutoSend(
-  scope: BusinessScope,
-  versionId: string,
-  now = new Date(),
-): Promise<boolean> {
-  const version = await loadQuoteVersion(scope, versionId);
-  if (!version) return false;
-  // Same job lock as the offer and quote edit paths; never authorize a superseded scope.
-  await scope.tx
-    .select({ id: jobs.id })
-    .from(jobs)
-    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, version.jobId)))
-    .for('update');
-  const current = await loadQuoteVersion(scope, versionId);
-  if (!current) return false;
-  const [prior] = await scope.tx
-    .select({ payload: schema.events.payload })
-    .from(schema.events)
-    .where(
-      and(
-        eq(schema.events.businessId, scope.businessId),
-        eq(schema.events.type, 'quote.auto_send_decided'),
-        eq(schema.events.subjectId, versionId),
-      ),
-    );
-  if (prior) return (prior.payload as { eligible: boolean }).eligible && current.status === 'approved';
-  if (current.status !== 'draft') return false;
-  await assertQuoteScopeCurrent(scope, current);
-  const decision = await assessSkuAutoSend(scope, current);
-  const by = agentActor('sku-auto-send');
-  await appendEvent(scope, {
-    type: 'quote.auto_send_decided',
-    actor: by,
-    subjectId: versionId,
-    jobId: current.jobId,
-    payload: { quoteId: current.quoteId, ...decision },
-    idempotencyKey: `quote.auto_send_decided:${versionId}`,
-    occurredAt: now,
-  });
-  if (!decision.eligible) return false;
-  const { settings } = await loadPricingSettings(scope);
-  await scope.tx
-    .update(quoteVersions)
-    .set({
-      status: 'approved',
-      approvedBy: by,
-      approvedAt: now,
-      envelopeCheck: 'inside',
-      envelopeBreaches: [],
-      pricing: {
-        ...(current.pricing as Record<string, unknown>),
-        autoSend: true,
-        handymanLabourSharePercent: settings.handymanLabourSharePercent,
-      },
-    })
-    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, versionId)));
-  await appendEvent(scope, {
-    type: 'quote.version_approved',
-    actor: by,
-    subjectId: versionId,
-    jobId: current.jobId,
-    payload: {
-      quoteId: current.quoteId,
-      versionNo: current.versionNo,
-      totalPence: current.totalPence,
-      depositPence: current.depositPence,
-      envelope: 'inside',
-    },
-    idempotencyKey: `quote.version_approved:${versionId}`,
-    occurredAt: now,
-  });
-  // Its lines remain proposed until the customer accepts: no handyman price check took place.
-  return true;
 }
 
 /** The actor that approves Handy's own price for customer picks: the system, never a person. */

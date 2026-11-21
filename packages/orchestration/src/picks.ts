@@ -82,6 +82,7 @@ import {
   ukDay,
 } from '@handy-os/scheduling';
 import { and, asc, count, desc, eq, gt, inArray, isNull, ne } from 'drizzle-orm';
+import { assignLead, releaseLead } from './assignments';
 import { distanceMiles } from './distance';
 import { jobNeeds } from './matcher';
 import { normaliseSkill } from './profiles';
@@ -638,40 +639,6 @@ export function whyNotPicked(
   return 'rating';
 }
 
-async function makeLead(
-  scope: BusinessScope,
-  input: { jobId: string; contractorPartyId: string; by: Actor },
-  now: Date,
-): Promise<string> {
-  await resolveException(scope, {
-    key: exceptionKey.unassigned(input.jobId),
-    resolution: 'assigned',
-    by: input.by,
-    at: now,
-  });
-  const assignmentId = randomUUID();
-  await scope.tx.insert(assignments).values({
-    id: assignmentId,
-    businessId: scope.businessId,
-    jobId: input.jobId,
-    contractorPartyId: input.contractorPartyId,
-    offerId: null,
-    role: 'lead',
-    assignedAt: now,
-  });
-  await appendEvent(scope, {
-    type: 'assignment.made',
-    actor: input.by,
-    subjectId: assignmentId,
-    payload: { jobId: input.jobId, contractorPartyId: input.contractorPartyId, role: 'lead' },
-    idempotencyKey: `assignment.made:${assignmentId}`,
-    occurredAt: now,
-    jobId: input.jobId,
-    partyId: input.contractorPartyId,
-  });
-  return assignmentId;
-}
-
 /**
  * The customer tapped a named offer: he is the job's lead, his price the quote that stands, his held
  * day the job's place until `holdUntil` while they pay. Every other offer is closed with the word its
@@ -697,10 +664,12 @@ export async function pickOffer(
   if (!winner) throw new PicksBookRefusal('offer_gone');
   await adoptOwnPrice(scope, { versionId: winner.quoteVersionId, by: input.by }, now);
   await adoptOfferHold(scope, { bookingId: winner.bookingId, until: input.holdUntil, by: input.by }, now);
-  await makeLead(
+  // The customer hears his name once they have paid (`picks.tell_customer`), not while paying.
+  await assignLead(
     scope,
     { jobId: input.jobId, contractorPartyId: winner.contractorPartyId, by: input.by },
     now,
+    { tellCustomer: false },
   );
   await closeOffer(scope, winner, 'won', null, input.by, now);
   for (const loser of standing)
@@ -928,6 +897,8 @@ export async function claimJob(
   if (!claim) throw new PicksRefusal('closed');
   if (claim.status === 'claimed') throw new PicksRefusal('taken');
   if (claim.status !== 'open') throw new PicksRefusal('closed');
+  // Ben placed it by hand meanwhile: someone holds it.
+  if (await leadOf(scope, input.jobId)) throw new PicksRefusal('taken');
   if (await barredUntil(scope, input.contractorPartyId, now)) throw new PicksRefusal('barred');
   const eligible = await eligibleHandymen(scope, input.jobId, now);
   if (!eligible.some((h) => h.partyId === input.contractorPartyId)) throw new PicksRefusal('not_eligible');
@@ -962,11 +933,8 @@ export async function claimJob(
     if (error instanceof SlotUnavailableError) throw new PicksRefusal('day_unavailable');
     throw error;
   }
-  const assignmentId = await makeLead(
-    scope,
-    { jobId: input.jobId, contractorPartyId: input.contractorPartyId, by },
-    now,
-  );
+  // The customer hears his name: the same notice as any handyman taking her job (ruling 276).
+  await assignLead(scope, { jobId: input.jobId, contractorPartyId: input.contractorPartyId, by }, now);
   if (standing?.status !== 'confirmed') {
     const confirmed = await confirmBooking(scope, { bookingId, by }, now);
     if (!confirmed.booked) throw new PicksRefusal('day_unavailable');
@@ -986,16 +954,6 @@ export async function claimJob(
       evidence: `booking:${bookingId}`,
       at: now,
     });
-  // The customer hears his name: the same notice as any handyman taking her job (ruling 276).
-  await enqueueJob(
-    scope,
-    {
-      type: 'customer.handyman_assigned',
-      payload: { assignmentId },
-      dedupeKey: `customer.handyman_assigned:${assignmentId}`,
-    },
-    now,
-  );
   return { claimId: claim.id, bookingId };
 }
 
@@ -1029,34 +987,7 @@ export async function dropClaim(
   // until the next claim takes it as it is (`transferBooking`).
   if (booking?.status === 'confirmed' && !booking.moveKind)
     await requestBookingMove(scope, { booking, kind: 'handyman', reason: 'handyman_notice', by }, now);
-  const [lead] = await scope.tx
-    .select({ id: assignments.id })
-    .from(assignments)
-    .where(
-      and(
-        eq(assignments.businessId, scope.businessId),
-        eq(assignments.jobId, input.jobId),
-        eq(assignments.contractorPartyId, input.contractorPartyId),
-        eq(assignments.role, 'lead'),
-        isNull(assignments.releasedAt),
-      ),
-    );
-  if (lead) {
-    await scope.tx
-      .update(assignments)
-      .set({ releasedAt: now, releasedReason: 'claim_dropped' })
-      .where(and(eq(assignments.businessId, scope.businessId), eq(assignments.id, lead.id)));
-    await appendEvent(scope, {
-      type: 'assignment.released',
-      actor: by,
-      subjectId: lead.id,
-      payload: {},
-      idempotencyKey: `assignment.released:${lead.id}`,
-      occurredAt: now,
-      jobId: input.jobId,
-      partyId: input.contractorPartyId,
-    });
-  }
+  await releaseLead(scope, input.jobId, by, now, 'claim_dropped');
   await setClaim(
     scope,
     claim,
@@ -1064,16 +995,38 @@ export async function dropClaim(
     by,
     now,
   );
+  const repostId = await repostUrgent(
+    scope,
+    {
+      jobId: input.jobId,
+      day: claim.day,
+      slot: claim.slot,
+      minutes: claim.minutes,
+      checkoutId: claim.checkoutId,
+    },
+    by,
+    now,
+  );
+  return { barredUntil: bars, claimId: repostId };
+}
+
+/** A paid job put back up on the Feed, urgent, on the same day: alerted, timed, and on Ben's list. */
+async function repostUrgent(
+  scope: BusinessScope,
+  input: { jobId: string; day: string; slot: DiarySlot; minutes: number; checkoutId: string | null },
+  by: Actor,
+  now: Date,
+): Promise<string> {
   const repostId = randomUUID();
   await scope.tx.insert(jobClaims).values({
     id: repostId,
     businessId: scope.businessId,
     jobId: input.jobId,
     status: 'open',
-    day: claim.day,
-    slot: claim.slot,
-    minutes: claim.minutes,
-    checkoutId: claim.checkoutId,
+    day: input.day,
+    slot: input.slot,
+    minutes: input.minutes,
+    checkoutId: input.checkoutId,
     urgent: true,
     openedAt: now,
     createdAt: now,
@@ -1089,7 +1042,41 @@ export async function dropClaim(
   });
   await afterOpened(scope, input.jobId, repostId, now);
   await raiseUnassigned(scope, { jobId: input.jobId, reason: 'dropped_claim', by: PICKS, at: now });
-  return { barredUntil: bars, claimId: repostId };
+  return repostId;
+}
+
+/**
+ * Put a paid, booked job nobody holds back up on the Feed, urgent, on its booked day. The desk's
+ * "move to another handyman" (after releasing him) and Ben's "offer it round" both come here. A job
+ * with a claim open already is left as it is. Null when the job has no confirmed booking to post.
+ */
+export async function putBackOnFeed(
+  scope: BusinessScope,
+  input: { jobId: string; by: Actor },
+  now: Date,
+): Promise<{ claimId: string } | null> {
+  const job = await lockJob(scope, input.jobId);
+  if (!job || job.closedAt || job.stage !== 'scheduled') return null;
+  if (await leadOf(scope, input.jobId)) return null;
+  const live = await liveClaimOf(scope, input.jobId);
+  if (live?.status === 'open') return { claimId: live.id };
+  const booking = await loadJobBooking(scope, input.jobId);
+  if (!booking || booking.status !== 'confirmed') return null;
+  if (live) await setClaim(scope, live, { status: 'cancelled', closedAt: now }, input.by, now);
+  const minutes = Math.max((await jobNeeds(scope, input.jobId)).minutes, 1);
+  const claimId = await repostUrgent(
+    scope,
+    {
+      jobId: input.jobId,
+      day: booking.firstDay,
+      slot: booking.slot as DiarySlot,
+      minutes,
+      checkoutId: live?.checkoutId ?? null,
+    },
+    input.by,
+    now,
+  );
+  return { claimId };
 }
 
 // ---------------------------------------------------------------- what the Feed shows him

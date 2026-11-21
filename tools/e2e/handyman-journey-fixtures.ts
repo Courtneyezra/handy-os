@@ -6,7 +6,6 @@ import { randomUUID } from 'node:crypto';
 import { systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type Database } from '@handy-os/db';
 import type { SeededBusiness } from '@handy-os/db/testing';
-import { routedDayMatch, startOfferChain } from '@handy-os/orchestration';
 import { addTestHandyman, TEST_CENTRE } from '@handy-os/orchestration/testing';
 import { draftAgentQuote, setHandymanRateCard } from '@handy-os/quoting';
 import { setStandingDay } from '@handy-os/scheduling';
@@ -17,7 +16,6 @@ const SHERWOOD = { latitude: 52.9842, longitude: -1.1497 };
 export interface HandymanJourney {
   partyId: string;
   jobId: string;
-  offerId: string;
 }
 
 /**
@@ -146,13 +144,6 @@ export async function seedHandymanJourney(
     },
     now,
   );
-  const step = await withBusiness(db, business, (scope) =>
-    startOfferChain(scope, { jobId, by: fixtures }, now, {
-      // The real routed match, narrowed to Casey so the seeded handymen cannot take it first.
-      match: async (inner, query, at) =>
-        (await routedDayMatch(inner, query, at)).filter((c) => c.contractorPartyId === partyId),
-    }),
-  );
-  if (step.outcome !== 'offered') throw new Error(`the journey job was not offered: ${JSON.stringify(step)}`);
-  return { partyId, jobId, offerId: step.offerId };
+  // Customer picks: the drafted quote goes to the customer and the job posts to the Feed for him to claim.
+  return { partyId, jobId };
 }

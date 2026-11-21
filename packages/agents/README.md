@@ -99,11 +99,9 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   suite's "zero invented catalogue items" therefore rests on code. Proved by
   `src/quoting/quote-agent.test.ts` and `tools/evals/agents.test.ts`.
 - **Its dates are the diary's.** The Flex date options are `suggest_slots`'s days, copied as they
-  came. Proved by `src/quoting/quote-agent.test.ts` and the journey
-  `draft-quote-flex-dates-reach-handyman`.
+  came. Proved by `src/quoting/quote-agent.test.ts`.
 - **A redraft keeps a line's key** for the same work, so the version it becomes carries a diff
-  against the first. Proved by `src/quoting/quote-agent.test.ts` and the journey
-  `handyman-clarifies-and-redraft`.
+  against the first. Proved by `src/quoting/quote-agent.test.ts`.
 - **High-impact open questions reopen the gate.** The [domain gate guide](../domain/README.md#the-scoping-gate-srcgatets)
   owns the field rules and the open-answer exception. A draft asked for once the case passed the gate
   waits for the customer when its questions reopen it (`reopensGate`); the lead agent's turn puts

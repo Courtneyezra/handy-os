@@ -27,6 +27,9 @@ const ISOLATED = [
 ];
 
 const PLAYED = [
+  ...ISOLATED,
+  'fresh-enquiry-job-pack',
+  'customer-asks-about-a-sent-quote',
   'scoping-clear-photo',
   'scoping-one-useful-question',
   'scoping-bed-and-tap-next-question',
@@ -126,39 +129,6 @@ describe('the V1 journeys on the stub door', { concurrent: false }, () => {
     }
   }, 120_000);
 
-  // Retired with the offer chain (customer picks, 21 Nov 2026): the delayed offer work is the chain's.
-  // This test goes with the chain's code.
-  it.skip.each(['fresh-enquiry-job-pack'])(
-    'waits for delayed offer work in %s',
-    async (id) => {
-      const isolated = await createTestDatabase();
-      try {
-        const seeded = (await seedTestBusinesses(isolated.db)).first;
-        const journey = loadV1Journeys().journeys.find((item) => item.id === id)!;
-        const door = createV1Door(isolated.db, seeded, isolated.admin);
-        await door.prepare(journey);
-        const beats = journey.stages[0]!.beats;
-        await door.play(beats[0]!, journey);
-        await door.play(beats[1]!, journey);
-        const delayed = await isolated.admin<{ id: string }>(
-          `update queue.jobs set run_at = $2
-           where business_id = $1 and status = 'pending' and type = 'offer.start' returning id`,
-          [seeded.businessId, new Date(Date.now() + 500)],
-        );
-        expect(delayed.length).toBeGreaterThan(0);
-        const seen = await door.play(beats[2]!, journey);
-        if (id === 'fresh-enquiry-job-pack') expect(seen.offerPackReady).toBe(true);
-        for (const beat of beats.slice(3)) {
-          const observed = await door.play(beat, journey);
-          if (beat.do === 'handyman_approve') expect(observed.hasQuoteLink).toBe(true);
-        }
-      } finally {
-        await isolated.close();
-      }
-    },
-    120_000,
-  );
-
   it('rings Ben when the web-form customer requests a call', async () => {
     const isolated = await createTestDatabase();
     try {
@@ -210,7 +180,7 @@ describe('the V1 journeys on the stub door', { concurrent: false }, () => {
     },
   );
 
-  it("reopens the gate on the quoter's question, holds the first draft, and offers the redraft", async () => {
+  it("reopens the gate on the quoter's question, holds the first draft, and sends the redraft's price link", async () => {
     const isolated = await createTestDatabase();
     try {
       const seeded = (await seedTestBusinesses(isolated.db)).first;
@@ -233,18 +203,19 @@ describe('the V1 journeys on the stub door', { concurrent: false }, () => {
         [seeded.businessId],
       );
       // The draft that asked waited for the answer and was superseded by the redraft from it,
-      // which keeps only the question for the handyman.
+      // which keeps only the question for the handyman. Under customer picks the redraft is Handy's
+      // price, approved with nobody approving it, and its link is queued.
       expect(versions.map((v) => [v.version_no, v.status])).toEqual([
         [1, 'superseded'],
-        [2, 'draft'],
+        [2, 'approved'],
       ]);
       expect(versions[0]!.open_questions.map((q) => q.impact)).toEqual(['high', 'low']);
       expect(versions[1]!.open_questions.map((q) => q.impact)).toEqual(['low']);
-      const offered = await isolated.admin<{ dedupe_key: string }>(
-        `select dedupe_key from queue.jobs where business_id = $1 and type = 'offer.start'`,
+      const linked = await isolated.admin<{ dedupe_key: string }>(
+        `select dedupe_key from queue.jobs where business_id = $1 and type = 'quote.send_link'`,
         [seeded.businessId],
       );
-      expect(offered.map((o) => o.dedupe_key)).toEqual([expect.stringContaining(versions[1]!.id)]);
+      expect(linked.map((o) => o.dedupe_key)).toEqual([expect.stringContaining(versions[1]!.id)]);
       const gate = await isolated.admin<{ action: string }>(
         `select payload->>'action' as action from events
          where business_id = $1 and type = 'agent.decided' and payload->>'action' like 'gate.%' order by seq`,
@@ -309,23 +280,20 @@ describe('the V1 journeys on the stub door', { concurrent: false }, () => {
     expect(workerJourneys.map((journey) => journey.id).sort()).toEqual([...PLAYED].sort());
   });
 
-  // The end-to-end journeys are pending under customer picks; an empty table is not a test.
-  const isolatedJourneys = workerJourneys.filter((journey) => ISOLATED.includes(journey.id));
-  if (isolatedJourneys.length)
-    it.each(isolatedJourneys)(
-      'plays $id on its own database',
-      async (journey) => {
-        const isolated = await createTestDatabase();
-        try {
-          const seeded = (await seedTestBusinesses(isolated.db)).first;
-          const report = await playJourney(createV1Door(isolated.db, seeded, isolated.admin), journey);
-          expect(report.failures).toEqual([]);
-        } finally {
-          await isolated.close();
-        }
-      },
-      120_000,
-    );
+  it.each(workerJourneys.filter((journey) => ISOLATED.includes(journey.id)))(
+    'plays $id on its own database',
+    async (journey) => {
+      const isolated = await createTestDatabase();
+      try {
+        const seeded = (await seedTestBusinesses(isolated.db)).first;
+        const report = await playJourney(createV1Door(isolated.db, seeded, isolated.admin), journey);
+        expect(report.failures).toEqual([]);
+      } finally {
+        await isolated.close();
+      }
+    },
+    120_000,
+  );
 
   it.each(workerJourneys.filter((journey) => !ISOLATED.includes(journey.id)))(
     'plays $id',

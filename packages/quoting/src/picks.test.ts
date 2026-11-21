@@ -388,9 +388,7 @@ describe('Handy’s price goes out with nobody approving it', () => {
     );
 
   it('approves the draft as the system on a job nobody holds and queues its link, confident or not', async () => {
-    // The second business: picks is switched on there only, so the rest of this file keeps the chain.
     const business = seeded.second;
-    await at(business)((scope) => setQuotingSetting(scope, 'quoting.customer_picks', true, TEST));
     for (const scopeConfident of [true, false]) {
       const jobId = await newJob(business);
       const drafted = await draftAgentQuote(
@@ -413,28 +411,13 @@ describe('Handy’s price goes out with nobody approving it', () => {
     }
   });
 
-  it('leaves the draft to the offer chain where picks is off', async () => {
-    const business = seeded.first;
-    const jobId = await newJob(business);
-    const drafted = await draftAgentQuote(t.db, business, draftInput(jobId));
-    const version = await at(business)((scope) => loadQuoteVersion(scope, drafted.versionId));
-    expect(version?.status).toBe('draft');
-    const work = (await queued(business, drafted.versionId)).map((job) => job.type);
-    expect(work).toContain('offer.start');
-    expect(work).not.toContain('quote.send_link');
-  });
-
   it('is refused by the database without its recorded authorization', async () => {
     const business = seeded.second;
     const jobId = await newJob(business);
-    await at(business)((scope) => setQuotingSetting(scope, 'quoting.customer_picks', false, TEST));
     const drafted = await draftAgentQuote(t.db, business, draftInput(jobId));
-    // `agent:picks` without its recorded authorization is refused, as any approver but a person is.
+    // Its approval by `agent:picks` stands only with its recorded authorization.
     const refused = await t
-      .admin(
-        `update quote_versions set status = 'approved', approved_by = 'agent:picks', approved_at = now() where id = $1`,
-        [drafted.versionId],
-      )
+      .admin(`update quote_versions set pricing = pricing - 'picksSend' where id = $1`, [drafted.versionId])
       .then(
         () => '',
         (error: Error) => error.message,

@@ -72,7 +72,7 @@ import {
   vetHandyman,
 } from '@handy-os/orchestration';
 import { addTestHandyman, recordEarlierOfferAlerts } from '@handy-os/orchestration/testing';
-import { judgeInstantPrice, retryApprovedQuoteLink, setQuotingSetting } from '@handy-os/quoting';
+import { judgeInstantPrice, retryApprovedQuoteLink } from '@handy-os/quoting';
 import { ukDay } from '@handy-os/scheduling';
 import { and, eq, type AnyColumn } from 'drizzle-orm';
 import { createApp } from './app';
@@ -630,8 +630,6 @@ function picksDoor(): JourneyDoor {
       await seedCast();
       await scoped(async (scope) => {
         await writeSetting(scope, { key: 'app.public_origin', value: APP_ORIGIN, by: BY });
-        // Customer picks, as a real business runs it: the test seed keeps the old chain for V1.
-        await setQuotingSetting(scope, 'quoting.customer_picks', true, BY);
         // The founder has had the alert template approved and configured its ContentSid.
         await writeSetting(scope, {
           key: APPROVED_TEMPLATE_SETTING,

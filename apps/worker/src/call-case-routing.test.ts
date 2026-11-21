@@ -190,14 +190,17 @@ async function twoCases(assignTap = false, accepted = false, onlyTap = false) {
   return { phone, partyId: inbound.partyId, tap: files[0]!, fence: files[1]! };
 }
 
-async function assignFence(customer: Awaited<ReturnType<typeof twoCases>>) {
+async function assignFence(
+  customer: Awaited<ReturnType<typeof twoCases>>,
+  contractorPartyId = business.parties.contractor,
+) {
   await withBusiness(t.db, business, async (scope) => {
     const id = randomUUID();
     await scope.tx.insert(schema.assignments).values({
       id,
       businessId: scope.businessId,
       jobId: customer.fence.jobId!,
-      contractorPartyId: business.parties.contractor,
+      contractorPartyId,
       role: 'lead',
       assignedAt: new Date(at.getTime() - 30 * 60_000),
     });
@@ -205,7 +208,7 @@ async function assignFence(customer: Awaited<ReturnType<typeof twoCases>>) {
       type: 'assignment.made',
       actor,
       subjectId: id,
-      payload: { jobId: customer.fence.jobId!, contractorPartyId: business.parties.contractor, role: 'lead' },
+      payload: { jobId: customer.fence.jobId!, contractorPartyId, role: 'lead' },
       idempotencyKey: randomUUID(),
     });
     await setConversationControl(scope, {
@@ -362,61 +365,57 @@ describe('an inbound call goes through the case router before it is put on a job
     expect(sent()).toHaveLength(2);
   });
 
-  it.each([false, true])(
-    'raises no card for a call about a job a handyman holds, after transcript routing (the founder’s decision of 18 Nov 2026), provisional=%s',
-    async (provisional) => {
-      const customer = await twoCases(true, provisional);
-      await assignFence(customer);
-      const bridgeId = await rings(
-        customer.phone,
-        '[Customer]: It is about the fence repair.',
-        undefined,
-        provisional ? customer.tap.jobId! : null,
-      );
-      expect(await callCards(bridgeId)).toHaveLength(0);
-      await work(client({ name: 'Sam', job: 'fence repair', evidence: 'fence repair' }));
-      expect(await callCards(bridgeId)).toHaveLength(0);
-      await work(client({ name: 'Sam', job: 'fence repair', evidence: 'fence repair' }));
-      expect(await callCards(bridgeId)).toHaveLength(0);
-    },
-  );
+  it('raises no card for a call about a job a handyman holds, after transcript routing (the founder’s decision of 18 Nov 2026)', async () => {
+    // Customer picks: the handyman who holds the fence job takes its calls first, as any lead does.
+    const customer = await twoCases();
+    await assignFence(customer);
+    const bridgeId = await rings(
+      customer.phone,
+      '[Customer]: It is about the fence repair.',
+      undefined,
+      customer.fence.jobId!,
+    );
+    expect(await callCards(bridgeId)).toHaveLength(0);
+    await work(client({ name: 'Sam', job: 'fence repair', evidence: 'fence repair' }));
+    expect(await callCards(bridgeId)).toHaveLength(0);
+    await work(client({ name: 'Sam', job: 'fence repair', evidence: 'fence repair' }));
+    expect(await callCards(bridgeId)).toHaveLength(0);
+  });
 
-  it.each([false, true])(
-    'routes an escalated complaint to its settled job with no call card, provisional=%s',
-    async (provisional) => {
-      const customer = await twoCases(true, provisional);
-      await assignFence(customer);
-      const bridgeId = await rings(
-        customer.phone,
-        '[Customer]: I want to make a complaint about the fence repair.',
-        undefined,
-        provisional ? customer.tap.jobId! : null,
-      );
-      expect(await callCards(bridgeId)).toHaveLength(0);
-      const model = new FakeModelClient({
-        router: (call) => ({
-          ...caseReading(call.user),
-          intent: 'complaint',
-        }),
+  it('routes an escalated complaint to its settled job with no call card', async () => {
+    // Customer picks: the handyman who holds the fence job takes its calls first, as any lead does.
+    const customer = await twoCases();
+    await assignFence(customer);
+    const bridgeId = await rings(
+      customer.phone,
+      '[Customer]: I want to make a complaint about the fence repair.',
+      undefined,
+      customer.fence.jobId!,
+    );
+    expect(await callCards(bridgeId)).toHaveLength(0);
+    const model = new FakeModelClient({
+      router: (call) => ({
+        ...caseReading(call.user),
+        intent: 'complaint',
+      }),
+    });
+    const [bridge] = await t.admin<{ turn_id: string }>('select turn_id from bridge_calls where id=$1', [
+      bridgeId,
+    ]);
+    for (let i = 0; i < 2; i++) {
+      expect(
+        await withBusiness(t.db, business, (scope) =>
+          routeCallTurn(scope, bridge!.turn_id, { client: model }, async () => 'known_customer', at),
+        ),
+      ).toMatchObject({ kind: 'held', ask: false });
+      expect(await decisionOf(bridgeId)).toMatchObject({
+        attachment: 'by_content',
+        caseId: customer.fence.jobId,
+        escalations: 'complaint',
       });
-      const [bridge] = await t.admin<{ turn_id: string }>('select turn_id from bridge_calls where id=$1', [
-        bridgeId,
-      ]);
-      for (let i = 0; i < 2; i++) {
-        expect(
-          await withBusiness(t.db, business, (scope) =>
-            routeCallTurn(scope, bridge!.turn_id, { client: model }, async () => 'known_customer', at),
-          ),
-        ).toMatchObject({ kind: 'held', ask: false });
-        expect(await decisionOf(bridgeId)).toMatchObject({
-          attachment: 'by_content',
-          caseId: customer.fence.jobId,
-          escalations: 'complaint',
-        });
-        expect(await callCards(bridgeId)).toHaveLength(0);
-      }
-    },
-  );
+      expect(await callCards(bridgeId)).toHaveLength(0);
+    }
+  });
 
   it.each([
     ['supplier_or_spam', false],
@@ -552,8 +551,9 @@ describe('an inbound call goes through the case router before it is put on a job
   });
 
   it('raises no handyman call card when Ben selects an ambiguous call’s job (the founder’s decision of 18 Nov 2026)', async () => {
-    const customer = await twoCases(true, false);
-    await assignFence(customer);
+    // Her two jobs are held by different handymen, so the call is ambiguous and goes to Ben.
+    const customer = await twoCases(true);
+    await assignFence(customer, business.parties.vatContractor);
     const bridgeId = await rings(customer.phone, '[Customer]: Just ringing about the job.');
     const model = client({ name: 'Sam', job: 'the job', evidence: 'about the job' });
     await work(model);
@@ -738,7 +738,9 @@ describe('an inbound call goes through the case router before it is put on a job
   });
 
   it('scopes a new enquiry made on the phone while a handyman holds another of their jobs', async () => {
+    // Her two jobs are held by different handymen, so the call is Ben's to answer.
     const customer = await twoCases(true);
+    await assignFence(customer, business.parties.vatContractor);
     const bridgeId = await rings(
       customer.phone,
       '[Customer]: I am Sam. The postcode is NG9 2AB. Separately, I need three shelves put up in the lounge.\n[Handyman]: Yes, we can do that in NG9 2AB.',

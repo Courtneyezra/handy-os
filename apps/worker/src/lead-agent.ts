@@ -169,7 +169,10 @@ async function readQuote(
         )
       : { dates: [] };
     return {
-      ...(!diary.dates.length ? { picker: 'no_days' as const } : {}),
+      // Customer picks: before anyone holds the job its days are the price page's (eligible handymen's
+      // diaries, or named offers), and Ben is alerted by picks' own clocks when nobody takes it. Only
+      // a job a handyman holds can have a diary with no day to offer.
+      ...(assigned && !diary.dates.length ? { picker: 'no_days' as const } : {}),
       ref: quoteId,
       status: 'sent',
       lines: version.lines.map((l) => ({

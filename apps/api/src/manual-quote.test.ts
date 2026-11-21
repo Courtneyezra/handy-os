@@ -8,6 +8,7 @@ import {
   QuoteCheckoutStarted,
   QuoteChoicePrice,
   QuotePageView,
+  QuotePicksView,
   QUOTE_PAGE_ROUTES,
   systemActor,
   type ManualQuoteRequest,
@@ -25,7 +26,10 @@ import { loadV1Journeys, playJourney, type BeatObservation, type JourneyDoor } f
 import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
 import {
   memoryObjectStore,
-  startDraftOfferChain,
+  postJobToFeed,
+  setContractorProfile,
+  startPicksClocks,
+  vetHandyman,
   reportProgress,
   proposeExtraWork,
   pendingExtraWork,
@@ -41,6 +45,7 @@ import {
   loadQuoteForJob,
   previewManualQuote,
   pricingSettingKey,
+  retryApprovedQuoteLink,
   setQuotingSetting,
   startManualQuote,
 } from '@handy-os/quoting';
@@ -154,7 +159,7 @@ it('previews without writes, rejects selling prices and stale inputs, and retrie
   });
   expect((await api.fetch(request('deskManualQuotePreview', jobId, inputs))).status).toBe(409);
   const queue = await t.admin<{ count: number }>(
-    "select count(*)::int as count from queue.jobs where payload->>'jobId' = $1 and type = 'offer.start'",
+    "select count(*)::int as count from queue.jobs where payload->>'jobId' = $1 and type = 'quote.send_link'",
     [jobId],
   );
   expect(queue[0]?.count).toBe(1);
@@ -419,175 +424,254 @@ it('uses existing job receipts, not foreign or pending ones, and notifies an ass
   expect(exceptions[0]?.count).toBe(1);
 });
 
-// Pending under customer picks (21 Nov 2026): the journey is rewritten and this door does not play it yet.
-it.skipIf(loadV1Journeys().journeys.some((j) => j.id === 'ben-manual-quote-to-deposit' && !!j.pending))(
-  'plays the scripted V1 manual quote journey through production routes, the offer chain, quote page and payment webhook',
-  async () => {
-    const journey = loadV1Journeys().journeys.find((j) => j.id === 'ben-manual-quote-to-deposit');
-    expect(journey).toBeDefined();
-    const providers = createFakeProviders();
-    const payments = createFakePaymentProvider({ now: () => NOW });
-    const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
-    await withBusiness(t.db, seeded.first, (scope) =>
-      linkLogin(scope, { partyId: handyman, provider: 'clerk', subject: handyman, by: systemActor('test') }),
+it('plays the V1 manual quote journey under customer picks: Ben prices it, she books it, Sam claims it', async () => {
+  const journey = loadV1Journeys().journeys.find((j) => j.id === 'ben-manual-quote-to-deposit');
+  expect(journey).toBeDefined();
+  const providers = createFakeProviders();
+  const payments = createFakePaymentProvider({ now: () => NOW });
+  const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
+  await withBusiness(t.db, seeded.first, async (scope) => {
+    await linkLogin(scope, {
+      partyId: handyman,
+      provider: 'clerk',
+      subject: handyman,
+      by: systemActor('test'),
+    });
+    // Sam is approved by Ben, insured and does the job's trades.
+    const [property] = await scope.tx
+      .select({ latitude: schema.properties.latitude, longitude: schema.properties.longitude })
+      .from(schema.properties)
+      .where(
+        and(
+          eq(schema.properties.businessId, scope.businessId),
+          eq(schema.properties.id, seeded.first.propertyId),
+        ),
+      );
+    await setContractorProfile(
+      scope,
+      {
+        partyId: handyman,
+        skills: ['plumbing', 'shelving', 'plumbing_minor', 'general'],
+        radiusMiles: 10,
+        base:
+          property?.latitude != null && property.longitude != null
+            ? { latitude: property.latitude, longitude: property.longitude }
+            : null,
+        by: systemActor('test'),
+      },
+      new Date(NOW.getTime() + 60_000),
     );
-    const api = app(handyman, {
-      delivery: { providers, publicSiteOrigin: ORIGIN, now: () => NOW },
-      quotePage: {
-        payments,
-        documents: createFakeDocumentStore(),
-        notices: { providers, now: () => NOW },
-        paymentWebhookSecretFor: () => SECRET,
-        publicBaseUrl: ORIGIN,
-        webBaseUrl: 'https://app.example.invalid',
-      },
+    await vetHandyman(
+      scope,
+      { partyId: handyman, approved: true, insuredUntil: '2027-11-01', by: systemActor('test') },
+      NOW,
+    );
+  });
+  const api = app(handyman, {
+    delivery: { providers, publicSiteOrigin: ORIGIN, now: () => NOW },
+    quotePage: {
+      payments,
+      documents: createFakeDocumentStore(),
+      notices: { providers, now: () => NOW },
+      paymentWebhookSecretFor: () => SECRET,
+      publicBaseUrl: ORIGIN,
+      webBaseUrl: 'https://app.example.invalid',
+    },
+  });
+  const jobId = await newJob();
+  // This journey books the visit, so use the seed's complete service address.
+  await withBusiness(t.db, seeded.first, async (scope) => {
+    await scope.tx
+      .update(schema.jobs)
+      .set({ propertyId: seeded.first.propertyId })
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+    await appendEvent(scope, {
+      type: 'job.enquiry_projected',
+      actor: systemActor('test'),
+      subjectId: jobId,
+      payload: { scopeVersion: 1 },
+      idempotencyKey: `test:manual-quote-address:${jobId}`,
+      jobId,
     });
-    const jobId = await newJob();
-    // This journey books the visit, so use the seed's complete service address.
-    await withBusiness(t.db, seeded.first, async (scope) => {
-      await scope.tx
-        .update(schema.jobs)
-        .set({ propertyId: seeded.first.propertyId })
-        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
-      await appendEvent(scope, {
-        type: 'job.enquiry_projected',
-        actor: systemActor('test'),
-        subjectId: jobId,
-        payload: { scopeVersion: 1 },
-        idempotencyKey: `test:manual-quote-address:${jobId}`,
-        jobId,
-      });
-    });
-    let versionId = '';
-    let offerId = '';
-    let token = '';
-    let quoted = false;
-    let booked = false;
-    let quoteLines: BeatObservation['quoteLines'] = [];
-    const page = async () => {
-      const response = await api.fetch(new Request(ORIGIN + QUOTE_PAGE_ROUTES.view.replace(':token', token)));
-      expect(response.status).toBe(200);
-      return QuotePageView.parse(await response.json());
-    };
-    const door: JourneyDoor = {
-      prepare: async () => {},
-      play: async (beat) => {
-        const sentBefore = providers.messaging.sent.length;
-        if (beat.do === 'ben_manual_quote') {
-          const previewResponse = await api.fetch(
-            request('deskManualQuotePreview', jobId, { lines: beat.lines }),
-          );
-          expect(previewResponse.status).toBe(200);
-          const preview = ManualQuotePreview.parse(await previewResponse.json());
-          const sent = await api.fetch(
-            request('deskManualQuoteSend', jobId, { lines: beat.lines, previewKey: preview.previewKey }),
-          );
-          expect(sent.status).toBe(200);
-          versionId = ((await sent.json()) as { versionId: string }).versionId;
-        } else if (beat.do === 'run') {
-          const offered = await withBusiness(t.db, seeded.first, (scope) =>
-            startDraftOfferChain(scope, { jobId, versionId }, NOW, {
-              match: async () => [
-                {
-                  contractorPartyId: handyman,
-                  skills: ['general'],
-                  distanceMiles: 1,
-                  firstFreeDay: '2026-10-12',
-                  freeDays: 20,
-                },
-              ],
-            }),
-          );
-          expect(offered?.outcome).toBe('offered');
-          offerId = (offered as { offerId: string }).offerId;
-        } else if (beat.do === 'handyman_respond') {
-          const response = await api.fetch(
-            new Request(ORIGIN + API_ROUTES.offerRespond.path.replace(':offerId', offerId), {
-              method: 'POST',
-              headers: {
-                authorization: 'Bearer handyman',
-                [BUSINESS_HEADER]: seeded.first.businessId,
-                'content-type': 'application/json',
+  });
+  let versionId = '';
+  let token = '';
+  let quoted = false;
+  let booked = false;
+  let quoteLines: BeatObservation['quoteLines'] = [];
+  const page = async () => {
+    const response = await api.fetch(new Request(ORIGIN + QUOTE_PAGE_ROUTES.view.replace(':token', token)));
+    expect(response.status).toBe(200);
+    return QuotePageView.parse(await response.json());
+  };
+  const door: JourneyDoor = {
+    prepare: async () => {},
+    play: async (beat) => {
+      const sentBefore = providers.messaging.sent.length;
+      if (beat.do === 'ben_manual_quote') {
+        const previewResponse = await api.fetch(
+          request('deskManualQuotePreview', jobId, { lines: beat.lines }),
+        );
+        expect(previewResponse.status).toBe(200);
+        const preview = ManualQuotePreview.parse(await previewResponse.json());
+        const sent = await api.fetch(
+          request('deskManualQuoteSend', jobId, { lines: beat.lines, previewKey: preview.previewKey }),
+        );
+        expect(sent.status).toBe(200);
+        versionId = ((await sent.json()) as { versionId: string }).versionId;
+        // His price goes out as Handy's: the system approves it and the worker sends its link.
+        const queued = await t.admin<{
+          id: string;
+          payload: { jobId: string; quoteId: string; versionId: string };
+        }>(
+          `select id, payload from queue.jobs where business_id = $1 and type = 'quote.send_link' and payload->>'versionId' = $2`,
+          [seeded.first.businessId, versionId],
+        );
+        expect(queued).toHaveLength(1);
+        await retryApprovedQuoteLink(t.db, seeded.first, {
+          ...queued[0]!.payload,
+          providers,
+          now: NOW,
+          publicSiteOrigin: ORIGIN,
+        });
+        const links = await t.admin<{ token: string }>(
+          'select token from quote_links where business_id = $1 and quote_id = (select id from quotes where business_id = $1 and job_id = $2)',
+          [seeded.first.businessId, jobId],
+        );
+        token = links[0]!.token;
+        quoted = true;
+        await withBusiness(t.db, seeded.first, async (scope) => {
+          if ((await postJobToFeed(scope, jobId, NOW)) === 'posted')
+            await startPicksClocks(scope, jobId, NOW);
+        });
+      } else if (beat.do === 'open_quote') {
+        const view = await page();
+        quoteLines = view.quote!.lines.map((l) => ({ label: l.description, amountPence: l.pricePence }));
+        expect(view.quote!.totalPence).toBeGreaterThan(0);
+      } else if (beat.do === 'book') {
+        const picks = QuotePicksView.parse(
+          await (
+            await api.fetch(new Request(ORIGIN + QUOTE_PAGE_ROUTES.picks.replace(':token', token)))
+          ).json(),
+        );
+        expect(picks.instant).not.toBeNull();
+        const earliest = new Date(NOW.getTime() + (beat.daysAhead ?? 0) * 86_400_000)
+          .toISOString()
+          .slice(0, 10);
+        const day = picks.instant!.days.find((d) => d.day >= earliest)!;
+        expect(day).toBeDefined();
+        const checkout = await api.fetch(
+          new Request(ORIGIN + QUOTE_PAGE_ROUTES.bookInstant.replace(':token', token), {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ day: day.day, slot: day.slots[0], paymentOption: 'deposit_then_balance' }),
+          }),
+        );
+        expect([checkout.status, checkout.status === 200 ? null : await checkout.clone().text()]).toEqual([
+          200,
+          null,
+        ]);
+        const started = QuoteCheckoutStarted.parse(await checkout.json());
+        const reference = started.payUrl.split('/').at(-1)!;
+        payments.settlePayment(reference, NOW);
+        const webhook = payments.webhookFor(reference, SECRET, NOW);
+        const settled = await api.fetch(
+          new Request(`${ORIGIN}/webhooks/payments/${seeded.first.businessId}`, {
+            method: 'POST',
+            body: webhook.rawBody,
+            headers: { [PAYMENT_SIGNATURE_HEADER]: webhook.signature },
+          }),
+        );
+        expect(settled.status).toBe(200);
+        const paid = await t.admin<{ amount: number }>(
+          'select amount_pence as amount from payments where business_id = $1 and job_id = $2',
+          [seeded.first.businessId, jobId],
+        );
+        expect(paid[0]?.amount).toBe(picks.instant!.depositPence);
+        booked = true;
+      } else if (beat.do === 'handyman_claim') {
+        const [post] = await t.admin<{ id: string }>(
+          'select id from feed_posts where business_id = $1 and job_id = $2',
+          [seeded.first.businessId, jobId],
+        );
+        const claimed = await api.fetch(
+          new Request(ORIGIN + API_ROUTES.feedClaim.path.replace(':postId', post!.id), {
+            method: 'POST',
+            headers: {
+              authorization: 'Bearer handyman',
+              [BUSINESS_HEADER]: seeded.first.businessId,
+              'content-type': 'application/json',
+            },
+            body: '{}',
+          }),
+        );
+        expect([claimed.status, claimed.status === 200 ? null : await claimed.clone().text()]).toEqual([
+          200,
+          null,
+        ]);
+      } else throw new Error(`unsupported manual quote beat ${beat.do}`);
+      const messages = providers.messaging.sent
+        .slice(sentBefore)
+        .filter((m) => m.to.replace('whatsapp:', '') === seeded.first.customerPhone)
+        .map((m) => m.body);
+      const quote = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId));
+      const shown = token
+        ? QuotePicksView.parse(
+            await (
+              await api.fetch(new Request(ORIGIN + QUOTE_PAGE_ROUTES.picks.replace(':token', token)))
+            ).json(),
+          )
+        : null;
+      const [lead] = await t.admin<{ party: string }>(
+        `select contractor_party_id as party from assignments where business_id = $1 and job_id = $2 and role = 'lead' and released_at is null`,
+        [seeded.first.businessId, jobId],
+      );
+      const [approved] = await t.admin<{ own: boolean }>(
+        `select (v.pricing ? 'ownPrice') as own from quote_versions v join quotes q on q.business_id = v.business_id and q.id = v.quote_id
+            where q.business_id = $1 and q.job_id = $2 and v.status = 'approved' order by v.version_no desc limit 1`,
+        [seeded.first.businessId, jobId],
+      );
+      return {
+        ...(shown
+          ? {
+              pricePage: {
+                offers: shown.instant
+                  ? ('instant' as const)
+                  : shown.mode === 'guide'
+                    ? ('guide' as const)
+                    : null,
+                namedOffers: shown.offers.map((o) => o.handyman.firstName),
+                shown: '',
               },
-              body: JSON.stringify({ response: beat.response }),
-            }),
-          );
-          expect(response.status).toBe(200);
-        } else if (beat.do === 'handyman_approve') {
-          const approved = await api.fetch(
-            request('handymanQuoteDecision', jobId, { versionId }, 'handyman'),
-          );
-          expect(approved.status).toBe(200);
-          expect(await approved.json()).toMatchObject({ status: 'approved', sent: true });
-          const links = await t.admin<{ token: string }>(
-            'select token from quote_links where business_id = $1 and quote_id = (select id from quotes where business_id = $1 and job_id = $2)',
-            [seeded.first.businessId, jobId],
-          );
-          token = links[0]!.token;
-          quoted = true;
-        } else if (beat.do === 'open_quote') {
-          const view = await page();
-          quoteLines = view.quote!.lines.map((l) => ({ label: l.description, amountPence: l.pricePence }));
-          expect(view.quote!.totalPence).toBeGreaterThan(0);
-        } else if (beat.do === 'book') {
-          const view = await page();
-          const day = view.dates[0]!;
-          const checkout = await api.fetch(
-            new Request(ORIGIN + QUOTE_PAGE_ROUTES.checkout.replace(':token', token), {
-              method: 'POST',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({
-                day: day.day,
-                slot: day.slots[0],
-                paymentOption: 'deposit_then_balance',
-              }),
-            }),
-          );
-          expect(checkout.status).toBe(200);
-          const started = QuoteCheckoutStarted.parse(await checkout.json());
-          const reference = started.payUrl.split('/').at(-1)!;
-          payments.settlePayment(reference, NOW);
-          const webhook = payments.webhookFor(reference, SECRET, NOW);
-          const settled = await api.fetch(
-            new Request(`${ORIGIN}/webhooks/payments/${seeded.first.businessId}`, {
-              method: 'POST',
-              body: webhook.rawBody,
-              headers: { [PAYMENT_SIGNATURE_HEADER]: webhook.signature },
-            }),
-          );
-          expect(await settled.json()).toEqual({ ok: true, outcome: 'booked' });
-          expect((await page()).booking?.days[0]).toBe(day.day);
-          const paid = await t.admin<{ amount: number }>(
-            'select amount_pence as amount from payments where business_id = $1 and job_id = $2',
-            [seeded.first.businessId, jobId],
-          );
-          expect(paid[0]?.amount).toBe(view.quote!.deposit.duePence);
-          booked = true;
-        } else throw new Error(`unsupported manual quote beat ${beat.do}`);
-        const messages = providers.messaging.sent
-          .slice(sentBefore)
-          .filter((m) => m.to.replace('whatsapp:', '') === seeded.first.customerPhone)
-          .map((m) => m.body);
-        const quote = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId));
-        return {
-          received: messages,
-          channel: messages.length ? 'sms' : null,
-          template: null,
-          elapsedMs: 0,
-          quote: booked ? 'accepted' : quoted ? 'sent' : quote ? 'draft' : 'none',
-          booked,
-          forBen: false,
-          notices: [],
-          quoteLines,
-          quoteAmounts: [],
-          hasQuoteLink: messages.some((m) => m.includes('/q/')),
-          recordedOnJob: false,
-        };
-      },
-    };
-    expect(await playJourney(door, journey!)).toEqual({ id: journey!.id, pending: null, failures: [] });
-  },
-);
+            }
+          : {}),
+        heldBy: lead ? (lead.party === handyman ? 'Sam' : 'someone else') : null,
+        payShareOf: lead ? (approved?.own ? ('own_price' as const) : ('handy_price' as const)) : null,
+        received: messages,
+        channel: messages.length ? 'sms' : null,
+        template: null,
+        elapsedMs: 0,
+        quote: booked ? 'accepted' : quoted ? 'sent' : quote ? 'draft' : 'none',
+        booked,
+        forBen: false,
+        notices: [],
+        quoteLines,
+        quoteAmounts: [],
+        hasQuoteLink: messages.some((m) => m.includes('/q/')),
+        recordedOnJob: false,
+      };
+    },
+  };
+  expect(await playJourney(door, { ...journey!, pending: undefined })).toEqual({
+    id: journey!.id,
+    pending: null,
+    failures: [],
+  });
+  expect(
+    journey!.pending,
+    'ben-manual-quote-to-deposit plays green: remove its pending mark',
+  ).toBeUndefined();
+});
 
 it('keeps the emergency minimum once through time edits, added lines and accepted extra work', async () => {
   const jobId = await newJob();
