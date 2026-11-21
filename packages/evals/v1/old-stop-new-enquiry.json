@@ -42,6 +42,10 @@
           ]
         },
         {
+          "do": "customer",
+          "text": "About a metre and a half, and yes painted white please."
+        },
+        {
           "do": "clock",
           "minutes": 5
         },
