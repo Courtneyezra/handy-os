@@ -556,6 +556,26 @@ describe("the customer's words on the job's own records", () => {
     const [job] = await t.admin<{ objective_id: string }>('select objective_id from jobs where id = $1', [
       history.jobId,
     ]);
+    // A handyman already holds the job, so the draft waits for him (a requote of his booked job)
+    // instead of going out as Handy's price under customer picks: the clarification needs a draft.
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const assignmentId = randomUUID();
+      await scope.tx.insert(schema.assignments).values({
+        id: assignmentId,
+        businessId: scope.businessId,
+        jobId: history.jobId,
+        contractorPartyId: seeded.first.parties.contractor,
+        role: 'lead',
+      });
+      await appendEvent(scope, {
+        type: 'assignment.made',
+        actor: by,
+        subjectId: assignmentId,
+        payload: { jobId: history.jobId, contractorPartyId: seeded.first.parties.contractor, role: 'lead' },
+        idempotencyKey: `test:assignment.made:${assignmentId}`,
+        jobId: history.jobId,
+      });
+    });
     const draft = await draftAgentQuote(t.db, seeded.first, {
       jobId: history.jobId,
       pricedForPartyId: seeded.first.parties.contractor,
