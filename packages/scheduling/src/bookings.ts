@@ -257,7 +257,8 @@ export async function adoptOfferHold(
   now: Date = new Date(),
 ): Promise<BookingRow> {
   const booking = await lockedBooking(scope, input.bookingId);
-  if (!booking.offerHold || booking.status !== 'held') throw new SlotUnavailableError(booking.firstDay, booking.slot);
+  if (!booking.offerHold || booking.status !== 'held')
+    throw new SlotUnavailableError(booking.firstDay, booking.slot);
   const live = await loadJobBooking(scope, booking.jobId);
   if (live?.status === 'confirmed') throw new JobAlreadyBookedError(booking.jobId);
   if (live) await release(scope, live, 'replaced', input.by, now);

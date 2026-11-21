@@ -42,7 +42,7 @@ import { OPS_THREAD_ROUTES } from './api-ops-threads';
 import { KNOWLEDGE_ROUTES } from './api-knowledge';
 import { DESK_HOME_ROUTES } from './api-desk-home';
 import { FEED_ROUTES } from './api-feed';
-import { PICKS_QUOTE_PAGE_ROUTES } from './api-picks';
+import { PICKS_DESK_ROUTES, PICKS_QUOTE_PAGE_ROUTES } from './api-picks';
 import {
   AddHandymanRequest,
   HANDYMAN_LOGIN_STATES,
@@ -3765,6 +3765,7 @@ export const API_ROUTES = {
   ...DESK_HOME_ROUTES,
   // The handyman Feed, and Ben's posting and taking down.
   ...FEED_ROUTES,
+  ...PICKS_DESK_ROUTES,
 } as const satisfies Record<string, ApiRoute>;
 
 export type ApiRouteKey = keyof typeof API_ROUTES;

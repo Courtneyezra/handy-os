@@ -81,8 +81,17 @@ import { normaliseSkill } from './profiles';
 import type { ObjectStore } from '@handy-os/money';
 import { profilePhotoUrls } from './profile-photo';
 
-const { assignments, bookings, contractorProfiles, feedPosts, jobClaims, jobOffers, jobs, parties, settings } =
-  schema;
+const {
+  assignments,
+  bookings,
+  contractorProfiles,
+  feedPosts,
+  jobClaims,
+  jobOffers,
+  jobs,
+  parties,
+  settings,
+} = schema;
 
 const PICKS = systemActor('picks');
 const MINUTE = 60_000;
@@ -232,7 +241,12 @@ export async function barredUntil(scope: BusinessScope, partyId: string, now: Da
 async function lockJob(scope: BusinessScope, jobId: string) {
   if (!isUuid(jobId)) throw new PicksRefusal('closed');
   const [job] = await scope.tx
-    .select({ id: jobs.id, stage: jobs.stage, closedAt: jobs.closedAt, customerPartyId: jobs.customerPartyId })
+    .select({
+      id: jobs.id,
+      stage: jobs.stage,
+      closedAt: jobs.closedAt,
+      customerPartyId: jobs.customerPartyId,
+    })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
     .for('update');
@@ -453,7 +467,11 @@ export async function makeOffer(
     now,
   );
   if (!priced.ok) {
-    if (priced.reason === 'below_band' || priced.reason === 'above_band' || priced.reason === 'not_whole_pounds')
+    if (
+      priced.reason === 'below_band' ||
+      priced.reason === 'above_band' ||
+      priced.reason === 'not_whole_pounds'
+    )
       throw new PicksRefusal('outside_band');
     if (priced.reason === 'already_accepted') throw new PicksRefusal('taken');
     throw new PicksRefusal('closed');
@@ -567,13 +585,7 @@ async function closeOffer(
       .from(bookings)
       .where(and(eq(bookings.businessId, scope.businessId), eq(bookings.id, offer.bookingId)));
     if (hold?.status === 'held' && hold.offerHold)
-      await releaseBooking(
-        scope,
-        hold,
-        outcome === 'lapsed' ? 'offer_lapsed' : 'offer_not_picked',
-        by,
-        now,
-      );
+      await releaseBooking(scope, hold, outcome === 'lapsed' ? 'offer_lapsed' : 'offer_not_picked', by, now);
     await withdrawOwnPrice(scope, { versionId: offer.quoteVersionId, by }, now);
   }
 }
@@ -655,7 +667,13 @@ export async function pickOffer(
   scope: BusinessScope,
   input: { jobId: string; offerId: string; by: Actor; holdUntil: Date },
   now: Date,
-): Promise<{ bookingId: string; versionId: string; contractorPartyId: string; day: string; slot: DiarySlot }> {
+): Promise<{
+  bookingId: string;
+  versionId: string;
+  contractorPartyId: string;
+  day: string;
+  slot: DiarySlot;
+}> {
   const job = await lockJob(scope, input.jobId);
   if (!job || job.closedAt || !isOpenStage(job.stage)) throw new PicksBookRefusal('already_accepted');
   if (await leadOf(scope, input.jobId)) throw new PicksBookRefusal('offer_gone');
@@ -665,7 +683,11 @@ export async function pickOffer(
   if (!winner) throw new PicksBookRefusal('offer_gone');
   await adoptOwnPrice(scope, { versionId: winner.quoteVersionId, by: input.by }, now);
   await adoptOfferHold(scope, { bookingId: winner.bookingId, until: input.holdUntil, by: input.by }, now);
-  await makeLead(scope, { jobId: input.jobId, contractorPartyId: winner.contractorPartyId, by: input.by }, now);
+  await makeLead(
+    scope,
+    { jobId: input.jobId, contractorPartyId: winner.contractorPartyId, by: input.by },
+    now,
+  );
   await closeOffer(scope, winner, 'won', null, input.by, now);
   for (const loser of standing)
     if (loser.id !== winner.id)
@@ -700,8 +722,7 @@ export async function instantDays(
     );
     for (let i = 0; i < capacities.length; i += 1) {
       const from = capacities.slice(i);
-      const slots: DiarySlot[] =
-        minutes > 240 ? ['full_day'] : (['am', 'pm'] as DiarySlot[]);
+      const slots: DiarySlot[] = minutes > 240 ? ['full_day'] : (['am', 'pm'] as DiarySlot[]);
       for (const slot of slots)
         if (daysFor(from, slot, minutes)) {
           const day = capacities[i]!.day;
@@ -875,22 +896,26 @@ export async function claimJob(
   const standing = await loadJobBooking(scope, input.jobId);
   try {
     if (standing?.status === 'confirmed') {
-      await transferBooking(scope, { bookingId: standing.id, toContractorPartyId: input.contractorPartyId, by }, now);
+      await transferBooking(
+        scope,
+        { bookingId: standing.id, toContractorPartyId: input.contractorPartyId, by },
+        now,
+      );
       bookingId = standing.id;
     } else {
-    const held = await holdSlot(
-      scope,
-      {
-        jobId: input.jobId,
-        contractorPartyId: input.contractorPartyId,
-        day: claim.day,
-        slot: claim.slot,
-        minutes: claim.minutes,
-        by,
-      },
-      now,
-    );
-    bookingId = held.bookingId;
+      const held = await holdSlot(
+        scope,
+        {
+          jobId: input.jobId,
+          contractorPartyId: input.contractorPartyId,
+          day: claim.day,
+          slot: claim.slot,
+          minutes: claim.minutes,
+          by,
+        },
+        now,
+      );
+      bookingId = held.bookingId;
     }
   } catch (error) {
     if (error instanceof SlotUnavailableError) throw new PicksRefusal('day_unavailable');
@@ -991,7 +1016,13 @@ export async function dropClaim(
       partyId: input.contractorPartyId,
     });
   }
-  await setClaim(scope, claim, { status: 'dropped', droppedAt: now, barsUntil: bars, closedAt: now }, by, now);
+  await setClaim(
+    scope,
+    claim,
+    { status: 'dropped', droppedAt: now, barsUntil: bars, closedAt: now },
+    by,
+    now,
+  );
   const repostId = randomUUID();
   await scope.tx.insert(jobClaims).values({
     id: repostId,
@@ -1064,7 +1095,8 @@ export async function feedPicksOf(
   const extras = await readFreeExtras(scope);
   const standing = await standingOffers(scope, jobId, now);
   const bar = reader.plays ? await barredUntil(scope, reader.partyId, now) : null;
-  const eligible = reader.plays && (await eligibleHandymen(scope, jobId, now)).some((h) => h.partyId === reader.partyId);
+  const eligible =
+    reader.plays && (await eligibleHandymen(scope, jobId, now)).some((h) => h.partyId === reader.partyId);
   const opened = post.postedAt;
 
   let yourOffer: FeedPicksView['yourOffer'] = null;
@@ -1107,7 +1139,8 @@ export async function feedPicksOf(
           day: claim.day,
           slot: claim.slot,
           dropBars:
-            new Date(`${claim.day}T08:00:00Z`).getTime() - now.getTime() <= CLAIM_DROP_BAR_WITHIN_HOURS * HOUR,
+            new Date(`${claim.day}T08:00:00Z`).getTime() - now.getTime() <=
+            CLAIM_DROP_BAR_WITHIN_HOURS * HOUR,
         }
       : null;
 
@@ -1247,7 +1280,8 @@ export async function quotePicksView(
   const offersCloseAt = opened ? new Date(opened.getTime() + JOB_OFFER_WINDOW_MINUTES * MINUTE) : null;
   const claim = await liveClaimOf(scope, jobId);
   const lead = await leadOf(scope, jobId);
-  const standing = lead || (claim && claim.status !== 'awaiting_payment') ? [] : await standingOffers(scope, jobId, now);
+  const standing =
+    lead || (claim && claim.status !== 'awaiting_payment') ? [] : await standingOffers(scope, jobId, now);
 
   const ids = standing.map((o) => o.contractorPartyId);
   const people = ids.length
@@ -1256,7 +1290,10 @@ export async function quotePicksView(
         .from(parties)
         .leftJoin(
           contractorProfiles,
-          and(eq(contractorProfiles.businessId, parties.businessId), eq(contractorProfiles.partyId, parties.id)),
+          and(
+            eq(contractorProfiles.businessId, parties.businessId),
+            eq(contractorProfiles.partyId, parties.id),
+          ),
         )
         .where(and(eq(parties.businessId, scope.businessId), inArray(parties.id, ids)))
     : [];
@@ -1267,7 +1304,12 @@ export async function quotePicksView(
     const [v] = await scope.tx
       .select({ deposit: schema.quoteVersions.depositPence })
       .from(schema.quoteVersions)
-      .where(and(eq(schema.quoteVersions.businessId, scope.businessId), eq(schema.quoteVersions.id, offer.quoteVersionId)));
+      .where(
+        and(
+          eq(schema.quoteVersions.businessId, scope.businessId),
+          eq(schema.quoteVersions.id, offer.quoteVersionId),
+        ),
+      );
     deposits.set(offer.id, v?.deposit ?? 0);
   }
 
@@ -1293,7 +1335,13 @@ export async function quotePicksView(
         parties,
         and(eq(parties.businessId, jobOffers.businessId), eq(parties.id, jobOffers.contractorPartyId)),
       )
-      .where(and(eq(jobOffers.businessId, scope.businessId), eq(jobOffers.jobId, jobId), eq(jobOffers.status, 'won')));
+      .where(
+        and(
+          eq(jobOffers.businessId, scope.businessId),
+          eq(jobOffers.jobId, jobId),
+          eq(jobOffers.status, 'won'),
+        ),
+      );
     if (won)
       booked = {
         kind: 'offer',
@@ -1306,7 +1354,12 @@ export async function quotePicksView(
   const [handyVersion] = await scope.tx
     .select({ deposit: schema.quoteVersions.depositPence })
     .from(schema.quoteVersions)
-    .where(and(eq(schema.quoteVersions.businessId, scope.businessId), eq(schema.quoteVersions.id, guide.versionId)));
+    .where(
+      and(
+        eq(schema.quoteVersions.businessId, scope.businessId),
+        eq(schema.quoteVersions.id, guide.versionId),
+      ),
+    );
 
   return {
     mode: instant ? 'instant' : 'guide',
@@ -1340,7 +1393,11 @@ export async function quotePicksView(
     }),
     offersCloseAt: offersCloseAt ? offersCloseAt.toISOString() : null,
     pricesComing:
-      !booked && standing.length === 0 && !instant && !!offersCloseAt && offersCloseAt.getTime() <= now.getTime(),
+      !booked &&
+      standing.length === 0 &&
+      !instant &&
+      !!offersCloseAt &&
+      offersCloseAt.getTime() <= now.getTime(),
     booked,
   };
 }
@@ -1351,10 +1408,17 @@ export async function vetHandyman(
   input: { partyId: string; approved: boolean; insuredUntil: string | null; by: Actor },
   now: Date,
 ): Promise<void> {
-  const [profile] = await scope.tx
-    .select({ id: contractorProfiles.id, approvedAt: contractorProfiles.approvedAt })
-    .from(contractorProfiles)
-    .where(and(eq(contractorProfiles.businessId, scope.businessId), eq(contractorProfiles.partyId, input.partyId)));
+  const [profile] = !isUuid(input.partyId)
+    ? []
+    : await scope.tx
+        .select({ id: contractorProfiles.id, approvedAt: contractorProfiles.approvedAt })
+        .from(contractorProfiles)
+        .where(
+          and(
+            eq(contractorProfiles.businessId, scope.businessId),
+            eq(contractorProfiles.partyId, input.partyId),
+          ),
+        );
   if (!profile) throw new RangeError('he has no profile to vet');
   await scope.tx
     .update(contractorProfiles)
@@ -1375,4 +1439,3 @@ export async function vetHandyman(
     partyId: input.partyId,
   });
 }
-

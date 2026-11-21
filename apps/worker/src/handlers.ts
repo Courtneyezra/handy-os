@@ -436,8 +436,7 @@ export function queueHandlers({
     'feed.post_job': (work, now) =>
       withBusiness(db, { businessId: work.businessId }, async (scope) => {
         const posted = await postJobToFeed(scope, work.payload.jobId, now);
-        if (posted === 'posted')
-          await startPicksClocks(scope, work.payload.jobId, now);
+        if (posted === 'posted') await startPicksClocks(scope, work.payload.jobId, now);
         return posted;
       }),
     'picks.offers_close': (work, now) =>
@@ -445,13 +444,17 @@ export function queueHandlers({
         closeOffersWindow(scope, work.payload.jobId, now),
       ),
     'picks.ben_owns': (work, now) =>
-      withBusiness(db, { businessId: work.businessId }, (scope) => benOwnsJob(scope, work.payload.jobId, now)),
+      withBusiness(db, { businessId: work.businessId }, (scope) =>
+        benOwnsJob(scope, work.payload.jobId, now),
+      ),
     'picks.unclaimed': (work, now) =>
       withBusiness(db, { businessId: work.businessId }, (scope) =>
         alertUnclaimed(scope, work.payload.claimId, now),
       ),
     'picks.offer_lapse': (work, now) =>
-      withBusiness(db, { businessId: work.businessId }, (scope) => lapseOffer(scope, work.payload.offerId, now)),
+      withBusiness(db, { businessId: work.businessId }, (scope) =>
+        lapseOffer(scope, work.payload.offerId, now),
+      ),
     'picks.tell_customer': (work, now) =>
       sendPicksCustomerNotice(db, { businessId: work.businessId }, work.payload, {
         providers: providers ?? comms?.providers ?? null,

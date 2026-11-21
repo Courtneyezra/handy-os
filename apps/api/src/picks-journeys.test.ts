@@ -47,7 +47,11 @@ import {
   type ObservedPricePage,
 } from '@handy-os/evals';
 import { addIdentifier, createStubAuthProvider, linkLogin } from '@handy-os/identity';
-import { createFakePaymentProvider, type FakePaymentProvider } from '@handy-os/money';
+import {
+  createFakeDocumentStore,
+  createFakePaymentProvider,
+  type FakePaymentProvider,
+} from '@handy-os/money';
 import {
   alertUnclaimed,
   barredUntil,
@@ -211,7 +215,11 @@ function picksDoor(): JourneyDoor {
             await sendPicksCustomerNotice(
               t.db,
               business,
-              { jobId: p.jobId!, kind: p.kind as 'booked_instant' | 'prices_coming', subjectId: p.subjectId! },
+              {
+                jobId: p.jobId!,
+                kind: p.kind as 'booked_instant' | 'prices_coming',
+                subjectId: p.subjectId!,
+              },
               { providers, now: () => now },
             );
             break;
@@ -226,7 +234,10 @@ function picksDoor(): JourneyDoor {
   }
 
   async function pay(started: Response): Promise<void> {
-    expect([started.status, started.status === 200 ? null : await started.clone().json()]).toEqual([200, null]);
+    expect([started.status, started.status === 200 ? null : await started.clone().json()]).toEqual([
+      200,
+      null,
+    ]);
     const { payUrl } = QuoteCheckoutStarted.parse(await started.json());
     const reference = payUrl.split('/').at(-1)!;
     payments.settlePayment(reference, new Date());
@@ -245,8 +256,10 @@ function picksDoor(): JourneyDoor {
     const view = QuotePicksView.parse(await response.json());
     const pounds = (pence: number) => `£${(pence / 100).toFixed(0)}`;
     const lines: string[] = [];
-    if (view.instant) lines.push(`Book now with the first available handyman: ${pounds(view.instant.totalPence)}`);
-    if (view.guide) lines.push(`Guide price ${pounds(view.guide.lowPence)} to ${pounds(view.guide.highPence)}`);
+    if (view.instant)
+      lines.push(`Book now with the first available handyman: ${pounds(view.instant.totalPence)}`);
+    if (view.guide)
+      lines.push(`Guide price ${pounds(view.guide.lowPence)} to ${pounds(view.guide.highPence)}`);
     for (const offer of view.offers) {
       lines.push(`${offer.handyman.firstName} ${pounds(offer.totalPence)} on ${offer.day}`);
       lines.push(
@@ -265,7 +278,9 @@ function picksDoor(): JourneyDoor {
   }
 
   /** The job's post as this handyman's Feed shows it, every page. */
-  async function feedPost(as: string): Promise<{ post: FeedPostView | null; observed: ObservedFeedPost | null }> {
+  async function feedPost(
+    as: string,
+  ): Promise<{ post: FeedPostView | null; observed: ObservedFeedPost | null }> {
     const posts: FeedPostView[] = [];
     let before: string | null = null;
     do {
@@ -359,7 +374,9 @@ function picksDoor(): JourneyDoor {
     }
     return {
       offerSlotHeld: !!offer?.held,
-      outcomeTold: (offer?.status === 'standing' ? null : (offer?.outcome ?? null)) as BeatObservation['outcomeTold'],
+      outcomeTold: (offer?.status === 'standing'
+        ? null
+        : (offer?.outcome ?? null)) as BeatObservation['outcomeTold'],
       claimBarred: bar !== null,
       payShareOf,
     };
@@ -436,7 +453,12 @@ function picksDoor(): JourneyDoor {
       // Her job is in Beeston.
       await scope.tx
         .update(schema.properties)
-        .set({ latitude: BEESTON.latitude, longitude: BEESTON.longitude, locationSource: 'postcode', postcode: 'NG9 1AA' })
+        .set({
+          latitude: BEESTON.latitude,
+          longitude: BEESTON.longitude,
+          locationSource: 'postcode',
+          postcode: 'NG9 1AA',
+        })
         .where(and_(scope.businessId, business.propertyId));
       await appendEvent(scope, {
         type: 'property.address_recorded',
@@ -497,7 +519,8 @@ function picksDoor(): JourneyDoor {
     expect(arrived.outcome).toBe('recorded');
   }
 
-  const toHer = () => providers.messaging.sent.filter((wire) => wire.to === CUSTOMER_PHONE).map((w) => w.body);
+  const toHer = () =>
+    providers.messaging.sent.filter((wire) => wire.to === CUSTOMER_PHONE).map((w) => w.body);
 
   const blank = (): BeatObservation => ({
     received: [],
@@ -520,10 +543,10 @@ function picksDoor(): JourneyDoor {
     observed.received = sent;
     observed.channel = sent.length ? 'whatsapp' : null;
     observed.template = sent.length ? false : null;
-    const [job] = await t.admin<{ stage: string }>('select stage from jobs where business_id = $1 and id = $2', [
-      business.businessId,
-      jobId,
-    ]);
+    const [job] = await t.admin<{ stage: string }>(
+      'select stage from jobs where business_id = $1 and id = $2',
+      [business.businessId, jobId],
+    );
     const accepted = ['accepted', 'scheduled', 'in_progress', 'done'].includes(job!.stage);
     observed.quote = accepted ? 'accepted' : 'sent';
     const [paid] = await t.admin<{ n: number }>(
@@ -537,7 +560,8 @@ function picksDoor(): JourneyDoor {
     );
     observed.forBen = open!.n > 0;
     const card = await unassigned();
-    if (card?.open && (!before.card?.open || before.card.reason !== card.reason)) observed.notices.push(card.reason);
+    if (card?.open && (!before.card?.open || before.card.reason !== card.reason))
+      observed.notices.push(card.reason);
     const lead = await leadName();
     observed.handymanHolds = lead !== null;
     observed.heldBy = lead;
@@ -547,7 +571,10 @@ function picksDoor(): JourneyDoor {
       [business.businessId, jobId],
     );
     observed.bookedFor = booking
-      ? new Date(`${booking.first_day}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'Europe/London' })
+      ? new Date(`${booking.first_day}T12:00:00Z`).toLocaleDateString('en-GB', {
+          weekday: 'long',
+          timeZone: 'Europe/London',
+        })
       : null;
     return observed;
   }
@@ -577,6 +604,7 @@ function picksDoor(): JourneyDoor {
         notices,
         quotePage: {
           payments,
+          documents: createFakeDocumentStore(),
           paymentWebhookSecretFor: () => SECRET,
           publicBaseUrl: `${API}/`,
           webBaseUrl: WEB,
@@ -630,7 +658,11 @@ function picksDoor(): JourneyDoor {
           } else {
             const day = ukDay(new Date(Date.now() + (beat.daysAhead ?? 1) * DAY));
             await pay(
-              await publicPost(quotePath('bookInstant'), { day, slot: 'am', paymentOption: 'deposit_then_balance' }),
+              await publicPost(quotePath('bookInstant'), {
+                day,
+                slot: 'am',
+                paymentOption: 'deposit_then_balance',
+              }),
             );
           }
           break;

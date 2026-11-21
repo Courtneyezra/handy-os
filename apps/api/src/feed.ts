@@ -14,6 +14,7 @@ import {
   jobOfPost,
   makeOffer,
   PicksRefusal,
+  vetHandyman,
   addFeedComment,
   feedPostView,
   FeedError,
@@ -119,19 +120,45 @@ export function mountFeed(ctx: OpsContext, photos: ObjectStore): void {
 
   opsWrite(ctx, 'feedClaim', ({ principal, scope, params, now, requestUrl }) =>
     refused(async () => {
-      await claimJob(scope, { jobId: await jobOf(scope, params.postId!), contractorPartyId: principal.partyId }, now);
+      await claimJob(
+        scope,
+        { jobId: await jobOf(scope, params.postId!), contractorPartyId: principal.partyId },
+        now,
+      );
       return feedPostView(scope, params.postId!, readerOf(principal), files(requestUrl));
     }),
   );
 
   opsWrite(ctx, 'feedDrop', ({ principal, scope, params, now, requestUrl }) =>
     refused(async () => {
-      await dropClaim(scope, { jobId: await jobOf(scope, params.postId!), contractorPartyId: principal.partyId }, now);
+      await dropClaim(
+        scope,
+        { jobId: await jobOf(scope, params.postId!), contractorPartyId: principal.partyId },
+        now,
+      );
       return feedPostView(scope, params.postId!, readerOf(principal), files(requestUrl));
     }),
   );
 
-  opsRead(ctx, 'feedMine', ({ principal, scope, now }) => refused(() => feedMine(scope, principal.partyId, now)));
+  // Ben vets a handyman for customer picks: nobody unapproved or uninsured is put to a customer.
+  opsWrite(ctx, 'deskHandymanVetting', async ({ principal, scope, params, body, now }) => {
+    const { approved, insuredUntil } = body as { approved: boolean; insuredUntil: string | null };
+    try {
+      await vetHandyman(
+        scope,
+        { partyId: params.partyId!, approved, insuredUntil, by: partyActor(principal.partyId) },
+        now,
+      );
+    } catch (error) {
+      if (error instanceof RangeError) throw new OpsRefusal(404, 'not_found');
+      throw error;
+    }
+    return { partyId: params.partyId!, approved, insuredUntil };
+  });
+
+  opsRead(ctx, 'feedMine', ({ principal, scope, now }) =>
+    refused(() => feedMine(scope, principal.partyId, now)),
+  );
 
   opsRead(ctx, 'feedComments', ({ principal, scope, params, requestUrl }) =>
     refused(async () => ({

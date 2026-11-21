@@ -1582,7 +1582,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   async function pay(
     token: string,
     inWallet: boolean,
-    start: (scope: BusinessScope) => Promise<Pick<Started, 'standing' | 'checkout' | 'holdExpiresAt' | 'by'> | null>,
+    start: (
+      scope: BusinessScope,
+    ) => Promise<Pick<Started, 'standing' | 'checkout' | 'holdExpiresAt' | 'by'> | null>,
   ): Promise<Response> {
     if (!payments) return json(503, PAYMENTS_NOT_CONFIGURED, cors);
     let started;
@@ -1684,7 +1686,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     request: Request,
     schema: { safeParse(v: unknown): { success: true; data: T } | { success: false } },
   ): Promise<{ ok: true; data: T } | { ok: false; status: 400 | 413 | 415 | 422 }> {
-    if (!/^application\/json\b/i.test(request.headers.get('content-type') ?? '')) return { ok: false, status: 415 };
+    if (!/^application\/json\b/i.test(request.headers.get('content-type') ?? ''))
+      return { ok: false, status: 415 };
     const body = await rawBody(request, MAX_CHECKOUT_BYTES);
     if (body === null) return { ok: false, status: 413 };
     try {

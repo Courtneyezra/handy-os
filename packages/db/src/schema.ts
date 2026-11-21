@@ -1947,7 +1947,10 @@ export const bookings = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
-    check('bookings_offer_hold_check', sql`not ${t.offerHold} or (${t.status} <> 'confirmed' and ${t.changeOfBookingId} is null)`),
+    check(
+      'bookings_offer_hold_check',
+      sql`not ${t.offerHold} or (${t.status} <> 'confirmed' and ${t.changeOfBookingId} is null)`,
+    ),
     oneOf('bookings_move_kind_check', t.moveKind, BOOKING_MOVE_KINDS),
     oneOf('bookings_move_reason_check', t.moveReason, BOOKING_MOVE_REASONS),
     isActor('bookings_move_requested_by_check', t.moveRequestedBy),
@@ -2856,7 +2859,10 @@ export const jobOffers = pgTable(
     oneOf('job_offers_status_check', t.status, JOB_OFFER_STATUSES),
     oneOf('job_offers_outcome_check', t.outcome, JOB_OFFER_OUTCOMES),
     oneOf('job_offers_slot_check', t.slot, DIARY_SLOTS),
-    check('job_offers_price_check', sql`${t.pricePence} > 0 and ${t.payPence} >= 0 and ${t.handyPricePence} > 0`),
+    check(
+      'job_offers_price_check',
+      sql`${t.pricePence} > 0 and ${t.payPence} >= 0 and ${t.handyPricePence} > 0`,
+    ),
     check('job_offers_expiry_check', sql`${t.expiresAt} > ${t.madeAt}`),
     check('job_offers_extra_check', sql`char_length(${t.extra}) between 1 and 120`),
     // Standing has no outcome; closed has one and a time.
@@ -2911,7 +2917,10 @@ export const jobClaims = pgTable(
     oneOf('job_claims_status_check', t.status, JOB_CLAIM_STATUSES),
     oneOf('job_claims_slot_check', t.slot, DIARY_SLOTS),
     check('job_claims_minutes_check', sql`${t.minutes} > 0`),
-    check('job_claims_opened_check', sql`${t.status} = 'awaiting_payment' or ${t.status} = 'cancelled' or ${t.openedAt} is not null`),
+    check(
+      'job_claims_opened_check',
+      sql`${t.status} = 'awaiting_payment' or ${t.status} = 'cancelled' or ${t.openedAt} is not null`,
+    ),
     check(
       'job_claims_holder_check',
       sql`(${t.contractorPartyId} is null) = (${t.claimedAt} is null) and (${t.contractorPartyId} is null) = (${t.bookingId} is null) and (${t.status} not in ('claimed', 'dropped') or ${t.contractorPartyId} is not null)`,

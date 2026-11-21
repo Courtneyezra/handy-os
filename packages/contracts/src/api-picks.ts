@@ -258,3 +258,31 @@ export const PICKS_QUOTE_PAGE_ROUTES = {
   /** POST a `QuoteBookOfferRequest`: book this named offer. Answers a checkout started. */
   bookOffer: '/public/v1/quotes/:token/picks/offers/:offerId/book',
 } as const;
+
+// ---------------------------------------------------------------- the desk
+
+/** Ben vets a handyman for customer picks: approved by him, and insured until a day. Both, or he is never put to a customer. */
+export const HandymanVettingRequest = z.strictObject({
+  approved: z.boolean(),
+  /** The last day his insurance covers. Null: no insurance on record. */
+  insuredUntil: day.nullable(),
+});
+export type HandymanVettingRequest = z.infer<typeof HandymanVettingRequest>;
+
+export const HandymanVettingView = z.object({
+  partyId: id,
+  approved: z.boolean(),
+  insuredUntil: day.nullable(),
+});
+export type HandymanVettingView = z.infer<typeof HandymanVettingView>;
+
+export const PICKS_DESK_ROUTES = {
+  /** Ben approves a handyman for customer picks and records his insurance. */
+  deskHandymanVetting: {
+    path: '/v1/desk/handymen/:partyId/vetting',
+    method: 'POST',
+    anyOf: ['handymen.manage'],
+    body: HandymanVettingRequest,
+    response: HandymanVettingView,
+  },
+} as const;

@@ -33,8 +33,7 @@ const QUIET_REFUSALS = new Set(['person_in_control', 'opted_out', 'no_address'])
 const ENDED: readonly string[] = ENDED_JOB_STAGES;
 
 export type PicksCustomerNoticeResult =
-  | SendResult
-  | { outcome: 'skipped'; reason: 'not_current' | 'providers_unconfigured' };
+  SendResult | { outcome: 'skipped'; reason: 'not_current' | 'providers_unconfigured' };
 
 export async function sendPicksCustomerNotice(
   db: Database,
