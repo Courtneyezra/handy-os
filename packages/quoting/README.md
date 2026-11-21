@@ -208,7 +208,7 @@ lines convert whole-line pay to an hourly figure using their actual duration. A 
 rate at 20% VAT and 70% share shows £25.00 pay (proved by `rates.test.ts`). Rates are never in an edit: a body with a price in it is
 refused before anything else is read. Approval records `approved_by` in his name; the database refuses an approved
 version without one. Proved by `price-writer.test.ts` ("the handyman changes times and materials
-only") and the V1 journey `handyman-edits-times-and-materials-only`.
+only").
 
 The engine recalculates. The result is **inside the envelope**, and approved in his name, when every
 line's time is within `handymanMaxSteps`
@@ -263,16 +263,13 @@ materials changed; extra work is added as new lines. Declined work stays outside
 invoice, pay and tasks; only new work is priced. Accepting the offer accepts its new lines.
 Proved by `apps/api/src/quote-choice.test.ts` and `src/decide-quote-lines.test.ts` (PRD 20–21).
 
-An unassigned job's scoped draft queues `offer.start` in the same transaction, except for an
-agent draft [awaiting customer answers](#the-quote-agents-draft-wp5). The worker starts
-the existing offer chain (`startDraftOfferChain`); acceptance queues the current draft's approval
-notice for the assigned handyman. Assigned jobs receive that notice directly when the draft is
-written, and a job a handyman accepted before the worker ran gets it from the worker instead.
-
-Offers require a current priced quote with at least one line; the database also guards offer
-insertion. An unpriced job stops the offer chain without matching or escalation. Ben's reassign
-API reports `pricing_required` in that case. Offer API pay is required and uses `payOf`, the same
-calculation as the handyman's quote check; an offer whose pay cannot be loaded is omitted.
+Customer picks (21 Nov 2026): a scoped draft on a job nobody holds is approved by the system in the
+same transaction (`approveForPicks`, approver `agent:picks`, recorded as `pricing.picksSend`, which the
+database's `quote_versions_approver_check` requires) and its price link is queued (`quote.send_link`),
+except for an agent draft [awaiting customer answers](#the-quote-agents-draft-wp5). A held draft
+(outside the envelope) waits for Ben. A draft on a job a handyman already holds (a requote of his
+booked job) is sent to him to approve instead. Proved by `src/picks.test.ts` and
+`apps/api/src/picks-journeys.test.ts`.
 
 On approval, by the handyman, Ben or the [catalogue gate](../../docs/sku-auto-send.md), `deliverApprovedQuote` attempts to send the
 quote link through the outbound gate. A failed or blocked send leaves the approval intact.
@@ -383,7 +380,7 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
   - His answer is kept on the draft (`quote_versions.clarification`) and never in the event record.
     While it awaits a redraft, the price writer refuses handyman approval, edits and edit previews;
     these checks and recording the answer serialize on the job row. Proved by `src/agent-quote.test.ts`.
-  - Proved by `src/agent-quote.test.ts` and the journey `handyman-clarifies-and-redraft`.
+  - Proved by `src/agent-quote.test.ts`.
 - **The date tiers are priced here, not by a model.** `flex_options` on the version holds each tier
   of `flex-tiers.json` (or the business's `quoting.flex_tiers`). For each tier it stores:
   - its rule: who picks the day, the window, and how many days the customer may offer;
@@ -448,8 +445,7 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
   A tier list without Pick a Day at full price, with a premium on any tier but Priority, or with
   route bands on any tier but Pick a Day, is refused. This is what the customer's date choice
   (WP7) reads. Proved by `src/agent-quote.test.ts`, `packages/domain/src/flex.test.ts` and
-  `apps/worker/src/quote-agent-journeys.test.ts`, including the journey
-  `draft-quote-flex-dates-reach-handyman`.
+  `apps/worker/src/quote-agent-journeys.test.ts`.
 
 First reissues and renewals retain the agent's questions, explanation and pricing identity,
 recompute tier prices from the reissued total, and record the diff. Proved by

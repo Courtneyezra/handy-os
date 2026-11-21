@@ -1,4 +1,8 @@
-/** Inbound routing through the real offer/assignment state, with no live providers. */
+/**
+ * Inbound routing through the real assignment state, with no live providers. Under customer picks the
+ * job's live lead takes its customer's calls, however he came to hold it: a claim, the customer's pick
+ * of his offer, or Ben placing him.
+ */
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { systemActor, type Actor, type EventType, type EventPayload } from '@handy-os/contracts';
@@ -91,16 +95,12 @@ async function event<T extends EventType>(
 
 type Fixture = {
   jobId: string;
-  offerId: string;
   customerPartyId: string;
   phone: string;
   assignmentId: string;
 };
 
-async function fixture(
-  existing?: Pick<Fixture, 'customerPartyId' | 'phone'>,
-  contractorPartyId = seeded.first.parties.contractor,
-): Promise<Fixture> {
+async function fixture(existing?: Pick<Fixture, 'customerPartyId' | 'phone'>): Promise<Fixture> {
   const phone = existing?.phone ?? `+447700900${serial++}`;
   return withBusiness(t.db, seeded.first, async (scope) => {
     const customerPartyId =
@@ -116,7 +116,6 @@ async function fixture(
       ).partyId;
     const objectiveId = randomUUID();
     const jobId = randomUUID();
-    const offerId = randomUUID();
     await scope.tx.insert(schema.objectives).values({
       id: objectiveId,
       businessId: scope.businessId,
@@ -135,46 +134,18 @@ async function fixture(
     });
     await event(scope, 'job.created', jobId, { objectiveId, stage: 'scoping' });
     await priceTestJob(scope, jobId);
-    await scope.tx.insert(schema.offers).values({
-      id: offerId,
-      businessId: scope.businessId,
-      jobId,
-      contractorPartyId,
-      rank: 1,
-      offeredAt: NOW,
-      expiresAt: new Date(NOW.getTime() + 30 * 60_000),
-    });
-    await event(scope, 'offer.made', offerId, {
-      jobId,
-      contractorPartyId,
-      rank: 1,
-    });
-    return { jobId, offerId, customerPartyId, phone, assignmentId: randomUUID() };
+    return { jobId, customerPartyId, phone, assignmentId: randomUUID() };
   });
 }
 
-async function respond(f: Fixture, response: 'accepted' | 'declined' | 'timed_out') {
-  await withBusiness(t.db, seeded.first, async (scope) => {
-    await scope.tx
-      .update(schema.offers)
-      .set({ response, respondedAt: NOW })
-      .where(and(eq(schema.offers.businessId, scope.businessId), eq(schema.offers.id, f.offerId)));
-    await event(scope, 'offer.responded', f.offerId, { response });
-  });
-}
-
-async function assign(
-  f: Fixture,
-  offerId: string | null = f.offerId,
-  contractorPartyId = seeded.first.parties.contractor,
-) {
+async function assign(f: Fixture, contractorPartyId = seeded.first.parties.contractor) {
   await withBusiness(t.db, seeded.first, async (scope) => {
     await scope.tx.insert(schema.assignments).values({
       id: f.assignmentId,
       businessId: scope.businessId,
       jobId: f.jobId,
       contractorPartyId,
-      offerId,
+      offerId: null,
       role: 'lead',
     });
     await event(scope, 'assignment.made', f.assignmentId, {
@@ -223,12 +194,11 @@ async function finish(id: string, leg: 'assignee' | 'business') {
   );
 }
 
-describe('offer acceptance controls inbound customer calls', () => {
-  it('goes to Ben before acceptance, then the live handyman before quote-send or booking', async () => {
+describe("the job's live lead takes its customer's calls", () => {
+  it('goes to Ben while nobody holds the job, then the live handyman before quote-send or booking', async () => {
     const f = await fixture();
     const early = await ring(f, 'business');
     await finish(early.id, 'business');
-    await respond(f, 'accepted');
     await assign(f);
     const accepted = await ring(f, 'assignee');
     expect(accepted.job_id).toBe(f.jobId);
@@ -242,56 +212,30 @@ describe('offer acceptance controls inbound customer calls', () => {
     await finish(accepted.id, 'assignee');
   });
 
-  it.each(['offered', 'declined', 'timed_out', 'manual', 'accepted_without_lead', 'released'] as const)(
-    'routes %s work to Ben',
-    async (state) => {
-      const f = await fixture();
-      if (state !== 'offered' && state !== 'manual')
-        await respond(f, state === 'declined' || state === 'timed_out' ? state : 'accepted');
-      // Even a stale lead must not turn an unanswered/declined offer into permission to bridge.
-      if (state !== 'accepted_without_lead') await assign(f, state === 'manual' ? null : f.offerId);
-      if (state === 'released')
-        await withBusiness(t.db, seeded.first, async (scope) => {
-          await scope.tx
-            .update(schema.assignments)
-            .set({ releasedAt: NOW, releasedReason: 'reassigned' })
-            .where(
-              and(
-                eq(schema.assignments.businessId, scope.businessId),
-                eq(schema.assignments.id, f.assignmentId),
-              ),
-            );
-          await event(scope, 'assignment.released', f.assignmentId, {});
-        });
-      const call = await ring(f, 'business');
-      await finish(call.id, 'business');
-    },
-  );
-
-  it('requires the accepted offer to match both the job and live contractor', async () => {
+  it('routes a job whose handyman was released to Ben', async () => {
     const f = await fixture();
-    const other = await fixture();
-    await respond(other, 'accepted');
-    await assign(f, other.offerId);
-    const wrongJob = await ring(f, 'business');
-    await finish(wrongJob.id, 'business');
-    const mismatched = await fixture();
-    await respond(mismatched, 'accepted');
-    await assign(mismatched, mismatched.offerId, seeded.first.parties.operator);
-    const wrongContractor = await ring(mismatched, 'business');
-    await finish(wrongContractor.id, 'business');
+    await assign(f);
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await scope.tx
+        .update(schema.assignments)
+        .set({ releasedAt: NOW, releasedReason: 'reassigned' })
+        .where(
+          and(eq(schema.assignments.businessId, scope.businessId), eq(schema.assignments.id, f.assignmentId)),
+        );
+      await event(scope, 'assignment.released', f.assignmentId, {});
+    });
+    const call = await ring(f, 'business');
+    await finish(call.id, 'business');
   });
 
-  it('prefers accepted work and bridges multiple accepted jobs with the same live handyman', async () => {
+  it('prefers held work and bridges several jobs held by the same live handyman', async () => {
     const accepted = await fixture();
-    await respond(accepted, 'accepted');
     await assign(accepted);
     const newer = await fixture(accepted);
     const call = await ring(accepted, 'assignee');
     expect(call.job_id).toBe(accepted.jobId);
     await onBridgeAccepted(t.db, seeded.first, call.id, '1', deps);
     await finish(call.id, 'assignee');
-    await respond(newer, 'accepted');
     await assign(newer);
     const shared = await ring(accepted, 'assignee');
     expect(shared.job_id).toBe(newer.jobId);
@@ -300,28 +244,24 @@ describe('offer acceptance controls inbound customer calls', () => {
     await finish(shared.id, 'assignee');
   });
 
-  it('goes to Ben when accepted jobs have different live handymen', async () => {
+  it('goes to Ben when her jobs have different live handymen', async () => {
     const accepted = await fixture();
-    await respond(accepted, 'accepted');
     await assign(accepted);
-    const other = await fixture(accepted, seeded.first.parties.operator);
-    await respond(other, 'accepted');
-    await assign(other, other.offerId, seeded.first.parties.operator);
+    const other = await fixture(accepted);
+    await assign(other, seeded.first.parties.operator);
     const ambiguous = await ring(accepted, 'business');
     await finish(ambiguous.id, 'business');
   });
 
-  it('keeps a different customer party on Ben despite an accepted job for another party', async () => {
+  it('keeps a different customer party on Ben despite a held job for another party', async () => {
     const f = await fixture();
-    await respond(f, 'accepted');
     await assign(f);
     const stranger = await ring({ phone: '+447700900899' }, 'business');
     await finish(stranger.id, 'business');
   });
 
-  it('falls back from an accepted handyman timeout to Ben, then sends one missed-call text', async () => {
+  it("falls back from the handyman's timeout to Ben, then sends one missed-call text", async () => {
     const f = await fixture();
-    await respond(f, 'accepted');
     await assign(f);
     const call = await ring(f, 'assignee');
     const fallback = await onInboundDialEnded(

@@ -37,7 +37,6 @@ import {
   type OpenException,
 } from '@handy-os/desk';
 import { createFakePaymentProvider } from '@handy-os/money';
-import { createFakeNotifier } from '@handy-os/orchestration/testing';
 import { queueHandlers } from './handlers';
 import { createWorker } from './queue';
 import type { LeadNudges, LeadNudgesInput } from './dbos/lead-nudges';
@@ -160,7 +159,6 @@ describe('the autonomy ladder holds the lead agent’s sends', () => {
       clock: now,
       handlers: queueHandlers({
         db: t.db,
-        notifier: createFakeNotifier(),
         payments: createFakePaymentProvider(),
         leadNudges: () => nudges,
       }),
@@ -354,7 +352,6 @@ describe('the autonomy ladder holds the lead agent’s sends', () => {
         clock: now,
         handlers: queueHandlers({
           db: t.db,
-          notifier: createFakeNotifier(),
           payments: createFakePaymentProvider(),
           leadNudges: () => nudges,
         }),

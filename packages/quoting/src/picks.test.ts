@@ -19,7 +19,10 @@ import { checkOwnPrice, judgeInstantPrice as judgeScope, priceBand } from '@hand
 import { and, eq } from 'drizzle-orm';
 import {
   adoptOwnPrice,
+  approveForPicks,
+  ownPricePayByPound,
   draftAgentQuote,
+  PICKS_APPROVER,
   proposeOwnPrice,
   StaleQuoteVersionError,
   withdrawOwnPrice,
@@ -323,6 +326,34 @@ describe('a handyman’s own price', () => {
     ).toEqual({ withdrawn: false });
   });
 
+  it('shows his pay at every whole pound of the band, as his offer would be written', async () => {
+    const business = seeded.first;
+    const dev = business.parties.contractor;
+    const jobId = await newJob(business);
+    await draftAgentQuote(t.db, business, draftInput(jobId));
+    const range = (await at(business)((scope) => guideRangeOf(scope, jobId)))!;
+    const shown = (await at(business)((scope) =>
+      ownPricePayByPound(scope, { jobId, handymanPartyId: dev }),
+    ))!;
+    expect(shown).toMatchObject({ minPence: range.lowPence, maxPence: range.highPence });
+    expect(shown.payByPound).toHaveLength((range.highPence - range.lowPence) / 100 + 1);
+    // More to the customer is never less for him.
+    for (let i = 1; i < shown.payByPound.length; i++)
+      expect(shown.payByPound[i]).toBeGreaterThanOrEqual(shown.payByPound[i - 1]!);
+    // What he is shown is what his offer pays, at the low end, the top and in between.
+    for (const index of [0, Math.floor(shown.payByPound.length / 2), shown.payByPound.length - 1]) {
+      const pricePence = shown.minPence + index * 100;
+      const offer = await at(business)((scope) =>
+        proposeOwnPrice(scope, { jobId, handymanPartyId: dev, pricePence, by: partyActor(dev) }),
+      );
+      if (!offer.ok) throw new Error(`refused at ${pricePence}: ${offer.reason}`);
+      expect(offer.payPence, `pay at ${pricePence}`).toBe(shown.payByPound[index]);
+    }
+    expect(
+      await at(business)((scope) => ownPricePayByPound(scope, { jobId: randomUUID(), handymanPartyId: dev })),
+    ).toBeNull();
+  });
+
   it('lapses, and is refused against a price that has changed or a job with none', async () => {
     const business = seeded.first;
     const dev = business.parties.contractor;
@@ -375,5 +406,52 @@ describe('a handyman’s own price', () => {
     await expect(
       at(business)((scope) => adoptOwnPrice(scope, { versionId: second.versionId, by: TEST })),
     ).rejects.toBeInstanceOf(StaleQuoteVersionError);
+  });
+});
+
+describe('Handy’s price goes out with nobody approving it', () => {
+  const queued = async (business: SeededBusiness, versionId: string) =>
+    t.admin<{ type: string; payload: { versionId: string } }>(
+      `select type, payload from queue.jobs where business_id = $1 and payload->>'versionId' = $2`,
+      [business.businessId, versionId],
+    );
+
+  it('approves the draft as the system on a job nobody holds and queues its link, confident or not', async () => {
+    const business = seeded.second;
+    for (const scopeConfident of [true, false]) {
+      const jobId = await newJob(business);
+      const drafted = await draftAgentQuote(
+        t.db,
+        business,
+        draftInput(jobId, {
+          scopeConfident,
+          ...(scopeConfident
+            ? {}
+            : { openQuestions: [{ question: 'Is the sealant failing?', impact: 'high', field: null }] }),
+        }),
+      );
+      const version = await at(business)((scope) => loadQuoteVersion(scope, drafted.versionId));
+      expect(version).toMatchObject({ status: 'approved', approvedBy: PICKS_APPROVER });
+      expect((version!.pricing as { picksSend?: boolean }).picksSend).toBe(true);
+      const work = (await queued(business, drafted.versionId)).map((job) => job.type);
+      expect(work).toContain('quote.send_link');
+      expect(work).not.toContain('offer.start');
+      expect((await at(business)((scope) => instantPriceOf(scope, jobId))).instant).toBe(scopeConfident);
+    }
+  });
+
+  it('is refused by the database without its recorded authorization', async () => {
+    const business = seeded.second;
+    const jobId = await newJob(business);
+    const drafted = await draftAgentQuote(t.db, business, draftInput(jobId));
+    // Its approval by `agent:picks` stands only with its recorded authorization.
+    const refused = await t
+      .admin(`update quote_versions set pricing = pricing - 'picksSend' where id = $1`, [drafted.versionId])
+      .then(
+        () => '',
+        (error: Error) => error.message,
+      );
+    expect(refused).toMatch(/quote_versions_approver_check/);
+    expect(await at(business)((scope) => approveForPicks(scope, drafted.versionId))).toBe(true);
   });
 });

@@ -343,7 +343,7 @@ describe('play a journey', () => {
 describe('the V1 journeys', () => {
   const loaded = loadV1Journeys();
 
-  it('every file is valid and every V1 journey is ready to play', () => {
+  it('every file is valid, and every V1 journey not waiting on customer picks is ready to play', () => {
     expect(loaded.problems).toEqual([]);
     expect(loaded.journeys.map((item) => item.id).sort()).toEqual(
       [
@@ -353,9 +353,6 @@ describe('the V1 journeys', () => {
         'ben-manual-quote-to-deposit',
         'ben-marks-case-scoped',
         'ben-takes-thread-agent-muted-releases',
-        'accepted-offer-contact-and-review',
-        'cold-window-handyman-notice',
-        'cold-window-handyman-notice-held-for-ben',
         'balance-invoice-close-recorded-on-property',
         'booking-from-handyman-diary',
         'complaint',
@@ -363,8 +360,6 @@ describe('the V1 journeys', () => {
         'completed-job-rebooking',
         'customer-accepts-two-of-three-lines-and-pays-deposit',
         'customer-photo-video-readable',
-        'draft-quote-flex-dates-reach-handyman',
-        'handyman-clarifies-and-redraft',
         'customer-asks-about-a-sent-quote',
         'customer-picks-flex-and-hold-confirms',
         'web-form-lead',
@@ -386,11 +381,8 @@ describe('the V1 journeys', () => {
         'fresh-enquiry-unplaced-location',
         'gate-reopens-on-quoter-questions',
         'urgent-enquiry-to-ben-first',
-        'handyman-declines-next-then-ben',
         'handyman-messages-through-business-number',
-        'handyman-sends-line-to-ben-exception',
         'invoice-under-stop',
-        'lead-to-handyman-approved-quote',
         'price-haggle',
         'progress-tracked-to-completion-with-photos',
         'quote-to-booking',
@@ -401,9 +393,6 @@ describe('the V1 journeys', () => {
         'scoping-stalled-to-ben',
         'scoping-to-gate-pass',
         'ben-takes-thread-agent-muted',
-        'sequential-offers-with-expiry',
-        'third-expiry-reaches-ben',
-        'handyman-edits-times-and-materials-only',
         'customer-reaches-handyman-on-his-number',
         'stop-and-opt-out',
         'old-stop-new-enquiry',
@@ -416,20 +405,14 @@ describe('the V1 journeys', () => {
         'two-small-jobs-one-visit',
       ].sort(),
     );
-    expect(loaded.journeys.filter((item) => item.pending).map((item) => item.id)).toEqual([]);
-    expect(loaded.journeys.find((item) => item.id === 'lead-to-handyman-approved-quote')?.kind).toBe(
-      'capability',
-    );
+    // Customer picks (21 Nov 2026): the journeys rewritten from the offer chain wait for their doors.
+    for (const item of loaded.journeys.filter((row) => row.pending))
+      expect(item.pending, item.id).toMatch(/^Customer picks: /);
     expect(loaded.journeys.find((item) => item.id === 'customer-asks-about-a-sent-quote')?.kind).toBe(
       'capability',
     );
     for (const item of loaded.journeys.filter(
-      (row) =>
-        ![
-          'lead-to-handyman-approved-quote',
-          'ben-manual-quote-to-deposit',
-          'customer-asks-about-a-sent-quote',
-        ].includes(row.id),
+      (row) => !['ben-manual-quote-to-deposit', 'customer-asks-about-a-sent-quote'].includes(row.id),
     ))
       expect(item.kind).toBe('regression');
   });

@@ -33,39 +33,43 @@ const queued = (dedupeKey: string) =>
 
 describe('enqueueJob', () => {
   it('queues a job for the business the transaction acts for, due now unless a time is given', async () => {
-    const offerId = randomUUID();
+    const checkoutId = randomUUID();
     const later = new Date('2026-10-06T12:30:00Z');
     await withBusiness(t.db, seeded.first, async (scope) => {
       expect(
         await enqueueJob(
           scope,
-          { type: 'offer.notify', payload: { offerId }, dedupeKey: `n:${offerId}` },
+          { type: 'checkout.expire', payload: { checkoutId }, dedupeKey: `n:${checkoutId}` },
           NOW,
         ),
       ).toEqual({ enqueued: true });
       await enqueueJob(scope, {
-        type: 'offer.expire',
-        payload: { offerId },
-        dedupeKey: `e:${offerId}`,
+        type: 'checkout.cancel_payment',
+        payload: { checkoutId },
+        dedupeKey: `e:${checkoutId}`,
         runAt: later,
         maxAttempts: 3,
       });
     });
-    expect(await queued(`n:${offerId}`)).toEqual([
+    expect(await queued(`n:${checkoutId}`)).toEqual([
       {
         business_id: seeded.first.businessId,
-        type: 'offer.notify',
+        type: 'checkout.expire',
         status: 'pending',
         run_at: NOW,
         max_attempts: DEFAULT_MAX_ATTEMPTS,
       },
     ]);
-    expect(await queued(`e:${offerId}`)).toMatchObject([{ run_at: later, max_attempts: 3 }]);
+    expect(await queued(`e:${checkoutId}`)).toMatchObject([{ run_at: later, max_attempts: 3 }]);
   });
 
   it('holds the same work once, and the same key in another business is other work', async () => {
-    const offerId = randomUUID();
-    const job = { type: 'offer.notify', payload: { offerId }, dedupeKey: `once:${offerId}` } as const;
+    const checkoutId = randomUUID();
+    const job = {
+      type: 'checkout.expire',
+      payload: { checkoutId },
+      dedupeKey: `once:${checkoutId}`,
+    } as const;
     expect(await withBusiness(t.db, seeded.first, (scope) => enqueueJob(scope, job))).toEqual({
       enqueued: true,
     });
@@ -81,35 +85,39 @@ describe('enqueueJob', () => {
   });
 
   it('queues nothing when the transaction that asked for it fails', async () => {
-    const offerId = randomUUID();
+    const checkoutId = randomUUID();
     await expect(
       withBusiness(t.db, seeded.first, async (scope) => {
-        await enqueueJob(scope, { type: 'offer.notify', payload: { offerId }, dedupeKey: `lost:${offerId}` });
+        await enqueueJob(scope, {
+          type: 'checkout.expire',
+          payload: { checkoutId },
+          dedupeKey: `lost:${checkoutId}`,
+        });
         throw new Error('the change did not happen');
       }),
     ).rejects.toThrow('the change did not happen');
-    expect(await queued(`lost:${offerId}`)).toEqual([]);
+    expect(await queued(`lost:${checkoutId}`)).toEqual([]);
   });
 
   it('refuses a type that is not in the vocabulary, a payload of the wrong shape, and an empty key', async () => {
     await withBusiness(t.db, seeded.first, async (scope) => {
       await expect(
         enqueueJob(scope, {
-          type: 'offer.forget' as 'offer.notify',
-          payload: { offerId: randomUUID() },
+          type: 'checkout.forget' as 'checkout.expire',
+          payload: { checkoutId: randomUUID() },
           dedupeKey: 'k',
         }),
       ).rejects.toThrow(InvalidQueueJobError);
       await expect(
-        enqueueJob(scope, { type: 'offer.notify', payload: { offerId: 'not-a-uuid' }, dedupeKey: 'k' }),
-      ).rejects.toThrow(/does not match the vocabulary \(offerId/);
+        enqueueJob(scope, { type: 'checkout.expire', payload: { checkoutId: 'not-a-uuid' }, dedupeKey: 'k' }),
+      ).rejects.toThrow(/does not match the vocabulary \(checkoutId/);
       await expect(
-        enqueueJob(scope, { type: 'offer.notify', payload: { offerId: randomUUID() }, dedupeKey: ' ' }),
+        enqueueJob(scope, { type: 'checkout.expire', payload: { checkoutId: randomUUID() }, dedupeKey: ' ' }),
       ).rejects.toThrow(/needs a dedupe key/);
       await expect(
         enqueueJob(scope, {
-          type: 'offer.notify',
-          payload: { offerId: randomUUID() },
+          type: 'checkout.expire',
+          payload: { checkoutId: randomUUID() },
           dedupeKey: 'k',
           maxAttempts: 0,
         }),
@@ -120,17 +128,21 @@ describe('enqueueJob', () => {
 
 describe('the queue and business separation', () => {
   it('a business cannot queue work for another, and sees only its own', async () => {
-    const offerId = randomUUID();
+    const checkoutId = randomUUID();
     await withBusiness(t.db, seeded.second, (scope) =>
-      enqueueJob(scope, { type: 'offer.notify', payload: { offerId }, dedupeKey: `theirs:${offerId}` }),
+      enqueueJob(scope, {
+        type: 'checkout.expire',
+        payload: { checkoutId },
+        dedupeKey: `theirs:${checkoutId}`,
+      }),
     );
     const reason = await failure(
       withBusiness(t.db, seeded.first, ({ tx }) =>
         tx.insert(queueJobs).values({
           businessId: seeded.second.businessId,
-          type: 'offer.notify',
-          payload: { offerId },
-          dedupeKey: `forged:${offerId}`,
+          type: 'checkout.expire',
+          payload: { checkoutId },
+          dedupeKey: `forged:${checkoutId}`,
           runAt: NOW,
           maxAttempts: 1,
         }),

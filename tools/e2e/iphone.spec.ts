@@ -458,7 +458,8 @@ test('first-time customer: loading, the welcome gift, one tap to book, then the 
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
-test('handyman accepts, reviews and sends the same quote through the real API', async ({
+// FIXME: port the offer step to a Feed claim (the offer screen is gone).
+test.fixme('handyman accepts, reviews and sends the same quote through the real API', async ({
   page,
   request,
 }, info) => {

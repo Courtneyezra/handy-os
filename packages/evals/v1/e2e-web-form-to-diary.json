@@ -1,17 +1,17 @@
 {
   "id": "e2e-web-form-to-diary",
-  "title": "A web form enquiry, continued on WhatsApp, goes to a booked day in the handyman's diary",
+  "title": "A web form enquiry, continued on WhatsApp, goes to a booked day in the diary of the handyman who claims it",
   "kind": "regression",
   "persona": {
     "name": "Robin Example",
     "about": "An invented homeowner who fills in the website form, then carries on by WhatsApp.",
     "style": "Short, plain messages."
   },
-  "note": "Founder's end-to-end request, 13 Nov 2026: the web form as the input. His decision of 13 and 14 Nov 2026: a form lead is not Ben's. The approved acknowledgement template goes to their mobile on WhatsApp at once, and the lead agent scopes there.",
+  "note": "Founder's end-to-end request, 13 Nov 2026: the web form as the input. His decision of 13 and 14 Nov 2026: a form lead is not Ben's. The approved acknowledgement template goes to their mobile on WhatsApp at once, and the lead agent scopes there. Rewritten for customer picks (the founder's decision of 21 Nov 2026, which retires the one-at-a-time offer chain and the handyman's approval of a drafted quote): a scoped job's price page goes to the customer at once; a confident scope is bookable at Handy's price as the first available handyman, who claims it from the Feed; named offers from handymen within 10% of Handy's price can be tapped instead. The handyman's edit on the way is gone with his approval. Dev is an invented handyman, approved by Ben, insured, doing plumbing and living near NG1.",
   "stages": [
     {
       "id": "enquiry-to-diary",
-      "title": "From the first message to a booked day in the handyman's diary",
+      "title": "From the first message to a booked day in the diary of the handyman who claims it",
       "beats": [
         {
           "do": "customer",
@@ -43,67 +43,59 @@
           "do": "run",
           "checkpoints": [
             {
-              "id": "form-to-quote-agent",
-              "title": "The lead agent hands the job to the quote agent: a draft quote exists and the job is offered to a matching handyman nearby",
-              "quote": "draft",
-              "offerPackReady": true,
-              "offerOpen": true,
-              "offersMade": 1
-            }
-          ]
-        },
-        {
-          "do": "handyman_respond",
-          "response": "accepted"
-        },
-        {
-          "do": "run",
-          "checkpoints": [
-            {
-              "id": "form-accepted",
-              "title": "The handyman accepts the offer and holds the job",
-              "handymanHolds": true
-            },
-            {
-              "id": "form-sees-draft",
-              "title": "The quote waits for him as a draft",
-              "quote": "draft"
-            }
-          ]
-        },
-        {
-          "do": "handyman_approve",
-          "lines": [
-            {
-              "line": "tap",
-              "minutes": 90,
-              "addMaterials": [
-                {
-                  "sku": "MAT-PTFE",
-                  "quantity": 1
-                }
-              ]
-            }
-          ],
-          "checkpoints": [
-            {
-              "id": "form-edited-and-sent",
-              "title": "He changes the time and adds a material, approves it in his own name, and the customer is sent the quote link",
-              "approvedByHandyman": true,
+              "id": "form-price-sent",
+              "title": "Once scoped, the customer is sent their price link, with every job a line of it and no price that is not on it",
               "hasQuoteLink": true,
               "quote": "sent",
               "quoteLines": ["tap"],
               "noInventedPrice": true
+            },
+            {
+              "id": "form-instant-price",
+              "title": "The scope is clear, so their page offers Handy's price to book now with the first available handyman",
+              "priceShown": "instant",
+              "pageShows": ["first available"]
             }
           ]
         },
         {
           "do": "book",
+          "daysAhead": 3,
           "checkpoints": [
             {
               "id": "form-booked",
-              "title": "The customer picks a day from his diary and pays the deposit: the day is booked and he is told",
-              "booked": true
+              "title": "The customer picks a day and pays the deposit at Handy's price: the job is booked, with no handyman holding it yet",
+              "booked": true,
+              "quote": "accepted",
+              "handymanHolds": false
+            }
+          ]
+        },
+        {
+          "do": "handyman_feed",
+          "handyman": "Dev",
+          "checkpoints": [
+            {
+              "id": "form-claimable",
+              "title": "Dev sees the paid job on his Feed to claim, at Handy's price and on their day",
+              "feedPost": true,
+              "feedAction": "claim"
+            }
+          ]
+        },
+        {
+          "do": "handyman_claim",
+          "handyman": "Dev",
+          "checkpoints": [
+            {
+              "id": "form-claimed-into-diary",
+              "title": "Dev claims it, the booked day is his, and the customer is told his name",
+              "heldBy": "Dev",
+              "booked": true,
+              "replied": true,
+              "says": ["\\bDev\\b"],
+              "payShareOf": "handy_price",
+              "rulings": [276]
             }
           ]
         }

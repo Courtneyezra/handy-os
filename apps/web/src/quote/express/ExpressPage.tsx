@@ -733,7 +733,7 @@ export function ExpressPage({
               theme={variation.barTheme}
               busy={picks.busy}
               problem={picks.problem}
-              onBook={picks.book}
+              onBook={() => picks.book(declined)}
             />
           )}
           {!pick && !activeWallet.current && !view.checkout && !review && (

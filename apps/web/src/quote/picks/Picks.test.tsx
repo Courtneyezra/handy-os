@@ -153,6 +153,36 @@ it('books Handy’s price through the picks route, on the day chosen', async () 
   expect(client.fake.instantBookings[0]).toMatchObject({ paymentOption: 'deposit_then_balance' });
 });
 
+describe('the lines she keeps', () => {
+  const cross = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit jobs' }));
+    fireEvent.click(screen.getAllByRole('button', { name: /another visit/i }).at(-1)!);
+  };
+  it('sends the crossed lines with a named handyman’s booking', async () => {
+    const { client } = show(picksView({ offers: [DEV] }));
+    await screen.findByText('Dev');
+    fireEvent.click(card(/^Dev/));
+    await cross();
+    fireEvent.click(screen.getByRole('button', { name: 'Book Dev' }));
+    await waitFor(() => expect(client.fake.offerBookings).toHaveLength(1));
+    expect(client.fake.offerBookings[0]).toMatchObject({ declined: [expect.any(String)] });
+  });
+
+  it('sends them, and her day or tier, with Handy’s price', async () => {
+    const { client } = show(picksView());
+    await screen.findByText(/Handy’s price · first available handyman/);
+    await cross();
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Book/ })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: /^Book/ }));
+    const review = await screen.findByRole('dialog', { name: 'Review and pay' });
+    fireEvent.click(within(review).getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }));
+    await waitFor(() => expect(client.fake.instantBookings).toHaveLength(1));
+    const sent = client.fake.instantBookings[0]!;
+    expect(sent).toMatchObject({ declined: [expect.any(String)] });
+    expect(sent.tier !== undefined || (sent.day !== undefined && sent.slot !== undefined)).toBe(true);
+  });
+});
+
 describe('no instant price', () => {
   it('opens on Handy’s guide, says prices are coming, and offers nothing to book now', async () => {
     show(picksView({ mode: 'guide' }));

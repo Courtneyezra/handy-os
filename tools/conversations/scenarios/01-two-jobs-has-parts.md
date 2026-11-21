@@ -2,7 +2,7 @@
 
 Reviewed by the captain on 23 Oct 2026. Captain's answers: "emojis are ok in correct placements but only a wave or smile or laughing if needed , call offer only on request, as for a postcode post scoping completed before we can quote if not mentioned in the chat above. Ben can say any question, happy to answer, Tone is perfect."
 
-The captain then chose call first on this review (Q1, "(c) Keep call-first as the PRD has it"; 23 Oct 2026, "Offer a call first"; ruling 266): the call is offered once the jobs are described, before any photo ask, so the turn after "I have the bracket and the doorbell" offers the call, and photos sent instead turn it down. Since ruling 270 (25 Oct) a call is offered only where it helps; two jobs keep the offer. The quote message names the handyman who accepted (ruling 276). On the 26 Oct review board the captain added that a photo can't tell plasterboard from a solid wall, so we ask, suggesting a knock, and that the desk still answers questions after the quote.
+The captain then chose call first on this review (Q1, "(c) Keep call-first as the PRD has it"; 23 Oct 2026, "Offer a call first"; ruling 266): the call is offered once the jobs are described, before any photo ask, so the turn after "I have the bracket and the doorbell" offers the call, and photos sent instead turn it down. Since ruling 270 (25 Oct) a call is offered only where it helps; two jobs keep the offer. The quote message named the handyman who accepted (ruling 276) until customer picks (21 Nov 2026): Handy's price now goes as soon as the draft lands, with nobody holding the job, so the link follows the reply that promises it and names nobody. On the 26 Oct review board the captain added that a photo can't tell plasterboard from a solid wall, so we ask, suggesting a knock, and that the desk still answers questions after the quote.
 
 Each line of a Ben block is one WhatsApp bubble.
 
@@ -44,19 +44,16 @@ Checks: postcode asked only after scoping is complete and only because it was no
 **Customer:** NG7 2AB
 > Lovely, we'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
-Checks: price promised only now, with nothing open. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
+[quote drafted, link sent]
+> Your quote is ready: [link]
+> Any questions, happy to answer 🙂
+
+Checks: price promised only now, with nothing open; the quote drafted and its link sent on the same turn, with no handyman approving it (customer picks, 21 Nov 2026); one visit, two lines; price from the rate card, not the model; no call line on a quote under £300 (Q3 a). One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks, the link among them, to the next turn.
 
 **Customer (only if that reply asked one more question):** It's battery powered
 > Lovely, we'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
-Checks: price promised; quote drafted; no call offer.
-
-[quote drafted, handyman approves, link sent]
-> Here's your quote for the TV and the Ring: [link]
-> Test will be doing the jobs for us.
-> Any questions, happy to answer 🙂
-
-Checks: one visit, two lines; price from the rate card, not the model; names the handyman who accepted, here "Test" (ruling 276); no call line on a quote under £300 (Q3 a).
+Checks: price promised; quote drafted and its link sent, two lines; no call offer.
 
 **Customer:** Is the doorbell on that same price?
 > Yes, both jobs are on the one quote, the TV and the Ring.

@@ -11,7 +11,6 @@ import { createTestDatabase, seedTestBusinesses } from '@handy-os/db/testing';
 import { createStubAuthProvider } from '@handy-os/identity';
 import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
 import { memoryObjectStore } from '@handy-os/orchestration';
-import { createFakeNotifier } from '@handy-os/orchestration/testing';
 import { createFakeModel, createFakeRunner, createFixtureSkuLookup } from '@handy-os/quoting/testing';
 
 afterEach(() => vi.unstubAllEnvs());
@@ -25,7 +24,6 @@ const tools: Array<[string, () => unknown]> = [
   ['fake email', () => createFakeEmailProvider()],
   ['fake voice', () => createFakeVoiceProvider()],
   ['fake transcriber', () => createFakeTranscriber()],
-  ['fake notifier', () => createFakeNotifier()],
   ['fake quoting model', () => createFakeModel()],
   ['fake runner', () => createFakeRunner(async () => undefined)],
   ['fixture sku lookup', () => createFixtureSkuLookup()],

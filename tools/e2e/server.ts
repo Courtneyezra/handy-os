@@ -5,10 +5,10 @@ import { seedOfferQuote, seedQuoteReviewFixtures } from './quote-review-fixtures
 import { seedScopingCase } from './scoping-fixtures';
 import { seedErasableCustomer, seedWeeklyRun } from './money-fixtures';
 import { seedHandymanJourney } from './handyman-journey-fixtures';
-import { seedWindowJourney } from './window-journey-fixtures';
 import { onboardingDoors } from './onboarding-fixtures';
 import { seedFeedFixtures } from './feed-fixtures';
-import { seedPicksFixtures } from './picks-fixtures';
+import { PICKS_LOGINS, customerPicks, seedPicksHandymen, seedPicksJobs } from './picks-fixtures';
+import { seedCustomerPicksFixtures } from './customer-picks-fixtures';
 import { serve } from '@hono/node-server';
 import { apiPort, webOrigin as origin } from './addresses';
 import { createApp, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
@@ -107,8 +107,9 @@ const welcome = await seedQuoteFixture(database.db, business, {
   customer: newcomer,
   title: 'Fix the tap and put up shelves',
 });
-// Customer picks: real offers, seeded through the real code (picks-fixtures.ts).
-const picks = await seedPicksFixtures(database.db, business, now);
+// The customer's price page under customer picks: real offers, seeded through the real code
+// (customer-picks-fixtures.ts). The Feed's picks fixtures are picks-fixtures.ts.
+const customerPage = await seedCustomerPicksFixtures(database.db, business, now);
 const draft = await seedQuoteFixture(database.db, business, {
   handyman: business.parties.contractor,
   approve: false,
@@ -172,14 +173,14 @@ await withBusiness(database.db, business, async (scope) => {
   });
 });
 await seedLadderPromotion(database.db, business);
-// One handyman's job from the offer to the paid balance, on a job the real matcher offers him.
+// One handyman's job, from the Feed to the paid balance (the journey is being ported to customer picks).
 const journey = await seedHandymanJourney(database.db, business, now());
-// An urgent job matched inside its window: offered to the handyman with no days, never to the later one.
-const windowJourney = await seedWindowJourney(database.db, business, now());
+// Customer picks on the Feed: two invented handymen, eligible for the picks jobs seeded after the app.
+const picksHandymen = await seedPicksHandymen(database.db, business, now());
 const people = {
+  [PICKS_LOGINS.me]: picksHandymen.me,
+  [PICKS_LOGINS.rival]: picksHandymen.rival,
   journey: journey.partyId,
-  window: windowJourney.partyId,
-  windowLater: windowJourney.laterPartyId,
   handyman: business.parties.contractor,
   operator: business.parties.operator,
   owner: business.parties.owner,
@@ -412,6 +413,19 @@ const app = createApp({
     webBaseUrl: origin,
   },
 });
+// Jobs nobody holds, posted to the Feed and put to the handymen as the worker does, and the customer's
+// payments made through the real routes and webhook.
+const picksContext = {
+  db: database.db,
+  business,
+  app,
+  origin,
+  now,
+  photos,
+  payments: fake,
+  paymentSecret: secret,
+};
+const picks = await seedPicksJobs(picksContext);
 const onboarding = onboardingDoors({ db: database.db, business, providers, now });
 const server = serve({
   hostname: '127.0.0.1',
@@ -436,48 +450,32 @@ const server = serve({
         erasable,
         welcome,
         journey,
-        windowJourney,
         feed,
-        picks: {
-          instant: { token: picks.tokens.instant },
-          offers: { token: picks.tokens.offers },
-          guide: { token: picks.tokens.guide },
+        picks,
+        customerPage: {
+          instant: { token: customerPage.tokens.instant },
+          offers: { token: customerPage.tokens.offers },
+          guide: { token: customerPage.tokens.guide },
         },
       });
-    const arrive = /^\/__e2e\/picks\/(instant|offers|guide)\/arrive$/.exec(url.pathname);
+    // Test-only door for what the UI cannot do: the customer, on her price page, picks one of the
+    // handymen who put himself forward. The real `bookOffer` route and payment webhook run, so the real
+    // `pickOffer` closes the other offers and records why each was not picked.
+    if (url.pathname === '/__e2e/picks/pick' && request.method === 'POST') {
+      const { job, firstName } = (await request.json()) as {
+        job: keyof typeof picks.jobs;
+        firstName: string;
+      };
+      return Response.json(await customerPicks(picksContext, { token: picks.jobs[job].token, firstName }));
+    }
+    const arrive = /^\/__e2e\/customer-picks\/(instant|offers|guide)\/arrive$/.exec(url.pathname);
     if (arrive && request.method === 'POST') {
       try {
-        await picks.arrive(arrive[1] as 'instant' | 'offers' | 'guide');
+        await customerPage.arrive(arrive[1] as 'instant' | 'offers' | 'guide');
       } catch (error) {
         return Response.json({ error: String(error) }, { status: 500 });
       }
       return Response.json({ ok: true });
-    }
-    // The window journey's quote link as the customer was sent it.
-    if (url.pathname === '/__e2e/window-journey') {
-      const token = await withBusiness(database.db, business, async (scope) => {
-        const [link] = await scope.tx
-          .select({ token: schema.quoteLinks.token })
-          .from(schema.quoteLinks)
-          .innerJoin(
-            schema.quotes,
-            and(
-              eq(schema.quotes.businessId, schema.quoteLinks.businessId),
-              eq(schema.quotes.id, schema.quoteLinks.quoteId),
-            ),
-          )
-          .where(
-            and(
-              eq(schema.quoteLinks.businessId, scope.businessId),
-              eq(schema.quotes.jobId, windowJourney.jobId),
-            ),
-          );
-        return link?.token ?? null;
-      });
-      return Response.json({
-        token,
-        linkSent: !!token && providers.messaging.sent.some((message) => message.body.includes(token)),
-      });
     }
     // The journey's quote link as the customer was sent it, and what is queued for his job.
     if (url.pathname === '/__e2e/journey') {

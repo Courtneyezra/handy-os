@@ -27,8 +27,13 @@
  * transaction, with the clocks and notices that follow it queued in the same transaction. Each step
  * takes the job's row lock first, so two steps on one job run one after the other.
  *
- * NOT HERE: the WhatsApp alerts to handymen (their own session); the customer's words (the comms
- * adapter of `picks.tell_customer`); the price itself (@handy-os/quoting).
+ *   ALERTS        WhatsApp to eligible handymen (`picks.alert`): a paid job up to claim always alerts
+ *                 every one of them; a job open for offers alerts each at most
+ *                 `PICKS_OFFER_ALERTS_PER_DAY` times a UK day, his first five jobs of the day. This
+ *                 module chooses who and records it (`picks_alerts`); @handy-os/comms sends.
+ *
+ * NOT HERE: the alerts' words and their delivery (@handy-os/comms `picks-alert.ts`); the customer's
+ * words (the comms adapter of `picks.tell_customer`); the price itself (@handy-os/quoting).
  */
 import { randomUUID } from 'node:crypto';
 import {
@@ -42,12 +47,14 @@ import {
   JOB_OFFER_HOLD_HOURS,
   JOB_OFFER_WINDOW_MINUTES,
   JOB_UNCLAIMED_ALERT_MINUTES,
+  PICKS_OFFER_ALERTS_PER_DAY,
   partyActor,
   systemActor,
   type Actor,
   type DiarySlot,
   type FeedPicksView,
   type JobOfferOutcome,
+  type PicksAlertKind,
   type PicksHandymanRefusal,
   type QuotePicksView,
 } from '@handy-os/contracts';
@@ -57,6 +64,7 @@ import {
   adoptOwnPrice,
   guideRangeOf,
   instantPriceOf,
+  ownPricePayByPound,
   proposeOwnPrice,
   withdrawOwnPrice,
 } from '@handy-os/quoting';
@@ -64,6 +72,7 @@ import {
   adoptOfferHold,
   capacityOverDays,
   daysFor,
+  quoteDiary,
   holdOfferSlot,
   holdSlot,
   confirmBooking,
@@ -74,7 +83,8 @@ import {
   SlotUnavailableError,
   ukDay,
 } from '@handy-os/scheduling';
-import { and, desc, eq, gt, inArray, isNull, ne } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, inArray, isNull, ne } from 'drizzle-orm';
+import { assignLead, releaseLead } from './assignments';
 import { distanceMiles } from './distance';
 import { jobNeeds } from './matcher';
 import { normaliseSkill } from './profiles';
@@ -90,6 +100,7 @@ const {
   jobOffers,
   jobs,
   parties,
+  picksAlerts,
   settings,
 } = schema;
 
@@ -163,6 +174,8 @@ export interface PicksHandyman {
   partyId: string;
   firstName: string;
   rating: number | null;
+  /** How far the job is from his base; null for a job with no place yet. */
+  miles: number | null;
 }
 
 /**
@@ -205,15 +218,17 @@ export async function eligibleHandymen(
     if (!needs.skills.every((skill) => has.has(skill))) continue;
     const accredited = new Set(row.accreditations.map(normaliseSkill));
     if (!needs.accreditations.every((a) => accredited.has(a))) continue;
+    let miles: number | null = null;
     if (needs.location) {
       if (row.lat === null || row.lng === null) continue;
-      const miles = distanceMiles({ latitude: row.lat, longitude: row.lng }, needs.location);
+      miles = distanceMiles({ latitude: row.lat, longitude: row.lng }, needs.location);
       if (miles > row.radius) continue;
     }
     out.push({
       partyId: row.partyId,
       firstName: greetingFirstName(row.name) ?? 'Handyman',
       rating: row.rating,
+      miles,
     });
   }
   return out;
@@ -345,6 +360,8 @@ export async function startPicksClocks(scope: BusinessScope, jobId: string, now:
   // A job already booked or finished when it was posted has nothing to pick.
   if (!job || job.closedAt || !isOpenStage(job.stage)) return;
   const at = (await openedAt(scope, jobId)) ?? now;
+  // Eligible handymen hear the job is open for offers, up to five such alerts each a day.
+  await enqueueAlert(scope, { jobId, kind: 'offers', subjectId: jobId }, now);
   await enqueueJob(
     scope,
     {
@@ -624,40 +641,6 @@ export function whyNotPicked(
   return 'rating';
 }
 
-async function makeLead(
-  scope: BusinessScope,
-  input: { jobId: string; contractorPartyId: string; by: Actor },
-  now: Date,
-): Promise<string> {
-  await resolveException(scope, {
-    key: exceptionKey.unassigned(input.jobId),
-    resolution: 'assigned',
-    by: input.by,
-    at: now,
-  });
-  const assignmentId = randomUUID();
-  await scope.tx.insert(assignments).values({
-    id: assignmentId,
-    businessId: scope.businessId,
-    jobId: input.jobId,
-    contractorPartyId: input.contractorPartyId,
-    offerId: null,
-    role: 'lead',
-    assignedAt: now,
-  });
-  await appendEvent(scope, {
-    type: 'assignment.made',
-    actor: input.by,
-    subjectId: assignmentId,
-    payload: { jobId: input.jobId, contractorPartyId: input.contractorPartyId, role: 'lead' },
-    idempotencyKey: `assignment.made:${assignmentId}`,
-    occurredAt: now,
-    jobId: input.jobId,
-    partyId: input.contractorPartyId,
-  });
-  return assignmentId;
-}
-
 /**
  * The customer tapped a named offer: he is the job's lead, his price the quote that stands, his held
  * day the job's place until `holdUntil` while they pay. Every other offer is closed with the word its
@@ -683,10 +666,12 @@ export async function pickOffer(
   if (!winner) throw new PicksBookRefusal('offer_gone');
   await adoptOwnPrice(scope, { versionId: winner.quoteVersionId, by: input.by }, now);
   await adoptOfferHold(scope, { bookingId: winner.bookingId, until: input.holdUntil, by: input.by }, now);
-  await makeLead(
+  // The customer hears his name once they have paid (`picks.tell_customer`), not while paying.
+  await assignLead(
     scope,
     { jobId: input.jobId, contractorPartyId: winner.contractorPartyId, by: input.by },
     now,
+    { tellCustomer: false },
   );
   await closeOffer(scope, winner, 'won', null, input.by, now);
   for (const loser of standing)
@@ -703,38 +688,83 @@ export async function pickOffer(
 
 // ---------------------------------------------------------------- instant booking and claims
 
-/** The days an eligible handyman's diary could start the job, soonest first, over the next fortnight. */
+/**
+ * The days one handyman's diary could start a job of these minutes, soonest first, over the next
+ * fortnight, read through the one resolver (`capacityOverDays`).
+ */
+async function diaryDays(
+  scope: BusinessScope,
+  partyId: string,
+  minutes: number,
+  now: Date,
+  horizonDays = 14,
+): Promise<Array<{ day: string; slot: DiarySlot }>> {
+  const tomorrow = ukDay(new Date(now.getTime() + DAY));
+  const capacities = await capacityOverDays(
+    scope,
+    { contractorPartyId: partyId, from: tomorrow, days: horizonDays },
+    now,
+  );
+  const slots: DiarySlot[] = minutes > 240 ? ['full_day'] : (['am', 'pm'] as DiarySlot[]);
+  const open: Array<{ day: string; slot: DiarySlot }> = [];
+  for (let i = 0; i < capacities.length; i += 1) {
+    const from = capacities.slice(i);
+    for (const slot of slots) if (daysFor(from, slot, minutes)) open.push({ day: capacities[i]!.day, slot });
+  }
+  return open;
+}
+
+/**
+ * The diary of a job nobody holds yet: every eligible handyman's open days for work of these minutes,
+ * merged, soonest first, in the shape one handyman's diary has (`quoteDiary`, through the one
+ * resolver). The price page's dates and date tiers, and an instant booking, read this.
+ */
+export async function picksDiary(
+  scope: BusinessScope,
+  jobId: string,
+  minutes: number,
+  now: Date,
+): Promise<{ dates: Array<{ day: string; slots: DiarySlot[] }>; nextWorkingDay: string | null }> {
+  const byDay = new Map<string, Set<DiarySlot>>();
+  let nextWorkingDay: string | null = null;
+  for (const handyman of await eligibleHandymen(scope, jobId, now)) {
+    const diary = await quoteDiary(scope, handyman.partyId, Math.max(minutes, 1), now);
+    if (diary.nextWorkingDay && (!nextWorkingDay || diary.nextWorkingDay < nextWorkingDay))
+      nextWorkingDay = diary.nextWorkingDay;
+    for (const { day, slots } of diary.dates) {
+      const held = byDay.get(day) ?? new Set<DiarySlot>();
+      for (const slot of slots) held.add(slot as DiarySlot);
+      byDay.set(day, held);
+    }
+  }
+  return {
+    dates: [...byDay.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([day, slots]) => ({ day, slots: [...slots].sort((a, b) => SLOT_ORDER[a] - SLOT_ORDER[b]) })),
+    nextWorkingDay,
+  };
+}
+
+/** The days an eligible handyman's diary could start the job, soonest first: Handy's price's days. */
 export async function instantDays(
   scope: BusinessScope,
   jobId: string,
   now: Date,
-  horizonDays = 14,
 ): Promise<Array<{ day: string; slots: DiarySlot[] }>> {
   const minutes = Math.max((await jobNeeds(scope, jobId)).minutes, 1);
-  const eligible = await eligibleHandymen(scope, jobId, now);
-  const byDay = new Map<string, Set<DiarySlot>>();
-  const tomorrow = ukDay(new Date(now.getTime() + DAY));
-  for (const handyman of eligible) {
-    const capacities = await capacityOverDays(
-      scope,
-      { contractorPartyId: handyman.partyId, from: tomorrow, days: horizonDays },
-      now,
-    );
-    for (let i = 0; i < capacities.length; i += 1) {
-      const from = capacities.slice(i);
-      const slots: DiarySlot[] = minutes > 240 ? ['full_day'] : (['am', 'pm'] as DiarySlot[]);
-      for (const slot of slots)
-        if (daysFor(from, slot, minutes)) {
-          const day = capacities[i]!.day;
-          const held = byDay.get(day) ?? new Set<DiarySlot>();
-          held.add(slot);
-          byDay.set(day, held);
-        }
-    }
-  }
-  return [...byDay.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([day, slots]) => ({ day, slots: [...slots].sort((a, b) => SLOT_ORDER[a] - SLOT_ORDER[b]) }));
+  return (await picksDiary(scope, jobId, minutes, now)).dates;
+}
+
+/** His soonest free day and slot for the job: the offer form's starting day. Null when his diary has none. */
+export async function soonestDayFor(
+  scope: BusinessScope,
+  jobId: string,
+  partyId: string,
+  now: Date,
+): Promise<{ day: string; slot: DiarySlot } | null> {
+  const minutes = Math.max((await jobNeeds(scope, jobId)).minutes, 1);
+  const [first] = await diaryDays(scope, partyId, minutes, now);
+  return first ?? null;
 }
 
 /**
@@ -743,15 +773,16 @@ export async function instantDays(
  */
 export async function startInstantBooking(
   scope: BusinessScope,
-  input: { jobId: string; day: string; slot: DiarySlot; by: Actor },
+  /** `minutes`: the on-site time of the lines the customer kept; every line's when not given. */
+  input: { jobId: string; day: string; slot: DiarySlot; by: Actor; minutes?: number },
   now: Date,
 ): Promise<{ claimId: string; minutes: number }> {
   const job = await lockJob(scope, input.jobId);
   if (!job || job.closedAt || !isOpenStage(job.stage)) throw new PicksBookRefusal('already_accepted');
   if (await leadOf(scope, input.jobId)) throw new PicksBookRefusal('already_accepted');
   if (!(await instantPriceOf(scope, input.jobId)).instant) throw new PicksBookRefusal('not_instant');
-  const days = await instantDays(scope, input.jobId, now);
-  const minutes = Math.max((await jobNeeds(scope, input.jobId)).minutes, 1);
+  const minutes = Math.max(input.minutes ?? (await jobNeeds(scope, input.jobId)).minutes, 1);
+  const days = (await picksDiary(scope, input.jobId, minutes, now)).dates;
   const slot = slotFor(input.slot, minutes);
   if (!days.some((d) => d.day === input.day && d.slots.includes(slot)))
     throw new PicksBookRefusal('slot_unavailable');
@@ -843,7 +874,7 @@ export async function instantBookingPaid(
   if (!claim || claim.checkoutId !== input.checkoutId) return null;
   if (claim.status !== 'awaiting_payment') return { claimId: claim.id };
   await setClaim(scope, claim, { status: 'open', openedAt: now }, PICKS, now);
-  await afterOpened(scope, claim.id, now);
+  await afterOpened(scope, input.jobId, claim.id, now);
   await enqueueJob(
     scope,
     {
@@ -859,7 +890,9 @@ export async function instantBookingPaid(
   return { claimId: claim.id };
 }
 
-async function afterOpened(scope: BusinessScope, claimId: string, now: Date) {
+async function afterOpened(scope: BusinessScope, jobId: string, claimId: string, now: Date) {
+  // A paid job to claim always alerts every eligible handyman, first posted or reposted urgent.
+  await enqueueAlert(scope, { jobId, kind: 'claimable', subjectId: claimId }, now);
   await enqueueJob(
     scope,
     {
@@ -887,6 +920,8 @@ export async function claimJob(
   if (!claim) throw new PicksRefusal('closed');
   if (claim.status === 'claimed') throw new PicksRefusal('taken');
   if (claim.status !== 'open') throw new PicksRefusal('closed');
+  // Ben placed it by hand meanwhile: someone holds it.
+  if (await leadOf(scope, input.jobId)) throw new PicksRefusal('taken');
   if (await barredUntil(scope, input.contractorPartyId, now)) throw new PicksRefusal('barred');
   const eligible = await eligibleHandymen(scope, input.jobId, now);
   if (!eligible.some((h) => h.partyId === input.contractorPartyId)) throw new PicksRefusal('not_eligible');
@@ -921,11 +956,8 @@ export async function claimJob(
     if (error instanceof SlotUnavailableError) throw new PicksRefusal('day_unavailable');
     throw error;
   }
-  const assignmentId = await makeLead(
-    scope,
-    { jobId: input.jobId, contractorPartyId: input.contractorPartyId, by },
-    now,
-  );
+  // The customer hears his name: the same notice as any handyman taking her job (ruling 276).
+  await assignLead(scope, { jobId: input.jobId, contractorPartyId: input.contractorPartyId, by }, now);
   if (standing?.status !== 'confirmed') {
     const confirmed = await confirmBooking(scope, { bookingId, by }, now);
     if (!confirmed.booked) throw new PicksRefusal('day_unavailable');
@@ -945,16 +977,6 @@ export async function claimJob(
       evidence: `booking:${bookingId}`,
       at: now,
     });
-  // The customer hears his name: the same notice as any handyman taking her job (ruling 276).
-  await enqueueJob(
-    scope,
-    {
-      type: 'customer.handyman_assigned',
-      payload: { assignmentId },
-      dedupeKey: `customer.handyman_assigned:${assignmentId}`,
-    },
-    now,
-  );
   return { claimId: claim.id, bookingId };
 }
 
@@ -988,34 +1010,7 @@ export async function dropClaim(
   // until the next claim takes it as it is (`transferBooking`).
   if (booking?.status === 'confirmed' && !booking.moveKind)
     await requestBookingMove(scope, { booking, kind: 'handyman', reason: 'handyman_notice', by }, now);
-  const [lead] = await scope.tx
-    .select({ id: assignments.id })
-    .from(assignments)
-    .where(
-      and(
-        eq(assignments.businessId, scope.businessId),
-        eq(assignments.jobId, input.jobId),
-        eq(assignments.contractorPartyId, input.contractorPartyId),
-        eq(assignments.role, 'lead'),
-        isNull(assignments.releasedAt),
-      ),
-    );
-  if (lead) {
-    await scope.tx
-      .update(assignments)
-      .set({ releasedAt: now, releasedReason: 'claim_dropped' })
-      .where(and(eq(assignments.businessId, scope.businessId), eq(assignments.id, lead.id)));
-    await appendEvent(scope, {
-      type: 'assignment.released',
-      actor: by,
-      subjectId: lead.id,
-      payload: {},
-      idempotencyKey: `assignment.released:${lead.id}`,
-      occurredAt: now,
-      jobId: input.jobId,
-      partyId: input.contractorPartyId,
-    });
-  }
+  await releaseLead(scope, input.jobId, by, now, 'claim_dropped');
   await setClaim(
     scope,
     claim,
@@ -1023,16 +1018,38 @@ export async function dropClaim(
     by,
     now,
   );
+  const repostId = await repostUrgent(
+    scope,
+    {
+      jobId: input.jobId,
+      day: claim.day,
+      slot: claim.slot,
+      minutes: claim.minutes,
+      checkoutId: claim.checkoutId,
+    },
+    by,
+    now,
+  );
+  return { barredUntil: bars, claimId: repostId };
+}
+
+/** A paid job put back up on the Feed, urgent, on the same day: alerted, timed, and on Ben's list. */
+async function repostUrgent(
+  scope: BusinessScope,
+  input: { jobId: string; day: string; slot: DiarySlot; minutes: number; checkoutId: string | null },
+  by: Actor,
+  now: Date,
+): Promise<string> {
   const repostId = randomUUID();
   await scope.tx.insert(jobClaims).values({
     id: repostId,
     businessId: scope.businessId,
     jobId: input.jobId,
     status: 'open',
-    day: claim.day,
-    slot: claim.slot,
-    minutes: claim.minutes,
-    checkoutId: claim.checkoutId,
+    day: input.day,
+    slot: input.slot,
+    minutes: input.minutes,
+    checkoutId: input.checkoutId,
     urgent: true,
     openedAt: now,
     createdAt: now,
@@ -1046,9 +1063,43 @@ export async function dropClaim(
     occurredAt: now,
     jobId: input.jobId,
   });
-  await afterOpened(scope, repostId, now);
+  await afterOpened(scope, input.jobId, repostId, now);
   await raiseUnassigned(scope, { jobId: input.jobId, reason: 'dropped_claim', by: PICKS, at: now });
-  return { barredUntil: bars, claimId: repostId };
+  return repostId;
+}
+
+/**
+ * Put a paid, booked job nobody holds back up on the Feed, urgent, on its booked day. The desk's
+ * "move to another handyman" (after releasing him) and Ben's "offer it round" both come here. A job
+ * with a claim open already is left as it is. Null when the job has no confirmed booking to post.
+ */
+export async function putBackOnFeed(
+  scope: BusinessScope,
+  input: { jobId: string; by: Actor },
+  now: Date,
+): Promise<{ claimId: string } | null> {
+  const job = await lockJob(scope, input.jobId);
+  if (!job || job.closedAt || job.stage !== 'scheduled') return null;
+  if (await leadOf(scope, input.jobId)) return null;
+  const live = await liveClaimOf(scope, input.jobId);
+  if (live?.status === 'open') return { claimId: live.id };
+  const booking = await loadJobBooking(scope, input.jobId);
+  if (!booking || booking.status !== 'confirmed') return null;
+  if (live) await setClaim(scope, live, { status: 'cancelled', closedAt: now }, input.by, now);
+  const minutes = Math.max((await jobNeeds(scope, input.jobId)).minutes, 1);
+  const claimId = await repostUrgent(
+    scope,
+    {
+      jobId: input.jobId,
+      day: booking.firstDay,
+      slot: booking.slot as DiarySlot,
+      minutes,
+      checkoutId: live?.checkoutId ?? null,
+    },
+    input.by,
+    now,
+  );
+  return { claimId };
 }
 
 // ---------------------------------------------------------------- what the Feed shows him
@@ -1185,17 +1236,28 @@ export async function feedPicksOf(
     why = 'taken';
   }
 
+  // A paid job (to claim, or claimed) shows him his pay, never the price the customer paid.
+  const paid = !!claim && claim.status !== 'awaiting_payment';
   return {
     jobId,
     state,
     action,
     why,
     urgent: !!claim?.urgent && claim.status === 'open',
-    handyPricePence: guide.handyPricePence,
+    handyPricePence: paid ? null : guide.handyPricePence,
     handyPayPence: guide.handyPayPence,
     day: claim && claim.status !== 'awaiting_payment' ? claim.day : null,
     slot: claim && claim.status !== 'awaiting_payment' ? claim.slot : null,
-    band: { minPence: guide.lowPence, maxPence: guide.highPence },
+    soonest: action === 'offer' ? await soonestDayFor(scope, jobId, reader.partyId, now) : null,
+    band: {
+      minPence: guide.lowPence,
+      maxPence: guide.highPence,
+      payByPound:
+        action === 'offer'
+          ? ((await ownPricePayByPound(scope, { jobId, handymanPartyId: reader.partyId }))?.payByPound ??
+            null)
+          : null,
+    },
     extras,
     offersCloseAt: new Date(opened.getTime() + JOB_OFFER_WINDOW_MINUTES * MINUTE).toISOString(),
     offersStanding: standing.length,
@@ -1467,4 +1529,162 @@ export async function vetHandyman(
     occurredAt: now,
     partyId: input.partyId,
   });
+}
+
+// ---------------------------------------------------------------- alerts
+
+export interface PicksAlertInput {
+  jobId: string;
+  kind: PicksAlertKind;
+  /** The claim, for a paid job to claim; the job, for one open for offers. */
+  subjectId: string;
+}
+
+async function enqueueAlert(scope: BusinessScope, input: PicksAlertInput, now: Date) {
+  await enqueueJob(
+    scope,
+    {
+      type: 'picks.alert',
+      payload: { ...input },
+      dedupeKey: `picks.alert:${input.kind}:${input.subjectId}`,
+    },
+    now,
+  );
+}
+
+export interface ChosenPicksAlert {
+  alertId: string;
+  contractorPartyId: string;
+}
+
+/**
+ * Who is alerted to a job on the Feed, recorded one row each (`picks_alerts`), closest first.
+ *
+ *   claimable  the claim is still open: every eligible handyman who is not barred from claiming and
+ *              has not dropped this job. Never capped.
+ *   offers     the job is still open for offers (open, nobody holds it, no paid claim, fewer than three
+ *              standing): every eligible handyman who has had fewer than `PICKS_OFFER_ALERTS_PER_DAY`
+ *              offers alerts this UK day. His first five jobs of the day reach him; the rest he finds
+ *              on the Feed. Paid jobs' alerts never count towards it.
+ *
+ * Run again for the same alert, it answers the handymen it chose the first time and chooses nobody new.
+ * Each handyman's profile row is locked while his day's count is read, so two jobs alerting at once
+ * cannot take him past the cap.
+ */
+export async function choosePicksAlerts(
+  scope: BusinessScope,
+  input: PicksAlertInput,
+  now: Date,
+): Promise<ChosenPicksAlert[]> {
+  if (!isUuid(input.jobId) || !isUuid(input.subjectId)) return [];
+  const already = await scope.tx
+    .select({ alertId: picksAlerts.id, contractorPartyId: picksAlerts.contractorPartyId })
+    .from(picksAlerts)
+    .where(
+      and(
+        eq(picksAlerts.businessId, scope.businessId),
+        eq(picksAlerts.kind, input.kind),
+        eq(picksAlerts.subjectId, input.subjectId),
+      ),
+    )
+    .orderBy(asc(picksAlerts.createdAt), asc(picksAlerts.id));
+  if (already.length) return already;
+
+  const job = await lockJob(scope, input.jobId);
+  if (!job || job.closedAt) return [];
+  let candidates = await eligibleHandymen(scope, input.jobId, now);
+  if (input.kind === 'claimable') {
+    const [claim] = await scope.tx
+      .select({ status: jobClaims.status, jobId: jobClaims.jobId })
+      .from(jobClaims)
+      .where(and(eq(jobClaims.businessId, scope.businessId), eq(jobClaims.id, input.subjectId)));
+    if (!claim || claim.jobId !== input.jobId || claim.status !== 'open') return [];
+    const dropped = await scope.tx
+      .select({ partyId: jobClaims.contractorPartyId })
+      .from(jobClaims)
+      .where(
+        and(
+          eq(jobClaims.businessId, scope.businessId),
+          eq(jobClaims.jobId, input.jobId),
+          eq(jobClaims.status, 'dropped'),
+        ),
+      );
+    const gaveBack = new Set(dropped.map((row) => row.partyId));
+    const kept: PicksHandyman[] = [];
+    for (const handyman of candidates)
+      if (!gaveBack.has(handyman.partyId) && !(await barredUntil(scope, handyman.partyId, now)))
+        kept.push(handyman);
+    candidates = kept;
+  } else {
+    if (input.subjectId !== input.jobId || !isOpenStage(job.stage)) return [];
+    if ((await leadOf(scope, input.jobId)) || (await liveClaimOf(scope, input.jobId))) return [];
+    if ((await standingOffers(scope, input.jobId, now)).length >= JOB_OFFER_CAP) return [];
+  }
+  if (!candidates.length) return [];
+
+  const day = ukDay(now);
+  const ids = candidates.map((h) => h.partyId).sort();
+  if (input.kind === 'offers') {
+    await scope.tx
+      .select({ partyId: contractorProfiles.partyId })
+      .from(contractorProfiles)
+      .where(
+        and(eq(contractorProfiles.businessId, scope.businessId), inArray(contractorProfiles.partyId, ids)),
+      )
+      .orderBy(asc(contractorProfiles.partyId))
+      .for('update');
+    const counts = await scope.tx
+      .select({ partyId: picksAlerts.contractorPartyId, n: count() })
+      .from(picksAlerts)
+      .where(
+        and(
+          eq(picksAlerts.businessId, scope.businessId),
+          eq(picksAlerts.kind, 'offers'),
+          eq(picksAlerts.day, day),
+          inArray(picksAlerts.contractorPartyId, ids),
+        ),
+      )
+      .groupBy(picksAlerts.contractorPartyId);
+    const today = new Map(counts.map((row) => [row.partyId, Number(row.n)]));
+    candidates = candidates.filter((h) => (today.get(h.partyId) ?? 0) < PICKS_OFFER_ALERTS_PER_DAY);
+  }
+  candidates.sort(
+    (a, b) =>
+      (a.miles ?? Number.POSITIVE_INFINITY) - (b.miles ?? Number.POSITIVE_INFINITY) ||
+      a.partyId.localeCompare(b.partyId),
+  );
+
+  const chosen: ChosenPicksAlert[] = [];
+  for (const [index, handyman] of candidates.entries()) {
+    const alertId = randomUUID();
+    // A millisecond apart, so the order they were chosen in (closest first) is the order they are read back in.
+    const createdAt = new Date(now.getTime() + index);
+    await scope.tx.insert(picksAlerts).values({
+      id: alertId,
+      businessId: scope.businessId,
+      jobId: input.jobId,
+      contractorPartyId: handyman.partyId,
+      kind: input.kind,
+      subjectId: input.subjectId,
+      day,
+      createdAt,
+    });
+    await appendEvent(scope, {
+      type: 'picks_alert.chosen',
+      actor: PICKS,
+      subjectId: alertId,
+      payload: {
+        jobId: input.jobId,
+        contractorPartyId: handyman.partyId,
+        kind: input.kind,
+        subjectId: input.subjectId,
+      },
+      idempotencyKey: `picks_alert.chosen:${input.kind}:${input.subjectId}:${handyman.partyId}`,
+      occurredAt: now,
+      jobId: input.jobId,
+      partyId: handyman.partyId,
+    });
+    chosen.push({ alertId, contractorPartyId: handyman.partyId });
+  }
+  return chosen;
 }

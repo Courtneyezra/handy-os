@@ -62,6 +62,7 @@ import {
   FEED_REACTIONS,
   FEED_TAKE_DOWN_REASONS,
   JOB_CLAIM_STATUSES,
+  PICKS_ALERT_KINDS,
   JOB_OFFER_OUTCOMES,
 } from './vocabulary';
 import {
@@ -176,6 +177,7 @@ export const DOMAIN_TABLES = [
   'feed_comments',
   'job_offers',
   'job_claims',
+  'picks_alerts',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -842,6 +844,17 @@ export const EVENT_REGISTRY = {
       bookingId: id.nullable(),
       /** A drop inside 48 hours of the job: he may not claim until then. */
       barsUntil: z.iso.datetime().nullable(),
+    }),
+  },
+  /** A handyman was chosen for a WhatsApp alert about a job on the Feed: a paid job to claim, or one open for offers. */
+  'picks_alert.chosen': {
+    subject: 'picks_alerts',
+    version: 1,
+    payload: z.strictObject({
+      jobId: id,
+      contractorPartyId: id,
+      kind: z.enum(PICKS_ALERT_KINDS),
+      subjectId: id,
     }),
   },
   /** Ben vetted a handyman for customer picks: approved by him, and insured until a day. */

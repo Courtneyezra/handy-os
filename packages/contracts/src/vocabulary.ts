@@ -730,3 +730,16 @@ export const CLAIM_DROP_BAR_DAYS = 7;
  */
 export const JOB_CLAIM_STATUSES = ['awaiting_payment', 'open', 'claimed', 'dropped', 'cancelled'] as const;
 export type JobClaimStatus = (typeof JOB_CLAIM_STATUSES)[number];
+
+/**
+ * A WhatsApp alert to a handyman about a job on the Feed (customer picks):
+ *
+ *   claimable  a paid job is up to claim, first posted or reposted urgent after a drop. Always sent
+ *              to every eligible handyman, never capped.
+ *   offers     a job is open for named offers. Capped at `PICKS_OFFER_ALERTS_PER_DAY` a handyman a UK
+ *              day, so he does not learn to ignore Handy's messages.
+ */
+export const PICKS_ALERT_KINDS = ['claimable', 'offers'] as const;
+export type PicksAlertKind = (typeof PICKS_ALERT_KINDS)[number];
+/** The most jobs-open-for-offers alerts one handyman is sent in a UK day (the founder, 21 Nov 2026). */
+export const PICKS_OFFER_ALERTS_PER_DAY = 5;

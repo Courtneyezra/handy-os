@@ -28,9 +28,8 @@ import {
   type SeededBusinesses,
 } from '@handy-os/db/testing';
 import { factFor, isReady, listOpenExceptions, openCaseFileOf, takeThread } from '@handy-os/desk';
-import { startOfferChain, respondToOffer } from '@handy-os/orchestration';
+import { assignLead } from '@handy-os/orchestration';
 import { priceTestJob } from '@handy-os/quoting/testing';
-import { loadPrincipal } from '@handy-os/identity';
 import { greetingName, handleCallTurn, jobPhrase } from './post-call';
 import { workDeskQueue } from './desk-worker';
 import { DESK_PASS_LEASE_MS } from './desk-intake';
@@ -382,7 +381,7 @@ describe('Ben call handoff', () => {
     expect(sent(call)).toHaveLength(1);
   });
   it.each(['reading', 'delivery', 'fallback'] as const)(
-    'does not acknowledge or begin scoping when an offer is accepted before %s',
+    'does not acknowledge or begin scoping when a handyman takes the job before %s',
     async (timing) => {
       const call = await inbound();
       await finish(call);
@@ -397,22 +396,18 @@ describe('Ben call handoff', () => {
       });
       await withBusiness(t.db, seeded.first, (scope) => priceTestJob(scope, held.jobId!));
       const contractorPartyId = seeded.first.parties.contractor;
-      const offer = await withBusiness(t.db, seeded.first, (scope) =>
-        startOfferChain(scope, { jobId: held.jobId!, by: actor }, at, {
-          match: async () => [
-            { contractorPartyId, skills: [], distanceMiles: 1, firstFreeDay: '2026-10-09', freeDays: 1 },
-          ],
-        }),
-      );
-      if (offer.outcome !== 'offered') throw new Error('expected offer');
       const [bridge] = await t.admin<{ turn_id: string }>(
         'select turn_id from bridge_calls where business_id=$1 and id=$2',
         [seeded.first.businessId, call.id],
       );
+      // He claims the job: its lead now, as any claim on the Feed makes him.
       const accept = () =>
         withBusiness(t.db, seeded.first, async (scope) => {
-          const by = (await loadPrincipal(scope, contractorPartyId))!;
-          await respondToOffer(scope, { offerId: offer.offerId, response: 'accepted', by }, at);
+          await assignLead(
+            scope,
+            { jobId: held.jobId!, contractorPartyId, by: partyActor(contractorPartyId) },
+            at,
+          );
         });
       const model = new FakeModelClient({
         specialist: async () => {
@@ -489,14 +484,11 @@ describe('Ben call handoff', () => {
       await withBusiness(t.db, seeded.first, async (scope) => {
         await priceTestJob(scope, oldFile.jobId!);
         const contractorPartyId = seeded.first.parties.contractor;
-        const offer = await startOfferChain(scope, { jobId: oldFile.jobId!, by: actor }, at, {
-          match: async () => [
-            { contractorPartyId, skills: [], distanceMiles: 1, firstFreeDay: '2026-10-09', freeDays: 1 },
-          ],
-        });
-        if (offer.outcome !== 'offered') throw new Error('expected offer');
-        const by = (await loadPrincipal(scope, contractorPartyId))!;
-        await respondToOffer(scope, { offerId: offer.offerId, response: 'accepted', by }, at);
+        await assignLead(
+          scope,
+          { jobId: oldFile.jobId!, contractorPartyId, by: partyActor(contractorPartyId) },
+          at,
+        );
         const [job] = await scope.tx
           .select()
           .from(schema.jobs)

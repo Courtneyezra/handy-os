@@ -1,28 +1,26 @@
 /**
- * The handyman's list: what is in front of one handyman, read from offers and assignments.
+ * The handyman's list: the jobs one handyman holds, read from his assignments. New work reaches him
+ * on the Feed (customer picks), so `offers` is always empty.
  *
- * A read only. Answering an offer is the matching lane's command. Approving the quote is
- * `approveOrEditQuote`; this list only says which jobs have a draft waiting.
+ * A read only. Approving a requote of his job is `approveOrEditQuote`; this list only says which
+ * jobs have a draft waiting.
  */
-import type { AssignedJobCard, HandymanWorkView, JobStage, OfferCard } from '@handy-os/contracts';
+import type { AssignedJobCard, HandymanWorkView, JobStage } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { offerClockAt, offerPickDays, signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
+import { signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
 import {
   loadCurrentQuoteVersions,
   listHeldQuoteVersions,
   quoteLinkWasSent,
   loadPricingSettings,
-  onSiteMinutes,
 } from '@handy-os/quoting';
-import { and, asc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { absoluteObjectUrl } from '../object-url';
 import { loadJobs, OPEN_STAGES } from './jobs';
-import { loadJobBooking } from '@handy-os/scheduling';
-import { loadPaidCheckout } from '@handy-os/money';
-import { payAmounts, jobPays } from '../job-money';
+import { jobPays } from '../job-money';
 import { payOf } from './quotes';
 
-const { assignments, bookings, documents, jobs, offers } = schema;
+const { assignments, bookings, documents, jobs } = schema;
 
 /**
  * Which of the jobs he holds have a draft quote waiting for him to check, read for one business.
@@ -53,67 +51,13 @@ const LIST_OF: Partial<Record<JobStage, 'toApprove' | 'quoted' | 'booked' | 'com
   closed: 'completed',
 };
 
-const milesOf = (value: unknown): number | null =>
-  typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
-
-const reasons = (
-  raw: unknown,
-): Pick<OfferCard, 'skills' | 'distanceMiles' | 'distanceFromDistrict' | 'outsideRadiusMiles'> => {
-  const bag = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
-  const skills = Array.isArray(bag.skills)
-    ? bag.skills.filter((s): s is string => typeof s === 'string')
-    : [];
-  const outside = milesOf(bag.outsideRadiusMiles);
-  return {
-    skills,
-    distanceMiles: milesOf(bag.distanceMiles),
-    distanceFromDistrict: bag.distanceFromDistrict === true,
-    outsideRadiusMiles: outside && outside > 0 ? outside : null,
-  };
-};
-
-/** The offer was put in front of him: its `offer.made` event. */
-async function pickDaysOf(scope: BusinessScope, jobId: string, now: Date) {
-  const { urgency, through, days } = await offerPickDays(scope, jobId, now);
-  return { urgency, through, days };
-}
-
-const madeEvent = sql`exists (select 1 from ${schema.events} where ${schema.events.businessId} = ${offers.businessId}
-  and ${schema.events.subjectId} = ${offers.id} and ${schema.events.type} = 'offer.made')`;
-
 export async function handymanWork(
   scope: BusinessScope,
   partyId: string,
-  now: Date,
   draftQuotes: DraftQuoteSource,
   photos: ObjectStore | null = null,
   requestUrl: string | null = null,
 ): Promise<HandymanWorkView> {
-  const open = await scope.tx
-    .select({
-      offerId: offers.id,
-      jobId: offers.jobId,
-      offeredAt: offers.offeredAt,
-      expiresAt: offers.expiresAt,
-      reasons: offers.reasons,
-      awaitingDays: offers.awaitingDays,
-    })
-    .from(offers)
-    .innerJoin(jobs, and(eq(jobs.businessId, offers.businessId), eq(jobs.id, offers.jobId)))
-    .where(
-      and(
-        eq(offers.businessId, scope.businessId),
-        eq(offers.contractorPartyId, partyId),
-        isNull(offers.response),
-        // A hold from before 18 Nov 2026 was never sent: it is not his to see.
-        or(eq(offers.awaitingDays, false), madeEvent),
-        gt(offers.expiresAt, now),
-        isNull(jobs.closedAt),
-        inArray(jobs.stage, OPEN_STAGES),
-      ),
-    )
-    .orderBy(asc(offers.expiresAt));
-
   const held = await scope.tx
     .select({ jobId: assignments.jobId, assignedAt: assignments.assignedAt })
     .from(assignments)
@@ -128,7 +72,10 @@ export async function handymanWork(
     )
     .orderBy(asc(assignments.assignedAt));
 
-  const records = await loadJobs(scope, [...open.map((o) => o.jobId), ...held.map((a) => a.jobId)]);
+  const records = await loadJobs(
+    scope,
+    held.map((a) => a.jobId),
+  );
   const jobIds = [...records.keys()];
   const pictureRows = jobIds.length
     ? await scope.tx
@@ -172,11 +119,8 @@ export async function handymanWork(
     });
   const drafted = unquoted.length ? await draftQuotes(scope, partyId, unquoted) : new Set<string>();
 
-  const { settings } = open.length || drafted.size ? await loadPricingSettings(scope) : { settings: null };
-  const versions = await loadCurrentQuoteVersions(scope, [
-    ...open.map((offer) => offer.jobId),
-    ...preBooking,
-  ]);
+  const { settings } = drafted.size ? await loadPricingSettings(scope) : { settings: null };
+  const versions = await loadCurrentQuoteVersions(scope, preBooking);
   const heldJobs = new Set((await listHeldQuoteVersions(scope)).map((version) => version.jobId));
   const sentVersions = new Set<string>();
   for (const jobId of preBooking) {
@@ -193,36 +137,7 @@ export async function handymanWork(
     completed: [],
     withDesk: [],
   };
-  for (const offer of open) {
-    const record = records.get(offer.jobId);
-    if (!record) continue;
-    const version = versions.get(offer.jobId);
-    const booked = (await loadJobBooking(scope, offer.jobId))?.status === 'confirmed';
-    const gift = booked ? (await loadPaidCheckout(scope, offer.jobId))?.welcomeGift : null;
-    const payPence = booked
-      ? payAmounts(version, [], gift).approvedPayPence
-      : version && settings
-        ? payOf(version, settings.handymanLabourSharePercent)
-        : null;
-    if (payPence === null) continue;
-    view.offers.push({
-      offerId: offer.offerId,
-      job: record.card,
-      offeredAt: offer.offeredAt.toISOString(),
-      expiresAt: offer.expiresAt.toISOString(),
-      ...offerClockAt(offer, now),
-      clockAt: now.toISOString(),
-      ...reasons(offer.reasons),
-      payPence,
-      payMinutes: version
-        ? onSiteMinutes(version.lines.filter((line) => line.status !== 'declined')) + (gift?.minutes ?? 0) ||
-          null
-        : null,
-      materialsBackPence: null,
-      // He has opened no working days: he accepts by picking his, inside the customer's window.
-      ...(offer.awaitingDays && !booked ? { pickDays: await pickDaysOf(scope, offer.jobId, now) } : {}),
-    });
-  }
+  // Customer picks: a job reaches him on the Feed (claims and offers), never as an offer here.
   const pay = await jobPays(
     scope,
     partyId,

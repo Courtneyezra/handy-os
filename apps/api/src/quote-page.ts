@@ -114,7 +114,7 @@ import {
   transitionJobStage,
   widenJobCustomerTimeframe,
 } from '@handy-os/desk';
-import { customerWindow, widerUrgency, type CustomerWindow } from '@handy-os/domain';
+import { customerWindow, priceBand, widerUrgency, type CustomerWindow } from '@handy-os/domain';
 import {
   confirmCustomerCompletion,
   objectStoreFromEnv,
@@ -133,6 +133,7 @@ import {
   instantBookingPaid,
   pickOffer,
   PicksBookRefusal,
+  picksDiary,
   quotePicksView,
   startInstantBooking,
 } from '@handy-os/orchestration';
@@ -165,7 +166,6 @@ import {
   type PaymentProvider,
   type WalletPayments,
   loadPaymentTerms,
-  pricedLinesOfQuote,
 } from '@handy-os/money';
 import {
   businessOfQuoteLinkToken,
@@ -174,7 +174,6 @@ import {
   loadPriceLock,
   loadQuoteForJob,
   loadQuoteVersion,
-  guideRangeOf,
   onSiteMinutes,
   QuoteAlreadyAcceptedError,
   QuoteEconomicsError,
@@ -201,6 +200,8 @@ import {
   WelcomeGiftUnavailableError,
   type QuoteMessaging,
   type QuoteVersionView,
+  instantPriceOf,
+  loadPriceBandPercent,
 } from '@handy-os/quoting';
 import {
   dateChangePicker,
@@ -999,10 +1000,12 @@ async function pageBody(
   const firstDay = addDays(ukDay(now), 1);
   const { accepted } = await answersOf(scope, choices, version);
   const minutes = onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey)));
-  const diary =
-    payable && standing.handyman
+  // Nobody holds the job yet (customer picks): its days are every eligible handyman's.
+  const diary = !payable
+    ? NO_DIARY
+    : standing.handyman
       ? await quoteDiary(scope, standing.handyman.partyId, minutes, now, held?.id)
-      : NO_DIARY;
+      : await picksDiary(scope, standing.jobId, minutes, now);
   // The dates stay inside the customer's window; the page says which, and offers the next one out.
   const windowed = await windowOf(scope, standing.jobId, now);
   const { dates, nextWorkingDay } = insideWindow(diary, windowed);
@@ -1198,13 +1201,20 @@ async function startCheckout(
   now: Date,
   choices: QuoteChoices,
   enforceMinimum = false,
+  /**
+   * Customer picks: Handy's price booked as the first available handyman. Nobody holds the job, so the
+   * dates are every eligible handyman's (`picksDiary`), and the place is taken as a claim that waits
+   * for the payment (`startInstantBooking`) instead of a day held in one diary. The lines she keeps,
+   * the date tier she chose and her answers are honoured and recorded exactly as on any checkout.
+   */
+  instant = false,
 ) {
   const standing = await standingOf(scope, token);
   if (!standing) return null;
   const customer = await assertCheckoutCustomer(scope, standing.jobId);
   if (!NOT_YET_ACCEPTED.includes(customer.stage)) throw new CheckoutRefused('already_accepted');
   const { version, handyman } = standing;
-  if (!version || !handyman) throw new CheckoutRefused('quote_changed');
+  if (!version || (!handyman && !instant)) throw new CheckoutRefused('quote_changed');
   // Pressing pay is an open, if nothing else was: the price is held from here.
   const lock = await recordQuoteOpened(scope, version, now);
   if (lock.state !== 'live' || !lock.lockedUntil) throw new CheckoutRefused('quote_expired');
@@ -1231,7 +1241,9 @@ async function startCheckout(
     (await optionMinutes(scope, version, optionsToAdd(version, request.options ?? [])));
   // The same dates the page offered: kept to the customer's window.
   const { dates, nextWorkingDay } = insideWindow(
-    await quoteDiary(scope, handyman.partyId, minutes, now, own),
+    handyman && !instant
+      ? await quoteDiary(scope, handyman.partyId, minutes, now, own)
+      : await picksDiary(scope, standing.jobId, minutes, now),
     await windowOf(scope, standing.jobId, now),
   );
   const choice = await resolveChoice(
@@ -1252,8 +1264,9 @@ async function startCheckout(
   // A payment in progress keeps its window: the same choice is that payment, any other is refused.
   if (inProgress?.payUrl && inProgress.expiresAt > now) {
     const same =
-      booking?.id === inProgress.bookingId &&
-      choice.places.some((place) => place.day === booking.firstDay && place.slot === booking.slot) &&
+      (instant ||
+        (booking?.id === inProgress.bookingId &&
+          choice.places.some((place) => place.day === booking.firstDay && place.slot === booking.slot))) &&
       inProgress.quoteVersionId === version.id &&
       inProgress.paymentOption === request.paymentOption &&
       (inProgress.welcomeGift?.skuId ?? null) === (gift?.skuId ?? null) &&
@@ -1291,13 +1304,30 @@ async function startCheckout(
     throw new CheckoutRefused('quote_expired');
   try {
     let held: Awaited<ReturnType<typeof holdSlot>> | null = null;
-    for (const place of choice.places) {
+    let claimId: string | null = null;
+    // Handy's price: the first of her places an eligible handyman can start is taken as the claim.
+    if (instant)
+      for (const place of choice.places) {
+        try {
+          claimId = (
+            await startInstantBooking(
+              scope,
+              { jobId: standing.jobId, day: place.day, slot: place.slot, by, minutes },
+              now,
+            )
+          ).claimId;
+          break;
+        } catch (error) {
+          if (!(error instanceof PicksBookRefusal) || error.refusal !== 'slot_unavailable') throw error;
+        }
+      }
+    for (const place of instant ? [] : choice.places) {
       try {
         held = await holdSlot(
           scope,
           {
             jobId: standing.jobId,
-            contractorPartyId: handyman.partyId,
+            contractorPartyId: handyman!.partyId,
             day: place.day,
             slot: place.slot,
             minutes,
@@ -1313,22 +1343,24 @@ async function startCheckout(
         if (!(error instanceof SlotUnavailableError)) throw error;
       }
     }
-    if (!held) throw new CheckoutRefused('slot_unavailable');
+    if (instant ? !claimId : !held) throw new CheckoutRefused('slot_unavailable');
+    const holdExpiresAt = held?.holdExpiresAt ?? new Date(windowEnds);
     const opened = await openCheckout(
       scope,
       {
         jobId: standing.jobId,
         quoteVersionId: version.id,
         lines: choice.charged.lines,
-        bookingId: held.bookingId,
+        bookingId: held?.bookingId ?? null,
         paymentOption: request.paymentOption,
-        expiresAt: held.holdExpiresAt,
+        expiresAt: holdExpiresAt,
         by,
         terms: checkedEconomics.terms,
         welcomeGift: gift,
       },
       now,
     );
+    if (claimId) await attachClaimCheckout(scope, { claimId, checkoutId: opened.checkout.id, by }, now);
     await recordCheckoutEconomics(scope, {
       versionId: version.id,
       jobId: standing.jobId,
@@ -1349,7 +1381,7 @@ async function startCheckout(
       checkoutKey: opened.checkout.id,
       by,
     });
-    return { standing, checkout: opened.checkout, holdExpiresAt: held.holdExpiresAt, by };
+    return { standing, checkout: opened.checkout, holdExpiresAt, by };
   } catch (error) {
     if (error instanceof JobAlreadyBookedError || error instanceof InvoiceExistsError)
       throw new CheckoutRefused('already_accepted');
@@ -1706,44 +1738,15 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     if (!payments) return json(503, PAYMENTS_NOT_CONFIGURED, cors);
     const read = await bodyOf(request, QuoteBookInstantRequest);
     if (!read.ok) return json(read.status, { error: 'invalid' }, cors);
-    const { day, slot, paymentOption } = read.data;
     const inWallet = read.data.wallet === true;
     if (inWallet && !payments.wallet) return json(409, { error: 'wallet_unavailable' }, cors);
     const now = clock();
     const sessionMinutes = payments.minSessionMinutes;
-    return pay(token, inWallet, async (scope) => {
-      const standing = await standingOf(scope, token);
-      if (!standing) return null;
-      const customer = await assertCheckoutCustomer(scope, standing.jobId);
-      if (!NOT_YET_ACCEPTED.includes(customer.stage)) throw new CheckoutRefused('already_accepted');
-      const by = partyActor(standing.customerPartyId);
-      const guide = await guideRangeOf(scope, standing.jobId);
-      const version = standing.version ?? (guide ? await loadQuoteVersion(scope, guide.versionId) : null);
-      if (!version) throw new CheckoutRefused('quote_changed');
-      const lock = version.status === 'approved' ? await recordQuoteOpened(scope, version, now) : null;
-      if (lock && (lock.state !== 'live' || !lock.lockedUntil)) throw new CheckoutRefused('quote_expired');
-      const { claimId } = await startInstantBooking(scope, { jobId: standing.jobId, day, slot, by }, now);
-      const windowEnds = Math.min(
-        now.getTime() + Math.max(SLOT_HOLD_MINUTES, sessionMinutes) * 60_000,
-        lock?.lockedUntil?.getTime() ?? Number.POSITIVE_INFINITY,
-      );
-      const expiresAt = new Date(windowEnds);
-      const opened = await openCheckout(
-        scope,
-        {
-          jobId: standing.jobId,
-          quoteVersionId: version.id,
-          lines: pricedLinesOfQuote(version.lines.filter((line) => line.status !== 'declined')),
-          bookingId: null,
-          paymentOption,
-          expiresAt,
-          by,
-        },
-        now,
-      );
-      await attachClaimCheckout(scope, { claimId, checkoutId: opened.checkout.id, by }, now);
-      return { standing, checkout: opened.checkout, holdExpiresAt: expiresAt, by };
-    });
+    // The checkout every booking takes: her kept lines, her tier, her answers recorded, the
+    // contribution checked; the place is a claim that waits for her payment.
+    return pay(token, inWallet, (scope) =>
+      startCheckout(scope, token, read.data, sessionMinutes, now, choices, payments.name === 'stripe', true),
+    );
   }
 
   /**
@@ -1777,7 +1780,12 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       return startCheckout(
         scope,
         token,
-        { day: picked.day, slot: picked.slot, paymentOption: read.data.paymentOption },
+        {
+          day: picked.day,
+          slot: picked.slot,
+          paymentOption: read.data.paymentOption,
+          ...(read.data.declined ? { declined: read.data.declined } : {}),
+        },
         sessionMinutes,
         now,
         choices,
@@ -2259,9 +2267,14 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         const { dates, nextWorkingDay } = insideWindow(
           standing.handyman
             ? await quoteDiary(scope, standing.handyman.partyId, minutes, now, own)
-            : NO_DIARY,
+            : await picksDiary(scope, standing.jobId, minutes, now),
           await windowOf(scope, standing.jobId, now),
         );
+        // A job Handy sells by guide range only shows the range round this choice's price.
+        const guide =
+          !standing.handyman && !(await instantPriceOf(scope, standing.jobId)).instant
+            ? priceBand(totals.totalPence, await loadPriceBandPercent(scope))
+            : null;
         const dateTiers = await tiersOnPage(
           scope,
           choices,
@@ -2281,6 +2294,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           ...(charged.routeBandPence ? { routeBandPence: charged.routeBandPence } : {}),
           dates,
           dateTiers,
+          ...(guide ? { guide: { lowPence: guide.lowPence, highPence: guide.highPence } } : {}),
           ...(offered.priced.length
             ? {
                 serviceOptions: offered.priced.map(({ option, pricePence }) => ({ option, pricePence })),

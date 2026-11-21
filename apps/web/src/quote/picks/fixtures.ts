@@ -61,8 +61,8 @@ export const picksView = (over: Record<string, unknown> = {}): QuotePicksView =>
 
 export interface FakePicks {
   view: QuotePicksView;
-  instantBookings: { day: string; slot: string; paymentOption: string }[];
-  offerBookings: { offerId: string; paymentOption: string }[];
+  instantBookings: Record<string, unknown>[];
+  offerBookings: Record<string, unknown>[];
   reads: number;
 }
 

@@ -15,11 +15,18 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
-import { notifyCustomerOfHandyman, receiveMessage, sendPicksCustomerNotice } from '@handy-os/comms';
+import {
+  notifyCustomerOfHandyman,
+  receiveMessage,
+  sendPicksAlert,
+  sendPicksCustomerNotice,
+} from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import {
   API_ROUTES,
+  APPROVED_TEMPLATE_SETTING,
   BUSINESS_HEADER,
+  PICKS_JOB_ALERT_TEMPLATE,
   FeedView,
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutStarted,
@@ -28,7 +35,7 @@ import {
   type ApiRouteKey,
   type FeedPostView,
 } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -56,6 +63,7 @@ import {
   alertUnclaimed,
   barredUntil,
   benOwnsJob,
+  choosePicksAlerts,
   closeOffersWindow,
   lapseOffer,
   memoryObjectStore,
@@ -63,8 +71,8 @@ import {
   startPicksClocks,
   vetHandyman,
 } from '@handy-os/orchestration';
-import { addTestHandyman } from '@handy-os/orchestration/testing';
-import { judgeInstantPrice } from '@handy-os/quoting';
+import { addTestHandyman, recordEarlierOfferAlerts } from '@handy-os/orchestration/testing';
+import { judgeInstantPrice, retryApprovedQuoteLink } from '@handy-os/quoting';
 import { ukDay } from '@handy-os/scheduling';
 import { and, eq, type AnyColumn } from 'drizzle-orm';
 import { createApp } from './app';
@@ -86,16 +94,13 @@ const CUSTOMER_PHONE = '+447700900712';
 
 /**
  * Checkpoints this door cannot yet turn green, with the build each waits on. Everything else must
- * pass. `alerts`: the WhatsApp alerts to handymen, their own session. `price-link`: the price link's
- * message on an unclear job (picks-pricing and the desk).
+ * pass. None wait now.
  */
-const WAITING: Record<string, string> = {
-  'instant-booking-claimed paid-job-alerts-suitable': 'alerts',
-  'named-offers-and-pick offer-alerts-capped': 'alerts',
-  'unclear-job-no-offers guide-link-sent': 'price-link',
-  'unclear-job-no-offers unclear-alerts-suitable': 'alerts',
-  'dropped-claim urgent-repost-alerts': 'alerts',
-};
+const WAITING: Record<string, string> = {};
+/** The app's public origin, so a handyman's alert carries the Feed's full link. */
+const APP_ORIGIN = 'https://app.handy.example.invalid';
+/** A stand-in ContentSid: the door plays the alert template as if Meta had approved it. */
+const ALERT_SID = `HX${'7'.repeat(32)}`;
 
 interface Cast {
   name: string;
@@ -103,15 +108,16 @@ interface Cast {
   approved?: boolean;
   insured?: boolean;
   far?: boolean;
+  phone: string;
 }
 const CAST: Cast[] = [
-  { name: 'Callum Reid', rating: 4.8 },
-  { name: 'Dev Patel', rating: 4.9 },
-  { name: 'Tariq Hussain', rating: 4.7 },
-  { name: 'Joel Mensah', rating: null },
-  { name: 'Sam Lowe', rating: 4.5, insured: false },
-  { name: 'Nina Ford', rating: 4.6, far: true },
-  { name: 'Owen Hart', rating: 4.4, approved: false },
+  { name: 'Callum Reid', rating: 4.8, phone: '+447700900721' },
+  { name: 'Dev Patel', rating: 4.9, phone: '+447700900722' },
+  { name: 'Tariq Hussain', rating: 4.7, phone: '+447700900723' },
+  { name: 'Joel Mensah', rating: null, phone: '+447700900724' },
+  { name: 'Sam Lowe', rating: 4.5, insured: false, phone: '+447700900725' },
+  { name: 'Nina Ford', rating: 4.6, far: true, phone: '+447700900726' },
+  { name: 'Owen Hart', rating: 4.4, approved: false, phone: '+447700900727' },
 ];
 
 let t: TestDatabase;
@@ -146,6 +152,8 @@ function picksDoor(): JourneyDoor {
   let payments!: FakePaymentProvider;
   const handymen = new Map<string, string>();
   const names = new Map<string, string>();
+  /** Each handyman's phone, to his first name. */
+  const phones = new Map<string, string>();
   let jobId = '';
   let token = '';
   let app!: ReturnType<typeof createApp>;
@@ -199,6 +207,17 @@ function picksDoor(): JourneyDoor {
                 await startPicksClocks(scope, p.jobId!, now);
             });
             break;
+          case 'quote.send_link':
+            if (p.jobId !== jobId) break;
+            await retryApprovedQuoteLink(t.db, business, {
+              jobId: p.jobId!,
+              quoteId: p.quoteId!,
+              versionId: p.versionId!,
+              providers,
+              now,
+              publicSiteOrigin: `${WEB}/`,
+            });
+            break;
           case 'picks.offers_close':
             await scoped((scope) => closeOffersWindow(scope, p.jobId!, now));
             break;
@@ -211,6 +230,17 @@ function picksDoor(): JourneyDoor {
           case 'picks.offer_lapse':
             await scoped((scope) => lapseOffer(scope, p.offerId!, now));
             break;
+          case 'picks.alert': {
+            const input = {
+              jobId: p.jobId!,
+              kind: p.kind as 'claimable' | 'offers',
+              subjectId: p.subjectId!,
+            };
+            const chosen = await scoped((scope) => choosePicksAlerts(scope, input, now));
+            for (const alert of chosen)
+              await sendPicksAlert(t.db, business, alert.alertId, { providers, now: () => now });
+            break;
+          }
           case 'picks.tell_customer':
             await sendPicksCustomerNotice(
               t.db,
@@ -304,11 +334,32 @@ function picksDoor(): JourneyDoor {
     const post = posts.find((p) => p.id === row?.id) ?? null;
     if (!post) return { post: null, observed: null };
     const picks = post.picks ?? null;
+    if (picks) {
+      // The offer form starts on his soonest free day, from his own diary; only an offer has one.
+      if (picks.action === 'offer') {
+        // His pay at every whole pound he may offer, for the form's live "for you".
+        expect(picks.band.payByPound).toHaveLength((picks.band.maxPence - picks.band.minPence) / 100 + 1);
+        expect(picks.soonest, 'his soonest day for the offer form').not.toBeNull();
+        expect(picks.soonest!.day > ukDay(new Date())).toBe(true);
+      } else {
+        expect(picks.soonest).toBeNull();
+        expect(picks.band.payByPound).toBeNull();
+      }
+      // A paid job shows him his pay, never the price the customer paid.
+      if (picks.state === 'claimable' || picks.state === 'claimed') {
+        expect(picks.handyPricePence).toBeNull();
+        expect(picks.handyPayPence).toBeGreaterThan(0);
+      }
+    }
     const shown = [
       post.title,
       post.district,
       ...post.parts.map((p) => p.title),
-      picks && picks.action !== 'none' ? `£${(picks.handyPricePence / 100).toFixed(0)}` : null,
+      // A paid job to claim shows his pay; a job open for offers, Handy's price his band is round.
+      picks?.action === 'claim' ? `£${(picks.handyPayPence / 100).toFixed(0)} for you` : null,
+      picks?.action === 'offer' && picks.handyPricePence !== null
+        ? `£${(picks.handyPricePence / 100).toFixed(0)}`
+        : null,
       picks?.urgent ? 'URGENT' : null,
       picks?.day ?? null,
     ]
@@ -419,18 +470,22 @@ function picksDoor(): JourneyDoor {
           NOW,
         );
         await linkLogin(scope, { partyId, provider: 'clerk', subject: `picks_${first}`, by: BY });
+        await addIdentifier(scope, {
+          partyId,
+          address: { kind: 'phone_e164', value: member.phone },
+          source: 'test',
+          by: BY,
+        });
       });
+      phones.set(member.phone, first);
     }
   }
 
-  /** Her job: two lines priced by Handy's engine, its link, and the verdict on its scope. Nobody holds it. */
+  /**
+   * Her job: two lines priced by Handy's engine, nobody holding it, and the verdict on its scope. The
+   * draft goes the real way: with customer picks on, the system approves it and queues its link.
+   */
   async function seedJob(journey: Journey, confident: boolean): Promise<void> {
-    const drafter = await addTestHandyman(t.db, business, {
-      skills: SKILLS,
-      base: null,
-      now: NOW,
-      displayName: 'Quinn Drafter',
-    });
     const customer = await scoped(async (scope) => {
       const partyId = randomUUID();
       await scope.tx.insert(schema.parties).values({
@@ -473,28 +528,11 @@ function picksDoor(): JourneyDoor {
       });
       return partyId;
     });
-    const fixture = await seedQuoteFixture(t.db, business, { handyman: drafter, customer });
+    const fixture = await seedQuoteFixture(t.db, business, { handyman: '', customer, lead: false });
     jobId = fixture.jobId;
     token = fixture.token;
-    await scoped(async (scope) => {
-      // The drafting handyman is the fixture's, not the job's: nobody holds it under customer picks.
-      const [lead] = await scope.tx
-        .select({ id: schema.assignments.id })
-        .from(schema.assignments)
-        .where(eqJob(scope.businessId, jobId));
-      await scope.tx
-        .update(schema.assignments)
-        .set({ releasedAt: NOW, releasedReason: 'fixture' })
-        .where(eqId(scope.businessId, lead!.id));
-      await appendEvent(scope, {
-        type: 'assignment.released',
-        actor: BY,
-        subjectId: lead!.id,
-        payload: {},
-        idempotencyKey: `picks-journey:released:${lead!.id}`,
-        jobId,
-      });
-      await judgeInstantPrice(scope, {
+    await scoped((scope) =>
+      judgeInstantPrice(scope, {
         quoteId: fixture.quoteId,
         jobId,
         scopeVersion: 1,
@@ -505,8 +543,8 @@ function picksDoor(): JourneyDoor {
         by: BY,
         attemptKey: `picks-journey:${jobId}`,
         now: NOW,
-      });
-    });
+      }),
+    );
     // She wrote to us on WhatsApp: her window is open.
     const arrived = await receiveMessage(
       t.db,
@@ -541,8 +579,20 @@ function picksDoor(): JourneyDoor {
     recordedOnJob: false,
   });
 
-  async function observe(before: { sent: number; card: { reason: string; open: boolean } | null }) {
+  /** Every WhatsApp message to a handyman so far, as his first name. */
+  const toHandymen = () =>
+    providers.messaging.sent
+      .filter((wire) => wire.channel === 'whatsapp')
+      .map((wire) => [...phones].find(([phone]) => wire.to.includes(phone))?.[1])
+      .filter((name): name is string => !!name);
+
+  async function observe(before: {
+    sent: number;
+    alerts: number;
+    card: { reason: string; open: boolean } | null;
+  }) {
     const observed = blank();
+    observed.alerted = [...new Set(toHandymen().slice(before.alerts))];
     const sent = toHer().slice(before.sent);
     observed.received = sent;
     observed.channel = sent.length ? 'whatsapp' : null;
@@ -587,6 +637,23 @@ function picksDoor(): JourneyDoor {
     async prepare(journey) {
       payments = createFakePaymentProvider({ now: () => new Date() });
       await seedCast();
+      await scoped(async (scope) => {
+        await writeSetting(scope, { key: 'app.public_origin', value: APP_ORIGIN, by: BY });
+        // The founder has had the alert template approved and configured its ContentSid.
+        await writeSetting(scope, {
+          key: APPROVED_TEMPLATE_SETTING,
+          value: { [PICKS_JOB_ALERT_TEMPLATE]: { approved: true, id: ALERT_SID } },
+          by: BY,
+        });
+      });
+      // Callum has had his five offers alerts today, on other jobs.
+      if (journey.id === 'named-offers-and-pick')
+        await recordEarlierOfferAlerts(t.db, business, {
+          partyId: handymen.get('Callum')!,
+          onJobId: business.jobId,
+          count: 5,
+          now: NOW,
+        });
       await seedJob(journey, journey.fixture !== 'picks-unclear');
       const expiresAt = new Date(NOW.getTime() + 400 * DAY);
       app = createApp({
@@ -634,7 +701,7 @@ function picksDoor(): JourneyDoor {
     },
 
     async play(beat: Beat): Promise<BeatObservation> {
-      const before = { sent: toHer().length, card: await unassigned() };
+      const before = { sent: toHer().length, alerts: toHandymen().length, card: await unassigned() };
       const as = 'handyman' in beat ? beat.handyman : null;
       let extra: Partial<BeatObservation> = {};
       switch (beat.do) {
@@ -722,10 +789,6 @@ function picksDoor(): JourneyDoor {
 
 const and_ = (businessId: string, propertyId: string) =>
   sqlAnd(schema.properties.businessId, businessId, schema.properties.id, propertyId);
-const eqJob = (businessId: string, jobId: string) =>
-  sqlAnd(schema.assignments.businessId, businessId, schema.assignments.jobId, jobId);
-const eqId = (businessId: string, id: string) =>
-  sqlAnd(schema.assignments.businessId, businessId, schema.assignments.id, id);
 function sqlAnd(a: AnyColumn, av: string, b: AnyColumn, bv: string) {
   return and(eq(a, av), eq(b, bv));
 }

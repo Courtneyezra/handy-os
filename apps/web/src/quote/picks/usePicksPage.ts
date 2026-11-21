@@ -23,7 +23,8 @@ export interface PicksPage {
   day: string | null;
   busy: boolean;
   problem: string | null;
-  book: () => void;
+  /** Book the selected handyman on his price for the lines she keeps (`declined` are the ones she crossed out). */
+  book: (declined?: readonly string[]) => void;
 }
 
 export function usePicksPage(client: QuoteClient, onPay: (payUrl: string) => void): PicksPage | null {
@@ -41,8 +42,11 @@ export function usePicksPage(client: QuoteClient, onPay: (payUrl: string) => voi
   const offer = selection.offer;
   const day = offer?.day ?? null;
   const pay = useMutation({
-    mutationFn: (pick: { offer: PickOffer }) =>
-      client.bookOffer!(pick.offer.id, { paymentOption: 'deposit_then_balance' }),
+    mutationFn: (pick: { offer: PickOffer; declined: readonly string[] }) =>
+      client.bookOffer!(pick.offer.id, {
+        paymentOption: 'deposit_then_balance',
+        ...(pick.declined.length > 0 ? { declined: [...pick.declined] } : {}),
+      }),
     onSuccess: (started) => onPay(started.payUrl),
     onError: (error) => {
       setProblem(
@@ -61,10 +65,10 @@ export function usePicksPage(client: QuoteClient, onPay: (payUrl: string) => voi
     day,
     busy: pay.isPending,
     problem,
-    book: () => {
+    book: (declined = []) => {
       if (!offer || !day || pay.isPending || !client.bookOffer) return;
       setProblem(null);
-      pay.mutate({ offer });
+      pay.mutate({ offer, declined });
     },
   };
 }
@@ -90,12 +94,16 @@ export function viewAs(view: QuotePageView, offer: PickOffer | null): QuotePageV
  */
 export function payingThrough(client: QuoteClient, instantOffered: boolean): QuoteClient {
   if (!instantOffered || !client.bookInstant) return client;
-  const slotOf = (request: QuoteCheckoutRequest) => request.slot ?? 'am';
-  const dayOf = (request: QuoteCheckoutRequest) => request.day ?? request.days?.[0];
+  // Her kept lines and her tier or day are charged, as on the old checkout.
   const instant = (request: QuoteCheckoutRequest) => {
-    const day = dayOf(request);
-    if (!day) throw new QuoteFailure(422, 'slot_unavailable');
-    return { day, slot: slotOf(request), paymentOption: request.paymentOption };
+    const { day, slot, tier, days, declined, startWithinCancellationPeriod, paymentOption } = request;
+    if (!tier && !(day && slot)) throw new QuoteFailure(422, 'slot_unavailable');
+    return {
+      paymentOption,
+      ...(tier ? { tier, ...(days ? { days } : {}) } : { day, slot }),
+      ...(declined?.length ? { declined } : {}),
+      ...(startWithinCancellationPeriod ? { startWithinCancellationPeriod } : {}),
+    };
   };
   return {
     ...client,

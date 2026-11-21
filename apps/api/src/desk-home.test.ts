@@ -16,8 +16,6 @@ import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os
 import { createTestDatabase, seedTestBusinesses } from '@handy-os/db/testing';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { memoryObjectStore } from '@handy-os/money';
-import { startOfferChain } from '@handy-os/orchestration';
-import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import { recordImportedBooking } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -408,33 +406,5 @@ describe('the nudge', () => {
     expect((await request('POST', nudgePath(fixtures.second.jobs.worktop), 'ben', {})).status).toBe(404);
     expect((await request('POST', nudgePath('not-a-job'), 'ben', {})).status).toBe(404);
     expect((await request('POST', nudgePath(seeded.first.jobId), 'handyman', {})).status).toBe(403);
-  });
-});
-
-describe('a job offered to a handyman who has opened no working days (answer 288 (6))', () => {
-  it('is an ordinary open offer he answers by picking his days: nothing waits on Ben', async () => {
-    const before = await home();
-    const skill = `pick_days_${Math.random().toString(36).slice(2)}`;
-    await addTestHandyman(t.db, seeded.first, {
-      skills: [skill],
-      days: [],
-      now: NOW,
-      displayName: 'Test Handyman No Days',
-    });
-    const jobId = await addTestJob(t.db, seeded.first, {
-      skills: [skill],
-      priced: true,
-      customerPartyId: seeded.first.parties.customer,
-    });
-    const step = await withBusiness(t.db, seeded.first, (scope) =>
-      startOfferChain(scope, { jobId, by }, NOW),
-    );
-    expect(step.outcome).toBe('offered');
-    const response = await request('GET', API_ROUTES.deskExceptions.path, 'ben');
-    const view = ExceptionsView.parse(await response.json());
-    expect(view.items.filter((item) => item.job?.jobId === jobId)).toEqual([]);
-    const after = await home();
-    expect(after.proposals.map((proposal) => proposal.jobId)).not.toContain(jobId);
-    expect(after.numbers.needsYou).toBe(before.numbers.needsYou);
   });
 });

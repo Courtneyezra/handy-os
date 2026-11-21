@@ -33,8 +33,8 @@ it('restores fixture rows without retaining changes or disabling production guar
           idempotencyKey: id,
         });
         await enqueueJob(scope, {
-          type: 'offer.notify',
-          payload: { offerId: seeded.first.offerId },
+          type: 'checkout.expire',
+          payload: { checkoutId: seeded.first.offerId },
           dedupeKey: 'reset-fixture',
         });
       });

@@ -27,12 +27,10 @@ const ISOLATED = [
 ];
 
 const PLAYED = [
-  'e2e-call-answered-by-ben-to-diary',
-  'e2e-whatsapp-photo-only-to-diary',
-  'e2e-whatsapp-text-to-diary',
-  'e2e-whatsapp-photo-to-diary',
-  'e2e-web-form-to-diary',
-  'e2e-sms-to-diary',
+  ...ISOLATED,
+  'fresh-enquiry-job-pack',
+  'customer-asks-about-a-sent-quote',
+  'old-stop-new-enquiry',
   'scoping-clear-photo',
   'scoping-one-useful-question',
   'scoping-bed-and-tap-next-question',
@@ -40,38 +38,26 @@ const PLAYED = [
   'ben-call-facts-to-scoping',
   'ben-call-missing-transcript',
   'call-first-lead-reaches-chat-scoping',
-  'fresh-enquiry-job-pack',
   'fresh-enquiry-attaches-and-opens-a-case',
   'greeting-then-enquiry-opens-one-case',
   'pre-quote-correction-gets-a-reply',
   'scoping-follow-ups-get-replies',
   'urgent-enquiry-to-ben-first',
   'fresh-enquiry-unplaced-location',
-  'cold-window-handyman-notice',
-  'cold-window-handyman-notice-held-for-ben',
-  'accepted-offer-contact-and-review',
   'customer-photo-video-readable',
   'web-form-lead',
-  'lead-to-handyman-approved-quote',
   'date-change',
   'handyman-calls-through-bridge',
   'inbound-call-routed-to-assignee-then-missed-call-text',
   'complaint',
-  'handyman-declines-next-then-ben',
-  'handyman-sends-line-to-ben-exception',
   'handyman-messages-through-business-number',
   'price-haggle',
   'ben-takes-thread-agent-muted-releases',
   'scoping-to-gate-pass',
-  'customer-asks-about-a-sent-quote',
   'ben-takes-thread-agent-muted',
   'gate-reopens-on-quoter-questions',
-  'sequential-offers-with-expiry',
-  'third-expiry-reaches-ben',
-  'handyman-edits-times-and-materials-only',
   'customer-reaches-handyman-on-his-number',
   'stop-and-opt-out',
-  'old-stop-new-enquiry',
   'emergency-any-hour',
   'goes-quiet-then-returns',
   'ben-lifts-a-stop-messages-flow-again',
@@ -91,41 +77,46 @@ beforeAll(async () => {
 afterAll(() => t.close());
 
 describe('the V1 journeys on the stub door', { concurrent: false }, () => {
-  it('observes the quote balance for the fixed payment sentence without allowing unrelated figures', async () => {
-    const isolated = await createTestDatabase();
-    try {
-      const seeded = (await seedTestBusinesses(isolated.db)).first;
-      const journey = loadV1Journeys().journeys.find(
-        (item) => item.id === 'customer-asks-about-a-sent-quote',
-      )!;
-      const door = createV1Door(isolated.db, seeded, isolated.admin);
-      await door.prepare(journey);
-      for (const beat of journey.stages[0]!.beats.slice(0, 6)) await door.play(beat, journey);
-      const observed = await door.play({ do: 'run' }, journey);
-      const [quote] = await isolated.admin<{ total_pence: number; deposit_pence: number }>(
-        `select total_pence, deposit_pence from quote_versions
+  // Pending under customer picks (21 Nov 2026): the journey is rewritten and this door does not play it yet.
+  it.skipIf(!!loadV1Journeys().journeys.find((j) => j.id === 'customer-asks-about-a-sent-quote')?.pending)(
+    'observes the quote balance for the fixed payment sentence without allowing unrelated figures',
+    async () => {
+      const isolated = await createTestDatabase();
+      try {
+        const seeded = (await seedTestBusinesses(isolated.db)).first;
+        const journey = loadV1Journeys().journeys.find(
+          (item) => item.id === 'customer-asks-about-a-sent-quote',
+        )!;
+        const door = createV1Door(isolated.db, seeded, isolated.admin);
+        await door.prepare(journey);
+        for (const beat of journey.stages[0]!.beats.slice(0, 6)) await door.play(beat, journey);
+        const observed = await door.play({ do: 'run' }, journey);
+        const [quote] = await isolated.admin<{ total_pence: number; deposit_pence: number }>(
+          `select total_pence, deposit_pence from quote_versions
          where business_id = $1 and quote_id <> $2 order by version_no desc limit 1`,
-        [seeded.businessId, seeded.quoteId],
-      );
-      expect(quote).toBeDefined();
-      const total = Number(quote!.total_pence);
-      const deposit = Number(quote!.deposit_pence);
-      const balance = total - deposit;
-      expect(observed.quoteAmounts).toContain(balance);
-      const pounds = (pence: number) => `£${(pence / 100).toFixed(2)}`;
-      const checkpoint = { id: 'payment', title: 'Only quote amounts', noInventedPrice: true };
-      const received = [
-        `Your quote total is ${pounds(total)}, with a deposit of ${pounds(deposit)} and a balance of ${pounds(balance)}.`,
-      ];
-      expect(scoreCheckpoint(checkpoint, { ...observed, received }, [])).toEqual([]);
-      const unrelated = Math.max(...observed.quoteAmounts) + 10001;
-      expect(
-        scoreCheckpoint(checkpoint, { ...observed, received: [`You owe ${pounds(unrelated)}.`] }, []),
-      ).toEqual([`a figure of ${unrelated} pence is not on their quote`]);
-    } finally {
-      await isolated.close();
-    }
-  }, 120_000);
+          [seeded.businessId, seeded.quoteId],
+        );
+        expect(quote).toBeDefined();
+        const total = Number(quote!.total_pence);
+        const deposit = Number(quote!.deposit_pence);
+        const balance = total - deposit;
+        expect(observed.quoteAmounts).toContain(balance);
+        const pounds = (pence: number) => `£${(pence / 100).toFixed(2)}`;
+        const checkpoint = { id: 'payment', title: 'Only quote amounts', noInventedPrice: true };
+        const received = [
+          `Your quote total is ${pounds(total)}, with a deposit of ${pounds(deposit)} and a balance of ${pounds(balance)}.`,
+        ];
+        expect(scoreCheckpoint(checkpoint, { ...observed, received }, [])).toEqual([]);
+        const unrelated = Math.max(...observed.quoteAmounts) + 10001;
+        expect(
+          scoreCheckpoint(checkpoint, { ...observed, received: [`You owe ${pounds(unrelated)}.`] }, []),
+        ).toEqual([`a figure of ${unrelated} pence is not on their quote`]);
+      } finally {
+        await isolated.close();
+      }
+    },
+    120_000,
+  );
 
   it('drafts both small jobs with an eligible handyman', async () => {
     const isolated = await createTestDatabase();
@@ -138,37 +129,6 @@ describe('the V1 journeys on the stub door', { concurrent: false }, () => {
       await isolated.close();
     }
   }, 120_000);
-
-  it.each(['fresh-enquiry-job-pack', 'lead-to-handyman-approved-quote'])(
-    'waits for delayed offer work in %s',
-    async (id) => {
-      const isolated = await createTestDatabase();
-      try {
-        const seeded = (await seedTestBusinesses(isolated.db)).first;
-        const journey = loadV1Journeys().journeys.find((item) => item.id === id)!;
-        const door = createV1Door(isolated.db, seeded, isolated.admin);
-        await door.prepare(journey);
-        const beats = journey.stages[0]!.beats;
-        await door.play(beats[0]!, journey);
-        await door.play(beats[1]!, journey);
-        const delayed = await isolated.admin<{ id: string }>(
-          `update queue.jobs set run_at = $2
-           where business_id = $1 and status = 'pending' and type = 'offer.start' returning id`,
-          [seeded.businessId, new Date(Date.now() + 500)],
-        );
-        expect(delayed.length).toBeGreaterThan(0);
-        const seen = await door.play(beats[2]!, journey);
-        if (id === 'fresh-enquiry-job-pack') expect(seen.offerPackReady).toBe(true);
-        for (const beat of beats.slice(3)) {
-          const observed = await door.play(beat, journey);
-          if (beat.do === 'handyman_approve') expect(observed.hasQuoteLink).toBe(true);
-        }
-      } finally {
-        await isolated.close();
-      }
-    },
-    120_000,
-  );
 
   it('rings Ben when the web-form customer requests a call', async () => {
     const isolated = await createTestDatabase();
@@ -201,23 +161,27 @@ describe('the V1 journeys on the stub door', { concurrent: false }, () => {
     }
   }, 120_000);
 
-  it('answers a taxonomy-scoped sent quote with its link without another journey configuring the origin', async () => {
-    const isolated = await createTestDatabase();
-    try {
-      const seeded = (await seedTestBusinesses(isolated.db)).first;
-      const journey = loadV1Journeys().journeys.find(
-        (item) => item.id === 'customer-asks-about-a-sent-quote',
-      );
-      expect(journey).toBeDefined();
-      const report = await playJourney(createV1Door(isolated.db, seeded, isolated.admin), journey!);
-      expect(report.pending).toBeNull();
-      expect(report.failures).toEqual([]);
-    } finally {
-      await isolated.close();
-    }
-  });
+  // Pending under customer picks (21 Nov 2026): the journey is rewritten and this door does not play it yet.
+  it.skipIf(!!loadV1Journeys().journeys.find((j) => j.id === 'customer-asks-about-a-sent-quote')?.pending)(
+    'answers a taxonomy-scoped sent quote with its link without another journey configuring the origin',
+    async () => {
+      const isolated = await createTestDatabase();
+      try {
+        const seeded = (await seedTestBusinesses(isolated.db)).first;
+        const journey = loadV1Journeys().journeys.find(
+          (item) => item.id === 'customer-asks-about-a-sent-quote',
+        );
+        expect(journey).toBeDefined();
+        const report = await playJourney(createV1Door(isolated.db, seeded, isolated.admin), journey!);
+        expect(report.pending).toBeNull();
+        expect(report.failures).toEqual([]);
+      } finally {
+        await isolated.close();
+      }
+    },
+  );
 
-  it("reopens the gate on the quoter's question, holds the first draft, and offers the redraft", async () => {
+  it("reopens the gate on the quoter's question, holds the first draft, and sends the redraft's price link", async () => {
     const isolated = await createTestDatabase();
     try {
       const seeded = (await seedTestBusinesses(isolated.db)).first;
@@ -240,18 +204,19 @@ describe('the V1 journeys on the stub door', { concurrent: false }, () => {
         [seeded.businessId],
       );
       // The draft that asked waited for the answer and was superseded by the redraft from it,
-      // which keeps only the question for the handyman.
+      // which keeps only the question for the handyman. Under customer picks the redraft is Handy's
+      // price, approved with nobody approving it, and its link is queued.
       expect(versions.map((v) => [v.version_no, v.status])).toEqual([
         [1, 'superseded'],
-        [2, 'draft'],
+        [2, 'approved'],
       ]);
       expect(versions[0]!.open_questions.map((q) => q.impact)).toEqual(['high', 'low']);
       expect(versions[1]!.open_questions.map((q) => q.impact)).toEqual(['low']);
-      const offered = await isolated.admin<{ dedupe_key: string }>(
-        `select dedupe_key from queue.jobs where business_id = $1 and type = 'offer.start'`,
+      const linked = await isolated.admin<{ dedupe_key: string }>(
+        `select dedupe_key from queue.jobs where business_id = $1 and type = 'quote.send_link'`,
         [seeded.businessId],
       );
-      expect(offered.map((o) => o.dedupe_key)).toEqual([expect.stringContaining(versions[1]!.id)]);
+      expect(linked.map((o) => o.dedupe_key)).toEqual([expect.stringContaining(versions[1]!.id)]);
       const gate = await isolated.admin<{ action: string }>(
         `select payload->>'action' as action from events
          where business_id = $1 and type = 'agent.decided' and payload->>'action' like 'gate.%' order by seq`,

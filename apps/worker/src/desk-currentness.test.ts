@@ -30,9 +30,9 @@ import {
   reissueQuote,
   decideHeldQuote,
   acceptOfferedQuote,
+  approveForPicks,
 } from '@handy-os/quoting';
 import { createFakeModel } from '@handy-os/quoting/testing';
-import { startDraftOfferChain } from '@handy-os/orchestration';
 import {
   holdItem,
   releaseItem,
@@ -41,7 +41,7 @@ import {
   saveCaseFile,
   listOpenExceptions,
 } from '@handy-os/desk';
-import { sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { openCasesOf } from './case-routing';
 import { workDeskQueue } from './desk-worker';
 import { deskInputGuard } from './desk-currentness';
@@ -277,6 +277,53 @@ it.each([
   ).toEqual([{ scope: expectedScope, lifted_at: null }]);
 });
 
+/**
+ * The seeded handyman holds the job, so a draft waits for him to approve it rather than going out
+ * at once at Handy's price (customer picks sends a draft on a job nobody holds with nobody
+ * approving it). Holding it twice changes nothing.
+ */
+async function holdJob(jobId: string) {
+  await withBusiness(t.db, seeded.first, async (scope) => {
+    const [held] = await scope.tx
+      .select({ id: schema.assignments.id })
+      .from(schema.assignments)
+      .where(
+        and(
+          eq(schema.assignments.businessId, scope.businessId),
+          eq(schema.assignments.jobId, jobId),
+          eq(schema.assignments.role, 'lead'),
+          isNull(schema.assignments.releasedAt),
+        ),
+      );
+    if (held) return;
+    const id = randomUUID();
+    await scope.tx.insert(schema.assignments).values({
+      id,
+      businessId: scope.businessId,
+      jobId,
+      contractorPartyId: seeded.first.parties.contractor,
+      role: 'lead',
+    });
+    await appendEvent(scope, {
+      type: 'assignment.made',
+      actor: partyActor(seeded.first.parties.operator),
+      subjectId: id,
+      payload: { jobId, contractorPartyId: seeded.first.parties.contractor, role: 'lead' },
+      idempotencyKey: `test:held:${id}`,
+      jobId,
+    });
+  });
+}
+
+/** The job the desk opened last: the one being priced. */
+async function newestJob() {
+  const [job] = await t.admin<{ id: string }>(
+    'select id from jobs where business_id=$1 order by created_at desc limit 1',
+    [seeded.first.businessId],
+  );
+  return job!.id;
+}
+
 function model(
   options: {
     amendment?: () => string | null;
@@ -365,7 +412,10 @@ function model(
           { proposalSummary: 'Fit one blind in a single visit.' },
         ];
         answer = candidates.find((candidate) => call.schema.safeParse(candidate).success);
-        if (answer === candidates[3]) await options.onPrice?.();
+        if (answer === candidates[3]) {
+          await holdJob(await newestJob());
+          await options.onPrice?.();
+        }
       }
       return backend.structured(call);
     },
@@ -390,24 +440,7 @@ it.each([
   const before = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId));
   const quote = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, before!.jobId!));
   const version = quote!.current!;
-  await withBusiness(t.db, seeded.first, async (scope) => {
-    const id = randomUUID();
-    await scope.tx.insert(schema.assignments).values({
-      id,
-      businessId: scope.businessId,
-      jobId: version.jobId,
-      contractorPartyId: seeded.first.parties.contractor,
-      role: 'lead',
-    });
-    await appendEvent(scope, {
-      type: 'assignment.made',
-      actor: partyActor(seeded.first.parties.operator),
-      subjectId: id,
-      payload: { jobId: version.jobId, contractorPartyId: seeded.first.parties.contractor, role: 'lead' },
-      idempotencyKey: `preference-assignment:${id}`,
-      jobId: version.jobId,
-    });
-  });
+  await holdJob(version.jobId);
   await approveOrEditQuote(t.db, seeded.first, {
     versionId: version.id,
     byPartyId: seeded.first.parties.contractor,
@@ -719,7 +752,7 @@ it('production queue refuses a late draft result after newer relevant input', as
   ).toHaveLength(0);
   expect(
     await t.admin(
-      "select id from queue.jobs where business_id=$1 and type='offer.start' and payload->>'jobId'=$2",
+      "select id from queue.jobs where business_id=$1 and type='quote.send_link' and payload->>'jobId'=$2",
       [seeded.first.businessId, stored!.jobId],
     ),
   ).toHaveLength(0);
@@ -1042,24 +1075,7 @@ it.each(['draft', 'approved', 'held', 'offered'] as const)(
     const quote = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, stored!.jobId!));
     let version = quote!.current!;
     if (status === 'held') {
-      await withBusiness(t.db, seeded.first, async (scope) => {
-        const id = randomUUID();
-        await scope.tx.insert(schema.assignments).values({
-          id,
-          businessId: scope.businessId,
-          jobId: version.jobId,
-          contractorPartyId: seeded.first.parties.contractor,
-          role: 'lead',
-        });
-        await appendEvent(scope, {
-          type: 'assignment.made',
-          actor: partyActor(seeded.first.parties.operator),
-          subjectId: id,
-          payload: { jobId: version.jobId, contractorPartyId: seeded.first.parties.contractor, role: 'lead' },
-          idempotencyKey: `test:${id}`,
-          jobId: version.jobId,
-        });
-      });
+      await holdJob(version.jobId);
       const held = await approveOrEditQuote(t.db, seeded.first, {
         versionId: version.id,
         byPartyId: seeded.first.parties.contractor,
@@ -1132,11 +1148,11 @@ it.each(['draft', 'approved', 'held', 'offered'] as const)(
         decision: 'approve',
       }),
     ).rejects.toThrow(/current scope/);
-    expect(
-      await withBusiness(t.db, seeded.first, (scope) =>
-        startDraftOfferChain(scope, { jobId: version.jobId, versionId: version.id }, now()),
-      ),
-    ).toBeNull();
+    // Picks never sends Handy's price on a version whose scope has moved on.
+    const picked = await withBusiness(t.db, seeded.first, (scope) =>
+      approveForPicks(scope, version.id, now()),
+    ).catch((error: unknown) => (error instanceof Error ? error.message : String(error)));
+    expect(picked).not.toBe(true);
     const notice = await notifyHandyman(
       t.db,
       seeded.first,

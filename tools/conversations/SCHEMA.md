@@ -77,7 +77,7 @@ branches: # optional alternative paths from a named turn
   Ben) or `handyman`. The voice checks (`global_checks`) and the judge do not apply to it.
 - Silence is `sample: []` with the `silent` check.
 - `expect.one_question_first: true` allows a question in place of the quote: when the reply asks
-  a question, quote checks (`quote_promised`, `quote_drafted`, `quote_lines`, `quote_versions`, `quote_assumes`,
+  a question, quote checks (`has_quote_link`, `quote_promised`, `quote_drafted`, `quote_lines`, `quote_versions`, `quote_assumes`,
   `rate_card_priced`, `excluded_line`, `wait_line`)
   are deferred and `max_questions:1` applies. A following customer turn with `if_asked: true`
   runs only in that case; put the deferred quote checks on that turn.
@@ -161,8 +161,11 @@ nothing open).
     production `HANDY_POSTCODE_LOCATIONS` would place them. Any other postcode is unplaced, which
     sends the enquiry to Ben.
 - **Events the runner plays:**
-  - `... handyman approves ... link sent`: the matched handyman accepts the offer (when it is still
-    open) and approves the newest draft as it is, through the API, which sends the customer the link.
+  - `... handyman approves ... link sent`: the handyman approves the newest draft as it is, through
+    the API, which sends the customer the link, taking the job first if he does not hold it. Under
+    customer picks (21 Nov 2026) Handy's price on a job nobody holds goes when the draft lands,
+    approved by `agent:picks`, so the link is expected on that turn and this event does nothing
+    there: nobody takes the job and nothing is sent. It is for a draft a handyman holds.
   - `the handyman accepts the offer`: the matched handyman takes the job through the API and approves
     nothing yet, so the customer waits on his price (the quote wait).
   - `web form submitted`: the website's enquiry form posts `setup.form` with the customer's name and
@@ -266,7 +269,9 @@ outbound turn with a receipt per bubble, so bubbles are counted across all the t
 How each is read off the reply and the database:
 
 - `max_bubbles`, `one_reply`, `silent`: bubbles as above; `one_reply` is exactly one outbound turn,
-  whose WhatsApp bubbles may go as several sends.
+  whose WhatsApp bubbles may go as several sends. `max_bubbles` and `one_reply` count the desk's
+  replies: Handy's quote link (the send the quote approves as `system:quote`) is not one, though it
+  can ride the same turn under customer picks.
 - `we_voice`: "I", "I'm", "I'll", "I've", "I'd", "me", "my" or "myself"; "the handyman"; "Ben" followed
   by will, 'll, would, can, is, to and the like, or "to/ask/tell Ben"; or "the team" / "our team".
 - `asks_*`, `no_*_ask`: a sentence ending in a question mark, or a "could you send / send me or us / let me or us

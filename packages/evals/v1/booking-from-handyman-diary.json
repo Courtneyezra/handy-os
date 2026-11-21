@@ -1,34 +1,68 @@
 {
   "id": "booking-from-handyman-diary",
-  "title": "The customer books a day from the handyman's diary",
+  "title": "The customer taps the named offer of a handyman, made on a day his diary has free",
   "kind": "regression",
   "persona": {
     "name": "Laura Bennett",
-    "about": "A homeowner in Nottingham picking a day the assigned handyman is free.",
+    "about": "A homeowner in Nottingham who wants a named handyman on a day he is free.",
     "style": "She uses the quote link."
   },
   "stages": [
     {
       "id": "picks",
-      "title": "She picks one of his free days",
+      "title": "Sam offers a free day from his diary and she taps it",
       "beats": [
         {
-          "do": "handyman_approve"
+          "do": "handyman_offer",
+          "handyman": "Sam",
+          "percent": 0,
+          "daysAhead": 1,
+          "extra": "Bleed the radiators",
+          "checkpoints": [
+            {
+              "id": "day-off-refused",
+              "title": "Sam's offer on a day his diary has off is refused, and he is told why",
+              "refusedWithReason": true,
+              "offerSlotHeld": false
+            }
+          ]
+        },
+        {
+          "do": "handyman_offer",
+          "handyman": "Sam",
+          "percent": 0,
+          "daysAhead": 2,
+          "extra": "Bleed the radiators",
+          "checkpoints": [
+            {
+              "id": "free-day-held",
+              "title": "His offer on a free day stands, with that day held in his diary",
+              "refusedWithReason": false,
+              "offerSlotHeld": true
+            },
+            {
+              "id": "offer-on-page",
+              "title": "Her page shows his named offer",
+              "namedOffers": ["Sam"]
+            }
+          ]
         },
         {
           "do": "book",
-          "daysAhead": 1,
+          "with": "Sam",
           "checkpoints": [
             {
               "id": "booked",
-              "title": "The deposit is paid and the day is booked",
+              "title": "Her tap pays the deposit and books his day, with nothing asked of him first",
               "booked": true,
-              "quote": "accepted"
+              "quote": "accepted",
+              "heldBy": "Sam"
             }
           ]
         }
       ]
     }
   ],
-  "fixture": "quote-page"
+  "fixture": "quote-page",
+  "note": "Rewritten for customer picks (the founder's decision of 21 Nov 2026, which retires the one-at-a-time offer chain and the handyman's approval of a drafted quote): a scoped job's price page goes to the customer at once; a confident scope is bookable at Handy's price as the first available handyman, who claims it from the Feed; named offers from handymen within 10% of Handy's price can be tapped instead. The diary still decides: a named offer is for a day the handyman is free (his standing week, days off and bank holidays), and that day is held while his offer stands. The fixture has Sam's diary off tomorrow. Sam is the fixture's invented handyman, approved by Ben and insured."
 }

@@ -9,7 +9,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
  * `HANDY_E2E_SHOTS=<dir>` also writes each screenshot there.
  */
 interface Fixture {
-  picks: { instant: { token: string }; offers: { token: string }; guide: { token: string } };
+  customerPage: { instant: { token: string }; offers: { token: string }; guide: { token: string } };
 }
 
 async function shot(page: Page, info: TestInfo, step: string, fullPage = false) {
@@ -29,7 +29,7 @@ const handymen = (page: Page) => page.getByRole('list', { name: 'Handymen' });
 test('Handy’s price booked at once as the first available handyman', async ({ page, request }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;
   await fixtureClock(page);
-  await page.goto(`/quote/${fixture.picks.instant.token}`);
+  await page.goto(`/quote/${fixture.customerPage.instant.token}`);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   const price = page.getByRole('region', { name: 'Your price' });
   await expect(price).toContainText('first available handyman');
@@ -56,12 +56,12 @@ test('Handy’s price booked at once as the first available handyman', async ({ 
 test('named offers arrive, and booking the picked handyman books him', async ({ page, request }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;
   await fixtureClock(page);
-  await page.goto(`/quote/${fixture.picks.offers.token}`);
+  await page.goto(`/quote/${fixture.customerPage.offers.token}`);
   const price = page.getByRole('region', { name: 'Your price' });
   await expect(price).toContainText('first available handyman');
   await expect(handymen(page).getByRole('button')).toHaveCount(1);
 
-  expect(await request.post('/__e2e/picks/offers/arrive').then((r) => r.text())).toContain('ok');
+  expect(await request.post('/__e2e/customer-picks/offers/arrive').then((r) => r.text())).toContain('ok');
   // The page reads again by itself: no reload.
   await expect(handymen(page).getByRole('button')).toHaveCount(3, { timeout: 15_000 });
   const names = await handymen(page)
@@ -119,7 +119,7 @@ test('a job with no instant price: the guide, prices are coming, then a pick is 
 }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;
   await fixtureClock(page);
-  await page.goto(`/quote/${fixture.picks.guide.token}`);
+  await page.goto(`/quote/${fixture.customerPage.guide.token}`);
   const price = page.getByRole('region', { name: 'Your price' });
   await expect(price).toContainText('Handy’s guide for this job');
   await expect(price).toContainText('£184 to £224');
@@ -129,7 +129,7 @@ test('a job with no instant price: the guide, prices are coming, then a pick is 
   await price.scrollIntoViewIfNeeded();
   await shot(page, info, 'picks-05-guide-prices-coming');
 
-  expect(await request.post('/__e2e/picks/guide/arrive').then((r) => r.text())).toContain('ok');
+  expect(await request.post('/__e2e/customer-picks/guide/arrive').then((r) => r.text())).toContain('ok');
   await expect(handymen(page).getByRole('button')).toHaveCount(2, { timeout: 15_000 });
   await expect(price).not.toContainText('Prices are coming');
   await shot(page, info, 'picks-06-guide-offers');

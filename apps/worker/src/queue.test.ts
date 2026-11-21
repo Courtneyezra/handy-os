@@ -5,7 +5,6 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { QueueJobType } from '@handy-os/contracts';
 import { enqueueJob, listDeadLetters, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -63,26 +62,20 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'picks.unclaimed': note,
     'picks.offer_lapse': note,
     'picks.tell_customer': note,
+    'picks.alert': note,
     'media.review_due': note,
     'communication.confirm_preference': note,
     'communication.stop_resume_check': note,
     'greeting.follow_up': note,
-    'assignment.review': note,
     'masked.reassigned': note,
     'call.remind': note,
     'call.ben_missed': note,
-    'offer.start': note,
     'quote.redraft': note,
     'quote.wait_update': note,
     'quote.wait_alert': note,
     'quote.refresh_flex': note,
     'quote.flex_refresh': note,
     'quote.flex_renew': note,
-    'offer.notify': note,
-    'offer.expire': note,
-    'offer.retry': note,
-    'offer.hold_lapse': note,
-    'escalation.notify': note,
     'desk.waiting_notice': note,
     'masked.relay': note,
     'handyman.backstop': note,
@@ -103,42 +96,20 @@ function recording(on: Partial<QueueHandlers> = {}) {
 }
 
 const queue = (
-  type: QueueJobType,
+  type: 'checkout.expire' | 'checkout.cancel_payment' | 'invoice.present',
   options: { runAt?: Date; maxAttempts?: number; business?: SeededBusiness } = {},
 ) => {
-  const offerId = randomUUID();
-  const dedupeKey = `test:${offerId}`;
+  const id = randomUUID();
+  const dedupeKey = `test:${id}`;
   return withBusiness(t.db, options.business ?? seeded.first, async (scope) => {
     await enqueueJob(
       scope,
-      type === 'call.remind'
-        ? { type, payload: { exceptionId: offerId }, dedupeKey, ...options }
-        : type === 'call.ben_missed'
-          ? { type, payload: { bridgeId: offerId }, dedupeKey, ...options }
-          : type === 'escalation.notify'
-            ? { type, payload: { jobId: offerId, reason: 'no_match' }, dedupeKey, ...options }
-            : type === 'handyman.notify'
-              ? {
-                  type,
-                  payload: {
-                    jobId: offerId,
-                    contractorPartyId: offerId,
-                    kind: 'job_change',
-                    subjectId: offerId,
-                  },
-                  dedupeKey,
-                  ...options,
-                }
-              : type === 'checkout.expire' || type === 'checkout.cancel_payment'
-                ? { type, payload: { checkoutId: offerId }, dedupeKey, ...options }
-                : type === 'invoice.present'
-                  ? { type, payload: { jobId: offerId }, dedupeKey, ...options }
-                  : type === 'invoice.remind'
-                    ? { type, payload: { invoiceId: offerId, step: 7 }, dedupeKey, ...options }
-                    : { type, payload: { offerId }, dedupeKey, ...options },
+      type === 'invoice.present'
+        ? { type, payload: { jobId: id }, dedupeKey, ...options }
+        : { type, payload: { checkoutId: id }, dedupeKey, ...options },
       T0,
     );
-    return { offerId, dedupeKey };
+    return { id, dedupeKey };
   });
 };
 const stateOf = async (dedupeKey: string) =>
@@ -165,15 +136,18 @@ describe('running due work', () => {
     const clock = testClock();
     const { ran, handlers } = recording();
     const w = worker({ handlers, clock: clock.read });
-    const now = await queue('offer.notify');
-    const timer = await queue('offer.expire', { runAt: after(30 * MINUTE), business: seeded.second });
+    const now = await queue('checkout.expire');
+    const timer = await queue('checkout.cancel_payment', {
+      runAt: after(30 * MINUTE),
+      business: seeded.second,
+    });
 
     expect(await w.runDue()).toEqual({ done: 1, retried: 0, dead: 0 });
     expect(ran).toMatchObject([
       {
         businessId: seeded.first.businessId,
-        type: 'offer.notify',
-        payload: { offerId: now.offerId },
+        type: 'checkout.expire',
+        payload: { checkoutId: now.id },
         attempt: 1,
         at: T0,
       },
@@ -187,8 +161,8 @@ describe('running due work', () => {
     expect(await w.runDue()).toEqual({ done: 1, retried: 0, dead: 0 });
     expect(ran[1]).toMatchObject({
       businessId: seeded.second.businessId,
-      type: 'offer.expire',
-      payload: { offerId: timer.offerId },
+      type: 'checkout.cancel_payment',
+      payload: { checkoutId: timer.id },
       attempt: 1,
     });
 
@@ -199,33 +173,33 @@ describe('running due work', () => {
 
   it('runs the oldest due work first, and work a handler queues for now in the same run', async () => {
     await drain();
-    const second = await queue('offer.notify', { runAt: after(2 * MINUTE) });
-    const first = await queue('offer.notify', { runAt: after(1 * MINUTE) });
+    const second = await queue('checkout.expire', { runAt: after(2 * MINUTE) });
+    const first = await queue('checkout.expire', { runAt: after(1 * MINUTE) });
     let followUp: string | undefined;
     const { ran, handlers } = recording();
     const chained: QueueHandlers = {
       ...handlers,
-      'offer.notify': async (work, now) => {
-        await handlers['offer.notify'](work, now);
-        if (work.payload.offerId !== first.offerId) return;
-        followUp = (await queue('escalation.notify', { runAt: now })).offerId;
+      'checkout.expire': async (work, now) => {
+        await handlers['checkout.expire'](work, now);
+        if (work.payload.checkoutId !== first.id) return;
+        followUp = (await queue('invoice.present', { runAt: now })).id;
       },
     };
     const w = worker({ handlers: chained, clock: () => after(5 * MINUTE), batchSize: 1 });
     expect(await w.runDue()).toEqual({ done: 3, retried: 0, dead: 0 });
-    expect(ran.map((r) => r.type)).toEqual(['offer.notify', 'offer.notify', 'escalation.notify']);
+    expect(ran.map((r) => r.type)).toEqual(['checkout.expire', 'checkout.expire', 'invoice.present']);
     expect(
       ran.map((r) =>
-        'offerId' in r.payload ? r.payload.offerId : 'jobId' in r.payload ? r.payload.jobId : null,
+        'checkoutId' in r.payload ? r.payload.checkoutId : 'jobId' in r.payload ? r.payload.jobId : null,
       ),
-    ).toEqual([first.offerId, second.offerId, followUp]);
+    ).toEqual([first.id, second.id, followUp]);
   });
 });
 
 describe('timers survive a restart', () => {
   it('a timer set before the process stopped fires in the process that replaces it', async () => {
     await drain();
-    const timer = await queue('offer.expire', { runAt: after(30 * MINUTE) });
+    const timer = await queue('checkout.cancel_payment', { runAt: after(30 * MINUTE) });
     // The first process sees nothing due and goes away, taking everything it held in memory with it.
     const before = recording();
     expect(await worker({ handlers: before.handlers, clock: () => after(10 * MINUTE) }).runDue()).toEqual({
@@ -238,15 +212,17 @@ describe('timers survive a restart', () => {
     const replacement = worker({ handlers: afterRestart.handlers, clock: () => after(31 * MINUTE) });
     expect(await replacement.runDue()).toEqual({ done: 1, retried: 0, dead: 0 });
     expect(before.ran).toEqual([]);
-    expect(afterRestart.ran).toMatchObject([{ type: 'offer.expire', payload: { offerId: timer.offerId } }]);
+    expect(afterRestart.ran).toMatchObject([
+      { type: 'checkout.cancel_payment', payload: { checkoutId: timer.id } },
+    ]);
   });
 
   it('a job whose worker died mid-run is taken up by another once its lease lapses, and not before', async () => {
     await drain();
-    const job = await queue('offer.notify');
+    const job = await queue('checkout.expire');
     // A worker that claims the job and never comes back.
     const died = worker({
-      handlers: recording({ 'offer.notify': () => new Promise<never>(() => undefined) }).handlers,
+      handlers: recording({ 'checkout.expire': () => new Promise<never>(() => undefined) }).handlers,
       clock: () => T0,
       leaseMs: 5 * MINUTE,
     });
@@ -263,7 +239,7 @@ describe('timers survive a restart', () => {
     expect(await w.runDue()).toEqual({ done: 0, retried: 0, dead: 0 });
     clock.set(after(5 * MINUTE + 1));
     expect(await w.runDue()).toEqual({ done: 1, retried: 0, dead: 0 });
-    expect(survivor.ran).toMatchObject([{ payload: { offerId: job.offerId }, attempt: 2 }]);
+    expect(survivor.ran).toMatchObject([{ payload: { checkoutId: job.id }, attempt: 2 }]);
     expect(await stateOf(job.dedupeKey)).toMatchObject({ status: 'done', attempts: 2, locked_until: null });
   });
 });
@@ -271,10 +247,10 @@ describe('timers survive a restart', () => {
 describe('work that fails', () => {
   it('is tried again later, backing off, and finishes when the handler recovers', async () => {
     await drain();
-    const job = await queue('offer.notify');
+    const job = await queue('checkout.expire');
     let failures = 2;
     const { ran, handlers } = recording({
-      'offer.notify': () => {
+      'checkout.expire': () => {
         if (failures-- > 0) return Promise.reject(new Error('the channel is down'));
         return Promise.resolve();
       },
@@ -304,9 +280,11 @@ describe('work that fails', () => {
 
   it('after its last attempt is dead, and somebody is told', async () => {
     await drain();
-    const job = await queue('offer.notify', { maxAttempts: 2 });
+    const job = await queue('checkout.expire', { maxAttempts: 2 });
     const dead: DeadJob[] = [];
-    const { handlers } = recording({ 'offer.notify': () => Promise.reject(new TypeError('no such offer')) });
+    const { handlers } = recording({
+      'checkout.expire': () => Promise.reject(new TypeError('no such checkout')),
+    });
     const clock = testClock();
     const w = worker({
       handlers,
@@ -322,9 +300,9 @@ describe('work that fails', () => {
     expect(dead).toMatchObject([
       {
         businessId: seeded.first.businessId,
-        type: 'offer.notify',
+        type: 'checkout.expire',
         attempts: 2,
-        error: 'TypeError: no such offer',
+        error: 'TypeError: no such checkout',
       },
     ]);
     expect(await stateOf(job.dedupeKey)).toMatchObject({
@@ -336,10 +314,10 @@ describe('work that fails', () => {
     const listed = await withBusiness(t.db, seeded.first, (scope) => listDeadLetters(scope));
     expect(listed).toMatchObject([
       {
-        type: 'offer.notify',
+        type: 'checkout.expire',
         attempts: 2,
         maxAttempts: 2,
-        lastError: 'TypeError: no such offer',
+        lastError: 'TypeError: no such checkout',
         diedAt: after(MINUTE),
       },
     ]);
@@ -358,8 +336,8 @@ describe('work that fails', () => {
       );
     const unknown = `test:${randomUUID()}`;
     const misshapen = `test:${randomUUID()}`;
-    await insert('offer.forget', {}, unknown);
-    await insert('offer.notify', { offerId: 'not-a-uuid' }, misshapen);
+    await insert('checkout.forget', {}, unknown);
+    await insert('checkout.expire', { checkoutId: 'not-a-uuid' }, misshapen);
     const dead: DeadJob[] = [];
     const { ran, handlers } = recording();
     expect(await worker({ handlers, clock: () => T0, onDead: (j) => dead.push(j) }).runDue()).toEqual({
@@ -369,15 +347,15 @@ describe('work that fails', () => {
     });
     expect(ran).toEqual([]);
     expect(dead.map((j) => j.error).sort()).toEqual([
-      'Error: offer.forget is not in the queue vocabulary',
-      'Error: the payload is not a offer.notify payload',
+      'Error: checkout.forget is not in the queue vocabulary',
+      'Error: the payload is not a checkout.expire payload',
     ]);
     expect(await stateOf(unknown)).toMatchObject({ status: 'dead', attempts: 1 });
   });
 
   it('a job that outlives every worker that takes it is given up on, not run for ever', async () => {
     await drain();
-    const job = await queue('offer.notify', { maxAttempts: 2 });
+    const job = await queue('checkout.expire', { maxAttempts: 2 });
     // Two workers have claimed it and died; their leases have lapsed.
     await t.admin(`update queue.jobs set attempts = 2, locked_until = $1 where dedupe_key = $2`, [
       after(MINUTE),
@@ -393,37 +371,37 @@ describe('work that fails', () => {
 
   it("runs a type's dead handler once its job is given up on, however it died", async () => {
     await drain();
-    const survived = await queue('offer.notify', { maxAttempts: 1 });
+    const survived = await queue('checkout.expire', { maxAttempts: 1 });
     await t.admin(`update queue.jobs set attempts = 1, locked_until = $1 where dedupe_key = $2`, [
       after(MINUTE),
       survived.dedupeKey,
     ]);
-    const failing = await queue('offer.notify', { maxAttempts: 1 });
+    const failing = await queue('checkout.expire', { maxAttempts: 1 });
     const given: QueueWork[] = [];
     const { handlers } = recording({
-      'offer.notify': (work) =>
-        work.payload.offerId === failing.offerId ? Promise.reject(new Error('no')) : Promise.resolve(),
+      'checkout.expire': (work) =>
+        work.payload.checkoutId === failing.id ? Promise.reject(new Error('no')) : Promise.resolve(),
     });
     const w = worker({
       handlers,
-      deadHandlers: { 'offer.notify': async (work) => void given.push(work) },
+      deadHandlers: { 'checkout.expire': async (work) => void given.push(work) },
       clock: () => after(2 * MINUTE),
     });
     expect(await w.runDue()).toEqual({ done: 0, retried: 0, dead: 2 });
     expect(given.map((work) => work.payload)).toEqual(
-      expect.arrayContaining([{ offerId: survived.offerId }, { offerId: failing.offerId }]),
+      expect.arrayContaining([{ checkoutId: survived.id }, { checkoutId: failing.id }]),
     );
     expect(given).toHaveLength(2);
   });
 
   it.each([false, true])('retries failed dead handling after a lease expires (%s)', async (exhausted) => {
     await drain();
-    const job = await queue('offer.notify', { maxAttempts: 1 });
+    const job = await queue('checkout.cancel_payment', { maxAttempts: 1 });
     if (exhausted) await t.admin('update queue.jobs set attempts = 1 where dedupe_key = $1', [job.dedupeKey]);
     const checkout = await queue('checkout.expire', { maxAttempts: 8, runAt: after(1) });
     await t.admin('update queue.jobs set attempts = 7 where dedupe_key = $1', [checkout.dedupeKey]);
     const { ran, handlers } = recording({
-      'offer.notify': async () => {
+      'checkout.cancel_payment': async () => {
         throw new Error('failed');
       },
     });
@@ -438,7 +416,7 @@ describe('work that fails', () => {
       onError: (error) => void errors.push(error),
       onDead: (job) => void dead.push(job),
       deadHandlers: {
-        'offer.notify': async () => {
+        'checkout.cancel_payment': async () => {
           if (++attempts === 1) throw new Error('desk unavailable');
         },
       },
@@ -476,13 +454,13 @@ describe('polling', () => {
     const w = worker({ handlers, clock: () => T0 });
     w.start(5);
     w.start(5); // a second start is the same loop, not a second one
-    const first = await queue('offer.notify');
+    const first = await queue('checkout.expire');
     await expect.poll(() => ran.length).toBe(1);
     await w.stop();
 
-    const second = await queue('offer.notify');
+    const second = await queue('checkout.expire');
     await new Promise((resolve) => setTimeout(resolve, 40));
-    expect(ran.map((r) => 'offerId' in r.payload && r.payload.offerId)).toEqual([first.offerId]);
+    expect(ran.map((r) => 'checkoutId' in r.payload && r.payload.checkoutId)).toEqual([first.id]);
     expect(await stateOf(second.dedupeKey)).toMatchObject({ status: 'pending', attempts: 0 });
   });
 
@@ -492,13 +470,13 @@ describe('polling', () => {
     const { ran, handlers } = recording();
     const held: QueueHandlers = {
       ...handlers,
-      'offer.notify': async (work, now) => {
-        await handlers['offer.notify'](work, now);
+      'checkout.expire': async (work, now) => {
+        await handlers['checkout.expire'](work, now);
         await new Promise<void>((resolve) => (release = resolve));
       },
     };
-    const first = await queue('offer.notify', { runAt: after(1 * MINUTE) });
-    const second = await queue('offer.notify', { runAt: after(2 * MINUTE) });
+    const first = await queue('checkout.expire', { runAt: after(1 * MINUTE) });
+    const second = await queue('checkout.expire', { runAt: after(2 * MINUTE) });
     const w = worker({ handlers: held, clock: () => after(5 * MINUTE), batchSize: 1 });
     w.start(5);
     await expect.poll(() => ran.length).toBe(1);
@@ -506,7 +484,7 @@ describe('polling', () => {
     release();
     await stopped;
 
-    expect(ran.map((r) => 'offerId' in r.payload && r.payload.offerId)).toEqual([first.offerId]);
+    expect(ran.map((r) => 'checkoutId' in r.payload && r.payload.checkoutId)).toEqual([first.id]);
     expect(await stateOf(first.dedupeKey)).toMatchObject({ status: 'done', attempts: 1 });
     expect(await stateOf(second.dedupeKey)).toMatchObject({ status: 'pending', attempts: 0 });
   });
@@ -552,13 +530,13 @@ const latch = () => {
 describe('claim ownership across expired and overlapping workers', () => {
   it('Q1 keeps the completed result unchanged after an old nonterminal failure; no resurrection', async () => {
     await drain();
-    const job = await queue('offer.notify');
+    const job = await queue('checkout.expire');
     const clock = testClock();
     const entered = latch(),
       release = latch();
     const executions: number[] = [];
     const { handlers } = recording({
-      'offer.notify': async (work) => {
+      'checkout.expire': async (work) => {
         executions.push(work.attempt);
         if (work.attempt === 1) {
           entered.resolve();
@@ -586,7 +564,7 @@ describe('claim ownership across expired and overlapping workers', () => {
     'Q2 late %s cannot clear a successor lease or exhaust its active job',
     async (late) => {
       await drain();
-      const job = await queue('offer.notify', { maxAttempts: 2 });
+      const job = await queue('checkout.expire', { maxAttempts: 2 });
       const clock = testClock();
       const enteredA = latch(),
         releaseA = latch(),
@@ -596,7 +574,7 @@ describe('claim ownership across expired and overlapping workers', () => {
         recovery = vi.fn();
       const executions: number[] = [];
       const { handlers } = recording({
-        'offer.notify': async (work) => {
+        'checkout.expire': async (work) => {
           executions.push(work.attempt);
           if (work.attempt === 1) {
             enteredA.resolve();
@@ -614,7 +592,7 @@ describe('claim ownership across expired and overlapping workers', () => {
         leaseMs: 100,
         retryDelayMs: () => 0,
         onDead: dead,
-        deadHandlers: { 'offer.notify': recovery },
+        deadHandlers: { 'checkout.expire': recovery },
       };
       const stale = worker(options).runDue();
       await enteredA.promise;
@@ -640,14 +618,14 @@ describe('claim ownership across expired and overlapping workers', () => {
     'an old %s cannot replace a newer dead result or call recovery',
     async (late) => {
       await drain();
-      const job = await queue('offer.notify', { maxAttempts: 2 });
+      const job = await queue('checkout.expire', { maxAttempts: 2 });
       const clock = testClock();
       const entered = latch(),
         release = latch();
       const dead = vi.fn(),
         recovery = vi.fn();
       const { handlers } = recording({
-        'offer.notify': async (work) => {
+        'checkout.expire': async (work) => {
           if (work.attempt === 1) {
             entered.resolve();
             await release.promise;
@@ -661,7 +639,7 @@ describe('claim ownership across expired and overlapping workers', () => {
         clock: clock.read,
         leaseMs: 100,
         onDead: dead,
-        deadHandlers: { 'offer.notify': recovery },
+        deadHandlers: { 'checkout.expire': recovery },
       };
       const stale = worker(options).runDue();
       await entered.promise;
@@ -681,31 +659,31 @@ describe('claim ownership across expired and overlapping workers', () => {
 
   it('does not execute a batch row that expired while waiting for the preceding handler', async () => {
     await drain();
-    const first = await queue('offer.notify');
-    const second = await queue('offer.notify', { runAt: after(1) });
+    const first = await queue('checkout.expire');
+    const second = await queue('checkout.expire', { runAt: after(1) });
     const clock = testClock(after(2));
     const ran: string[] = [];
     const w = worker({
       clock: clock.read,
       leaseMs: 100,
       handlers: recording({
-        'offer.notify': async (work) => {
-          ran.push(work.payload.offerId);
+        'checkout.expire': async (work) => {
+          ran.push(work.payload.checkoutId);
           clock.set(after(102));
           await w.stop();
         },
       }).handlers,
     });
     expect(await w.runDue()).toEqual({ done: 0, retried: 0, dead: 0 });
-    expect(ran).toEqual([first.offerId]);
+    expect(ran).toEqual([first.id]);
     expect(await stateOf(second.dedupeKey)).toMatchObject({ status: 'pending', attempts: 1 });
   });
 });
 
 it('commits durable terminal work and dead status together, rolling both back when recovery fails', async () => {
   await drain();
-  const job = await queue('offer.notify', { maxAttempts: 1 });
-  const childKey = `terminal:${job.offerId}`;
+  const job = await queue('checkout.expire', { maxAttempts: 1 });
+  const childKey = `terminal:${job.id}`;
   const clock = testClock();
   const dead = vi.fn();
   let recoveryAttempts = 0;
@@ -714,16 +692,16 @@ it('commits durable terminal work and dead status together, rolling both back wh
     leaseMs: 100,
     onDead: dead,
     handlers: recording({
-      'offer.notify': async () => {
+      'checkout.expire': async () => {
         throw new Error('job failed');
       },
     }).handlers,
     deadHandlers: {
-      'offer.notify': async (work, scope) => {
+      'checkout.expire': async (work, scope) => {
         expect(scope.businessId).toBe(work.businessId);
         await enqueueJob(
           scope,
-          { type: 'offer.expire', payload: { offerId: job.offerId }, dedupeKey: childKey },
+          { type: 'checkout.cancel_payment', payload: { checkoutId: job.id }, dedupeKey: childKey },
           clock.read(),
         );
         if (++recoveryAttempts === 1) throw new Error('recovery not committed');

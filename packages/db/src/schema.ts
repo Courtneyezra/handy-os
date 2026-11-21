@@ -75,6 +75,7 @@ import {
   INVOICE_STATUSES,
   JOB_CATEGORIES,
   JOB_CLAIM_STATUSES,
+  PICKS_ALERT_KINDS,
   JOB_COMPLEXITIES,
   JOB_OFFER_OUTCOMES,
   JOB_OFFER_STATUSES,
@@ -1609,10 +1610,11 @@ export const quoteVersions = pgTable(
     check('quote_versions_number_check', sql`${t.versionNo} >= 1`),
     check('quote_versions_approved_check', sql`(${t.approvedAt} is null) = (${t.approvedBy} is null)`),
     check('quote_versions_declined_check', sql`(${t.declinedAt} is null) = (${t.declinedBy} is null)`),
-    // Only the SKU auto-send actor may bypass a person, with its recorded authorization.
+    // Only the SKU auto-send actor and customer picks' system approval may bypass a person, each
+    // with its recorded authorization.
     check(
       'quote_versions_approver_check',
-      sql`${t.approvedBy} is null or ${t.approvedBy} like 'party:%' or (${t.approvedBy} = 'agent:sku-auto-send' and coalesce(${t.pricing}->>'autoSend', 'false') = 'true')`,
+      sql`${t.approvedBy} is null or ${t.approvedBy} like 'party:%' or (${t.approvedBy} = 'agent:sku-auto-send' and coalesce(${t.pricing}->>'autoSend', 'false') = 'true') or (${t.approvedBy} = 'agent:picks' and coalesce(${t.pricing}->>'picksSend', 'false') = 'true')`,
     ),
     check(
       'quote_versions_status_approver_check',
@@ -2929,6 +2931,38 @@ export const jobClaims = pgTable(
       'job_claims_dropped_check',
       sql`(${t.status} = 'dropped') = (${t.droppedAt} is not null) and (${t.barsUntil} is null or ${t.droppedAt} is not null)`,
     ),
+  ],
+);
+
+/**
+ * A handyman chosen for a WhatsApp alert about a job on the Feed (customer picks): a paid job to claim
+ * (`subject_id` is the claim) or a job open for offers (`subject_id` is the job). One row per handyman
+ * per alert, so a retry chooses nobody twice; `day` is the UK day it was chosen on, which the daily cap
+ * on offers alerts counts. The words and the delivery are the outbound gate's turn.
+ */
+export const picksAlerts = pgTable(
+  'picks_alerts',
+  {
+    id: id(),
+    businessId: businessId(),
+    jobId: uuid('job_id').notNull(),
+    contractorPartyId: uuid('contractor_party_id').notNull(),
+    kind: text('kind', { enum: PICKS_ALERT_KINDS }).notNull(),
+    subjectId: uuid('subject_id').notNull(),
+    day: date('day').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('picks_alerts_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within(
+      'picks_alerts_contractor_fk',
+      [t.businessId, t.contractorPartyId],
+      [parties.businessId, parties.id],
+    ),
+    uniqueIndex('picks_alerts_once_key').on(t.businessId, t.kind, t.subjectId, t.contractorPartyId),
+    index('picks_alerts_daily_idx').on(t.businessId, t.contractorPartyId, t.day, t.kind),
+    oneOf('picks_alerts_kind_check', t.kind, PICKS_ALERT_KINDS),
   ],
 );
 
