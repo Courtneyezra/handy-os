@@ -95,17 +95,15 @@ few seconds apart, before anything reads them, so the desk takes them as one bur
 
 A V1 file may name a `fixture` from [`JOURNEY_FIXTURES`](src/journey-schema.ts) for the
 state the door builds before the first beat, and `pending` for why it is not played.
-In the worker's V1 door, `run` for `fresh-enquiry-job-pack` repeats worker passes until
-`offerPackReady`; for `lead-to-handyman-approved-quote`, it waits for a durable job with
-`next_two_weeks` urgency and a pending or accepted offer. These passes catch the door's clock
-up to wall time without moving it backwards. Each wait has a 60-second wall-clock deadline
-and reports the awaited state and journey on timeout. Delayed-offer coverage is in
-[`v1-journeys.test.ts`](../../apps/worker/src/v1-journeys.test.ts).
+Customer picks (21 Nov 2026) retired the one-at-a-time offer chain and the handyman's approval of a
+drafted quote. The V1 journeys that told only that story are deleted; those whose story still matters
+(an enquiry to a booked day, the diary, the money after the visit, Ben's manual price) are rewritten for
+customer picks and carry `pending` (always starting `Customer picks: `) until their door plays them.
 The customer-picks fixtures `picks-confident`, `picks-unclear` and `picks-claimed` are a job scoped with confidence, one
 whose scope is not, and a paid instant booking two days out claimed by Dev, each with the same invented cast of
-handymen described in the journeys' notes. No door builds them yet, so the journeys on them are `pending`.
-`offer-sequence` is a priced job four reachable handymen fit, a mile apart, put to the nearest: the
-WP6 journeys `sequential-offers-with-expiry` and `third-expiry-reaches-ben` play it.
+handymen described in the journeys' notes; `apps/api/src/picks-journeys.test.ts` builds them.
+The fixtures `offer-chain`, `offer-sequence`, `draft-quote`, `cold-offer-approved`, `cold-offer-held`,
+`accepted-contact` and `scoped-job` have no journey left and go with the chain's code.
 V1 attachment fixtures resolve from `v1/media/` first, then `journeys/media/`; the signed catalogue
 uses only `journeys/media/`. Synthetic fixture provenance is in [v1/media/README.md](v1/media/README.md).
 
@@ -397,18 +395,10 @@ routes, diary exceptions, progress with licensed photos, accepted extra work, th
 Ben's sign-off on the property, and an invoice delivered after STOP.
 `completion-to-manual-bank-transfer` exercises completion through the production API, retry-safe
 collection, unpaid and missing-paperwork refusals, checked receipt reimbursement, desk sign-off,
-and a verified bank transfer recorded once and visible in the handyman's app. `ben-manual-quote-to-deposit`
-starts from an existing unquoted job, previews and sends Ben's human inputs through the desk API,
-accepts the existing handyman offer, approves and delivers the quote, then reads the customer's
-quote page and settles a deposit through the signed fake payment webhook.
-
-The lead-to-quote journey
-starts with an inbound enquiry, scopes its job and postcode, runs the queue's automatic offer chain,
-and requires delivery of the offer notice to the selected handyman before he accepts. A second
-worker pass delivers his quote-approval notice, which must arrive before he approves; the door then
-checks delivery of the approved quote link to the customer. Both handyman notices use the outbound
-gate with fake messaging providers. The matching and duration fallback is owned by
-[`jobNeeds`](../orchestration/src/matcher.ts), also used by day planning.
+and a verified bank transfer recorded once and visible in the handyman's app. These quote-page
+journeys, `ben-manual-quote-to-deposit` and the end-to-end journeys are pending under customer picks:
+each now starts from Handy's price page and a handyman's claim (or, in `booking-from-handyman-diary`,
+his named offer on a free day), and their doors still play the old approval.
 
 The call journey also verifies the masked caller identity and that the transcript turn carries
 the job ID. The inbound journey drives the assignee and business fallback callbacks before
@@ -419,15 +409,6 @@ outbound gate, reports `quote: sent` only once that link reached the customer, r
 or `recordedOnJob`. `quote-to-booking` covers the quote link, the deposit and the booking; its date
 change is covered by `date-change`: the request reaches the assigned handyman, the desk stays
 silent, nothing goes to Ben, and the booking stands (rulings 274, 275).
-The offer-chain journey lets the first offer time out on the door's clock before the next handyman
-declines, so both the timed path and the refusal are played.
-
-The `scoped-job` journeys, `draft-quote-flex-dates-reach-handyman` and
-`handyman-clarifies-and-redraft` (WP5), are played by `apps/worker/src/quote-agent-journeys.test.ts`:
-a scoped job drafted by the quote agent through the desk's quoting lane with a scripted model, the
-offer chain, the handyman's answer and the queue's redraft, his approval and the link through the
-gate, with every suggested day measured by a recorded vroom-express answer
-(`apps/worker/src/fixtures/vroom-quote-journeys.json`).
 
 The signed messaging journeys `stop-and-opt-out`, `old-stop-new-enquiry`, `emergency-any-hour` and
 `goes-quiet-then-returns` are PARTIAL plays of the signed journeys, played by the worker's door (`apps/worker/src/v1-journeys.test.ts`)
@@ -438,8 +419,8 @@ marketing STOP that does not silence a new enquiry are checked as signed. The ch
 cannot play as written:
 
 - `stop-and-opt-out`: the by-stage seeded sent quote is not placed; the stages are played in one thread.
-- `old-stop-new-enquiry` stage 2: `old-stop-quote-no-invented-figures` is not played; no door plays `ben_send_quote`. The V1 file drafts a quote on her
-  enquiry's job, and the assigned handyman approves it per the PRD and the gate delivers it.
+- `old-stop-new-enquiry`: the V1 file has her price link go straight after scoping, as the signed journey now does; it is
+  pending under customer picks until the worker's door sends the price page that way.
 - `emergency-any-hour` omits `emergency-call-offered-now` and the whole
   `says-yes-to-the-call` stage, including `yes-to-call-actioned` and
   `yes-to-call-no-timing-promise`. Those signed checkpoints describe the earlier call offer;

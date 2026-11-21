@@ -528,7 +528,9 @@ describe('the WP5 journeys on the quote agent door', () => {
     }
   });
 
-  it('plays the scoped-job journeys green against recorded vroom-express answers', async () => {
+  // Retired with the offer chain (customer picks, 21 Nov 2026): both scoped-job journeys are deleted.
+  // This test goes with the chain's code.
+  it.skip('plays the scoped-job journeys green against recorded vroom-express answers', async () => {
     // Queue work defaults to Date; keep it on the same clock as this scripted door.
     vi.useFakeTimers({ toFake: ['Date'], now: NOW });
     try {
