@@ -33,6 +33,7 @@ import { FEED_AGAIN } from '../shell/nav';
 import { chime, tick } from '../ui/tick';
 import { Button } from '@handy-os/ui';
 import { QuoteTape, tapeOffset, timeWords } from './QuoteTape';
+import handyMark from '../assets/handy-mark.png';
 import './quote-review.css';
 import './feed.css';
 
@@ -400,6 +401,106 @@ function Comments({ post, onClose }: { post: FeedPostView; onClose: () => void }
   );
 }
 
+/** The middle half of what the others said: "45 min to 1h". Null until enough have timed it to say. */
+function mostSaid(times: readonly number[]): string | null {
+  if (times.length < 4) return null;
+  const sorted = [...times].sort((a, b) => a - b);
+  const low = sorted[Math.floor(sorted.length * 0.25)]!;
+  const high = sorted[Math.floor(sorted.length * 0.75)]!;
+  return low === high ? hoursWords(low) : `${hoursWords(low)} to ${hoursWords(high)}`;
+}
+
+/**
+ * A job he has already timed, come back to: the tape has done its work and is gone. What is left
+ * reads like any post: the result in a line, the reactions, and what people are saying.
+ */
+function Settled({
+  post,
+  onOpen,
+  onReact,
+}: {
+  post: FeedPostView;
+  onOpen: () => void;
+  onReact: (kind: FeedReaction | null) => void;
+}) {
+  const others = post.totals.filter((person) => !person.you).map((person) => person.minutes);
+  const most = mostSaid(others);
+  const estimates = post.parts.map((part) => part.estimateMinutes);
+  const handy = estimates.every((minutes) => minutes != null)
+    ? estimates.reduce<number>((sum, minutes) => sum + (minutes ?? 0), 0)
+    : null;
+  return (
+    <div className="hf-panel hf-settled">
+      <h2 className="hf-title">{post.title}</h2>
+      <p className="hf-result">
+        {post.yourTotalMinutes != null && (
+          <b>
+            <small>You</small> {hoursWords(post.yourTotalMinutes)}
+          </b>
+        )}
+        {post.actualMinutes != null && (
+          <em>
+            <small>Took</small> {hoursWords(post.actualMinutes)}
+          </em>
+        )}
+        {most ? (
+          <span>
+            <small>Most</small> {most}
+          </span>
+        ) : (
+          handy != null && (
+            <span>
+              <small>Handy</small> {hoursWords(handy)}
+            </span>
+          )
+        )}
+      </p>
+      {post.reactions && (
+        <div className="hf-reacts" role="group" aria-label="Reactions">
+          {REACTIONS.map((reaction) => {
+            const on = post.reactions!.yours === reaction.kind;
+            return (
+              <button
+                key={reaction.kind}
+                type="button"
+                className="hf-react"
+                aria-pressed={on}
+                aria-label={reaction.label}
+                onClick={() => onReact(on ? null : reaction.kind)}
+              >
+                {reaction.glyph}
+                <span>{post.reactions!.counts[reaction.kind]}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      <button type="button" className="hf-talk" aria-label="Open comments" onClick={onOpen}>
+        {post.latestComment ? (
+          <>
+            <span>
+              <b>{post.latestComment.by.you ? 'You' : post.latestComment.by.firstName}</b>{' '}
+              {post.latestComment.body}
+            </span>
+            {post.commentCount > 1 && <small>View all {post.commentCount} comments</small>}
+          </>
+        ) : (
+          <small>Be the first to comment</small>
+        )}
+      </button>
+      <button type="button" className="hf-say" onClick={onOpen}>
+        Add a comment
+      </button>
+      {(post.actualMinutes != null || post.kind === 'job') && (
+        <p className="hs-sr" role="status">
+          {post.yourTotalMinutes != null && `You said ${timeWords(post.yourTotalMinutes)}. `}
+          {post.actualMinutes != null ? `It took ${timeWords(post.actualMinutes)}.` : 'Not finished yet.'}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** A short buzz where the phone can give one (Android; iOS gives a web page none). */
 const buzz = (ms: number) => {
   try {
@@ -494,6 +595,21 @@ function Post({ post }: { post: FeedPostView }) {
   /** A time he has let go on, until the API has it. */
   const [sent, setSent] = useState<{ part: number; minutes: number } | null>(null);
   const [picked, setPicked] = useState<number | null>(null);
+  // A post he had timed before he got here is settled from the start. One he times now keeps its
+  // tape, with everyone's dots on it, until he scrolls on; when he comes back it has settled too.
+  const [settled, setSettled] = useState(post.revealed);
+  const card = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const node = card.current;
+    if (settled || !post.revealed || !node || typeof IntersectionObserver === 'undefined') return undefined;
+    let seen = false;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry?.isIntersecting) seen = true;
+      else if (seen) setSettled(true);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [settled, post.revealed]);
 
   const guess = useMutation({
     mutationFn: (body: { part: number; minutes: number }) =>
@@ -546,6 +662,15 @@ function Post({ post }: { post: FeedPostView }) {
       </article>
     );
 
+  if (settled)
+    return (
+      <article className="hf-post" aria-label={post.title} data-revealed="">
+        <PostMedia post={post} />
+        <Settled post={post} onOpen={() => setSheet(true)} onReact={(kind) => react.mutate(kind)} />
+        {comments}
+      </article>
+    );
+
   const multi = post.parts.length > 1;
   const next = post.parts.find((part) => part.yourMinutes == null && sent?.part !== part.part);
   // Revealed, the tape shows one part at a time: the last he set, until he taps another.
@@ -567,6 +692,7 @@ function Post({ post }: { post: FeedPostView }) {
 
   return (
     <article
+      ref={card}
       className={`hf-post${post.yours ? ' hf-own' : ''}`}
       aria-label={post.title}
       data-revealed={post.revealed ? '' : undefined}
@@ -754,11 +880,17 @@ export function HandymanFeed() {
       onTouchEnd={onTouchEnd}
       onTouchCancel={onTouchEnd}
     >
-      <i
-        className={`hf-pull${isRefetching ? ' busy' : ''}`}
-        style={{ transform: `scaleX(${isRefetching ? 1 : pull})` }}
+      {/* The pull: the Handy hand comes down with his finger and turns while the Feed is read. */}
+      <span
+        className={`hf-pull${isRefetching ? ' busy' : ''}${pull >= 1 ? ' ready' : ''}`}
+        style={{
+          transform: `translate(-50%, ${isRefetching ? 14 : Math.round(pull * 56) - 44}px) rotate(${Math.round(pull * 270)}deg)`,
+          opacity: isRefetching ? 1 : pull,
+        }}
         aria-hidden="true"
-      />
+      >
+        <img src={handyMark} alt="" />
+      </span>
       {posts.map((post) => (
         <Post key={post.id} post={post} />
       ))}

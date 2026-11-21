@@ -17,6 +17,9 @@ tracker and the web form:
   journey rules, nothing of the others shows until every part has his time. Revealed, he steps
   through the parts, and the real time for the whole job sits against his total above them. A job
   is in the Feed from its first quote, so one he times before it is finished has no real time yet.
+  A job he timed earlier and comes back to has no tape: it reads like any post, with his time, the
+  real time and what most said in a line, the reactions, the newest comment and a way to add one.
+  A pull at the top draws the Handy hand down and turns it while the Feed is read again.
   A tip is words and one reaction, kept as the bullseye. Comments open in a bottom sheet with what
   each handyman said.
 - **Ben's Feed page** (`/desk/feed`, under More): `DeskFeed.tsx` writes a tip, posts a staged job

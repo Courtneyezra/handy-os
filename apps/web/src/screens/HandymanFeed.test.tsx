@@ -270,7 +270,9 @@ describe('the handyman Feed', () => {
     const card = await screen.findByRole('article', { name: 'Fix a dripping tap' });
     expect(within(card).getByRole('status')).toHaveTextContent('You said 1h. Not finished yet.');
     expect(within(card).queryByText('50 min')).toBeNull();
-    expect(within(card).getByText('Callum said 45 min')).toBeInTheDocument();
+    // Come back to, it is a post like any other: his time in a line, no tape.
+    expect(within(card).queryByRole('slider')).toBeNull();
+    expect(within(card).getByText('You').parentElement).toHaveTextContent('You 1h');
   });
 
   it("shows Handy's estimate when nobody else has timed the job yet", async () => {
@@ -287,7 +289,7 @@ describe('the handyman Feed', () => {
     });
     renderApp({ answers: { ...answer('me', meAs('contractor')), ...feedOf(alone) }, at: '/feed' });
     const card = await screen.findByRole('article', { name: 'Fix a dripping tap' });
-    expect(within(card).getByText('Handy estimated 45 min')).toBeInTheDocument();
+    expect(within(card).getByText('Handy').parentElement).toHaveTextContent('Handy 45 min');
   });
 
   it('shows a tip from Handy as words with one reaction and no tape', async () => {
@@ -329,7 +331,8 @@ describe('the handyman Feed', () => {
     const card = await screen.findByRole('article', { name: 'Fix a dripping tap' });
     expect(within(card).getByRole('status')).toHaveTextContent('It took 50 min.');
     expect(within(card).queryByText(/Your job/)).toBeNull();
-    expect(within(card).getByRole('slider')).toHaveAttribute('aria-disabled', 'true');
+    expect(within(card).queryByRole('slider')).toBeNull();
+    expect(within(card).getByText('Took').parentElement).toHaveTextContent('Took 50 min');
   });
 
   it('reads the Feed again when he taps its tab while he is on it', async () => {
@@ -348,5 +351,30 @@ describe('the handyman Feed', () => {
   it('is not a screen for the desk', async () => {
     renderApp({ answers: { ...answer('me', meAs('operator')) }, at: '/feed' });
     expect(await screen.findByText('There is nothing at this address')).toBeInTheDocument();
+  });
+
+  it('shows a job he timed earlier as a post with the result, reactions and the talk, and no tape', async () => {
+    const many = [30, 45, 45, 60, 60, 75].map((minutes, n) => ({ ...person(`H${n}`), minutes }));
+    const timed = revealed(7, 60, {
+      totals: [...many, { ...person('Dev', true), minutes: 60 }],
+      commentCount: 3,
+    });
+    renderApp({
+      answers: {
+        ...answer('me', meAs('contractor')),
+        ...feedOf(timed),
+        ...answer('feedComments', { comments: [] }, { postId: uuid(7) }),
+      },
+      at: '/feed',
+    });
+    const card = await screen.findByRole('article', { name: 'Fix a dripping tap' });
+    expect(within(card).queryByRole('slider')).toBeNull();
+    expect(within(card).getByText('You').parentElement).toHaveTextContent('You 1h');
+    expect(within(card).getByText('Took').parentElement).toHaveTextContent('Took 50 min');
+    expect(within(card).getByText('Most').parentElement).toHaveTextContent('Most 45 min to 1h');
+    expect(within(card).getByRole('group', { name: 'Reactions' })).toBeInTheDocument();
+    expect(within(card).getByText('View all 3 comments')).toBeInTheDocument();
+    await userEvent.click(within(card).getByRole('button', { name: 'Add a comment' }));
+    expect(await screen.findByRole('dialog', { name: 'Comments' })).toBeInTheDocument();
   });
 });
