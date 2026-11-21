@@ -211,6 +211,11 @@ export const QuotePickOffer = z.object({
 export type QuotePickOffer = z.infer<typeof QuotePickOffer>;
 
 export const QuotePicksView = z.object({
+  /**
+   * A person approved this price (a handyman with the job, or Ben), or a handyman already holds the job:
+   * the page is the ordinary quote page, and none of the rest of this view is for showing.
+   */
+  held: z.boolean(),
   /** instant: Handy's price bookable now as the first available handyman. guide: the range, and named offers only. */
   mode: z.enum(['instant', 'guide']),
   instant: z

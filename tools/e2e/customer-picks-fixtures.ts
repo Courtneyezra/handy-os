@@ -12,7 +12,7 @@ import { makeOffer, postJobToFeed, startPicksClocks, vetHandyman } from '@handy-
 import { addTestHandyman } from '@handy-os/orchestration/testing';
 import { judgeInstantPrice } from '@handy-os/quoting';
 import { ukDay } from '@handy-os/scheduling';
-import { seedFixtureHandyman, seedQuoteFixture } from '@handy-os/api/testing';
+import { seedQuoteFixture } from '@handy-os/api/testing';
 import { and, eq } from 'drizzle-orm';
 
 const BY = systemActor('e2e-picks');
@@ -84,33 +84,15 @@ export async function seedCustomerPicksFixtures(
     ['offers', true],
     ['guide', false],
   ] as const) {
-    const drafter = await seedFixtureHandyman(db, business, `Picks ${name} Drafter`, now());
-    const fixture = await seedQuoteFixture(db, business, { handyman: drafter, title: `Picks ${name}` });
+    // Nobody holds the job: the system approves Handy's price, as it does for a job sent under picks.
+    const fixture = await seedQuoteFixture(db, business, {
+      handyman: '',
+      lead: false,
+      title: `Picks ${name}`,
+    });
     jobs.set(name, fixture.jobId);
     tokens[name] = fixture.token;
     await withBusiness(db, business, async (scope) => {
-      // The drafting handyman is the fixture's, not the job's: nobody holds it under customer picks.
-      const [lead] = await scope.tx
-        .select({ id: schema.assignments.id })
-        .from(schema.assignments)
-        .where(
-          and(
-            eq(schema.assignments.businessId, scope.businessId),
-            eq(schema.assignments.jobId, fixture.jobId),
-          ),
-        );
-      await scope.tx
-        .update(schema.assignments)
-        .set({ releasedAt: now(), releasedReason: 'fixture' })
-        .where(and(eq(schema.assignments.businessId, scope.businessId), eq(schema.assignments.id, lead!.id)));
-      await appendEvent(scope, {
-        type: 'assignment.released',
-        actor: BY,
-        subjectId: lead!.id,
-        payload: {},
-        idempotencyKey: `e2e-picks:released:${lead!.id}`,
-        jobId: fixture.jobId,
-      });
       await judgeInstantPrice(scope, {
         quoteId: fixture.quoteId,
         jobId: fixture.jobId,

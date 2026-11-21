@@ -284,6 +284,8 @@ function picksDoor(): JourneyDoor {
     const response = await app.request(`${API}${quotePath('picks')}`);
     expect(response.status).toBe(200);
     const view = QuotePicksView.parse(await response.json());
+    // Nobody approved this price but the system, and no handyman holds the job: the picks page.
+    if (!view.booked) expect(view.held).toBe(false);
     const pounds = (pence: number) => `£${(pence / 100).toFixed(0)}`;
     const lines: string[] = [];
     if (view.instant)

@@ -125,6 +125,17 @@ describe('instant price and named offers', () => {
   });
 });
 
+describe('a quote a person approved', () => {
+  it('is the ordinary quote page: no picks layout, the day strip and Book as before', async () => {
+    show({ ...picksView({ offers: [DEV] }), held: true });
+    await screen.findByRole('heading', { name: 'Hi Priya,' });
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Book/ })).toBeInTheDocument());
+    expect(screen.queryByText('Choose your handyman')).not.toBeInTheDocument();
+    expect(screen.queryByText(/first available handyman/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Handy’s guide for this job/)).not.toBeInTheDocument();
+  });
+});
+
 describe('who the page is from', () => {
   const header = () => document.querySelector('header')!;
   it('is Handy Services while first available is selected, and the picked handyman after', async () => {

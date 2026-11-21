@@ -65,6 +65,7 @@ import {
   guideRangeOf,
   instantPriceOf,
   ownPricePayByPound,
+  PICKS_APPROVER,
   proposeOwnPrice,
   withdrawOwnPrice,
 } from '@handy-os/quoting';
@@ -1438,7 +1439,7 @@ export async function quotePicksView(
   }
 
   const [handyVersion] = await scope.tx
-    .select({ deposit: schema.quoteVersions.depositPence })
+    .select({ deposit: schema.quoteVersions.depositPence, approvedBy: schema.quoteVersions.approvedBy })
     .from(schema.quoteVersions)
     .where(
       and(
@@ -1448,6 +1449,8 @@ export async function quotePicksView(
     );
 
   return {
+    // A person approved this price, or a handyman holds the job: the page is the ordinary quote page.
+    held: Boolean(lead) || (handyVersion?.approvedBy != null && handyVersion.approvedBy !== PICKS_APPROVER),
     mode: instant ? 'instant' : 'guide',
     instant:
       instant && !booked

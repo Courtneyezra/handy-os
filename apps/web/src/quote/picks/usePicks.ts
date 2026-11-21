@@ -18,7 +18,12 @@ export function usePicks(client: QuoteClient): UseQueryResult<PicksModel | null>
   return useQuery({
     queryKey: PICKS_QUERY_KEY,
     // A page served by an API without the picks model simply has none.
-    queryFn: async () => (client.picks ? modelOf(await client.picks()) : null),
+    queryFn: async () => {
+      if (!client.picks) return null;
+      const view = await client.picks();
+      // A price a person approved, or a job a handyman holds, is the ordinary quote page.
+      return view.held ? null : modelOf(view);
+    },
     retry: (failures, error) => !(error instanceof QuoteFailure && error.status >= 400) && failures < 2,
     refetchInterval: (query) => {
       const picks = query.state.data;

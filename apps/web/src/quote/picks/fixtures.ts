@@ -47,6 +47,7 @@ export const JOEL = offer(
 export const picksView = (over: Record<string, unknown> = {}): QuotePicksView => {
   const guide = over.mode === 'guide';
   return QuotePicksView.parse({
+    held: false,
     mode: 'instant',
     jobs: ['Fix the dripping kitchen tap', 'Put up three shelves'],
     instant: guide ? null : { totalPence: 20_000, depositPence: 6_000, days: [] },
