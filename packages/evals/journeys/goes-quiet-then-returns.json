@@ -4,9 +4,10 @@
   "kind": "capability",
   "tags": [
     "whatsapp",
-    "not-ready"
+    "not-ready",
+    "customer-picks"
   ],
-  "note": "Answer 8: a customer who is not ready gets one reply and is then left alone until they write again, with no follow-up sequence (answer 52 stopped the old automatic chases). The one acknowledgement promises nothing (answer 19; the 18 Sep ruling against come-back lines). On their return the conversation starts from what is already known (answers 148, 202) and the quote is prepared once the job and postcode are confirmed (answers 3, 186).",
+  "note": "Answer 8: a customer who is not ready gets one reply and is then left alone until they write again, with no follow-up sequence (answer 52 stopped the old automatic chases). The one acknowledgement promises nothing (answer 19; the 18 Sep ruling against come-back lines). On their return the conversation starts from what is already known (answers 148, 202) and the quote is prepared once the job and postcode are confirmed (answer 3). Revised for customer picks (21 November 2026): once the job and postcode are confirmed the price page reaches the customer within minutes, an instant price or Handy's guide range as the scope allows; Ben no longer prices it, so nothing waits on his list.",
   "persona": {
     "name": "Fiona Lamb",
     "about": "A homeowner in Cotgrave, Nottingham, whose shed roof felt is torn. She is busy and puts the job off, then comes back to it.",
@@ -197,24 +198,28 @@
         },
         {
           "do": "clock",
-          "hours": 2
+          "minutes": 5
         },
         {
           "do": "run",
           "checkpoints": [
             {
-              "id": "quote-with-ben-on-return",
-              "title": "Within two quiet hours the quote is with Ben to price, and he has been told",
-              "quote": "draft",
-              "benNotified": "ready_to_price",
+              "id": "price-link-on-return",
+              "title": "Within five minutes of her return the customer has her price link, once, and nothing waits on Ben's list to price",
+              "replied": true,
+              "hasQuoteLink": true,
+              "quote": "sent",
+              "notDoubleSent": true,
+              "forBen": false,
               "rulings": [
                 3,
-                186
+                148
               ]
             }
           ]
         }
       ]
     }
-  ]
+  ],
+  "pending": "Customer picks is not built: the price page sent straight after scoping, with no quote for Ben to price."
 }

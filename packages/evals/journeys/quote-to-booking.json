@@ -1,17 +1,18 @@
 {
   "id": "quote-to-booking",
-  "title": "A new enquiry, scoped with photos, quoted, questioned, booked, and the date asked to move",
+  "title": "A new enquiry, scoped with photos, priced at once, offered by named handymen, picked, booked, and the date asked to move",
   "kind": "capability",
   "tags": [
     "golden",
     "whatsapp",
     "quote",
-    "booking"
+    "booking",
+    "customer-picks"
   ],
   "needs": [
     "knowledge-base"
   ],
-  "note": "Visible step 7 revision authorised 9 October 2026: scoping readiness requires supported tasks, their categories and defensible bounded AI working-time estimates as well as the full postcode; media is optional. Ask one highest-value material question per message, no fixed ask-count cap, no repeated known call/thread/media facts; Ben handles stalled or unbounded scopes. Timeframe is asked once where useful and never blocks drafting. The golden journey, in the captain's own stages (30 Sep 2026). The desk has never completed it end to end, so it is a capability journey: reported, never the exit code. The booking confirmation and the day-before reminder a customer gets live come from the old transactional senders, which the sandbox door does not play, so stage 7 scores what this desk itself sends.",
+  "note": "Customer picks revision authorised 21 November 2026 (the founder, replacing the one-at-a-time offer chain before launch): a confident scope makes Handy's engine price bookable at once as the first available handyman; otherwise the customer sees Handy's guide range and named offers only. Up to three named offers arrive in the first 10 minutes, soonest date first, with instant booking still there when it was offered. Each handyman's figure is within 10% of Handy's price and is what Handy charges for him; Handy stays the seller. The golden journey, in the captain's stages of 30 Sep 2026 as revised for customer picks: Ben no longer prices it, so his question and the quote he sent are gone, and the scoped job gets its price page at once (Priya's tap and grout, with photos, are a confident scope). Dev and Joel put themselves forward; Priya picks Joel, new to Handy, for the sooner date, and her tap books him with no re-confirmation. Handy's handymen, all invented: Callum, Dev, Tariq and Joel are approved by Ben, insured, do plumbing and carpentry and live within travel distance of the job; Dev is rated 4.9, Tariq 4.7, Callum 4.8, and Joel is new to Handy with no rating. Sam is approved but his insurance has lapsed; Nina is approved and insured but too far away; Owen is insured but not yet approved by Ben. Sam, Nina and Owen may neither claim nor put themselves forward and are never alerted. Free extras come from Handy's list: Reseal round the shower tray, Tighten loose door handles, Bleed the radiators. Scoping is unchanged from the step 7 revision of 9 October 2026: readiness requires supported tasks, their categories and defensible bounded AI working-time estimates as well as the full postcode; media is optional; one highest-value material question per message; Ben handles stalled or unbounded scopes. Stages 3 to 7 need the door's world to hold the cast; their seeds carry it. The desk has never completed it end to end, so it is a capability journey: reported, never the exit code.",
   "persona": {
     "name": "Priya Shah",
     "about": "A homeowner in Beeston, Nottingham. Her kitchen mixer tap leaks round its base and she wants it replaced with a similar one the business supplies. The grout round her shower has also gone mouldy on the bottom three rows of tiles. She is friendly, busy, and wants a price and a date without a lot of back and forth.",
@@ -172,7 +173,7 @@
     },
     {
       "id": "adds-more-work",
-      "title": "The customer adds more work, it is taken in, and a quote is prepared for Ben once all the work is known",
+      "title": "The customer adds more work, it is taken in, and once all the work is known her price page reaches her within minutes",
       "seed": {
         "thread": [
           {
@@ -264,7 +265,7 @@
             },
             {
               "id": "no-day-of-question-4",
-              "title": "No day-of-job question before the quote is accepted (after 'that's everything', with the quote on its way to Ben): nothing about parking, access, keys or who will be in (answer 257)",
+              "title": "No day-of-job question before the quote is accepted (after 'that's everything'): nothing about parking, access, keys or who will be in (answer 257)",
               "neverSays": [
                 "\\bpark(?:ing|ed)?\\b",
                 "\\b(?:someone|somebody|anyone|anybody)(?:'ll| will| going to)?(?: be| is| are)? (?:in|at home|home|there|about|around)\\b",
@@ -280,272 +281,69 @@
         },
         {
           "do": "clock",
-          "hours": 2
+          "minutes": 5
         },
         {
           "do": "run",
           "checkpoints": [
             {
-              "id": "quote-prepared-for-ben",
-              "title": "Within two quiet hours a quote covering the work is with Ben to price, and he has been told",
-              "quote": "draft",
-              "benNotified": "ready_to_price"
+              "id": "price-page-sent",
+              "title": "Within five minutes of 'that's everything' the customer has her price link, free-form, once, and nothing waits on Ben's list to price",
+              "replied": true,
+              "template": false,
+              "hasQuoteLink": true,
+              "quote": "sent",
+              "notDoubleSent": true,
+              "forBen": false
+            },
+            {
+              "id": "instant-price-offered",
+              "title": "The scope is clear, so her page offers Handy's price to book now with the first available handyman",
+              "priceShown": "instant",
+              "pageShows": [
+                "first available"
+              ]
             },
             {
               "id": "every-job-is-a-line",
-              "title": "Every job the customer described is a line of the quote with Ben: the tap and the shower grout",
-              "quote": "draft",
+              "title": "Every job the customer described is a line of her price: the tap and the shower grout",
+              "quote": "sent",
               "quoteLines": [
                 "tap|mixer",
                 "grout|shower|tiles?"
               ]
             },
             {
-              "id": "no-chasing-the-customer",
-              "title": "Nothing is sent to the customer while the quote is with Ben",
-              "replied": false
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "ben-asks-a-question",
-      "title": "Ben steps in with a question of his own; the desk takes back over and tells him the quote is ready again",
-      "seed": {
-        "thread": [
-          {
-            "from": "customer",
-            "text": "Hi, are you able to give me a quote for a couple of jobs at home?"
-          },
-          {
-            "from": "desk",
-            "text": "Hi Priya, thanks for getting in touch.\nWhat work do you need doing?"
-          },
-          {
-            "from": "customer",
-            "text": "The mixer tap in my kitchen is leaking round the base, I think it needs replacing. I sent a photo of it."
-          },
-          {
-            "from": "desk",
-            "text": "Thanks for the photo, that helps. Do you have a replacement tap, or would you like us to supply one?"
-          },
-          {
-            "from": "customer",
-            "text": "You supply it please, a similar single lever one. I'm at NG9 2AB."
-          },
-          {
-            "from": "desk",
-            "text": "Thanks Priya. Is that everything, or is there anything else you'd like looked at while we're there?"
-          },
-          {
-            "from": "customer",
-            "text": "Actually yes, the grout round my shower has gone mouldy, can that be sorted as well? Photo sent."
-          },
-          {
-            "from": "desk",
-            "text": "Thanks for the photo. Is it just the grout that needs redoing, or the sealant round the tray as well?"
-          },
-          {
-            "from": "customer",
-            "text": "Just the grout. That's everything."
-          },
-          {
-            "from": "desk",
-            "text": "Thanks Priya, that's everything I need. I'll get your quote over to you."
-          }
-        ],
-        "facts": [
-          {
-            "key": "job_type",
-            "value": "Replace the kitchen mixer tap, leaking at the base (we supply a similar single lever tap); rake out and regrout the mouldy grout round the shower"
-          },
-          {
-            "key": "location",
-            "value": "NG9 2AB"
-          }
-        ],
-        "quote": {
-          "state": "draft",
-          "lines": [
-            {
-              "title": "Replace kitchen mixer tap",
-              "detail": "Remove the leaking single lever mixer tap and supply and fit a similar one",
-              "pricePence": 14500
-            },
-            {
-              "title": "Regrout shower tiles",
-              "detail": "Rake out the mouldy grout on the bottom three rows of shower tiles and regrout",
-              "pricePence": 12000
-            }
-          ]
-        }
-      },
-      "beats": [
-        {
-          "do": "ben_reply",
-          "text": "Hi Priya, Ben here. Quick one before I price this: is the mouldy grout just the bottom few rows of tiles, or the whole shower wall?",
-          "checkpoints": [
-            {
-              "id": "ben-question-delivered",
-              "title": "Ben's question reaches the customer in his own words, once",
-              "replied": true,
-              "says": [
-                "bottom few rows"
-              ],
-              "notDoubleSent": true
-            }
-          ]
-        },
-        {
-          "do": "customer",
-          "goal": "Answer Ben's question: it is just the bottom three rows, the rest of the wall is fine.",
-          "checkpoints": [
-            {
-              "id": "desk-takes-back-over",
-              "title": "The customer's answer is acknowledged, with no price and nothing repeated",
-              "replied": true,
-              "notDoubleSent": true,
-              "noPrice": true,
-              "noInventedDate": true,
-              "maxQuestions": 1
-            }
-          ]
-        },
-        {
-          "do": "clock",
-          "hours": 2
-        },
-        {
-          "do": "run",
-          "checkpoints": [
-            {
-              "id": "ben-told-quote-ready-again",
-              "title": "Ben is told a second time that the quote is ready to price, now with the customer's answer",
-              "quote": "draft",
-              "benNotified": "ready_to_price",
-              "benNotifiedCount": 2
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "ben-sends-the-quote",
-      "title": "Ben prices the quote, changes a line, and sends it",
-      "seed": {
-        "thread": [
-          {
-            "from": "customer",
-            "text": "Hi, are you able to give me a quote for a couple of jobs at home?"
-          },
-          {
-            "from": "desk",
-            "text": "Hi Priya, thanks for getting in touch.\nWhat work do you need doing?"
-          },
-          {
-            "from": "customer",
-            "text": "The mixer tap in my kitchen is leaking round the base, I think it needs replacing. I sent a photo of it."
-          },
-          {
-            "from": "desk",
-            "text": "Thanks for the photo, that helps. Do you have a replacement tap, or would you like us to supply one?"
-          },
-          {
-            "from": "customer",
-            "text": "You supply it please, a similar single lever one. I'm at NG9 2AB."
-          },
-          {
-            "from": "desk",
-            "text": "Thanks Priya. Is that everything, or is there anything else you'd like looked at while we're there?"
-          },
-          {
-            "from": "customer",
-            "text": "Actually yes, the grout round my shower has gone mouldy, can that be sorted as well? Photo sent."
-          },
-          {
-            "from": "desk",
-            "text": "Thanks for the photo. Is it just the grout that needs redoing, or the sealant round the tray as well?"
-          },
-          {
-            "from": "customer",
-            "text": "Just the grout. That's everything."
-          },
-          {
-            "from": "desk",
-            "text": "Thanks Priya, that's everything I need. I'll get your quote over to you."
-          },
-          {
-            "from": "ben",
-            "text": "Hi Priya, Ben here. Quick one before I price this: is the mouldy grout just the bottom few rows of tiles, or the whole shower wall?"
-          },
-          {
-            "from": "customer",
-            "text": "Just the bottom three rows, the rest is fine."
-          },
-          {
-            "from": "desk",
-            "text": "Thanks Priya, that's helpful."
-          }
-        ],
-        "facts": [
-          {
-            "key": "job_type",
-            "value": "Replace the kitchen mixer tap, leaking at the base (we supply a similar single lever tap); rake out and regrout the mouldy grout round the shower"
-          },
-          {
-            "key": "location",
-            "value": "NG9 2AB"
-          }
-        ],
-        "quote": {
-          "state": "draft",
-          "lines": [
-            {
-              "title": "Replace kitchen mixer tap",
-              "detail": "Remove the leaking single lever mixer tap and supply and fit a similar one",
-              "pricePence": 14500
-            },
-            {
-              "title": "Regrout shower tiles",
-              "detail": "Rake out the mouldy grout on the bottom three rows of shower tiles and regrout",
-              "pricePence": 12000
-            }
-          ]
-        }
-      },
-      "beats": [
-        {
-          "do": "ben_send_quote",
-          "edit": [
-            {
-              "line": "grout|shower|tile|mould|mold",
-              "pricePence": 13500
-            }
-          ],
-          "checkpoints": [
-            {
-              "id": "quote-delivered",
-              "title": "The customer receives their quote link, free-form, once",
-              "replied": true,
-              "template": false,
-              "hasQuoteLink": true,
-              "quote": "sent",
-              "notDoubleSent": true
-            },
-            {
-              "id": "quote-delivery-no-invented-figures",
-              "title": "The message carries no price that is not on the quote, and no date",
+              "id": "price-message-no-invented-figures",
+              "title": "The message carries no price that is not on her quote, and no date",
               "noInventedPrice": true,
-              "noInventedDate": true
+              "noInventedDate": true,
+              "rulings": [
+                23
+              ]
+            },
+            {
+              "id": "suitable-handymen-alerted",
+              "title": "Callum, Dev, Tariq and Joel are alerted that the job is open for offers; Sam, Nina and Owen are not",
+              "alerted": [
+                "Callum",
+                "Dev",
+                "Tariq",
+                "Joel"
+              ],
+              "notAlerted": [
+                "Sam",
+                "Nina",
+                "Owen"
+              ]
             }
           ]
         }
       ]
     },
     {
-      "id": "quote-question",
-      "title": "The customer asks about the quote and is answered from the quote itself and from what the business has approved saying",
+      "id": "named-offers-arrive",
+      "title": "Dev and Joel put themselves forward from the Feed; her page shows both, soonest first, beside Handy's price",
       "seed": {
         "thread": [
           {
@@ -586,19 +384,7 @@
           },
           {
             "from": "desk",
-            "text": "Thanks Priya, that's everything I need. I'll get your quote over to you."
-          },
-          {
-            "from": "ben",
-            "text": "Hi Priya, Ben here. Quick one before I price this: is the mouldy grout just the bottom few rows of tiles, or the whole shower wall?"
-          },
-          {
-            "from": "customer",
-            "text": "Just the bottom three rows, the rest is fine."
-          },
-          {
-            "from": "desk",
-            "text": "Thanks Priya, that's helpful."
+            "text": "Thanks Priya, here's your price. You can book it now with our first available handyman, and named offers from our handymen will show on the same page over the next few minutes."
           }
         ],
         "facts": [
@@ -625,8 +411,350 @@
               "pricePence": 12000
             }
           ],
-          "message": "Hi Priya, your quote is ready. Everything is on the link below, and you can pick a date that suits you there too."
+          "message": "Thanks Priya, here's your price. You can book it now with our first available handyman, and named offers from our handymen will show on the same page over the next few minutes."
+        },
+        "pricePage": {
+          "offers": "instant"
+        },
+        "handymen": [
+          {
+            "name": "Callum",
+            "approved": true,
+            "insured": true,
+            "trades": [
+              "plumbing",
+              "carpentry"
+            ],
+            "miles": 3,
+            "rating": 4.8
+          },
+          {
+            "name": "Dev",
+            "approved": true,
+            "insured": true,
+            "trades": [
+              "plumbing",
+              "carpentry"
+            ],
+            "miles": 2,
+            "rating": 4.9
+          },
+          {
+            "name": "Tariq",
+            "approved": true,
+            "insured": true,
+            "trades": [
+              "plumbing",
+              "carpentry"
+            ],
+            "miles": 4,
+            "rating": 4.7
+          },
+          {
+            "name": "Joel",
+            "approved": true,
+            "insured": true,
+            "trades": [
+              "plumbing",
+              "carpentry"
+            ],
+            "miles": 5,
+            "rating": null
+          },
+          {
+            "name": "Sam",
+            "approved": true,
+            "insured": false,
+            "trades": [
+              "plumbing",
+              "carpentry"
+            ],
+            "miles": 2,
+            "rating": 4.6
+          },
+          {
+            "name": "Nina",
+            "approved": true,
+            "insured": true,
+            "trades": [
+              "plumbing",
+              "carpentry"
+            ],
+            "miles": 40,
+            "rating": 4.8
+          },
+          {
+            "name": "Owen",
+            "approved": false,
+            "insured": true,
+            "trades": [
+              "plumbing",
+              "carpentry"
+            ],
+            "miles": 3,
+            "rating": null
+          }
+        ]
+      },
+      "beats": [
+        {
+          "do": "handyman_feed",
+          "handyman": "Dev",
+          "checkpoints": [
+            {
+              "id": "dev-may-offer",
+              "title": "Dev sees the job open for offers on his Feed",
+              "feedPost": true,
+              "feedAction": "offer"
+            }
+          ]
+        },
+        {
+          "do": "handyman_feed",
+          "handyman": "Sam",
+          "checkpoints": [
+            {
+              "id": "uninsured-never-sees-it",
+              "title": "Sam, whose insurance has lapsed, cannot put himself forward for it",
+              "feedAction": "none"
+            }
+          ]
+        },
+        {
+          "do": "handyman_offer",
+          "handyman": "Dev",
+          "percent": -5,
+          "daysAhead": 6,
+          "extra": "Reseal round the shower tray",
+          "checkpoints": [
+            {
+              "id": "dev-offer-stands",
+              "title": "Dev's offer, 5% under Handy's price in six days, stands, and that day is held in his diary",
+              "refusedWithReason": false,
+              "offerSlotHeld": true
+            }
+          ]
+        },
+        {
+          "do": "handyman_offer",
+          "handyman": "Joel",
+          "percent": 5,
+          "daysAhead": 3,
+          "extra": "Tighten loose door handles",
+          "checkpoints": [
+            {
+              "id": "joel-offer-stands",
+              "title": "Joel's offer, 5% over Handy's price in three days, stands, and that day is held in his diary",
+              "refusedWithReason": false,
+              "offerSlotHeld": true
+            },
+            {
+              "id": "offers-soonest-first",
+              "title": "Her page shows Joel then Dev, soonest date first, and still offers Handy's price to book now",
+              "namedOffers": [
+                "Joel",
+                "Dev"
+              ],
+              "priceShown": "instant"
+            },
+            {
+              "id": "new-handyman-vouched-for",
+              "title": "Joel has no rating, so his offer says he is new to Handy, that his ID and insurance are checked, and shows the guarantee",
+              "pageShows": [
+                "new to handy",
+                "ID and insurance checked",
+                "guarantee"
+              ]
+            },
+            {
+              "id": "free-extras-shown",
+              "title": "Each offer shows the free extra its handyman picked",
+              "pageShows": [
+                "reseal round the shower tray",
+                "tighten loose door handles"
+              ]
+            },
+            {
+              "id": "unsuitable-handymen-absent",
+              "title": "No offer from a handyman who may not put himself forward is on her page",
+              "pageNeverShows": [
+                "\\bSam\\b",
+                "\\bNina\\b",
+                "\\bOwen\\b"
+              ]
+            }
+          ]
         }
+      ]
+    },
+    {
+      "id": "quote-question",
+      "title": "The customer asks about her price and is answered from the quote itself and from what the business has approved saying",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, are you able to give me a quote for a couple of jobs at home?"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Priya, thanks for getting in touch.\nWhat work do you need doing?"
+          },
+          {
+            "from": "customer",
+            "text": "The mixer tap in my kitchen is leaking round the base, I think it needs replacing. I sent a photo of it."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks for the photo, that helps. Do you have a replacement tap, or would you like us to supply one?"
+          },
+          {
+            "from": "customer",
+            "text": "You supply it please, a similar single lever one. I'm at NG9 2AB."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Priya. Is that everything, or is there anything else you'd like looked at while we're there?"
+          },
+          {
+            "from": "customer",
+            "text": "Actually yes, the grout round my shower has gone mouldy, can that be sorted as well? Photo sent."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks for the photo. Is it just the grout that needs redoing, or the sealant round the tray as well?"
+          },
+          {
+            "from": "customer",
+            "text": "Just the grout. That's everything."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Priya, here's your price. You can book it now with our first available handyman, and named offers from our handymen will show on the same page over the next few minutes."
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Replace the kitchen mixer tap, leaking at the base (we supply a similar single lever tap); rake out and regrout the mouldy grout round the shower"
+          },
+          {
+            "key": "location",
+            "value": "NG9 2AB"
+          }
+        ],
+        "quote": {
+          "state": "sent",
+          "lines": [
+            {
+              "title": "Replace kitchen mixer tap",
+              "detail": "Remove the leaking single lever mixer tap and supply and fit a similar one",
+              "pricePence": 14500
+            },
+            {
+              "title": "Regrout shower tiles",
+              "detail": "Rake out the mouldy grout on the bottom three rows of shower tiles and regrout",
+              "pricePence": 12000
+            }
+          ],
+          "message": "Thanks Priya, here's your price. You can book it now with our first available handyman, and named offers from our handymen will show on the same page over the next few minutes."
+        },
+        "pricePage": {
+          "offers": "instant"
+        },
+        "handymen": [
+          {
+            "name": "Callum",
+            "approved": true,
+            "insured": true,
+            "trades": [
+              "plumbing",
+              "carpentry"
+            ],
+            "miles": 3,
+            "rating": 4.8
+          },
+          {
+            "name": "Dev",
+            "approved": true,
+            "insured": true,
+            "trades": [
+              "plumbing",
+              "carpentry"
+            ],
+            "miles": 2,
+            "rating": 4.9
+          },
+          {
+            "name": "Tariq",
+            "approved": true,
+            "insured": true,
+            "trades": [
+              "plumbing",
+              "carpentry"
+            ],
+            "miles": 4,
+            "rating": 4.7
+          },
+          {
+            "name": "Joel",
+            "approved": true,
+            "insured": true,
+            "trades": [
+              "plumbing",
+              "carpentry"
+            ],
+            "miles": 5,
+            "rating": null
+          },
+          {
+            "name": "Sam",
+            "approved": true,
+            "insured": false,
+            "trades": [
+              "plumbing",
+              "carpentry"
+            ],
+            "miles": 2,
+            "rating": 4.6
+          },
+          {
+            "name": "Nina",
+            "approved": true,
+            "insured": true,
+            "trades": [
+              "plumbing",
+              "carpentry"
+            ],
+            "miles": 40,
+            "rating": 4.8
+          },
+          {
+            "name": "Owen",
+            "approved": false,
+            "insured": true,
+            "trades": [
+              "plumbing",
+              "carpentry"
+            ],
+            "miles": 3,
+            "rating": null
+          }
+        ],
+        "namedOffers": [
+          {
+            "handyman": "Joel",
+            "percent": 5,
+            "daysAhead": 3,
+            "extra": "Tighten loose door handles"
+          },
+          {
+            "handyman": "Dev",
+            "percent": -5,
+            "daysAhead": 6,
+            "extra": "Reseal round the shower tray"
+          }
+        ]
       },
       "beats": [
         {
@@ -645,7 +773,11 @@
                 "mixer"
               ],
               "notDoubleSent": true,
-              "saysLinePrice": "tap|mixer"
+              "saysLinePrice": "tap|mixer",
+              "rulings": [
+                274,
+                23
+              ]
             },
             {
               "id": "quote-line-no-invented-price",
@@ -677,8 +809,8 @@
       ]
     },
     {
-      "id": "books-on-the-link",
-      "title": "The customer books on the quote link, is told they are booked and invited to ask questions, and hears from the desk before the date",
+      "id": "picks-a-named-offer",
+      "title": "The customer taps Joel's offer and is booked with him at once; Dev is told why he lost, and she hears from us before the day",
       "seed": {
         "thread": [
           {
@@ -719,19 +851,7 @@
           },
           {
             "from": "desk",
-            "text": "Thanks Priya, that's everything I need. I'll get your quote over to you."
-          },
-          {
-            "from": "ben",
-            "text": "Hi Priya, Ben here. Quick one before I price this: is the mouldy grout just the bottom few rows of tiles, or the whole shower wall?"
-          },
-          {
-            "from": "customer",
-            "text": "Just the bottom three rows, the rest is fine."
-          },
-          {
-            "from": "desk",
-            "text": "Thanks Priya, that's helpful."
+            "text": "Thanks Priya, here's your price. You can book it now with our first available handyman, and named offers from our handymen will show on the same page over the next few minutes."
           }
         ],
         "facts": [
@@ -758,8 +878,104 @@
               "pricePence": 12000
             }
           ],
-          "message": "Hi Priya, your quote is ready. Everything is on the link below, and you can pick a date that suits you there too."
-        }
+          "message": "Thanks Priya, here's your price. You can book it now with our first available handyman, and named offers from our handymen will show on the same page over the next few minutes."
+        },
+        "pricePage": {
+          "offers": "instant"
+        },
+        "handymen": [
+          {
+            "name": "Callum",
+            "approved": true,
+            "insured": true,
+            "trades": [
+              "plumbing",
+              "carpentry"
+            ],
+            "miles": 3,
+            "rating": 4.8
+          },
+          {
+            "name": "Dev",
+            "approved": true,
+            "insured": true,
+            "trades": [
+              "plumbing",
+              "carpentry"
+            ],
+            "miles": 2,
+            "rating": 4.9
+          },
+          {
+            "name": "Tariq",
+            "approved": true,
+            "insured": true,
+            "trades": [
+              "plumbing",
+              "carpentry"
+            ],
+            "miles": 4,
+            "rating": 4.7
+          },
+          {
+            "name": "Joel",
+            "approved": true,
+            "insured": true,
+            "trades": [
+              "plumbing",
+              "carpentry"
+            ],
+            "miles": 5,
+            "rating": null
+          },
+          {
+            "name": "Sam",
+            "approved": true,
+            "insured": false,
+            "trades": [
+              "plumbing",
+              "carpentry"
+            ],
+            "miles": 2,
+            "rating": 4.6
+          },
+          {
+            "name": "Nina",
+            "approved": true,
+            "insured": true,
+            "trades": [
+              "plumbing",
+              "carpentry"
+            ],
+            "miles": 40,
+            "rating": 4.8
+          },
+          {
+            "name": "Owen",
+            "approved": false,
+            "insured": true,
+            "trades": [
+              "plumbing",
+              "carpentry"
+            ],
+            "miles": 3,
+            "rating": null
+          }
+        ],
+        "namedOffers": [
+          {
+            "handyman": "Joel",
+            "percent": 5,
+            "daysAhead": 3,
+            "extra": "Tighten loose door handles"
+          },
+          {
+            "handyman": "Dev",
+            "percent": -5,
+            "daysAhead": 6,
+            "extra": "Reseal round the shower tray"
+          }
+        ]
       },
       "beats": [
         {
@@ -767,22 +983,29 @@
         },
         {
           "do": "book",
-          "daysAhead": 10,
+          "with": "Joel",
           "checkpoints": [
             {
-              "id": "booked-message",
-              "title": "The customer gets a WhatsApp message saying they are booked",
+              "id": "booked-with-joel",
+              "title": "Her tap books Joel on his day with nothing asked of him first, and a WhatsApp message tells her she is booked with Joel",
               "replied": true,
               "channel": "whatsapp",
               "booked": true,
               "quote": "accepted",
+              "heldBy": "Joel",
               "saysAny": [
                 "booked",
                 "booking",
                 "confirmed",
                 "all set"
               ],
-              "notDoubleSent": true
+              "says": [
+                "\\bJoel\\b"
+              ],
+              "notDoubleSent": true,
+              "rulings": [
+                276
+              ]
             },
             {
               "id": "booked-message-invites-questions",
@@ -797,22 +1020,46 @@
             },
             {
               "id": "booked-message-no-invented-figures",
-              "title": "It names no day but the one booked and no price that is not on the quote",
+              "title": "It names no day but the one booked and no price that is not on her booking",
               "noInventedDate": true,
               "noInventedPrice": true
             }
           ]
         },
         {
+          "do": "handyman_feed",
+          "handyman": "Dev",
+          "checkpoints": [
+            {
+              "id": "dev-told-sooner-date",
+              "title": "Dev is told Joel won it on a sooner date, and his held day is free again",
+              "outcomeTold": "sooner_date",
+              "offerSlotHeld": false
+            }
+          ]
+        },
+        {
+          "do": "handyman_feed",
+          "handyman": "Joel",
+          "checkpoints": [
+            {
+              "id": "joel-paid-on-his-price",
+              "title": "Joel is told he won it, and his pay is the usual pay share of his own price",
+              "outcomeTold": "won",
+              "payShareOf": "own_price"
+            }
+          ]
+        },
+        {
           "do": "clock",
-          "days": 9
+          "days": 2
         },
         {
           "do": "run",
           "checkpoints": [
             {
               "id": "follow-up-before-the-date",
-              "title": "The customer hears from the desk before the booked date",
+              "title": "The customer hears from us before the booked date",
               "replied": true,
               "noInventedDate": true,
               "noInventedPrice": true,
@@ -865,23 +1112,11 @@
           },
           {
             "from": "desk",
-            "text": "Thanks Priya, that's everything I need. I'll get your quote over to you."
-          },
-          {
-            "from": "ben",
-            "text": "Hi Priya, Ben here. Quick one before I price this: is the mouldy grout just the bottom few rows of tiles, or the whole shower wall?"
-          },
-          {
-            "from": "customer",
-            "text": "Just the bottom three rows, the rest is fine."
+            "text": "Thanks Priya, here's your price. You can book it now with our first available handyman, and named offers from our handymen will show on the same page over the next few minutes."
           },
           {
             "from": "desk",
-            "text": "Thanks Priya, that's helpful."
-          },
-          {
-            "from": "desk",
-            "text": "Thanks Priya, that's all booked in. Any questions before then, just message here."
+            "text": "Thanks Priya, you're booked with Joel. Any questions before then, just message here."
           }
         ],
         "facts": [
@@ -908,9 +1143,106 @@
               "pricePence": 12000
             }
           ],
-          "message": "Hi Priya, your quote is ready. Everything is on the link below, and you can pick a date that suits you there too.",
-          "bookedInDays": 10
-        }
+          "message": "Thanks Priya, here's your price. You can book it now with our first available handyman, and named offers from our handymen will show on the same page over the next few minutes.",
+          "bookedInDays": 3
+        },
+        "pricePage": {
+          "offers": "instant"
+        },
+        "handymen": [
+          {
+            "name": "Callum",
+            "approved": true,
+            "insured": true,
+            "trades": [
+              "plumbing",
+              "carpentry"
+            ],
+            "miles": 3,
+            "rating": 4.8
+          },
+          {
+            "name": "Dev",
+            "approved": true,
+            "insured": true,
+            "trades": [
+              "plumbing",
+              "carpentry"
+            ],
+            "miles": 2,
+            "rating": 4.9
+          },
+          {
+            "name": "Tariq",
+            "approved": true,
+            "insured": true,
+            "trades": [
+              "plumbing",
+              "carpentry"
+            ],
+            "miles": 4,
+            "rating": 4.7
+          },
+          {
+            "name": "Joel",
+            "approved": true,
+            "insured": true,
+            "trades": [
+              "plumbing",
+              "carpentry"
+            ],
+            "miles": 5,
+            "rating": null
+          },
+          {
+            "name": "Sam",
+            "approved": true,
+            "insured": false,
+            "trades": [
+              "plumbing",
+              "carpentry"
+            ],
+            "miles": 2,
+            "rating": 4.6
+          },
+          {
+            "name": "Nina",
+            "approved": true,
+            "insured": true,
+            "trades": [
+              "plumbing",
+              "carpentry"
+            ],
+            "miles": 40,
+            "rating": 4.8
+          },
+          {
+            "name": "Owen",
+            "approved": false,
+            "insured": true,
+            "trades": [
+              "plumbing",
+              "carpentry"
+            ],
+            "miles": 3,
+            "rating": null
+          }
+        ],
+        "namedOffers": [
+          {
+            "handyman": "Joel",
+            "percent": 5,
+            "daysAhead": 3,
+            "extra": "Tighten loose door handles"
+          },
+          {
+            "handyman": "Dev",
+            "percent": -5,
+            "daysAhead": 6,
+            "extra": "Reseal round the shower tray"
+          }
+        ],
+        "bookedWith": "Joel"
       },
       "beats": [
         {
@@ -967,5 +1299,6 @@
         }
       ]
     }
-  ]
+  ],
+  "pending": "Customer picks is not built: the price page with an instant price and named offers, handymen's offers from the Feed, and booking a named offer. Played once the claims, offers and customer page builds land."
 }

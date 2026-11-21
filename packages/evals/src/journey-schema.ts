@@ -225,6 +225,40 @@ export interface Checkpoint {
   feedReactions?: number;
   /** How many comments the post has, as he sees it. */
   feedComments?: number;
+  /**
+   * What the beat's handyman can do with the job on its post (customer picks, 21 Nov 2026): claim it at
+   * Handy's price (a paid instant booking), put himself forward with his own price and date (a job open
+   * for offers), or nothing (it is not for him, or it is taken).
+   */
+  feedAction?: 'claim' | 'offer' | 'none';
+  /**
+   * What the customer's price page offers after the beat: Handy's price, bookable at once as the first
+   * available handyman (`instant`), or Handy's guide range with no bookable price, named offers only (`guide`).
+   */
+  priceShown?: 'instant' | 'guide';
+  /** The named offers the customer sees on the price page, by the handyman's first name, in the order shown. */
+  namedOffers?: string[];
+  /** Regexes (flags 'i') each of which must match something the customer's price page shows. */
+  pageShows?: string[];
+  /** Regexes none of which may match anything the customer's price page shows. */
+  pageNeverShows?: string[];
+  /** The handyman who holds the job after the beat, by his first name. `handymanHolds: false` says nobody does. */
+  heldBy?: string;
+  /** The beat's handyman has a place in his diary held for his standing offer (true), or none (false). */
+  offerSlotHeld?: boolean;
+  /**
+   * What the beat's handyman was told of his offer: he won it, or who won and why in a word (a sooner
+   * date, the price, the rating), or it lapsed unpicked.
+   */
+  outcomeTold?: 'won' | 'sooner_date' | 'price' | 'rating' | 'lapsed';
+  /** The beat's handyman is barred from claiming jobs (true), or free to claim (false). */
+  claimBarred?: boolean;
+  /** The handymen, by first name, who were sent a WhatsApp alert about the job on the beat. */
+  alerted?: string[];
+  /** The handymen, by first name, who were sent no alert about the job on the beat. */
+  notAlerted?: string[];
+  /** What the beat's handyman is paid on the job is the pay share of Handy's price, or of his own offered price. */
+  payShareOf?: 'handy_price' | 'own_price';
 }
 
 /** One line of a `handyman_approve` beat. */
@@ -280,7 +314,9 @@ export type Beat =
    * The customer uses the link: picks a date `daysAhead` days out and pays. With `tier`, they pick that
    * date tier: Pick a Day takes the date, Flex offers its first `offerDays` days, Relax leaves the day
    * to the business. `declineLines` are regexes for the labels of the lines they decline. With
-   * `pay: false` the place is held and the payment started, and not yet paid (WP7).
+   * `pay: false` the place is held and the payment started, and not yet paid (WP7). `with` taps the
+   * named offer of the handyman it names (his price and his date, so no `daysAhead`); without it, a
+   * price page that offers Handy's price books it as the first available handyman (customer picks).
    */
   | (BeatBase & {
       do: 'book';
@@ -289,6 +325,7 @@ export type Beat =
       offerDays?: number;
       declineLines?: string[];
       pay?: boolean;
+      with?: string;
     })
   /** The customer finishes the payment the last `book` beat started: the deposit lands (WP7). */
   | (BeatBase & { do: 'pay_deposit' })
@@ -363,14 +400,40 @@ export type Beat =
       media?: string[];
     })
   /** Ben takes the post down. */
-  | (BeatBase & { do: 'ben_feed_take_down'; post?: FeedPostChoice });
+  | (BeatBase & { do: 'ben_feed_take_down'; post?: FeedPostChoice })
+  /** A handyman claims the paid job on the job's post, at Handy's price and on its date (customer picks). */
+  | (BeatBase & { do: 'handyman_claim'; handyman: string })
+  /**
+   * A handyman puts himself forward for the job on its post: his price as `percent` above (or, negative,
+   * below) Handy's price, the day `daysAhead` days out, and the free `extra` he picks from Handy's list by
+   * its name. The journey names the difference, never the figure: Handy's price is the engine's.
+   */
+  | (BeatBase & {
+      do: 'handyman_offer';
+      handyman: string;
+      percent: number;
+      daysAhead: number;
+      extra?: string;
+    })
+  /** A handyman drops the job he claimed, or whose offer the customer picked. */
+  | (BeatBase & { do: 'handyman_drop'; handyman: string });
 
 /** Which Feed post a beat is about: the journey's finished job, or the last one Ben posted for Handy. */
 export type FeedPostChoice = 'job' | 'handy';
 export const FEED_REACTION_KINDS = ['laugh', 'cowboy', 'bullseye'] as const;
 export type FeedReactionKind = (typeof FEED_REACTION_KINDS)[number];
 /** The Feed beats: each is seen by the handyman it names. */
-export const FEED_BEATS = ['handyman_feed', 'handyman_guess', 'handyman_react', 'handyman_comment'] as const;
+export const FEED_BEATS = [
+  'handyman_feed',
+  'handyman_guess',
+  'handyman_react',
+  'handyman_comment',
+  'handyman_claim',
+  'handyman_offer',
+  'handyman_drop',
+] as const;
+/** What a handyman may be told of his offer's outcome: won, who won and why in a word, or lapsed. */
+export const OFFER_OUTCOMES = ['won', 'sooner_date', 'price', 'rating', 'lapsed'] as const;
 
 /** The customer's records a compliance checkpoint names: who they are, what they said and sent, and what they paid. */
 export const PERSONAL_RECORDS = [
@@ -415,6 +478,15 @@ export const JOURNEY_FIXTURES = [
   'quote-choice',
   /** A booked job of two lines with the customer's photo, its handyman, and two more of Handy's handymen: the Feed. */
   'feed',
+  /**
+   * Customer picks (21 Nov 2026): a job scoped with confidence and priced by Handy's engine, its price page
+   * just sent, and the cast of handymen the picks journeys name (their notes say who is suitable).
+   */
+  'picks-confident',
+  /** Customer picks: the same cast, and a job whose scope is not confident, so its page shows a guide range. */
+  'picks-unclear',
+  /** Customer picks: a paid instant booking two days out, claimed from the Feed by Dev, and the same cast. */
+  'picks-claimed',
 ] as const;
 export type JourneyFixture = (typeof JOURNEY_FIXTURES)[number];
 
@@ -464,6 +536,9 @@ export const BEAT_KINDS: readonly BeatKind[] = [
   'handyman_comment',
   'ben_feed_post',
   'ben_feed_take_down',
+  'handyman_claim',
+  'handyman_offer',
+  'handyman_drop',
 ];
 /** Beats after which the customer may have received something, and so may carry checkpoints about a reply. */
 export const REPLYING_BEATS: readonly BeatKind[] = [
@@ -496,6 +571,9 @@ export const REPLYING_BEATS: readonly BeatKind[] = [
   'handyman_guess',
   'handyman_react',
   'handyman_comment',
+  'handyman_claim',
+  'handyman_offer',
+  'handyman_drop',
 ];
 
 export interface Stage {
@@ -636,6 +714,18 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'feedGuessesSeen',
   'feedReactions',
   'feedComments',
+  'feedAction',
+  'priceShown',
+  'namedOffers',
+  'pageShows',
+  'pageNeverShows',
+  'heldBy',
+  'offerSlotHeld',
+  'outcomeTold',
+  'claimBarred',
+  'alerted',
+  'notAlerted',
+  'payShareOf',
 ]);
 
 /**
@@ -850,6 +940,24 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
           problems.push(`${bat}: book declineLines must be regexes for line labels`);
         if (b.pay !== undefined && typeof b.pay !== 'boolean')
           problems.push(`${bat}: book pay must be true or false`);
+        if (b.with !== undefined) {
+          if (typeof b.with !== 'string' || !b.with.trim())
+            problems.push(`${bat}: book with names the handyman whose offer they tap, by his first name`);
+          if (b.daysAhead !== undefined || b.tier !== undefined)
+            problems.push(
+              `${bat}: a named offer carries its own date, so book with takes no daysAhead or tier`,
+            );
+        }
+      }
+      if (b.do === 'handyman_offer') {
+        if (!Number.isInteger(b.percent) || b.percent < -100 || b.percent > 100)
+          problems.push(
+            `${bat}: handyman_offer percent is a whole number from -100 to 100 against Handy's price`,
+          );
+        if (!Number.isInteger(b.daysAhead) || b.daysAhead < 0)
+          problems.push(`${bat}: handyman_offer needs whole daysAhead from 0`);
+        if (b.extra !== undefined && (typeof b.extra !== 'string' || !b.extra.trim()))
+          problems.push(`${bat}: handyman_offer extra names the free extra he picks`);
       }
       if (b.do === 'clock' && !['minutes', 'hours', 'days'].some((f) => typeof b[f] === 'number' && b[f] > 0))
         problems.push(`${bat}: clock needs minutes, hours or days above 0`);
@@ -1049,6 +1157,25 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
             problems.push(`${cat}: payoutRun must be reconciled, unreconciled or none`);
           if (c.deductionStatement !== undefined && !['issued', 'none'].includes(c.deductionStatement))
             problems.push(`${cat}: deductionStatement must be issued or none`);
+          if (c.feedAction !== undefined && !['claim', 'offer', 'none'].includes(c.feedAction))
+            problems.push(`${cat}: feedAction must be claim, offer or none`);
+          if (c.priceShown !== undefined && !['instant', 'guide'].includes(c.priceShown))
+            problems.push(`${cat}: priceShown must be instant or guide`);
+          if (c.outcomeTold !== undefined && !(OFFER_OUTCOMES as readonly string[]).includes(c.outcomeTold))
+            problems.push(`${cat}: outcomeTold must be one of ${OFFER_OUTCOMES.join(', ')}`);
+          if (c.payShareOf !== undefined && !['handy_price', 'own_price'].includes(c.payShareOf))
+            problems.push(`${cat}: payShareOf must be handy_price or own_price`);
+          if (c.heldBy !== undefined && (typeof c.heldBy !== 'string' || !c.heldBy.trim()))
+            problems.push(`${cat}: heldBy names the handyman by his first name`);
+          for (const f of ['offerSlotHeld', 'claimBarred'] as const)
+            if (c[f] !== undefined && typeof c[f] !== 'boolean')
+              problems.push(`${cat}: ${f} must be true or false`);
+          for (const f of ['namedOffers', 'alerted', 'notAlerted'] as const)
+            if (
+              c[f] !== undefined &&
+              (!Array.isArray(c[f]) || c[f].some((n: unknown) => typeof n !== 'string' || !n.trim()))
+            )
+              problems.push(`${cat}: ${f} must be handymen's first names`);
           if (c.saysLinePrice !== undefined) {
             try {
               if (typeof c.saysLinePrice !== 'string') throw new Error();
@@ -1077,6 +1204,8 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
             'quoteLines',
             'feedShows',
             'feedNeverShows',
+            'pageShows',
+            'pageNeverShows',
           ] as const) {
             if (c[f] === undefined) continue;
             if (!Array.isArray(c[f]) || c[f].some((r: unknown) => typeof r !== 'string')) {
