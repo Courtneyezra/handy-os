@@ -168,21 +168,30 @@ button.hf-count,
   flex: none;
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 5px;
   min-height: 36px;
-  padding: 0 8px;
-  border: 0;
+  padding: 0 10px;
+  border: 1px solid var(--slate-600);
   border-radius: 999px;
-  background: rgb(248 250 252 / 0.1);
-  color: var(--white);
+  background: none;
+  color: var(--slate-200);
   font: inherit;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
+  transition:
+    color 0.15s,
+    border-color 0.15s,
+    background 0.15s;
+}
+.hf-glyph {
+  flex: none;
+  display: block;
 }
 .hf-react[aria-pressed='true'] {
-  background: #422006;
-  box-shadow: inset 0 0 0 2px var(--amber-400);
+  border-color: var(--amber-400);
+  background: rgb(251 191 36 / 0.12);
+  color: var(--amber-400);
 }
 .hf-crow.in .hf-teaser {
   animation: hf-unblur 0.35s ease-out both;
@@ -298,32 +307,31 @@ button.hf-count,
   padding-top: 12px;
   animation: hf-fade 0.35s ease-out both;
 }
+/* One figure: how far over or under he was, and what that is measured against. */
 .hf-result {
   margin: 0;
   display: flex;
-  flex-wrap: wrap;
   align-items: baseline;
-  gap: 6px 14px;
-  font-size: 16px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.hf-result small {
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  opacity: 0.75;
+  gap: 10px;
 }
 .hf-result b {
-  color: var(--amber-400);
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1;
+  /* Over or under is a fact, not a fault: only being close is marked. */
+  color: var(--white);
+  font-variant-numeric: tabular-nums;
 }
-.hf-result em {
-  font-style: normal;
+.hf-result.near b {
   color: #4ade80;
 }
-.hf-result span {
-  color: var(--slate-300);
+.hf-result small {
+  min-width: 0;
+  font-size: 13px;
+  color: var(--slate-400);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .hf-reacts {
   display: flex;
@@ -332,8 +340,8 @@ button.hf-count,
 .hf-reacts .hf-react {
   min-height: 40px;
   padding: 0 14px;
-  font-size: 15px;
-  gap: 6px;
+  font-size: 14px;
+  gap: 8px;
 }
 .hf-talk {
   display: flex;

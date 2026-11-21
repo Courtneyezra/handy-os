@@ -58,11 +58,9 @@ test('a handyman plays the Feed, and Ben posts to it and takes a post down', asy
   await expect(tape).toHaveAttribute('aria-valuetext', '1h');
   await page.mouse.up();
   await expect(tap.getByRole('status')).toHaveText('You said 1h. It took 50 min.');
-  // The tape is gone: his time, the real time and what most said are in a line, with the reactions.
+  // The tape is gone: one figure says how far over he was, with the reactions beside the talk.
   await expect(tap.getByRole('slider')).toHaveCount(0);
-  await expect(tap.getByText('You', { exact: true }).locator('..')).toHaveText('You 1h');
-  await expect(tap.getByText('Took', { exact: true }).locator('..')).toHaveText('Took 50 min');
-  await expect(tap.getByText('Most', { exact: true }).locator('..')).toContainText('45 min');
+  await expect(tap.locator('.hf-result')).toHaveText('+10 minit took 50 min');
   await expect(tap.getByRole('button', { name: 'Spot on' })).toHaveText(/2$/);
   await shot(page, info, 'feed-02-revealed');
 
@@ -100,8 +98,7 @@ test('a handyman plays the Feed, and Ben posts to it and takes a post down', asy
   await expect(bathroom.getByRole('status')).toHaveText('You said 3h 30m. It took 4h 15m.');
   // The last line timed, the job is a post: his total against the real time, and no tape.
   await expect(bathroom.getByRole('slider')).toHaveCount(0);
-  await expect(bathroom.getByText('You', { exact: true }).locator('..')).toHaveText('You 3h 30m');
-  await expect(bathroom.getByText('Took', { exact: true }).locator('..')).toHaveText('Took 4h 15m');
+  await expect(bathroom.locator('.hf-result')).toHaveText('-45 minit took 4h 15m');
   await shot(page, info, 'feed-04-parts');
 
   // A tip from Handy: words and one reaction.

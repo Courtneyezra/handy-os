@@ -12,9 +12,10 @@ tracker and the web form:
   to a time and lets go, and that is his guess for good. A job of several lines lists them in a
   window of fixed height, the one he is on in the middle and the next rising into place, so the
   media never shrinks. The moment every line has his time the tape is gone, a chime plays (brighter
-  when he is close to the real time) and the job reads like any post: his time, the real time once
-  the job is done and what most said (or Handy's own estimate) in a line, the three reactions, the
-  newest comment and a way to add one. A tip is words and one reaction, kept as the bullseye.
+  when he is close to the real time) and the job reads like any post: one figure for how far
+  over or under he was (against the real time once the job is done, else what the others said, else
+  Handy's estimate; green only when he is close), the three reactions as outline icons, the newest
+  comment and a way to add one. A tip is words and one reaction, kept as the bullseye.
   Comments open in a bottom sheet with what each handyman said. A pull at the top, or a tap on the
   Feed tab, reads the Feed again.
 - **Ben's Feed page** (`/desk/feed`, under More): `DeskFeed.tsx` writes a tip, posts a staged job

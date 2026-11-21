@@ -101,8 +101,8 @@ describe('the handyman Feed', () => {
     expect(await within(card).findByRole('status')).toHaveTextContent('You said 1h. It took 50 min.');
     // At once the tape is gone and the job is a post: his time and the real one, the talk, the reactions.
     expect(within(card).queryByRole('slider')).toBeNull();
-    expect(within(card).getByText('You').parentElement).toHaveTextContent('You 1h');
-    expect(within(card).getByText('Took').parentElement).toHaveTextContent('Took 50 min');
+    expect(within(card).getByText('+10 min')).toBeInTheDocument();
+    expect(within(card).getByText('it took 50 min')).toBeInTheDocument();
     expect(within(card).getByText('Take both cartridge sizes.')).toBeInTheDocument();
     expect(within(card).getByRole('button', { name: 'Spot on' })).toHaveTextContent('2');
   });
@@ -191,8 +191,8 @@ describe('the handyman Feed', () => {
     // The last line timed, the job is a post: no tape, no lines, his total against the real time.
     expect(within(card).queryByRole('slider')).toBeNull();
     expect(within(card).queryByRole('group', { name: 'Lines' })).toBeNull();
-    expect(within(card).getByText('You').parentElement).toHaveTextContent('You 2h 45m');
-    expect(within(card).getByText('Took').parentElement).toHaveTextContent('Took 3h 20m');
+    expect(within(card).getByText('-35 min')).toBeInTheDocument();
+    expect(within(card).getByText('it took 3h 20m')).toBeInTheDocument();
   });
 
   it('opens the comments with what each said, and adds his own', async () => {
@@ -265,11 +265,13 @@ describe('the handyman Feed', () => {
     expect(within(card).queryByText('50 min')).toBeNull();
     // Come back to, it is a post like any other: his time in a line, no tape.
     expect(within(card).queryByRole('slider')).toBeNull();
-    expect(within(card).getByText('You').parentElement).toHaveTextContent('You 1h');
+    expect(within(card).getByText('+15 min').parentElement).toHaveTextContent('the others said 45 min');
   });
 
   it("shows Handy's estimate when nobody else has timed the job yet", async () => {
     const alone = revealed(6, 60, {
+      actualMinutes: null,
+      totals: [{ ...person('Dev', true), minutes: 60 }],
       parts: [
         {
           part: 0,
@@ -282,7 +284,7 @@ describe('the handyman Feed', () => {
     });
     renderApp({ answers: { ...answer('me', meAs('contractor')), ...feedOf(alone) }, at: '/feed' });
     const card = await screen.findByRole('article', { name: 'Fix a dripping tap' });
-    expect(within(card).getByText('Handy').parentElement).toHaveTextContent('Handy 45 min');
+    expect(within(card).getByText('+15 min').parentElement).toHaveTextContent('Handy said 45 min');
   });
 
   it('shows a tip from Handy as words with one reaction and no tape', async () => {
@@ -325,7 +327,7 @@ describe('the handyman Feed', () => {
     expect(within(card).getByRole('status')).toHaveTextContent('It took 50 min.');
     expect(within(card).queryByText(/Your job/)).toBeNull();
     expect(within(card).queryByRole('slider')).toBeNull();
-    expect(within(card).getByText('Took').parentElement).toHaveTextContent('Took 50 min');
+    expect(within(card).getByText('50 min').parentElement).toHaveTextContent('it took');
   });
 
   it('reads the Feed again when he taps its tab while he is on it', async () => {
@@ -346,7 +348,7 @@ describe('the handyman Feed', () => {
     expect(await screen.findByText('There is nothing at this address')).toBeInTheDocument();
   });
 
-  it('shows a job he timed earlier as a post with the result, reactions and the talk, and no tape', async () => {
+  it('shows a job he timed earlier as a post with one figure, reactions and the talk, and no tape', async () => {
     const many = [30, 45, 45, 60, 60, 75].map((minutes, n) => ({ ...person(`H${n}`), minutes }));
     const timed = revealed(7, 60, {
       totals: [...many, { ...person('Dev', true), minutes: 60 }],
@@ -362,9 +364,9 @@ describe('the handyman Feed', () => {
     });
     const card = await screen.findByRole('article', { name: 'Fix a dripping tap' });
     expect(within(card).queryByRole('slider')).toBeNull();
-    expect(within(card).getByText('You').parentElement).toHaveTextContent('You 1h');
-    expect(within(card).getByText('Took').parentElement).toHaveTextContent('Took 50 min');
-    expect(within(card).getByText('Most').parentElement).toHaveTextContent('Most 45 min to 1h');
+    expect(within(card).getByText('+10 min').parentElement).toHaveTextContent('it took 50 min');
+    // Within fifteen per cent of the real time would turn the figure green; ten minutes on fifty is not.
+    expect(within(card).getByText('+10 min').parentElement).not.toHaveClass('near');
     expect(within(card).getByRole('group', { name: 'Reactions' })).toBeInTheDocument();
     expect(within(card).getByText('View all 3 comments')).toBeInTheDocument();
     await userEvent.click(within(card).getByRole('button', { name: 'Add a comment' }));

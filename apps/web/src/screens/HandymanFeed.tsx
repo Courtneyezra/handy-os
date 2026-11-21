@@ -44,13 +44,58 @@ const CLOSE = 0.15;
 /** How far down he pulls, at the top of the Feed, to read it again. */
 const PULL_PX = 90;
 
-const REACTIONS: readonly { kind: FeedReaction; glyph: string; label: string }[] = [
-  { kind: 'laugh', glyph: '😂', label: 'Way off' },
-  { kind: 'cowboy', glyph: '🤠', label: 'Cowboy' },
-  { kind: 'bullseye', glyph: '🎯', label: 'Spot on' },
+type ReactionIcon = FeedReaction | 'useful';
+
+const REACTIONS: readonly { kind: FeedReaction; icon: ReactionIcon; label: string }[] = [
+  { kind: 'laugh', icon: 'laugh', label: 'Way off' },
+  { kind: 'cowboy', icon: 'cowboy', label: 'Cowboy' },
+  { kind: 'bullseye', icon: 'bullseye', label: 'Spot on' },
 ];
 /** A tip has one reaction. It is kept as the bullseye: there is nothing to be way off about. */
-const USEFUL = { kind: 'bullseye', glyph: '👍', label: 'Useful' } as const;
+const USEFUL = { kind: 'bullseye', icon: 'useful', label: 'Useful' } as const;
+
+/** A reaction as a line drawing, in the app's own stroke: a laughing face, a cowboy hat, a target, a thumb. */
+function ReactionGlyph({ icon }: { icon: ReactionIcon }) {
+  return (
+    <svg
+      className="hf-glyph"
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {icon === 'laugh' ? (
+        <>
+          <circle cx="12" cy="12" r="9" />
+          <path d="M7.5 10.5c.6-1.2 1.9-1.2 2.5 0M14 10.5c.6-1.2 1.9-1.2 2.5 0" />
+          <path d="M7.5 13.5h9a4.5 4.5 0 0 1-9 0z" />
+        </>
+      ) : icon === 'cowboy' ? (
+        <>
+          <path d="M2 15.5c3 3 17 3 20 0" />
+          <path d="M7 16.5V10c0-2.2 1.3-3.5 2.6-3.5 1 0 1.4 1 2.4 1s1.4-1 2.4-1C15.7 6.5 17 7.8 17 10v6.5" />
+          <path d="M7 13h10" />
+        </>
+      ) : icon === 'bullseye' ? (
+        <>
+          <circle cx="12" cy="12" r="9" />
+          <circle cx="12" cy="12" r="5" />
+          <circle cx="12" cy="12" r="1.2" fill="currentColor" />
+        </>
+      ) : (
+        <>
+          <path d="M7 11v9H4v-9z" />
+          <path d="M7 11l4-7.5c1.4 0 2.5 1.1 2.5 2.5V10h4.7a2 2 0 0 1 2 2.3l-.9 5.7a2.4 2.4 0 0 1-2.3 2H7" />
+        </>
+      )}
+    </svg>
+  );
+}
 
 /** A time in hours and minutes, never in days: the real time and his total sit side by side. */
 const hoursWords = (minutes: number): string => {
@@ -246,7 +291,7 @@ function CommentRow({
             aria-label={reaction.label}
             onClick={() => onReact(on ? null : reaction.kind)}
           >
-            {reaction.glyph}
+            <ReactionGlyph icon={reaction.icon} />
             <span>{post.reactions!.counts[reaction.kind]}</span>
           </button>
         );
@@ -335,13 +380,11 @@ function Comments({ post, onClose }: { post: FeedPostView; onClose: () => void }
   );
 }
 
-/** The middle half of what the others said: "45 min to 1h". Null until enough have timed it to say. */
-function mostSaid(times: readonly number[]): string | null {
-  if (times.length < 4) return null;
+/** The middle of what the others said. Null when nobody else has timed it. */
+function middleOf(times: readonly number[]): number | null {
+  if (!times.length) return null;
   const sorted = [...times].sort((a, b) => a - b);
-  const low = sorted[Math.floor(sorted.length * 0.25)]!;
-  const high = sorted[Math.floor(sorted.length * 0.75)]!;
-  return low === high ? hoursWords(low) : `${hoursWords(low)} to ${hoursWords(high)}`;
+  return sorted[Math.floor(sorted.length / 2)]!;
 }
 
 /**
@@ -358,34 +401,46 @@ function Settled({
   onReact: (kind: FeedReaction | null) => void;
 }) {
   const others = post.totals.filter((person) => !person.you).map((person) => person.minutes);
-  const most = mostSaid(others);
   const estimates = post.parts.map((part) => part.estimateMinutes);
   const handy = estimates.every((minutes) => minutes != null)
     ? estimates.reduce<number>((sum, minutes) => sum + (minutes ?? 0), 0)
     : null;
+  // One figure: how far over or under he was. Against the real time once there is one; until
+  // then against the middle of what the others said, or Handy's own estimate.
+  const middle = middleOf(others);
+  const against =
+    post.actualMinutes != null
+      ? { minutes: post.actualMinutes, words: `it took ${hoursWords(post.actualMinutes)}` }
+      : middle != null
+        ? { minutes: middle, words: `the others said ${hoursWords(middle)}` }
+        : handy != null
+          ? { minutes: handy, words: `Handy said ${hoursWords(handy)}` }
+          : null;
+  const mine = post.yourTotalMinutes;
+  const gap = mine != null && against ? mine - against.minutes : null;
+  const near = gap != null && against != null && Math.abs(gap) <= against.minutes * CLOSE;
   return (
     <div className="hf-panel hf-settled">
       <h2 className="hf-title">{post.title}</h2>
-      <p className="hf-result">
-        {post.yourTotalMinutes != null && (
-          <b>
-            <small>You</small> {hoursWords(post.yourTotalMinutes)}
-          </b>
-        )}
-        {post.actualMinutes != null && (
-          <em>
-            <small>Took</small> {hoursWords(post.actualMinutes)}
-          </em>
-        )}
-        {most ? (
-          <span>
-            <small>Most</small> {most}
-          </span>
+      <p className={`hf-result${near ? ' near' : ''}`}>
+        {gap != null ? (
+          <>
+            <b>{gap === 0 ? 'Spot on' : `${gap > 0 ? '+' : '-'}${hoursWords(Math.abs(gap))}`}</b>
+            <small>{against!.words}</small>
+          </>
+        ) : mine != null ? (
+          // Nothing to measure against yet: his own time stands alone.
+          <>
+            <b>{hoursWords(mine)}</b>
+            <small>you are the first to time it</small>
+          </>
         ) : (
-          handy != null && (
-            <span>
-              <small>Handy</small> {hoursWords(handy)}
-            </span>
+          // A job he did himself: no time of his to compare, only how long it took.
+          post.actualMinutes != null && (
+            <>
+              <b>{hoursWords(post.actualMinutes)}</b>
+              <small>it took</small>
+            </>
           )
         )}
       </p>
@@ -402,7 +457,7 @@ function Settled({
                 aria-label={reaction.label}
                 onClick={() => onReact(on ? null : reaction.kind)}
               >
-                {reaction.glyph}
+                <ReactionGlyph icon={reaction.icon} />
                 <span>{post.reactions!.counts[reaction.kind]}</span>
               </button>
             );
