@@ -67,6 +67,9 @@ import {
   holdOfferSlot,
   holdSlot,
   confirmBooking,
+  loadJobBooking,
+  requestBookingMove,
+  transferBooking,
   releaseBooking,
   SlotUnavailableError,
   ukDay,
@@ -868,7 +871,13 @@ export async function claimJob(
   if (!eligible.some((h) => h.partyId === input.contractorPartyId)) throw new PicksRefusal('not_eligible');
   const by = partyActor(input.contractorPartyId);
   let bookingId: string;
+  // A paid job dropped by the handyman before keeps its place: it passes to him as it stands.
+  const standing = await loadJobBooking(scope, input.jobId);
   try {
+    if (standing?.status === 'confirmed') {
+      await transferBooking(scope, { bookingId: standing.id, toContractorPartyId: input.contractorPartyId, by }, now);
+      bookingId = standing.id;
+    } else {
     const held = await holdSlot(
       scope,
       {
@@ -882,6 +891,7 @@ export async function claimJob(
       now,
     );
     bookingId = held.bookingId;
+    }
   } catch (error) {
     if (error instanceof SlotUnavailableError) throw new PicksRefusal('day_unavailable');
     throw error;
@@ -891,8 +901,10 @@ export async function claimJob(
     { jobId: input.jobId, contractorPartyId: input.contractorPartyId, by },
     now,
   );
-  const confirmed = await confirmBooking(scope, { bookingId, by }, now);
-  if (!confirmed.booked) throw new PicksRefusal('day_unavailable');
+  if (standing?.status !== 'confirmed') {
+    const confirmed = await confirmBooking(scope, { bookingId, by }, now);
+    if (!confirmed.booked) throw new PicksRefusal('day_unavailable');
+  }
   await setClaim(
     scope,
     claim,
@@ -947,7 +959,10 @@ export async function dropClaim(
     startsAt.getTime() - now.getTime() <= CLAIM_DROP_BAR_WITHIN_HOURS * HOUR
       ? new Date(now.getTime() + CLAIM_DROP_BAR_DAYS * DAY)
       : null;
-  if (booking && booking.status !== 'released') await releaseBooking(scope, booking, 'claim_dropped', by, now);
+  // The customer's paid day stands: the booking waits, with a move to another handyman open on it,
+  // until the next claim takes it as it is (`transferBooking`).
+  if (booking?.status === 'confirmed' && !booking.moveKind)
+    await requestBookingMove(scope, { booking, kind: 'handyman', reason: 'handyman_notice', by }, now);
   const [lead] = await scope.tx
     .select({ id: assignments.id })
     .from(assignments)

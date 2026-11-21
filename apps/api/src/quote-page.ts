@@ -1680,15 +1680,18 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     return page ? json(200, QuotePicksView.parse(page), cors) : json(404, NOT_FOUND, cors);
   }
 
-  async function bodyOf<T>(request: Request, schema: { safeParse(v: unknown): { success: true; data: T } | { success: false } }) {
-    if (!/^application\/json\b/i.test(request.headers.get('content-type') ?? '')) return { status: 415 as const };
+  async function bodyOf<T>(
+    request: Request,
+    schema: { safeParse(v: unknown): { success: true; data: T } | { success: false } },
+  ): Promise<{ ok: true; data: T } | { ok: false; status: 400 | 413 | 415 | 422 }> {
+    if (!/^application\/json\b/i.test(request.headers.get('content-type') ?? '')) return { ok: false, status: 415 };
     const body = await rawBody(request, MAX_CHECKOUT_BYTES);
-    if (body === null) return { status: 413 as const };
+    if (body === null) return { ok: false, status: 413 };
     try {
       const parsed = schema.safeParse(JSON.parse(body));
-      return parsed.success ? { data: parsed.data } : { status: 422 as const };
+      return parsed.success ? { ok: true, data: parsed.data } : { ok: false, status: 422 };
     } catch {
-      return { status: 400 as const };
+      return { ok: false, status: 400 };
     }
   }
 
@@ -1699,7 +1702,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   async function bookInstant(token: string, request: Request): Promise<Response> {
     if (!payments) return json(503, PAYMENTS_NOT_CONFIGURED, cors);
     const read = await bodyOf(request, QuoteBookInstantRequest);
-    if (!('data' in read)) return json(read.status, { error: 'invalid' }, cors);
+    if (!read.ok) return json(read.status, { error: 'invalid' }, cors);
     const { day, slot, paymentOption } = read.data;
     const inWallet = read.data.wallet === true;
     if (inWallet && !payments.wallet) return json(409, { error: 'wallet_unavailable' }, cors);
@@ -1747,7 +1750,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   async function bookOffer(token: string, offerId: string, request: Request): Promise<Response> {
     if (!payments) return json(503, PAYMENTS_NOT_CONFIGURED, cors);
     const read = await bodyOf(request, QuoteBookOfferRequest);
-    if (!('data' in read)) return json(read.status, { error: 'invalid' }, cors);
+    if (!read.ok) return json(read.status, { error: 'invalid' }, cors);
     const inWallet = read.data.wallet === true;
     if (inWallet && !payments.wallet) return json(409, { error: 'wallet_unavailable' }, cors);
     const now = clock();

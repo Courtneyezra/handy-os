@@ -1,0 +1,717 @@
+/**
+ * The customer-picks journeys on their door: `instant-booking-claimed`, `named-offers-and-pick`,
+ * `unclear-job-no-offers`, `offer-lapses-after-a-day` and `dropped-claim` (fixtures
+ * `picks-confident`, `picks-unclear`, `picks-claimed`).
+ *
+ * Everything the customer and the handymen do goes through the real routes: the price page's picks
+ * routes and the payment webhook, and the Feed's offer, claim and drop. The worker's part (the Feed
+ * posting, picks' clocks, the customer's notices) is the queue's own work, run as the worker runs
+ * it when its time has come. Fakes only: the fake payment provider, the fake channel providers and
+ * the memory object store; no model call.
+ *
+ * These journeys are signed as pending: other sessions build parts of them (the price link, the
+ * WhatsApp alerts to handymen). The door plays them in full and holds every checkpoint to green
+ * except the ones named in `WAITING`, each with whose build it waits on.
+ */
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { notifyCustomerOfHandyman, receiveMessage, sendPicksCustomerNotice } from '@handy-os/comms';
+import { createFakeProviders } from '@handy-os/comms/testing';
+import {
+  API_ROUTES,
+  BUSINESS_HEADER,
+  FeedView,
+  QUOTE_PAGE_ROUTES,
+  QuoteCheckoutStarted,
+  QuotePicksView,
+  systemActor,
+  type ApiRouteKey,
+  type FeedPostView,
+} from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  snapshotTestDatabase,
+  type SeededBusiness,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import {
+  loadJourneys,
+  playJourney,
+  type Beat,
+  type BeatObservation,
+  type Journey,
+  type JourneyDoor,
+  type ObservedFeedPost,
+  type ObservedPricePage,
+} from '@handy-os/evals';
+import { addIdentifier, createStubAuthProvider, linkLogin } from '@handy-os/identity';
+import { createFakePaymentProvider, type FakePaymentProvider } from '@handy-os/money';
+import {
+  alertUnclaimed,
+  barredUntil,
+  benOwnsJob,
+  closeOffersWindow,
+  lapseOffer,
+  memoryObjectStore,
+  postJobToFeed,
+  startPicksClocks,
+  vetHandyman,
+} from '@handy-os/orchestration';
+import { addTestHandyman } from '@handy-os/orchestration/testing';
+import { judgeInstantPrice } from '@handy-os/quoting';
+import { ukDay } from '@handy-os/scheduling';
+import { and, eq, type AnyColumn } from 'drizzle-orm';
+import { createApp } from './app';
+import { PAYMENT_SIGNATURE_HEADER } from './quote-page';
+import { seedQuoteFixture } from './quote-fixtures';
+
+const API = 'https://api.handy.example.invalid';
+const WEB = 'https://app.handy.example.invalid';
+const SECRET = 'whsec_picks_test_only';
+/** Monday 23 November 2026, 17:00 in the UK: a Wednesday morning job is 40 hours away. */
+const NOW = new Date('2026-11-23T17:00:00Z');
+const DAY = 86_400_000;
+const BY = systemActor('picks-journey');
+/** The job, in Beeston; the handymen live round it, and Nina in London. */
+const BEESTON = { latitude: 52.9254, longitude: -1.2155 };
+const LONDON = { latitude: 51.5072, longitude: -0.1276 };
+const SKILLS = ['plumbing', 'shelving'];
+const CUSTOMER_PHONE = '+447700900712';
+
+/**
+ * Checkpoints this door cannot yet turn green, with the build each waits on. Everything else must
+ * pass. `alerts`: the WhatsApp alerts to handymen, their own session. `price-link`: the price link's
+ * message on an unclear job (picks-pricing and the desk).
+ */
+const WAITING: Record<string, string> = {
+  'instant-booking-claimed paid-job-alerts-suitable': 'alerts',
+  'named-offers-and-pick offer-alerts-capped': 'alerts',
+  'unclear-job-no-offers guide-link-sent': 'price-link',
+  'unclear-job-no-offers unclear-alerts-suitable': 'alerts',
+  'dropped-claim urgent-repost-alerts': 'alerts',
+};
+
+interface Cast {
+  name: string;
+  rating?: number | null;
+  approved?: boolean;
+  insured?: boolean;
+  far?: boolean;
+}
+const CAST: Cast[] = [
+  { name: 'Callum Reid', rating: 4.8 },
+  { name: 'Dev Patel', rating: 4.9 },
+  { name: 'Tariq Hussain', rating: 4.7 },
+  { name: 'Joel Mensah', rating: null },
+  { name: 'Sam Lowe', rating: 4.5, insured: false },
+  { name: 'Nina Ford', rating: 4.6, far: true },
+  { name: 'Owen Hart', rating: 4.4, approved: false },
+];
+
+let t: TestDatabase;
+let business: SeededBusiness;
+let reset: () => Promise<void>;
+beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
+  t = await createTestDatabase();
+  business = (await seedTestBusinesses(t.db)).first;
+  reset = await snapshotTestDatabase(t);
+}, 300_000);
+beforeEach(async () => {
+  vi.setSystemTime(NOW);
+  await reset();
+});
+afterAll(async () => {
+  try {
+    await t?.close();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+const firstName = (name: string) => name.split(' ')[0]!;
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+function picksDoor(): JourneyDoor {
+  const providers = createFakeProviders();
+  const notices = { providers, now: () => new Date() };
+  const store = memoryObjectStore();
+  let payments!: FakePaymentProvider;
+  const handymen = new Map<string, string>();
+  const names = new Map<string, string>();
+  let jobId = '';
+  let token = '';
+  let app!: ReturnType<typeof createApp>;
+  const ran = new Set<string>();
+
+  const scoped = <T>(work: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, business, work);
+
+  const call = (key: ApiRouteKey, as: string, params: Record<string, string> = {}, body?: unknown) => {
+    let path: string = API_ROUTES[key].path;
+    for (const [name, value] of Object.entries(params)) path = path.replace(`:${name}`, value);
+    return app.request(`${API}${path}`, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: {
+        authorization: `Bearer ${as}`,
+        [BUSINESS_HEADER]: business.businessId,
+        'content-type': 'application/json',
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  };
+  const publicPost = (path: string, body?: unknown) =>
+    app.request(`${API}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  const quotePath = (route: keyof typeof QUOTE_PAGE_ROUTES, extra: Record<string, string> = {}) => {
+    let path: string = QUOTE_PAGE_ROUTES[route].replace(':token', token);
+    for (const [name, value] of Object.entries(extra)) path = path.replace(`:${name}`, value);
+    return path;
+  };
+
+  /** The worker's turn: every piece of queue work this door plays whose time has come, once each. */
+  async function runQueue(): Promise<void> {
+    for (let round = 0; round < 5; round += 1) {
+      const due = await t.admin<{ id: string; type: string; payload: Record<string, string> }>(
+        `select id, type, payload from queue.jobs where business_id = $1 and run_at <= $2 order by run_at, created_at`,
+        [business.businessId, new Date()],
+      );
+      const fresh = due.filter((work) => !ran.has(work.id));
+      if (!fresh.length) return;
+      for (const work of fresh) {
+        ran.add(work.id);
+        const now = new Date();
+        const p = work.payload;
+        switch (work.type) {
+          case 'feed.post_job':
+            if (p.jobId !== jobId) break;
+            await scoped(async (scope) => {
+              if ((await postJobToFeed(scope, p.jobId!, now)) === 'posted')
+                await startPicksClocks(scope, p.jobId!, now);
+            });
+            break;
+          case 'picks.offers_close':
+            await scoped((scope) => closeOffersWindow(scope, p.jobId!, now));
+            break;
+          case 'picks.ben_owns':
+            await scoped((scope) => benOwnsJob(scope, p.jobId!, now));
+            break;
+          case 'picks.unclaimed':
+            await scoped((scope) => alertUnclaimed(scope, p.claimId!, now));
+            break;
+          case 'picks.offer_lapse':
+            await scoped((scope) => lapseOffer(scope, p.offerId!, now));
+            break;
+          case 'picks.tell_customer':
+            await sendPicksCustomerNotice(
+              t.db,
+              business,
+              { jobId: p.jobId!, kind: p.kind as 'booked_instant' | 'prices_coming', subjectId: p.subjectId! },
+              { providers, now: () => now },
+            );
+            break;
+          case 'customer.handyman_assigned':
+            await notifyCustomerOfHandyman(t.db, business, p.assignmentId!, { providers, now: () => now });
+            break;
+          default:
+            break;
+        }
+      }
+    }
+  }
+
+  async function pay(started: Response): Promise<void> {
+    expect([started.status, started.status === 200 ? null : await started.clone().json()]).toEqual([200, null]);
+    const { payUrl } = QuoteCheckoutStarted.parse(await started.json());
+    const reference = payUrl.split('/').at(-1)!;
+    payments.settlePayment(reference, new Date());
+    const delivery = payments.webhookFor(reference, SECRET, new Date());
+    const answer = await app.request(`${API}/webhooks/payments/${business.businessId}`, {
+      method: 'POST',
+      body: delivery.rawBody,
+      headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
+    });
+    expect(answer.status).toBe(200);
+  }
+
+  async function pricePage(): Promise<ObservedPricePage> {
+    const response = await app.request(`${API}${quotePath('picks')}`);
+    expect(response.status).toBe(200);
+    const view = QuotePicksView.parse(await response.json());
+    const pounds = (pence: number) => `£${(pence / 100).toFixed(0)}`;
+    const lines: string[] = [];
+    if (view.instant) lines.push(`Book now with the first available handyman: ${pounds(view.instant.totalPence)}`);
+    if (view.guide) lines.push(`Guide price ${pounds(view.guide.lowPence)} to ${pounds(view.guide.highPence)}`);
+    for (const offer of view.offers) {
+      lines.push(`${offer.handyman.firstName} ${pounds(offer.totalPence)} on ${offer.day}`);
+      lines.push(
+        offer.handyman.newToHandy
+          ? 'New to Handy. ID and insurance checked. Covered by the Handy guarantee.'
+          : `Rated ${offer.handyman.rating!.toFixed(1)}`,
+      );
+      lines.push(`Free extra: ${offer.freeExtra}`);
+    }
+    if (view.pricesComing) lines.push('Prices from our handymen are on their way');
+    return {
+      offers: view.instant ? 'instant' : view.mode === 'guide' ? 'guide' : null,
+      namedOffers: view.offers.map((o) => o.handyman.firstName),
+      shown: lines.join('\n'),
+    };
+  }
+
+  /** The job's post as this handyman's Feed shows it, every page. */
+  async function feedPost(as: string): Promise<{ post: FeedPostView | null; observed: ObservedFeedPost | null }> {
+    const posts: FeedPostView[] = [];
+    let before: string | null = null;
+    do {
+      const response = await app.request(
+        `${API}${API_ROUTES.feed.path}?limit=20${before ? `&before=${encodeURIComponent(before)}` : ''}`,
+        { headers: { authorization: `Bearer ${as}`, [BUSINESS_HEADER]: business.businessId } },
+      );
+      expect(response.status).toBe(200);
+      const page = FeedView.parse(await response.json());
+      posts.push(...page.posts);
+      before = page.next;
+    } while (before);
+    const [row] = await t.admin<{ id: string }>(
+      'select id from feed_posts where business_id = $1 and job_id = $2',
+      [business.businessId, jobId],
+    );
+    const post = posts.find((p) => p.id === row?.id) ?? null;
+    if (!post) return { post: null, observed: null };
+    const picks = post.picks ?? null;
+    const shown = [
+      post.title,
+      post.district,
+      ...post.parts.map((p) => p.title),
+      picks && picks.action !== 'none' ? `£${(picks.handyPricePence / 100).toFixed(0)}` : null,
+      picks?.urgent ? 'URGENT' : null,
+      picks?.day ?? null,
+    ]
+      .filter((line): line is string => typeof line === 'string')
+      .join('\n');
+    return {
+      post,
+      observed: {
+        shown,
+        media: post.media.length,
+        parts: post.parts.length,
+        revealed: post.revealed,
+        realMinutes: post.actualMinutes,
+        guessesSeen: post.parts.reduce((n, p) => n + p.guesses.length, 0),
+        reactions: 0,
+        comments: post.commentCount,
+        action: picks?.action ?? 'none',
+      },
+    };
+  }
+
+  async function postId(): Promise<string> {
+    const [row] = await t.admin<{ id: string }>(
+      'select id from feed_posts where business_id = $1 and job_id = $2',
+      [business.businessId, jobId],
+    );
+    expect(row, 'the job has its post').toBeDefined();
+    return row!.id;
+  }
+
+  async function leadName(): Promise<string | null> {
+    const [lead] = await t.admin<{ party: string }>(
+      `select contractor_party_id as party from assignments where business_id = $1 and job_id = $2 and role = 'lead' and released_at is null`,
+      [business.businessId, jobId],
+    );
+    return lead ? (names.get(lead.party) ?? 'someone else') : null;
+  }
+
+  async function unassigned(): Promise<{ reason: string; open: boolean } | null> {
+    const [row] = await t.admin<{ reason: string; resolved_at: Date | null }>(
+      `select reason, resolved_at from exceptions where business_id = $1 and job_id = $2 and kind = 'unassigned' order by raised_at desc limit 1`,
+      [business.businessId, jobId],
+    );
+    return row ? { reason: row.reason, open: row.resolved_at === null } : null;
+  }
+
+  async function handymanFacts(name: string) {
+    const partyId = handymen.get(name)!;
+    const [offer] = await t.admin<{ status: string; outcome: string | null; held: boolean }>(
+      `select o.status, o.outcome,
+              (b.status = 'held' and b.offer_hold and b.hold_expires_at > $3) as held
+         from job_offers o join bookings b on b.business_id = o.business_id and b.id = o.booking_id
+        where o.business_id = $1 and o.job_id = $2 and o.contractor_party_id = $4
+        order by o.made_at desc limit 1`,
+      [business.businessId, jobId, new Date(), partyId],
+    );
+    const bar = await scoped((scope) => barredUntil(scope, partyId, new Date()));
+    const lead = await leadName();
+    let payShareOf: BeatObservation['payShareOf'] = null;
+    if (lead && same(lead, name)) {
+      const [version] = await t.admin<{ own: boolean }>(
+        `select (v.pricing ? 'ownPrice') as own from quote_versions v join quotes q on q.business_id = v.business_id and q.id = v.quote_id
+          where q.business_id = $1 and q.job_id = $2 and v.status = 'approved' order by v.version_no desc limit 1`,
+        [business.businessId, jobId],
+      );
+      payShareOf = version?.own ? 'own_price' : 'handy_price';
+    }
+    return {
+      offerSlotHeld: !!offer?.held,
+      outcomeTold: (offer?.status === 'standing' ? null : (offer?.outcome ?? null)) as BeatObservation['outcomeTold'],
+      claimBarred: bar !== null,
+      payShareOf,
+    };
+  }
+
+  async function refusal(response: Response): Promise<boolean> {
+    if (response.ok) return false;
+    expect([409, 422]).toContain(response.status);
+    expect((await response.json()) as { error: string }).toMatchObject({ error: expect.any(String) });
+    return true;
+  }
+
+  async function seedCast(): Promise<void> {
+    for (const member of CAST) {
+      const partyId = await addTestHandyman(t.db, business, {
+        skills: SKILLS,
+        base: member.far ? LONDON : BEESTON,
+        radiusMiles: 10,
+        rating: member.rating ?? null,
+        days: [0, 1, 2, 3, 4, 5, 6],
+        now: NOW,
+        displayName: member.name,
+      });
+      const first = firstName(member.name);
+      handymen.set(first, partyId);
+      names.set(partyId, first);
+      await scoped(async (scope) => {
+        await vetHandyman(
+          scope,
+          {
+            partyId,
+            approved: member.approved !== false,
+            insuredUntil: member.insured === false ? ukDay(new Date(NOW.getTime() - DAY)) : '2027-11-01',
+            by: BY,
+          },
+          NOW,
+        );
+        await linkLogin(scope, { partyId, provider: 'clerk', subject: `picks_${first}`, by: BY });
+      });
+    }
+  }
+
+  /** Her job: two lines priced by Handy's engine, its link, and the verdict on its scope. Nobody holds it. */
+  async function seedJob(journey: Journey, confident: boolean): Promise<void> {
+    const drafter = await addTestHandyman(t.db, business, {
+      skills: SKILLS,
+      base: null,
+      now: NOW,
+      displayName: 'Quinn Drafter',
+    });
+    const customer = await scoped(async (scope) => {
+      const partyId = randomUUID();
+      await scope.tx.insert(schema.parties).values({
+        id: partyId,
+        businessId: scope.businessId,
+        kind: 'person',
+        displayName: journey.persona.name,
+        createdFrom: 'seed',
+      });
+      await appendEvent(scope, {
+        type: 'party.created',
+        actor: BY,
+        subjectId: partyId,
+        payload: { kind: 'person', createdFrom: 'seed' },
+        idempotencyKey: `picks-journey:party:${partyId}`,
+        partyId,
+      });
+      await addIdentifier(scope, {
+        partyId,
+        address: { kind: 'phone_e164', value: CUSTOMER_PHONE },
+        source: 'test',
+        by: BY,
+      });
+      // Her job is in Beeston.
+      await scope.tx
+        .update(schema.properties)
+        .set({ latitude: BEESTON.latitude, longitude: BEESTON.longitude, locationSource: 'postcode', postcode: 'NG9 1AA' })
+        .where(and_(scope.businessId, business.propertyId));
+      await appendEvent(scope, {
+        type: 'property.address_recorded',
+        actor: BY,
+        subjectId: business.propertyId,
+        payload: {},
+        idempotencyKey: `picks-journey:property:${business.propertyId}`,
+      });
+      return partyId;
+    });
+    const fixture = await seedQuoteFixture(t.db, business, { handyman: drafter, customer });
+    jobId = fixture.jobId;
+    token = fixture.token;
+    await scoped(async (scope) => {
+      // The drafting handyman is the fixture's, not the job's: nobody holds it under customer picks.
+      const [lead] = await scope.tx
+        .select({ id: schema.assignments.id })
+        .from(schema.assignments)
+        .where(eqJob(scope.businessId, jobId));
+      await scope.tx
+        .update(schema.assignments)
+        .set({ releasedAt: NOW, releasedReason: 'fixture' })
+        .where(eqId(scope.businessId, lead!.id));
+      await appendEvent(scope, {
+        type: 'assignment.released',
+        actor: BY,
+        subjectId: lead!.id,
+        payload: {},
+        idempotencyKey: `picks-journey:released:${lead!.id}`,
+        jobId,
+      });
+      await judgeInstantPrice(scope, {
+        quoteId: fixture.quoteId,
+        jobId,
+        scopeVersion: 1,
+        modelConfident: confident,
+        note: null,
+        lineConfidences: confident ? [0.95, 0.95] : [0.6, 0.6],
+        openQuestionImpacts: confident ? [] : ['high'],
+        by: BY,
+        attemptKey: `picks-journey:${jobId}`,
+        now: NOW,
+      });
+    });
+    // She wrote to us on WhatsApp: her window is open.
+    const arrived = await receiveMessage(
+      t.db,
+      business,
+      {
+        channel: 'whatsapp',
+        from: CUSTOMER_PHONE,
+        to: business.businessPhone,
+        body: 'Hi, can you fix my tap and put up some shelves?',
+        providerMessageId: `SM${randomUUID()}`,
+      },
+      { now: () => NOW },
+    );
+    expect(arrived.outcome).toBe('recorded');
+  }
+
+  const toHer = () => providers.messaging.sent.filter((wire) => wire.to === CUSTOMER_PHONE).map((w) => w.body);
+
+  const blank = (): BeatObservation => ({
+    received: [],
+    channel: null,
+    template: null,
+    elapsedMs: 0,
+    quote: 'none',
+    booked: false,
+    forBen: false,
+    notices: [],
+    quoteLines: [],
+    quoteAmounts: [],
+    hasQuoteLink: false,
+    recordedOnJob: false,
+  });
+
+  async function observe(before: { sent: number; card: { reason: string; open: boolean } | null }) {
+    const observed = blank();
+    const sent = toHer().slice(before.sent);
+    observed.received = sent;
+    observed.channel = sent.length ? 'whatsapp' : null;
+    observed.template = sent.length ? false : null;
+    const [job] = await t.admin<{ stage: string }>('select stage from jobs where business_id = $1 and id = $2', [
+      business.businessId,
+      jobId,
+    ]);
+    const accepted = ['accepted', 'scheduled', 'in_progress', 'done'].includes(job!.stage);
+    observed.quote = accepted ? 'accepted' : 'sent';
+    const [paid] = await t.admin<{ n: number }>(
+      `select count(*)::int as n from checkouts where business_id = $1 and job_id = $2 and status = 'paid'`,
+      [business.businessId, jobId],
+    );
+    observed.booked = paid!.n > 0;
+    const [open] = await t.admin<{ n: number }>(
+      'select count(*)::int as n from exceptions where business_id = $1 and job_id = $2 and resolved_at is null',
+      [business.businessId, jobId],
+    );
+    observed.forBen = open!.n > 0;
+    const card = await unassigned();
+    if (card?.open && (!before.card?.open || before.card.reason !== card.reason)) observed.notices.push(card.reason);
+    const lead = await leadName();
+    observed.handymanHolds = lead !== null;
+    observed.heldBy = lead;
+    observed.pricePage = await pricePage();
+    const [booking] = await t.admin<{ first_day: string }>(
+      `select to_char(first_day, 'YYYY-MM-DD') as first_day from bookings where business_id = $1 and job_id = $2 and status = 'confirmed' and not offer_hold`,
+      [business.businessId, jobId],
+    );
+    observed.bookedFor = booking
+      ? new Date(`${booking.first_day}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'Europe/London' })
+      : null;
+    return observed;
+  }
+
+  return {
+    async prepare(journey) {
+      payments = createFakePaymentProvider({ now: () => new Date() });
+      await seedCast();
+      await seedJob(journey, journey.fixture !== 'picks-unclear');
+      const expiresAt = new Date(NOW.getTime() + 400 * DAY);
+      app = createApp({
+        auth: {
+          db: t.db,
+          provider: createStubAuthProvider({
+            ...Object.fromEntries(
+              [...handymen.keys()].map((name) => [
+                name,
+                { provider: 'clerk' as const, subject: `picks_${name}`, expiresAt },
+              ]),
+            ),
+            operator: { provider: 'clerk', subject: 'user_seedoperator', expiresAt },
+          }),
+          clerkWebhookSigningSecret: null,
+          now: () => new Date(),
+        },
+        photos: store,
+        notices,
+        quotePage: {
+          payments,
+          paymentWebhookSecretFor: () => SECRET,
+          publicBaseUrl: `${API}/`,
+          webBaseUrl: WEB,
+        },
+      } as Parameters<typeof createApp>[0]);
+      if (journey.fixture === 'picks-claimed') {
+        // Ruth booked Handy's price for Wednesday morning, 40 hours away, and Dev claimed it.
+        await runQueue();
+        await publicPost(quotePath('open'));
+        await pay(
+          await publicPost(quotePath('bookInstant'), {
+            day: '2026-11-25',
+            slot: 'am',
+            paymentOption: 'deposit_then_balance',
+          }),
+        );
+        await runQueue();
+        const claimed = await call('feedClaim', 'Dev', { postId: await postId() }, {});
+        expect(claimed.status).toBe(200);
+        await runQueue();
+        providers.messaging.sent.length = 0;
+      }
+    },
+
+    async play(beat: Beat): Promise<BeatObservation> {
+      const before = { sent: toHer().length, card: await unassigned() };
+      const as = 'handyman' in beat ? beat.handyman : null;
+      let extra: Partial<BeatObservation> = {};
+      switch (beat.do) {
+        case 'clock':
+          vi.setSystemTime(
+            Date.now() + ((beat.days ?? 0) * 24 * 60 + (beat.hours ?? 0) * 60 + (beat.minutes ?? 0)) * 60_000,
+          );
+          return blank();
+        case 'run':
+          break;
+        case 'open_quote':
+          await publicPost(quotePath('open'));
+          break;
+        case 'book': {
+          if ('with' in beat && beat.with) {
+            const response = await app.request(`${API}${quotePath('picks')}`);
+            const view = QuotePicksView.parse(await response.json());
+            const offer = view.offers.find((o) => same(o.handyman.firstName, beat.with!));
+            expect(offer, `${beat.with}'s offer is on the page`).toBeDefined();
+            await pay(
+              await publicPost(quotePath('bookOffer', { offerId: offer!.offerId }), {
+                paymentOption: 'deposit_then_balance',
+              }),
+            );
+          } else {
+            const day = ukDay(new Date(Date.now() + (beat.daysAhead ?? 1) * DAY));
+            await pay(
+              await publicPost(quotePath('bookInstant'), { day, slot: 'am', paymentOption: 'deposit_then_balance' }),
+            );
+          }
+          break;
+        }
+        case 'handyman_feed':
+          break;
+        case 'handyman_offer': {
+          const [{ handy }] = (await t.admin<{ handy: number }>(
+            `select v.total_pence as handy from quote_versions v join quotes q on q.business_id = v.business_id and q.id = v.quote_id
+              where q.business_id = $1 and q.job_id = $2 and v.status in ('draft', 'approved') order by v.version_no desc limit 1`,
+            [business.businessId, jobId],
+          )) as [{ handy: number }];
+          // His price, whole pounds, the percent from Handy's.
+          const pricePence = Math.round((handy * (100 + beat.percent)) / 100 / 100) * 100;
+          const response = await call(
+            'feedPutForward',
+            as!,
+            { postId: await postId() },
+            {
+              pricePence,
+              day: ukDay(new Date(Date.now() + beat.daysAhead * DAY)),
+              slot: 'am',
+              extra: beat.extra ?? 'Bleed the radiators',
+            },
+          );
+          extra = { refusedWithReason: await refusal(response) };
+          break;
+        }
+        case 'handyman_claim': {
+          const response = await call('feedClaim', as!, { postId: await postId() }, {});
+          extra = { refusedWithReason: await refusal(response) };
+          break;
+        }
+        case 'handyman_drop': {
+          const response = await call('feedDrop', as!, { postId: await postId() }, {});
+          extra = { refusedWithReason: await refusal(response) };
+          break;
+        }
+        default:
+          throw new Error(`the picks door does not play ${beat.do}`);
+      }
+      await runQueue();
+      const observed = await observe(before);
+      if (as) {
+        const facts = await handymanFacts(as);
+        const { observed: feed } = await feedPost(as);
+        return { ...observed, ...facts, feed, ...extra };
+      }
+      return { ...observed, ...extra };
+    },
+  };
+}
+
+const and_ = (businessId: string, propertyId: string) =>
+  sqlAnd(schema.properties.businessId, businessId, schema.properties.id, propertyId);
+const eqJob = (businessId: string, jobId: string) =>
+  sqlAnd(schema.assignments.businessId, businessId, schema.assignments.jobId, jobId);
+const eqId = (businessId: string, id: string) =>
+  sqlAnd(schema.assignments.businessId, businessId, schema.assignments.id, id);
+function sqlAnd(a: AnyColumn, av: string, b: AnyColumn, bv: string) {
+  return and(eq(a, av), eq(b, bv));
+}
+
+const PICKS_JOURNEYS = [
+  'instant-booking-claimed',
+  'named-offers-and-pick',
+  'unclear-job-no-offers',
+  'offer-lapses-after-a-day',
+  'dropped-claim',
+];
+
+for (const id of PICKS_JOURNEYS)
+  it(`plays ${id} through the price page, the Feed and picks' clocks`, async () => {
+    const { journeys, problems } = loadJourneys();
+    expect(problems).toEqual([]);
+    const journey = journeys.find((j) => j.id === id);
+    expect(journey).toBeDefined();
+    const report = await playJourney(picksDoor(), { ...journey!, pending: undefined });
+    const failures = report.failures.filter((line) => {
+      const key = line.split(':')[0]!;
+      return !WAITING[key];
+    });
+    expect(failures).toEqual([]);
+  }, 300_000);

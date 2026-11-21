@@ -25,7 +25,7 @@ export const PICKS_CUSTOMER_WORDS: Record<PicksCustomerNoticeKind, string> = {
   booked_instant:
     "You're booked and paid. We'll tell you who's coming as soon as one of our handymen takes the job.",
   prices_coming:
-    "Prices from our handymen are on their way. We'll message you as soon as the first one comes in.",
+    "Prices are on their way from our handymen. We'll message you as soon as the first one comes in.",
 };
 
 const NOTIFIER = systemActor('notification');
