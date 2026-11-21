@@ -1,5 +1,8 @@
 import { routeOpenTo, type ApiRouteKey, type Capability } from '@handy-os/contracts';
 
+/** Sent on the window when he taps the Feed tab while already on the Feed. */
+export const FEED_AGAIN = 'hs-feed-again';
+
 export interface NavItem {
   href: string;
   label: string;

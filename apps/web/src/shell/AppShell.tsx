@@ -9,7 +9,7 @@ import { Link, useLocation } from 'wouter';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import handyMark from '../assets/handy-mark.png';
 import { useNow } from '../lib/clock';
-import { navFor, type NavItem } from './nav';
+import { FEED_AGAIN, navFor, type NavItem } from './nav';
 import './desk-dark.css';
 
 function NavLinks({ items, location }: { items: NavItem[]; location: string }) {
@@ -68,6 +68,12 @@ function HandymanNavigation({ items, location }: { items: NavItem[]; location: s
             href={item.href}
             className="hs-handyman-tab"
             aria-current={current ? 'page' : undefined}
+            // A tap on the Feed tab while he is on the Feed takes him to the top and reads it again.
+            onClick={
+              item.href === '/feed' && location === '/feed'
+                ? () => window.dispatchEvent(new Event(FEED_AGAIN))
+                : undefined
+            }
           >
             <span className="hs-handyman-tab-icon">
               <OutlineIcon>

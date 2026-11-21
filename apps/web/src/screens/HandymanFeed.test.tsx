@@ -95,7 +95,7 @@ describe('the handyman Feed', () => {
     }
   });
 
-  it('keeps the comment and the reactions back until he has set his time, then reveals in place', async () => {
+  it('keeps the comment and the reactions back until he has set his time, then turns into a post at once', async () => {
     const guess = `/v1/feed/${uuid(1)}/guess`;
     const { calls } = renderApp({
       answers: {
@@ -118,11 +118,12 @@ describe('the handyman Feed', () => {
     expect(sent(calls, guess)[0]!.body).toEqual({ part: 0, minutes: 60 });
 
     expect(await within(card).findByRole('status')).toHaveTextContent('You said 1h. It took 50 min.');
-    expect(within(card).getByText('Callum said 45 min')).toBeInTheDocument();
+    // At once the tape is gone and the job is a post: his time and the real one, the talk, the reactions.
+    expect(within(card).queryByRole('slider')).toBeNull();
+    expect(within(card).getByText('+10 min')).toBeInTheDocument();
+    expect(within(card).getByText('it took 50 min')).toBeInTheDocument();
     expect(within(card).getByText('Take both cartridge sizes.')).toBeInTheDocument();
     expect(within(card).getByRole('button', { name: 'Spot on' })).toHaveTextContent('2');
-    // His time is set for good: the tape no longer moves.
-    expect(within(card).getByRole('slider')).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('does not send a time of nothing', async () => {
@@ -149,7 +150,7 @@ describe('the handyman Feed', () => {
     await waitFor(() => expect(calls.filter((call) => call.path === '/v1/feed')).toHaveLength(2));
   });
 
-  it('times a job of several parts one part at a time, and shows the real time against all of it', async () => {
+  it('times a job of several lines one at a time, then shows his total against the real time', async () => {
     const parts = (first: number | null, second: number | null) => [
       { part: 0, title: 'Regrout the shower', yourMinutes: first, guesses: [], estimateMinutes: null },
       { part: 1, title: 'Re-seal the bath', yourMinutes: second, guesses: [], estimateMinutes: null },
@@ -195,11 +196,8 @@ describe('the handyman Feed', () => {
     await within(card).findByRole('slider', { name: 'Time for Re-seal the bath' });
     // Both lines are listed; the one he is on is the current one, with the first's time beside it.
     const lines = within(card).getByRole('group', { name: 'Lines' });
-    expect(within(lines).getByRole('button', { name: /Re-seal the bath/ })).toHaveAttribute(
-      'aria-current',
-      'true',
-    );
-    expect(within(lines).getByRole('button', { name: /Regrout the shower/ })).toHaveTextContent('2h');
+    expect(within(lines).getByText('Re-seal the bath').parentElement).toHaveAttribute('aria-current', 'true');
+    expect(within(lines).getByText('Regrout the shower').parentElement).toHaveTextContent('2h');
     expect(within(card).queryByRole('status')).toBeNull();
 
     answers[guess] = done;
@@ -209,16 +207,11 @@ describe('the handyman Feed', () => {
       { part: 0, minutes: 120 },
       { part: 1, minutes: 45 },
     ]);
-    // The tape stays on the line he just set, with the others' times for it; the real time for the
-    // whole job sits against his total. Now the list is his to move through.
-    expect(within(card).getByText('Dean said 1h')).toBeInTheDocument();
-    expect(within(card).getByText('3h 20m')).toBeInTheDocument();
-    // His own total is not repeated: it is the times on his lines.
-    expect(within(card).queryByText('2h 45m')).toBeNull();
-    await userEvent.click(within(lines).getByRole('button', { name: /Regrout the shower/ }));
-    expect(within(card).getByText('Dean said 3h')).toBeInTheDocument();
-    // Handy's own estimate for that line is there to measure against.
-    expect(within(card).getByText('Handy estimated 2h 30m')).toBeInTheDocument();
+    // The last line timed, the job is a post: no tape, no lines, his total against the real time.
+    expect(within(card).queryByRole('slider')).toBeNull();
+    expect(within(card).queryByRole('group', { name: 'Lines' })).toBeNull();
+    expect(within(card).getByText('-35 min')).toBeInTheDocument();
+    expect(within(card).getByText('it took 3h 20m')).toBeInTheDocument();
   });
 
   it('opens the comments with what each said, and adds his own', async () => {
@@ -289,11 +282,15 @@ describe('the handyman Feed', () => {
     const card = await screen.findByRole('article', { name: 'Fix a dripping tap' });
     expect(within(card).getByRole('status')).toHaveTextContent('You said 1h. Not finished yet.');
     expect(within(card).queryByText('50 min')).toBeNull();
-    expect(within(card).getByText('Callum said 45 min')).toBeInTheDocument();
+    // Come back to, it is a post like any other: his time in a line, no tape.
+    expect(within(card).queryByRole('slider')).toBeNull();
+    expect(within(card).getByText('+15 min').parentElement).toHaveTextContent('the others said 45 min');
   });
 
   it("shows Handy's estimate when nobody else has timed the job yet", async () => {
     const alone = revealed(6, 60, {
+      actualMinutes: null,
+      totals: [{ ...person('Dev', true), minutes: 60 }],
       parts: [
         {
           part: 0,
@@ -306,7 +303,7 @@ describe('the handyman Feed', () => {
     });
     renderApp({ answers: { ...answer('me', meAs('contractor')), ...feedOf(alone) }, at: '/feed' });
     const card = await screen.findByRole('article', { name: 'Fix a dripping tap' });
-    expect(within(card).getByText('Handy estimated 45 min')).toBeInTheDocument();
+    expect(within(card).getByText('+15 min').parentElement).toHaveTextContent('Handy said 45 min');
   });
 
   it('shows a tip from Handy as words with one reaction and no tape', async () => {
@@ -348,11 +345,50 @@ describe('the handyman Feed', () => {
     const card = await screen.findByRole('article', { name: 'Fix a dripping tap' });
     expect(within(card).getByRole('status')).toHaveTextContent('It took 50 min.');
     expect(within(card).queryByText(/Your job/)).toBeNull();
-    expect(within(card).getByRole('slider')).toHaveAttribute('aria-disabled', 'true');
+    expect(within(card).queryByRole('slider')).toBeNull();
+    expect(within(card).getByText('50 min').parentElement).toHaveTextContent('it took');
+  });
+
+  it('reads the Feed again when he taps its tab while he is on it', async () => {
+    const { calls } = renderApp({
+      answers: { ...answer('me', meAs('contractor')), ...feedOf(post(1)) },
+      at: '/feed',
+    });
+    await screen.findByRole('article', { name: 'Fix a dripping tap' });
+    const asked = () => calls.filter((call) => call.path === '/v1/feed').length;
+    expect(asked()).toBe(1);
+    const tabs = screen.getByRole('navigation', { name: 'Your app' });
+    await userEvent.click(within(tabs).getByRole('link', { name: 'Feed' }));
+    await waitFor(() => expect(asked()).toBe(2));
   });
 
   it('is not a screen for the desk', async () => {
     renderApp({ answers: { ...answer('me', meAs('operator')) }, at: '/feed' });
     expect(await screen.findByText('There is nothing at this address')).toBeInTheDocument();
+  });
+
+  it('shows a job he timed earlier as a post with one figure, reactions and the talk, and no tape', async () => {
+    const many = [30, 45, 45, 60, 60, 75].map((minutes, n) => ({ ...person(`H${n}`), minutes }));
+    const timed = revealed(7, 60, {
+      totals: [...many, { ...person('Dev', true), minutes: 60 }],
+      commentCount: 3,
+    });
+    renderApp({
+      answers: {
+        ...answer('me', meAs('contractor')),
+        ...feedOf(timed),
+        ...answer('feedComments', { comments: [] }, { postId: uuid(7) }),
+      },
+      at: '/feed',
+    });
+    const card = await screen.findByRole('article', { name: 'Fix a dripping tap' });
+    expect(within(card).queryByRole('slider')).toBeNull();
+    expect(within(card).getByText('+10 min').parentElement).toHaveTextContent('it took 50 min');
+    // Within fifteen per cent of the real time would turn the figure green; ten minutes on fifty is not.
+    expect(within(card).getByText('+10 min').parentElement).not.toHaveClass('near');
+    expect(within(card).getByRole('group', { name: 'Reactions' })).toBeInTheDocument();
+    expect(within(card).getByText('View all 3 comments')).toBeInTheDocument();
+    await userEvent.click(within(card).getByRole('button', { name: 'Add a comment' }));
+    expect(await screen.findByRole('dialog', { name: 'Comments' })).toBeInTheDocument();
   });
 });

@@ -1,7 +1,7 @@
 /**
  * The tape's sounds: a soft tick as it passes each mark, and a lower one when he lets go. Made by
  * the browser itself, so there is no file to load. The first sound waits for his first touch, as
- * every browser requires, and a phone on silent stays silent.
+ * every browser requires. They are on by default and do not follow the video sound button.
  */
 type Kind = 'step' | 'set';
 
@@ -17,7 +17,19 @@ function context(): AudioContext | null {
     window.AudioContext ??
     (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!Context) return null;
-  audio ??= new Context();
+  if (!audio) {
+    // On an iPhone a web page's sounds follow the ringer switch, and are heard on silent only while
+    // a video is playing with its sound on. Saying these are playback sounds makes them the app's
+    // own: heard whatever the switch says, and whether or not a video has its sound on. Where the
+    // browser has no such setting, nothing changes.
+    try {
+      const session = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
+      if (session) session.type = 'playback';
+    } catch {
+      // Not allowed here: the sounds keep following the ringer switch.
+    }
+    audio = new Context();
+  }
   if (audio.state === 'suspended') void audio.resume();
   return audio;
 }
