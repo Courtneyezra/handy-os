@@ -23,8 +23,7 @@ export function PicksOnlyPage({ view, picks }: { view: QuotePageView; picks: Pic
   // Nobody holds the job until a handyman is picked: the page is Handy's own until then.
   const as = viewAs({ ...view, handymanName: null, skin: null }, offer);
   const guide = picks.view.guide;
-  const jobs =
-    picks.view.jobs.length > 0 ? picks.view.jobs : (view.quote?.lines.map((l) => l.description) ?? []);
+  const jobs = view.quote?.lines.map((l) => l.description) ?? [];
   return (
     <MotionConfig reducedMotion="user">
       <div className="cq-tw">

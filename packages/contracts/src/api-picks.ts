@@ -175,6 +175,10 @@ export const QuotePickOffer = z.object({
     rating: z.number().nullable(),
     /** Show "New to Handy", "ID and insurance checked" and the guarantee. */
     newToHandy: z.boolean(),
+    /** His completed jobs with Handy. */
+    jobsDone: z.number().int().nonnegative(),
+    /** From his base to the job, to 0.1 of a mile; null while either has no place. */
+    distanceMiles: z.number().nonnegative().nullable(),
   }),
   /** His price: what Handy charges for him. */
   totalPence: pence,

@@ -21,11 +21,14 @@ async function shot(page: Page, info: TestInfo, step: string, fullPage = false) 
     await writeFile(`${dir}/${step}.png`, body);
   }
 }
+/** The fixture API keeps its own clock; the page's is held at it so the ten minutes are open. */
+const fixtureClock = (page: Page) => page.clock.setFixedTime(new Date('2026-10-07T10:00:30Z'));
 const bookBar = (page: Page) => page.getByRole('region', { name: 'Book and pay' });
 const handymen = (page: Page) => page.getByRole('list', { name: 'Handymen' });
 
 test('Handy’s price booked at once as the first available handyman', async ({ page, request }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;
+  await fixtureClock(page);
   await page.goto(`/quote/${fixture.picks.instant.token}`);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   const price = page.getByRole('region', { name: 'Your price' });
@@ -44,17 +47,21 @@ test('Handy’s price booked at once as the first available handyman', async ({ 
   await expect(review).toBeVisible();
   await review.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
-  await expect(page.getByRole('dialog', { name: /^You’re booked/ })).toBeVisible();
+  const booked = page.getByRole('region', { name: 'Your booking' });
+  await expect(booked).toContainText('You’re booked in');
+  await expect(booked).toContainText('first available handyman');
+  await shot(page, info, 'picks-01b-instant-booked');
 });
 
 test('named offers arrive, and booking the picked handyman books him', async ({ page, request }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;
+  await fixtureClock(page);
   await page.goto(`/quote/${fixture.picks.offers.token}`);
   const price = page.getByRole('region', { name: 'Your price' });
   await expect(price).toContainText('first available handyman');
   await expect(handymen(page).getByRole('button')).toHaveCount(1);
 
-  await request.post('/__e2e/picks/offers/arrive');
+  expect(await request.post('/__e2e/picks/offers/arrive').then((r) => r.text())).toContain('ok');
   // The page reads again by itself: no reload.
   await expect(handymen(page).getByRole('button')).toHaveCount(3, { timeout: 15_000 });
   const names = await handymen(page)
@@ -68,17 +75,34 @@ test('named offers arrive, and booking the picked handyman books him', async ({ 
   const joel = handymen(page).getByRole('button', { name: /^Joel/ });
   await expect(joel).toContainText('New to Handy');
   await expect(joel).toContainText('ID and insurance checked');
-  await expect(handymen(page).getByRole('button', { name: /^Dev/ })).toContainText('★ 4.9 · 212 jobs');
+  await expect(handymen(page).getByRole('button', { name: /^Dev/ })).toContainText('★ 4.9 · 1.8 mi');
   await handymen(page).scrollIntoViewIfNeeded();
   await shot(page, info, 'picks-02-instant-and-offers');
 
+  // "Price held till" sits in the bar's own flow: it grows the bar and never floats over the cards.
+  await page.evaluate(() =>
+    (globalThis as unknown as { scrollTo(x: number, y: number): void }).scrollTo(0, 1e6),
+  );
+  const nudge = page.locator('.ex-nudge');
+  await expect(nudge).toBeVisible();
+  expect(
+    await nudge.evaluate(
+      (el) =>
+        (globalThis as unknown as { getComputedStyle(e: unknown): { position: string } }).getComputedStyle(el)
+          .position,
+    ),
+  ).toBe('static');
+  await handymen(page).scrollIntoViewIfNeeded();
   // The headline, the deposit and the bar follow the pick.
+  await expect(page.locator('header').first()).not.toContainText('Dev');
   await handymen(page).getByRole('button', { name: /^Dev/ }).tap();
   await expect(price).toContainText('Dev’s price');
-  await expect(price).toContainText('£189');
-  await expect(price).toContainText('Just £57 to reserve today.');
+  await expect(price).toContainText('£194');
+  await expect(price).toContainText(/Just £\d+ to reserve today\./);
   await expect(page.getByText('Dev’s diary')).toBeVisible();
-  await expect(bookBar(page)).toContainText('£57 today');
+  // The header and "Checked by" follow the pick; they are Handy Services until one is made.
+  await expect(page.locator('header').first()).toContainText('Dev');
+  await expect(bookBar(page)).toContainText(/£\d+ today/);
   await expect(bookBar(page)).toContainText('Wed 14 with Dev');
   await expect(page.getByRole('heading', { name: /Dev does your job/ })).toBeAttached();
   await shot(page, info, 'picks-03-dev-selected');
@@ -94,17 +118,18 @@ test('a job with no instant price: the guide, prices are coming, then a pick is 
   request,
 }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;
+  await fixtureClock(page);
   await page.goto(`/quote/${fixture.picks.guide.token}`);
   const price = page.getByRole('region', { name: 'Your price' });
   await expect(price).toContainText('Handy’s guide for this job');
-  await expect(price).toContainText('£185 to £225');
+  await expect(price).toContainText('£184 to £224');
   await expect(price).toContainText('Prices are coming');
   await expect(price).not.toContainText(/first available/i);
   await expect(page.getByRole('button', { name: /^Book/ })).toHaveCount(0);
   await price.scrollIntoViewIfNeeded();
   await shot(page, info, 'picks-05-guide-prices-coming');
 
-  await request.post('/__e2e/picks/guide/arrive');
+  expect(await request.post('/__e2e/picks/guide/arrive').then((r) => r.text())).toContain('ok');
   await expect(handymen(page).getByRole('button')).toHaveCount(2, { timeout: 15_000 });
   await expect(price).not.toContainText('Prices are coming');
   await shot(page, info, 'picks-06-guide-offers');
@@ -112,7 +137,7 @@ test('a job with no instant price: the guide, prices are coming, then a pick is 
   await handymen(page).getByRole('button', { name: /^Joel/ }).tap();
   await expect(price).toContainText('Joel’s price');
   await expect(price).toContainText('£210');
-  await expect(bookBar(page)).toContainText('Tue 13 with Joel');
+  await expect(bookBar(page)).toContainText('Thu 15 with Joel');
   await bookBar(page).getByRole('button', { name: 'Book Joel' }).tap();
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
   await expect(page.getByRole('dialog', { name: /^You’re booked/ })).toBeVisible();

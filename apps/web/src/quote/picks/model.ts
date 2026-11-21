@@ -1,0 +1,81 @@
+/**
+ * What the page works with, read from the API's `QuotePicksView` (`@handy-os/contracts`): the offers
+ * in the shape the cards read, and the order they are shown in. The page decides nothing here.
+ */
+import type { QuotePickOffer, QuotePicksView } from '@handy-os/contracts';
+
+/** An offer, as a card reads it. */
+export interface PickOffer {
+  id: string;
+  firstName: string;
+  photoUrl: string | null;
+  rating: number | null;
+  newToHandy: boolean;
+  jobsDone: number;
+  distanceMiles: number | null;
+  /** His price: what Handy charges for him. */
+  pricePence: number;
+  depositPence: number;
+  /** The one day his offer holds in his diary. */
+  day: string;
+  slot: QuotePickOffer['slot'];
+  freeExtra: string;
+}
+
+export interface PicksModel {
+  mode: 'instant' | 'guide';
+  /** Handy's price, bookable at once with the first available handyman. */
+  instant: {
+    pricePence: number;
+    depositPence: number;
+    /** The days an eligible handyman could start it, soonest first. */
+    days: { day: string; slots: QuotePickOffer['slot'][] }[];
+  } | null;
+  guide: { lowPence: number; highPence: number } | null;
+  offers: PickOffer[];
+  offersCloseAt: string | null;
+  /** The window closed with no offer. */
+  pricesComing: boolean;
+  /** Once booked: who and when. No handyman on an instant booking nobody has claimed yet. */
+  booked: QuotePicksView['booked'];
+}
+
+const toOffer = (o: QuotePickOffer): PickOffer => ({
+  id: o.offerId,
+  firstName: o.handyman.firstName,
+  photoUrl: o.handyman.photoUrl,
+  rating: o.handyman.newToHandy ? null : o.handyman.rating,
+  newToHandy: o.handyman.newToHandy,
+  jobsDone: o.handyman.jobsDone,
+  distanceMiles: o.handyman.distanceMiles,
+  pricePence: o.totalPence,
+  depositPence: o.depositPence,
+  day: o.day,
+  slot: o.slot,
+  freeExtra: o.freeExtra,
+});
+
+/** The offers in the order the page shows them: soonest date first, then the lower price. */
+export function inShownOrder(offers: readonly PickOffer[]): PickOffer[] {
+  return [...offers]
+    .sort((a, b) => a.day.localeCompare(b.day) || a.pricePence - b.pricePence || a.id.localeCompare(b.id))
+    .slice(0, 3);
+}
+
+export function modelOf(view: QuotePicksView): PicksModel {
+  return {
+    mode: view.mode,
+    instant: view.instant
+      ? {
+          pricePence: view.instant.totalPence,
+          depositPence: view.instant.depositPence,
+          days: view.instant.days,
+        }
+      : null,
+    guide: view.guide,
+    offers: inShownOrder(view.offers.map(toOffer)),
+    offersCloseAt: view.offersCloseAt,
+    pricesComing: view.pricesComing,
+    booked: view.booked,
+  };
+}

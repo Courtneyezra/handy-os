@@ -261,6 +261,10 @@ function picksDoor(): JourneyDoor {
     if (view.guide)
       lines.push(`Guide price ${pounds(view.guide.lowPence)} to ${pounds(view.guide.highPence)}`);
     for (const offer of view.offers) {
+      // His completed jobs, and his base to the job to a tenth of a mile (the cast has none finished).
+      expect(offer.handyman.jobsDone).toBe(0);
+      expect(offer.handyman.distanceMiles).not.toBeNull();
+      expect(Math.round(offer.handyman.distanceMiles! * 10) / 10).toBe(offer.handyman.distanceMiles);
       lines.push(`${offer.handyman.firstName} ${pounds(offer.totalPence)} on ${offer.day}`);
       lines.push(
         offer.handyman.newToHandy

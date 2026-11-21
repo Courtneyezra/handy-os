@@ -199,7 +199,10 @@ export function ExpressPage({
   const giftOption = offer?.options.find((option) => option.id === gift) ?? null;
   const giftLabel = state.activeGift && giftOption ? giftOption.label : null;
   const heldUntil = heldUntilWords(view.priceLockedUntil);
-  const who = pick ? pick.firstName : view.handymanName;
+  // With picks the page is Handy's own until a handyman is picked, then his: the header, "Checked by"
+  // and "Meet your handyman" follow the selection.
+  const shown = picks ? viewAs({ ...view, handymanName: null, skin: null }, pick) : view;
+  const who = shown.handymanName;
   const offeredOptions = useMemo(
     () =>
       client.price && !quote.lines.some((line) => line.serviceOption) ? (view.serviceOptions ?? []) : [],
@@ -483,8 +486,8 @@ export function ExpressPage({
     <MotionConfig reducedMotion="user">
       <div className="cq-tw">
         <div className="ex min-h-screen bg-slate-50 font-sans relative text-slate-900">
-          <StickyHeader business={view.business} skin={view.skin ?? null} outline />
-          <ValueHero view={view}>{quote.explanation && <Explanation text={quote.explanation} />}</ValueHero>
+          <StickyHeader business={view.business} skin={shown.skin ?? null} outline />
+          <ValueHero view={shown}>{quote.explanation && <Explanation text={quote.explanation} />}</ValueHero>
           <div className="relative z-30 -mt-20 mb-4 px-4">
             <div className="w-full max-w-lg mx-auto">
               <QuoteTimer
@@ -706,7 +709,7 @@ export function ExpressPage({
           </div>
           <WhyNotCheaper view={view} />
           <MeetHandyman
-            view={viewAs(view, pick)}
+            view={shown}
             minutes={quote.estimatedMinutes + (giftOption && state.activeGift ? giftOption.minutes : 0)}
           />
           <WorkGallery view={view} />

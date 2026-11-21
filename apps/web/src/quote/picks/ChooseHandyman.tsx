@@ -11,14 +11,14 @@ import { pounds } from '../format';
 import { dateOf, longDay, weekdayOf } from '../express/choice';
 import '../express/express.css';
 import './picks.css';
-import { inShownOrder, type PickOffer, type PicksView } from './contract';
+import type { PickOffer, PicksModel } from './model';
 import type { PickSelection } from './usePicks';
 
 export const NEW_TO_HANDY = 'New to Handy';
 export const VETTED_WORDS = 'ID and insurance checked · Handy guarantee';
 
 /** "Handy's guide for this job: £185 to £225". */
-export const guideWords = (guide: NonNullable<PicksView['guide']>) =>
+export const guideWords = (guide: NonNullable<PicksModel['guide']>) =>
   `Handy's guide for this job: ${pounds(guide.lowPence)} to ${pounds(guide.highPence)}`;
 
 export function ChooseHandyman({
@@ -26,12 +26,12 @@ export function ChooseHandyman({
   selection,
   windowOpen,
 }: {
-  picks: PicksView;
+  picks: PicksModel;
   selection: PickSelection;
   /** The ten minutes for offers have not ended. */
   windowOpen: boolean;
 }) {
-  const offers = inShownOrder(picks.offers);
+  const offers = picks.offers;
   const { offer: selected } = selection;
   const waiting = offers.length === 0;
   return (
@@ -45,8 +45,9 @@ export function ChooseHandyman({
           <div>
             <b>Prices are coming</b>
             <p>
-              Handymen near you are looking at your job now. This page fills in by itself, so you can leave it
-              open.
+              {picks.pricesComing
+                ? 'Prices from our handymen are on their way. This page fills in by itself, so you can leave it open.'
+                : 'Handymen near you are looking at your job now. This page fills in by itself, so you can leave it open.'}
             </p>
           </div>
         </div>
@@ -99,14 +100,13 @@ export function ChooseHandyman({
           Handymen may name their own price in the next few minutes. This page fills in by itself.
         </p>
       )}
-      {selected && <Diary offer={selected} selection={selection} />}
+      {selected && <Diary offer={selected} />}
     </section>
   );
 }
 
 function OfferCard({ offer, on, onTap }: { offer: PickOffer; on: boolean; onTap: () => void }) {
   const fresh = offer.newToHandy;
-  const first = offer.days[0]!;
   return (
     <button type="button" className="pk-card" data-on={on} aria-pressed={on} onClick={onTap}>
       <div className="pk-head">
@@ -125,7 +125,7 @@ function OfferCard({ offer, on, onTap }: { offer: PickOffer; on: boolean; onTap:
             ) : (
               <>
                 ★ {offer.rating?.toFixed(1)}
-                {offer.jobsDone !== null && ` · ${offer.jobsDone} ${offer.jobsDone === 1 ? 'job' : 'jobs'}`}
+                {offer.jobsDone > 0 && ` · ${offer.jobsDone} ${offer.jobsDone === 1 ? 'job' : 'jobs'}`}
               </>
             )}
             {offer.distanceMiles !== null && ` · ${offer.distanceMiles.toFixed(1)} mi`}
@@ -133,7 +133,7 @@ function OfferCard({ offer, on, onTap }: { offer: PickOffer; on: boolean; onTap:
         </div>
         <div className="pk-end">
           <p className="pk-price">{pounds(offer.pricePence)}</p>
-          <p className="pk-date">{longDay(first.day)}</p>
+          <p className="pk-date">{longDay(offer.day)}</p>
         </div>
       </div>
       <p className="pk-extra">
@@ -143,31 +143,28 @@ function OfferCard({ offer, on, onTap }: { offer: PickOffer; on: boolean; onTap:
   );
 }
 
-/** The selected handyman's own days: booking books him on the one picked. */
-function Diary({ offer, selection }: { offer: PickOffer; selection: PickSelection }) {
+/** The selected handyman's diary: the day his offer holds for this job. */
+function Diary({ offer }: { offer: PickOffer }) {
   return (
     <div className="pk-diary">
       <p className="pk-cap">{offer.firstName}&rsquo;s diary</p>
       <ul aria-label={`${offer.firstName}'s days`}>
-        {offer.days.slice(0, 6).map((d, index) => {
-          const on = index === selection.dayIndex;
-          return (
-            <li key={d.day}>
-              <button
-                type="button"
-                className="ex-strip-day"
-                aria-pressed={on}
-                aria-label={`${longDay(d.day)}${on ? ', your day' : ''}`}
-                onClick={() => selection.pickDay(index)}
-              >
-                <span className="ex-strip-dow">{weekdayOf(d.day)}</span>
-                <span className="ex-strip-num">{dateOf(d.day)}</span>
-                <span className="ex-strip-tag">{on ? <Check size={9} strokeWidth={3.5} /> : ''}</span>
-              </button>
-            </li>
-          );
-        })}
+        <li>
+          <button
+            type="button"
+            className="ex-strip-day"
+            aria-pressed="true"
+            aria-label={`${longDay(offer.day)}, your day`}
+          >
+            <span className="ex-strip-dow">{weekdayOf(offer.day)}</span>
+            <span className="ex-strip-num">{dateOf(offer.day)}</span>
+            <span className="ex-strip-tag">
+              <Check size={9} strokeWidth={3.5} />
+            </span>
+          </button>
+        </li>
       </ul>
+      <p className="pk-note">Held for you in his diary.</p>
     </div>
   );
 }

@@ -9,14 +9,15 @@
  * both arms show the same skeleton.
  */
 import { QUOTE_PAGE_BASELINE, type QuotePageView } from '@handy-os/contracts';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { QuoteClient } from '../api';
 import { QuotePage, type QuotePageProps } from '../QuotePage';
 import { BookedSheet, type PaidFor } from './BookedSheet';
 import { ExpressPage, type EXPRESS_PACE } from './ExpressPage';
 import { ExpressSkeleton } from './Skeleton';
+import { PicksBooked } from '../picks/PicksBooked';
 import { PicksOnlyPage } from '../picks/PicksOnlyPage';
-import { usePicksPage } from '../picks/usePicksPage';
+import { payingThrough, usePicksPage } from '../picks/usePicksPage';
 import { useTrack } from './track';
 import { PAYMENT_POLL_FOR_MS, useQuoteView } from './useQuoteView';
 import type { WalletLoader } from './wallet';
@@ -71,6 +72,10 @@ export function QuoteRouter({
   const page = useQuoteView(client, paidAt);
   const view = page.data;
   const picks = usePicksPage(client, onPay);
+  // At Handy's price the days on offer are the ones an eligible handyman could start it, not one handyman's diary.
+  const instantDays = picks?.view.instant?.days ?? null;
+  const instantOffered = Boolean(picks?.view.instant);
+  const payClient = useMemo(() => payingThrough(client, instantOffered), [client, instantOffered]);
   const track = useTrack(client, view?.quote?.versionId);
   const variation = view?.express?.variation ?? QUOTE_PAGE_BASELINE;
   const express = walletActive || variation.page === 'express';
@@ -157,6 +162,18 @@ export function QuoteRouter({
         onClose={() => setBookedShown(false)}
       />
     ) : null;
+  // Handy's price paid for and no handyman holds the day yet: booked, with the first available handyman.
+  if (
+    view?.state === 'accepted' &&
+    picks?.view.booked &&
+    !(view.booking?.slot && view.booking.days.length > 0)
+  )
+    return (
+      <>
+        {failureNotice}
+        <PicksBooked view={view} booked={picks.view.booked} />
+      </>
+    );
   // No price to book at once: Handy's guide and the named offers, and nothing else to book.
   if (view?.state === 'open' && !view.checkout && picks && picks.view.instant === null && !bookedShown)
     return (
@@ -182,9 +199,9 @@ export function QuoteRouter({
     <>
       {failureNotice}
       <ExpressPage
-        view={open}
+        view={instantDays ? { ...open, dates: instantDays } : open}
         quote={open.quote!}
-        client={client}
+        client={payClient}
         variation={variation}
         onPay={onPay}
         onChanged={changed}

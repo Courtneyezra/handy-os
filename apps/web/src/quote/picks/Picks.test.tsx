@@ -13,12 +13,12 @@ import { ClockProvider } from '../../lib/clock';
 import { fakeApi } from '../express/fixtures';
 import { QuoteRouter } from '../express/QuoteRouter';
 import { DEV, JOEL, picksView, TARIQ, withPicks } from './fixtures';
-import type { PicksView } from './contract';
+import type { QuotePicksView } from '@handy-os/contracts';
 
 const NOW = new Date('2026-10-06T10:00:00.000Z');
 const SLOW = { toastAfterMs: 60_000, toastForMs: 60_000, nudgeAfterMs: 600_000 };
 
-function show(start: PicksView) {
+function show(start: QuotePicksView) {
   const api = fakeApi();
   const client = withPicks(api.client, start);
   const paid: string[] = [];
@@ -100,7 +100,7 @@ describe('instant price and named offers', () => {
     expect(screen.getByRole('heading', { name: /Dev does your job/ })).toBeInTheDocument();
     fireEvent.click(card(/First available handyman/));
     await waitFor(() => expect(within(section()).getByTestId('quote-total')).toHaveTextContent('£180'));
-    expect(client.fake.bookings).toEqual([]);
+    expect(client.fake.offerBookings).toEqual([]);
   });
 
   it('books the picked handyman on his day, and goes to pay', async () => {
@@ -108,8 +108,11 @@ describe('instant price and named offers', () => {
     await screen.findByText('Tariq');
     fireEvent.click(card(/^Tariq/));
     fireEvent.click(screen.getByRole('button', { name: 'Book Tariq' }));
-    await waitFor(() => expect(paid).toEqual(['https://pay.example.invalid/pick']));
-    expect(client.fake.bookings).toEqual([{ offerId: 'offer-tariq', paymentOption: 'deposit_then_balance' }]);
+    await waitFor(() => expect(paid).toEqual(['https://pay.example.invalid/offer']));
+    expect(client.fake.offerBookings).toEqual([
+      { offerId: 'a2222222-2222-4222-8222-222222222222', paymentOption: 'deposit_then_balance' },
+    ]);
+    expect(client.fake.instantBookings).toEqual([]);
   });
 
   it('fills in live: a price that arrives later appears without a reload', async () => {
@@ -122,6 +125,34 @@ describe('instant price and named offers', () => {
   });
 });
 
+describe('who the page is from', () => {
+  const header = () => document.querySelector('header')!;
+  it('is Handy Services while first available is selected, and the picked handyman after', async () => {
+    show(picksView({ offers: [DEV] }));
+    await screen.findByText('Dev');
+    expect(header()).toHaveTextContent('Handy Services');
+    expect(header()).not.toHaveTextContent('Dev');
+    expect(document.body).not.toHaveTextContent(/Checked by/i);
+    fireEvent.click(card(/^Dev/));
+    expect(header()).toHaveTextContent('Dev');
+    expect(screen.getByText(/Checked by/i)).toBeInTheDocument();
+    fireEvent.click(card(/First available handyman/));
+    expect(header()).not.toHaveTextContent('Dev');
+  });
+});
+
+it('books Handy’s price through the picks route, on the day chosen', async () => {
+  const { client, paid } = show(picksView());
+  await screen.findByText(/Handy’s price · first available handyman/);
+  await waitFor(() => expect(screen.getByRole('button', { name: /^Book/ })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: /^Book/ }));
+  const review = await screen.findByRole('dialog', { name: 'Review and pay' });
+  fireEvent.click(within(review).getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }));
+  await waitFor(() => expect(paid).toEqual(['https://pay.example.invalid/instant']));
+  expect(client.fake.instantBookings).toHaveLength(1);
+  expect(client.fake.instantBookings[0]).toMatchObject({ paymentOption: 'deposit_then_balance' });
+});
+
 describe('no instant price', () => {
   it('opens on Handy’s guide, says prices are coming, and offers nothing to book now', async () => {
     show(picksView({ mode: 'guide' }));
@@ -131,6 +162,12 @@ describe('no instant price', () => {
     expect(screen.queryByText(/first available/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Book/ })).not.toBeInTheDocument();
     expect(screen.getAllByText('Fix the dripping kitchen tap').length).toBeGreaterThan(0);
+  });
+
+  it('says prices from our handymen are on their way once the window closed with none', async () => {
+    show(picksView({ mode: 'guide', pricesComing: true }));
+    await screen.findByText('Prices are coming');
+    expect(screen.getByText(/Prices from our handymen are on their way/)).toBeInTheDocument();
   });
 
   it('fills in the cards, and a pick turns the guide into his price and a Book button', async () => {

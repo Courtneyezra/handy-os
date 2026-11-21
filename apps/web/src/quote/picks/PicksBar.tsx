@@ -6,7 +6,7 @@ import { ChevronRight } from 'lucide-react';
 import { pounds } from '../format';
 import { shortDay } from '../express/choice';
 import '../express/express.css';
-import type { PickOffer } from './contract';
+import type { PickOffer } from './model';
 
 export function PicksBar({
   offer,

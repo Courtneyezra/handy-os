@@ -1286,7 +1286,13 @@ export async function quotePicksView(
   const ids = standing.map((o) => o.contractorPartyId);
   const people = ids.length
     ? await scope.tx
-        .select({ id: parties.id, name: parties.displayName, rating: contractorProfiles.rating })
+        .select({
+          id: parties.id,
+          name: parties.displayName,
+          rating: contractorProfiles.rating,
+          lat: contractorProfiles.baseLatitude,
+          lng: contractorProfiles.baseLongitude,
+        })
         .from(parties)
         .leftJoin(
           contractorProfiles,
@@ -1298,6 +1304,24 @@ export async function quotePicksView(
         .where(and(eq(parties.businessId, scope.businessId), inArray(parties.id, ids)))
     : [];
   const byId = new Map(people.map((p) => [p.id, p]));
+  // His completed jobs with Handy: the jobs he was booked on that are finished.
+  const doneRows = ids.length
+    ? await scope.tx
+        .selectDistinct({ jobId: bookings.jobId, partyId: bookings.contractorPartyId })
+        .from(bookings)
+        .innerJoin(jobs, and(eq(jobs.businessId, bookings.businessId), eq(jobs.id, bookings.jobId)))
+        .where(
+          and(
+            eq(bookings.businessId, scope.businessId),
+            inArray(bookings.contractorPartyId, ids),
+            eq(bookings.status, 'confirmed'),
+            inArray(jobs.stage, ['done', 'closed']),
+          ),
+        )
+    : [];
+  const jobsDone = new Map<string, number>();
+  for (const row of doneRows) jobsDone.set(row.partyId, (jobsDone.get(row.partyId) ?? 0) + 1);
+  const place = ids.length ? (await jobNeeds(scope, jobId)).location : null;
   const photoUrls = photos && ids.length ? await profilePhotoUrls(scope, ids, photos.store) : new Map();
   const deposits = new Map<string, number>();
   for (const offer of standing) {
@@ -1382,6 +1406,11 @@ export async function quotePicksView(
           photoUrl: photo && photos ? photos.link(photo) : null,
           rating: person?.rating ?? null,
           newToHandy: (person?.rating ?? null) === null,
+          jobsDone: jobsDone.get(offer.contractorPartyId) ?? 0,
+          distanceMiles:
+            place && person?.lat != null && person?.lng != null
+              ? Math.round(distanceMiles({ latitude: person.lat, longitude: person.lng }, place) * 10) / 10
+              : null,
         },
         totalPence: offer.pricePence,
         depositPence: deposits.get(offer.id) ?? 0,
