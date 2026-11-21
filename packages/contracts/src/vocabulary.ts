@@ -477,11 +477,37 @@ export const QUOTE_VERSION_STATUSES = [
   'draft',
   'offered',
   'approved',
+  // A handyman's own price for the job, within the band of Handy's (customer picks, 21 Nov 2026).
+  // It stands beside the quote that stands until the customer picks him.
+  'proposed',
   'held',
   'declined',
   'superseded',
 ] as const;
 export type QuoteVersionStatus = (typeof QUOTE_VERSION_STATUSES)[number];
+
+/**
+ * Why a job's quote is or is not sold at Handy's price at once, as the first available handyman
+ * (customer picks, 21 Nov 2026). The quote agent judges the scope; the price writer refuses instant
+ * on an unsure line or an open question that could change the work; Ben may override per job.
+ */
+export const INSTANT_PRICE_REASONS = [
+  'confident_scope',
+  'model_unsure',
+  'open_questions',
+  'line_unsure',
+  'not_judged',
+  'ben_instant',
+  'ben_guide',
+] as const;
+export type InstantPriceReason = (typeof INSTANT_PRICE_REASONS)[number];
+/** The reasons a judgement records: Ben's two are his override's, never the model's. */
+export const INSTANT_JUDGED_REASONS = [
+  'confident_scope',
+  'model_unsure',
+  'open_questions',
+  'line_unsure',
+] as const satisfies readonly InstantPriceReason[];
 
 /** Whether an edited version sits inside what the assigned handyman may approve himself. */
 export const ENVELOPE_CHECKS = ['inside', 'outside'] as const;

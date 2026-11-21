@@ -35,6 +35,7 @@ export {
   diaryOverlap,
   holdSlot,
   holdOfferSlot,
+  daysFor,
   adoptOfferHold,
   release as releaseBooking,
   JobAlreadyBookedError,

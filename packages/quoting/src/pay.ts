@@ -10,6 +10,10 @@
  * minimum, before any customer discount. Any other version pays his share of the labour net of VAT,
  * as before. Either way he keeps Pick a Day's route band the booking charged,
  * net of its VAT (`pricing.dateRouteChosen`; the captain's Q1 of 27 Oct 2026, "handyman keeps premium").
+ *
+ * A handyman's own price (customer picks, 21 Nov 2026; `pricing.ownPrice`) moves the labour by what he
+ * set it above or below Handy's, so his share and his tiers are taken of the labour as he priced it.
+ * An hourly card is not a share of a price, so it pays as it always did.
  */
 import {
   handymanPayPence,
@@ -27,6 +31,33 @@ import { PayTiersSchema } from './quote-agent-settings';
 import type { QuoteVersionView } from './quotes';
 
 const PayRateCard = z.object({ hourlyPence: z.number().int().positive() });
+
+/** What a handyman's own price did to a version: Handy's price it was measured from, and each line's move. */
+export const OwnPriceRecord = z.object({
+  handyVersionId: z.string(),
+  handyPricePence: z.number().int().nonnegative(),
+  lineDeltas: z.record(z.string(), z.number().int()),
+});
+export type OwnPriceRecord = z.infer<typeof OwnPriceRecord>;
+
+/** A version's own-price record; null on a version at Handy's price. */
+export function ownPriceOf(pricing: unknown): OwnPriceRecord | null {
+  const parsed = OwnPriceRecord.safeParse((pricing as { ownPrice?: unknown } | null)?.ownPrice);
+  return parsed.success ? parsed.data : null;
+}
+
+/** The lines with the labour as the handyman priced it: his own price's move on each, none at Handy's price. */
+export function labourAsPriced<L extends { lineKey: string; labourPence: number }>(
+  pricing: unknown,
+  lines: readonly L[],
+): L[] {
+  const own = ownPriceOf(pricing);
+  if (!own) return [...lines];
+  return lines.map((line) => ({
+    ...line,
+    labourPence: line.labourPence + (own.lineDeltas[line.lineKey] ?? 0),
+  }));
+}
 
 /** Pick a Day's route band a booking charged, as the version's price record keeps it for his pay. */
 export interface DateRouteChosen {
@@ -145,7 +176,10 @@ export function handymanPayOf(lines: readonly PayLine[], sharePercent: number): 
 
 /** His pay for a stored quote version: the lines the customer did not decline (WP7, PRD requirement 20), and the route band the booking charged. */
 export function payOf(version: QuoteVersionView, sharePercent: number): number {
-  const kept = version.lines.filter((line) => line.status !== 'declined');
+  const kept = labourAsPriced(
+    version.pricing,
+    version.lines.filter((line) => line.status !== 'declined'),
+  );
   const card = payRateCardOf(version.pricing);
   const band = dateRoutePayPence(version.pricing);
   if (card) return payAtRateCard(kept, card) + band;
