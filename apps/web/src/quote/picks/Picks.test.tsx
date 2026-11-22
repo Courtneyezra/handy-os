@@ -101,7 +101,7 @@ describe('instant price and named offers', () => {
     await screen.findByText('Dev');
     fireEvent.click(card(/^Dev/));
     expect(within(section()).getByTestId('quote-total')).toHaveTextContent('£189');
-    expect(section()).toHaveTextContent('Dev’s price');
+    expect(section()).not.toHaveTextContent('Dev’s price');
     expect(section()).toHaveTextContent('Just £57 to reserve today.');
     const bar = screen.getByRole('region', { name: 'Book and pay' });
     expect(bar).toHaveTextContent('£57 deposit today');

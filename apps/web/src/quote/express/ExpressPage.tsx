@@ -507,7 +507,7 @@ export function ExpressPage({
                   <div className="p-6 text-center" role="region" aria-label="Your price">
                     <PresentationLead view={view} quote={quote} tiers={tiers} facts={facts} />
                     {/* Under customer picks the cards name the price, so the instant price needs no caption. */}
-                    {!(picks && !pick) && (
+                    {!picks && (
                       <div className="text-slate-400 text-sm mb-1">
                         {pick
                           ? `${pick.firstName}’s price`
@@ -660,6 +660,7 @@ export function ExpressPage({
                       // A job is crossed while the quote can still change: never once checkout has begun.
                       quote={view.checkout ? { ...quote, answerable: false } : quote}
                       declined={declined}
+                      keptPrices={state.linePrices}
                       onCross={(key) => {
                         setDeclined(
                           declined.includes(key) ? declined.filter((k) => k !== key) : [...declined, key],

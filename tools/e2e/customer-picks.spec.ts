@@ -129,7 +129,7 @@ test('named offers arrive, and booking the picked handyman books him', async ({ 
   // The headline, the deposit and the bar follow the pick.
   await expect(page.locator('header').first()).not.toContainText('Dev');
   await handymen(page).getByRole('button', { name: /^Dev/ }).tap();
-  await expect(price).toContainText('Dev’s price');
+  await expect(price).not.toContainText('Dev’s price');
   await expect(price).toContainText('£194');
   await expect(price).toContainText(/Just £\d+ to reserve today\./);
   // The header and "Checked by" follow the pick; they are Handy Services until one is made.
@@ -168,7 +168,7 @@ test('a job with no instant price: the guide, prices are coming, then a pick is 
   await shot(page, info, 'picks-06-guide-offers');
 
   await handymen(page).getByRole('button', { name: /^Joel/ }).tap();
-  await expect(price).toContainText('Joel’s price');
+  await expect(price).not.toContainText('Joel’s price');
   await expect(price).toContainText('£210');
   await expect(bookBar(page)).toContainText('Thu 15 with Joel');
   await bookBar(page).getByRole('button', { name: 'Book Joel' }).tap();
