@@ -496,6 +496,7 @@
 .pk-loading {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 10px;
   padding: 6px 4px;
   font-size: 12.5px;
@@ -537,7 +538,7 @@
   }
 }
 .pk-loading-words {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
