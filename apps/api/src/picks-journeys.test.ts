@@ -1029,6 +1029,68 @@ describe('check first', () => {
 });
 
 /**
+ * The jobs she keeps: with lines crossed off, the picks read prices Handy's instant price and each
+ * offer on the kept jobs (`?declined=`), exactly as booking that choice then charges it.
+ */
+describe('the picks view on the kept jobs', () => {
+  it('prices an offer and Handy AI on her kept lines as the booking charges them', async () => {
+    const { journeys } = loadJourneys();
+    const journey = journeys.find((j) => j.fixture === 'picks-confident')!;
+    const door = picksDoor();
+    await door.prepare(journey);
+    const { app, jobId, quotePath, publicPost, runQueue } = door.probe();
+    await runQueue();
+    await publicPost(quotePath('open'));
+    await door.play(
+      {
+        do: 'handyman_offer',
+        handyman: 'Dev',
+        percent: 8,
+        daysAhead: 4,
+        extra: 'Bleed the radiators',
+      } as Beat,
+      journey,
+    );
+    const range = (await withBusiness(t.db, business, (scope) => guideRangeOf(scope, jobId)))!;
+    const version = (await withBusiness(t.db, business, (scope) =>
+      loadQuoteVersion(scope, range.versionId),
+    ))!;
+    expect(version.lines.length).toBeGreaterThan(1);
+    // She crosses off the smaller job: the larger one kept still clears the business's contribution floor.
+    const crossed = [...version.lines].sort((a, b) => a.linePence - b.linePence)[0]!.lineKey;
+
+    const read = async (query = '') =>
+      QuotePicksView.parse(await (await app.request(`${API}${quotePath('picks')}${query}`)).json());
+    const whole = await read();
+    const kept = await read(`?declined=${encodeURIComponent(crossed)}`);
+    const wholeOffer = whole.offers.find((o) => o.handyman.firstName === 'Dev')!;
+    const keptOffer = kept.offers.find((o) => o.handyman.firstName === 'Dev')!;
+    expect(keptOffer.totalPence).toBeLessThan(wholeOffer.totalPence);
+    expect(keptOffer.depositPence).toBeLessThan(wholeOffer.depositPence);
+    expect(kept.instant!.totalPence).toBeLessThan(whole.instant!.totalPence);
+
+    // A key the quote does not have is refused, as the booking would refuse it.
+    const unknown = await app.request(`${API}${quotePath('picks')}?declined=no-such-line`);
+    expect([unknown.status, await unknown.json()]).toEqual([409, { error: 'lines_fixed' }]);
+
+    const started = await publicPost(quotePath('bookOffer', { offerId: keptOffer.offerId }), {
+      paymentOption: 'deposit_then_balance',
+      declined: [crossed],
+    });
+    expect([started.status, started.status === 200 ? null : await started.clone().text()]).toEqual([
+      200,
+      null,
+    ]);
+    const [checkout] = await t.admin<{ lines: PricedLine[]; due: number }>(
+      `select lines, amount_pence as due from checkouts where business_id = $1 and job_id = $2 order by created_at desc limit 1`,
+      [business.businessId, jobId],
+    );
+    expect(checkout!.lines.reduce((sum, line) => sum + line.grossPence, 0)).toBe(keptOffer.totalPence);
+    expect(checkout!.due).toBe(keptOffer.depositPence);
+  }, 300_000);
+});
+
+/**
  * What the customer hears of offers (the founder's decision of 21 Nov 2026): the offers window is 20
  * minutes, the no-offer alert stays at 10; a guide-only job hears of its first named offer, a job
  * with Handy's price only of one cheaper or sooner; two or more offers standing at the window's close

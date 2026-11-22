@@ -466,19 +466,17 @@ const partOf = (slots: readonly DiarySlot[], wanted?: DiarySlot): DiarySlot =>
   wanted && slots.includes(wanted) ? wanted : slots[0]!;
 
 /**
- * The customer's choice made concrete: the lines kept, what they are charged as, and the places to
- * try holding, in order. Refused, as the page words it, for lines that cannot be kept, a tier not
- * on offer, or days that are not the tier's.
+ * What a choice is charged, before any day is resolved: the lines kept (refused as `lines_fixed` for a
+ * key the version does not have, or one against her recorded answers), the tier (Pick a Day at the
+ * full price when none is named), and the charged lines with the service options added. The checkout
+ * charges exactly these lines, and the picks view prices an offer on the kept jobs with them.
  */
-export async function resolveChoice(
+export async function chargeChoice(
   scope: BusinessScope,
   choices: QuoteChoices,
   version: QuoteVersionView,
-  request: QuoteCheckoutRequest,
-  dates: readonly DiaryDate[],
-  firstDay: string,
-  nextWorkingDay: string | null = null,
-): Promise<ResolvedChoice> {
+  request: Pick<QuoteCheckoutRequest, 'declined' | 'tier' | 'day' | 'options'>,
+) {
   const answers = await choices.lineAnswersOf(scope, version);
   const declined = [...new Set(request.declined ?? [])];
   const accepted = keptFor(version, declined, answers);
@@ -505,6 +503,45 @@ export async function resolveChoice(
     optionsToAdd(version, request.options ?? []),
   );
   const charged = { ...work, lines: [...work.lines, ...added.lines] };
+  return { declined, accepted, rules, rule, tier, charged, added };
+}
+
+/**
+ * What booking charged lines comes to, and the deposit the checkout takes for them: the same payment
+ * plan, on the version's own terms, that the checkout's economics check hands it.
+ */
+export async function chargedDue(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+  lines: readonly PricedLine[],
+): Promise<{ totalPence: number; depositPence: number }> {
+  const terms = await quotePaymentTerms(scope, version.pricing);
+  return {
+    totalPence: sumPence(lines.map((line) => line.grossPence)),
+    depositPence: paymentPlan([...lines], 'deposit_then_balance', terms).dueOnAcceptancePence,
+  };
+}
+
+/**
+ * The customer's choice made concrete: the lines kept, what they are charged as, and the places to
+ * try holding, in order. Refused, as the page words it, for lines that cannot be kept, a tier not
+ * on offer, or days that are not the tier's.
+ */
+export async function resolveChoice(
+  scope: BusinessScope,
+  choices: QuoteChoices,
+  version: QuoteVersionView,
+  request: QuoteCheckoutRequest,
+  dates: readonly DiaryDate[],
+  firstDay: string,
+  nextWorkingDay: string | null = null,
+): Promise<ResolvedChoice> {
+  const { declined, accepted, rules, rule, tier, charged, added } = await chargeChoice(
+    scope,
+    choices,
+    version,
+    request,
+  );
 
   const priorityEnds = priorityReachEnds(rules, firstDay, nextWorkingDay);
   const offered = rule ? tierDays(rule, dates, firstDay, priorityEnds) : [];

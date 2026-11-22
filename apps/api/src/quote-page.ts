@@ -234,6 +234,8 @@ import {
   chargeFor,
   chargeOptions,
   ChoiceRefused,
+  chargeChoice,
+  chargedDue,
   optionEconomicsLines,
   keptFor,
   linesOnPage,
@@ -1707,21 +1709,69 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
 
   // ---------------------------------------------------------------- customer picks
 
-  /** The picks part of the price page: Handy's price or guide range, the named offers, what is booked. */
-  async function picksView(token: string): Promise<Response> {
+  /**
+   * The picks part of the price page: Handy's price or guide range, the named offers, what is booked.
+   * `?declined=key1,key2` (the line keys she crossed off) prices Handy's instant price and each offer
+   * on the jobs she keeps, exactly as booking that choice charges it (`chargeChoice`, `chargedDue`): a
+   * key the quote does not have, or against her recorded answers, is refused as the booking would be
+   * (409 `lines_fixed`).
+   */
+  async function picksView(token: string, url: URL): Promise<Response> {
     const now = clock();
     const store = deps.photos;
-    const page = await inBusinessOf(token, async (scope) => {
-      const standing = await standingOf(scope, token);
-      if (!standing) return null;
-      return quotePicksView(
-        scope,
-        standing.jobId,
-        now,
-        store ? { store, link: (signed) => absoluteObjectUrl(apiBase, signed) } : undefined,
-      );
-    });
-    return page ? json(200, QuotePicksView.parse(page), cors) : json(404, NOT_FOUND, cors);
+    const declined = [
+      ...new Set(
+        (url.searchParams.get('declined') ?? '')
+          .split(',')
+          .map((key) => key.trim())
+          .filter(Boolean),
+      ),
+    ];
+    try {
+      const page = await inBusinessOf(token, async (scope) => {
+        const standing = await standingOf(scope, token);
+        if (!standing) return null;
+        const view = await quotePicksView(
+          scope,
+          standing.jobId,
+          now,
+          store ? { store, link: (signed) => absoluteObjectUrl(apiBase, signed) } : undefined,
+        );
+        if (!view || !declined.length || view.held || !standing.version) return view;
+        // Priced as the booking prices it: her kept lines on that version, no tier named.
+        const kept = async (version: QuoteVersionView) => {
+          const { charged } = await chargeChoice(scope, choices, version, { declined });
+          return { due: await chargedDue(scope, version, charged.lines), charged };
+        };
+        const handy = view.instant ? await kept(standing.version) : null;
+        const offers = [];
+        for (const offer of view.offers) {
+          const [row] = await scope.tx
+            .select({ versionId: schema.jobOffers.quoteVersionId })
+            .from(schema.jobOffers)
+            .where(
+              and(eq(schema.jobOffers.businessId, scope.businessId), eq(schema.jobOffers.id, offer.offerId)),
+            );
+          const version = row ? await loadQuoteVersion(scope, row.versionId) : null;
+          offers.push(version ? { ...offer, ...(await kept(version)).due } : offer);
+        }
+        const instant =
+          view.instant && handy
+            ? {
+                ...view.instant,
+                ...handy.due,
+                fastTrack: handy.charged.fastTrackPence
+                  ? { premiumPence: handy.charged.fastTrackPence }
+                  : null,
+              }
+            : view.instant;
+        return { ...view, instant, offers };
+      });
+      return page ? json(200, QuotePicksView.parse(page), cors) : json(404, NOT_FOUND, cors);
+    } catch (error) {
+      if (error instanceof ChoiceRefused) return json(409, { error: error.refusal }, cors);
+      throw error;
+    }
   }
 
   async function bodyOf<T>(
@@ -2791,7 +2841,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         }
         if (ROUTES.picks.test(pathname)) {
           name = 'quotes/picks';
-          return method === 'GET' ? await picksView(token) : json(405, { error: 'method_not_allowed' }, cors);
+          return method === 'GET'
+            ? await picksView(token, new URL(request.url))
+            : json(405, { error: 'method_not_allowed' }, cors);
         }
         if (method !== 'POST') return json(405, { error: 'method_not_allowed' }, cors);
         if (ROUTES.bookInstant.test(pathname)) {

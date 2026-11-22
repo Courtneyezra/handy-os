@@ -330,7 +330,12 @@ export type PicksBookRefusal = (typeof PICKS_BOOK_REFUSALS)[number];
 
 /** The price page's picks routes. `:token` is the quote link's token. */
 export const PICKS_QUOTE_PAGE_ROUTES = {
-  /** GET: Handy's price or guide range, the named offers, and what is booked. Reads only. */
+  /**
+   * GET: Handy's price or guide range, the named offers, and what is booked. Reads only. With
+   * `?declined=key1,key2` (the line keys she crossed off, comma-separated), Handy's instant price and
+   * each offer's total and deposit are what booking it with those lines declined charges; a key the
+   * quote does not have, or one against her recorded answers, is a 409 `lines_fixed`.
+   */
   picks: '/public/v1/quotes/:token/picks',
   /** POST a `QuoteBookInstantRequest`: book Handy's price as the first available handyman. Answers a checkout started. */
   bookInstant: '/public/v1/quotes/:token/picks/instant',
