@@ -14,7 +14,7 @@
  * except the ones named in `WAITING`, each with whose build it waits on.
  */
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   notifyCustomerOfHandyman,
   receiveMessage,
@@ -34,6 +34,7 @@ import {
   systemActor,
   type ApiRouteKey,
   type FeedPostView,
+  type PicksCustomerNoticeKind,
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
@@ -60,6 +61,7 @@ import {
   type FakePaymentProvider,
 } from '@handy-os/money';
 import {
+  alertNoOffers,
   alertUnclaimed,
   barredUntil,
   benOwnsJob,
@@ -68,6 +70,7 @@ import {
   lapseOffer,
   memoryObjectStore,
   postJobToFeed,
+  quotePicksView,
   startPicksClocks,
   vetHandyman,
 } from '@handy-os/orchestration';
@@ -218,6 +221,9 @@ function picksDoor(): JourneyDoor {
               publicSiteOrigin: `${WEB}/`,
             });
             break;
+          case 'picks.no_offer_alert':
+            await scoped((scope) => alertNoOffers(scope, p.jobId!, now));
+            break;
           case 'picks.offers_close':
             await scoped((scope) => closeOffersWindow(scope, p.jobId!, now));
             break;
@@ -247,7 +253,7 @@ function picksDoor(): JourneyDoor {
               business,
               {
                 jobId: p.jobId!,
-                kind: p.kind as 'booked_instant' | 'prices_coming',
+                kind: p.kind as PicksCustomerNoticeKind,
                 subjectId: p.subjectId!,
               },
               { providers, now: () => now },
@@ -816,3 +822,134 @@ for (const id of PICKS_JOURNEYS)
     });
     expect(failures).toEqual([]);
   }, 300_000);
+
+/**
+ * What the customer hears of offers (the founder's decision of 21 Nov 2026): the offers window is 20
+ * minutes, the no-offer alert stays at 10; a guide-only job hears of its first named offer, a job
+ * with Handy's price only of one cheaper or sooner; two or more offers standing at the window's close
+ * and nothing booked, a roundup. At most one of each a job.
+ */
+describe('the customer hears of offers', () => {
+  const LINK = `${APP_ORIGIN.replace(/\./g, '\\.')}/q/\\S+`;
+  const offerSaid = (name: string, day: string) =>
+    new RegExp(`^${name} can do it ${day} for £\\d+\\. See your options: ${LINK}$`);
+  const roundupSaid = (count: number, fromPence: number) =>
+    new RegExp(`^You now have ${count} options for your job, from £${fromPence / 100}\\. See them: ${LINK}$`);
+  const offer = (handyman: string, percent: number, daysAhead: number) =>
+    ({ do: 'handyman_offer', handyman, percent, daysAhead, extra: 'Bleed the radiators' }) as Beat;
+
+  /** A door at the start of a journey's fixture: `picks-unclear` is guide-only, `picks-confident` instant. */
+  async function door(fixture: 'picks-unclear' | 'picks-confident') {
+    const { journeys } = loadJourneys();
+    const base = journeys.find((j) => j.fixture === fixture)!;
+    const journey: Journey = { ...base, id: `offer-messages-${fixture}`, pending: undefined };
+    const opened = picksDoor();
+    await opened.prepare(journey);
+    return (beat: Beat) => opened.play(beat, journey);
+  }
+  const clock = (minutes: number) => ({ do: 'clock', minutes }) as Beat;
+  const run = { do: 'run' } as Beat;
+  async function theJob() {
+    const [post] = await t.admin<{ job_id: string; posted_at: Date }>(
+      `select job_id, posted_at from feed_posts where business_id = $1 and job_id is not null order by posted_at desc limit 1`,
+      [business.businessId],
+    );
+    return post!;
+  }
+  async function offerPrices(jobId: string) {
+    const rows = await t.admin<{ price: number }>(
+      `select price_pence as price from job_offers where business_id = $1 and job_id = $2 and status = 'standing'`,
+      [business.businessId, jobId],
+    );
+    return rows.map((r) => r.price);
+  }
+
+  it('asks for offers for 20 minutes and still tells an unclear job prices are coming at 10', async () => {
+    const play = await door('picks-unclear');
+    await play(run);
+    const { job_id: jobId, posted_at: posted } = await theJob();
+    const clocks = await t.admin<{ type: string; run_at: Date }>(
+      `select type, run_at from queue.jobs where business_id = $1 and type like 'picks.%' and payload->>'jobId' = $2`,
+      [business.businessId, jobId],
+    );
+    const at = (type: string) =>
+      (clocks.find((c) => c.type === type)!.run_at.getTime() - posted.getTime()) / 60_000;
+    expect(at('picks.no_offer_alert')).toBe(10);
+    expect(at('picks.offers_close')).toBe(20);
+    expect(at('picks.ben_owns')).toBe(30);
+    const view = await withBusiness(t.db, business, (scope) => quotePicksView(scope, jobId, new Date()));
+    expect(Date.parse(view!.offersCloseAt!) - posted.getTime()).toBe(20 * 60_000);
+
+    await play(clock(10));
+    const told = await play(run);
+    expect(told.received).toHaveLength(1);
+    expect(told.received[0]).toMatch(/prices are on their way/i);
+    expect(told.notices).toEqual(['no_offers']);
+    const tenOn = await withBusiness(t.db, business, (scope) => quotePicksView(scope, jobId, new Date()));
+    expect(tenOn!.pricesComing).toBe(true);
+    // The window itself is still open: offers are still asked for.
+    expect(Date.parse(tenOn!.offersCloseAt!)).toBeGreaterThan(Date.now());
+  }, 300_000);
+
+  it('tells a guide-only job of its first named offer, then of its options at the close, and nothing more', async () => {
+    const play = await door('picks-unclear');
+    await play(run);
+    const { job_id: jobId } = await theJob();
+    const first = await play(offer('Tariq', -3, 4));
+    // Monday 23 November and four days on.
+    expect(first.received).toHaveLength(1);
+    expect(first.received[0]).toMatch(offerSaid('Tariq', 'Fri 27 Nov'));
+    expect((await play(offer('Joel', 5, 3))).received).toEqual([]);
+
+    await play(clock(10));
+    expect((await play(run)).received).toEqual([]);
+    await play(clock(10));
+    const close = await play(run);
+    expect(close.received).toHaveLength(1);
+    expect(close.received[0]).toMatch(roundupSaid(2, Math.min(...(await offerPrices(jobId)))));
+
+    // Two messages of offers a job at most: a third offer and the later clocks add nothing.
+    expect((await play(offer('Dev', -5, 5))).received).toEqual([]);
+    await play(clock(15));
+    expect((await play(run)).received).toEqual([]);
+  }, 300_000);
+
+  it("tells a job with Handy's price only of an offer that beats it, once", async () => {
+    const play = await door('picks-confident');
+    await play(run);
+    const { job_id: jobId } = await theJob();
+    // Dearer than Handy's price and later than its soonest day (tomorrow): nothing.
+    expect((await play(offer('Joel', 5, 6))).received).toEqual([]);
+    const cheaper = await play(offer('Dev', -5, 6));
+    expect(cheaper.received).toHaveLength(1);
+    expect(cheaper.received[0]).toMatch(offerSaid('Dev', 'Sun 29 Nov'));
+    // Cheaper still, but she has heard of an offer that beats Handy's price once already.
+    expect((await play(offer('Tariq', -8, 7))).received).toEqual([]);
+
+    await play(clock(20));
+    const close = await play(run);
+    expect(close.received).toHaveLength(1);
+    expect(close.received[0]).toMatch(roundupSaid(3, Math.min(...(await offerPrices(jobId)))));
+  }, 300_000);
+
+  it('sends no roundup with a single offer standing at the close', async () => {
+    const play = await door('picks-confident');
+    await play(run);
+    expect((await play(offer('Dev', -5, 6))).received).toHaveLength(1);
+    await play(clock(20));
+    expect((await play(run)).received).toEqual([]);
+  }, 300_000);
+
+  it('sends no roundup once the customer has booked', async () => {
+    const play = await door('picks-unclear');
+    await play(run);
+    expect((await play(offer('Tariq', -3, 4))).received).toHaveLength(1);
+    expect((await play(offer('Joel', 5, 3))).received).toEqual([]);
+    await play({ do: 'open_quote' } as Beat);
+    const booked = await play({ do: 'book', with: 'Tariq' } as Beat);
+    expect(booked.booked).toBe(true);
+    await play(clock(20));
+    const close = await play(run);
+    expect(close.received.filter((said) => /options/i.test(said))).toEqual([]);
+  }, 300_000);
+});

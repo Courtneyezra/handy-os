@@ -200,6 +200,7 @@ export {
   type FeedRefusal,
 } from './feed';
 export {
+  alertNoOffers,
   alertUnclaimed,
   attachClaimCheckout,
   barredUntil,
@@ -214,6 +215,7 @@ export {
   feedPicksOf,
   FREE_EXTRAS_SETTING,
   instantBookingPaid,
+  offerIsNews,
   instantDays,
   picksDiary,
   jobOfPost,

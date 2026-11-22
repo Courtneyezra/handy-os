@@ -147,7 +147,7 @@ export const FeedPicksView = z.object({
   }),
   /** Handy's list of free extras: an offer names exactly one. */
   extras: z.array(z.string()),
-  /** When the 10-minute window for offers closes. For display: offers still stand after it. */
+  /** When the 20-minute window for offers closes. For display: offers still stand after it. */
   offersCloseAt: at.nullable(),
   offersStanding: count,
   yourOffer: PicksYourOffer.nullable(),
@@ -230,7 +230,7 @@ export const QuotePicksView = z.object({
   /** Up to three, soonest day first. */
   offers: z.array(QuotePickOffer).max(3),
   offersCloseAt: at.nullable(),
-  /** The window closed with no offer: tell them prices from our handymen are on their way. */
+  /** Ten minutes on with no offer, on a job with no instant price: prices from our handymen are on their way. */
   pricesComing: z.boolean(),
   booked: z
     .object({

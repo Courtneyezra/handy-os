@@ -65,7 +65,7 @@ export function ChooseHandyman({
 }: {
   picks: PicksModel;
   selection: PickSelection;
-  /** The ten minutes for offers have not ended. */
+  /** The twenty minutes for offers have not ended. */
   windowOpen: boolean;
   /** The day the first available handyman comes, as the page's own diary has it chosen. */
   firstAvailableDay?: string | null;

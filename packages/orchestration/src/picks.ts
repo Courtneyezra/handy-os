@@ -20,7 +20,13 @@
  *                 week; the job goes back up as urgent and Ben is alerted.
  *   THE CLOCKS    from the price page going out (the job's post on the Feed): at 10 minutes, an
  *                 unclear job with no offer tells the customer prices are on their way and alerts
- *                 Ben; at 30, still nothing, the job is Ben's to price or place.
+ *                 Ben; at 20 the offers window closes, and a customer with two or more offers
+ *                 standing and nothing booked is told how many, from the lowest price; at 30, still
+ *                 nothing, the job is Ben's to price or place.
+ *   THE CUSTOMER  hears of offers at most twice a job: once when one worth hearing of arrives (on a
+ *                 job with no instant price, the first; on a job with one, the first cheaper than
+ *                 Handy's price or sooner than its soonest day), and once at the window's close.
+ *                 Nothing once the job is booked or closed.
  *
  * Ben's alerts are his existing `unassigned` cards, with the reasons `unclaimed`, `no_offers`,
  * `ben_owns` and `dropped_claim`. Every change is a row and its event in the caller's `withBusiness`
@@ -43,6 +49,7 @@ import {
   greetingFirstName,
   isUuid,
   JOB_BEN_OWNS_MINUTES,
+  JOB_NO_OFFER_ALERT_MINUTES,
   JOB_OFFER_CAP,
   JOB_OFFER_HOLD_HOURS,
   JOB_OFFER_WINDOW_MINUTES,
@@ -366,6 +373,16 @@ export async function startPicksClocks(scope: BusinessScope, jobId: string, now:
   await enqueueJob(
     scope,
     {
+      type: 'picks.no_offer_alert',
+      payload: { jobId },
+      dedupeKey: `picks.no_offer_alert:${jobId}`,
+      runAt: new Date(at.getTime() + JOB_NO_OFFER_ALERT_MINUTES * MINUTE),
+    },
+    now,
+  );
+  await enqueueJob(
+    scope,
+    {
       type: 'picks.offers_close',
       payload: { jobId },
       dedupeKey: `picks.offers_close:${jobId}`,
@@ -399,7 +416,7 @@ async function stillUnpicked(scope: BusinessScope, jobId: string, now: Date): Pr
  * our handymen are on their way, and Ben is alerted. A clear job still sells Handy's price, so its
  * customer has something to book and nothing is said.
  */
-export async function closeOffersWindow(
+export async function alertNoOffers(
   scope: BusinessScope,
   jobId: string,
   now: Date,
@@ -417,6 +434,74 @@ export async function closeOffersWindow(
   );
   await raiseUnassigned(scope, { jobId, reason: 'no_offers', by: PICKS, at: now });
   return 'told';
+}
+
+/**
+ * Twenty minutes on, the offers window closes. With two or more offers standing and nothing booked,
+ * the customer is told how many, from the lowest price; once a job, whatever runs it again.
+ */
+export async function closeOffersWindow(
+  scope: BusinessScope,
+  jobId: string,
+  now: Date,
+): Promise<'told' | 'skipped'> {
+  const job = await lockJob(scope, jobId);
+  if (!job || job.closedAt || !isOpenStage(job.stage)) return 'skipped';
+  if (await leadOf(scope, jobId)) return 'skipped';
+  if (await liveClaimOf(scope, jobId)) return 'skipped';
+  if ((await standingOffers(scope, jobId, now)).length < 2) return 'skipped';
+  await enqueueJob(
+    scope,
+    {
+      type: 'picks.tell_customer',
+      payload: { jobId, kind: 'offers_roundup', subjectId: jobId },
+      dedupeKey: `picks.tell_customer:offers_roundup:${jobId}`,
+    },
+    now,
+  );
+  return 'told';
+}
+
+/**
+ * Whether an offer is news to the customer. With no instant price, any named offer is (the first is
+ * the one told, by the dedupe key). With one, only an offer cheaper than Handy's price, or on a day
+ * sooner than the soonest Handy's price can be booked for (or when it can be booked for none).
+ */
+export function offerIsNews(offer: {
+  instant: boolean;
+  pricePence: number;
+  handyPricePence: number;
+  day: string;
+  soonestInstantDay: string | null;
+}): boolean {
+  if (!offer.instant) return true;
+  if (offer.pricePence < offer.handyPricePence) return true;
+  return offer.soonestInstantDay === null || offer.day < offer.soonestInstantDay;
+}
+
+/**
+ * A new offer, told to the customer when it is worth hearing of: on a job with no instant price, the
+ * first named offer; on a job with one, the first cheaper than Handy's price or on a day sooner than
+ * the soonest its page offers. Once a job either way (the dedupe key is the job's).
+ */
+async function tellCustomerOfOffer(
+  scope: BusinessScope,
+  offer: { jobId: string; offerId: string; pricePence: number; handyPricePence: number; day: string },
+  now: Date,
+): Promise<void> {
+  const instant = (await instantPriceOf(scope, offer.jobId)).instant;
+  // Handy's price's days as her page now shows them, with this offer's day already held.
+  const soonest = instant ? ((await instantDays(scope, offer.jobId, now))[0]?.day ?? null) : null;
+  if (!offerIsNews({ ...offer, instant, soonestInstantDay: soonest })) return;
+  await enqueueJob(
+    scope,
+    {
+      type: 'picks.tell_customer',
+      payload: { jobId: offer.jobId, kind: 'offer_arrived', subjectId: offer.offerId },
+      dedupeKey: `picks.tell_customer:offer_arrived:${offer.jobId}`,
+    },
+    now,
+  );
 }
 
 /** Thirty minutes on, an unclear job still with no offer and nobody booked: it is Ben's. */
@@ -562,6 +647,17 @@ export async function makeOffer(
       payload: { offerId },
       dedupeKey: `picks.offer_lapse:${offerId}`,
       runAt: expiresAt,
+    },
+    now,
+  );
+  await tellCustomerOfOffer(
+    scope,
+    {
+      jobId: input.jobId,
+      offerId,
+      pricePence: priced.totalPence,
+      handyPricePence: priced.handyPricePence,
+      day: input.day,
     },
     now,
   );
@@ -1341,6 +1437,7 @@ export async function quotePicksView(
   const instant = (await instantPriceOf(scope, jobId)).instant;
   const opened = await openedAt(scope, jobId);
   const offersCloseAt = opened ? new Date(opened.getTime() + JOB_OFFER_WINDOW_MINUTES * MINUTE) : null;
+  const noOfferAlertAt = opened ? new Date(opened.getTime() + JOB_NO_OFFER_ALERT_MINUTES * MINUTE) : null;
   const claim = await liveClaimOf(scope, jobId);
   const lead = await leadOf(scope, jobId);
   const standing =
@@ -1490,8 +1587,8 @@ export async function quotePicksView(
       !booked &&
       standing.length === 0 &&
       !instant &&
-      !!offersCloseAt &&
-      offersCloseAt.getTime() <= now.getTime(),
+      !!noOfferAlertAt &&
+      noOfferAlertAt.getTime() <= now.getTime(),
     booked,
   };
 }

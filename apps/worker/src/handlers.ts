@@ -38,6 +38,7 @@ import {
   sendQuoteWaitUpdate,
   postJobToFeed,
   alertUnclaimed,
+  alertNoOffers,
   benOwnsJob,
   choosePicksAlerts,
   closeOffersWindow,
@@ -387,6 +388,10 @@ export function queueHandlers({
         if (posted === 'posted') await startPicksClocks(scope, work.payload.jobId, now);
         return posted;
       }),
+    'picks.no_offer_alert': (work, now) =>
+      withBusiness(db, { businessId: work.businessId }, (scope) =>
+        alertNoOffers(scope, work.payload.jobId, now),
+      ),
     'picks.offers_close': (work, now) =>
       withBusiness(db, { businessId: work.businessId }, (scope) =>
         closeOffersWindow(scope, work.payload.jobId, now),
@@ -419,6 +424,7 @@ export function queueHandlers({
       sendPicksCustomerNotice(db, { businessId: work.businessId }, work.payload, {
         providers: providers ?? comms?.providers ?? null,
         now: () => now,
+        ...(webBaseUrl ? { webBaseUrl } : {}),
       }),
     'invoice.remind': async (work, now) => {
       if (!comms) throw new Error('invoice.remind has no channel providers');

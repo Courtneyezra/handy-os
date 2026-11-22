@@ -708,8 +708,16 @@ export type JobOfferOutcome = (typeof JOB_OFFER_OUTCOMES)[number];
 export const JOB_OFFER_CAP = 3;
 /** An offer binds, with his day held, for this long. */
 export const JOB_OFFER_HOLD_HOURS = 24;
-/** The window named offers are asked for in, from the price page going out. */
-export const JOB_OFFER_WINDOW_MINUTES = 10;
+/**
+ * The window named offers are asked for in, from the price page going out: the page counts down to
+ * its close, and at its close a customer with two or more offers standing is told how many.
+ */
+export const JOB_OFFER_WINDOW_MINUTES = 20;
+/**
+ * An unclear job with no offer this long after its price page went out: the customer is told prices
+ * are on their way and Ben is alerted. Inside the offers window, not its close.
+ */
+export const JOB_NO_OFFER_ALERT_MINUTES = 10;
 /** An unclear job with no offer is Ben's this long after its price page went out. */
 export const JOB_BEN_OWNS_MINUTES = 30;
 /** A paid job nobody has claimed is put in front of Ben after this long on the Feed. */
@@ -740,6 +748,26 @@ export type JobClaimStatus = (typeof JOB_CLAIM_STATUSES)[number];
  *              day, so he does not learn to ignore Handy's messages.
  */
 export const PICKS_ALERT_KINDS = ['claimable', 'offers'] as const;
+
+/**
+ * What customer picks tells the customer (@handy-os/comms `picks-notice.ts`), each through the one
+ * gate, each once:
+ *
+ *   booked_instant  they booked Handy's price and paid: booked, a handyman's name to follow
+ *   prices_coming   an unclear job had no offer at `JOB_NO_OFFER_ALERT_MINUTES`
+ *   offer_arrived   a named offer worth hearing of: on a job with no instant price, the first; on a
+ *                   job with one, the first cheaper than Handy's price or sooner than its soonest day.
+ *                   At most one a job.
+ *   offers_roundup  the offers window closed with two or more offers standing and nothing booked.
+ *                   At most one a job.
+ */
+export const PICKS_CUSTOMER_NOTICE_KINDS = [
+  'booked_instant',
+  'prices_coming',
+  'offer_arrived',
+  'offers_roundup',
+] as const;
+export type PicksCustomerNoticeKind = (typeof PICKS_CUSTOMER_NOTICE_KINDS)[number];
 export type PicksAlertKind = (typeof PICKS_ALERT_KINDS)[number];
 /** The most jobs-open-for-offers alerts one handyman is sent in a UK day (the founder, 21 Nov 2026). */
 export const PICKS_OFFER_ALERTS_PER_DAY = 5;

@@ -25,6 +25,7 @@ import {
   QuoteCheckoutStarted,
   QuotePageView,
   QuotePicksView,
+  type PicksCustomerNoticeKind,
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
@@ -335,7 +336,7 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
                 business,
                 {
                   jobId: p.jobId!,
-                  kind: p.kind as 'booked_instant' | 'prices_coming',
+                  kind: p.kind as PicksCustomerNoticeKind,
                   subjectId: p.subjectId!,
                 },
                 deps,
