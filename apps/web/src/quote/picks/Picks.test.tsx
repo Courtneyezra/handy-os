@@ -154,7 +154,6 @@ describe('instant price and named offers', () => {
     show(picksView({ offers: [DEV, JOEL] }));
     await screen.findByText('Joel');
     const panel = screen.getByRole('list', { name: 'Prices from the Handy team' });
-    expect(within(panel).getByRole('button', { name: /^Dev/ })).toHaveTextContent(/£\d+ (less|more)/);
     expect(card(/^Dev/).closest('.pk-card')).toHaveAttribute('data-compact', 'true');
     expect(card(/^Instant price/).closest('.pk-card')).toHaveAttribute('data-compact', 'false');
     expect(within(panel).getByRole('status')).toHaveTextContent('1 more may come');

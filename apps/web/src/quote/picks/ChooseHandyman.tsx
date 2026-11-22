@@ -204,11 +204,6 @@ export function ChooseHandyman({
                           }`
                     }
                     extra={offer.freeExtra}
-                    versus={
-                      picks.instant
-                        ? versusWords(offer, { pricePence: picks.instant.pricePence, day: handyDay })
-                        : undefined
-                    }
                     compact
                     picture={offer.photoUrl}
                     initial={offer.firstName.charAt(0).toUpperCase()}
