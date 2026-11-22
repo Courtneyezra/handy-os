@@ -138,6 +138,14 @@ describe('instant price and named offers', () => {
     expect(screen.queryByText('Waiting for another price…')).not.toBeInTheDocument();
   });
 
+  it('gives Handy AI price its three promises: instant, fixed, vetted', async () => {
+    show(picksView());
+    const ai = await screen.findByRole('button', { name: /^Handy AI price/ });
+    expect(ai).toHaveTextContent('Book instantly');
+    expect(ai).toHaveTextContent('Fixed price · won’t change on the day');
+    expect(ai).toHaveTextContent('Vetted handyman, named on booking');
+  });
+
   it('labels each card with what it is best at, one label a card', () => {
     const option = (
       id: string | null,

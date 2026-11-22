@@ -7,7 +7,7 @@
  * The section decides nothing: the offers, their order's inputs, every price and every day are what
  * the API answered. It reports which card was tapped.
  */
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, Lock, ShieldCheck, Zap } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useNow } from '../../lib/clock';
 import robot from '../../assets/robot-handyman.svg';
@@ -19,6 +19,8 @@ import type { PicksModel } from './model';
 import type { PickSelection } from './usePicks';
 
 export const NEW_TO_HANDY = 'New to Handy';
+/** The icons of Handy AI price's promises. */
+const TRUST_ICONS = { instant: Zap, fixed: Lock, vetted: ShieldCheck };
 /** The most named offers a job shows. */
 const JOB_OFFER_CAP_SHOWN = 3;
 /** The cards that hold a place for prices still to come: at most two, each filled as one arrives. */
@@ -121,9 +123,16 @@ export function ChooseHandyman({
               on={selected === null}
               name={`${HANDY_AI_PRICE}${handyDay ? `, ${longDay(handyDay)}` : ''}`}
               title={HANDY_AI_PRICE}
-              dateLine={handyDay ? longDay(handyDay) : undefined}
               pricePence={picks.instant.pricePence}
-              sub="A vetted Handy handyman · we name him once you book"
+              sub=""
+              trust={[
+                {
+                  icon: 'instant',
+                  text: handyDay ? `Book instantly · ${longDay(handyDay)}` : 'Book instantly',
+                },
+                { icon: 'fixed', text: 'Fixed price · won’t change on the day' },
+                { icon: 'vetted', text: 'Vetted handyman, named on booking' },
+              ]}
               picture={robot}
               initial="H"
               onTap={() => selection.select(null)}
@@ -185,6 +194,7 @@ function Card({
   sub,
   extra,
   dateLine,
+  trust,
   children,
   picture,
   initial,
@@ -201,6 +211,8 @@ function Card({
   extra?: string;
   /** The day on a line of its own, under a title too long to share it. */
   dateLine?: string;
+  /** Short promises with an icon each, in place of the line under the name: Handy AI price's. */
+  trust?: { icon: keyof typeof TRUST_ICONS; text: string }[];
   /** What sits inside the card under the choice itself: Handy AI price's reasons. */
   children?: ReactNode;
   /** His photo, or the robot for Handy's instant price; his initial when he has none. */
@@ -223,10 +235,23 @@ function Card({
               {when && <span className="pk-when"> · {when}</span>}
             </p>
             {dateLine && <p className="pk-day">{dateLine}</p>}
-            <p className="pk-sub">{sub}</p>
+            {sub && <p className="pk-sub">{sub}</p>}
           </div>
           <p className="pk-price">{pounds(pricePence)}</p>
         </div>
+        {trust && (
+          <ul className="pk-trust">
+            {trust.map(({ icon, text }) => {
+              const Icon = TRUST_ICONS[icon];
+              return (
+                <li key={text} data-icon={icon}>
+                  <Icon size={14} strokeWidth={2.4} aria-hidden="true" />
+                  {text}
+                </li>
+              );
+            })}
+          </ul>
+        )}
         {extra && (
           <p className="pk-extra">
             <span>+ Free:</span> {extra}
