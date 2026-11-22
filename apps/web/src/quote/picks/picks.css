@@ -93,34 +93,6 @@
   border-radius: 16px;
   padding: 12px;
 }
-.pk-coming {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-  padding: 14px;
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--white) 6%, transparent);
-  border: 1.5px dashed color-mix(in srgb, var(--white) 18%, transparent);
-  margin-bottom: 10px;
-}
-.pk-coming b {
-  font-size: 15px;
-  color: var(--white);
-}
-.pk-coming p {
-  margin: 2px 0 0;
-  font-size: 13px;
-  color: var(--slate-300, var(--slate-400));
-}
-.pk-pulse {
-  flex: none;
-  width: 12px;
-  height: 12px;
-  margin-top: 4px;
-  border-radius: 50%;
-  background: var(--quote-yellow);
-  animation: pk-pulse 1.8s ease-in-out infinite;
-}
 .pk-guide {
   margin: 6px 0 0;
   font-size: 12px;
@@ -137,6 +109,7 @@
 }
 .pk-jobs li {
   font-size: 13px;
+  color: var(--slate-200, #e2e8f0);
   padding: 10px 12px;
   border-radius: 12px;
   background: color-mix(in srgb, var(--white) 7%, transparent);
@@ -818,4 +791,150 @@
   display: inline-flex;
   font-size: 9.5px;
   color: #1a1400;
+}
+
+/* While no handyman has priced: her photos swept over, three faces writing, a line stepping on. */
+.pk-review {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 8px 6px;
+  text-align: center;
+}
+.pk-review-frames {
+  position: relative;
+  display: flex;
+  gap: 8px;
+}
+.pk-review-frame {
+  width: 54px;
+  height: 54px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  color: var(--slate-400);
+  background: color-mix(in srgb, var(--white) 7%, transparent);
+  border: 1px solid color-mix(in srgb, var(--white) 12%, transparent);
+  overflow: hidden;
+  position: relative;
+}
+/* A light passes over each frame in turn, as a handyman looks. */
+.pk-review-frame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 30%,
+    color-mix(in srgb, var(--quote-yellow) 22%, transparent) 50%,
+    transparent 70%
+  );
+  transform: translateX(-100%);
+  animation: pk-review-sweep 2.4s ease-in-out infinite;
+}
+.pk-review-frame:nth-child(2)::after {
+  animation-delay: 0.8s;
+}
+.pk-review-frame:nth-child(3)::after {
+  animation-delay: 1.6s;
+}
+.pk-review-lens {
+  position: absolute;
+  top: -8px;
+  left: 0;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--slate-900, #0f172a);
+  background: var(--quote-yellow);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--quote-yellow) 40%, transparent);
+  animation: pk-review-lens 2.4s ease-in-out infinite;
+}
+.pk-review-title {
+  margin-top: 4px;
+  font-size: 15px;
+  color: var(--white);
+}
+.pk-review-step {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--quote-green-light, var(--slate-300));
+  animation: pk-review-step 2.6s ease-in-out both;
+}
+.pk-review-team {
+  display: flex;
+  align-items: center;
+  margin-top: 2px;
+}
+.pk-review-team > span:not(.pk-dots) {
+  width: 22px;
+  height: 22px;
+  margin-left: -6px;
+  border-radius: 50%;
+  border: 2px solid var(--slate-800, #1e293b);
+  background: linear-gradient(180deg, var(--slate-500, #64748b), var(--slate-600, #475569));
+}
+.pk-review-team > span:first-child {
+  margin-left: 0;
+}
+.pk-review-team .pk-dots {
+  margin-left: 8px;
+}
+.pk-review-note {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--slate-400);
+}
+@keyframes pk-review-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  45%,
+  100% {
+    transform: translateX(100%);
+  }
+}
+@keyframes pk-review-lens {
+  0%,
+  10% {
+    transform: translateX(14px);
+  }
+  33%,
+  43% {
+    transform: translateX(76px);
+  }
+  66%,
+  76% {
+    transform: translateX(138px);
+  }
+  100% {
+    transform: translateX(14px);
+  }
+}
+@keyframes pk-review-step {
+  0% {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  12%,
+  88% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pk-review-frame::after,
+  .pk-review-lens,
+  .pk-review-step {
+    animation: none;
+  }
 }

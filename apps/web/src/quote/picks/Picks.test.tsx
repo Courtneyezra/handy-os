@@ -133,8 +133,9 @@ describe('instant price and named offers', () => {
   it('holds one open panel with a loading line while handymen price the job, and no saving is promised', async () => {
     show(picksView());
     const panel = await screen.findByRole('list', { name: 'Prices from the Handy team' });
-    const loading = within(panel).getByRole('status');
-    expect(loading).toHaveTextContent('Up to 3 prices coming');
+    // Until the first price, the panel shows the handymen at work above the clock.
+    expect(within(panel).getByRole('status', { name: 'Handymen are pricing your job' })).toBeInTheDocument();
+    expect(within(panel).getByText('Up to 3 prices coming')).toBeInTheDocument();
     expect(within(panel).getByRole('timer')).toHaveAccessibleName(/\d+ minutes \d+ seconds left/);
     expect(screen.queryByText(/save/i)).not.toBeInTheDocument();
   });
@@ -381,9 +382,10 @@ describe('the lines she keeps', () => {
 });
 
 describe('no instant price', () => {
-  it('opens on Handy’s guide, says prices are coming, and offers nothing to book now', async () => {
+  it('opens on Handy’s guide, shows the handymen pricing, and offers nothing to book now', async () => {
     show(picksView({ mode: 'guide' }));
-    await screen.findByText('Prices are coming');
+    await screen.findByRole('status', { name: 'Handymen are pricing your job' });
+    expect(screen.getByText('Looking at your photos and video')).toBeInTheDocument();
     expect(screen.getByTestId('quote-guide')).toHaveTextContent('£180 to £220');
     expect(screen.getByText('Handy’s guide for this job')).toBeInTheDocument();
     expect(screen.queryByText(/first available/i)).not.toBeInTheDocument();
@@ -393,14 +395,14 @@ describe('no instant price', () => {
 
   it('says prices from our handymen are on their way once the window closed with none', async () => {
     show(picksView({ mode: 'guide', pricesComing: true }));
-    await screen.findByText('Prices are coming');
+    await screen.findByRole('status', { name: 'Handymen are pricing your job' });
     expect(screen.getByText(/Prices from our handymen are on their way/)).toBeInTheDocument();
   });
 
   it('fills in the cards, and a pick turns the guide into his price and a Book button', async () => {
     show(picksView({ mode: 'guide', offers: [JOEL, DEV] }));
     await screen.findByText('Dev');
-    expect(screen.queryByText('Prices are coming')).not.toBeInTheDocument();
+    expect(screen.queryByText('Handymen are pricing your job')).not.toBeInTheDocument();
     expect(cardNames()).toEqual(['Joel', 'Dev']);
     fireEvent.click(card(/^Joel/));
     expect(within(section()).getByTestId('quote-total')).toHaveTextContent('£210');

@@ -155,7 +155,7 @@ test('a job with no instant price: the guide, prices are coming, then a pick is 
   const price = page.getByRole('region', { name: 'Your price' });
   await expect(price).toContainText('Handy’s guide for this job');
   await expect(price).toContainText('£184 to £224');
-  await expect(price).toContainText('Prices are coming');
+  await expect(price).toContainText('Handymen are pricing your job');
   await expect(price).not.toContainText(/first available/i);
   await expect(page.getByRole('button', { name: /^Book/ })).toHaveCount(0);
   await price.scrollIntoViewIfNeeded();
@@ -163,7 +163,7 @@ test('a job with no instant price: the guide, prices are coming, then a pick is 
 
   expect(await request.post('/__e2e/customer-picks/guide/arrive').then((r) => r.text())).toContain('ok');
   await expect(handymen(page).locator('.pk-pick')).toHaveCount(2, { timeout: 15_000 });
-  await expect(price).not.toContainText('Prices are coming');
+  await expect(price).not.toContainText('Handymen are pricing your job');
   await shot(page, info, 'picks-06-guide-offers');
 
   await handymen(page).getByRole('button', { name: /^Joel/ }).tap();
