@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ClockProvider } from '../../lib/clock';
 import { fakeApi } from '../express/fixtures';
 import { QuoteRouter } from '../express/QuoteRouter';
-import { labelsFor, versusWords } from './ChooseHandyman';
+import { comingWords, labelsFor, versusWords } from './ChooseHandyman';
 import { DEV, JOEL, picksView, TARIQ, withPicks } from './fixtures';
 import type { QuotePicksView } from '@handy-os/contracts';
 
@@ -130,9 +130,16 @@ describe('instant price and named offers', () => {
     show(picksView());
     const panel = await screen.findByRole('list', { name: 'Prices from the Handy team' });
     const loading = within(panel).getByRole('status');
-    expect(loading).toHaveTextContent('4 of the Handy team are pricing your job');
+    expect(loading).toHaveTextContent('Up to 3 prices coming');
     expect(loading).toHaveTextContent(/\d+:\d\d/);
     expect(screen.queryByText(/save/i)).not.toBeInTheDocument();
+  });
+
+  it('counts the places still open as prices arrive, three at most', () => {
+    expect(comingWords(3, 0)).toBe('Up to 3 prices coming');
+    expect(comingWords(2, 1)).toBe('Up to 2 more coming');
+    expect(comingWords(1, 2)).toBe('1 more may come');
+    expect(comingWords(0, 3)).toBe('');
   });
 
   it('says honestly how each price and day compares with the instant price', () => {
@@ -150,7 +157,7 @@ describe('instant price and named offers', () => {
     expect(within(panel).getByRole('button', { name: /^Dev/ })).toHaveTextContent(/£\d+ (less|more)/);
     expect(card(/^Dev/).closest('.pk-card')).toHaveAttribute('data-compact', 'true');
     expect(card(/^Instant price/).closest('.pk-card')).toHaveAttribute('data-compact', 'false');
-    expect(within(panel).getByRole('status')).toHaveTextContent('pricing your job');
+    expect(within(panel).getByRole('status')).toHaveTextContent('1 more may come');
   });
 
   it('labels each card with what it is best at, one label a card', () => {

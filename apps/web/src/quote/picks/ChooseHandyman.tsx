@@ -218,14 +218,12 @@ export function ChooseHandyman({
               {windowOpen && offers.length < JOB_OFFER_CAP_SHOWN && picks.offersCloseAt && (
                 <li className="pk-loading" role="status">
                   <span className="pk-loading-faces" aria-hidden="true">
-                    <i />
-                    <i />
-                    <i />
+                    {Array.from({ length: JOB_OFFER_CAP_SHOWN - offers.length }, (_, i) => (
+                      <i key={i} />
+                    ))}
                   </span>
                   <span className="pk-loading-words">
-                    {picks.handymenLooking > 0
-                      ? `${picks.handymenLooking} of the Handy team ${picks.handymenLooking === 1 ? 'is' : 'are'} pricing your job`
-                      : 'The Handy team is pricing your job'}
+                    {comingWords(JOB_OFFER_CAP_SHOWN - offers.length, offers.length)}
                     <span className="pk-dots" aria-hidden="true">
                       <i />
                       <i />
@@ -416,6 +414,16 @@ function WhyThisPrice({
       )}
     </div>
   );
+}
+
+/**
+ * What the loading line says of the places still open: at most three prices show, so it counts
+ * down as they arrive. "Up to 3 prices coming", "Up to 2 more coming", "1 more may come".
+ */
+export function comingWords(open: number, arrived: number): string {
+  if (open <= 0) return '';
+  if (arrived === 0) return `Up to ${open} prices coming`;
+  return open === 1 ? '1 more may come' : `Up to ${open} more coming`;
 }
 
 /** How long handymen's prices stay open, counting down: "18:42". */
