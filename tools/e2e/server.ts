@@ -312,7 +312,7 @@ await withBusiness(database.db, business, async (scope) => {
     {
       source: 'google',
       rating: 4.9,
-      count: 12,
+      count: 134,
       url: 'https://maps.example.invalid/handy-fixture',
       checkedOn: '2026-11-01',
       reviews: [
