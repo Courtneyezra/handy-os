@@ -92,7 +92,7 @@ describe('instant price and named offers', () => {
     expect(within(section()).getByTestId('quote-total')).toHaveTextContent('£189');
     expect(section()).toHaveTextContent('Dev’s price');
     expect(section()).toHaveTextContent('Just £57 to reserve today.');
-    expect(screen.getByText('Dev’s diary')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Wed 14 Oct, your day' })).toBeInTheDocument();
     const bar = screen.getByRole('region', { name: 'Book and pay' });
     expect(bar).toHaveTextContent('£57 today');
     expect(bar).toHaveTextContent('Wed 14 with Dev');
@@ -101,6 +101,20 @@ describe('instant price and named offers', () => {
     fireEvent.click(card(/First available handyman/));
     await waitFor(() => expect(within(section()).getByTestId('quote-total')).toHaveTextContent('£180'));
     expect(client.fake.offerBookings).toEqual([]);
+  });
+
+  it('a tapped day keeps who can come and dims the rest; a tapped card moves the row to his day', async () => {
+    show(picksView({ offers: [DEV, JOEL] }));
+    await screen.findByText('Joel');
+    const days = screen.getByRole('list', { name: 'Pick a day' });
+    fireEvent.click(within(days).getByRole('button', { name: /^Tue 13 Oct/ }));
+    expect(within(days).getByRole('button', { name: 'Tue 13 Oct, your day' })).toBeInTheDocument();
+    expect(card(/^Dev/)).toHaveAttribute('data-away', 'true');
+    expect(card(/^Joel/)).toHaveAttribute('data-away', 'false');
+    fireEvent.click(card(/^Dev/));
+    expect(within(days).getByRole('button', { name: 'Wed 14 Oct, your day' })).toBeInTheDocument();
+    expect(card(/^Dev/)).toHaveAttribute('aria-pressed', 'true');
+    expect(card(/^Joel/)).toHaveAttribute('data-away', 'true');
   });
 
   it('books the picked handyman on his day, and goes to pay', async () => {

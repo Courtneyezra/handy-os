@@ -99,7 +99,7 @@ test('named offers arrive, and booking the picked handyman books him', async ({ 
   await expect(price).toContainText('Dev’s price');
   await expect(price).toContainText('£194');
   await expect(price).toContainText(/Just £\d+ to reserve today\./);
-  await expect(page.getByText('Dev’s diary')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Wed 14 Oct, your day' })).toBeVisible();
   // The header and "Checked by" follow the pick; they are Handy Services until one is made.
   await expect(page.locator('header').first()).toContainText('Dev');
   await expect(bookBar(page)).toContainText(/£\d+ today/);

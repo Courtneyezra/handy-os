@@ -467,7 +467,9 @@ export function ExpressPage({
   // ---- the page
   const flex = tierNamed(tiers, 'flex');
   const cheapest = Math.min(...tiers.filter((t) => !t.premiumPence).map((t) => t.totalPence), Infinity);
-  const strip = state.calendar.filter((cell) => cell.nearby || cell.standard).slice(0, STRIP_DAYS);
+  // Every day the first available handyman can come; the strip shows the first few of them.
+  const bookable = state.calendar.filter((cell) => cell.nearby || cell.standard);
+  const strip = bookable.slice(0, STRIP_DAYS);
   const facts = presentationFacts(
     quote.lines.filter((line) => !declined.includes(line.key)),
     state.availability,
@@ -568,7 +570,7 @@ export function ExpressPage({
                           {NO_DAY_WORDS}
                         </p>
                       )}
-                    {!view.checkout && !pick && strip.length > 0 && (
+                    {!view.checkout && !picks && strip.length > 0 && (
                       <div className="ex-strip">
                         <p>
                           <strong>Earliest: {longDay(strip[0]!.day)}</strong>
@@ -619,6 +621,20 @@ export function ExpressPage({
                         picks={picks.view}
                         selection={picks.selection}
                         windowOpen={picks.windowOpen}
+                        firstAvailable={{
+                          days: bookable,
+                          day: bookable.find((cell) => selectedDay(cell.day))?.day ?? null,
+                          choose: (day) => {
+                            const cell = bookable.find((c) => c.day === day);
+                            if (!cell) return;
+                            chooseFrom(
+                              'strip',
+                              cell.nearby
+                                ? { kind: 'nearby', days: [cell.day] }
+                                : { kind: 'day', day: cell.day, slot: cell.standard!.slots[0]! },
+                            );
+                          },
+                        }}
                       />
                     )}
 

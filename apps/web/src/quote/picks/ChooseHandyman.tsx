@@ -1,12 +1,14 @@
 /**
- * "Choose your handyman": up to three cards that fill in as offers arrive, soonest date first, and
- * the selected handyman's diary under them. With an instant price the first card is Handy's own
- * price with the first available handyman, so the customer can always go back to it.
+ * "Choose your handyman": one sliding row of days, lit where someone can come, over up to three
+ * cards that fill in as offers arrive, soonest date first. With an instant price the first card is
+ * Handy's own price with the first available handyman, so the customer can always go back to it.
  *
- * The section decides nothing: the offers, their order's inputs, every price and every day are what
- * the API answered. It reports which card was tapped and which day.
+ * A tapped day keeps the handymen who can come that day and dims the rest; a tapped card moves the
+ * row to his day. The section decides nothing: the offers, their order's inputs, every price and
+ * every day are what the API answered. It reports which card was tapped and which day.
  */
-import { Check, Clock } from 'lucide-react';
+import { Clock } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import { pounds } from '../format';
 import { dateOf, longDay, weekdayOf } from '../express/choice';
 import '../express/express.css';
@@ -21,24 +23,59 @@ export const VETTED_WORDS = 'ID and insurance checked · Handy guarantee';
 export const guideWords = (guide: NonNullable<PicksModel['guide']>) =>
   `Handy's guide for this job: ${pounds(guide.lowPence)} to ${pounds(guide.highPence)}`;
 
+/** The days the first available handyman can come, as the page's own diary offers them. */
+export interface FirstAvailableDays {
+  days: { day: string; nearby: boolean; pricePence: number | null }[];
+  /** The day chosen for him, if one is. */
+  day: string | null;
+  choose: (day: string) => void;
+}
+
+/** The row runs at least a fortnight from its first lit day. */
+const ROW_DAYS = 14;
+const DAY_MS = 86_400_000;
+const addDays = (day: string, n: number) =>
+  new Date(Date.parse(`${day}T12:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
+
 export function ChooseHandyman({
   picks,
   selection,
   windowOpen,
+  firstAvailable = null,
 }: {
   picks: PicksModel;
   selection: PickSelection;
   /** The ten minutes for offers have not ended. */
   windowOpen: boolean;
+  /** Handy's own diary for the first available handyman; absent where there is no instant price. */
+  firstAvailable?: FirstAvailableDays | null;
 }) {
   const offers = picks.offers;
   const { offer: selected } = selection;
   const waiting = offers.length === 0;
+  const pool = picks.instant ? firstAvailable : null;
+  const poolDays = new Map((pool?.days ?? []).map((cell) => [cell.day, cell]));
+  const day = selected ? selected.day : (pool?.day ?? null);
+  const onDay = (d: string) => {
+    if (selected?.day === d) return;
+    if (poolDays.has(d)) {
+      selection.select(null);
+      pool!.choose(d);
+      return;
+    }
+    const first = offers.find((o) => o.day === d);
+    if (first) selection.select(first.id);
+  };
+  const pickFirstAvailable = () => {
+    selection.select(null);
+    if (pool && !(pool.day && poolDays.has(pool.day)) && pool.days[0]) pool.choose(pool.days[0].day);
+  };
   return (
     <section className="pk" aria-labelledby="pk-title">
       <h2 id="pk-title" className="pk-cap">
         Choose your handyman
       </h2>
+      <DayRow poolDays={poolDays} offers={offers} day={day} onDay={onDay} />
       {waiting && !picks.instant && (
         <div className="pk-coming" role="status">
           <span className="pk-pulse" aria-hidden="true" />
@@ -59,8 +96,9 @@ export function ChooseHandyman({
               type="button"
               className="pk-card"
               data-on={selected === null}
+              data-away={day !== null && !poolDays.has(day)}
               aria-pressed={selected === null}
-              onClick={() => selection.select(null)}
+              onClick={pickFirstAvailable}
             >
               <div className="pk-head">
                 <span className="pk-av" data-handy="true" aria-hidden="true">
@@ -85,6 +123,7 @@ export function ChooseHandyman({
             <OfferCard
               offer={offer}
               on={selected?.id === offer.id}
+              away={day !== null && offer.day !== day}
               onTap={() => selection.select(offer.id)}
             />
           </li>
@@ -100,15 +139,25 @@ export function ChooseHandyman({
           Handymen may name their own price in the next few minutes. This page fills in by itself.
         </p>
       )}
-      {selected && <Diary offer={selected} />}
     </section>
   );
 }
 
-function OfferCard({ offer, on, onTap }: { offer: PickOffer; on: boolean; onTap: () => void }) {
+function OfferCard({
+  offer,
+  on,
+  away,
+  onTap,
+}: {
+  offer: PickOffer;
+  on: boolean;
+  /** He cannot come on the day the customer has picked. */
+  away: boolean;
+  onTap: () => void;
+}) {
   const fresh = offer.newToHandy;
   return (
-    <button type="button" className="pk-card" data-on={on} aria-pressed={on} onClick={onTap}>
+    <button type="button" className="pk-card" data-on={on} data-away={away} aria-pressed={on} onClick={onTap}>
       <div className="pk-head">
         <span className="pk-av" aria-hidden="true">
           {offer.firstName.charAt(0).toUpperCase()}
@@ -143,28 +192,66 @@ function OfferCard({ offer, on, onTap }: { offer: PickOffer; on: boolean; onTap:
   );
 }
 
-/** The selected handyman's diary: the day his offer holds for this job. */
-function Diary({ offer }: { offer: PickOffer }) {
+/**
+ * One sliding row of days from the first a handyman can come: a day is lit when the first available
+ * handyman or a named one can come, and only a lit day can be tapped.
+ */
+function DayRow({
+  poolDays,
+  offers,
+  day,
+  onDay,
+}: {
+  poolDays: ReadonlyMap<string, FirstAvailableDays['days'][number]>;
+  offers: readonly PickOffer[];
+  day: string | null;
+  onDay: (day: string) => void;
+}) {
+  const row = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const on = row.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    on?.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+  }, [day]);
+  const lit = [...new Set([...poolDays.keys(), ...offers.map((o) => o.day)])].sort();
+  const first = lit[0];
+  const last = lit.at(-1);
+  if (!first || !last) return null;
+  const length = Math.max(
+    ROW_DAYS,
+    Math.round((Date.parse(`${last}T12:00:00Z`) - Date.parse(`${first}T12:00:00Z`)) / DAY_MS) + 1,
+  );
+  const days = Array.from({ length }, (_, i) => addDays(first, i));
   return (
-    <div className="pk-diary">
-      <p className="pk-cap">{offer.firstName}&rsquo;s diary</p>
-      <ul aria-label={`${offer.firstName}'s days`}>
-        <li>
-          <button
-            type="button"
-            className="ex-strip-day"
-            aria-pressed="true"
-            aria-label={`${longDay(offer.day)}, your day`}
-          >
-            <span className="ex-strip-dow">{weekdayOf(offer.day)}</span>
-            <span className="ex-strip-num">{dateOf(offer.day)}</span>
-            <span className="ex-strip-tag">
-              <Check size={9} strokeWidth={3.5} />
-            </span>
-          </button>
-        </li>
+    <div className="pk-days">
+      <p>
+        <strong>Earliest: {longDay(first)}</strong>
+      </p>
+      <ul ref={row} aria-label="Pick a day">
+        {days.map((d) => {
+          const cell = poolDays.get(d);
+          const who = offers.filter((o) => o.day === d);
+          const open = Boolean(cell) || who.length > 0;
+          const on = d === day;
+          return (
+            <li key={d}>
+              <button
+                type="button"
+                className="ex-strip-day"
+                data-open={open}
+                data-nearby={cell?.nearby ?? false}
+                aria-pressed={on}
+                disabled={!open}
+                aria-label={`${longDay(d)}${open ? '' : ', nobody free'}${on ? ', your day' : ''}`}
+                onClick={() => onDay(d)}
+              >
+                <span className="ex-strip-dow">{weekdayOf(d)}</span>
+                <span className="ex-strip-num">{dateOf(d)}</span>
+                <span className="ex-strip-tag">{on ? 'Your day' : open ? <i className="pk-dot" /> : ''}</span>
+              </button>
+            </li>
+          );
+        })}
       </ul>
-      <p className="pk-note">Held for you in his diary.</p>
     </div>
   );
 }

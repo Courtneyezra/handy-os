@@ -159,16 +159,55 @@
   background: var(--quote-yellow);
   animation: pk-pulse 1.8s ease-in-out infinite;
 }
-.pk-diary {
-  margin-top: 14px;
+.pk-days {
+  margin: 0 0 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
-.pk-diary ul {
-  list-style: none;
+.pk-days p {
   margin: 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 5px;
+  font-size: 13px;
+  color: var(--slate-200);
+}
+.pk-days p strong {
+  color: var(--white);
+}
+.pk-days ul {
+  list-style: none;
+  margin: 0 -2px;
+  padding: 4px 2px;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.pk-days ul::-webkit-scrollbar {
+  display: none;
+}
+.pk-days li {
+  flex: none;
+  width: 44px;
+  scroll-snap-align: start;
+}
+.pk-days .ex-strip-day[data-open='false'] {
+  opacity: 0.35;
+  cursor: default;
+}
+.pk-days .ex-strip-day[data-open='true'][aria-pressed='false'] {
+  border-color: color-mix(in srgb, var(--quote-green) 55%, transparent);
+}
+.pk-dot {
+  display: block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--quote-green);
+}
+.pk-card[data-away='true'] {
+  opacity: 0.45;
 }
 .pk-guide {
   margin: 6px 0 0;
