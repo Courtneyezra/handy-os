@@ -32,6 +32,7 @@ import {
   QuoteCheckoutStarted,
   QuotePicksView,
   systemActor,
+  type PricedLine,
   type ApiRouteKey,
   type FeedPostView,
   type PicksCustomerNoticeKind,
@@ -54,6 +55,7 @@ import {
   type ObservedFeedPost,
   type ObservedPricePage,
 } from '@handy-os/evals';
+import { priceBand } from '@handy-os/domain';
 import { addIdentifier, createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import {
   createFakeDocumentStore,
@@ -75,7 +77,14 @@ import {
   vetHandyman,
 } from '@handy-os/orchestration';
 import { addTestHandyman, recordEarlierOfferAlerts } from '@handy-os/orchestration/testing';
-import { judgeInstantPrice, retryApprovedQuoteLink } from '@handy-os/quoting';
+import {
+  guideRangeOf,
+  judgeInstantPrice,
+  loadQuoteVersion,
+  retryApprovedQuoteLink,
+  setQuotingSetting,
+} from '@handy-os/quoting';
+import { payoutLines, pricedLinesOfQuote } from '@handy-os/money';
 import { ukDay } from '@handy-os/scheduling';
 import { and, eq, type AnyColumn } from 'drizzle-orm';
 import { createApp } from './app';
@@ -148,7 +157,22 @@ afterAll(async () => {
 const firstName = (name: string) => name.split(' ')[0]!;
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-function picksDoor(): JourneyDoor {
+/** The door, and what a test past the journeys reaches through it. */
+type PicksDoor = JourneyDoor & {
+  probe: () => {
+    app: ReturnType<typeof createApp>;
+    jobId: string;
+    quotePath: (route: keyof typeof QUOTE_PAGE_ROUTES) => string;
+    publicPost: (path: string, body?: unknown) => Response | Promise<Response>;
+    pay: (started: Response) => Promise<void>;
+    runQueue: () => Promise<void>;
+    claim: (as: string) => Promise<Response>;
+    feedPost: (as: string) => Promise<{ post: FeedPostView | null }>;
+  };
+};
+
+/** `fastTrack`: fast-track is on, at this premium, when the job's price is first sold at once. */
+function picksDoor(options: { fastTrack?: { premiumBps: number } } = {}): PicksDoor {
   const providers = createFakeProviders();
   const notices = { providers, now: () => new Date() };
   const store = memoryObjectStore();
@@ -642,6 +666,16 @@ function picksDoor(): JourneyDoor {
   }
 
   return {
+    probe: () => ({
+      app,
+      jobId,
+      quotePath: (route) => quotePath(route),
+      publicPost,
+      pay,
+      runQueue,
+      claim: async (as) => call('feedClaim', as, { postId: await postId() }, {}),
+      feedPost,
+    }),
     async prepare(journey) {
       payments = createFakePaymentProvider({ now: () => new Date() });
       await seedCast();
@@ -662,6 +696,10 @@ function picksDoor(): JourneyDoor {
           count: 5,
           now: NOW,
         });
+      if (options.fastTrack)
+        await scoped((scope) =>
+          setQuotingSetting(scope, 'quoting.fast_track', { mode: 'on', ...options.fastTrack! }, BY),
+        );
       await seedJob(journey, journey.fixture !== 'picks-unclear');
       const expiresAt = new Date(NOW.getTime() + 400 * DAY);
       app = createApp({
@@ -822,6 +860,72 @@ for (const id of PICKS_JOURNEYS)
     });
     expect(failures).toEqual([]);
   }, 300_000);
+
+/**
+ * Fast-track (the founder's decision of 22 Nov 2026): Handy's instant price sold with a premium for
+ * booking now. The page shows the fast-track figure, the checkout charges it with the premium as its
+ * own line, and the handyman who claims it is paid his share of the base price: Handy keeps the
+ * premium. The handymen's band stays round the base price.
+ */
+describe('fast-track', () => {
+  it('charges the fast-track figure with the premium as its own line, and pays the handyman on the base', async () => {
+    const { journeys } = loadJourneys();
+    const journey = journeys.find((j) => j.id === 'instant-booking-claimed')!;
+    const door = picksDoor({ fastTrack: { premiumBps: 1000 } });
+    await door.prepare(journey);
+    const { app, jobId, quotePath, publicPost, pay, runQueue, claim, feedPost } = door.probe();
+    await runQueue();
+    await publicPost(quotePath('open'));
+
+    const scoped = <T>(work: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, business, work);
+    const range = (await scoped((scope) => guideRangeOf(scope, jobId)))!;
+    const base = range.handyPricePence;
+    const premium = Math.round((base * 1000) / 1_000_000) * 100;
+    expect(premium).toBeGreaterThan(0);
+
+    const view = QuotePicksView.parse(await (await app.request(`${API}${quotePath('picks')}`)).json());
+    expect(view.instant).toMatchObject({ totalPence: base + premium, fastTrack: { premiumPence: premium } });
+    // The handymen's band stays round the base price, so waiting usually saves.
+    expect(range).toMatchObject(priceBand(base, 10));
+
+    const started = await publicPost(quotePath('bookInstant'), {
+      day: '2026-11-25',
+      slot: 'am',
+      paymentOption: 'deposit_then_balance',
+    });
+    expect(started.status).toBe(200);
+    const [checkout] = await t.admin<{ lines: PricedLine[]; due: number }>(
+      `select lines, amount_pence as due from checkouts where business_id = $1 and job_id = $2 order by created_at desc limit 1`,
+      [business.businessId, jobId],
+    );
+    expect(checkout!.lines.filter((line) => line.category === 'fast_track_fee')).toEqual([
+      expect.objectContaining({ kind: 'fee', grossPence: premium }),
+    ]);
+    expect(checkout!.lines.reduce((sum, line) => sum + line.grossPence, 0)).toBe(view.instant!.totalPence);
+    expect(checkout!.due).toBe(view.instant!.depositPence);
+    await pay(started);
+    await runQueue();
+
+    // The invoice shows the premium as its own line; his labour, and so his pay, is the base price's.
+    const [invoice] = await t.admin<{ lines: PricedLine[] }>(
+      `select lines from invoices where business_id = $1 and job_id = $2`,
+      [business.businessId, jobId],
+    );
+    expect(invoice!.lines.some((line) => line.category === 'fast_track_fee' && line.kind === 'fee')).toBe(
+      true,
+    );
+    const version = (await scoped((scope) => loadQuoteVersion(scope, range.versionId)))!;
+    expect(payoutLines(invoice!.lines).labourPence).toBe(
+      payoutLines(pricedLinesOfQuote(version.lines)).labourPence,
+    );
+
+    // The paid job on the Feed: his pay at the base price, never the price she paid.
+    const { post } = await feedPost('Dev');
+    expect(post?.picks).toMatchObject({ state: 'claimable', handyPricePence: null });
+    expect(post!.picks!.handyPayPence).toBe(range.handyPayPence);
+    expect((await claim('Dev')).status).toBe(200);
+  }, 300_000);
+});
 
 /**
  * What the customer hears of offers (the founder's decision of 21 Nov 2026): the offers window is 20

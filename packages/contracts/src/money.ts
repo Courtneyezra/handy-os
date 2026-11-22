@@ -52,6 +52,8 @@ export const LINE_CATEGORIES = [
   'pressure_washing',
   'system_small_addition',
   'reschedule_fee',
+  /** The fast-track booking of Handy's instant price: the business's fee, never the handyman's. */
+  'fast_track_fee',
 ] as const;
 export type LineCategory = (typeof LINE_CATEGORIES)[number];
 

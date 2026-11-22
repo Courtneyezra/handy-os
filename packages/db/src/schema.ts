@@ -1472,6 +1472,12 @@ export const quotes = pgTable(
     instantOverrideBy: text('instant_override_by'),
     instantOverrideAt: at('instant_override_at'),
     instantOverrideScopeVersion: integer('instant_override_scope_version'),
+    /**
+     * Fast-track (22 Nov 2026): the premium, in basis points of Handy's price, the job is sold at,
+     * fixed when its price was first sold at once with fast-track on. Null: not sold fast-track. Set
+     * once and never changed, so the price does not move between visits or with a later setting.
+     */
+    fastTrackPremiumBps: integer('fast_track_premium_bps'),
     createdAt: createdAt(),
   },
   (t) => [
@@ -1488,6 +1494,10 @@ export const quotes = pgTable(
       sql`(${t.instantOverride} is null) = (${t.instantOverrideBy} is null) and (${t.instantOverride} is null) = (${t.instantOverrideAt} is null) and (${t.instantOverride} is null) = (${t.instantOverrideScopeVersion} is null)`,
     ),
     isActor('quotes_instant_override_by_check', t.instantOverrideBy),
+    check(
+      'quotes_fast_track_check',
+      sql`${t.fastTrackPremiumBps} is null or ${t.fastTrackPremiumBps} between 0 and 5000`,
+    ),
   ],
 );
 

@@ -220,8 +220,14 @@ export const QuotePicksView = z.object({
   mode: z.enum(['instant', 'guide']),
   instant: z
     .object({
+      /** What the customer pays booking it now: Handy's price, with the fast-track premium where it is sold fast-track. */
       totalPence: pence,
       depositPence: pence,
+      /**
+       * Fast-track (the founder's decision of 22 Nov 2026): the premium inside `totalPence`, which the
+       * checkout charges as its own line. Null when the job is not sold fast-track.
+       */
+      fastTrack: z.object({ premiumPence: pence }).nullable(),
       /** The days an eligible handyman could start it, soonest first. */
       days: z.array(z.object({ day, slots: z.array(slot).min(1) })),
     })

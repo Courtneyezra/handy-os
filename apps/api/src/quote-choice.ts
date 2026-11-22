@@ -1,5 +1,5 @@
 import { CommercialEnvelopeError } from '@handy-os/domain';
-import { CommercialScopeError } from '@handy-os/quoting';
+import { CommercialScopeError, isFastTrackLine } from '@handy-os/quoting';
 /**
  * The customer's choice on the quote page, in order (PRD requirements 20 and 21):
  *
@@ -188,7 +188,10 @@ export async function chargeOptions(
   options: readonly ServiceOption[],
 ): Promise<ChargedOptions> {
   if (!options.length) return { priced: [], lines: [] };
-  const workPence = sumPence(workLines.map((line) => line.grossPence));
+  // An option is priced on the work: never on the fast-track booking's own line.
+  const workPence = sumPence(
+    workLines.filter((line) => !isFastTrackLine(line)).map((line) => line.grossPence),
+  );
   let priced: PricedServiceOption[];
   try {
     priced = priceServiceOptions(await serviceOptionsOffered(scope, version), options, workPence);

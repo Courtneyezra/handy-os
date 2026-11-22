@@ -509,6 +509,14 @@ export const INSTANT_JUDGED_REASONS = [
   'line_unsure',
 ] as const satisfies readonly InstantPriceReason[];
 
+/**
+ * Fast-track (the founder's decision of 22 Nov 2026): Handy's instant price sold as a paid
+ * convenience, with a premium for booking now. `off` sells no job fast-track, `on` every instant job
+ * judged while it is on.
+ */
+export const FAST_TRACK_MODES = ['off', 'on'] as const;
+export type FastTrackMode = (typeof FAST_TRACK_MODES)[number];
+
 /** Whether an edited version sits inside what the assigned handyman may approve himself. */
 export const ENVELOPE_CHECKS = ['inside', 'outside'] as const;
 export type EnvelopeCheck = (typeof ENVELOPE_CHECKS)[number];

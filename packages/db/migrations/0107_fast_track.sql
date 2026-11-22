@@ -1,0 +1,2 @@
+ALTER TABLE "quotes" ADD COLUMN "fast_track_premium_bps" integer;--> statement-breakpoint
+ALTER TABLE "quotes" ADD CONSTRAINT "quotes_fast_track_check" CHECK ("quotes"."fast_track_premium_bps" is null or "quotes"."fast_track_premium_bps" between 0 and 5000);

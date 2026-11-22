@@ -25,6 +25,8 @@
  *                        Google. No default: the page hides them while unset
  *   quoting.price_band_percent  customer picks: how far either side of Handy's price a handyman's own
  *                        price may sit, and so the guide range an unclear job shows. 10 when unset
+ *   quoting.fast_track  fast-track: off or on, and the premium in basis points on
+ *                        Handy's instant price. Off with 1000 when unset
  *   quoting.work_gallery the quote page's gallery of example work (`work_example` documents), in
  *                        order, with captions. Empty when unset
  *
@@ -33,6 +35,7 @@
  */
 import {
   BusinessReviews,
+  FAST_TRACK_MODES,
   FLEX_TIERS,
   HeroImage,
   JOB_CATEGORIES,
@@ -57,6 +60,7 @@ import {
   type PriceFactorInputs,
   type PriceFactorsConfig,
   type RateCard,
+  FAST_TRACK_MAX_PREMIUM_BPS,
 } from '@handy-os/domain';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
@@ -607,6 +611,20 @@ export const EmergencyRateSchema = z.strictObject({
 });
 export type EmergencyRateSetting = z.infer<typeof EmergencyRateSchema>;
 
+/**
+ * Fast-track (the founder's decision of 22 Nov 2026): `off` sells no instant job fast-track, `on`
+ * sells every instant job first sold at once while it is on fast-track, at `premiumBps` of Handy's
+ * base price on top. A job's premium is fixed when it is first sold at once, so changing this moves
+ * only jobs judged after it.
+ */
+export const FastTrackConfigSchema = z.strictObject({
+  mode: z.enum(FAST_TRACK_MODES),
+  premiumBps: z.number().int().min(0).max(FAST_TRACK_MAX_PREMIUM_BPS),
+});
+export type FastTrackConfig = z.infer<typeof FastTrackConfigSchema>;
+/** Off, with a 10% premium ready for when it runs. */
+export const DEFAULT_FAST_TRACK_CONFIG: Readonly<FastTrackConfig> = { mode: 'off', premiumBps: 1000 };
+
 export const QUOTE_DRAFTERS = ['engine', 'quote_agent'] as const;
 export type QuoteDrafter = (typeof QUOTE_DRAFTERS)[number];
 
@@ -628,6 +646,8 @@ const QUOTING_SETTINGS = {
   // Customer picks: how far either side of Handy's price a handyman's own price may sit, which is
   // also the guide range a customer sees on an unclear job. Whole percent.
   'quoting.price_band_percent': z.number().int().min(0).max(50),
+  // Fast-track (22 Nov 2026): Handy's instant price sold with a premium for booking now.
+  'quoting.fast_track': FastTrackConfigSchema,
 } as const;
 export type QuotingSettingKey = keyof typeof QUOTING_SETTINGS;
 export const QUOTING_SETTING_KEYS = Object.keys(QUOTING_SETTINGS) as QuotingSettingKey[];
@@ -709,6 +729,10 @@ export const loadServiceOptionsConfig = async (scope: BusinessScope): Promise<Se
 export const DEFAULT_PRICE_BAND_PERCENT = 10;
 export const loadPriceBandPercent = async (scope: BusinessScope): Promise<number> =>
   (await read(scope, 'quoting.price_band_percent')) ?? DEFAULT_PRICE_BAND_PERCENT;
+
+/** Fast-track as it stands: `DEFAULT_FAST_TRACK_CONFIG` (off) when unset or invalid. */
+export const loadFastTrackConfig = async (scope: BusinessScope): Promise<FastTrackConfig> =>
+  (await read(scope, 'quoting.fast_track')) ?? { ...DEFAULT_FAST_TRACK_CONFIG };
 
 export const loadQuoteDrafter = async (scope: BusinessScope): Promise<QuoteDrafter> =>
   (await read(scope, 'quoting.drafter')) ?? 'quote_agent';

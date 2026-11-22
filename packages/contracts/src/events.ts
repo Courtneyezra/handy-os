@@ -1422,6 +1422,16 @@ export const EVENT_REGISTRY = {
       reason: z.enum(INSTANT_JUDGED_REASONS),
     }),
   },
+  /**
+   * Handy's price for this job is sold fast-track (the founder's decision of 22 Nov 2026): fixed when
+   * it was first sold at once with fast-track on, with the premium it is sold at. Set once: a later
+   * setting never moves it.
+   */
+  'quote.fast_track_set': {
+    subject: 'quotes',
+    version: 1,
+    payload: z.strictObject({ premiumBps: z.number().int().min(0).max(5000) }),
+  },
   /** Ben decided for this job whether Handy's price is sold at once; null cleared his override. */
   'quote.instant_price_overridden': {
     subject: 'quotes',

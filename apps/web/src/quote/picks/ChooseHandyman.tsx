@@ -1,8 +1,13 @@
 /**
- * "How would you like it done?": each card is one whole choice, who, when and how much, labelled
- * with what it is best at (soonest, cheapest, top rated, new). With an instant price the first card
- * is Handy's own price on its soonest day, the handyman named once she books; up to three named
- * offers fill in under it as they arrive, soonest date first.
+ * "How would you like it done?": each card is one whole choice, who, when and how much. With an
+ * instant price the first card is Handy's own price on its soonest day, labelled with what it is best
+ * at (soonest, cheapest), the handyman named once she books; up to three named offers fill in under
+ * it as slim rows, soonest date first. A row shows his price, his day, one trust signal (his rating
+ * and jobs, or New to Handy) and his free extra, and nothing else; that every handyman is vetted is
+ * said once, under the divider.
+ *
+ * Sold fast-track (the founder's decision of 22 Nov 2026) the instant card is the fast-track price
+ * and the divider says waiting saves; otherwise it reads as before.
  *
  * The section decides nothing: the offers, their order's inputs, every price and every day are what
  * the API answered. It reports which card was tapped.
@@ -26,7 +31,15 @@ const JOB_OFFER_CAP_SHOWN = 3;
 
 /** What Handy's instant price is called on the page, and who priced it. */
 export const HANDY_AI_PRICE = 'Instant price';
-export const VETTED_WORDS = 'ID and insurance checked · Handy guarantee';
+/** Its name when sold fast-track (22 Nov 2026): a premium for booking now. */
+export const FAST_TRACK_PRICE = 'Fast-track price';
+/** The divider above the handymen's rows, as before and when sold fast-track. */
+export const OR_CHOOSE = 'Or choose a handyman';
+export const OR_SAVE = 'Or save by waiting';
+/** Said once for every handyman on the page, under the divider: each is vetted. */
+export const VETTED_WORDS = 'Every handyman is ID-checked, insured and backed by Handy’s guarantee';
+/** The one line "Why this price?" adds when sold fast-track. */
+export const FAST_TRACK_WHY = 'Includes fast-track booking: book now, no waiting for quotes';
 
 /** "Handy's guide for this job: £185 to £225". */
 export const guideWords = (guide: NonNullable<PicksModel['guide']>) =>
@@ -81,6 +94,8 @@ export function ChooseHandyman({
   lines?: readonly WhyLine[];
 }) {
   const offers = picks.offers;
+  const fastTrack = picks.instant?.fastTrack ?? false;
+  const instantTitle = fastTrack ? FAST_TRACK_PRICE : HANDY_AI_PRICE;
   const { offer: selected } = selection;
   const waiting = offers.length === 0;
   const handyDay = firstAvailableDay ?? picks.instant?.days[0]?.day ?? null;
@@ -120,8 +135,8 @@ export function ChooseHandyman({
             <Card
               label={labels.get(null)}
               on={selected === null}
-              name={`${HANDY_AI_PRICE}${handyDay ? `, ${longDay(handyDay)}` : ''}`}
-              title={HANDY_AI_PRICE}
+              name={`${instantTitle}${handyDay ? `, ${longDay(handyDay)}` : ''}`}
+              title={instantTitle}
               pricePence={picks.instant.pricePence}
               sub={
                 <>
@@ -140,34 +155,34 @@ export function ChooseHandyman({
               initial="H"
               onTap={() => selection.select(null)}
             >
-              <WhyThisPrice why={why} lines={lines} />
+              <WhyThisPrice why={why} lines={lines} fastTrack={fastTrack} />
             </Card>
           </li>
         )}
         {picks.instant && (offers.length > 0 || windowOpen) && (
           <li className="pk-or" aria-hidden="true">
-            Or choose a handyman
+            {fastTrack ? OR_SAVE : OR_CHOOSE}
           </li>
         )}
+        {offers.length > 0 && <li className="pk-vetted">{VETTED_WORDS}</li>}
         {offers.map((offer) => (
           <li key={offer.id}>
             <Card
-              label={labels.get(offer.id)}
+              label={offer.newToHandy ? NEW_TO_HANDY : undefined}
               on={selected?.id === offer.id}
               name={`${offer.firstName}, ${longDay(offer.day)}`}
               title={offer.firstName}
               when={longDay(offer.day)}
               pricePence={offer.pricePence}
               sub={
+                // One trust signal: his rating and jobs, or the New to Handy chip alone.
                 offer.newToHandy
-                  ? labels.get(offer.id) === NEW_TO_HANDY
-                    ? VETTED_WORDS
-                    : `${NEW_TO_HANDY} · ${VETTED_WORDS}`
+                  ? null
                   : `★ ${offer.rating?.toFixed(1)}${
                       offer.jobsDone > 0
                         ? ` · ${offer.jobsDone} ${offer.jobsDone === 1 ? 'job' : 'jobs'}`
                         : ''
-                    }${offer.distanceMiles !== null ? ` · ${offer.distanceMiles.toFixed(1)} mi` : ''}`
+                    }`
               }
               extra={offer.freeExtra}
               compact
@@ -227,7 +242,7 @@ function Card({
   extra?: string;
   /** The day on a line of its own, under a title too long to share it. */
   dateLine?: string;
-  /** A slim row: a handyman's price under the instant price, with his label inline. */
+  /** A slim row: a handyman's price under the instant price, with his one chip (New to Handy) inline. */
   compact?: boolean;
   /** Short promises with an icon each, in place of the line under the name: Handy AI price's. */
   trust?: { icon: keyof typeof TRUST_ICONS; text: string }[];
@@ -253,7 +268,7 @@ function Card({
               {when && <span className="pk-when"> · {when}</span>}
             </p>
             {dateLine && <p className="pk-day">{dateLine}</p>}
-            {sub && (
+            {(sub || (compact && label)) && (
               <p className="pk-sub">
                 {compact && label && <span className="pk-label">{label}</span>}
                 {sub}
@@ -307,7 +322,15 @@ export const AI_PRICE_PROMISES = [
  * what is included and what is guaranteed. All of it is the quote's own words; no figure, rate or
  * split of the price is shown, so nothing of how Handy prices is given away.
  */
-function WhyThisPrice({ why, lines }: { why: string | null; lines: readonly WhyLine[] }) {
+function WhyThisPrice({
+  why,
+  lines,
+  fastTrack,
+}: {
+  why: string | null;
+  lines: readonly WhyLine[];
+  fastTrack: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const materials = lines.flatMap((line) => line.materials ?? []);
   return (
@@ -323,6 +346,7 @@ function WhyThisPrice({ why, lines }: { why: string | null; lines: readonly WhyL
             {why?.split(/\n{2,}/).map((paragraph) => (
               <p key={paragraph}>{paragraph}</p>
             ))}
+            {fastTrack && <p>{FAST_TRACK_WHY}</p>}
             <ul>
               {lines.map((line) => {
                 const detail = line.steps?.length ? line.steps : (line.assumptions ?? []);

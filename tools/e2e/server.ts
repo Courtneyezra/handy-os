@@ -474,6 +474,8 @@ const server = serve({
         picks,
         customerPage: {
           instant: { token: customerPage.tokens.instant },
+          // The same job sold fast-track, to compare with `instant` side by side.
+          fastTrack: { token: customerPage.tokens.fastTrack },
           offers: { token: customerPage.tokens.offers },
           guide: { token: customerPage.tokens.guide },
         },
@@ -488,10 +490,10 @@ const server = serve({
       };
       return Response.json(await customerPicks(picksContext, { token: picks.jobs[job].token, firstName }));
     }
-    const arrive = /^\/__e2e\/customer-picks\/(instant|offers|guide)\/arrive$/.exec(url.pathname);
+    const arrive = /^\/__e2e\/customer-picks\/(instant|fastTrack|offers|guide)\/arrive$/.exec(url.pathname);
     if (arrive && request.method === 'POST') {
       try {
-        await customerPage.arrive(arrive[1] as 'instant' | 'offers' | 'guide');
+        await customerPage.arrive(arrive[1] as 'instant' | 'fastTrack' | 'offers' | 'guide');
       } catch (error) {
         return Response.json({ error: String(error) }, { status: 500 });
       }

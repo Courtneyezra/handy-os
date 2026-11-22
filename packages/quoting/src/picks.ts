@@ -7,18 +7,42 @@
  *   instantPriceOf        whether Handy's price is sold at once as the first available handyman, and why
  *   judgeInstantPrice     record the quote agent's verdict on the job's scope (the draft calls it)
  *   overrideInstantPrice  Ben's decision for one job, instant or guide only, or cleared
+ *   setFastTrackOnce      fix the job's fast-track premium, once, when it is first sold at once with
+ *                         fast-track on
+ *   fastTrackOf           the job's fast-track premium, or none
+ *   fastTrackLineOf       the fast-track booking as its own charged line, on Handy's instant price only
+ *   instantFastTrackPrice what the customer pays booking Handy's price now, with its deposit
+ *
+ * Fast-track (the founder's decision of 22 Nov 2026): on a job sold fast-track Handy's instant
+ * price carries a premium for booking now, charged as its own line (`fast_track_fee`, a fee: never
+ * the handyman's labour, so his pay stays his share of the base price). The handymen's own-price
+ * band stays round the base price, so waiting usually saves.
  *
  * The verdict and Ben's override sit on the quote row, each against the scope version it was made
  * on: a new scope is not judged until its own draft is, and Ben's word on the old scope lapses with
  * it. The agent's words for Ben are kept on the row, never in the event.
  */
-import { isUuid, type Actor, type InstantPriceReason, INSTANT_JUDGED_REASONS } from '@handy-os/contracts';
+import {
+  isUuid,
+  type Actor,
+  type InstantPriceReason,
+  type PricedLine,
+  INSTANT_JUDGED_REASONS,
+} from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { judgeInstantPrice as judgeScope, priceBand, type InstantJudgedReason } from '@handy-os/domain';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import {
+  fastTrackPremiumPence,
+  judgeInstantPrice as judgeScope,
+  priceBand,
+  type InstantJudgedReason,
+} from '@handy-os/domain';
+import { paymentPlan, pricedLinesOfQuote, sumPence } from '@handy-os/money';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { quotePaymentTerms } from './economics';
 import { payOf } from './pay';
-import { loadPriceBandPercent } from './quote-agent-settings';
-import { loadQuoteVersion } from './quotes';
+import { PICKS_APPROVER } from './price-writer';
+import { loadFastTrackConfig, loadPriceBandPercent } from './quote-agent-settings';
+import { loadQuoteVersion, type QuoteVersionView } from './quotes';
 import { loadPricingSettings } from './settings';
 
 const { jobs, quotes, quoteVersions } = schema;
@@ -218,6 +242,13 @@ export async function judgeInstantPrice(
     occurredAt: input.now,
     jobId: input.jobId,
   });
+  if (verdict.instant)
+    await setFastTrackOnce(scope, {
+      quoteId: input.quoteId,
+      jobId: input.jobId,
+      by: input.by,
+      now: input.now,
+    });
   return verdict;
 }
 
@@ -274,5 +305,137 @@ export async function overrideInstantPrice(
     occurredAt: now,
     jobId: input.jobId,
   });
+  if (input.instant === true)
+    await setFastTrackOnce(scope, { quoteId: row.quoteId, jobId: input.jobId, by: input.by, now });
   return instantPriceOf(scope, input.jobId);
+}
+
+// ---------------------------------------------------------------- fast-track
+
+export interface FastTrack {
+  /** The premium, in basis points of the base price, fixed when the job was first sold at once. */
+  premiumBps: number;
+}
+
+/**
+ * Sell the job fast-track, at the premium the setting gives, the first time Handy's price is sold at
+ * once while fast-track is on. Set once: a job sold fast-track keeps its premium whatever the setting
+ * says later, and a job first sold at once while it was off is never made fast-track, so a price
+ * never moves between visits. Answers the job's fast-track, or null.
+ */
+export async function setFastTrackOnce(
+  scope: BusinessScope,
+  input: { quoteId: string; jobId: string; by: Actor; now?: Date },
+): Promise<FastTrack | null> {
+  const [row] = await scope.tx
+    .select({ premiumBps: quotes.fastTrackPremiumBps, judged: quotes.instantJudged })
+    .from(quotes)
+    .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.id, input.quoteId)))
+    .for('update');
+  if (!row) return null;
+  if (row.premiumBps !== null) return { premiumBps: row.premiumBps };
+  const config = await loadFastTrackConfig(scope);
+  if (config.mode !== 'on') return null;
+  // Only the first time it is sold at once: a job on sale at its price before fast-track was on keeps
+  // that price. The caller has just recorded this sale, so an earlier one is a second such event.
+  const sales = await scope.tx
+    .select({ id: schema.events.id })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.subjectId, input.quoteId),
+        inArray(schema.events.type, ['quote.instant_price_judged', 'quote.instant_price_overridden']),
+        sql`${schema.events.payload}->>'instant' = 'true'`,
+      ),
+    )
+    .limit(2);
+  if (sales.length > 1) return null;
+  await scope.tx
+    .update(quotes)
+    .set({ fastTrackPremiumBps: config.premiumBps })
+    .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.id, input.quoteId)));
+  await appendEvent(scope, {
+    type: 'quote.fast_track_set',
+    actor: input.by,
+    subjectId: input.quoteId,
+    payload: { premiumBps: config.premiumBps },
+    idempotencyKey: `quote.fast_track_set:${input.quoteId}`,
+    occurredAt: input.now,
+    jobId: input.jobId,
+  });
+  return { premiumBps: config.premiumBps };
+}
+
+/** The job's fast-track premium, or null when it is not sold fast-track. */
+export async function fastTrackOf(scope: BusinessScope, jobId: string): Promise<FastTrack | null> {
+  if (!isUuid(jobId)) return null;
+  const [row] = await scope.tx
+    .select({ premiumBps: quotes.fastTrackPremiumBps })
+    .from(quotes)
+    .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, jobId)));
+  return row?.premiumBps != null ? { premiumBps: row.premiumBps } : null;
+}
+
+/** The fast-track booking's own charged line. */
+export const isFastTrackLine = (line: Pick<PricedLine, 'category'>): boolean =>
+  line.category === 'fast_track_fee';
+
+/**
+ * The fast-track booking as its own line, on the work's charged lines: the job's premium on what the
+ * work comes to, at the work's VAT rate (the highest of its lines). Null unless the version is Handy's
+ * own price sold at once (approved by nobody but customer picks, the job instant) and the job is sold
+ * fast-track with a premium. A handyman's own price, or a price a person approved, never has one.
+ */
+export async function fastTrackLineOf(
+  scope: BusinessScope,
+  version: Pick<QuoteVersionView, 'jobId' | 'approvedBy'>,
+  workLines: readonly PricedLine[],
+): Promise<PricedLine | null> {
+  if ((version.approvedBy !== null && version.approvedBy !== PICKS_APPROVER) || workLines.length === 0)
+    return null;
+  const fast = await fastTrackOf(scope, version.jobId);
+  if (!fast || fast.premiumBps === 0) return null;
+  if (!(await instantPriceOf(scope, version.jobId)).instant) return null;
+  const work = workLines.filter((line) => !isFastTrackLine(line));
+  const premium = fastTrackPremiumPence(sumPence(work.map((line) => line.grossPence)), fast.premiumBps);
+  if (premium === 0) return null;
+  const rate = work.reduce((top, line) => (line.vatRateBps > top.vatRateBps ? line : top), work[0]!);
+  return {
+    category: 'fast_track_fee',
+    kind: 'fee',
+    grossPence: premium,
+    vatRate: rate.vatRate,
+    vatRateBps: rate.vatRateBps,
+  };
+}
+
+export interface InstantFastTrackPrice {
+  /** What booking Handy's price now costs: the base price, and the premium where it is sold fast-track. */
+  totalPence: number;
+  depositPence: number;
+  /** The premium inside `totalPence`: null when it is not sold fast-track. */
+  premiumPence: number | null;
+}
+
+/**
+ * What the customer pays booking Handy's price now, on every line of the version: sold fast-track, the
+ * base price and the premium's own line, with the deposit those lines take; otherwise the version's
+ * own total and deposit.
+ */
+export async function instantFastTrackPrice(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+): Promise<InstantFastTrackPrice> {
+  const base = { totalPence: version.totalPence, depositPence: version.depositPence, premiumPence: null };
+  const work = pricedLinesOfQuote(version.lines.filter((line) => line.status !== 'declined'));
+  const fee = await fastTrackLineOf(scope, version, work);
+  if (!fee) return base;
+  const terms = await quotePaymentTerms(scope, version.pricing);
+  const plan = paymentPlan([...work, fee], 'deposit_then_balance', terms);
+  return {
+    totalPence: version.totalPence + fee.grossPence,
+    depositPence: plan.dueOnAcceptancePence,
+    premiumPence: fee.grossPence,
+  };
 }

@@ -358,6 +358,12 @@
   text-transform: uppercase;
   color: var(--slate-400);
 }
+/* That every handyman is vetted, said once under the divider. */
+.pk-vetted {
+  margin: 0 2px;
+  font-size: 12px;
+  color: var(--slate-400);
+}
 /* A handyman's price as a slim row: small face, label inline, the free extra on a short line. */
 .pk-card[data-compact='true'] {
   padding: 9px 12px;

@@ -70,6 +70,8 @@ import { raiseUnassigned, resolveException, transitionJobStage } from '@handy-os
 import {
   adoptOwnPrice,
   guideRangeOf,
+  instantFastTrackPrice,
+  loadQuoteVersion,
   instantPriceOf,
   ownPricePayByPound,
   PICKS_APPROVER,
@@ -1545,6 +1547,10 @@ export async function quotePicksView(
       ),
     );
 
+  // What booking Handy's price now costs: the base price, with the fast-track premium where it is sold so.
+  const handyVersionView = instant && !booked ? await loadQuoteVersion(scope, guide.versionId) : null;
+  const instantPrice = handyVersionView ? await instantFastTrackPrice(scope, handyVersionView) : null;
+
   return {
     // A person approved this price, or a handyman holds the job: the page is the ordinary quote page.
     held: Boolean(lead) || (handyVersion?.approvedBy != null && handyVersion.approvedBy !== PICKS_APPROVER),
@@ -1552,8 +1558,9 @@ export async function quotePicksView(
     instant:
       instant && !booked
         ? {
-            totalPence: guide.handyPricePence,
-            depositPence: handyVersion?.deposit ?? 0,
+            totalPence: instantPrice?.totalPence ?? guide.handyPricePence,
+            depositPence: instantPrice?.depositPence ?? handyVersion?.deposit ?? 0,
+            fastTrack: instantPrice?.premiumPence ? { premiumPence: instantPrice.premiumPence } : null,
             days: await instantDays(scope, jobId, now),
           }
         : null,

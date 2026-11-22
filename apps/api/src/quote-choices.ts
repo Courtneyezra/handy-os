@@ -9,7 +9,8 @@ import { assertCommercialSelection } from '@handy-os/quoting';
  *   tiersOf         the date tiers on offer, Priority, Pick a Day, Flex and Relax, with their days (requirement 21)
  *   charge          the priced lines a choice is charged as: the lines kept, at the tier's discount
  *                   or Priority's premium
- *                   and any service options chosen at their own price
+ *                   and any service options chosen at their own price, then the fast-track
+ *                   booking's own line where Handy's instant price is sold fast-track
  *
  * The page decides none of it. A line's standing (`quote_lines.status`), the tiers' config and the
  * discount belong to the quote and its one price writer (`packages/quoting`); this file only names
@@ -31,6 +32,7 @@ import {
   assertAcceptedCommercialEnvelope,
   decideQuoteLines,
   emergencyChargeLines,
+  fastTrackLineOf,
   flexOptionsOf,
   flexConfigForPricing,
   isServiceOptionLine,
@@ -214,7 +216,10 @@ export const recordedQuoteChoices: QuoteChoices = {
       tier,
       band && band !== 'unpriced' ? band.kind : undefined,
     );
-    return { ...charged, lines: [...charged.lines, ...added] };
+    // Fast-track: on Handy's instant price sold fast-track, the booking's premium on
+    // the work is its own line, after the envelope is checked on the work alone.
+    const fastTrack = await fastTrackLineOf(scope, version, charged.lines);
+    return { ...charged, lines: [...charged.lines, ...added, ...(fastTrack ? [fastTrack] : [])] };
   },
 };
 

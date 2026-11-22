@@ -9,7 +9,12 @@ import { mkdir, writeFile } from 'node:fs/promises';
  * `HANDY_E2E_SHOTS=<dir>` also writes each screenshot there.
  */
 interface Fixture {
-  customerPage: { instant: { token: string }; offers: { token: string }; guide: { token: string } };
+  customerPage: {
+    instant: { token: string };
+    fastTrack: { token: string };
+    offers: { token: string };
+    guide: { token: string };
+  };
 }
 
 async function shot(page: Page, info: TestInfo, step: string, fullPage = false) {
@@ -53,6 +58,25 @@ test('Handy’s price booked at once as the first available handyman', async ({ 
   await shot(page, info, 'picks-01b-instant-booked');
 });
 
+test('the same job sold fast-track: the fast-track price, and waiting saves', async ({
+  page,
+  request,
+}, info) => {
+  const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;
+  await fixtureClock(page);
+  await page.goto(`/quote/${fixture.customerPage.fastTrack.token}`);
+  const price = page.getByRole('region', { name: 'Your price' });
+  const fast = handymen(page).getByRole('button', { name: /^Fast-track price/ });
+  await expect(fast).toBeVisible();
+  await expect(fast).toContainText('Priced by Handy AI');
+  await expect(price.getByRole('button', { name: /^Instant price/ })).toHaveCount(0);
+  expect(await request.post('/__e2e/customer-picks/fastTrack/arrive').then((r) => r.text())).toContain('ok');
+  await expect(handymen(page).locator('.pk-pick')).toHaveCount(3, { timeout: 15_000 });
+  await expect(handymen(page)).toContainText('Or save by waiting');
+  await handymen(page).scrollIntoViewIfNeeded();
+  await shot(page, info, 'picks-01c-fast-track-and-offers');
+});
+
 test('named offers arrive, and booking the picked handyman books him', async ({ page, request }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;
   await fixtureClock(page);
@@ -76,8 +100,13 @@ test('named offers arrive, and booking the picked handyman books him', async ({ 
   expect(names).toEqual(['Instant price', 'Joel', 'Dev']);
   const joel = handymen(page).getByRole('button', { name: /^Joel/ });
   await expect(joel).toContainText('New to Handy');
-  await expect(joel).toContainText('ID and insurance checked');
-  await expect(handymen(page).getByRole('button', { name: /^Dev/ })).toContainText('★ 4.9 · 1.8 mi');
+  await expect(joel).not.toContainText('ID-checked');
+  await expect(handymen(page)).toContainText(
+    'Every handyman is ID-checked, insured and backed by Handy’s guarantee',
+  );
+  const dev = handymen(page).getByRole('button', { name: /^Dev/ });
+  await expect(dev).toContainText('★ 4.9');
+  await expect(dev).not.toContainText(' mi');
   await handymen(page).scrollIntoViewIfNeeded();
   await shot(page, info, 'picks-02-instant-and-offers');
 
