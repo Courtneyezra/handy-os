@@ -30,11 +30,9 @@ const TRUST_ICONS = { instant: Zap, confirmed: Clock3, fixed: Lock, rebook: Rota
 /** The most named offers a job shows. */
 const JOB_OFFER_CAP_SHOWN = 3;
 
-/** What Handy's instant price is called on the page, and who priced it. */
-export const HANDY_AI_PRICE = 'Instant price';
-/** Its name when sold fast-track (22 Nov 2026): a premium for booking now. */
-export const FAST_TRACK_PRICE = 'Fast-track price';
-/** The divider above the handymen's rows, as before and when sold fast-track. */
+/** Who the instant price is from, on its card, its sheet and the page's header alike. */
+export const HANDY_AI_NAME = 'Handy AI';
+export const HANDY_AI_TAGLINE = 'Completed by Handymen';
 /** The heading over the handymen's prices: they may come in lower or higher, sooner or later. */
 export const LOBBY_TITLE = 'Prices from the Handy team';
 /** Where a customer need not wait: the page and the message both bring her each price. */
@@ -116,7 +114,6 @@ export function ChooseHandyman({
 }) {
   const offers = picks.offers;
   const fastTrack = picks.instant?.fastTrack ?? false;
-  const instantTitle = fastTrack ? FAST_TRACK_PRICE : HANDY_AI_PRICE;
   const { offer: selected, day: selectedDay } = selection;
   const waiting = offers.length === 0;
   const handyDay = firstAvailableDay ?? picks.instant?.days[0]?.day ?? null;
@@ -156,14 +153,10 @@ export function ChooseHandyman({
             <Card
               label={labels.get(null)}
               on={selected === null}
-              name={`${instantTitle}${handyDay ? `, ${longDay(handyDay)}` : ''}`}
-              title={instantTitle}
+              name={`${HANDY_AI_NAME}${handyDay ? `, ${longDay(handyDay)}` : ''}`}
+              title={HANDY_AI_NAME}
               pricePence={picks.instant.pricePence}
-              sub={
-                <>
-                  Priced by <b className="pk-ai">Handy AI</b>
-                </>
-              }
+              sub={HANDY_AI_TAGLINE}
               trust={[
                 { icon: 'instant', text: 'Book now · pick your day' },
                 { icon: 'confirmed', text: 'Handyman confirmed within 2 hours' },

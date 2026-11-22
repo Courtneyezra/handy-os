@@ -78,7 +78,7 @@ import { ChooseHandyman } from '../picks/ChooseHandyman';
 import { PicksBar } from '../picks/PicksBar';
 import { PickReviewSheet } from '../picks/PickReviewSheet';
 import { ProfileHead } from '../picks/ProfileHead';
-import { FAST_TRACK_PRICE, HANDY_AI_PRICE } from '../picks/ChooseHandyman';
+import { HANDY_AI_NAME, HANDY_AI_TAGLINE } from '../picks/ChooseHandyman';
 import robot from '../../assets/robot-handyman.svg';
 import { viewAs, type PicksPage } from '../picks/usePicksPage';
 import type { Track } from './track';
@@ -496,8 +496,8 @@ export function ExpressPage({
           {picks?.view.instant && !pick ? (
             <StickyHeader
               business={view.business}
-              skin={{ name: 'Handy AI', photoUrl: robot, intro: null, trades: [] }}
-              tagline="Completed by Handymen"
+              skin={{ name: HANDY_AI_NAME, photoUrl: robot, intro: null, trades: [] }}
+              tagline={HANDY_AI_TAGLINE}
               outline
             />
           ) : (
@@ -798,12 +798,7 @@ export function ExpressPage({
             <ReviewSheet
               profile={
                 picks?.view.instant ? (
-                  <ProfileHead
-                    picture={robot}
-                    initial="H"
-                    title={picks.view.instant.fastTrack ? FAST_TRACK_PRICE : HANDY_AI_PRICE}
-                    sub="Priced by Handy AI · handyman confirmed within 2 hours"
-                  />
+                  <ProfileHead picture={robot} initial="H" title={HANDY_AI_NAME} sub={HANDY_AI_TAGLINE} />
                 ) : null
               }
               view={view}

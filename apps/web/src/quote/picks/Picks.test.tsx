@@ -60,16 +60,16 @@ const cardNames = () =>
 describe('instant price and named offers', () => {
   it('opens on Handy’s price with the first available handyman, and the bar books it as today', async () => {
     show(picksView());
-    await screen.findByRole('button', { name: /^Instant price/ });
+    await screen.findByRole('button', { name: /^Handy AI/ });
     expect(screen.queryByText(/first available handyman/)).not.toBeInTheDocument();
-    expect(card(/^Instant price/)).toHaveAttribute('aria-pressed', 'true');
+    expect(card(/^Handy AI/)).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: /^Book/ })).toBeInTheDocument();
   });
 
   it('lists the offers soonest date first, each row his name and stars, his days, price and free extra', async () => {
     show(picksView({ offers: [DEV, TARIQ, JOEL] }));
     await screen.findByText('Joel');
-    expect(cardNames()).toEqual(['Instant price', 'Joel', 'Dev', 'Tariq']);
+    expect(cardNames()).toEqual(['Handy AI', 'Joel', 'Dev', 'Tariq']);
     const dev = card(/^Dev/);
     // The name line: his name, then his stars, and no date beside it.
     expect(dev).toHaveTextContent(/^Dev★ 4\.9$/);
@@ -108,7 +108,7 @@ describe('instant price and named offers', () => {
     expect(bar).toHaveTextContent('Wed 14 with Dev');
     expect(within(bar).getByRole('button', { name: 'Book Dev' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Dev does your job/ })).toBeInTheDocument();
-    fireEvent.click(card(/^Instant price/));
+    fireEvent.click(card(/^Handy AI/));
     await waitFor(() => expect(within(section()).getByTestId('quote-total')).toHaveTextContent('£180'));
     expect(client.fake.offerBookings).toEqual([]);
   });
@@ -127,7 +127,7 @@ describe('instant price and named offers', () => {
     const body = why.querySelector('.pk-why-body')!;
     expect(body.textContent!.replace('£2M', '')).not.toMatch(/£\d|Labour/);
     // Opening the reasons does not change the pick.
-    expect(card(/^Instant price/)).toHaveAttribute('aria-pressed', 'true');
+    expect(card(/^Handy AI/)).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('holds one open panel with a loading line while handymen price the job, and no saving is promised', async () => {
@@ -159,7 +159,7 @@ describe('instant price and named offers', () => {
     await screen.findByText('Joel');
     const panel = screen.getByRole('list', { name: 'Prices from the Handy team' });
     expect(card(/^Dev/).closest('.pk-card')).toHaveAttribute('data-compact', 'true');
-    expect(card(/^Instant price/).closest('.pk-card')).toHaveAttribute('data-compact', 'false');
+    expect(card(/^Handy AI/).closest('.pk-card')).toHaveAttribute('data-compact', 'false');
     expect(within(panel).getByRole('status')).toHaveTextContent('1 more may come');
   });
 
@@ -294,18 +294,17 @@ describe('fast-track', () => {
       instant: { totalPence: 22_000, depositPence: 6_600, fastTrack: { premiumPence: 2_000 }, days: [] },
     });
 
-  it('names the instant card the fast-track price, its promises kept, and the divider says waiting saves', async () => {
+  it('names the instant card Handy AI with the fast-track price, its promises kept, and the divider says waiting saves', async () => {
     show(fast([DEV]));
-    const instant = await screen.findByRole('button', { name: /^Fast-track price/ });
+    const instant = await screen.findByRole('button', { name: /^Handy AI/ });
     expect(instant).toHaveTextContent('£220');
-    expect(instant).toHaveTextContent('Priced by Handy AI');
+    expect(instant).toHaveTextContent('Completed by Handymen');
     expect(instant).toHaveTextContent('Book now · pick your day');
     expect(instant).toHaveTextContent('Fixed price');
     expect(instant).toHaveTextContent('Handyman confirmed within 2 hours');
     // The premium is in the price, never shown as its own figure on the card.
     expect(instant).not.toHaveTextContent('£20');
     expect(screen.getByRole('list', { name: 'Prices from the Handy team' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Instant price/ })).not.toBeInTheDocument();
   });
 
   it('says in Why this price? that it includes fast-track booking', async () => {
@@ -318,7 +317,7 @@ describe('fast-track', () => {
 
   it('reads as today on a job not sold fast-track', async () => {
     show(picksView({ offers: [DEV] }));
-    await screen.findByRole('button', { name: /^Instant price/ });
+    await screen.findByRole('button', { name: /^Handy AI/ });
     expect(screen.getByRole('list', { name: 'Prices from the Handy team' })).toBeInTheDocument();
     expect(screen.queryByText(/Fast-track/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Why this price?' }));
@@ -349,7 +348,7 @@ describe('who the page is from', () => {
     fireEvent.click(card(/^Dev/));
     expect(header()).toHaveTextContent('Dev');
     expect(screen.getByText(/Checked by/i)).toBeInTheDocument();
-    fireEvent.click(card(/^Instant price/));
+    fireEvent.click(card(/^Handy AI/));
     expect(header()).not.toHaveTextContent('Dev');
     expect(header()).toHaveTextContent('Handy AI');
   });
@@ -357,7 +356,7 @@ describe('who the page is from', () => {
 
 it('books Handy’s price through the picks route, on the day chosen', async () => {
   const { client, paid } = show(picksView());
-  await screen.findByRole('button', { name: /^Instant price/ });
+  await screen.findByRole('button', { name: /^Handy AI/ });
   await waitFor(() => expect(screen.getByRole('button', { name: /^Book/ })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: /^Book/ }));
   const review = await screen.findByRole('dialog', { name: 'Review and pay' });
@@ -384,7 +383,7 @@ describe('the lines she keeps', () => {
 
   it('sends them, and her day or tier, with Handy’s price', async () => {
     const { client } = show(picksView());
-    await screen.findByRole('button', { name: /^Instant price/ });
+    await screen.findByRole('button', { name: /^Handy AI/ });
     await cross();
     await waitFor(() => expect(screen.getByRole('button', { name: /^Book/ })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: /^Book/ }));
