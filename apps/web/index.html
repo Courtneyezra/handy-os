@@ -23,9 +23,9 @@
     <!--
       The cold start of the handyman's app, before any script has arrived: its dark slate and the
       Handy mark, so a link opened from a notice never shows a blank white page. No words and
-      nothing moving. The mark is inlined by the build, so this needs no second request. It is only
-      for his routes (and the home address on a device that last ran his app); every other page
-      starts as it did. The app keeps it up until it knows who is signed in, then replaces #root.
+      nothing moving. The mark is inlined by the build, so this needs no second request. It is for his
+      routes (and the home address on a device that last ran his app) and a customer's quote link,
+      whose skeleton then takes over; every other page starts as it did. The app keeps it up until it knows who is signed in, then replaces #root.
     -->
     <style>
       .hs-boot body {
@@ -49,6 +49,8 @@
       (function () {
         var path = location.pathname;
         var his = /^\/(feed|work|day|days|me|messages|statements|jobs)(\/|$)/.test(path);
+        // A customer's quote link starts on the quote's own dark slate too, until its skeleton draws.
+        if (/^\/quote\//.test(path)) document.documentElement.classList.add('hs-boot');
         try {
           his = his || (path === '/' && localStorage.getItem('hs-shell') === 'handyman');
         } catch (refused) {}

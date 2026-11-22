@@ -52,9 +52,10 @@ test('Handy’s price booked at once as the first available handyman', async ({ 
   await expect(review).toBeVisible();
   await review.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
-  const booked = page.getByRole('region', { name: 'Your booking' });
-  await expect(booked).toContainText('You’re booked in');
-  await expect(booked).toContainText('first available handyman');
+  const booked = page.getByRole('region', { name: /^You’re booked/ });
+  await expect(booked).toContainText('Handy AI');
+  await expect(booked).toContainText('Done within 7 days');
+  await expect(booked).toContainText('Your handyman confirms the day');
   await shot(page, info, 'picks-01b-instant-booked');
 });
 

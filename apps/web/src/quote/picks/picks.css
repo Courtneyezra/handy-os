@@ -813,3 +813,9 @@
   flex-wrap: nowrap;
   white-space: nowrap;
 }
+/* On the booked screen, whose words are blocks: the mark stays a pill on the name's line. */
+.ex-booked-words span.pk-priced {
+  display: inline-flex;
+  font-size: 9.5px;
+  color: #1a1400;
+}
