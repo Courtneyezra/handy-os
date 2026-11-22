@@ -670,6 +670,7 @@ export function ExpressPage({
                         selection={picks.selection}
                         windowOpen={picks.windowOpen}
                         why={quote.explanation}
+                        instantPricePence={due?.totalPence ?? null}
                         lines={quote.lines.filter(
                           (line) =>
                             !declined.includes(line.key) && !line.giftListPricePence && !line.serviceOption,

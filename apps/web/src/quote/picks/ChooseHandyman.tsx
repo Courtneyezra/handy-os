@@ -82,6 +82,7 @@ export function ChooseHandyman({
   windowOpen,
   why = null,
   lines = [],
+  instantPricePence = null,
 }: {
   picks: PicksModel;
   selection: PickSelection;
@@ -91,6 +92,8 @@ export function ChooseHandyman({
   why?: string | null;
   /** The jobs the customer is keeping, as the price is built from them. */
   lines?: readonly WhyLine[];
+  /** Handy AI's price for the jobs she is keeping, as the page priced it: crossing one off moves it. */
+  instantPricePence?: number | null;
 }) {
   const offers = picks.offers;
   const fastTrack = picks.instant?.fastTrack ?? false;
@@ -139,7 +142,7 @@ export function ChooseHandyman({
               name={`${HANDY_AI_NAME} priced, done within ${HANDY_AI_WINDOW_DAYS} days`}
               title={HANDY_AI_NAME}
               priced
-              pricePence={picks.instant.pricePence}
+              pricePence={instantPricePence ?? picks.instant.pricePence}
               sub={HANDY_AI_TAGLINE}
               trust={
                 picks.instant.checkFirst
