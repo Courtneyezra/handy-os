@@ -1,7 +1,7 @@
 /**
  * Handy AI's promise on its booking sheet, drawn: a calendar of the weeks ahead with the next seven
- * days outlined, the window the job is done in, and her day filled when she has picked one. Dates
- * only; nothing here books or prices anything.
+ * days inside one outline, the window the job is done in. No single day is picked out. Dates only;
+ * nothing here books or prices anything.
  */
 import { useClock } from '../../lib/clock';
 import './picks.css';
@@ -21,7 +21,7 @@ const LONG = new Intl.DateTimeFormat('en-GB', {
 const MONTH = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', month: 'long' });
 const HEADS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
-export function WeekWindow({ chosen = null }: { chosen?: string | null }) {
+export function WeekWindow() {
   const now = useClock()();
   const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
   const first = today + DAY_MS;
@@ -52,12 +52,14 @@ export function WeekWindow({ chosen = null }: { chosen?: string | null }) {
         {days.map((at) => {
           const iso = isoOf(at);
           const inside = at >= first && at <= last;
+          // One outline round the run, open at the line break so the two rows read as one.
           return (
             <li
               key={iso}
               data-in={inside ? 'true' : undefined}
-              data-on={iso === chosen ? 'true' : undefined}
-              aria-label={`${LONG.format(new Date(at))}${inside ? ', in the window' : ''}${iso === chosen ? ', your day' : ''}`}
+              data-open={inside && at === first ? 'true' : undefined}
+              data-close={inside && at === last ? 'true' : undefined}
+              aria-label={`${LONG.format(new Date(at))}${inside ? ', in the window' : ''}`}
             >
               {NUM.format(new Date(at))}
             </li>

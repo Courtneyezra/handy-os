@@ -801,15 +801,7 @@ export function ExpressPage({
                 picks?.view.instant ? (
                   <>
                     <ProfileHead picture={robot} initial="H" title={HANDY_AI_NAME} sub={HANDY_AI_TAGLINE} />
-                    <WeekWindow
-                      chosen={
-                        state.choice.kind === 'day' || state.choice.kind === 'priority'
-                          ? state.choice.day
-                          : state.choice.kind === 'nearby' && state.choice.days.length === 1
-                            ? state.choice.days[0]!
-                            : null
-                      }
-                    />
+                    <WeekWindow />
                   </>
                 ) : null
               }
