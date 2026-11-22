@@ -14,7 +14,7 @@
  */
 import { JOB_OFFER_WINDOW_MINUTES } from '@handy-os/contracts';
 import { Check, ChevronDown, Lock, ShieldCheck, Zap } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNow } from '../../lib/clock';
 import robot from '../../assets/robot-handyman.svg';
 import { pounds } from '../format';
@@ -390,8 +390,16 @@ function DayChips({
   on: string;
   onPick: (day: string) => void;
 }) {
+  // The lit day is always in view: the row scrolls itself to it, sideways only.
+  const row = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const list = row.current;
+    const lit = list?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (list && lit)
+      list.scrollLeft = Math.max(0, lit.offsetLeft - list.clientWidth / 2 + lit.offsetWidth / 2);
+  }, [on]);
   return (
-    <ul className="pk-days" aria-label={`${who}’s days`}>
+    <ul ref={row} className="pk-days" aria-label={`${who}’s days`}>
       {days.map((day) => (
         <li key={day}>
           <button
