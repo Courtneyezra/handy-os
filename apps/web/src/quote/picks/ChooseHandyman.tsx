@@ -8,6 +8,7 @@
  * the API answered. It reports which card was tapped.
  */
 import { Check, Clock } from 'lucide-react';
+import robot from '../../assets/robot-handyman.svg';
 import { pounds } from '../format';
 import { longDay } from '../express/choice';
 import '../express/express.css';
@@ -108,6 +109,8 @@ export function ChooseHandyman({
               title={handyDay ? longDay(handyDay) : 'Soonest day'}
               pricePence={picks.instant.pricePence}
               sub="A vetted Handy handyman · we name him once you book"
+              picture={robot}
+              initial="H"
               onTap={() => selection.select(null)}
             />
           </li>
@@ -133,6 +136,8 @@ export function ChooseHandyman({
                     }${offer.distanceMiles !== null ? ` · ${offer.distanceMiles.toFixed(1)} mi` : ''}`
               }
               extra={offer.freeExtra}
+              picture={offer.photoUrl}
+              initial={offer.firstName.charAt(0).toUpperCase()}
               onTap={() => selection.select(offer.id)}
             />
           </li>
@@ -162,6 +167,8 @@ function Card({
   pricePence,
   sub,
   extra,
+  picture,
+  initial,
   onTap,
 }: {
   label: Label | undefined;
@@ -173,6 +180,9 @@ function Card({
   pricePence: number;
   sub: string;
   extra?: string;
+  /** His photo, or the robot for Handy's instant price; his initial when he has none. */
+  picture: string | null;
+  initial: string;
   onTap: () => void;
 }) {
   return (
@@ -186,8 +196,9 @@ function Card({
     >
       {label && <span className="pk-label">{label}</span>}
       <div className="pk-head">
-        <span className="pk-tick" aria-hidden="true">
-          {on && <Check size={14} strokeWidth={3} />}
+        <span className="pk-face" aria-hidden="true">
+          {picture ? <img src={picture} alt="" /> : initial}
+          <span className="pk-tick">{on && <Check size={11} strokeWidth={3.5} />}</span>
         </span>
         <div className="pk-who">
           <p className="pk-name">

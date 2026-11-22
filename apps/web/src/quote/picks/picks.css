@@ -182,18 +182,42 @@
 .pk-card[data-on='true'] .pk-label {
   background: var(--quote-yellow);
 }
-.pk-tick {
+.pk-face {
+  position: relative;
   flex: none;
-  width: 22px;
-  height: 22px;
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
-  border: 2px solid color-mix(in srgb, var(--white) 35%, transparent);
+  border: 2px solid color-mix(in srgb, var(--white) 25%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 17px;
+}
+.pk-face img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.pk-card[data-on='true'] .pk-face {
+  border-color: var(--quote-yellow);
+}
+.pk-tick {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid var(--ex-ink);
+  background: color-mix(in srgb, var(--white) 20%, var(--ex-ink));
   display: flex;
   align-items: center;
   justify-content: center;
 }
 .pk-card[data-on='true'] .pk-tick {
-  border-color: var(--quote-yellow);
   background: var(--quote-yellow);
   color: var(--ex-ink);
 }

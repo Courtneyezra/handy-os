@@ -261,6 +261,26 @@ for (const [partyId, intro, ground, figure] of [
     await confirmProfilePhoto(scope, { partyId, documentId: asked.documentId, by }, photos, now());
   });
 }
+// Dev, on the customer-picks page, has a face on his card (drawn, never anyone's photo); Joel, new,
+// shows his initial. Only the photo is set: his skills and area stay the picks cast's.
+await withBusiness(database.db, business, async (scope) => {
+  const by = systemActor('e2e-fixtures');
+  const partyId = customerPage.cast.Dev!;
+  const png = syntheticPortrait([220, 252, 231], [22, 101, 52]);
+  const asked = await prepareProfilePhoto(
+    scope,
+    {
+      partyId,
+      contentType: 'image/png',
+      byteLength: png.byteLength,
+      sha256: createHash('sha256').update(png).digest('hex'),
+      by,
+    },
+    photos,
+  );
+  await photos.receive(asked.url.split('/').at(-1)!, png, 'image/png');
+  await confirmProfilePhoto(scope, { partyId, documentId: asked.documentId, by }, photos, now());
+});
 // What the quote page shows of the business: its cover, a fixture Google review, and two drawn
 // gallery examples. All of it is fixture data for the preview, never a real review or photo.
 await withBusiness(database.db, business, async (scope) => {

@@ -25,6 +25,8 @@ export interface CustomerPicksFixtures {
   tokens: Record<CustomerPicksName, string>;
   /** The offers arrive on this job: Joel's and Dev's, each putting himself forward. */
   arrive: (name: CustomerPicksName) => Promise<void>;
+  /** The cast's parties by first name, so the server can give one a drawn face. */
+  cast: Record<string, string>;
 }
 
 export async function seedCustomerPicksFixtures(
@@ -115,6 +117,7 @@ export async function seedCustomerPicksFixtures(
     { who: 'Dev', percent: 0.95, daysAhead: 7, extra: 'Reseal round the shower tray' },
   ];
   return {
+    cast: Object.fromEntries(cast),
     tokens,
     arrive: async (name) => {
       const jobId = jobs.get(name)!;
