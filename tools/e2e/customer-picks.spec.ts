@@ -32,9 +32,9 @@ test('Handy’s price booked at once as the first available handyman', async ({ 
   await page.goto(`/quote/${fixture.customerPage.instant.token}`);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   const price = page.getByRole('region', { name: 'Your price' });
-  await expect(price).toContainText('first available handyman');
+  await expect(price.getByRole('button', { name: /^Instant price/ })).toBeVisible();
   await expect(price.getByRole('heading', { name: 'How would you like it done?' })).toBeVisible();
-  await expect(handymen(page).getByRole('button', { name: /^Handy AI price/ })).toHaveAttribute(
+  await expect(handymen(page).getByRole('button', { name: /^Instant price/ })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
@@ -58,7 +58,7 @@ test('named offers arrive, and booking the picked handyman books him', async ({ 
   await fixtureClock(page);
   await page.goto(`/quote/${fixture.customerPage.offers.token}`);
   const price = page.getByRole('region', { name: 'Your price' });
-  await expect(price).toContainText('first available handyman');
+  await expect(price.getByRole('button', { name: /^Instant price/ })).toBeVisible();
   await expect(handymen(page).locator('.pk-pick')).toHaveCount(1);
 
   expect(await request.post('/__e2e/customer-picks/offers/arrive').then((r) => r.text())).toContain('ok');
@@ -73,7 +73,7 @@ test('named offers arrive, and booking the picked handyman books him', async ({ 
         ),
       )
   ).map((name) => name.split(',')[0]);
-  expect(names).toEqual(['Handy AI price', 'Joel', 'Dev']);
+  expect(names).toEqual(['Instant price', 'Joel', 'Dev']);
   const joel = handymen(page).getByRole('button', { name: /^Joel/ });
   await expect(joel).toContainText('New to Handy');
   await expect(joel).toContainText('ID and insurance checked');

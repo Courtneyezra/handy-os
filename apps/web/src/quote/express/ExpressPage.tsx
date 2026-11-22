@@ -502,15 +502,16 @@ export function ExpressPage({
                 <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 rounded-3xl overflow-hidden shadow-2xl">
                   <div className="p-6 text-center" role="region" aria-label="Your price">
                     <PresentationLead view={view} quote={quote} tiers={tiers} facts={facts} />
-                    <div className="text-slate-400 text-sm mb-1">
-                      {pick
-                        ? `${pick.firstName}’s price`
-                        : picks
-                          ? 'Handy AI price · first available handyman'
+                    {/* Under customer picks the cards name the price, so the instant price needs no caption. */}
+                    {!(picks && !pick) && (
+                      <div className="text-slate-400 text-sm mb-1">
+                        {pick
+                          ? `${pick.firstName}’s price`
                           : view.customerFirstName
                             ? `${view.customerFirstName}, your quote`
                             : 'Your quote'}
-                    </div>
+                      </div>
+                    )}
                     <div className="text-5xl font-black tabular-nums text-white" data-testid="quote-total">
                       {pick ? pounds(pick.pricePence) : due ? pounds(due.totalPence) : '…'}
                     </div>
@@ -541,7 +542,7 @@ export function ExpressPage({
                     {!pick && due && cheapest < due.totalPence && (
                       <p className="ex-flexhint">From {pounds(cheapest)} if you’re flexible on the day</p>
                     )}
-                    {facts?.oneVisit && <span className="ex-pill">All done in one visit</span>}
+                    {facts?.oneVisit && !picks && <span className="ex-pill">All done in one visit</span>}
 
                     {offer && (
                       <GiftCard

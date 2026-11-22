@@ -25,8 +25,8 @@ const TRUST_ICONS = { instant: Zap, fixed: Lock, vetted: ShieldCheck };
 const JOB_OFFER_CAP_SHOWN = 3;
 /** The cards that hold a place for prices still to come: at most two, each filled as one arrives. */
 const PLACEHOLDER_WORDS = ['A local handyman is pricing your job…', 'Waiting for another price…'];
-/** What Handy's instant price is called on the page. */
-export const HANDY_AI_PRICE = 'Handy AI price';
+/** What Handy's instant price is called on the page, and who priced it. */
+export const HANDY_AI_PRICE = 'Instant price';
 export const VETTED_WORDS = 'ID and insurance checked · Handy guarantee';
 
 /** "Handy's guide for this job: £185 to £225". */
@@ -124,7 +124,11 @@ export function ChooseHandyman({
               name={`${HANDY_AI_PRICE}${handyDay ? `, ${longDay(handyDay)}` : ''}`}
               title={HANDY_AI_PRICE}
               pricePence={picks.instant.pricePence}
-              sub=""
+              sub={
+                <>
+                  Priced by <b className="pk-ai">Handy AI</b>
+                </>
+              }
               trust={[
                 {
                   icon: 'instant',
@@ -207,7 +211,7 @@ function Card({
   title: string;
   when?: string;
   pricePence: number;
-  sub: string;
+  sub: ReactNode;
   extra?: string;
   /** The day on a line of its own, under a title too long to share it. */
   dateLine?: string;

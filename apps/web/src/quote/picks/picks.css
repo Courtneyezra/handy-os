@@ -1,6 +1,6 @@
 /* The customer-picks section of the quote page: cards on the navy price card, amber for the pick. */
 .pk {
-  margin-top: 18px;
+  margin-top: 28px;
   text-align: left;
 }
 .pk-cap {
@@ -389,4 +389,10 @@
 }
 .pk-trust li[data-icon='instant'] svg {
   color: var(--quote-yellow);
+}
+
+/* "Handy AI" in the instant price's line, a touch heavier than the words around it. */
+.pk-ai {
+  font-weight: 600;
+  color: var(--slate-200);
 }

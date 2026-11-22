@@ -7,6 +7,7 @@
  */
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useState } from 'react';
+import { useClock } from '../../lib/clock';
 import { QuoteFailure, type QuoteClient } from '../api';
 import { inShownOrder, modelOf, type PickOffer, type PicksModel } from './model';
 
@@ -15,6 +16,7 @@ export const PICKS_POLL_MS = 5_000;
 export const PICKS_SLOW_POLL_MS = 30_000;
 
 export function usePicks(client: QuoteClient): UseQueryResult<PicksModel | null> {
+  const clock = useClock();
   return useQuery({
     queryKey: PICKS_QUERY_KEY,
     // A page served by an API without the picks model simply has none.
@@ -28,7 +30,7 @@ export function usePicks(client: QuoteClient): UseQueryResult<PicksModel | null>
     refetchInterval: (query) => {
       const picks = query.state.data;
       if (!picks) return false;
-      const open = picks.offersCloseAt ? Date.now() < Date.parse(picks.offersCloseAt) : false;
+      const open = picks.offersCloseAt ? clock().getTime() < Date.parse(picks.offersCloseAt) : false;
       return picks.offers.length < 3 && open ? PICKS_POLL_MS : PICKS_SLOW_POLL_MS;
     },
   });
