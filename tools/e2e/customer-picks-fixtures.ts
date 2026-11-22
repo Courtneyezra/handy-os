@@ -14,7 +14,7 @@ import { appendEvent, schema, withBusiness, type Database } from '@handy-os/db';
 import type { SeededBusiness } from '@handy-os/db/testing';
 import { makeOffer, postJobToFeed, startPicksClocks, vetHandyman } from '@handy-os/orchestration';
 import { addTestHandyman } from '@handy-os/orchestration/testing';
-import { judgeInstantPrice, setQuotingSetting } from '@handy-os/quoting';
+import { judgeInstantPrice, overrideInstantPrice, setQuotingSetting } from '@handy-os/quoting';
 import { ukDay } from '@handy-os/scheduling';
 import { seedQuoteFixture } from '@handy-os/api/testing';
 import { and, eq } from 'drizzle-orm';
@@ -117,6 +117,10 @@ export async function seedCustomerPicksFixtures(
       });
       if (name === 'fastTrack')
         await setQuotingSetting(scope, 'quoting.fast_track', { mode: 'off', premiumBps: 1000 }, BY);
+      // Handy AI is always bookable since 22 Nov 2026 (an unsure scope is sold at once, checked first),
+      // so a range-only quote is now Ben keeping the job to the guide range.
+      if (name === 'guide')
+        await overrideInstantPrice(scope, { jobId: fixture.jobId, instant: false, by: BY }, now());
       if ((await postJobToFeed(scope, fixture.jobId, now())) === 'posted')
         await startPicksClocks(scope, fixture.jobId, now());
     });

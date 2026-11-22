@@ -66,7 +66,7 @@ import {
   type QuotePicksView,
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, writeSetting, type BusinessScope } from '@handy-os/db';
-import { raiseUnassigned, resolveException, transitionJobStage } from '@handy-os/desk';
+import { raiseCheckFirst, raiseUnassigned, resolveException, transitionJobStage } from '@handy-os/desk';
 import {
   adoptOwnPrice,
   guideRangeOf,
@@ -415,9 +415,9 @@ async function stillUnpicked(scope: BusinessScope, jobId: string, now: Date): Pr
 }
 
 /**
- * Ten minutes on. An unclear job (guide range only) with no offer: the customer is told prices from
- * our handymen are on their way, and Ben is alerted. A clear job still sells Handy's price, so its
- * customer has something to book and nothing is said.
+ * Ten minutes on. A job sold by guide range only (Ben kept it so, or it is not judged yet) with no
+ * offer: the customer is told prices from our handymen are on their way, and Ben is alerted. A job
+ * that sells Handy's price, checked first or not, has something to book and nothing is said.
  */
 export async function alertNoOffers(
   scope: BusinessScope,
@@ -507,7 +507,7 @@ async function tellCustomerOfOffer(
   );
 }
 
-/** Thirty minutes on, an unclear job still with no offer and nobody booked: it is Ben's. */
+/** Thirty minutes on, a guide-only job still with no offer and nobody booked: it is Ben's. */
 export async function benOwnsJob(scope: BusinessScope, jobId: string, now: Date): Promise<'ben' | 'skipped'> {
   if (!(await stillUnpicked(scope, jobId, now))) return 'skipped';
   if ((await instantPriceOf(scope, jobId)).instant) return 'skipped';
@@ -1091,6 +1091,9 @@ export async function instantBookingPaid(
   // Nothing more is offered for: the standing offers close as if another was picked, on the date.
   for (const offer of await standingOffers(scope, input.jobId, now))
     await closeOffer(scope, offer, 'sooner_date', null, PICKS, now);
+  // Sold on a scope the quote agent was unsure of: Ben checks her photos before a handyman goes.
+  if ((await instantPriceOf(scope, input.jobId)).checkFirst)
+    await raiseCheckFirst(scope, { jobId: input.jobId, by: PICKS, at: now });
   return { claimId: claim.id };
 }
 
@@ -1541,7 +1544,8 @@ export async function quotePicksView(
 ): Promise<QuotePicksView | null> {
   const guide = await guideRangeOf(scope, jobId);
   if (!guide) return null;
-  const instant = (await instantPriceOf(scope, jobId)).instant;
+  const sale = await instantPriceOf(scope, jobId);
+  const instant = sale.instant;
   const opened = await openedAt(scope, jobId);
   const offersCloseAt = opened ? new Date(opened.getTime() + JOB_OFFER_WINDOW_MINUTES * MINUTE) : null;
   const noOfferAlertAt = opened ? new Date(opened.getTime() + JOB_NO_OFFER_ALERT_MINUTES * MINUTE) : null;
@@ -1679,7 +1683,8 @@ export async function quotePicksView(
       ),
     );
 
-  // What booking Handy's price now costs: the base price, with the fast-track premium where it is sold so.
+  // What booking Handy's price now costs: the base price, with the fast-track premium where it is sold
+  // so, and the fixed-price guarantee where it is sold checked first (the top of the guide range).
   const handyVersionView = instant && !booked ? await loadQuoteVersion(scope, guide.versionId) : null;
   const instantPrice = handyVersionView ? await instantFastTrackPrice(scope, handyVersionView) : null;
 
@@ -1693,6 +1698,7 @@ export async function quotePicksView(
             totalPence: instantPrice?.totalPence ?? guide.handyPricePence,
             depositPence: instantPrice?.depositPence ?? handyVersion?.deposit ?? 0,
             fastTrack: instantPrice?.premiumPence ? { premiumPence: instantPrice.premiumPence } : null,
+            checkFirst: sale.checkFirst,
             days: await instantDays(scope, jobId, now),
           }
         : null,

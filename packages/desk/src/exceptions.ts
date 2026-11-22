@@ -1036,6 +1036,22 @@ export const raiseBookingCancelled = (
     at: input.at,
   });
 
+/**
+ * Customer picks, Handy AI always bookable (22 Nov 2026): a job sold at once on a scope the quote
+ * agent was unsure of has been paid for. Ben checks it against her photos before a handyman goes, and
+ * sends a revised quote if it is bigger (`held`, reason `check_first`). One per job.
+ */
+export const raiseCheckFirst = (scope: BusinessScope, input: { jobId: string; by: Actor; at?: Date }) =>
+  raiseException(scope, {
+    jobId: input.jobId,
+    kind: 'held',
+    reason: 'check_first',
+    context: {},
+    key: exceptionKey.checkFirst(input.jobId),
+    by: input.by,
+    at: input.at,
+  });
+
 export const raiseBookingChange = (
   scope: BusinessScope,
   input: { conversationId: string; jobId: string; by: Actor; at?: Date },

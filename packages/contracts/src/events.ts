@@ -1441,6 +1441,16 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ premiumBps: z.number().int().min(0).max(5000) }),
   },
+  /**
+   * Handy's price for this job is sold at once on a scope the quote agent was unsure of (the founder's
+   * decision of 22 Nov 2026), with the fixed-price guarantee it carries: the top of the guide range less
+   * Handy's price. Set once: the price never moves between visits.
+   */
+  'quote.fixed_price_cover_set': {
+    subject: 'quotes',
+    version: 1,
+    payload: z.strictObject({ coverPence: z.number().int().nonnegative() }),
+  },
   /** Ben decided for this job whether Handy's price is sold at once; null cleared his override. */
   'quote.instant_price_overridden': {
     subject: 'quotes',

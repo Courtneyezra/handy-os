@@ -72,8 +72,10 @@ export type InstantJudgedReason = 'confident_scope' | 'model_unsure' | 'open_que
 /**
  * Whether a job's scope is confident enough to sell Handy's price at once, as the first available
  * handyman. The quote agent judges; the rule only ever takes instant away from it: an unsure line or
- * an open question that could change the work or a material keeps the job to the guide range and
- * named offers. The model's own doubt is named first, as the most direct reason.
+ * an open question that could change the work or a material makes it unsure. The model's own doubt is
+ * named first, as the most direct reason. Since 22 Nov 2026 Handy AI is always bookable: an unsure
+ * verdict no longer keeps the job to the guide range, it sells it checked first at the top of the band
+ * (`instantPriceOf` in packages/quoting).
  */
 export function judgeInstantPrice(input: {
   modelConfident: boolean;

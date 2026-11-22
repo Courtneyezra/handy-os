@@ -1,5 +1,5 @@
 import { CommercialEnvelopeError } from '@handy-os/domain';
-import { CommercialScopeError, isFastTrackLine } from '@handy-os/quoting';
+import { CommercialScopeError, isInstantFeeLine } from '@handy-os/quoting';
 /**
  * The customer's choice on the quote page, in order (PRD requirements 20 and 21):
  *
@@ -188,9 +188,9 @@ export async function chargeOptions(
   options: readonly ServiceOption[],
 ): Promise<ChargedOptions> {
   if (!options.length) return { priced: [], lines: [] };
-  // An option is priced on the work: never on the fast-track booking's own line.
+  // An option is priced on the work: never on the fast-track or fixed-price guarantee's own line.
   const workPence = sumPence(
-    workLines.filter((line) => !isFastTrackLine(line)).map((line) => line.grossPence),
+    workLines.filter((line) => !isInstantFeeLine(line)).map((line) => line.grossPence),
   );
   let priced: PricedServiceOption[];
   try {
@@ -432,6 +432,7 @@ export async function tiersOnPage(
       discountPence: charged.discountPence,
       ...(rule.premium ? { premiumPence: charged.premiumPence, premiumLabel: rule.premiumLabel } : {}),
       ...(charged.fastTrackPence ? { fastTrackPence: charged.fastTrackPence } : {}),
+      ...(charged.fixedPriceCoverPence ? { fixedPriceCoverPence: charged.fixedPriceCoverPence } : {}),
       payInFull: totals.payInFull,
       depositPence: totals.deposit.duePence,
       serviceOptions: added.priced.map(({ option, pricePence }) => ({ option, pricePence })),

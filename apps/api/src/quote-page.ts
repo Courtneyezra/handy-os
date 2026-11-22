@@ -203,6 +203,7 @@ import {
   type QuoteVersionView,
   instantPriceOf,
   isFastTrackLine,
+  isFixedPriceCoverLine,
   keptLinesPriced,
   loadPriceBandPercent,
 } from '@handy-os/quoting';
@@ -571,6 +572,8 @@ async function quoteOnPage(
   const full = paymentPlan(lines, 'pay_in_full', terms);
   // The fast-track booking's own line, for the page to read back between the jobs and the total.
   const fastTrackPence = sumPence(lines.filter(isFastTrackLine).map((line) => line.grossPence));
+  // The fixed-price guarantee's own line, the same, on Handy's instant price sold checked first.
+  const fixedPriceCoverPence = sumPence(lines.filter(isFixedPriceCoverLine).map((line) => line.grossPence));
   const messaging = version.messaging as Partial<QuoteMessaging> | null;
   const words = (value: unknown): string | null =>
     typeof value === 'string' && value.trim() ? value.trim() : null;
@@ -603,6 +606,7 @@ async function quoteOnPage(
       : linesOnPage(version, answers),
     totalPence: totals.totalPence,
     ...(fastTrackPence ? { fastTrackPence } : {}),
+    ...(fixedPriceCoverPence ? { fixedPriceCoverPence } : {}),
     vatPence: totals.vatPence,
     deposit: totals.deposit,
     payInFull: { duePence: full.dueOnAcceptancePence, discountPence: full.discountPence },
@@ -2303,6 +2307,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           ...(charged.premiumPence ? { premiumPence: charged.premiumPence } : {}),
           ...(charged.routeBandPence ? { routeBandPence: charged.routeBandPence } : {}),
           ...(charged.fastTrackPence ? { fastTrackPence: charged.fastTrackPence } : {}),
+          ...(charged.fixedPriceCoverPence ? { fixedPriceCoverPence: charged.fixedPriceCoverPence } : {}),
           // The jobs kept at their own price for this choice, as the price writer prices them.
           lines: keptLinesPriced(version, accepted).map((line) => ({
             key: line.lineKey,

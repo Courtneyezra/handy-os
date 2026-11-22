@@ -85,6 +85,7 @@ import {
   guideRangeOf,
   judgeInstantPrice,
   loadQuoteVersion,
+  overrideInstantPrice,
   retryApprovedQuoteLink,
   setQuotingSetting,
 } from '@handy-os/quoting';
@@ -175,8 +176,12 @@ type PicksDoor = JourneyDoor & {
   };
 };
 
-/** `fastTrack`: fast-track is on, at this premium, when the job's price is first sold at once. */
-function picksDoor(options: { fastTrack?: { premiumBps: number } } = {}): PicksDoor {
+/**
+ * `fastTrack`: fast-track is on, at this premium, when the job's price is first sold at once.
+ * `unsure`: the quote agent is unsure of the scope, and Ben leaves it to the verdict (Handy AI checked
+ * first, at the top of the guide range).
+ */
+function picksDoor(options: { fastTrack?: { premiumBps: number }; unsure?: boolean } = {}): PicksDoor {
   const providers = createFakeProviders();
   const notices = { providers, now: () => new Date() };
   const store = memoryObjectStore();
@@ -521,7 +526,8 @@ function picksDoor(options: { fastTrack?: { premiumBps: number } } = {}): PicksD
    * Her job: two lines priced by Handy's engine, nobody holding it, and the verdict on its scope. The
    * draft goes the real way: with customer picks on, the system approves it and queues its link.
    */
-  async function seedJob(journey: Journey, confident: boolean): Promise<void> {
+  async function seedJob(journey: Journey, verdict: 'confident' | 'unsure' | 'guide'): Promise<void> {
+    const confident = verdict === 'confident';
     const customer = await scoped(async (scope) => {
       const partyId = randomUUID();
       await scope.tx.insert(schema.parties).values({
@@ -581,6 +587,11 @@ function picksDoor(options: { fastTrack?: { premiumBps: number } } = {}): PicksD
         now: NOW,
       }),
     );
+    // Handy AI is always bookable since 22 Nov 2026: an unsure scope is sold at once, checked first.
+    // The signed `picks-unclear` journeys predate that and play a range-only quote, which is now
+    // Ben's guide override.
+    if (verdict === 'guide')
+      await scoped((scope) => overrideInstantPrice(scope, { jobId, instant: false, by: BY }, NOW));
     // She wrote to us on WhatsApp: her window is open.
     const arrived = await receiveMessage(
       t.db,
@@ -704,7 +715,10 @@ function picksDoor(options: { fastTrack?: { premiumBps: number } } = {}): PicksD
         await scoped((scope) =>
           setQuotingSetting(scope, 'quoting.fast_track', { mode: 'on', ...options.fastTrack! }, BY),
         );
-      await seedJob(journey, journey.fixture !== 'picks-unclear');
+      await seedJob(
+        journey,
+        options.unsure ? 'unsure' : journey.fixture === 'picks-unclear' ? 'guide' : 'confident',
+      );
       const expiresAt = new Date(NOW.getTime() + 400 * DAY);
       app = createApp({
         auth: {
@@ -936,6 +950,79 @@ describe('fast-track', () => {
     // The paid job on the Feed: his pay at the base price, never the price she paid.
     const { post } = await feedPost('Dev');
     expect(post?.picks).toMatchObject({ state: 'claimable', handyPricePence: null });
+    expect(post!.picks!.handyPayPence).toBe(range.handyPayPence);
+    expect((await claim('Dev')).status).toBe(200);
+  }, 300_000);
+});
+
+/**
+ * Handy AI always bookable (the founder's decision of 22 Nov 2026): a job whose scope the quote agent
+ * was unsure of is sold at once all the same, at the top of the guide range, the difference charged as
+ * the fixed-price guarantee's own line. Paid for, Ben is asked to check her photos before a handyman
+ * goes. The handyman's pay stays his share of the base price.
+ */
+describe('check first', () => {
+  it('sells an unsure job at the top of the range, charges the guarantee as its own line, and flags Ben', async () => {
+    const { journeys } = loadJourneys();
+    const journey = journeys.find((j) => j.id === 'instant-booking-claimed')!;
+    const door = picksDoor({ unsure: true });
+    await door.prepare(journey);
+    const { app, jobId, quotePath, publicPost, pay, runQueue, claim, feedPost } = door.probe();
+    await runQueue();
+    await publicPost(quotePath('open'));
+
+    const scoped = <T>(work: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, business, work);
+    const range = (await scoped((scope) => guideRangeOf(scope, jobId)))!;
+    const cover = range.highPence - range.handyPricePence;
+    expect(cover).toBeGreaterThan(0);
+
+    const view = QuotePicksView.parse(await (await app.request(`${API}${quotePath('picks')}`)).json());
+    expect(view.mode).toBe('instant');
+    expect(view.guide).toBeNull();
+    expect(view.instant).toMatchObject({ totalPence: range.highPence, checkFirst: true, fastTrack: null });
+    const page = QuotePageView.parse(await (await app.request(`${API}${quotePath('view')}`)).json());
+    const jobsPence = page.quote!.lines.reduce((sum, line) => sum + line.pricePence, 0);
+    expect(page.quote!.fixedPriceCoverPence).toBe(cover);
+    expect(page.quote!.totalPence).toBe(jobsPence + cover);
+    const choice = QuoteChoicePrice.parse(await (await publicPost(quotePath('price'), {})).json());
+    expect(choice.fixedPriceCoverPence).toBe(cover);
+
+    const started = await publicPost(quotePath('bookInstant'), {
+      day: '2026-11-25',
+      slot: 'am',
+      paymentOption: 'deposit_then_balance',
+    });
+    expect(started.status).toBe(200);
+    const [checkout] = await t.admin<{ lines: PricedLine[]; due: number }>(
+      `select lines, amount_pence as due from checkouts where business_id = $1 and job_id = $2 order by created_at desc limit 1`,
+      [business.businessId, jobId],
+    );
+    expect(checkout!.lines.filter((line) => line.category === 'fixed_price_cover_fee')).toEqual([
+      expect.objectContaining({ kind: 'fee', grossPence: cover }),
+    ]);
+    expect(checkout!.lines.reduce((sum, line) => sum + line.grossPence, 0)).toBe(view.instant!.totalPence);
+    expect(checkout!.due).toBe(view.instant!.depositPence);
+    await pay(started);
+    await runQueue();
+
+    // Ben checks her photos before a handyman goes.
+    const cards = await t.admin<{ kind: string; reason: string }>(
+      `select kind, reason from exceptions where business_id = $1 and job_id = $2 and resolved_at is null`,
+      [business.businessId, jobId],
+    );
+    expect(cards).toContainEqual({ kind: 'held', reason: 'check_first' });
+
+    // The guarantee is Handy's fee: his labour, and so his pay, is the base price's.
+    const [invoice] = await t.admin<{ lines: PricedLine[] }>(
+      `select lines from invoices where business_id = $1 and job_id = $2`,
+      [business.businessId, jobId],
+    );
+    expect(invoice!.lines.some((l) => l.category === 'fixed_price_cover_fee' && l.kind === 'fee')).toBe(true);
+    const version = (await scoped((scope) => loadQuoteVersion(scope, range.versionId)))!;
+    expect(payoutLines(invoice!.lines).labourPence).toBe(
+      payoutLines(pricedLinesOfQuote(version.lines)).labourPence,
+    );
+    const { post } = await feedPost('Dev');
     expect(post!.picks!.handyPayPence).toBe(range.handyPayPence);
     expect((await claim('Dev')).status).toBe(200);
   }, 300_000);

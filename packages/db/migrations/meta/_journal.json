@@ -757,6 +757,13 @@
       "when": 1795334991968,
       "tag": "0107_fast_track",
       "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "7",
+      "when": 1795348628845,
+      "tag": "0108_fixed_price_cover",
+      "breakpoints": true
     }
   ]
 }
