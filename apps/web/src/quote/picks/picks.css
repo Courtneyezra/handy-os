@@ -970,18 +970,20 @@ html:has(.pk-box) {
 
 /* The offer in one line in the hero: Handy AI ready beside the handymen at work and the time left. */
 .pk-hero-line {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  max-width: 100%;
   margin: 0 auto 14px;
-  padding: 0;
-  border: 0;
-  background: none;
+  padding: 3px 10px 3px 3px;
+  border-radius: 999px;
+  white-space: nowrap;
   font-size: 12.5px;
   font-weight: 700;
   color: var(--white);
+  background: rgba(15, 23, 42, 0.6);
+  border: 1px solid color-mix(in srgb, var(--quote-yellow) 45%, transparent);
+  backdrop-filter: blur(6px);
   cursor: pointer;
 }
 .pk-hero-ai,
@@ -990,16 +992,11 @@ html:has(.pk-box) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 10px 3px 3px;
-  border-radius: 999px;
-  white-space: nowrap;
-  background: rgba(15, 23, 42, 0.6);
-  border: 1px solid color-mix(in srgb, var(--white) 14%, transparent);
-  backdrop-filter: blur(6px);
 }
-.pk-hero-ai {
-  background: color-mix(in srgb, var(--quote-yellow) 16%, rgba(15, 23, 42, 0.6));
-  border-color: color-mix(in srgb, var(--quote-yellow) 55%, transparent);
+/* Handy AI's half, then a thin rule, then the team's. */
+.pk-hero-ai + .pk-hero-team {
+  padding-left: 8px;
+  border-left: 1px solid color-mix(in srgb, var(--white) 20%, transparent);
 }
 .pk-hero-ai img {
   width: 22px;

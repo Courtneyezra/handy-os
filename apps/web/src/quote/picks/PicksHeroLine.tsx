@@ -24,8 +24,7 @@ export function heroParts(picks: PicksModel, open: boolean): { ai: string | null
       open && n < SHOWN
         ? `${inWords} · ${SHOWN - n === 1 ? '1 more may come' : `${SHOWN - n} more may come`}`
         : inWords;
-  } else if (open)
-    team = picks.handymenLooking > 0 ? `${picks.handymenLooking} handymen pricing` : 'Handymen pricing';
+  } else if (open) team = picks.handymenLooking > 0 ? `${picks.handymenLooking} pricing` : 'Handymen pricing';
   else team = picks.pricesComing ? 'Prices on their way' : null;
   // With prices in, the count says it all; before then, Handy AI's price leads.
   return { ai: picks.instant && n === 0 ? 'Handy AI ready' : null, team };

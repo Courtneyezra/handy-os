@@ -414,11 +414,9 @@ describe('the hero line', () => {
   it('says Handy AI is ready and the handymen are pricing, with the time left', async () => {
     show(picksView());
     const line = await screen.findByRole('button', { name: /^See your choices/ });
-    expect(line).toHaveAccessibleName(
-      /^See your choices: Handy AI ready · 4 handymen pricing, \d+:\d\d left$/,
-    );
+    expect(line).toHaveAccessibleName(/^See your choices: Handy AI ready · 4 pricing, \d+:\d\d left$/);
     expect(line).toHaveTextContent('Handy AI ready');
-    expect(line).toHaveTextContent('4 handymen pricing');
+    expect(line).toHaveTextContent('4 pricing');
     expect(line).toHaveTextContent(/\d+:\d\d/);
   });
 
@@ -428,7 +426,7 @@ describe('the hero line', () => {
     expect(heroWords(model({ offers: [DEV, JOEL] }), true)).toBe('2 prices in · 1 more may come');
     expect(heroWords(model({ offers: [DEV, JOEL, TARIQ] }), true)).toBe('3 prices in');
     expect(heroWords(model({ offers: [DEV] }), false)).toBe('1 price in');
-    expect(heroWords(model({ mode: 'guide' }), true)).toBe('4 handymen pricing');
+    expect(heroWords(model({ mode: 'guide' }), true)).toBe('4 pricing');
     expect(heroWords(model({}), false)).toBe('Handy AI ready');
   });
 });
