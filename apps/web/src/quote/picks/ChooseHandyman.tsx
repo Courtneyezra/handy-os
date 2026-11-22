@@ -20,11 +20,11 @@ import robot from '../../assets/robot-handyman.svg';
 import { pounds } from '../format';
 import { longDay, shortDay } from '../express/choice';
 import '../express/express.css';
+import { HANDY_AI_WINDOW_DAYS } from './WeekWindow';
 import './picks.css';
 import type { PicksModel } from './model';
 import type { PickSelection } from './usePicks';
 
-export const NEW_TO_HANDY = 'New to Handy';
 /** The icons of Handy AI price's promises. */
 const TRUST_ICONS = { instant: Zap, confirmed: Clock3, fixed: Lock, rebook: RotateCcw, vetted: ShieldCheck };
 /** The most named offers a job shows. */
@@ -64,40 +64,10 @@ export const FAST_TRACK_WHY = 'Includes fast-track booking: book now, no waiting
 export const guideWords = (guide: NonNullable<PicksModel['guide']>) =>
   `Handy's guide for this job: ${pounds(guide.lowPence)} to ${pounds(guide.highPence)}`;
 
-/** What a card is best at, at most one each: the soonest, the cheapest, the best rated, or new. */
-type Label = 'Soonest' | 'Cheapest' | 'Top rated' | typeof NEW_TO_HANDY;
-
-interface Option {
-  id: string | null;
-  day: string | null;
-  pricePence: number;
-  rating: number | null;
-  fresh: boolean;
-}
-
-/** Labels go to the soonest, then the cheapest, then the best rated; a card holds one. */
-export function labelsFor(options: readonly Option[]): Map<string | null, Label> {
-  const labels = new Map<string | null, Label>();
-  if (options.length < 2) return labels;
-  const give = (label: Label, pick: Option | undefined) => {
-    if (pick && !labels.has(pick.id)) labels.set(pick.id, label);
-  };
-  const dated = options.filter((o) => o.day);
-  const soonest = [...dated].sort((a, b) => a.day!.localeCompare(b.day!))[0];
-  if (soonest && dated.filter((o) => o.day === soonest.day).length === 1) give('Soonest', soonest);
-  const cheapest = [...options].sort((a, b) => a.pricePence - b.pricePence)[0]!;
-  if (options.filter((o) => o.pricePence === cheapest.pricePence).length === 1) give('Cheapest', cheapest);
-  const rated = options.filter((o) => (o.rating ?? 0) >= 4.5).sort((a, b) => b.rating! - a.rating!)[0];
-  give('Top rated', rated);
-  for (const o of options) if (o.fresh) give(NEW_TO_HANDY, o);
-  return labels;
-}
-
 export function ChooseHandyman({
   picks,
   selection,
   windowOpen,
-  firstAvailableDay = null,
   why = null,
   lines = [],
 }: {
@@ -105,8 +75,6 @@ export function ChooseHandyman({
   selection: PickSelection;
   /** The fifteen minutes for offers have not ended. */
   windowOpen: boolean;
-  /** The day the first available handyman comes, as the page's own diary has it chosen. */
-  firstAvailableDay?: string | null;
   /** The quote agent's own words on what the work is and why it costs what it does. */
   why?: string | null;
   /** The jobs the customer is keeping, as the price is built from them. */
@@ -116,19 +84,6 @@ export function ChooseHandyman({
   const fastTrack = picks.instant?.fastTrack ?? false;
   const { offer: selected, day: selectedDay } = selection;
   const waiting = offers.length === 0;
-  const handyDay = firstAvailableDay ?? picks.instant?.days[0]?.day ?? null;
-  const labels = labelsFor([
-    ...(picks.instant
-      ? [{ id: null, day: handyDay, pricePence: picks.instant.pricePence, rating: null, fresh: false }]
-      : []),
-    ...offers.map((o) => ({
-      id: o.id,
-      day: o.day,
-      pricePence: o.pricePence,
-      rating: o.rating,
-      fresh: o.newToHandy,
-    })),
-  ]);
   return (
     <section className="pk" aria-labelledby="pk-title">
       <h2 id="pk-title" className="pk-cap">
@@ -151,10 +106,10 @@ export function ChooseHandyman({
         {picks.instant && (
           <li>
             <Card
-              label={labels.get(null)}
               on={selected === null}
-              name={`${HANDY_AI_NAME}${handyDay ? `, ${longDay(handyDay)}` : ''}`}
+              name={`${HANDY_AI_NAME} priced, done within ${HANDY_AI_WINDOW_DAYS} days`}
               title={HANDY_AI_NAME}
+              titleNote="priced"
               pricePence={picks.instant.pricePence}
               sub={HANDY_AI_TAGLINE}
               trust={[
@@ -225,10 +180,10 @@ export function ChooseHandyman({
 
 /** One whole choice: who, when and how much, in one tap. */
 function Card({
-  label,
   on,
   name,
   title,
+  titleNote,
   pricePence,
   sub,
   extra,
@@ -240,11 +195,12 @@ function Card({
   initial,
   onTap,
 }: {
-  label: Label | undefined;
   on: boolean;
   /** What a screen reader calls the card, beginning with who. */
   name: string;
   title: string;
+  /** A small word after the title: Handy AI "priced". */
+  titleNote?: string;
   pricePence: number;
   sub: ReactNode;
   extra?: string;
@@ -264,14 +220,16 @@ function Card({
   return (
     <div className="pk-card" data-on={on} data-compact={false}>
       <button type="button" className="pk-pick" aria-pressed={on} aria-label={name} onClick={onTap}>
-        {label && <span className="pk-label">{label}</span>}
         <div className="pk-head">
           <span className="pk-face" aria-hidden="true">
             {picture ? <img src={picture} alt="" /> : initial}
             <span className="pk-tick">{on && <Check size={11} strokeWidth={3.5} />}</span>
           </span>
           <div className="pk-who">
-            <p className="pk-name">{title}</p>
+            <p className="pk-name">
+              {title}
+              {titleNote && <small className="pk-name-note">{titleNote}</small>}
+            </p>
             {dateLine && <p className="pk-day">{dateLine}</p>}
             {sub && <p className="pk-sub">{sub}</p>}
             {versus && <p className="pk-vs">{versus}</p>}

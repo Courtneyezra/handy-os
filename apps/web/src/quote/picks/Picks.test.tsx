@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ClockProvider } from '../../lib/clock';
 import { fakeApi } from '../express/fixtures';
 import { QuoteRouter } from '../express/QuoteRouter';
-import { comingWords, labelsFor, versusWords } from './ChooseHandyman';
+import { comingWords, versusWords } from './ChooseHandyman';
 import { DEV, JOEL, picksView, TARIQ, withPicks } from './fixtures';
 import type { QuotePicksView } from '@handy-os/contracts';
 
@@ -69,7 +69,7 @@ describe('instant price and named offers', () => {
   it('lists the offers soonest date first, each row his name and stars, his days, price and free extra', async () => {
     show(picksView({ offers: [DEV, TARIQ, JOEL] }));
     await screen.findByText('Joel');
-    expect(cardNames()).toEqual(['Handy AI', 'Joel', 'Dev', 'Tariq']);
+    expect(cardNames()).toEqual(['Handy AI priced', 'Joel', 'Dev', 'Tariq']);
     const dev = card(/^Dev/);
     // The name line: his name, then his stars, and no date beside it.
     expect(dev).toHaveTextContent(/^Dev★ 4\.9$/);
@@ -161,35 +161,6 @@ describe('instant price and named offers', () => {
     expect(card(/^Dev/).closest('.pk-card')).toHaveAttribute('data-compact', 'true');
     expect(card(/^Handy AI/).closest('.pk-card')).toHaveAttribute('data-compact', 'false');
     expect(within(panel).getByRole('status')).toHaveTextContent('1 more may come');
-  });
-
-  it('labels each card with what it is best at, one label a card', () => {
-    const option = (
-      id: string | null,
-      day: string,
-      pricePence: number,
-      rating: number | null,
-      fresh = false,
-    ) => ({
-      id,
-      day,
-      pricePence,
-      rating,
-      fresh,
-    });
-    const labels = labelsFor([
-      option(null, '2026-10-08', 20_400, null),
-      option('joel', '2026-10-13', 21_000, null, true),
-      option('dev', '2026-10-14', 19_400, 4.9),
-    ]);
-    expect(Object.fromEntries(labels)).toEqual({ null: 'Soonest', joel: 'New to Handy', dev: 'Cheapest' });
-    // The cheapest is also the soonest: the next best label goes to someone else.
-    const both = labelsFor([
-      option(null, '2026-10-08', 19_000, null),
-      option('dev', '2026-10-14', 19_400, 4.9),
-    ]);
-    expect(Object.fromEntries(both)).toEqual({ null: 'Soonest', dev: 'Top rated' });
-    expect(labelsFor([option(null, '2026-10-08', 19_000, null)]).size).toBe(0);
   });
 
   it('shows his free days as one line of chips under his name, in date order, his held day lit', async () => {
@@ -358,6 +329,7 @@ it('books Handy’s price through the picks route, on the day chosen', async () 
   const { client, paid } = show(picksView());
   await screen.findByRole('button', { name: /^Handy AI/ });
   await waitFor(() => expect(screen.getByRole('button', { name: /^Book/ })).toBeEnabled());
+  expect(screen.getByText('Within 7 days')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: /^Book/ }));
   const review = await screen.findByRole('dialog', { name: 'Review and pay' });
   // Handy AI's sheet draws its promise: the next seven days outlined, tomorrow to a week today.
@@ -368,6 +340,10 @@ it('books Handy’s price through the picks route, on the day chosen', async () 
     .filter((day) => day.dataset.in === 'true')
     .map((day) => day.textContent);
   expect(inside).toEqual(['7', '8', '9', '10', '11', '12', '13']);
+  // The visit says the same window, with no day to change; the bar did too.
+  const visit = within(review).getByRole('region', { name: 'Your visit' });
+  expect(visit).toHaveTextContent('Wed 7 to Tue 13 Oct');
+  expect(within(visit).queryByRole('button', { name: 'Change' })).not.toBeInTheDocument();
   fireEvent.click(within(review).getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }));
   await waitFor(() => expect(paid).toEqual(['https://pay.example.invalid/instant']));
   expect(client.fake.instantBookings).toHaveLength(1);

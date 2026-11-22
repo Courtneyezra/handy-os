@@ -56,6 +56,8 @@ export interface ExpressBarProps {
   toast: string | null;
   nudge: string | null;
   problem: string | null;
+  /** In place of the chosen day and Change: Handy AI's window, which she does not pick from. */
+  dayText?: string | null;
 }
 
 export function ExpressBar(props: ExpressBarProps) {
@@ -109,8 +111,8 @@ export function ExpressBar(props: ExpressBarProps) {
             </div>
             <div className="ex-bar-day">
               <span className="ex-bar-dot" aria-hidden="true" />
-              <span className="ex-bar-daytext">{choiceShort(state.choice)}</span>
-              {!open && (
+              <span className="ex-bar-daytext">{props.dayText ?? choiceShort(state.choice)}</span>
+              {!open && !props.dayText && (
                 <button type="button" className="ex-bar-change" aria-expanded="false" onClick={props.onOpen}>
                   Change
                 </button>

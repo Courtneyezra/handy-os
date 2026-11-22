@@ -18,14 +18,20 @@ const LONG = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',
   month: 'short',
 });
+const SHORT = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric' });
 const MONTH = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', month: 'long' });
 const HEADS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
-export function WeekWindow() {
-  const now = useClock()();
+/** The window Handy AI's price promises, as dates: tomorrow to a week today. */
+export function handyAiWindow(now: Date): { first: number; last: number; words: string } {
   const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
   const first = today + DAY_MS;
   const last = today + HANDY_AI_WINDOW_DAYS * DAY_MS;
+  return { first, last, words: `${SHORT.format(new Date(first))} to ${LONG.format(new Date(last))}` };
+}
+
+export function WeekWindow() {
+  const { first, last } = handyAiWindow(useClock()());
   // Whole weeks, Monday first, from the week of tomorrow to the week of the window's last day.
   const start = first - ((new Date(first).getUTCDay() + 6) % 7) * DAY_MS;
   const end = last + (6 - ((new Date(last).getUTCDay() + 6) % 7)) * DAY_MS;

@@ -95,7 +95,7 @@ test('named offers arrive, and booking the picked handyman books him', async ({ 
         ),
       )
   ).map((name) => name.split(',')[0]);
-  expect(names).toEqual(['Handy AI', 'Joel', 'Dev']);
+  expect(names).toEqual(['Handy AI priced', 'Joel', 'Dev']);
   const joel = handymen(page).getByRole('button', { name: /^Joel/ });
   // His name line carries his stars; a new handyman's read "★ New", with no chip.
   await expect(joel).toContainText('★ New');

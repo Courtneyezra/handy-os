@@ -78,7 +78,8 @@ import { ChooseHandyman } from '../picks/ChooseHandyman';
 import { PicksBar } from '../picks/PicksBar';
 import { PickReviewSheet } from '../picks/PickReviewSheet';
 import { ProfileHead } from '../picks/ProfileHead';
-import { WeekWindow } from '../picks/WeekWindow';
+import { handyAiWindow, HANDY_AI_WINDOW_DAYS, WeekWindow } from '../picks/WeekWindow';
+import { useClock } from '../../lib/clock';
 import { HANDY_AI_NAME, HANDY_AI_TAGLINE } from '../picks/ChooseHandyman';
 import robot from '../../assets/robot-handyman.svg';
 import { viewAs, type PicksPage } from '../picks/usePicksPage';
@@ -180,6 +181,9 @@ export function ExpressPage({
   // A named handyman selected: his price, his diary and his own booking replace Handy's, and the
   // welcome gift (which rides on Handy's checkout) is not offered with it.
   const pick = picks?.selection.offer ?? null;
+  const clock = useClock();
+  // Handy AI's price is done within a window, not on a day she picks: the bar and the sheet say so.
+  const handyAi = picks?.view.instant && !pick ? handyAiWindow(clock()) : null;
   const offer = variation.giftCard === 'shown' && !pick ? view.welcomeGift : undefined;
   const dropGift = useCallback(() => {
     onGiftChange(null);
@@ -638,9 +642,6 @@ export function ExpressPage({
                           (line) =>
                             !declined.includes(line.key) && !line.giftListPricePence && !line.serviceOption,
                         )}
-                        firstAvailableDay={
-                          bookable.find((cell) => selectedDay(cell.day))?.day ?? bookable[0]?.day ?? null
-                        }
                       />
                     )}
 
@@ -793,6 +794,7 @@ export function ExpressPage({
                   : null
               }
               problem={shownProblem}
+              dayText={handyAi ? `Within ${HANDY_AI_WINDOW_DAYS} days` : null}
             />
           )}
           {(review || activeWallet.current) && (
@@ -804,6 +806,16 @@ export function ExpressPage({
                     <WeekWindow />
                   </>
                 ) : null
+              }
+              visit={
+                handyAi
+                  ? {
+                      top: 'Within',
+                      num: `${HANDY_AI_WINDOW_DAYS}d`,
+                      when: handyAi.words,
+                      sub: 'Your handyman confirms the day within 2 hours',
+                    }
+                  : null
               }
               view={view}
               quote={quote}

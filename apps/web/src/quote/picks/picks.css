@@ -164,25 +164,6 @@
 .pk-card {
   position: relative;
 }
-.pk-card:has(.pk-label) {
-  margin-top: 8px;
-}
-.pk-label {
-  position: absolute;
-  top: -9px;
-  left: 12px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--ex-ink);
-  background: var(--quote-green);
-}
-.pk-card[data-on='true'] .pk-label {
-  background: var(--quote-yellow);
-}
 .pk-face {
   position: relative;
   flex: none;
@@ -375,14 +356,6 @@
 .pk-card[data-compact='true'] .pk-tick {
   width: 15px;
   height: 15px;
-}
-.pk-card[data-compact='true'] .pk-label {
-  position: static;
-  display: inline-block;
-  margin-right: 6px;
-  padding: 1px 6px;
-  font-size: 9px;
-  vertical-align: 1px;
 }
 .pk-card[data-compact='true'] .pk-extra {
   /* One line, under the photo as well as the name: the free extra never wraps. */
@@ -814,4 +787,14 @@
     inset 0 2px 0 var(--edge),
     inset 0 -2px 0 var(--edge),
     inset -2px 0 0 var(--edge);
+}
+
+/* "priced" after Handy AI's name: a small gold tag, so the name reads as a mark, not a person. */
+.pk-name-note {
+  margin-left: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--quote-yellow);
 }

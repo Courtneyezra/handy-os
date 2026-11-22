@@ -61,6 +61,7 @@ export function ReviewSheet({
   wallet,
   walletUsable,
   profile = null,
+  visit = null,
 }: {
   view: QuotePageView;
   quote: Quote;
@@ -84,6 +85,8 @@ export function ReviewSheet({
   walletUsable: boolean;
   /** Who she is booking, at the top: Handy's instant price on a customer-picks page. */
   profile?: ReactNode;
+  /** The visit in place of a day and Change: Handy AI's seven-day window, which she does not pick from. */
+  visit?: { top: string; num: string; when: string; sub: string } | null;
 }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -120,17 +123,23 @@ export function ReviewSheet({
           <section className="ex-visit" aria-label="Your visit">
             <div className="ex-visit-top">
               <span className="ex-tile" aria-hidden="true">
-                <small>{tileTop}</small>
-                <b>{tileNum}</b>
+                <small>{visit ? visit.top : tileTop}</small>
+                <b>{visit ? visit.num : tileNum}</b>
               </span>
               <div className="ex-visit-words">
                 <div className="ex-eyebrow">Your visit</div>
-                <div className="ex-visit-when">{choiceLong(state.choice, who)}</div>
-                {who && <div className="ex-visit-who">with {who}</div>}
+                <div className="ex-visit-when">{visit ? visit.when : choiceLong(state.choice, who)}</div>
+                {visit ? (
+                  <div className="ex-visit-who">{visit.sub}</div>
+                ) : (
+                  who && <div className="ex-visit-who">with {who}</div>
+                )}
               </div>
-              <button type="button" className="ex-pillbtn" onClick={onChange}>
-                Change
-              </button>
+              {!visit && (
+                <button type="button" className="ex-pillbtn" onClick={onChange}>
+                  Change
+                </button>
+              )}
             </div>
             <ul className="ex-visit-jobs" aria-label="Jobs on this visit">
               {jobs.map((line) => (
