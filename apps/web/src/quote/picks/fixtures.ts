@@ -55,6 +55,7 @@ export const picksView = (over: Record<string, unknown> = {}): QuotePicksView =>
     offers: [],
     offersCloseAt: '2026-10-06T10:20:00.000Z',
     pricesComing: false,
+    handymenLooking: 4,
     booked: null,
     ...over,
   });

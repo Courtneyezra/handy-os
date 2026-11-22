@@ -7,8 +7,9 @@
  * The section decides nothing: the offers, their order's inputs, every price and every day are what
  * the API answered. It reports which card was tapped.
  */
-import { Check, ChevronDown, Clock } from 'lucide-react';
+import { Check, ChevronDown } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
+import { useNow } from '../../lib/clock';
 import robot from '../../assets/robot-handyman.svg';
 import { pounds } from '../format';
 import { longDay } from '../express/choice';
@@ -18,6 +19,10 @@ import type { PicksModel } from './model';
 import type { PickSelection } from './usePicks';
 
 export const NEW_TO_HANDY = 'New to Handy';
+/** The most named offers a job shows. */
+const JOB_OFFER_CAP_SHOWN = 3;
+/** The cards that hold a place for prices still to come: at most two, each filled as one arrives. */
+const PLACEHOLDER_WORDS = ['A local handyman is pricing your job…', 'Waiting for another price…'];
 /** What Handy's instant price is called on the page. */
 export const HANDY_AI_PRICE = 'Handy AI price';
 export const VETTED_WORDS = 'ID and insurance checked · Handy guarantee';
@@ -154,16 +159,16 @@ export function ChooseHandyman({
             />
           </li>
         ))}
-        {!waiting && offers.length < 3 && windowOpen && (
-          <li className="pk-slot" aria-hidden="true">
-            <Clock size={14} strokeWidth={2.2} /> Another price may still arrive
-          </li>
-        )}
+        {windowOpen &&
+          PLACEHOLDER_WORDS.slice(0, Math.max(0, JOB_OFFER_CAP_SHOWN - offers.length)).map((words) => (
+            <li key={words} className="pk-wait" aria-hidden="true">
+              <span className="pk-wait-face" />
+              <p>{words}</p>
+            </li>
+          ))}
       </ul>
-      {waiting && picks.instant && windowOpen && (
-        <p className="pk-note" role="status">
-          Handymen may name their own price in the next few minutes. This page fills in by itself.
-        </p>
+      {windowOpen && offers.length < JOB_OFFER_CAP_SHOWN && picks.offersCloseAt && (
+        <Countdown closesAt={picks.offersCloseAt} looking={picks.handymenLooking} />
       )}
     </section>
   );
@@ -303,6 +308,34 @@ function WhyThisPrice({ why, lines }: { why: string | null; lines: readonly WhyL
           </section>
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * How long handymen's prices stay open, counting down, with how many near the job can see it: real
+ * figures only. She can book now or leave the page; we message her when a price worth hearing comes.
+ */
+function Countdown({ closesAt, looking }: { closesAt: string; looking: number }) {
+  const now = useNow(1_000);
+  const left = Math.max(0, Date.parse(closesAt) - now.getTime());
+  const minutes = Math.floor(left / 60_000);
+  const seconds = Math.floor((left % 60_000) / 1_000);
+  return (
+    <div className="pk-countdown" role="status">
+      {looking > 0 && (
+        <p>
+          <span className="pk-pulse" aria-hidden="true" />
+          {looking} {looking === 1 ? 'handyman near you has' : 'handymen near you have'} your job
+        </p>
+      )}
+      <p>
+        Prices open for{' '}
+        <b>
+          {minutes}:{String(seconds).padStart(2, '0')}
+        </b>{' '}
+        · we will message you when one arrives
+      </p>
     </div>
   );
 }

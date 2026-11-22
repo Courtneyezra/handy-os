@@ -232,6 +232,11 @@ export const QuotePicksView = z.object({
   offersCloseAt: at.nullable(),
   /** Ten minutes on with no offer, on a job with no instant price: prices from our handymen are on their way. */
   pricesComing: z.boolean(),
+  /**
+   * How many vetted handymen near the job can see it on the Feed while offers are open: a real count,
+   * for the page's "handymen near you have your job". Zero once offers close or it is booked.
+   */
+  handymenLooking: z.number().int().nonnegative(),
   booked: z
     .object({
       kind: z.enum(['instant', 'offer']),

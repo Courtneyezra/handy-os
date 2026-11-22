@@ -1589,6 +1589,10 @@ export async function quotePicksView(
       !instant &&
       !!noOfferAlertAt &&
       noOfferAlertAt.getTime() <= now.getTime(),
+    handymenLooking:
+      !booked && offersCloseAt && now.getTime() < offersCloseAt.getTime()
+        ? (await eligibleHandymen(scope, jobId, now)).length
+        : 0,
     booked,
   };
 }

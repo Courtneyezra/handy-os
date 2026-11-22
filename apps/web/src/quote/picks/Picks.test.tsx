@@ -121,6 +121,23 @@ describe('instant price and named offers', () => {
     expect(card(/^Handy AI price/)).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('holds two places for prices to come, with how many handymen have the job and a countdown', async () => {
+    show(picksView());
+    await screen.findByText('A local handyman is pricing your job…');
+    expect(screen.getByText('Waiting for another price…')).toBeInTheDocument();
+    const status = screen.getByText(/handymen near you have your job/).closest('[role=status]')!;
+    expect(status).toHaveTextContent('4 handymen near you have your job');
+    expect(status).toHaveTextContent(/Prices open for \d+:\d\d/);
+    expect(status).toHaveTextContent('we will message you when one arrives');
+  });
+
+  it('fills a held place as each price arrives', async () => {
+    show(picksView({ offers: [DEV, JOEL] }));
+    await screen.findByText('Joel');
+    expect(screen.getByText('A local handyman is pricing your job…')).toBeInTheDocument();
+    expect(screen.queryByText('Waiting for another price…')).not.toBeInTheDocument();
+  });
+
   it('labels each card with what it is best at, one label a card', () => {
     const option = (
       id: string | null,

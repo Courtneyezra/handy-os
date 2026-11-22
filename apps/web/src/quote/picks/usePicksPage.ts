@@ -2,6 +2,7 @@
  * Everything the two pages share about customer picks: the offers read live, the selection, and
  * booking the selected handyman on the day picked.
  */
+import { useClock } from '../../lib/clock';
 import { useMutation } from '@tanstack/react-query';
 import type { QuoteCheckoutRequest, QuotePageView } from '@handy-os/contracts';
 import { useEffect, useState } from 'react';
@@ -32,13 +33,14 @@ export function usePicksPage(client: QuoteClient, onPay: (payUrl: string) => voi
   const view = read.data ?? null;
   const selection = usePickSelection(view?.offers ?? []);
   const [problem, setProblem] = useState<string | null>(null);
-  const [now, setNow] = useState(() => Date.now());
+  const clock = useClock();
+  const [now, setNow] = useState(() => clock().getTime());
   const ends = view?.offersCloseAt ? Date.parse(view.offersCloseAt) : null;
   useEffect(() => {
     if (ends === null || now >= ends) return;
-    const timer = setTimeout(() => setNow(Date.now()), Math.min(ends - now, 30_000) + 50);
+    const timer = setTimeout(() => setNow(clock().getTime()), Math.min(ends - now, 30_000) + 50);
     return () => clearTimeout(timer);
-  }, [ends, now]);
+  }, [ends, now, clock]);
   const offer = selection.offer;
   const day = offer?.day ?? null;
   const pay = useMutation({
