@@ -218,11 +218,7 @@ export function ChooseHandyman({
               ))}
               {windowOpen && offers.length < JOB_OFFER_CAP_SHOWN && picks.offersCloseAt && (
                 <li className="pk-loading" role="status">
-                  <span className="pk-loading-faces" aria-hidden="true">
-                    {Array.from({ length: JOB_OFFER_CAP_SHOWN - offers.length }, (_, i) => (
-                      <i key={i} />
-                    ))}
-                  </span>
+                  <TimeLeft closesAt={picks.offersCloseAt} />
                   <span className="pk-loading-words">
                     {comingWords(JOB_OFFER_CAP_SHOWN - offers.length, offers.length)}
                     <span className="pk-dots" aria-hidden="true">
@@ -231,7 +227,6 @@ export function ChooseHandyman({
                       <i />
                     </span>
                   </span>
-                  <TimeLeft closesAt={picks.offersCloseAt} />
                 </li>
               )}
             </ul>
@@ -435,24 +430,26 @@ function TimeLeft({ closesAt }: { closesAt: string }) {
   const now = useNow(1_000);
   const left = Math.max(0, Date.parse(closesAt) - now.getTime());
   const share = Math.min(1, left / (JOB_OFFER_WINDOW_MINUTES * 60_000));
-  // Whole minutes, never more than the window (a close a few milliseconds past it is still 15).
-  const minutes = Math.min(JOB_OFFER_WINDOW_MINUTES, Math.ceil(left / 60_000));
-  const figure = left >= 60_000 ? `${minutes}` : `${Math.ceil(left / 1_000)}s`;
-  const label = left >= 60_000 ? `${minutes} minutes left` : `${Math.ceil(left / 1_000)} seconds left`;
-  const r = 15;
+  // Never more than the window: a close a few milliseconds past it still reads 15:00.
+  const shown = Math.min(JOB_OFFER_WINDOW_MINUTES * 60_000, left);
+  const minutes = Math.floor(shown / 60_000);
+  const seconds = Math.floor((shown % 60_000) / 1_000);
+  const figure = `${minutes}:${String(seconds).padStart(2, '0')}`;
+  const label = `${minutes} minutes ${seconds} seconds left`;
+  const r = 21;
   const round = 2 * Math.PI * r;
   return (
     <span className="pk-watch" role="timer" aria-label={label}>
-      <svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true">
-        <circle cx="18" cy="18" r={r} className="pk-watch-track" />
+      <svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">
+        <circle cx="24" cy="24" r={r} className="pk-watch-track" />
         <circle
-          cx="18"
-          cy="18"
+          cx="24"
+          cy="24"
           r={r}
           className="pk-watch-left"
           strokeDasharray={round}
           strokeDashoffset={round * (1 - share)}
-          transform="rotate(-90 18 18)"
+          transform="rotate(-90 24 24)"
         />
       </svg>
       <b className="pk-wait-time" aria-hidden="true">

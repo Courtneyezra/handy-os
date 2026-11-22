@@ -131,7 +131,7 @@ describe('instant price and named offers', () => {
     const panel = await screen.findByRole('list', { name: 'Prices from the Handy team' });
     const loading = within(panel).getByRole('status');
     expect(loading).toHaveTextContent('Up to 3 prices coming');
-    expect(within(panel).getByRole('timer')).toHaveAccessibleName(/\d+ minutes left/);
+    expect(within(panel).getByRole('timer')).toHaveAccessibleName(/\d+ minutes \d+ seconds left/);
     expect(screen.queryByText(/save/i)).not.toBeInTheDocument();
   });
 

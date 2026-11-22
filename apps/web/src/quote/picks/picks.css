@@ -589,8 +589,8 @@
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 36px;
-  height: 36px;
+  width: 48px;
+  height: 48px;
 }
 .pk-watch .pk-wait-time {
   position: absolute;
@@ -598,8 +598,10 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
 }
 .pk-watch circle {
   fill: none;
