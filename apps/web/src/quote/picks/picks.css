@@ -231,3 +231,28 @@
   font-weight: 600;
   color: var(--slate-200);
 }
+
+/* "Why this price?", folded under Handy AI price's card. */
+.pk-why {
+  margin: 6px 4px 0;
+  font-size: 13px;
+  color: var(--slate-200);
+}
+.pk-why summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--quote-green);
+  list-style-position: inside;
+}
+.pk-why p,
+.pk-why ul {
+  margin: 8px 0 0;
+  line-height: 1.45;
+}
+.pk-why ul {
+  padding-left: 18px;
+  list-style: disc;
+}
+.pk-why li + li {
+  margin-top: 4px;
+}

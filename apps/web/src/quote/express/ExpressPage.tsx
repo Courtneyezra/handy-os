@@ -489,7 +489,9 @@ export function ExpressPage({
       <div className="cq-tw">
         <div className="ex min-h-screen bg-slate-50 font-sans relative text-slate-900">
           <StickyHeader business={view.business} skin={shown.skin ?? null} outline />
-          <ValueHero view={shown}>{quote.explanation && <Explanation text={quote.explanation} />}</ValueHero>
+          <ValueHero view={shown}>
+            {quote.explanation && !picks?.view.instant && <Explanation text={quote.explanation} />}
+          </ValueHero>
           <div className="relative z-30 -mt-20 mb-4 px-4">
             <div className="w-full max-w-lg mx-auto">
               <QuoteTimer
@@ -621,6 +623,7 @@ export function ExpressPage({
                         picks={picks.view}
                         selection={picks.selection}
                         windowOpen={picks.windowOpen}
+                        why={quote.explanation}
                         firstAvailableDay={
                           bookable.find((cell) => selectedDay(cell.day))?.day ?? bookable[0]?.day ?? null
                         }

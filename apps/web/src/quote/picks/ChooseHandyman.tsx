@@ -59,6 +59,7 @@ export function ChooseHandyman({
   selection,
   windowOpen,
   firstAvailableDay = null,
+  why = null,
 }: {
   picks: PicksModel;
   selection: PickSelection;
@@ -66,6 +67,8 @@ export function ChooseHandyman({
   windowOpen: boolean;
   /** The day the first available handyman comes, as the page's own diary has it chosen. */
   firstAvailableDay?: string | null;
+  /** The quote agent's own words on what the work is and why it costs what it does. */
+  why?: string | null;
 }) {
   const offers = picks.offers;
   const { offer: selected } = selection;
@@ -116,6 +119,7 @@ export function ChooseHandyman({
               initial="H"
               onTap={() => selection.select(null)}
             />
+            <WhyThisPrice why={why} />
           </li>
         )}
         {offers.map((offer) => (
@@ -222,5 +226,27 @@ function Card({
         </p>
       )}
     </button>
+  );
+}
+
+/**
+ * Why Handy AI priced it as it did, folded under its card: the quote agent's words when it wrote
+ * some, and what is true of every such price. Nothing here is a reason the engine did not use.
+ */
+function WhyThisPrice({ why }: { why: string | null }) {
+  return (
+    <details className="pk-why">
+      <summary>Why this price?</summary>
+      {why?.split(/\n{2,}/).map((paragraph) => (
+        <p key={paragraph}>{paragraph}</p>
+      ))}
+      <ul>
+        <li>
+          Priced by Handy AI from your photos and description, by the time and materials each job takes.
+        </li>
+        <li>Fixed: it will not change on the day.</li>
+        <li>Done by a vetted Handy handyman, insured to £2M.</li>
+      </ul>
+    </details>
   );
 }

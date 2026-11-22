@@ -103,6 +103,13 @@ describe('instant price and named offers', () => {
     expect(client.fake.offerBookings).toEqual([]);
   });
 
+  it('folds why Handy AI priced it under its card', async () => {
+    show(picksView());
+    const why = await screen.findByText('Why this price?');
+    expect(why.closest('details')).toHaveTextContent('Priced by Handy AI from your photos and description');
+    expect(why.closest('details')).toHaveTextContent('Fixed: it will not change on the day.');
+  });
+
   it('labels each card with what it is best at, one label a card', () => {
     const option = (
       id: string | null,
