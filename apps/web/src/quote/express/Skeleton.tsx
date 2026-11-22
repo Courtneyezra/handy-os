@@ -9,7 +9,7 @@
  */
 import { Check } from 'lucide-react';
 import robot from '../../assets/robot-handyman.svg';
-import { HANDY_AI_NAME } from '../picks/ChooseHandyman';
+import { HANDY_AI_NAME, HANDY_AI_TAGLINE } from '../picks/ChooseHandyman';
 import { PricedMark } from '../picks/PricedMark';
 import { StickyHeader } from '../Sections';
 import './express.css';
@@ -18,7 +18,13 @@ export function ExpressSkeleton() {
   return (
     <div className="cq-tw">
       <div className="ex ex-skeleton" aria-busy="true">
-        <StickyHeader outline />
+        {/* The header the quote opens with: Handy AI, so nothing jumps when it arrives. */}
+        <StickyHeader
+          skin={{ name: HANDY_AI_NAME, photoUrl: robot, intro: null, trades: [] }}
+          tagline={HANDY_AI_TAGLINE}
+          priced
+          outline
+        />
         <div className="ex-skeleton-head">
           <h1>Hello,</h1>
           <span className="ex-skeleton-pill" role="status">

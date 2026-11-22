@@ -421,7 +421,10 @@ describe('an unsure scope', () => {
     expect(instant).toHaveTextContent('Price confirmed after a photo check');
     expect(instant).toHaveTextContent('Fixed price once confirmed');
     expect(instant).not.toHaveTextContent('won’t change on the day');
-    expect(screen.getByRole('region', { name: 'Your price' })).toHaveTextContent('Fixed price once checked.');
+    // The deposit follows it once the quote is priced; no dangling dot before then.
+    const card = screen.getByRole('region', { name: 'Your price' });
+    expect(card).toHaveTextContent('Fixed once checked');
+    expect(card).not.toHaveTextContent('Fixed once checked ·');
     await waitFor(() => expect(screen.getByRole('button', { name: /^Book/ })).toBeEnabled());
   });
 });
