@@ -17,6 +17,8 @@ import type { PicksModel } from './model';
 import type { PickSelection } from './usePicks';
 
 export const NEW_TO_HANDY = 'New to Handy';
+/** What Handy's instant price is called on the page. */
+export const HANDY_AI_PRICE = 'Handy AI price';
 export const VETTED_WORDS = 'ID and insurance checked · Handy guarantee';
 
 /** "Handy's guide for this job: £185 to £225". */
@@ -105,8 +107,9 @@ export function ChooseHandyman({
             <Card
               label={labels.get(null)}
               on={selected === null}
-              name={`First available handyman${handyDay ? `, ${longDay(handyDay)}` : ''}`}
-              title={handyDay ? longDay(handyDay) : 'Soonest day'}
+              name={`${HANDY_AI_PRICE}${handyDay ? `, ${longDay(handyDay)}` : ''}`}
+              title={HANDY_AI_PRICE}
+              dateLine={handyDay ? longDay(handyDay) : undefined}
               pricePence={picks.instant.pricePence}
               sub="A vetted Handy handyman · we name him once you book"
               picture={robot}
@@ -167,6 +170,7 @@ function Card({
   pricePence,
   sub,
   extra,
+  dateLine,
   picture,
   initial,
   onTap,
@@ -180,6 +184,8 @@ function Card({
   pricePence: number;
   sub: string;
   extra?: string;
+  /** The day on a line of its own, under a title too long to share it. */
+  dateLine?: string;
   /** His photo, or the robot for Handy's instant price; his initial when he has none. */
   picture: string | null;
   initial: string;
@@ -205,6 +211,7 @@ function Card({
             {title}
             {when && <span className="pk-when"> · {when}</span>}
           </p>
+          {dateLine && <p className="pk-day">{dateLine}</p>}
           <p className="pk-sub">{sub}</p>
         </div>
         <p className="pk-price">{pounds(pricePence)}</p>

@@ -34,7 +34,7 @@ test('Handy’s price booked at once as the first available handyman', async ({ 
   const price = page.getByRole('region', { name: 'Your price' });
   await expect(price).toContainText('first available handyman');
   await expect(price.getByRole('heading', { name: 'How would you like it done?' })).toBeVisible();
-  await expect(handymen(page).getByRole('button', { name: /First available handyman/ })).toHaveAttribute(
+  await expect(handymen(page).getByRole('button', { name: /^Handy AI price/ })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
@@ -73,7 +73,7 @@ test('named offers arrive, and booking the picked handyman books him', async ({ 
         ),
       )
   ).map((name) => name.split(',')[0]);
-  expect(names).toEqual(['First available handyman', 'Joel', 'Dev']);
+  expect(names).toEqual(['Handy AI price', 'Joel', 'Dev']);
   const joel = handymen(page).getByRole('button', { name: /^Joel/ });
   await expect(joel).toContainText('New to Handy');
   await expect(joel).toContainText('ID and insurance checked');

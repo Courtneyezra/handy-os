@@ -59,16 +59,16 @@ const cardNames = () =>
 describe('instant price and named offers', () => {
   it('opens on Handy’s price with the first available handyman, and the bar books it as today', async () => {
     show(picksView());
-    await screen.findByText(/Handy’s price · first available handyman/);
-    expect(screen.getByText(/Handy’s price · first available handyman/)).toBeInTheDocument();
-    expect(card(/First available handyman/)).toHaveAttribute('aria-pressed', 'true');
+    await screen.findByText(/Handy AI price · first available handyman/);
+    expect(screen.getByText(/Handy AI price · first available handyman/)).toBeInTheDocument();
+    expect(card(/^Handy AI price/)).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: /^Book/ })).toBeInTheDocument();
   });
 
   it('lists the offers soonest date first with rating, jobs, distance, price, date and free extra', async () => {
     show(picksView({ offers: [DEV, TARIQ, JOEL] }));
     await screen.findByText('Joel');
-    expect(cardNames()).toEqual(['First available handyman', 'Joel', 'Dev', 'Tariq']);
+    expect(cardNames()).toEqual(['Handy AI price', 'Joel', 'Dev', 'Tariq']);
     const dev = card(/^Dev/);
     expect(dev).toHaveTextContent('★ 4.9 · 212 jobs · 1.8 mi');
     expect(dev).toHaveTextContent('£189');
@@ -98,7 +98,7 @@ describe('instant price and named offers', () => {
     expect(bar).toHaveTextContent('Wed 14 with Dev');
     expect(within(bar).getByRole('button', { name: 'Book Dev' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Dev does your job/ })).toBeInTheDocument();
-    fireEvent.click(card(/First available handyman/));
+    fireEvent.click(card(/^Handy AI price/));
     await waitFor(() => expect(within(section()).getByTestId('quote-total')).toHaveTextContent('£180'));
     expect(client.fake.offerBookings).toEqual([]);
   });
@@ -176,14 +176,14 @@ describe('who the page is from', () => {
     fireEvent.click(card(/^Dev/));
     expect(header()).toHaveTextContent('Dev');
     expect(screen.getByText(/Checked by/i)).toBeInTheDocument();
-    fireEvent.click(card(/First available handyman/));
+    fireEvent.click(card(/^Handy AI price/));
     expect(header()).not.toHaveTextContent('Dev');
   });
 });
 
 it('books Handy’s price through the picks route, on the day chosen', async () => {
   const { client, paid } = show(picksView());
-  await screen.findByText(/Handy’s price · first available handyman/);
+  await screen.findByText(/Handy AI price · first available handyman/);
   await waitFor(() => expect(screen.getByRole('button', { name: /^Book/ })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: /^Book/ }));
   const review = await screen.findByRole('dialog', { name: 'Review and pay' });
@@ -210,7 +210,7 @@ describe('the lines she keeps', () => {
 
   it('sends them, and her day or tier, with Handy’s price', async () => {
     const { client } = show(picksView());
-    await screen.findByText(/Handy’s price · first available handyman/);
+    await screen.findByText(/Handy AI price · first available handyman/);
     await cross();
     await waitFor(() => expect(screen.getByRole('button', { name: /^Book/ })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: /^Book/ }));

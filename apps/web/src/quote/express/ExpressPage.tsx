@@ -504,7 +504,7 @@ export function ExpressPage({
                       {pick
                         ? `${pick.firstName}’s price`
                         : picks
-                          ? 'Handy’s price · first available handyman'
+                          ? 'Handy AI price · first available handyman'
                           : view.customerFirstName
                             ? `${view.customerFirstName}, your quote`
                             : 'Your quote'}

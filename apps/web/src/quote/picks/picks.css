@@ -221,6 +221,12 @@
   background: var(--quote-yellow);
   color: var(--ex-ink);
 }
+.pk-day {
+  margin: 1px 0 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--quote-green);
+}
 .pk-when {
   font-weight: 600;
   color: var(--slate-200);
