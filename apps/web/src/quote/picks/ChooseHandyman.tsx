@@ -18,7 +18,7 @@ import { useState, type ReactNode } from 'react';
 import { useNow } from '../../lib/clock';
 import robot from '../../assets/robot-handyman.svg';
 import { pounds } from '../format';
-import { longDay } from '../express/choice';
+import { longDay, shortDay } from '../express/choice';
 import '../express/express.css';
 import './picks.css';
 import type { PicksModel } from './model';
@@ -117,7 +117,7 @@ export function ChooseHandyman({
   const offers = picks.offers;
   const fastTrack = picks.instant?.fastTrack ?? false;
   const instantTitle = fastTrack ? FAST_TRACK_PRICE : HANDY_AI_PRICE;
-  const { offer: selected } = selection;
+  const { offer: selected, day: selectedDay } = selection;
   const waiting = offers.length === 0;
   const handyDay = firstAvailableDay ?? picks.instant?.days[0]?.day ?? null;
   const labels = labelsFor([
@@ -184,33 +184,33 @@ export function ChooseHandyman({
           <li className="pk-box-wrap">
             {/* One open panel under the instant price: handymen's prices arrive inside it. */}
             <ul className="pk-box" aria-label={LOBBY_TITLE}>
-              {offers.map((offer) => (
-                <li key={offer.id}>
-                  <Card
-                    label={offer.newToHandy ? NEW_TO_HANDY : undefined}
-                    on={selected?.id === offer.id}
-                    name={`${offer.firstName}, ${longDay(offer.day)}`}
-                    title={offer.firstName}
-                    when={longDay(offer.day)}
-                    pricePence={offer.pricePence}
-                    sub={
-                      // One trust signal: his rating and jobs, or the New to Handy chip alone.
-                      offer.newToHandy
-                        ? null
-                        : `★ ${offer.rating?.toFixed(1)}${
-                            offer.jobsDone > 0
-                              ? ` · ${offer.jobsDone} ${offer.jobsDone === 1 ? 'job' : 'jobs'}`
-                              : ''
-                          }`
-                    }
-                    extra={offer.freeExtra}
-                    compact
-                    picture={offer.photoUrl}
-                    initial={offer.firstName.charAt(0).toUpperCase()}
-                    onTap={() => selection.select(offer.id)}
-                  />
-                </li>
-              ))}
+              {offers.map((offer) => {
+                const on = selected?.id === offer.id;
+                // His held day until she picks another of his days on this row.
+                const day = on && selectedDay ? selectedDay : offer.day;
+                return (
+                  <li key={offer.id}>
+                    <HandymanRow
+                      on={on}
+                      name={`${offer.firstName}, ${longDay(day)}`}
+                      firstName={offer.firstName}
+                      stars={offer.newToHandy || offer.rating === null ? 'New' : offer.rating.toFixed(1)}
+                      pricePence={offer.pricePence}
+                      extra={offer.freeExtra}
+                      picture={offer.photoUrl}
+                      initial={offer.firstName.charAt(0).toUpperCase()}
+                      onTap={() => selection.select(offer.id, on ? day : undefined)}
+                    >
+                      <DayChips
+                        who={offer.firstName}
+                        days={offer.days.map((d) => d.day)}
+                        on={day}
+                        onPick={(picked) => selection.select(offer.id, picked)}
+                      />
+                    </HandymanRow>
+                  </li>
+                );
+              })}
               {windowOpen && offers.length < JOB_OFFER_CAP_SHOWN && picks.offersCloseAt && (
                 <li className="pk-loading" role="status">
                   <TimeLeft closesAt={picks.offersCloseAt} />
@@ -238,14 +238,12 @@ function Card({
   on,
   name,
   title,
-  when,
   pricePence,
   sub,
   extra,
   dateLine,
   versus,
   trust,
-  compact = false,
   children,
   picture,
   initial,
@@ -256,7 +254,6 @@ function Card({
   /** What a screen reader calls the card, beginning with who. */
   name: string;
   title: string;
-  when?: string;
   pricePence: number;
   sub: ReactNode;
   extra?: string;
@@ -264,8 +261,6 @@ function Card({
   dateLine?: string;
   /** His price and day against the instant price's: "£30 less · 10 days later". */
   versus?: string;
-  /** A slim row: a handyman's price under the instant price, with his one chip (New to Handy) inline. */
-  compact?: boolean;
   /** Short promises with an icon each, in place of the line under the name: Handy AI price's. */
   trust?: { icon: keyof typeof TRUST_ICONS; text: string }[];
   /** What sits inside the card under the choice itself: Handy AI price's reasons. */
@@ -276,26 +271,18 @@ function Card({
   onTap: () => void;
 }) {
   return (
-    <div className="pk-card" data-on={on} data-compact={compact}>
+    <div className="pk-card" data-on={on} data-compact={false}>
       <button type="button" className="pk-pick" aria-pressed={on} aria-label={name} onClick={onTap}>
-        {!compact && label && <span className="pk-label">{label}</span>}
+        {label && <span className="pk-label">{label}</span>}
         <div className="pk-head">
           <span className="pk-face" aria-hidden="true">
             {picture ? <img src={picture} alt="" /> : initial}
             <span className="pk-tick">{on && <Check size={11} strokeWidth={3.5} />}</span>
           </span>
           <div className="pk-who">
-            <p className="pk-name">
-              {title}
-              {when && <span className="pk-when"> · {when}</span>}
-            </p>
+            <p className="pk-name">{title}</p>
             {dateLine && <p className="pk-day">{dateLine}</p>}
-            {(sub || (compact && label)) && (
-              <p className="pk-sub">
-                {compact && label && <span className="pk-label">{label}</span>}
-                {sub}
-              </p>
-            )}
+            {sub && <p className="pk-sub">{sub}</p>}
             {versus && <p className="pk-vs">{versus}</p>}
           </div>
           <p className="pk-price">{pounds(pricePence)}</p>
@@ -313,14 +300,112 @@ function Card({
             })}
           </ul>
         )}
-        {extra && (
-          <p className="pk-extra">
-            <span>+ Free:</span> {extra}
-          </p>
-        )}
+        {extra && <Extra extra={extra} />}
       </button>
       {children}
     </div>
+  );
+}
+
+/**
+ * A handyman's slim row: his name with his stars ("★ 4.9", or "★ New" for one new to Handy) on one
+ * line, his days as chips directly under it, his price on the right and his free extra below. The
+ * whole row picks him on the day lit; a chip picks him on that day.
+ */
+function HandymanRow({
+  on,
+  name,
+  firstName,
+  stars,
+  pricePence,
+  extra,
+  picture,
+  initial,
+  onTap,
+  children,
+}: {
+  on: boolean;
+  /** What a screen reader calls the row: who, and the day picked. */
+  name: string;
+  firstName: string;
+  stars: string;
+  pricePence: number;
+  extra: string;
+  picture: string | null;
+  initial: string;
+  onTap: () => void;
+  /** His days, as chips. */
+  children: ReactNode;
+}) {
+  return (
+    <div className="pk-card" data-on={on} data-compact={true}>
+      <div className="pk-head">
+        <span className="pk-face" aria-hidden="true">
+          {picture ? <img src={picture} alt="" /> : initial}
+          <span className="pk-tick">{on && <Check size={11} strokeWidth={3.5} />}</span>
+        </span>
+        <div className="pk-who">
+          {/* The row's one choice: stretched over the whole row, under his day chips. */}
+          <button
+            type="button"
+            className="pk-pick pk-row-pick"
+            aria-pressed={on}
+            aria-label={name}
+            onClick={onTap}
+          >
+            <span className="pk-name">
+              {firstName}
+              <span className="pk-stars">★ {stars}</span>
+            </span>
+          </button>
+          {children}
+        </div>
+        <p className="pk-price">{pounds(pricePence)}</p>
+      </div>
+      <Extra extra={extra} />
+    </div>
+  );
+}
+
+function Extra({ extra }: { extra: string }) {
+  return (
+    <p className="pk-extra">
+      <span>+ Free:</span> {extra}
+    </p>
+  );
+}
+
+/**
+ * A handyman's free days from his diary, soonest first (his held day alone when he has no other): one line of small chips, scrolled sideways
+ * when they overflow, never wrapped. His held day is lit until she picks another; a tap picks him on it.
+ */
+function DayChips({
+  who,
+  days,
+  on,
+  onPick,
+}: {
+  who: string;
+  days: readonly string[];
+  on: string;
+  onPick: (day: string) => void;
+}) {
+  return (
+    <ul className="pk-days" aria-label={`${who}’s days`}>
+      {days.map((day) => (
+        <li key={day}>
+          <button
+            type="button"
+            className="pk-day-chip"
+            aria-pressed={on === day}
+            aria-label={`${longDay(day)} with ${who}`}
+            onClick={() => onPick(day)}
+          >
+            {shortDay(day)}
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 

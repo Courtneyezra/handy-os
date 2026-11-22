@@ -1750,8 +1750,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   }
 
   /**
-   * Book a named offer: the tap picks him, with nothing asked of him, his held day becomes the job's
-   * place and his price the quote that stands; then the checkout is opened on that day as any is.
+   * Book a named offer: the tap picks him, with nothing asked of him, his held day (or another of his
+   * available days she chose, his hold moved to it) becomes the job's place and his price the quote
+   * that stands; then the checkout is opened on that day as any is.
    */
   async function bookOffer(token: string, offerId: string, request: Request): Promise<Response> {
     if (!payments) return json(503, PAYMENTS_NOT_CONFIGURED, cors);
@@ -1774,6 +1775,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           offerId,
           by,
           holdUntil: new Date(now.getTime() + Math.max(SLOT_HOLD_MINUTES, sessionMinutes) * 60_000),
+          // Another of his available days, if she chose one: the price does not change with it.
+          ...(read.data.day ? { day: read.data.day } : {}),
+          ...(read.data.slot ? { slot: read.data.slot } : {}),
         },
         now,
       );

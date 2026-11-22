@@ -66,28 +66,32 @@ describe('instant price and named offers', () => {
     expect(screen.getByRole('button', { name: /^Book/ })).toBeInTheDocument();
   });
 
-  it('lists the offers soonest date first, each with price, date, one trust signal and free extra', async () => {
+  it('lists the offers soonest date first, each row his name and stars, his days, price and free extra', async () => {
     show(picksView({ offers: [DEV, TARIQ, JOEL] }));
     await screen.findByText('Joel');
     expect(cardNames()).toEqual(['Instant price', 'Joel', 'Dev', 'Tariq']);
     const dev = card(/^Dev/);
-    expect(dev).toHaveTextContent('★ 4.9 · 212 jobs');
-    expect(dev).not.toHaveTextContent('mi');
-    expect(dev).toHaveTextContent('£189');
-    expect(dev).toHaveTextContent('Wed 14 Oct');
-    expect(dev).toHaveTextContent('+ Free: Reseal round the shower tray');
+    // The name line: his name, then his stars, and no date beside it.
+    expect(dev).toHaveTextContent(/^Dev★ 4\.9$/);
+    const row = dev.closest('.pk-card')!;
+    expect(row).not.toHaveTextContent('mi');
+    expect(row).not.toHaveTextContent('Wed 14 Oct');
+    expect(row).toHaveTextContent('£189');
+    expect(row).toHaveTextContent('+ Free: Reseal round the shower tray');
+    expect(card(/^Tariq/).closest('.pk-card')).toHaveTextContent('+ Free: Tighten loose door handles');
     // No best-at label chips on the rows.
-    for (const row of [dev, card(/^Tariq/)]) expect(row).not.toHaveTextContent(/Soonest|Cheapest|Top rated/);
+    for (const r of [row, card(/^Tariq/).closest('.pk-card')!])
+      expect(r).not.toHaveTextContent(/Soonest|Cheapest|Top rated|New to Handy/);
   });
 
-  it('shows a new handyman as New to Handy with no rating, and says once that every handyman is vetted', async () => {
+  it('shows a new handyman as ★ New on his name line, and says once that every handyman is vetted', async () => {
     show(picksView({ offers: [JOEL, DEV] }));
     await screen.findByText('Joel');
     const joel = card(/^Joel/);
-    expect(joel).toHaveTextContent('New to Handy');
-    expect(joel).not.toHaveTextContent('★');
-    expect(joel).not.toHaveTextContent(/ID-checked|guarantee/);
-    expect(card(/^Dev/)).not.toHaveTextContent(/ID-checked|guarantee/);
+    expect(joel).toHaveTextContent(/^Joel★ New$/);
+    expect(joel.closest('.pk-card')).not.toHaveTextContent('New to Handy');
+    expect(joel.closest('.pk-card')).not.toHaveTextContent(/ID-checked|guarantee/);
+    expect(card(/^Dev/).closest('.pk-card')).not.toHaveTextContent(/ID-checked|guarantee/);
     // Vetting is the page's cover line and the instant card's promise, not repeated in the panel.
     expect(screen.queryByText(/ID-checked, insured/)).not.toBeInTheDocument();
   });
@@ -186,6 +190,75 @@ describe('instant price and named offers', () => {
     ]);
     expect(Object.fromEntries(both)).toEqual({ null: 'Soonest', dev: 'Top rated' });
     expect(labelsFor([option(null, '2026-10-08', 19_000, null)]).size).toBe(0);
+  });
+
+  it('shows his free days as one line of chips under his name, in date order, his held day lit', async () => {
+    show(picksView({ offers: [DEV, TARIQ] }));
+    await screen.findByText('Dev');
+    const days = screen.getByRole('list', { name: 'Dev’s days' });
+    expect(
+      within(days)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Fri 9', 'Mon 12', 'Wed 14', 'Thu 15']);
+    // Nobody picked yet: his held day is the lit chip, and his row names it.
+    expect(
+      within(days)
+        .getAllByRole('button')
+        .map((chip) => chip.getAttribute('aria-pressed')),
+    ).toEqual(['false', 'false', 'true', 'false']);
+    expect(card(/^Dev/)).toHaveAccessibleName('Dev, Wed 14 Oct');
+    // A handyman with only his held day shows that one day, lit.
+    const tariq = within(screen.getByRole('list', { name: 'Tariq’s days' })).getAllByRole('button');
+    expect(tariq.map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['Fri 16', 'true']]);
+  });
+
+  it('picks him and that day from a chip: the row, the bar and the booking follow it', async () => {
+    const { client, paid } = show(picksView({ offers: [DEV, TARIQ] }));
+    await screen.findByText('Dev');
+    const days = screen.getByRole('list', { name: 'Dev’s days' });
+    fireEvent.click(within(days).getByRole('button', { name: 'Mon 12 Oct with Dev' }));
+    expect(card(/^Dev/)).toHaveAttribute('aria-pressed', 'true');
+    expect(card(/^Dev/)).toHaveAccessibleName('Dev, Mon 12 Oct');
+    expect(within(days).getByRole('button', { name: 'Mon 12 Oct with Dev' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(within(days).getByRole('button', { name: 'Wed 14 Oct with Dev' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    const bar = screen.getByRole('region', { name: 'Book and pay' });
+    expect(bar).toHaveTextContent('Mon 12 with Dev');
+    // Tapping his row again keeps the day she picked.
+    fireEvent.click(card(/^Dev/));
+    expect(bar).toHaveTextContent('Mon 12 with Dev');
+
+    fireEvent.click(within(bar).getByRole('button', { name: 'Book Dev' }));
+    await waitFor(() => expect(paid).toEqual(['https://pay.example.invalid/offer']));
+    expect(client.fake.offerBookings).toEqual([
+      {
+        offerId: 'a1111111-1111-4111-8111-111111111111',
+        paymentOption: 'deposit_then_balance',
+        day: '2026-10-12',
+        slot: 'pm',
+      },
+    ]);
+  });
+
+  it('books his held day as before when she taps its chip back', async () => {
+    const { client } = show(picksView({ offers: [DEV] }));
+    await screen.findByText('Dev');
+    const days = screen.getByRole('list', { name: 'Dev’s days' });
+    fireEvent.click(within(days).getByRole('button', { name: 'Fri 9 Oct with Dev' }));
+    fireEvent.click(within(days).getByRole('button', { name: 'Wed 14 Oct with Dev' }));
+    expect(screen.getByRole('region', { name: 'Book and pay' })).toHaveTextContent('Wed 14 with Dev');
+    fireEvent.click(screen.getByRole('button', { name: 'Book Dev' }));
+    await waitFor(() => expect(client.fake.offerBookings).toHaveLength(1));
+    expect(client.fake.offerBookings[0]).toEqual({
+      offerId: 'a1111111-1111-4111-8111-111111111111',
+      paymentOption: 'deposit_then_balance',
+    });
   });
 
   it('books the picked handyman on his day, and goes to pay', async () => {

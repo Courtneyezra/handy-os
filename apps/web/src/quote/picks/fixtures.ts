@@ -9,6 +9,7 @@ const offer = (over: Record<string, unknown>, handyman: Record<string, unknown>)
   slot: 'am',
   expiresAt: '2026-10-07T10:00:00.000Z',
   ...over,
+  availableDays: over.availableDays ?? [{ day: over.day, slots: ['am'] }],
   handyman: { photoUrl: null, newToHandy: false, ...handyman },
 });
 
@@ -19,6 +20,13 @@ export const DEV = offer(
     totalPence: 18_900,
     depositPence: 5_700,
     day: '2026-10-14',
+    // His free days, soonest first, his held day (14th) among them.
+    availableDays: [
+      { day: '2026-10-09', slots: ['am', 'pm'] },
+      { day: '2026-10-12', slots: ['pm'] },
+      { day: '2026-10-14', slots: ['am'] },
+      { day: '2026-10-15', slots: ['am'] },
+    ],
     freeExtra: 'Reseal round the shower tray',
   },
   { firstName: 'Dev', rating: 4.9, jobsDone: 212, distanceMiles: 1.8 },

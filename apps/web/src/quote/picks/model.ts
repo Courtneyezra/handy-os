@@ -19,6 +19,8 @@ export interface PickOffer {
   /** The one day his offer holds in his diary. */
   day: string;
   slot: QuotePickOffer['slot'];
+  /** The days she may book him on, from his diary, soonest first: his held day among them, selected until she picks another. */
+  days: { day: string; slots: QuotePickOffer['slot'][] }[];
   freeExtra: string;
 }
 
@@ -56,6 +58,7 @@ const toOffer = (o: QuotePickOffer): PickOffer => ({
   depositPence: o.depositPence,
   day: o.day,
   slot: o.slot,
+  days: o.availableDays,
   freeExtra: o.freeExtra,
 });
 

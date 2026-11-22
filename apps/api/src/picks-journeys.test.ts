@@ -71,6 +71,8 @@ import {
   closeOffersWindow,
   lapseOffer,
   memoryObjectStore,
+  pickOffer,
+  PicksBookRefusal,
   postJobToFeed,
   quotePicksView,
   startPicksClocks,
@@ -85,7 +87,7 @@ import {
   setQuotingSetting,
 } from '@handy-os/quoting';
 import { payoutLines, pricedLinesOfQuote } from '@handy-os/money';
-import { ukDay } from '@handy-os/scheduling';
+import { addDays, holdOfferSlot, quoteDiary, ukDay } from '@handy-os/scheduling';
 import { and, eq, type AnyColumn } from 'drizzle-orm';
 import { createApp } from './app';
 import { PAYMENT_SIGNATURE_HEADER } from './quote-page';
@@ -162,7 +164,7 @@ type PicksDoor = JourneyDoor & {
   probe: () => {
     app: ReturnType<typeof createApp>;
     jobId: string;
-    quotePath: (route: keyof typeof QUOTE_PAGE_ROUTES) => string;
+    quotePath: (route: keyof typeof QUOTE_PAGE_ROUTES, extra?: Record<string, string>) => string;
     publicPost: (path: string, body?: unknown) => Response | Promise<Response>;
     pay: (started: Response) => Promise<void>;
     runQueue: () => Promise<void>;
@@ -669,7 +671,7 @@ function picksDoor(options: { fastTrack?: { premiumBps: number } } = {}): PicksD
     probe: () => ({
       app,
       jobId,
-      quotePath: (route) => quotePath(route),
+      quotePath: (route, extra) => quotePath(route, extra),
       publicPost,
       pay,
       runQueue,
@@ -1055,5 +1057,168 @@ describe('the customer hears of offers', () => {
     await play(clock(20));
     const close = await play(run);
     expect(close.received.filter((said) => /options/i.test(said))).toEqual([]);
+  }, 300_000);
+});
+
+/**
+ * Each handyman's row shows his free days from his own diary (the founder's request, 22 Nov 2026):
+ * soonest first, the day his offer holds always among them, up to five over the next fortnight,
+ * through the one resolver. The customer may book him on any of them; his hold moves with her choice, and a day taken
+ * meanwhile is refused.
+ */
+describe("a named offer's available days", () => {
+  const offer = (handyman: string, daysAhead: number) =>
+    ({ do: 'handyman_offer', handyman, percent: -3, daysAhead, extra: 'Bleed the radiators' }) as Beat;
+  const scoped = <T>(work: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, business, work);
+
+  /** A guide-only job with Tariq's offer standing on Friday 27 November, and the door's probe. */
+  async function tariqOffers() {
+    const { journeys } = loadJourneys();
+    const base = journeys.find((j) => j.fixture === 'picks-unclear')!;
+    const journey: Journey = { ...base, id: 'offer-days', pending: undefined };
+    const door = picksDoor();
+    await door.prepare(journey);
+    await door.play({ do: 'run' } as Beat, journey);
+    await door.play(offer('Tariq', 4), journey);
+    await door.play({ do: 'open_quote' } as Beat, journey);
+    const probe = door.probe();
+    const [tariq] = await t.admin<{ id: string }>(
+      `select id from parties where business_id = $1 and display_name = 'Tariq Hussain'`,
+      [business.businessId],
+    );
+    const view = async () =>
+      QuotePicksView.parse(await (await probe.app.request(`${API}${probe.quotePath('picks')}`)).json());
+    const row = async () => (await view()).offers.find((o) => o.handyman.firstName === 'Tariq')!;
+    /** Another job takes his whole day: a day he can no longer start this one on. */
+    const takeHisDay = (day: string) =>
+      scoped((scope) =>
+        holdOfferSlot(
+          scope,
+          {
+            jobId: business.jobId,
+            contractorPartyId: tariq!.id,
+            day,
+            slot: 'full_day',
+            minutes: 480,
+            by: BY,
+            until: new Date(Date.now() + DAY),
+          },
+          new Date(),
+        ),
+      );
+    return { ...probe, tariq: tariq!.id, view, row, takeHisDay };
+  }
+
+  it('lists his free days from the resolver in date order, his held day among them, within a fortnight', async () => {
+    const { jobId, tariq, row, takeHisDay } = await tariqOffers();
+    const his = await row();
+    expect(his.day).toBe('2026-11-27');
+    expect(his.availableDays).toContainEqual({ day: '2026-11-27', slots: [his.slot] });
+    expect(his.availableDays).toHaveLength(5);
+    // In date order, soonest first, his held day among them.
+    const all = his.availableDays.map((d) => d.day);
+    expect(all).toEqual([...all].sort());
+    const others = all.filter((d) => d !== '2026-11-27');
+    expect(others).toHaveLength(4);
+    const today = ukDay(new Date());
+    for (const d of others) expect(d > today && d <= addDays(today, 14)).toBe(true);
+
+    // Exactly what the one resolver says his diary can start the job on, his own offer's hold aside.
+    const [hold] = await t.admin<{ id: string; minutes: number }>(
+      `select b.id, b.minutes from job_offers o join bookings b on b.business_id = o.business_id and b.id = o.booking_id
+        where o.business_id = $1 and o.job_id = $2 and o.contractor_party_id = $3`,
+      [business.businessId, jobId, tariq],
+    );
+    const diary = await scoped((scope) => quoteDiary(scope, tariq, hold!.minutes, new Date(), hold!.id));
+    expect(his.availableDays.filter((d) => d.day !== '2026-11-27')).toEqual(
+      diary.dates.filter((d) => d.day !== '2026-11-27').slice(0, 4),
+    );
+
+    // Another job takes one of those days: it leaves his row.
+    await takeHisDay(others[0]!);
+    const after = await row();
+    expect(after.availableDays.map((d) => d.day)).toContain('2026-11-27');
+    expect(after.availableDays.map((d) => d.day)).not.toContain(others[0]);
+  }, 300_000);
+
+  it('books him on another of his days: the hold moves to it, the price stays his', async () => {
+    const { jobId, tariq, row, view, publicPost, quotePath, pay, runQueue } = await tariqOffers();
+    const his = await row();
+    const chosen = his.availableDays.filter((d) => d.day !== his.day)[0]!;
+    await pay(
+      await publicPost(quotePath('bookOffer', { offerId: his.offerId }), {
+        paymentOption: 'deposit_then_balance',
+        day: chosen.day,
+        slot: chosen.slots[0],
+      }),
+    );
+    await runQueue();
+
+    const holds = await t.admin<{ status: string; reason: string | null; first: string }>(
+      `select status, released_reason as reason, to_char(first_day, 'YYYY-MM-DD') as first from bookings
+        where business_id = $1 and job_id = $2 and contractor_party_id = $3 order by held_at, first_day`,
+      [business.businessId, jobId, tariq],
+    );
+    expect(holds).toEqual(
+      expect.arrayContaining([
+        { status: 'released', reason: 'replaced', first: '2026-11-27' },
+        { status: 'confirmed', reason: null, first: chosen.day },
+      ]),
+    );
+    const [won] = await t.admin<{ day: string; status: string; price: number }>(
+      `select to_char(day, 'YYYY-MM-DD') as day, status, price_pence as price from job_offers where business_id = $1 and job_id = $2 and contractor_party_id = $3`,
+      [business.businessId, jobId, tariq],
+    );
+    expect(won).toEqual({ day: chosen.day, status: 'won', price: his.totalPence });
+    const [version] = await t.admin<{ total: number }>(
+      `select v.total_pence as total from quote_versions v join quotes q on q.business_id = v.business_id and q.id = v.quote_id
+        where q.business_id = $1 and q.job_id = $2 and v.status = 'approved' order by v.version_no desc limit 1`,
+      [business.businessId, jobId],
+    );
+    expect(version!.total).toBe(his.totalPence);
+    expect((await view()).booked).toMatchObject({ kind: 'offer', day: chosen.day });
+  }, 300_000);
+
+  it('refuses a day taken meanwhile, and keeps his held day', async () => {
+    const { jobId, row, publicPost, quotePath, takeHisDay } = await tariqOffers();
+    const his = await row();
+    const chosen = his.availableDays.filter((d) => d.day !== his.day)[1]!;
+    await takeHisDay(chosen.day);
+
+    // Straight to the orchestration: refused, slot_unavailable.
+    await expect(
+      scoped((scope) =>
+        pickOffer(
+          scope,
+          {
+            jobId,
+            offerId: his.offerId,
+            by: BY,
+            holdUntil: new Date(Date.now() + 20 * 60_000),
+            day: chosen.day,
+            slot: chosen.slots[0],
+          },
+          new Date(),
+        ),
+      ),
+    ).rejects.toSatisfy((error) => error instanceof PicksBookRefusal && error.refusal === 'slot_unavailable');
+
+    // And through the page's route: a 409 with the same word.
+    const refused = await publicPost(quotePath('bookOffer', { offerId: his.offerId }), {
+      paymentOption: 'deposit_then_balance',
+      day: chosen.day,
+      slot: chosen.slots[0],
+    });
+    expect([refused.status, await refused.json()]).toEqual([409, { error: 'slot_unavailable' }]);
+
+    // Nothing moved: his offer stands on its own day, still held.
+    const still = await row();
+    expect(still.day).toBe('2026-11-27');
+    const [held] = await t.admin<{ status: string; offer_hold: boolean }>(
+      `select b.status, b.offer_hold from job_offers o join bookings b on b.business_id = o.business_id and b.id = o.booking_id
+        where o.business_id = $1 and o.id = $2`,
+      [business.businessId, his.offerId],
+    );
+    expect(held).toEqual({ status: 'held', offer_hold: true });
   }, 300_000);
 });

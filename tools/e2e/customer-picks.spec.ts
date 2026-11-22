@@ -99,7 +99,9 @@ test('named offers arrive, and booking the picked handyman books him', async ({ 
   ).map((name) => name.split(',')[0]);
   expect(names).toEqual(['Instant price', 'Joel', 'Dev']);
   const joel = handymen(page).getByRole('button', { name: /^Joel/ });
-  await expect(joel).toContainText('New to Handy');
+  // His name line carries his stars; a new handyman's read "★ New", with no chip.
+  await expect(joel).toContainText('★ New');
+  await expect(joel).not.toContainText('New to Handy');
   await expect(joel).not.toContainText('ID-checked');
   await expect(handymen(page)).toContainText(
     'Every handyman is ID-checked, insured and backed by Handy’s guarantee',

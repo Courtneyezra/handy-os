@@ -203,8 +203,18 @@ export const QuotePickOffer = z.object({
   /** His price: what Handy charges for him. */
   totalPence: pence,
   depositPence: pence,
+  /** The day his offer holds. */
   day,
   slot,
+  /**
+   * The days the customer may book him on, read from his diary through the one resolver, soonest
+   * first: the day his offer holds, always (the page selects it until she picks another), and up to
+   * four more he could start the job on over the next 14 days. In the shape of Handy's price's `days`.
+   */
+  availableDays: z
+    .array(z.object({ day, slots: z.array(slot).min(1) }))
+    .min(1)
+    .max(5),
   freeExtra: z.string(),
   expiresAt: at,
 });
@@ -278,9 +288,15 @@ export const QuoteBookInstantRequest = z
   });
 export type QuoteBookInstantRequest = z.infer<typeof QuoteBookInstantRequest>;
 
-/** Book a named offer. His price is on the lines she keeps: those she declines are not charged or done. */
+/**
+ * Book a named offer. His price is on the lines she keeps: those she declines are not charged or done.
+ * `day` (and `slot`) books him on another of his available days instead of the day his offer holds:
+ * the price does not change with the day. Left out, or his held day, books the held day.
+ */
 export const QuoteBookOfferRequest = z.strictObject({
   paymentOption: z.enum(PAYMENT_OPTIONS),
+  day: day.optional(),
+  slot: slot.optional(),
   declined: z.array(z.string().min(1).max(80)).max(50).optional(),
   wallet: z.literal(true).optional(),
 });

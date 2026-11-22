@@ -39,16 +39,29 @@ export function usePicks(client: QuoteClient): UseQueryResult<PicksModel | null>
 /** Which handyman the customer has selected, and which of his days: nobody means the first available. */
 export interface PickSelection {
   offer: PickOffer | null;
-  select: (id: string | null) => void;
+  /** The day she picked for him: his held day until she taps another of his days. Null with nobody. */
+  day: string | null;
+  /** Select a handyman (null: the first available), on one of his days; his held day when none is named. */
+  select: (id: string | null, day?: string) => void;
 }
 
 export function usePickSelection(offers: readonly PickOffer[]): PickSelection {
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selected, setSelected] = useState<{ id: string | null; day: string | null }>({
+    id: null,
+    day: null,
+  });
   const shown = inShownOrder(offers);
   // An offer that has lapsed or been withdrawn is no longer one he can pick.
-  const offer = shown.find((o) => o.id === selectedId) ?? null;
+  const offer = shown.find((o) => o.id === selected.id) ?? null;
+  // A day no longer among his is no longer one to book him on: back to his held day.
+  const day = offer
+    ? selected.day && offer.days.some((d) => d.day === selected.day)
+      ? selected.day
+      : offer.day
+    : null;
   return {
     offer,
-    select: setSelectedId,
+    day,
+    select: (id, picked) => setSelected({ id, day: picked ?? null }),
   };
 }

@@ -227,10 +227,6 @@
   font-weight: 700;
   color: var(--quote-green);
 }
-.pk-when {
-  font-weight: 600;
-  color: var(--slate-200);
-}
 
 /* The choice inside a card: the whole card's face, with nothing of a button's own look. */
 .pk-pick {
@@ -399,6 +395,61 @@
 }
 .pk-card[data-compact='true'] .pk-price {
   font-size: 17px;
+}
+/* A handyman's row: one button stretched over the whole row, so a tap anywhere picks him; his day
+   chips sit above it. */
+.pk-row-pick::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.pk-row-pick .pk-name {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.pk-stars {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--quote-yellow);
+  white-space: nowrap;
+}
+/* His days directly under his name line: one row of small chips, scrolled sideways, never wrapped. */
+.pk-days {
+  position: relative;
+  z-index: 1;
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.pk-days::-webkit-scrollbar {
+  display: none;
+}
+.pk-days li {
+  flex: none;
+}
+.pk-day-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--white) 22%, transparent);
+  background: none;
+  color: var(--slate-200);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.pk-day-chip[aria-pressed='true'] {
+  border-color: var(--quote-yellow);
+  background: var(--quote-yellow);
+  color: var(--ex-ink);
 }
 
 /* Handy AI price's promises: three short lines, an icon each. */

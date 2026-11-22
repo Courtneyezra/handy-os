@@ -823,6 +823,15 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ jobId: id, contractorPartyId: id, quoteVersionId: id, bookingId: id }),
   },
+  /**
+   * The customer booked him on another of his free days: the offer now holds that day
+   * (`bookingId`), and the day it held before (`replacedBookingId`) was given up.
+   */
+  'job_offer.moved': {
+    subject: 'job_offers',
+    version: 1,
+    payload: z.strictObject({ bookingId: id, replacedBookingId: id }),
+  },
   /** The customer picked an offer: this one won, or lost and why in a word, or it ran out. */
   'job_offer.closed': {
     subject: 'job_offers',

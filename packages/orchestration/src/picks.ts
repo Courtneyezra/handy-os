@@ -79,6 +79,7 @@ import {
   withdrawOwnPrice,
 } from '@handy-os/quoting';
 import {
+  addDays,
   adoptOfferHold,
   capacityOverDays,
   daysFor,
@@ -747,7 +748,11 @@ export function whyNotPicked(
  */
 export async function pickOffer(
   scope: BusinessScope,
-  input: { jobId: string; offerId: string; by: Actor; holdUntil: Date },
+  /**
+   * `day` (and `slot`): book him on another of his available days instead of the day his offer
+   * holds. Left out, or his held day, books the held day.
+   */
+  input: { jobId: string; offerId: string; by: Actor; holdUntil: Date; day?: string; slot?: DiarySlot },
   now: Date,
 ): Promise<{
   bookingId: string;
@@ -761,8 +766,10 @@ export async function pickOffer(
   if (await leadOf(scope, input.jobId)) throw new PicksBookRefusal('offer_gone');
   if (await liveClaimOf(scope, input.jobId)) throw new PicksBookRefusal('already_accepted');
   const standing = await standingOffers(scope, input.jobId, now);
-  const winner = standing.find((o) => o.id === input.offerId);
-  if (!winner) throw new PicksBookRefusal('offer_gone');
+  const found = standing.find((o) => o.id === input.offerId);
+  if (!found) throw new PicksBookRefusal('offer_gone');
+  const winner =
+    input.day === undefined ? found : await moveOfferDay(scope, found, input.day, input.slot, input.by, now);
   await adoptOwnPrice(scope, { versionId: winner.quoteVersionId, by: input.by }, now);
   await adoptOfferHold(scope, { bookingId: winner.bookingId, until: input.holdUntil, by: input.by }, now);
   // The customer hears his name once they have paid (`picks.tell_customer`), not while paying.
@@ -783,6 +790,104 @@ export async function pickOffer(
     day: winner.day,
     slot: winner.slot,
   };
+}
+
+/** How many days a handyman's row offers the customer, his held day among them, and how far ahead. */
+export const OFFER_DAYS_SHOWN = 5;
+export const OFFER_DAYS_AHEAD = 14;
+
+/**
+ * The days the customer may book him on for his offer, soonest first: the day it holds, always, and up
+ * to four more his diary could start the job on over the next fortnight. Read through the
+ * one resolver (`quoteDiary`, as Handy's price's days are), with his own offer's hold not counted
+ * against him, so a day it overlaps is still his to move to.
+ */
+export async function offerAvailableDays(
+  scope: BusinessScope,
+  offer: Pick<OfferRow, 'contractorPartyId' | 'bookingId' | 'day' | 'slot'>,
+  minutes: number,
+  now: Date,
+): Promise<Array<{ day: string; slots: DiarySlot[] }>> {
+  const last = addDays(ukDay(now), OFFER_DAYS_AHEAD);
+  const diary = await quoteDiary(scope, offer.contractorPartyId, Math.max(minutes, 1), now, offer.bookingId);
+  const others = diary.dates
+    .filter((d) => d.day !== offer.day && d.day <= last)
+    .slice(0, OFFER_DAYS_SHOWN - 1)
+    .map((d) => ({ day: d.day, slots: [...d.slots] as DiarySlot[] }));
+  // In date order, soonest first: his held day sits among them, never pushed to the front.
+  return [{ day: offer.day, slots: [offer.slot] }, ...others].sort((a, b) => a.day.localeCompare(b.day));
+}
+
+/**
+ * The customer chose another of his days: checked again through the one resolver while his diary is
+ * locked, his offer's hold moved to it (the old day given up, the new one held until the offer lapses),
+ * and the offer row moved with it. The price does not change. Refused `slot_unavailable` when the day
+ * is outside his fortnight or his diary can no longer take the job then. His held day is no move.
+ */
+async function moveOfferDay(
+  scope: BusinessScope,
+  offer: OfferRow,
+  day: string,
+  slot: DiarySlot | undefined,
+  by: Actor,
+  now: Date,
+): Promise<OfferRow> {
+  const sameSlot =
+    slot === undefined || offer.slot === 'full_day' || (slot === 'full_day' ? 'am' : slot) === offer.slot;
+  if (day === offer.day && sameSlot) return offer;
+  const [hold] = await scope.tx
+    .select()
+    .from(bookings)
+    .where(and(eq(bookings.businessId, scope.businessId), eq(bookings.id, offer.bookingId)))
+    .for('update');
+  if (!hold || hold.status !== 'held' || !hold.offerHold) throw new PicksBookRefusal('offer_gone');
+  const minutes = Math.max(hold.minutes, 1);
+  const wanted: DiarySlot[] =
+    minutes > 240 ? ['full_day'] : slot ? [slotFor(slot, minutes)] : (['am', 'pm'] as DiarySlot[]);
+  if (day <= ukDay(now) || day > addDays(ukDay(now), OFFER_DAYS_AHEAD))
+    throw new PicksBookRefusal('slot_unavailable');
+
+  // His old day is given up first, so a new day it overlapped is free to hold; a refusal below
+  // throws, and the whole transaction, the release with it, is undone.
+  await releaseBooking(scope, hold, 'replaced', by, now);
+  let held: Awaited<ReturnType<typeof holdOfferSlot>> | null = null;
+  for (const part of wanted) {
+    try {
+      held = await holdOfferSlot(
+        scope,
+        {
+          jobId: offer.jobId,
+          contractorPartyId: offer.contractorPartyId,
+          day,
+          slot: part,
+          minutes,
+          by,
+          until: offer.expiresAt,
+        },
+        now,
+      );
+      break;
+    } catch (error) {
+      if (!(error instanceof SlotUnavailableError)) throw error;
+    }
+  }
+  if (!held) throw new PicksBookRefusal('slot_unavailable');
+
+  await scope.tx
+    .update(jobOffers)
+    .set({ bookingId: held.bookingId, day, slot: held.slot })
+    .where(and(eq(jobOffers.businessId, scope.businessId), eq(jobOffers.id, offer.id)));
+  await appendEvent(scope, {
+    type: 'job_offer.moved',
+    actor: by,
+    subjectId: offer.id,
+    payload: { bookingId: held.bookingId, replacedBookingId: hold.id },
+    idempotencyKey: `job_offer.moved:${offer.id}:${held.bookingId}`,
+    occurredAt: now,
+    jobId: offer.jobId,
+    partyId: offer.contractorPartyId,
+  });
+  return { ...offer, bookingId: held.bookingId, day, slot: held.slot };
 }
 
 // ---------------------------------------------------------------- instant booking and claims
@@ -1498,6 +1603,33 @@ export async function quotePicksView(
       );
     deposits.set(offer.id, v?.deposit ?? 0);
   }
+  // Each handyman's days to book him on, his held day among them, for the length his offer holds.
+  const holdMinutes = standing.length
+    ? await scope.tx
+        .select({ id: bookings.id, minutes: bookings.minutes })
+        .from(bookings)
+        .where(
+          and(
+            eq(bookings.businessId, scope.businessId),
+            inArray(
+              bookings.id,
+              standing.map((o) => o.bookingId),
+            ),
+          ),
+        )
+    : [];
+  const minutesOf = new Map(holdMinutes.map((row) => [row.id, row.minutes]));
+  const availableDays = new Map<string, Array<{ day: string; slots: DiarySlot[] }>>();
+  for (const offer of standing)
+    availableDays.set(
+      offer.id,
+      await offerAvailableDays(
+        scope,
+        offer,
+        minutesOf.get(offer.bookingId) ?? (await jobNeeds(scope, jobId)).minutes,
+        now,
+      ),
+    );
 
   let booked: QuotePicksView['booked'] = null;
   if (claim && claim.status !== 'awaiting_payment') {
@@ -1585,6 +1717,7 @@ export async function quotePicksView(
         depositPence: deposits.get(offer.id) ?? 0,
         day: offer.day,
         slot: offer.slot,
+        availableDays: availableDays.get(offer.id) ?? [{ day: offer.day, slots: [offer.slot] }],
         freeExtra: offer.extra,
         expiresAt: offer.expiresAt.toISOString(),
       };
