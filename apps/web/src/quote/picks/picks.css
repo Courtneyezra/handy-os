@@ -938,3 +938,9 @@
     animation: none;
   }
 }
+
+/* The page holds her place itself when prices arrive above her (useHoldPlace), the same on every
+   browser, so the browser's own anchoring, which only some have, is off here. */
+html:has(.pk-box) {
+  overflow-anchor: none;
+}

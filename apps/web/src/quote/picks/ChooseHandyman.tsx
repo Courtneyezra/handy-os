@@ -23,6 +23,7 @@ import '../express/express.css';
 import { HANDY_AI_WINDOW_DAYS } from './WeekWindow';
 import { PricedMark } from './PricedMark';
 import { Reviewing } from './Reviewing';
+import { useHoldPlace } from './useHoldPlace';
 import './picks.css';
 import type { PicksModel } from './model';
 import type { PickSelection } from './usePicks';
@@ -88,6 +89,8 @@ export function ChooseHandyman({
   const fastTrack = picks.instant?.fastTrack ?? false;
   const { offer: selected, day: selectedDay } = selection;
   const waiting = offers.length === 0;
+  const lobby = useRef<HTMLUListElement>(null);
+  useHoldPlace(lobby, offers.length > 0 || windowOpen);
   const pricesComingNote = picks.pricesComing
     ? 'Prices from our handymen are on their way. This page fills in by itself, so you can leave it open.'
     : null;
@@ -129,7 +132,7 @@ export function ChooseHandyman({
         {(offers.length > 0 || windowOpen) && (
           <li className="pk-box-wrap">
             {/* One open panel under the instant price: handymen's prices arrive inside it. */}
-            <ul className="pk-box" aria-label={LOBBY_TITLE}>
+            <ul ref={lobby} className="pk-box" aria-label={LOBBY_TITLE}>
               {offers.map((offer) => {
                 const on = selected?.id === offer.id;
                 // His held day until she picks another of his days on this row.
