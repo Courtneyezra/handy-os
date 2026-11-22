@@ -499,7 +499,7 @@ export function ExpressPage({
                 totalPence={quote.totalPence}
                 calm={!firstVisit}
               >
-                <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 rounded-3xl overflow-hidden shadow-2xl">
+                <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 rounded-3xl overflow-hidden shadow-[0_-12px_48px_-8px_rgba(2,6,23,0.9),0_24px_60px_-12px_rgba(0,0,0,0.85)]">
                   <div className="p-6 text-center" role="region" aria-label="Your price">
                     <PresentationLead view={view} quote={quote} tiers={tiers} facts={facts} />
                     {/* Under customer picks the cards name the price, so the instant price needs no caption. */}
