@@ -1,12 +1,16 @@
 /**
- * The quote's skeleton while it loads (the handoff's section 3.1): the header, a greeting, the
- * "opening your quote" pill and placeholders shaped like the price card, the handyman row and
- * three jobs.
+ * The quote while it loads, drawn as what is about to arrive: Handy AI's price, ready to book, and
+ * the handymen's prices on their way. It warms her to the page before it is there: one price she
+ * can take now, more coming from the team. The figures are bones until the quote itself arrives.
  *
  * It leaves the moment the quote arrives and never waits on a timer. The customer's name and
  * request are part of the answer it is waiting for, and nothing of them is kept in the browser, so
  * the greeting is plain until the quote itself says more.
  */
+import { Check } from 'lucide-react';
+import robot from '../../assets/robot-handyman.svg';
+import { HANDY_AI_NAME } from '../picks/ChooseHandyman';
+import { PricedMark } from '../picks/PricedMark';
 import { StickyHeader } from '../Sections';
 import './express.css';
 
@@ -22,20 +26,49 @@ export function ExpressSkeleton() {
             Opening your quote
           </span>
         </div>
-        <div className="ex-skeleton-card" aria-hidden="true">
-          <span className="ex-bone" style={{ height: 12, width: '40%', margin: '0 auto' }} />
-          <span className="ex-bone" style={{ height: 44, width: '50%', margin: '0 auto' }} />
-          <span className="ex-bone" style={{ height: 10, width: '66%', margin: '0 auto 6px' }} />
-          <div className="ex-bone-row">
-            <span className="ex-bone" style={{ width: 56, height: 56, borderRadius: 999, flexShrink: 0 }} />
-            <span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <span className="ex-bone" style={{ height: 12, width: '70%' }} />
-              <span className="ex-bone" style={{ height: 10, width: '45%' }} />
+        <div className="ex-skeleton-card">
+          <span
+            className="ex-bone"
+            aria-hidden="true"
+            style={{ height: 44, width: '46%', margin: '0 auto' }}
+          />
+          <span
+            className="ex-bone"
+            aria-hidden="true"
+            style={{ height: 10, width: '62%', margin: '0 auto 6px' }}
+          />
+          {/* Handy AI's price: ready, the first thing she can book. */}
+          <div className="ex-skel-ai">
+            <span className="ex-skel-face">
+              <img src={robot} alt="" />
+            </span>
+            <span className="ex-skel-words">
+              <b>
+                {HANDY_AI_NAME}
+                <PricedMark />
+              </b>
+              <span>
+                <Check size={12} strokeWidth={3} aria-hidden="true" />
+                Ready to book now
+              </span>
+            </span>
+            <span className="ex-bone" aria-hidden="true" style={{ width: 46, height: 20, flexShrink: 0 }} />
+          </div>
+          {/* The team's prices: on their way, up to three. */}
+          <div className="ex-skel-lobby">
+            <span className="ex-skel-ring" aria-hidden="true" />
+            <span className="ex-skel-words">
+              <b>More prices coming</b>
+              <span>Up to 3 from our handymen</span>
+            </span>
+            <span className="ex-skel-faces" aria-hidden="true">
+              <span className="ex-bone" />
+              <span className="ex-bone" />
+              <span className="ex-bone" />
             </span>
           </div>
-          <span className="ex-bone" style={{ height: 60, borderRadius: 16 }} />
-          <span className="ex-bone" style={{ height: 60, borderRadius: 16 }} />
-          <span className="ex-bone" style={{ height: 60, borderRadius: 16 }} />
+          <span className="ex-bone" aria-hidden="true" style={{ height: 56, borderRadius: 16 }} />
+          <span className="ex-bone" aria-hidden="true" style={{ height: 56, borderRadius: 16 }} />
         </div>
       </div>
     </div>
