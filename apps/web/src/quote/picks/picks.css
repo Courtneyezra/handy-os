@@ -232,27 +232,73 @@
   color: var(--slate-200);
 }
 
-/* "Why this price?", folded under Handy AI price's card. */
+/* The choice inside a card: the whole card's face, with nothing of a button's own look. */
+.pk-pick {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* "Why this price?", inside Handy AI price's card. */
 .pk-why {
-  margin: 6px 4px 0;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--white) 12%, transparent);
   font-size: 13px;
   color: var(--slate-200);
 }
-.pk-why summary {
-  cursor: pointer;
+.pk-why-toggle {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  font: inherit;
   font-weight: 700;
   color: var(--quote-green);
-  list-style-position: inside;
+  cursor: pointer;
 }
-.pk-why p,
-.pk-why ul {
+.pk-why-toggle svg {
+  transition: transform 0.2s ease;
+}
+.pk-why-toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.pk-why-body > p,
+.pk-why-jobs {
   margin: 8px 0 0;
   line-height: 1.45;
 }
-.pk-why ul {
-  padding-left: 18px;
-  list-style: disc;
+.pk-why-jobs {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
-.pk-why li + li {
-  margin-top: 4px;
+.pk-why-job {
+  margin: 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--white);
+  font-weight: 600;
+}
+.pk-why-split,
+.pk-why-assume {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--slate-400);
+}
+.pk-why-foot {
+  font-size: 12px;
+  color: var(--slate-400);
 }

@@ -624,6 +624,10 @@ export function ExpressPage({
                         selection={picks.selection}
                         windowOpen={picks.windowOpen}
                         why={quote.explanation}
+                        lines={quote.lines.filter(
+                          (line) =>
+                            !declined.includes(line.key) && !line.giftListPricePence && !line.serviceOption,
+                        )}
                         firstAvailableDay={
                           bookable.find((cell) => selectedDay(cell.day))?.day ?? bookable[0]?.day ?? null
                         }

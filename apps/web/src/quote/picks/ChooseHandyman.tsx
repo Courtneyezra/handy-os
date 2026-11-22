@@ -7,7 +7,8 @@
  * The section decides nothing: the offers, their order's inputs, every price and every day are what
  * the API answered. It reports which card was tapped.
  */
-import { Check, Clock } from 'lucide-react';
+import { Check, ChevronDown, Clock } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 import robot from '../../assets/robot-handyman.svg';
 import { pounds } from '../format';
 import { longDay } from '../express/choice';
@@ -60,6 +61,7 @@ export function ChooseHandyman({
   windowOpen,
   firstAvailableDay = null,
   why = null,
+  lines = [],
 }: {
   picks: PicksModel;
   selection: PickSelection;
@@ -69,6 +71,8 @@ export function ChooseHandyman({
   firstAvailableDay?: string | null;
   /** The quote agent's own words on what the work is and why it costs what it does. */
   why?: string | null;
+  /** The jobs the customer is keeping, as the price is built from them. */
+  lines?: readonly WhyLine[];
 }) {
   const offers = picks.offers;
   const { offer: selected } = selection;
@@ -118,8 +122,9 @@ export function ChooseHandyman({
               picture={robot}
               initial="H"
               onTap={() => selection.select(null)}
-            />
-            <WhyThisPrice why={why} />
+            >
+              <WhyThisPrice why={why} lines={lines} />
+            </Card>
           </li>
         )}
         {offers.map((offer) => (
@@ -175,6 +180,7 @@ function Card({
   sub,
   extra,
   dateLine,
+  children,
   picture,
   initial,
   onTap,
@@ -190,63 +196,101 @@ function Card({
   extra?: string;
   /** The day on a line of its own, under a title too long to share it. */
   dateLine?: string;
+  /** What sits inside the card under the choice itself: Handy AI price's reasons. */
+  children?: ReactNode;
   /** His photo, or the robot for Handy's instant price; his initial when he has none. */
   picture: string | null;
   initial: string;
   onTap: () => void;
 }) {
   return (
-    <button
-      type="button"
-      className="pk-card"
-      data-on={on}
-      aria-pressed={on}
-      aria-label={name}
-      onClick={onTap}
-    >
-      {label && <span className="pk-label">{label}</span>}
-      <div className="pk-head">
-        <span className="pk-face" aria-hidden="true">
-          {picture ? <img src={picture} alt="" /> : initial}
-          <span className="pk-tick">{on && <Check size={11} strokeWidth={3.5} />}</span>
-        </span>
-        <div className="pk-who">
-          <p className="pk-name">
-            {title}
-            {when && <span className="pk-when"> · {when}</span>}
-          </p>
-          {dateLine && <p className="pk-day">{dateLine}</p>}
-          <p className="pk-sub">{sub}</p>
+    <div className="pk-card" data-on={on}>
+      <button type="button" className="pk-pick" aria-pressed={on} aria-label={name} onClick={onTap}>
+        {label && <span className="pk-label">{label}</span>}
+        <div className="pk-head">
+          <span className="pk-face" aria-hidden="true">
+            {picture ? <img src={picture} alt="" /> : initial}
+            <span className="pk-tick">{on && <Check size={11} strokeWidth={3.5} />}</span>
+          </span>
+          <div className="pk-who">
+            <p className="pk-name">
+              {title}
+              {when && <span className="pk-when"> · {when}</span>}
+            </p>
+            {dateLine && <p className="pk-day">{dateLine}</p>}
+            <p className="pk-sub">{sub}</p>
+          </div>
+          <p className="pk-price">{pounds(pricePence)}</p>
         </div>
-        <p className="pk-price">{pounds(pricePence)}</p>
-      </div>
-      {extra && (
-        <p className="pk-extra">
-          <span>+ Free:</span> {extra}
-        </p>
-      )}
-    </button>
+        {extra && (
+          <p className="pk-extra">
+            <span>+ Free:</span> {extra}
+          </p>
+        )}
+      </button>
+      {children}
+    </div>
   );
 }
 
+/** One job of the quote, as the reasons read it. */
+export interface WhyLine {
+  key: string;
+  description: string;
+  pricePence: number;
+  materialsPence?: number;
+  materials?: { name: string; quantity: number }[];
+  assumptions?: string[];
+}
+
 /**
- * Why Handy AI priced it as it did, folded under its card: the quote agent's words when it wrote
- * some, and what is true of every such price. Nothing here is a reason the engine did not use.
+ * Why Handy AI priced it as it did, opened from its card: the quote agent's own words on this job,
+ * then each job's labour and materials and what its price assumes. Every figure and word is the
+ * quote's own; nothing here is a reason the engine did not use.
  */
-function WhyThisPrice({ why }: { why: string | null }) {
+function WhyThisPrice({ why, lines }: { why: string | null; lines: readonly WhyLine[] }) {
+  const [open, setOpen] = useState(false);
   return (
-    <details className="pk-why">
-      <summary>Why this price?</summary>
-      {why?.split(/\n{2,}/).map((paragraph) => (
-        <p key={paragraph}>{paragraph}</p>
-      ))}
-      <ul>
-        <li>
-          Priced by Handy AI from your photos and description, by the time and materials each job takes.
-        </li>
-        <li>Fixed: it will not change on the day.</li>
-        <li>Done by a vetted Handy handyman, insured to £2M.</li>
-      </ul>
-    </details>
+    <div className="pk-why">
+      <button type="button" className="pk-why-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+        Why this price?
+        <ChevronDown size={16} strokeWidth={2.5} aria-hidden="true" />
+      </button>
+      {open && (
+        <div className="pk-why-body">
+          {why?.split(/\n{2,}/).map((paragraph) => (
+            <p key={paragraph}>{paragraph}</p>
+          ))}
+          <ul className="pk-why-jobs" aria-label="How each job is priced">
+            {lines.map((line) => {
+              const materials = line.materialsPence ?? 0;
+              return (
+                <li key={line.key}>
+                  <p className="pk-why-job">
+                    <span>{line.description}</span>
+                    <b>{pounds(line.pricePence)}</b>
+                  </p>
+                  <p className="pk-why-split">
+                    Labour {pounds(line.pricePence - materials)}
+                    {materials > 0 &&
+                      ` · Materials ${pounds(materials)}${
+                        line.materials?.length
+                          ? ` (${line.materials.map((m) => (m.quantity > 1 ? `${m.quantity} × ${m.name}` : m.name)).join(', ')})`
+                          : ''
+                      }`}
+                  </p>
+                  {line.assumptions?.length ? (
+                    <p className="pk-why-assume">Priced assuming: {line.assumptions.join(' ')}</p>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+          <p className="pk-why-foot">
+            Priced by Handy AI from your photos and description. Fixed: it will not change on the day.
+          </p>
+        </div>
+      )}
+    </div>
   );
 }

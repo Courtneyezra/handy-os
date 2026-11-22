@@ -59,14 +59,14 @@ test('named offers arrive, and booking the picked handyman books him', async ({ 
   await page.goto(`/quote/${fixture.customerPage.offers.token}`);
   const price = page.getByRole('region', { name: 'Your price' });
   await expect(price).toContainText('first available handyman');
-  await expect(handymen(page).getByRole('button')).toHaveCount(1);
+  await expect(handymen(page).locator('.pk-pick')).toHaveCount(1);
 
   expect(await request.post('/__e2e/customer-picks/offers/arrive').then((r) => r.text())).toContain('ok');
   // The page reads again by itself: no reload.
-  await expect(handymen(page).getByRole('button')).toHaveCount(3, { timeout: 15_000 });
+  await expect(handymen(page).locator('.pk-pick')).toHaveCount(3, { timeout: 15_000 });
   const names = (
     await handymen(page)
-      .getByRole('button')
+      .locator('.pk-pick')
       .evaluateAll((nodes) =>
         nodes.map((node) =>
           (node as unknown as { getAttribute(n: string): string }).getAttribute('aria-label'),
@@ -131,7 +131,7 @@ test('a job with no instant price: the guide, prices are coming, then a pick is 
   await shot(page, info, 'picks-05-guide-prices-coming');
 
   expect(await request.post('/__e2e/customer-picks/guide/arrive').then((r) => r.text())).toContain('ok');
-  await expect(handymen(page).getByRole('button')).toHaveCount(2, { timeout: 15_000 });
+  await expect(handymen(page).locator('.pk-pick')).toHaveCount(2, { timeout: 15_000 });
   await expect(price).not.toContainText('Prices are coming');
   await shot(page, info, 'picks-06-guide-offers');
 

@@ -53,7 +53,8 @@ const card = (name: RegExp) =>
   within(screen.getByRole('list', { name: 'Handymen' })).getByRole('button', { name });
 const cardNames = () =>
   within(screen.getByRole('list', { name: 'Handymen' }))
-    .getAllByRole('button')
+    .getAllByRole('button', { pressed: undefined })
+    .filter((b) => b.classList.contains('pk-pick'))
     .map((b) => b.getAttribute('aria-label')!.split(',')[0]);
 
 describe('instant price and named offers', () => {
@@ -103,11 +104,18 @@ describe('instant price and named offers', () => {
     expect(client.fake.offerBookings).toEqual([]);
   });
 
-  it('folds why Handy AI priced it under its card', async () => {
+  it('opens why Handy AI priced it from its card, job by job', async () => {
     show(picksView());
-    const why = await screen.findByText('Why this price?');
-    expect(why.closest('details')).toHaveTextContent('Priced by Handy AI from your photos and description');
-    expect(why.closest('details')).toHaveTextContent('Fixed: it will not change on the day.');
+    const toggle = await screen.findByRole('button', { name: 'Why this price?' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const jobs = screen.getByRole('list', { name: 'How each job is priced' });
+    expect(within(jobs).getAllByRole('listitem').length).toBeGreaterThan(0);
+    expect(jobs).toHaveTextContent('Labour £');
+    expect(screen.getByText(/Priced by Handy AI from your photos and description/)).toBeInTheDocument();
+    // Opening the reasons does not change the pick.
+    expect(card(/^Handy AI price/)).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('labels each card with what it is best at, one label a card', () => {
