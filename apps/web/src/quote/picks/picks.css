@@ -388,10 +388,14 @@
   vertical-align: 1px;
 }
 .pk-card[data-compact='true'] .pk-extra {
-  margin: 4px 0 0 48px;
+  /* One line, under the photo as well as the name: the free extra never wraps. */
+  margin: 6px 0 0;
   padding: 0;
   border: 0;
   font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .pk-card[data-compact='true'] .pk-price {
   font-size: 17px;
