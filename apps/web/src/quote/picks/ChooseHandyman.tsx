@@ -23,8 +23,7 @@ export const NEW_TO_HANDY = 'New to Handy';
 const TRUST_ICONS = { instant: Zap, fixed: Lock, vetted: ShieldCheck };
 /** The most named offers a job shows. */
 const JOB_OFFER_CAP_SHOWN = 3;
-/** The cards that hold a place for prices still to come: at most two, each filled as one arrives. */
-const PLACEHOLDER_WORDS = ['A local handyman is pricing your job…', 'Waiting for another price…'];
+
 /** What Handy's instant price is called on the page, and who priced it. */
 export const HANDY_AI_PRICE = 'Instant price';
 export const VETTED_WORDS = 'ID and insurance checked · Handy guarantee';
@@ -145,6 +144,11 @@ export function ChooseHandyman({
             </Card>
           </li>
         )}
+        {picks.instant && (offers.length > 0 || windowOpen) && (
+          <li className="pk-or" aria-hidden="true">
+            Or choose a handyman
+          </li>
+        )}
         {offers.map((offer) => (
           <li key={offer.id}>
             <Card
@@ -166,22 +170,29 @@ export function ChooseHandyman({
                     }${offer.distanceMiles !== null ? ` · ${offer.distanceMiles.toFixed(1)} mi` : ''}`
               }
               extra={offer.freeExtra}
+              compact
               picture={offer.photoUrl}
               initial={offer.firstName.charAt(0).toUpperCase()}
               onTap={() => selection.select(offer.id)}
             />
           </li>
         ))}
-        {windowOpen &&
-          PLACEHOLDER_WORDS.slice(0, Math.max(0, JOB_OFFER_CAP_SHOWN - offers.length)).map((words) => (
-            <li key={words} className="pk-wait" aria-hidden="true">
-              <span className="pk-wait-face" />
-              <p>{words}</p>
-            </li>
-          ))}
+        {windowOpen && offers.length < JOB_OFFER_CAP_SHOWN && picks.offersCloseAt && (
+          <li className="pk-wait" aria-hidden="true">
+            <span className="pk-wait-face" />
+            <p>
+              {offers.length === 0 ? 'Handymen near you are pricing your job…' : 'Another price may arrive…'}
+            </p>
+            <TimeLeft closesAt={picks.offersCloseAt} />
+          </li>
+        )}
       </ul>
-      {windowOpen && offers.length < JOB_OFFER_CAP_SHOWN && picks.offersCloseAt && (
-        <Countdown closesAt={picks.offersCloseAt} looking={picks.handymenLooking} />
+      {windowOpen && offers.length < JOB_OFFER_CAP_SHOWN && (
+        <p className="pk-countdown" role="status">
+          {picks.handymenLooking > 0 &&
+            `${picks.handymenLooking} ${picks.handymenLooking === 1 ? 'handyman near you has' : 'handymen near you have'} your job · `}
+          we will message you when a price arrives
+        </p>
       )}
     </section>
   );
@@ -199,6 +210,7 @@ function Card({
   extra,
   dateLine,
   trust,
+  compact = false,
   children,
   picture,
   initial,
@@ -215,6 +227,8 @@ function Card({
   extra?: string;
   /** The day on a line of its own, under a title too long to share it. */
   dateLine?: string;
+  /** A slim row: a handyman's price under the instant price, with his label inline. */
+  compact?: boolean;
   /** Short promises with an icon each, in place of the line under the name: Handy AI price's. */
   trust?: { icon: keyof typeof TRUST_ICONS; text: string }[];
   /** What sits inside the card under the choice itself: Handy AI price's reasons. */
@@ -225,9 +239,9 @@ function Card({
   onTap: () => void;
 }) {
   return (
-    <div className="pk-card" data-on={on}>
+    <div className="pk-card" data-on={on} data-compact={compact}>
       <button type="button" className="pk-pick" aria-pressed={on} aria-label={name} onClick={onTap}>
-        {label && <span className="pk-label">{label}</span>}
+        {!compact && label && <span className="pk-label">{label}</span>}
         <div className="pk-head">
           <span className="pk-face" aria-hidden="true">
             {picture ? <img src={picture} alt="" /> : initial}
@@ -239,7 +253,12 @@ function Card({
               {when && <span className="pk-when"> · {when}</span>}
             </p>
             {dateLine && <p className="pk-day">{dateLine}</p>}
-            {sub && <p className="pk-sub">{sub}</p>}
+            {sub && (
+              <p className="pk-sub">
+                {compact && label && <span className="pk-label">{label}</span>}
+                {sub}
+              </p>
+            )}
           </div>
           <p className="pk-price">{pounds(pricePence)}</p>
         </div>
@@ -341,30 +360,15 @@ function WhyThisPrice({ why, lines }: { why: string | null; lines: readonly WhyL
   );
 }
 
-/**
- * How long handymen's prices stay open, counting down, with how many near the job can see it: real
- * figures only. She can book now or leave the page; we message her when a price worth hearing comes.
- */
-function Countdown({ closesAt, looking }: { closesAt: string; looking: number }) {
+/** How long handymen's prices stay open, counting down: "18:42". */
+function TimeLeft({ closesAt }: { closesAt: string }) {
   const now = useNow(1_000);
   const left = Math.max(0, Date.parse(closesAt) - now.getTime());
   const minutes = Math.floor(left / 60_000);
   const seconds = Math.floor((left % 60_000) / 1_000);
   return (
-    <div className="pk-countdown" role="status">
-      {looking > 0 && (
-        <p>
-          <span className="pk-pulse" aria-hidden="true" />
-          {looking} {looking === 1 ? 'handyman near you has' : 'handymen near you have'} your job
-        </p>
-      )}
-      <p>
-        Prices open for{' '}
-        <b>
-          {minutes}:{String(seconds).padStart(2, '0')}
-        </b>{' '}
-        · we will message you when one arrives
-      </p>
-    </div>
+    <b className="pk-wait-time">
+      {minutes}:{String(seconds).padStart(2, '0')}
+    </b>
   );
 }

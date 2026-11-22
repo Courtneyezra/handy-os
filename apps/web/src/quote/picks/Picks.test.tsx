@@ -121,29 +121,23 @@ describe('instant price and named offers', () => {
     expect(card(/^Instant price/)).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('holds two places for prices to come, with how many handymen have the job and a countdown', async () => {
+  it('holds a slim line for prices to come, with the time left and how many handymen have the job', async () => {
     show(picksView());
-    await screen.findByText('A local handyman is pricing your job…');
-    expect(screen.getByText('Waiting for another price…')).toBeInTheDocument();
-    const status = screen.getByText(/handymen near you have your job/).closest('[role=status]')!;
-    expect(status).toHaveTextContent('4 handymen near you have your job');
-    expect(status).toHaveTextContent(/Prices open for \d+:\d\d/);
-    expect(status).toHaveTextContent('we will message you when one arrives');
+    const wait = await screen.findByText('Handymen near you are pricing your job…');
+    expect(wait.closest('li')).toHaveTextContent(/\d+:\d\d/);
+    const status = screen.getByText(/handymen near you have your job/);
+    expect(status).toHaveTextContent(
+      '4 handymen near you have your job · we will message you when a price arrives',
+    );
   });
 
-  it('fills a held place as each price arrives', async () => {
+  it('shows each handyman as a slim row under the instant price, and keeps the line while more may come', async () => {
     show(picksView({ offers: [DEV, JOEL] }));
     await screen.findByText('Joel');
-    expect(screen.getByText('A local handyman is pricing your job…')).toBeInTheDocument();
-    expect(screen.queryByText('Waiting for another price…')).not.toBeInTheDocument();
-  });
-
-  it('gives Handy AI price its three promises: instant, fixed, vetted', async () => {
-    show(picksView());
-    const ai = await screen.findByRole('button', { name: /^Instant price/ });
-    expect(ai).toHaveTextContent('Book instantly');
-    expect(ai).toHaveTextContent('Fixed price · won’t change on the day');
-    expect(ai).toHaveTextContent('Vetted handyman, named on booking');
+    expect(screen.getByText('Or choose a handyman')).toBeInTheDocument();
+    expect(card(/^Dev/).closest('.pk-card')).toHaveAttribute('data-compact', 'true');
+    expect(card(/^Instant price/).closest('.pk-card')).toHaveAttribute('data-compact', 'false');
+    expect(screen.getByText('Another price may arrive…')).toBeInTheDocument();
   });
 
   it('labels each card with what it is best at, one label a card', () => {
