@@ -27,6 +27,8 @@
  *                        price may sit, and so the guide range an unclear job shows. 10 when unset
  *   quoting.fast_track  fast-track: off or on, and the premium in basis points on
  *                        Handy's instant price. Off with 1000 when unset
+ *   quoting.fixed_price_cover_percent  the fixed-price guarantee on an unsure scope, in whole percent
+ *                        of Handy's price. 15 when unset
  *   quoting.work_gallery the quote page's gallery of example work (`work_example` documents), in
  *                        order, with captions. Empty when unset
  *
@@ -648,6 +650,8 @@ const QUOTING_SETTINGS = {
   'quoting.price_band_percent': z.number().int().min(0).max(50),
   // Fast-track (22 Nov 2026): Handy's instant price sold with a premium for booking now.
   'quoting.fast_track': FastTrackConfigSchema,
+  // Handy AI always bookable (22 Nov 2026): the guarantee on an unsure scope, whole percent of Handy's price.
+  'quoting.fixed_price_cover_percent': z.number().int().min(0).max(50),
 } as const;
 export type QuotingSettingKey = keyof typeof QUOTING_SETTINGS;
 export const QUOTING_SETTING_KEYS = Object.keys(QUOTING_SETTINGS) as QuotingSettingKey[];
@@ -729,6 +733,11 @@ export const loadServiceOptionsConfig = async (scope: BusinessScope): Promise<Se
 export const DEFAULT_PRICE_BAND_PERCENT = 10;
 export const loadPriceBandPercent = async (scope: BusinessScope): Promise<number> =>
   (await read(scope, 'quoting.price_band_percent')) ?? DEFAULT_PRICE_BAND_PERCENT;
+
+/** The fixed-price guarantee on an unsure scope, whole percent of Handy's price. 15 when unset. */
+export const DEFAULT_FIXED_PRICE_COVER_PERCENT = 15;
+export const loadFixedPriceCoverPercent = async (scope: BusinessScope): Promise<number> =>
+  (await read(scope, 'quoting.fixed_price_cover_percent')) ?? DEFAULT_FIXED_PRICE_COVER_PERCENT;
 
 /** Fast-track as it stands: `DEFAULT_FAST_TRACK_CONFIG` (off) when unset or invalid. */
 export const loadFastTrackConfig = async (scope: BusinessScope): Promise<FastTrackConfig> =>

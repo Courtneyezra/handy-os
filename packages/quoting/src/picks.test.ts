@@ -39,6 +39,7 @@ import {
   fastTrackOf,
   fixedPriceCoverLineOf,
   fixedPriceCoverOf,
+  fixedPriceCoverPence,
   guideRangeOf,
   instantFastTrackPrice,
   instantFeeLinesOf,
@@ -49,7 +50,9 @@ import {
 import { quotePaymentTerms } from './economics';
 import {
   DEFAULT_FAST_TRACK_CONFIG,
+  DEFAULT_FIXED_PRICE_COVER_PERCENT,
   loadFastTrackConfig,
+  loadFixedPriceCoverPercent,
   loadPriceBandPercent,
   QuotingSettingError,
   setQuotingSetting,
@@ -297,11 +300,23 @@ describe('the fixed-price guarantee', () => {
       [business().businessId, jobId],
     );
 
-  it('prices an unsure job at the top of the guide range: the difference its own fee line, pay on the base', async () => {
+  it('is its own setting, 15% by default, to the nearest pound: £204 carries £31', async () => {
+    expect(DEFAULT_FIXED_PRICE_COVER_PERCENT).toBe(15);
+    expect(await at(seeded.second)((scope) => loadFixedPriceCoverPercent(scope))).toBe(15);
+    expect(fixedPriceCoverPence(20_400, 15)).toBe(3_100);
+    expect(fixedPriceCoverPence(20_000, 15)).toBe(3_000);
+    expect(fixedPriceCoverPence(19_950, 0)).toBe(0);
+    for (const bad of [51, -1, 12.5])
+      await expect(
+        at(seeded.second)((scope) => setQuotingSetting(scope, 'quoting.fixed_price_cover_percent', bad, BEN)),
+      ).rejects.toThrow(QuotingSettingError);
+  });
+
+  it('prices an unsure job with the guarantee on top: its own fee line, pay and band on the base', async () => {
     const jobId = await newJob(business());
     await draftAgentQuote(t.db, business(), unclearDraft(jobId));
     const range = (await at(business())((scope) => guideRangeOf(scope, jobId)))!;
-    const cover = range.highPence - range.handyPricePence;
+    const cover = fixedPriceCoverPence(range.handyPricePence, 15);
     expect(cover).toBeGreaterThan(0);
     expect(await at(business())((scope) => fixedPriceCoverOf(scope, jobId))).toBe(cover);
     expect((await recorded(jobId)).map((e) => e.payload)).toEqual([{ coverPence: cover }]);
@@ -320,7 +335,7 @@ describe('the fixed-price guarantee', () => {
     const price = await at(business())((scope) => instantFastTrackPrice(scope, version));
     const terms = await at(business())((scope) => quotePaymentTerms(scope, version.pricing));
     expect(price).toEqual({
-      totalPence: range.highPence,
+      totalPence: range.handyPricePence + cover,
       depositPence: paymentPlan([...work, line!], 'deposit_then_balance', terms).dueOnAcceptancePence,
       premiumPence: null,
       coverPence: cover,
@@ -344,11 +359,11 @@ describe('the fixed-price guarantee', () => {
     ).toBeNull();
   });
 
-  it('is fixed once: a later band or a second visit never moves it', async () => {
+  it('is fixed once: a later setting or a second visit never moves it', async () => {
     const jobId = await newJob(business());
     await draftAgentQuote(t.db, business(), unclearDraft(jobId));
     const fixed = await at(business())((scope) => fixedPriceCoverOf(scope, jobId));
-    await at(business())((scope) => setQuotingSetting(scope, 'quoting.price_band_percent', 20, TEST));
+    await at(business())((scope) => setQuotingSetting(scope, 'quoting.fixed_price_cover_percent', 30, TEST));
     try {
       await at(business())((scope) => overrideInstantPrice(scope, { jobId, instant: false, by: BEN }));
       await at(business())((scope) => overrideInstantPrice(scope, { jobId, instant: null, by: BEN }));
@@ -357,7 +372,9 @@ describe('the fixed-price guarantee', () => {
       const version = await handyVersion(jobId);
       expect((await at(business())((scope) => instantFastTrackPrice(scope, version))).coverPence).toBe(fixed);
     } finally {
-      await at(business())((scope) => setQuotingSetting(scope, 'quoting.price_band_percent', 10, TEST));
+      await at(business())((scope) =>
+        setQuotingSetting(scope, 'quoting.fixed_price_cover_percent', 15, TEST),
+      );
     }
   });
 
@@ -739,7 +756,7 @@ describe('fast-track', () => {
     expect(fees.map((fee) => fee.category)).toEqual(['fast_track_fee', 'fixed_price_cover_fee']);
     expect(fees[0]!.grossPence).toBe(fastTrackPremiumPence(unclearVersion.totalPence, 1000));
     const range = (await at(business())((scope) => guideRangeOf(scope, unclear)))!;
-    expect(fees[1]!.grossPence).toBe(range.highPence - range.handyPricePence);
+    expect(fees[1]!.grossPence).toBe(fixedPriceCoverPence(range.handyPricePence, 15));
     await setFastTrack('off');
   });
 });

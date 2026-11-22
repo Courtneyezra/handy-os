@@ -1443,8 +1443,8 @@ export const EVENT_REGISTRY = {
   },
   /**
    * Handy's price for this job is sold at once on a scope the quote agent was unsure of (the founder's
-   * decision of 22 Nov 2026), with the fixed-price guarantee it carries: the top of the guide range less
-   * Handy's price. Set once: the price never moves between visits.
+   * decision of 22 Nov 2026), with the fixed-price guarantee it carries: a percent of Handy's price
+   * (`quoting.fixed_price_cover_percent`). Set once: the price never moves between visits.
    */
   'quote.fixed_price_cover_set': {
     subject: 'quotes',

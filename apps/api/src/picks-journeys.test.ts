@@ -179,7 +179,7 @@ type PicksDoor = JourneyDoor & {
 /**
  * `fastTrack`: fast-track is on, at this premium, when the job's price is first sold at once.
  * `unsure`: the quote agent is unsure of the scope, and Ben leaves it to the verdict (Handy AI checked
- * first, at the top of the guide range).
+ * first, with the fixed-price guarantee on top).
  */
 function picksDoor(options: { fastTrack?: { premiumBps: number }; unsure?: boolean } = {}): PicksDoor {
   const providers = createFakeProviders();
@@ -957,12 +957,12 @@ describe('fast-track', () => {
 
 /**
  * Handy AI always bookable (the founder's decision of 22 Nov 2026): a job whose scope the quote agent
- * was unsure of is sold at once all the same, at the top of the guide range, the difference charged as
+ * was unsure of is sold at once all the same, 15% of Handy's price (to the pound) on top, charged as
  * the fixed-price guarantee's own line. Paid for, Ben is asked to check her photos before a handyman
  * goes. The handyman's pay stays his share of the base price.
  */
 describe('check first', () => {
-  it('sells an unsure job at the top of the range, charges the guarantee as its own line, and flags Ben', async () => {
+  it('sells an unsure job with the guarantee on top, charges the guarantee as its own line, and flags Ben', async () => {
     const { journeys } = loadJourneys();
     const journey = journeys.find((j) => j.id === 'instant-booking-claimed')!;
     const door = picksDoor({ unsure: true });
@@ -973,13 +973,18 @@ describe('check first', () => {
 
     const scoped = <T>(work: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, business, work);
     const range = (await scoped((scope) => guideRangeOf(scope, jobId)))!;
-    const cover = range.highPence - range.handyPricePence;
+    // The guarantee: 15% of Handy's price, to the nearest pound (`quoting.fixed_price_cover_percent`).
+    const cover = Math.round((range.handyPricePence * 15) / 100 / 100) * 100;
     expect(cover).toBeGreaterThan(0);
 
     const view = QuotePicksView.parse(await (await app.request(`${API}${quotePath('picks')}`)).json());
     expect(view.mode).toBe('instant');
     expect(view.guide).toBeNull();
-    expect(view.instant).toMatchObject({ totalPence: range.highPence, checkFirst: true, fastTrack: null });
+    expect(view.instant).toMatchObject({
+      totalPence: range.handyPricePence + cover,
+      checkFirst: true,
+      fastTrack: null,
+    });
     const page = QuotePageView.parse(await (await app.request(`${API}${quotePath('view')}`)).json());
     const jobsPence = page.quote!.lines.reduce((sum, line) => sum + line.pricePence, 0);
     expect(page.quote!.fixedPriceCoverPence).toBe(cover);
@@ -1057,7 +1062,9 @@ describe('the picks view on the kept jobs', () => {
     ))!;
     expect(version.lines.length).toBeGreaterThan(1);
     // She crosses off the smaller job: the larger one kept still clears the business's contribution floor.
-    const crossed = [...version.lines].sort((a, b) => a.linePence - b.linePence)[0]!.lineKey;
+    const bySize = [...version.lines].sort((a, b) => a.linePence - b.linePence);
+    const crossed = bySize[0]!.lineKey;
+    const larger = bySize[bySize.length - 1]!.lineKey;
 
     const read = async (query = '') =>
       QuotePicksView.parse(await (await app.request(`${API}${quotePath('picks')}${query}`)).json());
@@ -1068,6 +1075,19 @@ describe('the picks view on the kept jobs', () => {
     expect(keptOffer.totalPence).toBeLessThan(wholeOffer.totalPence);
     expect(keptOffer.depositPence).toBeLessThan(wholeOffer.depositPence);
     expect(kept.instant!.totalPence).toBeLessThan(whole.instant!.totalPence);
+    expect([wholeOffer.bookable, keptOffer.bookable]).toEqual([true, true]);
+
+    // Crossing off the larger job leaves his price under the business's contribution floor: the page
+    // says so before she pays, and the booking refuses it all the same.
+    const small = (await read(`?declined=${encodeURIComponent(larger)}`)).offers.find(
+      (o) => o.handyman.firstName === 'Dev',
+    )!;
+    expect(small.bookable).toBe(false);
+    const refused = await publicPost(quotePath('bookOffer', { offerId: small.offerId }), {
+      paymentOption: 'deposit_then_balance',
+      declined: [larger],
+    });
+    expect(refused.status).toBe(409);
 
     // A key the quote does not have is refused, as the booking would refuse it.
     const unknown = await app.request(`${API}${quotePath('picks')}?declined=no-such-line`);

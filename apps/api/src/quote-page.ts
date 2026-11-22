@@ -114,7 +114,13 @@ import {
   transitionJobStage,
   widenJobCustomerTimeframe,
 } from '@handy-os/desk';
-import { customerWindow, priceBand, widerUrgency, type CustomerWindow } from '@handy-os/domain';
+import {
+  CommercialEnvelopeError,
+  customerWindow,
+  priceBand,
+  widerUrgency,
+  type CustomerWindow,
+} from '@handy-os/domain';
 import {
   confirmCustomerCompletion,
   objectStoreFromEnv,
@@ -169,6 +175,7 @@ import {
   sumPence,
 } from '@handy-os/money';
 import {
+  CommercialScopeError,
   businessOfQuoteLinkToken,
   findQuoteLink,
   findQuoteLinkForJob,
@@ -1743,6 +1750,30 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           const { charged } = await chargeChoice(scope, choices, version, { declined });
           return { due: await chargedDue(scope, version, charged.lines), charged };
         };
+        // Whether the booking would take his price on the kept jobs: the same charge, then the same
+        // contribution check the checkout runs before it opens (a new payment, no commitment yet).
+        const keptOffer = async (version: QuoteVersionView) => {
+          try {
+            const { accepted, charged } = await chargeChoice(scope, choices, version, { declined });
+            await customerContribution(scope, version, accepted, charged.lines, {
+              paymentOption: 'deposit_then_balance',
+              commitment: null,
+              routeBandPence: charged.routeBandPence,
+              gift: null,
+              extraLines: [],
+            });
+            return { ...(await chargedDue(scope, version, charged.lines)), bookable: true };
+          } catch (error) {
+            if (
+              error instanceof ChoiceRefused ||
+              error instanceof QuoteEconomicsError ||
+              error instanceof CommercialScopeError ||
+              error instanceof CommercialEnvelopeError
+            )
+              return { ...(await kept(version).catch(() => null))?.due, bookable: false };
+            throw error;
+          }
+        };
         const handy = view.instant ? await kept(standing.version) : null;
         const offers = [];
         for (const offer of view.offers) {
@@ -1753,7 +1784,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
               and(eq(schema.jobOffers.businessId, scope.businessId), eq(schema.jobOffers.id, offer.offerId)),
             );
           const version = row ? await loadQuoteVersion(scope, row.versionId) : null;
-          offers.push(version ? { ...offer, ...(await kept(version)).due } : offer);
+          offers.push(version ? { ...offer, ...(await keptOffer(version)) } : offer);
         }
         const instant =
           view.instant && handy

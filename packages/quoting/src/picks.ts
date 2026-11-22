@@ -24,9 +24,10 @@
  *
  * Handy AI always bookable (the founder's decision of 22 Nov 2026): every judged job is sold at once.
  * The verdict now decides whether it is "check first": on a scope the quote agent was unsure of, the
- * price is the top of the guide range, the difference charged as its own line (`fixed_price_cover_fee`,
- * the fixed-price guarantee, a fee: never the handyman's labour), and the job's photos are checked
- * before a handyman goes. Ben's override still wins: guide only means no instant price, instant means
+ * price carries the fixed-price guarantee as its own line (`fixed_price_cover_fee`, a fee: never the
+ * handyman's labour), `quoting.fixed_price_cover_percent` of Handy's price (15% unless set) to the
+ * nearest pound, and the job's photos are checked before a handyman goes. The handymen's band stays
+ * round the base price. Ben's override still wins: guide only means no instant price, instant means
  * Handy's base price with no check. A job not judged yet stays to the guide range.
  *
  * The verdict and Ben's override sit on the quote row, each against the scope version it was made
@@ -52,7 +53,11 @@ import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
 import { quotePaymentTerms } from './economics';
 import { payOf } from './pay';
 import { PICKS_APPROVER } from './price-writer';
-import { loadFastTrackConfig, loadPriceBandPercent } from './quote-agent-settings';
+import {
+  loadFastTrackConfig,
+  loadFixedPriceCoverPercent,
+  loadPriceBandPercent,
+} from './quote-agent-settings';
 import { loadQuoteVersion, type QuoteVersionView } from './quotes';
 import { loadPricingSettings } from './settings';
 
@@ -248,7 +253,7 @@ export interface InstantJudgementInput {
 /**
  * Record the verdict on the job's scope: the model's, which the rule may only take instant away from.
  * Either way the job is now sold at once: a confident verdict at Handy's price, an unsure one checked
- * first at the top of the guide range, its guarantee fixed on the job.
+ * first with the fixed-price guarantee on top, its guarantee fixed on the job.
  */
 export async function judgeInstantPrice(
   scope: BusinessScope,
@@ -459,9 +464,14 @@ export async function fastTrackLineOf(
 
 // ---------------------------------------------------------------- the fixed-price guarantee
 
+/** The guarantee on Handy's price at a whole percent: to the nearest pound, a half pound up. */
+export const fixedPriceCoverPence = (handyPricePence: number, percent: number): number =>
+  Math.round((handyPricePence * percent) / 100 / 100) * 100;
+
 /**
  * Fix the job's fixed-price guarantee the first time it is sold at once on a scope the quote agent was
- * unsure of: the top of the guide range less Handy's price, as they stand now. Set once, so the price
+ * unsure of: `quoting.fixed_price_cover_percent` of Handy's price as they stand now, to the nearest
+ * pound. Set once, so the price
  * never moves between visits. Answers the guarantee in pence, or null when the job has no price yet.
  */
 export async function setFixedPriceCoverOnce(
@@ -477,7 +487,7 @@ export async function setFixedPriceCoverOnce(
   if (row.coverPence !== null) return row.coverPence;
   const range = await guideRangeOf(scope, input.jobId);
   if (!range) return null;
-  const coverPence = Math.max(range.highPence - range.handyPricePence, 0);
+  const coverPence = fixedPriceCoverPence(range.handyPricePence, await loadFixedPriceCoverPercent(scope));
   await scope.tx
     .update(quotes)
     .set({ fixedPriceCoverPence: coverPence })

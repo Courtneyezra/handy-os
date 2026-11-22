@@ -1684,7 +1684,7 @@ export async function quotePicksView(
     );
 
   // What booking Handy's price now costs: the base price, with the fast-track premium where it is sold
-  // so, and the fixed-price guarantee where it is sold checked first (the top of the guide range).
+  // so, and the fixed-price guarantee where it is sold checked first (a percent of Handy's price).
   const handyVersionView = instant && !booked ? await loadQuoteVersion(scope, guide.versionId) : null;
   const instantPrice = handyVersionView ? await instantFastTrackPrice(scope, handyVersionView) : null;
 
@@ -1726,6 +1726,8 @@ export async function quotePicksView(
         availableDays: availableDays.get(offer.id) ?? [{ day: offer.day, slots: [offer.slot] }],
         freeExtra: offer.extra,
         expiresAt: offer.expiresAt.toISOString(),
+        // Priced on every line: what the booking checks. The price page rechecks on the kept jobs.
+        bookable: true,
       };
     }),
     offersCloseAt: offersCloseAt ? offersCloseAt.toISOString() : null,

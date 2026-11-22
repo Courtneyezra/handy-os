@@ -217,6 +217,12 @@ export const QuotePickOffer = z.object({
     .max(5),
   freeExtra: z.string(),
   expiresAt: at,
+  /**
+   * Whether booking him on the jobs she keeps would go through: false when the picks read was given
+   * `?declined=` and the booking would refuse those lines (the business's contribution floor, the
+   * commercial envelope, lines that cannot be kept). Always true with nothing declined.
+   */
+  bookable: z.boolean(),
 });
 export type QuotePickOffer = z.infer<typeof QuotePickOffer>;
 
@@ -240,7 +246,7 @@ export const QuotePicksView = z.object({
       fastTrack: z.object({ premiumPence: pence }).nullable(),
       /**
        * Handy AI always bookable (the founder's decision of 22 Nov 2026): the quote agent was unsure
-       * of the scope, so Handy AI's price is the top of the guide range, and the job is checked
+       * of the scope, so Handy AI's price carries the fixed-price guarantee on top, and the job is checked
        * against her photos before a handyman goes. False on a confident scope, sold at Handy's price.
        */
       checkFirst: z.boolean(),

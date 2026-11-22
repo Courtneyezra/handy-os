@@ -656,7 +656,7 @@ export const InstantPriceView = z.object({
   overriddenBy: z.string().nullable(),
   scopeVersion: z.number().int().nonnegative(),
   /**
-   * Sold at once on a scope the quote agent was unsure of (22 Nov 2026): at the top of the guide range,
+   * Sold at once on a scope the quote agent was unsure of (22 Nov 2026): with the fixed-price guarantee on top,
    * and the job's photos are checked before a handyman goes. False when Ben's override decides it.
    */
   checkFirst: z.boolean(),
