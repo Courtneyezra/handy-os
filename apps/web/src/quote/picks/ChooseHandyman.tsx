@@ -233,23 +233,30 @@ function Card({
   );
 }
 
-/** One job of the quote, as the reasons read it. */
+/** One job of the quote, as the reasons read it: what it is and what it takes, never what it costs. */
 export interface WhyLine {
   key: string;
   description: string;
-  pricePence: number;
-  materialsPence?: number;
+  steps?: string[];
   materials?: { name: string; quantity: number }[];
   assumptions?: string[];
 }
 
+/** The promises every Handy AI price carries. */
+export const AI_PRICE_PROMISES = [
+  'Fixed price: it will not change on the day',
+  'Fix-it-free if anything is not right',
+  'A vetted Handy handyman, insured to £2M',
+];
+
 /**
- * Why Handy AI priced it as it did, opened from its card: the quote agent's own words on this job,
- * then each job's labour and materials and what its price assumes. Every figure and word is the
- * quote's own; nothing here is a reason the engine did not use.
+ * Why a customer can trust Handy AI's price, opened from its card: what we understood of their job,
+ * what is included and what is guaranteed. All of it is the quote's own words; no figure, rate or
+ * split of the price is shown, so nothing of how Handy prices is given away.
  */
 function WhyThisPrice({ why, lines }: { why: string | null; lines: readonly WhyLine[] }) {
   const [open, setOpen] = useState(false);
+  const materials = lines.flatMap((line) => line.materials ?? []);
   return (
     <div className="pk-why">
       <button type="button" className="pk-why-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -258,37 +265,42 @@ function WhyThisPrice({ why, lines }: { why: string | null; lines: readonly WhyL
       </button>
       {open && (
         <div className="pk-why-body">
-          {why?.split(/\n{2,}/).map((paragraph) => (
-            <p key={paragraph}>{paragraph}</p>
-          ))}
-          <ul className="pk-why-jobs" aria-label="How each job is priced">
-            {lines.map((line) => {
-              const materials = line.materialsPence ?? 0;
-              return (
-                <li key={line.key}>
-                  <p className="pk-why-job">
-                    <span>{line.description}</span>
-                    <b>{pounds(line.pricePence)}</b>
-                  </p>
-                  <p className="pk-why-split">
-                    Labour {pounds(line.pricePence - materials)}
-                    {materials > 0 &&
-                      ` · Materials ${pounds(materials)}${
-                        line.materials?.length
-                          ? ` (${line.materials.map((m) => (m.quantity > 1 ? `${m.quantity} × ${m.name}` : m.name)).join(', ')})`
-                          : ''
-                      }`}
-                  </p>
-                  {line.assumptions?.length ? (
-                    <p className="pk-why-assume">Priced assuming: {line.assumptions.join(' ')}</p>
-                  ) : null}
+          <section aria-labelledby="pk-why-understood">
+            <h3 id="pk-why-understood">What we understood</h3>
+            {why?.split(/\n{2,}/).map((paragraph) => (
+              <p key={paragraph}>{paragraph}</p>
+            ))}
+            <ul>
+              {lines.map((line) => {
+                const detail = line.steps?.length ? line.steps : (line.assumptions ?? []);
+                return (
+                  <li key={line.key}>
+                    <b>{line.description}</b>
+                    {detail.length > 0 && `: ${detail.slice(0, 3).join('; ')}`}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+          {materials.length > 0 && (
+            <section aria-labelledby="pk-why-included">
+              <h3 id="pk-why-included">What is included</h3>
+              <ul>
+                <li>
+                  All materials supplied:{' '}
+                  {materials.map((m) => (m.quantity > 1 ? `${m.quantity} × ${m.name}` : m.name)).join(', ')}
                 </li>
-              );
-            })}
-          </ul>
-          <p className="pk-why-foot">
-            Priced by Handy AI from your photos and description. Fixed: it will not change on the day.
-          </p>
+              </ul>
+            </section>
+          )}
+          <section aria-labelledby="pk-why-guaranteed">
+            <h3 id="pk-why-guaranteed">What is guaranteed</h3>
+            <ul>
+              {AI_PRICE_PROMISES.map((promise) => (
+                <li key={promise}>{promise}</li>
+              ))}
+            </ul>
+          </section>
         </div>
       )}
     </div>

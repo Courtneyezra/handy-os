@@ -104,16 +104,19 @@ describe('instant price and named offers', () => {
     expect(client.fake.offerBookings).toEqual([]);
   });
 
-  it('opens why Handy AI priced it from its card, job by job', async () => {
+  it('opens why to trust Handy AI price from its card, with no figures', async () => {
     show(picksView());
     const toggle = await screen.findByRole('button', { name: 'Why this price?' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    const jobs = screen.getByRole('list', { name: 'How each job is priced' });
-    expect(within(jobs).getAllByRole('listitem').length).toBeGreaterThan(0);
-    expect(jobs).toHaveTextContent('Labour £');
-    expect(screen.getByText(/Priced by Handy AI from your photos and description/)).toBeInTheDocument();
+    const why = toggle.parentElement!;
+    expect(within(why).getByRole('heading', { name: 'What we understood' })).toBeInTheDocument();
+    expect(within(why).getByRole('heading', { name: 'What is guaranteed' })).toBeInTheDocument();
+    expect(why).toHaveTextContent('Fixed price: it will not change on the day');
+    // How Handy prices is not given away: no pounds, no labour or materials split.
+    const body = why.querySelector('.pk-why-body')!;
+    expect(body.textContent!.replace('£2M', '')).not.toMatch(/£\d|Labour/);
     // Opening the reasons does not change the pick.
     expect(card(/^Handy AI price/)).toHaveAttribute('aria-pressed', 'true');
   });
