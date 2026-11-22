@@ -183,28 +183,41 @@ export function StickyHeader({
 export function ValueHero({ view, children }: { view: QuotePageView; children?: ReactNode }) {
   const skin = skinOf(view);
   const headline = view.quote?.headline ?? view.jobTitle;
+  const photo = view.heroImageUrl ?? null;
   return (
-    <SectionWrapper className="relative overflow-hidden bg-slate-900 min-h-[68vh] lg:min-h-[82vh]">
+    <SectionWrapper
+      className={
+        photo
+          ? // A team photo: the people sit in its lower half, so the words go in the sky above them.
+            'relative overflow-hidden bg-slate-900 min-h-[88vh] lg:min-h-[90vh] !justify-start pt-20 lg:pt-28'
+          : 'relative overflow-hidden bg-slate-900 min-h-[68vh] lg:min-h-[82vh]'
+      }
+    >
       <div className="absolute inset-0 z-0 select-none" aria-hidden="true">
-        {view.heroImageUrl && (
+        {photo ? (
           <>
             <img
-              src={view.heroImageUrl}
+              src={photo}
               alt=""
-              className="absolute inset-0 w-full h-full object-cover"
+              className="absolute inset-0 w-full h-full object-cover object-[50%_100%]"
               data-testid="hero-image"
             />
-            <div className="absolute inset-0 bg-slate-950/60" />
+            {/* Dark only where the words are; the faces below stay clear. */}
+            <div className="absolute inset-x-0 top-0 h-3/5 bg-gradient-to-b from-slate-950/80 via-slate-950/40 to-transparent" />
+            <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-slate-900 to-transparent" />
+          </>
+        ) : (
+          <>
+            <div
+              className="absolute inset-0"
+              style={{
+                background:
+                  'radial-gradient(ellipse 70% 55% at 50% 42%, rgba(100,116,139,0.55) 0%, rgba(30,41,59,0.7) 55%, rgba(15,23,42,0.9) 100%)',
+              }}
+            />
+            <div className="absolute inset-0 bg-gradient-to-b from-slate-900/70 via-transparent to-slate-900" />
           </>
         )}
-        <div
-          className="absolute inset-0"
-          style={{
-            background:
-              'radial-gradient(ellipse 70% 55% at 50% 42%, rgba(100,116,139,0.55) 0%, rgba(30,41,59,0.7) 55%, rgba(15,23,42,0.9) 100%)',
-          }}
-        />
-        <div className="absolute inset-0 bg-gradient-to-b from-slate-900/70 via-transparent to-slate-900" />
       </div>
       <motion.div
         initial={{ opacity: 0, y: 20 }}
