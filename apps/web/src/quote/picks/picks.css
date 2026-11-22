@@ -616,3 +616,9 @@
   stroke-linecap: round;
   transition: stroke-dashoffset 1s linear;
 }
+
+/* On a handyman's row, the dot on his photo is green: he has priced the job. Picked, it turns to
+   the yellow tick like any choice. */
+.pk-card[data-compact='true'][data-on='false'] .pk-tick {
+  background: var(--quote-green);
+}

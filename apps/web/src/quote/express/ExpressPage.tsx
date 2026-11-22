@@ -534,9 +534,6 @@ export function ExpressPage({
                       )}
                     </div>
                     <PriceAdjustments adjustments={state.adjustments} />
-                    <p className="text-[11px] text-slate-400 mt-1">
-                      {quote.vatPence > 0 ? 'Includes VAT' : 'No VAT to add'}
-                    </p>
                     {!pick && due && cheapest < due.totalPence && (
                       <p className="ex-flexhint">From {pounds(cheapest)} if you’re flexible on the day</p>
                     )}

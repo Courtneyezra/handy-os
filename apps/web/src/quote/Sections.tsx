@@ -235,10 +235,25 @@ export function ValueHero({ view, children }: { view: QuotePageView; children?: 
         <p className="text-2xl lg:text-3xl font-bold text-white/90 italic mb-3 drop-shadow-sm">
           "{headline}"
         </p>
-        {view.quote?.message && (
-          <p className="text-base lg:text-lg text-slate-300 mb-4 max-w-xl mx-auto leading-relaxed">
-            {view.quote.message}
-          </p>
+        {view.reviews ? (
+          // The business's own Google rating, as it copied it, in place of the quote's message line.
+          <a
+            href={view.reviews.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mb-4 inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-[15px] font-semibold text-white ring-1 ring-white/15 backdrop-blur-sm"
+          >
+            <GoogleMark />
+            <span>{view.reviews.rating.toFixed(1)}</span>
+            <Stars rating={view.reviews.rating} className="w-4 h-4" />
+            <span className="text-slate-300 font-medium">{view.reviews.count} Google reviews</span>
+          </a>
+        ) : (
+          view.quote?.message && (
+            <p className="text-base lg:text-lg text-slate-300 mb-4 max-w-xl mx-auto leading-relaxed">
+              {view.quote.message}
+            </p>
+          )
         )}
         {view.repeatHandymanUnavailable && (
           <p className="text-base text-slate-300 mb-4 max-w-xl mx-auto leading-relaxed">
@@ -564,6 +579,30 @@ function policyDate(day: string): string {
 const REVIEW_DAY = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 /** Stars out of five, for a figure to one decimal place. Decorative: the figure is said in words. */
+/** Google's four-colour G, small, beside the rating. */
+function GoogleMark() {
+  return (
+    <svg viewBox="0 0 48 48" className="h-5 w-5 flex-shrink-0" role="img" aria-label="Google">
+      <path
+        fill="#EA4335"
+        d="M24 9.5c3.5 0 6.6 1.2 9 3.6l6.7-6.7C35.6 2.4 30.2 0 24 0 14.6 0 6.6 5.4 2.6 13.2l7.8 6.1C12.3 13.6 17.6 9.5 24 9.5z"
+      />
+      <path
+        fill="#4285F4"
+        d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M10.4 28.7A14.5 14.5 0 0 1 9.5 24c0-1.6.3-3.2.9-4.7l-7.8-6.1A24 24 0 0 0 0 24c0 3.9.9 7.5 2.6 10.8l7.8-6.1z"
+      />
+      <path
+        fill="#34A853"
+        d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.8 2.3-8.4 2.3-6.4 0-11.7-4.1-13.6-9.8l-7.8 6.1C6.6 42.6 14.6 48 24 48z"
+      />
+    </svg>
+  );
+}
+
 function Stars({ rating, className }: { rating: number; className: string }) {
   return (
     <span className="inline-flex gap-0.5" aria-hidden="true">
