@@ -20,7 +20,7 @@ import {
   type QuotePageView,
   type ServiceOption,
 } from '@handy-os/contracts';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { MotionConfig } from 'framer-motion';
 import { MessageCircle, ShieldCheck } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -180,7 +180,38 @@ export function ExpressPage({
   // The gift card is one arm of an A/B test: in the other, no gift is offered and none is booked.
   // A named handyman selected: his price, his diary and his own booking replace Handy's, and the
   // welcome gift (which rides on Handy's checkout) is not offered with it.
-  const pick = picks?.selection.offer ?? null;
+  // Jobs crossed off: each handyman's price as booking him with those jobs dropped would charge, from
+  // the API (the same charge the booking takes), refreshed as offers arrive.
+  const kept = useQuery({
+    queryKey: ['picks-kept', declined.join(',')],
+    queryFn: () => client.picks!(declined),
+    enabled: Boolean(picks && declined.length > 0 && client.picks),
+    refetchInterval: 5_000,
+    retry: false,
+  });
+  const keptPrices = useMemo(
+    () =>
+      new Map(
+        (declined.length > 0 ? (kept.data?.offers ?? []) : []).map((o) => [
+          o.offerId,
+          { pricePence: o.totalPence, depositPence: o.depositPence },
+        ]),
+      ),
+    [declined.length, kept.data],
+  );
+  const pricedOffer = useCallback(
+    <T extends { id: string; pricePence: number; depositPence: number }>(o: T): T => {
+      const found = keptPrices.get(o.id);
+      return found ? { ...o, ...found } : o;
+    },
+    [keptPrices],
+  );
+  const picksShown = useMemo(
+    () => (picks ? { ...picks.view, offers: picks.view.offers.map(pricedOffer) } : null),
+    [picks, pricedOffer],
+  );
+  const rawPick = picks?.selection.offer ?? null;
+  const pick = rawPick ? pricedOffer(rawPick) : null;
   // Ben has kept this job to the guide, or it is not judged yet: no Handy AI price to book, only the
   // handymen's. The same page, in its range state.
   const rangeOnly = Boolean(picks && !picks.view.instant);
@@ -666,7 +697,7 @@ export function ExpressPage({
 
                     {picks && !view.checkout && (
                       <ChooseHandyman
-                        picks={picks.view}
+                        picks={picksShown ?? picks.view}
                         selection={picks.selection}
                         windowOpen={picks.windowOpen}
                         why={quote.explanation}
