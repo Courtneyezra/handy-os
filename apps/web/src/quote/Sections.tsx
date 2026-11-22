@@ -202,7 +202,9 @@ export function ValueHero({ view, children }: { view: QuotePageView; children?: 
               className="absolute inset-0 w-full h-full object-cover object-[50%_100%]"
               data-testid="hero-image"
             />
-            {/* Dark only where the words are; the faces below stay clear. */}
+            {/* Dimmed all over, as the hero always was, so the photo sets the scene without pulling
+                the eye from the price; darker still where the words are. */}
+            <div className="absolute inset-0 bg-slate-950/60" />
             <div className="absolute inset-x-0 top-0 h-3/5 bg-gradient-to-b from-slate-950/80 via-slate-950/40 to-transparent" />
             {/* A deeper fade where the price card overlaps, so the card stands out against the photo. */}
             <div className="absolute inset-x-0 bottom-0 h-1/4 bg-gradient-to-t from-slate-950 via-slate-950/70 to-transparent" />
