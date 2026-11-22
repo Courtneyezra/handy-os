@@ -607,9 +607,14 @@ export function ExpressPage({
                     {!(rangeOnly && !pick) && (
                       <div className="text-xs mt-1 leading-snug">
                         <span className="font-bold text-white">
-                          {checkFirst && !pick ? 'Fixed price once checked.' : 'All-in fixed price.'}
+                          {checkFirst && !pick ? 'Fixed once checked' : 'All-in fixed price.'}
                         </span>{' '}
-                        {pick ? (
+                        {checkFirst && !pick && due && state.paymentOption !== 'pay_in_full' ? (
+                          // Kept to one line on a phone: the photo check takes the room "Just" had.
+                          <span style={{ color: 'var(--quote-green)' }}>
+                            · {pounds(due.todayPence)} to reserve today
+                          </span>
+                        ) : pick ? (
                           <span style={{ color: 'var(--quote-green)' }}>
                             Just {pounds(pick.depositPence)} to reserve today.
                           </span>

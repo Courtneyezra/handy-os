@@ -246,12 +246,13 @@ export function ValueHero({ view, children }: { view: QuotePageView; children?: 
           "{headline}"
         </p>
         {view.reviews ? (
-          // The business's own Google rating, as it copied it, in place of the quote's message line.
+          // The business's own Google rating, as it copied it, in place of the quote's message line:
+          // plain, no bubble.
           <a
             href={view.reviews.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="mb-4 inline-flex items-center gap-2 whitespace-nowrap rounded-full bg-white/10 px-3.5 py-2 text-[14px] font-semibold text-white ring-1 ring-white/15 backdrop-blur-sm"
+            className="mb-4 inline-flex items-center gap-2 whitespace-nowrap text-[14px] font-semibold text-white"
           >
             <GoogleMark />
             <span>{view.reviews.rating.toFixed(1)}</span>
