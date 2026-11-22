@@ -241,12 +241,12 @@ export function ValueHero({ view, children }: { view: QuotePageView; children?: 
             href={view.reviews.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="mb-4 inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-[15px] font-semibold text-white ring-1 ring-white/15 backdrop-blur-sm"
+            className="mb-4 inline-flex items-center gap-2 whitespace-nowrap rounded-full bg-white/10 px-3.5 py-2 text-[14px] font-semibold text-white ring-1 ring-white/15 backdrop-blur-sm"
           >
             <GoogleMark />
             <span>{view.reviews.rating.toFixed(1)}</span>
             <Stars rating={view.reviews.rating} className="w-4 h-4" />
-            <span className="text-slate-300 font-medium">{view.reviews.count} Google reviews</span>
+            <span className="text-slate-300 font-medium">{view.reviews.count} reviews</span>
           </a>
         ) : (
           view.quote?.message && (

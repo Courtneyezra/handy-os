@@ -76,6 +76,10 @@ import { AddressForm } from './AddressForm';
 import { ReviewSheet } from './ReviewSheet';
 import { ChooseHandyman } from '../picks/ChooseHandyman';
 import { PicksBar } from '../picks/PicksBar';
+import { PickReviewSheet } from '../picks/PickReviewSheet';
+import { ProfileHead } from '../picks/ProfileHead';
+import { FAST_TRACK_PRICE, HANDY_AI_PRICE } from '../picks/ChooseHandyman';
+import robot from '../../assets/robot-handyman.svg';
 import { viewAs, type PicksPage } from '../picks/usePicksPage';
 import type { Track } from './track';
 import { useExpressChoice } from './useExpressChoice';
@@ -145,6 +149,7 @@ export function ExpressPage({
   picks = null,
 }: ExpressPageProps) {
   const [picked, setPicked] = useState<ServiceOption[]>([]);
+  const [pickReview, setPickReview] = useState(false);
   const [chosenDeclines, setDeclined] = useState<string[]>([]);
   const [editing, setEditing] = useState(false);
   const [open, setOpen] = useState(false);
@@ -738,14 +743,27 @@ export function ExpressPage({
               link to the privacy notice can be scrolled clear of them. */}
           <div className="h-48 bg-slate-50" aria-hidden="true" />
 
-          {pick && picks?.day && !view.checkout && (
+          {pick && picks?.day && !view.checkout && !pickReview && (
             <PicksBar
               offer={pick}
               day={picks.day}
               theme={variation.barTheme}
               busy={picks.busy}
               problem={picks.problem}
-              onBook={() => picks.book(declined)}
+              onBook={() => setPickReview(true)}
+            />
+          )}
+          {pick && picks?.day && pickReview && !view.checkout && (
+            <PickReviewSheet
+              offer={pick}
+              day={picks.day}
+              jobs={quote.lines
+                .filter((line) => !declined.includes(line.key))
+                .map((line) => line.description)}
+              busy={picks.busy}
+              problem={picks.problem}
+              onPay={() => picks.book(declined)}
+              onClose={() => setPickReview(false)}
             />
           )}
           {!pick && !activeWallet.current && !view.checkout && !review && (
@@ -779,6 +797,16 @@ export function ExpressPage({
           )}
           {(review || activeWallet.current) && (
             <ReviewSheet
+              profile={
+                picks?.view.instant ? (
+                  <ProfileHead
+                    picture={robot}
+                    initial="H"
+                    title={picks.view.instant.fastTrack ? FAST_TRACK_PRICE : HANDY_AI_PRICE}
+                    sub="Priced by Handy AI · handyman confirmed within 2 hours"
+                  />
+                ) : null
+              }
               view={view}
               quote={quote}
               state={state}

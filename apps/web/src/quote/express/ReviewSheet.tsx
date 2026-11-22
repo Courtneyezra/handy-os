@@ -60,6 +60,7 @@ export function ReviewSheet({
   addressBusy,
   wallet,
   walletUsable,
+  profile = null,
 }: {
   view: QuotePageView;
   quote: Quote;
@@ -81,6 +82,8 @@ export function ReviewSheet({
   /** The device wallet's own button, when the page offers one. Kept mounted; shown once usable. */
   wallet: ReactNode;
   walletUsable: boolean;
+  /** Who she is booking, at the top: Handy's instant price on a customer-picks page. */
+  profile?: ReactNode;
 }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -113,6 +116,7 @@ export function ReviewSheet({
           </button>
         </header>
         <div className="ex-sheet-main">
+          {profile}
           <section className="ex-visit" aria-label="Your visit">
             <div className="ex-visit-top">
               <span className="ex-tile" aria-hidden="true">

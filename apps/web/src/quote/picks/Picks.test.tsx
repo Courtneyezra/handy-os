@@ -235,6 +235,8 @@ describe('instant price and named offers', () => {
     expect(bar).toHaveTextContent('Mon 12 with Dev');
 
     fireEvent.click(within(bar).getByRole('button', { name: 'Book Dev' }));
+
+    fireEvent.click(screen.getByRole('button', { name: /^Pay £\d+ deposit · book Dev/ }));
     await waitFor(() => expect(paid).toEqual(['https://pay.example.invalid/offer']));
     expect(client.fake.offerBookings).toEqual([
       {
@@ -254,6 +256,7 @@ describe('instant price and named offers', () => {
     fireEvent.click(within(days).getByRole('button', { name: 'Wed 14 Oct with Dev' }));
     expect(screen.getByRole('region', { name: 'Book and pay' })).toHaveTextContent('Wed 14 with Dev');
     fireEvent.click(screen.getByRole('button', { name: 'Book Dev' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Pay £\d+ deposit · book Dev/ }));
     await waitFor(() => expect(client.fake.offerBookings).toHaveLength(1));
     expect(client.fake.offerBookings[0]).toEqual({
       offerId: 'a1111111-1111-4111-8111-111111111111',
@@ -266,6 +269,7 @@ describe('instant price and named offers', () => {
     await screen.findByText('Tariq');
     fireEvent.click(card(/^Tariq/));
     fireEvent.click(screen.getByRole('button', { name: 'Book Tariq' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Pay £\d+ deposit · book Tariq/ }));
     await waitFor(() => expect(paid).toEqual(['https://pay.example.invalid/offer']));
     expect(client.fake.offerBookings).toEqual([
       { offerId: 'a2222222-2222-4222-8222-222222222222', paymentOption: 'deposit_then_balance' },
@@ -295,9 +299,9 @@ describe('fast-track', () => {
     const instant = await screen.findByRole('button', { name: /^Fast-track price/ });
     expect(instant).toHaveTextContent('£220');
     expect(instant).toHaveTextContent('Priced by Handy AI');
-    expect(instant).toHaveTextContent('Book instantly');
+    expect(instant).toHaveTextContent('Book now · pick your day');
     expect(instant).toHaveTextContent('Fixed price');
-    expect(instant).toHaveTextContent('Vetted handyman');
+    expect(instant).toHaveTextContent('Handyman confirmed within 2 hours');
     // The premium is in the price, never shown as its own figure on the card.
     expect(instant).not.toHaveTextContent('£20');
     expect(screen.getByRole('list', { name: 'Prices from the Handy team' })).toBeInTheDocument();
@@ -372,6 +376,7 @@ describe('the lines she keeps', () => {
     fireEvent.click(card(/^Dev/));
     await cross();
     fireEvent.click(screen.getByRole('button', { name: 'Book Dev' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Pay £\d+ deposit · book Dev/ }));
     await waitFor(() => expect(client.fake.offerBookings).toHaveLength(1));
     expect(client.fake.offerBookings[0]).toMatchObject({ declined: [expect.any(String)] });
   });

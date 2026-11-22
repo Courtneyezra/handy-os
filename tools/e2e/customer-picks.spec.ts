@@ -140,6 +140,7 @@ test('named offers arrive, and booking the picked handyman books him', async ({ 
   await shot(page, info, 'picks-03-dev-selected');
 
   await bookBar(page).getByRole('button', { name: 'Book Dev' }).tap();
+  await page.getByRole('button', { name: /^Pay £\d+ deposit · book Dev/ }).tap();
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
   await expect(page.getByRole('dialog', { name: /^You’re booked/ })).toBeVisible();
   await shot(page, info, 'picks-04-booked');
@@ -171,6 +172,7 @@ test('a job with no instant price: the guide, prices are coming, then a pick is 
   await expect(price).toContainText('£210');
   await expect(bookBar(page)).toContainText('Thu 15 with Joel');
   await bookBar(page).getByRole('button', { name: 'Book Joel' }).tap();
+  await page.getByRole('button', { name: /^Pay £\d+ deposit · book Joel/ }).tap();
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
   await expect(page.getByRole('dialog', { name: /^You’re booked/ })).toBeVisible();
 });

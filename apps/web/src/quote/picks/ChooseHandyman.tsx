@@ -13,7 +13,7 @@
  * the API answered. It reports which card was tapped.
  */
 import { JOB_OFFER_WINDOW_MINUTES } from '@handy-os/contracts';
-import { Check, ChevronDown, Lock, ShieldCheck, Zap } from 'lucide-react';
+import { Check, ChevronDown, Clock3, Lock, RotateCcw, ShieldCheck, Zap } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNow } from '../../lib/clock';
 import robot from '../../assets/robot-handyman.svg';
@@ -26,7 +26,7 @@ import type { PickSelection } from './usePicks';
 
 export const NEW_TO_HANDY = 'New to Handy';
 /** The icons of Handy AI price's promises. */
-const TRUST_ICONS = { instant: Zap, fixed: Lock, vetted: ShieldCheck };
+const TRUST_ICONS = { instant: Zap, confirmed: Clock3, fixed: Lock, rebook: RotateCcw, vetted: ShieldCheck };
 /** The most named offers a job shows. */
 const JOB_OFFER_CAP_SHOWN = 3;
 
@@ -165,12 +165,10 @@ export function ChooseHandyman({
                 </>
               }
               trust={[
-                {
-                  icon: 'instant',
-                  text: handyDay ? `Book instantly · ${longDay(handyDay)}` : 'Book instantly',
-                },
+                { icon: 'instant', text: 'Book now · pick your day' },
+                { icon: 'confirmed', text: 'Handyman confirmed within 2 hours' },
                 { icon: 'fixed', text: 'Fixed price · won’t change on the day' },
-                { icon: 'vetted', text: 'Vetted handyman, named on booking' },
+                { icon: 'rebook', text: 'If we can’t make it, we rebook free' },
               ]}
               picture={robot}
               initial="H"
