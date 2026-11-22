@@ -22,6 +22,8 @@ import { longDay, shortDay } from '../express/choice';
 import '../express/express.css';
 import { HANDY_AI_WINDOW_DAYS } from './WeekWindow';
 import { PricedMark } from './PricedMark';
+import { Reviewing } from './Reviewing';
+import { useHoldPlace } from './useHoldPlace';
 import './picks.css';
 import type { PicksModel } from './model';
 import type { PickSelection } from './usePicks';
@@ -33,6 +35,8 @@ const JOB_OFFER_CAP_SHOWN = 3;
 
 /** Who the instant price is from, on its card, its sheet and the page's header alike. */
 export const HANDY_AI_NAME = 'Handy AI';
+/** What the lobby says while no handyman has priced yet. */
+export const REVIEW_TITLE = 'Handymen are pricing your job';
 export const HANDY_AI_TAGLINE = 'Completed by Handymen';
 /** The heading over the handymen's prices: they may come in lower or higher, sooner or later. */
 export const LOBBY_TITLE = 'Prices from the Handy team';
@@ -85,22 +89,20 @@ export function ChooseHandyman({
   const fastTrack = picks.instant?.fastTrack ?? false;
   const { offer: selected, day: selectedDay } = selection;
   const waiting = offers.length === 0;
+  const lobby = useRef<HTMLUListElement>(null);
+  useHoldPlace(lobby, offers.length > 0 || windowOpen);
+  const pricesComingNote = picks.pricesComing
+    ? 'Prices from our handymen are on their way. This page fills in by itself, so you can leave it open.'
+    : null;
   return (
     <section className="pk" aria-labelledby="pk-title">
       <h2 id="pk-title" className="pk-cap">
         How would you like it done?
       </h2>
-      {waiting && !picks.instant && (
-        <div className="pk-coming" role="status">
-          <span className="pk-pulse" aria-hidden="true" />
-          <div>
-            <b>Prices are coming</b>
-            <p>
-              {picks.pricesComing
-                ? 'Prices from our handymen are on their way. This page fills in by itself, so you can leave it open.'
-                : 'Handymen near you are looking at your job now. This page fills in by itself, so you can leave it open.'}
-            </p>
-          </div>
+      {waiting && !windowOpen && !picks.instant && (
+        // The window closed with none: still being priced, with Ben on it.
+        <div className="pk-box">
+          <Reviewing title={REVIEW_TITLE} note={pricesComingNote} />
         </div>
       )}
       <ul className="pk-list" aria-label="Handymen">
@@ -130,7 +132,7 @@ export function ChooseHandyman({
         {(offers.length > 0 || windowOpen) && (
           <li className="pk-box-wrap">
             {/* One open panel under the instant price: handymen's prices arrive inside it. */}
-            <ul className="pk-box" aria-label={LOBBY_TITLE}>
+            <ul ref={lobby} className="pk-box" aria-label={LOBBY_TITLE}>
               {offers.map((offer) => {
                 const on = selected?.id === offer.id;
                 // His held day until she picks another of his days on this row.
@@ -158,6 +160,11 @@ export function ChooseHandyman({
                   </li>
                 );
               })}
+              {waiting && (
+                <li>
+                  <Reviewing title={REVIEW_TITLE} note={pricesComingNote} />
+                </li>
+              )}
               {windowOpen && offers.length < JOB_OFFER_CAP_SHOWN && picks.offersCloseAt && (
                 <li className="pk-loading" role="status">
                   <TimeLeft closesAt={picks.offersCloseAt} />
