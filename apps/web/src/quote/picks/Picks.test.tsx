@@ -299,7 +299,7 @@ describe('fast-track', () => {
     const instant = await screen.findByRole('button', { name: /^Handy AI/ });
     expect(instant).toHaveTextContent('£220');
     expect(instant).toHaveTextContent('Completed by Handymen');
-    expect(instant).toHaveTextContent('Book now · pick your day');
+    expect(instant).toHaveTextContent('Book and done within 7 days');
     expect(instant).toHaveTextContent('Fixed price');
     expect(instant).toHaveTextContent('Handyman confirmed within 2 hours');
     // The premium is in the price, never shown as its own figure on the card.
@@ -360,6 +360,14 @@ it('books Handy’s price through the picks route, on the day chosen', async () 
   await waitFor(() => expect(screen.getByRole('button', { name: /^Book/ })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: /^Book/ }));
   const review = await screen.findByRole('dialog', { name: 'Review and pay' });
+  // Handy AI's sheet draws its promise: the next seven days outlined, tomorrow to a week today.
+  const window = within(review).getByRole('region', { name: 'Done within 7 days' });
+  expect(window).toHaveTextContent('by Tue 13 Oct');
+  const inside = within(window)
+    .getAllByRole('listitem')
+    .filter((day) => day.dataset.in === 'true')
+    .map((day) => day.textContent);
+  expect(inside).toEqual(['7', '8', '9', '10', '11', '12', '13']);
   fireEvent.click(within(review).getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }));
   await waitFor(() => expect(paid).toEqual(['https://pay.example.invalid/instant']));
   expect(client.fake.instantBookings).toHaveLength(1);

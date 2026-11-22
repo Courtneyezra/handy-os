@@ -158,7 +158,7 @@ export function ChooseHandyman({
               pricePence={picks.instant.pricePence}
               sub={HANDY_AI_TAGLINE}
               trust={[
-                { icon: 'instant', text: 'Book now · pick your day' },
+                { icon: 'instant', text: 'Book and done within 7 days' },
                 { icon: 'confirmed', text: 'Handyman confirmed within 2 hours' },
                 { icon: 'fixed', text: 'Fixed price · won’t change on the day' },
                 { icon: 'rebook', text: 'If we can’t make it, we rebook free' },

@@ -78,6 +78,7 @@ import { ChooseHandyman } from '../picks/ChooseHandyman';
 import { PicksBar } from '../picks/PicksBar';
 import { PickReviewSheet } from '../picks/PickReviewSheet';
 import { ProfileHead } from '../picks/ProfileHead';
+import { WeekWindow } from '../picks/WeekWindow';
 import { HANDY_AI_NAME, HANDY_AI_TAGLINE } from '../picks/ChooseHandyman';
 import robot from '../../assets/robot-handyman.svg';
 import { viewAs, type PicksPage } from '../picks/usePicksPage';
@@ -798,7 +799,18 @@ export function ExpressPage({
             <ReviewSheet
               profile={
                 picks?.view.instant ? (
-                  <ProfileHead picture={robot} initial="H" title={HANDY_AI_NAME} sub={HANDY_AI_TAGLINE} />
+                  <>
+                    <ProfileHead picture={robot} initial="H" title={HANDY_AI_NAME} sub={HANDY_AI_TAGLINE} />
+                    <WeekWindow
+                      chosen={
+                        state.choice.kind === 'day' || state.choice.kind === 'priority'
+                          ? state.choice.day
+                          : state.choice.kind === 'nearby' && state.choice.days.length === 1
+                            ? state.choice.days[0]!
+                            : null
+                      }
+                    />
+                  </>
                 ) : null
               }
               view={view}
