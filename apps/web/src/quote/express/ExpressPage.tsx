@@ -515,10 +515,8 @@ export function ExpressPage({
                     <div className="text-5xl font-black tabular-nums text-white" data-testid="quote-total">
                       {pick ? pounds(pick.pricePence) : due ? pounds(due.totalPence) : '…'}
                     </div>
-                    {/* The ways to pay, as acceptance marks only, straight under the price: never a button. */}
-                    <div className="ex-marks">
-                      <CardBrandStrip flat />
-                    </div>
+                    {/* The insurer's cover, straight under the price. */}
+                    <CoverBadge trust={view.trust} />
                     <div className="text-xs mt-1 leading-snug">
                       <span className="font-bold text-white">All-in fixed price.</span>{' '}
                       {pick ? (
@@ -634,7 +632,6 @@ export function ExpressPage({
                       />
                     )}
 
-                    <CoverBadge trust={view.trust} />
                     <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[10.5px] font-medium">
                       {CHIPS.map((item) => (
                         <span
@@ -653,6 +650,12 @@ export function ExpressPage({
                         </p>
                       )}
                     <Lines
+                      afterTotal={
+                        // The ways to pay, as acceptance marks only, under the total: never a button.
+                        <div className="ex-marks">
+                          <CardBrandStrip flat />
+                        </div>
+                      }
                       quote={quote}
                       declined={declined}
                       editing={editing}
