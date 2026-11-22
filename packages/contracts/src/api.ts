@@ -2194,6 +2194,12 @@ export const QuoteChoicePrice = z.object({
   routeBandPence: pence.optional(),
   /** What the fast-track booking adds as its own line, on Handy's instant price sold fast-track; absent otherwise. */
   fastTrackPence: pence.optional(),
+  /**
+   * Each job kept, at its price for this choice before the tier: the lines kept are priced as if
+   * they were the whole quote, so a job's price can move when another is crossed out (the time
+   * block). The page shows these in place of the quote's own line prices.
+   */
+  lines: z.array(z.object({ key: lineKey, pricePence: pence })).optional(),
   vatPence: pence,
   deposit: z.object({ duePence: pence, balancePence: pence }),
   /**

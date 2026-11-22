@@ -63,6 +63,11 @@ export interface ExpressChoice {
   adjustments: Quote['adjustments'];
   /** What the rows are made of, and what every checkout of this page carries besides its visit. */
   parts: PriceParts;
+  /**
+   * Each job kept at the API's price for this choice, where crossing a job out moved it (the lines
+   * kept are priced as if they were the whole quote). Null while the quote's own prices stand.
+   */
+  linePrices: ReadonlyMap<string, number> | null;
   extras: ChoiceExtras;
   /** What the choice saves against the standard price, for "You're saving £x". */
   savingPence: number;
@@ -310,9 +315,14 @@ export function useExpressChoice({
     : (priced?.fastTrackPence ?? 0);
 
   const optionPrices = priced?.serviceOptions;
+  const linePrices = useMemo(
+    () => (!exact && priced?.lines ? new Map(priced.lines.map((line) => [line.key, line.pricePence])) : null),
+    [exact, priced?.lines],
+  );
+  const priceOfLine = (line: Quote['lines'][number]) => linePrices?.get(line.key) ?? line.pricePence;
   const jobLines = keptLines.filter((line) => !line.serviceOption && line.giftListPricePence === undefined);
   const parts: PriceParts = {
-    jobs: { count: jobLines.length, pence: jobLines.reduce((sum, line) => sum + line.pricePence, 0) },
+    jobs: { count: jobLines.length, pence: jobLines.reduce((sum, line) => sum + priceOfLine(line), 0) },
     options: recorded.length
       ? keptLines
           .filter((line) => line.serviceOption)
@@ -384,6 +394,7 @@ export function useExpressChoice({
     paymentOption,
     setPaymentOption,
     parts,
+    linePrices: pricing || failed ? null : linePrices,
     extras,
     earlyStart,
     setEarlyStart,

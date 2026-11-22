@@ -203,6 +203,7 @@ import {
   type QuoteVersionView,
   instantPriceOf,
   isFastTrackLine,
+  keptLinesPriced,
   loadPriceBandPercent,
 } from '@handy-os/quoting';
 import {
@@ -2302,6 +2303,11 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           ...(charged.premiumPence ? { premiumPence: charged.premiumPence } : {}),
           ...(charged.routeBandPence ? { routeBandPence: charged.routeBandPence } : {}),
           ...(charged.fastTrackPence ? { fastTrackPence: charged.fastTrackPence } : {}),
+          // The jobs kept at their own price for this choice, as the price writer prices them.
+          lines: keptLinesPriced(version, accepted).map((line) => ({
+            key: line.lineKey,
+            pricePence: line.linePence,
+          })),
           dates,
           dateTiers,
           ...(guide ? { guide: { lowPence: guide.lowPence, highPence: guide.highPence } } : {}),

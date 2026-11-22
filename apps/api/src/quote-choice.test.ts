@@ -460,6 +460,65 @@ describe('the quote page with line answers and date tiers', () => {
     expect(booked.booking!.paidPence).toBe(expected.deposit.duePence);
   });
 
+  it('prices the jobs kept as their own quote: the time block goes when they fall under four hours, and the charge and invoice follow', async () => {
+    const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+    const fixture = await seedQuoteFixture(t.db, business, {
+      handyman,
+      threeLines: true,
+      tapMinutes: 150,
+      choice: { explanation: 'A long tap job, three shelves and a sticking door.', now: NOW },
+    });
+    const version = (await withBusiness(t.db, business, (scope) =>
+      loadQuoteVersion(scope, fixture.versionId),
+    ))!;
+    const timeBlock = (
+      version.pricing as { factors: { name: string; inputs: { percent?: number } }[] }
+    ).factors.find((f) => f.name === 'time_block')!.inputs.percent;
+    expect(timeBlock).toBe(5);
+    const view = await page(fixture.token);
+    const shelves = keyOf(view, /shelves/i);
+    const listed = view
+      .quote!.lines.filter((line) => line.key !== shelves)
+      .reduce((sum, line) => sum + line.pricePence, 0);
+    // Nothing crossed: the price is the quote's own.
+    expect((await price(fixture.token, {})).totalPence).toBe(view.quote!.totalPence);
+    // Crossed under four hours on site: the 5% is no longer taken off.
+    const expected = await price(fixture.token, { declined: [shelves] });
+    expect(expected.totalPence).toBeGreaterThan(listed);
+
+    const day = past(expected.dates!)[0]!;
+    const response = await post(routes, path('checkout', fixture.token), {
+      day: day.day,
+      slot: day.slots[0],
+      paymentOption: 'deposit_then_balance',
+      declined: [shelves],
+    });
+    expect(response.status).toBe(200);
+    const started = QuoteCheckoutStarted.parse(await response.json());
+    expect(started.amountPence).toBe(expected.deposit.duePence);
+    await pay(started.payUrl);
+
+    const [checkout] = await t.admin<{ lines: { grossPence: number }[] }>(
+      'select lines from checkouts where business_id = $1 and job_id = $2 order by created_at desc limit 1',
+      [business.businessId, fixture.jobId],
+    );
+    const [invoice] = await t.admin<{ lines: { grossPence: number }[] }>(
+      'select lines from invoices where business_id = $1 and job_id = $2',
+      [business.businessId, fixture.jobId],
+    );
+    const gross = (lines: { grossPence: number }[]) => lines.reduce((sum, line) => sum + line.grossPence, 0);
+    expect(gross(checkout!.lines)).toBe(expected.totalPence);
+    expect(gross(invoice!.lines)).toBe(expected.totalPence);
+    // The page, once booked, shows the lines kept at the price charged.
+    const booked = await page(fixture.token);
+    expect(booked.quote!.totalPence).toBe(expected.totalPence);
+    expect(
+      booked
+        .quote!.lines.filter((line) => line.answer === 'accepted')
+        .reduce((sum, line) => sum + line.pricePence, 0),
+    ).toBe(expected.totalPence);
+  });
+
   it.each(['deposit_then_balance', 'pay_in_full'] as const)(
     'keeps answered work and its Flex charge with %s when extra work is accepted',
     async (paymentOption) => {

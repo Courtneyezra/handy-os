@@ -36,6 +36,7 @@ import {
   flexOptionsOf,
   flexConfigForPricing,
   isServiceOptionLine,
+  keptLinesPriced,
   keptTierPrice,
   loadFlexConfig,
   routeBanded,
@@ -203,7 +204,8 @@ export const recordedQuoteChoices: QuoteChoices = {
     })),
   charge: async (scope, version, { accepted, tier, day }) => {
     assertCommercialSelection(version, accepted);
-    const kept = keptLines(version, accepted);
+    // The lines kept, priced as if they were the whole quote (the price writer's figures).
+    const kept = keptLinesPriced(version, accepted);
     const added = pricedLinesOfQuote(kept.filter(isServiceOptionLine));
     const work = kept.filter((line) => !isServiceOptionLine(line));
     const emergency = emergencyChargeLines({ ...version, lines: work }, accepted);

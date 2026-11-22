@@ -1573,6 +1573,21 @@ export const EVENT_REGISTRY = {
     }),
   },
   /**
+   * A line the customer kept, priced again as if the lines kept were the whole quote, when the
+   * customer answered the lines: its adjustment (the job's rules' share, the time block among them)
+   * moved; its labour and materials did not.
+   */
+  'quote.line_kept_repriced': {
+    subject: 'quote_lines',
+    version: 1,
+    payload: z.strictObject({
+      quoteVersionId: id,
+      fromAdjustmentPence: z.number().int(),
+      toAdjustmentPence: z.number().int(),
+      keptLines: z.number().int().min(1),
+    }),
+  },
+  /**
    * The customer chose priced service options with their booking: each is an accepted line of the
    * approved version, at the business's one price for it, recorded in the version's price factors.
    */

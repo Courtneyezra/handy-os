@@ -1084,8 +1084,11 @@ export function Lines({
   options,
   totalPence,
   afterTotal = null,
+  keptPrices = null,
 }: {
   quote: Quote;
+  /** The API's price for each job kept, for this choice, where it differs from the quote's own. */
+  keptPrices?: ReadonlyMap<string, number> | null;
   /** What sits straight under the total: the Express page puts the card marks there. */
   afterTotal?: ReactNode;
   declined: readonly string[];
@@ -1114,7 +1117,11 @@ export function Lines({
           return (
             <li key={line.key}>
               <LineRow
-                line={line}
+                line={
+                  !crossed && keptPrices?.has(line.key)
+                    ? { ...line, pricePence: keptPrices.get(line.key)! }
+                    : line
+                }
                 collapsible={quote.lines.length >= FOLD_FROM}
                 crossed={crossed}
                 onCross={

@@ -695,6 +695,35 @@ describe('the sticky bar and Change', () => {
     expect(api.checkouts[0]).toMatchObject({ declined: ['door'] });
   });
 
+  it('shows the jobs kept at the API’s own prices when crossing one out moves them', async () => {
+    const api = fakeApi(NO_GIFT);
+    const price = api.client.price!;
+    // The time block no longer applies to the two jobs kept: the API prices each a little higher.
+    api.client.price = async (request) => {
+      const answer = await price(request);
+      return request.declined?.length
+        ? {
+            ...answer,
+            lines: [
+              { key: 'tap', pricePence: 7_400 },
+              { key: 'shelves', pricePence: 7_100 },
+            ],
+          }
+        : answer;
+    };
+    const { user } = show(NO_GIFT, { api });
+    await ready();
+    await user.click(screen.getByRole('button', { name: /Cross off Ease the sticking back door/ }));
+    const jobs = screen.getByRole('list', { name: 'The jobs on your quote' });
+    await waitFor(() => expect(jobs).toHaveTextContent('£74'));
+    expect(jobs).toHaveTextContent('£71');
+    await user.click(bookButton());
+    const sheet = screen.getByRole('dialog', { name: 'Review and pay' });
+    expect(within(sheet).getByRole('region', { name: 'Your price' })).toHaveTextContent(
+      '2 jobs, standard price£145',
+    );
+  });
+
   it('never crosses the last job kept', async () => {
     const { user } = show(NO_GIFT);
     await ready();

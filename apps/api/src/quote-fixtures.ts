@@ -212,11 +212,15 @@ export async function seedQuoteFixture(
         {
           jobId,
           pricedForPartyId: options.handyman,
-          lines: options.choice.steps
-            ? CHOICE_LINES.map((line) =>
-                line.lineKey === 'line_1' ? { ...line, scopeSteps: options.choice!.steps! } : line,
-              )
-            : CHOICE_LINES,
+          lines: CHOICE_LINES.map((line) =>
+            line.lineKey !== 'line_1'
+              ? line
+              : {
+                  ...line,
+                  ...(options.tapMinutes !== undefined ? { minutes: options.tapMinutes } : {}),
+                  ...(options.choice!.steps ? { scopeSteps: options.choice!.steps } : {}),
+                },
+          ),
           openQuestions: [],
           explanation: options.choice.explanation,
           flexDays: {},

@@ -125,6 +125,7 @@ export {
   declineOfferedQuote,
   declineOfferedWithin,
   draftQuote,
+  keptLinesPriced,
   previewManualQuote,
   startManualQuote,
   ManualQuoteConflictError,

@@ -366,7 +366,13 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
   event, in the caller's transaction. Revisions preserve recorded answers; newly added lines can
   still be answered once. The same answers again write nothing; different ones, a line
   the quote does not have, or answers that keep nothing are refused (`QuoteLinesFixedError`). The
-  handyman's pay (`payOf`) leaves a declined line out. What the lines kept cost at a tier is
+  handyman's pay (`payOf`) leaves a declined line out. The lines kept are priced as if they were
+  the whole quote (`keptLinesPriced`, the founder's call of 22 Nov 2026): the version's price factor
+  basis is replayed on them alone, so the time block (5% at 4 hours on site, 10% at 8) applies only
+  while the jobs kept still qualify. The charge reads it, and `decideQuoteLines` writes each kept
+  line's moved adjustment with a `quote.line_kept_repriced` event. Nothing crossed, no basis, stored
+  lines the basis does not price penny for penny, an own price, an emergency rate or an active
+  commercial policy leave the stored prices as they are. What the lines kept cost at a tier is
   `keptTierPrice`: the tier's discount or premium on its recorded basis (see date tiers below), or its
   stored price when every line is kept. Emergency charges instead follow the recorded attendance
   rate and minimum described above. Proved by `src/decide-quote-lines.test.ts` and the journey

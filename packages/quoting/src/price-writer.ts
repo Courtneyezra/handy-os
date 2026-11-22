@@ -96,6 +96,7 @@ import {
   foldDeltaIntoLines,
   allocateBucketsToLines,
   replayPriceFactors,
+  commercialIsActive,
   CommercialEnvelopeError,
   serviceOptionEntry,
   type PriceFactorBasis,
@@ -3950,6 +3951,77 @@ export class QuoteLinesFixedError extends Error {
   }
 }
 
+/**
+ * The lines a customer keeps, priced as if they were the whole quote (the founder's call of 22 Nov
+ * 2026): the job's rules, the time block above all, apply only while the jobs kept still qualify for
+ * them. Crossing a job out of a quote over four hours on site that leaves it under four takes the 5%
+ * off with it; 8 hours to between 4 and 8 takes 10% to 5%.
+ *
+ * Read from the version's own price record, never from anything about the customer: its price factor
+ * basis is replayed on the kept lines alone, and each kept line moves by what the replay moves it, in
+ * its adjustment (its labour and materials are its own and do not move). Every line of the version
+ * comes back unchanged, in the quote's order, when:
+ *   - no job is crossed (the quote prices exactly as it was stored)
+ *   - the version has no price factor basis (an engine draft, a manual or imported quote)
+ *   - its stored lines are not what its basis prices (an edit, an own price, an emergency rate):
+ *     the record does not explain the price, so it is not repriced from it
+ *   - the commercial policy is active on it (its envelope is checked on the stored lines)
+ * Service option lines are their own price on the work and pass through.
+ *
+ * Pure: the charge reads it for what it takes, and `decideQuoteLines` writes the same figures on
+ * the lines kept, so the page, the checkout, the invoice and the job all read one price.
+ */
+export function keptLinesPriced(version: QuoteVersionView, accepted: readonly string[]): QuoteLineView[] {
+  const kept = version.lines.filter((line) => accepted.includes(line.lineKey));
+  const work = version.lines.filter((line) => !isServiceOptionLine(line));
+  const keptWork = work.filter((line) => accepted.includes(line.lineKey));
+  if (!keptWork.length || keptWork.length === work.length) return kept;
+  const pricing = version.pricing as {
+    factorBasis?: PriceFactorBasis;
+    emergencyRate?: unknown;
+  } | null;
+  const basis = pricing?.factorBasis;
+  if (!basis || pricing?.emergencyRate || ownPriceOf(version.pricing)) return kept;
+  if (commercialIsActive(basis.config?.commercial, basis.inputs?.commercial)) return kept;
+  let full: ReturnType<typeof replayPriceFactors>;
+  let alone: ReturnType<typeof replayPriceFactors>;
+  try {
+    full = replayPriceFactors(basis);
+    const keys = new Set(keptWork.map((line) => line.lineKey));
+    alone = replayPriceFactors({
+      ...basis,
+      lines: basis.lines.filter((line) => keys.has(line.key)),
+      ...(basis.lineOrder ? { lineOrder: basis.lineOrder.filter((key) => keys.has(key)) } : {}),
+      ...(basis.adjustments ? { adjustments: basis.adjustments.filter((a) => keys.has(a.lineKey)) } : {}),
+    });
+  } catch {
+    return kept;
+  }
+  // The basis must price every work line as it is stored, penny for penny, or it does not explain it.
+  const fullOf = new Map(full.lines.map((line) => [line.key, line]));
+  if (
+    full.lines.length !== work.length ||
+    work.some((line) => fullOf.get(line.lineKey)?.totalPence !== line.linePence)
+  )
+    return kept;
+  const aloneOf = new Map(alone.lines.map((line) => [line.key, line]));
+  return kept.map((line) => {
+    if (isServiceOptionLine(line)) return line;
+    const was = fullOf.get(line.lineKey)!;
+    const now = aloneOf.get(line.lineKey);
+    if (!now || now.labourPence !== was.labourPence || now.materialsPence !== was.materialsPence) return line;
+    const delta = now.totalPence - was.totalPence;
+    if (delta === 0) return line;
+    const linePence = line.linePence + delta;
+    return {
+      ...line,
+      adjustmentPence: line.adjustmentPence + delta,
+      linePence,
+      vatPence: vatWithin(linePence, line.vatRateBps),
+    };
+  });
+}
+
 export interface QuoteLinesDecision {
   versionId: string;
   /** The keys of the lines the customer leaves out. Every other line is accepted. */
@@ -4007,9 +4079,37 @@ export async function decideQuoteLines(scope: BusinessScope, input: QuoteLinesDe
     )
   )
     throw new QuoteLinesFixedError(version.id, 'the lines are answered already');
+  // The lines kept, priced as if they were the whole quote: the figures the checkout charged.
+  const priced = new Map(
+    keptLinesPriced(
+      version,
+      version.lines.filter((line) => !input.declined.includes(line.lineKey)).map((line) => line.lineKey),
+    ).map((line) => [line.lineKey, line]),
+  );
   for (const row of rows) {
     if (row.status === 'accepted' || row.status === 'declined') continue;
     const to = wanted(row.lineKey);
+    const stored = version.lines.find((line) => line.lineKey === row.lineKey)!;
+    const repriced = to === 'accepted' ? priced.get(row.lineKey) : undefined;
+    if (repriced && repriced.adjustmentPence !== stored.adjustmentPence) {
+      await scope.tx
+        .update(quoteLines)
+        .set({ adjustmentPence: repriced.adjustmentPence })
+        .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.id, row.id)));
+      await appendEvent(scope, {
+        type: 'quote.line_kept_repriced',
+        actor: input.by,
+        subjectId: row.id,
+        payload: {
+          quoteVersionId: version.id,
+          fromAdjustmentPence: stored.adjustmentPence,
+          toAdjustmentPence: repriced.adjustmentPence,
+          keptLines: priced.size,
+        },
+        idempotencyKey: `quote.line_kept_repriced:${row.id}`,
+        jobId: version.jobId,
+      });
+    }
     await scope.tx
       .update(quoteLines)
       .set({ status: to })
