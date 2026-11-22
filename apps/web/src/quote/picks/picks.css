@@ -430,3 +430,39 @@
   font-weight: 600;
   color: var(--slate-200);
 }
+
+/* The lobby over the handymen's prices: its heading and the live line under it. */
+.pk-lobby {
+  margin-top: 6px;
+}
+.pk-lobby .pk-or {
+  margin: 0;
+}
+.pk-live {
+  margin: 3px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--slate-200);
+}
+.pk-live .pk-pulse {
+  width: 8px;
+  height: 8px;
+  margin: 0 2px 0 0;
+}
+.pk-live .pk-wait-time {
+  color: var(--white);
+}
+/* A handyman's price and, under it, how it compares with the instant price. */
+.pk-end {
+  flex: none;
+  text-align: right;
+}
+.pk-vs {
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--slate-200);
+}

@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ClockProvider } from '../../lib/clock';
 import { fakeApi } from '../express/fixtures';
 import { QuoteRouter } from '../express/QuoteRouter';
-import { labelsFor } from './ChooseHandyman';
+import { labelsFor, versusWords } from './ChooseHandyman';
 import { DEV, JOEL, picksView, TARIQ, withPicks } from './fixtures';
 import type { QuotePicksView } from '@handy-os/contracts';
 
@@ -92,7 +92,7 @@ describe('instant price and named offers', () => {
       'Every handyman is ID-checked, insured and backed by Handy’s guarantee',
     );
     expect(vetted).toHaveLength(1);
-    expect(vetted[0]!.previousElementSibling).toHaveTextContent('Or choose a handyman');
+    expect(vetted[0]!.previousElementSibling).toHaveTextContent('Prices from local handymen');
   });
 
   it('follows the selection: his price, deposit, diary, section and the bar’s Book Dev', async () => {
@@ -129,20 +129,29 @@ describe('instant price and named offers', () => {
     expect(card(/^Instant price/)).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('holds a slim line for prices to come, with the time left and how many handymen have the job', async () => {
+  it('heads the lobby with how many handymen are pricing it and the time left; no saving is promised', async () => {
     show(picksView());
-    const wait = await screen.findByText('Handymen near you are pricing your job…');
-    expect(wait.closest('li')).toHaveTextContent(/\d+:\d\d/);
-    const status = screen.getByText(/handymen near you have your job/);
-    expect(status).toHaveTextContent(
-      '4 handymen near you have your job · we will message you when a price arrives',
-    );
+    expect(await screen.findByText('Prices from local handymen')).toBeInTheDocument();
+    const live = screen.getByText(/handymen near you are pricing your job/);
+    expect(live).toHaveTextContent(/4 handymen near you are pricing your job · \d+:\d\d left/);
+    expect(screen.getByText('A local handyman is pricing your job…')).toBeInTheDocument();
+    expect(screen.getByText(/We’ll message you when a price arrives/)).toBeInTheDocument();
+    expect(screen.queryByText(/save/i)).not.toBeInTheDocument();
+  });
+
+  it('says honestly how each price and day compares with the instant price', () => {
+    const instant = { pricePence: 20_400, day: '2026-10-08' };
+    expect(versusWords({ pricePence: 19_400, day: '2026-10-18' }, instant)).toBe('£10 less · 10 days later');
+    expect(versusWords({ pricePence: 21_000, day: '2026-10-06' }, instant)).toBe('£6 more · 2 days sooner');
+    expect(versusWords({ pricePence: 20_400, day: '2026-10-09' }, instant)).toBe('Same price · 1 day later');
+    expect(versusWords({ pricePence: 20_000, day: '2026-10-08' }, { ...instant, day: null })).toBe('£4 less');
   });
 
   it('shows each handyman as a slim row under the instant price, and keeps the line while more may come', async () => {
     show(picksView({ offers: [DEV, JOEL] }));
     await screen.findByText('Joel');
-    expect(screen.getByText('Or choose a handyman')).toBeInTheDocument();
+    expect(screen.getByText('Prices from local handymen')).toBeInTheDocument();
+    expect(card(/^Dev/)).toHaveTextContent(/£\d+ (less|more)/);
     expect(card(/^Dev/).closest('.pk-card')).toHaveAttribute('data-compact', 'true');
     expect(card(/^Instant price/).closest('.pk-card')).toHaveAttribute('data-compact', 'false');
     expect(screen.getByText('Another price may arrive…')).toBeInTheDocument();
@@ -216,8 +225,7 @@ describe('fast-track', () => {
     expect(instant).toHaveTextContent('Vetted handyman');
     // The premium is in the price, never shown as its own figure on the card.
     expect(instant).not.toHaveTextContent('£20');
-    expect(screen.getByText('Or save by waiting')).toBeInTheDocument();
-    expect(screen.queryByText('Or choose a handyman')).not.toBeInTheDocument();
+    expect(screen.getByText('Prices from local handymen')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Instant price/ })).not.toBeInTheDocument();
   });
 
@@ -232,7 +240,7 @@ describe('fast-track', () => {
   it('reads as today on a job not sold fast-track', async () => {
     show(picksView({ offers: [DEV] }));
     await screen.findByRole('button', { name: /^Instant price/ });
-    expect(screen.getByText('Or choose a handyman')).toBeInTheDocument();
+    expect(screen.getByText('Prices from local handymen')).toBeInTheDocument();
     expect(screen.queryByText(/Fast-track/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Why this price?' }));
     expect(screen.queryByText(/fast-track booking/)).not.toBeInTheDocument();

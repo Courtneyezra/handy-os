@@ -72,7 +72,7 @@ test('the same job sold fast-track: the fast-track price, and waiting saves', as
   await expect(price.getByRole('button', { name: /^Instant price/ })).toHaveCount(0);
   expect(await request.post('/__e2e/customer-picks/fastTrack/arrive').then((r) => r.text())).toContain('ok');
   await expect(handymen(page).locator('.pk-pick')).toHaveCount(3, { timeout: 15_000 });
-  await expect(handymen(page)).toContainText('Or save by waiting');
+  await expect(handymen(page)).toContainText('Prices from local handymen');
   await handymen(page).scrollIntoViewIfNeeded();
   await shot(page, info, 'picks-01c-fast-track-and-offers');
 });

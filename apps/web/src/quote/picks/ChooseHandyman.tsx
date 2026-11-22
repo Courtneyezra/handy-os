@@ -34,8 +34,28 @@ export const HANDY_AI_PRICE = 'Instant price';
 /** Its name when sold fast-track (22 Nov 2026): a premium for booking now. */
 export const FAST_TRACK_PRICE = 'Fast-track price';
 /** The divider above the handymen's rows, as before and when sold fast-track. */
-export const OR_CHOOSE = 'Or choose a handyman';
-export const OR_SAVE = 'Or save by waiting';
+/** The heading over the handymen's prices: they may come in lower or higher, sooner or later. */
+export const LOBBY_TITLE = 'Prices from local handymen';
+/** Where a customer need not wait: the page and the message both bring her each price. */
+export const MESSAGE_WORDS = 'We’ll message you when a price arrives, so you don’t need to wait here.';
+
+/** "£30 less · 10 days later": a handyman's price and day against the instant price's, honestly either way. */
+export function versusWords(
+  offer: { pricePence: number; day: string },
+  instant: { pricePence: number; day: string | null },
+): string {
+  const diff = offer.pricePence - instant.pricePence;
+  const price = diff === 0 ? 'Same price' : `${pounds(Math.abs(diff))} ${diff < 0 ? 'less' : 'more'}`;
+  if (!instant.day) return price;
+  const days = Math.round(
+    (Date.parse(`${offer.day}T12:00:00Z`) - Date.parse(`${instant.day}T12:00:00Z`)) / 86_400_000,
+  );
+  const when =
+    days === 0
+      ? 'same day'
+      : `${Math.abs(days)} ${Math.abs(days) === 1 ? 'day' : 'days'} ${days > 0 ? 'later' : 'sooner'}`;
+  return `${price} · ${when}`;
+}
 /** Said once for every handyman on the page, under the divider: each is vetted. */
 export const VETTED_WORDS = 'Every handyman is ID-checked, insured and backed by Handy’s guarantee';
 /** The one line "Why this price?" adds when sold fast-track. */
@@ -159,9 +179,24 @@ export function ChooseHandyman({
             </Card>
           </li>
         )}
-        {picks.instant && (offers.length > 0 || windowOpen) && (
-          <li className="pk-or" aria-hidden="true">
-            {fastTrack ? OR_SAVE : OR_CHOOSE}
+        {picks.instant && (
+          <li className="pk-lobby">
+            <h3 className="pk-or">{LOBBY_TITLE}</h3>
+            <p className="pk-live" role="status">
+              {windowOpen && picks.offersCloseAt ? (
+                <>
+                  <span className="pk-pulse" aria-hidden="true" />
+                  {picks.handymenLooking > 0
+                    ? `${picks.handymenLooking} ${picks.handymenLooking === 1 ? 'handyman near you is' : 'handymen near you are'} pricing your job · `
+                    : 'Handymen near you are pricing your job · '}
+                  <TimeLeft closesAt={picks.offersCloseAt} /> left
+                </>
+              ) : offers.length > 0 ? (
+                `Prices closed · ${offers.length} ${offers.length === 1 ? 'handyman' : 'handymen'} priced your job`
+              ) : (
+                `No other prices this time · your ${instantTitle.toLowerCase()} still stands`
+              )}
+            </p>
           </li>
         )}
         {offers.length > 0 && <li className="pk-vetted">{VETTED_WORDS}</li>}
@@ -185,6 +220,11 @@ export function ChooseHandyman({
                     }`
               }
               extra={offer.freeExtra}
+              versus={
+                picks.instant
+                  ? versusWords(offer, { pricePence: picks.instant.pricePence, day: handyDay })
+                  : undefined
+              }
               compact
               picture={offer.photoUrl}
               initial={offer.firstName.charAt(0).toUpperCase()}
@@ -196,19 +236,12 @@ export function ChooseHandyman({
           <li className="pk-wait" aria-hidden="true">
             <span className="pk-wait-face" />
             <p>
-              {offers.length === 0 ? 'Handymen near you are pricing your job…' : 'Another price may arrive…'}
+              {offers.length === 0 ? 'A local handyman is pricing your job…' : 'Another price may arrive…'}
             </p>
-            <TimeLeft closesAt={picks.offersCloseAt} />
           </li>
         )}
       </ul>
-      {windowOpen && offers.length < JOB_OFFER_CAP_SHOWN && (
-        <p className="pk-countdown" role="status">
-          {picks.handymenLooking > 0 &&
-            `${picks.handymenLooking} ${picks.handymenLooking === 1 ? 'handyman near you has' : 'handymen near you have'} your job · `}
-          we will message you when a price arrives
-        </p>
-      )}
+      {windowOpen && offers.length < JOB_OFFER_CAP_SHOWN && <p className="pk-countdown">{MESSAGE_WORDS}</p>}
     </section>
   );
 }
@@ -224,6 +257,7 @@ function Card({
   sub,
   extra,
   dateLine,
+  versus,
   trust,
   compact = false,
   children,
@@ -242,6 +276,8 @@ function Card({
   extra?: string;
   /** The day on a line of its own, under a title too long to share it. */
   dateLine?: string;
+  /** His price and day against the instant price's: "£30 less · 10 days later". */
+  versus?: string;
   /** A slim row: a handyman's price under the instant price, with his one chip (New to Handy) inline. */
   compact?: boolean;
   /** Short promises with an icon each, in place of the line under the name: Handy AI price's. */
@@ -274,6 +310,7 @@ function Card({
                 {sub}
               </p>
             )}
+            {versus && <p className="pk-vs">{versus}</p>}
           </div>
           <p className="pk-price">{pounds(pricePence)}</p>
         </div>
