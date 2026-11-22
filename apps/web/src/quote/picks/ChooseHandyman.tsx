@@ -149,7 +149,7 @@ export function ChooseHandyman({
                   ? // An unsure scope: the top of the guide, and her photos checked before anyone goes.
                     [
                       { icon: 'instant', text: 'Book and done within 7 days' },
-                      { icon: 'check', text: 'Price confirmed after a quick photo check' },
+                      { icon: 'check', text: 'Price confirmed after a photo check' },
                       { icon: 'fixed', text: 'Fixed price once confirmed' },
                       { icon: 'rebook', text: 'If we can’t make it, we rebook free' },
                     ]

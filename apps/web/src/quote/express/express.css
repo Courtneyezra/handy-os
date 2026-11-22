@@ -1885,3 +1885,23 @@
 .ex-window-btn:disabled {
   opacity: 0.6;
 }
+
+/* Charged on top of the jobs, above the job list's total: fast-track, the fixed-price guarantee. */
+.ex-fee-rows {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ex-fee-rows li {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--slate-300);
+  padding: 0 2px;
+}
+.ex-fee-rows li span:last-child {
+  font-variant-numeric: tabular-nums;
+}

@@ -60,6 +60,7 @@ import {
   checkoutRequestFor,
   choiceLong,
   dateOf,
+  isFeeRow,
   longDay,
   NO_DAY_WORDS,
   noDayOnOffer,
@@ -216,6 +217,8 @@ export function ExpressPage({
   // handymen's. The same page, in its range state.
   const rangeOnly = Boolean(picks && !picks.view.instant);
   const guide = picks?.view.guide ?? null;
+  // Handy AI on an unsure scope, selected: its price is fixed once her photos are checked.
+  const checkFirst = Boolean(picks?.view.instant?.checkFirst);
   const clock = useClock();
   // Handy AI's price is done within a window, not on a day she picks: the bar and the sheet say so.
   const handyAi = picks?.view.instant && !pick ? handyAiWindow(clock()) : null;
@@ -593,7 +596,9 @@ export function ExpressPage({
                     <CoverBadge trust={view.trust} />
                     {!(rangeOnly && !pick) && (
                       <div className="text-xs mt-1 leading-snug">
-                        <span className="font-bold text-white">All-in fixed price.</span>{' '}
+                        <span className="font-bold text-white">
+                          {checkFirst && !pick ? 'Fixed price once checked.' : 'All-in fixed price.'}
+                        </span>{' '}
                         {pick ? (
                           <span style={{ color: 'var(--quote-green)' }}>
                             Just {pounds(pick.depositPence)} to reserve today.
@@ -754,7 +759,20 @@ export function ExpressPage({
                       }
                       onRemoveGift={undefined}
                       giftStillYours={null}
-                      options={null}
+                      options={
+                        // Charged on top of the jobs (fast-track, the fixed-price guarantee): shown above
+                        // the total so the list adds up to it.
+                        !pick && state.rows.some(isFeeRow) ? (
+                          <ul className="ex-fee-rows" aria-label="Also in your price">
+                            {state.rows.filter(isFeeRow).map((row) => (
+                              <li key={row.label}>
+                                <span>{row.label}</span>
+                                <span>{pounds(row.pence)}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null
+                      }
                       totalPence={due ? due.totalPence : null}
                     />
                     <p className="ex-fixed">

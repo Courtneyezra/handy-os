@@ -388,7 +388,7 @@ describe('the lines she keeps', () => {
 });
 
 describe('an unsure scope', () => {
-  it('still sells Handy AI, bookable now, its price confirmed after a quick photo check', async () => {
+  it('still sells Handy AI, bookable now, its price confirmed after a photo check', async () => {
     show(
       picksView({
         instant: { totalPence: 22_000, depositPence: 6_600, fastTrack: null, checkFirst: true, days: [] },
@@ -397,9 +397,10 @@ describe('an unsure scope', () => {
     );
     const instant = await screen.findByRole('button', { name: /^Handy AI/ });
     expect(instant).toHaveTextContent('£220');
-    expect(instant).toHaveTextContent('Price confirmed after a quick photo check');
+    expect(instant).toHaveTextContent('Price confirmed after a photo check');
     expect(instant).toHaveTextContent('Fixed price once confirmed');
     expect(instant).not.toHaveTextContent('won’t change on the day');
+    expect(screen.getByRole('region', { name: 'Your price' })).toHaveTextContent('Fixed price once checked.');
     await waitFor(() => expect(screen.getByRole('button', { name: /^Book/ })).toBeEnabled());
   });
 });

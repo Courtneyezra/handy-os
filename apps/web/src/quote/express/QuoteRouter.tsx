@@ -170,7 +170,11 @@ export function QuoteRouter({
     return (
       <>
         {failureNotice}
-        <PicksBooked view={view} booked={picks.view.booked} />
+        <PicksBooked
+          view={view}
+          booked={picks.view.booked}
+          checkFirst={Boolean(picks.view.instant?.checkFirst) || (view.quote?.fixedPriceCoverPence ?? 0) > 0}
+        />
       </>
     );
   if (!express || !open)
