@@ -118,9 +118,12 @@ export function StickyHeader({
   business,
   skin = null,
   outline = false,
+  tagline = null,
 }: {
   business?: QuotePageView['business'];
   skin?: QuotePageView['skin'];
+  /** The line under the name in place of "Your handyman from ...": Handy AI's own. */
+  tagline?: string | null;
   /** The Express page keeps its one filled button for Book: "Message us" is drawn in outline there. */
   outline?: boolean;
 }) {
@@ -141,7 +144,7 @@ export function StickyHeader({
             <p className="text-white text-sm font-bold leading-none truncate">{name}</p>
             {skin ? (
               <p className="text-[11px] text-slate-400 leading-none mt-1 truncate">
-                Your handyman from {businessName}
+                {tagline ?? `Your handyman from ${businessName}`}
               </p>
             ) : (
               business?.whatsapp && (

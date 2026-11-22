@@ -339,10 +339,11 @@ describe('a quote a person approved', () => {
 
 describe('who the page is from', () => {
   const header = () => document.querySelector('header')!;
-  it('is Handy Services while first available is selected, and the picked handyman after', async () => {
+  it('is Handy AI, completed by handymen, while the instant price is selected, and the picked handyman after', async () => {
     show(picksView({ offers: [DEV] }));
     await screen.findByText('Dev');
-    expect(header()).toHaveTextContent('Handy Services');
+    expect(header()).toHaveTextContent('Handy AI');
+    expect(header()).toHaveTextContent('Completed by Handymen');
     expect(header()).not.toHaveTextContent('Dev');
     expect(document.body).not.toHaveTextContent(/Checked by/i);
     fireEvent.click(card(/^Dev/));
@@ -350,6 +351,7 @@ describe('who the page is from', () => {
     expect(screen.getByText(/Checked by/i)).toBeInTheDocument();
     fireEvent.click(card(/^Instant price/));
     expect(header()).not.toHaveTextContent('Dev');
+    expect(header()).toHaveTextContent('Handy AI');
   });
 });
 

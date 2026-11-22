@@ -492,7 +492,17 @@ export function ExpressPage({
     <MotionConfig reducedMotion="user">
       <div className="cq-tw">
         <div className="ex min-h-screen bg-slate-50 font-sans relative text-slate-900">
-          <StickyHeader business={view.business} skin={shown.skin ?? null} outline />
+          {/* The instant price selected: Handy AI, the robot, is who she is dealing with until a handyman claims it. */}
+          {picks?.view.instant && !pick ? (
+            <StickyHeader
+              business={view.business}
+              skin={{ name: 'Handy AI', photoUrl: robot, intro: null, trades: [] }}
+              tagline="Completed by Handymen"
+              outline
+            />
+          ) : (
+            <StickyHeader business={view.business} skin={shown.skin ?? null} outline />
+          )}
           <ValueHero view={shown}>
             {quote.explanation && !picks?.view.instant && <Explanation text={quote.explanation} />}
           </ValueHero>
