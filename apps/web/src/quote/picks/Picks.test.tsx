@@ -88,11 +88,8 @@ describe('instant price and named offers', () => {
     expect(joel).not.toHaveTextContent('★');
     expect(joel).not.toHaveTextContent(/ID-checked|guarantee/);
     expect(card(/^Dev/)).not.toHaveTextContent(/ID-checked|guarantee/);
-    const vetted = screen.getAllByText(
-      'Every handyman is ID-checked, insured and backed by Handy’s guarantee',
-    );
-    expect(vetted).toHaveLength(1);
-    expect(vetted[0]!.previousElementSibling).toHaveTextContent('Prices from local handymen');
+    // Vetting is the page's cover line and the instant card's promise, not repeated in the panel.
+    expect(screen.queryByText(/ID-checked, insured/)).not.toBeInTheDocument();
   });
 
   it('follows the selection: his price, deposit, diary, section and the bar’s Book Dev', async () => {
@@ -129,13 +126,12 @@ describe('instant price and named offers', () => {
     expect(card(/^Instant price/)).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('heads the lobby with how many handymen are pricing it and the time left; no saving is promised', async () => {
+  it('holds one open panel with a loading line while handymen price the job, and no saving is promised', async () => {
     show(picksView());
-    expect(await screen.findByText('Prices from local handymen')).toBeInTheDocument();
-    const live = screen.getByText(/handymen near you are pricing your job/);
-    expect(live).toHaveTextContent(/4 handymen near you are pricing your job · \d+:\d\d left/);
-    expect(screen.getByText('A local handyman is pricing your job…')).toBeInTheDocument();
-    expect(screen.getByText(/We’ll message you when a price arrives/)).toBeInTheDocument();
+    const panel = await screen.findByRole('list', { name: 'Prices from local handymen' });
+    const loading = within(panel).getByRole('status');
+    expect(loading).toHaveTextContent('4 local handymen are pricing your job');
+    expect(loading).toHaveTextContent(/\d+:\d\d/);
     expect(screen.queryByText(/save/i)).not.toBeInTheDocument();
   });
 
@@ -150,11 +146,11 @@ describe('instant price and named offers', () => {
   it('shows each handyman as a slim row under the instant price, and keeps the line while more may come', async () => {
     show(picksView({ offers: [DEV, JOEL] }));
     await screen.findByText('Joel');
-    expect(screen.getByText('Prices from local handymen')).toBeInTheDocument();
-    expect(card(/^Dev/)).toHaveTextContent(/£\d+ (less|more)/);
+    const panel = screen.getByRole('list', { name: 'Prices from local handymen' });
+    expect(within(panel).getByRole('button', { name: /^Dev/ })).toHaveTextContent(/£\d+ (less|more)/);
     expect(card(/^Dev/).closest('.pk-card')).toHaveAttribute('data-compact', 'true');
     expect(card(/^Instant price/).closest('.pk-card')).toHaveAttribute('data-compact', 'false');
-    expect(screen.getByText('Another price may arrive…')).toBeInTheDocument();
+    expect(within(panel).getByRole('status')).toHaveTextContent('pricing your job');
   });
 
   it('labels each card with what it is best at, one label a card', () => {
@@ -225,7 +221,7 @@ describe('fast-track', () => {
     expect(instant).toHaveTextContent('Vetted handyman');
     // The premium is in the price, never shown as its own figure on the card.
     expect(instant).not.toHaveTextContent('£20');
-    expect(screen.getByText('Prices from local handymen')).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Prices from local handymen' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Instant price/ })).not.toBeInTheDocument();
   });
 
@@ -240,7 +236,7 @@ describe('fast-track', () => {
   it('reads as today on a job not sold fast-track', async () => {
     show(picksView({ offers: [DEV] }));
     await screen.findByRole('button', { name: /^Instant price/ });
-    expect(screen.getByText('Prices from local handymen')).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Prices from local handymen' })).toBeInTheDocument();
     expect(screen.queryByText(/Fast-track/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Why this price?' }));
     expect(screen.queryByText(/fast-track booking/)).not.toBeInTheDocument();

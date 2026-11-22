@@ -466,3 +466,111 @@
   font-weight: 700;
   color: var(--slate-200);
 }
+
+/* The open panel under the instant price: a quiet loading line while handymen price the job, and
+   their prices sliding in above it as they arrive. */
+.pk-box {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--white) 4%, transparent);
+  border: 1px solid color-mix(in srgb, var(--white) 10%, transparent);
+}
+.pk-box > li {
+  animation: pk-arrive 0.5s cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+@keyframes pk-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+}
+.pk-loading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 4px;
+  font-size: 12.5px;
+  color: var(--slate-200);
+}
+.pk-loading-faces {
+  display: flex;
+  flex: none;
+}
+.pk-loading-faces i {
+  width: 22px;
+  height: 22px;
+  margin-left: -6px;
+  border-radius: 50%;
+  border: 2px solid var(--ex-ink);
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--white) 10%, transparent) 30%,
+    color-mix(in srgb, var(--white) 28%, transparent) 50%,
+    color-mix(in srgb, var(--white) 10%, transparent) 70%
+  );
+  background-size: 200% 100%;
+  animation:
+    pk-shimmer 1.6s linear infinite,
+    pk-bob 1.8s ease-in-out infinite;
+}
+.pk-loading-faces i:first-child {
+  margin-left: 0;
+}
+.pk-loading-faces i:nth-child(2) {
+  animation-delay: 0.2s, 0.3s;
+}
+.pk-loading-faces i:nth-child(3) {
+  animation-delay: 0.4s, 0.6s;
+}
+@keyframes pk-bob {
+  50% {
+    transform: translateY(-3px);
+  }
+}
+.pk-loading-words {
+  flex: 1;
+  min-width: 0;
+}
+.pk-dots {
+  display: inline-flex;
+  gap: 3px;
+  margin-left: 4px;
+  vertical-align: middle;
+}
+.pk-dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--quote-green);
+  animation: pk-dot 1.2s ease-in-out infinite;
+}
+.pk-dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.pk-dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes pk-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pk-box > li,
+  .pk-loading-faces i,
+  .pk-dots i {
+    animation: none;
+  }
+}

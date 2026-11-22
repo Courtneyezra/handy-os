@@ -179,69 +179,66 @@ export function ChooseHandyman({
             </Card>
           </li>
         )}
-        {picks.instant && (
-          <li className="pk-lobby">
-            <h3 className="pk-or">{LOBBY_TITLE}</h3>
-            <p className="pk-live" role="status">
-              {windowOpen && picks.offersCloseAt ? (
-                <>
-                  <span className="pk-pulse" aria-hidden="true" />
-                  {picks.handymenLooking > 0
-                    ? `${picks.handymenLooking} ${picks.handymenLooking === 1 ? 'handyman near you is' : 'handymen near you are'} pricing your job · `
-                    : 'Handymen near you are pricing your job · '}
-                  <TimeLeft closesAt={picks.offersCloseAt} /> left
-                </>
-              ) : offers.length > 0 ? (
-                `Prices closed · ${offers.length} ${offers.length === 1 ? 'handyman' : 'handymen'} priced your job`
-              ) : (
-                `No other prices this time · your ${instantTitle.toLowerCase()} still stands`
+        {(offers.length > 0 || windowOpen) && (
+          <li className="pk-box-wrap">
+            {/* One open panel under the instant price: handymen's prices arrive inside it. */}
+            <ul className="pk-box" aria-label={LOBBY_TITLE}>
+              {offers.map((offer) => (
+                <li key={offer.id}>
+                  <Card
+                    label={offer.newToHandy ? NEW_TO_HANDY : undefined}
+                    on={selected?.id === offer.id}
+                    name={`${offer.firstName}, ${longDay(offer.day)}`}
+                    title={offer.firstName}
+                    when={longDay(offer.day)}
+                    pricePence={offer.pricePence}
+                    sub={
+                      // One trust signal: his rating and jobs, or the New to Handy chip alone.
+                      offer.newToHandy
+                        ? null
+                        : `★ ${offer.rating?.toFixed(1)}${
+                            offer.jobsDone > 0
+                              ? ` · ${offer.jobsDone} ${offer.jobsDone === 1 ? 'job' : 'jobs'}`
+                              : ''
+                          }`
+                    }
+                    extra={offer.freeExtra}
+                    versus={
+                      picks.instant
+                        ? versusWords(offer, { pricePence: picks.instant.pricePence, day: handyDay })
+                        : undefined
+                    }
+                    compact
+                    picture={offer.photoUrl}
+                    initial={offer.firstName.charAt(0).toUpperCase()}
+                    onTap={() => selection.select(offer.id)}
+                  />
+                </li>
+              ))}
+              {windowOpen && offers.length < JOB_OFFER_CAP_SHOWN && picks.offersCloseAt && (
+                <li className="pk-loading" role="status">
+                  <span className="pk-loading-faces" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                  <span className="pk-loading-words">
+                    {picks.handymenLooking > 0
+                      ? `${picks.handymenLooking} local ${picks.handymenLooking === 1 ? 'handyman is' : 'handymen are'} pricing your job`
+                      : 'Local handymen are pricing your job'}
+                    <span className="pk-dots" aria-hidden="true">
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                  </span>
+                  <TimeLeft closesAt={picks.offersCloseAt} />
+                </li>
               )}
-            </p>
-          </li>
-        )}
-        {offers.length > 0 && <li className="pk-vetted">{VETTED_WORDS}</li>}
-        {offers.map((offer) => (
-          <li key={offer.id}>
-            <Card
-              label={offer.newToHandy ? NEW_TO_HANDY : undefined}
-              on={selected?.id === offer.id}
-              name={`${offer.firstName}, ${longDay(offer.day)}`}
-              title={offer.firstName}
-              when={longDay(offer.day)}
-              pricePence={offer.pricePence}
-              sub={
-                // One trust signal: his rating and jobs, or the New to Handy chip alone.
-                offer.newToHandy
-                  ? null
-                  : `★ ${offer.rating?.toFixed(1)}${
-                      offer.jobsDone > 0
-                        ? ` · ${offer.jobsDone} ${offer.jobsDone === 1 ? 'job' : 'jobs'}`
-                        : ''
-                    }`
-              }
-              extra={offer.freeExtra}
-              versus={
-                picks.instant
-                  ? versusWords(offer, { pricePence: picks.instant.pricePence, day: handyDay })
-                  : undefined
-              }
-              compact
-              picture={offer.photoUrl}
-              initial={offer.firstName.charAt(0).toUpperCase()}
-              onTap={() => selection.select(offer.id)}
-            />
-          </li>
-        ))}
-        {windowOpen && offers.length < JOB_OFFER_CAP_SHOWN && picks.offersCloseAt && (
-          <li className="pk-wait" aria-hidden="true">
-            <span className="pk-wait-face" />
-            <p>
-              {offers.length === 0 ? 'A local handyman is pricing your job…' : 'Another price may arrive…'}
-            </p>
+            </ul>
           </li>
         )}
       </ul>
-      {windowOpen && offers.length < JOB_OFFER_CAP_SHOWN && <p className="pk-countdown">{MESSAGE_WORDS}</p>}
     </section>
   );
 }
