@@ -26,7 +26,7 @@ async function shot(page: Page, info: TestInfo, step: string, fullPage = false) 
     await writeFile(`${dir}/${step}.png`, body);
   }
 }
-/** The fixture API keeps its own clock; the page's is held at it so the twenty minutes are open. */
+/** The fixture API keeps its own clock; the page's is held at it so the fifteen minutes are open. */
 const fixtureClock = (page: Page) => page.clock.setFixedTime(new Date('2026-10-07T10:00:30Z'));
 const bookBar = (page: Page) => page.getByRole('region', { name: 'Book and pay' });
 const handymen = (page: Page) => page.getByRole('list', { name: 'Handymen' });

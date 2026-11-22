@@ -720,7 +720,7 @@ export const JOB_OFFER_HOLD_HOURS = 24;
  * The window named offers are asked for in, from the price page going out: the page counts down to
  * its close, and at its close a customer with two or more offers standing is told how many.
  */
-export const JOB_OFFER_WINDOW_MINUTES = 20;
+export const JOB_OFFER_WINDOW_MINUTES = 15;
 /**
  * An unclear job with no offer this long after its price page went out: the customer is told prices
  * are on their way and Ben is alerted. Inside the offers window, not its close.

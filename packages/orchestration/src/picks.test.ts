@@ -35,8 +35,8 @@ describe('whyNotPicked', () => {
 });
 
 describe("picks' clocks", () => {
-  it('asks for offers for 20 minutes, alerts on no offer at 10 and hands the job to Ben at 30', () => {
-    expect(JOB_OFFER_WINDOW_MINUTES).toBe(20);
+  it('asks for offers for 15 minutes, alerts on no offer at 10 and hands the job to Ben at 30', () => {
+    expect(JOB_OFFER_WINDOW_MINUTES).toBe(15);
     expect(JOB_NO_OFFER_ALERT_MINUTES).toBe(10);
     expect(JOB_BEN_OWNS_MINUTES).toBe(30);
   });

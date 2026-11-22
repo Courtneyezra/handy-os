@@ -105,7 +105,7 @@ export function ChooseHandyman({
 }: {
   picks: PicksModel;
   selection: PickSelection;
-  /** The twenty minutes for offers have not ended. */
+  /** The fifteen minutes for offers have not ended. */
   windowOpen: boolean;
   /** The day the first available handyman comes, as the page's own diary has it chosen. */
   firstAvailableDay?: string | null;
@@ -428,33 +428,35 @@ export function comingWords(open: number, arrived: number): string {
 }
 
 /**
- * How long handymen's prices stay open: a stopwatch ring that empties over the window, with the
- * minutes and seconds left beside it.
+ * How long handymen's prices stay open: a stopwatch ring that empties over the window and carries
+ * the minutes left inside it (the seconds when under one).
  */
 function TimeLeft({ closesAt }: { closesAt: string }) {
   const now = useNow(1_000);
   const left = Math.max(0, Date.parse(closesAt) - now.getTime());
-  const minutes = Math.floor(left / 60_000);
-  const seconds = Math.floor((left % 60_000) / 1_000);
   const share = Math.min(1, left / (JOB_OFFER_WINDOW_MINUTES * 60_000));
-  const r = 9;
+  // Whole minutes, never more than the window (a close a few milliseconds past it is still 15).
+  const minutes = Math.min(JOB_OFFER_WINDOW_MINUTES, Math.ceil(left / 60_000));
+  const figure = left >= 60_000 ? `${minutes}` : `${Math.ceil(left / 1_000)}s`;
+  const label = left >= 60_000 ? `${minutes} minutes left` : `${Math.ceil(left / 1_000)} seconds left`;
+  const r = 15;
   const round = 2 * Math.PI * r;
   return (
-    <span className="pk-watch">
-      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-        <circle cx="12" cy="12" r={r} className="pk-watch-track" />
+    <span className="pk-watch" role="timer" aria-label={label}>
+      <svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true">
+        <circle cx="18" cy="18" r={r} className="pk-watch-track" />
         <circle
-          cx="12"
-          cy="12"
+          cx="18"
+          cy="18"
           r={r}
           className="pk-watch-left"
           strokeDasharray={round}
           strokeDashoffset={round * (1 - share)}
-          transform="rotate(-90 12 12)"
+          transform="rotate(-90 18 18)"
         />
       </svg>
-      <b className="pk-wait-time">
-        {minutes}:{String(seconds).padStart(2, '0')}
+      <b className="pk-wait-time" aria-hidden="true">
+        {figure}
       </b>
     </span>
   );

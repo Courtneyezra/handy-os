@@ -18,7 +18,7 @@ export const PICK_GONE =
 export interface PicksPage {
   view: PicksModel;
   selection: PickSelection;
-  /** The twenty minutes for offers have not ended. */
+  /** The fifteen minutes for offers have not ended. */
   windowOpen: boolean;
   /** The day (YYYY-MM-DD) picked in the selected handyman's diary. */
   day: string | null;

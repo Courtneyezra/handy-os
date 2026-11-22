@@ -8,7 +8,7 @@
  *                   are on their way. No figure, no date.
  *   offer_arrived   a named offer worth hearing of (the subject is the offer): "Joel can do it Tue 13
  *                   Oct for £210. See your options: <link>". At most one a job: its key is the job's.
- *   offers_roundup  the 20-minute offers window closed with two or more offers standing (the subject
+ *   offers_roundup  the 15-minute offers window closed with two or more offers standing (the subject
  *                   is the job): "You now have 3 options for your job, from £194. See them: <link>".
  *                   At most one a job.
  *

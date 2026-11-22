@@ -968,7 +968,7 @@ describe('the customer hears of offers', () => {
     return rows.map((r) => r.price);
   }
 
-  it('asks for offers for 20 minutes and still tells an unclear job prices are coming at 10', async () => {
+  it('asks for offers for 15 minutes and still tells an unclear job prices are coming at 10', async () => {
     const play = await door('picks-unclear');
     await play(run);
     const { job_id: jobId, posted_at: posted } = await theJob();
@@ -979,10 +979,10 @@ describe('the customer hears of offers', () => {
     const at = (type: string) =>
       (clocks.find((c) => c.type === type)!.run_at.getTime() - posted.getTime()) / 60_000;
     expect(at('picks.no_offer_alert')).toBe(10);
-    expect(at('picks.offers_close')).toBe(20);
+    expect(at('picks.offers_close')).toBe(15);
     expect(at('picks.ben_owns')).toBe(30);
     const view = await withBusiness(t.db, business, (scope) => quotePicksView(scope, jobId, new Date()));
-    expect(Date.parse(view!.offersCloseAt!) - posted.getTime()).toBe(20 * 60_000);
+    expect(Date.parse(view!.offersCloseAt!) - posted.getTime()).toBe(15 * 60_000);
 
     await play(clock(10));
     const told = await play(run);
