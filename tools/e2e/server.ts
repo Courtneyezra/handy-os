@@ -261,6 +261,36 @@ for (const [partyId, intro, ground, figure] of [
     await confirmProfilePhoto(scope, { partyId, documentId: asked.documentId, by }, photos, now());
   });
 }
+// Dev, on the customer-picks page, has a face on his card (drawn, never anyone's photo); Joel, new,
+// shows his initial. Only the photo is set: his skills and area stay the picks cast's. A local run
+// may name real faces instead (HANDY_E2E_CAST_FACES: comma-separated JPEG paths outside the
+// repository, for Dev, Joel and Nina in turn), so the founder sees cards with photos; CI never does.
+await withBusiness(database.db, business, async (scope) => {
+  const by = systemActor('e2e-fixtures');
+  const faces = (process.env.HANDY_E2E_CAST_FACES ?? '').split(',').filter(Boolean);
+  const cast = (['Dev', 'Joel', 'Nina'] as const).map((name, i) => ({ name, face: faces[i] }));
+  for (const { name, face } of cast) {
+    if (!face && name !== 'Dev') continue;
+    const partyId = customerPage.cast[name]!;
+    const bytes = face
+      ? new Uint8Array(await readFile(face))
+      : syntheticPortrait([220, 252, 231], [22, 101, 52]);
+    const contentType = face ? 'image/jpeg' : 'image/png';
+    const asked = await prepareProfilePhoto(
+      scope,
+      {
+        partyId,
+        contentType,
+        byteLength: bytes.byteLength,
+        sha256: createHash('sha256').update(bytes).digest('hex'),
+        by,
+      },
+      photos,
+    );
+    await photos.receive(asked.url.split('/').at(-1)!, bytes, contentType);
+    await confirmProfilePhoto(scope, { partyId, documentId: asked.documentId, by }, photos, now());
+  }
+});
 // What the quote page shows of the business: its cover, a fixture Google review, and two drawn
 // gallery examples. All of it is fixture data for the preview, never a real review or photo.
 await withBusiness(database.db, business, async (scope) => {
@@ -282,7 +312,7 @@ await withBusiness(database.db, business, async (scope) => {
     {
       source: 'google',
       rating: 4.9,
-      count: 12,
+      count: 134,
       url: 'https://maps.example.invalid/handy-fixture',
       checkedOn: '2026-11-01',
       reviews: [
@@ -314,20 +344,37 @@ await withBusiness(database.db, business, async (scope) => {
     await photos.receive(asked.url.split('/').at(-1)!, png, 'image/png');
     await confirmWorkExample(scope, { documentId: asked.documentId, caption, by }, photos);
   }
-  // A drawn hero pattern behind the greeting: decoration, never a photograph.
-  const hero = syntheticTiles([30, 41, 59], [100, 116, 139], 20);
-  const askedHero = await prepareWorkExample(
-    scope,
-    {
-      contentType: 'image/png',
-      byteLength: hero.byteLength,
-      sha256: createHash('sha256').update(hero).digest('hex'),
-      by,
-    },
-    photos,
-  );
-  await photos.receive(askedHero.url.split('/').at(-1)!, hero, 'image/png');
-  await setHeroImage(scope, { documentId: askedHero.documentId, by }, photos);
+  // The business's own photos, only when a local run names them: HANDY_E2E_HERO_IMAGE and
+  // HANDY_E2E_TEAM_IMAGE are JPEG paths outside the repository, read into this in-memory database
+  // for a founder's look at the page and gone when the server stops. Nothing of them is committed,
+  // and CI never names them, so the journeys run on drawn pictures only.
+  const ownPhoto = async (path: string | undefined) => (path ? new Uint8Array(await readFile(path)) : null);
+  const uploadExample = async (bytes: Uint8Array, contentType: string) => {
+    const asked = await prepareWorkExample(
+      scope,
+      {
+        contentType,
+        byteLength: bytes.byteLength,
+        sha256: createHash('sha256').update(bytes).digest('hex'),
+        by,
+      },
+      photos,
+    );
+    await photos.receive(asked.url.split('/').at(-1)!, bytes, contentType);
+    return asked.documentId;
+  };
+  const team = await ownPhoto(process.env.HANDY_E2E_TEAM_IMAGE);
+  if (team) {
+    const documentId = await uploadExample(team, 'image/jpeg');
+    await confirmWorkExample(scope, { documentId, caption: 'The Handy Services team', by }, photos);
+  }
+  // A drawn hero pattern behind the greeting: decoration, never a photograph, unless a local run
+  // names the business's own hero photo.
+  const ownHero = await ownPhoto(process.env.HANDY_E2E_HERO_IMAGE);
+  const heroId = ownHero
+    ? await uploadExample(ownHero, 'image/jpeg')
+    : await uploadExample(syntheticTiles([30, 41, 59], [100, 116, 139], 20), 'image/png');
+  await setHeroImage(scope, { documentId: heroId, by }, photos);
 });
 await seedQuoteReviewFixtures(database.db, business, {
   draftJobId: draft.jobId,
@@ -454,6 +501,8 @@ const server = serve({
         picks,
         customerPage: {
           instant: { token: customerPage.tokens.instant },
+          // The same job sold fast-track, to compare with `instant` side by side.
+          fastTrack: { token: customerPage.tokens.fastTrack },
           offers: { token: customerPage.tokens.offers },
           guide: { token: customerPage.tokens.guide },
         },
@@ -468,10 +517,10 @@ const server = serve({
       };
       return Response.json(await customerPicks(picksContext, { token: picks.jobs[job].token, firstName }));
     }
-    const arrive = /^\/__e2e\/customer-picks\/(instant|offers|guide)\/arrive$/.exec(url.pathname);
+    const arrive = /^\/__e2e\/customer-picks\/(instant|fastTrack|offers|guide)\/arrive$/.exec(url.pathname);
     if (arrive && request.method === 'POST') {
       try {
-        await customerPage.arrive(arrive[1] as 'instant' | 'offers' | 'guide');
+        await customerPage.arrive(arrive[1] as 'instant' | 'fastTrack' | 'offers' | 'guide');
       } catch (error) {
         return Response.json({ error: String(error) }, { status: 500 });
       }

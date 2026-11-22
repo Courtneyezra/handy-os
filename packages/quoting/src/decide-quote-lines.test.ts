@@ -20,6 +20,7 @@ import {
   approveOrEditQuote,
   decideQuoteLines,
   draftAgentQuote,
+  keptLinesPriced,
   QuoteLinesFixedError,
   StaleQuoteVersionError,
 } from './price-writer';
@@ -37,7 +38,10 @@ beforeAll(async () => {
 afterAll(() => t.close());
 
 /** A job his, with the quote agent's draft of three lines: a tap, shelves and a door. */
-async function drafted(): Promise<{ jobId: string; versionId: string }> {
+async function drafted(
+  minutes: { tap?: number; shelves?: number; door?: number } = {},
+  only?: readonly string[],
+): Promise<{ jobId: string; versionId: string }> {
   const jobId = await withBusiness(t.db, business, async (scope) => {
     const objectiveId = randomUUID();
     await scope.tx.insert(schema.objectives).values({
@@ -105,10 +109,10 @@ async function drafted(): Promise<{ jobId: string; versionId: string }> {
     jobId,
     pricedForPartyId: business.parties.contractor,
     lines: [
-      line('tap', 'Fix the tap', 'plumbing_minor', 60),
-      line('shelves', 'Put up shelves', 'shelving', 90),
-      line('door', 'Ease the door', 'door_fitting', 45),
-    ],
+      line('tap', 'Fix the tap', 'plumbing_minor', minutes.tap ?? 60),
+      line('shelves', 'Put up shelves', 'shelving', minutes.shelves ?? 90),
+      line('door', 'Ease the door', 'door_fitting', minutes.door ?? 45),
+    ].filter((l) => !only || only.includes(l.lineKey)),
     openQuestions: [],
     explanation: 'Three small jobs in one visit.',
     flexDays: {},
@@ -138,6 +142,84 @@ const decide = (versionId: string, declined: string[]) =>
   withBusiness(t.db, business, (scope) =>
     decideQuoteLines(scope, { versionId, declined, by: partyActor(business.parties.customer) }),
   );
+
+describe('the lines kept, priced as if they were the whole quote', () => {
+  const approve = async (versionId: string) =>
+    (await approveOrEditQuote(t.db, business, { versionId, byPartyId: business.parties.contractor }))
+      .versionId;
+  const load = (versionId: string) =>
+    withBusiness(t.db, business, async (scope) => (await loadQuoteVersion(scope, versionId))!);
+  const sum = (lines: readonly { linePence: number }[]) => lines.reduce((total, l) => total + l.linePence, 0);
+  /** The time block's percentage on a version's own record. */
+  const timeBlock = (pricing: unknown) =>
+    (pricing as { factors?: { name: string; inputs: { percent?: number } }[] }).factors?.find(
+      (f) => f.name === 'time_block',
+    )?.inputs.percent ?? 0;
+
+  /** Crosses `declined` out of a quote of these minutes; compares with a quote of only the jobs kept. */
+  async function cross(minutes: { tap: number; shelves: number; door: number }, declined: string[]) {
+    const versionId = await approve((await drafted(minutes)).versionId);
+    const before = await load(versionId);
+    const keys = ['tap', 'shelves', 'door'].filter((key) => !declined.includes(key));
+    const charged = withBusiness(t.db, business, async (scope) =>
+      keptLinesPriced((await loadQuoteVersion(scope, versionId))!, keys),
+    );
+    const pricedNow = await charged;
+    await decide(versionId, declined);
+    const after = await load(versionId);
+    const kept = after.lines.filter((line) => line.status === 'accepted');
+    const alone = await load(await approve((await drafted(minutes, keys)).versionId));
+    return { before, after, kept, pricedNow, alone };
+  }
+
+  it('drops the 5% when the jobs kept fall under four hours on site', async () => {
+    const { before, kept, pricedNow, alone } = await cross({ tap: 150, shelves: 100, door: 60 }, ['shelves']);
+    expect(timeBlock(before.pricing)).toBe(5);
+    expect(timeBlock(alone.pricing)).toBe(0);
+    // What the charge reads and what is written are one price: the kept jobs' own quote's.
+    expect(sum(kept)).toBe(sum(alone.lines));
+    expect(sum(pricedNow)).toBe(sum(alone.lines));
+    const keptBefore = before.lines.filter((line) => line.lineKey !== 'shelves');
+    expect(sum(kept)).toBeGreaterThan(sum(keptBefore));
+    // Labour and materials are each line's own: only the adjustment moves.
+    for (const line of kept) {
+      const was = before.lines.find((l) => l.lineKey === line.lineKey)!;
+      expect([line.labourPence, line.materialsPence]).toEqual([was.labourPence, was.materialsPence]);
+    }
+  });
+
+  it('keeps the 5% when the jobs kept are still over four hours', async () => {
+    const { before, kept, alone } = await cross({ tap: 150, shelves: 100, door: 60 }, ['door']);
+    expect(timeBlock(before.pricing)).toBe(5);
+    expect(timeBlock(alone.pricing)).toBe(5);
+    expect(sum(kept)).toBe(sum(alone.lines));
+  });
+
+  it('takes 10% to 5% when the jobs kept fall from over eight hours to between four and eight', async () => {
+    const { before, kept, alone } = await cross({ tap: 300, shelves: 180, door: 60 }, ['shelves']);
+    expect(timeBlock(before.pricing)).toBe(10);
+    expect(timeBlock(alone.pricing)).toBe(5);
+    expect(sum(kept)).toBe(sum(alone.lines));
+  });
+
+  it('prices a quote with nothing crossed exactly as it was stored', async () => {
+    const versionId = await approve((await drafted({ tap: 150, shelves: 100, door: 60 })).versionId);
+    const before = await load(versionId);
+    expect(keptLinesPriced(before, ['tap', 'shelves', 'door'])).toEqual(before.lines);
+    await decide(versionId, []);
+    const after = await load(versionId);
+    expect(after.lines.map((l) => [l.lineKey, l.linePence])).toEqual(
+      before.lines.map((l) => [l.lineKey, l.linePence]),
+    );
+  });
+
+  it('pays the handyman on the labour kept, whatever the time block does', async () => {
+    const { before, after } = await cross({ tap: 150, shelves: 100, door: 60 }, ['shelves']);
+    expect(payOf(after, 70)).toBe(
+      payOf({ ...before, lines: before.lines.filter((line) => line.lineKey !== 'shelves') }, 70),
+    );
+  });
+});
 
 describe('the customer’s answer to each line', () => {
   it('accepts the lines kept and declines the rest, each with its event, once', async () => {

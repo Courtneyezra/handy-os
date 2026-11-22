@@ -311,6 +311,8 @@ export interface PriceParts {
   discountPence: number;
   premiumPence: number;
   routeBandPence: number;
+  /** What the fast-track booking adds as its own line, on Handy's instant price sold fast-track. */
+  fastTrackPence?: number;
   tierLabel: string | null;
   giftLabel: string | null;
 }
@@ -332,6 +334,8 @@ export function priceRows(parts: PriceParts, choice: VisitChoice): PriceRow[] {
     });
   if (parts.premiumPence > 0) rows.push({ label: parts.tierLabel ?? 'Priority', pence: parts.premiumPence });
   if (parts.routeBandPence > 0) rows.push({ label: 'Your chosen day', pence: parts.routeBandPence });
+  if ((parts.fastTrackPence ?? 0) > 0)
+    rows.push({ label: 'Fast-track booking', pence: parts.fastTrackPence! });
   if (parts.giftLabel)
     rows.push({ label: `${parts.giftLabel} · welcome gift`, pence: 0, good: true, free: true });
   return rows;

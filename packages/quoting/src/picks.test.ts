@@ -15,7 +15,13 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { checkOwnPrice, judgeInstantPrice as judgeScope, priceBand } from '@handy-os/domain';
+import {
+  checkOwnPrice,
+  fastTrackPremiumPence,
+  judgeInstantPrice as judgeScope,
+  priceBand,
+} from '@handy-os/domain';
+import { paymentPlan, pricedLinesOfQuote } from '@handy-os/money';
 import { and, eq } from 'drizzle-orm';
 import {
   adoptOwnPrice,
@@ -28,8 +34,23 @@ import {
   withdrawOwnPrice,
   type AgentDraftInput,
 } from './price-writer';
-import { guideRangeOf, instantPriceOf, listOwnPrices, overrideInstantPrice } from './picks';
-import { loadPriceBandPercent, setQuotingSetting } from './quote-agent-settings';
+import {
+  fastTrackLineOf,
+  fastTrackOf,
+  guideRangeOf,
+  instantFastTrackPrice,
+  instantPriceOf,
+  listOwnPrices,
+  overrideInstantPrice,
+} from './picks';
+import { quotePaymentTerms } from './economics';
+import {
+  DEFAULT_FAST_TRACK_CONFIG,
+  loadFastTrackConfig,
+  loadPriceBandPercent,
+  QuotingSettingError,
+  setQuotingSetting,
+} from './quote-agent-settings';
 import { loadQuoteVersion } from './quotes';
 import { ownPriceOf, payOf } from './pay';
 import { loadPricingSettings } from './settings';
@@ -453,5 +474,117 @@ describe('Handy’s price goes out with nobody approving it', () => {
       );
     expect(refused).toMatch(/quote_versions_approver_check/);
     expect(await at(business)((scope) => approveForPicks(scope, drafted.versionId))).toBe(true);
+  });
+});
+
+describe('fast-track', () => {
+  const business = () => seeded.first;
+  const setFastTrack = (mode: 'off' | 'on', premiumBps = 1000) =>
+    at(business())((scope) => setQuotingSetting(scope, 'quoting.fast_track', { mode, premiumBps }, BEN));
+  const handyVersion = async (jobId: string) => {
+    const range = await at(business())((scope) => guideRangeOf(scope, jobId));
+    return at(business())((scope) => loadQuoteVersion(scope, range!.versionId));
+  };
+  const recorded = (jobId: string) =>
+    t.admin<{ payload: { premiumBps: number } }>(
+      `select payload from events where business_id = $1 and job_id = $2 and type = 'quote.fast_track_set'`,
+      [business().businessId, jobId],
+    );
+
+  it('is off with a 10% premium by default, and refuses a value out of range', async () => {
+    expect(DEFAULT_FAST_TRACK_CONFIG).toEqual({ mode: 'off', premiumBps: 1000 });
+    expect(await at(seeded.second)((scope) => loadFastTrackConfig(scope))).toEqual({
+      mode: 'off',
+      premiumBps: 1000,
+    });
+    for (const bad of [
+      { mode: 'on', premiumBps: 5001 },
+      { mode: 'on', premiumBps: -1 },
+      { mode: 'on', premiumBps: 10.5 },
+      { mode: 'test', premiumBps: 1000 },
+    ])
+      await expect(
+        at(seeded.second)((scope) => setQuotingSetting(scope, 'quoting.fast_track', bad as never, BEN)),
+      ).rejects.toThrow(QuotingSettingError);
+  });
+
+  it('sells nothing fast-track while off: the instant price is the base price, and stays so once on', async () => {
+    await setFastTrack('off');
+    const jobId = await newJob(business());
+    await draftAgentQuote(t.db, business(), draftInput(jobId));
+    expect(await at(business())((scope) => fastTrackOf(scope, jobId))).toBeNull();
+    const version = (await handyVersion(jobId))!;
+    const base = { totalPence: version.totalPence, depositPence: version.depositPence, premiumPence: null };
+    expect(await at(business())((scope) => instantFastTrackPrice(scope, version))).toEqual(base);
+    // Turned on later, a job already on sale at its price keeps it, even when Ben sells it at once again.
+    await setFastTrack('on');
+    await at(business())((scope) => overrideInstantPrice(scope, { jobId, instant: true, by: BEN }));
+    expect(await at(business())((scope) => fastTrackOf(scope, jobId))).toBeNull();
+    expect(await at(business())((scope) => instantFastTrackPrice(scope, version))).toEqual(base);
+    await setFastTrack('off');
+  });
+
+  it('sells an instant job fast-track once on: the premium its own fee line, pay and band on the base', async () => {
+    await setFastTrack('on', 1000);
+    const jobId = await newJob(business());
+    await draftAgentQuote(t.db, business(), draftInput(jobId));
+    expect(await at(business())((scope) => fastTrackOf(scope, jobId))).toEqual({ premiumBps: 1000 });
+    expect((await recorded(jobId)).map((e) => e.payload)).toEqual([{ premiumBps: 1000 }]);
+
+    const version = (await handyVersion(jobId))!;
+    const premium = fastTrackPremiumPence(version.totalPence, 1000);
+    expect(premium).toBeGreaterThan(0);
+    const work = pricedLinesOfQuote(version.lines);
+    const fee = await at(business())((scope) => fastTrackLineOf(scope, version, work));
+    expect(fee).toMatchObject({ category: 'fast_track_fee', kind: 'fee', grossPence: premium });
+    const price = await at(business())((scope) => instantFastTrackPrice(scope, version));
+    const terms = await at(business())((scope) => quotePaymentTerms(scope, version.pricing));
+    expect(price).toEqual({
+      totalPence: version.totalPence + premium,
+      depositPence: paymentPlan([...work, fee!], 'deposit_then_balance', terms).dueOnAcceptancePence,
+      premiumPence: premium,
+    });
+
+    // The handymen's band and his pay stay on the base price: Handy keeps the premium.
+    const range = (await at(business())((scope) => guideRangeOf(scope, jobId)))!;
+    expect(range.handyPricePence).toBe(version.totalPence);
+    expect(range).toMatchObject(priceBand(version.totalPence, await at(business())(loadPriceBandPercent)));
+    const { settings } = await at(business())(loadPricingSettings);
+    expect(range.handyPayPence).toBe(payOf(version, settings.handymanLabourSharePercent));
+
+    // Fixed: a later setting moves neither the premium nor the price.
+    await setFastTrack('off', 3000);
+    expect(await at(business())((scope) => fastTrackOf(scope, jobId))).toEqual({ premiumBps: 1000 });
+    expect(await at(business())((scope) => instantFastTrackPrice(scope, version))).toEqual(price);
+    await at(business())((scope) => overrideInstantPrice(scope, { jobId, instant: true, by: BEN }));
+    expect(await recorded(jobId)).toHaveLength(1);
+
+    // Ben keeping it to the guide range takes the premium away with the instant price.
+    await at(business())((scope) => overrideInstantPrice(scope, { jobId, instant: false, by: BEN }));
+    expect(await at(business())((scope) => fastTrackLineOf(scope, version, work))).toBeNull();
+  });
+
+  it('never adds a premium to a price a handyman or a person approved, nor sells an unclear job fast-track', async () => {
+    await setFastTrack('on', 1000);
+    const jobId = await newJob(business());
+    await draftAgentQuote(t.db, business(), draftInput(jobId));
+    const version = (await handyVersion(jobId))!;
+    const work = pricedLinesOfQuote(version.lines);
+    expect(
+      await at(business())((scope) =>
+        fastTrackLineOf(scope, { ...version, approvedBy: partyActor(business().parties.contractor) }, work),
+      ),
+    ).toBeNull();
+    const unclear = await newJob(business());
+    await draftAgentQuote(
+      t.db,
+      business(),
+      draftInput(unclear, {
+        scopeConfident: false,
+        openQuestions: [{ question: 'Is the sealant failing?', impact: 'high', field: null }],
+      }),
+    );
+    expect(await at(business())((scope) => fastTrackOf(scope, unclear))).toBeNull();
+    await setFastTrack('off');
   });
 });

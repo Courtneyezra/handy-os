@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { PrivacyLink } from '../privacy/PrivacyLink';
+import { PricedMark } from './picks/PricedMark';
 import { tradeWords } from '../screens/handymanWords';
 import { bookingLabel, durationLabel, pounds, whatsappLink } from './format';
 
@@ -118,9 +119,15 @@ export function StickyHeader({
   business,
   skin = null,
   outline = false,
+  tagline = null,
+  priced = false,
 }: {
   business?: QuotePageView['business'];
   skin?: QuotePageView['skin'];
+  /** The line under the name in place of "Your handyman from ...": Handy AI's own. */
+  tagline?: string | null;
+  /** Handy AI's gold "priced" mark after the name. */
+  priced?: boolean;
   /** The Express page keeps its one filled button for Book: "Message us" is drawn in outline there. */
   outline?: boolean;
 }) {
@@ -138,10 +145,13 @@ export function StickyHeader({
             />
           </div>
           <div className="min-w-0 leading-tight">
-            <p className="text-white text-sm font-bold leading-none truncate">{name}</p>
+            <p className="text-white text-sm font-bold leading-none truncate">
+              {name}
+              {priced && <PricedMark />}
+            </p>
             {skin ? (
               <p className="text-[11px] text-slate-400 leading-none mt-1 truncate">
-                Your handyman from {businessName}
+                {tagline ?? `Your handyman from ${businessName}`}
               </p>
             ) : (
               business?.whatsapp && (
@@ -183,28 +193,44 @@ export function StickyHeader({
 export function ValueHero({ view, children }: { view: QuotePageView; children?: ReactNode }) {
   const skin = skinOf(view);
   const headline = view.quote?.headline ?? view.jobTitle;
+  const photo = view.heroImageUrl ?? null;
   return (
-    <SectionWrapper className="relative overflow-hidden bg-slate-900 min-h-[68vh] lg:min-h-[82vh]">
+    <SectionWrapper
+      className={
+        photo
+          ? // A team photo: the people sit in its lower half, so the words go in the sky above them.
+            'relative overflow-hidden bg-slate-900 min-h-[88vh] lg:min-h-[90vh] !justify-start pt-20 lg:pt-28'
+          : 'relative overflow-hidden bg-slate-900 min-h-[68vh] lg:min-h-[82vh]'
+      }
+    >
       <div className="absolute inset-0 z-0 select-none" aria-hidden="true">
-        {view.heroImageUrl && (
+        {photo ? (
           <>
             <img
-              src={view.heroImageUrl}
+              src={photo}
               alt=""
-              className="absolute inset-0 w-full h-full object-cover"
+              className="absolute inset-0 w-full h-full object-cover object-[50%_100%]"
               data-testid="hero-image"
             />
+            {/* Dimmed all over, as the hero always was, so the photo sets the scene without pulling
+                the eye from the price; darker still where the words are. */}
             <div className="absolute inset-0 bg-slate-950/60" />
+            <div className="absolute inset-x-0 top-0 h-3/5 bg-gradient-to-b from-slate-950/80 via-slate-950/40 to-transparent" />
+            {/* A deeper fade where the price card overlaps, so the card stands out against the photo. */}
+            <div className="absolute inset-x-0 bottom-0 h-1/4 bg-gradient-to-t from-slate-950 via-slate-950/70 to-transparent" />
+          </>
+        ) : (
+          <>
+            <div
+              className="absolute inset-0"
+              style={{
+                background:
+                  'radial-gradient(ellipse 70% 55% at 50% 42%, rgba(100,116,139,0.55) 0%, rgba(30,41,59,0.7) 55%, rgba(15,23,42,0.9) 100%)',
+              }}
+            />
+            <div className="absolute inset-0 bg-gradient-to-b from-slate-900/70 via-transparent to-slate-900" />
           </>
         )}
-        <div
-          className="absolute inset-0"
-          style={{
-            background:
-              'radial-gradient(ellipse 70% 55% at 50% 42%, rgba(100,116,139,0.55) 0%, rgba(30,41,59,0.7) 55%, rgba(15,23,42,0.9) 100%)',
-          }}
-        />
-        <div className="absolute inset-0 bg-gradient-to-b from-slate-900/70 via-transparent to-slate-900" />
       </div>
       <motion.div
         initial={{ opacity: 0, y: 20 }}
@@ -219,10 +245,25 @@ export function ValueHero({ view, children }: { view: QuotePageView; children?: 
         <p className="text-2xl lg:text-3xl font-bold text-white/90 italic mb-3 drop-shadow-sm">
           "{headline}"
         </p>
-        {view.quote?.message && (
-          <p className="text-base lg:text-lg text-slate-300 mb-4 max-w-xl mx-auto leading-relaxed">
-            {view.quote.message}
-          </p>
+        {view.reviews ? (
+          // The business's own Google rating, as it copied it, in place of the quote's message line.
+          <a
+            href={view.reviews.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mb-4 inline-flex items-center gap-2 whitespace-nowrap rounded-full bg-white/10 px-3.5 py-2 text-[14px] font-semibold text-white ring-1 ring-white/15 backdrop-blur-sm"
+          >
+            <GoogleMark />
+            <span>{view.reviews.rating.toFixed(1)}</span>
+            <Stars rating={view.reviews.rating} className="w-4 h-4" />
+            <span className="text-slate-300 font-medium">{view.reviews.count} reviews</span>
+          </a>
+        ) : (
+          view.quote?.message && (
+            <p className="text-base lg:text-lg text-slate-300 mb-4 max-w-xl mx-auto leading-relaxed">
+              {view.quote.message}
+            </p>
+          )
         )}
         {view.repeatHandymanUnavailable && (
           <p className="text-base text-slate-300 mb-4 max-w-xl mx-auto leading-relaxed">
@@ -548,6 +589,30 @@ function policyDate(day: string): string {
 const REVIEW_DAY = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 /** Stars out of five, for a figure to one decimal place. Decorative: the figure is said in words. */
+/** Google's four-colour G, small, beside the rating. */
+function GoogleMark() {
+  return (
+    <svg viewBox="0 0 48 48" className="h-5 w-5 flex-shrink-0" role="img" aria-label="Google">
+      <path
+        fill="#EA4335"
+        d="M24 9.5c3.5 0 6.6 1.2 9 3.6l6.7-6.7C35.6 2.4 30.2 0 24 0 14.6 0 6.6 5.4 2.6 13.2l7.8 6.1C12.3 13.6 17.6 9.5 24 9.5z"
+      />
+      <path
+        fill="#4285F4"
+        d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M10.4 28.7A14.5 14.5 0 0 1 9.5 24c0-1.6.3-3.2.9-4.7l-7.8-6.1A24 24 0 0 0 0 24c0 3.9.9 7.5 2.6 10.8l7.8-6.1z"
+      />
+      <path
+        fill="#34A853"
+        d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.8 2.3-8.4 2.3-6.4 0-11.7-4.1-13.6-9.8l-7.8 6.1C6.6 42.6 14.6 48 24 48z"
+      />
+    </svg>
+  );
+}
+
 function Stars({ rating, className }: { rating: number; className: string }) {
   return (
     <span className="inline-flex gap-0.5" aria-hidden="true">

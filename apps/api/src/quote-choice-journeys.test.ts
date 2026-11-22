@@ -13,6 +13,7 @@ import {
   QuotePageView,
   QuotePicksView,
   systemActor,
+  type PicksCustomerNoticeKind,
 } from '@handy-os/contracts';
 import { schema, withBusiness } from '@handy-os/db';
 import {
@@ -148,7 +149,7 @@ it('plays the WP7 journeys under customer picks: lines kept, a date tier, the cl
               business,
               {
                 jobId: p.jobId!,
-                kind: p.kind as 'booked_instant' | 'prices_coming',
+                kind: p.kind as PicksCustomerNoticeKind,
                 subjectId: p.subjectId!,
               },
               deps,

@@ -166,6 +166,7 @@ import {
   type PaymentProvider,
   type WalletPayments,
   loadPaymentTerms,
+  sumPence,
 } from '@handy-os/money';
 import {
   businessOfQuoteLinkToken,
@@ -201,6 +202,8 @@ import {
   type QuoteMessaging,
   type QuoteVersionView,
   instantPriceOf,
+  isFastTrackLine,
+  keptLinesPriced,
   loadPriceBandPercent,
 } from '@handy-os/quoting';
 import {
@@ -566,6 +569,8 @@ async function quoteOnPage(
     commitment: options.commitment,
   });
   const full = paymentPlan(lines, 'pay_in_full', terms);
+  // The fast-track booking's own line, for the page to read back between the jobs and the total.
+  const fastTrackPence = sumPence(lines.filter(isFastTrackLine).map((line) => line.grossPence));
   const messaging = version.messaging as Partial<QuoteMessaging> | null;
   const words = (value: unknown): string | null =>
     typeof value === 'string' && value.trim() ? value.trim() : null;
@@ -597,6 +602,7 @@ async function quoteOnPage(
       ? [...linesOnPage(version, answers), giftLine(options.gift)]
       : linesOnPage(version, answers),
     totalPence: totals.totalPence,
+    ...(fastTrackPence ? { fastTrackPence } : {}),
     vatPence: totals.vatPence,
     deposit: totals.deposit,
     payInFull: { duePence: full.dueOnAcceptancePence, discountPence: full.discountPence },
@@ -1750,8 +1756,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   }
 
   /**
-   * Book a named offer: the tap picks him, with nothing asked of him, his held day becomes the job's
-   * place and his price the quote that stands; then the checkout is opened on that day as any is.
+   * Book a named offer: the tap picks him, with nothing asked of him, his held day (or another of his
+   * available days she chose, his hold moved to it) becomes the job's place and his price the quote
+   * that stands; then the checkout is opened on that day as any is.
    */
   async function bookOffer(token: string, offerId: string, request: Request): Promise<Response> {
     if (!payments) return json(503, PAYMENTS_NOT_CONFIGURED, cors);
@@ -1774,6 +1781,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           offerId,
           by,
           holdUntil: new Date(now.getTime() + Math.max(SLOT_HOLD_MINUTES, sessionMinutes) * 60_000),
+          // Another of his available days, if she chose one: the price does not change with it.
+          ...(read.data.day ? { day: read.data.day } : {}),
+          ...(read.data.slot ? { slot: read.data.slot } : {}),
         },
         now,
       );
@@ -2292,6 +2302,12 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           discountPence: charged.discountPence,
           ...(charged.premiumPence ? { premiumPence: charged.premiumPence } : {}),
           ...(charged.routeBandPence ? { routeBandPence: charged.routeBandPence } : {}),
+          ...(charged.fastTrackPence ? { fastTrackPence: charged.fastTrackPence } : {}),
+          // The jobs kept at their own price for this choice, as the price writer prices them.
+          lines: keptLinesPriced(version, accepted).map((line) => ({
+            key: line.lineKey,
+            pricePence: line.linePence,
+          })),
           dates,
           dateTiers,
           ...(guide ? { guide: { lowPence: guide.lowPence, highPence: guide.highPence } } : {}),

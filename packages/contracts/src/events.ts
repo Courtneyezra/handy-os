@@ -823,6 +823,15 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ jobId: id, contractorPartyId: id, quoteVersionId: id, bookingId: id }),
   },
+  /**
+   * The customer booked him on another of his free days: the offer now holds that day
+   * (`bookingId`), and the day it held before (`replacedBookingId`) was given up.
+   */
+  'job_offer.moved': {
+    subject: 'job_offers',
+    version: 1,
+    payload: z.strictObject({ bookingId: id, replacedBookingId: id }),
+  },
   /** The customer picked an offer: this one won, or lost and why in a word, or it ran out. */
   'job_offer.closed': {
     subject: 'job_offers',
@@ -1422,6 +1431,16 @@ export const EVENT_REGISTRY = {
       reason: z.enum(INSTANT_JUDGED_REASONS),
     }),
   },
+  /**
+   * Handy's price for this job is sold fast-track (the founder's decision of 22 Nov 2026): fixed when
+   * it was first sold at once with fast-track on, with the premium it is sold at. Set once: a later
+   * setting never moves it.
+   */
+  'quote.fast_track_set': {
+    subject: 'quotes',
+    version: 1,
+    payload: z.strictObject({ premiumBps: z.number().int().min(0).max(5000) }),
+  },
   /** Ben decided for this job whether Handy's price is sold at once; null cleared his override. */
   'quote.instant_price_overridden': {
     subject: 'quotes',
@@ -1551,6 +1570,21 @@ export const EVENT_REGISTRY = {
       quoteVersionId: id,
       from: z.enum(QUOTE_LINE_STATUSES),
       to: z.enum(QUOTE_LINE_STATUSES),
+    }),
+  },
+  /**
+   * A line the customer kept, priced again as if the lines kept were the whole quote, when the
+   * customer answered the lines: its adjustment (the job's rules' share, the time block among them)
+   * moved; its labour and materials did not.
+   */
+  'quote.line_kept_repriced': {
+    subject: 'quote_lines',
+    version: 1,
+    payload: z.strictObject({
+      quoteVersionId: id,
+      fromAdjustmentPence: z.number().int(),
+      toAdjustmentPence: z.number().int(),
+      keptLines: z.number().int().min(1),
     }),
   },
   /**

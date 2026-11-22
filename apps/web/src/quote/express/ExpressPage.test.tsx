@@ -106,7 +106,7 @@ const total = () => screen.getByTestId('quote-total').textContent;
 const today = () =>
   bar()
     .querySelector('.ex-bar-now')!
-    .textContent!.replace(/\s*today$/, '');
+    .textContent!.replace(/\s*(deposit )?today$/, '');
 const bookButton = () => within(bar()).getByRole('button', { name: /^(Book|Pick a day|Tick to confirm)/ });
 const yellowButtons = () => document.querySelectorAll('.ex-book').length;
 /** A day on the grown bar's calendar (the strip under the price names days too). */
@@ -527,10 +527,8 @@ describe('the sticky bar and Change', () => {
       if (kind === 'relax') await user.click(screen.getByRole('button', { name: /Let us pick/ }));
       else await user.click(calDay(/Mon 12 Oct/));
       await user.click(screen.getByRole('button', { name: 'Done' }));
-      await user.click(screen.getByRole('button', { name: 'Edit jobs' }));
       await user.click(screen.getAllByRole('button', { name: /another visit/i }).at(-1)!);
       await waitFor(() => expect(within(bar()).getByText('Pick a day')).toBeInTheDocument());
-      await user.click(screen.getByRole('button', { name: 'Done editing' }));
       await user.click(within(bar()).getByRole('button', { name: 'Change' }));
       await waitFor(() => expect(total()).not.toBe('…'));
       expect(screen.queryByRole('button', { name: /Let us pick/ })).toBeNull();
@@ -624,7 +622,6 @@ describe('the sticky bar and Change', () => {
       const { user } = show(page, { api });
       await ready();
       expect(screen.getByRole('list', { name: 'Price adjustments' })).toHaveTextContent('+£20');
-      await user.click(screen.getByRole('button', { name: 'Edit jobs' }));
       await user.click(screen.getAllByRole('button', { name: /another visit/i }).at(-1)!);
       expect(screen.queryByRole('list', { name: 'Price adjustments' })).toBeNull();
       await act(async () => {
@@ -675,7 +672,7 @@ describe('the sticky bar and Change', () => {
     await ready();
     expect(screen.getByText('What we’ll do and the conditions: tap to read them')).toBeInTheDocument();
     expect(screen.getByText('What we’ll do: tap to read the steps')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Fix the dripping kitchen tap/ }));
+    await user.click(screen.getByRole('button', { name: /^Fix the dripping kitchen tap/ }));
     const what = await screen.findAllByRole('list', { name: 'What we’ll do' });
     const tap = what.find((list) => list.textContent!.includes('Isolate water'))!;
     expect(within(tap).getByText('Isolate water:').tagName).toBe('STRONG');
@@ -683,20 +680,77 @@ describe('the sticky bar and Change', () => {
     expect(within(tap).getAllByRole('listitem')).toHaveLength(3);
   });
 
-  it('keeps the crosses behind "Edit jobs", and prices the jobs kept through the API', async () => {
+  it('shows a cross on every job with no "Edit jobs", and prices the jobs kept through the API', async () => {
     const { user, api } = show(NO_GIFT);
     await ready();
-    expect(screen.queryByRole('button', { name: /save it for another visit/i })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Edit jobs' }));
-    const crosses = screen.getAllByRole('button', { name: /another visit/i });
-    expect(crosses.length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: /Edit jobs|Done editing/ })).toBeNull();
+    const jobs = NO_GIFT.quote!.lines.filter((line) => !line.serviceOption && !line.giftListPricePence);
+    const crosses = screen.getAllByRole('button', { name: /save it for another visit/i });
+    expect(crosses).toHaveLength(jobs.length);
     await user.click(crosses.at(-1)!);
     const priced = priceOf(NO_GIFT, { tier: 'flex', declined: ['door'] });
     await waitFor(() => expect(total()).toBe(pounds(priced.totalPence)));
-    await user.click(screen.getByRole('button', { name: 'Done editing' }));
     await user.click(bookButton());
     await user.click(screen.getByRole('button', { name: /by card/ }));
     expect(api.checkouts[0]).toMatchObject({ declined: ['door'] });
+  });
+
+  it('shows the jobs kept at the API’s own prices when crossing one out moves them', async () => {
+    const api = fakeApi(NO_GIFT);
+    const price = api.client.price!;
+    // The time block no longer applies to the two jobs kept: the API prices each a little higher.
+    api.client.price = async (request) => {
+      const answer = await price(request);
+      return request.declined?.length
+        ? {
+            ...answer,
+            lines: [
+              { key: 'tap', pricePence: 7_400 },
+              { key: 'shelves', pricePence: 7_100 },
+            ],
+          }
+        : answer;
+    };
+    const { user } = show(NO_GIFT, { api });
+    await ready();
+    await user.click(screen.getByRole('button', { name: /Cross off Ease the sticking back door/ }));
+    const jobs = screen.getByRole('list', { name: 'The jobs on your quote' });
+    await waitFor(() => expect(jobs).toHaveTextContent('£74'));
+    expect(jobs).toHaveTextContent('£71');
+    await user.click(bookButton());
+    const sheet = screen.getByRole('dialog', { name: 'Review and pay' });
+    expect(within(sheet).getByRole('region', { name: 'Your price' })).toHaveTextContent(
+      '2 jobs, standard price£145',
+    );
+  });
+
+  it('never crosses the last job kept', async () => {
+    const { user } = show(NO_GIFT);
+    await ready();
+    const jobs = NO_GIFT.quote!.lines.filter((line) => !line.serviceOption && !line.giftListPricePence);
+    for (let i = 1; i < jobs.length; i++)
+      await user.click(screen.getAllByRole('button', { name: /save it for another visit/i }).at(-1)!);
+    // The crossed jobs can come back; the one job left has no cross.
+    const left = jobs[0]!.description;
+    expect(screen.queryByRole('button', { name: `Cross off ${left}: save it for another visit` })).toBeNull();
+  });
+
+  it('shows no crosses once checkout has begun', async () => {
+    show(
+      expressView({
+        welcomeGift: undefined,
+        checkout: {
+          day: '2026-10-14',
+          slot: 'am',
+          paymentOption: 'deposit_then_balance',
+          amountPence: 5400,
+          payUrl: PAY_URL,
+          holdExpiresAt: '2026-10-06T10:15:00Z',
+        },
+      }),
+    );
+    await screen.findByRole('list', { name: 'The jobs on your quote' });
+    expect(screen.queryByRole('button', { name: /save it for another visit/i })).toBeNull();
   });
 
   it('asks for a day first in the A/B arm with no day chosen, and never books without one', async () => {
@@ -1092,6 +1146,34 @@ describe('the card path', () => {
     expect(api.checkouts).toHaveLength(1);
     // wallet_shown is the wallet's button on the sheet; with no wallet there is none.
     expect(api.interactions.filter((i) => i.name === 'wallet_shown')).toEqual([]);
+  });
+
+  it('reads the fast-track booking back between the jobs and the total, in the API’s amounts', async () => {
+    const base = NO_GIFT.quote!;
+    const premium = 2_000;
+    const fast = expressView({
+      welcomeGift: undefined,
+      quote: {
+        ...base,
+        totalPence: base.totalPence + premium,
+        fastTrackPence: premium,
+        dateTiers: base.dateTiers.map((tier) => ({
+          ...tier,
+          totalPence: tier.totalPence + premium,
+          fastTrackPence: premium,
+        })),
+      },
+    });
+    const { user } = show(fast);
+    await ready();
+    await user.click(bookButton());
+    const sheet = screen.getByRole('dialog', { name: 'Review and pay' });
+    const price = within(sheet).getByRole('region', { name: 'Your price' });
+    expect(price).toHaveTextContent('3 jobs, standard price£199');
+    expect(price).toHaveTextContent('Fast-track booking£20');
+    expect(price).toHaveTextContent(
+      `Total${pounds(fast.quote!.dateTiers.find((t) => t.tier === 'flex')!.totalPence)}`,
+    );
   });
 
   it('goes back to the choices from "Change", and closes on Escape', async () => {
@@ -1603,7 +1685,6 @@ describe('pricing is identical across every presentation variation (section 4)',
     await ready();
     expect(screen.getByText('All 3 jobs in one visit')).toBeInTheDocument();
     expect(screen.getByText('All 3 jobs are done in one visit.')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Edit jobs' }));
     await user.click(screen.getAllByRole('button', { name: /another visit/i }).at(-1)!);
     expect(screen.queryByText(/All [23] jobs/)).toBeNull();
     await act(async () => {

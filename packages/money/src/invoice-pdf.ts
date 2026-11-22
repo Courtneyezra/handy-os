@@ -73,6 +73,7 @@ const percent = (bps: number): string => (bps % 100 === 0 ? `${bps / 100}%` : `$
 export const invoiceNumberLabel = (number: number): string => `INV-${String(number).padStart(4, '0')}`;
 
 const describe = (line: BalanceInvoiceView['lines'][number]): string => {
+  if (line.category === 'fast_track_fee') return 'Fast-track booking';
   if (line.kind === 'fee') return 'Late date change';
   const work = line.category.replaceAll('_', ' ');
   return `${work.charAt(0).toUpperCase()}${work.slice(1)} (${line.kind})`;

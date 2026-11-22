@@ -14,7 +14,7 @@
  * except the ones named in `WAITING`, each with whose build it waits on.
  */
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   notifyCustomerOfHandyman,
   receiveMessage,
@@ -30,10 +30,14 @@ import {
   FeedView,
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutStarted,
+  QuoteChoicePrice,
+  QuotePageView,
   QuotePicksView,
   systemActor,
+  type PricedLine,
   type ApiRouteKey,
   type FeedPostView,
+  type PicksCustomerNoticeKind,
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
@@ -53,6 +57,7 @@ import {
   type ObservedFeedPost,
   type ObservedPricePage,
 } from '@handy-os/evals';
+import { priceBand } from '@handy-os/domain';
 import { addIdentifier, createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import {
   createFakeDocumentStore,
@@ -60,6 +65,7 @@ import {
   type FakePaymentProvider,
 } from '@handy-os/money';
 import {
+  alertNoOffers,
   alertUnclaimed,
   barredUntil,
   benOwnsJob,
@@ -67,13 +73,23 @@ import {
   closeOffersWindow,
   lapseOffer,
   memoryObjectStore,
+  pickOffer,
+  PicksBookRefusal,
   postJobToFeed,
+  quotePicksView,
   startPicksClocks,
   vetHandyman,
 } from '@handy-os/orchestration';
 import { addTestHandyman, recordEarlierOfferAlerts } from '@handy-os/orchestration/testing';
-import { judgeInstantPrice, retryApprovedQuoteLink } from '@handy-os/quoting';
-import { ukDay } from '@handy-os/scheduling';
+import {
+  guideRangeOf,
+  judgeInstantPrice,
+  loadQuoteVersion,
+  retryApprovedQuoteLink,
+  setQuotingSetting,
+} from '@handy-os/quoting';
+import { payoutLines, pricedLinesOfQuote } from '@handy-os/money';
+import { addDays, holdOfferSlot, quoteDiary, ukDay } from '@handy-os/scheduling';
 import { and, eq, type AnyColumn } from 'drizzle-orm';
 import { createApp } from './app';
 import { PAYMENT_SIGNATURE_HEADER } from './quote-page';
@@ -145,7 +161,22 @@ afterAll(async () => {
 const firstName = (name: string) => name.split(' ')[0]!;
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-function picksDoor(): JourneyDoor {
+/** The door, and what a test past the journeys reaches through it. */
+type PicksDoor = JourneyDoor & {
+  probe: () => {
+    app: ReturnType<typeof createApp>;
+    jobId: string;
+    quotePath: (route: keyof typeof QUOTE_PAGE_ROUTES, extra?: Record<string, string>) => string;
+    publicPost: (path: string, body?: unknown) => Response | Promise<Response>;
+    pay: (started: Response) => Promise<void>;
+    runQueue: () => Promise<void>;
+    claim: (as: string) => Promise<Response>;
+    feedPost: (as: string) => Promise<{ post: FeedPostView | null }>;
+  };
+};
+
+/** `fastTrack`: fast-track is on, at this premium, when the job's price is first sold at once. */
+function picksDoor(options: { fastTrack?: { premiumBps: number } } = {}): PicksDoor {
   const providers = createFakeProviders();
   const notices = { providers, now: () => new Date() };
   const store = memoryObjectStore();
@@ -218,6 +249,9 @@ function picksDoor(): JourneyDoor {
               publicSiteOrigin: `${WEB}/`,
             });
             break;
+          case 'picks.no_offer_alert':
+            await scoped((scope) => alertNoOffers(scope, p.jobId!, now));
+            break;
           case 'picks.offers_close':
             await scoped((scope) => closeOffersWindow(scope, p.jobId!, now));
             break;
@@ -247,7 +281,7 @@ function picksDoor(): JourneyDoor {
               business,
               {
                 jobId: p.jobId!,
-                kind: p.kind as 'booked_instant' | 'prices_coming',
+                kind: p.kind as PicksCustomerNoticeKind,
                 subjectId: p.subjectId!,
               },
               { providers, now: () => now },
@@ -636,6 +670,16 @@ function picksDoor(): JourneyDoor {
   }
 
   return {
+    probe: () => ({
+      app,
+      jobId,
+      quotePath: (route, extra) => quotePath(route, extra),
+      publicPost,
+      pay,
+      runQueue,
+      claim: async (as) => call('feedClaim', as, { postId: await postId() }, {}),
+      feedPost,
+    }),
     async prepare(journey) {
       payments = createFakePaymentProvider({ now: () => new Date() });
       await seedCast();
@@ -656,6 +700,10 @@ function picksDoor(): JourneyDoor {
           count: 5,
           now: NOW,
         });
+      if (options.fastTrack)
+        await scoped((scope) =>
+          setQuotingSetting(scope, 'quoting.fast_track', { mode: 'on', ...options.fastTrack! }, BY),
+        );
       await seedJob(journey, journey.fixture !== 'picks-unclear');
       const expiresAt = new Date(NOW.getTime() + 400 * DAY);
       app = createApp({
@@ -816,3 +864,373 @@ for (const id of PICKS_JOURNEYS)
     });
     expect(failures).toEqual([]);
   }, 300_000);
+
+/**
+ * Fast-track (the founder's decision of 22 Nov 2026): Handy's instant price sold with a premium for
+ * booking now. The page shows the fast-track figure, the checkout charges it with the premium as its
+ * own line, and the handyman who claims it is paid his share of the base price: Handy keeps the
+ * premium. The handymen's band stays round the base price.
+ */
+describe('fast-track', () => {
+  it('charges the fast-track figure with the premium as its own line, and pays the handyman on the base', async () => {
+    const { journeys } = loadJourneys();
+    const journey = journeys.find((j) => j.id === 'instant-booking-claimed')!;
+    const door = picksDoor({ fastTrack: { premiumBps: 1000 } });
+    await door.prepare(journey);
+    const { app, jobId, quotePath, publicPost, pay, runQueue, claim, feedPost } = door.probe();
+    await runQueue();
+    await publicPost(quotePath('open'));
+
+    const scoped = <T>(work: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, business, work);
+    const range = (await scoped((scope) => guideRangeOf(scope, jobId)))!;
+    const base = range.handyPricePence;
+    const premium = Math.round((base * 1000) / 1_000_000) * 100;
+    expect(premium).toBeGreaterThan(0);
+
+    const view = QuotePicksView.parse(await (await app.request(`${API}${quotePath('picks')}`)).json());
+    expect(view.instant).toMatchObject({ totalPence: base + premium, fastTrack: { premiumPence: premium } });
+    // The handymen's band stays round the base price, so waiting usually saves.
+    expect(range).toMatchObject(priceBand(base, 10));
+    // The quote page reads the premium back as its own amount, so its rows add up to the total: on
+    // the quote, on each date tier, and on the price of a choice.
+    const page = QuotePageView.parse(await (await app.request(`${API}${quotePath('view')}`)).json());
+    const jobsPence = page.quote!.lines.reduce((sum, line) => sum + line.pricePence, 0);
+    expect(page.quote!.fastTrackPence).toBe(premium);
+    expect(page.quote!.totalPence).toBe(jobsPence + premium);
+    for (const tier of page.quote!.dateTiers) expect(tier.fastTrackPence).toBeGreaterThan(0);
+    const choice = QuoteChoicePrice.parse(await (await publicPost(quotePath('price'), {})).json());
+    expect(choice.fastTrackPence).toBe(premium);
+    expect(choice.totalPence).toBe(jobsPence + premium);
+
+    const started = await publicPost(quotePath('bookInstant'), {
+      day: '2026-11-25',
+      slot: 'am',
+      paymentOption: 'deposit_then_balance',
+    });
+    expect(started.status).toBe(200);
+    const [checkout] = await t.admin<{ lines: PricedLine[]; due: number }>(
+      `select lines, amount_pence as due from checkouts where business_id = $1 and job_id = $2 order by created_at desc limit 1`,
+      [business.businessId, jobId],
+    );
+    expect(checkout!.lines.filter((line) => line.category === 'fast_track_fee')).toEqual([
+      expect.objectContaining({ kind: 'fee', grossPence: premium }),
+    ]);
+    expect(checkout!.lines.reduce((sum, line) => sum + line.grossPence, 0)).toBe(view.instant!.totalPence);
+    expect(checkout!.due).toBe(view.instant!.depositPence);
+    await pay(started);
+    await runQueue();
+
+    // The invoice shows the premium as its own line; his labour, and so his pay, is the base price's.
+    const [invoice] = await t.admin<{ lines: PricedLine[] }>(
+      `select lines from invoices where business_id = $1 and job_id = $2`,
+      [business.businessId, jobId],
+    );
+    expect(invoice!.lines.some((line) => line.category === 'fast_track_fee' && line.kind === 'fee')).toBe(
+      true,
+    );
+    const version = (await scoped((scope) => loadQuoteVersion(scope, range.versionId)))!;
+    expect(payoutLines(invoice!.lines).labourPence).toBe(
+      payoutLines(pricedLinesOfQuote(version.lines)).labourPence,
+    );
+
+    // The paid job on the Feed: his pay at the base price, never the price she paid.
+    const { post } = await feedPost('Dev');
+    expect(post?.picks).toMatchObject({ state: 'claimable', handyPricePence: null });
+    expect(post!.picks!.handyPayPence).toBe(range.handyPayPence);
+    expect((await claim('Dev')).status).toBe(200);
+  }, 300_000);
+});
+
+/**
+ * What the customer hears of offers (the founder's decision of 21 Nov 2026): the offers window is 20
+ * minutes, the no-offer alert stays at 10; a guide-only job hears of its first named offer, a job
+ * with Handy's price only of one cheaper or sooner; two or more offers standing at the window's close
+ * and nothing booked, a roundup. At most one of each a job.
+ */
+describe('the customer hears of offers', () => {
+  const LINK = `${APP_ORIGIN.replace(/\./g, '\\.')}/q/\\S+`;
+  const offerSaid = (name: string, day: string) =>
+    new RegExp(`^${name} can do it ${day} for £\\d+\\. See your options: ${LINK}$`);
+  const roundupSaid = (count: number, fromPence: number) =>
+    new RegExp(`^You now have ${count} options for your job, from £${fromPence / 100}\\. See them: ${LINK}$`);
+  const offer = (handyman: string, percent: number, daysAhead: number) =>
+    ({ do: 'handyman_offer', handyman, percent, daysAhead, extra: 'Bleed the radiators' }) as Beat;
+
+  /** A door at the start of a journey's fixture: `picks-unclear` is guide-only, `picks-confident` instant. */
+  async function door(fixture: 'picks-unclear' | 'picks-confident') {
+    const { journeys } = loadJourneys();
+    const base = journeys.find((j) => j.fixture === fixture)!;
+    const journey: Journey = { ...base, id: `offer-messages-${fixture}`, pending: undefined };
+    const opened = picksDoor();
+    await opened.prepare(journey);
+    return (beat: Beat) => opened.play(beat, journey);
+  }
+  const clock = (minutes: number) => ({ do: 'clock', minutes }) as Beat;
+  const run = { do: 'run' } as Beat;
+  async function theJob() {
+    const [post] = await t.admin<{ job_id: string; posted_at: Date }>(
+      `select job_id, posted_at from feed_posts where business_id = $1 and job_id is not null order by posted_at desc limit 1`,
+      [business.businessId],
+    );
+    return post!;
+  }
+  async function offerPrices(jobId: string) {
+    const rows = await t.admin<{ price: number }>(
+      `select price_pence as price from job_offers where business_id = $1 and job_id = $2 and status = 'standing'`,
+      [business.businessId, jobId],
+    );
+    return rows.map((r) => r.price);
+  }
+
+  it('asks for offers for 15 minutes and still tells an unclear job prices are coming at 10', async () => {
+    const play = await door('picks-unclear');
+    await play(run);
+    const { job_id: jobId, posted_at: posted } = await theJob();
+    const clocks = await t.admin<{ type: string; run_at: Date }>(
+      `select type, run_at from queue.jobs where business_id = $1 and type like 'picks.%' and payload->>'jobId' = $2`,
+      [business.businessId, jobId],
+    );
+    const at = (type: string) =>
+      (clocks.find((c) => c.type === type)!.run_at.getTime() - posted.getTime()) / 60_000;
+    expect(at('picks.no_offer_alert')).toBe(10);
+    expect(at('picks.offers_close')).toBe(15);
+    expect(at('picks.ben_owns')).toBe(30);
+    const view = await withBusiness(t.db, business, (scope) => quotePicksView(scope, jobId, new Date()));
+    expect(Date.parse(view!.offersCloseAt!) - posted.getTime()).toBe(15 * 60_000);
+
+    await play(clock(10));
+    const told = await play(run);
+    expect(told.received).toHaveLength(1);
+    expect(told.received[0]).toMatch(/prices are on their way/i);
+    expect(told.notices).toEqual(['no_offers']);
+    const tenOn = await withBusiness(t.db, business, (scope) => quotePicksView(scope, jobId, new Date()));
+    expect(tenOn!.pricesComing).toBe(true);
+    // The window itself is still open: offers are still asked for.
+    expect(Date.parse(tenOn!.offersCloseAt!)).toBeGreaterThan(Date.now());
+  }, 300_000);
+
+  it('tells a guide-only job of its first named offer, then of its options at the close, and nothing more', async () => {
+    const play = await door('picks-unclear');
+    await play(run);
+    const { job_id: jobId } = await theJob();
+    const first = await play(offer('Tariq', -3, 4));
+    // Monday 23 November and four days on.
+    expect(first.received).toHaveLength(1);
+    expect(first.received[0]).toMatch(offerSaid('Tariq', 'Fri 27 Nov'));
+    expect((await play(offer('Joel', 5, 3))).received).toEqual([]);
+
+    await play(clock(10));
+    expect((await play(run)).received).toEqual([]);
+    await play(clock(10));
+    const close = await play(run);
+    expect(close.received).toHaveLength(1);
+    expect(close.received[0]).toMatch(roundupSaid(2, Math.min(...(await offerPrices(jobId)))));
+
+    // Two messages of offers a job at most: a third offer and the later clocks add nothing.
+    expect((await play(offer('Dev', -5, 5))).received).toEqual([]);
+    await play(clock(15));
+    expect((await play(run)).received).toEqual([]);
+  }, 300_000);
+
+  it("tells a job with Handy's price only of an offer that beats it, once", async () => {
+    const play = await door('picks-confident');
+    await play(run);
+    const { job_id: jobId } = await theJob();
+    // Dearer than Handy's price and later than its soonest day (tomorrow): nothing.
+    expect((await play(offer('Joel', 5, 6))).received).toEqual([]);
+    const cheaper = await play(offer('Dev', -5, 6));
+    expect(cheaper.received).toHaveLength(1);
+    expect(cheaper.received[0]).toMatch(offerSaid('Dev', 'Sun 29 Nov'));
+    // Cheaper still, but she has heard of an offer that beats Handy's price once already.
+    expect((await play(offer('Tariq', -8, 7))).received).toEqual([]);
+
+    await play(clock(20));
+    const close = await play(run);
+    expect(close.received).toHaveLength(1);
+    expect(close.received[0]).toMatch(roundupSaid(3, Math.min(...(await offerPrices(jobId)))));
+  }, 300_000);
+
+  it('sends no roundup with a single offer standing at the close', async () => {
+    const play = await door('picks-confident');
+    await play(run);
+    expect((await play(offer('Dev', -5, 6))).received).toHaveLength(1);
+    await play(clock(20));
+    expect((await play(run)).received).toEqual([]);
+  }, 300_000);
+
+  it('sends no roundup once the customer has booked', async () => {
+    const play = await door('picks-unclear');
+    await play(run);
+    expect((await play(offer('Tariq', -3, 4))).received).toHaveLength(1);
+    expect((await play(offer('Joel', 5, 3))).received).toEqual([]);
+    await play({ do: 'open_quote' } as Beat);
+    const booked = await play({ do: 'book', with: 'Tariq' } as Beat);
+    expect(booked.booked).toBe(true);
+    await play(clock(20));
+    const close = await play(run);
+    expect(close.received.filter((said) => /options/i.test(said))).toEqual([]);
+  }, 300_000);
+});
+
+/**
+ * Each handyman's row shows his free days from his own diary (the founder's request, 22 Nov 2026):
+ * soonest first, the day his offer holds always among them, up to five over the next fortnight,
+ * through the one resolver. The customer may book him on any of them; his hold moves with her choice, and a day taken
+ * meanwhile is refused.
+ */
+describe("a named offer's available days", () => {
+  const offer = (handyman: string, daysAhead: number) =>
+    ({ do: 'handyman_offer', handyman, percent: -3, daysAhead, extra: 'Bleed the radiators' }) as Beat;
+  const scoped = <T>(work: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, business, work);
+
+  /** A guide-only job with Tariq's offer standing on Friday 27 November, and the door's probe. */
+  async function tariqOffers() {
+    const { journeys } = loadJourneys();
+    const base = journeys.find((j) => j.fixture === 'picks-unclear')!;
+    const journey: Journey = { ...base, id: 'offer-days', pending: undefined };
+    const door = picksDoor();
+    await door.prepare(journey);
+    await door.play({ do: 'run' } as Beat, journey);
+    await door.play(offer('Tariq', 4), journey);
+    await door.play({ do: 'open_quote' } as Beat, journey);
+    const probe = door.probe();
+    const [tariq] = await t.admin<{ id: string }>(
+      `select id from parties where business_id = $1 and display_name = 'Tariq Hussain'`,
+      [business.businessId],
+    );
+    const view = async () =>
+      QuotePicksView.parse(await (await probe.app.request(`${API}${probe.quotePath('picks')}`)).json());
+    const row = async () => (await view()).offers.find((o) => o.handyman.firstName === 'Tariq')!;
+    /** Another job takes his whole day: a day he can no longer start this one on. */
+    const takeHisDay = (day: string) =>
+      scoped((scope) =>
+        holdOfferSlot(
+          scope,
+          {
+            jobId: business.jobId,
+            contractorPartyId: tariq!.id,
+            day,
+            slot: 'full_day',
+            minutes: 480,
+            by: BY,
+            until: new Date(Date.now() + DAY),
+          },
+          new Date(),
+        ),
+      );
+    return { ...probe, tariq: tariq!.id, view, row, takeHisDay };
+  }
+
+  it('lists his free days from the resolver in date order, his held day among them, within a fortnight', async () => {
+    const { jobId, tariq, row, takeHisDay } = await tariqOffers();
+    const his = await row();
+    expect(his.day).toBe('2026-11-27');
+    expect(his.availableDays).toContainEqual({ day: '2026-11-27', slots: [his.slot] });
+    expect(his.availableDays).toHaveLength(5);
+    // In date order, soonest first, his held day among them.
+    const all = his.availableDays.map((d) => d.day);
+    expect(all).toEqual([...all].sort());
+    const others = all.filter((d) => d !== '2026-11-27');
+    expect(others).toHaveLength(4);
+    const today = ukDay(new Date());
+    for (const d of others) expect(d > today && d <= addDays(today, 14)).toBe(true);
+
+    // Exactly what the one resolver says his diary can start the job on, his own offer's hold aside.
+    const [hold] = await t.admin<{ id: string; minutes: number }>(
+      `select b.id, b.minutes from job_offers o join bookings b on b.business_id = o.business_id and b.id = o.booking_id
+        where o.business_id = $1 and o.job_id = $2 and o.contractor_party_id = $3`,
+      [business.businessId, jobId, tariq],
+    );
+    const diary = await scoped((scope) => quoteDiary(scope, tariq, hold!.minutes, new Date(), hold!.id));
+    expect(his.availableDays.filter((d) => d.day !== '2026-11-27')).toEqual(
+      diary.dates.filter((d) => d.day !== '2026-11-27').slice(0, 4),
+    );
+
+    // Another job takes one of those days: it leaves his row.
+    await takeHisDay(others[0]!);
+    const after = await row();
+    expect(after.availableDays.map((d) => d.day)).toContain('2026-11-27');
+    expect(after.availableDays.map((d) => d.day)).not.toContain(others[0]);
+  }, 300_000);
+
+  it('books him on another of his days: the hold moves to it, the price stays his', async () => {
+    const { jobId, tariq, row, view, publicPost, quotePath, pay, runQueue } = await tariqOffers();
+    const his = await row();
+    const chosen = his.availableDays.filter((d) => d.day !== his.day)[0]!;
+    await pay(
+      await publicPost(quotePath('bookOffer', { offerId: his.offerId }), {
+        paymentOption: 'deposit_then_balance',
+        day: chosen.day,
+        slot: chosen.slots[0],
+      }),
+    );
+    await runQueue();
+
+    const holds = await t.admin<{ status: string; reason: string | null; first: string }>(
+      `select status, released_reason as reason, to_char(first_day, 'YYYY-MM-DD') as first from bookings
+        where business_id = $1 and job_id = $2 and contractor_party_id = $3 order by held_at, first_day`,
+      [business.businessId, jobId, tariq],
+    );
+    expect(holds).toEqual(
+      expect.arrayContaining([
+        { status: 'released', reason: 'replaced', first: '2026-11-27' },
+        { status: 'confirmed', reason: null, first: chosen.day },
+      ]),
+    );
+    const [won] = await t.admin<{ day: string; status: string; price: number }>(
+      `select to_char(day, 'YYYY-MM-DD') as day, status, price_pence as price from job_offers where business_id = $1 and job_id = $2 and contractor_party_id = $3`,
+      [business.businessId, jobId, tariq],
+    );
+    expect(won).toEqual({ day: chosen.day, status: 'won', price: his.totalPence });
+    const [version] = await t.admin<{ total: number }>(
+      `select v.total_pence as total from quote_versions v join quotes q on q.business_id = v.business_id and q.id = v.quote_id
+        where q.business_id = $1 and q.job_id = $2 and v.status = 'approved' order by v.version_no desc limit 1`,
+      [business.businessId, jobId],
+    );
+    expect(version!.total).toBe(his.totalPence);
+    expect((await view()).booked).toMatchObject({ kind: 'offer', day: chosen.day });
+  }, 300_000);
+
+  it('refuses a day taken meanwhile, and keeps his held day', async () => {
+    const { jobId, row, publicPost, quotePath, takeHisDay } = await tariqOffers();
+    const his = await row();
+    const chosen = his.availableDays.filter((d) => d.day !== his.day)[1]!;
+    await takeHisDay(chosen.day);
+
+    // Straight to the orchestration: refused, slot_unavailable.
+    await expect(
+      scoped((scope) =>
+        pickOffer(
+          scope,
+          {
+            jobId,
+            offerId: his.offerId,
+            by: BY,
+            holdUntil: new Date(Date.now() + 20 * 60_000),
+            day: chosen.day,
+            slot: chosen.slots[0],
+          },
+          new Date(),
+        ),
+      ),
+    ).rejects.toSatisfy((error) => error instanceof PicksBookRefusal && error.refusal === 'slot_unavailable');
+
+    // And through the page's route: a 409 with the same word.
+    const refused = await publicPost(quotePath('bookOffer', { offerId: his.offerId }), {
+      paymentOption: 'deposit_then_balance',
+      day: chosen.day,
+      slot: chosen.slots[0],
+    });
+    expect([refused.status, await refused.json()]).toEqual([409, { error: 'slot_unavailable' }]);
+
+    // Nothing moved: his offer stands on its own day, still held.
+    const still = await row();
+    expect(still.day).toBe('2026-11-27');
+    const [held] = await t.admin<{ status: string; offer_hold: boolean }>(
+      `select b.status, b.offer_hold from job_offers o join bookings b on b.business_id = o.business_id and b.id = o.booking_id
+        where o.business_id = $1 and o.id = $2`,
+      [business.businessId, his.offerId],
+    );
+    expect(held).toEqual({ status: 'held', offer_hold: true });
+  }, 300_000);
+});

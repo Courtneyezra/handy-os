@@ -20,7 +20,13 @@
  *                 week; the job goes back up as urgent and Ben is alerted.
  *   THE CLOCKS    from the price page going out (the job's post on the Feed): at 10 minutes, an
  *                 unclear job with no offer tells the customer prices are on their way and alerts
- *                 Ben; at 30, still nothing, the job is Ben's to price or place.
+ *                 Ben; at 20 the offers window closes, and a customer with two or more offers
+ *                 standing and nothing booked is told how many, from the lowest price; at 30, still
+ *                 nothing, the job is Ben's to price or place.
+ *   THE CUSTOMER  hears of offers at most twice a job: once when one worth hearing of arrives (on a
+ *                 job with no instant price, the first; on a job with one, the first cheaper than
+ *                 Handy's price or sooner than its soonest day), and once at the window's close.
+ *                 Nothing once the job is booked or closed.
  *
  * Ben's alerts are his existing `unassigned` cards, with the reasons `unclaimed`, `no_offers`,
  * `ben_owns` and `dropped_claim`. Every change is a row and its event in the caller's `withBusiness`
@@ -43,6 +49,7 @@ import {
   greetingFirstName,
   isUuid,
   JOB_BEN_OWNS_MINUTES,
+  JOB_NO_OFFER_ALERT_MINUTES,
   JOB_OFFER_CAP,
   JOB_OFFER_HOLD_HOURS,
   JOB_OFFER_WINDOW_MINUTES,
@@ -63,6 +70,8 @@ import { raiseUnassigned, resolveException, transitionJobStage } from '@handy-os
 import {
   adoptOwnPrice,
   guideRangeOf,
+  instantFastTrackPrice,
+  loadQuoteVersion,
   instantPriceOf,
   ownPricePayByPound,
   PICKS_APPROVER,
@@ -70,6 +79,7 @@ import {
   withdrawOwnPrice,
 } from '@handy-os/quoting';
 import {
+  addDays,
   adoptOfferHold,
   capacityOverDays,
   daysFor,
@@ -366,6 +376,16 @@ export async function startPicksClocks(scope: BusinessScope, jobId: string, now:
   await enqueueJob(
     scope,
     {
+      type: 'picks.no_offer_alert',
+      payload: { jobId },
+      dedupeKey: `picks.no_offer_alert:${jobId}`,
+      runAt: new Date(at.getTime() + JOB_NO_OFFER_ALERT_MINUTES * MINUTE),
+    },
+    now,
+  );
+  await enqueueJob(
+    scope,
+    {
       type: 'picks.offers_close',
       payload: { jobId },
       dedupeKey: `picks.offers_close:${jobId}`,
@@ -399,7 +419,7 @@ async function stillUnpicked(scope: BusinessScope, jobId: string, now: Date): Pr
  * our handymen are on their way, and Ben is alerted. A clear job still sells Handy's price, so its
  * customer has something to book and nothing is said.
  */
-export async function closeOffersWindow(
+export async function alertNoOffers(
   scope: BusinessScope,
   jobId: string,
   now: Date,
@@ -417,6 +437,74 @@ export async function closeOffersWindow(
   );
   await raiseUnassigned(scope, { jobId, reason: 'no_offers', by: PICKS, at: now });
   return 'told';
+}
+
+/**
+ * Twenty minutes on, the offers window closes. With two or more offers standing and nothing booked,
+ * the customer is told how many, from the lowest price; once a job, whatever runs it again.
+ */
+export async function closeOffersWindow(
+  scope: BusinessScope,
+  jobId: string,
+  now: Date,
+): Promise<'told' | 'skipped'> {
+  const job = await lockJob(scope, jobId);
+  if (!job || job.closedAt || !isOpenStage(job.stage)) return 'skipped';
+  if (await leadOf(scope, jobId)) return 'skipped';
+  if (await liveClaimOf(scope, jobId)) return 'skipped';
+  if ((await standingOffers(scope, jobId, now)).length < 2) return 'skipped';
+  await enqueueJob(
+    scope,
+    {
+      type: 'picks.tell_customer',
+      payload: { jobId, kind: 'offers_roundup', subjectId: jobId },
+      dedupeKey: `picks.tell_customer:offers_roundup:${jobId}`,
+    },
+    now,
+  );
+  return 'told';
+}
+
+/**
+ * Whether an offer is news to the customer. With no instant price, any named offer is (the first is
+ * the one told, by the dedupe key). With one, only an offer cheaper than Handy's price, or on a day
+ * sooner than the soonest Handy's price can be booked for (or when it can be booked for none).
+ */
+export function offerIsNews(offer: {
+  instant: boolean;
+  pricePence: number;
+  handyPricePence: number;
+  day: string;
+  soonestInstantDay: string | null;
+}): boolean {
+  if (!offer.instant) return true;
+  if (offer.pricePence < offer.handyPricePence) return true;
+  return offer.soonestInstantDay === null || offer.day < offer.soonestInstantDay;
+}
+
+/**
+ * A new offer, told to the customer when it is worth hearing of: on a job with no instant price, the
+ * first named offer; on a job with one, the first cheaper than Handy's price or on a day sooner than
+ * the soonest its page offers. Once a job either way (the dedupe key is the job's).
+ */
+async function tellCustomerOfOffer(
+  scope: BusinessScope,
+  offer: { jobId: string; offerId: string; pricePence: number; handyPricePence: number; day: string },
+  now: Date,
+): Promise<void> {
+  const instant = (await instantPriceOf(scope, offer.jobId)).instant;
+  // Handy's price's days as her page now shows them, with this offer's day already held.
+  const soonest = instant ? ((await instantDays(scope, offer.jobId, now))[0]?.day ?? null) : null;
+  if (!offerIsNews({ ...offer, instant, soonestInstantDay: soonest })) return;
+  await enqueueJob(
+    scope,
+    {
+      type: 'picks.tell_customer',
+      payload: { jobId: offer.jobId, kind: 'offer_arrived', subjectId: offer.offerId },
+      dedupeKey: `picks.tell_customer:offer_arrived:${offer.jobId}`,
+    },
+    now,
+  );
 }
 
 /** Thirty minutes on, an unclear job still with no offer and nobody booked: it is Ben's. */
@@ -565,6 +653,17 @@ export async function makeOffer(
     },
     now,
   );
+  await tellCustomerOfOffer(
+    scope,
+    {
+      jobId: input.jobId,
+      offerId,
+      pricePence: priced.totalPence,
+      handyPricePence: priced.handyPricePence,
+      day: input.day,
+    },
+    now,
+  );
   return { offerId, bookingId: held.bookingId };
 }
 
@@ -649,7 +748,11 @@ export function whyNotPicked(
  */
 export async function pickOffer(
   scope: BusinessScope,
-  input: { jobId: string; offerId: string; by: Actor; holdUntil: Date },
+  /**
+   * `day` (and `slot`): book him on another of his available days instead of the day his offer
+   * holds. Left out, or his held day, books the held day.
+   */
+  input: { jobId: string; offerId: string; by: Actor; holdUntil: Date; day?: string; slot?: DiarySlot },
   now: Date,
 ): Promise<{
   bookingId: string;
@@ -663,8 +766,10 @@ export async function pickOffer(
   if (await leadOf(scope, input.jobId)) throw new PicksBookRefusal('offer_gone');
   if (await liveClaimOf(scope, input.jobId)) throw new PicksBookRefusal('already_accepted');
   const standing = await standingOffers(scope, input.jobId, now);
-  const winner = standing.find((o) => o.id === input.offerId);
-  if (!winner) throw new PicksBookRefusal('offer_gone');
+  const found = standing.find((o) => o.id === input.offerId);
+  if (!found) throw new PicksBookRefusal('offer_gone');
+  const winner =
+    input.day === undefined ? found : await moveOfferDay(scope, found, input.day, input.slot, input.by, now);
   await adoptOwnPrice(scope, { versionId: winner.quoteVersionId, by: input.by }, now);
   await adoptOfferHold(scope, { bookingId: winner.bookingId, until: input.holdUntil, by: input.by }, now);
   // The customer hears his name once they have paid (`picks.tell_customer`), not while paying.
@@ -685,6 +790,104 @@ export async function pickOffer(
     day: winner.day,
     slot: winner.slot,
   };
+}
+
+/** How many days a handyman's row offers the customer, his held day among them, and how far ahead. */
+export const OFFER_DAYS_SHOWN = 5;
+export const OFFER_DAYS_AHEAD = 14;
+
+/**
+ * The days the customer may book him on for his offer, soonest first: the day it holds, always, and up
+ * to four more his diary could start the job on over the next fortnight. Read through the
+ * one resolver (`quoteDiary`, as Handy's price's days are), with his own offer's hold not counted
+ * against him, so a day it overlaps is still his to move to.
+ */
+export async function offerAvailableDays(
+  scope: BusinessScope,
+  offer: Pick<OfferRow, 'contractorPartyId' | 'bookingId' | 'day' | 'slot'>,
+  minutes: number,
+  now: Date,
+): Promise<Array<{ day: string; slots: DiarySlot[] }>> {
+  const last = addDays(ukDay(now), OFFER_DAYS_AHEAD);
+  const diary = await quoteDiary(scope, offer.contractorPartyId, Math.max(minutes, 1), now, offer.bookingId);
+  const others = diary.dates
+    .filter((d) => d.day !== offer.day && d.day <= last)
+    .slice(0, OFFER_DAYS_SHOWN - 1)
+    .map((d) => ({ day: d.day, slots: [...d.slots] as DiarySlot[] }));
+  // In date order, soonest first: his held day sits among them, never pushed to the front.
+  return [{ day: offer.day, slots: [offer.slot] }, ...others].sort((a, b) => a.day.localeCompare(b.day));
+}
+
+/**
+ * The customer chose another of his days: checked again through the one resolver while his diary is
+ * locked, his offer's hold moved to it (the old day given up, the new one held until the offer lapses),
+ * and the offer row moved with it. The price does not change. Refused `slot_unavailable` when the day
+ * is outside his fortnight or his diary can no longer take the job then. His held day is no move.
+ */
+async function moveOfferDay(
+  scope: BusinessScope,
+  offer: OfferRow,
+  day: string,
+  slot: DiarySlot | undefined,
+  by: Actor,
+  now: Date,
+): Promise<OfferRow> {
+  const sameSlot =
+    slot === undefined || offer.slot === 'full_day' || (slot === 'full_day' ? 'am' : slot) === offer.slot;
+  if (day === offer.day && sameSlot) return offer;
+  const [hold] = await scope.tx
+    .select()
+    .from(bookings)
+    .where(and(eq(bookings.businessId, scope.businessId), eq(bookings.id, offer.bookingId)))
+    .for('update');
+  if (!hold || hold.status !== 'held' || !hold.offerHold) throw new PicksBookRefusal('offer_gone');
+  const minutes = Math.max(hold.minutes, 1);
+  const wanted: DiarySlot[] =
+    minutes > 240 ? ['full_day'] : slot ? [slotFor(slot, minutes)] : (['am', 'pm'] as DiarySlot[]);
+  if (day <= ukDay(now) || day > addDays(ukDay(now), OFFER_DAYS_AHEAD))
+    throw new PicksBookRefusal('slot_unavailable');
+
+  // His old day is given up first, so a new day it overlapped is free to hold; a refusal below
+  // throws, and the whole transaction, the release with it, is undone.
+  await releaseBooking(scope, hold, 'replaced', by, now);
+  let held: Awaited<ReturnType<typeof holdOfferSlot>> | null = null;
+  for (const part of wanted) {
+    try {
+      held = await holdOfferSlot(
+        scope,
+        {
+          jobId: offer.jobId,
+          contractorPartyId: offer.contractorPartyId,
+          day,
+          slot: part,
+          minutes,
+          by,
+          until: offer.expiresAt,
+        },
+        now,
+      );
+      break;
+    } catch (error) {
+      if (!(error instanceof SlotUnavailableError)) throw error;
+    }
+  }
+  if (!held) throw new PicksBookRefusal('slot_unavailable');
+
+  await scope.tx
+    .update(jobOffers)
+    .set({ bookingId: held.bookingId, day, slot: held.slot })
+    .where(and(eq(jobOffers.businessId, scope.businessId), eq(jobOffers.id, offer.id)));
+  await appendEvent(scope, {
+    type: 'job_offer.moved',
+    actor: by,
+    subjectId: offer.id,
+    payload: { bookingId: held.bookingId, replacedBookingId: hold.id },
+    idempotencyKey: `job_offer.moved:${offer.id}:${held.bookingId}`,
+    occurredAt: now,
+    jobId: offer.jobId,
+    partyId: offer.contractorPartyId,
+  });
+  return { ...offer, bookingId: held.bookingId, day, slot: held.slot };
 }
 
 // ---------------------------------------------------------------- instant booking and claims
@@ -1341,6 +1544,7 @@ export async function quotePicksView(
   const instant = (await instantPriceOf(scope, jobId)).instant;
   const opened = await openedAt(scope, jobId);
   const offersCloseAt = opened ? new Date(opened.getTime() + JOB_OFFER_WINDOW_MINUTES * MINUTE) : null;
+  const noOfferAlertAt = opened ? new Date(opened.getTime() + JOB_NO_OFFER_ALERT_MINUTES * MINUTE) : null;
   const claim = await liveClaimOf(scope, jobId);
   const lead = await leadOf(scope, jobId);
   const standing =
@@ -1399,6 +1603,33 @@ export async function quotePicksView(
       );
     deposits.set(offer.id, v?.deposit ?? 0);
   }
+  // Each handyman's days to book him on, his held day among them, for the length his offer holds.
+  const holdMinutes = standing.length
+    ? await scope.tx
+        .select({ id: bookings.id, minutes: bookings.minutes })
+        .from(bookings)
+        .where(
+          and(
+            eq(bookings.businessId, scope.businessId),
+            inArray(
+              bookings.id,
+              standing.map((o) => o.bookingId),
+            ),
+          ),
+        )
+    : [];
+  const minutesOf = new Map(holdMinutes.map((row) => [row.id, row.minutes]));
+  const availableDays = new Map<string, Array<{ day: string; slots: DiarySlot[] }>>();
+  for (const offer of standing)
+    availableDays.set(
+      offer.id,
+      await offerAvailableDays(
+        scope,
+        offer,
+        minutesOf.get(offer.bookingId) ?? (await jobNeeds(scope, jobId)).minutes,
+        now,
+      ),
+    );
 
   let booked: QuotePicksView['booked'] = null;
   if (claim && claim.status !== 'awaiting_payment') {
@@ -1448,6 +1679,10 @@ export async function quotePicksView(
       ),
     );
 
+  // What booking Handy's price now costs: the base price, with the fast-track premium where it is sold so.
+  const handyVersionView = instant && !booked ? await loadQuoteVersion(scope, guide.versionId) : null;
+  const instantPrice = handyVersionView ? await instantFastTrackPrice(scope, handyVersionView) : null;
+
   return {
     // A person approved this price, or a handyman holds the job: the page is the ordinary quote page.
     held: Boolean(lead) || (handyVersion?.approvedBy != null && handyVersion.approvedBy !== PICKS_APPROVER),
@@ -1455,8 +1690,9 @@ export async function quotePicksView(
     instant:
       instant && !booked
         ? {
-            totalPence: guide.handyPricePence,
-            depositPence: handyVersion?.deposit ?? 0,
+            totalPence: instantPrice?.totalPence ?? guide.handyPricePence,
+            depositPence: instantPrice?.depositPence ?? handyVersion?.deposit ?? 0,
+            fastTrack: instantPrice?.premiumPence ? { premiumPence: instantPrice.premiumPence } : null,
             days: await instantDays(scope, jobId, now),
           }
         : null,
@@ -1481,6 +1717,7 @@ export async function quotePicksView(
         depositPence: deposits.get(offer.id) ?? 0,
         day: offer.day,
         slot: offer.slot,
+        availableDays: availableDays.get(offer.id) ?? [{ day: offer.day, slots: [offer.slot] }],
         freeExtra: offer.extra,
         expiresAt: offer.expiresAt.toISOString(),
       };
@@ -1490,8 +1727,12 @@ export async function quotePicksView(
       !booked &&
       standing.length === 0 &&
       !instant &&
-      !!offersCloseAt &&
-      offersCloseAt.getTime() <= now.getTime(),
+      !!noOfferAlertAt &&
+      noOfferAlertAt.getTime() <= now.getTime(),
+    handymenLooking:
+      !booked && offersCloseAt && now.getTime() < offersCloseAt.getTime()
+        ? (await eligibleHandymen(scope, jobId, now)).length
+        : 0,
     booked,
   };
 }

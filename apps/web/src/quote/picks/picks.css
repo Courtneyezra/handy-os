@@ -1,6 +1,6 @@
 /* The customer-picks section of the quote page: cards on the navy price card, amber for the pick. */
 .pk {
-  margin-top: 18px;
+  margin-top: 28px;
   text-align: left;
 }
 .pk-cap {
@@ -39,21 +39,6 @@
   align-items: center;
   gap: 10px;
 }
-.pk-av {
-  flex: none;
-  width: 42px;
-  height: 42px;
-  border-radius: 50%;
-  border: 2px solid var(--quote-green);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 700;
-  font-size: 15px;
-}
-.pk-av[data-handy='true'] {
-  border-color: var(--quote-yellow);
-}
 .pk-who {
   flex: 1;
   min-width: 0;
@@ -71,36 +56,13 @@
   margin: 0;
   font-size: 12px;
   color: var(--slate-400);
-}
-.pk-tag,
-.pk-new {
-  font-size: 11px;
-  font-weight: 700;
-  border-radius: 999px;
-  padding: 2px 8px;
-}
-.pk-tag {
-  background: var(--quote-yellow);
-  color: var(--navy);
-}
-.pk-new {
-  border: 1px solid var(--quote-green);
-  color: var(--quote-green-light);
-}
-.pk-end {
-  text-align: right;
+  white-space: nowrap;
 }
 .pk-price {
   margin: 0;
   font-size: 17px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
-}
-.pk-date {
-  margin: 0;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--quote-green-light);
 }
 .pk-extra {
   margin: 8px 0 0;
@@ -159,17 +121,6 @@
   background: var(--quote-yellow);
   animation: pk-pulse 1.8s ease-in-out infinite;
 }
-.pk-diary {
-  margin-top: 14px;
-}
-.pk-diary ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 5px;
-}
 .pk-guide {
   margin: 6px 0 0;
   font-size: 12px;
@@ -207,4 +158,664 @@
   .pk-pulse {
     animation: none;
   }
+}
+
+/* A card is one whole choice: its label on the top edge, a tick when picked, the price on the right. */
+.pk-card {
+  position: relative;
+}
+.pk-face {
+  position: relative;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--white) 25%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 17px;
+}
+.pk-face img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.pk-card[data-on='true'] .pk-face {
+  border-color: var(--quote-yellow);
+}
+.pk-tick {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid var(--ex-ink);
+  background: color-mix(in srgb, var(--white) 20%, var(--ex-ink));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pk-card[data-on='true'] .pk-tick {
+  background: var(--quote-yellow);
+  color: var(--ex-ink);
+}
+.pk-day {
+  margin: 1px 0 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--quote-green);
+}
+
+/* The choice inside a card: the whole card's face, with nothing of a button's own look. */
+.pk-pick {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* "Why this price?", inside Handy AI price's card. */
+.pk-why {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--white) 12%, transparent);
+  font-size: 13px;
+  color: var(--slate-200);
+}
+.pk-why-toggle {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 700;
+  color: var(--quote-green);
+  cursor: pointer;
+}
+.pk-why-toggle svg {
+  transition: transform 0.2s ease;
+}
+.pk-why-toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.pk-why-body section {
+  margin-top: 10px;
+}
+.pk-why-body h3 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--slate-400);
+}
+.pk-why-body p,
+.pk-why-body ul {
+  margin: 4px 0 0;
+  line-height: 1.45;
+}
+.pk-why-body ul {
+  padding-left: 18px;
+  list-style: disc;
+}
+.pk-why-body li + li {
+  margin-top: 3px;
+}
+.pk-why-body b {
+  color: var(--white);
+  font-weight: 600;
+}
+
+/* The one slim line holding the place of prices still to come, with the time left. */
+.pk-wait {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1.5px dashed color-mix(in srgb, var(--white) 22%, transparent);
+  color: var(--slate-400);
+  font-size: 12.5px;
+}
+.pk-wait p {
+  flex: 1;
+  margin: 0;
+}
+.pk-wait-face {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--white) 6%, transparent) 30%,
+    color-mix(in srgb, var(--white) 16%, transparent) 50%,
+    color-mix(in srgb, var(--white) 6%, transparent) 70%
+  );
+  background-size: 200% 100%;
+  animation: pk-shimmer 1.6s linear infinite;
+}
+@keyframes pk-shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pk-wait-face {
+    animation: none;
+  }
+}
+.pk-wait-time {
+  color: var(--white);
+  font-variant-numeric: tabular-nums;
+}
+.pk-countdown {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--slate-400);
+  text-align: center;
+}
+/* "Or choose a handyman", between the instant price and the handymen's rows. */
+.pk-or {
+  margin: 4px 2px -2px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--slate-400);
+}
+/* That every handyman is vetted, said once under the divider. */
+.pk-vetted {
+  margin: 0 2px;
+  font-size: 12px;
+  color: var(--slate-400);
+}
+/* A handyman's price as a slim row: small face, label inline, the free extra on a short line. */
+.pk-card[data-compact='true'] {
+  padding: 9px 12px;
+  border-radius: 14px;
+  margin-top: 0;
+}
+.pk-card[data-compact='true'] .pk-face {
+  width: 38px;
+  height: 38px;
+  font-size: 14px;
+}
+.pk-card[data-compact='true'] .pk-tick {
+  width: 15px;
+  height: 15px;
+}
+.pk-card[data-compact='true'] .pk-extra {
+  /* One line, under the photo as well as the name: the free extra never wraps. */
+  margin: 6px 0 0;
+  padding: 0;
+  border: 0;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pk-card[data-compact='true'] .pk-price {
+  font-size: 17px;
+}
+/* A handyman's row: one button stretched over the whole row, so a tap anywhere picks him; his day
+   chips sit above it. */
+.pk-row-pick::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.pk-row-pick .pk-name {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.pk-stars {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--quote-yellow);
+  white-space: nowrap;
+}
+/* His days directly under his name line: one row of small chips, scrolled sideways, never wrapped. */
+.pk-days {
+  position: relative;
+  z-index: 1;
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.pk-days::-webkit-scrollbar {
+  display: none;
+}
+.pk-days li {
+  flex: none;
+}
+.pk-day-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--white) 22%, transparent);
+  background: none;
+  color: var(--slate-200);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.pk-day-chip[aria-pressed='true'] {
+  border-color: var(--quote-yellow);
+  background: var(--quote-yellow);
+  color: var(--ex-ink);
+}
+
+/* Handy AI price's promises: three short lines, an icon each. */
+.pk-trust {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--slate-200);
+}
+.pk-trust li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pk-trust svg {
+  flex: none;
+  color: var(--quote-green);
+}
+.pk-trust li[data-icon='instant'] {
+  font-weight: 700;
+  color: var(--white);
+}
+.pk-trust li[data-icon='instant'] svg {
+  color: var(--quote-yellow);
+}
+
+/* "Handy AI" in the instant price's line, a touch heavier than the words around it. */
+.pk-ai {
+  font-weight: 600;
+  color: var(--slate-200);
+}
+
+/* The lobby over the handymen's prices: its heading and the live line under it. */
+.pk-lobby {
+  margin-top: 6px;
+}
+.pk-lobby .pk-or {
+  margin: 0;
+}
+.pk-live {
+  margin: 3px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--slate-200);
+}
+.pk-live .pk-pulse {
+  width: 8px;
+  height: 8px;
+  margin: 0 2px 0 0;
+}
+.pk-live .pk-wait-time {
+  color: var(--white);
+}
+/* A handyman's price and, under it, how it compares with the instant price. */
+.pk-end {
+  flex: none;
+  text-align: right;
+}
+.pk-vs {
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--slate-200);
+}
+
+/* The open panel under the instant price: a quiet loading line while handymen price the job, and
+   their prices sliding in above it as they arrive. */
+.pk-box {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--white) 4%, transparent);
+  border: 1px solid color-mix(in srgb, var(--white) 10%, transparent);
+}
+.pk-box > li {
+  animation: pk-arrive 0.5s cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+@keyframes pk-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+}
+.pk-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 6px 4px;
+  font-size: 12.5px;
+  color: var(--slate-200);
+}
+.pk-loading-faces {
+  display: flex;
+  flex: none;
+}
+.pk-loading-faces i {
+  width: 22px;
+  height: 22px;
+  margin-left: -6px;
+  border-radius: 50%;
+  border: 2px solid var(--ex-ink);
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--white) 10%, transparent) 30%,
+    color-mix(in srgb, var(--white) 28%, transparent) 50%,
+    color-mix(in srgb, var(--white) 10%, transparent) 70%
+  );
+  background-size: 200% 100%;
+  animation:
+    pk-shimmer 1.6s linear infinite,
+    pk-bob 1.8s ease-in-out infinite;
+}
+.pk-loading-faces i:first-child {
+  margin-left: 0;
+}
+.pk-loading-faces i:nth-child(2) {
+  animation-delay: 0.2s, 0.3s;
+}
+.pk-loading-faces i:nth-child(3) {
+  animation-delay: 0.4s, 0.6s;
+}
+@keyframes pk-bob {
+  50% {
+    transform: translateY(-3px);
+  }
+}
+.pk-loading-words {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pk-dots {
+  display: inline-flex;
+  gap: 3px;
+  margin-left: 4px;
+  vertical-align: middle;
+}
+.pk-dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--quote-green);
+  animation: pk-dot 1.2s ease-in-out infinite;
+}
+.pk-dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.pk-dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes pk-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pk-box > li,
+  .pk-loading-faces i,
+  .pk-dots i {
+    animation: none;
+  }
+}
+
+/* The stopwatch beside the time left: a ring that empties as the window runs out. */
+.pk-watch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+}
+.pk-watch .pk-wait-time {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+.pk-watch circle {
+  fill: none;
+  stroke-width: 3;
+}
+.pk-watch-track {
+  stroke: color-mix(in srgb, var(--white) 14%, transparent);
+}
+.pk-watch-left {
+  stroke: var(--quote-green);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 1s linear;
+}
+
+/* On a handyman's row, the dot on his photo is green: he has priced the job. Picked, it turns to
+   the yellow tick like any choice. */
+.pk-card[data-compact='true'][data-on='false'] .pk-tick {
+  background: var(--quote-green);
+}
+
+/* Who she is booking, at the top of the booking sheet. */
+.pk-profile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 12px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--white) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--white) 12%, transparent);
+}
+.pk-profile-face {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 2px solid var(--quote-yellow);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  overflow: hidden;
+}
+.pk-profile-face img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.pk-profile-name {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+}
+.pk-profile-sub {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--slate-400);
+}
+.pk-review-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pk-review-rows p {
+  margin: 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+}
+.pk-review-rows span {
+  color: var(--slate-400);
+}
+.pk-review-rows b {
+  text-align: right;
+}
+.pk-review-pay {
+  width: 100%;
+  margin-top: 18px;
+}
+.pk-review-note {
+  margin: 8px 0 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--slate-400);
+}
+
+/* Handy AI's booking sheet: the next seven days outlined, the window the job is done in. */
+.pk-window {
+  margin-bottom: 14px;
+  padding: 12px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--white) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--white) 12%, transparent);
+}
+.pk-window-head {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+}
+.pk-window-head span {
+  font-size: 12.5px;
+  color: var(--slate-400);
+}
+.pk-window-month {
+  margin: 2px 0 8px;
+  font-size: 12px;
+  color: var(--slate-400);
+}
+.pk-window-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px 0;
+}
+.pk-window-grid li {
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--slate-500, var(--slate-400));
+}
+.pk-window-grid .pk-window-dow {
+  height: 18px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--slate-400);
+}
+/* The seven days as one band: top and bottom on every day, sides only at its two ends, so the band
+   runs on across the line break. */
+.pk-window-grid li[data-in='true'] {
+  --edge: var(--quote-yellow);
+  color: var(--white);
+  background: color-mix(in srgb, var(--quote-yellow) 12%, transparent);
+  box-shadow:
+    inset 0 2px 0 var(--edge),
+    inset 0 -2px 0 var(--edge);
+}
+.pk-window-grid li[data-open='true'] {
+  border-radius: 12px 0 0 12px;
+  box-shadow:
+    inset 0 2px 0 var(--edge),
+    inset 0 -2px 0 var(--edge),
+    inset 2px 0 0 var(--edge);
+}
+.pk-window-grid li[data-close='true'] {
+  border-radius: 0 12px 12px 0;
+  box-shadow:
+    inset 0 2px 0 var(--edge),
+    inset 0 -2px 0 var(--edge),
+    inset -2px 0 0 var(--edge);
+}
+
+/* Handy AI's "priced" mark: a small gold pill with a sparkle, after the name on one line. */
+.pk-priced {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 7px;
+  padding: 3px 7px 3px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  vertical-align: 2px;
+  color: #1a1400;
+  background: linear-gradient(135deg, #fff3a3 0%, var(--quote-yellow) 45%, #e8b400 100%);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, #fff3a3 40%, transparent) inset,
+    0 2px 8px color-mix(in srgb, var(--quote-yellow) 35%, transparent);
+}
+.pk-name:has(.pk-priced) {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+/* On the booked screen, whose words are blocks: the mark stays a pill on the name's line. */
+.ex-booked-words span.pk-priced {
+  display: inline-flex;
+  font-size: 9.5px;
+  color: #1a1400;
 }

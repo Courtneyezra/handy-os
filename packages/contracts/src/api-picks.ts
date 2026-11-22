@@ -147,7 +147,7 @@ export const FeedPicksView = z.object({
   }),
   /** Handy's list of free extras: an offer names exactly one. */
   extras: z.array(z.string()),
-  /** When the 10-minute window for offers closes. For display: offers still stand after it. */
+  /** When the 20-minute window for offers closes. For display: offers still stand after it. */
   offersCloseAt: at.nullable(),
   offersStanding: count,
   yourOffer: PicksYourOffer.nullable(),
@@ -203,8 +203,18 @@ export const QuotePickOffer = z.object({
   /** His price: what Handy charges for him. */
   totalPence: pence,
   depositPence: pence,
+  /** The day his offer holds. */
   day,
   slot,
+  /**
+   * The days the customer may book him on, read from his diary through the one resolver, soonest
+   * first: the day his offer holds, always (the page selects it until she picks another), and up to
+   * four more he could start the job on over the next 14 days. In the shape of Handy's price's `days`.
+   */
+  availableDays: z
+    .array(z.object({ day, slots: z.array(slot).min(1) }))
+    .min(1)
+    .max(5),
   freeExtra: z.string(),
   expiresAt: at,
 });
@@ -220,8 +230,14 @@ export const QuotePicksView = z.object({
   mode: z.enum(['instant', 'guide']),
   instant: z
     .object({
+      /** What the customer pays booking it now: Handy's price, with the fast-track premium where it is sold fast-track. */
       totalPence: pence,
       depositPence: pence,
+      /**
+       * Fast-track (the founder's decision of 22 Nov 2026): the premium inside `totalPence`, which the
+       * checkout charges as its own line. Null when the job is not sold fast-track.
+       */
+      fastTrack: z.object({ premiumPence: pence }).nullable(),
       /** The days an eligible handyman could start it, soonest first. */
       days: z.array(z.object({ day, slots: z.array(slot).min(1) })),
     })
@@ -230,8 +246,13 @@ export const QuotePicksView = z.object({
   /** Up to three, soonest day first. */
   offers: z.array(QuotePickOffer).max(3),
   offersCloseAt: at.nullable(),
-  /** The window closed with no offer: tell them prices from our handymen are on their way. */
+  /** Ten minutes on with no offer, on a job with no instant price: prices from our handymen are on their way. */
   pricesComing: z.boolean(),
+  /**
+   * How many vetted handymen near the job can see it on the Feed while offers are open: a real count,
+   * for the page's "handymen near you have your job". Zero once offers close or it is booked.
+   */
+  handymenLooking: z.number().int().nonnegative(),
   booked: z
     .object({
       kind: z.enum(['instant', 'offer']),
@@ -267,9 +288,15 @@ export const QuoteBookInstantRequest = z
   });
 export type QuoteBookInstantRequest = z.infer<typeof QuoteBookInstantRequest>;
 
-/** Book a named offer. His price is on the lines she keeps: those she declines are not charged or done. */
+/**
+ * Book a named offer. His price is on the lines she keeps: those she declines are not charged or done.
+ * `day` (and `slot`) books him on another of his available days instead of the day his offer holds:
+ * the price does not change with the day. Left out, or his held day, books the held day.
+ */
 export const QuoteBookOfferRequest = z.strictObject({
   paymentOption: z.enum(PAYMENT_OPTIONS),
+  day: day.optional(),
+  slot: slot.optional(),
   declined: z.array(z.string().min(1).max(80)).max(50).optional(),
   wallet: z.literal(true).optional(),
 });

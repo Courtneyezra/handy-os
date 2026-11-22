@@ -815,13 +815,38 @@ export const CHIPS = [
  * The old card's cover pill under the price ("£2M public liability · underwritten by AXA"), with
  * what the business has set: its insured line, and its insurer when it has entered current proof.
  */
+/** The insurer's mark, drawn small for the cover bubble: AXA's blue square, white letters, red stroke. */
+function AxaMark() {
+  return (
+    <svg viewBox="0 0 40 40" className="h-6 w-6 flex-shrink-0 rounded-[3px]" role="img" aria-label="AXA">
+      <rect width="40" height="40" fill="#00008F" />
+      <path d="M27 8 L33 8 L15 34 L12 34 Z" fill="#FF1721" />
+      <text
+        x="20"
+        y="25"
+        textAnchor="middle"
+        fontFamily="Arial, Helvetica, sans-serif"
+        fontWeight="700"
+        fontSize="13"
+        fill="#FFFFFF"
+      >
+        AXA
+      </text>
+    </svg>
+  );
+}
+
 export function CoverBadge({ trust }: { trust: QuotePageView['trust'] }) {
   const label = trust?.insured ?? (trust?.insurance ? 'Insured' : null);
   if (!label) return null;
   return (
     <div className="mt-2 flex justify-center">
       <span className="inline-flex items-center gap-2 rounded-full border px-2.5 py-1 border-white/15 bg-white/5 text-slate-200">
-        <ShieldCheck className="h-4 w-4 text-[#7DB00E]" aria-hidden="true" />
+        {/^axa$/i.test(trust?.insurance?.insurer ?? '') ? (
+          <AxaMark />
+        ) : (
+          <ShieldCheck className="h-4 w-4 text-[#7DB00E]" aria-hidden="true" />
+        )}
         <span className="text-[11px] font-medium leading-tight">
           {label}
           {trust?.insurance && (
@@ -1058,13 +1083,16 @@ export function Lines({
   giftStillYours,
   options,
   totalPence,
-  editing = true,
+  afterTotal = null,
+  keptPrices = null,
 }: {
   quote: Quote;
+  /** The API's price for each job kept, for this choice, where it differs from the quote's own. */
+  keptPrices?: ReadonlyMap<string, number> | null;
+  /** What sits straight under the total: the Express page puts the card marks there. */
+  afterTotal?: ReactNode;
   declined: readonly string[];
   onCross: (key: string) => void;
-  /** Whether the crosses are on show. The Express page keeps them behind "Edit jobs". */
-  editing?: boolean;
   gift: { option: GiftOption; paused: boolean; minQuotePence: number } | null;
   onRemoveGift: (() => void) | undefined;
   giftStillYours: ReactNode;
@@ -1076,7 +1104,11 @@ export function Lines({
   const kept = quote.lines.filter((line) => !crossedOf(line));
   const saved = quote.lines.length - kept.length;
   const materials = kept.flatMap((line) => line.materials ?? []);
-  const crossable = editing && quote.answerable && quote.lines.length >= 2;
+  // Only a job is crossed: a welcome gift and a chosen service option have their own controls, and
+  // the last job kept stays, so the visit is never empty (the API refuses it too).
+  const isJob = (line: QuotePageLine) => line.giftListPricePence === undefined && !line.serviceOption;
+  const keptJobs = kept.filter(isJob).length;
+  const crossable = quote.answerable && quote.lines.filter(isJob).length >= 2;
   return (
     <div className="mt-3 pt-3 border-t text-left border-white/10">
       <ul className="space-y-1.5" aria-label="The jobs on your quote">
@@ -1085,11 +1117,15 @@ export function Lines({
           return (
             <li key={line.key}>
               <LineRow
-                line={line}
+                line={
+                  !crossed && keptPrices?.has(line.key)
+                    ? { ...line, pricePence: keptPrices.get(line.key)! }
+                    : line
+                }
                 collapsible={quote.lines.length >= FOLD_FROM}
                 crossed={crossed}
                 onCross={
-                  crossable && line.answer === null && !(kept.length === 1 && !crossed)
+                  crossable && isJob(line) && line.answer === null && !(keptJobs === 1 && !crossed)
                     ? () => onCross(line.key)
                     : undefined
                 }
@@ -1134,6 +1170,7 @@ export function Lines({
           {totalPence === null ? '…' : pounds(totalPence)}
         </span>
       </div>
+      {afterTotal}
       {quote.answerable && saved > 0 && (
         <p className="text-[10.5px] text-slate-400 mt-1.5" role="status">
           {saved} job{saved === 1 ? '' : 's'} saved for another visit. Full quote{' '}

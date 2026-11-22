@@ -34,7 +34,7 @@ export function PicksBar({
         <div className="ex-bar-row">
           <div className="ex-bar-left">
             <div className="ex-bar-now">
-              {pounds(offer.depositPence)} <small>today</small>
+              {pounds(offer.depositPence)} <small>deposit today</small>
             </div>
             <div className="ex-bar-day">
               <span className="ex-bar-dot" aria-hidden="true" />

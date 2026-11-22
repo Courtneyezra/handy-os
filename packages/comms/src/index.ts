@@ -161,7 +161,10 @@ export {
 } from './handyman-assigned-notice';
 export { picksAlertLine, sendPicksAlert, type PicksAlertResult } from './picks-alert';
 export {
+  offerArrivedWords,
+  offersRoundupWords,
   PICKS_CUSTOMER_WORDS,
+  picksNoticeKey,
   sendPicksCustomerNotice,
   type PicksCustomerNoticeKind,
   type PicksCustomerNoticeResult,

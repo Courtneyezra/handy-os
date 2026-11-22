@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PICKS_ALERT_KINDS } from './vocabulary';
+import { PICKS_ALERT_KINDS, PICKS_CUSTOMER_NOTICE_KINDS } from './vocabulary';
 
 /**
  * The work the queue can carry: closed, like the event vocabulary.
@@ -249,9 +249,12 @@ export const QUEUE_REGISTRY = {
   'feed.post_job': { payload: z.strictObject({ jobId: id }) },
   /**
    * Customer picks' clocks (@handy-os/orchestration `picks.ts`), each a no-op once the job has moved
-   * on: the 10-minute offers window closes (an unclear job with no offer: the customer is told prices
-   * are coming and Ben alerted); at 30 minutes, still no offer and no booking, the job is Ben's.
+   * on: at 10 minutes an unclear job with no offer tells the customer prices are coming and alerts
+   * Ben (`picks.no_offer_alert`); at 20 the offers window closes, and a customer with two or more
+   * offers standing is told how many (`picks.offers_close`); at 30, still no offer and no booking,
+   * the job is Ben's (`picks.ben_owns`).
    */
+  'picks.no_offer_alert': { payload: z.strictObject({ jobId: id }) },
   'picks.offers_close': { payload: z.strictObject({ jobId: id }) },
   'picks.ben_owns': { payload: z.strictObject({ jobId: id }) },
   /** A paid job still unclaimed 30 minutes after it went up: Ben is alerted. */
@@ -267,13 +270,16 @@ export const QUEUE_REGISTRY = {
   /** A handyman's offer has stood 24 hours unpicked: it lapses and his day is freed. */
   'picks.offer_lapse': { payload: z.strictObject({ offerId: id }) },
   /**
-   * Tell the customer what picks did: booked at Handy's price (no name yet), or that prices from our
-   * handymen are on their way. His name, once one holds the job, is `customer.handyman_assigned`.
+   * Tell the customer what picks did (@handy-os/comms `picks-notice.ts`): booked at Handy's price (no
+   * name yet; `subjectId` the claim), prices from our handymen are on their way (the job), a named
+   * offer worth hearing of has arrived (`offer_arrived`; the offer), or the window closed with two or
+   * more offers standing (`offers_roundup`; the job). His name, once one holds the job, is
+   * `customer.handyman_assigned`.
    */
   'picks.tell_customer': {
     payload: z.strictObject({
       jobId: id,
-      kind: z.enum(['booked_instant', 'prices_coming']),
+      kind: z.enum(PICKS_CUSTOMER_NOTICE_KINDS),
       subjectId: id,
     }),
   },

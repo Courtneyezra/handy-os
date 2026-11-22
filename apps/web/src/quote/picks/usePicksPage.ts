@@ -2,6 +2,7 @@
  * Everything the two pages share about customer picks: the offers read live, the selection, and
  * booking the selected handyman on the day picked.
  */
+import { useClock } from '../../lib/clock';
 import { useMutation } from '@tanstack/react-query';
 import type { QuoteCheckoutRequest, QuotePageView } from '@handy-os/contracts';
 import { useEffect, useState } from 'react';
@@ -17,9 +18,9 @@ export const PICK_GONE =
 export interface PicksPage {
   view: PicksModel;
   selection: PickSelection;
-  /** The ten minutes for offers have not ended. */
+  /** The fifteen minutes for offers have not ended. */
   windowOpen: boolean;
-  /** The day (YYYY-MM-DD) picked in the selected handyman's diary. */
+  /** The day (YYYY-MM-DD) picked in the selected handyman's diary: his held day until she taps another. */
   day: string | null;
   busy: boolean;
   problem: string | null;
@@ -32,21 +33,27 @@ export function usePicksPage(client: QuoteClient, onPay: (payUrl: string) => voi
   const view = read.data ?? null;
   const selection = usePickSelection(view?.offers ?? []);
   const [problem, setProblem] = useState<string | null>(null);
-  const [now, setNow] = useState(() => Date.now());
+  const clock = useClock();
+  const [now, setNow] = useState(() => clock().getTime());
   const ends = view?.offersCloseAt ? Date.parse(view.offersCloseAt) : null;
   useEffect(() => {
     if (ends === null || now >= ends) return;
-    const timer = setTimeout(() => setNow(Date.now()), Math.min(ends - now, 30_000) + 50);
+    const timer = setTimeout(() => setNow(clock().getTime()), Math.min(ends - now, 30_000) + 50);
     return () => clearTimeout(timer);
-  }, [ends, now]);
+  }, [ends, now, clock]);
   const offer = selection.offer;
-  const day = offer?.day ?? null;
+  const day = selection.day;
   const pay = useMutation({
-    mutationFn: (pick: { offer: PickOffer; declined: readonly string[] }) =>
-      client.bookOffer!(pick.offer.id, {
+    mutationFn: (pick: { offer: PickOffer; day: string; declined: readonly string[] }) => {
+      // Another of his days than the one his offer holds: named, with its first part of the day.
+      const other =
+        pick.day === pick.offer.day ? null : (pick.offer.days.find((d) => d.day === pick.day) ?? null);
+      return client.bookOffer!(pick.offer.id, {
         paymentOption: 'deposit_then_balance',
+        ...(other ? { day: other.day, slot: other.slots[0] } : {}),
         ...(pick.declined.length > 0 ? { declined: [...pick.declined] } : {}),
-      }),
+      });
+    },
     onSuccess: (started) => onPay(started.payUrl),
     onError: (error) => {
       setProblem(
@@ -68,7 +75,7 @@ export function usePicksPage(client: QuoteClient, onPay: (payUrl: string) => voi
     book: (declined = []) => {
       if (!offer || !day || pay.isPending || !client.bookOffer) return;
       setProblem(null);
-      pay.mutate({ offer, declined });
+      pay.mutate({ offer, day, declined });
     },
   };
 }
