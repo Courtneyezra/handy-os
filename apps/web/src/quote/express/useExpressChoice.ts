@@ -313,6 +313,10 @@ export function useExpressChoice({
   const fastTrackPence = exact
     ? ((priceTier ? priceTier.fastTrackPence : quote.fastTrackPence) ?? 0)
     : (priced?.fastTrackPence ?? 0);
+  // Handy AI on an unsure scope: the fixed-price guarantee's own line, as the API priced it.
+  const fixedPriceCoverPence = exact
+    ? ((priceTier ? priceTier.fixedPriceCoverPence : quote.fixedPriceCoverPence) ?? 0)
+    : (priced?.fixedPriceCoverPence ?? 0);
 
   const optionPrices = priced?.serviceOptions;
   const linePrices = useMemo(
@@ -336,6 +340,7 @@ export function useExpressChoice({
     premiumPence,
     routeBandPence,
     fastTrackPence,
+    fixedPriceCoverPence,
     tierLabel: priceTier?.label ?? null,
     giftLabel: activeGift && giftOption ? giftOption.label : null,
   };

@@ -313,6 +313,8 @@ export interface PriceParts {
   routeBandPence: number;
   /** What the fast-track booking adds as its own line, on Handy's instant price sold fast-track. */
   fastTrackPence?: number;
+  /** What the fixed-price guarantee adds as its own line, on Handy AI's price for an unsure scope. */
+  fixedPriceCoverPence?: number;
   tierLabel: string | null;
   giftLabel: string | null;
 }
@@ -336,6 +338,8 @@ export function priceRows(parts: PriceParts, choice: VisitChoice): PriceRow[] {
   if (parts.routeBandPence > 0) rows.push({ label: 'Your chosen day', pence: parts.routeBandPence });
   if ((parts.fastTrackPence ?? 0) > 0)
     rows.push({ label: 'Fast-track booking', pence: parts.fastTrackPence! });
+  if ((parts.fixedPriceCoverPence ?? 0) > 0)
+    rows.push({ label: 'Fixed-price guarantee', pence: parts.fixedPriceCoverPence! });
   if (parts.giftLabel)
     rows.push({ label: `${parts.giftLabel} · welcome gift`, pence: 0, good: true, free: true });
   return rows;
