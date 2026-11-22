@@ -12,6 +12,7 @@
  * The section decides nothing: the offers, their order's inputs, every price and every day are what
  * the API answered. It reports which card was tapped.
  */
+import { JOB_OFFER_WINDOW_MINUTES } from '@handy-os/contracts';
 import { Check, ChevronDown, Lock, ShieldCheck, Zap } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useNow } from '../../lib/clock';
@@ -426,15 +427,35 @@ export function comingWords(open: number, arrived: number): string {
   return open === 1 ? '1 more may come' : `Up to ${open} more coming`;
 }
 
-/** How long handymen's prices stay open, counting down: "18:42". */
+/**
+ * How long handymen's prices stay open: a stopwatch ring that empties over the window, with the
+ * minutes and seconds left beside it.
+ */
 function TimeLeft({ closesAt }: { closesAt: string }) {
   const now = useNow(1_000);
   const left = Math.max(0, Date.parse(closesAt) - now.getTime());
   const minutes = Math.floor(left / 60_000);
   const seconds = Math.floor((left % 60_000) / 1_000);
+  const share = Math.min(1, left / (JOB_OFFER_WINDOW_MINUTES * 60_000));
+  const r = 9;
+  const round = 2 * Math.PI * r;
   return (
-    <b className="pk-wait-time">
-      {minutes}:{String(seconds).padStart(2, '0')}
-    </b>
+    <span className="pk-watch">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+        <circle cx="12" cy="12" r={r} className="pk-watch-track" />
+        <circle
+          cx="12"
+          cy="12"
+          r={r}
+          className="pk-watch-left"
+          strokeDasharray={round}
+          strokeDashoffset={round * (1 - share)}
+          transform="rotate(-90 12 12)"
+        />
+      </svg>
+      <b className="pk-wait-time">
+        {minutes}:{String(seconds).padStart(2, '0')}
+      </b>
+    </span>
   );
 }

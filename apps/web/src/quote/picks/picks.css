@@ -581,3 +581,23 @@
     animation: none;
   }
 }
+
+/* The stopwatch beside the time left: a ring that empties as the window runs out. */
+.pk-watch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.pk-watch circle {
+  fill: none;
+  stroke-width: 3;
+}
+.pk-watch-track {
+  stroke: color-mix(in srgb, var(--white) 14%, transparent);
+}
+.pk-watch-left {
+  stroke: var(--quote-green);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 1s linear;
+}
