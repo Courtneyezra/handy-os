@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { PrivacyLink } from '../privacy/PrivacyLink';
+import { PricedMark } from './picks/PricedMark';
 import { tradeWords } from '../screens/handymanWords';
 import { bookingLabel, durationLabel, pounds, whatsappLink } from './format';
 
@@ -119,11 +120,14 @@ export function StickyHeader({
   skin = null,
   outline = false,
   tagline = null,
+  priced = false,
 }: {
   business?: QuotePageView['business'];
   skin?: QuotePageView['skin'];
   /** The line under the name in place of "Your handyman from ...": Handy AI's own. */
   tagline?: string | null;
+  /** Handy AI's gold "priced" mark after the name. */
+  priced?: boolean;
   /** The Express page keeps its one filled button for Book: "Message us" is drawn in outline there. */
   outline?: boolean;
 }) {
@@ -141,7 +145,10 @@ export function StickyHeader({
             />
           </div>
           <div className="min-w-0 leading-tight">
-            <p className="text-white text-sm font-bold leading-none truncate">{name}</p>
+            <p className="text-white text-sm font-bold leading-none truncate">
+              {name}
+              {priced && <PricedMark />}
+            </p>
             {skin ? (
               <p className="text-[11px] text-slate-400 leading-none mt-1 truncate">
                 {tagline ?? `Your handyman from ${businessName}`}

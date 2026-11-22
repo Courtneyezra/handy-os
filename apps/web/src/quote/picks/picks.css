@@ -789,12 +789,27 @@
     inset -2px 0 0 var(--edge);
 }
 
-/* "priced" after Handy AI's name: a small gold tag, so the name reads as a mark, not a person. */
-.pk-name-note {
-  margin-left: 6px;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
+/* Handy AI's "priced" mark: a small gold pill with a sparkle, after the name on one line. */
+.pk-priced {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 7px;
+  padding: 3px 7px 3px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--quote-yellow);
+  vertical-align: 2px;
+  color: #1a1400;
+  background: linear-gradient(135deg, #fff3a3 0%, var(--quote-yellow) 45%, #e8b400 100%);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, #fff3a3 40%, transparent) inset,
+    0 2px 8px color-mix(in srgb, var(--quote-yellow) 35%, transparent);
+}
+.pk-name:has(.pk-priced) {
+  flex-wrap: nowrap;
+  white-space: nowrap;
 }

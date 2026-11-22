@@ -503,6 +503,7 @@ export function ExpressPage({
               business={view.business}
               skin={{ name: HANDY_AI_NAME, photoUrl: robot, intro: null, trades: [] }}
               tagline={HANDY_AI_TAGLINE}
+              priced
               outline
             />
           ) : (

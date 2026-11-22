@@ -21,6 +21,7 @@ import { pounds } from '../format';
 import { longDay, shortDay } from '../express/choice';
 import '../express/express.css';
 import { HANDY_AI_WINDOW_DAYS } from './WeekWindow';
+import { PricedMark } from './PricedMark';
 import './picks.css';
 import type { PicksModel } from './model';
 import type { PickSelection } from './usePicks';
@@ -109,7 +110,7 @@ export function ChooseHandyman({
               on={selected === null}
               name={`${HANDY_AI_NAME} priced, done within ${HANDY_AI_WINDOW_DAYS} days`}
               title={HANDY_AI_NAME}
-              titleNote="priced"
+              priced
               pricePence={picks.instant.pricePence}
               sub={HANDY_AI_TAGLINE}
               trust={[
@@ -183,7 +184,7 @@ function Card({
   on,
   name,
   title,
-  titleNote,
+  priced = false,
   pricePence,
   sub,
   extra,
@@ -199,8 +200,8 @@ function Card({
   /** What a screen reader calls the card, beginning with who. */
   name: string;
   title: string;
-  /** A small word after the title: Handy AI "priced". */
-  titleNote?: string;
+  /** Handy AI's gold "priced" mark after the title. */
+  priced?: boolean;
   pricePence: number;
   sub: ReactNode;
   extra?: string;
@@ -228,7 +229,7 @@ function Card({
           <div className="pk-who">
             <p className="pk-name">
               {title}
-              {titleNote && <small className="pk-name-note">{titleNote}</small>}
+              {priced && <PricedMark />}
             </p>
             {dateLine && <p className="pk-day">{dateLine}</p>}
             {sub && <p className="pk-sub">{sub}</p>}
