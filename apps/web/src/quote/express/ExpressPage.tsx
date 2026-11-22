@@ -77,6 +77,7 @@ import { AddressForm } from './AddressForm';
 import { ReviewSheet } from './ReviewSheet';
 import { ChooseHandyman } from '../picks/ChooseHandyman';
 import { PicksBar } from '../picks/PicksBar';
+import { PicksHeroLine } from '../picks/PicksHeroLine';
 import { PickReviewSheet } from '../picks/PickReviewSheet';
 import { ProfileHead } from '../picks/ProfileHead';
 import { handyAiWindow, HANDY_AI_WINDOW_DAYS, WeekWindow } from '../picks/WeekWindow';
@@ -557,7 +558,14 @@ export function ExpressPage({
           ) : (
             <StickyHeader business={view.business} skin={shown.skin ?? null} outline />
           )}
-          <ValueHero view={shown}>
+          <ValueHero
+            view={shown}
+            status={
+              picks && !view.checkout ? (
+                <PicksHeroLine picks={picksShown ?? picks.view} open={picks.windowOpen} />
+              ) : null
+            }
+          >
             {quote.explanation && !picks?.view.instant && <Explanation text={quote.explanation} />}
           </ValueHero>
           <div className="relative z-30 -mt-20 mb-4 px-4">

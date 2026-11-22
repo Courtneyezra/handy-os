@@ -190,7 +190,16 @@ export function StickyHeader({
  * its hero (`heroImageUrl`), darkened so the words stay readable: decoration, never this customer's
  * job or the handyman's work, so it carries no caption. With none set the slot stays dark.
  */
-export function ValueHero({ view, children }: { view: QuotePageView; children?: ReactNode }) {
+export function ValueHero({
+  view,
+  children,
+  status = null,
+}: {
+  view: QuotePageView;
+  children?: ReactNode;
+  /** One line under the rating: the picks page says what is ready and what is coming. */
+  status?: ReactNode;
+}) {
   const skin = skinOf(view);
   const headline = view.quote?.headline ?? view.jobTitle;
   const photo = view.heroImageUrl ?? null;
@@ -265,6 +274,7 @@ export function ValueHero({ view, children }: { view: QuotePageView; children?: 
             </p>
           )
         )}
+        {status}
         {view.repeatHandymanUnavailable && (
           <p className="text-base text-slate-300 mb-4 max-w-xl mx-auto leading-relaxed">
             Your previous handyman could not take this job. We’ve found another vetted handyman. Check their

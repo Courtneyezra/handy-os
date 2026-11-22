@@ -14,6 +14,8 @@ import { fakeApi } from '../express/fixtures';
 import { QuoteRouter } from '../express/QuoteRouter';
 import { comingWords, versusWords } from './ChooseHandyman';
 import { DEV, JOEL, picksView, TARIQ, withPicks } from './fixtures';
+import { modelOf } from './model';
+import { heroWords } from './PicksHeroLine';
 import type { QuotePicksView } from '@handy-os/contracts';
 
 const NOW = new Date('2026-10-06T10:00:00.000Z');
@@ -405,6 +407,25 @@ describe('the lines she keeps', () => {
     const sent = client.fake.instantBookings[0]!;
     expect(sent).toMatchObject({ declined: [expect.any(String)] });
     expect(sent.tier !== undefined || (sent.day !== undefined && sent.slot !== undefined)).toBe(true);
+  });
+});
+
+describe('the hero line', () => {
+  it('says Handy AI is ready and the handymen are pricing, with the time left', async () => {
+    show(picksView());
+    const line = await screen.findByRole('button', { name: /^See your choices/ });
+    expect(line).toHaveTextContent('Handy AI ready · 4 handymen pricing');
+    expect(line).toHaveTextContent(/\d+:\d\d/);
+  });
+
+  it('counts the handymen’s prices in as they arrive, and how many more may come', () => {
+    const model = (over: Record<string, unknown>) => modelOf(picksView(over));
+    expect(heroWords(model({ offers: [DEV] }), true)).toBe('1 price in · 2 more may come');
+    expect(heroWords(model({ offers: [DEV, JOEL] }), true)).toBe('2 prices in · 1 more may come');
+    expect(heroWords(model({ offers: [DEV, JOEL, TARIQ] }), true)).toBe('3 prices in');
+    expect(heroWords(model({ offers: [DEV] }), false)).toBe('1 price in');
+    expect(heroWords(model({ mode: 'guide' }), true)).toBe('4 handymen pricing');
+    expect(heroWords(model({}), false)).toBe('Handy AI ready');
   });
 });
 
