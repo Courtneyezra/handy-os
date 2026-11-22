@@ -188,6 +188,7 @@ export function ChooseHandyman({
                       picture={offer.photoUrl}
                       initial={offer.firstName.charAt(0).toUpperCase()}
                       onTap={() => selection.select(offer.id, on ? day : undefined)}
+                      off={offer.unbookable ? `${offer.firstName}’s price is for all your jobs` : null}
                     >
                       <DayChips
                         who={offer.firstName}
@@ -319,7 +320,10 @@ function HandymanRow({
   initial,
   onTap,
   children,
+  off = null,
 }: {
+  /** Why he cannot be picked as things stand, said on his row in place of his free extra; null when he can. */
+  off?: string | null;
   on: boolean;
   /** What a screen reader calls the row: who, and the day picked. */
   name: string;
@@ -334,7 +338,7 @@ function HandymanRow({
   children: ReactNode;
 }) {
   return (
-    <div className="pk-card" data-on={on} data-compact={true}>
+    <div className="pk-card" data-on={on} data-compact={true} data-off={off ? 'true' : undefined}>
       <div className="pk-head">
         <span className="pk-face" aria-hidden="true">
           {picture ? <img src={picture} alt="" /> : initial}
@@ -346,8 +350,9 @@ function HandymanRow({
             type="button"
             className="pk-pick pk-row-pick"
             aria-pressed={on}
-            aria-label={name}
-            onClick={onTap}
+            aria-label={off ? `${name}: ${off}` : name}
+            aria-disabled={off ? true : undefined}
+            onClick={off ? undefined : onTap}
           >
             <span className="pk-name">
               {firstName}
@@ -358,7 +363,7 @@ function HandymanRow({
         </div>
         <p className="pk-price">{pounds(pricePence)}</p>
       </div>
-      <Extra extra={extra} />
+      {off ? <p className="pk-off">{off}</p> : <Extra extra={extra} />}
     </div>
   );
 }

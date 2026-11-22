@@ -372,6 +372,27 @@ describe('the lines she keeps', () => {
     expect(client.fake.offerBookings[0]).toMatchObject({ declined: [expect.any(String)] });
   });
 
+  it('shows each handyman’s price for the kept jobs, and greys one who cannot be booked for them', async () => {
+    const { client } = show(picksView({ offers: [DEV, JOEL] }));
+    client.fake.kept = picksView({
+      offers: [
+        { ...DEV, totalPence: 8_900, depositPence: 3_000, bookable: false },
+        { ...JOEL, totalPence: 11_000, depositPence: 3_500, bookable: true },
+      ],
+    });
+    await screen.findByText('Dev');
+    fireEvent.click(card(/^Dev/));
+    await cross();
+    const dev = await screen.findByRole('button', { name: /^Dev.*price is for all your jobs/ });
+    expect(dev).toHaveAttribute('aria-disabled', 'true');
+    // She had picked Dev: with him off, the page is back on Handy AI.
+    await waitFor(() => expect(card(/^Handy AI/)).toHaveAttribute('aria-pressed', 'true'));
+    fireEvent.click(dev);
+    expect(card(/^Handy AI/)).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(card(/^Joel/));
+    expect(within(section()).getByTestId('quote-total')).toHaveTextContent('£110');
+  });
+
   it('sends them, and her day or tier, with Handy’s price', async () => {
     const { client } = show(picksView());
     await screen.findByRole('button', { name: /^Handy AI/ });

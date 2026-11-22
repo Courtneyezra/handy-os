@@ -22,6 +22,11 @@ export interface PickOffer {
   /** The days she may book him on, from his diary, soonest first: his held day among them, selected until she picks another. */
   days: { day: string; slots: QuotePickOffer['slot'][] }[];
   freeExtra: string;
+  /**
+   * With jobs crossed off, his price for the jobs she keeps is below what a booking may come to: he is
+   * shown, greyed, and cannot be picked until she keeps the job again. From the API, never worked out here.
+   */
+  unbookable?: boolean;
 }
 
 export interface PicksModel {

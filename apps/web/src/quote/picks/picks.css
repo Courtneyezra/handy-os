@@ -954,3 +954,16 @@ html:has(.pk-box) {
 .pk-ai-guide .pk-sub {
   white-space: normal;
 }
+
+/* A handyman whose price for the jobs she keeps cannot be booked: shown, greyed, with why. */
+.pk-card[data-off='true'] {
+  opacity: 0.5;
+}
+.pk-card[data-off='true'] .pk-pick {
+  cursor: not-allowed;
+}
+.pk-off {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--slate-300);
+}

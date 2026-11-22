@@ -195,13 +195,17 @@ export function ExpressPage({
       new Map(
         (declined.length > 0 ? (kept.data?.offers ?? []) : []).map((o) => [
           o.offerId,
-          { pricePence: o.totalPence, depositPence: o.depositPence },
+          {
+            pricePence: o.totalPence,
+            depositPence: o.depositPence,
+            unbookable: !o.bookable,
+          },
         ]),
       ),
     [declined.length, kept.data],
   );
   const pricedOffer = useCallback(
-    <T extends { id: string; pricePence: number; depositPence: number }>(o: T): T => {
+    <T extends { id: string; pricePence: number; depositPence: number; unbookable?: boolean }>(o: T): T => {
       const found = keptPrices.get(o.id);
       return found ? { ...o, ...found } : o;
     },
@@ -213,6 +217,12 @@ export function ExpressPage({
   );
   const rawPick = picks?.selection.offer ?? null;
   const pick = rawPick ? pricedOffer(rawPick) : null;
+  // The handyman she had picked can no longer be booked for the jobs she keeps: back to Handy AI (or to
+  // no choice, on a job with no Handy AI price), and his greyed row says why.
+  const pickedOff = Boolean(pick?.unbookable);
+  useEffect(() => {
+    if (pickedOff) picks?.selection.select(null);
+  }, [pickedOff, picks?.selection]);
   // Ben has kept this job to the guide, or it is not judged yet: no Handy AI price to book, only the
   // handymen's. The same page, in its range state.
   const rangeOnly = Boolean(picks && !picks.view.instant);
