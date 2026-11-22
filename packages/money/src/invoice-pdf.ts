@@ -74,6 +74,7 @@ export const invoiceNumberLabel = (number: number): string => `INV-${String(numb
 
 const describe = (line: BalanceInvoiceView['lines'][number]): string => {
   if (line.category === 'fast_track_fee') return 'Fast-track booking';
+  if (line.category === 'fixed_price_cover_fee') return 'Fixed-price guarantee';
   if (line.kind === 'fee') return 'Late date change';
   const work = line.category.replaceAll('_', ' ');
   return `${work.charAt(0).toUpperCase()}${work.slice(1)} (${line.kind})`;

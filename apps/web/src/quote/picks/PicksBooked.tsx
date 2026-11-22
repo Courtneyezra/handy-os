@@ -18,9 +18,12 @@ import { HANDY_AI_WINDOW_DAYS } from './WeekWindow';
 export function PicksBooked({
   view,
   booked,
+  checkFirst = false,
 }: {
   view: QuotePageView;
   booked: NonNullable<PicksModel['booked']>;
+  /** Booked on an unsure scope: the team checks her photos before her handyman is confirmed. */
+  checkFirst?: boolean;
 }) {
   const handyman = booked.handyman?.firstName ?? null;
   const paid = view.booking?.paidPence ?? 0;
@@ -67,9 +70,20 @@ export function PicksBooked({
               </span>
               <span>
                 <b>Booking confirmed</b>
-                <span>Your price is fixed and your payment is in.</span>
+                <span>
+                  {checkFirst ? 'Your payment is in.' : 'Your price is fixed and your payment is in.'}
+                </span>
               </span>
             </li>
+            {checkFirst && !handyman && (
+              <li>
+                <span className="ex-step-mark" aria-hidden="true" />
+                <span>
+                  <b>We check your photos</b>
+                  <span>Then we confirm your price and your handyman.</span>
+                </span>
+              </li>
+            )}
             <li>
               <span className="ex-step-mark" data-done={handyman ? 'true' : undefined} aria-hidden="true">
                 {handyman && <Check size={15} strokeWidth={3.2} />}

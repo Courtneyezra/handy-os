@@ -13,7 +13,7 @@
  * the API answered. It reports which card was tapped.
  */
 import { JOB_OFFER_WINDOW_MINUTES } from '@handy-os/contracts';
-import { Check, ChevronDown, Clock3, Lock, RotateCcw, ShieldCheck, Zap } from 'lucide-react';
+import { Check, ChevronDown, Clock3, Lock, RotateCcw, ScanSearch, ShieldCheck, Zap } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNow } from '../../lib/clock';
 import robot from '../../assets/robot-handyman.svg';
@@ -29,7 +29,14 @@ import type { PicksModel } from './model';
 import type { PickSelection } from './usePicks';
 
 /** The icons of Handy AI price's promises. */
-const TRUST_ICONS = { instant: Zap, confirmed: Clock3, fixed: Lock, rebook: RotateCcw, vetted: ShieldCheck };
+const TRUST_ICONS = {
+  instant: Zap,
+  confirmed: Clock3,
+  fixed: Lock,
+  rebook: RotateCcw,
+  vetted: ShieldCheck,
+  check: ScanSearch,
+};
 /** The most named offers a job shows. */
 const JOB_OFFER_CAP_SHOWN = 3;
 
@@ -75,6 +82,7 @@ export function ChooseHandyman({
   windowOpen,
   why = null,
   lines = [],
+  instantPricePence = null,
 }: {
   picks: PicksModel;
   selection: PickSelection;
@@ -84,6 +92,8 @@ export function ChooseHandyman({
   why?: string | null;
   /** The jobs the customer is keeping, as the price is built from them. */
   lines?: readonly WhyLine[];
+  /** Handy AI's price for the jobs she is keeping, as the page priced it: crossing one off moves it. */
+  instantPricePence?: number | null;
 }) {
   const offers = picks.offers;
   const fastTrack = picks.instant?.fastTrack ?? false;
@@ -106,6 +116,25 @@ export function ChooseHandyman({
         </div>
       )}
       <ul className="pk-list" aria-label="Handymen">
+        {!picks.instant && picks.guide && (
+          // No Handy AI price on this job: its guide, which the handymen price within. Not bookable.
+          <li>
+            <div className="pk-card pk-ai-guide" role="note" aria-label={`${HANDY_AI_NAME} guide`}>
+              <div className="pk-head">
+                <span className="pk-face" aria-hidden="true">
+                  <img src={robot} alt="" />
+                </span>
+                <div className="pk-who">
+                  <p className="pk-name">{HANDY_AI_NAME}</p>
+                  <p className="pk-sub">
+                    Guide {pounds(picks.guide.lowPence)} to {pounds(picks.guide.highPence)}. Our handymen
+                    price within it.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </li>
+        )}
         {picks.instant && (
           <li>
             <Card
@@ -113,14 +142,24 @@ export function ChooseHandyman({
               name={`${HANDY_AI_NAME} priced, done within ${HANDY_AI_WINDOW_DAYS} days`}
               title={HANDY_AI_NAME}
               priced
-              pricePence={picks.instant.pricePence}
+              pricePence={instantPricePence ?? picks.instant.pricePence}
               sub={HANDY_AI_TAGLINE}
-              trust={[
-                { icon: 'instant', text: 'Book and done within 7 days' },
-                { icon: 'confirmed', text: 'Handyman confirmed within 2 hours' },
-                { icon: 'fixed', text: 'Fixed price · won’t change on the day' },
-                { icon: 'rebook', text: 'If we can’t make it, we rebook free' },
-              ]}
+              trust={
+                picks.instant.checkFirst
+                  ? // An unsure scope: the top of the guide, and her photos checked before anyone goes.
+                    [
+                      { icon: 'instant', text: 'Book and done within 7 days' },
+                      { icon: 'check', text: 'Price confirmed after a photo check' },
+                      { icon: 'fixed', text: 'Fixed price once confirmed' },
+                      { icon: 'rebook', text: 'If we can’t make it, we rebook free' },
+                    ]
+                  : [
+                      { icon: 'instant', text: 'Book and done within 7 days' },
+                      { icon: 'confirmed', text: 'Handyman confirmed within 2 hours' },
+                      { icon: 'fixed', text: 'Fixed price · won’t change on the day' },
+                      { icon: 'rebook', text: 'If we can’t make it, we rebook free' },
+                    ]
+              }
               picture={robot}
               initial="H"
               onTap={() => selection.select(null)}
@@ -149,6 +188,7 @@ export function ChooseHandyman({
                       picture={offer.photoUrl}
                       initial={offer.firstName.charAt(0).toUpperCase()}
                       onTap={() => selection.select(offer.id, on ? day : undefined)}
+                      off={offer.unbookable ? `${offer.firstName}’s price is for all your jobs` : null}
                     >
                       <DayChips
                         who={offer.firstName}
@@ -280,7 +320,10 @@ function HandymanRow({
   initial,
   onTap,
   children,
+  off = null,
 }: {
+  /** Why he cannot be picked as things stand, said on his row in place of his free extra; null when he can. */
+  off?: string | null;
   on: boolean;
   /** What a screen reader calls the row: who, and the day picked. */
   name: string;
@@ -295,7 +338,7 @@ function HandymanRow({
   children: ReactNode;
 }) {
   return (
-    <div className="pk-card" data-on={on} data-compact={true}>
+    <div className="pk-card" data-on={on} data-compact={true} data-off={off ? 'true' : undefined}>
       <div className="pk-head">
         <span className="pk-face" aria-hidden="true">
           {picture ? <img src={picture} alt="" /> : initial}
@@ -307,8 +350,9 @@ function HandymanRow({
             type="button"
             className="pk-pick pk-row-pick"
             aria-pressed={on}
-            aria-label={name}
-            onClick={onTap}
+            aria-label={off ? `${name}: ${off}` : name}
+            aria-disabled={off ? true : undefined}
+            onClick={off ? undefined : onTap}
           >
             <span className="pk-name">
               {firstName}
@@ -319,7 +363,7 @@ function HandymanRow({
         </div>
         <p className="pk-price">{pounds(pricePence)}</p>
       </div>
-      <Extra extra={extra} />
+      {off ? <p className="pk-off">{off}</p> : <Extra extra={extra} />}
     </div>
   );
 }

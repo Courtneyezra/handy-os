@@ -8,6 +8,7 @@ import type { QuoteClient } from '../api';
 const offer = (over: Record<string, unknown>, handyman: Record<string, unknown>) => ({
   slot: 'am',
   expiresAt: '2026-10-07T10:00:00.000Z',
+  bookable: true,
   ...over,
   availableDays: over.availableDays ?? [{ day: over.day, slots: ['am'] }],
   handyman: { photoUrl: null, newToHandy: false, ...handyman },
@@ -58,7 +59,9 @@ export const picksView = (over: Record<string, unknown> = {}): QuotePicksView =>
     held: false,
     mode: 'instant',
     jobs: ['Fix the dripping kitchen tap', 'Put up three shelves'],
-    instant: guide ? null : { totalPence: 20_000, depositPence: 6_000, fastTrack: null, days: [] },
+    instant: guide
+      ? null
+      : { totalPence: 20_000, depositPence: 6_000, fastTrack: null, checkFirst: false, days: [] },
     guide: guide ? { lowPence: 18_000, highPence: 22_000 } : null,
     offers: [],
     offersCloseAt: '2026-10-06T10:15:00.000Z',
@@ -71,6 +74,8 @@ export const picksView = (over: Record<string, unknown> = {}): QuotePicksView =>
 
 export interface FakePicks {
   view: QuotePicksView;
+  /** What the picks read answers with jobs crossed off; the plain view when unset. */
+  kept?: QuotePicksView;
   instantBookings: Record<string, unknown>[];
   offerBookings: Record<string, unknown>[];
   reads: number;
@@ -87,9 +92,9 @@ export function withPicks(client: QuoteClient, start: QuotePicksView): QuoteClie
   return {
     ...client,
     fake,
-    picks: async () => {
+    picks: async (declined = []) => {
       fake.reads += 1;
-      return fake.view;
+      return declined.length && fake.kept ? fake.kept : fake.view;
     },
     bookInstant: async (request) => {
       fake.instantBookings.push(request);

@@ -114,7 +114,13 @@ import {
   transitionJobStage,
   widenJobCustomerTimeframe,
 } from '@handy-os/desk';
-import { customerWindow, priceBand, widerUrgency, type CustomerWindow } from '@handy-os/domain';
+import {
+  CommercialEnvelopeError,
+  customerWindow,
+  priceBand,
+  widerUrgency,
+  type CustomerWindow,
+} from '@handy-os/domain';
 import {
   confirmCustomerCompletion,
   objectStoreFromEnv,
@@ -169,6 +175,7 @@ import {
   sumPence,
 } from '@handy-os/money';
 import {
+  CommercialScopeError,
   businessOfQuoteLinkToken,
   findQuoteLink,
   findQuoteLinkForJob,
@@ -203,6 +210,7 @@ import {
   type QuoteVersionView,
   instantPriceOf,
   isFastTrackLine,
+  isFixedPriceCoverLine,
   keptLinesPriced,
   loadPriceBandPercent,
 } from '@handy-os/quoting';
@@ -233,6 +241,8 @@ import {
   chargeFor,
   chargeOptions,
   ChoiceRefused,
+  chargeChoice,
+  chargedDue,
   optionEconomicsLines,
   keptFor,
   linesOnPage,
@@ -571,6 +581,8 @@ async function quoteOnPage(
   const full = paymentPlan(lines, 'pay_in_full', terms);
   // The fast-track booking's own line, for the page to read back between the jobs and the total.
   const fastTrackPence = sumPence(lines.filter(isFastTrackLine).map((line) => line.grossPence));
+  // The fixed-price guarantee's own line, the same, on Handy's instant price sold checked first.
+  const fixedPriceCoverPence = sumPence(lines.filter(isFixedPriceCoverLine).map((line) => line.grossPence));
   const messaging = version.messaging as Partial<QuoteMessaging> | null;
   const words = (value: unknown): string | null =>
     typeof value === 'string' && value.trim() ? value.trim() : null;
@@ -603,6 +615,7 @@ async function quoteOnPage(
       : linesOnPage(version, answers),
     totalPence: totals.totalPence,
     ...(fastTrackPence ? { fastTrackPence } : {}),
+    ...(fixedPriceCoverPence ? { fixedPriceCoverPence } : {}),
     vatPence: totals.vatPence,
     deposit: totals.deposit,
     payInFull: { duePence: full.dueOnAcceptancePence, discountPence: full.discountPence },
@@ -1703,21 +1716,93 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
 
   // ---------------------------------------------------------------- customer picks
 
-  /** The picks part of the price page: Handy's price or guide range, the named offers, what is booked. */
-  async function picksView(token: string): Promise<Response> {
+  /**
+   * The picks part of the price page: Handy's price or guide range, the named offers, what is booked.
+   * `?declined=key1,key2` (the line keys she crossed off) prices Handy's instant price and each offer
+   * on the jobs she keeps, exactly as booking that choice charges it (`chargeChoice`, `chargedDue`): a
+   * key the quote does not have, or against her recorded answers, is refused as the booking would be
+   * (409 `lines_fixed`).
+   */
+  async function picksView(token: string, url: URL): Promise<Response> {
     const now = clock();
     const store = deps.photos;
-    const page = await inBusinessOf(token, async (scope) => {
-      const standing = await standingOf(scope, token);
-      if (!standing) return null;
-      return quotePicksView(
-        scope,
-        standing.jobId,
-        now,
-        store ? { store, link: (signed) => absoluteObjectUrl(apiBase, signed) } : undefined,
-      );
-    });
-    return page ? json(200, QuotePicksView.parse(page), cors) : json(404, NOT_FOUND, cors);
+    const declined = [
+      ...new Set(
+        (url.searchParams.get('declined') ?? '')
+          .split(',')
+          .map((key) => key.trim())
+          .filter(Boolean),
+      ),
+    ];
+    try {
+      const page = await inBusinessOf(token, async (scope) => {
+        const standing = await standingOf(scope, token);
+        if (!standing) return null;
+        const view = await quotePicksView(
+          scope,
+          standing.jobId,
+          now,
+          store ? { store, link: (signed) => absoluteObjectUrl(apiBase, signed) } : undefined,
+        );
+        if (!view || !declined.length || view.held || !standing.version) return view;
+        // Priced as the booking prices it: her kept lines on that version, no tier named.
+        const kept = async (version: QuoteVersionView) => {
+          const { charged } = await chargeChoice(scope, choices, version, { declined });
+          return { due: await chargedDue(scope, version, charged.lines), charged };
+        };
+        // Whether the booking would take his price on the kept jobs: the same charge, then the same
+        // contribution check the checkout runs before it opens (a new payment, no commitment yet).
+        const keptOffer = async (version: QuoteVersionView) => {
+          try {
+            const { accepted, charged } = await chargeChoice(scope, choices, version, { declined });
+            await customerContribution(scope, version, accepted, charged.lines, {
+              paymentOption: 'deposit_then_balance',
+              commitment: null,
+              routeBandPence: charged.routeBandPence,
+              gift: null,
+              extraLines: [],
+            });
+            return { ...(await chargedDue(scope, version, charged.lines)), bookable: true };
+          } catch (error) {
+            if (
+              error instanceof ChoiceRefused ||
+              error instanceof QuoteEconomicsError ||
+              error instanceof CommercialScopeError ||
+              error instanceof CommercialEnvelopeError
+            )
+              return { ...(await kept(version).catch(() => null))?.due, bookable: false };
+            throw error;
+          }
+        };
+        const handy = view.instant ? await kept(standing.version) : null;
+        const offers = [];
+        for (const offer of view.offers) {
+          const [row] = await scope.tx
+            .select({ versionId: schema.jobOffers.quoteVersionId })
+            .from(schema.jobOffers)
+            .where(
+              and(eq(schema.jobOffers.businessId, scope.businessId), eq(schema.jobOffers.id, offer.offerId)),
+            );
+          const version = row ? await loadQuoteVersion(scope, row.versionId) : null;
+          offers.push(version ? { ...offer, ...(await keptOffer(version)) } : offer);
+        }
+        const instant =
+          view.instant && handy
+            ? {
+                ...view.instant,
+                ...handy.due,
+                fastTrack: handy.charged.fastTrackPence
+                  ? { premiumPence: handy.charged.fastTrackPence }
+                  : null,
+              }
+            : view.instant;
+        return { ...view, instant, offers };
+      });
+      return page ? json(200, QuotePicksView.parse(page), cors) : json(404, NOT_FOUND, cors);
+    } catch (error) {
+      if (error instanceof ChoiceRefused) return json(409, { error: error.refusal }, cors);
+      throw error;
+    }
   }
 
   async function bodyOf<T>(
@@ -2303,6 +2388,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           ...(charged.premiumPence ? { premiumPence: charged.premiumPence } : {}),
           ...(charged.routeBandPence ? { routeBandPence: charged.routeBandPence } : {}),
           ...(charged.fastTrackPence ? { fastTrackPence: charged.fastTrackPence } : {}),
+          ...(charged.fixedPriceCoverPence ? { fixedPriceCoverPence: charged.fixedPriceCoverPence } : {}),
           // The jobs kept at their own price for this choice, as the price writer prices them.
           lines: keptLinesPriced(version, accepted).map((line) => ({
             key: line.lineKey,
@@ -2786,7 +2872,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         }
         if (ROUTES.picks.test(pathname)) {
           name = 'quotes/picks';
-          return method === 'GET' ? await picksView(token) : json(405, { error: 'method_not_allowed' }, cors);
+          return method === 'GET'
+            ? await picksView(token, new URL(request.url))
+            : json(405, { error: 'method_not_allowed' }, cors);
         }
         if (method !== 'POST') return json(405, { error: 'method_not_allowed' }, cors);
         if (ROUTES.bookInstant.test(pathname)) {

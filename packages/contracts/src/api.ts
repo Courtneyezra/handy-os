@@ -655,6 +655,11 @@ export const InstantPriceView = z.object({
   note: z.string().nullable(),
   overriddenBy: z.string().nullable(),
   scopeVersion: z.number().int().nonnegative(),
+  /**
+   * Sold at once on a scope the quote agent was unsure of (22 Nov 2026): with the fixed-price guarantee on top,
+   * and the job's photos are checked before a handyman goes. False when Ben's override decides it.
+   */
+  checkFirst: z.boolean(),
 });
 export type InstantPriceView = z.infer<typeof InstantPriceView>;
 
@@ -1764,6 +1769,8 @@ export const QuoteDateTier = z.object({
   premiumLabel: z.string().optional(),
   /** What the fast-track booking adds as its own line, on Handy's instant price sold fast-track. Absent otherwise. */
   fastTrackPence: pence.optional(),
+  /** What the fixed-price guarantee adds as its own line, on Handy's instant price sold on an unsure scope. Absent otherwise. */
+  fixedPriceCoverPence: pence.optional(),
   /** The pay-in-full amount and saving at this tier with every line in it. */
   payInFull: z.object({ duePence: pence, discountPence: pence }).optional(),
   /** The deposit at this tier with every line in it. */
@@ -1874,6 +1881,8 @@ export const QuotePageView = z.object({
       totalPence: pence,
       /** What the fast-track booking adds to the total as its own line, on Handy's instant price sold fast-track. Absent otherwise. */
       fastTrackPence: pence.optional(),
+      /** What the fixed-price guarantee adds as its own line, on Handy's instant price sold on an unsure scope. Absent otherwise. */
+      fixedPriceCoverPence: pence.optional(),
       /** The VAT inside the total. */
       vatPence: pence,
       /** Book with a deposit: what is paid now, and what is left for when the work is done. */
@@ -2194,6 +2203,8 @@ export const QuoteChoicePrice = z.object({
   routeBandPence: pence.optional(),
   /** What the fast-track booking adds as its own line, on Handy's instant price sold fast-track; absent otherwise. */
   fastTrackPence: pence.optional(),
+  /** What the fixed-price guarantee adds as its own line, on Handy's instant price sold on an unsure scope. Absent otherwise. */
+  fixedPriceCoverPence: pence.optional(),
   /**
    * Each job kept, at its price for this choice before the tier: the lines kept are priced as if
    * they were the whole quote, so a job's price can move when another is crossed out (the time

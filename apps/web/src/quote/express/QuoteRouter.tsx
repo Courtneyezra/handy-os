@@ -16,7 +16,6 @@ import { BookedSheet, type PaidFor } from './BookedSheet';
 import { ExpressPage, type EXPRESS_PACE } from './ExpressPage';
 import { ExpressSkeleton } from './Skeleton';
 import { PicksBooked } from '../picks/PicksBooked';
-import { PicksOnlyPage } from '../picks/PicksOnlyPage';
 import { payingThrough, usePicksPage } from '../picks/usePicksPage';
 import { useTrack } from './track';
 import { PAYMENT_POLL_FOR_MS, useQuoteView } from './useQuoteView';
@@ -171,15 +170,11 @@ export function QuoteRouter({
     return (
       <>
         {failureNotice}
-        <PicksBooked view={view} booked={picks.view.booked} />
-      </>
-    );
-  // No price to book at once: Handy's guide and the named offers, and nothing else to book.
-  if (view?.state === 'open' && !view.checkout && picks && picks.view.instant === null && !bookedShown)
-    return (
-      <>
-        {failureNotice}
-        <PicksOnlyPage view={view} picks={picks} />
+        <PicksBooked
+          view={view}
+          booked={picks.view.booked}
+          checkFirst={Boolean(picks.view.instant?.checkFirst) || (view.quote?.fixedPriceCoverPence ?? 0) > 0}
+        />
       </>
     );
   if (!express || !open)

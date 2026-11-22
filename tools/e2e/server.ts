@@ -8,7 +8,7 @@ import { seedHandymanJourney } from './handyman-journey-fixtures';
 import { onboardingDoors } from './onboarding-fixtures';
 import { seedFeedFixtures } from './feed-fixtures';
 import { PICKS_LOGINS, customerPicks, seedPicksHandymen, seedPicksJobs } from './picks-fixtures';
-import { seedCustomerPicksFixtures } from './customer-picks-fixtures';
+import { seedCustomerPicksFixtures, type CustomerPicksName } from './customer-picks-fixtures';
 import { serve } from '@hono/node-server';
 import { apiPort, webOrigin as origin } from './addresses';
 import { createApp, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
@@ -505,6 +505,7 @@ const server = serve({
           fastTrack: { token: customerPage.tokens.fastTrack },
           offers: { token: customerPage.tokens.offers },
           guide: { token: customerPage.tokens.guide },
+          unsure: { token: customerPage.tokens.unsure },
         },
       });
     // Test-only door for what the UI cannot do: the customer, on her price page, picks one of the
@@ -517,10 +518,12 @@ const server = serve({
       };
       return Response.json(await customerPicks(picksContext, { token: picks.jobs[job].token, firstName }));
     }
-    const arrive = /^\/__e2e\/customer-picks\/(instant|fastTrack|offers|guide)\/arrive$/.exec(url.pathname);
+    const arrive = /^\/__e2e\/customer-picks\/(instant|fastTrack|offers|guide|unsure)\/arrive$/.exec(
+      url.pathname,
+    );
     if (arrive && request.method === 'POST') {
       try {
-        await customerPage.arrive(arrive[1] as 'instant' | 'fastTrack' | 'offers' | 'guide');
+        await customerPage.arrive(arrive[1] as CustomerPicksName);
       } catch (error) {
         return Response.json({ error: String(error) }, { status: 500 });
       }

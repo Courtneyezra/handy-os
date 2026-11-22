@@ -32,7 +32,9 @@ import {
   assertAcceptedCommercialEnvelope,
   decideQuoteLines,
   emergencyChargeLines,
-  fastTrackLineOf,
+  instantFeeLinesOf,
+  isFastTrackLine,
+  isFixedPriceCoverLine,
   flexOptionsOf,
   flexConfigForPricing,
   isServiceOptionLine,
@@ -89,6 +91,8 @@ export interface ChargedChoice {
   routeBandPence: number;
   /** The fast-track booking's own line, on Handy's instant price sold fast-track; absent or 0 otherwise. */
   fastTrackPence?: number;
+  /** The fixed-price guarantee's own line, on Handy's instant price sold checked first; absent or 0 otherwise. */
+  fixedPriceCoverPence?: number;
 }
 
 /** The tier is not one the quote offers. */
@@ -220,13 +224,16 @@ export const recordedQuoteChoices: QuoteChoices = {
       tier,
       band && band !== 'unpriced' ? band.kind : undefined,
     );
-    // Fast-track: on Handy's instant price sold fast-track, the booking's premium on
-    // the work is its own line, after the envelope is checked on the work alone.
-    const fastTrack = await fastTrackLineOf(scope, version, charged.lines);
+    // Fast-track and the fixed-price guarantee: on Handy's instant price, each is its own line on
+    // the work, after the envelope is checked on the work alone.
+    const fees = await instantFeeLinesOf(scope, version, charged.lines);
+    const fastTrack = fees.find(isFastTrackLine);
+    const cover = fees.find(isFixedPriceCoverLine);
     return {
       ...charged,
-      lines: [...charged.lines, ...added, ...(fastTrack ? [fastTrack] : [])],
+      lines: [...charged.lines, ...added, ...fees],
       ...(fastTrack ? { fastTrackPence: fastTrack.grossPence } : {}),
+      ...(cover ? { fixedPriceCoverPence: cover.grossPence } : {}),
     };
   },
 };

@@ -313,9 +313,17 @@ export interface PriceParts {
   routeBandPence: number;
   /** What the fast-track booking adds as its own line, on Handy's instant price sold fast-track. */
   fastTrackPence?: number;
+  /** What the fixed-price guarantee adds as its own line, on Handy AI's price for an unsure scope. */
+  fixedPriceCoverPence?: number;
   tierLabel: string | null;
   giftLabel: string | null;
 }
+
+/** The rows that are not work: charged on top of the jobs, so the job list shows them above its total. */
+export const FAST_TRACK_ROW = 'Fast-track booking';
+export const FIXED_PRICE_COVER_ROW = 'Fixed-price guarantee';
+export const isFeeRow = (row: PriceRow) =>
+  row.label === FAST_TRACK_ROW || row.label === FIXED_PRICE_COVER_ROW;
 
 /** The rows the price is read back in, on the review sheet and in the wallet. Every amount is the API's. */
 export function priceRows(parts: PriceParts, choice: VisitChoice): PriceRow[] {
@@ -334,8 +342,9 @@ export function priceRows(parts: PriceParts, choice: VisitChoice): PriceRow[] {
     });
   if (parts.premiumPence > 0) rows.push({ label: parts.tierLabel ?? 'Priority', pence: parts.premiumPence });
   if (parts.routeBandPence > 0) rows.push({ label: 'Your chosen day', pence: parts.routeBandPence });
-  if ((parts.fastTrackPence ?? 0) > 0)
-    rows.push({ label: 'Fast-track booking', pence: parts.fastTrackPence! });
+  if ((parts.fastTrackPence ?? 0) > 0) rows.push({ label: FAST_TRACK_ROW, pence: parts.fastTrackPence! });
+  if ((parts.fixedPriceCoverPence ?? 0) > 0)
+    rows.push({ label: FIXED_PRICE_COVER_ROW, pence: parts.fixedPriceCoverPence! });
   if (parts.giftLabel)
     rows.push({ label: `${parts.giftLabel} · welcome gift`, pence: 0, good: true, free: true });
   return rows;

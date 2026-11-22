@@ -944,3 +944,26 @@
 html:has(.pk-box) {
   overflow-anchor: none;
 }
+
+/* Handy AI's guide on a job with no Handy AI price: the range the handymen price within, not a choice. */
+.pk-ai-guide {
+  padding: 12px 14px;
+  border-style: dashed;
+  opacity: 0.92;
+}
+.pk-ai-guide .pk-sub {
+  white-space: normal;
+}
+
+/* A handyman whose price for the jobs she keeps cannot be booked: shown, greyed, with why. */
+.pk-card[data-off='true'] {
+  opacity: 0.5;
+}
+.pk-card[data-off='true'] .pk-pick {
+  cursor: not-allowed;
+}
+.pk-off {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--slate-300);
+}

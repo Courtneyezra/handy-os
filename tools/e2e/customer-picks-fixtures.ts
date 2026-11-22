@@ -14,7 +14,7 @@ import { appendEvent, schema, withBusiness, type Database } from '@handy-os/db';
 import type { SeededBusiness } from '@handy-os/db/testing';
 import { makeOffer, postJobToFeed, startPicksClocks, vetHandyman } from '@handy-os/orchestration';
 import { addTestHandyman } from '@handy-os/orchestration/testing';
-import { judgeInstantPrice, setQuotingSetting } from '@handy-os/quoting';
+import { judgeInstantPrice, overrideInstantPrice, setQuotingSetting } from '@handy-os/quoting';
 import { ukDay } from '@handy-os/scheduling';
 import { seedQuoteFixture } from '@handy-os/api/testing';
 import { and, eq } from 'drizzle-orm';
@@ -24,7 +24,7 @@ const BEESTON = { latitude: 52.9254, longitude: -1.2155 };
 const LONDON = { latitude: 51.5072, longitude: -0.1276 };
 const SKILLS = ['plumbing', 'shelving'];
 
-export type CustomerPicksName = 'instant' | 'fastTrack' | 'offers' | 'guide';
+export type CustomerPicksName = 'instant' | 'fastTrack' | 'offers' | 'guide' | 'unsure';
 export interface CustomerPicksFixtures {
   tokens: Record<CustomerPicksName, string>;
   /** The offers arrive on this job: Joel's and Dev's, each putting himself forward. */
@@ -90,6 +90,8 @@ export async function seedCustomerPicksFixtures(
     ['fastTrack', true],
     ['offers', true],
     ['guide', false],
+    // The agent unsure of the scope, Ben silent: Handy AI still sold, at the top of the guide, checked first.
+    ['unsure', false],
   ] as const) {
     // Nobody holds the job: the system approves Handy's price, as it does for a job sent under picks.
     const fixture = await seedQuoteFixture(db, business, {
@@ -117,6 +119,10 @@ export async function seedCustomerPicksFixtures(
       });
       if (name === 'fastTrack')
         await setQuotingSetting(scope, 'quoting.fast_track', { mode: 'off', premiumBps: 1000 }, BY);
+      // Handy AI is always bookable since 22 Nov 2026 (an unsure scope is sold at once, checked first),
+      // so a range-only quote is now Ben keeping the job to the guide range.
+      if (name === 'guide')
+        await overrideInstantPrice(scope, { jobId: fixture.jobId, instant: false, by: BY }, now());
       if ((await postJobToFeed(scope, fixture.jobId, now())) === 'posted')
         await startPicksClocks(scope, fixture.jobId, now());
     });
@@ -146,7 +152,7 @@ export async function seedCustomerPicksFixtures(
             .where(and(eq(schema.quotes.businessId, scope.businessId), eq(schema.quotes.jobId, jobId)));
           const price = Math.round((version!.total * offer.percent) / 100) * 100;
           // Each job takes its own days: a handyman's diary holds one job to a day.
-          const later = name === 'guide' ? 2 : name === 'fastTrack' ? 4 : 0;
+          const later = { instant: 0, guide: 2, fastTrack: 4, unsure: 6, offers: 8 }[name];
           const day = ukDay(new Date(now().getTime() + (offer.daysAhead + later) * 86_400_000));
           await makeOffer(
             scope,

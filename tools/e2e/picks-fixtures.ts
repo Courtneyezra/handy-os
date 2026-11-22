@@ -3,7 +3,7 @@
  * to the Feed and put to the handymen the way the worker does it, and the customer's side played
  * through the price page's own routes and the payment webhook.
  *
- *   open        open for offers (a guide range, no instant price): he puts himself forward
+ *   open        open for offers (an unsure scope, Handy AI checked first): he puts himself forward
  *   claimFeed   paid at Handy's price and waiting to be claimed, dropped from the Feed card
  *   claimPage   the same, dropped from the job's own page
  *   notPicked   he and a rival have both offered; the customer picks the rival through the real route

@@ -1478,6 +1478,12 @@ export const quotes = pgTable(
      * once and never changed, so the price does not move between visits or with a later setting.
      */
     fastTrackPremiumBps: integer('fast_track_premium_bps'),
+    /**
+     * The fixed-price guarantee (22 Nov 2026): on a job sold at once on a scope the quote agent was
+     * unsure of, a percent of Handy's price (`quoting.fixed_price_cover_percent`), fixed when it was
+     * first sold so. Null: never sold on an unsure scope. Set once, so the price does not move between visits.
+     */
+    fixedPriceCoverPence: integer('fixed_price_cover_pence'),
     createdAt: createdAt(),
   },
   (t) => [
@@ -1497,6 +1503,10 @@ export const quotes = pgTable(
     check(
       'quotes_fast_track_check',
       sql`${t.fastTrackPremiumBps} is null or ${t.fastTrackPremiumBps} between 0 and 5000`,
+    ),
+    check(
+      'quotes_fixed_price_cover_check',
+      sql`${t.fixedPriceCoverPence} is null or ${t.fixedPriceCoverPence} >= 0`,
     ),
   ],
 );

@@ -217,6 +217,12 @@ export const QuotePickOffer = z.object({
     .max(5),
   freeExtra: z.string(),
   expiresAt: at,
+  /**
+   * Whether booking him on the jobs she keeps would go through: false when the picks read was given
+   * `?declined=` and the booking would refuse those lines (the business's contribution floor, the
+   * commercial envelope, lines that cannot be kept). Always true with nothing declined.
+   */
+  bookable: z.boolean(),
 });
 export type QuotePickOffer = z.infer<typeof QuotePickOffer>;
 
@@ -238,6 +244,12 @@ export const QuotePicksView = z.object({
        * checkout charges as its own line. Null when the job is not sold fast-track.
        */
       fastTrack: z.object({ premiumPence: pence }).nullable(),
+      /**
+       * Handy AI always bookable (the founder's decision of 22 Nov 2026): the quote agent was unsure
+       * of the scope, so Handy AI's price carries the fixed-price guarantee on top, and the job is checked
+       * against her photos before a handyman goes. False on a confident scope, sold at Handy's price.
+       */
+      checkFirst: z.boolean(),
       /** The days an eligible handyman could start it, soonest first. */
       days: z.array(z.object({ day, slots: z.array(slot).min(1) })),
     })
@@ -324,7 +336,12 @@ export type PicksBookRefusal = (typeof PICKS_BOOK_REFUSALS)[number];
 
 /** The price page's picks routes. `:token` is the quote link's token. */
 export const PICKS_QUOTE_PAGE_ROUTES = {
-  /** GET: Handy's price or guide range, the named offers, and what is booked. Reads only. */
+  /**
+   * GET: Handy's price or guide range, the named offers, and what is booked. Reads only. With
+   * `?declined=key1,key2` (the line keys she crossed off, comma-separated), Handy's instant price and
+   * each offer's total and deposit are what booking it with those lines declined charges; a key the
+   * quote does not have, or one against her recorded answers, is a 409 `lines_fixed`.
+   */
   picks: '/public/v1/quotes/:token/picks',
   /** POST a `QuoteBookInstantRequest`: book Handy's price as the first available handyman. Answers a checkout started. */
   bookInstant: '/public/v1/quotes/:token/picks/instant',

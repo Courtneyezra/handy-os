@@ -3437,9 +3437,9 @@ export const PICKS_APPROVER = agentActor('picks');
 
 /**
  * Customer picks: approve Handy's current draft as the price the customer is sent, with nobody
- * approving it (the founder's decision, 21 Nov 2026). Whether the page offers it to book now or shows
- * only the guide range and named offers is the instant-price verdict's (`instantPriceOf`), read when
- * the page is opened. A held version (outside the envelope) is not approved here: Ben decides it.
+ * approving it (the founder's decision, 21 Nov 2026). Whether the page offers it to book now (checked
+ * first, with the fixed-price guarantee on top, on an unsure scope) or shows only the guide range and named
+ * offers is `instantPriceOf`'s, read when the page is opened. A held version (outside the envelope) is not approved here: Ben decides it.
  * True when the draft is approved (or already was, by this path).
  */
 export async function approveForPicks(scope: BusinessScope, versionId: string, now = new Date()) {
