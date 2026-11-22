@@ -1,19 +1,18 @@
 /**
- * "Choose your handyman": one sliding row of days, lit where someone can come, over up to three
- * cards that fill in as offers arrive, soonest date first. With an instant price the first card is
- * Handy's own price with the first available handyman, so the customer can always go back to it.
+ * "How would you like it done?": each card is one whole choice, who, when and how much, labelled
+ * with what it is best at (soonest, cheapest, top rated, new). With an instant price the first card
+ * is Handy's own price on its soonest day, the handyman named once she books; up to three named
+ * offers fill in under it as they arrive, soonest date first.
  *
- * A tapped day keeps the handymen who can come that day and dims the rest; a tapped card moves the
- * row to his day. The section decides nothing: the offers, their order's inputs, every price and
- * every day are what the API answered. It reports which card was tapped and which day.
+ * The section decides nothing: the offers, their order's inputs, every price and every day are what
+ * the API answered. It reports which card was tapped.
  */
-import { Clock } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { Check, Clock } from 'lucide-react';
 import { pounds } from '../format';
-import { dateOf, longDay, weekdayOf } from '../express/choice';
+import { longDay } from '../express/choice';
 import '../express/express.css';
 import './picks.css';
-import type { PickOffer, PicksModel } from './model';
+import type { PicksModel } from './model';
 import type { PickSelection } from './usePicks';
 
 export const NEW_TO_HANDY = 'New to Handy';
@@ -23,59 +22,69 @@ export const VETTED_WORDS = 'ID and insurance checked · Handy guarantee';
 export const guideWords = (guide: NonNullable<PicksModel['guide']>) =>
   `Handy's guide for this job: ${pounds(guide.lowPence)} to ${pounds(guide.highPence)}`;
 
-/** The days the first available handyman can come, as the page's own diary offers them. */
-export interface FirstAvailableDays {
-  days: { day: string; nearby: boolean; pricePence: number | null }[];
-  /** The day chosen for him, if one is. */
+/** What a card is best at, at most one each: the soonest, the cheapest, the best rated, or new. */
+type Label = 'Soonest' | 'Cheapest' | 'Top rated' | typeof NEW_TO_HANDY;
+
+interface Option {
+  id: string | null;
   day: string | null;
-  choose: (day: string) => void;
+  pricePence: number;
+  rating: number | null;
+  fresh: boolean;
 }
 
-/** The row runs at least a fortnight from its first lit day. */
-const ROW_DAYS = 14;
-const DAY_MS = 86_400_000;
-const addDays = (day: string, n: number) =>
-  new Date(Date.parse(`${day}T12:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
+/** Labels go to the soonest, then the cheapest, then the best rated; a card holds one. */
+export function labelsFor(options: readonly Option[]): Map<string | null, Label> {
+  const labels = new Map<string | null, Label>();
+  if (options.length < 2) return labels;
+  const give = (label: Label, pick: Option | undefined) => {
+    if (pick && !labels.has(pick.id)) labels.set(pick.id, label);
+  };
+  const dated = options.filter((o) => o.day);
+  const soonest = [...dated].sort((a, b) => a.day!.localeCompare(b.day!))[0];
+  if (soonest && dated.filter((o) => o.day === soonest.day).length === 1) give('Soonest', soonest);
+  const cheapest = [...options].sort((a, b) => a.pricePence - b.pricePence)[0]!;
+  if (options.filter((o) => o.pricePence === cheapest.pricePence).length === 1) give('Cheapest', cheapest);
+  const rated = options.filter((o) => (o.rating ?? 0) >= 4.5).sort((a, b) => b.rating! - a.rating!)[0];
+  give('Top rated', rated);
+  for (const o of options) if (o.fresh) give(NEW_TO_HANDY, o);
+  return labels;
+}
 
 export function ChooseHandyman({
   picks,
   selection,
   windowOpen,
-  firstAvailable = null,
+  firstAvailableDay = null,
 }: {
   picks: PicksModel;
   selection: PickSelection;
   /** The ten minutes for offers have not ended. */
   windowOpen: boolean;
-  /** Handy's own diary for the first available handyman; absent where there is no instant price. */
-  firstAvailable?: FirstAvailableDays | null;
+  /** The day the first available handyman comes, as the page's own diary has it chosen. */
+  firstAvailableDay?: string | null;
 }) {
   const offers = picks.offers;
   const { offer: selected } = selection;
   const waiting = offers.length === 0;
-  const pool = picks.instant ? firstAvailable : null;
-  const poolDays = new Map((pool?.days ?? []).map((cell) => [cell.day, cell]));
-  const day = selected ? selected.day : (pool?.day ?? null);
-  const onDay = (d: string) => {
-    if (selected?.day === d) return;
-    if (poolDays.has(d)) {
-      selection.select(null);
-      pool!.choose(d);
-      return;
-    }
-    const first = offers.find((o) => o.day === d);
-    if (first) selection.select(first.id);
-  };
-  const pickFirstAvailable = () => {
-    selection.select(null);
-    if (pool && !(pool.day && poolDays.has(pool.day)) && pool.days[0]) pool.choose(pool.days[0].day);
-  };
+  const handyDay = firstAvailableDay ?? picks.instant?.days[0]?.day ?? null;
+  const labels = labelsFor([
+    ...(picks.instant
+      ? [{ id: null, day: handyDay, pricePence: picks.instant.pricePence, rating: null, fresh: false }]
+      : []),
+    ...offers.map((o) => ({
+      id: o.id,
+      day: o.day,
+      pricePence: o.pricePence,
+      rating: o.rating,
+      fresh: o.newToHandy,
+    })),
+  ]);
   return (
     <section className="pk" aria-labelledby="pk-title">
       <h2 id="pk-title" className="pk-cap">
-        Choose your handyman
+        How would you like it done?
       </h2>
-      <DayRow poolDays={poolDays} offers={offers} day={day} onDay={onDay} />
       {waiting && !picks.instant && (
         <div className="pk-coming" role="status">
           <span className="pk-pulse" aria-hidden="true" />
@@ -92,38 +101,38 @@ export function ChooseHandyman({
       <ul className="pk-list" aria-label="Handymen">
         {picks.instant && (
           <li>
-            <button
-              type="button"
-              className="pk-card"
-              data-on={selected === null}
-              data-away={day !== null && !poolDays.has(day)}
-              aria-pressed={selected === null}
-              onClick={pickFirstAvailable}
-            >
-              <div className="pk-head">
-                <span className="pk-av" data-handy="true" aria-hidden="true">
-                  H
-                </span>
-                <div className="pk-who">
-                  <p className="pk-name">
-                    First available handyman
-                    {selected === null && <span className="pk-tag">Your pick</span>}
-                  </p>
-                  <p className="pk-sub">Handy&rsquo;s price · booked at once · named once he is confirmed</p>
-                </div>
-                <div className="pk-end">
-                  <p className="pk-price">{pounds(picks.instant.pricePence)}</p>
-                </div>
-              </div>
-            </button>
+            <Card
+              label={labels.get(null)}
+              on={selected === null}
+              name={`First available handyman${handyDay ? `, ${longDay(handyDay)}` : ''}`}
+              title={handyDay ? longDay(handyDay) : 'Soonest day'}
+              pricePence={picks.instant.pricePence}
+              sub="A vetted Handy handyman · we name him once you book"
+              onTap={() => selection.select(null)}
+            />
           </li>
         )}
         {offers.map((offer) => (
           <li key={offer.id}>
-            <OfferCard
-              offer={offer}
+            <Card
+              label={labels.get(offer.id)}
               on={selected?.id === offer.id}
-              away={day !== null && offer.day !== day}
+              name={`${offer.firstName}, ${longDay(offer.day)}`}
+              title={offer.firstName}
+              when={longDay(offer.day)}
+              pricePence={offer.pricePence}
+              sub={
+                offer.newToHandy
+                  ? labels.get(offer.id) === NEW_TO_HANDY
+                    ? VETTED_WORDS
+                    : `${NEW_TO_HANDY} · ${VETTED_WORDS}`
+                  : `★ ${offer.rating?.toFixed(1)}${
+                      offer.jobsDone > 0
+                        ? ` · ${offer.jobsDone} ${offer.jobsDone === 1 ? 'job' : 'jobs'}`
+                        : ''
+                    }${offer.distanceMiles !== null ? ` · ${offer.distanceMiles.toFixed(1)} mi` : ''}`
+              }
+              extra={offer.freeExtra}
               onTap={() => selection.select(offer.id)}
             />
           </li>
@@ -143,115 +152,57 @@ export function ChooseHandyman({
   );
 }
 
-function OfferCard({
-  offer,
+/** One whole choice: who, when and how much, in one tap. */
+function Card({
+  label,
   on,
-  away,
+  name,
+  title,
+  when,
+  pricePence,
+  sub,
+  extra,
   onTap,
 }: {
-  offer: PickOffer;
+  label: Label | undefined;
   on: boolean;
-  /** He cannot come on the day the customer has picked. */
-  away: boolean;
+  /** What a screen reader calls the card, beginning with who. */
+  name: string;
+  title: string;
+  when?: string;
+  pricePence: number;
+  sub: string;
+  extra?: string;
   onTap: () => void;
 }) {
-  const fresh = offer.newToHandy;
   return (
-    <button type="button" className="pk-card" data-on={on} data-away={away} aria-pressed={on} onClick={onTap}>
+    <button
+      type="button"
+      className="pk-card"
+      data-on={on}
+      aria-pressed={on}
+      aria-label={name}
+      onClick={onTap}
+    >
+      {label && <span className="pk-label">{label}</span>}
       <div className="pk-head">
-        <span className="pk-av" aria-hidden="true">
-          {offer.firstName.charAt(0).toUpperCase()}
+        <span className="pk-tick" aria-hidden="true">
+          {on && <Check size={14} strokeWidth={3} />}
         </span>
         <div className="pk-who">
           <p className="pk-name">
-            {offer.firstName}
-            {on && <span className="pk-tag">Your pick</span>}
-            {fresh && <span className="pk-new">{NEW_TO_HANDY}</span>}
+            {title}
+            {when && <span className="pk-when"> · {when}</span>}
           </p>
-          <p className="pk-sub">
-            {fresh ? (
-              VETTED_WORDS
-            ) : (
-              <>
-                ★ {offer.rating?.toFixed(1)}
-                {offer.jobsDone > 0 && ` · ${offer.jobsDone} ${offer.jobsDone === 1 ? 'job' : 'jobs'}`}
-              </>
-            )}
-            {offer.distanceMiles !== null && ` · ${offer.distanceMiles.toFixed(1)} mi`}
-          </p>
+          <p className="pk-sub">{sub}</p>
         </div>
-        <div className="pk-end">
-          <p className="pk-price">{pounds(offer.pricePence)}</p>
-          <p className="pk-date">{longDay(offer.day)}</p>
-        </div>
+        <p className="pk-price">{pounds(pricePence)}</p>
       </div>
-      <p className="pk-extra">
-        <span>Free extra</span> {offer.freeExtra}
-      </p>
+      {extra && (
+        <p className="pk-extra">
+          <span>+ Free:</span> {extra}
+        </p>
+      )}
     </button>
-  );
-}
-
-/**
- * One sliding row of days from the first a handyman can come: a day is lit when the first available
- * handyman or a named one can come, and only a lit day can be tapped.
- */
-function DayRow({
-  poolDays,
-  offers,
-  day,
-  onDay,
-}: {
-  poolDays: ReadonlyMap<string, FirstAvailableDays['days'][number]>;
-  offers: readonly PickOffer[];
-  day: string | null;
-  onDay: (day: string) => void;
-}) {
-  const row = useRef<HTMLUListElement>(null);
-  useEffect(() => {
-    const on = row.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
-    on?.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
-  }, [day]);
-  const lit = [...new Set([...poolDays.keys(), ...offers.map((o) => o.day)])].sort();
-  const first = lit[0];
-  const last = lit.at(-1);
-  if (!first || !last) return null;
-  const length = Math.max(
-    ROW_DAYS,
-    Math.round((Date.parse(`${last}T12:00:00Z`) - Date.parse(`${first}T12:00:00Z`)) / DAY_MS) + 1,
-  );
-  const days = Array.from({ length }, (_, i) => addDays(first, i));
-  return (
-    <div className="pk-days">
-      <p>
-        <strong>Earliest: {longDay(first)}</strong>
-      </p>
-      <ul ref={row} aria-label="Pick a day">
-        {days.map((d) => {
-          const cell = poolDays.get(d);
-          const who = offers.filter((o) => o.day === d);
-          const open = Boolean(cell) || who.length > 0;
-          const on = d === day;
-          return (
-            <li key={d}>
-              <button
-                type="button"
-                className="ex-strip-day"
-                data-open={open}
-                data-nearby={cell?.nearby ?? false}
-                aria-pressed={on}
-                disabled={!open}
-                aria-label={`${longDay(d)}${open ? '' : ', nobody free'}${on ? ', your day' : ''}`}
-                onClick={() => onDay(d)}
-              >
-                <span className="ex-strip-dow">{weekdayOf(d)}</span>
-                <span className="ex-strip-num">{dateOf(d)}</span>
-                <span className="ex-strip-tag">{on ? 'Your day' : open ? <i className="pk-dot" /> : ''}</span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </div>
   );
 }

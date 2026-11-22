@@ -1,6 +1,6 @@
 /**
  * The quote page when Handy has no price to book at once: the job is not one the model is confident
- * of. It opens with Handy's guide range, then "Choose your handyman" as named offers arrive, and a
+ * of. It opens with Handy's guide range, then "How would you like it done?" as named offers arrive, and a
  * calm "Prices are coming" while none have. Nothing here can be booked until a handyman has put his
  * price forward: there is no "first available" and no Book button until one is selected.
  */

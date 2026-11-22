@@ -39,21 +39,6 @@
   align-items: center;
   gap: 10px;
 }
-.pk-av {
-  flex: none;
-  width: 42px;
-  height: 42px;
-  border-radius: 50%;
-  border: 2px solid var(--quote-green);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 700;
-  font-size: 15px;
-}
-.pk-av[data-handy='true'] {
-  border-color: var(--quote-yellow);
-}
 .pk-who {
   flex: 1;
   min-width: 0;
@@ -72,35 +57,11 @@
   font-size: 12px;
   color: var(--slate-400);
 }
-.pk-tag,
-.pk-new {
-  font-size: 11px;
-  font-weight: 700;
-  border-radius: 999px;
-  padding: 2px 8px;
-}
-.pk-tag {
-  background: var(--quote-yellow);
-  color: var(--navy);
-}
-.pk-new {
-  border: 1px solid var(--quote-green);
-  color: var(--quote-green-light);
-}
-.pk-end {
-  text-align: right;
-}
 .pk-price {
   margin: 0;
   font-size: 17px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
-}
-.pk-date {
-  margin: 0;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--quote-green-light);
 }
 .pk-extra {
   margin: 8px 0 0;
@@ -159,56 +120,6 @@
   background: var(--quote-yellow);
   animation: pk-pulse 1.8s ease-in-out infinite;
 }
-.pk-days {
-  margin: 0 0 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.pk-days p {
-  margin: 0;
-  font-size: 13px;
-  color: var(--slate-200);
-}
-.pk-days p strong {
-  color: var(--white);
-}
-.pk-days ul {
-  list-style: none;
-  margin: 0 -2px;
-  padding: 4px 2px;
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  scroll-snap-type: x proximity;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-}
-.pk-days ul::-webkit-scrollbar {
-  display: none;
-}
-.pk-days li {
-  flex: none;
-  width: 44px;
-  scroll-snap-align: start;
-}
-.pk-days .ex-strip-day[data-open='false'] {
-  opacity: 0.35;
-  cursor: default;
-}
-.pk-days .ex-strip-day[data-open='true'][aria-pressed='false'] {
-  border-color: color-mix(in srgb, var(--quote-green) 55%, transparent);
-}
-.pk-dot {
-  display: block;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--quote-green);
-}
-.pk-card[data-away='true'] {
-  opacity: 0.45;
-}
 .pk-guide {
   margin: 6px 0 0;
   font-size: 12px;
@@ -246,4 +157,47 @@
   .pk-pulse {
     animation: none;
   }
+}
+
+/* A card is one whole choice: its label on the top edge, a tick when picked, the price on the right. */
+.pk-card {
+  position: relative;
+}
+.pk-card:has(.pk-label) {
+  margin-top: 8px;
+}
+.pk-label {
+  position: absolute;
+  top: -9px;
+  left: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ex-ink);
+  background: var(--quote-green);
+}
+.pk-card[data-on='true'] .pk-label {
+  background: var(--quote-yellow);
+}
+.pk-tick {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--white) 35%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pk-card[data-on='true'] .pk-tick {
+  border-color: var(--quote-yellow);
+  background: var(--quote-yellow);
+  color: var(--ex-ink);
+}
+.pk-when {
+  font-weight: 600;
+  color: var(--slate-200);
 }

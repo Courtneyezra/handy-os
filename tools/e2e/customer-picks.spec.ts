@@ -33,12 +33,12 @@ test('Handy’s price booked at once as the first available handyman', async ({ 
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   const price = page.getByRole('region', { name: 'Your price' });
   await expect(price).toContainText('first available handyman');
-  await expect(price.getByRole('heading', { name: 'Choose your handyman' })).toBeVisible();
+  await expect(price.getByRole('heading', { name: 'How would you like it done?' })).toBeVisible();
   await expect(handymen(page).getByRole('button', { name: /First available handyman/ })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
-  await price.getByRole('heading', { name: 'Choose your handyman' }).scrollIntoViewIfNeeded();
+  await price.getByRole('heading', { name: 'How would you like it done?' }).scrollIntoViewIfNeeded();
   await shot(page, info, 'picks-01-instant-no-offers-yet');
 
   // The existing deposit and date flow, unchanged.
@@ -64,13 +64,15 @@ test('named offers arrive, and booking the picked handyman books him', async ({ 
   expect(await request.post('/__e2e/customer-picks/offers/arrive').then((r) => r.text())).toContain('ok');
   // The page reads again by itself: no reload.
   await expect(handymen(page).getByRole('button')).toHaveCount(3, { timeout: 15_000 });
-  const names = await handymen(page)
-    .locator('.pk-name')
-    .evaluateAll((nodes) =>
-      nodes.map(
-        (node) => (node as unknown as { firstChild: { textContent: string } }).firstChild.textContent,
-      ),
-    );
+  const names = (
+    await handymen(page)
+      .getByRole('button')
+      .evaluateAll((nodes) =>
+        nodes.map((node) =>
+          (node as unknown as { getAttribute(n: string): string }).getAttribute('aria-label'),
+        ),
+      )
+  ).map((name) => name.split(',')[0]);
   expect(names).toEqual(['First available handyman', 'Joel', 'Dev']);
   const joel = handymen(page).getByRole('button', { name: /^Joel/ });
   await expect(joel).toContainText('New to Handy');
@@ -99,7 +101,6 @@ test('named offers arrive, and booking the picked handyman books him', async ({ 
   await expect(price).toContainText('Dev’s price');
   await expect(price).toContainText('£194');
   await expect(price).toContainText(/Just £\d+ to reserve today\./);
-  await expect(page.getByRole('button', { name: 'Wed 14 Oct, your day' })).toBeVisible();
   // The header and "Checked by" follow the pick; they are Handy Services until one is made.
   await expect(page.locator('header').first()).toContainText('Dev');
   await expect(bookBar(page)).toContainText(/£\d+ today/);

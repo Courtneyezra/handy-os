@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ClockProvider } from '../../lib/clock';
 import { fakeApi } from '../express/fixtures';
 import { QuoteRouter } from '../express/QuoteRouter';
+import { labelsFor } from './ChooseHandyman';
 import { DEV, JOEL, picksView, TARIQ, withPicks } from './fixtures';
 import type { QuotePicksView } from '@handy-os/contracts';
 
@@ -53,7 +54,7 @@ const card = (name: RegExp) =>
 const cardNames = () =>
   within(screen.getByRole('list', { name: 'Handymen' }))
     .getAllByRole('button')
-    .map((b) => b.querySelector('.pk-name')!.firstChild!.textContent);
+    .map((b) => b.getAttribute('aria-label')!.split(',')[0]);
 
 describe('instant price and named offers', () => {
   it('opens on Handy’s price with the first available handyman, and the bar books it as today', async () => {
@@ -72,7 +73,7 @@ describe('instant price and named offers', () => {
     expect(dev).toHaveTextContent('★ 4.9 · 212 jobs · 1.8 mi');
     expect(dev).toHaveTextContent('£189');
     expect(dev).toHaveTextContent('Wed 14 Oct');
-    expect(dev).toHaveTextContent('Free extra Reseal round the shower tray');
+    expect(dev).toHaveTextContent('+ Free: Reseal round the shower tray');
   });
 
   it('shows a new handyman as New to Handy, vetted and guaranteed, with no rating', async () => {
@@ -92,7 +93,6 @@ describe('instant price and named offers', () => {
     expect(within(section()).getByTestId('quote-total')).toHaveTextContent('£189');
     expect(section()).toHaveTextContent('Dev’s price');
     expect(section()).toHaveTextContent('Just £57 to reserve today.');
-    expect(screen.getByRole('button', { name: 'Wed 14 Oct, your day' })).toBeInTheDocument();
     const bar = screen.getByRole('region', { name: 'Book and pay' });
     expect(bar).toHaveTextContent('£57 today');
     expect(bar).toHaveTextContent('Wed 14 with Dev');
@@ -103,18 +103,33 @@ describe('instant price and named offers', () => {
     expect(client.fake.offerBookings).toEqual([]);
   });
 
-  it('a tapped day keeps who can come and dims the rest; a tapped card moves the row to his day', async () => {
-    show(picksView({ offers: [DEV, JOEL] }));
-    await screen.findByText('Joel');
-    const days = screen.getByRole('list', { name: 'Pick a day' });
-    fireEvent.click(within(days).getByRole('button', { name: /^Tue 13 Oct/ }));
-    expect(within(days).getByRole('button', { name: 'Tue 13 Oct, your day' })).toBeInTheDocument();
-    expect(card(/^Dev/)).toHaveAttribute('data-away', 'true');
-    expect(card(/^Joel/)).toHaveAttribute('data-away', 'false');
-    fireEvent.click(card(/^Dev/));
-    expect(within(days).getByRole('button', { name: 'Wed 14 Oct, your day' })).toBeInTheDocument();
-    expect(card(/^Dev/)).toHaveAttribute('aria-pressed', 'true');
-    expect(card(/^Joel/)).toHaveAttribute('data-away', 'true');
+  it('labels each card with what it is best at, one label a card', () => {
+    const option = (
+      id: string | null,
+      day: string,
+      pricePence: number,
+      rating: number | null,
+      fresh = false,
+    ) => ({
+      id,
+      day,
+      pricePence,
+      rating,
+      fresh,
+    });
+    const labels = labelsFor([
+      option(null, '2026-10-08', 20_400, null),
+      option('joel', '2026-10-13', 21_000, null, true),
+      option('dev', '2026-10-14', 19_400, 4.9),
+    ]);
+    expect(Object.fromEntries(labels)).toEqual({ null: 'Soonest', joel: 'New to Handy', dev: 'Cheapest' });
+    // The cheapest is also the soonest: the next best label goes to someone else.
+    const both = labelsFor([
+      option(null, '2026-10-08', 19_000, null),
+      option('dev', '2026-10-14', 19_400, 4.9),
+    ]);
+    expect(Object.fromEntries(both)).toEqual({ null: 'Soonest', dev: 'Top rated' });
+    expect(labelsFor([option(null, '2026-10-08', 19_000, null)]).size).toBe(0);
   });
 
   it('books the picked handyman on his day, and goes to pay', async () => {
@@ -144,7 +159,7 @@ describe('a quote a person approved', () => {
     show({ ...picksView({ offers: [DEV] }), held: true });
     await screen.findByRole('heading', { name: 'Hi Priya,' });
     await waitFor(() => expect(screen.getByRole('button', { name: /^Book/ })).toBeInTheDocument());
-    expect(screen.queryByText('Choose your handyman')).not.toBeInTheDocument();
+    expect(screen.queryByText('How would you like it done?')).not.toBeInTheDocument();
     expect(screen.queryByText(/first available handyman/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Handy’s guide for this job/)).not.toBeInTheDocument();
   });

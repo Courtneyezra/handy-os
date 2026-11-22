@@ -621,20 +621,9 @@ export function ExpressPage({
                         picks={picks.view}
                         selection={picks.selection}
                         windowOpen={picks.windowOpen}
-                        firstAvailable={{
-                          days: bookable,
-                          day: bookable.find((cell) => selectedDay(cell.day))?.day ?? null,
-                          choose: (day) => {
-                            const cell = bookable.find((c) => c.day === day);
-                            if (!cell) return;
-                            chooseFrom(
-                              'strip',
-                              cell.nearby
-                                ? { kind: 'nearby', days: [cell.day] }
-                                : { kind: 'day', day: cell.day, slot: cell.standard!.slots[0]! },
-                            );
-                          },
-                        }}
+                        firstAvailableDay={
+                          bookable.find((cell) => selectedDay(cell.day))?.day ?? bookable[0]?.day ?? null
+                        }
                       />
                     )}
 
