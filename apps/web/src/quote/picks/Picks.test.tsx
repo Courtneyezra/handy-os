@@ -128,9 +128,9 @@ describe('instant price and named offers', () => {
 
   it('holds one open panel with a loading line while handymen price the job, and no saving is promised', async () => {
     show(picksView());
-    const panel = await screen.findByRole('list', { name: 'Prices from local handymen' });
+    const panel = await screen.findByRole('list', { name: 'Prices from the Handy team' });
     const loading = within(panel).getByRole('status');
-    expect(loading).toHaveTextContent('4 local handymen are pricing your job');
+    expect(loading).toHaveTextContent('4 of the Handy team are pricing your job');
     expect(loading).toHaveTextContent(/\d+:\d\d/);
     expect(screen.queryByText(/save/i)).not.toBeInTheDocument();
   });
@@ -146,7 +146,7 @@ describe('instant price and named offers', () => {
   it('shows each handyman as a slim row under the instant price, and keeps the line while more may come', async () => {
     show(picksView({ offers: [DEV, JOEL] }));
     await screen.findByText('Joel');
-    const panel = screen.getByRole('list', { name: 'Prices from local handymen' });
+    const panel = screen.getByRole('list', { name: 'Prices from the Handy team' });
     expect(within(panel).getByRole('button', { name: /^Dev/ })).toHaveTextContent(/£\d+ (less|more)/);
     expect(card(/^Dev/).closest('.pk-card')).toHaveAttribute('data-compact', 'true');
     expect(card(/^Instant price/).closest('.pk-card')).toHaveAttribute('data-compact', 'false');
@@ -221,7 +221,7 @@ describe('fast-track', () => {
     expect(instant).toHaveTextContent('Vetted handyman');
     // The premium is in the price, never shown as its own figure on the card.
     expect(instant).not.toHaveTextContent('£20');
-    expect(screen.getByRole('list', { name: 'Prices from local handymen' })).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Prices from the Handy team' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Instant price/ })).not.toBeInTheDocument();
   });
 
@@ -236,7 +236,7 @@ describe('fast-track', () => {
   it('reads as today on a job not sold fast-track', async () => {
     show(picksView({ offers: [DEV] }));
     await screen.findByRole('button', { name: /^Instant price/ });
-    expect(screen.getByRole('list', { name: 'Prices from local handymen' })).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Prices from the Handy team' })).toBeInTheDocument();
     expect(screen.queryByText(/Fast-track/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Why this price?' }));
     expect(screen.queryByText(/fast-track booking/)).not.toBeInTheDocument();

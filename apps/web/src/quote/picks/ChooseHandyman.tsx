@@ -35,7 +35,7 @@ export const HANDY_AI_PRICE = 'Instant price';
 export const FAST_TRACK_PRICE = 'Fast-track price';
 /** The divider above the handymen's rows, as before and when sold fast-track. */
 /** The heading over the handymen's prices: they may come in lower or higher, sooner or later. */
-export const LOBBY_TITLE = 'Prices from local handymen';
+export const LOBBY_TITLE = 'Prices from the Handy team';
 /** Where a customer need not wait: the page and the message both bring her each price. */
 export const MESSAGE_WORDS = 'We’ll message you when a price arrives, so you don’t need to wait here.';
 
@@ -224,8 +224,8 @@ export function ChooseHandyman({
                   </span>
                   <span className="pk-loading-words">
                     {picks.handymenLooking > 0
-                      ? `${picks.handymenLooking} local ${picks.handymenLooking === 1 ? 'handyman is' : 'handymen are'} pricing your job`
-                      : 'Local handymen are pricing your job'}
+                      ? `${picks.handymenLooking} of the Handy team ${picks.handymenLooking === 1 ? 'is' : 'are'} pricing your job`
+                      : 'The Handy team is pricing your job'}
                     <span className="pk-dots" aria-hidden="true">
                       <i />
                       <i />
