@@ -367,8 +367,7 @@ it('books Handy’s price through the picks route, on the day chosen', async () 
 
 describe('the lines she keeps', () => {
   const cross = async () => {
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit jobs' }));
-    fireEvent.click(screen.getAllByRole('button', { name: /another visit/i }).at(-1)!);
+    fireEvent.click((await screen.findAllByRole('button', { name: /another visit/i })).at(-1)!);
   };
   it('sends the crossed lines with a named handyman’s booking', async () => {
     const { client } = show(picksView({ offers: [DEV] }));

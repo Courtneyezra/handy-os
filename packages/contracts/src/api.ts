@@ -1762,6 +1762,8 @@ export const QuoteDateTier = z.object({
   /** What Priority's published premium adds, and how it is worded ("+20% on labour"). Absent on other tiers. */
   premiumPence: pence.optional(),
   premiumLabel: z.string().optional(),
+  /** What the fast-track booking adds as its own line, on Handy's instant price sold fast-track. Absent otherwise. */
+  fastTrackPence: pence.optional(),
   /** The pay-in-full amount and saving at this tier with every line in it. */
   payInFull: z.object({ duePence: pence, discountPence: pence }).optional(),
   /** The deposit at this tier with every line in it. */
@@ -1870,6 +1872,8 @@ export const QuotePageView = z.object({
        */
       presentation: QuotePagePresentation.default(standardQuotePresentation),
       totalPence: pence,
+      /** What the fast-track booking adds to the total as its own line, on Handy's instant price sold fast-track. Absent otherwise. */
+      fastTrackPence: pence.optional(),
       /** The VAT inside the total. */
       vatPence: pence,
       /** Book with a deposit: what is paid now, and what is left for when the work is done. */
@@ -2188,6 +2192,8 @@ export const QuoteChoicePrice = z.object({
   premiumPence: pence.optional(),
   /** What the day picked on Pick a Day adds by its route band; absent otherwise. */
   routeBandPence: pence.optional(),
+  /** What the fast-track booking adds as its own line, on Handy's instant price sold fast-track; absent otherwise. */
+  fastTrackPence: pence.optional(),
   vatPence: pence,
   deposit: z.object({ duePence: pence, balancePence: pence }),
   /**

@@ -1083,7 +1083,6 @@ export function Lines({
   giftStillYours,
   options,
   totalPence,
-  editing = true,
   afterTotal = null,
 }: {
   quote: Quote;
@@ -1091,8 +1090,6 @@ export function Lines({
   afterTotal?: ReactNode;
   declined: readonly string[];
   onCross: (key: string) => void;
-  /** Whether the crosses are on show. The Express page keeps them behind "Edit jobs". */
-  editing?: boolean;
   gift: { option: GiftOption; paused: boolean; minQuotePence: number } | null;
   onRemoveGift: (() => void) | undefined;
   giftStillYours: ReactNode;
@@ -1104,7 +1101,11 @@ export function Lines({
   const kept = quote.lines.filter((line) => !crossedOf(line));
   const saved = quote.lines.length - kept.length;
   const materials = kept.flatMap((line) => line.materials ?? []);
-  const crossable = editing && quote.answerable && quote.lines.length >= 2;
+  // Only a job is crossed: a welcome gift and a chosen service option have their own controls, and
+  // the last job kept stays, so the visit is never empty (the API refuses it too).
+  const isJob = (line: QuotePageLine) => line.giftListPricePence === undefined && !line.serviceOption;
+  const keptJobs = kept.filter(isJob).length;
+  const crossable = quote.answerable && quote.lines.filter(isJob).length >= 2;
   return (
     <div className="mt-3 pt-3 border-t text-left border-white/10">
       <ul className="space-y-1.5" aria-label="The jobs on your quote">
@@ -1117,7 +1118,7 @@ export function Lines({
                 collapsible={quote.lines.length >= FOLD_FROM}
                 crossed={crossed}
                 onCross={
-                  crossable && line.answer === null && !(kept.length === 1 && !crossed)
+                  crossable && isJob(line) && line.answer === null && !(keptJobs === 1 && !crossed)
                     ? () => onCross(line.key)
                     : undefined
                 }

@@ -86,6 +86,8 @@ export interface ChargedChoice {
   premiumPence: number;
   /** Pick a Day's route band for the day picked, on the labour lines; 0 otherwise. */
   routeBandPence: number;
+  /** The fast-track booking's own line, on Handy's instant price sold fast-track; absent or 0 otherwise. */
+  fastTrackPence?: number;
 }
 
 /** The tier is not one the quote offers. */
@@ -219,7 +221,11 @@ export const recordedQuoteChoices: QuoteChoices = {
     // Fast-track: on Handy's instant price sold fast-track, the booking's premium on
     // the work is its own line, after the envelope is checked on the work alone.
     const fastTrack = await fastTrackLineOf(scope, version, charged.lines);
-    return { ...charged, lines: [...charged.lines, ...added, ...(fastTrack ? [fastTrack] : [])] };
+    return {
+      ...charged,
+      lines: [...charged.lines, ...added, ...(fastTrack ? [fastTrack] : [])],
+      ...(fastTrack ? { fastTrackPence: fastTrack.grossPence } : {}),
+    };
   },
 };
 

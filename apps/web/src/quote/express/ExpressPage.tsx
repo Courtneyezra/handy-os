@@ -151,7 +151,6 @@ export function ExpressPage({
   const [picked, setPicked] = useState<ServiceOption[]>([]);
   const [pickReview, setPickReview] = useState(false);
   const [chosenDeclines, setDeclined] = useState<string[]>([]);
-  const [editing, setEditing] = useState(false);
   const [open, setOpen] = useState(false);
   const [review, setReview] = useState(false);
   /** The service address on Review and pay: being saved, and saved before the page has read it back. */
@@ -658,9 +657,9 @@ export function ExpressPage({
                           <CardBrandStrip flat />
                         </div>
                       }
-                      quote={quote}
+                      // A job is crossed while the quote can still change: never once checkout has begun.
+                      quote={view.checkout ? { ...quote, answerable: false } : quote}
                       declined={declined}
-                      editing={editing}
                       onCross={(key) => {
                         setDeclined(
                           declined.includes(key) ? declined.filter((k) => k !== key) : [...declined, key],
@@ -681,17 +680,6 @@ export function ExpressPage({
                       options={null}
                       totalPence={due ? due.totalPence : null}
                     />
-                    {quote.answerable && quote.lines.length >= 2 && !view.checkout && (
-                      <div className="text-left">
-                        <button
-                          type="button"
-                          className="ex-textbtn"
-                          onClick={() => setEditing((was) => !was)}
-                        >
-                          {editing ? 'Done editing' : 'Edit jobs'}
-                        </button>
-                      </div>
-                    )}
                     <p className="ex-fixed">
                       <ShieldCheck size={16} strokeWidth={2.2} aria-hidden="true" />
                       <span>

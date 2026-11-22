@@ -431,6 +431,7 @@ export async function tiersOnPage(
       totalPence: totals.totalPence,
       discountPence: charged.discountPence,
       ...(rule.premium ? { premiumPence: charged.premiumPence, premiumLabel: rule.premiumLabel } : {}),
+      ...(charged.fastTrackPence ? { fastTrackPence: charged.fastTrackPence } : {}),
       payInFull: totals.payInFull,
       depositPence: totals.deposit.duePence,
       serviceOptions: added.priced.map(({ option, pricePence }) => ({ option, pricePence })),

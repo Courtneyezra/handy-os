@@ -252,17 +252,15 @@ test('customer approves two of three lines, picks Flex, holds the date and pays 
   // The plain-English explanation leads the page.
   await expect(page.getByRole('region', { name: 'What we will do' })).toBeVisible();
   await shot(page, info, 'wp7-01-explanation-first');
-  // The crosses wait behind "Edit jobs"; a cross saves a job for another visit, and its tap target
-  // is the iPhone's 44px.
+  // Every job shows its cross, with no "Edit jobs" to open first; a cross saves a job for another
+  // visit, and its tap target is the iPhone's 44px.
+  await expect(page.getByRole('button', { name: 'Edit jobs' })).toHaveCount(0);
   const decline = page.getByRole('button', { name: /Ease the sticking back door/ });
-  await expect(decline).toHaveCount(0);
-  await page.getByRole('button', { name: 'Edit jobs' }).tap();
   const box = (await decline.boundingBox())!;
   expect(box.height).toBeGreaterThanOrEqual(44);
   await decline.tap();
   await expect(decline).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText(/1 job saved for another visit/)).toBeVisible();
-  await page.getByRole('button', { name: 'Done editing' }).tap();
   await shot(page, info, 'wp7-02-line-declined');
   // The nearest nearby day is already hers, at the Flex price. Change grows the bar.
   const bar = bookBar(page);

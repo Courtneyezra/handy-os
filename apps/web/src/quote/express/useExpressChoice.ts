@@ -304,6 +304,10 @@ export function useExpressChoice({
   const discountPence = exact ? (priceTier?.discountPence ?? 0) : (priced?.discountPence ?? 0);
   const premiumPence = exact ? (priceTier?.premiumPence ?? 0) : (priced?.premiumPence ?? 0);
   const routeBandPence = priced?.routeBandPence ?? 0;
+  // The fast-track booking's own line on Handy's instant price, as the API priced it.
+  const fastTrackPence = exact
+    ? ((priceTier ? priceTier.fastTrackPence : quote.fastTrackPence) ?? 0)
+    : (priced?.fastTrackPence ?? 0);
 
   const optionPrices = priced?.serviceOptions;
   const jobLines = keptLines.filter((line) => !line.serviceOption && line.giftListPricePence === undefined);
@@ -321,6 +325,7 @@ export function useExpressChoice({
     discountPence,
     premiumPence,
     routeBandPence,
+    fastTrackPence,
     tierLabel: priceTier?.label ?? null,
     giftLabel: activeGift && giftOption ? giftOption.label : null,
   };

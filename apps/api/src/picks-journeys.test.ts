@@ -30,6 +30,8 @@ import {
   FeedView,
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutStarted,
+  QuoteChoicePrice,
+  QuotePageView,
   QuotePicksView,
   systemActor,
   type PricedLine,
@@ -889,6 +891,16 @@ describe('fast-track', () => {
     expect(view.instant).toMatchObject({ totalPence: base + premium, fastTrack: { premiumPence: premium } });
     // The handymen's band stays round the base price, so waiting usually saves.
     expect(range).toMatchObject(priceBand(base, 10));
+    // The quote page reads the premium back as its own amount, so its rows add up to the total: on
+    // the quote, on each date tier, and on the price of a choice.
+    const page = QuotePageView.parse(await (await app.request(`${API}${quotePath('view')}`)).json());
+    const jobsPence = page.quote!.lines.reduce((sum, line) => sum + line.pricePence, 0);
+    expect(page.quote!.fastTrackPence).toBe(premium);
+    expect(page.quote!.totalPence).toBe(jobsPence + premium);
+    for (const tier of page.quote!.dateTiers) expect(tier.fastTrackPence).toBeGreaterThan(0);
+    const choice = QuoteChoicePrice.parse(await (await publicPost(quotePath('price'), {})).json());
+    expect(choice.fastTrackPence).toBe(premium);
+    expect(choice.totalPence).toBe(jobsPence + premium);
 
     const started = await publicPost(quotePath('bookInstant'), {
       day: '2026-11-25',
