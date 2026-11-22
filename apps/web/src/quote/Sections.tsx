@@ -190,16 +190,7 @@ export function StickyHeader({
  * its hero (`heroImageUrl`), darkened so the words stay readable: decoration, never this customer's
  * job or the handyman's work, so it carries no caption. With none set the slot stays dark.
  */
-export function ValueHero({
-  view,
-  children,
-  status = null,
-}: {
-  view: QuotePageView;
-  children?: ReactNode;
-  /** One line under the rating: the picks page says what is ready and what is coming. */
-  status?: ReactNode;
-}) {
+export function ValueHero({ view, children }: { view: QuotePageView; children?: ReactNode }) {
   const skin = skinOf(view);
   const headline = view.quote?.headline ?? view.jobTitle;
   const photo = view.heroImageUrl ?? null;
@@ -254,11 +245,9 @@ export function ValueHero({
         <p className="text-2xl lg:text-3xl font-bold text-white/90 italic mb-3 drop-shadow-sm">
           "{headline}"
         </p>
-        {/* The picks page's offer, first: what is ready and what is coming. */}
-        {status && <div>{status}</div>}
         {view.reviews ? (
           // The business's own Google rating, as it copied it, in place of the quote's message line:
-          // plain, under the offer, no bubble.
+          // plain, no bubble.
           <a
             href={view.reviews.url}
             target="_blank"
