@@ -58,7 +58,9 @@ export const picksView = (over: Record<string, unknown> = {}): QuotePicksView =>
     held: false,
     mode: 'instant',
     jobs: ['Fix the dripping kitchen tap', 'Put up three shelves'],
-    instant: guide ? null : { totalPence: 20_000, depositPence: 6_000, fastTrack: null, days: [] },
+    instant: guide
+      ? null
+      : { totalPence: 20_000, depositPence: 6_000, fastTrack: null, checkFirst: false, days: [] },
     guide: guide ? { lowPence: 18_000, highPence: 22_000 } : null,
     offers: [],
     offersCloseAt: '2026-10-06T10:15:00.000Z',

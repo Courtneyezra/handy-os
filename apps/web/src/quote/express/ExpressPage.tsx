@@ -181,6 +181,10 @@ export function ExpressPage({
   // A named handyman selected: his price, his diary and his own booking replace Handy's, and the
   // welcome gift (which rides on Handy's checkout) is not offered with it.
   const pick = picks?.selection.offer ?? null;
+  // Ben has kept this job to the guide, or it is not judged yet: no Handy AI price to book, only the
+  // handymen's. The same page, in its range state.
+  const rangeOnly = Boolean(picks && !picks.view.instant);
+  const guide = picks?.view.guide ?? null;
   const clock = useClock();
   // Handy AI's price is done within a window, not on a day she picks: the bar and the sheet say so.
   const handyAi = picks?.view.instant && !pick ? handyAiWindow(clock()) : null;
@@ -515,7 +519,7 @@ export function ExpressPage({
           <div className="relative z-30 -mt-20 mb-4 px-4">
             <div className="w-full max-w-lg mx-auto">
               <QuoteTimer
-                lockedUntil={view.priceLockedUntil}
+                lockedUntil={rangeOnly ? null : view.priceLockedUntil}
                 totalPence={quote.totalPence}
                 calm={!firstVisit}
               >
@@ -532,29 +536,56 @@ export function ExpressPage({
                             : 'Your quote'}
                       </div>
                     )}
-                    <div className="text-5xl font-black tabular-nums text-white" data-testid="quote-total">
-                      {pick ? pounds(pick.pricePence) : due ? pounds(due.totalPence) : '…'}
-                    </div>
+                    {rangeOnly && !pick ? (
+                      // No Handy AI price on this job (Ben keeps it to the guide): the range, and the
+                      // handymen's prices below are the only things to book.
+                      <>
+                        <div className="text-slate-400 text-sm mb-1">Handy&rsquo;s guide for this job</div>
+                        <div
+                          className="text-4xl font-black tabular-nums text-white"
+                          data-testid="quote-guide"
+                        >
+                          {guide
+                            ? `${pounds(guide.lowPence)} to ${pounds(guide.highPence)}`
+                            : 'Prices are coming'}
+                        </div>
+                        <p className="text-xs mt-1 text-slate-300">
+                          Handymen name a fixed price within this guide. Pick one to book.
+                        </p>
+                      </>
+                    ) : (
+                      <div className="text-5xl font-black tabular-nums text-white" data-testid="quote-total">
+                        {pick ? pounds(pick.pricePence) : due ? pounds(due.totalPence) : '…'}
+                      </div>
+                    )}
                     {/* The insurer's cover, straight under the price. */}
                     <CoverBadge trust={view.trust} />
-                    <div className="text-xs mt-1 leading-snug">
-                      <span className="font-bold text-white">All-in fixed price.</span>{' '}
-                      {pick ? (
-                        <span style={{ color: 'var(--quote-green)' }}>
-                          Just {pounds(pick.depositPence)} to reserve today.
-                        </span>
-                      ) : (
-                        due && (
+                    {!(rangeOnly && !pick) && (
+                      <div className="text-xs mt-1 leading-snug">
+                        <span className="font-bold text-white">All-in fixed price.</span>{' '}
+                        {pick ? (
                           <span style={{ color: 'var(--quote-green)' }}>
-                            {state.paymentOption === 'pay_in_full'
-                              ? `Pay ${pounds(due.todayPence)} in full today.`
-                              : `Just ${pounds(due.todayPence)} to reserve today.`}
+                            Just {pounds(pick.depositPence)} to reserve today.
                           </span>
-                        )
-                      )}
-                    </div>
-                    <PriceAdjustments adjustments={state.adjustments} />
-                    {!pick && due && cheapest < due.totalPence && (
+                        ) : (
+                          due && (
+                            <span style={{ color: 'var(--quote-green)' }}>
+                              {state.paymentOption === 'pay_in_full'
+                                ? `Pay ${pounds(due.todayPence)} in full today.`
+                                : `Just ${pounds(due.todayPence)} to reserve today.`}
+                            </span>
+                          )
+                        )}
+                      </div>
+                    )}
+                    {rangeOnly && pick && guide && (
+                      <p className="pk-guide">
+                        Handy&rsquo;s guide for this job: {pounds(guide.lowPence)} to{' '}
+                        {pounds(guide.highPence)}
+                      </p>
+                    )}
+                    {!rangeOnly && <PriceAdjustments adjustments={state.adjustments} />}
+                    {!pick && !rangeOnly && due && cheapest < due.totalPence && (
                       <p className="ex-flexhint">From {pounds(cheapest)} if you’re flexible on the day</p>
                     )}
                     {facts?.oneVisit && !picks && <span className="ex-pill">All done in one visit</span>}
@@ -768,7 +799,7 @@ export function ExpressPage({
               onClose={() => setPickReview(false)}
             />
           )}
-          {!pick && !activeWallet.current && !view.checkout && !review && (
+          {!pick && !rangeOnly && !activeWallet.current && !view.checkout && !review && (
             <ExpressBar
               theme={variation.barTheme}
               open={open}

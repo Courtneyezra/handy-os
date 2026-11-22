@@ -13,7 +13,7 @@
  * the API answered. It reports which card was tapped.
  */
 import { JOB_OFFER_WINDOW_MINUTES } from '@handy-os/contracts';
-import { Check, ChevronDown, Clock3, Lock, RotateCcw, ShieldCheck, Zap } from 'lucide-react';
+import { Check, ChevronDown, Clock3, Lock, RotateCcw, ScanSearch, ShieldCheck, Zap } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNow } from '../../lib/clock';
 import robot from '../../assets/robot-handyman.svg';
@@ -29,7 +29,14 @@ import type { PicksModel } from './model';
 import type { PickSelection } from './usePicks';
 
 /** The icons of Handy AI price's promises. */
-const TRUST_ICONS = { instant: Zap, confirmed: Clock3, fixed: Lock, rebook: RotateCcw, vetted: ShieldCheck };
+const TRUST_ICONS = {
+  instant: Zap,
+  confirmed: Clock3,
+  fixed: Lock,
+  rebook: RotateCcw,
+  vetted: ShieldCheck,
+  check: ScanSearch,
+};
 /** The most named offers a job shows. */
 const JOB_OFFER_CAP_SHOWN = 3;
 
@@ -106,6 +113,25 @@ export function ChooseHandyman({
         </div>
       )}
       <ul className="pk-list" aria-label="Handymen">
+        {!picks.instant && picks.guide && (
+          // No Handy AI price on this job: its guide, which the handymen price within. Not bookable.
+          <li>
+            <div className="pk-card pk-ai-guide" role="note" aria-label={`${HANDY_AI_NAME} guide`}>
+              <div className="pk-head">
+                <span className="pk-face" aria-hidden="true">
+                  <img src={robot} alt="" />
+                </span>
+                <div className="pk-who">
+                  <p className="pk-name">{HANDY_AI_NAME}</p>
+                  <p className="pk-sub">
+                    Guide {pounds(picks.guide.lowPence)} to {pounds(picks.guide.highPence)}. Our handymen
+                    price within it.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </li>
+        )}
         {picks.instant && (
           <li>
             <Card
@@ -115,12 +141,22 @@ export function ChooseHandyman({
               priced
               pricePence={picks.instant.pricePence}
               sub={HANDY_AI_TAGLINE}
-              trust={[
-                { icon: 'instant', text: 'Book and done within 7 days' },
-                { icon: 'confirmed', text: 'Handyman confirmed within 2 hours' },
-                { icon: 'fixed', text: 'Fixed price · won’t change on the day' },
-                { icon: 'rebook', text: 'If we can’t make it, we rebook free' },
-              ]}
+              trust={
+                picks.instant.checkFirst
+                  ? // An unsure scope: the top of the guide, and her photos checked before anyone goes.
+                    [
+                      { icon: 'instant', text: 'Book and done within 7 days' },
+                      { icon: 'check', text: 'Price confirmed after a quick photo check' },
+                      { icon: 'fixed', text: 'Fixed price once confirmed' },
+                      { icon: 'rebook', text: 'If we can’t make it, we rebook free' },
+                    ]
+                  : [
+                      { icon: 'instant', text: 'Book and done within 7 days' },
+                      { icon: 'confirmed', text: 'Handyman confirmed within 2 hours' },
+                      { icon: 'fixed', text: 'Fixed price · won’t change on the day' },
+                      { icon: 'rebook', text: 'If we can’t make it, we rebook free' },
+                    ]
+              }
               picture={robot}
               initial="H"
               onTap={() => selection.select(null)}

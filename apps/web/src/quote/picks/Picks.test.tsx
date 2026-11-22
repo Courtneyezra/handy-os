@@ -263,7 +263,13 @@ describe('fast-track', () => {
   const fast = (offers: unknown[] = []) =>
     picksView({
       offers,
-      instant: { totalPence: 22_000, depositPence: 6_600, fastTrack: { premiumPence: 2_000 }, days: [] },
+      instant: {
+        totalPence: 22_000,
+        depositPence: 6_600,
+        fastTrack: { premiumPence: 2_000 },
+        checkFirst: false,
+        days: [],
+      },
     });
 
   it('names the instant card Handy AI with the fast-track price, its promises kept, and the divider says waiting saves', async () => {
@@ -381,6 +387,23 @@ describe('the lines she keeps', () => {
   });
 });
 
+describe('an unsure scope', () => {
+  it('still sells Handy AI, bookable now, its price confirmed after a quick photo check', async () => {
+    show(
+      picksView({
+        instant: { totalPence: 22_000, depositPence: 6_600, fastTrack: null, checkFirst: true, days: [] },
+        guide: { lowPence: 18_000, highPence: 22_000 },
+      }),
+    );
+    const instant = await screen.findByRole('button', { name: /^Handy AI/ });
+    expect(instant).toHaveTextContent('£220');
+    expect(instant).toHaveTextContent('Price confirmed after a quick photo check');
+    expect(instant).toHaveTextContent('Fixed price once confirmed');
+    expect(instant).not.toHaveTextContent('won’t change on the day');
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Book/ })).toBeEnabled());
+  });
+});
+
 describe('no instant price', () => {
   it('opens on Handy’s guide, shows the handymen pricing, and offers nothing to book now', async () => {
     show(picksView({ mode: 'guide' }));
@@ -391,6 +414,8 @@ describe('no instant price', () => {
     expect(screen.queryByText(/first available/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Book/ })).not.toBeInTheDocument();
     expect(screen.getAllByText('Fix the dripping kitchen tap').length).toBeGreaterThan(0);
+    // One page: Handy AI shows its guide, not a price to book.
+    expect(screen.getByRole('note', { name: 'Handy AI guide' })).toHaveTextContent('£180 to £220');
   });
 
   it('says prices from our handymen are on their way once the window closed with none', async () => {

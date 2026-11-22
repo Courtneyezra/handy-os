@@ -32,6 +32,8 @@ export interface PicksModel {
     depositPence: number;
     /** Sold fast-track (22 Nov 2026): the price includes a premium for booking now. */
     fastTrack: boolean;
+    /** The scope was unsure: priced at the top of the guide, checked against her photos first. */
+    checkFirst: boolean;
     /** The days an eligible handyman could start it, soonest first. */
     days: { day: string; slots: QuotePickOffer['slot'][] }[];
   } | null;
@@ -77,6 +79,7 @@ export function modelOf(view: QuotePicksView): PicksModel {
           pricePence: view.instant.totalPence,
           depositPence: view.instant.depositPence,
           fastTrack: view.instant.fastTrack !== null,
+          checkFirst: view.instant.checkFirst,
           days: view.instant.days,
         }
       : null,

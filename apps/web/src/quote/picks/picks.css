@@ -944,3 +944,13 @@
 html:has(.pk-box) {
   overflow-anchor: none;
 }
+
+/* Handy AI's guide on a job with no Handy AI price: the range the handymen price within, not a choice. */
+.pk-ai-guide {
+  padding: 12px 14px;
+  border-style: dashed;
+  opacity: 0.92;
+}
+.pk-ai-guide .pk-sub {
+  white-space: normal;
+}
