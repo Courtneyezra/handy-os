@@ -968,38 +968,67 @@ html:has(.pk-box) {
   color: var(--slate-300);
 }
 
-/* The offer in one line in the hero: Handy AI ready, the handymen pricing, the time left. */
+/* The offer in one line in the hero: Handy AI ready beside the handymen at work and the time left. */
 .pk-hero-line {
-  display: inline-flex;
-  white-space: nowrap;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
-  gap: 8px;
-  margin: 0 auto 16px;
-  padding: 8px 14px;
-  border-radius: 999px;
-  font-size: 13.5px;
+  gap: 6px;
+  margin: 0 auto 14px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 12.5px;
   font-weight: 700;
   color: var(--white);
-  background: color-mix(in srgb, var(--quote-yellow) 14%, rgba(15, 23, 42, 0.55));
-  border: 1px solid color-mix(in srgb, var(--quote-yellow) 45%, transparent);
-  backdrop-filter: blur(6px);
   cursor: pointer;
 }
-.pk-hero-dot {
-  width: 8px;
-  height: 8px;
+.pk-hero-ai,
+.pk-hero-team {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 3px;
+  border-radius: 999px;
+  white-space: nowrap;
+  background: rgba(15, 23, 42, 0.6);
+  border: 1px solid color-mix(in srgb, var(--white) 14%, transparent);
+  backdrop-filter: blur(6px);
+}
+.pk-hero-ai {
+  background: color-mix(in srgb, var(--quote-yellow) 16%, rgba(15, 23, 42, 0.6));
+  border-color: color-mix(in srgb, var(--quote-yellow) 55%, transparent);
+}
+.pk-hero-ai img {
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
-  background: var(--quote-green);
-  animation: pk-pulse 1.8s ease-in-out infinite;
+}
+.pk-hero-faces {
+  display: inline-flex;
+}
+.pk-hero-faces img,
+.pk-hero-faces i {
+  width: 20px;
+  height: 20px;
+  margin-left: -6px;
+  border-radius: 50%;
+  border: 2px solid #0f172a;
+  object-fit: cover;
+  background: linear-gradient(180deg, var(--slate-500, #64748b), var(--slate-600, #475569));
+  font-style: normal;
+  font-size: 9px;
+  line-height: 16px;
+  text-align: center;
+}
+.pk-hero-faces > :first-child {
+  margin-left: 0;
 }
 .pk-hero-clock {
   font-variant-numeric: tabular-nums;
   color: var(--quote-yellow);
-}
-@media (prefers-reduced-motion: reduce) {
-  .pk-hero-dot {
-    animation: none;
-  }
 }
 
 /* Scrolled to from the hero line: clear of the sticky header. */

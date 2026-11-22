@@ -414,7 +414,11 @@ describe('the hero line', () => {
   it('says Handy AI is ready and the handymen are pricing, with the time left', async () => {
     show(picksView());
     const line = await screen.findByRole('button', { name: /^See your choices/ });
-    expect(line).toHaveTextContent('Handy AI ready · 4 handymen pricing');
+    expect(line).toHaveAccessibleName(
+      /^See your choices: Handy AI ready · 4 handymen pricing, \d+:\d\d left$/,
+    );
+    expect(line).toHaveTextContent('Handy AI ready');
+    expect(line).toHaveTextContent('4 handymen pricing');
     expect(line).toHaveTextContent(/\d+:\d\d/);
   });
 

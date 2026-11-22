@@ -254,13 +254,16 @@ export function ValueHero({
         <p className="text-2xl lg:text-3xl font-bold text-white/90 italic mb-3 drop-shadow-sm">
           "{headline}"
         </p>
+        {/* The picks page's offer, first: what is ready and what is coming. */}
+        {status && <div>{status}</div>}
         {view.reviews ? (
-          // The business's own Google rating, as it copied it, in place of the quote's message line.
+          // The business's own Google rating, as it copied it, in place of the quote's message line:
+          // plain, under the offer, no bubble.
           <a
             href={view.reviews.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="mb-4 inline-flex items-center gap-2 whitespace-nowrap rounded-full bg-white/10 px-3.5 py-2 text-[14px] font-semibold text-white ring-1 ring-white/15 backdrop-blur-sm"
+            className="mb-4 inline-flex items-center gap-2 whitespace-nowrap text-[14px] font-semibold text-white"
           >
             <GoogleMark />
             <span>{view.reviews.rating.toFixed(1)}</span>
@@ -274,7 +277,6 @@ export function ValueHero({
             </p>
           )
         )}
-        {status}
         {view.repeatHandymanUnavailable && (
           <p className="text-base text-slate-300 mb-4 max-w-xl mx-auto leading-relaxed">
             Your previous handyman could not take this job. We’ve found another vetted handyman. Check their

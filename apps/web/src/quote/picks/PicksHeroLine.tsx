@@ -7,14 +7,15 @@
 import { JOB_OFFER_WINDOW_MINUTES } from '@handy-os/contracts';
 import { ChevronDown } from 'lucide-react';
 import { useNow } from '../../lib/clock';
+import robot from '../../assets/robot-handyman.svg';
 import './picks.css';
 import type { PicksModel } from './model';
 
 /** The most named offers a job shows. */
 const SHOWN = 3;
 
-export function heroWords(picks: PicksModel, open: boolean): string | null {
-  const ai = picks.instant ? 'Handy AI ready' : null;
+/** The line's two halves: Handy AI's (while no price is in) and the team's. */
+export function heroParts(picks: PicksModel, open: boolean): { ai: string | null; team: string | null } {
   const n = picks.offers.length;
   let team: string | null;
   if (n > 0) {
@@ -27,15 +28,19 @@ export function heroWords(picks: PicksModel, open: boolean): string | null {
     team = picks.handymenLooking > 0 ? `${picks.handymenLooking} handymen pricing` : 'Handymen pricing';
   else team = picks.pricesComing ? 'Prices on their way' : null;
   // With prices in, the count says it all; before then, Handy AI's price leads.
-  const words = n > 0 ? [team] : [ai, team];
-  const line = words.filter(Boolean).join(' · ');
-  return line || null;
+  return { ai: picks.instant && n === 0 ? 'Handy AI ready' : null, team };
+}
+
+export function heroWords(picks: PicksModel, open: boolean): string | null {
+  const { ai, team } = heroParts(picks, open);
+  return [ai, team].filter(Boolean).join(' · ') || null;
 }
 
 export function PicksHeroLine({ picks, open }: { picks: PicksModel; open: boolean }) {
   const now = useNow(1_000);
   const words = heroWords(picks, open);
   if (!words) return null;
+  const { ai, team } = heroParts(picks, open);
   const closes = open && picks.offersCloseAt ? Date.parse(picks.offersCloseAt) : null;
   const left =
     closes === null ? null : Math.min(JOB_OFFER_WINDOW_MINUTES * 60_000, Math.max(0, closes - now.getTime()));
@@ -43,6 +48,8 @@ export function PicksHeroLine({ picks, open }: { picks: PicksModel; open: boolea
     left === null
       ? null
       : `${Math.floor(left / 60_000)}:${String(Math.floor((left % 60_000) / 1_000)).padStart(2, '0')}`;
+  // The faces of the handymen whose prices are in, else three blanks for the team at work.
+  const faces = picks.offers.slice(0, SHOWN);
   return (
     <button
       type="button"
@@ -52,14 +59,30 @@ export function PicksHeroLine({ picks, open }: { picks: PicksModel; open: boolea
         document.getElementById('pk-title')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
       }
     >
-      {open && <span className="pk-hero-dot" aria-hidden="true" />}
-      <span>{words}</span>
-      {clock && (
-        <span className="pk-hero-clock" aria-hidden="true">
-          {clock}
+      {ai && (
+        <span className="pk-hero-ai" aria-hidden="true">
+          <img src={robot} alt="" />
+          {ai}
         </span>
       )}
-      <ChevronDown size={15} strokeWidth={2.6} aria-hidden="true" />
+      {team && (
+        <span className="pk-hero-team" aria-hidden="true">
+          <span className="pk-hero-faces">
+            {faces.length > 0
+              ? faces.map((o) =>
+                  o.photoUrl ? (
+                    <img key={o.id} src={o.photoUrl} alt="" />
+                  ) : (
+                    <i key={o.id}>{o.firstName.charAt(0)}</i>
+                  ),
+                )
+              : [0, 1, 2].map((k) => <i key={k} />)}
+          </span>
+          {team}
+          {clock && <b className="pk-hero-clock">{clock}</b>}
+          <ChevronDown size={14} strokeWidth={2.6} />
+        </span>
+      )}
     </button>
   );
 }
