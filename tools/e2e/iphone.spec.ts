@@ -441,7 +441,7 @@ test('first-time customer: loading, the welcome gift, one tap to book, then the 
 
   // The deposit: the quote's, with the gift booked free on the same visit. A day is already
   // chosen, so Book is the first tap.
-  await expect(bookBar(page)).toContainText('£69 today');
+  await expect(bookBar(page)).toContainText('£69 deposit today');
   const bookedScreen = await bookAndPayByCard(page);
   await expect(bookedScreen).toContainText('Paid £69 deposit');
   await shot(page, info, 'welcome-05-deposit-booked');

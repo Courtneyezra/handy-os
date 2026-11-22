@@ -106,7 +106,7 @@ const total = () => screen.getByTestId('quote-total').textContent;
 const today = () =>
   bar()
     .querySelector('.ex-bar-now')!
-    .textContent!.replace(/\s*today$/, '');
+    .textContent!.replace(/\s*(deposit )?today$/, '');
 const bookButton = () => within(bar()).getByRole('button', { name: /^(Book|Pick a day|Tick to confirm)/ });
 const yellowButtons = () => document.querySelectorAll('.ex-book').length;
 /** A day on the grown bar's calendar (the strip under the price names days too). */

@@ -514,6 +514,10 @@ export function ExpressPage({
                     <div className="text-5xl font-black tabular-nums text-white" data-testid="quote-total">
                       {pick ? pounds(pick.pricePence) : due ? pounds(due.totalPence) : '…'}
                     </div>
+                    {/* The ways to pay, as acceptance marks only, straight under the price: never a button. */}
+                    <div className="ex-marks">
+                      <CardBrandStrip flat />
+                    </div>
                     <div className="text-xs mt-1 leading-snug">
                       <span className="font-bold text-white">All-in fixed price.</span>{' '}
                       {pick ? (
@@ -534,11 +538,6 @@ export function ExpressPage({
                     <p className="text-[11px] text-slate-400 mt-1">
                       {quote.vatPence > 0 ? 'Includes VAT' : 'No VAT to add'}
                     </p>
-                    {/* The ways to pay, as acceptance marks only: never a button, nothing to tap. */}
-                    <div className="ex-marks">
-                      <span>We accept</span>
-                      <CardBrandStrip flat />
-                    </div>
                     {!pick && due && cheapest < due.totalPence && (
                       <p className="ex-flexhint">From {pounds(cheapest)} if you’re flexible on the day</p>
                     )}
@@ -767,7 +766,8 @@ export function ExpressPage({
               busy={pay.isPending}
               toast={toast && giftLabel ? `Welcome gift added: ${giftLabel}, free` : null}
               nudge={
-                nudge && heldUntil
+                // Customer picks shows no "price held" pill on the bar: the price card already says it is locked.
+                !picks && nudge && heldUntil
                   ? giftLabel
                     ? `Your free job is saved · price held till ${heldUntil}`
                     : `Price held till ${heldUntil}`

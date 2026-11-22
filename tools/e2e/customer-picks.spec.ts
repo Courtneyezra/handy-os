@@ -103,7 +103,7 @@ test('named offers arrive, and booking the picked handyman books him', async ({ 
   await expect(price).toContainText(/Just £\d+ to reserve today\./);
   // The header and "Checked by" follow the pick; they are Handy Services until one is made.
   await expect(page.locator('header').first()).toContainText('Dev');
-  await expect(bookBar(page)).toContainText(/£\d+ today/);
+  await expect(bookBar(page)).toContainText(/£\d+ deposit today/);
   await expect(bookBar(page)).toContainText('Wed 14 with Dev');
   await expect(page.getByRole('heading', { name: /Dev does your job/ })).toBeAttached();
   await shot(page, info, 'picks-03-dev-selected');

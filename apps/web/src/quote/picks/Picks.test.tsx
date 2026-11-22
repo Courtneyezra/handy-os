@@ -95,7 +95,7 @@ describe('instant price and named offers', () => {
     expect(section()).toHaveTextContent('Dev’s price');
     expect(section()).toHaveTextContent('Just £57 to reserve today.');
     const bar = screen.getByRole('region', { name: 'Book and pay' });
-    expect(bar).toHaveTextContent('£57 today');
+    expect(bar).toHaveTextContent('£57 deposit today');
     expect(bar).toHaveTextContent('Wed 14 with Dev');
     expect(within(bar).getByRole('button', { name: 'Book Dev' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Dev does your job/ })).toBeInTheDocument();
