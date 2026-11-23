@@ -191,6 +191,49 @@ describe('the defaults (section 2): every free choice made, nothing that costs e
   });
 });
 
+describe('her own photos', () => {
+  it('shows her photos and videos as a strip under the job list, full size on a tap, and hides it while none', async () => {
+    show();
+    await ready();
+    expect(screen.queryByRole('heading', { name: 'Your photos' })).not.toBeInTheDocument();
+    cleanup();
+
+    show(
+      expressView({
+        customerMedia: [
+          { url: 'https://api.example.invalid/m/1', media: 'photo' },
+          { url: 'https://api.example.invalid/m/2', media: 'video' },
+        ],
+      }),
+    );
+    await ready();
+    const strip = screen.getByRole('heading', { name: 'Your photos' }).closest('section')!;
+    const thumbs = within(strip).getAllByRole('button');
+    expect(thumbs.map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Photo 1 of 2, view full size',
+      'Video 2 of 2, view full size',
+    ]);
+    // A video is its first frame with a play mark.
+    expect(thumbs[1]!.querySelector('video')).toHaveAttribute('src', 'https://api.example.invalid/m/2#t=0.1');
+    expect(thumbs[1]!.querySelector('.yp-play')).not.toBeNull();
+
+    fireEvent.click(thumbs[0]!);
+    const viewer = screen.getByRole('dialog', { name: 'Photo 1 of 2' });
+    expect(within(viewer).getByRole('img', { name: 'Photo 1 of 2' })).toHaveAttribute(
+      'src',
+      'https://api.example.invalid/m/1',
+    );
+    fireEvent.click(within(viewer).getByRole('button', { name: 'Next' }));
+    const video = screen.getByRole('dialog', { name: 'Video 2 of 2' }).querySelector('video')!;
+    // Plays inline, in the page, with its controls.
+    expect(video).toHaveAttribute('src', 'https://api.example.invalid/m/2');
+    expect(video).toHaveAttribute('playsinline');
+    expect(video).toHaveAttribute('controls');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: /of 2/ })).not.toBeInTheDocument();
+  });
+});
+
 describe('the business’s example work', () => {
   it('shows the curated gallery as labelled examples, never tied to the handyman, and hides it while empty', async () => {
     show();

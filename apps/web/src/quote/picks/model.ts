@@ -44,9 +44,8 @@ export interface PicksModel {
   } | null;
   guide: { lowPence: number; highPence: number } | null;
   offers: PickOffer[];
+  /** When the offer window ends: what the page polls by, never shown to her. */
   offersCloseAt: string | null;
-  /** The window closed with no offer. */
-  pricesComing: boolean;
   /** How many vetted handymen near the job can see it while offers are open. */
   handymenLooking: number;
   /** Once booked: who and when. No handyman on an instant booking nobody has claimed yet. */
@@ -91,7 +90,6 @@ export function modelOf(view: QuotePicksView): PicksModel {
     guide: view.guide,
     offers: inShownOrder(view.offers.map(toOffer)),
     offersCloseAt: view.offersCloseAt,
-    pricesComing: view.pricesComing,
     handymenLooking: view.handymenLooking,
     booked: view.booked,
   };

@@ -5,7 +5,7 @@
  * quote, her quote page and the founder's week each read that from here, and decide nothing else.
  */
 import { schema, type BusinessScope } from '@handy-os/db';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 
 const { documents } = schema;
 
@@ -48,4 +48,50 @@ export async function mediaAtQuote(
   const times = (await customerMediaTimes(scope, [jobId])).get(jobId) ?? [];
   const before = approvedAt ? times.filter((at) => at <= approvedAt) : times;
   return { withoutMedia: before.length === 0, mediaSince: before.length < times.length };
+}
+
+/** One of the customer's own photos or videos of a job, as her quote page lists it. */
+export interface CustomerMediaFile {
+  documentId: string;
+  media: 'photo' | 'video';
+  storageKey: string;
+  durability: string;
+}
+
+/**
+ * The photos and videos the customer herself sent of this job, oldest first: only her own (the job's
+ * customer), only this job's, never an erased one, and only once the bytes are in the store. With a
+ * `documentId`, that one file, or nothing when it is not one of them.
+ */
+export async function customerMediaOfJob(
+  scope: BusinessScope,
+  job: { jobId: string; customerPartyId: string },
+  documentId?: string,
+): Promise<CustomerMediaFile[]> {
+  const rows = await scope.tx
+    .select({
+      documentId: documents.id,
+      kind: documents.kind,
+      storageKey: documents.storageKey,
+      durability: documents.durability,
+    })
+    .from(documents)
+    .where(
+      and(
+        eq(documents.businessId, scope.businessId),
+        eq(documents.jobId, job.jobId),
+        eq(documents.partyId, job.customerPartyId),
+        inArray(documents.kind, [...CUSTOMER_MEDIA_KINDS]),
+        eq(documents.durability, 'stored'),
+        isNull(documents.erasedAt),
+        ...(documentId ? [eq(documents.id, documentId)] : []),
+      ),
+    )
+    .orderBy(asc(documents.createdAt), asc(documents.id));
+  return rows.map((row) => ({
+    documentId: row.documentId,
+    media: row.kind === 'customer_video' ? 'video' : 'photo',
+    storageKey: row.storageKey,
+    durability: row.durability,
+  }));
 }

@@ -82,6 +82,7 @@ import { ProfileHead } from '../picks/ProfileHead';
 import { handyAiWindow, HANDY_AI_WINDOW_DAYS, WeekWindow } from '../picks/WeekWindow';
 import { useClock } from '../../lib/clock';
 import { HANDY_AI_NAME, HANDY_AI_TAGLINE } from '../picks/ChooseHandyman';
+import { YourPhotos } from './YourPhotos';
 import robot from '../../assets/robot-handyman.svg';
 import { viewAs, type PicksPage } from '../picks/usePicksPage';
 import type { Track } from './track';
@@ -722,6 +723,7 @@ export function ExpressPage({
                         windowOpen={picks.windowOpen}
                         why={quote.explanation}
                         instantPricePence={due?.totalPence ?? null}
+                        media={view.customerMedia}
                         lines={quote.lines.filter(
                           (line) =>
                             !declined.includes(line.key) && !line.giftListPricePence && !line.serviceOption,
@@ -790,6 +792,7 @@ export function ExpressPage({
                       }
                       totalPence={due ? due.totalPence : null}
                     />
+                    <YourPhotos media={view.customerMedia} />
                     <p className="ex-fixed">
                       <ShieldCheck size={16} strokeWidth={2.2} aria-hidden="true" />
                       <span>

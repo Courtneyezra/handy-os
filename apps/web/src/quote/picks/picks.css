@@ -290,16 +290,6 @@
     animation: none;
   }
 }
-.pk-wait-time {
-  color: var(--white);
-  font-variant-numeric: tabular-nums;
-}
-.pk-countdown {
-  margin: 8px 0 0;
-  font-size: 12px;
-  color: var(--slate-400);
-  text-align: center;
-}
 /* "Or choose a handyman", between the instant price and the handymen's rows. */
 .pk-or {
   margin: 4px 2px -2px;
@@ -454,9 +444,6 @@
   height: 8px;
   margin: 0 2px 0 0;
 }
-.pk-live .pk-wait-time {
-  color: var(--white);
-}
 /* A handyman's price and, under it, how it compares with the instant price. */
 .pk-end {
   flex: none;
@@ -579,40 +566,6 @@
   .pk-dots i {
     animation: none;
   }
-}
-
-/* The stopwatch beside the time left: a ring that empties as the window runs out. */
-.pk-watch {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 48px;
-  height: 48px;
-}
-.pk-watch .pk-wait-time {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 11px;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
-}
-.pk-watch circle {
-  fill: none;
-  stroke-width: 3;
-}
-.pk-watch-track {
-  stroke: color-mix(in srgb, var(--white) 14%, transparent);
-}
-.pk-watch-left {
-  stroke: var(--quote-green);
-  stroke-linecap: round;
-  transition: stroke-dashoffset 1s linear;
 }
 
 /* On a handyman's row, the dot on his photo is green: he has priced the job. Picked, it turns to
@@ -832,6 +785,30 @@
   );
   transform: translateX(-100%);
   animation: pk-review-sweep 2.4s ease-in-out infinite;
+}
+/* Her own photo or video in the frame, filling it under the sweep. */
+.pk-review-frame img,
+.pk-review-frame video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+.pk-review-play {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  padding-left: 1px;
+  color: var(--white);
+  background: color-mix(in srgb, #0f172a 70%, transparent);
+  z-index: 1;
 }
 .pk-review-frame:nth-child(2)::after {
   animation-delay: 0.8s;

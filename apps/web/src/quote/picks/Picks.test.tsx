@@ -10,17 +10,17 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ClockProvider } from '../../lib/clock';
-import { fakeApi } from '../express/fixtures';
+import { expressView, fakeApi } from '../express/fixtures';
 import { QuoteRouter } from '../express/QuoteRouter';
-import { comingWords, versusWords } from './ChooseHandyman';
+import { comingWords, REVIEW_NOTE, versusWords } from './ChooseHandyman';
 import { DEV, JOEL, picksView, TARIQ, withPicks } from './fixtures';
 import type { QuotePicksView } from '@handy-os/contracts';
 
 const NOW = new Date('2026-10-06T10:00:00.000Z');
 const SLOW = { toastAfterMs: 60_000, toastForMs: 60_000, nudgeAfterMs: 600_000 };
 
-function show(start: QuotePicksView) {
-  const api = fakeApi();
+function show(start: QuotePicksView, page = expressView()) {
+  const api = fakeApi(page);
   const client = withPicks(api.client, start);
   const paid: string[] = [];
   const queries = new QueryClient({
@@ -49,6 +49,8 @@ function show(start: QuotePicksView) {
 afterEach(() => cleanup());
 
 const section = () => screen.getByRole('region', { name: 'Your price' });
+/** "How would you like it done?": the instant price and the handymen's lobby. */
+const picksSection = () => screen.getByRole('region', { name: 'How would you like it done?' });
 const card = (name: RegExp) =>
   within(screen.getByRole('list', { name: 'Handymen' })).getByRole('button', { name });
 const cardNames = () =>
@@ -130,14 +132,59 @@ describe('instant price and named offers', () => {
     expect(card(/^Handy AI/)).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('holds one open panel with a loading line while handymen price the job, and no saving is promised', async () => {
+  it('holds one open panel while handymen price the job, with no clock and no saving promised', async () => {
     show(picksView());
     const panel = await screen.findByRole('list', { name: 'Prices from the Handy team' });
-    // Until the first price, the panel shows the handymen at work above the clock.
+    // Until the first price, the panel is the handymen at work, and when prices come said honestly.
     expect(within(panel).getByRole('status', { name: 'Handymen are pricing your job' })).toBeInTheDocument();
-    expect(within(panel).getByText('Up to 3 prices coming')).toBeInTheDocument();
-    expect(within(panel).getByRole('timer')).toHaveAccessibleName(/\d+ minutes \d+ seconds left/);
+    expect(within(panel).getByText(REVIEW_NOTE)).toBeInTheDocument();
+    expect(REVIEW_NOTE).toBe('Our handymen send their prices between jobs, usually the same day.');
+    // No countdown, ring or time of any kind (the founder's decision of 23 Nov 2026).
+    expect(within(picksSection()).queryByRole('timer')).not.toBeInTheDocument();
+    expect(document.querySelector('.pk-watch')).toBeNull();
+    expect(panel.textContent).not.toMatch(/\d+:\d\d|minutes?\b|seconds?\b/);
     expect(screen.queryByText(/save/i)).not.toBeInTheDocument();
+  });
+
+  it('keeps the lobby after the offer window has closed while nobody has priced, at any hour', async () => {
+    for (const offersCloseAt of ['2026-10-06T09:15:00.000Z', '2026-10-05T22:40:00.000Z']) {
+      show(picksView({ offersCloseAt }));
+      const panel = await screen.findByRole('list', { name: 'Prices from the Handy team' });
+      expect(
+        within(panel).getByRole('status', { name: 'Handymen are pricing your job' }),
+      ).toBeInTheDocument();
+      expect(within(panel).getByText(REVIEW_NOTE)).toBeInTheDocument();
+      expect(within(picksSection()).queryByRole('timer')).not.toBeInTheDocument();
+      cleanup();
+    }
+  });
+
+  it('shows her own photos in the lobby’s frames, and the drawn ones when she has sent none', async () => {
+    show(picksView());
+    const lobby = await screen.findByRole('status', { name: 'Handymen are pricing your job' });
+    expect(lobby.querySelectorAll('.pk-review-frame img, .pk-review-frame video')).toHaveLength(0);
+    expect(lobby.querySelectorAll('.pk-review-frame svg')).toHaveLength(3);
+    cleanup();
+
+    show(
+      picksView(),
+      expressView({
+        customerMedia: [
+          { url: 'https://api.example.invalid/m/video', media: 'video' },
+          { url: 'https://api.example.invalid/m/photo', media: 'photo' },
+        ],
+      }),
+    );
+    const own = await screen.findByRole('status', { name: 'Handymen are pricing your job' });
+    const frames = own.querySelectorAll('.pk-review-frame');
+    // Photos first, then the video with its play mark; a drawn camera fills the third frame.
+    expect(frames[0]!.querySelector('img')).toHaveAttribute('src', 'https://api.example.invalid/m/photo');
+    expect(frames[1]!.querySelector('video')).toHaveAttribute(
+      'src',
+      'https://api.example.invalid/m/video#t=0.1',
+    );
+    expect(frames[1]!.querySelector('.pk-review-play')).not.toBeNull();
+    expect(frames[2]!.querySelector('img, video')).toBeNull();
   });
 
   it('counts the places still open as prices arrive, three at most', () => {
@@ -443,10 +490,12 @@ describe('no instant price', () => {
     expect(screen.getByRole('note', { name: 'Handy AI guide' })).toHaveTextContent('£180 to £220');
   });
 
-  it('says prices from our handymen are on their way once the window closed with none', async () => {
-    show(picksView({ mode: 'guide', pricesComing: true }));
+  it('keeps the handymen pricing once the window closed with none, and promises no time', async () => {
+    show(picksView({ mode: 'guide', pricesComing: true, offersCloseAt: '2026-10-06T09:15:00.000Z' }));
     await screen.findByRole('status', { name: 'Handymen are pricing your job' });
-    expect(screen.getByText(/Prices from our handymen are on their way/)).toBeInTheDocument();
+    expect(screen.getByText(REVIEW_NOTE)).toBeInTheDocument();
+    expect(screen.queryByText(/on their way|leave it open/)).not.toBeInTheDocument();
+    expect(within(picksSection()).queryByRole('timer')).not.toBeInTheDocument();
   });
 
   it('fills in the cards, and a pick turns the guide into his price and a Book button', async () => {

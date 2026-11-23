@@ -8,7 +8,11 @@ import { seedHandymanJourney } from './handyman-journey-fixtures';
 import { onboardingDoors } from './onboarding-fixtures';
 import { seedFeedFixtures } from './feed-fixtures';
 import { PICKS_LOGINS, customerPicks, seedPicksHandymen, seedPicksJobs } from './picks-fixtures';
-import { seedCustomerPicksFixtures, type CustomerPicksName } from './customer-picks-fixtures';
+import {
+  addCustomerMedia,
+  seedCustomerPicksFixtures,
+  type CustomerPicksName,
+} from './customer-picks-fixtures';
 import { serve } from '@hono/node-server';
 import { apiPort, webOrigin as origin } from './addresses';
 import { createApp, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
@@ -407,6 +411,8 @@ await withBusiness(database.db, business, async (scope) => {
     idempotencyKey: `synthetic-video:${id}`,
   });
 });
+// Her own photos and video on one customer-picks job, shown on its quote page and in its lobby.
+await addCustomerMedia(database.db, business, photos, customerPage.jobs.unsure);
 // The handymen's Feed: invented posts with times, reactions and comments on them.
 const feed = await seedFeedFixtures(database.db, business, {
   photos,

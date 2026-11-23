@@ -257,6 +257,7 @@ import {
 } from './quote-choice';
 import { recordedQuoteChoices, type QuoteChoices } from './quote-choices';
 import { quoteLinkDocument, renderQuotePreview, type QuotePreview } from './quote-preview';
+import { customerMediaOfJob } from './views/media';
 import { presentationOfVersion } from './views/presentation';
 import { absoluteObjectUrl } from './object-url';
 import { MAX_WEBHOOK_BYTES, rawBody } from './webhooks';
@@ -726,6 +727,22 @@ async function showcaseOnPage(
   };
 }
 
+/** Her own photos and videos of this job, as this link's own addresses for them. Absent while none. */
+async function customerMediaOnPage(
+  scope: BusinessScope,
+  standing: Standing,
+  apiBase: string,
+): Promise<Pick<QuotePageView, 'customerMedia'>> {
+  const files = await customerMediaOfJob(scope, standing);
+  if (!files.length) return {};
+  return {
+    customerMedia: files.map((file) => ({
+      url: `${apiBase}${QUOTE_PAGE_ROUTES.customerMedia.replace(':token', standing.token).replace(':documentId', file.documentId)}`,
+      media: file.media,
+    })),
+  };
+}
+
 /**
  * The scene of the job's handyman that heads the page: the one for the kind of work of the quote's
  * largest line, else his banner. Null when he has neither, or no handyman holds the job: the page
@@ -914,6 +931,7 @@ async function pageBody(
     ...(trust ? { trust } : {}),
     ...(proof ? { proof } : {}),
     ...(await showcaseOnPage(scope, standing, apiBase)),
+    ...(await customerMediaOnPage(scope, standing, apiBase)),
   } satisfies Partial<QuotePageView>;
 
   const booking = await loadJobBooking(scope, standing.jobId);
@@ -1447,6 +1465,9 @@ const ROUTES = {
   ),
   workExample: new RegExp(
     `^${QUOTE_PAGE_ROUTES.workExample.replace(':token', '([A-Za-z0-9_-]+)').replace(':documentId', '([0-9a-fA-F-]{36})')}$`,
+  ),
+  customerMedia: new RegExp(
+    `^${QUOTE_PAGE_ROUTES.customerMedia.replace(':token', '([A-Za-z0-9_-]+)').replace(':documentId', '([0-9a-fA-F-]{36})')}$`,
   ),
   open: pattern(QUOTE_PAGE_ROUTES.open),
   checkout: pattern(QUOTE_PAGE_ROUTES.checkout),
@@ -2821,6 +2842,35 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     });
   }
 
+  /**
+   * One of her own photos or videos of this link's job: a redirect to a short-lived signed read. Only
+   * a file that is hers and this job's is served; any other id is 404, whatever business it is in.
+   */
+  async function customerMedia(token: string, documentId: string): Promise<Response> {
+    const store = deps.photos;
+    const signed =
+      store && isUuid(documentId)
+        ? await inBusinessOf(token, async (scope) => {
+            const standing = await standingOf(scope, token);
+            const [file] = standing ? await customerMediaOfJob(scope, standing, documentId) : [];
+            return file ? signDocumentRead(store, file) : null;
+          })
+        : null;
+    if (!signed)
+      return new Response('Not found', {
+        status: 404,
+        headers: { 'content-type': 'text/plain; charset=utf-8', ...cors },
+      });
+    return new Response(null, {
+      status: 302,
+      headers: {
+        location: new URL(signed, `${apiBase}/`).href,
+        'cache-control': 'private, max-age=60',
+        ...cors,
+      },
+    });
+  }
+
   async function previewImage(token: string): Promise<Response> {
     const found = await previewOf(token);
     if (!found)
@@ -2952,6 +3002,12 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
         name = 'quotes/work-example';
         return await workExample(work[1]!, work[2]!.toLowerCase());
+      }
+      const mine = ROUTES.customerMedia.exec(pathname);
+      if (mine) {
+        if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
+        name = 'quotes/customer-media';
+        return await customerMedia(mine[1]!, mine[2]!.toLowerCase());
       }
       if ((token = tokenOf(ROUTES.invoicePdf))) {
         if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
