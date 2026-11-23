@@ -806,14 +806,14 @@ export async function joinEscalation(
 /**
  * What a hand-over's note names when its reason word is no escalation (`to ben, other: wants to
  * complain about the fence`): a complaint, a refund or a safety matter is ranked as that, never left
- * a generic held message (the founder's instruction of 23 Nov 2026). A refund asked for in a chat is
- * a complaint for Ben to weigh, as a refund with no figure is elsewhere (`raiseConversationHolds`).
- * Whole words only: a question about a "refundable" deposit names no refund.
+ * a generic held message (the founder's instruction of 23 Nov 2026). A refund is told apart from a
+ * complaint and ranked just under one (the founder, 24 Nov 2026); a note that names both is a
+ * complaint. Whole words only: a question about a "refundable" deposit names no refund.
  */
 const NAMED_IN_NOTE: readonly (readonly [RegExp, Escalation])[] = [
   [/\b(?:safety|unsafe|danger(?:ous)?)\b/i, 'safety'],
   [/\bcomplain(?:t|ts|s|ed|ing)?\b/i, 'complaint'],
-  [/\b(?:refunds?|refunded|money back)\b/i, 'complaint'],
+  [/\b(?:refunds?|refunded|money back)\b/i, 'refund'],
 ];
 
 /**
@@ -822,7 +822,8 @@ const NAMED_IN_NOTE: readonly (readonly [RegExp, Escalation])[] = [
  * went on past (`router_notice: safety`), and what the desk handed to Ben itself (`to ben, legal:
  * ...`, the lead agent's escalation, or anger or stress in the customer's words). A hand-over whose
  * reason word is no escalation is read for what its note names (`NAMED_IN_NOTE`); one that names
- * none (`to ben, pricing: asks for instalments`) stays a hold.
+ * none (`to ben, pricing: asks for instalments`) stays a hold. A hand-over that names a complaint
+ * and a refund is a complaint, whichever word it was filed under.
  */
 export function escalationsInHold(reason: string | undefined): Escalation[] {
   const router = /^router_(?:escalation|notice):\s*([a-z_,\s]*)/.exec(reason ?? '');
@@ -833,10 +834,11 @@ export function escalationsInHold(reason: string | undefined): Escalation[] {
   const desk = /^to ben, ([a-z_]+):([\s\S]*)/i.exec(reason ?? '');
   if (!desk) return [];
   const word = desk[1]!.toLowerCase();
+  const inNote = new Set(NAMED_IN_NOTE.filter(([words]) => words.test(desk[2]!)).map(([, e]) => e));
   const own = ESCALATIONS.filter((e) => e === word);
-  if (own.length) return own;
-  const named = new Set(NAMED_IN_NOTE.filter(([words]) => words.test(desk[2]!)).map(([, e]) => e));
-  return ESCALATIONS.filter((e) => named.has(e));
+  if (own.length) return word === 'refund' && inNote.has('complaint') ? ['complaint'] : own;
+  if (inNote.has('complaint')) inNote.delete('refund');
+  return ESCALATIONS.filter((e) => inNote.has(e));
 }
 
 /**

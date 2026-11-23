@@ -237,15 +237,25 @@ describe('the ops console kinds (WP9; PRD section 6 requirement 26)', () => {
 
   // The founder's instruction of 23 Nov 2026: a hand-over that names a complaint, a refund or a
   // safety matter in its note is ranked as that, whatever reason word the lead filed it under.
+  // 24 Nov 2026: a refund is its own word, not a complaint; a note naming both is a complaint.
   it('reads a complaint, a refund or a safety matter named in the note of a hand-over filed under another word', () => {
     expect(escalationsInHold('to ben, other: she wants to complain about the mess left behind')).toEqual([
       'complaint',
     ]);
-    expect(escalationsInHold('to ben, pricing: asks for a refund of the deposit')).toEqual(['complaint']);
-    expect(escalationsInHold('to ben, other: wants his money back')).toEqual(['complaint']);
+    expect(escalationsInHold('to ben, pricing: asks for a refund of the deposit')).toEqual(['refund']);
+    expect(escalationsInHold('to ben, other: wants his money back')).toEqual(['refund']);
+    expect(escalationsInHold('to ben, refund: wants the deposit back')).toEqual(['refund']);
     expect(escalationsInHold('to ben, other: says the shelf is unsafe and wants a refund')).toEqual([
-      'complaint',
       'safety',
+      'refund',
+    ]);
+    // A complaint and a refund together are a complaint, whichever word the hand-over was filed under.
+    expect(
+      escalationsInHold('to ben, other: complains the fence was left half done and wants a refund'),
+    ).toEqual(['complaint']);
+    expect(escalationsInHold('to ben, complaint: wants her money back')).toEqual(['complaint']);
+    expect(escalationsInHold('to ben, refund: she complained about the mess and wants it back')).toEqual([
+      'complaint',
     ]);
     expect(escalationsInHold('To Ben, Complaint: the fence was left half done')).toEqual(['complaint']);
     // Whole words only, and a note that names none stays a hold.
@@ -302,6 +312,9 @@ describe('the ops console kinds (WP9; PRD section 6 requirement 26)', () => {
     ['to ben, legal: asks about their rights', 'legal', 88],
     ["to ben, anger: the customer's words carry anger (ruling 238)", 'anger', 88],
     ["to ben, stress: the customer's words carry stress (ruling 238)", 'stress', 85],
+    // The founder, 24 Nov 2026: a refund is its own card, ranked just under a complaint.
+    ['to ben, other: wants a refund of the deposit', 'refund', 87],
+    ['to ben, other: complains about the mess and wants a refund', 'complaint', 88],
   ] as const)(
     'raises a lead hand-over as an escalation card above every hold: %s',
     async (reason, expected, urgency) => {
