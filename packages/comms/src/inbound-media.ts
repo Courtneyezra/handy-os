@@ -7,9 +7,16 @@ import {
   type CaseFile,
 } from '@handy-os/desk';
 /** Customer files are copied only from recorded, authenticated inbound turns. */
-import { createHash } from 'node:crypto';
-import { systemActor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness, type Database, type BusinessContext } from '@handy-os/db';
+import { createHash, randomUUID } from 'node:crypto';
+import { partyActor, systemActor } from '@handy-os/contracts';
+import {
+  appendEvent,
+  schema,
+  withBusiness,
+  type BusinessScope,
+  type Database,
+  type BusinessContext,
+} from '@handy-os/db';
 import type { ObjectStore } from '@handy-os/money';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { loadCallSettings } from './call-settings';
@@ -543,4 +550,51 @@ export async function transcribeCustomerVoiceNotes(
       });
     return done.length;
   });
+}
+
+// ---------------------------------------------------------------- her own upload
+
+/** The kind of customer media a content type is, or null when it is neither a photo nor a video. */
+export const customerMediaKindOf = (contentType: string): 'customer_photo' | 'customer_video' | null =>
+  /^image\//i.test(contentType) ? 'customer_photo' : /^video\//i.test(contentType) ? 'customer_video' : null;
+
+/**
+ * The customer adds a photo or video for the handyman on her paid link. It is checked as one sent on
+ * WhatsApp is (`validCustomerMedia`), put in the durable store under the same key, and recorded on
+ * her job as her own (`customer_photo` or `customer_video`, stored), so her link and the desk read it
+ * as any other. The file is put before its row: a row never points at nothing. Null when refused.
+ */
+export async function storeCustomerUpload(
+  scope: BusinessScope,
+  store: ObjectStore,
+  input: { jobId: string; partyId: string; bytes: Uint8Array; contentType: string },
+): Promise<{ documentId: string } | null> {
+  const contentType = input.contentType.split(';')[0]!.trim().toLowerCase();
+  const kind = customerMediaKindOf(contentType);
+  if (!kind || store.durability !== 'stored') return null;
+  if (!validCustomerMedia(kind, { bytes: input.bytes, contentType })) return null;
+  const id = randomUUID();
+  const storageKey = `${scope.businessId}/customer-media/${id}`;
+  await store.put(storageKey, input.bytes, contentType);
+  await scope.tx.insert(schema.documents).values({
+    id,
+    businessId: scope.businessId,
+    kind,
+    storageKey,
+    durability: 'stored',
+    contentHash: createHash('sha256').update(input.bytes).digest('hex'),
+    retentionClass: 'job_record',
+    jobId: input.jobId,
+    partyId: input.partyId,
+  });
+  await appendEvent(scope, {
+    type: 'document.recorded',
+    actor: partyActor(input.partyId),
+    subjectId: id,
+    payload: { kind },
+    idempotencyKey: `document.recorded:${id}`,
+    partyId: input.partyId,
+    jobId: input.jobId,
+  });
+  return { documentId: id };
 }

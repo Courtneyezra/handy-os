@@ -130,6 +130,16 @@ export class NoCompletionPhotoError extends MoneyRuleError {
   }
 }
 
+/**
+ * A booking needs the job's postcode from scoping, for the service area. Nothing is paid for a job
+ * that has none: it never came through scoping, and the page asks the customer to message us.
+ */
+export class ServicePostcodeRequiredError extends MoneyRuleError {
+  constructor(jobId: string) {
+    super(`job ${jobId} needs its postcode before it is booked`);
+  }
+}
+
 /** Closing records the job on its property, so a job with no property cannot be closed. */
 export class ServiceAddressRequiredError extends MoneyRuleError {
   constructor(jobId: string) {

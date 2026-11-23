@@ -61,6 +61,8 @@ export const PICKS_UNAVAILABLE_WHY = [
   'already_offered',
   'closed',
   'held_by_you',
+  /** Paid, and waiting for the customer's full address before anyone can claim it (23 Nov 2026). */
+  'awaiting_address',
 ] as const;
 
 /**
@@ -76,6 +78,7 @@ export const PICKS_UNAVAILABLE_WHY = [
  *   day_unavailable   his diary cannot take the job that day
  *   closed            the job is not open for offers, or not up to claim
  *   not_yours         a drop of a job he does not hold
+ *   awaiting_address  the customer has paid and not yet given her full address: nobody goes until she has
  */
 export const PICKS_HANDYMAN_REFUSALS = [
   'not_eligible',
@@ -88,6 +91,7 @@ export const PICKS_HANDYMAN_REFUSALS = [
   'day_unavailable',
   'closed',
   'not_yours',
+  'awaiting_address',
 ] as const;
 export type PicksHandymanRefusal = (typeof PICKS_HANDYMAN_REFUSALS)[number];
 

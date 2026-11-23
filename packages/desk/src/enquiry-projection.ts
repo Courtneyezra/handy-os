@@ -373,12 +373,23 @@ const outwardOf = (postcode: string) => postcode.split(' ')[0]!;
  */
 export async function recordServiceAddress(
   scope: BusinessScope,
-  input: { jobId: string; address: PostalAddress; by: Actor },
-): Promise<{ recorded: true } | { refused: ServiceAddressRefusal }> {
+  input: {
+    jobId: string;
+    address: PostalAddress;
+    by: Actor;
+    /**
+     * The customer changes the address on her paid link (`recordVisitAddress`): a different full
+     * address replaces the one on record, in the same area, until the handyman sets off.
+     */
+    replace?: boolean;
+  },
+): Promise<{ recorded: true; changed: boolean } | { refused: ServiceAddressRefusal }> {
   const mine = and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.jobId));
   const [job] = await scope.tx.select().from(schema.jobs).where(mine).for('update');
-  if (!job || !['enquiry', 'scoping', 'chat_scoping', 'quoted', 'accepted'].includes(job.stage))
-    return { refused: 'not_open' };
+  const stages = input.replace
+    ? ['quoted', 'accepted', 'scheduled']
+    : ['enquiry', 'scoping', 'chat_scoping', 'quoted', 'accepted', 'scheduled'];
+  if (!job || !stages.includes(job.stage) || job.progressStep !== null) return { refused: 'not_open' };
   const given = input.address.postcode.trim().toUpperCase();
   const postcode = fullPostcodeIn(given);
   if (!postcode || postcode.replace(' ', '') !== given.replace(/\s+/g, ''))
@@ -407,9 +418,9 @@ export async function recordServiceAddress(
         a.postcode,
         ...[a.line1, a.line2 ?? '', a.town].map((part) => part.trim().toLowerCase().replace(/\s+/g, ' ')),
       ]);
-    return same(onRecord) === same({ ...address, postcode } as PostalAddress)
-      ? { recorded: true }
-      : { refused: 'address_on_record' };
+    if (same(onRecord) === same({ ...address, postcode } as PostalAddress))
+      return { recorded: true, changed: false };
+    if (!input.replace) return { refused: 'address_on_record' };
   }
   const propertyId = await placeServiceProperty(scope, {
     job,
@@ -449,5 +460,70 @@ export async function recordServiceAddress(
       });
     }
   }
-  return { recorded: true };
+  return { recorded: true, changed: job.propertyId !== propertyId };
+}
+
+/** Why the customer's address on her paid link was not recorded. */
+export type VisitAddressRefusal = Exclude<ServiceAddressRefusal, 'address_on_record'> | 'on_the_way';
+
+/**
+ * The customer gives or changes the job's full service address, and her access notes (parking,
+ * access, pets), on her paid link (the founder's decision of 23 Nov 2026: she pays first). Until the
+ * handyman sets off: from then she messages us. The address goes to the job's property through the
+ * one path above; the notes are her words, kept on that property row (the handyman's job sheet reads
+ * them) and on no event. `accessNotes` undefined keeps the notes she gave before, carried to a new
+ * property when the address moved; an empty string clears them.
+ */
+export async function recordVisitAddress(
+  scope: BusinessScope,
+  input: { jobId: string; address: PostalAddress; accessNotes?: string; by: Actor },
+): Promise<{ recorded: true; changed: boolean } | { refused: VisitAddressRefusal }> {
+  const mine = and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.jobId));
+  const [job] = await scope.tx
+    .select({ progressStep: schema.jobs.progressStep, propertyId: schema.jobs.propertyId })
+    .from(schema.jobs)
+    .where(mine)
+    .for('update');
+  if (!job) return { refused: 'not_open' };
+  if (job.progressStep !== null) return { refused: 'on_the_way' };
+  const hadAddress = Boolean(await serviceAddressOf(scope, input.jobId));
+  const before = job.propertyId ? await notesOfProperty(scope, job.propertyId) : null;
+  const recorded = await recordServiceAddress(scope, { ...input, replace: true });
+  if ('refused' in recorded) return recorded as { refused: VisitAddressRefusal };
+  const [now] = await scope.tx.select({ propertyId: schema.jobs.propertyId }).from(schema.jobs).where(mine);
+  const propertyId = now!.propertyId!;
+  const held = await notesOfProperty(scope, propertyId);
+  const notes = input.accessNotes !== undefined ? input.accessNotes.trim() || null : (held ?? before ?? null);
+  if (notes !== held) {
+    await scope.tx
+      .update(schema.properties)
+      .set({ accessNotes: notes })
+      .where(and(eq(schema.properties.businessId, scope.businessId), eq(schema.properties.id, propertyId)));
+    await appendEvent(scope, {
+      type: 'property.access_notes_recorded',
+      actor: input.by,
+      subjectId: propertyId,
+      payload: {},
+      idempotencyKey: `property.access_notes_recorded:${propertyId}:${hash([notes, await lastEventOn(scope, 'properties', propertyId)])}`,
+      jobId: input.jobId,
+    });
+  }
+  return { recorded: true, changed: recorded.changed || notes !== held || !hadAddress };
+}
+
+async function notesOfProperty(scope: BusinessScope, propertyId: string): Promise<string | null> {
+  const [row] = await scope.tx
+    .select({ accessNotes: schema.properties.accessNotes })
+    .from(schema.properties)
+    .where(and(eq(schema.properties.businessId, scope.businessId), eq(schema.properties.id, propertyId)));
+  return row?.accessNotes ?? null;
+}
+
+/** The access notes on the job's property, in her words: for her own link. */
+export async function accessNotesOf(scope: BusinessScope, jobId: string): Promise<string | null> {
+  const [job] = await scope.tx
+    .select({ propertyId: schema.jobs.propertyId })
+    .from(schema.jobs)
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+  return job?.propertyId ? notesOfProperty(scope, job.propertyId) : null;
 }

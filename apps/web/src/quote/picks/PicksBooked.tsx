@@ -3,11 +3,18 @@
  * booked screen as a named handyman's: the tick, what she paid, Handy AI's robot and its promise
  * (done within seven days, her handyman confirming the day within two hours), and what happens
  * next. It names no day until a handyman has taken the job: the promise is the window, not a date.
+ *
+ * Paid before the address (the founder's decision of 23 Nov 2026): it asks where we are coming
+ * first thing, and no handyman can take the job until she has said. Beneath, her portal.
  */
 import type { QuotePageView } from '@handy-os/contracts';
-import { Check, MessageCircle } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Check } from 'lucide-react';
+import type { QuoteClient } from '../api';
+import { QUOTE_QUERY_KEY } from '../express/useQuoteView';
+import { Portal, Where } from '../portal/Portal';
 import robot from '../../assets/robot-handyman.svg';
-import { bookingLabel, pounds, whatsappLink } from '../format';
+import { bookingLabel, pounds } from '../format';
 import '../tailwind.css';
 import '../express/express.css';
 import { HANDY_AI_NAME } from './ChooseHandyman';
@@ -17,10 +24,15 @@ import { HANDY_AI_WINDOW_DAYS } from './WeekWindow';
 
 export function PicksBooked({
   view,
+  client,
+  onChanged,
   booked,
   checkFirst = false,
 }: {
   view: QuotePageView;
+  client: QuoteClient;
+  /** The page has changed here: read it again. */
+  onChanged: () => void;
   booked: NonNullable<PicksModel['booked']>;
   /** Booked on an unsure scope: the team checks her photos before her handyman is confirmed. */
   checkFirst?: boolean;
@@ -30,6 +42,8 @@ export function PicksBooked({
   const left = view.booking?.balancePence ?? 0;
   const first = view.customerFirstName;
   const day = handyman ? bookingLabel([booked.day], booked.slot) : null;
+  const queries = useQueryClient();
+  const needsAddress = Boolean(view.visitAddress && !view.visitAddress.address);
   return (
     <div className="cq-tw">
       <section className="ex ex-booked" aria-labelledby="pk-booked-title">
@@ -45,6 +59,16 @@ export function PicksBooked({
               ? `Paid ${pounds(paid)} deposit · ${pounds(left)} after the job`
               : `Paid ${pounds(paid)} in full`}
           </p>
+          {needsAddress && (
+            <Where
+              view={view}
+              client={client}
+              onSaved={(next) => {
+                queries.setQueryData(QUOTE_QUERY_KEY, next);
+                onChanged();
+              }}
+            />
+          )}
           <div className="ex-booked-who">
             <span className="ex-avatar" aria-hidden="true">
               {handyman ? handyman.charAt(0).toUpperCase() : <img src={robot} alt="" />}
@@ -75,6 +99,15 @@ export function PicksBooked({
                 </span>
               </span>
             </li>
+            {needsAddress && (
+              <li>
+                <span className="ex-step-mark" aria-hidden="true" />
+                <span>
+                  <b>Tell us where we’re coming</b>
+                  <span>Your handyman can take the job once we have it.</span>
+                </span>
+              </li>
+            )}
             {checkFirst && !handyman && (
               <li>
                 <span className="ex-step-mark" aria-hidden="true" />
@@ -105,19 +138,13 @@ export function PicksBooked({
               </span>
             </li>
           </ol>
-          {view.business.whatsapp && (
-            <div className="ex-booked-actions">
-              <a
-                className="ex-ask"
-                href={whatsappLink(view.business.whatsapp, 'Hi, I have a question about my booking')}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <MessageCircle size={16} strokeWidth={2.2} aria-hidden="true" />
-                Message us on WhatsApp
-              </a>
-            </div>
-          )}
+          <Portal
+            view={view}
+            client={client}
+            onChanged={onChanged}
+            who={handyman ?? HANDY_AI_NAME}
+            where={!needsAddress}
+          />
         </div>
       </section>
     </div>

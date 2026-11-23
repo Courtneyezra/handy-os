@@ -961,6 +961,93 @@ describe('fast-track', () => {
 });
 
 /**
+ * Paid before the address (the founder's decision of 23 Nov 2026): she books Handy AI's price with the
+ * postcode from scoping, and nobody can claim the job off the Feed until she has given the full
+ * address on her paid link. He sees why; nobody is alerted to it until then.
+ */
+describe('the claim waits for her address', () => {
+  it('refuses a claim with "awaiting_address" until she gives it, then lets the first handyman take it', async () => {
+    const { journeys } = loadJourneys();
+    const journey = journeys.find((j) => j.id === 'instant-booking-claimed')!;
+    const door = picksDoor();
+    await door.prepare(journey);
+    const { jobId, quotePath, publicPost, pay, runQueue, claim, feedPost } = door.probe();
+    await runQueue();
+    await publicPost(quotePath('open'));
+    // Scoping left the postcode only: no door yet.
+    const [held] = await t.admin<{ postcode: string; address: Record<string, string> }>(
+      `select p.postcode, p.address from jobs j join properties p on p.business_id = j.business_id and p.id = j.property_id
+       where j.business_id = $1 and j.id = $2`,
+      [business.businessId, jobId],
+    );
+    await withBusiness(t.db, business, async (scope) => {
+      const propertyId = randomUUID();
+      await scope.tx.insert(schema.properties).values({
+        id: propertyId,
+        businessId: scope.businessId,
+        dedupeKey: `enquiry:${jobId}:test`,
+        postcode: held!.postcode,
+      });
+      await appendEvent(scope, {
+        type: 'property.created',
+        actor: systemActor('test'),
+        subjectId: propertyId,
+        payload: {},
+        idempotencyKey: `test:property:${propertyId}`,
+      });
+      await scope.tx
+        .update(schema.jobs)
+        .set({ propertyId })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: systemActor('test'),
+        subjectId: jobId,
+        payload: { scopeVersion: 1 },
+        idempotencyKey: `test:postcode-only:${jobId}`,
+        jobId,
+      });
+    });
+
+    const started = await publicPost(quotePath('bookInstant'), {
+      day: '2026-11-25',
+      slot: 'am',
+      paymentOption: 'deposit_then_balance',
+    });
+    expect(started.status).toBe(200);
+    await pay(started);
+    // Nobody is alerted to a job they cannot claim yet.
+    expect(
+      await t.admin(
+        `select 1 from queue.jobs where business_id = $1 and type = 'picks.alert' and payload->>'kind' = 'claimable'`,
+        [business.businessId],
+      ),
+    ).toEqual([]);
+    await runQueue();
+
+    const { post } = await feedPost('Dev');
+    expect(post?.picks).toMatchObject({ state: 'unavailable', why: 'awaiting_address', action: 'none' });
+    const refused = await claim('Dev');
+    expect([refused.status, await refused.json()]).toEqual([409, { error: 'awaiting_address' }]);
+
+    const given = await publicPost(quotePath('serviceAddress'), {
+      line1: held!.address.line1 ?? '1 Example Road',
+      town: held!.address.town ?? 'Nottingham',
+      postcode: held!.postcode,
+    });
+    expect(given.status).toBe(200);
+    expect(
+      await t.admin(
+        `select 1 from queue.jobs where business_id = $1 and type = 'picks.alert' and payload->>'kind' = 'claimable'`,
+        [business.businessId],
+      ),
+    ).toHaveLength(1);
+    expect((await feedPost('Dev')).post?.picks).toMatchObject({ state: 'claimable', action: 'claim' });
+    expect((await claim('Dev')).status).toBe(200);
+  }, 300_000);
+});
+
+/**
  * Handy AI always bookable (the founder's decision of 22 Nov 2026): a job whose scope the quote agent
  * was unsure of is sold at once all the same, 15% of Handy's price (to the pound) on top, charged as
  * the fixed-price guarantee's own line. Paid for, Ben is asked to check her photos before a handyman

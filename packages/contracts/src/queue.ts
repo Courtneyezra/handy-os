@@ -284,6 +284,16 @@ export const QUEUE_REGISTRY = {
     }),
   },
   /**
+   * A paid job without its full address (the founder's decision of 23 Nov 2026: she pays first):
+   * remind her through the gate (@handy-os/comms `address-reminder.ts`), an hour after booking
+   * (`soon`) and the next morning (`morning`). Nothing is sent once the address is on record.
+   */
+  'visit_address.remind': {
+    payload: z.strictObject({ jobId: id, round: z.enum(['soon', 'morning']) }),
+  },
+  /** Still no address at the cut-off: a card for Ben (`address_missing`). Nothing once it is on record. */
+  'visit_address.cutoff': { payload: z.strictObject({ jobId: id }) },
+  /**
    * The week's payout run: every approved payout goes to the bank, the ledger is reconciled, and
    * the monthly deduction statements that fell due are issued. The handler enqueues the next
    * week's run. This is the seam a durable scheduled workflow replaces.

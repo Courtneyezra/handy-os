@@ -389,9 +389,9 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   The gap goes to Ben (ruling 144).
 - **Loading.** The price and the slots are on their way. The pay button is not active yet.
 - **Error.** The card payment failed, or the slot went while she was paying. She can try the card again
-  or pick another slot. A failed payment does not take the deposit twice. If the service address is
-  missing, the page asks her to send it in the conversation before booking and paying; see the
-  [address check](packages/desk/README.md#fresh-enquiry-projection).
+  or pick another slot. A failed payment does not take the deposit twice. She pays with the postcode
+  from scoping; the booked screen then asks where we are coming, and no handyman goes until it is
+  on record; see the [address check](packages/desk/README.md#fresh-enquiry-projection).
 - **No photos.** See the [customer quote guide](apps/web/README.md) for the price assumptions
   and contact options.
 - **Expired.** She has opened the quote and the lock has lapsed (rulings 142 and 153). The page says it

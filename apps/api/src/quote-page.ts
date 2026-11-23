@@ -68,6 +68,8 @@ import {
   QuoteConcernRequest,
   QuoteExtraWorkAnswer,
   QuoteServiceAddressRequest,
+  QuoteCancelBookingRequest,
+  type QuoteCancelRefusal,
   quoteLinkPath,
   quotePagePath,
   QuotePageView,
@@ -93,7 +95,13 @@ import {
   type QuotePageLine,
   type WelcomeGiftGrant,
 } from '@handy-os/contracts';
-import { customerInputSequence, sendMessage } from '@handy-os/comms';
+import {
+  customerInputSequence,
+  customerMediaKindOf,
+  MAX_CUSTOMER_VIDEO_BYTES,
+  sendMessage,
+  storeCustomerUpload,
+} from '@handy-os/comms';
 import {
   enqueueJob,
   queueSchema,
@@ -108,9 +116,13 @@ import {
   raiseNoBookableDates,
   raisePaidWithoutDate,
   raisePaymentFailed,
-  recordServiceAddress,
+  recordVisitAddress,
+  accessNotesOf,
+  raiseBookingCancelled,
+  readCancellationPolicy,
   resolveException,
   serviceAddressNeed,
+  serviceAddressOf,
   transitionJobStage,
   widenJobCustomerTimeframe,
 } from '@handy-os/desk';
@@ -137,6 +149,9 @@ import {
   pendingExtraWork,
   attachClaimCheckout,
   instantBookingPaid,
+  addressGiven,
+  startAddressWait,
+  ukWallToUtc,
   pickOffer,
   PicksBookRefusal,
   picksDiary,
@@ -162,7 +177,7 @@ import {
   CheckoutCustomerUnavailableError,
   paymentPlan,
   readMoneySetting,
-  ServiceAddressRequiredError,
+  ServicePostcodeRequiredError,
   recordPaymentRequested,
   settleCheckout,
   settleBalancePayment,
@@ -980,6 +995,7 @@ async function pageBody(
         balancePayUrl: balancePence === balance.outstandingPence ? visit.balancePayUrl : null,
       },
       extraWork: await extraWorkOnPage(scope, standing.jobId, choices),
+      ...(await portalOnPage(scope, standing, visit.visit, balance.paidPence, now)),
       visit: visit.visit,
       photos: visit.photos,
       completion: visit.completion,
@@ -1056,9 +1072,6 @@ async function pageBody(
   // The service options are the same for everyone: the business's, at its price, before booking.
   const offered = payable && standing.handyman ? await serviceOptionsOffered(scope, version) : [];
   const options = offered.length ? { serviceOptions: offered } : {};
-  // Whether the customer gives the full service address before paying, and the postcode to fill in.
-  const serviceAddress =
-    payable && standing.handyman ? await serviceAddressNeed(scope, standing.jobId) : null;
   const firstOpen = opening && lock.openedAt?.getTime() === now.getTime();
   const refreshing =
     payable && standing.handyman
@@ -1090,11 +1103,115 @@ async function pageBody(
     ...(refreshing ? { datesRefreshing: true } : {}),
     ...gift,
     ...options,
-    ...(serviceAddress ? { serviceAddress } : {}),
   };
 }
 
 const QUOTE_PAGE: Actor = systemActor('quote-page');
+
+/** The body's bytes as they arrived, or null when over the limit. Reading stops at the limit. */
+async function rawBytes(request: Request, limit: number): Promise<Uint8Array | null> {
+  if (Number(request.headers.get('content-length') ?? 0) > limit) return null;
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of request.body ?? []) {
+    size += chunk.byteLength;
+    if (size > limit) return null;
+    chunks.push(chunk);
+  }
+  return new Uint8Array(Buffer.concat(chunks));
+}
+
+/**
+ * Her paid link as her portal (the founder's decision of 23 Nov 2026): where the handyman is coming,
+ * with her access notes, editable until he sets off; and whether she can cancel, on what terms.
+ */
+async function portalOnPage(
+  scope: BusinessScope,
+  standing: Standing,
+  visit: CustomerVisit,
+  paidPence: number,
+  now: Date,
+): Promise<Pick<QuotePageView, 'visitAddress' | 'cancellation'>> {
+  const [job] = await scope.tx
+    .select({ progressStep: jobs.progressStep, stage: jobs.stage })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, standing.jobId)));
+  const address = await serviceAddressOf(scope, standing.jobId);
+  const { postcode } = await serviceAddressNeed(scope, standing.jobId);
+  const before = visit === 'booked' && job?.progressStep == null;
+  const live = job?.stage === 'accepted' || job?.stage === 'scheduled';
+  return {
+    visitAddress: {
+      address: address
+        ? {
+            line1: address.line1,
+            ...(address.line2 ? { line2: address.line2 } : {}),
+            town: address.town,
+            postcode: address.postcode,
+          }
+        : null,
+      postcode,
+      accessNotes: await accessNotesOf(scope, standing.jobId),
+      editable: before && live,
+    },
+    ...(visit === 'done' || !live
+      ? {}
+      : { cancellation: await cancellationTerms(scope, standing.jobId, before, paidPence, now) }),
+  };
+}
+
+/** When the booked day starts, for the cancellation terms' hours: 08:00 UK. */
+const DAY_STARTS_MINUTE = 8 * 60;
+
+/**
+ * What cancelling now would mean, by the business's cancellation terms (`cancellation`): free until
+ * `freeHours` before the booked day starts, after which the deposit, or a fixed part of it, is kept.
+ * A paid job with no day yet is before any day, so free.
+ */
+async function cancellationTerms(
+  scope: BusinessScope,
+  jobId: string,
+  before: boolean,
+  paidPence: number,
+  now: Date,
+): Promise<NonNullable<QuotePageView['cancellation']>> {
+  const policy = await readCancellationPolicy(scope);
+  const booking = await loadJobBooking(scope, jobId);
+  const firstDay = booking?.status === 'confirmed' ? booking.firstDay : null;
+  const hoursLeft = firstDay
+    ? (ukWallToUtc(firstDay, DAY_STARTS_MINUTE).getTime() - now.getTime()) / 3_600_000
+    : Infinity;
+  const free = policy.after === 'refund_all' || hoursLeft > policy.freeHours;
+  const paid = await loadPaidCheckout(scope, jobId);
+  const depositPence = !paid
+    ? paidPence
+    : paid.paymentOption === 'deposit_then_balance'
+      ? paid.amountPence
+      : paymentPlan(paid.lines as PricedLine[], 'deposit_then_balance', paid.terms).dueOnAcceptancePence;
+  const keptPence = free
+    ? 0
+    : Math.min(paidPence, policy.after === 'keep_part' ? (policy.keptPence ?? 0) : depositPence);
+  const refundPence = Math.max(0, paidPence - keptPence);
+  const [asked] = await scope.tx
+    .select({ id: schema.exceptions.id })
+    .from(schema.exceptions)
+    .where(
+      and(
+        eq(schema.exceptions.businessId, scope.businessId),
+        eq(schema.exceptions.publicKey, exceptionKey.bookingCancelled(jobId)),
+        isNull(schema.exceptions.resolvedAt),
+      ),
+    );
+  const money = (pence: number) => `£${(pence / 100).toFixed(pence % 100 ? 2 : 0)}`;
+  const terms = free
+    ? refundPence > 0
+      ? `Cancel now and the ${money(refundPence)} you paid comes back to your card.`
+      : 'Cancel now at no charge.'
+    : keptPence >= paidPence
+      ? `Your visit is less than ${policy.freeHours} hours away, so your ${money(keptPence)} deposit is kept to cover the slot.`
+      : `Your visit is less than ${policy.freeHours} hours away, so ${money(keptPence)} is kept to cover the slot and ${money(refundPence)} comes back to your card.`;
+  return { allowed: before && !asked, refundPence, keptPence, terms, requested: Boolean(asked) };
+}
 
 /**
  * The customer's window, when it narrows the dates (the founder's decision of 18 Nov 2026): the one
@@ -1483,6 +1600,8 @@ const ROUTES = {
   messageUs: pattern(QUOTE_PAGE_ROUTES.messageUs),
   interaction: pattern(QUOTE_PAGE_ROUTES.interaction),
   serviceAddress: pattern(QUOTE_PAGE_ROUTES.serviceAddress),
+  uploadMedia: pattern(QUOTE_PAGE_ROUTES.uploadMedia),
+  cancelBooking: pattern(QUOTE_PAGE_ROUTES.cancelBooking),
   picks: pattern(QUOTE_PAGE_ROUTES.picks),
   bookInstant: pattern(QUOTE_PAGE_ROUTES.bookInstant),
   bookOffer: new RegExp(
@@ -1667,8 +1786,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         return json(409, { error: 'quote_changed' }, cors);
       if (error instanceof CheckoutRefused) return json(409, { error: error.refusal }, cors);
       if (error instanceof PicksBookRefusal) return json(409, { error: error.refusal }, cors);
-      if (error instanceof ServiceAddressRequiredError)
-        return json(409, { error: 'service_address_required' }, cors);
+      if (error instanceof ServicePostcodeRequiredError)
+        return json(409, { error: 'postcode_required' }, cors);
       if (error instanceof PaymentInProgressError) return json(409, { error: 'payment_in_progress' }, cors);
       throw error;
     }
@@ -2083,6 +2202,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       // goes up on the Feed to claim; whoever claims it is booked on the customer's day.
       if (settled.bookingId === null) {
         await instantBookingPaid(scope, { jobId: settled.jobId, checkoutId: settled.checkoutId }, now);
+        // Paid before the address: her reminders and Ben's cut-off go on the clock.
+        await startAddressWait(scope, settled.jobId, now);
         await clearPaymentFailed(scope, {
           jobId: settled.jobId,
           stage: 'deposit',
@@ -2144,16 +2265,18 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           by: PROVIDER_ACTOR,
           at: event.occurredAt,
         });
-        // He hears it from us, not only from his app: a customer has booked and paid (gap 4).
-        await enqueueJob(
-          scope,
-          {
-            type: 'handyman.notify',
-            payload: { jobId: settled.jobId, contractorPartyId, kind: 'booked', subjectId: bookingId },
-            dedupeKey: `handyman.booked:${bookingId}`,
-          },
-          now,
-        );
+        // He hears it from us, not only from his app: a customer has booked and paid (gap 4). Paid
+        // before the address (23 Nov 2026), he is told once she gives it (`addressGiven`).
+        if (await serviceAddressOf(scope, settled.jobId))
+          await enqueueJob(
+            scope,
+            {
+              type: 'handyman.notify',
+              payload: { jobId: settled.jobId, contractorPartyId, kind: 'booked', subjectId: bookingId },
+              dedupeKey: `handyman.booked:${bookingId}`,
+            },
+            now,
+          );
         // Her confirmation goes after the commit; this is its retry, in case it does not go then.
         if (deps.notices)
           await enqueueJob(
@@ -2194,6 +2317,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         `payment.received:${settled.paymentId}`,
       );
       if (booked) confirmationFor = bookingId;
+      await startAddressWait(scope, settled.jobId, now);
       if (!settled.recorded) return 'already_settled';
       return booked ? 'booked' : 'paid_without_date';
     });
@@ -2440,9 +2564,10 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
    * often they tap. Only a job they have paid for: before that, the quote page has its own ways to ask.
    */
   /**
-   * The customer gives the job's full service address before paying: only on an open quote whose
-   * price is still held and that is not yet paid. It is recorded on the job's property and nowhere
-   * else; the answer is the page, which never carries the street address back.
+   * The customer gives or changes the job's full service address and her access notes on her paid
+   * link (the founder's decision of 23 Nov 2026: she pays first), until the handyman sets off. It is
+   * recorded on the job's property, and the notes on the job, and on no event. Once it is on record,
+   * a job waiting for it can go to a handyman: `onVisitAddress` says so to whoever is waiting.
    */
   async function serviceAddress(token: string, request: Request): Promise<Response> {
     if (!/^application\/json\b/i.test(request.headers.get('content-type') ?? ''))
@@ -2456,7 +2581,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       return json(400, { error: 'invalid' satisfies QuoteServiceAddressRefusal }, cors);
     }
     if (!parsed.success) return json(422, { error: 'invalid' satisfies QuoteServiceAddressRefusal }, cors);
-    const { line2, ...rest } = parsed.data;
+    const { line2, accessNotes, ...rest } = parsed.data;
     const address = { ...rest, ...(line2 ? { line2 } : {}) };
     const now = clock();
     const result = await inBusinessOf(
@@ -2464,30 +2589,103 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       async (scope): Promise<{ refused: QuoteServiceAddressRefusal } | { page: QuotePageView } | null> => {
         const standing = await standingOf(scope, token);
         if (!standing) return null;
-        if (await loadPaidCheckout(scope, standing.jobId)) return { refused: 'already_accepted' };
-        if (!standing.version) return { refused: 'quote_changed' };
-        if ((await loadPriceLock(scope, standing.version.id, now)).state === 'lapsed')
-          return { refused: 'quote_expired' };
-        const recorded = await recordServiceAddress(scope, {
+        if (!(await loadPaidCheckout(scope, standing.jobId))) return { refused: 'not_booked' };
+        const recorded = await recordVisitAddress(scope, {
           jobId: standing.jobId,
           address,
+          ...(accessNotes !== undefined ? { accessNotes } : {}),
           by: partyActor(standing.customerPartyId),
         });
         if ('refused' in recorded)
           return {
             refused:
               recorded.refused === 'not_open'
-                ? 'quote_changed'
+                ? 'on_the_way'
                 : recorded.refused === 'postcode_invalid'
                   ? 'invalid'
                   : recorded.refused,
           };
+        if (recorded.changed) await addressGiven(scope, standing.jobId, now);
         return { page: await pageOf(scope, standing, now, false, apiBase, payable, choices, express(token)) };
       },
     );
     if (!result) return json(404, NOT_FOUND, cors);
     if ('refused' in result)
       return json(result.refused === 'invalid' ? 422 : 409, { error: result.refused }, cors);
+    return json(200, QuotePageView.parse(result.page), cors);
+  }
+
+  /**
+   * The customer adds a photo or video for the handyman on her paid link, until the work is done.
+   * The bytes are the body, the `content-type` their type; checked and stored as her own media on
+   * the job, as one sent on WhatsApp is. Answers the view, which lists it under `customerMedia`.
+   */
+  async function uploadMedia(token: string, request: Request): Promise<Response> {
+    const contentType = (request.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
+    if (!customerMediaKindOf(contentType)) return json(415, { error: 'unsupported_media_type' }, cors);
+    const bytes = await rawBytes(request, MAX_CUSTOMER_VIDEO_BYTES);
+    if (bytes === null) return json(413, { error: 'too_large' }, cors);
+    const store = deps.photos ?? objectStoreFromEnv();
+    const now = clock();
+    const result = await inBusinessOf(token, async (scope) => {
+      const standing = await standingOf(scope, token);
+      if (!standing) return null;
+      if (!(await loadPaidCheckout(scope, standing.jobId))) return { refused: 'not_booked' as const };
+      if (!['accepted', 'scheduled', 'in_progress'].includes(standing.stage))
+        return { refused: 'not_booked' as const };
+      const stored = await storeCustomerUpload(scope, store, {
+        jobId: standing.jobId,
+        partyId: standing.customerPartyId,
+        bytes,
+        contentType,
+      });
+      if (!stored) return { refused: 'invalid' as const };
+      return { page: await pageOf(scope, standing, now, false, apiBase, payable, choices, express(token)) };
+    });
+    if (!result) return json(404, NOT_FOUND, cors);
+    if ('refused' in result)
+      return json(result.refused === 'invalid' ? 422 : 409, { error: result.refused }, cors);
+    return json(200, QuotePageView.parse(result.page), cors);
+  }
+
+  /**
+   * The customer cancels her paid booking on the terms her link showed her. A refund is decided on
+   * the desk, so it goes on Ben's queue (`booking_cancelled`) to refund through the existing refund
+   * path; her link then says it is cancelled and the refund is on its way. Refused when the terms
+   * moved under her (`terms_changed`) or it can no longer be cancelled here (`not_cancellable`).
+   */
+  async function cancelBooking(token: string, request: Request): Promise<Response> {
+    if (!/^application\/json\b/i.test(request.headers.get('content-type') ?? ''))
+      return json(415, { error: 'unsupported_media_type' }, cors);
+    const body = await rawBody(request, MAX_CHECKOUT_BYTES);
+    if (body === null) return json(413, { error: 'too_large' }, cors);
+    let parsed;
+    try {
+      parsed = QuoteCancelBookingRequest.safeParse(JSON.parse(body));
+    } catch {
+      return json(400, { error: 'invalid' }, cors);
+    }
+    if (!parsed.success) return json(422, { error: 'invalid' }, cors);
+    const now = clock();
+    const result = await inBusinessOf(
+      token,
+      async (scope): Promise<{ refused: QuoteCancelRefusal } | { page: QuotePageView } | null> => {
+        const standing = await standingOf(scope, token);
+        if (!standing) return null;
+        const page = await pageOf(scope, standing, now, false, apiBase, payable, choices, express(token));
+        const terms = page.cancellation;
+        if (!terms?.allowed) return { refused: 'not_cancellable' };
+        if (terms.refundPence !== parsed.data.refundPence) return { refused: 'terms_changed' };
+        await raiseBookingCancelled(scope, {
+          jobId: standing.jobId,
+          by: partyActor(standing.customerPartyId),
+          at: now,
+        });
+        return { page: await pageOf(scope, standing, now, false, apiBase, payable, choices, express(token)) };
+      },
+    );
+    if (!result) return json(404, NOT_FOUND, cors);
+    if ('refused' in result) return json(409, { error: result.refused }, cors);
     return json(200, QuotePageView.parse(result.page), cors);
   }
 
@@ -2909,6 +3107,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         (token = tokenOf(ROUTES.messageUs)) ||
         (token = tokenOf(ROUTES.interaction)) ||
         (token = tokenOf(ROUTES.serviceAddress)) ||
+        (token = tokenOf(ROUTES.uploadMedia)) ||
+        (token = tokenOf(ROUTES.cancelBooking)) ||
         (token = tokenOf(ROUTES.picks)) ||
         (token = tokenOf(ROUTES.bookInstant)) ||
         (token = tokenOf(ROUTES.bookOffer))
@@ -2959,6 +3159,14 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (ROUTES.serviceAddress.test(pathname)) {
           name = 'quotes/address';
           return await serviceAddress(token, request);
+        }
+        if (ROUTES.uploadMedia.test(pathname)) {
+          name = 'quotes/upload-media';
+          return await uploadMedia(token, request);
+        }
+        if (ROUTES.cancelBooking.test(pathname)) {
+          name = 'quotes/cancel-booking';
+          return await cancelBooking(token, request);
         }
         if (ROUTES.refresh.test(pathname)) {
           name = 'quotes/refresh';

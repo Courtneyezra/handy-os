@@ -66,7 +66,13 @@ import {
   type QuotePicksView,
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, writeSetting, type BusinessScope } from '@handy-os/db';
-import { raiseCheckFirst, raiseUnassigned, resolveException, transitionJobStage } from '@handy-os/desk';
+import {
+  raiseCheckFirst,
+  raiseUnassigned,
+  resolveException,
+  serviceAddressOf,
+  transitionJobStage,
+} from '@handy-os/desk';
 import {
   adoptOwnPrice,
   guideRangeOf,
@@ -1098,6 +1104,9 @@ export async function instantBookingPaid(
 }
 
 async function afterOpened(scope: BusinessScope, jobId: string, claimId: string, now: Date) {
+  // Paid before the address (23 Nov 2026): nobody is alerted to a job they cannot claim yet. The
+  // alert and Ben's clock start when she gives it (`releaseClaimAfterAddress`).
+  if (!(await serviceAddressOf(scope, jobId))) return;
   // A paid job to claim always alerts every eligible handyman, first posted or reposted urgent.
   await enqueueAlert(scope, { jobId, kind: 'claimable', subjectId: claimId }, now);
   await enqueueJob(
@@ -1110,6 +1119,19 @@ async function afterOpened(scope: BusinessScope, jobId: string, claimId: string,
     },
     now,
   );
+}
+
+/**
+ * The customer gave the address of a paid job up to claim: its handymen are alerted and Ben's
+ * clock starts now, as they would have when it was paid. Nothing when no claim is open.
+ */
+export async function releaseClaimAfterAddress(
+  scope: BusinessScope,
+  jobId: string,
+  now: Date,
+): Promise<void> {
+  const claim = await liveClaimOf(scope, jobId);
+  if (claim?.status === 'open') await afterOpened(scope, jobId, claim.id, now);
 }
 
 /**
@@ -1130,6 +1152,8 @@ export async function claimJob(
   // Ben placed it by hand meanwhile: someone holds it.
   if (await leadOf(scope, input.jobId)) throw new PicksRefusal('taken');
   if (await barredUntil(scope, input.contractorPartyId, now)) throw new PicksRefusal('barred');
+  // No handyman goes before the customer's full address is on record (23 Nov 2026).
+  if (!(await serviceAddressOf(scope, input.jobId))) throw new PicksRefusal('awaiting_address');
   const eligible = await eligibleHandymen(scope, input.jobId, now);
   if (!eligible.some((h) => h.partyId === input.contractorPartyId)) throw new PicksRefusal('not_eligible');
   const by = partyActor(input.contractorPartyId);
@@ -1353,6 +1377,8 @@ export async function feedPicksOf(
   const extras = await readFreeExtras(scope);
   const standing = await standingOffers(scope, jobId, now);
   const bar = reader.plays ? await barredUntil(scope, reader.partyId, now) : null;
+  // Paid before the address (23 Nov 2026): nobody claims it until she has given it.
+  const awaiting = claimable && !(await serviceAddressOf(scope, jobId));
   const eligible =
     reader.plays && (await eligibleHandymen(scope, jobId, now)).some((h) => h.partyId === reader.partyId);
   const opened = post.postedAt;
@@ -1422,6 +1448,9 @@ export async function feedPicksOf(
     } else if (bar) {
       state = 'unavailable';
       why = 'barred';
+    } else if (awaiting) {
+      state = 'unavailable';
+      why = 'awaiting_address';
     } else action = 'claim';
   } else if (open) {
     state = 'open';

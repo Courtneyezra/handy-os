@@ -23,6 +23,7 @@ import { QuoteFailure, type QuoteClient } from './api';
 import { useQuoteView } from './express/useQuoteView';
 import { AgreedPrice, QuoteCard } from './QuoteCard';
 import { QuoteIntro, type INTRO_PACE } from './QuoteIntro';
+import { Portal } from './portal/Portal';
 import {
   BuyCheap,
   Compare,
@@ -391,6 +392,25 @@ function Accepted({
   const booking = view.booking;
   const dated = Boolean(booking && booking.slot && booking.days.length > 0);
   const extra = view.extraWork ? <ExtraWork view={view} client={client} onChanged={onChanged} /> : null;
+  // Her paid link as her portal (23 Nov 2026): where we're coming, photos, cancel, message us.
+  const portal = (
+    <div className="hs-portal-wrap">
+      <Portal
+        view={view}
+        client={client}
+        onChanged={onChanged}
+        // Who, when and what she paid are the hub's own, above and below.
+        glance={false}
+        changeDate={
+          view.dateChangeFeePence !== undefined ? (
+            <a className="ex-outline" href="#change-date">
+              Move to another day
+            </a>
+          ) : null
+        }
+      />
+    </div>
+  );
   if (view.visit === 'done' && booking)
     return (
       <Panel>
@@ -400,31 +420,35 @@ function Accepted({
     );
   if (!dated || !booking?.slot)
     return (
-      <Panel>
-        <section aria-label="Your booking" className="hs-stack">
-          <h2>We have your payment</h2>
-          <p>
-            The date you chose was taken while your payment went through. We will be in touch to arrange one
-            that suits you.
-          </p>
-          {booking && (
-            <KeyValue
-              rows={[
-                ['Paid', pounds(booking.paidPence)],
-                ['Left to pay', booking.balancePence > 0 ? pounds(booking.balancePence) : 'Nothing'],
-              ]}
-            />
-          )}
-          {booking?.invoiceUrl && <InvoiceLink href={booking.invoiceUrl} />}
-        </section>
-        {extra}
-        <Price view={view} quote={quote} />
-      </Panel>
+      <>
+        {portal}
+        <Panel>
+          <section aria-label="Your booking" className="hs-stack">
+            <h2>We have your payment</h2>
+            <p>
+              The date you chose was taken while your payment went through. We will be in touch to arrange one
+              that suits you.
+            </p>
+            {booking && (
+              <KeyValue
+                rows={[
+                  ['Paid', pounds(booking.paidPence)],
+                  ['Left to pay', booking.balancePence > 0 ? pounds(booking.balancePence) : 'Nothing'],
+                ]}
+              />
+            )}
+            {booking?.invoiceUrl && <InvoiceLink href={booking.invoiceUrl} />}
+          </section>
+          {extra}
+          <Price view={view} quote={quote} />
+        </Panel>
+      </>
     );
   // The old paid hub: the confirmation first, then what is next and what can still change.
   return (
     <>
       <PaidHero view={view} booking={booking} />
+      {portal}
       <Panel>
         {extra}
         <Tracker view={view} quote={quote} booking={{ ...booking, slot: booking.slot }} client={client} />
@@ -638,12 +662,6 @@ function Tracker({
         </p>
       )}
       <DeskContact business={view.business} />
-      <Card tone="note">
-        <b>Two quick things for the day</b>
-        <div className="hs-tiny hs-mut">
-          Where can {name ?? 'your handyman'} park, and will someone be in? Reply on WhatsApp.
-        </div>
-      </Card>
       <KeyValue
         rows={[
           ['Paid', pounds(booking.paidPence)],

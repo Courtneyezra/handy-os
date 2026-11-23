@@ -17,7 +17,7 @@
  * payment at the provider. Money received after the close books nothing: it is held on the ledger,
  * unallocated, for a person to decide on a refund.
  */
-import { hasPendingQuoteInput, serviceAddressOf } from '@handy-os/desk';
+import { hasPendingQuoteInput, serviceAddressNeed } from '@handy-os/desk';
 import { randomUUID } from 'node:crypto';
 import {
   PAYMENT_OPTIONS,
@@ -38,7 +38,7 @@ import {
   InvoiceExistsError,
   MoneyRuleError,
   NotFoundError,
-  ServiceAddressRequiredError,
+  ServicePostcodeRequiredError,
   PaymentInProgressError,
   PaymentMismatchError,
 } from './errors';
@@ -178,7 +178,10 @@ export async function openCheckout(
     throw new MoneyRuleError('a checkout is opened only while its price is held');
 
   await assertCheckoutCustomer(scope, input.jobId);
-  if (!(await serviceAddressOf(scope, input.jobId))) throw new ServiceAddressRequiredError(input.jobId);
+  // Paid before the full address (the founder's decision of 23 Nov 2026): the booked screen asks
+  // for it, and no handyman goes until it is on record. The postcode from scoping is what booking needs.
+  if (!(await serviceAddressNeed(scope, input.jobId)).postcode)
+    throw new ServicePostcodeRequiredError(input.jobId);
   if (await liveInvoiceOf(scope, input.jobId)) throw new InvoiceExistsError(input.jobId);
 
   const terms = input.terms ?? (await loadPaymentTerms(scope));

@@ -1023,10 +1023,11 @@ export const raiseLeadFlag = (
  */
 export const raiseBookingCancelled = (
   scope: BusinessScope,
-  input: { conversationId: string; jobId: string; by: Actor; at?: Date },
+  /** No conversation when she cancelled on her paid link, on the terms it showed her. */
+  input: { conversationId?: string | null; jobId: string; by: Actor; at?: Date },
 ) =>
   raiseException(scope, {
-    conversationId: input.conversationId,
+    conversationId: input.conversationId ?? null,
     jobId: input.jobId,
     kind: 'held',
     reason: 'booking_cancelled',
@@ -1048,6 +1049,23 @@ export const raiseCheckFirst = (scope: BusinessScope, input: { jobId: string; by
     reason: 'check_first',
     context: {},
     key: exceptionKey.checkFirst(input.jobId),
+    by: input.by,
+    at: input.at,
+  });
+
+/**
+ * A paid job is still without its full address at the cut-off (the founder's decision of 23 Nov
+ * 2026: she pays first, then gives it). She has been reminded; no handyman can be confirmed or claim
+ * it until it is on record. Ben calls or messages her (`held`, reason `address_missing`). It clears
+ * itself when she gives the address. One per job.
+ */
+export const raiseAddressMissing = (scope: BusinessScope, input: { jobId: string; by: Actor; at?: Date }) =>
+  raiseException(scope, {
+    jobId: input.jobId,
+    kind: 'held',
+    reason: 'address_missing',
+    context: {},
+    key: exceptionKey.addressMissing(input.jobId),
     by: input.by,
     at: input.at,
   });

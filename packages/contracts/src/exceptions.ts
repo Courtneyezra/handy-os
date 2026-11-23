@@ -477,4 +477,9 @@ export const exceptionKey = {
   bookingCancelled: (jobId: string) => `booking_cancelled:${jobId}`,
   /** A job sold at once on an unsure scope was paid for: its photos are checked before a handyman goes. */
   checkFirst: (jobId: string) => `check_first:${jobId}`,
+  /**
+   * A paid job still without its full address at the cut-off (24 hours before the job, or 24 hours
+   * after booking with no day yet): no handyman goes until it is on record. One card per job.
+   */
+  addressMissing: (jobId: string) => `address_missing:${jobId}`,
 } as const;

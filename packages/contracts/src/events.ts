@@ -338,6 +338,11 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ scopeVersion: z.number().int().positive() }),
   },
+  /**
+   * The customer's access notes (parking, access, pets) for the property changed, on her paid link.
+   * Her words stay on the property row; the event carries nothing of them.
+   */
+  'property.access_notes_recorded': { subject: 'properties', version: 1, payload: none },
   'property.created': { subject: 'properties', version: 1, payload: none },
   'objective.created': { subject: 'objectives', version: 1, payload: none },
   'job.created': {

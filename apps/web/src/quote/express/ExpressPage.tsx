@@ -73,7 +73,6 @@ import { ExpressBar } from './ExpressBar';
 import './express.css';
 import { GiftCard, giftTiles } from './GiftCard';
 import { presentationFacts, PresentationAnswers, PresentationLead } from './Presentation';
-import { AddressForm } from './AddressForm';
 import { ReviewSheet } from './ReviewSheet';
 import { ChooseHandyman } from '../picks/ChooseHandyman';
 import { PicksBar } from '../picks/PicksBar';
@@ -157,11 +156,6 @@ export function ExpressPage({
   const [chosenDeclines, setDeclined] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
   const [review, setReview] = useState(false);
-  /** The service address on Review and pay: being saved, and saved before the page has read it back. */
-  const [addressBusy, setAddressBusy] = useState(false);
-  const [addressSaved, setAddressSaved] = useState(false);
-  /** The checkout said the address is still needed, whatever the page last read. */
-  const [addressAsked, setAddressAsked] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [walletKind, setWalletKind] = useState<WalletKind | null>(null);
   const [toast, setToast] = useState(false);
@@ -344,12 +338,6 @@ export function ExpressPage({
     const code = error instanceof QuoteFailure ? error.code : '';
     if (code === 'gift_unavailable') onGiftChange(null);
     if (code === 'option_unavailable') setPicked([]);
-    if (code === 'service_address_required' && client.serviceAddress) {
-      // The address is the one thing missing: the sheet asks for it again, not to message us.
-      setAddressSaved(false);
-      setAddressAsked(true);
-      setReview(true);
-    }
     setProblem(
       REFUSALS[code] ??
         (['quote_expired', 'already_accepted', 'payment_in_progress'].includes(code) ? null : fallback),
@@ -368,9 +356,6 @@ export function ExpressPage({
     setProblem(null);
     pay.mutate();
   };
-  // A job with no full service address on record takes it on Review and pay, before any way to pay.
-  const addressNeeded =
-    Boolean(client.serviceAddress) && !addressSaved && (view.serviceAddress?.needed === true || addressAsked);
   // Book is the bar's, for everyone: it opens Review and pay, where the ways to pay are.
   const book = () => {
     track({ name: 'book_tapped' });
@@ -420,8 +405,6 @@ export function ExpressPage({
           ...(walletStart?.visitDays ? { visitDays: sheetOptions.current } : {}),
         };
       }
-      // The wallet never opens before the address is on record.
-      if (addressNeeded) return null;
       if (!state.ready || !due || !state.request || !walletStart) {
         setReview(false);
         openPanel();
@@ -518,7 +501,7 @@ export function ExpressPage({
     },
   };
   // wallet_shown: the wallet's own button is on Review and pay, ready to pay, once per opening.
-  const walletOnSheet = review && !addressNeeded && walletOffered && walletKind !== null;
+  const walletOnSheet = review && walletOffered && walletKind !== null;
   useEffect(() => {
     if (walletOnSheet && walletKind) track({ name: 'wallet_shown', wallet: walletKind });
   }, [walletOnSheet, walletKind, track]);
@@ -934,23 +917,6 @@ export function ExpressPage({
               onClose={() => {
                 if (!activeWallet.current) setReview(false);
               }}
-              address={
-                addressNeeded ? (
-                  <AddressForm
-                    view={view}
-                    client={client}
-                    onBusy={setAddressBusy}
-                    onSaved={() => {
-                      setAddressSaved(true);
-                      setAddressAsked(false);
-                      setProblem(null);
-                      // The page reads the quote again: the address is on record.
-                      onChanged();
-                    }}
-                  />
-                ) : null
-              }
-              addressBusy={addressBusy}
               wallet={
                 walletOffered && walletStart ? (
                   <WalletButton load={loadWallet!} start={walletStart} handlers={walletHandlers} />

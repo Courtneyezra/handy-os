@@ -7,6 +7,7 @@
  */
 import type { AssignedJobCard, HandymanWorkView, JobStage } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
+import { serviceAddressOf } from '@handy-os/desk';
 import { signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
 import {
   loadCurrentQuoteVersions,
@@ -200,6 +201,8 @@ export async function handymanWork(
           }
         : {}),
     };
+    // Paid before the address (23 Nov 2026): he is not confirmed to go until she gives it.
+    if (list === 'booked' && !(await serviceAddressOf(scope, assignment.jobId))) card.awaitingAddress = true;
     if (record.card.stage === 'verifying') view.verifying!.push(card);
     else view[list]!.push(card);
   }

@@ -11,6 +11,7 @@ import {
   notifyHandyman,
   sendPicksAlert,
   sendPicksCustomerNotice,
+  sendAddressReminder,
   relayMaskedTurn,
   sendWaitingNotice,
   tellCustomerOfNewHandyman,
@@ -38,6 +39,7 @@ import {
   sendQuoteWaitUpdate,
   postJobToFeed,
   alertUnclaimed,
+  alertAddressMissing,
   alertNoOffers,
   benOwnsJob,
   choosePicksAlerts,
@@ -428,6 +430,17 @@ export function queueHandlers({
         ...(webBaseUrl ? { webBaseUrl } : {}),
         instantPrice: async (scope, jobId) => (await instantPriceOf(scope, jobId)).instant,
       }),
+    // Paid before the address (23 Nov 2026): she is reminded, and Ben is told at the cut-off.
+    'visit_address.remind': (work, now) =>
+      sendAddressReminder(db, { businessId: work.businessId }, work.payload, {
+        providers: providers ?? comms?.providers ?? null,
+        now: () => now,
+        ...(webBaseUrl ? { webBaseUrl } : {}),
+      }),
+    'visit_address.cutoff': (work, now) =>
+      withBusiness(db, { businessId: work.businessId }, (scope) =>
+        alertAddressMissing(scope, work.payload.jobId, now),
+      ),
     'invoice.remind': async (work, now) => {
       if (!comms) throw new Error('invoice.remind has no channel providers');
       return runInvoiceReminder(

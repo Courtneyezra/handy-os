@@ -1,22 +1,18 @@
 /**
- * Where the job is: the full service address, asked on Review and pay when the API says the job
- * does not have one yet (`serviceAddress.needed`). The customer types the door, the town and the
- * full postcode, the postcode filled in from what we already hold. Saving records it through the
- * API; only then are the ways to pay offered, so the wallet never opens before it is on record and
- * never asks for an address of its own. The page never reads back a street address it holds.
+ * Where are we coming? The full address of the job and her access notes, asked straight after she
+ * has paid (the founder's decision of 23 Nov 2026: she pays first, with the postcode from scoping).
+ * The booked screen asks it first thing while the job has none (`visitAddress.address` null), and
+ * her portal shows it back to change until the handyman sets off. The postcode is filled in from
+ * what we already hold; the notes are one optional box for parking, access and pets.
  *
  * The page checks only what a person can fix as they type. Whether the postcode is in the area the
- * quote was priced for is the API's to say. The form's submit button is the sheet's own, in its
- * foot (`ADDRESS_FORM`), so the sheet keeps one yellow button.
+ * quote was priced for is the API's to say.
  */
 import type { QuotePageView, QuoteServiceAddressRequest } from '@handy-os/contracts';
 import { parsePostcode } from '@handy-os/domain';
 import { useId, useState, type FormEvent } from 'react';
 import { QuoteFailure, type QuoteClient } from '../api';
 import { REFUSALS } from '../QuoteCard';
-
-/** The form's id: the sheet's foot submits it. */
-export const ADDRESS_FORM = 'ex-address-form';
 
 type Field = 'line1' | 'line2' | 'town' | 'postcode';
 
@@ -35,29 +31,28 @@ function problemsOf(form: Record<Field, string>): Partial<Record<Field, string>>
 export function AddressForm({
   view,
   client,
-  onBusy,
   onSaved,
+  onCancel,
 }: {
   view: QuotePageView;
   client: QuoteClient;
-  onBusy: (busy: boolean) => void;
-  /** The address is on record: the ways to pay can be offered. */
-  onSaved: () => void;
+  /** The address is on record: the page reads it again. */
+  onSaved: (next: QuotePageView) => void;
+  /** Editing one already on record: put it back as it was. */
+  onCancel?: () => void;
 }) {
   const ids = useId();
+  const held = view.visitAddress;
   const [form, setForm] = useState<Record<Field, string>>({
-    line1: '',
-    line2: '',
-    town: '',
-    postcode: view.serviceAddress?.postcode ?? '',
+    line1: held?.address?.line1 ?? '',
+    line2: held?.address?.line2 ?? '',
+    town: held?.address?.town ?? '',
+    postcode: held?.address?.postcode ?? held?.postcode ?? '',
   });
+  const [notes, setNotes] = useState(held?.accessNotes ?? '');
   const [problems, setProblems] = useState<Partial<Record<Field, string>>>({});
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const working = (next: boolean) => {
-    setBusy(next);
-    onBusy(next);
-  };
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
@@ -75,17 +70,17 @@ export function AddressForm({
       ...(form.line2.trim() ? { line2: form.line2.trim() } : {}),
       town: form.town.trim(),
       postcode: form.postcode.trim(),
+      accessNotes: notes.trim(),
     };
-    working(true);
+    setBusy(true);
     try {
-      await client.serviceAddress(address);
-      onSaved();
+      onSaved(await client.serviceAddress(address));
     } catch (error) {
       const code = error instanceof QuoteFailure ? error.code : '';
       if (code === 'address_outside_quote') setProblems({ postcode: REFUSALS.address_outside_quote! });
       else setProblem(REFUSALS[code] ?? COULD_NOT_SAVE);
     } finally {
-      working(false);
+      setBusy(false);
     }
   };
 
@@ -131,26 +126,50 @@ export function AddressForm({
   };
 
   const who = view.handymanName;
+  const editing = Boolean(held?.address);
   return (
     <form
-      id={ADDRESS_FORM}
       className="ex-address"
       noValidate
       aria-labelledby={`${ids}-title`}
       onSubmit={(event) => void save(event)}
     >
-      <h2 id={`${ids}-title`}>Where’s the job?</h2>
-      <p className="ex-address-lead">
-        The full address of the job, so {who ?? 'we'} can find you on the day. Then choose how to pay.
-      </p>
+      <h2 id={`${ids}-title`}>Where are we coming?</h2>
+      {!editing && (
+        <p className="ex-address-lead">
+          The full address of the job, so {who ?? 'your handyman'} can be confirmed and find you on the day.
+        </p>
+      )}
       {field('line1', 'Address line 1', 'address-line1')}
       {field('line2', 'Address line 2', 'address-line2', { optional: true })}
       {field('town', 'Town or city', 'address-level2')}
       {field('postcode', 'Postcode', 'postal-code', { postcode: true })}
+      <div className="ex-field">
+        <label htmlFor={`${ids}-notes`}>
+          Parking, access or pets <span>(optional)</span>
+        </label>
+        <textarea
+          id={`${ids}-notes`}
+          name="accessNotes"
+          rows={3}
+          maxLength={500}
+          placeholder="Park on the drive, side gate is open, friendly dog…"
+          value={notes}
+          onChange={(event) => setNotes(event.target.value)}
+        />
+      </div>
       {problem && (
         <p className="ex-bar-alert" role="alert">
           {problem}
         </p>
+      )}
+      <button type="submit" className="ex-book" disabled={busy}>
+        {busy ? 'Saving…' : editing ? 'Save changes' : 'Save address'}
+      </button>
+      {onCancel && (
+        <button type="button" className="ex-quiet" onClick={onCancel}>
+          Keep it as it was
+        </button>
       )}
     </form>
   );

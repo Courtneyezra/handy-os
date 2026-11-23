@@ -174,6 +174,13 @@ export {
   type PicksCustomerNoticeResult,
 } from './picks-notice';
 export {
+  addressReminderKey,
+  addressReminderWords,
+  sendAddressReminder,
+  type AddressReminderResult,
+  type AddressReminderRound,
+} from './address-reminder';
+export {
   dateChangeWords,
   dayMoveWords,
   sendDateChangeLink,
@@ -301,6 +308,8 @@ export {
   inboundVoiceNotes,
   meterVoiceNotes,
   validCustomerMedia,
+  customerMediaKindOf,
+  storeCustomerUpload,
   MAX_CUSTOMER_PHOTO_BYTES,
   MAX_CUSTOMER_VIDEO_BYTES,
   type CustomerMediaDeps,

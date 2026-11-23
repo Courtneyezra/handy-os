@@ -297,9 +297,26 @@ export function FeedPicksBar({ post }: { post: FeedPostView }) {
         </button>
         {claim.refused && (
           <small className="hp-err" role="alert">
-            {claim.refused === 'taken' ? 'Somebody was first.' : 'That did not go through.'}
+            {claim.refused === 'taken'
+              ? 'Somebody was first.'
+              : claim.refused === 'awaiting_address'
+                ? 'Waiting for the customer’s address.'
+                : 'That did not go through.'}
           </small>
         )}
+      </div>
+    );
+
+  // Paid, but no handyman goes before the customer's full address is in (23 Nov 2026).
+  if (picks.why === 'awaiting_address')
+    return (
+      <div className="hp-bar" role="status" aria-label="Claim this job">
+        <p>
+          <span className="hp-paid">Paid</span>
+          <b>{pounds(picks.handyPayPence)}</b> for you
+          {picks.day ? ` · ${dayOf(picks.day)}` : ''}
+        </p>
+        <small>Waiting for the customer&apos;s address</small>
       </div>
     );
 

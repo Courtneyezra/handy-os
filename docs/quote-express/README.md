@@ -101,10 +101,11 @@ Beyond the decisions listed in [the handover's README](../handover/quote-express
   and pay (section 3.6) for every customer. At its foot the wallet's button comes first where the
   phone has one, the card beneath it as an outline button; with no wallet, the card is the yellow
   button. The one-tap wallet sheet from the bar (section 9's first check) becomes two taps.
-- **The service address on Review and pay.** When the API says the job has no full service
-  address (`serviceAddress.needed`), the sheet asks for it (line 1, optional line 2, town, full
-  postcode, the postcode filled in from what is held) and the foot's one button saves it before any
-  way to pay is offered, so the wallet never opens without it.
+- **The service address after payment** (the founder's decision of 23 Nov 2026, for conversion).
+  Review and pay asks for no address: she pays with the postcode from scoping. The booked screen
+  then asks "Where are we coming?" first thing (line 1, optional line 2, town, full postcode filled
+  in from what is held, and an optional box for parking, access or pets), and no handyman is
+  confirmed or can claim the job until it is on record.
 - **No visit day in the wallet sheet.** The wallet charges exactly what the sheet shows and asks for
   no address: its visit-day options need its shipping address, so they are off whatever
   `walletVisitDays` says, and `wallet_day_changed` is not sent.

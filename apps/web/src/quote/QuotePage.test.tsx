@@ -358,13 +358,13 @@ describe('the customer’s quote', () => {
     await waitFor(() => expect(plain).not.toHaveTextContent('Your handyman'));
   });
 
-  it('explains that a full service address is needed when checkout refuses it', async () => {
+  it('explains that the postcode is needed when checkout refuses a job with none', async () => {
     const user = userEvent.setup();
-    const harness = renderQuote([OPEN], { fail: new QuoteFailure(409, 'service_address_required') });
+    const harness = renderQuote([OPEN], { fail: new QuoteFailure(409, 'postcode_required') });
     await user.click(await screen.findByRole('button', { name: 'Thu 8 Oct' }));
     await user.click(payButton());
     expect(
-      await screen.findByText('Please message us with the full service address before booking and paying.'),
+      await screen.findByText(/We need the postcode of the job before you can book/),
     ).toBeInTheDocument();
     expect(harness.paid).toEqual([]);
     expect(screen.getByRole('link', { name: 'Message us' })).toBeInTheDocument();
@@ -923,8 +923,8 @@ describe('the customer’s quote', () => {
     expect(booking).toHaveTextContent('Wed 7 Oct, morning, with Sam.');
     expect(booking).toHaveTextContent('Sam has set off');
     expect(booking).toHaveTextContent('£69 paid');
-    expect(booking).toHaveTextContent('Two quick things for the day');
-    expect(booking).toHaveTextContent('Reply on WhatsApp');
+    // Parking and access are asked with her address in the portal now, not on WhatsApp.
+    expect(booking).not.toHaveTextContent('Two quick things for the day');
     const protection = screen.getAllByRole('region', { name: 'Handy booking protection' });
     expect(protection).toHaveLength(1);
     expect(protection[0]).toHaveTextContent('put it right at no charge within 12 months of the job');

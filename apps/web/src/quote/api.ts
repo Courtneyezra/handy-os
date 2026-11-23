@@ -25,6 +25,7 @@ import {
   type QuoteConcernRequest,
   type QuoteExtraWorkAnswer,
   type QuoteServiceAddressRequest,
+  type QuoteCancelBookingRequest,
   type QuoteWidenWindowRequest,
 } from '@handy-os/contracts';
 
@@ -69,8 +70,12 @@ export interface QuoteClient {
   checkoutWallet?(request: QuoteCheckoutRequest): Promise<QuoteWalletCheckoutStarted>;
   /** Report something the customer did on the page. Never awaited by the page, and never its problem. */
   interaction?(interaction: QuotePageInteraction): Promise<void>;
-  /** Give the job's full service address before paying. Answers the page as it then stands. */
+  /** Give or change the job's full address and access notes, once paid. Answers the page as it then stands. */
   serviceAddress?(address: QuoteServiceAddressRequest): Promise<QuotePageView>;
+  /** Add a photo or video for the handyman, once paid. Answers the page as it then stands. */
+  uploadMedia?(file: Blob): Promise<QuotePageView>;
+  /** Cancel the paid booking on the terms the page showed, naming its refund. */
+  cancelBooking?(request: QuoteCancelBookingRequest): Promise<QuotePageView>;
   /** Look for dates in the next window out. Answers the page as it then stands. */
   widenWindow?(request: QuoteWidenWindowRequest): Promise<QuotePageView>;
   /** The customer-picks model: Handy's price or guide, and the named offers so far. Starts nothing. */
@@ -118,7 +123,14 @@ export function createQuoteClient({
     try {
       response = await request(`${baseUrl}${path}`, {
         ...init,
-        headers: { accept: 'application/json', ...(init.body ? { 'content-type': 'application/json' } : {}) },
+        headers: {
+          accept: 'application/json',
+          ...(init.body instanceof Blob
+            ? { 'content-type': init.body.type || 'application/octet-stream' }
+            : init.body
+              ? { 'content-type': 'application/json' }
+              : {}),
+        },
       });
     } catch {
       throw new QuoteFailure(0, 'unreachable');
@@ -161,6 +173,9 @@ export function createQuoteClient({
       }),
     serviceAddress: (body) =>
       ask('serviceAddress', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
+    uploadMedia: (file) => ask('uploadMedia', QuotePageView, { method: 'POST', body: file }),
+    cancelBooking: (body) =>
+      ask('cancelBooking', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
     widenWindow: (body) => ask('widenWindow', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
     // With jobs crossed off, every price is what booking it with those jobs dropped would charge.
     picks: (declined = []) =>

@@ -127,6 +127,9 @@ export function AssignedRow({
                 {job.area ? ` · ${job.area}` : ''}
               </p>
             )}
+            {state === 'booked' && job.awaitingAddress && (
+              <p className="hs-work-status">Waiting for the customer&apos;s address</p>
+            )}
             {(state === 'booked' || state === 'verifying' || state === 'completed') &&
               job.pay &&
               (job.pay.owedPence > 0 || job.pay.paidPence > 0) && (
