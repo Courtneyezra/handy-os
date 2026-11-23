@@ -13,8 +13,8 @@
  *                          never her words or her number; his own text to his number goes nowhere,
  *                          and he is told once, from it, to use the app
  *
- * A customer's call to his number takes the business's inbound ladder for her job: it rings him with
- * a whisper naming the job, then Ben (`beginInboundCall`). A caller or a texter with no live job with
+ * A customer's call to his number is about her job with him: it rings him with a screen naming the
+ * job, and nobody after him (`beginInboundCall`). A caller or a texter with no live job with
  * him reaches Ben. With two live jobs between them, the newest takes it and he is told so; Ben is
  * shown (`masked_job_unclear`) only if he has not answered her two working hours later. STOP to the number is the sender's own opt-out, recorded on their contact by
  * the inbound path, and is never passed on. WhatsApp stays on the business number: a handyman's

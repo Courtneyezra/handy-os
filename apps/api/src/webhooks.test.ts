@@ -1116,7 +1116,7 @@ describe('the call bridge webhooks', () => {
     ]);
   });
 
-  it('with call.new_caller_screen at direct, still screens the assignee and joins the office to a new caller on answer', async () => {
+  it('screens a handyman on an inbound call, and joins the office to its caller on answer with nothing said', async () => {
     const office = '+441632960877';
     const bridgeOf = async (callSid: string) =>
       (
@@ -1125,9 +1125,9 @@ describe('the call bridge webhooks', () => {
           [callSid],
         )
       )[0]!;
-    await setTestSetting(t.db, seeded.second, 'call.new_caller_screen', 'direct', NOW);
     try {
-      // A known customer with a job, rung through to her handyman: the whisper and the key, as before.
+      // A known customer with a job, rung through to her handyman: his screen and the key, since his
+      // mobile has a voicemail.
       const known = sid('CA');
       const assignee = await (await twilio('voice', voiceFields(known), { business: seeded.second })).text();
       const knownBridge = await bridgeOf(known);
@@ -1143,7 +1143,7 @@ describe('the call bridge webhooks', () => {
         { business: seeded.second, search: '?leg=assignee' },
       );
 
-      // A new caller, put through to the office: joined on answer, with only the notice.
+      // A caller put through to the office: joined on answer, with no whisper, no key and no notice.
       await setTestSetting(t.db, seeded.second, 'call.ben_e164', office, NOW);
       const fresh = sid('CA');
       const dial = await (
@@ -1166,7 +1166,9 @@ describe('the call bridge webhooks', () => {
       const joined = await answered.text();
       expect(joined).not.toContain('<Gather');
       expect(joined).not.toContain('<Hangup');
-      expect(joined).toContain('<Say');
+      expect(joined).not.toContain('<Say');
+      // The caller heard nothing before the ringing either.
+      expect(dial).not.toContain('<Say');
       expect((await bridgeOf(fresh)).status).toBe('connected');
       await twilio(
         `bridge/${bridge.id}/inbound-result`,
@@ -1175,7 +1177,6 @@ describe('the call bridge webhooks', () => {
       );
       expect((await bridgeOf(fresh)).status).toBe('completed');
     } finally {
-      await setTestSetting(t.db, seeded.second, 'call.new_caller_screen', 'screen', NOW);
       // Not a number: the reader ignores it, so the business has no office leg again.
       await setTestSetting(t.db, seeded.second, 'call.ben_e164', '', NOW);
     }

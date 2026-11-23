@@ -5,7 +5,10 @@
  *   call.bridge_enabled           switch. Default on. Off, nothing is dialled.
  *   call.recording                switch. Default on, because a call is recorded. Read when the
  *                                 call starts, and that call keeps the decision.
- *   call.recording_notice         the sentence both legs hear before a recorded call is connected.
+ *   call.recording_notice         a sentence both legs hear before a recorded call is connected.
+ *                                 Unset or empty, the default, nothing is said: a call is recorded
+ *                                 without a spoken notice (the founder, 23 Nov 2026), and nothing is
+ *                                 played before the phone rings.
  *   call.business_fallback_e164   the office handset used when call.ben_e164 is unset.
  *                                 Unset, that leg is skipped. The number the customer already
  *                                 dialled is never used here.
@@ -14,15 +17,18 @@
  *                                 Set, it is the office leg of every bridged call, ahead of
  *                                 call.ben_e164 and call.business_fallback_e164. Unset, they stand.
  *   call.inbound_hours            when an inbound call rings anyone: `office` (the default) or `always`.
- *   call.new_caller_screen        how the office takes a new caller's inbound call: `screen` (the
- *                                 default), the whisper and a press of 1; `direct`, joined as soon
- *                                 as the office leg answers. For a softphone with no voicemail.
+ *   call.ringback_minutes         how long after the office rang a customer their call back rings
+ *                                 the office first, whoever holds their job. Default 10; 0, never.
+ *   call.min_talk_seconds         how long a connected call must last to count as the conversation
+ *                                 that closes Ben's call cards. Default 20.
+ *   call.alert_pushover_keys      the Pushover user keys of the people sent a push alert about a
+ *                                 call (Ben, the founder). Empty until configured: no alert is sent.
  *   call.missed_call_text         read but not sent: a missed inbound call is told in Ben's words
  *                                 inside the WhatsApp window, else by the approved missed-call
  *                                 template (`missed_call_utility_v2`) once it is configured.
  *   call.customer_missed_text     the one text when the customer does not answer a call the
  *                                 handyman placed.
- *   call.voice                    the text-to-speech voice for the notice and the whisper.
+ *   call.voice                    the text-to-speech voice for anything the bridge says.
  *   call.pool_numbers             the business's UK mobile numbers (E.164 list) for masking
  *                                 (TECHNICAL-DECISIONS 10). Ben gives each handyman one as his masked
  *                                 number; the rest are business lines Ben's calls go from. Empty
@@ -40,7 +46,12 @@ import { and, eq, like } from 'drizzle-orm';
 
 const { settings } = schema;
 
-export const DEFAULT_RECORDING_NOTICE = 'This call is recorded so it can be kept on the job.';
+/** No recording notice is spoken unless the business sets one (the founder, 23 Nov 2026). */
+export const DEFAULT_RECORDING_NOTICE = '';
+/** How long after the office rang a customer their call back rings the office first. */
+export const DEFAULT_RINGBACK_MINUTES = 10;
+/** How long a connected call must last to count as a conversation. */
+export const DEFAULT_MIN_TALK_SECONDS = 20;
 /** The same words as the desk's missed-call line, until a row replaces them. */
 export const DEFAULT_MISSED_CALL_TEXT =
   'Sorry we missed your call, this is Handy Services. We will call you back.';
@@ -89,22 +100,12 @@ export function parseInboundHours(value: unknown): InboundHours | null {
     : null;
 }
 
-/** How the office leg takes an inbound call from a caller with no job on record. */
-export const NEW_CALLER_SCREEN = ['screen', 'direct'] as const;
-export type NewCallerScreen = (typeof NEW_CALLER_SCREEN)[number];
-
-/** The new-caller screen as stored, or null when the value is not one of them. */
-export function parseNewCallerScreen(value: unknown): NewCallerScreen | null {
-  return typeof value === 'string' && (NEW_CALLER_SCREEN as readonly string[]).includes(value)
-    ? (value as NewCallerScreen)
-    : null;
-}
-
 export interface CallSettings {
   /** Off, the bridge dials nobody. */
   enabled: boolean;
-  /** Off, a call is not recorded and no notice is played. */
+  /** Off, a call is not recorded. */
   recording: boolean;
+  /** Said to both legs before a recorded call is connected. Empty, the default, nothing is said. */
   recordingNotice: string;
   /** The office handset, E.164, or null when that leg does not exist. */
   businessFallback: string | null;
@@ -124,13 +125,15 @@ export interface CallSettings {
    */
   inboundHours: InboundHours;
   /**
-   * How the office leg takes an inbound call from a caller with no job on record
-   * (`call.new_caller_screen`): `screen`, the whisper and a press of 1, as every other leg; `direct`,
-   * joined to the caller as soon as the office leg answers, hearing only the recording notice. With
-   * no key press an answering voicemail would be joined too, so `direct` is for an office softphone
-   * that has none.
+   * Minutes after the office rang a customer (a call the system placed for it, or one dialled by hand
+   * from the softphone) in which their call back rings the office first, whoever holds their job.
+   * Zero, a call back is routed like any other call.
    */
-  newCallerScreen: NewCallerScreen;
+  ringbackMinutes: number;
+  /** Seconds a connected call must last before it closes the call cards on its conversation. */
+  minTalkSeconds: number;
+  /** The Pushover user keys a call alert is pushed to. Empty, no alert is sent. */
+  alertPushoverKeys: readonly string[];
   missedCallText: string;
   customerMissedText: string;
   voice: string;
@@ -158,7 +161,9 @@ export const DEFAULT_CALL_SETTINGS: CallSettings = {
   officeSip: null,
   officeLeg: null,
   inboundHours: 'office',
-  newCallerScreen: 'screen',
+  ringbackMinutes: DEFAULT_RINGBACK_MINUTES,
+  minTalkSeconds: DEFAULT_MIN_TALK_SECONDS,
+  alertPushoverKeys: [],
   missedCallText: DEFAULT_MISSED_CALL_TEXT,
   customerMissedText: DEFAULT_CUSTOMER_MISSED_TEXT,
   voice: DEFAULT_CALL_VOICE,
@@ -178,7 +183,9 @@ export const CALL_SETTING_KEYS = {
   benPhone: 'call.ben_e164',
   officeSip: 'call.office_sip',
   inboundHours: 'call.inbound_hours',
-  newCallerScreen: 'call.new_caller_screen',
+  ringbackMinutes: 'call.ringback_minutes',
+  minTalkSeconds: 'call.min_talk_seconds',
+  alertPushoverKeys: 'call.alert_pushover_keys',
   missedCallText: 'call.missed_call_text',
   customerMissedText: 'call.customer_missed_text',
   voice: 'call.voice',
@@ -200,6 +207,16 @@ const OFFICE_SIP = /^sip:[a-z0-9._-]{1,64}@[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?\
 /** The office SIP address exactly as given when it is one the bridge may dial, else null. */
 export function parseOfficeSip(value: unknown): string | null {
   return typeof value === 'string' && OFFICE_SIP.test(value) ? value : null;
+}
+/** A Pushover user or group key: thirty letters and digits. */
+const PUSHOVER_KEY = /^[A-Za-z0-9]{30}$/;
+
+/** The Pushover keys exactly as given when every one is a key, each once; else null. */
+export function parsePushoverKeys(value: unknown): string[] | null {
+  if (!Array.isArray(value) || value.length > 10) return null;
+  if (!value.every((entry): entry is string => typeof entry === 'string' && PUSHOVER_KEY.test(entry)))
+    return null;
+  return [...new Set(value)];
 }
 const KEYTERM = /^[\p{L}\p{N}][\p{L}\p{N} '.&-]{0,39}$/u;
 
@@ -246,12 +263,14 @@ export async function loadCallSettings(scope: BusinessScope): Promise<CallSettin
     enabled: stored.get(CALL_SETTING_KEYS.enabled) !== false,
     recording: stored.get(CALL_SETTING_KEYS.recording) !== false,
     recordingNotice: text(stored.get(CALL_SETTING_KEYS.recordingNotice), DEFAULT_RECORDING_NOTICE, 240),
+    ringbackMinutes: whole(stored.get(CALL_SETTING_KEYS.ringbackMinutes), 0, 120, DEFAULT_RINGBACK_MINUTES),
+    minTalkSeconds: whole(stored.get(CALL_SETTING_KEYS.minTalkSeconds), 0, 600, DEFAULT_MIN_TALK_SECONDS),
+    alertPushoverKeys: parsePushoverKeys(stored.get(CALL_SETTING_KEYS.alertPushoverKeys)) ?? [],
     businessFallback: typeof fallback === 'string' ? parsePhone(fallback) : null,
     benPhone,
     officeSip,
     officeLeg: officeSip ?? benPhone,
     inboundHours: parseInboundHours(stored.get(CALL_SETTING_KEYS.inboundHours)) ?? 'office',
-    newCallerScreen: parseNewCallerScreen(stored.get(CALL_SETTING_KEYS.newCallerScreen)) ?? 'screen',
     missedCallText: text(stored.get(CALL_SETTING_KEYS.missedCallText), DEFAULT_MISSED_CALL_TEXT, 480),
     customerMissedText: text(
       stored.get(CALL_SETTING_KEYS.customerMissedText),
@@ -265,6 +284,13 @@ export async function loadCallSettings(scope: BusinessScope): Promise<CallSettin
     keyterms: keytermsOf(stored.get(CALL_SETTING_KEYS.keyterms)),
     callTaskOnNewLead: stored.get(CALL_SETTING_KEYS.callTaskOnNewLead) === true,
   };
+}
+
+/** A whole number within its bounds as stored, else the default. */
+function whole(value: unknown, min: number, max: number, fallback: number): number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
+    ? value
+    : fallback;
 }
 
 function graceDays(value: unknown): number {

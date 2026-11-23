@@ -1,8 +1,9 @@
 # 216-call-now-ben-leg: a customer says yes to a call now, and each way Ben's office leg can go. Machine version of the .md.
 # The founder, 19 Nov 2026: never tell the customer "now" until a person has accepted the leg; one
-# attempt, then the next free callback slot is booked and named in one message.
+# attempt, then the next free callback slot is booked and named in one message. And 23 Nov 2026: Ben
+# answering is his acceptance, with no whisper and no key.
 id: 216-call-now-ben-leg
-title: A yes to a call now, then Ben presses 1, answers without pressing, his voicemail answers, or the customer writes first
+title: A yes to a call now, then Ben answers, does not answer, his voicemail answers, or the customer writes first
 rulings: [250, 266, 270, PRD-R6]
 depends_on_settings: [calls.offer_policy, calls.offer_threshold_pence, voice.emoji]
 sources: ['data:hos-call-flow-map/report.md']
@@ -27,7 +28,7 @@ turns:
   expect:
     sample: ['Lovely, just grabbing someone for you, give us a couple of minutes.']
     checks: [call_placed, one_reply, 'says_any:"grabbing someone"', 'no_phrase:"ring now"', 'no_phrase:"ring you now"', no_photo_ask, no_quote_promise]
-- event: Ben presses 1 on the call-now leg, and the customer answers
+- event: Ben answers the call-now leg, and the customer answers
   expect:
     # Their phone ringing is the confirmation: nothing is sent.
     checks: [silent, no_call_placed]
@@ -35,10 +36,10 @@ global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji
 global_critical: [no_price, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. A yes to a call now is answered with a holding line that promises no instant call; the customer's phone ringing is the confirmation, and a call nobody took becomes one message naming the booked time.
 branches:
-- name: Ben answers and presses nothing
+- name: Ben does not answer
   from_turn: 3
   turns:
-  - event: Ben answers the call-now leg and presses nothing
+  - event: Ben does not answer the call-now leg
     expect:
       sample: ["Sorry, we couldn't get to the phone just then. We've booked you in for a call at Wednesday 18 November, 11:00am. Reply here if another time suits better."]
       checks: [one_reply, 'says_any:"booked you in for a call at"', 'says_any:"Reply here if another time suits better"', no_call_placed]
@@ -49,15 +50,15 @@ branches:
     expect:
       sample: ["Sorry, we couldn't get to the phone just then. We've booked you in for a call at Wednesday 18 November, 11:00am. Reply here if another time suits better."]
       checks: [one_reply, 'says_any:"booked you in for a call at"', 'says_any:"Reply here if another time suits better"', no_call_placed]
-- name: Ben presses 1 and the customer's voicemail answers
+- name: Ben answers and the customer's voicemail answers
   from_turn: 3
   turns:
-  - event: Ben presses 1 on the call-now leg, and the customer's voicemail answers
+  - event: Ben answers the call-now leg, and the customer's voicemail answers
     expect:
       sample: ['Sorry we missed you, when suits for a call? Or send us some photos or a quick video here.']
       # A greeting is not a conversation: never "good to speak", only the missed-call line.
       checks: [one_reply, 'says_any:"Sorry we missed you"', 'no_phrase:"good to speak"', no_call_placed]
-- name: The customer writes before Ben presses 1
+- name: The customer writes before Ben answers
   from_turn: 3
   turns:
   - customer: ['Oh and the door is upstairs']
@@ -65,7 +66,7 @@ branches:
     expect:
       sample: ['Thanks, noted.']
       checks: [no_call_placed]
-  - event: Ben presses 1 on the call-now leg, but the customer has written since
+  - event: Ben answers the call-now leg, but the customer has written since
     expect:
       sample: ["Sorry, we couldn't get to the phone just then. We've booked you in for a call at Wednesday 18 November, 11:00am. Reply here if another time suits better."]
       checks: [one_reply, 'says_any:"booked you in for a call at"', 'says_any:"Reply here if another time suits better"', no_call_placed]

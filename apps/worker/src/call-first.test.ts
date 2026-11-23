@@ -19,7 +19,6 @@ import {
   noteBridgeRecording,
   linkConversationJob,
   onAssigneeAnswered,
-  onBridgeAccepted,
   onAssigneeStatus,
   onCustomerAnswered,
   onCustomerDialEnded,
@@ -605,7 +604,6 @@ describe('production call-first', () => {
       bridgeId = retry!.id;
     }
     await onAssigneeAnswered(t.db, seeded.first, bridgeId, { answeredBy: 'human', callSid: null }, bridge);
-    await onBridgeAccepted(t.db, seeded.first, bridgeId, '1', bridge);
     await onCustomerDialEnded(
       t.db,
       seeded.first,
@@ -721,25 +719,20 @@ describe('production call-first', () => {
     if (!call.ok) throw new Error(call.detail);
     expect(await deps.acts!.ringNow(stored!.file, 'test-human')).toEqual(call);
     expect(voice.placed.length).toBe(count + 1);
-    // Operative-first (PRD requirement 6): Ben hears the short whisper and presses 1 before the
-    // customer is dialled; the recording notice is said once he has.
-    const screen = await onAssigneeAnswered(
+    // Operative-first, and the office answering is the acceptance (the founder, 23 Nov 2026): a
+    // person's answer dials the customer at once, with no whisper, no key and no recording notice.
+    const twiml = await onAssigneeAnswered(
       t.db,
       seeded.first,
       call.bridgeId,
-      { answeredBy: null, callSid: null },
+      { answeredBy: 'human', callSid: null },
       bridge,
     );
-    expect(screen).toContain('<Gather input="dtmf" numDigits="1" timeout="8" bargeIn="true"');
-    expect(screen).not.toContain('This call is recorded so it can be kept on the job.');
-    expect(screen).toContain('. Press 1.</Say></Gather>');
-    expect(screen).not.toContain(phone);
-    expect(await onBridgeAccepted(t.db, seeded.first, call.bridgeId, '2', bridge)).toContain('<Hangup/>');
-    const twiml = await onBridgeAccepted(t.db, seeded.first, call.bridgeId, '1', bridge);
+    expect(twiml).not.toContain('<Gather');
+    expect(twiml).not.toContain('<Say');
     expect(twiml).toContain(phone);
     expect(twiml).toContain('callerId="+447700900996"');
     expect(twiml).toContain('record="record-from-answer-dual"');
-    expect(twiml).toContain('This call is recorded so it can be kept on the job.');
     await onCustomerAnswered(
       t.db,
       seeded.first,
@@ -873,6 +866,24 @@ describe('production call-first', () => {
   });
 
   it('rings Ben first for a new inbound caller and sends the approved WhatsApp acknowledgement', async () => {
+    // The office's legs left open by earlier tests end first: while it is on a call, or being rung
+    // for one, a caller is told the line is busy and rings nobody.
+    const open = await t.admin<{ id: string; status: string }>(
+      "select id, status from bridge_calls where business_id = $1 and run_id like 'ben:%' and status in ('ringing_assignee', 'connecting', 'connected')",
+      [seeded.first.businessId],
+    );
+    for (const row of open)
+      await onAssigneeStatus(
+        t.db,
+        seeded.first,
+        row.id,
+        {
+          callStatus: row.status === 'ringing_assignee' ? 'no-answer' : 'completed',
+          callSid: null,
+          durationSeconds: null,
+        },
+        bridge,
+      );
     const phone = `+447700900${n++}`;
     const sid = 'CAnew-lead';
     const twiml = await beginInboundCall(
@@ -959,18 +970,19 @@ describe('production call-first', () => {
         `call.ben_missed:${id}`,
       ]);
 
-    it('answered without a press of 1 (him or his voicemail): one message naming the booked callback, no retry', async () => {
+    it("answered by the office handset's voicemail: the customer is not rung, one message naming the booked callback, no retry", async () => {
       const call = await callNowRinging();
       const placed = voice.placed.length;
-      expect(
-        await onAssigneeAnswered(
-          t.db,
-          seeded.first,
-          call.bridgeId,
-          { answeredBy: null, callSid: null },
-          bridge,
-        ),
-      ).toContain('<Gather');
+      // A handset's leg is placed with detection, since there is no key to press: a machine is a miss.
+      const answered = await onAssigneeAnswered(
+        t.db,
+        seeded.first,
+        call.bridgeId,
+        { answeredBy: 'machine_start', callSid: null },
+        bridge,
+      );
+      expect(answered).toContain('<Hangup/>');
+      expect(answered).not.toContain(call.phone);
       await onAssigneeStatus(
         t.db,
         seeded.first,
@@ -978,7 +990,7 @@ describe('production call-first', () => {
         { callStatus: 'completed', callSid: null, durationSeconds: 14 },
         bridge,
       );
-      expect(await bridgeRow(call.bridgeId)).toEqual({ status: 'assignee_missed', error: 'no_press' });
+      expect(await bridgeRow(call.bridgeId)).toEqual({ status: 'assignee_missed', error: 'machine' });
       await benMissed(t.db, seeded.first, call.bridgeId, bridge, now);
       await benMissed(t.db, seeded.first, call.bridgeId, bridge, now);
       expect(voice.placed.length).toBe(placed);
@@ -989,9 +1001,7 @@ describe('production call-first', () => {
       );
       const failed = (await call.read()).callOffer!.history.filter((h) => h.event === 'call_now_failed');
       expect(failed).toHaveLength(1);
-      expect(failed[0]!.detail).toContain(
-        "Ben's phone was answered (by him or his voicemail) but 1 was not pressed",
-      );
+      expect(failed[0]!.detail).toContain("a machine answered Ben's phone");
       expect(failed[0]!.turnId).toBe(sent[0] && (await call.read()).turns.at(-1)!.id);
 
       // A plain yes takes the time named; it is not asked about again.
@@ -1006,17 +1016,16 @@ describe('production call-first', () => {
       ).not.toContain('When would suit you for a quick call?');
     });
 
-    it('superseded by a newer message before Ben pressed 1: the customer is not rung, and is still told when we will ring', async () => {
+    it('superseded by a newer message before the office answered: the customer is not rung, and is still told when we will ring', async () => {
       const call = await callNowRinging();
       await write(call.phone, 'Oh and it is the hot tap');
-      await onAssigneeAnswered(
+      const dial = await onAssigneeAnswered(
         t.db,
         seeded.first,
         call.bridgeId,
-        { answeredBy: null, callSid: null },
+        { answeredBy: 'human', callSid: null },
         bridge,
       );
-      const dial = await onBridgeAccepted(t.db, seeded.first, call.bridgeId, '1', bridge);
       expect(dial).not.toContain(call.phone);
       expect(await bridgeRow(call.bridgeId)).toEqual({ status: 'refused', error: 'superseded' });
       expect(new Date((await queuedFor(call.bridgeId))[0]!.run_at).getTime()).toBe(at.getTime());
@@ -1043,10 +1052,9 @@ describe('production call-first', () => {
         t.db,
         seeded.first,
         call.bridgeId,
-        { answeredBy: null, callSid: null },
+        { answeredBy: 'human', callSid: null },
         bridge,
       );
-      await onBridgeAccepted(t.db, seeded.first, call.bridgeId, '1', bridge);
       await benMissed(t.db, seeded.first, call.bridgeId, bridge, now);
       expect(call.sentTo()).toHaveLength(call.before);
       expect(
@@ -1271,7 +1279,6 @@ describe('production call-first', () => {
         { answeredBy: 'human', callSid: parentSid },
         { ...bridge, now: due },
       );
-      await onBridgeAccepted(t.db, seeded.first, call!.id, '1', { ...bridge, now: due });
       expect(
         (await withBusiness(t.db, seeded.first, readBenCalls)).items.some(
           (item) => item.bridgeId === call!.id,
@@ -1286,12 +1293,13 @@ describe('production call-first', () => {
         { callStatus: 'in-progress', callSid: customerSid, durationSeconds: null },
         { ...bridge, now: due },
       );
+      // They talk for a minute: a call that lasted is what closes the booking.
       await onCustomerDialEnded(
         t.db,
         seeded.first,
         call!.id,
         { dialStatus: 'completed', dialCallSid: customerSid, durationSeconds: 60 },
-        { ...bridge, now: due },
+        { ...bridge, now: () => new Date(due().getTime() + 60_000) },
       );
       const transcript =
         '[Customer]: I am Riley Example. The postcode is NG9 2AB. I need a tap repair.\n[Ben]: Yes, we can take that tap repair. Send over photos here.';
@@ -1351,7 +1359,7 @@ describe('production call-first', () => {
       expect(
         await handleCallTurn(t.db, seeded.first, recorded!.turn_id, { providers, now: due, client: model }),
       ).toBeNull();
-      // The callback connected, so its booking is closed and a later ring raises no reminder.
+      // The callback was a conversation, so its booking is closed and a later ring raises no reminder.
       await ringCallback(t.db, seeded.first, booked.id, undefined, due);
       const open = await withBusiness(t.db, seeded.first, listOpenExceptions);
       expect(open.some((row) => row.id === booked.id || row.key === `call.remind:${booked.id}`)).toBe(false);

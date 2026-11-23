@@ -4,50 +4,67 @@ import { customerInputSequence, hasNewerInbound } from './inbound-currentness';
  * Calls through business-owned numbers; masking policy is owned by ../README.md.
  *
  * The assigned handyman's bridged calls show his masked number; Ben's show a business line. A call is
- * recorded, with a notice, and the transcript lands on the job. An
- * inbound call rings Ben until a scoped offer is accepted, then the live assignee with Ben as
- * fallback, then sends one missed-call text.
+ * recorded and the transcript lands on the job. Nothing is said to anyone before a phone rings or a
+ * call is joined (the founder, 23 Nov 2026): no recording notice unless the business sets one
+ * (`call.recording_notice`, empty by default), and no whisper to the office.
  *
  * The rules that are settings, read from `call.*` (`loadCallSettings`): recording is on unless
- * `call.recording` is false, and the notice wording is `call.recording_notice`. The office handset
- * is `call.business_fallback_e164`, unset until configured. Ben is `call.ben_e164`, falling back
- * to that handset. `call.office_sip`, when set, is rung instead of either: a softphone on the
- * business's own Twilio SIP domain (`settings.officeLeg` is the one target every office leg dials).
- * The number the customer already called is never used as that leg. The one text
- * after a missed inbound call is Ben's line inside the WhatsApp window, else the approved
- * missed-call template; `call.customer_missed_text` is the one for a call the handyman placed. `call.bridge_enabled`
- * defaults on. The voice is `call.voice`.
+ * `call.recording` is false. The office handset is `call.business_fallback_e164`, unset until
+ * configured. Ben is `call.ben_e164`, falling back to that handset. `call.office_sip`, when set, is
+ * rung instead of either: a softphone on the business's own Twilio SIP domain (`settings.officeLeg`
+ * is the one target every office leg dials). The number the customer already called is never used as
+ * that leg. The one text after a missed inbound call is Ben's line inside the WhatsApp window, else
+ * the approved missed-call template; `call.customer_missed_text` is the one for a call the handyman
+ * placed. `call.bridge_enabled` defaults on. The voice is `call.voice`.
+ *
+ * The office answering is the acceptance, on every call it takes (the founder, 23 Nov 2026): it hears
+ * no whisper and presses no key. An inbound call is joined the moment the office leg answers
+ * (`onOfficeAnswered`); on a call the system places for the office (a call-now, a booked callback, a
+ * card's call) the customer is dialled the moment it answers (`onAssigneeAnswered`). Who is calling is
+ * told by a push alert as the office leg starts ringing (`call.alert`, ./call-alert.ts), not spoken.
+ * A softphone (`call.office_sip`) has no voicemail, so its answer is a person's. An office handset
+ * may have one, so a call the system places to a handset is placed with answering-machine detection
+ * and only a person's answer dials the customer.
+ *
+ * A handyman's mobile does have a voicemail. On a call he places from the app, his leg is placed with
+ * answering-machine detection and only a person's answer dials the customer; he hears nothing before
+ * their phone rings. On an inbound call to him he is still screened: he hears which job it is and
+ * presses 1 (`onBridgeWhisper`, `onBridgeAccepted`), because detection on a dialled leg only reports
+ * after the two are joined, so without the key his voicemail would take the customer.
+ *
+ * Who an inbound call rings: Ben until a handyman holds the job, then that handyman, and nobody else
+ * if he does not take it: the call does not go on to the office (the founder, 23 Nov 2026). The caller
+ * gets the missed-call text and the voicemail, and the office a push alert. A call back within
+ * `call.ringback_minutes` of the office ringing that customer rings the office first, whoever holds
+ * the job. While the office is on a call (`benBusy`) a second inbound call does not ring it: the
+ * caller is told the line is busy and that we will ring back, Ben has the call-back card, and the
+ * office a push alert.
  *
  * The rules that are one named behaviour: a handyman-placed call is not limited to office hours. An
  * inbound call outside call hours rings nobody: the caller is told when we will ring back, asked for a
  * voicemail, and a call task is raised for the morning (the captain, 26 Oct 2026). One open bridge
- * per assigned handyman; a lost callback older than an hour (four
- * hours once connected) is closed as failed. On a handyman's leg only an answer the provider marks
- * human connects the customer; a machine, a fax, or no reading is a miss and the customer is not rung.
- * Ben's legs the system places (a call-now, a booked callback) carry no answering-machine detection:
- * he hears a short whisper ending "Press 1." that a key interrupts, and only his press of 1 dials the
- * customer, so a voicemail is a miss without the seconds of silence detection adds (the founder,
- * 19 Nov 2026). The customer's leg is a `<Dial><Number>` from Ben's or the handyman's open leg, with
- * detection that Twilio always runs in the background on a dialled noun: the customer hears the
- * recording notice the moment they answer, and a voicemail's reading (`onCustomerMachine`) makes
- * the bridge the customer's miss, so no greeting is taken for a conversation. A
- * call-now gets one attempt; any way it fails, the next free callback is booked and named to the
- * customer in one message (apps/worker/src/call-first.ts). On an inbound
- * call the assignee hears where the job is, and Ben who is calling and about what, and each presses 1
- * to accept; anything else, a voicemail included, is a miss and the call goes on down the ladder. Once the call has moved past him,
- * he is not held busy by it. Missed-call delivery follows the policy in ../README.md through
- * `sendMessage`. A stop covers messages only: the caller is still put through, and the gate sends
- * them no text (the captain, 26 Oct 2026). A customer who does not answer a call the handyman placed is sent `call.customer_missed_text` instead; when the handyman hangs up before they could
- * answer, nothing is sent. The inbound assignee must be the live lead from an accepted offer on
- * the same customer party's open job. Different eligible contractors go to Ben. A withheld caller
- * is a party of their own with no address, so the call and any voicemail land somewhere Ben sees
- * them; they cannot be texted. The whisper never includes a phone number.
+ * per assigned handyman; a lost callback older than an hour (four hours once connected) is closed as
+ * failed. The customer's leg is a `<Dial><Number>` from Ben's or the handyman's open leg, with
+ * detection that Twilio always runs in the background on a dialled noun: a voicemail's reading
+ * (`onCustomerMachine`) makes the bridge the customer's miss, so no greeting is taken for a
+ * conversation. A call-now gets one attempt; any way it fails, the next free callback is booked and
+ * named to the customer in one message (apps/worker/src/call-first.ts). Missed-call delivery follows
+ * the policy in ../README.md through `sendMessage`. A stop covers messages only: the caller is still
+ * put through, and the gate sends them no text (the captain, 26 Oct 2026). A customer who does not
+ * answer a call the handyman placed is sent `call.customer_missed_text` instead; when the handyman
+ * hangs up before they could answer, nothing is sent. The inbound assignee must be the live lead from
+ * an accepted offer on the same customer party's open job. Different eligible contractors go to Ben.
+ * A withheld caller is a party of their own with no address, so the call and any voicemail land
+ * somewhere Ben sees them; they cannot be texted. No phone number is ever spoken.
+ *
+ * A call is a conversation only once it has lasted (`call.min_talk_seconds`, 20 by default): the call
+ * cards on its conversation close when the call completes having lasted that long, never at the
+ * moment of pick-up (`closeTalkedCallCards`).
  *
  * A call Ben dials himself from the office softphone (`beginOfficeDial`, the founder, 20 Nov 2026) is
  * the same kind of call as one he places from a card, entered at the point his leg is already up: the
- * customer is dialled from the business's main number, with the notice and the recording, and the
- * call ends through the same paths. When the customer answers, every open card asking him to ring
- * them closes. A number nobody on record holds is connected and recorded on a party of its own, as an
+ * customer is dialled from the business's main number, recorded, and the call ends through the same
+ * paths. A number nobody on record holds is connected and recorded on a party of its own, as an
  * unknown caller's inbound call is, and is never texted. A colleague's number (staff, a handyman) is
  * connected and logged as a call, with no recording and no conversation.
  */
@@ -98,7 +115,8 @@ import {
   resolveException,
   saveCaseFile,
 } from '@handy-os/desk';
-import { and, asc, desc, eq, gt, inArray, isNull, like, notInArray, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, like, notInArray, or, sql } from 'drizzle-orm';
+import { queueCallAlert } from './call-alert';
 import { callContentAllowed } from './call-content';
 import { loadCallSettings, type CallSettings } from './call-settings';
 import { nextInboundLeg } from './call-routing';
@@ -110,14 +128,10 @@ import {
   MISSED_LINE,
   TEXTED_LINE,
   NO_ANSWER_LINE,
+  OFFICE_BUSY_LINE,
   REFUSED_LINE,
   VOICEMAIL_PROMPT,
-  benInboundWhisper,
-  benCallScreenTwiml,
-  benScreenTwiml,
-  benWhisper,
   bridgeScreen,
-  bridgeWhisper,
   closedLine,
   dialTwiml,
   emptyTwiml,
@@ -178,8 +192,15 @@ const BEN_RETRY_MS = 5 * 60 * 1000;
 const BEN_RETRY = ':retry';
 /** The customer's leg was answered by their voicemail (or a fax), by the provider's background reading. */
 const CUSTOMER_MACHINE = 'customer_machine';
-/** Ben's leg was answered, by him or his voicemail, and 1 was never pressed. */
+/**
+ * The office's leg of a call the system placed ended answered, with the customer never dialled. The
+ * code predates the office answering being the acceptance, and is kept so the record reads the same.
+ */
 export const BEN_NO_PRESS = 'no_press';
+/** An inbound call that arrived while the office was on another call: nobody was rung. */
+export const OFFICE_BUSY = 'office_busy';
+/** A ringing or connecting office leg stops holding the line busy after this long: no ring lasts it. */
+const OFFICE_RINGING_BUSY_MS = 3 * 60 * 1000;
 const UNANSWERED = new Set(['no-answer', 'busy', 'failed', 'canceled', 'completed']);
 const ENDED_CALL: readonly CallStatus[] = ['completed', 'busy', 'no_answer', 'failed', 'canceled'];
 /** The handyman hung up while the customer's phone was still ringing: a miss with no text. */
@@ -270,8 +291,8 @@ const own = (scope: BusinessScope, id: string) =>
   and(eq(bridgeCalls.businessId, scope.businessId), eq(bridgeCalls.id, id));
 
 /**
- * Ben's own call to a customer: placed from a card (`placeBenCall`: he is rung first, hears the
- * whisper and presses 1), or dialled himself from the office softphone (`beginOfficeDial`).
+ * Ben's own call to a customer: placed from a card (`placeBenCall`: the office is rung first, and its
+ * answer dials the customer), or dialled himself from the office softphone (`beginOfficeDial`).
  */
 const isBen = (row: Pick<Bridge, 'direction' | 'runId'>): boolean =>
   row.direction === 'outbound' && !!row.runId?.startsWith('ben:');
@@ -880,21 +901,8 @@ export async function placeAssignedCall(
       const staff = can(principal, 'desk.reply');
       if (!staff && !can(principal, 'customers.contact_assigned')) return { ok: false, reason: 'forbidden' };
       const [job] = await scope.tx
-        .select({
-          id: jobs.id,
-          customerPartyId: jobs.customerPartyId,
-          title: objectives.title,
-          customerName: parties.displayName,
-        })
+        .select({ id: jobs.id, customerPartyId: jobs.customerPartyId })
         .from(jobs)
-        .innerJoin(
-          objectives,
-          and(eq(objectives.businessId, jobs.businessId), eq(objectives.id, jobs.objectiveId)),
-        )
-        .innerJoin(
-          parties,
-          and(eq(parties.businessId, jobs.businessId), eq(parties.id, jobs.customerPartyId)),
-        )
         .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)))
         .limit(1);
       if (!job) return { ok: false, reason: 'not_found' };
@@ -935,11 +943,6 @@ export async function placeAssignedCall(
         by: BRIDGE,
       });
       const bridgeId = randomUUID();
-      const whisper = bridgeWhisper({
-        businessName: line.name,
-        customerName: job.customerName,
-        jobTitle: job.title,
-      });
       await scope.tx.insert(bridgeCalls).values({
         id: bridgeId,
         businessId: scope.businessId,
@@ -949,7 +952,8 @@ export async function placeAssignedCall(
         contractorPartyId: lead,
         direction: 'outbound',
         status: 'ringing_assignee',
-        whisper,
+        // He placed the call himself: nothing is said to him before the customer's phone rings.
+        whisper: '',
         runId,
         occurredAt: now,
         updatedAt: now,
@@ -982,9 +986,9 @@ export async function placeAssignedCall(
 }
 
 /**
- * Place the first leg. `machineDetection` is for a handyman's leg, which connects the customer as
- * soon as a person answers; Ben's legs are placed without it, since only his press of 1 connects
- * anyone and a voicemail cannot press 1, and detection costs seconds of silence after he answers.
+ * Place the first leg. `machineDetection` is for a leg that may have a voicemail (a handyman's mobile,
+ * an office handset): only a person's answer dials the customer. The office softphone has none, so its
+ * leg is placed without it and is spared the seconds of silence detection costs after an answer.
  */
 async function dialPrepared(
   db: Database,
@@ -1045,7 +1049,10 @@ async function dialPrepared(
   return { ok: true, duplicate: false, bridgeId: prepared.bridgeId, status: 'ringing_assignee' };
 }
 
-/** The worker's call-first act. Ben answers before the customer is dialled. */
+/**
+ * The worker's call-first act, and a card's call: the office is rung first, and its answer dials the
+ * customer. The office is told who it is by a push alert as its leg starts ringing.
+ */
 export async function placeBenCall(
   db: Database,
   context: BusinessContext,
@@ -1117,25 +1124,6 @@ export async function placeBenCall(
     if (await optOutBarring(scope, conversation.partyId, 'service_reply', { channel: 'call' }))
       return { ok: false as const, reason: 'do_not_contact' as const };
     const bridgeId = randomUUID();
-    // The whisper: the job, the customer and the area (PRD requirement 6). No number is spoken.
-    const [about] = await scope.tx
-      .select({ name: parties.displayName })
-      .from(parties)
-      .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, conversation.partyId)));
-    const [job] = jobId
-      ? await scope.tx
-          .select({ title: objectives.title, address: properties.address, postcode: properties.postcode })
-          .from(jobs)
-          .innerJoin(
-            objectives,
-            and(eq(objectives.businessId, jobs.businessId), eq(objectives.id, jobs.objectiveId)),
-          )
-          .leftJoin(
-            properties,
-            and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)),
-          )
-          .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
-      : [];
     await scope.tx.insert(bridgeCalls).values({
       id: bridgeId,
       businessId: scope.businessId,
@@ -1145,12 +1133,8 @@ export async function placeBenCall(
       direction: 'outbound',
       status: 'ringing_assignee',
       runId,
-      whisper: benWhisper({
-        businessName: line.name,
-        customerName: about?.name ?? null,
-        jobTitle: job?.title ?? null,
-        area: job ? areaOf(job.address, job.postcode) : null,
-      }),
+      // The office is not spoken to: the push alert says who this is.
+      whisper: '',
       occurredAt: now,
       updatedAt: now,
     });
@@ -1164,6 +1148,7 @@ export async function placeBenCall(
       channel: 'call',
       partyId: conversation.partyId,
     });
+    await queueCallAlert(scope, bridgeId, 'office_ringing', now);
     return {
       ok: true as const,
       duplicate: false as const,
@@ -1174,9 +1159,10 @@ export async function placeBenCall(
     };
   });
   if (!prepared.ok || prepared.duplicate) return prepared;
-  // No answering-machine detection on Ben's leg (the founder, 19 Nov 2026): his press of 1 is the proof
-  // of a person, and detection's few seconds of silence after he answered may be why he hung up.
-  return dialPrepared(db, context, prepared, deps, false);
+  // The softphone has no voicemail, so its answer is a person's and it is placed without detection
+  // (whose seconds of silence after an answer the founder ruled out, 19 Nov 2026). A handset may have
+  // one: with no key to press, detection is what keeps its voicemail from being rung through.
+  return dialPrepared(db, context, prepared, deps, !isSip(prepared.to));
 }
 
 /**
@@ -1194,11 +1180,20 @@ export function isCallNowRun(runId: string | null | undefined): boolean {
   return !!runId?.startsWith('ben:desk:');
 }
 
-/** Whether Ben is on a bridged call. A bridge whose callback never came stops counting once it is stale. */
+const isSip = (target: string): boolean => target.startsWith('sip:');
+
+/**
+ * Whether the office is on a bridged call, or being rung for one: a call the system placed for it,
+ * one dialled by hand from the softphone, or an inbound call it is taking. A second call is not put
+ * to it meanwhile. A bridge whose callback never came stops counting once it is stale: a ringing one
+ * after a few minutes, a connected one after four hours, or as soon as the provider has separately
+ * reported its call ended.
+ */
 export async function benBusy(scope: BusinessScope, now: Date): Promise<boolean> {
   const rows = await scope.tx
-    .select({ status: bridgeCalls.status, updatedAt: bridgeCalls.updatedAt })
+    .select({ status: bridgeCalls.status, updatedAt: bridgeCalls.updatedAt, call: calls.status })
     .from(bridgeCalls)
+    .leftJoin(calls, and(eq(calls.businessId, bridgeCalls.businessId), eq(calls.id, bridgeCalls.callId)))
     .where(
       and(
         eq(bridgeCalls.businessId, scope.businessId),
@@ -1211,9 +1206,41 @@ export async function benBusy(scope: BusinessScope, now: Date): Promise<boolean>
     );
   return rows.some(
     (row) =>
+      !(row.call && ENDED_CALL.includes(row.call)) &&
       now.getTime() - row.updatedAt.getTime() <
-      (row.status === 'connected' ? CONNECTED_STALE_MS : OPEN_STALE_MS),
+        (row.status === 'connected' ? CONNECTED_STALE_MS : OFFICE_RINGING_BUSY_MS),
   );
+}
+
+/**
+ * Whether the office rang this customer in the last `call.ringback_minutes`: a call the system placed
+ * for it or one dialled by hand from the softphone, on which their phone was rung. Their call back is
+ * to the office, whoever holds their job.
+ */
+async function officeRangLately(
+  scope: BusinessScope,
+  customerPartyId: string,
+  settings: CallSettings,
+  now: Date,
+): Promise<boolean> {
+  if (!settings.ringbackMinutes) return false;
+  const since = new Date(now.getTime() - settings.ringbackMinutes * 60_000);
+  const [rang] = await scope.tx
+    .select({ id: bridgeCalls.id })
+    .from(bridgeCalls)
+    .where(
+      and(
+        eq(bridgeCalls.businessId, scope.businessId),
+        eq(bridgeCalls.customerPartyId, customerPartyId),
+        eq(bridgeCalls.direction, 'outbound'),
+        like(bridgeCalls.runId, 'ben:%'),
+        // Their phone rang: the office's own leg missing it reached nobody.
+        inArray(bridgeCalls.status, ['connecting', 'connected', 'completed', 'customer_missed']),
+        or(gt(bridgeCalls.occurredAt, since), gt(bridgeCalls.endedAt, since)),
+      ),
+    )
+    .limit(1);
+  return !!rang;
 }
 
 function dialAllowed(deps: BridgeDeps, phone: string): boolean {
@@ -1234,17 +1261,18 @@ function customerDial(
 ): string {
   const urls = bridgeUrls(baseUrl, businessId, row.id);
   const recorded = recordingOn(row);
-  // Ben heard the whisper on his screen; the notice is said again on his leg before the dial.
-  const whisper = isBen(row) ? [] : [row.whisper];
+  // Nothing is said before their phone rings, and nothing as they answer, unless the business has
+  // set a recording notice: then both legs hear it, as before.
+  const notice = recorded ? settings.recordingNotice : '';
   return dialTwiml({
     voice: settings.voice,
-    before: recorded ? [settings.recordingNotice, ...whisper] : whisper,
+    before: notice ? [notice] : [],
     callerId,
     timeoutSeconds: CUSTOMER_RING_SECONDS,
     actionUrl: urls.dialled,
     recordingStatusUrl: recorded ? urls.recordingStatus : null,
     to,
-    numberUrl: recorded ? urls.notice : null,
+    numberUrl: notice ? urls.notice : null,
     statusCallbackUrl: urls.customer,
     // Background detection on the customer's leg: no dead air, but a voicemail is recorded as a miss
     // (`onCustomerMachine`), never as a conversation that earns a "good to speak" follow-up.
@@ -1314,9 +1342,10 @@ async function connectCustomer(
 }
 
 /**
- * The assignee answered the leg we placed. A machine is a miss: the customer is not rung. Ben hears
- * the whisper with the notice and presses 1 before the customer is dialled (`onBridgeAccepted`); a
- * handyman's call connects at once.
+ * The leg we placed was answered, and the answer is the acceptance: the customer is dialled at once,
+ * with nothing said first. A leg placed with detection (a handyman's mobile, an office handset) must
+ * be answered by a person: a machine is a miss and the customer is not rung. The office softphone is
+ * placed without detection and has no voicemail, so whatever answers it is the office.
  */
 export async function onAssigneeAnswered(
   db: Database,
@@ -1364,14 +1393,8 @@ export async function onAssigneeAnswered(
       return customerDial(settings, row, customerPhone, callerId, deps.publicBaseUrl, scope.businessId);
     }
     if (row.status !== 'ringing_assignee') return HANGUP_TWIML;
-    // Ben's leg is placed without detection: whatever answered hears the screen, and only a press of 1
-    // goes on. A handyman's leg connects the customer at once, so it must be a person.
-    if (isBen(row)) {
-      const settings = await loadCallSettings(scope);
-      const urls = bridgeUrls(deps.publicBaseUrl, scope.businessId, row.id);
-      return benCallScreenTwiml(settings.voice, row.whisper, urls.accept);
-    }
-    if ((answer.answeredBy ?? '').trim().toLowerCase() !== 'human') {
+    const softphone = isBen(row) && isSip((await loadCallSettings(scope)).officeLeg ?? '');
+    if (!softphone && (answer.answeredBy ?? '').trim().toLowerCase() !== 'human') {
       await advance(scope, row, ['ringing_assignee'], 'assignee_missed', { error: 'machine' }, now);
       return HANGUP_TWIML;
     }
@@ -1398,8 +1421,8 @@ export async function onAssigneeStatus(
     if (status.callSid) row = await attachParentCall(scope, row, status.callSid, now);
     const callStatus = status.callStatus.toLowerCase();
     if (row.status === 'ringing_assignee' && UNANSWERED.has(callStatus)) {
-      // A leg of Ben's that completed while still at the screen was answered (by him or his voicemail)
-      // and nobody pressed 1.
+      // A leg of the office's that completed while still ringing_assignee was answered and ended
+      // before the customer could be dialled.
       const error =
         callStatus === 'no-answer'
           ? 'no_answer'
@@ -1423,8 +1446,8 @@ export async function onAssigneeStatus(
 }
 
 /**
- * The customer's phone was answered on a call we placed. An inbound call's office leg is connected
- * only by Ben pressing 1 on his screen (`onBridgeAccepted`): an answer alone may be his voicemail.
+ * The customer's phone was answered on a call we placed. Nothing closes yet: an answer is not a
+ * conversation, and the call cards wait for the call to have lasted (`closeTalkedCallCards`).
  */
 export async function onCustomerAnswered(
   db: Database,
@@ -1439,7 +1462,7 @@ export async function onCustomerAnswered(
   await withBusiness(db, context, async (scope) => {
     const row = await lockBridge(scope, bridgeId);
     if (!row || row.direction !== 'outbound' || !(await bridgeContactAllowed(scope, row))) return;
-    const moved = await advance(
+    await advance(
       scope,
       row,
       ['connecting'],
@@ -1447,23 +1470,55 @@ export async function onCustomerAnswered(
       status.callSid ? { customerCallSid: status.callSid } : {},
       now,
     );
-    if (moved.status === 'connected') await closeAnsweredCallCards(scope, moved, now);
   });
 }
 
 /**
- * The customer is on the phone with someone: the call cards that asked for it are done. With Ben or
- * the office, a new lead's call task (PRD requirement 5), "Call back now.", a booked callback and a
- * failed dial's card all close. With their handyman, "Call back now." and a failed dial's card close;
- * a call task and a callback booked with Ben are the office's own call and stand. The one place a
- * connected call closes Ben's cards, for a call we placed and a call that came in.
+ * How long the two were on the line, in seconds. Our own clock from the moment the bridge was
+ * connected to now, and the provider's report of the call's length: the shorter of the two, since a
+ * leg's own duration counts the time it spent waiting for the other phone to be answered. A call the
+ * bridge never saw connected has only the provider's word.
  */
-async function closeAnsweredCallCards(
+async function talkSeconds(
   scope: BusinessScope,
   row: Bridge,
+  reported: number | null,
   now: Date,
-  office = isBen(row) || !row.contractorPartyId,
+): Promise<number> {
+  const [connected] = await scope.tx
+    .select({ at: events.occurredAt })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectId, row.id),
+        eq(events.type, 'bridge.advanced'),
+        sql`${events.payload}->>'to' = 'connected'`,
+      ),
+    )
+    .limit(1);
+  if (!connected) return reported ?? 0;
+  const measured = Math.max(0, Math.floor((now.getTime() - connected.at.getTime()) / 1000));
+  return reported === null ? measured : Math.min(measured, reported);
+}
+
+/**
+ * The customer has spoken with someone: the call cards that asked for it are done. With Ben or the
+ * office, a new lead's call task (PRD requirement 5), "Call back now.", a booked callback and a failed
+ * dial's card all close. With their handyman, "Call back now." and a failed dial's card close; a call
+ * task and a callback booked with Ben are the office's own call and stand. The one place a call
+ * closes Ben's cards, for a call we placed and a call that came in, and only for a call that lasted
+ * `call.min_talk_seconds`: a pick-up that ends within seconds is not the conversation the card asked
+ * for (the founder, 23 Nov 2026), so its cards stay.
+ */
+async function closeTalkedCallCards(
+  scope: BusinessScope,
+  row: Bridge,
+  talkedSeconds: number,
+  now: Date,
 ): Promise<void> {
+  if (talkedSeconds < (await loadCallSettings(scope)).minTalkSeconds) return;
+  const office = isBen(row) || !row.contractorPartyId;
   if (office && row.conversationId)
     await resolveException(scope, {
       key: exceptionKey.callTask(row.conversationId),
@@ -1720,7 +1775,9 @@ export async function onCustomerDialEnded(
       const urls = bridgeUrls(deps.publicBaseUrl, scope.businessId, row.id);
       return voicemailTwiml({
         voice: settings.voice,
-        prompt: `${settings.recordingNotice} ${NO_ANSWER_LINE} Please leave a note after the tone.`,
+        prompt: [settings.recordingNotice, NO_ANSWER_LINE, 'Please leave a note after the tone.']
+          .filter(Boolean)
+          .join(' '),
         actionUrl: urls.voicemail,
         recordingStatusUrl: urls.recordingStatus,
       });
@@ -1985,8 +2042,7 @@ async function finishConnected(
     const row = await lockBridge(scope, bridgeId);
     if (!row || !from.includes(row.status)) return;
     const duration = durationSeconds !== null && durationSeconds >= 0 ? Math.floor(durationSeconds) : null;
-    // The dial reported an answered call that `onCustomerAnswered` never saw: its cards close here.
-    if (row.status === 'connecting') await closeAnsweredCallCards(scope, row, now);
+    const talked = await talkSeconds(scope, row, duration, now);
     const finished = await advance(
       scope,
       row,
@@ -1995,6 +2051,8 @@ async function finishConnected(
       duration !== null ? { durationSeconds: duration } : {},
       now,
     );
+    // The call is over and its length is known: only now is it the call a card asked for, or not.
+    await closeTalkedCallCards(scope, finished, talked, now);
     await rememberTranscript(scope, finished, null, now);
     const [completed] = await scope.tx
       .select({ turnId: bridgeCalls.turnId })
@@ -2294,27 +2352,11 @@ function missedWords(settings: CallSettings, sent: boolean, startedAt: Date | nu
 }
 
 /**
- * Whether the office leg of this inbound call is joined as soon as it answers, with no whisper and
- * no press of 1 (`call.new_caller_screen` at `direct`): only for a caller with no job on record, for
- * whom the whisper would name no job. A departure from PRD requirement 6, off until the setting says
- * otherwise. With no key press an answering voicemail would be joined too, so the setting is for an
- * office softphone that has none.
+ * Dial one leg of an inbound call. The office leg is joined the moment it answers (`onOfficeAnswered`)
+ * and is told who is calling by a push alert as it starts ringing; a handyman's leg is screened
+ * (`onBridgeWhisper`), since his mobile's voicemail would otherwise take the caller. The caller hears
+ * ringing straight away: nothing is said first unless a recording notice is set.
  */
-async function officeTakesDirect(
-  scope: BusinessScope,
-  row: Bridge,
-  settings: CallSettings,
-): Promise<boolean> {
-  if (settings.newCallerScreen !== 'direct' || row.direction !== 'inbound' || row.jobId) return false;
-  if (!row.customerPartyId) return true;
-  const [job] = await scope.tx
-    .select({ id: jobs.id })
-    .from(jobs)
-    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.customerPartyId, row.customerPartyId)))
-    .limit(1);
-  return !job;
-}
-
 async function inboundDial(
   scope: BusinessScope,
   row: Bridge,
@@ -2327,19 +2369,17 @@ async function inboundDial(
   if (!line || to === line.number || !dialAllowed(deps, to)) return null;
   const urls = bridgeUrls(deps.publicBaseUrl, scope.businessId, row.id);
   const recorded = recordingOn(row);
-  const direct = leg === 'business' && (await officeTakesDirect(scope, row, settings));
+  const notice = recorded ? settings.recordingNotice : '';
+  if (leg === 'business') await queueCallAlert(scope, row.id, 'office_ringing', clock(deps));
   return dialTwiml({
     voice: settings.voice,
-    before: recorded ? [settings.recordingNotice] : [],
+    before: notice ? [notice] : [],
     callerId: line.number,
     timeoutSeconds: ASSIGNEE_RING_SECONDS,
     actionUrl: `${urls.inboundResult}?leg=${leg}`,
     recordingStatusUrl: recorded ? urls.recordingStatus : null,
     to,
-    // Both legs are screened: the assignee hears where the job is, Ben who is calling (benInboundLine).
-    // The one exception is the office taking a new caller with `call.new_caller_screen` at `direct`:
-    // its leg is joined on answer (`onOfficeAnswered`), with no whisper and no key.
-    numberUrl: direct ? urls.direct : urls.whisper,
+    numberUrl: leg === 'business' ? urls.direct : urls.whisper,
     statusCallbackUrl: null,
   });
 }
@@ -2360,9 +2400,11 @@ async function inboundNow(scope: BusinessScope, row: Bridge, deps: BridgeDeps): 
 }
 
 /**
- * An inbound call to the business number. Ben is first until the live lead has accepted the offer.
- * That assignee is then first, with Ben as fallback; the caller is told and texted once on a miss.
- * A call we have already started returns the same instruction.
+ * An inbound call to the business number. It rings the office until a handyman holds the job, then
+ * that handyman and nobody after him; the caller is told and texted once on a miss. A call back soon
+ * after the office rang them rings the office whoever holds the job, and a call that arrives while
+ * the office is on another rings nobody: the caller is told the line is busy. A call we have already
+ * started returns the same instruction.
  */
 export async function beginInboundCall(
   db: Database,
@@ -2397,6 +2439,11 @@ export async function beginInboundCall(
     if (existing) {
       const current = await lockBridge(scope, existing.id);
       if (!current) return { kind: 'hangup' as const };
+      if (current.status === 'missed' && current.error === OFFICE_BUSY)
+        return {
+          kind: 'twiml' as const,
+          twiml: sayThenHangup((await loadCallSettings(scope)).voice, OFFICE_BUSY_LINE),
+        };
       const instruction = await inboundNow(scope, current, deps);
       return instruction === 'miss'
         ? { kind: 'miss' as const, bridgeId: existing.id }
@@ -2545,6 +2592,15 @@ export async function beginInboundCall(
     let contractorPartyId = ringsLead && job ? await acceptedLead(scope, job.id) : null;
     if (customerPartyId && (await conversationOf(scope, customerPartyId))?.control === 'human')
       contractorPartyId = null;
+    // A call back: the office rang them minutes ago, showing a business number, so this call is to the
+    // office, whoever holds the job. A call to a handyman's own masked number is still to him.
+    if (
+      contractorPartyId &&
+      customerPartyId &&
+      !calledHandyman &&
+      (await officeRangLately(scope, customerPartyId, settings, now))
+    )
+      contractorPartyId = null;
     let assigneePhone = contractorPartyId ? await phoneOf(scope, contractorPartyId) : null;
     if (contractorPartyId) {
       if (await openFor(scope, contractorPartyId)) {
@@ -2555,7 +2611,7 @@ export async function beginInboundCall(
     // Outside call hours nobody is rung: straight to the missed-call text, the voicemail and the
     // call task. With `call.inbound_hours` at `always` there is no outside.
     const closed = closedFor(settings, now);
-    const leg = closed
+    const route = closed
       ? ('text' as const)
       : nextInboundLeg(
           { assignee: assigneePhone, business: settings.officeLeg },
@@ -2563,6 +2619,9 @@ export async function beginInboundCall(
           line.number,
           deps.dialAllowed,
         );
+    // No barging: the office is on a call, so this one does not ring it.
+    const busy = route === 'business' && (await benBusy(scope, now));
+    const leg = busy ? ('text' as const) : route;
     let conversationId: string | null = null;
     if (customerPartyId) {
       const existingConversation = await conversationOf(scope, customerPartyId);
@@ -2589,13 +2648,18 @@ export async function beginInboundCall(
       contractorPartyId: leg === 'assignee' ? contractorPartyId : null,
       conversationId,
       status,
-      error: null,
+      error: busy ? OFFICE_BUSY : null,
       assigneeTried: leg !== 'assignee',
       businessTried: leg === 'text',
       closed,
       withheld: !from,
     });
     if (!bridgeId) return { kind: 'hangup' as const };
+    if (busy) {
+      // They are told we will ring back, Ben has the card (`openInbound`), and the office is told now.
+      await queueCallAlert(scope, bridgeId, 'office_busy', now);
+      return { kind: 'twiml' as const, twiml: sayThenHangup(settings.voice, OFFICE_BUSY_LINE) };
+    }
     if (leg === 'text') return { kind: 'miss' as const, bridgeId };
     const row = await lockBridge(scope, bridgeId);
     if (!row) return { kind: 'hangup' as const };
@@ -2633,7 +2697,7 @@ async function missedInbound(
     const urls = bridgeUrls(deps.publicBaseUrl, scope.businessId, row.id);
     return voicemailTwiml({
       voice: settings.voice,
-      prompt: `${settings.recordingNotice} ${words} ${VOICEMAIL_PROMPT}`,
+      prompt: [settings.recordingNotice, words, VOICEMAIL_PROMPT].filter(Boolean).join(' '),
       actionUrl: urls.voicemail,
       recordingStatusUrl: urls.recordingStatus,
     });
@@ -2832,10 +2896,11 @@ function inboundLeg(row: Bridge): 'assignee' | 'business' | null {
 }
 
 /**
- * One inbound leg ended. Either leg connected only if its person pressed 1, or the office answered a
- * new caller it takes directly. When the caller has already hung up, no further leg is dialled: the call is a miss
- * and the one text is sent. A result for a leg we have already left returns the current
- * instruction, so a retried callback cannot skip a leg or send the text twice.
+ * The inbound leg ended. It connected only if the office answered it or the handyman pressed 1;
+ * otherwise the call is a miss and the one text is sent. No second leg is dialled: a handyman who does
+ * not take his customer's call is not followed by the office (the founder, 23 Nov 2026), which is told
+ * by a push alert instead. A result for a leg we have already left returns the current instruction,
+ * so a retried callback cannot send the text twice.
  */
 export async function onInboundDialEnded(
   db: Database,
@@ -2857,48 +2922,22 @@ export async function onInboundDialEnded(
         ? { kind: 'miss' as const, bridgeId: row.id, voice: settings.voice }
         : { kind: 'twiml' as const, twiml: instruction, voice: settings.voice };
     }
-    // Only a press of 1 connects a leg (`onBridgeAccepted`), or the office answering a new caller it
-    // takes directly (`onOfficeAnswered`): a dial that was answered without either was a voicemail or
-    // a screen let lapse, and is a miss.
+    // The office's answer (`onOfficeAnswered`) or the handyman's press of 1 (`onBridgeAccepted`)
+    // connected the bridge. A dial that ended without either was not taken, and is a miss.
     if (row.status === 'connected') return { kind: 'finish' as const, voice: settings.voice };
-    const tried = {
-      assignee: row.assigneeTried || leg === 'assignee',
-      business: row.businessTried || leg === 'business',
-    };
-    const line = await businessLine(scope);
-    const assigneePhone = row.contractorPartyId ? await phoneOf(scope, row.contractorPartyId) : null;
-    const callerGone = ended.callStatus?.toLowerCase() === 'completed';
-    const next =
-      line && !callerGone
-        ? nextInboundLeg(
-            { assignee: assigneePhone, business: settings.officeLeg },
-            tried,
-            line.number,
-            deps.dialAllowed,
-          )
-        : 'text';
-    if (next === 'business' && line && settings.officeLeg) {
-      const moved = await advance(
-        scope,
-        row,
-        [row.status],
-        'ringing_business',
-        { assigneeTried: tried.assignee, businessTried: false, contractorPartyId: null },
-        now,
-      );
-      const twiml = await inboundDial(scope, moved, 'business', settings.officeLeg, deps);
-      if (twiml) return { kind: 'twiml' as const, twiml, voice: settings.voice };
-      await advance(scope, moved, ['ringing_business'], 'missed', { businessTried: true }, now);
-      return { kind: 'miss' as const, bridgeId: row.id, voice: settings.voice };
-    }
-    await advance(
+    const missed = await advance(
       scope,
       row,
       [row.status],
       'missed',
-      { assigneeTried: tried.assignee, businessTried: tried.business },
+      {
+        assigneeTried: row.assigneeTried || leg === 'assignee',
+        businessTried: row.businessTried || leg === 'business',
+      },
       now,
     );
+    if (leg === 'assignee' && missed.status === 'missed')
+      await queueCallAlert(scope, row.id, 'handyman_missed', now);
     return { kind: 'miss' as const, bridgeId: row.id, voice: settings.voice };
   });
   if (outcome.kind === 'finish') {
@@ -2923,7 +2962,10 @@ export async function onInboundDialEnded(
   return outcome.kind === 'twiml' ? outcome.twiml : HANGUP_TWIML;
 }
 
-/** The notice, said on a recorded call before the parties are joined. Wording is the current setting. */
+/**
+ * The recording notice, said on the dialled leg before the parties are joined, when the business has
+ * set one. With none set, the default, the leg is not asked to fetch this and nothing is said.
+ */
 export async function onBridgeNotice(
   db: Database,
   context: BusinessContext,
@@ -2934,103 +2976,37 @@ export async function onBridgeNotice(
     if (row && !(await bridgeContactAllowed(scope, row))) return HANGUP_TWIML;
     if (!row || !recordingOn(row)) return emptyTwiml();
     const settings = await loadCallSettings(scope);
-    return sayTwiml(settings.voice, settings.recordingNotice);
+    return settings.recordingNotice ? sayTwiml(settings.voice, settings.recordingNotice) : emptyTwiml();
   });
 }
 
-/** What Ben hears on an inbound call: who is calling, the job and where, from the record. */
-async function benInboundLine(scope: BusinessScope, row: Bridge): Promise<string> {
-  const line = await businessLine(scope);
-  const [person] = row.customerPartyId
-    ? await scope.tx
-        .select({ name: parties.displayName })
-        .from(parties)
-        .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, row.customerPartyId)))
-    : [];
-  const [job] = row.jobId
-    ? await scope.tx
-        .select({ title: objectives.title, address: properties.address, postcode: properties.postcode })
-        .from(jobs)
-        .innerJoin(
-          objectives,
-          and(eq(objectives.businessId, jobs.businessId), eq(objectives.id, jobs.objectiveId)),
-        )
-        .leftJoin(
-          properties,
-          and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)),
-        )
-        .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, row.jobId)))
-    : [];
-  return benInboundWhisper({
-    businessName: line?.name ?? 'The business',
-    customerName: person?.name ?? null,
-    withheld: !row.customerPartyId || !(await phoneOf(scope, row.customerPartyId)),
-    jobTitle: job?.title ?? null,
-    area: job ? areaOf(job.address, job.postcode) : null,
-  });
+/** What a leg that has just been joined hears: the recording notice when one is set, else nothing. */
+function joinedTwiml(row: Bridge, settings: CallSettings): string {
+  return recordingOn(row) && settings.recordingNotice
+    ? sayTwiml(settings.voice, settings.recordingNotice)
+    : emptyTwiml();
 }
 
 /**
- * The screen on an inbound leg: the assignee hears where the job is, Ben who is calling and about
- * what, with the recording notice, and each presses 1 to accept. A leg the call has already left is
- * hung up.
+ * The office has the caller: its answer is the acceptance. The bridge is connected, and nothing is
+ * closed yet (`closeTalkedCallCards` judges the call when it ends). A leg the call has already left
+ * is hung up.
  */
-export async function onBridgeWhisper(
-  db: Database,
-  context: BusinessContext,
-  bridgeId: string,
-  deps: Pick<BridgeDeps, 'publicBaseUrl'>,
-): Promise<string> {
-  return withBusiness(db, context, async (scope) => {
-    const row = await lockBridge(scope, bridgeId);
-    if (!row) return emptyTwiml();
-    if (
-      row.direction !== 'inbound' ||
-      (row.status !== 'ringing_assignee' && row.status !== 'ringing_business')
-    )
-      return HANGUP_TWIML;
-    if (!(await bridgeContactAllowed(scope, row))) return HANGUP_TWIML;
-    const settings = await loadCallSettings(scope);
-    const urls = bridgeUrls(deps.publicBaseUrl, scope.businessId, row.id);
-    if (row.status === 'ringing_business') return officeScreen(scope, row, settings, urls.accept);
-    return screenTwiml(settings.voice, row.whisper, urls.accept);
-  });
-}
-
-/** Ben's screen on an inbound call: who is calling and about what, the notice, then one key. */
-async function officeScreen(
-  scope: BusinessScope,
-  row: Bridge,
-  settings: CallSettings,
-  acceptUrl: string,
-): Promise<string> {
-  return benScreenTwiml(
-    settings.voice,
-    await benInboundLine(scope, row),
-    recordingOn(row) ? settings.recordingNotice : null,
-    acceptUrl,
-  );
+async function officeAnswered(scope: BusinessScope, row: Bridge, now: Date): Promise<string> {
+  if (row.direction !== 'inbound' || row.contractorPartyId) return HANGUP_TWIML;
+  if (row.status !== 'ringing_business' && row.status !== 'connected') return HANGUP_TWIML;
+  if (!(await bridgeContactAllowed(scope, row))) return HANGUP_TWIML;
+  await advance(scope, row, ['ringing_business'], 'connected', {}, now);
+  return joinedTwiml(row, await loadCallSettings(scope));
 }
 
 /**
- * The office has the caller: the bridge is connected and the call cards on the conversation are done
- * (`closeAnsweredCallCards`). The one place an inbound office leg becomes connected, whether by a press of 1
- * (`onBridgeAccepted`) or by answering a new caller it takes directly (`onOfficeAnswered`).
- */
-async function officeAccepted(scope: BusinessScope, row: Bridge, now: Date): Promise<void> {
-  const moved = await advance(scope, row, ['ringing_business'], 'connected', {}, now);
-  if (moved.status === 'connected') await closeAnsweredCallCards(scope, moved, now, true);
-}
-
-/**
- * The office leg answered an inbound call it was dialled to take directly (`call.new_caller_screen`
- * at `direct`, a caller with no job on record). Twilio fetches this on the office leg before the two
- * are joined, so the answer itself is the acceptance: the bridge is connected by the same path a
- * press of 1 takes, and the office hears only the recording notice, as an accepting assignee does.
- * Should the setting have gone back to `screen` while the leg rang, the office is screened after all.
+ * The screen on a handyman's inbound leg: he hears which job it is and where, and presses 1 to take
+ * it. His mobile has a voicemail, and a voicemail cannot press 1. The office is never screened: a
+ * call still asking for its screen (one that was ringing as this was deployed) is joined on answer.
  * A leg the call has already left is hung up.
  */
-export async function onOfficeAnswered(
+export async function onBridgeWhisper(
   db: Database,
   context: BusinessContext,
   bridgeId: string,
@@ -3039,27 +3015,39 @@ export async function onOfficeAnswered(
   const now = clock(deps);
   return withBusiness(db, context, async (scope) => {
     const row = await lockBridge(scope, bridgeId);
-    if (!row || row.direction !== 'inbound' || row.contractorPartyId) return HANGUP_TWIML;
-    if (row.status !== 'ringing_business' && row.status !== 'connected') return HANGUP_TWIML;
+    if (!row) return emptyTwiml();
+    if (row.direction !== 'inbound') return HANGUP_TWIML;
+    if (row.status === 'ringing_business') return officeAnswered(scope, row, now);
+    if (row.status !== 'ringing_assignee') return HANGUP_TWIML;
     if (!(await bridgeContactAllowed(scope, row))) return HANGUP_TWIML;
     const settings = await loadCallSettings(scope);
-    if (row.status === 'ringing_business') {
-      if (settings.newCallerScreen !== 'direct')
-        return officeScreen(
-          scope,
-          row,
-          settings,
-          bridgeUrls(deps.publicBaseUrl, scope.businessId, row.id).accept,
-        );
-      await officeAccepted(scope, row, now);
-    }
-    return recordingOn(row) ? sayTwiml(settings.voice, settings.recordingNotice) : emptyTwiml();
+    const urls = bridgeUrls(deps.publicBaseUrl, scope.businessId, row.id);
+    return screenTwiml(settings.voice, row.whisper, urls.accept);
   });
 }
 
 /**
- * The assignee pressed a key on the screen. A 1 connects him, with the notice when the call is
- * recorded; anything else hangs his leg up, and the call goes on down the ladder.
+ * The office leg answered an inbound call. Twilio fetches this on the office leg before the two are
+ * joined, so the answer itself is the acceptance, for every caller (the founder, 23 Nov 2026): no
+ * whisper and no key. The office hears nothing, or the recording notice when one is set.
+ */
+export async function onOfficeAnswered(
+  db: Database,
+  context: BusinessContext,
+  bridgeId: string,
+  deps: Pick<BridgeDeps, 'now'>,
+): Promise<string> {
+  const now = clock(deps);
+  return withBusiness(db, context, async (scope) => {
+    const row = await lockBridge(scope, bridgeId);
+    return row ? officeAnswered(scope, row, now) : HANGUP_TWIML;
+  });
+}
+
+/**
+ * A key was pressed on a handyman's inbound screen. A 1 connects him; anything else hangs his leg up
+ * and the call is a miss. The office's legs have no screen: a press from a call that was at one as
+ * this was deployed is taken as its answer.
  */
 export async function onBridgeAccepted(
   db: Database,
@@ -3072,7 +3060,6 @@ export async function onBridgeAccepted(
   return withBusiness(db, context, async (scope) => {
     const row = await lockBridge(scope, bridgeId);
     if (!row || digits.trim() !== '1') return HANGUP_TWIML;
-    // Ben pressed 1 on his whisper: now the customer is dialled, with the notice (PRD requirement 6).
     if (isBen(row)) {
       if (row.status !== 'ringing_assignee' || deps.publicBaseUrl === undefined) return HANGUP_TWIML;
       if (!(await bridgeContactAllowed(scope, row))) return HANGUP_TWIML;
@@ -3084,20 +3071,11 @@ export async function onBridgeAccepted(
       );
     }
     if (row.direction !== 'inbound') return HANGUP_TWIML;
-    // Ben pressed 1 on an inbound call: he has the caller, so a new lead's call task is done
-    // (PRD requirement 5). He heard the notice on his screen.
-    if (row.status === 'ringing_business' || (row.status === 'connected' && !row.contractorPartyId)) {
-      if (row.status === 'connected') return emptyTwiml();
-      await officeAccepted(scope, row, now);
-      return emptyTwiml();
-    }
-    if (row.status !== 'ringing_assignee' && !(row.status === 'connected' && row.contractorPartyId))
-      return HANGUP_TWIML;
+    if (!row.contractorPartyId) return officeAnswered(scope, row, now);
+    if (row.status !== 'ringing_assignee' && row.status !== 'connected') return HANGUP_TWIML;
     if (!(await bridgeContactAllowed(scope, row))) return HANGUP_TWIML;
-    const moved = await advance(scope, row, ['ringing_assignee'], 'connected', {}, now);
-    if (moved.status === 'connected') await closeAnsweredCallCards(scope, moved, now, false);
-    const settings = await loadCallSettings(scope);
-    return recordingOn(row) ? sayTwiml(settings.voice, settings.recordingNotice) : emptyTwiml();
+    await advance(scope, row, ['ringing_assignee'], 'connected', {}, now);
+    return joinedTwiml(row, await loadCallSettings(scope));
   });
 }
 

@@ -11,7 +11,7 @@ import { FakeModelClient, composerWrites, routerReading } from '@handy-os/agents
 import {
   beginInboundCall,
   noteBridgeRecording,
-  onBridgeAccepted,
+  onOfficeAnswered,
   onInboundDialEnded,
   receiveMessage,
   recordCallRecording,
@@ -20,7 +20,12 @@ import {
   readHeldTurn,
   whichJobHolds,
 } from '@handy-os/comms';
-import { createFakeProviders, createFakeTranscriber, setTestSetting } from '@handy-os/comms/testing';
+import {
+  createFakeProviders,
+  createFakeTranscriber,
+  officeRangUnanswered,
+  setTestSetting,
+} from '@handy-os/comms/testing';
 import { exceptionKey, partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
@@ -227,7 +232,11 @@ const callCards = (bridgeId: string) =>
     [`call_on_handyman_job:${bridgeId}`],
   );
 
-/** They ring the business number, Ben answers, and the recording's transcript comes back. */
+/**
+ * They ring the business number, Ben answers, and the recording's transcript comes back. A customer
+ * whose job a handyman holds (`initialJobId`) would ring him, and nobody after him, so theirs is the
+ * call back the office gets after ringing them a moment before.
+ */
 async function rings(
   phone: string,
   transcript: string,
@@ -238,13 +247,15 @@ async function rings(
 ) {
   const callSid = `CA${randomUUID().replaceAll('-', '')}`;
   const deps = { publicBaseUrl: 'https://api.handy.example.invalid', providers, now };
+  if (initialJobId) await officeRangUnanswered(t.db, business, phone, at);
   const twiml = await beginInboundCall(
     t.db,
     business,
     { callSid, from: phone, to: business.businessPhone },
     deps,
   );
-  expect(twiml).toContain(initialJobId ? business.contractorPhone : BEN);
+  expect(twiml).toContain(BEN);
+  expect(twiml).not.toContain(business.contractorPhone);
   const [bridge] = await t.admin<{ id: string; job_id: string | null; turn_id: string }>(
     'select id, job_id, turn_id from bridge_calls where business_id = $1 and parent_call_sid = $2',
     [business.businessId, callSid],
@@ -252,16 +263,7 @@ async function rings(
   // Two open cases and nothing said yet: no job is guessed at the start of the call.
   expect(bridge!.job_id).toBe(initialJobId);
   await beforeTranscript?.(bridge!.turn_id);
-  if (initialJobId)
-    await onInboundDialEnded(
-      t.db,
-      business,
-      bridge!.id,
-      'assignee',
-      { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
-      deps,
-    );
-  if (!missed) await onBridgeAccepted(t.db, business, bridge!.id, '1', deps);
+  if (!missed) await onOfficeAnswered(t.db, business, bridge!.id, deps);
   await onInboundDialEnded(
     t.db,
     business,

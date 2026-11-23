@@ -12,11 +12,13 @@ import {
   sendPicksAlert,
   sendPicksCustomerNotice,
   relayMaskedTurn,
+  sendCallAlert,
   sendWaitingNotice,
   tellCustomerOfNewHandyman,
   type BridgeDeps,
   type GateDeps,
   type Providers,
+  type PushProvider,
 } from '@handy-os/comms';
 import { quotePagePath, systemActor } from '@handy-os/contracts';
 import { withBusiness, type Database } from '@handy-os/db';
@@ -100,6 +102,8 @@ export interface HandlerDependencies {
   scopedCase?: () =>
     | ((context: { businessId: string }, caseFileId: string, releasedItemId?: string) => Promise<unknown>)
     | undefined;
+  /** What the office's call alerts are pushed through. Null when no token is configured: none is sent. */
+  push?: PushProvider | null;
   /** The Apify client the weekly Screwfix crawl runs through. Null when `APIFY_TOKEN` is not set: the import is off. */
   screwfix?: ScrewfixApify | null;
 }
@@ -118,6 +122,7 @@ export function queueHandlers({
   quoteAgent,
   leadNudges,
   scopedCase,
+  push = null,
   screwfix = null,
 }: HandlerDependencies): QueueHandlers {
   return {
@@ -179,6 +184,8 @@ export function queueHandlers({
       ringCallback(db, { businessId: work.businessId }, work.payload.exceptionId, bridge, () => now),
     'call.ben_missed': (work, now) =>
       benMissed(db, { businessId: work.businessId }, work.payload.bridgeId, bridge, () => now),
+    'call.alert': (work, now) =>
+      sendCallAlert(db, { businessId: work.businessId }, work.payload, { push, now: () => now }),
     'quote.send_link': async (work, now) => {
       const transport = providers ?? comms?.providers;
       if (!transport) throw new Error('the quote link has no channel providers');

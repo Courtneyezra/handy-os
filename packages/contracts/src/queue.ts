@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PICKS_ALERT_KINDS, PICKS_CUSTOMER_NOTICE_KINDS } from './vocabulary';
+import { CALL_ALERT_KINDS, PICKS_ALERT_KINDS, PICKS_CUSTOMER_NOTICE_KINDS } from './vocabulary';
 
 /**
  * The work the queue can carry: closed, like the event vocabulary.
@@ -141,6 +141,13 @@ export const QUEUE_REGISTRY = {
   'call.remind': { payload: z.strictObject({ exceptionId: id }) },
   /** Ben missed a call-first bridge: he is rung once more, then the customer picks a time (ruling 250). */
   'call.ben_missed': { payload: z.strictObject({ bridgeId: id }) },
+  /**
+   * A call the office should know about now, told by a push alert to Ben and the founder in place of
+   * a whisper (the founder, 23 Nov 2026): the office leg has started ringing, a handyman missed his
+   * customer's call, or a caller rang while the office was on another call. Ids and a kind only; the
+   * words are built when it is sent.
+   */
+  'call.alert': { payload: z.strictObject({ bridgeId: id, kind: z.enum(CALL_ALERT_KINDS) }) },
   'call.recording.store': { payload: z.strictObject({ documentId: id }) },
   /**
    * The customer was told their price is on its way from a handyman (`turnId` is that wait message):

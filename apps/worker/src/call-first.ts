@@ -307,8 +307,8 @@ async function emergencyAdviceFor(scope: BusinessScope, row: MissedBridge): Prom
 }
 
 /**
- * A call-now nobody took (the founder, 19 Nov 2026): Ben's leg rang out, went to his voicemail, was
- * answered without a press of 1, was refused (the customer wrote again first, among others) or failed.
+ * A call-now nobody took (the founder, 19 Nov 2026): the office's leg rang out, a handset's voicemail
+ * answered it, it was refused (the customer wrote again first, among others) or it failed.
  * There is no retry: the next free callback, a quarter of an hour on at the soonest, is booked, and
  * the customer gets one message naming it with a reply to change it. With no slot free they are asked
  * when suits; then, or for an emergency, Ben also has the call on his desk. A conversation Ben has taken over, or a customer we may

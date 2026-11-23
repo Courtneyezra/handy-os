@@ -214,15 +214,16 @@ export type Turn =
   | { unsupported: string; note: string | null; expect: Expect };
 
 /**
- * What happens on Ben's office leg of a call-now: he presses 1 (and the customer, or their voicemail,
- * answers), he presses 1 after the customer has written again (the leg is superseded), he answers and
- * presses nothing, or his voicemail takes it. Every Ben leg rung while the event plays (a retry included) goes the same way.
+ * What happens on Ben's office leg of a call-now. His answering is his acceptance (the founder,
+ * 23 Nov 2026): he answers (and the customer, or their voicemail, answers), he answers after the
+ * customer has written again (the leg is superseded), his phone rings out, or his handset's voicemail
+ * takes it. Every Ben leg rung while the event plays (a retry included) goes the same way.
  */
 export const BEN_LEGS = [
-  'presses_1',
-  'presses_1_customer_voicemail',
-  'presses_1_superseded',
-  'no_press',
+  'answers',
+  'answers_customer_voicemail',
+  'answers_superseded',
+  'no_answer',
   'voicemail',
 ] as const;
 export type BenLeg = (typeof BEN_LEGS)[number];
@@ -255,13 +256,10 @@ export function readEvent(
   const call = /^inbound call answered by Ben; transcript:\s*(\S[\s\S]*)$/i.exec(event.trim());
   if (call) return { inboundCall: call[1]!.trim() };
   const leg: [RegExp, BenLeg][] = [
-    [/^Ben presses 1 on the call-now leg, but the customer has written since\b/i, 'presses_1_superseded'],
-    [
-      /^Ben presses 1 on the call-now leg, and the customer's voicemail answers\b/i,
-      'presses_1_customer_voicemail',
-    ],
-    [/^Ben presses 1 on the call-now leg\b/i, 'presses_1'],
-    [/^Ben answers the call-now leg and presses nothing\b/i, 'no_press'],
+    [/^Ben answers the call-now leg, but the customer has written since\b/i, 'answers_superseded'],
+    [/^Ben answers the call-now leg, and the customer's voicemail answers\b/i, 'answers_customer_voicemail'],
+    [/^Ben does not answer the call-now leg\b/i, 'no_answer'],
+    [/^Ben answers the call-now leg\b/i, 'answers'],
     [/^Ben's voicemail answers the call-now leg\b/i, 'voicemail'],
   ];
   const benLeg = leg.find(([re]) => re.test(event.trim()))?.[1];

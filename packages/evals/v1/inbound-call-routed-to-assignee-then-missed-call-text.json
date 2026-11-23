@@ -1,6 +1,6 @@
 {
   "id": "inbound-call-routed-to-assignee-then-missed-call-text",
-  "title": "An inbound call rings the assignee, then the business, then a missed-call text",
+  "title": "An inbound call rings the assignee and nobody after him, then a missed-call text",
   "kind": "regression",
   "persona": {
     "name": "Gary Walsh",

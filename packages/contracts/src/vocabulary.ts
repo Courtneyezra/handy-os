@@ -779,3 +779,13 @@ export type PicksCustomerNoticeKind = (typeof PICKS_CUSTOMER_NOTICE_KINDS)[numbe
 export type PicksAlertKind = (typeof PICKS_ALERT_KINDS)[number];
 /** The most jobs-open-for-offers alerts one handyman is sent in a UK day (the founder, 21 Nov 2026). */
 export const PICKS_OFFER_ALERTS_PER_DAY = 5;
+
+/**
+ * Why the office is sent a push alert about a call (`call.alert`, @handy-os/comms `call-alert.ts`):
+ *
+ *   office_ringing   the office leg of a call has started ringing: who it is, in place of a whisper
+ *   handyman_missed  a customer rang the handyman on their job and he did not take it
+ *   office_busy      a caller rang while the office was on another call, and was told we will ring back
+ */
+export const CALL_ALERT_KINDS = ['office_ringing', 'handyman_missed', 'office_busy'] as const;
+export type CallAlertKind = (typeof CALL_ALERT_KINDS)[number];

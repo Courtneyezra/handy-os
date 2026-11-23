@@ -7,13 +7,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import {
-  DEFAULT_RECORDING_NOTICE,
-  ensureConversation,
-  noteBridgeRecording,
-  NOT_A_NUMBER_LINE,
-  NOT_OFFICE_LINE,
-} from '@handy-os/comms';
+import { ensureConversation, noteBridgeRecording, NOT_A_NUMBER_LINE, NOT_OFFICE_LINE } from '@handy-os/comms';
 import {
   createFakeProviders,
   createFakeTranscriber,
@@ -37,6 +31,11 @@ import { createChannelRoutes, type ChannelSecrets } from './webhooks';
 
 const BASE = 'https://api.handy.example.invalid';
 const NOW = new Date('2026-10-06T12:00:00Z');
+/** The app's clock, which a test moves to let a call last. */
+let clock = NOW;
+const talkFor = (seconds: number) => {
+  clock = new Date(clock.getTime() + seconds * 1000);
+};
 const SIP_DOMAIN = 'handy-test.sip.twilio.com';
 const OFFICE = `sip:office@${SIP_DOMAIN}`;
 const TEST = systemActor('test');
@@ -62,7 +61,7 @@ beforeAll(async () => {
     publicBaseUrl: BASE,
     secretsFor: (businessId) => secrets.get(businessId) ?? null,
     providersFor: () => providers,
-    now: () => NOW,
+    now: () => clock,
     onError: (error) => errors.push(error),
   });
   await setTestSetting(t.db, seeded.first, 'call.office_sip', OFFICE, NOW);
@@ -256,7 +255,7 @@ describe('the softphone’s dial webhook', () => {
 
 describe('a call Ben dials himself to a customer', () => {
   it.each(['call_task', 'call_back_now', 'callback_booked'] as const)(
-    'rings them from the main number, recorded with the notice, and closes their open %s card when they answer',
+    'rings them from the main number, recorded with nothing said, and closes their open %s card once they have spoken',
     async (card) => {
       const lead = await customer(card);
       // However he typed it: the softphone sends the digits, and the one parser reads them.
@@ -267,14 +266,12 @@ describe('a call Ben dials himself to a customer', () => {
       expect(twiml).toContain(`>${lead.phone}</Number>`);
       expect(twiml).toContain('record="record-from-answer-dual"');
       expect(twiml).toContain(`recordingStatusCallback="${root}/recording-status"`);
-      expect(twiml).toContain(`<Say voice="Polly.Amy-Neural">${DEFAULT_RECORDING_NOTICE}</Say><Dial`);
-      expect(twiml).toContain(`<Number url="${root}/bridge/${bridge.id}/notice"`);
-      expect(twiml).toContain(`statusCallback="${root}/bridge/${bridge.id}/customer"`);
+      // No recording notice (the founder, 23 Nov 2026): Ben hears ringing at once, and the customer's
+      // leg fetches nothing as they answer.
+      expect(twiml).not.toContain('<Say');
+      expect(twiml).toContain(`<Number statusCallback="${root}/bridge/${bridge.id}/customer"`);
       expect(twiml).toContain(`action="${root}/bridge/${bridge.id}/dialled"`);
-      // The customer's leg hears the notice before the two are joined.
-      expect(await (await twilio(`bridge/${bridge.id}/notice`, {})).text()).toContain(
-        DEFAULT_RECORDING_NOTICE,
-      );
+      expect(await (await twilio(`bridge/${bridge.id}/notice`, {})).text()).not.toContain('<Say');
 
       expect(bridge).toMatchObject({
         status: 'connecting',
@@ -301,24 +298,30 @@ describe('a call Ben dials himself to a customer', () => {
         },
       ]);
 
-      // Ringing closes nothing: only an answer does.
+      // Ringing closes nothing, and nor does their picking up: only a call that lasted does.
       const [open] = await cardsOf(lead.conversationId);
       expect(open).toMatchObject({ reason: card, resolution: null });
 
       expect((await answered(bridge.id)).status).toBe(204);
-      expect(await cardsOf(lead.conversationId)).toEqual([
-        { id: open!.id, reason: card, resolution: 'cleared', resolved_by: 'system:call_bridge' },
-      ]);
-      // Twilio repeats the answer, and the dial itself: nothing closes twice and one call stands.
+      expect(await cardsOf(lead.conversationId)).toEqual([expect.objectContaining({ resolution: null })]);
+      // Twilio repeats the answer, and the dial itself: one call stands.
       await answered(bridge.id);
       expect((await dial(lead.phone, { callSid })).twiml).toBe(twiml);
-      expect(await resolutionsOf(open!.id)).toHaveLength(1);
       expect(await bridgesOf(callSid)).toHaveLength(1);
 
-      // The call ends: the bridge's own after-call path. The write-up card stands until the words are in.
+      // The call ends after three minutes: the card it answers closes, once, on the bridge's own
+      // after-call path. The write-up card stands until the words are in.
+      talkFor(185);
       const ended = await dialEnded(bridge.id, { DialCallStatus: 'completed', DialCallDuration: '185' });
       expect(await ended.text()).toContain('<Hangup/>');
       await dialEnded(bridge.id, { DialCallStatus: 'completed', DialCallDuration: '185' });
+      expect((await cardsOf(lead.conversationId)).find((row) => row.id === open!.id)).toEqual({
+        id: open!.id,
+        reason: card,
+        resolution: 'cleared',
+        resolved_by: 'system:call_bridge',
+      });
+      expect(await resolutionsOf(open!.id)).toHaveLength(1);
       const finished = await bridgeOf(callSid);
       expect(finished).toMatchObject({ status: 'completed' });
       expect(finished.turn_id).not.toBeNull();
@@ -351,7 +354,7 @@ describe('a call Ben dials himself to a customer', () => {
       const transcriber = createFakeTranscriber('[Ben]: Send us a photo of the tap.\n[Customer]: Will do.');
       await noteBridgeRecording(t.db, seeded.first, callSid, {
         publicBaseUrl: BASE,
-        now: () => NOW,
+        now: () => clock,
         providers,
         transcriber,
       });
@@ -411,8 +414,11 @@ describe('a call Ben dials himself to a customer', () => {
       });
     });
     const { callSid } = await dial(lead.phone);
-    await answered((await bridgeOf(callSid)).id);
-    const cards = await cardsOf(lead.conversationId);
+    const bridge = await bridgeOf(callSid);
+    await answered(bridge.id);
+    talkFor(60);
+    await dialEnded(bridge.id, { DialCallStatus: 'completed', DialCallDuration: '60' });
+    const cards = (await cardsOf(lead.conversationId)).filter((row) => row.reason !== 'call_to_reconcile');
     expect(cards.map((row) => [row.reason, row.resolution]).sort()).toEqual([
       ['call_task', 'cleared'],
       ['call_template_unconfigured', null],
@@ -484,7 +490,7 @@ describe('a colleague’s number', () => {
     expect(twiml).toContain(`>${seeded.first.contractorPhone}</Number>`);
     expect(twiml).toContain(`callerId="${seeded.first.businessPhone}"`);
     expect(twiml).not.toContain('record=');
-    expect(twiml).not.toContain(DEFAULT_RECORDING_NOTICE);
+    expect(twiml).not.toContain('<Say');
     const bridge = await bridgeOf(callSid);
     expect(bridge).toMatchObject({
       recording: null,
@@ -512,7 +518,7 @@ describe('on staging', () => {
       publicBaseUrl: BASE,
       secretsFor: (businessId) => secrets.get(businessId) ?? null,
       providersFor: () => providers,
-      now: () => NOW,
+      now: () => clock,
       stagingAllowlist: { phones: [listed], emails: [] },
       dialAllowed: (target) => target === listed || target === OFFICE,
     });

@@ -20,9 +20,9 @@ import { beginInboundCall, onBridgeAccepted, onBridgeWhisper, onInboundDialEnded
 import { setTestSetting } from './test-settings';
 import { createFakeProviders } from './providers/fakes';
 import type * as CallTwiml from './call-twiml';
-import { missingNotice } from './notice-check';
+import { saidBeforeRinging } from './notice-check';
 
-// WP2: the recording notice is present in every bridged call this file makes (./notice-check.ts).
+// Nothing is said before a phone rings in any call this file makes, but a notice a test set (./notice-check.ts).
 const dials = vi.hoisted(() => [] as string[]);
 vi.mock('./call-twiml', async (importOriginal) => {
   const real = await importOriginal<typeof CallTwiml>();
@@ -35,10 +35,12 @@ vi.mock('./call-twiml', async (importOriginal) => {
     },
   };
 });
+/** The recording notice a test sets when it wants one said. */
+const TEST_NOTICE = 'This call is recorded so it can be kept on the job.';
 let checkedDials = 0;
 afterEach(() => {
   for (const twiml of dials.splice(0)) {
-    expect(missingNotice(twiml), twiml).toBeNull();
+    expect([null, TEST_NOTICE], twiml).toContain(saidBeforeRinging(twiml));
     checkedDials++;
   }
 });
@@ -260,37 +262,24 @@ describe("the job's live lead takes its customer's calls", () => {
     await finish(stranger.id, 'business');
   });
 
-  it("falls back from the handyman's timeout to Ben, then sends one missed-call text", async () => {
+  it("ends at the handyman's timeout without ringing Ben, alerts the office, and sends one missed-call text", async () => {
     const f = await fixture();
     await assign(f);
     const call = await ring(f, 'assignee');
-    const fallback = await onInboundDialEnded(
-      t.db,
-      seeded.first,
-      call.id,
-      'assignee',
-      { dialStatus: 'no-answer', durationSeconds: null, dialCallSid: null },
-      deps,
-    );
-    expect(fallback).toContain(BEN);
-    expect(fallback).toContain(`callerId="${seeded.first.businessPhone}"`);
-    const miss = await onInboundDialEnded(
-      t.db,
-      seeded.first,
-      call.id,
-      'business',
-      { dialStatus: 'no-answer', durationSeconds: null, dialCallSid: null },
-      deps,
-    );
+    const ended = { dialStatus: 'no-answer', durationSeconds: null, dialCallSid: null };
+    const miss = await onInboundDialEnded(t.db, seeded.first, call.id, 'assignee', ended, deps);
+    // No bounce to the office (the founder, 23 Nov 2026): the call is hers and his.
+    expect(miss).not.toContain(BEN);
+    expect(miss).not.toContain('<Dial');
     expect(miss).toContain('sent you a message');
-    await onInboundDialEnded(
-      t.db,
-      seeded.first,
-      call.id,
-      'business',
-      { dialStatus: 'no-answer', durationSeconds: null, dialCallSid: null },
-      deps,
-    );
+    // A repeated result, for either leg, rings nobody and sends nothing more.
+    for (const leg of ['assignee', 'business'])
+      expect(await onInboundDialEnded(t.db, seeded.first, call.id, leg, ended, deps)).not.toContain('<Dial');
     expect(deps.providers.messaging.sent.filter((message) => message.to === f.phone)).toHaveLength(1);
+    const alerts = await t.admin<{ payload: { kind: string } }>(
+      `select payload from queue.jobs where type = 'call.alert' and payload->>'bridgeId' = $1`,
+      [call.id],
+    );
+    expect(alerts.map((job) => job.payload.kind)).toEqual(['handyman_missed']);
   });
 });

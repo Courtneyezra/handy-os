@@ -202,9 +202,10 @@ read. Ben already owning the conversation at the call's boundary remains allowed
 `src/post-call.test.ts` (clear and uncertain reads interrupted by corrections or takeover).
 
 A call-now gets one attempt (the founder, 19 Nov 2026). The desk answers the customer's "now" with a
-holding line that promises no instant call; their phone ringing once Ben presses 1 is the
-confirmation. However Ben's leg fails (it rings out, his voicemail or he answers without pressing 1,
-the leg is refused or superseded, or the bridge errors), `callNowFailed` books the next free
+holding line that promises no instant call; their phone ringing once the office answers is the
+confirmation (its answering is its acceptance, with no whisper and no key). However the office's leg
+fails (it rings out, a handset's voicemail answers, the leg is refused or superseded, or the bridge
+errors), `callNowFailed` books the next free
 callback at least 15 minutes on through `bookCallback` and sends one message naming it, in the
 founder's approved words ("Sorry, we couldn't get to the phone just then. We've booked you in for a
 call at [time]. Reply here if another time suits better."). There is no retry. Outside the WhatsApp
