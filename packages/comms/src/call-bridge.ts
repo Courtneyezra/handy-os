@@ -42,6 +42,14 @@ import { customerInputSequence, hasNewerInbound } from './inbound-currentness';
  * the same customer party's open job. Different eligible contractors go to Ben. A withheld caller
  * is a party of their own with no address, so the call and any voicemail land somewhere Ben sees
  * them; they cannot be texted. The whisper never includes a phone number.
+ *
+ * A call Ben dials himself from the office softphone (`beginOfficeDial`, the founder, 20 Nov 2026) is
+ * the same kind of call as one he places from a card, entered at the point his leg is already up: the
+ * customer is dialled from the business's main number, with the notice and the recording, and the
+ * call ends through the same paths. When the customer answers, every open card asking him to ring
+ * them closes. A number nobody on record holds is connected and recorded on a party of its own, as an
+ * unknown caller's inbound call is, and is never texted. A colleague's number (staff, a handyman) is
+ * connected and logged as a call, with no recording and no conversation.
  */
 import { randomUUID } from 'node:crypto';
 import { callHoursReopen, nextCallbackSlots, outOfCallHours, raiseCallTask } from '@handy-os/scheduling';
@@ -68,9 +76,11 @@ import {
   type Database,
 } from '@handy-os/db';
 import {
+  addIdentifier,
   addressesOfParty,
   can,
   createParty,
+  loadPrincipal,
   optOutBarring,
   parsePhone,
   partyArrivedFrom,
@@ -130,6 +140,7 @@ import type { CallTranscriber } from './providers/deepgram';
 import type { Providers } from './providers/types';
 import type { VoiceProvider } from './providers/voice';
 import { senderIdentityFor } from './sender-identities';
+import { isOfficeSip, sipDialledNumber } from './sip-address';
 
 const {
   assignments,
@@ -258,9 +269,23 @@ export function bridgeUrls(baseUrl: string, businessId: string, bridgeId: string
 const own = (scope: BusinessScope, id: string) =>
   and(eq(bridgeCalls.businessId, scope.businessId), eq(bridgeCalls.id, id));
 
-/** Ben's call-first bridge (`placeBenCall`): Ben is rung first, hears the whisper and presses 1. */
+/**
+ * Ben's own call to a customer: placed from a card (`placeBenCall`: he is rung first, hears the
+ * whisper and presses 1), or dialled himself from the office softphone (`beginOfficeDial`).
+ */
 const isBen = (row: Pick<Bridge, 'direction' | 'runId'>): boolean =>
   row.direction === 'outbound' && !!row.runId?.startsWith('ben:');
+
+/** The run of a call Ben dialled himself from the office softphone: the softphone's call sid follows. */
+const DIALLED = 'ben:dialled:';
+/** The same, to a number nobody on record held when he dialled it. */
+const DIALLED_NEW = `${DIALLED}new:`;
+const isDialled = (row: Pick<Bridge, 'runId'>): boolean => !!row.runId?.startsWith(DIALLED);
+const isDialledNew = (row: Pick<Bridge, 'runId'>): boolean => !!row.runId?.startsWith(DIALLED_NEW);
+/** What the softphone hears when it is not the office's own, or the office has no softphone set. */
+export const NOT_OFFICE_LINE = 'Sorry, this phone is not set up to make calls on this line.';
+/** What Ben hears when what he dialled is not a phone number we can ring. */
+export const NOT_A_NUMBER_LINE = 'Sorry, that number is not recognised. Check it and dial again.';
 
 /**
  * The number Ben's call shows: a business line (a pool number no handyman holds), the same for the
@@ -633,6 +658,8 @@ async function advance(
     (!isCallNowRun(row.runId) || row.status === 'ringing_assignee') &&
     row.direction === 'outbound' &&
     row.runId?.startsWith('ben:') &&
+    // Ben dialled this one himself: there is nobody to ring again and no offer to answer.
+    !isDialled(row) &&
     row.conversationId
   ) {
     // A call-now is never retried: its fallback books the next free callback at once.
@@ -1485,6 +1512,146 @@ export async function onCustomerMachine(
 }
 
 /**
+ * The office softphone dialled a number itself. Only the business's own softphone (`call.office_sip`)
+ * is served; anything else, and a number that does not parse, is told so and hung up. The number is
+ * rung from the business's main number, recorded with the notice as a call placed from a card is, on
+ * the customer who holds it, their conversation and its job. The softphone's leg is the bridge's
+ * parent, so the dial's answer, its end, the recording and the transcript take the bridge's own
+ * paths. The same call asked about again is given the same dial.
+ */
+export async function beginOfficeDial(
+  db: Database,
+  context: BusinessContext,
+  dialled: { callSid: string; from: string; to: string },
+  deps: BridgeDeps,
+): Promise<string> {
+  const now = clock(deps);
+  if (!dialled.callSid) return HANGUP_TWIML;
+  return withBusiness(db, context, async (scope) => {
+    const settings = await loadCallSettings(scope);
+    if (
+      !settings.officeSip ||
+      !isOfficeSip(settings.officeSip, dialled.from) ||
+      !dialAllowed(deps, settings.officeSip)
+    )
+      return sayThenHangup(settings.voice, NOT_OFFICE_LINE);
+    const to = sipDialledNumber(dialled.to);
+    if (!to) return sayThenHangup(settings.voice, NOT_A_NUMBER_LINE);
+    const line = await businessLine(scope);
+    // One of our own numbers is not a customer, and staging rings nobody off its list: nothing is kept.
+    if (
+      !settings.enabled ||
+      !line ||
+      to === line.number ||
+      settings.poolNumbers.includes(to) ||
+      !dialAllowed(deps, to)
+    )
+      return sayThenHangup(settings.voice, REFUSED_LINE);
+    const again = async () => {
+      const existing = await bridgeByParent(scope, dialled.callSid);
+      if (!existing) return null;
+      const current = await lockBridge(scope, existing.id);
+      if (
+        !current ||
+        !isDialled(current) ||
+        (current.status !== 'connecting' && current.status !== 'connected')
+      )
+        return HANGUP_TWIML;
+      return customerDial(settings, current, to, line.number, deps.publicBaseUrl, scope.businessId);
+    };
+    const repeated = await again();
+    if (repeated) return repeated;
+
+    const known = await findPartyByAddress(scope, { kind: 'phone_e164', value: to });
+    // Staff and handymen are not customers: asked of `can`, never read from a role's name.
+    const principal = known ? await loadPrincipal(scope, known.partyId) : null;
+    const colleague = !!principal && (can(principal, 'desk.view_all') || can(principal, 'offers.respond'));
+    const prior = known && !colleague ? await conversationOf(scope, known.partyId) : null;
+    await lockBridgeContact(scope, {
+      jobId: prior?.jobId ?? null,
+      customerPartyId: colleague ? null : (known?.partyId ?? null),
+      conversationId: prior?.conversationId ?? null,
+    });
+    // One softphone, one call at a time: a retried request waits here and finds the first one's bridge.
+    await scope.tx
+      .select({ id: businesses.id })
+      .from(businesses)
+      .where(eq(businesses.id, scope.businessId))
+      .for('no key update');
+    const raced = await again();
+    if (raced) return raced;
+
+    let customerPartyId: string | null = null;
+    let conversationId: string | null = null;
+    let jobId: string | null = null;
+    if (!colleague) {
+      if (known && (await optOutBarring(scope, known.partyId, 'service_reply', { channel: 'call' })))
+        return sayThenHangup(settings.voice, REFUSED_LINE);
+      customerPartyId = known?.partyId ?? null;
+      if (!customerPartyId) {
+        // Nobody on record holds it: a party of its own, as an unknown caller's inbound call gets, so
+        // the call has somewhere to land. Ben dialled it, so the address is not proven on any channel.
+        customerPartyId = await createParty(scope, { createdFrom: 'call', by: BRIDGE });
+        await addIdentifier(scope, {
+          partyId: customerPartyId,
+          address: { kind: 'phone_e164', value: to },
+          source: 'call',
+          at: now,
+          by: BRIDGE,
+        });
+      }
+      const conversation = await ensureConversation(scope, customerPartyId, BRIDGE);
+      conversationId = conversation.conversationId;
+      if (conversation.jobId) {
+        const [job] = await scope.tx
+          .select({ id: jobs.id })
+          .from(jobs)
+          .where(
+            and(
+              eq(jobs.businessId, scope.businessId),
+              eq(jobs.id, conversation.jobId),
+              eq(jobs.customerPartyId, customerPartyId),
+            ),
+          );
+        jobId = job?.id ?? null;
+      }
+    }
+    const bridgeId = randomUUID();
+    await scope.tx.insert(bridgeCalls).values({
+      id: bridgeId,
+      businessId: scope.businessId,
+      conversationId,
+      customerPartyId,
+      jobId,
+      direction: 'outbound',
+      status: 'connecting',
+      runId: `${known ? DIALLED : DIALLED_NEW}${dialled.callSid}`,
+      parentCallSid: dialled.callSid,
+      // Nobody is screened: Ben chose the number himself.
+      whisper: '',
+      recording: settings.recording && customerPartyId ? 'pending' : null,
+      occurredAt: now,
+      updatedAt: now,
+    });
+    await appendEvent(scope, {
+      type: 'bridge.opened',
+      actor: BRIDGE,
+      subjectId: bridgeId,
+      payload: { direction: 'outbound', status: 'connecting' },
+      idempotencyKey: `bridge.opened:${bridgeId}`,
+      occurredAt: now,
+      channel: 'call',
+      ...(jobId ? { jobId } : {}),
+      ...(customerPartyId ? { partyId: customerPartyId } : {}),
+    });
+    const opened = await lockBridge(scope, bridgeId);
+    if (!opened) return HANGUP_TWIML;
+    const row = await attachParentCall(scope, opened, dialled.callSid, now);
+    return customerDial(settings, row, to, line.number, deps.publicBaseUrl, scope.businessId);
+  });
+}
+
+/**
  * The dial to the customer ended. No answer is said to the assignee, and the customer is texted
  * once. When the assignee had already hung up, the customer is not texted.
  */
@@ -1541,7 +1708,14 @@ export async function onCustomerDialEnded(
     return withBusiness(db, context, async (scope) => {
       const row = await lockBridge(scope, bridgeId);
       const settings = await loadCallSettings(scope);
-      if (!row || !isBen(row) || !recordingOn(row) || row.redactedAt || row.error === ASSIGNEE_HUNG_UP)
+      if (
+        !row ||
+        !isBen(row) ||
+        isDialledNew(row) ||
+        !recordingOn(row) ||
+        row.redactedAt ||
+        row.error === ASSIGNEE_HUNG_UP
+      )
         return sayThenHangup(outcome.voice, NO_ANSWER_LINE);
       const urls = bridgeUrls(deps.publicBaseUrl, scope.businessId, row.id);
       return voicemailTwiml({
@@ -1885,6 +2059,8 @@ async function ensureMissedText(
       (row.error && row.error !== CUSTOMER_MACHINE)
     )
       return { send: false as const, sent: false };
+    // A number Ben dialled that nobody on record held: we do not know who they are, so no text.
+    if (isDialledNew(row)) return { send: false as const, sent: false };
     const settings = await loadCallSettings(scope);
     const phone = await phoneOf(scope, row.customerPartyId);
     // A withheld caller has no number to text: their card says so.
