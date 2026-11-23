@@ -44,29 +44,13 @@ const request = {
 };
 
 describe('Stripe provider (no network)', () => {
-  it('creates card Checkout in GBP with the existing expiry and scoped retry key', async () => {
+  it('never opens hosted Checkout for a booking: without the publishable key it takes none', async () => {
     const { provider, create } = setup();
-    expect(await provider.requestPayment(request)).toMatchObject({
-      reference: session.id,
-      status: 'pending',
-      amountPence: 12000,
-      expiresAt: request.expiresAt,
-    });
-    expect(create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        mode: 'payment',
-        allowed_payment_method_types: ['card'],
-        expires_at: session.expires_at,
-        metadata: { businessId: request.businessId, jobId: request.jobId, checkoutId: request.checkoutId },
-        line_items: [
-          expect.objectContaining({
-            price_data: expect.objectContaining({ currency: 'gbp', unit_amount: 12000 }),
-          }),
-        ],
-      }),
-      { idempotencyKey: 'business-invented:checkout-invented' },
-    );
-    await expect(provider.requestPayment({ ...request, amountPence: 1.5 })).rejects.toThrow();
+    await expect(provider.requestPayment(request)).rejects.toThrow('in-page payments are not configured');
+    expect(create).not.toHaveBeenCalled();
+    await expect(
+      provider.requestPayment({ ...request, invoiceId: 'invoice-invented', amountPence: 1.5 }),
+    ).rejects.toThrow();
     await expect(provider.requestPayment({ ...request, businessId: undefined })).rejects.toThrow();
   });
   it('keeps balance links payable after the invoice due date and stops after one payment', async () => {

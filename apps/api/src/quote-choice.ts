@@ -514,11 +514,12 @@ export async function chargedDue(
   scope: BusinessScope,
   version: QuoteVersionView,
   lines: readonly PricedLine[],
-): Promise<{ totalPence: number; depositPence: number }> {
+): Promise<{ totalPence: number; depositPence: number; payInFullPence: number }> {
   const terms = await quotePaymentTerms(scope, version.pricing);
   return {
     totalPence: sumPence(lines.map((line) => line.grossPence)),
     depositPence: paymentPlan([...lines], 'deposit_then_balance', terms).dueOnAcceptancePence,
+    payInFullPence: paymentPlan([...lines], 'pay_in_full', terms).dueOnAcceptancePence,
   };
 }
 

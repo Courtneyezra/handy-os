@@ -19,13 +19,15 @@ export { quoteTokenOf } from './token';
 
 export interface QuoteAppProps {
   token: string;
-  /** The address's query string: `?paid=1` is the customer coming back from paying. */
+  /** The address's query string: `?paid=1` is the customer back from a bank's check off the page. */
   search?: string;
   api?: { baseUrl?: string; fetch?: typeof fetch };
-  onPay?: (payUrl: string) => void;
   /** Play the opening on a first visit. On unless a caller turns it off. */
   intro?: boolean;
-  /** Load the payment provider's wallet. The provider's own script unless a caller gives another. */
+  /**
+   * Load the payment provider's script for paying in place: the wallet and the card fields. Stripe's
+   * own unless a caller gives another.
+   */
   loadWallet?: WalletLoader;
 }
 
@@ -53,7 +55,6 @@ export function QuoteApp({
   token,
   search = '',
   api,
-  onPay,
   intro = true,
   loadWallet = loadStripeWallet,
 }: QuoteAppProps) {
@@ -78,16 +79,11 @@ export function QuoteApp({
     },
     [seen, changeGift],
   );
-  const pay = useCallback(
-    (url: string) => (onPay ?? ((to: string) => window.location.assign(to)))(url),
-    [onPay],
-  );
   return (
     <QueryClientProvider client={queries}>
       <QuoteRouter
         client={client}
         returnedFromPaying={new URLSearchParams(search).get('paid') === '1'}
-        onPay={pay}
         firstVisit={firstVisit}
         onSeen={seen}
         storedGift={gift}

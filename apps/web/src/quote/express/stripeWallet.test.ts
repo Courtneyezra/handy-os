@@ -28,6 +28,12 @@ const stripe = {
   updates: [] as Record<string, unknown>[],
   mounted: null as unknown,
   destroyed: 0,
+  card: {
+    options: null as Record<string, unknown> | null,
+    listeners: new Map<string, Listener>(),
+    mounted: null as unknown,
+    destroyed: 0,
+  },
   submit: vi.fn(async () => ({}) as { error?: { message?: string } }),
   confirmPayment: vi.fn(
     async (_options: Record<string, unknown>) => ({}) as { error?: { message?: string } },
@@ -42,7 +48,20 @@ vi.mock('@stripe/stripe-js', () => ({
           elements: (options: Record<string, unknown>) => {
             stripe.elementsOptions = options;
             return {
-              create: (_type: string, options: Record<string, unknown>) => {
+              create: (type: string, options: Record<string, unknown>) => {
+                // The card fields are their own element, beside the wallet's.
+                if (type === 'payment') {
+                  stripe.card.options = options;
+                  return {
+                    on: (name: string, listener: Listener) => stripe.card.listeners.set(name, listener),
+                    mount: (node: unknown) => {
+                      stripe.card.mounted = node;
+                    },
+                    destroy: () => {
+                      stripe.card.destroyed += 1;
+                    },
+                  };
+                }
                 stripe.createOptions = options;
                 return {
                   on: (name: string, listener: Listener) => stripe.listeners.set(name, listener),
@@ -111,6 +130,10 @@ beforeEach(() => {
   stripe.updates = [];
   stripe.mounted = null;
   stripe.destroyed = 0;
+  stripe.card.options = null;
+  stripe.card.listeners.clear();
+  stripe.card.mounted = null;
+  stripe.card.destroyed = 0;
   stripe.loaded = true;
   stripe.submit.mockReset().mockResolvedValue({});
   stripe.confirmPayment.mockReset().mockResolvedValue({});
@@ -119,7 +142,7 @@ beforeEach(() => {
 describe('what the page asks Stripe for', () => {
   it('is a card payment in pounds for the amount due today, with no intent made yet', async () => {
     await mounted();
-    expect(stripe.elementsOptions).toEqual({
+    expect(stripe.elementsOptions).toMatchObject({
       mode: 'payment',
       amount: 6_000,
       currency: 'gbp',
@@ -162,6 +185,92 @@ describe('what the page asks Stripe for', () => {
     stripe.loaded = false;
     const { loadStripeWallet } = await import('./stripeWallet');
     expect(await loadStripeWallet(START)).toBeNull();
+  });
+});
+
+describe('the card typed into Stripe’s own fields', () => {
+  const started = {
+    kind: 'started',
+    clientSecret: 'pi_invented_secret_invented',
+    returnUrl: 'https://quote.example.invalid/q?paid=1',
+  } as const;
+  async function card() {
+    const { loadStripeWallet } = await import('./stripeWallet');
+    const session = (await loadStripeWallet(START))!;
+    const node = document.createElement('div');
+    const handlers = { onReady: vi.fn(), onChange: vi.fn() };
+    session.mountCard(node, handlers);
+    return { session, node, handlers };
+  }
+
+  it('draws card fields only, beneath the wallet: no wallet, Link or terms inside them', async () => {
+    const { node, handlers } = await card();
+    expect(stripe.card.mounted).toBe(node);
+    expect(stripe.card.options).toEqual({
+      layout: 'tabs',
+      wallets: { applePay: 'never', googlePay: 'never', link: 'never' },
+      terms: { card: 'never' },
+    });
+    stripe.card.listeners.get('ready')!({});
+    stripe.card.listeners.get('change')!({ complete: true });
+    expect(handlers.onReady).toHaveBeenCalledOnce();
+    expect(handlers.onChange).toHaveBeenCalledWith(true);
+  });
+
+  it('checks the card before anything is held, then confirms with the secret the API gave', async () => {
+    const { session } = await card();
+    const begin = vi.fn(async () => started);
+    stripe.confirmPayment.mockResolvedValueOnce({ paymentIntent: { status: 'succeeded' } } as never);
+    expect(await session.payByCard(begin)).toEqual({ kind: 'paid' });
+    expect(stripe.submit).toHaveBeenCalledBefore(begin);
+    expect(stripe.confirmPayment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        clientSecret: started.clientSecret,
+        confirmParams: { return_url: started.returnUrl },
+        // The bank's check (3-D Secure) is shown over the page; she leaves it only if her bank insists.
+        redirect: 'if_required',
+      }),
+    );
+  });
+
+  it('starts nothing when the card is not complete', async () => {
+    const { session } = await card();
+    stripe.submit.mockResolvedValueOnce({ error: { message: 'Your card number is incomplete.' } });
+    const begin = vi.fn(async () => started);
+    expect(await session.payByCard(begin)).toEqual({
+      kind: 'incomplete',
+      message: 'Your card number is incomplete.',
+    });
+    expect(begin).not.toHaveBeenCalled();
+    expect(stripe.confirmPayment).not.toHaveBeenCalled();
+  });
+
+  it('tells a decline, a failed bank check and a payment still processing apart', async () => {
+    const { session } = await card();
+    stripe.confirmPayment.mockResolvedValueOnce({
+      error: { type: 'card_error', message: 'Your card was declined.' },
+    } as never);
+    expect(await session.payByCard(async () => started)).toEqual({
+      kind: 'declined',
+      message: 'Your card was declined.',
+    });
+    // Back from the bank's check without paying: the payment waits for another try.
+    stripe.confirmPayment.mockResolvedValueOnce({
+      paymentIntent: { status: 'requires_payment_method' },
+    } as never);
+    expect(await session.payByCard(async () => started)).toEqual({ kind: 'declined', message: null });
+    stripe.confirmPayment.mockResolvedValueOnce({ paymentIntent: { status: 'processing' } } as never);
+    expect(await session.payByCard(async () => started)).toEqual({ kind: 'processing' });
+    stripe.confirmPayment.mockResolvedValueOnce({ error: { type: 'api_connection_error' } } as never);
+    expect(await session.payByCard(async () => started)).toEqual({ kind: 'unhandled' });
+  });
+
+  it('confirms nothing when the API would not start it', async () => {
+    const { session } = await card();
+    expect(await session.payByCard(async () => ({ kind: 'refused-and-explained' }))).toEqual({
+      kind: 'refused-and-explained',
+    });
+    expect(stripe.confirmPayment).not.toHaveBeenCalled();
   });
 });
 
@@ -274,18 +383,24 @@ describe('the moments of the sheet', () => {
     expect(given.onApprove).not.toHaveBeenCalled();
     expect(stripe.confirmPayment).not.toHaveBeenCalled();
     expect(paymentFailed).toHaveBeenCalledExactlyOnceWith({ reason: 'fail' });
-    expect(given.onFailed).toHaveBeenCalledExactlyOnceWith('Card not supported.');
+    expect(given.onFailed).toHaveBeenCalledExactlyOnceWith('Card not supported.', false);
     expect(given.onPaid).not.toHaveBeenCalled();
   });
 
-  it('tells the page when Stripe could not take the payment', async () => {
+  it('tells the page when Stripe could not take the payment, and whether the card was declined', async () => {
     stripe.confirmPayment.mockResolvedValue({ error: { message: 'Your card was declined.' } });
     const { fire, given } = await mounted();
     const paymentFailed = vi.fn();
     await fire('confirm', { paymentFailed });
     expect(paymentFailed).not.toHaveBeenCalled();
-    expect(given.onFailed).toHaveBeenCalledExactlyOnceWith('Your card was declined.');
+    expect(given.onFailed).toHaveBeenCalledExactlyOnceWith('Your card was declined.', false);
     expect(given.onPaid).not.toHaveBeenCalled();
+    given.onFailed.mockClear();
+    stripe.confirmPayment.mockResolvedValue({
+      error: { type: 'card_error', message: 'Your card was declined.' },
+    } as never);
+    await fire('confirm', { paymentFailed });
+    expect(given.onFailed).toHaveBeenCalledExactlyOnceWith('Your card was declined.', true);
   });
 
   it.each(['submit', 'approval', 'confirmation'] as const)(
@@ -300,7 +415,7 @@ describe('the moments of the sheet', () => {
       const paymentFailed = vi.fn();
       await expect(fire('confirm', { paymentFailed })).resolves.toBeUndefined();
       expect(paymentFailed).toHaveBeenCalledExactlyOnceWith({ reason: 'fail' });
-      expect(given.onFailed).toHaveBeenCalledExactlyOnceWith(error.message);
+      expect(given.onFailed).toHaveBeenCalledExactlyOnceWith(error.message, false);
       expect(given.onPaid).not.toHaveBeenCalled();
       expect(stripe.confirmPayment).toHaveBeenCalledTimes(stage === 'confirmation' ? 1 : 0);
       expect(given.onApprove).toHaveBeenCalledTimes(stage === 'submit' ? 0 : 1);
@@ -353,7 +468,6 @@ describe('approval failures through the quote page and Stripe adapter', () => {
             createElement(QuoteRouter, {
               client: api.client,
               returnedFromPaying: false,
-              onPay: vi.fn(),
               firstVisit: false,
               onSeen: vi.fn(),
               storedGift: null,
@@ -407,9 +521,7 @@ describe('approval failures through the quote page and Stripe adapter', () => {
                   slot: 'am',
                   paymentOption: 'deposit_then_balance',
                   amountPence: 5400,
-                  payUrl: 'https://quote.example.invalid/pay',
                   holdExpiresAt: '2026-10-06T10:15:00Z',
-                  wallet: true,
                 },
               })
             : original;
@@ -454,7 +566,6 @@ describe('approval failures through the quote page and Stripe adapter', () => {
             createElement(QuoteRouter, {
               client: api.client,
               returnedFromPaying: false,
-              onPay: vi.fn(),
               firstVisit: false,
               onSeen: vi.fn(),
               storedGift: null,
@@ -473,7 +584,7 @@ describe('approval failures through the quote page and Stripe adapter', () => {
       if (failure === 'slot') api.refuse = 'slot_unavailable';
       if (failure === 'amount') api.walletAmount = 5500;
       if (['unreachable', 'unexpected', 'thrown'].includes(failure)) {
-        api.client.checkoutWallet = async () => {
+        api.client.checkout = async () => {
           if (failure === 'thrown') throw new Error('Unknown checkout outcome');
           throw new QuoteFailure(0, failure);
         };

@@ -30,7 +30,12 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { createFakeDocumentStore, createFakePaymentProvider, paymentTermsOf } from '@handy-os/money';
+import {
+  createFakeDocumentStore,
+  createFakePaymentProvider,
+  paymentTermsOf,
+  fakeReferenceOfSecret,
+} from '@handy-os/money';
 import {
   DEFAULT_FLEX_CONFIG,
   flexConfigForPricing,
@@ -153,8 +158,8 @@ const past = <T extends { day: string }>(dates: readonly T[]) =>
 const keyOf = (view: QuotePageView, label: RegExp) =>
   view.quote!.lines.find((l) => label.test(l.description))!.key;
 const bookingOf = (jobId: string) => withBusiness(t.db, business, (scope) => loadJobBooking(scope, jobId));
-async function pay(payUrl: string) {
-  const reference = payUrl.split('/').at(-1)!;
+async function pay(clientSecret: string) {
+  const reference = fakeReferenceOfSecret(clientSecret);
   payments.settlePayment(reference, NOW);
   const delivery = payments.webhookFor(reference, SECRET, NOW);
   const response = await routes(
@@ -452,7 +457,7 @@ describe('the quote page with line answers and date tiers', () => {
       declined: [door],
     });
     expect(retry.status).toBe(200);
-    await pay(QuoteCheckoutStarted.parse(await retry.json()).payUrl);
+    await pay(QuoteCheckoutStarted.parse(await retry.json()).clientSecret);
     expect(await bookingOf(fixture.jobId)).toMatchObject({ status: 'confirmed', firstDay: day.day });
     const booked = await page(fixture.token);
     expect(booked.state).toBe('accepted');
@@ -496,7 +501,7 @@ describe('the quote page with line answers and date tiers', () => {
     expect(response.status).toBe(200);
     const started = QuoteCheckoutStarted.parse(await response.json());
     expect(started.amountPence).toBe(expected.deposit.duePence);
-    await pay(started.payUrl);
+    await pay(started.clientSecret);
 
     const [checkout] = await t.admin<{ lines: { grossPence: number }[] }>(
       'select lines from checkouts where business_id = $1 and job_id = $2 order by created_at desc limit 1',
@@ -539,7 +544,7 @@ describe('the quote page with line answers and date tiers', () => {
         paymentOption,
       });
       expect(started.status).toBe(200);
-      await pay(QuoteCheckoutStarted.parse(await started.json()).payUrl);
+      await pay(QuoteCheckoutStarted.parse(await started.json()).clientSecret);
       const [originalInvoice] = await t.admin(
         'select lines, total_gross_pence from invoices where job_id = $1',
         [fixture.jobId],
@@ -757,7 +762,7 @@ describe("Pick a Day's route bands", () => {
     expect(response.status).toBe(200);
     const started = QuoteCheckoutStarted.parse(await response.json());
     expect(started.amountPence).toBe(charged.deposit.duePence);
-    await pay(started.payUrl);
+    await pay(started.clientSecret);
     const version = await withBusiness(
       t.db,
       business,
@@ -837,7 +842,7 @@ describe("Pick a Day's route bands", () => {
     expect(response.status).toBe(200);
     const started = QuoteCheckoutStarted.parse(await response.json());
     expect(started.amountPence).toBe(opening.deposit.duePence);
-    await pay(started.payUrl);
+    await pay(started.clientSecret);
     expect(await bookingOf(fixture.jobId)).toMatchObject({ status: 'confirmed', firstDay: opens!.day });
     const [invoice] = await t.admin('select total_gross_pence from invoices where job_id = $1', [
       fixture.jobId,
@@ -954,7 +959,7 @@ describe('Priority', () => {
     );
     expect(event!.payload).toMatchObject({ earlyStartRequested: true });
     // The deposit confirms it, and what was charged is Priority's price, the premium on the labour.
-    await pay(started.payUrl);
+    await pay(started.clientSecret);
     expect(await bookingOf(fixture.jobId)).toMatchObject({
       status: 'confirmed',
       earlyStartRequest: { version: EARLY_START_REQUEST.version },
@@ -975,7 +980,7 @@ describe('message us', () => {
       slot: day.slots[0],
       paymentOption: 'deposit_then_balance',
     });
-    await pay(QuoteCheckoutStarted.parse(await started.json()).payUrl);
+    await pay(QuoteCheckoutStarted.parse(await started.json()).clientSecret);
 
     const sentAt = providers.messaging.sent.length;
     const asked = await post(routes, path('messageUs', fixture.token));
@@ -1174,7 +1179,7 @@ it('keeps an accepted quote readable when cost assumptions later change', async 
     paymentOption: 'deposit_then_balance',
   });
   const started = QuoteCheckoutStarted.parse(await response.json());
-  await pay(started.payUrl);
+  await pay(started.clientSecret);
   const accepted = await page(fixture.token);
   expect(accepted.state).toBe('accepted');
   try {

@@ -763,6 +763,38 @@
   width: 100%;
   min-height: 52px;
 }
+/* The provider's card fields, drawn in its own frame on the sheet's dark ground. */
+.ex-card-fields {
+  min-height: 120px;
+}
+.ex-card-group .ex-card-fields {
+  padding: 6px 14px 14px;
+}
+/* Paying in place on a sheet with one amount: the wallet, then the card, then Pay. */
+.ex-pay-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 18px;
+}
+.ex-pay-panel .pk-review-pay {
+  margin-top: 0;
+}
+.ex-pay-or {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--slate-400);
+}
+.ex-pay-or::before,
+.ex-pay-or::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--ex-line);
+}
 .ex-toast {
   position: absolute;
   left: 16px;

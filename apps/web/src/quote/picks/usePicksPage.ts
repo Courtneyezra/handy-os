@@ -3,8 +3,12 @@
  * booking the selected handyman on the day picked.
  */
 import { useClock } from '../../lib/clock';
-import { useMutation } from '@tanstack/react-query';
-import type { QuoteCheckoutRequest, QuotePageView } from '@handy-os/contracts';
+import type {
+  PaymentOption,
+  QuoteCheckoutRequest,
+  QuoteCheckoutStarted,
+  QuotePageView,
+} from '@handy-os/contracts';
 import { useEffect, useState } from 'react';
 import { QuoteFailure, type QuoteClient } from '../api';
 import type { PickOffer, PicksModel } from './model';
@@ -22,17 +26,20 @@ export interface PicksPage {
   windowOpen: boolean;
   /** The day (YYYY-MM-DD) picked in the selected handyman's diary: his held day until she taps another. */
   day: string | null;
-  busy: boolean;
-  problem: string | null;
-  /** Book the selected handyman on his price for the lines she keeps (`declined` are the ones she crossed out). */
-  book: (declined?: readonly string[]) => void;
+  /**
+   * Hold the selected handyman on the day picked, on his price for the lines she keeps (`declined`
+   * are the ones she crossed out), and start the one payment, paid in place on his sheet. Refused as
+   * the API refuses it; the offers are read again then.
+   */
+  begin: (paymentOption: PaymentOption, declined?: readonly string[]) => Promise<QuoteCheckoutStarted>;
+  /** The words for a refusal of `begin`. */
+  refusal: (error: QuoteFailure) => string;
 }
 
-export function usePicksPage(client: QuoteClient, onPay: (payUrl: string) => void): PicksPage | null {
+export function usePicksPage(client: QuoteClient): PicksPage | null {
   const read = usePicks(client);
   const view = read.data ?? null;
   const selection = usePickSelection(view?.offers ?? []);
-  const [problem, setProblem] = useState<string | null>(null);
   const clock = useClock();
   const [now, setNow] = useState(() => clock().getTime());
   const ends = view?.offersCloseAt ? Date.parse(view.offersCloseAt) : null;
@@ -43,40 +50,29 @@ export function usePicksPage(client: QuoteClient, onPay: (payUrl: string) => voi
   }, [ends, now, clock]);
   const offer = selection.offer;
   const day = selection.day;
-  const pay = useMutation({
-    mutationFn: (pick: { offer: PickOffer; day: string; declined: readonly string[] }) => {
-      // Another of his days than the one his offer holds: named, with its first part of the day.
-      const other =
-        pick.day === pick.offer.day ? null : (pick.offer.days.find((d) => d.day === pick.day) ?? null);
-      return client.bookOffer!(pick.offer.id, {
-        paymentOption: 'deposit_then_balance',
-        ...(other ? { day: other.day, slot: other.slots[0] } : {}),
-        ...(pick.declined.length > 0 ? { declined: [...pick.declined] } : {}),
-      });
-    },
-    onSuccess: (started) => onPay(started.payUrl),
-    onError: (error) => {
-      setProblem(
-        error instanceof QuoteFailure && ['offer_gone', 'slot_unavailable'].includes(error.code)
-          ? PICK_GONE
-          : COULD_NOT_BOOK_PICK,
-      );
-      void read.refetch();
-    },
-  });
   if (!view || !client.picks) return null;
   return {
     view,
     selection,
     windowOpen: ends !== null && now < ends,
     day,
-    busy: pay.isPending,
-    problem,
-    book: (declined = []) => {
-      if (!offer || !day || pay.isPending || !client.bookOffer) return;
-      setProblem(null);
-      pay.mutate({ offer, day, declined });
+    begin: async (paymentOption, declined = []) => {
+      if (!offer || !day || !client.bookOffer) throw new QuoteFailure(409, 'offer_gone');
+      // Another of his days than the one his offer holds: named, with its first part of the day.
+      const other = day === offer.day ? null : (offer.days.find((d) => d.day === day) ?? null);
+      try {
+        return await client.bookOffer(offer.id, {
+          paymentOption,
+          ...(other ? { day: other.day, slot: other.slots[0] } : {}),
+          ...(declined.length > 0 ? { declined: [...declined] } : {}),
+        });
+      } catch (error) {
+        void read.refetch();
+        throw error;
+      }
     },
+    refusal: (error) =>
+      ['offer_gone', 'slot_unavailable'].includes(error.code) ? PICK_GONE : COULD_NOT_BOOK_PICK,
   };
 }
 
@@ -112,11 +108,5 @@ export function payingThrough(client: QuoteClient, instantOffered: boolean): Quo
       ...(startWithinCancellationPeriod ? { startWithinCancellationPeriod } : {}),
     };
   };
-  return {
-    ...client,
-    checkout: (request) => client.bookInstant!(instant(request)),
-    ...(client.bookInstantWallet
-      ? { checkoutWallet: (request: QuoteCheckoutRequest) => client.bookInstantWallet!(instant(request)) }
-      : {}),
-  };
+  return { ...client, checkout: (request) => client.bookInstant!(instant(request)) };
 }

@@ -48,6 +48,9 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNow } from '../lib/clock';
 import { QuoteFailure, type QuoteClient } from './api';
+import { beginAfresh } from './express/PayPanel';
+import { PaySheet } from './express/PaySheet';
+import type { WalletLoader } from './express/wallet';
 import { CardBrandStrip } from './CardBrands';
 import { CategoryIcon } from './CategoryIcon';
 import { WindowNote } from './WindowNote';
@@ -106,7 +109,12 @@ export interface QuoteCardProps {
   quote: Quote;
   client: QuoteClient;
   waitingForPayment: boolean;
-  onPay: (payUrl: string) => void;
+  /** Load the provider's script for paying in place: the wallet and the card fields. */
+  loadWallet?: WalletLoader | undefined;
+  /** The provider took the payment, here on the page: wait for the booking. */
+  onPaid: () => void;
+  /** It is not known how a payment ended: the page checks it. */
+  onPayUnknown: () => void;
   onChanged: () => void;
   declined: string[];
   setDeclined: (next: string[]) => void;
@@ -123,7 +131,9 @@ export function QuoteCard({
   quote,
   client,
   waitingForPayment,
-  onPay,
+  loadWallet,
+  onPaid,
+  onPayUnknown,
   onChanged,
   declined,
   setDeclined,
@@ -281,26 +291,28 @@ export function QuoteCard({
   const premium = exact ? (tier?.premiumPence ?? 0) : (priced?.premiumPence ?? 0);
   const routeBand = banded ? (dayPrice.data?.routeBandPence ?? dayBand?.pence ?? 0) : 0;
 
-  const pay = useMutation({
-    mutationFn: (request: QuoteCheckoutRequest) => client.checkout(request),
-    onSuccess: (started) => onPay(started.payUrl),
-    onError: (error) => {
-      const code = error instanceof QuoteFailure ? error.code : '';
-      if (code === 'gift_unavailable') onGiftChange?.(null);
-      if (code === 'option_unavailable') setPicked([]);
-      setProblem(
-        // This older page has no address step: the Express page asks for it in place of this line.
-        (code === 'service_address_required' ? NO_ADDRESS_STEP : REFUSALS[code]) ??
-          (['quote_expired', 'already_accepted', 'payment_in_progress'].includes(code)
-            ? null
-            : COULD_NOT_START),
-      );
-      if (repriced && client.price) void choicePrice.refetch();
-      if (banded) void dayPrice.refetch();
-      // Whatever changed under the customer, the page shows it as it stands now.
-      onChanged();
-    },
-  });
+  /** The choice being paid for, in place, on its own sheet; null while she is choosing. */
+  const [paying, setPaying] = useState<QuoteCheckoutRequest | null>(null);
+  /** A refusal to start the payment: said on the card, and the page read again as it now stands. */
+  const refusalOf = (error: QuoteFailure): string | null => {
+    const code = error.code;
+    if (code === 'gift_unavailable') onGiftChange?.(null);
+    if (code === 'option_unavailable') setPicked([]);
+    if (repriced && client.price) void choicePrice.refetch();
+    if (banded) void dayPrice.refetch();
+    // Whatever changed under the customer, the page shows it as it stands now.
+    onChanged();
+    // This older page has no address step: the Express page asks for it in place of this line.
+    // The sheet closes, and the card says why, where she chooses again.
+    setPaying(null);
+    setProblem(
+      (code === 'service_address_required' ? NO_ADDRESS_STEP : REFUSALS[code]) ??
+        (['quote_expired', 'already_accepted', 'payment_in_progress'].includes(code)
+          ? null
+          : COULD_NOT_START),
+    );
+    return null;
+  };
 
   const ready =
     due !== null &&
@@ -356,7 +368,7 @@ export function QuoteCard({
   const startPayment = () => {
     if (!ready) return;
     setProblem(null);
-    pay.mutate({
+    setPaying({
       paymentOption,
       ...(tierId ? { tier: tierId } : {}),
       ...(declined.length ? { declined } : {}),
@@ -411,7 +423,7 @@ export function QuoteCard({
             offered={offeredOptions}
             chosen={adding}
             prices={choicePrice.data?.serviceOptions}
-            disabled={pay.isPending}
+            disabled={paying !== null}
             onChange={(next) => {
               setPicked(next);
               setProblem(null);
@@ -517,8 +529,45 @@ export function QuoteCard({
     </p>
   );
 
+  const paySheet = paying && due && (
+    <PaySheet
+      what={
+        paying.day && paying.slot
+          ? `Your booking for ${bookingLabel([paying.day], paying.slot)}.`
+          : 'Your booking: we hold your place while you pay.'
+      }
+      onClose={() => setPaying(null)}
+      load={loadWallet}
+      publishableKey={view.express?.payments?.publishableKey ?? null}
+      amountPence={due.depositPence}
+      lineItems={[
+        { name: 'Your booking', amount: due.totalPence },
+        ...(due.totalPence > due.depositPence
+          ? [
+              {
+                name: paymentOption === 'pay_in_full' ? 'Pay in full saving' : 'Due after the job',
+                amount: due.depositPence - due.totalPence,
+              },
+            ]
+          : []),
+      ]}
+      payLabel={`Pay ${pounds(due.depositPence)}`}
+      begin={() => beginAfresh(client, () => client.checkout(paying))}
+      refusal={refusalOf}
+      onPaid={() => {
+        setPaying(null);
+        onPaid();
+      }}
+      onUnknown={() => {
+        setPaying(null);
+        onPayUnknown();
+      }}
+    />
+  );
+
   return (
     <QuoteTimer lockedUntil={view.priceLockedUntil} totalPence={quote.totalPence} calm={calm}>
+      {paySheet}
       <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 rounded-3xl overflow-hidden shadow-2xl">
         <div className="p-6 space-y-6 md:space-y-0 md:grid md:grid-cols-5 md:gap-8 md:items-start">
           {priceColumn}
@@ -695,7 +744,7 @@ export function QuoteCard({
                         </div>
                         <button
                           type="button"
-                          disabled={pay.isPending}
+                          disabled={paying !== null}
                           onClick={startPayment}
                           className="w-full h-14 rounded-2xl font-bold text-lg bg-[#FFE500] hover:brightness-[0.95] text-handy-navy transition-all inline-flex items-center justify-center gap-2 disabled:opacity-60"
                         >
@@ -1665,10 +1714,13 @@ export function Waiting({
   checkout,
   client,
   onChanged,
+  onResume,
 }: {
   checkout: NonNullable<QuotePageView['checkout']>;
   client: QuoteClient;
   onChanged: () => void;
+  /** Back to paying it in place, on the same payment. Absent: she waits, or cancels it. */
+  onResume?: () => void;
 }) {
   const queries = useQueryClient();
   const cancel = useMutation({
@@ -1689,15 +1741,16 @@ export function Waiting({
           way. It stays open until {clockLabel(checkout.holdExpiresAt)}; after that, or if you cancel it, you
           can choose again at the same price.
         </p>
-        {/* A wallet payment has no pay page to go back to: it is confirmed, or cancelled here. */}
-        {!checkout.wallet && (
-          <a
-            href={checkout.payUrl}
+        {/* Paid here, on the page: there is no pay page to go back to. */}
+        {onResume && (
+          <button
+            type="button"
+            onClick={onResume}
             className="w-full h-14 rounded-2xl font-bold text-lg bg-[#FFE500] hover:brightness-[0.95] text-handy-navy transition-all inline-flex items-center justify-center gap-2"
           >
             Finish paying {pounds(checkout.amountPence)}
             <ChevronRight className="w-5 h-5" aria-hidden="true" />
-          </a>
+          </button>
         )}
         <button
           type="button"

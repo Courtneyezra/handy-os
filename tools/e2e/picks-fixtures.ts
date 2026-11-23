@@ -28,7 +28,7 @@ import {
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type Database } from '@handy-os/db';
 import type { SeededBusiness } from '@handy-os/db/testing';
-import type { FakePaymentProvider, memoryObjectStore } from '@handy-os/money';
+import { type FakePaymentProvider, type memoryObjectStore, fakeReferenceOfSecret } from '@handy-os/money';
 import { postJobToFeed, startPicksClocks, vetHandyman } from '@handy-os/orchestration';
 import { addTestHandyman } from '@handy-os/orchestration/testing';
 import { judgeInstantPrice } from '@handy-os/quoting';
@@ -144,8 +144,8 @@ function doors(ctx: PicksContext) {
   const pay = async (started: Response) => {
     if (started.status !== 200)
       throw new Error(`checkout was refused: ${started.status} ${await started.text()}`);
-    const { payUrl } = QuoteCheckoutStarted.parse(await started.json());
-    const reference = payUrl.split('/').at(-1)!;
+    const { clientSecret } = QuoteCheckoutStarted.parse(await started.json());
+    const reference = fakeReferenceOfSecret(clientSecret);
     ctx.payments.settlePayment(reference, ctx.now());
     const delivery = ctx.payments.webhookFor(reference, ctx.paymentSecret, ctx.now());
     const answer = await ctx.app.fetch(

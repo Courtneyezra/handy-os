@@ -29,8 +29,8 @@ import type { WalletLoader } from './wallet';
 
 export interface QuoteRouterProps {
   client: QuoteClient;
+  /** Back from the bank's check, which some banks take off the page: the payment is being confirmed. */
   returnedFromPaying: boolean;
-  onPay: (payUrl: string) => void;
   /** A first visit to this link on this browser. */
   firstVisit: boolean;
   onSeen: () => void;
@@ -61,7 +61,6 @@ export function giftOnVisit(view: QuotePageView, stored: string | null): string 
 export function QuoteRouter({
   client,
   returnedFromPaying,
-  onPay,
   firstVisit,
   onSeen,
   storedGift,
@@ -99,7 +98,7 @@ export function QuoteRouter({
   const [waitedTooLong, setWaitedTooLong] = useState(false);
   const page = useQuoteView(client, paidAt);
   const view = page.data;
-  const picks = usePicksPage(client, onPay);
+  const picks = usePicksPage(client);
   // At Handy's price the days on offer are the ones an eligible handyman could start it, not one handyman's diary.
   const instantDays = picks?.view.instant?.days ?? null;
   const instantOffered = Boolean(picks?.view.instant);
@@ -166,7 +165,7 @@ export function QuoteRouter({
         : view?.state === 'open'
           ? view.checkout
             ? 'Your payment is still in progress. Please wait while its status is confirmed.'
-            : 'Nothing was taken. You can book again, or pay by card.'
+            : 'Nothing was taken. You can book again.'
           : null;
   const failureNotice = failureMessage ? <p role="alert">{failureMessage}</p> : null;
 
@@ -213,7 +212,7 @@ export function QuoteRouter({
         <QuotePage
           client={client}
           returnedFromPaying={returnedFromPaying}
-          onPay={onPay}
+          loadWallet={loadWallet}
           {...(express ? {} : live)}
         />
         {booked}
@@ -227,7 +226,6 @@ export function QuoteRouter({
         quote={open.quote!}
         client={payClient}
         variation={variation}
-        onPay={onPay}
         onChanged={changed}
         gift={variation.giftCard === 'shown' ? giftOnVisit(open, storedGift) : null}
         onGiftChange={(next) => onGiftChange(next ?? GIFT_DECLINED)}

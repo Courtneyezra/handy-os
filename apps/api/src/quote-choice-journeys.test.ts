@@ -23,7 +23,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { loadV1Journeys, playJourney, type BeatObservation, type JourneyDoor } from '@handy-os/evals';
-import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
+import { createFakeDocumentStore, createFakePaymentProvider, fakeReferenceOfSecret } from '@handy-os/money';
 import {
   claimJob,
   postJobToFeed,
@@ -312,9 +312,7 @@ it('plays the WP7 journeys under customer picks: lines kept, a date tier, the cl
               [response.status, response.status === 200 ? null : await response.clone().text()],
               journey.id,
             ).toEqual([200, null]);
-            reference = QuoteCheckoutStarted.parse(await response.json())
-              .payUrl.split('/')
-              .at(-1)!;
+            reference = fakeReferenceOfSecret(QuoteCheckoutStarted.parse(await response.json()).clientSecret);
             if (beat.pay !== false) await settle();
             break;
           }

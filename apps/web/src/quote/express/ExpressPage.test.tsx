@@ -32,7 +32,7 @@ import {
   fakeWallet,
   GIFT_BATH,
   GIFT_PICTURES,
-  PAY_URL,
+  CLIENT_SECRET,
   priceOf,
   type FakeApi,
   type FakeWallet,
@@ -68,7 +68,9 @@ function show(
   } = {},
 ): Shown {
   const api = options.api ?? fakeApi(page);
-  const paid: string[] = [];
+  // Payment is taken in place: a phone with no wallet still has the card fields.
+  const wallet = options.wallet ?? fakeWallet(null);
+  const paid = wallet.paid;
   const gifts: (string | null)[] = [];
   const queries = new QueryClient({
     defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
@@ -79,7 +81,6 @@ function show(
       <QuoteRouter
         client={api.client}
         returnedFromPaying={options.returned ?? false}
-        onPay={(url) => paid.push(url)}
         firstVisit={options.firstVisit ?? false}
         onSeen={() => undefined}
         storedGift={gift}
@@ -87,7 +88,7 @@ function show(
           gifts.push(next);
           setGift(next);
         }}
-        loadWallet={options.wallet?.load}
+        loadWallet={wallet.load}
         live={{ intro: false, gift }}
         pace={options.pace ?? SLOW}
         reveal={options.reveal ?? null}
@@ -829,7 +830,6 @@ describe('the sticky bar and Change', () => {
           slot: 'am',
           paymentOption: 'deposit_then_balance',
           amountPence: 5400,
-          payUrl: PAY_URL,
           holdExpiresAt: '2026-10-06T10:15:00Z',
         },
       }),
@@ -959,7 +959,7 @@ describe('two taps to pay: Book, then the wallet on Review and pay (section 9, w
       await act(async () => {
         await wallet.handlers!.onApprove(undefined);
       });
-      expect(api.walletCheckouts).toEqual([
+      expect(api.checkouts).toEqual([
         {
           paymentOption: 'deposit_then_balance',
           tier: 'flex',
@@ -990,7 +990,7 @@ describe('two taps to pay: Book, then the wallet on Review and pay (section 9, w
     await act(async () => {
       await wallet.handlers!.onApprove(undefined);
     });
-    expect(api.walletCheckouts[0]).toEqual({
+    expect(api.checkouts[0]).toEqual({
       paymentOption: cancelled ? 'pay_in_full' : 'deposit_then_balance',
       tier: 'flex',
       days: ['2026-10-14'],
@@ -1005,12 +1005,12 @@ describe('two taps to pay: Book, then the wallet on Review and pay (section 9, w
       const { api, queries } = show(NO_GIFT, { wallet });
       await ready('£54');
       await onSheet(wallet);
-      const checkout = api.client.checkoutWallet!;
+      const checkout = api.client.checkout;
       let release!: () => void;
       const pending = new Promise<void>((resolve) => {
         release = resolve;
       });
-      api.client.checkoutWallet = async (request) => {
+      api.client.checkout = async (request) => {
         const started = await checkout(request);
         await pending;
         return started;
@@ -1022,7 +1022,7 @@ describe('two taps to pay: Book, then the wallet on Review and pay (section 9, w
       act(() => {
         approval = wallet.handlers!.onApprove(undefined);
       });
-      await waitFor(() => expect(api.walletCheckouts).toHaveLength(1));
+      await waitFor(() => expect(api.checkouts).toHaveLength(1));
       api.page =
         change === 'checkout'
           ? expressView({
@@ -1032,9 +1032,7 @@ describe('two taps to pay: Book, then the wallet on Review and pay (section 9, w
                 slot: 'am',
                 paymentOption: 'deposit_then_balance',
                 amountPence: 5400,
-                payUrl: PAY_URL,
                 holdExpiresAt: '2026-10-06T10:15:00Z',
-                wallet: true,
               },
             })
           : change === 'wallet removed'
@@ -1093,10 +1091,9 @@ describe('two taps to pay: Book, then the wallet on Review and pay (section 9, w
       started = await wallet.handlers!.onApprove(undefined);
     });
     expect(started).toMatchObject({ clientSecret: 'pi_invented_secret_invented' });
-    expect(api.walletCheckouts).toEqual([
+    expect(api.checkouts).toEqual([
       { paymentOption: 'deposit_then_balance', tier: 'flex', days: ['2026-10-14'] },
     ]);
-    expect(api.checkouts).toEqual([]);
   });
 
   it('refuses to confirm a payment whose amount is not the one shown, and lets the date go', async () => {
@@ -1159,20 +1156,98 @@ describe('two taps to pay: Book, then the wallet on Review and pay (section 9, w
     expect(wallet.starts).toEqual([]);
   });
 
-  it('is paid by card where the device has no wallet, or the wallet cannot load', async () => {
-    for (const kind of [null, 'broken'] as const) {
-      const wallet = fakeWallet(kind);
-      const { user, api, paid } = show(NO_GIFT, { wallet });
-      await ready('£54');
-      expect(yellowButtons()).toBe(1);
-      await user.click(bookButton());
-      await waitFor(() => expect(wallet.starts).toHaveLength(1));
-      expect(yellowButtons()).toBe(1);
-      await user.click(screen.getByRole('button', { name: 'Pay £54 by card' }));
-      await waitFor(() => expect(paid).toEqual([PAY_URL]));
-      expect(api.walletCheckouts).toEqual([]);
-      cleanup();
-    }
+  it('is paid by card, in place, where the device has no wallet', async () => {
+    const wallet = fakeWallet(null);
+    const { user, api, paid } = show(NO_GIFT, { wallet });
+    await ready('£54');
+    expect(yellowButtons()).toBe(1);
+    await user.click(bookButton());
+    await waitFor(() => expect(wallet.starts).toHaveLength(1));
+    expect(yellowButtons()).toBe(1);
+    const sheet = screen.getByRole('dialog', { name: 'Review and pay' });
+    expect(within(sheet).getByRole('heading', { name: 'Pay by card' })).toBeInTheDocument();
+    expect(within(sheet).getByTestId('card-fields')).toBeInTheDocument();
+    await user.click(within(sheet).getByRole('button', { name: 'Pay £54 by card' }));
+    await waitFor(() => expect(paid).toEqual([CLIENT_SECRET]));
+    expect(api.checkouts).toHaveLength(1);
+    // The provider took it: the booked screen waits for the API, and nobody left the page.
+    expect(await screen.findByRole('dialog', { name: 'Confirming your payment' })).toBeInTheDocument();
+  });
+
+  it('says plainly when payment cannot be taken, and starts nothing', async () => {
+    const wallet = fakeWallet('broken');
+    const { user, api } = show(NO_GIFT, { wallet });
+    await ready('£54');
+    await user.click(bookButton());
+    await waitFor(() => expect(wallet.starts).toHaveLength(1));
+    const sheet = screen.getByRole('dialog', { name: 'Review and pay' });
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent('We can’t take payment just now');
+    expect(within(sheet).getByRole('button', { name: 'Pay £54 by card' })).toBeDisabled();
+    expect(api.checkouts).toEqual([]);
+  });
+
+  it('says a declined card in the sheet, keeps the same payment, and pays on the next try', async () => {
+    const wallet = fakeWallet(null);
+    const { user, api, paid } = show(NO_GIFT, { wallet });
+    await ready('£54');
+    await user.click(bookButton());
+    const sheet = screen.getByRole('dialog', { name: 'Review and pay' });
+    const pay = within(sheet).getByRole('button', { name: 'Pay £54 by card' });
+    await waitFor(() => expect(pay).toBeEnabled());
+    wallet.nextCard = { kind: 'declined', message: 'Your card was declined.' };
+    await user.click(pay);
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent(
+      'Your card was declined. Nothing was taken. Please try again, or use another card.',
+    );
+    // The payment stands: nothing is cancelled, and she is still on the sheet.
+    expect(api.cancels).toBe(0);
+    expect(paid).toEqual([]);
+    wallet.nextCard = { kind: 'paid' };
+    await user.click(pay);
+    await waitFor(() => expect(paid).toEqual([CLIENT_SECRET]));
+    expect(api.checkouts).toHaveLength(2);
+    expect(api.cancels).toBe(0);
+  });
+
+  it('waits for the booking while a card payment is still processing', async () => {
+    const wallet = fakeWallet(null);
+    wallet.nextCard = { kind: 'processing' };
+    const { user } = show(NO_GIFT, { wallet });
+    await ready('£54');
+    await user.click(bookButton());
+    const pay = within(screen.getByRole('dialog', { name: 'Review and pay' })).getByRole('button', {
+      name: 'Pay £54 by card',
+    });
+    await waitFor(() => expect(pay).toBeEnabled());
+    await user.click(pay);
+    expect(await screen.findByRole('dialog', { name: 'Confirming your payment' })).toBeInTheDocument();
+  });
+
+  it('starts nothing for a card that is not complete', async () => {
+    const wallet = fakeWallet(null);
+    wallet.cardComplete = false;
+    const { user, api } = show(NO_GIFT, { wallet });
+    await ready('£54');
+    await user.click(bookButton());
+    const sheet = screen.getByRole('dialog', { name: 'Review and pay' });
+    const pay = within(sheet).getByRole('button', { name: 'Pay £54 by card' });
+    await waitFor(() => expect(pay).toBeEnabled());
+    await user.click(pay);
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent('Your card number is incomplete.');
+    expect(api.checkouts).toEqual([]);
+  });
+
+  it('says a wallet decline in the sheet and keeps the payment, so she can try again', async () => {
+    const wallet = fakeWallet('apple');
+    const { api } = show(NO_GIFT, { wallet });
+    await ready('£54');
+    await onSheet(wallet);
+    await act(async () => wallet.handlers!.onFailed('Your card was declined.', true));
+    const sheet = screen.getByRole('dialog', { name: 'Review and pay' });
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent(
+      'Your card was declined. Nothing was taken.',
+    );
+    expect(api.cancels).toBe(0);
   });
 
   it('follows the amount due as the choice changes', async () => {
@@ -1227,7 +1302,7 @@ describe('the card path', () => {
     expect(price).toHaveTextContent(`You’re saving ${pounds(FLEX_WITH_GIFT.discountPence)} on this visit`);
     expect(sheet).toHaveTextContent(`+${pounds(FLEX_WITH_GIFT.deposit.balancePence)} on completion`);
     await user.click(within(sheet).getByRole('button', { name: /by card/ }));
-    await waitFor(() => expect(paid).toEqual([PAY_URL]));
+    await waitFor(() => expect(paid).toEqual([CLIENT_SECRET]));
     expect(api.checkouts).toHaveLength(1);
     // wallet_shown is the wallet's button on the sheet; with no wallet there is none.
     expect(api.interactions.filter((i) => i.name === 'wallet_shown')).toEqual([]);
@@ -1325,7 +1400,7 @@ describe('the service address on Review and pay', () => {
     await waitFor(() => expect(within(reviewSheet()).queryByRole('form')).toBeNull());
     expect(api.addresses).toEqual([{ line1: '7 Fiction Row', town: 'Nottingham', postcode: 'NG1 1AA' }]);
     await user.click(within(reviewSheet()).getByRole('button', { name: 'Pay £54 by card' }));
-    await waitFor(() => expect(paid).toEqual([PAY_URL]));
+    await waitFor(() => expect(paid).toEqual([CLIENT_SECRET]));
   });
 
   it('says what is wrong with the postcode, here and when the quote was priced elsewhere', async () => {
@@ -1493,9 +1568,7 @@ describe('booked', () => {
           slot: 'am',
           paymentOption: 'deposit_then_balance',
           amountPence: 5400,
-          payUrl: PAY_URL,
           holdExpiresAt: '2026-10-06T10:15:00Z',
-          wallet: true,
         },
       });
       const view = api.client.view;
@@ -1576,9 +1649,7 @@ describe('booked', () => {
           slot: 'pm',
           paymentOption: 'deposit_then_balance',
           amountPence: 5400,
-          payUrl: PAY_URL,
           holdExpiresAt: '2026-10-06T10:15:00Z',
-          wallet: true,
         },
       }),
       { returned: true },
@@ -1700,7 +1771,7 @@ async function journey(page: View) {
   const receipt = within(sheet).getByRole('region', { name: 'Your price' }).textContent;
   const foot = sheet.querySelector('.ex-sheet-foot')!.textContent;
   await user.click(within(sheet).getByRole('button', { name: /by card/ }));
-  await waitFor(() => expect(paid).toEqual([PAY_URL]));
+  await waitFor(() => expect(paid).toEqual([CLIENT_SECRET]));
   expect(screen.queryByRole('alert')).toBeNull();
   const result = { ...shown, receipt, foot, request: api.checkouts[0], prices: api.prices };
   cleanup();

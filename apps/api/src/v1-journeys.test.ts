@@ -56,6 +56,7 @@ import {
   setContractorTaxProfile,
   setMoneySetting,
   setPayoutRecipient,
+  fakeReferenceOfSecret,
 } from '@handy-os/money';
 import {
   choosePicksAlerts,
@@ -361,8 +362,8 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
         200,
         null,
       ]);
-      const { payUrl } = QuoteCheckoutStarted.parse(await started.json());
-      const reference = payUrl.split('/').at(-1)!;
+      const { clientSecret } = QuoteCheckoutStarted.parse(await started.json());
+      const reference = fakeReferenceOfSecret(clientSecret);
       payments.settlePayment(reference, clock);
       const delivery = payments.webhookFor(reference, SECRET, clock);
       const settled = await routes(

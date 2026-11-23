@@ -37,6 +37,7 @@ import {
 } from './Sections';
 import './tailwind.css';
 import { bookingLabel, dayLabel, durationLabel, pounds, ukDayOf, whatsappLink } from './format';
+import type { WalletLoader } from './express/wallet';
 
 type Quote = NonNullable<QuotePageView['quote']>;
 
@@ -49,8 +50,12 @@ export interface QuotePageProps {
   client: QuoteClient;
   /** Whether the customer has just come back from paying. */
   returnedFromPaying?: boolean;
-  /** Send the customer to pay. The browser's own navigation when not given. */
-  onPay?: (payUrl: string) => void;
+  /** Load the provider's script for paying in place. */
+  loadWallet?: WalletLoader | undefined;
+  /** The provider took a payment here: wait for the booking. */
+  onPaid?: () => void;
+  /** It is not known how a payment ended: check it. */
+  onPayUnknown?: () => void;
   /** Play the opening stage and the welcome offer before the quote: a first visit's. */
   intro?: boolean;
   /** The opening is over; `gift` is the welcome gift picked on it, or null. */
@@ -67,7 +72,9 @@ export interface QuotePageProps {
 export function QuotePage({
   client,
   returnedFromPaying = false,
-  onPay,
+  loadWallet,
+  onPaid,
+  onPayUnknown,
   intro = false,
   onIntroDone,
   gift = null,
@@ -78,7 +85,9 @@ export function QuotePage({
   const [pickedOptions, setPickedOptions] = useState<ServiceOption[]>([]);
   const [chosenDeclines, setDeclined] = useState<string[]>([]);
   const cameBackAt = useRef(Date.now());
-  const page = useQuoteView(client, returnedFromPaying ? cameBackAt.current : null);
+  /** A payment taken here, in place, whose booking the API has still to confirm: since when. */
+  const [paidHereAt, setPaidHereAt] = useState<number | null>(null);
+  const page = useQuoteView(client, paidHereAt ?? (returnedFromPaying ? cameBackAt.current : null));
 
   // The opening is for a quote still to be booked. A paid, expired or changing quote, or a payment
   // under way, opens straight onto the page.
@@ -163,8 +172,18 @@ export function QuotePage({
               view={view}
               quote={view.quote}
               client={client}
-              waitingForPayment={returnedFromPaying}
-              onPay={onPay ?? ((url) => window.location.assign(url))}
+              waitingForPayment={returnedFromPaying || paidHereAt !== null}
+              loadWallet={loadWallet}
+              onPaid={() => {
+                setPaidHereAt(Date.now());
+                onPaid?.();
+                void page.refetch();
+              }}
+              onPayUnknown={() => {
+                setPaidHereAt(Date.now());
+                onPayUnknown?.();
+                void page.refetch();
+              }}
               onChanged={() => void page.refetch()}
               declined={declined}
               setDeclined={setDeclined}

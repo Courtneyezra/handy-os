@@ -22,6 +22,7 @@ import {
   completeJob as presentBalance,
   createFakePaymentProvider,
   createFakeDocumentStore,
+  fakeReferenceOfSecret,
 } from '@handy-os/money';
 import {
   prepareJobFile,
@@ -137,7 +138,7 @@ async function fixture() {
   });
   expect(opened.status).toBe(200);
   const checkout = QuoteCheckoutStarted.parse(await opened.json());
-  const reference = checkout.payUrl.split('/').at(-1)!;
+  const reference = fakeReferenceOfSecret(checkout.clientSecret);
   payments.settlePayment(reference, NOW);
   expect((await webhook(reference)).status).toBe(200);
   for (const step of ['on_my_way', 'arrived'])

@@ -21,9 +21,9 @@ import { QuoteFailure, type QuoteClient } from './api';
 import { QuoteApp, quoteTokenOf } from './QuoteApp';
 import { QuotePage } from './QuotePage';
 import { PaidHero } from './Sections';
+import { CLIENT_SECRET, fakeWallet, payInPlace, takingPayment } from './express/fixtures';
 
 const NOW = new Date('2026-10-06T10:00:00.000Z');
-const PAY_URL = 'https://pay.example.invalid/abc';
 
 const OPEN = QuotePageView.parse({
   state: 'open',
@@ -147,7 +147,9 @@ function renderQuote(
     confirmations: [],
   };
   let read = 0;
-  const next = () => sequence[Math.min(read++, sequence.length - 1)]!;
+  // Every page is served as the API serves it when payment is taken in place.
+  const next = () => takingPayment(sequence[Math.min(read++, sequence.length - 1)]!);
+  const wallet = fakeWallet(null);
   const client: QuoteClient = {
     confirmCompletion: async (request) => {
       harness.confirmations.push(request);
@@ -164,7 +166,7 @@ function renderQuote(
     checkout: async (request) => {
       harness.checkouts.push(request);
       if (options.fail) throw options.fail;
-      return { payUrl: PAY_URL, amountPence: 6900, holdExpiresAt: '2026-10-06T10:20:00.000Z' };
+      return { clientSecret: CLIENT_SECRET, amountPence: 6900, holdExpiresAt: '2026-10-06T10:20:00.000Z' };
     },
     refresh: async () => {
       harness.refreshes += 1;
@@ -212,7 +214,7 @@ function renderQuote(
           token="quote-token-1"
           search={options.app.search}
           api={{ fetch }}
-          onPay={(url) => harness.paid.push(url)}
+          loadWallet={wallet.load}
           intro={false}
         />
       </ClockProvider>,
@@ -224,7 +226,8 @@ function renderQuote(
           <QuotePage
             client={client}
             returnedFromPaying={options.returned}
-            onPay={(url) => harness.paid.push(url)}
+            loadWallet={wallet.load}
+            onPaid={() => harness.paid.push('paid')}
           />
         </ClockProvider>
       </QueryClientProvider>,
@@ -363,6 +366,7 @@ describe('the customer’s quote', () => {
     const harness = renderQuote([OPEN], { fail: new QuoteFailure(409, 'service_address_required') });
     await user.click(await screen.findByRole('button', { name: 'Thu 8 Oct' }));
     await user.click(payButton());
+    await payInPlace(user);
     expect(
       await screen.findByText('Please message us with the full service address before booking and paying.'),
     ).toBeInTheDocument();
@@ -387,10 +391,11 @@ describe('the customer’s quote', () => {
     ).toBeInTheDocument();
 
     await user.click(payButton());
+    await payInPlace(user);
     expect(harness.checkouts).toEqual([
       { day: '2026-10-07', slot: 'am', paymentOption: 'deposit_then_balance' },
     ]);
-    expect(harness.paid).toEqual([PAY_URL]);
+    expect(harness.paid).toEqual(['paid']);
   });
 
   it('needs no second tap when the day has one part, and pays the deposit', async () => {
@@ -404,6 +409,7 @@ describe('the customer’s quote', () => {
     expect(payButton()).toHaveTextContent('Book Thu 8 Oct · pay £69 deposit');
     expect(screen.getByText('Balance £135 when the work is done.')).toBeInTheDocument();
     await user.click(payButton());
+    await payInPlace(user);
     expect(harness.checkouts).toEqual([
       { day: '2026-10-08', slot: 'full_day', paymentOption: 'deposit_then_balance' },
     ]);
@@ -435,6 +441,7 @@ describe('the customer’s quote', () => {
     await user.click(screen.getByRole('button', { name: 'Wed 7 Oct' }));
     await user.click(screen.getByRole('button', { name: /Morning/ }));
     await user.click(payButton());
+    await payInPlace(user);
     expect(await screen.findByRole('alert')).toHaveTextContent('That time was just taken');
     expect(taken.views).toBe(1);
 
@@ -444,6 +451,7 @@ describe('the customer’s quote', () => {
     await user.click(screen.getByRole('button', { name: 'Wed 7 Oct' }));
     await user.click(screen.getByRole('button', { name: /Morning/ }));
     await user.click(payButton());
+    await payInPlace(user);
     expect(await screen.findByRole('alert')).toHaveTextContent('We could not start your payment');
   });
 
@@ -455,6 +463,7 @@ describe('the customer’s quote', () => {
     await user.click(screen.getByRole('button', { name: 'Wed 7 Oct' }));
     await user.click(screen.getByRole('button', { name: /Morning/ }));
     await user.click(payButton());
+    await payInPlace(user);
     expect(await screen.findByRole('heading', { name: 'This quote has expired' })).toBeInTheDocument();
     expect(screen.getByText(/held your price of £204/)).toBeInTheDocument();
     expect(screen.getByRole('list', { name: 'What was quoted' })).toHaveTextContent(
@@ -741,7 +750,6 @@ describe('the customer’s quote', () => {
         slot: 'am',
         paymentOption: 'deposit_then_balance',
         amountPence: 6900,
-        payUrl: PAY_URL,
         holdExpiresAt: '2026-10-06T10:20:00.000Z',
       },
     });
@@ -751,7 +759,8 @@ describe('the customer’s quote', () => {
     expect(payment).toHaveTextContent(
       'Your payment for Wed 7 Oct, morning is under way. It stays open until 11:20; after that, or if you cancel it, you can choose again at the same price.',
     );
-    expect(screen.getByRole('link', { name: 'Finish paying £69' })).toHaveAttribute('href', PAY_URL);
+    // Paid in place: there is no pay page to go back to, only waiting or cancelling.
+    expect(screen.queryByRole('link', { name: /Finish paying/ })).not.toBeInTheDocument();
     // No other date or way to pay is offered until it ends.
     expect(screen.queryByRole('heading', { name: 'When suits you?' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Pay £/ })).not.toBeInTheDocument();
@@ -771,7 +780,6 @@ describe('the customer’s quote', () => {
         slot: 'am',
         paymentOption: 'deposit_then_balance',
         amountPence: 6900,
-        payUrl: PAY_URL,
         holdExpiresAt: '2026-10-06T10:20:00.000Z',
       },
     });
@@ -1184,6 +1192,7 @@ it('charges the API pay-in-full amount when selected', async () => {
   expect(payButton()).toHaveTextContent('pay £197.88 in full');
   expect(screen.getByText('Nothing left to pay.')).toBeInTheDocument();
   await user.click(payButton());
+  await payInPlace(user);
   expect(harness.checkouts).toEqual([{ day: '2026-10-08', slot: 'full_day', paymentOption: 'pay_in_full' }]);
 });
 
@@ -1229,7 +1238,6 @@ it.each([false, true])('uses the active pay-in-full checkout on reopen or refetc
       slot: 'full_day',
       paymentOption: 'pay_in_full',
       amountPence: 19788,
-      payUrl: PAY_URL,
       holdExpiresAt: '2026-10-06T10:20:00.000Z',
     },
   });
@@ -1241,8 +1249,11 @@ it.each([false, true])('uses the active pay-in-full checkout on reopen or refetc
     await user.click(await screen.findByRole('button', { name: 'Thu 8 Oct' }));
     await user.click(screen.getByRole('radio', { name: /pay in full/i }));
     await user.click(payButton());
+    await payInPlace(user);
   }
-  expect(await screen.findByRole('link', { name: 'Finish paying £197.88' })).toHaveAttribute('href', PAY_URL);
+  expect(await screen.findByRole('region', { name: 'Your payment' })).toHaveTextContent(
+    'Payment in progress',
+  );
   const price = screen.getByRole('region', { name: 'Your price' });
   await waitFor(() => expect(price).toHaveTextContent('Pay £197.88 in full today.'));
   expect(price).not.toHaveTextContent('to reserve today');

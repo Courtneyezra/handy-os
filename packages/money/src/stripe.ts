@@ -31,8 +31,13 @@ function payment(session: Stripe.Checkout.Session): ProviderPayment {
   };
 }
 
-/** What marks a PaymentIntent as a wallet payment this adapter created, in its metadata. */
-const WALLET_FLOW = 'wallet';
+/**
+ * What marks a PaymentIntent as a booking paid on the page that this adapter created, in its
+ * metadata. Intents created before card fields joined the wallet carry the old word, and are read
+ * the same.
+ */
+const IN_PAGE_FLOW = 'in_page';
+const isInPageFlow = (flow: string | undefined) => flow === IN_PAGE_FLOW || flow === 'wallet';
 const isIntent = (reference: string) => reference.startsWith('pi_');
 
 function intentPayment(intent: Stripe.PaymentIntent, payUrl = ''): ProviderPayment {
@@ -50,16 +55,18 @@ function intentPayment(intent: Stripe.PaymentIntent, payUrl = ''): ProviderPayme
 }
 
 /**
- * Card payments: hosted Checkout, and with a publishable key the device wallet (Apple Pay and
- * Google Pay, which are cards) through a PaymentIntent the page confirms. Inject the SDK in tests;
- * never substitute a local money writer.
+ * Card payments. A booking is a PaymentIntent the quote page confirms, with the card typed into
+ * Stripe's Payment Element or the device wallet (Apple Pay and Google Pay, which are cards) through
+ * its Express Checkout Element; it needs the publishable key. A balance invoice is a single-payment
+ * link. Hosted Checkout sessions are no longer created: one still open from before is read,
+ * withdrawn and refunded as it was. Inject the SDK in tests; never substitute a local money writer.
  */
 export function createStripePaymentProvider(options: {
   secretKey: string;
   returnUrl: string;
   /** Production credentials belong to this one business. */
   businessId?: string;
-  /** The account's public key. With it the adapter offers wallet payments; without it, none. */
+  /** The account's public key. With it the adapter takes bookings on the page; without it, none. */
   publishableKey?: string;
   client?: Stripe;
 }): PaymentProvider {
@@ -68,10 +75,10 @@ export function createStripePaymentProvider(options: {
     if (options.businessId && businessId !== options.businessId)
       throw new Error('Stripe credentials belong to another business');
   };
-  /** A wallet payment this adapter created, with its charge. Any other intent is not ours to read. */
+  /** A booking this adapter created to be paid on the page, with its charge. Any other intent is not ours. */
   const retrieveIntent = async (reference: string) => {
     const intent = await stripe.paymentIntents.retrieve(reference, { expand: ['latest_charge'] });
-    if (intent.metadata?.flow !== WALLET_FLOW) throw new Error('not a wallet payment');
+    if (!isInPageFlow(intent.metadata?.flow)) throw new Error('not a booking paid on the page');
     assertBusiness(intent.metadata.businessId);
     return intent;
   };
@@ -113,9 +120,8 @@ export function createStripePaymentProvider(options: {
     minSessionMinutes: 31,
     ...(options.publishableKey
       ? {
-          wallet: {
+          inPage: {
             publishableKey: options.publishableKey,
-            owns: isIntent,
             async secretFor(reference: string) {
               if (!isIntent(reference)) return null;
               try {
@@ -145,20 +151,21 @@ export function createStripePaymentProvider(options: {
         checkoutId: request.checkoutId ?? request.idempotencyKey,
         ...(request.invoiceId ? { invoiceId: request.invoiceId } : {}),
       };
-      if (request.wallet) {
-        if (!options.publishableKey) throw new Error('Stripe wallet payments are not configured');
-        if (request.invoiceId) throw new Error('a wallet payment books a quote, not an invoice');
-        // Card only, as hosted Checkout is: Apple Pay and Google Pay are cards. The intent has no
-        // expiry of its own, so the checkout's expiry job cancels it when the date's hold ends.
+      if (!request.invoiceId) {
+        // A booking is paid on the quote page, never on a hosted one: one PaymentIntent per booking
+        // attempt, confirmed by the page's card fields or its wallet button, settled by the webhook.
+        if (!options.publishableKey) throw new Error('Stripe in-page payments are not configured');
+        // Card only: Apple Pay and Google Pay are cards. The intent has no expiry of its own, so the
+        // checkout's expiry job cancels it when the date's hold ends.
         const intent = await stripe.paymentIntents.create(
           {
             amount: amount(request.amountPence),
             currency: 'gbp',
             allowed_payment_method_types: ['card'],
             description: 'Handy Services booking',
-            metadata: { ...metadata, flow: WALLET_FLOW },
+            metadata: { ...metadata, flow: IN_PAGE_FLOW },
           },
-          { idempotencyKey: `${request.businessId}:${request.idempotencyKey}:wallet` },
+          { idempotencyKey: `${request.businessId}:${request.idempotencyKey}:in_page` },
         );
         if (!intent.client_secret) throw new Error('Stripe returned no client secret');
         return {
@@ -167,63 +174,36 @@ export function createStripePaymentProvider(options: {
           clientSecret: intent.client_secret,
         };
       }
-      if (request.invoiceId && !request.expiresAt) {
-        // Balance invoices stay payable after their fourteen-day due date. A Payment Link opens
-        // fresh Checkout sessions and stops after one successful payment, rather than expiring daily.
-        const key = `${request.businessId}:${request.idempotencyKey}`;
-        const price = await stripe.prices.create(
-          {
-            currency: 'gbp',
-            unit_amount: amount(request.amountPence),
-            product_data: { name: 'Handy Services balance' },
-          },
-          { idempotencyKey: `${key}:price` },
-        );
-        const link = await stripe.paymentLinks.create(
-          {
-            line_items: [{ price: price.id, quantity: 1 }],
-            payment_method_types: ['card'],
-            metadata: { ...metadata, amountPence: String(request.amountPence) },
-            payment_intent_data: { metadata },
-            restrictions: { completed_sessions: { limit: 1 } },
-            after_completion: { type: 'redirect', redirect: { url: request.returnUrl ?? options.returnUrl } },
-          },
-          { idempotencyKey: key },
-        );
-        return {
-          reference: link.id,
-          status: 'pending',
-          amountPence: request.amountPence,
-          payUrl: link.url,
-          succeededAt: null,
-          expiresAt: null,
-        };
-      }
-      const session = await stripe.checkout.sessions.create(
+      // Balance invoices stay payable after their fourteen-day due date. A Payment Link opens fresh
+      // Checkout sessions and stops after one successful payment, rather than expiring daily.
+      const key = `${request.businessId}:${request.idempotencyKey}`;
+      const price = await stripe.prices.create(
         {
-          mode: 'payment',
-          allowed_payment_method_types: ['card'],
-          success_url: request.returnUrl ?? options.returnUrl,
-          cancel_url: request.returnUrl ?? options.returnUrl,
-          ...(request.expiresAt ? { expires_at: seconds(request.expiresAt) } : {}),
-          metadata,
-          payment_intent_data: { metadata },
-          line_items: [
-            {
-              quantity: 1,
-              price_data: {
-                currency: 'gbp',
-                unit_amount: amount(request.amountPence),
-                product_data: {
-                  name: request.invoiceId ? 'Handy Services balance' : 'Handy Services booking',
-                },
-              },
-            },
-          ],
+          currency: 'gbp',
+          unit_amount: amount(request.amountPence),
+          product_data: { name: 'Handy Services balance' },
         },
-        { idempotencyKey: `${request.businessId}:${request.idempotencyKey}` },
+        { idempotencyKey: `${key}:price` },
       );
-      return payment(session);
+      const link = await stripe.paymentLinks.create(
+        {
+          line_items: [{ price: price.id, quantity: 1 }],
+          payment_method_types: ['card'],
+          metadata: { ...metadata, amountPence: String(request.amountPence) },
+          payment_intent_data: { metadata },
+          restrictions: { completed_sessions: { limit: 1 } },
+          after_completion: { type: 'redirect', redirect: { url: request.returnUrl ?? options.returnUrl } },
+        },
+        { idempotencyKey: key },
+      );
+      return {
+        reference: link.id,
+        status: 'pending',
+        amountPence: request.amountPence,
+        payUrl: link.url,
+        succeededAt: null,
+        expiresAt: null,
+      };
     },
     async getPayment(reference) {
       try {
@@ -342,11 +322,11 @@ export function createStripePaymentProvider(options: {
         event.type === 'payment_intent.payment_failed'
       ) {
         const intent = event.data.object;
-        // A hosted Checkout session has an intent of its own, which says what its session already
-        // says. Only a wallet payment this adapter created is read from its intent.
-        if (intent.metadata?.flow !== WALLET_FLOW || !intent.metadata.businessId) return 'ignored';
+        // A hosted Checkout session or a payment link has an intent of its own, which says what its
+        // session already says. Only a booking this adapter created for the page is read from its intent.
+        if (!isInPageFlow(intent.metadata?.flow) || !intent.metadata.businessId) return 'ignored';
         if (intent.currency !== 'gbp') return 'ignored';
-        // A declined attempt is told to the customer in the wallet, who may try again: the payment
+        // A declined attempt is told to the customer on the page, who may try again: the payment
         // still stands until it is paid, cancelled, or its hold ends.
         if (event.type === 'payment_intent.payment_failed') return 'ignored';
         const paid = event.type === 'payment_intent.succeeded';

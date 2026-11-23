@@ -88,7 +88,6 @@ import {
   type QuoteCheckoutRefusal,
   type QuoteCheckoutStarted,
   type QuoteServiceAddressRefusal,
-  type QuoteWalletCheckoutStarted,
   type PricedLine,
   type QuotePageLine,
   type WelcomeGiftGrant,
@@ -170,7 +169,7 @@ import {
   expireCheckout,
   type DocumentStore,
   type PaymentProvider,
-  type WalletPayments,
+  type InPagePayments,
   loadPaymentTerms,
   sumPence,
 } from '@handy-os/money';
@@ -852,15 +851,15 @@ async function visitOnPage(
   };
 }
 
-/** What the page needs to say how it is set out: the link's token, and the provider's wallet if it has one. */
+/** What the page needs to say how it is set out: the link's token, and the provider's in-page payments. */
 interface ExpressOnPage {
   token: string;
-  wallet: WalletPayments | undefined;
+  inPage: InPagePayments | undefined;
 }
 
 /**
  * The page as it stands, with how the Express page is set out for this link: the variant of each
- * A/B test it is shown and the device wallet on offer. Neither touches the quote: `pageBody` works
+ * A/B test it is shown and how the booking is paid on the page. Neither touches the quote: `pageBody` works
  * out every price before the variation is read.
  */
 async function pageOf(
@@ -873,17 +872,17 @@ async function pageOf(
   choices: QuoteChoices,
   express: ExpressOnPage,
 ): Promise<QuotePageView> {
-  const body = await pageBody(scope, standing, now, opening, apiBase, payable, choices, express.wallet);
+  const body = await pageBody(scope, standing, now, opening, apiBase, payable, choices);
   const { config, variation } = await quotePageVariationFor(scope, express.token);
   return {
     ...body,
     express: {
       variation,
-      ...(express.wallet && payable
+      ...(express.inPage && payable
         ? {
-            wallet: {
+            payments: {
               provider: 'stripe' as const,
-              publishableKey: express.wallet.publishableKey,
+              publishableKey: express.inPage.publishableKey,
               visitDays: config.walletVisitDays,
             },
           }
@@ -901,7 +900,6 @@ async function pageBody(
   apiBase: string,
   payable: boolean,
   choices: QuoteChoices,
-  wallet: WalletPayments | undefined,
 ): Promise<QuotePageView> {
   const trust = await trustOnPage(scope, now);
   const proof = await proofOnPage(scope);
@@ -1026,9 +1024,7 @@ async function pageBody(
         slot: booking.slot,
         paymentOption: open.paymentOption,
         amountPence: open.amountPence,
-        payUrl: open.payUrl,
         holdExpiresAt: open.expiresAt.toISOString(),
-        ...(open.providerReference && wallet?.owns(open.providerReference) ? { wallet: true } : {}),
       },
     };
 
@@ -1514,7 +1510,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     vary: 'origin',
   };
 
-  const express = (token: string): ExpressOnPage => ({ token, wallet: payments?.wallet });
+  const express = (token: string): ExpressOnPage => ({ token, inPage: payments?.inPage });
 
   /** Run a read or a command in the token's own business. Null when the token is not one. */
   const inBusinessOf = async <T>(token: string, work: (scope: BusinessScope) => Promise<T | null>) => {
@@ -1626,13 +1622,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       return json(400, { error: 'invalid' }, cors);
     }
     if (!parsed.success) return json(422, { error: 'invalid' }, cors);
-    // A wallet payment is asked of a provider that has one, before any date is held.
-    const inWallet = parsed.data.wallet === true;
-    if (inWallet && !payments.wallet)
-      return json(409, { error: 'wallet_unavailable' satisfies QuoteCheckoutRefusal }, cors);
 
     const now = clock();
-    return pay(token, inWallet, (scope) =>
+    return pay(token, (scope) =>
       startCheckout(
         scope,
         token,
@@ -1650,15 +1642,20 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   /**
    * Hold what the customer chose and open its checkout in one transaction (`start`), then ask the
    * provider for the payment, between transactions. The checkout route, and customer picks' two.
+   *
+   * One path for every booking: a payment per booking attempt that the page confirms in place, with
+   * the card typed into the provider's fields or the device wallet, whichever she uses. The answer is
+   * its secret. Nothing is booked or posted here: the provider's webhook settles it.
    */
   async function pay(
     token: string,
-    inWallet: boolean,
     start: (
       scope: BusinessScope,
     ) => Promise<Pick<Started, 'standing' | 'checkout' | 'holdExpiresAt' | 'by'> | null>,
   ): Promise<Response> {
-    if (!payments) return json(503, PAYMENTS_NOT_CONFIGURED, cors);
+    // A provider that cannot take a booking on the page takes none: a quote never goes to a pay page.
+    if (!payments?.inPage) return json(503, PAYMENTS_NOT_CONFIGURED, cors);
+    const inPage = payments.inPage;
     let started;
     try {
       started = await inBusinessOf(token, start);
@@ -1677,11 +1674,6 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     let { checkout: row } = started;
     const businessId = businessOfQuoteLinkToken(token)!;
 
-    // A payment already under way is one or the other: on the provider's page, or in the wallet. The
-    // same choice asked for the other way is another payment, refused until this one ends.
-    const startedInWallet = Boolean(row.providerReference && payments.wallet?.owns(row.providerReference));
-    if (row.payUrl && startedInWallet !== inWallet)
-      return json(409, { error: 'payment_in_progress' satisfies QuoteCheckoutRefusal }, cors);
     let clientSecret: string | null = null;
     // A choice this one replaced was closed with it, and the queue withdraws its payment.
     if (!row.payUrl) {
@@ -1695,7 +1687,6 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         jobId: standing.jobId,
         returnUrl: `${webBase}${quotePagePath(token)}?paid=1`,
         expiresAt: row.expiresAt,
-        ...(inWallet ? { wallet: true } : {}),
       });
       clientSecret = asked.clientSecret ?? null;
       row = await withBusiness(deps.db, { businessId }, (scope) =>
@@ -1715,24 +1706,18 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     // The quote changed while the provider was being asked: that payment is being withdrawn.
     if (row.status !== 'open')
       return json(409, { error: 'quote_changed' satisfies QuoteCheckoutRefusal }, cors);
-    if (inWallet) {
-      // The same wallet payment asked for again is answered with its secret while it still waits.
-      clientSecret ??= row.providerReference ? await payments.wallet!.secretFor(row.providerReference) : null;
-      if (!clientSecret)
-        return json(409, { error: 'payment_in_progress' satisfies QuoteCheckoutRefusal }, cors);
-      const answer: QuoteWalletCheckoutStarted = {
-        clientSecret,
-        amountPence: row.amountPence,
-        holdExpiresAt: holdExpiresAt.toISOString(),
-      };
-      return json(200, answer, { ...cors, 'cache-control': 'no-store' });
-    }
+    // The same payment asked for again (a declined card tried again, a wallet after the card) is
+    // answered with its secret while it still waits. One begun on a hosted page before payments
+    // moved onto the page has none: it is waited for, or cancelled, as before.
+    clientSecret ??= row.providerReference ? await inPage.secretFor(row.providerReference) : null;
+    if (!clientSecret)
+      return json(409, { error: 'payment_in_progress' satisfies QuoteCheckoutRefusal }, cors);
     const answer: QuoteCheckoutStarted = {
-      payUrl: row.payUrl!,
+      clientSecret,
       amountPence: row.amountPence,
       holdExpiresAt: holdExpiresAt.toISOString(),
     };
-    return json(200, answer, cors);
+    return json(200, answer, { ...cors, 'cache-control': 'no-store' });
   }
 
   // ---------------------------------------------------------------- customer picks
@@ -1765,7 +1750,14 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           now,
           store ? { store, link: (signed) => absoluteObjectUrl(apiBase, signed) } : undefined,
         );
-        if (!view || !declined.length || view.held || !standing.version) return view;
+        if (!view || view.held || !standing.version) return view;
+        const offerVersion = async (offerId: string) => {
+          const [row] = await scope.tx
+            .select({ versionId: schema.jobOffers.quoteVersionId })
+            .from(schema.jobOffers)
+            .where(and(eq(schema.jobOffers.businessId, scope.businessId), eq(schema.jobOffers.id, offerId)));
+          return row ? await loadQuoteVersion(scope, row.versionId) : null;
+        };
         // Priced as the booking prices it: her kept lines on that version, no tier named.
         const kept = async (version: QuoteVersionView) => {
           const { charged } = await chargeChoice(scope, choices, version, { declined });
@@ -1795,16 +1787,31 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
             throw error;
           }
         };
+        // With every job kept, each offer is priced as it stands, and what paying all of it comes to
+        // is the booking's own figure for it (`paymentPlan`, as on Handy's price).
+        if (!declined.length) {
+          const offers = [];
+          for (const offer of view.offers) {
+            const version = await offerVersion(offer.offerId);
+            if (!version) {
+              offers.push(offer);
+              continue;
+            }
+            try {
+              const { charged } = await chargeChoice(scope, choices, version, {});
+              const { payInFullPence } = await chargedDue(scope, version, charged.lines);
+              offers.push({ ...offer, payInFullPence });
+            } catch (error) {
+              if (!(error instanceof ChoiceRefused)) throw error;
+              offers.push(offer);
+            }
+          }
+          return { ...view, offers };
+        }
         const handy = view.instant ? await kept(standing.version) : null;
         const offers = [];
         for (const offer of view.offers) {
-          const [row] = await scope.tx
-            .select({ versionId: schema.jobOffers.quoteVersionId })
-            .from(schema.jobOffers)
-            .where(
-              and(eq(schema.jobOffers.businessId, scope.businessId), eq(schema.jobOffers.id, offer.offerId)),
-            );
-          const version = row ? await loadQuoteVersion(scope, row.versionId) : null;
+          const version = await offerVersion(offer.offerId);
           offers.push(version ? { ...offer, ...(await keptOffer(version)) } : offer);
         }
         const instant =
@@ -1850,13 +1857,11 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     if (!payments) return json(503, PAYMENTS_NOT_CONFIGURED, cors);
     const read = await bodyOf(request, QuoteBookInstantRequest);
     if (!read.ok) return json(read.status, { error: 'invalid' }, cors);
-    const inWallet = read.data.wallet === true;
-    if (inWallet && !payments.wallet) return json(409, { error: 'wallet_unavailable' }, cors);
     const now = clock();
     const sessionMinutes = payments.minSessionMinutes;
     // The checkout every booking takes: her kept lines, her tier, her answers recorded, the
     // contribution checked; the place is a claim that waits for her payment.
-    return pay(token, inWallet, (scope) =>
+    return pay(token, (scope) =>
       startCheckout(scope, token, read.data, sessionMinutes, now, choices, payments.name === 'stripe', true),
     );
   }
@@ -1870,29 +1875,32 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     if (!payments) return json(503, PAYMENTS_NOT_CONFIGURED, cors);
     const read = await bodyOf(request, QuoteBookOfferRequest);
     if (!read.ok) return json(read.status, { error: 'invalid' }, cors);
-    const inWallet = read.data.wallet === true;
-    if (inWallet && !payments.wallet) return json(409, { error: 'wallet_unavailable' }, cors);
     const now = clock();
     const sessionMinutes = payments.minSessionMinutes;
-    return pay(token, inWallet, async (scope) => {
+    return pay(token, async (scope) => {
       const first = await standingOf(scope, token);
       if (!first) return null;
       const customer = await assertCheckoutCustomer(scope, first.jobId);
       if (!NOT_YET_ACCEPTED.includes(customer.stage)) throw new CheckoutRefused('already_accepted');
       const by = partyActor(first.customerPartyId);
-      const picked = await pickOffer(
-        scope,
-        {
-          jobId: first.jobId,
-          offerId,
-          by,
-          holdUntil: new Date(now.getTime() + Math.max(SLOT_HOLD_MINUTES, sessionMinutes) * 60_000),
-          // Another of his available days, if she chose one: the price does not change with it.
-          ...(read.data.day ? { day: read.data.day } : {}),
-          ...(read.data.slot ? { slot: read.data.slot } : {}),
-        },
-        now,
-      );
+      // Paying again for the offer she already picked (a declined card tried again, or another way
+      // to pay): he is already hers, so the checkout on his day is the one that stands, not a new pick.
+      const again = await pickedAlready(scope, first.jobId, offerId, now);
+      const picked =
+        again ??
+        (await pickOffer(
+          scope,
+          {
+            jobId: first.jobId,
+            offerId,
+            by,
+            holdUntil: new Date(now.getTime() + Math.max(SLOT_HOLD_MINUTES, sessionMinutes) * 60_000),
+            // Another of his available days, if she chose one: the price does not change with it.
+            ...(read.data.day ? { day: read.data.day } : {}),
+            ...(read.data.slot ? { slot: read.data.slot } : {}),
+          },
+          now,
+        ));
       return startCheckout(
         scope,
         token,
@@ -1908,6 +1916,34 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         payments.name === 'stripe',
       );
     });
+  }
+
+  /**
+   * The offer she already picked, with its day still held for her: where a second tap to pay for it
+   * books. Null when she has not picked it, or the day it held has gone.
+   */
+  async function pickedAlready(scope: BusinessScope, jobId: string, offerId: string, now: Date) {
+    const [won] = await scope.tx
+      .select({ status: schema.jobOffers.status, contractorPartyId: schema.jobOffers.contractorPartyId })
+      .from(schema.jobOffers)
+      .where(
+        and(
+          eq(schema.jobOffers.businessId, scope.businessId),
+          eq(schema.jobOffers.jobId, jobId),
+          eq(schema.jobOffers.id, offerId),
+        ),
+      );
+    if (won?.status !== 'won') return null;
+    const booking = await loadJobBooking(scope, jobId);
+    if (
+      !booking ||
+      booking.status !== 'held' ||
+      booking.holdExpiresAt <= now ||
+      booking.contractorPartyId !== won.contractorPartyId ||
+      !booking.slot
+    )
+      return null;
+    return { day: booking.firstDay, slot: booking.slot };
   }
 
   async function paymentWebhook(businessId: string, request: Request): Promise<Response> {

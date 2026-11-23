@@ -79,14 +79,16 @@ export interface FakePicks {
   instantBookings: Record<string, unknown>[];
   offerBookings: Record<string, unknown>[];
   reads: number;
+  /** What a booking's started payment answers as its amount; 6,000 pence unless a test sets it. */
+  amountPence?: number;
 }
 
 /** A client that carries the picks routes over another, and keeps what was booked. */
 export function withPicks(client: QuoteClient, start: QuotePicksView): QuoteClient & { fake: FakePicks } {
   const fake: FakePicks = { view: start, instantBookings: [], offerBookings: [], reads: 0 };
-  const started = (path: string) => ({
-    payUrl: `https://pay.example.invalid/${path}`,
-    amountPence: 6_000,
+  const started = (path: string, amountPence: number) => ({
+    clientSecret: `pi_${path}_secret_invented`,
+    amountPence: fake.amountPence ?? amountPence,
     holdExpiresAt: '2026-10-06T10:31:00.000Z',
   });
   return {
@@ -98,11 +100,18 @@ export function withPicks(client: QuoteClient, start: QuotePicksView): QuoteClie
     },
     bookInstant: async (request) => {
       fake.instantBookings.push(request);
-      return started('instant');
+      // What Handy's price comes to for her choice, as the page's own checkout prices it.
+      const { amountPence } = await client.checkout(request);
+      return started('instant', amountPence);
     },
     bookOffer: async (offerId, request) => {
       fake.offerBookings.push({ offerId, ...request });
-      return started('offer');
+      const offer = [...(fake.kept?.offers ?? []), ...fake.view.offers].find((o) => o.offerId === offerId);
+      const due =
+        request.paymentOption === 'pay_in_full'
+          ? (offer?.payInFullPence ?? offer?.totalPence)
+          : offer?.depositPence;
+      return started('offer', due ?? 6_000);
     },
   };
 }

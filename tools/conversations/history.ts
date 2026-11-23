@@ -33,7 +33,11 @@ import { withBusiness, type Database } from '@handy-os/db';
 import { requiredFields } from '@handy-os/domain';
 import type { RealPostgres, SeededBusiness } from '@handy-os/db/testing';
 import { addIdentifier, createParty, recordOptOut } from '@handy-os/identity';
-import type { createFakePaymentProvider, memoryObjectStore } from '@handy-os/money';
+import {
+  type createFakePaymentProvider,
+  type memoryObjectStore,
+  fakeReferenceOfSecret,
+} from '@handy-os/money';
 import { setQuotingSetting } from '@handy-os/quoting';
 import { createFakeModel, draftTestQuote } from '@handy-os/quoting/testing';
 import { assignLead } from '@handy-os/orchestration';
@@ -621,7 +625,7 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
       'checkout',
     ),
   );
-  await settlePayment(started.payUrl.split('/').at(-1)!);
+  await settlePayment(fakeReferenceOfSecret(started.clientSecret));
 
   if (c.state === 'done') {
     // The visit: on his way, arrived, before and after photos of each task, done; then the customer

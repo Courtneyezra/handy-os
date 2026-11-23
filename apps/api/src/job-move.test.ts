@@ -45,6 +45,7 @@ import {
   NotAssignedError,
   previewPayout,
   type FakePaymentProvider,
+  fakeReferenceOfSecret,
 } from '@handy-os/money';
 import { claimJob, PicksRefusal, runDayMove, vetHandyman } from '@handy-os/orchestration';
 import { addTestHandyman, TEST_CENTRE } from '@handy-os/orchestration/testing';
@@ -265,11 +266,9 @@ async function booked(
   });
   expect([started.status, await started.clone().json()]).toEqual([
     200,
-    expect.objectContaining({ payUrl: expect.any(String) }),
+    expect.objectContaining({ clientSecret: expect.any(String) }),
   ]);
-  const reference = QuoteCheckoutStarted.parse(await started.json())
-    .payUrl.split('/')
-    .at(-1)!;
+  const reference = fakeReferenceOfSecret(QuoteCheckoutStarted.parse(await started.json()).clientSecret);
   payments.settlePayment(reference, NOW);
   const delivery = payments.webhookFor(reference, SECRET, NOW);
   const settled = await app.request(`${API}/webhooks/payments/${seeded.first.businessId}`, {

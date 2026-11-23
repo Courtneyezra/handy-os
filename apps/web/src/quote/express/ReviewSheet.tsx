@@ -2,7 +2,8 @@
  * Review and pay (the handoff's section 3.6, widened by the founder: a repair is not an impulse
  * buy, so every customer sees it). Book on the bar opens it. The visit, the jobs with their ticks,
  * the price read back row by row, deposit or all of it; the service address when the job still
- * needs one; then the ways to pay: the device's wallet first where it has one, the card beneath.
+ * needs one; then the ways to pay, here, never leaving the page (the founder, 23 Nov 2026): the
+ * device's wallet first where it has one, the card typed into the provider's fields beneath.
  *
  * While the address is needed, the foot's one button saves it, and no way to pay is offered: the
  * wallet never opens before the address is on record. Nothing on it is worked out here: the rows,
@@ -14,19 +15,10 @@ import { useEffect, type ReactNode } from 'react';
 import { PrivacyLink } from '../../privacy/PrivacyLink';
 import { pounds } from '../format';
 import { ADDRESS_FORM } from './AddressForm';
+import { PARKED, PAYMENTS_UNAVAILABLE } from './PayPanel';
 import { choiceLong, dateOf, weekdayOf, type Quote, type VisitChoice } from './choice';
 import { PayRows } from './ExpressBar';
 import type { ExpressChoice } from './useExpressChoice';
-
-/** Off the sheet but still laid out: the provider's button mounts before the page can use it. */
-const PARKED = {
-  position: 'absolute',
-  width: 1,
-  height: 1,
-  overflow: 'hidden',
-  opacity: 0,
-  pointerEvents: 'none',
-} as const;
 
 const signed = (pence: number) => (pence < 0 ? `−${pounds(-pence)}` : pounds(pence));
 
@@ -60,6 +52,9 @@ export function ReviewSheet({
   addressBusy,
   wallet,
   walletUsable,
+  card = null,
+  cardReady = false,
+  unavailable = false,
   profile = null,
   visit = null,
 }: {
@@ -71,7 +66,7 @@ export function ReviewSheet({
   heldUntil: string | null;
   busy: boolean;
   problem: string | null;
-  /** Pay by card: hold the date and go to the provider's page. */
+  /** Pay by the card typed in: hold the date, start the payment and confirm it here. */
   onPay: () => void;
   onPayOption: ExpressChoice['setPaymentOption'];
   /** Back to the days and options. */
@@ -83,6 +78,12 @@ export function ReviewSheet({
   /** The device wallet's own button, when the page offers one. Kept mounted; shown once usable. */
   wallet: ReactNode;
   walletUsable: boolean;
+  /** The provider's card fields, when the page can take a payment. */
+  card?: ReactNode;
+  /** The card fields are drawn: Pay can be pressed. */
+  cardReady?: boolean;
+  /** No payment can be taken just now: said plainly, and Pay stays off. */
+  unavailable?: boolean;
   /** Who she is booking, at the top: Handy's instant price on a customer-picks page. */
   profile?: ReactNode;
   /** The visit in place of a day and Change: Handy AI's seven-day window, which she does not pick from. */
@@ -214,16 +215,20 @@ export function ReviewSheet({
             </div>
           </div>
           {address}
-          {problem && (
+          {!address && card && (
+            <section className="ex-group ex-card-group" aria-labelledby="ex-review-card">
+              <h2 id="ex-review-card">{walletUsable ? 'Or pay by card' : 'Pay by card'}</h2>
+              {card}
+            </section>
+          )}
+          {(problem || (unavailable && !address)) && (
             <p className="ex-bar-alert" role="alert">
-              {problem}
+              {problem ?? PAYMENTS_UNAVAILABLE}
             </p>
           )}
           <p className="ex-note">
-            {walletUsable && !address
-              ? 'You pay in your wallet or on our secure card page.'
-              : `You pay on ${view.business.name}’s secure card page.`}{' '}
-            We hold your date while you pay, and payment confirms it. <PrivacyLink />
+            You pay here, securely{walletUsable && !address ? ', in your wallet or by card' : ' by card'}. We
+            hold your date while you pay, and payment confirms it. <PrivacyLink />
           </p>
         </div>
         <footer className="ex-sheet-foot" data-wallet={walletUsable && !address ? 'true' : undefined}>
@@ -247,10 +252,10 @@ export function ReviewSheet({
                 <button
                   type="button"
                   className={walletUsable ? 'ex-card-btn' : 'ex-book'}
-                  disabled={!state.ready || busy}
+                  disabled={!state.ready || busy || !cardReady || unavailable}
                   onClick={onPay}
                 >
-                  {due ? `Pay ${pounds(due.todayPence)} by card` : 'Pay by card'}
+                  {busy ? 'Paying…' : due ? `Pay ${pounds(due.todayPence)} by card` : 'Pay by card'}
                   <ChevronRight size={20} strokeWidth={2.6} aria-hidden="true" />
                 </button>
               </>

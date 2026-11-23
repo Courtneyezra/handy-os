@@ -15,13 +15,22 @@ import {
   type QuotePageVariation,
   type QuoteServiceAddressRequest,
 } from '@handy-os/contracts';
+import { expect } from 'vitest';
 import type { QuoteClient } from '../api';
-import type { WalletHandlers, WalletLoader, WalletStart } from './wallet';
+import type {
+  CardHandlers,
+  CardOutcome,
+  WalletApproval,
+  WalletHandlers,
+  WalletLoader,
+  WalletStart,
+} from './wallet';
 
 export const GIFT_BATH = '11111111-1111-4111-8111-111111111111';
 export const GIFT_PICTURES = '22222222-2222-4222-8222-222222222222';
 export const GIFT_HANDLES = '33333333-3333-4333-8333-333333333333';
-export const PAY_URL = 'https://pay.example.invalid/express';
+/** The provider's secret for a payment the fake API started: what the page confirms it with. */
+export const CLIENT_SECRET = 'pi_invented_secret_invented';
 
 const line = (key: string, description: string, pricePence: number) => ({
   key,
@@ -195,7 +204,7 @@ export const EXPRESS_VIEW = QuotePageView.parse({
   ],
   express: {
     variation: QUOTE_PAGE_BASELINE,
-    wallet: { provider: 'stripe', publishableKey: 'pk_test_invented', visitDays: false },
+    payments: { provider: 'stripe', publishableKey: 'pk_test_invented', visitDays: false },
   },
 });
 export type View = QuotePageView;
@@ -220,7 +229,9 @@ export function expressView(
       : null,
     express: {
       variation: { ...QUOTE_PAGE_BASELINE, ...set.variation },
-      ...(set.wallet === null ? {} : { wallet: { ...EXPRESS_VIEW.express!.wallet!, ...(set.wallet ?? {}) } }),
+      ...(set.wallet === null
+        ? {}
+        : { payments: { ...EXPRESS_VIEW.express!.payments!, ...(set.wallet ?? {}) } }),
     },
   });
 }
@@ -282,7 +293,6 @@ export function priceOf(view: View, request: QuoteChoicePriceRequest): QuoteChoi
 export interface FakeApi {
   client: QuoteClient;
   checkouts: QuoteCheckoutRequest[];
-  walletCheckouts: QuoteCheckoutRequest[];
   interactions: QuotePageInteraction[];
   prices: QuoteChoicePriceRequest[];
   opens: number;
@@ -290,7 +300,7 @@ export interface FakeApi {
   cancels: number;
   /** What the next read answers: set it to move the quote on (to `accepted`, say). */
   page: View;
-  /** What a wallet checkout answers as its amount, when a test wants it to differ from the page's. */
+  /** What a started payment answers as its amount, when a test wants it to differ from the page's. */
   walletAmount: number | null;
   /** Make the next checkout refuse with this code. */
   refuse: string | null;
@@ -304,7 +314,6 @@ export interface FakeApi {
 export function fakeApi(page: View = EXPRESS_VIEW): FakeApi {
   const api: FakeApi = {
     checkouts: [],
-    walletCheckouts: [],
     interactions: [],
     prices: [],
     opens: 0,
@@ -344,13 +353,8 @@ export function fakeApi(page: View = EXPRESS_VIEW): FakeApi {
     checkout: async (request) => {
       api.checkouts.push(request);
       if (api.refuse) await refusing();
-      return { payUrl: PAY_URL, amountPence: amountOf(request), holdExpiresAt: '2026-10-06T10:31:00.000Z' };
-    },
-    checkoutWallet: async (request) => {
-      api.walletCheckouts.push(request);
-      if (api.refuse) await refusing();
       return {
-        clientSecret: 'pi_invented_secret_invented',
+        clientSecret: CLIENT_SECRET,
         amountPence: api.walletAmount ?? amountOf(request),
         holdExpiresAt: '2026-10-06T10:31:00.000Z',
       };
@@ -390,18 +394,33 @@ export interface FakeWallet {
   load: WalletLoader;
   /** The handlers the page gave the wallet button, once it is mounted. */
   handlers: WalletHandlers | null;
+  /** The handlers the page gave the card fields, once they are drawn. */
+  cardHandlers: CardHandlers | null;
   starts: WalletStart[];
   amounts: number[];
   destroyed: number;
+  /** What each Pay by card started, as the page answered the provider. */
+  cardApprovals: WalletApproval[];
+  /** How the provider ends the next card payment once it has started; paid unless a test says otherwise. */
+  nextCard: CardOutcome;
+  /** Whether what is typed is a whole card: when not, Pay starts nothing. */
+  cardComplete: boolean;
+  /** The secret of each payment the provider took by card, in order. */
+  paid: string[];
 }
 
 /** A wallet that is ready at once with the kind given, or has none (`null`), or cannot load (`'broken'`). */
 export function fakeWallet(kind: 'apple' | 'google' | null | 'broken' = 'apple'): FakeWallet {
   const wallet: FakeWallet = {
     handlers: null,
+    cardHandlers: null,
     starts: [],
     amounts: [],
     destroyed: 0,
+    cardApprovals: [],
+    nextCard: { kind: 'paid' },
+    cardComplete: true,
+    paid: [],
     load: async (start) => {
       wallet.starts.push(start);
       if (kind === 'broken') return null;
@@ -409,6 +428,18 @@ export function fakeWallet(kind: 'apple' | 'google' | null | 'broken' = 'apple')
         mount: (_node, handlers) => {
           wallet.handlers = handlers;
           handlers.onReady(kind);
+        },
+        mountCard: (_node, handlers) => {
+          wallet.cardHandlers = handlers;
+          handlers.onReady();
+        },
+        payByCard: async (start) => {
+          if (!wallet.cardComplete) return { kind: 'incomplete', message: 'Your card number is incomplete.' };
+          const approval = await start();
+          wallet.cardApprovals.push(approval);
+          if (approval.kind !== 'started') return approval;
+          if (wallet.nextCard.kind === 'paid') wallet.paid.push(approval.clientSecret);
+          return wallet.nextCard;
         },
         setAmount: (amount) => {
           wallet.amounts.push(amount);
@@ -420,4 +451,28 @@ export function fakeWallet(kind: 'apple' | 'google' | null | 'broken' = 'apple')
     },
   };
   return wallet;
+}
+
+/** Payment in place, as the API offers it on a page that can take one. */
+export const PAYMENTS_IN_PLACE = {
+  provider: 'stripe',
+  publishableKey: 'pk_test_invented',
+  visitDays: false,
+} as const;
+
+/** A view as the API serves it when payment is taken in place: with the provider's public key. */
+export function takingPayment<V extends View>(view: V): V {
+  return {
+    ...view,
+    express: { variation: view.express?.variation ?? QUOTE_PAGE_BASELINE, payments: PAYMENTS_IN_PLACE },
+  };
+}
+
+/** Press Pay on the pay sheet that is open, once its card fields are drawn, as she does. */
+export async function payInPlace(user: { click(element: Element): Promise<void> }): Promise<void> {
+  const { screen, waitFor, within } = await import('@testing-library/react');
+  const panel = await screen.findByRole('group', { name: 'Pay' });
+  const pay = within(panel).getByRole('button', { name: /^Pay / });
+  await waitFor(() => expect(pay).toBeEnabled());
+  await user.click(pay);
 }

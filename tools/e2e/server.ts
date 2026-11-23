@@ -35,6 +35,7 @@ import {
   settleBalancePayment,
   createFakeDocumentStore,
   createFakePaymentProvider,
+  fakeReferenceOfSecret,
   memoryObjectStore,
   setMoneySetting,
 } from '@handy-os/money';
@@ -208,13 +209,16 @@ const provider = createStubAuthProvider(
     ]),
   ),
 );
-const fake = createFakePaymentProvider({ now });
-/** Where each payment returns to: the quote page that started it. */
+// A booking is paid on the quote page itself (the fake's card fields, `apps/web/e2e/fakePayments.ts`),
+// confirmed through `/__e2e/pay/confirm`; a balance invoice still has the fake's pay page.
+const fake = createFakePaymentProvider({ now, publishableKey: 'pk_test_e2e_fake' });
+/** Where each balance payment returns to: the quote page that started it. */
 const returns = new Map<string, string>();
 const payments = {
   ...fake,
   async requestPayment(request: Parameters<typeof fake.requestPayment>[0]) {
     const payment = await fake.requestPayment(request);
+    if (payment.clientSecret) return payment;
     if (request.returnUrl) {
       // The whole return address, as a real provider sends the customer back to it: the quote page
       // reads `?paid=1` to know they have just paid.
@@ -666,6 +670,35 @@ const server = serve({
         },
       );
       return Response.json(balance);
+    }
+    // The provider's script confirming a booking on the page, with one of Stripe's published test
+    // cards: a good card pays and the provider's signed webhook is delivered to the real API, as
+    // Stripe delivers it; a declined one is refused and the payment waits; 3-D Secure asks first.
+    if (url.pathname === '/__e2e/pay/confirm' && request.method === 'POST') {
+      const body = (await request.json()) as {
+        clientSecret?: string;
+        card?: string;
+        authenticated?: boolean;
+      };
+      if (typeof body.clientSecret !== 'string' || typeof body.card !== 'string')
+        return Response.json({ error: 'invalid' }, { status: 422 });
+      const reference = fakeReferenceOfSecret(body.clientSecret);
+      const confirmed = fake.confirmInPage(
+        reference,
+        { card: body.card, authenticated: body.authenticated === true },
+        now(),
+      );
+      if (confirmed.status !== 'succeeded') return Response.json(confirmed);
+      const webhook = fake.webhookFor(reference, secret, now());
+      const delivered = await app.fetch(
+        new Request(`${origin}/webhooks/payments/${business.businessId}`, {
+          method: 'POST',
+          headers: { [PAYMENT_SIGNATURE_HEADER]: webhook.signature },
+          body: webhook.rawBody,
+        }),
+      );
+      if (!delivered.ok) return delivered;
+      return Response.json({ status: 'succeeded' });
     }
     const match = /^\/__e2e\/pay\/(fake_pay_\d+)$/.exec(url.pathname);
     if (match) {
