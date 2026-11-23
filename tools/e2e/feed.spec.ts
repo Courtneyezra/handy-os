@@ -39,7 +39,14 @@ test('a handyman plays the Feed, and Ben posts to it and takes a post down', asy
   // The Feed is where he lands, and the first tab.
   await expect(page).toHaveURL('/feed');
   const tabs = page.getByRole('navigation', { name: 'Your app' });
-  await expect(tabs.getByRole('link')).toHaveText([/^Feed/, /^Work/, /^Today/, /^Messages/, /^Me/]);
+  // A tab may carry a count before its name ("1Work"), depending on what the fixture holds by now.
+  await expect(tabs.getByRole('link')).toHaveText([
+    /^\d*Feed/,
+    /^\d*Work/,
+    /^\d*Today/,
+    /^\d*Messages/,
+    /^\d*Me/,
+  ]);
   await expect(page).toHaveURL('/feed');
 
   // The newest job, blind: a count of comments, no comment, no reactions, no real time.
