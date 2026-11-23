@@ -44,7 +44,7 @@ import {
   Tag,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNow } from '../lib/clock';
 import { QuoteFailure, type QuoteClient } from './api';
@@ -53,6 +53,9 @@ import { CategoryIcon } from './CategoryIcon';
 import { WindowNote } from './WindowNote';
 import { bookingLabel, clockLabel, pounds, SLOT_LABELS } from './format';
 import { optionPriceWords } from './ServiceOptions';
+import { Protection } from './Protection';
+
+export { Protection };
 
 type Quote = NonNullable<QuotePageView['quote']>;
 type Tier = Quote['dateTiers'][number];
@@ -721,7 +724,7 @@ export function QuoteCard({
                           : 'Pick a date to book and pay the deposit in one step. There is no pay-later option.'}
                     </p>
                   )}
-                  <Protection businessName={view.business.name} />
+                  <Protection businessName={view.business.name} trust={view.trust} />
                 </div>
               </>
             )}
@@ -1333,8 +1336,13 @@ function LineRow({
                 <p className="text-[11px] font-medium text-slate-300">Materials included</p>
               ) : null}
               {steps.length > 0 && <Steps steps={steps} />}
-              {assumptions.length > 0 && <Conditions title="Priced assuming" items={assumptions} />}
-              {line.notIncluded.length > 0 && <Conditions title="Not included" items={line.notIncluded} />}
+              {conditions > 0 && (
+                <Details
+                  description={line.description}
+                  assumptions={assumptions}
+                  notIncluded={line.notIncluded}
+                />
+              )}
             </div>
           </div>
         </div>
@@ -1350,39 +1358,97 @@ function stepParts(step: string): { lead: string | null; rest: string } {
   return { lead: step.slice(0, at).trim(), rest: step.slice(at + 1).trim() };
 }
 
-/** What will be done on the line, in order. */
+/**
+ * A step's colour down the list: white at the top, easing to the last step's softer grey. The last
+ * stop is a mix of slate-300 and slate-400 that still reads at better than 4.5:1 on the job row
+ * (WCAG AA for small text), so the fade guides the eye without hiding anything.
+ */
+export function stepTone(index: number, count: number): string {
+  const share = count <= 1 ? 100 : Math.round(100 - (index / (count - 1)) * 100);
+  return `color-mix(in srgb, var(--white) ${share}%, ${STEP_LAST})`;
+}
+const STEP_LAST = 'color-mix(in srgb, var(--slate-300) 70%, var(--slate-400))';
+
+/** What will be done on the line: short bullets, always shown, fading from white down the list. */
 function Steps({ steps }: { steps: string[] }) {
   return (
-    <div className="mt-1 rounded-md px-2 py-1.5 border bg-white/[0.03] border-white/10">
-      <p className="text-[10px] font-semibold uppercase tracking-wide mb-0.5 text-slate-400">What we’ll do</p>
-      <ol className="flex flex-col gap-0.5" aria-label="What we’ll do">
+    <div className="mt-1">
+      <p className="text-[10px] font-semibold uppercase tracking-wide mb-1 text-slate-400">What we’ll do</p>
+      <ul className="flex flex-col gap-1" aria-label="What we’ll do">
         {steps.map((step, index) => {
           const { lead, rest } = stepParts(step);
           return (
             <li
               key={`${index}-${step}`}
-              className="text-[11.5px] leading-snug flex items-start gap-1.5 text-slate-400"
+              className="text-[12.5px] leading-snug flex items-start gap-2"
+              style={{ color: stepTone(index, steps.length) }}
             >
-              <span className="shrink-0 w-3 tabular-nums text-slate-500">{index + 1}.</span>
+              <span className="shrink-0 mt-[6px] w-1.5 h-1.5 rounded-full bg-current" aria-hidden="true" />
               <span>
-                {lead && <strong className="font-semibold text-slate-200">{lead}:</strong>} {rest}
+                {lead && <strong className="font-semibold">{lead}:</strong>} {rest}
               </span>
             </li>
           );
         })}
-      </ol>
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * What the price assumes and what it leaves out, folded under the steps: one tap opens both as two
+ * short labelled lists. Closed until she asks, so the job reads as what will be done.
+ */
+function Details({
+  description,
+  assumptions,
+  notIncluded,
+}: {
+  description: string;
+  assumptions: string[];
+  notIncluded: string[];
+}) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className="mt-0.5">
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen((o) => !o);
+        }}
+        aria-expanded={open}
+        aria-controls={id}
+        aria-label={`Details for ${description}: what the price assumes and what is not included`}
+        className="inline-flex items-center gap-1 min-h-[32px] -ml-0.5 px-0.5 text-[11.5px] font-semibold text-slate-300 underline-offset-2 hover:underline"
+      >
+        Details
+        <ChevronDown
+          className={`w-3.5 h-3.5 transition-transform duration-200 motion-reduce:transition-none ${open ? 'rotate-180' : ''}`}
+          aria-hidden="true"
+        />
+      </button>
+      <div id={id} hidden={!open}>
+        {open && (
+          <div className="mt-0.5 rounded-md px-2 py-1.5 border bg-white/[0.03] border-white/10 flex flex-col gap-1.5">
+            {assumptions.length > 0 && <Conditions title="Priced assuming" items={assumptions} />}
+            {notIncluded.length > 0 && <Conditions title="Not included" items={notIncluded} />}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
 
 function Conditions({ title, items }: { title: string; items: string[] }) {
   return (
-    <div className="mt-1 rounded-md px-2 py-1.5 border bg-white/[0.03] border-white/10">
+    <div>
       <p className="text-[10px] font-semibold uppercase tracking-wide mb-0.5 text-slate-400">{title}</p>
       <ul className="flex flex-col gap-0.5" aria-label={`${title}: ${items.join(', ')}`}>
         {items.map((item) => (
-          <li key={item} className="text-[11.5px] leading-snug flex items-start gap-1.5 text-slate-400">
-            <span className="shrink-0 mt-[3px] w-1 h-1 rounded-full bg-current opacity-60" />
+          <li key={item} className="text-[11.5px] leading-snug flex items-start gap-1.5 text-slate-300">
+            <span className="shrink-0 mt-[5px] w-1 h-1 rounded-full bg-current opacity-60" />
             <span>{item}</span>
           </li>
         ))}
@@ -1656,26 +1722,6 @@ export function Alert({ children }: { children: ReactNode }) {
       <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
       <span>{children}</span>
     </p>
-  );
-}
-
-/** What booking through the business means, as the signed guarantee and the Handy record say it. */
-export function Protection({ businessName }: { businessName: string }) {
-  return (
-    <section
-      aria-label="Handy booking protection"
-      className="rounded-xl p-3 bg-white/[0.03] border border-white/10"
-    >
-      <p className="text-[11px] font-semibold uppercase tracking-wide mb-1 text-slate-400">
-        What booking through {businessName} means
-      </p>
-      <p className="text-[11px] leading-relaxed text-slate-400">
-        Your job and payment stay on one Handy record. If the work is not right, tell us and we will review it
-        and put it right at no charge within 12 months of the job. Any agreed fix or return visit is recorded
-        against your job. If extra work is needed, you accept a revised quote before it starts. Your legal
-        rights still apply.
-      </p>
-    </section>
   );
 }
 

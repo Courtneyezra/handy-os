@@ -191,6 +191,45 @@
     transform: rotate(360deg);
   }
 }
+/* The staged reveal on a first open: the lobby rises the moment its stage arrives. */
+.ex-skel-lobby[data-staged='true'] {
+  animation-delay: 0ms;
+}
+/* Where the lobby will arrive, held open so nothing below it jumps. */
+.ex-skel-slot {
+  min-height: 68px;
+  visibility: hidden;
+  animation: none;
+}
+.ex-skel-ai .ex-skel-words > .ex-skel-pricing {
+  color: var(--slate-300);
+}
+.ex-skel-pricing::after {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--quote-yellow);
+  animation: ex-pulse 1s ease-in-out infinite;
+}
+.ex-skel-tick {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border-radius: var(--radius-pill);
+  background: var(--quote-green);
+  color: var(--white);
+}
+.ex-skel-ai[data-staged='true'] .ex-skel-ready {
+  animation: ex-fade 300ms ease-out both;
+}
+.ex-skel-ai[data-staged='true'] .ex-skel-tick {
+  animation: ex-pop 420ms ease-out both;
+}
 
 /* ---------------------------------------------------------------- price card additions */
 .ex-flexhint {
@@ -1831,6 +1870,9 @@
   .ex-skel-ai,
   .ex-skel-lobby,
   .ex-skel-ring,
+  .ex-skel-pricing::after,
+  .ex-skel-ai[data-staged='true'] .ex-skel-ready,
+  .ex-skel-ai[data-staged='true'] .ex-skel-tick,
   .ex-gift-sweep,
   .ex-toast,
   .ex-nudge,

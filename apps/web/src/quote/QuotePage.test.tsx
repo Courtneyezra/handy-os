@@ -272,6 +272,9 @@ describe('the customer’s quote', () => {
     expect(price).toHaveTextContent('£93');
     expect(price).toHaveTextContent('Materials included');
     expect(price).toHaveTextContent('Put up three shelves');
+    await userEvent
+      .setup()
+      .click(within(price).getByRole('button', { name: /^Details for Put up three shelves/ }));
     expect(
       within(price).getByRole('list', { name: 'Not included: The shelves themselves' }),
     ).toBeInTheDocument();
@@ -327,7 +330,11 @@ describe('the customer’s quote', () => {
     expect(within(list).getAllByRole('listitem')).toHaveLength(3);
     expect(within(list).getByText('Isolate water:').tagName).toBe('STRONG');
     expect(list).toHaveTextContent('turn off the supply at the valve under the sink');
-    // "What we'll do" comes before "Priced assuming" on the row.
+    // "What we'll do" is always shown; "Priced assuming" waits in the Details fold under it.
+    expect(price).not.toHaveTextContent('Priced assuming');
+    await userEvent
+      .setup()
+      .click(within(price).getByRole('button', { name: /^Details for Fix the dripping kitchen tap/ }));
     const text = price.textContent!;
     expect(text.indexOf('What we’ll do')).toBeLessThan(text.indexOf('Priced assuming'));
     // A job with no steps shows no empty list.
