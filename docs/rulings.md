@@ -1191,6 +1191,11 @@ overnight conversations: answered, held for Ben and why, quoted and waiting. Fro
 quote; he changes the inputs (time by up to ±25% of the AI's estimate, materials and quantities from the price list, lines) and the pricing engine sets the price, never a typed price; Ben prices only the
 exceptions outside the guardrails.
 
+Revised 24 Nov 2026 (founder): when a handyman puts his own price on a job he may also add a part that is not on
+the price list, with his own estimate of what it costs, and mark an item as the customer's to supply. The part is
+shown to the customer as an estimate; he buys it and is repaid at cost by his receipt, and anything above what
+the quote allowed is put to the customer before the work continues. Nobody types a customer price: that still holds.
+
 **262. The assigned handyman may message the customer through the business number (supersedes 101 for the new
 system).** Captain, 5 Oct 2026: free messages through the business number, recorded on the job, with the desk's full
 safety checks applied to them; quick preset replies stay.
