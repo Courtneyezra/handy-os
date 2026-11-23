@@ -22,8 +22,17 @@ import { customerInputSequence, hasNewerInbound } from './inbound-currentness';
  * inbound call outside call hours rings nobody: the caller is told when we will ring back, asked for a
  * voicemail, and a call task is raised for the morning (the captain, 26 Oct 2026). One open bridge
  * per assigned handyman; a lost callback older than an hour (four
- * hours once connected) is closed as failed. Only an answer the provider marks human connects the
- * customer; a machine, a fax, or no reading is a miss and the customer is not rung. On an inbound
+ * hours once connected) is closed as failed. On a handyman's leg only an answer the provider marks
+ * human connects the customer; a machine, a fax, or no reading is a miss and the customer is not rung.
+ * Ben's legs the system places (a call-now, a booked callback) carry no answering-machine detection:
+ * he hears a short whisper ending "Press 1." that a key interrupts, and only his press of 1 dials the
+ * customer, so a voicemail is a miss without the seconds of silence detection adds (the founder,
+ * 19 Nov 2026). The customer's leg is a `<Dial><Number>` from Ben's or the handyman's open leg, with
+ * detection that Twilio always runs in the background on a dialled noun: the customer hears the
+ * recording notice the moment they answer, and a voicemail's reading (`onCustomerMachine`) makes
+ * the bridge the customer's miss, so no greeting is taken for a conversation. A
+ * call-now gets one attempt; any way it fails, the next free callback is booked and named to the
+ * customer in one message (apps/worker/src/call-first.ts). On an inbound
  * call the assignee hears where the job is, and Ben who is calling and about what, and each presses 1
  * to accept; anything else, a voicemail included, is a miss and the call goes on down the ladder. Once the call has moved past him,
  * he is not held busy by it. Missed-call delivery follows the policy in ../README.md through
@@ -93,6 +102,7 @@ import {
   REFUSED_LINE,
   VOICEMAIL_PROMPT,
   benInboundWhisper,
+  benCallScreenTwiml,
   benScreenTwiml,
   benWhisper,
   bridgeScreen,
@@ -151,9 +161,13 @@ const OPEN_STALE_MS = 60 * 60 * 1000;
 const CONNECTED_STALE_MS = 4 * 60 * 60 * 1000;
 /** The name a withheld caller's own party is given: there is nothing else to call them. */
 export const WITHHELD_CALLER_NAME = 'Withheld number';
-/** Ben missed a call-first bridge: he is rung once more after this long (ruling 250). */
+/** Ben missed a booked callback: he is rung once more after this long (ruling 250). A call-now is not retried. */
 const BEN_RETRY_MS = 5 * 60 * 1000;
 const BEN_RETRY = ':retry';
+/** The customer's leg was answered by their voicemail (or a fax), by the provider's background reading. */
+const CUSTOMER_MACHINE = 'customer_machine';
+/** Ben's leg was answered, by him or his voicemail, and 1 was never pressed. */
+export const BEN_NO_PRESS = 'no_press';
 const UNANSWERED = new Set(['no-answer', 'busy', 'failed', 'canceled', 'completed']);
 const ENDED_CALL: readonly CallStatus[] = ['completed', 'busy', 'no_answer', 'failed', 'canceled'];
 /** The handyman hung up while the customer's phone was still ringing: a miss with no text. */
@@ -228,6 +242,7 @@ export function bridgeUrls(baseUrl: string, businessId: string, bridgeId: string
     answer: `${root}/answer`,
     status: `${root}/status`,
     customer: `${root}/customer`,
+    amd: `${root}/amd`,
     dialled: `${root}/dialled`,
     accept: `${root}/accept`,
     inboundResult: `${root}/inbound-result`,
@@ -610,12 +625,17 @@ async function advance(
   if (TERMINAL.includes(to)) await noteCallEnded(scope, { ...row, ...next }, to, now);
   const moved = { ...row, ...next };
   if (
-    (to === 'assignee_missed' || (to === 'failed' && row.parentCallSid)) &&
+    (to === 'assignee_missed' ||
+      (to === 'failed' && row.parentCallSid) ||
+      (to === 'refused' && isCallNowRun(row.runId))) &&
+    // A call-now falls back only while the customer has not been dialled: once they were, it is theirs.
+    (!isCallNowRun(row.runId) || row.status === 'ringing_assignee') &&
     row.direction === 'outbound' &&
     row.runId?.startsWith('ben:') &&
     row.conversationId
   ) {
-    const retry = benRetryRun(row.runId);
+    // A call-now is never retried: its fallback books the next free callback at once.
+    const retry = isCallNowRun(row.runId) ? null : benRetryRun(row.runId);
     await enqueueJob(
       scope,
       {
@@ -930,14 +950,20 @@ export async function placeAssignedCall(
   }
   if (!prepared.ok || prepared.duplicate) return prepared;
 
-  return dialPrepared(db, principal, prepared, deps);
+  return dialPrepared(db, principal, prepared, deps, true);
 }
 
+/**
+ * Place the first leg. `machineDetection` is for a handyman's leg, which connects the customer as
+ * soon as a person answers; Ben's legs are placed without it, since only his press of 1 connects
+ * anyone and a voicemail cannot press 1, and detection costs seconds of silence after he answers.
+ */
 async function dialPrepared(
   db: Database,
   context: BusinessContext,
   prepared: { bridgeId: string; to: string; from: string },
   deps: BridgeDeps,
+  machineDetection: boolean,
 ): Promise<PlaceCallResult> {
   const now = clock(deps);
   if (!deps.voice) return { ok: false, reason: 'dial_failed' };
@@ -953,10 +979,7 @@ async function dialPrepared(
         answerUrl: urls.answer,
         statusCallbackUrl: urls.status,
         timeoutSeconds: ASSIGNEE_RING_SECONDS,
-        // Also for the office's SIP leg: Twilio detects on a Calls API leg to a SIP address as on a
-        // number, so a softphone must be answered by a person like a handset (`onAssigneeAnswered`).
-        // No reading is still a miss, and the customer is not rung.
-        machineDetection: true,
+        machineDetection,
       });
     };
     sid = (
@@ -1123,12 +1146,24 @@ export async function placeBenCall(
     };
   });
   if (!prepared.ok || prepared.duplicate) return prepared;
-  return dialPrepared(db, context, prepared, deps);
+  // No answering-machine detection on Ben's leg (the founder, 19 Nov 2026): his press of 1 is the proof
+  // of a person, and detection's few seconds of silence after he answered may be why he hung up.
+  return dialPrepared(db, context, prepared, deps, false);
 }
 
-/** The run of Ben's one retry of a call-first bridge's run, without its `ben:`; null when the run is already the retry. */
+/**
+ * The run of Ben's one retry of a booked callback's run, without its `ben:`; null when the run is
+ * already the retry, or is a call-now, which is never retried (the founder, 19 Nov 2026).
+ */
 export function benRetryRun(runId: string): string | null {
-  return runId.startsWith('ben:') && !runId.endsWith(BEN_RETRY) ? `${runId.slice(4)}${BEN_RETRY}` : null;
+  return runId.startsWith('ben:') && !runId.endsWith(BEN_RETRY) && !isCallNowRun(runId)
+    ? `${runId.slice(4)}${BEN_RETRY}`
+    : null;
+}
+
+/** Whether a bridge run is the desk's call-now (`ben:desk:...`): rung once, then a booked callback. */
+export function isCallNowRun(runId: string | null | undefined): boolean {
+  return !!runId?.startsWith('ben:desk:');
 }
 
 /** Whether Ben is on a bridged call. A bridge whose callback never came stops counting once it is stale. */
@@ -1183,6 +1218,9 @@ function customerDial(
     to,
     numberUrl: recorded ? urls.notice : null,
     statusCallbackUrl: urls.customer,
+    // Background detection on the customer's leg: no dead air, but a voicemail is recorded as a miss
+    // (`onCustomerMachine`), never as a conversation that earns a "good to speak" follow-up.
+    amdStatusCallbackUrl: urls.amd,
   });
 }
 
@@ -1298,19 +1336,16 @@ export async function onAssigneeAnswered(
       return customerDial(settings, row, customerPhone, callerId, deps.publicBaseUrl, scope.businessId);
     }
     if (row.status !== 'ringing_assignee') return HANGUP_TWIML;
-    if ((answer.answeredBy ?? '').trim().toLowerCase() !== 'human') {
-      await advance(scope, row, ['ringing_assignee'], 'assignee_missed', { error: 'machine' }, now);
-      return HANGUP_TWIML;
-    }
+    // Ben's leg is placed without detection: whatever answered hears the screen, and only a press of 1
+    // goes on. A handyman's leg connects the customer at once, so it must be a person.
     if (isBen(row)) {
       const settings = await loadCallSettings(scope);
       const urls = bridgeUrls(deps.publicBaseUrl, scope.businessId, row.id);
-      return benScreenTwiml(
-        settings.voice,
-        row.whisper,
-        settings.recording ? settings.recordingNotice : null,
-        urls.accept,
-      );
+      return benCallScreenTwiml(settings.voice, row.whisper, urls.accept);
+    }
+    if ((answer.answeredBy ?? '').trim().toLowerCase() !== 'human') {
+      await advance(scope, row, ['ringing_assignee'], 'assignee_missed', { error: 'machine' }, now);
+      return HANGUP_TWIML;
     }
     return connectCustomer(scope, row, deps, now);
   });
@@ -1335,8 +1370,16 @@ export async function onAssigneeStatus(
     if (status.callSid) row = await attachParentCall(scope, row, status.callSid, now);
     const callStatus = status.callStatus.toLowerCase();
     if (row.status === 'ringing_assignee' && UNANSWERED.has(callStatus)) {
+      // A leg of Ben's that completed while still at the screen was answered (by him or his voicemail)
+      // and nobody pressed 1.
       const error =
-        callStatus === 'no-answer' ? 'no_answer' : callStatus === 'canceled' ? 'canceled' : callStatus;
+        callStatus === 'no-answer'
+          ? 'no_answer'
+          : callStatus === 'canceled'
+            ? 'canceled'
+            : callStatus === 'completed' && isBen(row)
+              ? BEN_NO_PRESS
+              : callStatus;
       await advance(scope, row, ['ringing_assignee'], 'assignee_missed', { error }, now);
       return null;
     }
@@ -1384,6 +1427,37 @@ export async function onCustomerAnswered(
         by: BRIDGE,
         at: now,
       });
+  });
+}
+
+/**
+ * The provider's answering-machine reading of the customer's leg, posted in the background once they
+ * have been connected. A machine or a fax means Ben or the handyman reached a voicemail, not the
+ * customer: the bridge is the customer's miss, so the dial's end sends the missed-call text and
+ * reopens the call offer, and nothing reads the greeting as a call that happened. A person, or no
+ * reading, leaves the call as it is.
+ */
+export async function onCustomerMachine(
+  db: Database,
+  context: BusinessContext,
+  bridgeId: string,
+  answer: AssigneeAnswer,
+  deps: Pick<BridgeDeps, 'now'>,
+): Promise<void> {
+  const reading = (answer.answeredBy ?? '').trim().toLowerCase();
+  if (!reading.startsWith('machine') && reading !== 'fax') return;
+  const now = clock(deps);
+  await withBusiness(db, context, async (scope) => {
+    const row = await lockBridge(scope, bridgeId);
+    if (!row || row.direction !== 'outbound') return;
+    await advance(
+      scope,
+      row,
+      ['connecting', 'connected'],
+      'customer_missed',
+      { error: CUSTOMER_MACHINE },
+      now,
+    );
   });
 }
 
@@ -1779,7 +1853,12 @@ async function ensureMissedText(
     const row = await lockBridge(scope, bridgeId);
     if (!row) return { send: false as const, sent: false };
     if (row.missedTextTurnId) return { send: false as const, sent: true };
-    if ((row.status !== 'customer_missed' && row.status !== 'missed') || !row.customerPartyId || row.error)
+    // Their voicemail answering is a miss like no answer: they are texted (`onCustomerMachine`).
+    if (
+      (row.status !== 'customer_missed' && row.status !== 'missed') ||
+      !row.customerPartyId ||
+      (row.error && row.error !== CUSTOMER_MACHINE)
+    )
       return { send: false as const, sent: false };
     const settings = await loadCallSettings(scope);
     const phone = await phoneOf(scope, row.customerPartyId);

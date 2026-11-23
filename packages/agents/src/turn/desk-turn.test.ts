@@ -166,7 +166,7 @@ describe('the lead agent on the desk', () => {
     });
     expect(rings).toHaveLength(1);
     expect(yes.file.callOffer).toMatchObject({ state: 'taken', takenAs: 'now', bridgeId: 'leak-bridge' });
-    expect(yes.received.at(-1)).toBe("OK, we'll give you a ring now.");
+    expect(yes.received.at(-1)).toBe("We're getting you connected to someone, give us a couple of minutes.");
     expect(agentCalls(door)).toEqual([]);
     // A new emergency after the call is offered the call again.
     const again = await door.message({
@@ -413,7 +413,9 @@ describe('the lead agent on the desk', () => {
     const result = await door.message({ from: DRAMA_PHONE, text: 'Yes' });
     expect(ringNow).toHaveBeenCalledTimes(1);
     expect(result.file.callOffer).toMatchObject({ bridgeId: 'emergency-bridge', state: 'taken' });
-    expect(result.received.at(-1)).toBe("OK, we'll give you a ring now.");
+    expect(result.received.at(-1)).toBe(
+      "We're getting you connected to someone, give us a couple of minutes.",
+    );
   });
 
   // The final golden run (24 Oct 2026, 03-door-planing-thanks): the call offered, a reply that did
@@ -495,7 +497,7 @@ describe('the lead agent on the desk', () => {
     const quiet = await door.message({ from: DRAMA_PHONE, text: 'It is the hot side that drips' });
     expect(quiet.received).toEqual(['Got it, thanks.']);
     const asked = await door.message({ from: DRAMA_PHONE, text: 'Actually, can you give me a ring?' });
-    expect(asked.received).toEqual(["OK, we'll give you a ring now."]);
+    expect(asked.received).toEqual(['Lovely, just grabbing someone for you, give us a couple of minutes.']);
     expect(asked.file.callOffer).toMatchObject({ state: 'taken', takenAs: 'now' });
   });
 
@@ -541,7 +543,7 @@ describe('the lead agent on the desk', () => {
       const { door, ringNow } = askingDoor(text, 'now');
       const told = await door.message({ from: DRAMA_PHONE, text });
       expect(ringNow).toHaveBeenCalledOnce();
-      expect(told.received).toEqual(["OK, we'll give you a ring now."]);
+      expect(told.received).toEqual(['Lovely, just grabbing someone for you, give us a couple of minutes.']);
       expect(told.file.callOffer).toMatchObject({ state: 'taken', takenAs: 'now' });
       expect(agentCalls(door)).toEqual([]);
     });
@@ -755,7 +757,7 @@ describe('the lead agent on the desk', () => {
     expect(file.held.some((item) => item.reason.startsWith('emergency: Ben could not be bridged'))).toBe(
       true,
     );
-    expect(received.join(' ')).not.toMatch(/give you a ring now/);
+    expect(received.join(' ')).not.toMatch(/grabbing someone for you/);
   });
 
   it('coalesces revised facts to their final value and evidence in the turn', async () => {
@@ -2511,7 +2513,7 @@ describe('the lead agent on the desk', () => {
       });
     expect(door.gate.sent).toHaveLength(sendsBefore);
     expect(accepted.file.callOffer).toMatchObject({ state: 'taken', takenAs: 'now' });
-    expect(accepted.received.join(' ')).toMatch(/give you a ring now/);
+    expect(accepted.received.join(' ')).toMatch(/grabbing someone for you/);
     expect(
       agentCalls(door)
         .map((c) => c.role)
@@ -3823,7 +3825,10 @@ describe('an emergency written to us (ruling 279)', () => {
     });
     const next = await door.message({ from: DRAMA_PHONE, text });
     expect(rings).toHaveLength(rung ? 1 : 0);
-    if (rung) expect(next.received.at(-1)).toBe("OK, we'll give you a ring now.");
+    if (rung)
+      expect(next.received.at(-1)).toBe(
+        "We're getting you connected to someone, give us a couple of minutes.",
+      );
     if (text.includes('dinner')) expect(next.received.join(' ')).toMatch(/When would suit you/);
     if (text === 'The leak is around the base') expect(next.received).toEqual([asked]);
   });
@@ -3873,7 +3878,7 @@ describe('an emergency written to us (ruling 279)', () => {
     await again.door.message({ from: DRAMA_PHONE, text: 'Water is pouring through the kitchen ceiling' });
     const ask = await again.door.message({ from: DRAMA_PHONE, text: 'Can you ring me please?' });
     expect(again.rings).toHaveLength(1);
-    expect(ask.received).toEqual(["OK, we'll give you a ring now."]);
+    expect(ask.received).toEqual(["We're getting you connected to someone, give us a couple of minutes."]);
   });
 
   it.each([

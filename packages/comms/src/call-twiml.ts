@@ -30,8 +30,11 @@ export const MISSED_LINE = 'Sorry we missed you.';
 export const VOICEMAIL_PROMPT = 'Please leave a short message about the job after the tone.';
 /** The longest voicemail or note recorded, in seconds. */
 export const VOICEMAIL_SECONDS = 120;
-/** How long Ben has to press 1 on his whisper before his leg is a miss. */
-export const BEN_SCREEN_SECONDS = 10;
+/**
+ * How long Ben has to press 1 once his whisper has been said before his leg is a miss. Twilio counts
+ * a Gather's timeout from the end of its nested speech, and a key pressed during the speech ends it.
+ */
+export const BEN_SCREEN_SECONDS = 8;
 
 /** Text made safe inside XML. */
 export function xmlEscape(text: string): string {
@@ -86,6 +89,12 @@ export interface DialTwiml {
   numberUrl: string | null;
   /** Where Twilio posts when the dialled party answers. */
   statusCallbackUrl: string | null;
+  /**
+   * Where Twilio posts its answering-machine reading of the dialled party. Set, detection runs on
+   * that leg. On a `<Dial>` noun it is always asynchronous: the party is connected at once and the
+   * reading arrives in the background, so nobody answers to silence.
+   */
+  amdStatusCallbackUrl?: string | null;
 }
 
 /**
@@ -102,17 +111,31 @@ export function screenTwiml(
     .filter((text) => text.trim())
     .map((text) => `<Say voice="${xmlEscape(voice)}">${xmlEscape(text)}</Say>`)
     .join('');
+  // A key pressed while the line is still being said interrupts it (barge-in), so a callee who knows
+  // the drill need not wait for the end.
   return (
     `<?xml version="1.0" encoding="UTF-8"?><Response>` +
-    `<Gather input="dtmf" numDigits="1" timeout="${seconds}" action="${xmlEscape(actionUrl)}" method="POST">` +
+    `<Gather input="dtmf" numDigits="1" timeout="${seconds}" bargeIn="true" action="${xmlEscape(actionUrl)}" method="POST">` +
     `${said}</Gather><Hangup/></Response>`
   );
 }
 
 /**
- * Ben's whisper on a call he is about to be connected to (PRD requirement 6; TECHNICAL-DECISIONS
- * 11): the job, the customer and the area, the recording notice when the call is recorded, then one
- * key. Only a press of 1 connects the customer; silence or his voicemail hangs up and is a miss.
+ * Ben's screen on a call the system places for him (a call-now, a booked callback): the short whisper,
+ * which already ends "Press 1.", and nothing else, so he can accept within a couple of seconds of
+ * answering (the founder, 19 Nov 2026). The recording notice is said on his leg once he has pressed 1,
+ * before the customer is dialled (`customerDial`). Only a press of 1 connects the customer; silence or
+ * his voicemail hangs up and is a miss. His leg is placed without answering-machine detection: the
+ * press is the proof of a person.
+ */
+export function benCallScreenTwiml(voice: string, whisper: string, actionUrl: string): string {
+  return screenTwiml(voice, [whisper], actionUrl, BEN_SCREEN_SECONDS);
+}
+
+/**
+ * Ben's screen on an inbound call (PRD requirement 6; TECHNICAL-DECISIONS 11): who is calling, the
+ * job and the area, the recording notice when the call is recorded, then one key. Only a press of 1
+ * connects him; silence or his voicemail hangs up and is a miss.
  */
 export function benScreenTwiml(
   voice: string,
@@ -158,11 +181,14 @@ export function dialTwiml(dial: DialTwiml): string {
   const status = dial.statusCallbackUrl
     ? ` statusCallback="${xmlEscape(dial.statusCallbackUrl)}" statusCallbackEvent="answered" statusCallbackMethod="POST"`
     : '';
+  const amd = dial.amdStatusCallbackUrl
+    ? ` machineDetection="Enable" amdStatusCallback="${xmlEscape(dial.amdStatusCallbackUrl)}" amdStatusCallbackMethod="POST"`
+    : '';
   const noun = dial.to.startsWith('sip:') ? 'Sip' : 'Number';
   return (
     `<?xml version="1.0" encoding="UTF-8"?><Response>${said}` +
     `<Dial callerId="${xmlEscape(dial.callerId)}" timeout="${dial.timeoutSeconds}" ringTone="uk" action="${xmlEscape(dial.actionUrl)}" method="POST"${record}>` +
-    `<${noun}${numberUrl}${status}>${xmlEscape(dial.to)}</${noun}>` +
+    `<${noun}${numberUrl}${status}${amd}>${xmlEscape(dial.to)}</${noun}>` +
     `</Dial></Response>`
   );
 }
@@ -183,8 +209,10 @@ export function bridgeWhisper(input: {
 }
 
 /**
- * What Ben hears before he accepts a call to a customer: the business, who, the job and where it is.
- * A name the record does not hold is left out, as is a job or an area. No phone number is spoken.
+ * What Ben hears before he accepts a call to a customer, kept as short as it can be said (the founder,
+ * 19 Nov 2026: "Handy call: Georgina, bed assembly, Clifton. Press 1."): the business, the customer's
+ * first name, the job and where it is, then the key. A name the record does not hold is said as "a
+ * customer"; a job or an area it does not hold is left out. No phone number is spoken.
  */
 export function benWhisper(input: {
   businessName: string;
@@ -193,10 +221,12 @@ export function benWhisper(input: {
   area: string | null;
 }): string {
   const title = input.jobTitle?.trim().slice(0, 60);
-  // An enquiry's job is titled "New enquiry" until it is scoped: spoken as it reads in a sentence.
-  const job = title && !/^new enquiry$/i.test(title) ? title : 'a new enquiry';
+  // An enquiry's job is titled "New enquiry" until it is scoped.
+  const job = title && !/^new enquiry$/i.test(title) ? title : 'new enquiry';
   const area = input.area?.trim().slice(0, 60);
-  return `${input.businessName} call to ${spokenName(input.customerName)}, about ${job}${area ? `, in ${area}` : ''}.`;
+  const named = spokenName(input.customerName);
+  const who = named === 'A customer' ? 'a customer' : (named.split(/\s+/)[0] ?? named);
+  return `${input.businessName} call: ${[who, job, area].filter(Boolean).join(', ')}. Press 1.`;
 }
 
 /**

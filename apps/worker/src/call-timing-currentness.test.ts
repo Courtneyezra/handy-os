@@ -121,7 +121,7 @@ describe('while Ben’s leg rings', () => {
         { answeredBy: 'human', callSid: ben.callSid },
         deps(),
       ),
-    ).toContain('Press 1 to connect.');
+    ).toContain('. Press 1.</Say></Gather>');
     await interruptions[what]();
     const answer = await onBridgeAccepted(t.db, business, ben.bridgeId, '1', deps());
     expect(answer).toContain('<Hangup/>');
@@ -166,13 +166,12 @@ describe('before Ben is rung again', () => {
     },
   );
 
-  it('a missed call-now with nothing new is retried', async () => {
+  it('a missed call-now is never retried: the booked callback replaces it (the founder, 19 Nov 2026)', async () => {
     const ben = await ringBen(`desk:${randomUUID()}:call_now`);
     const miss = { callStatus: 'no-answer', callSid: null, durationSeconds: null };
     await onAssigneeStatus(t.db, business, ben.bridgeId, miss, deps());
     await benMissed(t.db, business, ben.bridgeId, deps(), now);
-    expect(voice.placed).toHaveLength(2);
-    expect(voice.placed.at(-1)).toMatchObject({ to: BEN });
+    expect(voice.placed).toHaveLength(1);
   });
 
   it.each([null, ...each])(
@@ -200,7 +199,7 @@ describe('before Ben is rung again', () => {
           { answeredBy: 'human', callSid: retry!.parent_call_sid },
           deps(),
         ),
-      ).toContain('Press 1 to connect.');
+      ).toContain('. Press 1.</Say></Gather>');
       if (what) await interruptions[what]();
       const answer = await onBridgeAccepted(t.db, business, retry!.id, '1', deps());
       if (what) {
