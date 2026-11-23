@@ -14,6 +14,7 @@ interface Fixture {
     fastTrack: { token: string };
     offers: { token: string };
     guide: { token: string };
+    unsure: { token: string };
   };
 }
 
@@ -30,6 +31,41 @@ async function shot(page: Page, info: TestInfo, step: string, fullPage = false) 
 const fixtureClock = (page: Page) => page.clock.setFixedTime(new Date('2026-10-07T10:00:30Z'));
 const bookBar = (page: Page) => page.getByRole('region', { name: 'Book and pay' });
 const handymen = (page: Page) => page.getByRole('list', { name: 'Handymen' });
+
+// First, before any other test books `instant` or brings it prices.
+test('the lobby promises no time, stays after the window, and shows her own photos', async ({
+  page,
+  request,
+}, info) => {
+  const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;
+  await page.setViewportSize({ width: 375, height: 812 });
+  // An hour past the fifteen minutes: the lobby stands while nobody has priced.
+  await page.clock.setFixedTime(new Date('2026-10-07T11:00:30Z'));
+  const words = 'Our handymen send their prices between jobs, usually the same day.';
+  for (const [name, token, own] of [
+    ['picks-07-lobby-no-photos', fixture.customerPage.instant.token, 0],
+    ['picks-08-lobby-her-photos', fixture.customerPage.unsure.token, 3],
+  ] as const) {
+    await page.goto(`/quote/${token}`);
+    const lobby = page.getByRole('status', { name: 'Handymen are pricing your job' });
+    await expect(lobby).toBeVisible();
+    await expect(lobby).toContainText(words);
+    await expect(
+      page.getByRole('region', { name: 'How would you like it done?' }).getByRole('timer'),
+    ).toHaveCount(0);
+    await expect(lobby.locator('.pk-review-frame img, .pk-review-frame video')).toHaveCount(own);
+    await lobby.scrollIntoViewIfNeeded();
+    await shot(page, info, name);
+  }
+  // Her photos under the job list: a tap opens one full size.
+  const strip = page.getByRole('region', { name: 'Your photos' });
+  await expect(strip.getByRole('button')).toHaveCount(4);
+  await strip.scrollIntoViewIfNeeded();
+  await shot(page, info, 'picks-09-your-photos');
+  await strip.getByRole('button', { name: 'Photo 1 of 4, view full size' }).tap();
+  await expect(page.getByRole('dialog', { name: 'Photo 1 of 4' })).toBeVisible();
+  await shot(page, info, 'picks-10-your-photo-full-size');
+});
 
 test('Handy’s price booked at once as the first available handyman', async ({ page, request }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;

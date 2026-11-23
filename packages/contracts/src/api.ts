@@ -2028,6 +2028,20 @@ export const QuotePageView = z.object({
     .min(1)
     .optional(),
   /**
+   * The photos and videos the customer herself sent of this job, oldest first: only hers, only this
+   * job's. Each `url` is this link's own address for the file (`QUOTE_PAGE_ROUTES.customerMedia`),
+   * which redirects to a short-lived signed read. Absent while she has sent none.
+   */
+  customerMedia: z
+    .array(
+      z.object({
+        url: z.url({ protocol: /^https?$/ }),
+        media: z.enum(['photo', 'video']),
+      }),
+    )
+    .min(1)
+    .optional(),
+  /**
    * How the Express page is set out for this link (docs/handover/quote-express): the variant of
    * each A/B test it is shown, and the device wallet when the payment provider offers one. None of
    * it is a price. Absent from a page served before it was carried: the page is then the baseline,
@@ -2311,6 +2325,12 @@ export const QUOTE_PAGE_ROUTES = {
   workExample: '/public/v1/quotes/:token/work/:documentId',
   /** GET: the page's hero image. Redirects to a short-lived signed read; 404 while none is set. */
   heroImage: '/public/v1/quotes/:token/hero',
+  /**
+   * GET: one of the customer's own photos or videos of this link's job. Redirects to a short-lived
+   * signed read of it; 404 when it is not hers, not this job's, erased or not yet stored. The page's
+   * `customerMedia[].url` points here.
+   */
+  customerMedia: '/public/v1/quotes/:token/media/:documentId',
   /**
    * GET: one scene of the handyman who holds the job (`HANDYMAN_SCENE_SLOTS`). Redirects to a
    * short-lived signed read of it; 404 when he has none in that slot.

@@ -8,10 +8,17 @@
  * `fastTrack` is the `instant` job again, sold fast-track (the founder's decision of 22 Nov 2026):
  * fast-track is turned on for its verdict and off again, so the two can be compared side by side in
  * the preview, `instant` as before and `fastTrack` with the premium.
+ *
+ * `unsure` carries her own photos and a video (`addCustomerMedia`): the repository's free-licence
+ * journey media and the drawn test-pattern video, never a customer's. The others carry none, so the
+ * lobby shows both its drawn frames and her real ones.
  */
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type Database } from '@handy-os/db';
 import type { SeededBusiness } from '@handy-os/db/testing';
+import type { ObjectStore } from '@handy-os/money';
 import { makeOffer, postJobToFeed, startPicksClocks, vetHandyman } from '@handy-os/orchestration';
 import { addTestHandyman } from '@handy-os/orchestration/testing';
 import { judgeInstantPrice, overrideInstantPrice, setQuotingSetting } from '@handy-os/quoting';
@@ -27,6 +34,7 @@ const SKILLS = ['plumbing', 'shelving'];
 export type CustomerPicksName = 'instant' | 'fastTrack' | 'offers' | 'guide' | 'unsure';
 export interface CustomerPicksFixtures {
   tokens: Record<CustomerPicksName, string>;
+  jobs: Record<CustomerPicksName, string>;
   /** The offers arrive on this job: Joel's and Dev's, each putting himself forward. */
   arrive: (name: CustomerPicksName) => Promise<void>;
   /** The cast's parties by first name, so the server can give one a drawn face. */
@@ -135,6 +143,7 @@ export async function seedCustomerPicksFixtures(
   return {
     cast: Object.fromEntries(cast),
     tokens,
+    jobs: Object.fromEntries(jobs) as Record<CustomerPicksName, string>,
     arrive: async (name) => {
       const jobId = jobs.get(name)!;
       for (const offer of offers) {
@@ -170,4 +179,57 @@ export async function seedCustomerPicksFixtures(
       }
     },
   };
+}
+
+const JOURNEY_MEDIA = '../../packages/evals/journeys/media/';
+/** Her photos and video of the job, in the order she sent them. */
+const HER_MEDIA = [
+  { file: `${JOURNEY_MEDIA}dripping-tap.jpg`, contentType: 'image/jpeg', kind: 'customer_photo' },
+  { file: `${JOURNEY_MEDIA}mould-on-grout.jpg`, contentType: 'image/jpeg', kind: 'customer_photo' },
+  { file: './media/synthetic-pattern.mp4', contentType: 'video/mp4', kind: 'customer_video' },
+  { file: `${JOURNEY_MEDIA}hole-in-wall.png`, contentType: 'image/png', kind: 'customer_photo' },
+] as const;
+
+/**
+ * Her photos and video of the job, stored and attributed to it as the customer's own, as WhatsApp
+ * intake leaves them: in the object store, the document hers and the job's, `stored`.
+ */
+export async function addCustomerMedia(
+  db: Database,
+  business: SeededBusiness,
+  store: Pick<ObjectStore, 'put'>,
+  jobId: string,
+): Promise<void> {
+  await withBusiness(db, business, async (scope) => {
+    const [job] = await scope.tx
+      .select({ customerPartyId: schema.jobs.customerPartyId })
+      .from(schema.jobs)
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+    for (const [index, media] of HER_MEDIA.entries()) {
+      const id = randomUUID();
+      const storageKey = `${scope.businessId}/customer-media/${id}`;
+      await store.put(storageKey, await readFile(new URL(media.file, import.meta.url)), media.contentType);
+      await scope.tx.insert(schema.documents).values({
+        id,
+        businessId: scope.businessId,
+        jobId,
+        partyId: job!.customerPartyId,
+        kind: media.kind,
+        storageKey,
+        durability: 'stored',
+        retentionClass: 'job_record',
+        // A minute apart, so her order is the page's.
+        createdAt: new Date(Date.UTC(2026, 9, 7, 9, index)),
+      });
+      await appendEvent(scope, {
+        type: 'document.recorded',
+        subjectId: id,
+        jobId,
+        partyId: job!.customerPartyId,
+        actor: BY,
+        payload: { kind: media.kind },
+        idempotencyKey: `e2e-picks:media:${id}`,
+      });
+    }
+  });
 }

@@ -12,10 +12,9 @@
  * The section decides nothing: the offers, their order's inputs, every price and every day are what
  * the API answered. It reports which card was tapped.
  */
-import { JOB_OFFER_WINDOW_MINUTES } from '@handy-os/contracts';
+import type { QuotePageView } from '@handy-os/contracts';
 import { Check, ChevronDown, Clock3, Lock, RotateCcw, ScanSearch, ShieldCheck, Zap } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useNow } from '../../lib/clock';
 import robot from '../../assets/robot-handyman.svg';
 import { pounds } from '../format';
 import { longDay, shortDay } from '../express/choice';
@@ -44,6 +43,11 @@ const JOB_OFFER_CAP_SHOWN = 3;
 export const HANDY_AI_NAME = 'Handy AI';
 /** What the lobby says while no handyman has priced yet. */
 export const REVIEW_TITLE = 'Handymen are pricing your job';
+/**
+ * Under the lobby's animation: when prices come, honestly and with no clock. Handymen are on the
+ * tools, so no countdown or timing promise is ever shown (the founder's decision of 23 Nov 2026).
+ */
+export const REVIEW_NOTE = 'Our handymen send their prices between jobs, usually the same day.';
 export const HANDY_AI_TAGLINE = 'Completed by Handymen';
 /** The heading over the handymen's prices: they may come in lower or higher, sooner or later. */
 export const LOBBY_TITLE = 'Prices from the Handy team';
@@ -83,10 +87,14 @@ export function ChooseHandyman({
   why = null,
   lines = [],
   instantPricePence = null,
+  media = [],
 }: {
   picks: PicksModel;
   selection: PickSelection;
-  /** The fifteen minutes for offers have not ended. */
+  /**
+   * The offer window has not ended: more prices may still come. Never shown as a time; the lobby
+   * stands whatever it says while no handyman has priced.
+   */
   windowOpen: boolean;
   /** The quote agent's own words on what the work is and why it costs what it does. */
   why?: string | null;
@@ -94,27 +102,20 @@ export function ChooseHandyman({
   lines?: readonly WhyLine[];
   /** Handy AI's price for the jobs she is keeping, as the page priced it: crossing one off moves it. */
   instantPricePence?: number | null;
+  /** Her own photos and videos of the job: the lobby's frames show them while it waits. */
+  media?: NonNullable<QuotePageView['customerMedia']>;
 }) {
   const offers = picks.offers;
   const fastTrack = picks.instant?.fastTrack ?? false;
   const { offer: selected, day: selectedDay } = selection;
   const waiting = offers.length === 0;
   const lobby = useRef<HTMLUListElement>(null);
-  useHoldPlace(lobby, offers.length > 0 || windowOpen);
-  const pricesComingNote = picks.pricesComing
-    ? 'Prices from our handymen are on their way. This page fills in by itself, so you can leave it open.'
-    : null;
+  useHoldPlace(lobby, true);
   return (
     <section className="pk" aria-labelledby="pk-title">
       <h2 id="pk-title" className="pk-cap">
         How would you like it done?
       </h2>
-      {waiting && !windowOpen && !picks.instant && (
-        // The window closed with none: still being priced, with Ben on it.
-        <div className="pk-box">
-          <Reviewing title={REVIEW_TITLE} note={pricesComingNote} />
-        </div>
-      )}
       <ul className="pk-list" aria-label="Handymen">
         {!picks.instant && picks.guide && (
           // No Handy AI price on this job: its guide, which the handymen price within. Not bookable.
@@ -168,59 +169,57 @@ export function ChooseHandyman({
             </Card>
           </li>
         )}
-        {(offers.length > 0 || windowOpen) && (
-          <li className="pk-box-wrap">
-            {/* One open panel under the instant price: handymen's prices arrive inside it. */}
-            <ul ref={lobby} className="pk-box" aria-label={LOBBY_TITLE}>
-              {offers.map((offer) => {
-                const on = selected?.id === offer.id;
-                // His held day until she picks another of his days on this row.
-                const day = on && selectedDay ? selectedDay : offer.day;
-                return (
-                  <li key={offer.id}>
-                    <HandymanRow
-                      on={on}
-                      name={`${offer.firstName}, ${longDay(day)}`}
-                      firstName={offer.firstName}
-                      stars={offer.newToHandy || offer.rating === null ? 'New' : offer.rating.toFixed(1)}
-                      pricePence={offer.pricePence}
-                      extra={offer.freeExtra}
-                      picture={offer.photoUrl}
-                      initial={offer.firstName.charAt(0).toUpperCase()}
-                      onTap={() => selection.select(offer.id, on ? day : undefined)}
-                      off={offer.unbookable ? `${offer.firstName}’s price is for all your jobs` : null}
-                    >
-                      <DayChips
-                        who={offer.firstName}
-                        days={offer.days.map((d) => d.day)}
-                        on={day}
-                        onPick={(picked) => selection.select(offer.id, picked)}
-                      />
-                    </HandymanRow>
-                  </li>
-                );
-              })}
-              {waiting && (
-                <li>
-                  <Reviewing title={REVIEW_TITLE} note={pricesComingNote} />
+        {/* One open panel, always: until the first price it is the handymen at work on her job. */}
+        <li className="pk-box-wrap">
+          <ul ref={lobby} className="pk-box" aria-label={LOBBY_TITLE}>
+            {offers.map((offer) => {
+              const on = selected?.id === offer.id;
+              // His held day until she picks another of his days on this row.
+              const day = on && selectedDay ? selectedDay : offer.day;
+              return (
+                <li key={offer.id}>
+                  <HandymanRow
+                    on={on}
+                    name={`${offer.firstName}, ${longDay(day)}`}
+                    firstName={offer.firstName}
+                    stars={offer.newToHandy || offer.rating === null ? 'New' : offer.rating.toFixed(1)}
+                    pricePence={offer.pricePence}
+                    extra={offer.freeExtra}
+                    picture={offer.photoUrl}
+                    initial={offer.firstName.charAt(0).toUpperCase()}
+                    onTap={() => selection.select(offer.id, on ? day : undefined)}
+                    off={offer.unbookable ? `${offer.firstName}’s price is for all your jobs` : null}
+                  >
+                    <DayChips
+                      who={offer.firstName}
+                      days={offer.days.map((d) => d.day)}
+                      on={day}
+                      onPick={(picked) => selection.select(offer.id, picked)}
+                    />
+                  </HandymanRow>
                 </li>
-              )}
-              {windowOpen && offers.length < JOB_OFFER_CAP_SHOWN && picks.offersCloseAt && (
-                <li className="pk-loading" role="status">
-                  <TimeLeft closesAt={picks.offersCloseAt} />
-                  <span className="pk-loading-words">
-                    {comingWords(JOB_OFFER_CAP_SHOWN - offers.length, offers.length)}
-                    <span className="pk-dots" aria-hidden="true">
-                      <i />
-                      <i />
-                      <i />
-                    </span>
+              );
+            })}
+            {waiting && (
+              <li>
+                <Reviewing title={REVIEW_TITLE} note={REVIEW_NOTE} media={media} />
+              </li>
+            )}
+            {/* After the first price, how many more may come; never when, and only while they may. */}
+            {!waiting && windowOpen && offers.length < JOB_OFFER_CAP_SHOWN && (
+              <li className="pk-loading" role="status">
+                <span className="pk-loading-words">
+                  {comingWords(JOB_OFFER_CAP_SHOWN - offers.length, offers.length)}
+                  <span className="pk-dots" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
                   </span>
-                </li>
-              )}
-            </ul>
-          </li>
-        )}
+                </span>
+              </li>
+            )}
+          </ul>
+        </li>
       </ul>
     </section>
   );
@@ -509,41 +508,4 @@ export function comingWords(open: number, arrived: number): string {
   if (open <= 0) return '';
   if (arrived === 0) return `Up to ${open} prices coming`;
   return open === 1 ? '1 more may come' : `Up to ${open} more coming`;
-}
-
-/**
- * How long handymen's prices stay open: a stopwatch ring that empties over the window and carries
- * the minutes left inside it (the seconds when under one).
- */
-function TimeLeft({ closesAt }: { closesAt: string }) {
-  const now = useNow(1_000);
-  const left = Math.max(0, Date.parse(closesAt) - now.getTime());
-  const share = Math.min(1, left / (JOB_OFFER_WINDOW_MINUTES * 60_000));
-  // Never more than the window: a close a few milliseconds past it still reads 15:00.
-  const shown = Math.min(JOB_OFFER_WINDOW_MINUTES * 60_000, left);
-  const minutes = Math.floor(shown / 60_000);
-  const seconds = Math.floor((shown % 60_000) / 1_000);
-  const figure = `${minutes}:${String(seconds).padStart(2, '0')}`;
-  const label = `${minutes} minutes ${seconds} seconds left`;
-  const r = 21;
-  const round = 2 * Math.PI * r;
-  return (
-    <span className="pk-watch" role="timer" aria-label={label}>
-      <svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">
-        <circle cx="24" cy="24" r={r} className="pk-watch-track" />
-        <circle
-          cx="24"
-          cy="24"
-          r={r}
-          className="pk-watch-left"
-          strokeDasharray={round}
-          strokeDashoffset={round * (1 - share)}
-          transform="rotate(-90 24 24)"
-        />
-      </svg>
-      <b className="pk-wait-time" aria-hidden="true">
-        {figure}
-      </b>
-    </span>
-  );
 }
