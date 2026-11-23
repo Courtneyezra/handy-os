@@ -119,6 +119,11 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
 - `picks_job_alert_v1` (customer picks' WhatsApp alerts to handymen, 21 Nov 2026) is **not yet
   submitted**: the founder submits it to Meta as utility. Until it is approved and added above, the
   alerts go as the approved `handy_handyman_notice`, so they work at launch either way.
+- `quote_ready_picks_v1` and `handyman_price_arrived_v1` (the customer's quote-ready message and a
+  handyman's price arriving, 23 Nov 2026) are **not yet submitted**: the founder submits each to Meta
+  as utility, with its URL button (`See your quote`, `Compare prices`) on `<public origin>/q/{{3}}`.
+  Until the quote-ready one is approved and added above, a customer outside her window gets the
+  approved `quote_ready_link`; until the price one is, that message is held for Ben outside her window.
 - `quote_wait_update_v1` was **never submitted**. Leave it out. The one "still working on your price"
   update then goes only while the customer's window is open, which it normally is (they wrote within
   the day); out of window the update is skipped and Ben's card at 90 working minutes still appears.
