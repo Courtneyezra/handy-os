@@ -2277,8 +2277,9 @@ export function createV1Door(
     if (!placed.ok || placed.duplicate)
       throw new Error(`Ben's call was not placed: ${JSON.stringify(placed)}`);
     const benLeg = voice.placed.at(-1);
-    if (!benLeg || benLeg.to !== BEN_PHONE || !benLeg.machineDetection)
-      throw new Error('Ben was not rung first, with answering-machine detection');
+    // His press of 1 is the proof of a person: his leg carries no answering-machine detection.
+    if (!benLeg || benLeg.to !== BEN_PHONE || benLeg.machineDetection)
+      throw new Error('Ben was not rung first, without answering-machine detection');
     const [row] = await admin<{ parent_call_sid: string }>(
       'select parent_call_sid from bridge_calls where business_id = $1 and id = $2',
       [business.businessId, placed.bridgeId],
@@ -2397,11 +2398,11 @@ export function createV1Door(
       : [];
     const seededAt = briefSeeded ? Math.max(...fromCall.map((fact) => Date.parse(fact!.at))) : null;
     return {
-      recordingNotice:
-        screen.includes(noticeWords) && dial.includes(noticeWords) && notice.includes(noticeWords),
+      // Ben hears the notice once he has pressed 1, before the customer is dialled; they hear it on answering.
+      recordingNotice: dial.includes(noticeWords) && notice.includes(noticeWords),
       pressOneToConnect:
         /<Gather input="dtmf" numDigits="1"/.test(screen) &&
-        screen.includes('Press 1 to connect.') &&
+        screen.includes('. Press 1.</Say></Gather>') &&
         !screen.includes(customerPhone) &&
         dial.includes(customerPhone) &&
         dial.includes('record="record-from-answer-dual"') &&

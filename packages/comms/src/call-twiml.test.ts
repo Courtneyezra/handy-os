@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BEN_SCREEN_SECONDS,
+  benCallScreenTwiml,
   benInboundWhisper,
+  benScreenTwiml,
+  benWhisper,
   bridgeScreen,
   bridgeWhisper,
   closedLine,
@@ -45,6 +49,77 @@ describe('the screen', () => {
   });
 });
 
+describe("Ben's call-now screen (the founder, 19 Nov 2026)", () => {
+  it('is one short line with "Press 1" inside it: first name, job, area', () => {
+    expect(
+      benWhisper({
+        businessName: 'Handy',
+        customerName: 'Georgina Example',
+        jobTitle: 'bed assembly',
+        area: 'Clifton',
+      }),
+    ).toBe('Handy call: Georgina, bed assembly, Clifton. Press 1.');
+    // What the record does not hold is left out; an unscoped enquiry and an unknown name read plainly.
+    expect(
+      benWhisper({ businessName: 'Handy', customerName: null, jobTitle: 'New enquiry', area: null }),
+    ).toBe('Handy call: a customer, new enquiry. Press 1.');
+    expect(
+      benWhisper({
+        businessName: 'Handy',
+        customerName: '+447700900201',
+        jobTitle: 'Fix a tap',
+        area: 'Nottingham NG1',
+      }),
+    ).toBe('Handy call: a customer, Fix a tap, Nottingham NG1. Press 1.');
+  });
+
+  it('says only the whisper, lets a key interrupt it, and gives 8 seconds after it to press 1', () => {
+    const whisper = 'Handy call: Georgina, bed assembly, Clifton. Press 1.';
+    const twiml = benCallScreenTwiml('Polly.Amy-Neural', whisper, 'https://x.invalid/accept');
+    expect(BEN_SCREEN_SECONDS).toBe(8);
+    expect(twiml).toBe(
+      '<?xml version="1.0" encoding="UTF-8"?><Response>' +
+        '<Gather input="dtmf" numDigits="1" timeout="8" bargeIn="true" action="https://x.invalid/accept" method="POST">' +
+        `<Say voice="Polly.Amy-Neural">${whisper}</Say>` +
+        '</Gather><Hangup/></Response>',
+    );
+    // No recording notice and no second "press 1" on the screen: the notice is said after the press.
+    expect(twiml.match(/<Say /g)).toHaveLength(1);
+  });
+
+  it("asks for a background machine reading on the customer's leg, so a voicemail is a miss", () => {
+    const twiml = dialTwiml({
+      voice: 'Polly.Amy-Neural',
+      before: [],
+      callerId: '+447700900290',
+      timeoutSeconds: 30,
+      actionUrl: 'https://api.example.invalid/dialled',
+      recordingStatusUrl: null,
+      to: '+447700900100',
+      numberUrl: 'https://api.example.invalid/notice',
+      statusCallbackUrl: 'https://api.example.invalid/customer',
+      amdStatusCallbackUrl: 'https://api.example.invalid/amd?a=1&b=2',
+    });
+    // On a dialled noun Twilio always detects asynchronously: the customer is connected at once.
+    expect(twiml).toContain(
+      '<Number url="https://api.example.invalid/notice" method="POST" statusCallback="https://api.example.invalid/customer" statusCallbackEvent="answered" statusCallbackMethod="POST" machineDetection="Enable" amdStatusCallback="https://api.example.invalid/amd?a=1&amp;b=2" amdStatusCallbackMethod="POST">+447700900100</Number>',
+    );
+    expect(twiml).not.toMatch(/asyncAmd|machineDetectionTimeout/);
+  });
+
+  it("keeps the inbound screen's notice and key prompt, also interruptible", () => {
+    const twiml = benScreenTwiml(
+      'Polly.Amy-Neural',
+      'Handy call from Robin.',
+      'Recorded.',
+      'https://x.invalid/a',
+    );
+    expect(twiml).toContain('bargeIn="true"');
+    expect(twiml).toContain('<Say voice="Polly.Amy-Neural">Recorded.</Say>');
+    expect(twiml).toContain('<Say voice="Polly.Amy-Neural">Press 1 to connect.</Say></Gather>');
+  });
+});
+
 describe('the dial', () => {
   it('shows the business number, records both legs, and says nothing when there is nothing to say', () => {
     const twiml = dialTwiml({
@@ -63,6 +138,8 @@ describe('the dial', () => {
     expect(twiml).toContain('ringTone="uk"');
     expect(twiml).toContain('<Number url="https://api.example.invalid/notice" method="POST"');
     expect(twiml).toContain('+447700900100');
+    // With no reading asked for, no detection runs.
+    expect(twiml).not.toMatch(/machineDetection|amdStatusCallback/i);
     expect(spokenTwiml('Polly.Amy-Neural', ['', '  '])).toBe(
       '<?xml version="1.0" encoding="UTF-8"?><Response/>',
     );

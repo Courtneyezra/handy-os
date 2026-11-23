@@ -68,7 +68,7 @@
               "id": "call-now",
               "title": "On a direct request, Ben is rung from the business number before the customer",
               "replied": true,
-              "says": ["give you a ring now"],
+              "says": ["grabbing someone for you"],
               "rulings": [250, 270],
               "channel": "whatsapp"
             }
