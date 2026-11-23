@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import * as twimlModule from './call-twiml';
+import { PROPOSED_TEMPLATES } from '@handy-os/contracts';
 import {
   OFFICE_BUSY_LINE,
+  handymanBusyLine,
+  handymanMissedLine,
   bridgeScreen,
   closedLine,
   dialTwiml,
@@ -43,6 +46,24 @@ describe('nobody is whispered to (the founder, 23 Nov 2026)', () => {
   it('tells a caller the line is busy in one short line', () => {
     expect(OFFICE_BUSY_LINE).toBe(
       "Sorry, we're on another call just now. We'll ring you back as soon as we're free.",
+    );
+  });
+
+  it('tells a caller her handyman missed her, or is on another call, and that he will ring back', () => {
+    expect(handymanMissedLine('Dan')).toBe(
+      "Sorry, Dan couldn't take your call just now. They've been told you rang and will ring you back.",
+    );
+    expect(handymanBusyLine('Dan')).toBe(
+      "Sorry, Dan is on another call just now. They've been told you rang and will ring you back.",
+    );
+    // With no name on record he is "your handyman". Nothing says the office will ring.
+    expect(handymanMissedLine(null)).toMatch(/^Sorry, your handyman couldn't take your call/);
+    expect(handymanBusyLine(null)).toMatch(/^Sorry, your handyman is on another call/);
+    for (const line of [handymanMissedLine('Dan'), handymanBusyLine(null)])
+      expect(line).not.toMatch(/\bwe('ll| will)\b/i);
+    // The text she is sent is the same sentence as the approved copy for a shut window.
+    expect(PROPOSED_TEMPLATES.handyman_missed_call_v1!.body.replace('{{1}}', 'Dan')).toBe(
+      handymanMissedLine('Dan'),
     );
   });
 });

@@ -25,6 +25,17 @@ export const TEXTED_LINE =
 export const MISSED_AND_TEXTED_LINE = `Sorry we missed you. ${TEXTED_LINE}`;
 /** What the customer hears when nobody answered and no text could be sent. */
 export const MISSED_LINE = 'Sorry we missed you.';
+/** Who a caller is told did not take their call: the handyman's first name, or "your handyman". */
+export const handymanNamed = (firstName: string | null): string => firstName ?? 'your handyman';
+/**
+ * What a caller hears when the handyman on their job did not take their call (the founder,
+ * 24 Nov 2026). It promises what is owned: he is told she rang, and the call back is his.
+ */
+export const handymanMissedLine = (firstName: string | null): string =>
+  `Sorry, ${handymanNamed(firstName)} couldn't take your call just now. They've been told you rang and will ring you back.`;
+/** The same when he was already on another call through the system: his phone was not rung. */
+export const handymanBusyLine = (firstName: string | null): string =>
+  `Sorry, ${handymanNamed(firstName)} is on another call just now. They've been told you rang and will ring you back.`;
 /** What the caller hears after the missed-call line, before the voicemail tone. */
 export const VOICEMAIL_PROMPT = 'Please leave a short message about the job after the tone.';
 /** The longest voicemail or note recorded, in seconds. */

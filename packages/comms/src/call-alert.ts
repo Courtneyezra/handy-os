@@ -4,8 +4,9 @@
  *
  *   office_ringing   the office leg of a call has started ringing (a call that came in, or one the
  *                    system placed for the office)
- *   handyman_missed  a customer rang the handyman on their job and he did not take it; the call does
- *                    not go on to the office, so this is how the office knows
+ *   handyman_missed  a customer rang the handyman on their job and he did not take it, or was already
+ *                    on another call; the call does not go on to the office, so this is how the
+ *                    office knows
  *   office_busy      a caller rang while the office was on another call and was told we will ring back
  *
  * The alert says who is calling (their name, or "New caller"), the job in one line, where the job

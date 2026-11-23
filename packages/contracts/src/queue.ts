@@ -55,6 +55,7 @@ export const HANDYMAN_NOTIFY_KINDS = [
   'booked',
   'customer_message',
   'office_took_call',
+  'customer_rang',
   'open_days',
   'message_waiting',
   'quote_waiting',
@@ -203,6 +204,9 @@ export const QUEUE_REGISTRY = {
    * review (`review_waiting`), his completion came back with what is missing (`completion_returned`),
    * a text to his number was put on the newest of two jobs (`message_filed`), and his customer was
    * sent the link to choose another day (`day_move_sent`).
+   *
+   * His customer rang and did not reach him, because he did not take the call or was on another
+   * (`customer_rang`, the founder, 24 Nov 2026): the call is his to return, and nobody else's.
    */
   'handyman.notify': {
     payload: z.strictObject({

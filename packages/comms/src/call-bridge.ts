@@ -1,4 +1,4 @@
-import { greetingFirstName } from '@handy-os/contracts';
+import { greetingFirstName, HANDYMAN_MISSED_CALL_TEMPLATE } from '@handy-os/contracts';
 import { customerInputSequence, hasNewerInbound } from './inbound-currentness';
 /**
  * Calls through business-owned numbers; masking policy is owned by ../README.md.
@@ -34,7 +34,10 @@ import { customerInputSequence, hasNewerInbound } from './inbound-currentness';
  *
  * Who an inbound call rings: Ben until a handyman holds the job, then that handyman, and nobody else
  * if he does not take it: the call does not go on to the office (the founder, 23 Nov 2026). The caller
- * gets the missed-call text and the voicemail, and the office a push alert. A call back within
+ * gets the missed-call text and the voicemail, he is told she rang (`customer_rang`), and the office
+ * a push alert. A handyman already on another call through the system is the same miss, without his
+ * phone being rung (the founder, 24 Nov 2026): she hears that he is on another call and will ring
+ * her back, and nothing goes to the office but the alert. A call back within
  * `call.ringback_minutes` of the office ringing that customer rings the office first, whoever holds
  * the job. While the office is on a call (`benBusy`) a second inbound call does not ring it: the
  * caller is told the line is busy and that we will ring back, Ben has the call-back card, and the
@@ -126,6 +129,9 @@ import {
   HANGUP_TWIML,
   MISSED_AND_TEXTED_LINE,
   MISSED_LINE,
+  handymanBusyLine,
+  handymanMissedLine,
+  handymanNamed,
   TEXTED_LINE,
   NO_ANSWER_LINE,
   OFFICE_BUSY_LINE,
@@ -199,8 +205,16 @@ const CUSTOMER_MACHINE = 'customer_machine';
 export const BEN_NO_PRESS = 'no_press';
 /** An inbound call that arrived while the office was on another call: nobody was rung. */
 export const OFFICE_BUSY = 'office_busy';
+/** An inbound call for a handyman who was already on another call through the system: his phone was not rung. */
+export const HANDYMAN_BUSY = 'handyman_busy';
 /** A ringing or connecting office leg stops holding the line busy after this long: no ring lasts it. */
 const OFFICE_RINGING_BUSY_MS = 3 * 60 * 1000;
+/**
+ * A connected office call whose end was never reported stops holding the line busy after this long
+ * (the founder, 24 Nov 2026: one hour, not four). The bridge itself is closed on its own, longer clock
+ * (`CONNECTED_STALE_MS`), so a real call that runs past the hour keeps its record.
+ */
+const OFFICE_CONNECTED_BUSY_MS = 60 * 60 * 1000;
 const UNANSWERED = new Set(['no-answer', 'busy', 'failed', 'canceled', 'completed']);
 const ENDED_CALL: readonly CallStatus[] = ['completed', 'busy', 'no_answer', 'failed', 'canceled'];
 /** The handyman hung up while the customer's phone was still ringing: a miss with no text. */
@@ -1186,8 +1200,8 @@ const isSip = (target: string): boolean => target.startsWith('sip:');
  * Whether the office is on a bridged call, or being rung for one: a call the system placed for it,
  * one dialled by hand from the softphone, or an inbound call it is taking. A second call is not put
  * to it meanwhile. A bridge whose callback never came stops counting once it is stale: a ringing one
- * after a few minutes, a connected one after four hours, or as soon as the provider has separately
- * reported its call ended.
+ * after three minutes (`OFFICE_RINGING_BUSY_MS`), a connected one after an hour
+ * (`OFFICE_CONNECTED_BUSY_MS`), or as soon as the provider has separately reported its call ended.
  */
 export async function benBusy(scope: BusinessScope, now: Date): Promise<boolean> {
   const rows = await scope.tx
@@ -1208,7 +1222,7 @@ export async function benBusy(scope: BusinessScope, now: Date): Promise<boolean>
     (row) =>
       !(row.call && ENDED_CALL.includes(row.call)) &&
       now.getTime() - row.updatedAt.getTime() <
-        (row.status === 'connected' ? CONNECTED_STALE_MS : OFFICE_RINGING_BUSY_MS),
+        (row.status === 'connected' ? OFFICE_CONNECTED_BUSY_MS : OFFICE_RINGING_BUSY_MS),
   );
 }
 
@@ -1989,6 +2003,46 @@ async function pointCallAtTurn(
   }
 }
 
+/** The handyman's first name, as a customer is told it, or null when he has none on record. */
+async function handymanFirstName(
+  scope: BusinessScope,
+  contractorPartyId: string | null,
+): Promise<string | null> {
+  if (!contractorPartyId) return null;
+  const [handyman] = await scope.tx
+    .select({ name: parties.displayName, erasedAt: parties.erasedAt })
+    .from(parties)
+    .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, contractorPartyId)));
+  return handyman && !handyman.erasedAt ? greetingFirstName(handyman.name) : null;
+}
+
+/**
+ * Her call did not reach the handyman on her job: he did not take it, or was on another call. He is
+ * told she rang, with a link to the job, where his Call is (`customer_rang`). Never her words or her
+ * number. The customer's text says he has been told, so this is queued in the transaction that made
+ * the call a miss.
+ */
+async function tellHandymanCustomerRang(
+  scope: BusinessScope,
+  bridge: { id: string; jobId: string; contractorPartyId: string },
+  now: Date,
+): Promise<void> {
+  await enqueueJob(
+    scope,
+    {
+      type: 'handyman.notify',
+      payload: {
+        jobId: bridge.jobId,
+        contractorPartyId: bridge.contractorPartyId,
+        kind: 'customer_rang',
+        subjectId: bridge.id,
+      },
+      dedupeKey: `handyman.customer_rang:${bridge.id}`,
+    },
+    now,
+  );
+}
+
 /** How long after the call his ping waits, so the words are usually on his chat when he opens it. */
 const OFFICE_CALL_NOTICE_DELAY_MS = 3 * 60_000;
 
@@ -2114,7 +2168,7 @@ async function ensureMissedText(
     if (
       (row.status !== 'customer_missed' && row.status !== 'missed') ||
       !row.customerPartyId ||
-      (row.error && row.error !== CUSTOMER_MACHINE)
+      (row.error && row.error !== CUSTOMER_MACHINE && row.error !== HANDYMAN_BUSY)
     )
       return { send: false as const, sent: false };
     // A number Ben dialled that nobody on record held: we do not know who they are, so no text.
@@ -2138,15 +2192,22 @@ async function ensureMissedText(
           .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, row.jobId)))
       : [];
     const name = person?.name.trim();
+    // Her call was to the handyman on her job: the text says he has been told, and promises no
+    // call from the office, which holds no card for it.
+    const handymans = row.direction === 'inbound' && !!row.contractorPartyId;
     const purpose = isBen(row)
       ? 'ben_missed_you_v2'
-      : row.direction === 'inbound'
-        ? 'missed_call_utility_v2'
-        : null;
-    const variables = {
-      '1': greetingFirstName(name) ?? '',
-      '2': job?.title.trim().slice(0, 60) ?? '',
-    };
+      : handymans
+        ? HANDYMAN_MISSED_CALL_TEMPLATE
+        : row.direction === 'inbound'
+          ? 'missed_call_utility_v2'
+          : null;
+    const variables: Record<string, string> = handymans
+      ? { '1': handymanNamed(await handymanFirstName(scope, row.contractorPartyId)) }
+      : {
+          '1': greetingFirstName(name) ?? '',
+          '2': job?.title.trim().slice(0, 60) ?? '',
+        };
     const utility = purpose ? await resolveApprovedTemplate(scope, { id: purpose, variables }) : null;
     // A call does not open the window: only the customer's own WhatsApp message does.
     const windowOpen = purpose ? await customerWhatsappWindowOpen(scope, row.customerPartyId, now) : false;
@@ -2161,6 +2222,7 @@ async function ensureMissedText(
       purpose,
       utility: utility && purpose ? { id: purpose, body: utility.body ?? '', variables } : null,
       body: settings.customerMissedText,
+      handymanLine: handymans ? handymanMissedLine(variables['1'] ?? null) : null,
     };
   });
   if (!cue.send) return cue.sent;
@@ -2179,7 +2241,7 @@ async function ensureMissedText(
   if (cue.purpose && !cue.windowOpen && !cue.utility) {
     // A missed inbound call already has its one card ("Call back now." or the call task): the
     // template not yet configured is noted on the bridge, not raised as a second card.
-    if (cue.purpose === 'missed_call_utility_v2') {
+    if (cue.purpose !== 'ben_missed_you_v2') {
       await noteError('template_unconfigured');
       return false;
     }
@@ -2200,7 +2262,9 @@ async function ensureMissedText(
   const message = cue.windowOpen
     ? {
         channel: 'whatsapp' as const,
-        body: cue.purpose === 'ben_missed_you_v2' ? CUSTOMER_MISSED_LINE : INBOUND_MISSED_LINE,
+        body:
+          cue.handymanLine ??
+          (cue.purpose === 'ben_missed_you_v2' ? CUSTOMER_MISSED_LINE : INBOUND_MISSED_LINE),
       }
     : cue.utility
       ? {
@@ -2345,7 +2409,14 @@ function closedFor(settings: CallSettings, at: Date): boolean {
 }
 
 /** What a caller nobody answered hears: when we will ring back if we are closed, and whether a message went. */
-function missedWords(settings: CallSettings, sent: boolean, startedAt: Date | null): string {
+function missedWords(
+  settings: CallSettings,
+  sent: boolean,
+  startedAt: Date | null,
+  handyman: { firstName: string | null; busy: boolean } | null = null,
+): string {
+  // Her handyman's miss: he is told and the call back is his, whether or not a message could go.
+  if (handyman) return (handyman.busy ? handymanBusyLine : handymanMissedLine)(handyman.firstName);
   if (startedAt && closedFor(settings, startedAt))
     return `${closedLine(callHoursReopen(startedAt))}${sent ? ` ${TEXTED_LINE}` : ''}`;
   return sent ? MISSED_AND_TEXTED_LINE : MISSED_LINE;
@@ -2601,13 +2672,10 @@ export async function beginInboundCall(
       (await officeRangLately(scope, customerPartyId, settings, now))
     )
       contractorPartyId = null;
-    let assigneePhone = contractorPartyId ? await phoneOf(scope, contractorPartyId) : null;
-    if (contractorPartyId) {
-      if (await openFor(scope, contractorPartyId)) {
-        contractorPartyId = null;
-        assigneePhone = null;
-      }
-    }
+    const assigneePhone = contractorPartyId ? await phoneOf(scope, contractorPartyId) : null;
+    // He is already on another call through the system (his one open bridge): hers does not ring him
+    // and does not go to the office (the founder, 24 Nov 2026). It is his miss, like any other.
+    const handymanBusy = !!contractorPartyId && !!(await openFor(scope, contractorPartyId));
     // Outside call hours nobody is rung: straight to the missed-call text, the voicemail and the
     // call task. With `call.inbound_hours` at `always` there is no outside.
     const closed = closedFor(settings, now);
@@ -2621,7 +2689,8 @@ export async function beginInboundCall(
         );
     // No barging: the office is on a call, so this one does not ring it.
     const busy = route === 'business' && (await benBusy(scope, now));
-    const leg = busy ? ('text' as const) : route;
+    const hisBusy = route === 'assignee' && handymanBusy;
+    const leg = busy || hisBusy ? ('text' as const) : route;
     let conversationId: string | null = null;
     if (customerPartyId) {
       const existingConversation = await conversationOf(scope, customerPartyId);
@@ -2645,10 +2714,10 @@ export async function beginInboundCall(
       area: job ? areaOf(job.address, job.postcode) : null,
       jobId: job?.id ?? null,
       jobTitle: job?.title ?? null,
-      contractorPartyId: leg === 'assignee' ? contractorPartyId : null,
+      contractorPartyId: leg === 'assignee' || hisBusy ? contractorPartyId : null,
       conversationId,
       status,
-      error: busy ? OFFICE_BUSY : null,
+      error: busy ? OFFICE_BUSY : hisBusy ? HANDYMAN_BUSY : null,
       assigneeTried: leg !== 'assignee',
       businessTried: leg === 'text',
       closed,
@@ -2659,6 +2728,11 @@ export async function beginInboundCall(
       // They are told we will ring back, Ben has the card (`openInbound`), and the office is told now.
       await queueCallAlert(scope, bridgeId, 'office_busy', now);
       return { kind: 'twiml' as const, twiml: sayThenHangup(settings.voice, OFFICE_BUSY_LINE) };
+    }
+    if (hisBusy && contractorPartyId && job) {
+      // The same miss as an unanswered ring: he is told she rang, and the office by the alert.
+      await tellHandymanCustomerRang(scope, { id: bridgeId, jobId: job.id, contractorPartyId }, now);
+      await queueCallAlert(scope, bridgeId, 'handyman_missed', now);
     }
     if (leg === 'text') return { kind: 'miss' as const, bridgeId };
     const row = await lockBridge(scope, bridgeId);
@@ -2691,7 +2765,17 @@ async function missedInbound(
   return withBusiness(db, context, async (scope) => {
     const settings = await loadCallSettings(scope);
     const row = await lockBridge(scope, bridgeId);
-    const words = missedWords(settings, sent, row?.occurredAt ?? null);
+    const words = missedWords(
+      settings,
+      sent,
+      row?.occurredAt ?? null,
+      row?.direction === 'inbound' && row.contractorPartyId
+        ? {
+            firstName: await handymanFirstName(scope, row.contractorPartyId),
+            busy: row.error === HANDYMAN_BUSY,
+          }
+        : null,
+    );
     if (callerGone || !row || !recordingOn(row) || row.redactedAt || !row.callId || !row.conversationId)
       return sayThenHangup(settings.voice, words);
     const urls = bridgeUrls(deps.publicBaseUrl, scope.businessId, row.id);
@@ -2858,7 +2942,13 @@ async function openInbound(scope: BusinessScope, open: OpenInbound): Promise<str
     }
   }
   // Missed before anyone was rung (no handset set, or a withheld number out of hours): its one card.
-  if (open.status === 'missed' && open.conversationId && (open.withheld || !open.closed)) {
+  // A call that was her handyman's (he was on another call) is his to return: no card for Ben.
+  if (
+    open.status === 'missed' &&
+    open.conversationId &&
+    !open.contractorPartyId &&
+    (open.withheld || !open.closed)
+  ) {
     const [opened] = await scope.tx
       .select({ turnId: bridgeCalls.turnId })
       .from(bridgeCalls)
@@ -2936,8 +3026,15 @@ export async function onInboundDialEnded(
       },
       now,
     );
-    if (leg === 'assignee' && missed.status === 'missed')
+    if (leg === 'assignee' && missed.status === 'missed') {
+      if (missed.jobId && missed.contractorPartyId)
+        await tellHandymanCustomerRang(
+          scope,
+          { id: missed.id, jobId: missed.jobId, contractorPartyId: missed.contractorPartyId },
+          now,
+        );
       await queueCallAlert(scope, row.id, 'handyman_missed', now);
+    }
     return { kind: 'miss' as const, bridgeId: row.id, voice: settings.voice };
   });
   if (outcome.kind === 'finish') {

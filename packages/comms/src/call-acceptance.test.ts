@@ -66,6 +66,7 @@ beforeAll(async () => {
   await setTestSetting(t.db, seeded.first, 'comms.approved_templates', {
     missed_call_utility_v2: { approved: true, id: `HX${'a'.repeat(32)}` },
     ben_missed_you_v2: { approved: true, id: `HX${'b'.repeat(32)}` },
+    handyman_missed_call_v1: { approved: true, id: `HX${'c'.repeat(32)}` },
   });
   await withBusiness(t.db, seeded.first, async (scope) => {
     for (const [key, value] of [
@@ -271,7 +272,9 @@ describe("the job's live lead takes its customer's calls", () => {
     // No bounce to the office (the founder, 23 Nov 2026): the call is hers and his.
     expect(miss).not.toContain(BEN);
     expect(miss).not.toContain('<Dial');
-    expect(miss).toContain('sent you a message');
+    // She is told he has been told: nothing is promised that nobody owns (the founder, 24 Nov 2026).
+    expect(miss).toContain('been told you rang and will ring you back');
+    expect(miss).not.toContain('sent you a message');
     // A repeated result, for either leg, rings nobody and sends nothing more.
     for (const leg of ['assignee', 'business'])
       expect(await onInboundDialEnded(t.db, seeded.first, call.id, leg, ended, deps)).not.toContain('<Dial');
@@ -281,5 +284,23 @@ describe("the job's live lead takes its customer's calls", () => {
       [call.id],
     );
     expect(alerts.map((job) => job.payload.kind)).toEqual(['handyman_missed']);
+    // The one text says her handyman has been told she rang, and he is: once, on his notice path.
+    const [text] = deps.providers.messaging.sent.filter((message) => message.to === f.phone);
+    expect(text?.body).toMatch(
+      /^Sorry, .+ couldn't take your call just now\. They've been told you rang and will ring you back\.$/,
+    );
+    expect(text?.body).not.toMatch(/we will call|we'll ring|I'll ring/i);
+    const notices = await t.admin<{ payload: { kind: string } }>(
+      `select payload from queue.jobs where dedupe_key = $1`,
+      [`handyman.customer_rang:${call.id}`],
+    );
+    expect(notices.map((job) => job.payload.kind)).toEqual(['customer_rang']);
+    // Alert only: no card on Ben's desk for a call that was his customer's.
+    expect(
+      await t.admin(`select reason from exceptions where business_id = $1 and public_key like $2`, [
+        seeded.first.businessId,
+        `%${call.id}%`,
+      ]),
+    ).toEqual([]);
   });
 });

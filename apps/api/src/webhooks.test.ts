@@ -1051,14 +1051,19 @@ describe('the call bridge webhooks', () => {
       { DialCallStatus: 'no-answer' },
       { business: seeded.second, search: '?leg=assignee' },
     );
-    expect(await missed.text()).toContain('Sorry we missed you. We&apos;ve just sent you a message.');
+    // Her handyman's miss: she hears that he has been told, and nothing the office would have to do.
+    expect(await missed.text()).toMatch(
+      /<Say[^>]*>Sorry, \S+ couldn&apos;t take your call just now\. They&apos;ve been told you rang and will ring you back\./,
+    );
     const after = providers.messaging.sent.filter((message) => message.to === seeded.second.customerPhone);
-    // The seeded customer wrote on WhatsApp within the day: Ben's own words go, not the template.
+    // The seeded customer wrote on WhatsApp within the day: the words go as free text, not the template.
     expect(after.slice(before.length)).toEqual([
       expect.objectContaining({
         channel: 'whatsapp',
         to: seeded.second.customerPhone,
-        body: 'Sorry we missed your call, when suits for a call back? Or send us some photos or a quick video here.',
+        body: expect.stringMatching(
+          /^Sorry, \S+ couldn't take your call just now\. They've been told you rang and will ring you back\.$/,
+        ),
       }),
     ]);
     await twilio(

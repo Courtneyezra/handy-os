@@ -1464,7 +1464,11 @@ export function createV1Door(
         db,
         business,
         'comms.approved_templates',
-        { missed_call_utility_v2: { approved: true, id: `HX${'a'.repeat(32)}` } },
+        {
+          missed_call_utility_v2: { approved: true, id: `HX${'a'.repeat(32)}` },
+          // The call is her handyman's, so his miss is told in its own words (the founder, 24 Nov 2026).
+          handyman_missed_call_v1: { approved: true, id: `HX${'c'.repeat(32)}` },
+        },
         now(),
       );
       await withBusiness(db, business, (scope) =>

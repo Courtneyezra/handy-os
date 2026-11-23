@@ -150,7 +150,9 @@ softphone's SIP address (`call.office_sip`) when the office answers on one, with
 [operator program](#the-operator-program)'s `setting-set`; the settings themselves are described in
 [`call-settings.ts`](../packages/comms/src/call-settings.ts). Until they are set, Ben's leg of a
 bridged call is skipped and Ben's calls and all handyman SMS are refused.
-For missed-call utility copy, the customer's notice naming the handyman who has taken her job
+For missed-call utility copy (including `handyman_missed_call_v1`, sent to a customer whose call did
+not reach the handyman on her job once her WhatsApp window has shut; until it is approved she gets
+no message outside the window), the customer's notice naming the handyman who has taken her job
 (`handyman_assigned_v1`), and the one update to a customer still waiting for a handyman's price
 (`quote_wait_update_v1`, needed only once their WhatsApp window has shut; until it is approved that
 update is not sent outside the window), configure each proposed purpose in `comms.approved_templates` the same way,
@@ -363,8 +365,8 @@ office answering a call is its acceptance. Who is ringing is told by a push aler
 founder instead (`packages/comms/src/call-alert.ts`), sent through Pushover when:
 
 - the office's phone starts ringing, for a call that came in or one the system placed for it;
-- a customer rang the handyman on their job and he did not take it (the call does not go on to the
-  office);
+- a customer rang the handyman on their job and he did not take it, or was already on another call
+  (the call does not go on to the office);
 - a caller rang while the office was on another call, and was told we will ring back.
 
 The alert carries the caller's name (or "New caller"), the job in one line, where the job has got to,

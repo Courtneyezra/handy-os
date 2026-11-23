@@ -496,6 +496,25 @@ describe('no barging: a second caller while the office is on a call', () => {
     await onInboundDialEnded(t.db, business, after.bridge.id, 'business', ended('no-answer'), deps());
     await onInboundDialEnded(t.db, business, lost.bridge.id, 'business', ended('no-answer'), deps());
   });
+
+  it('stops holding the line busy an hour into a connected call whose end was never reported', async () => {
+    now = OPEN;
+    const lost = await ring(mobile());
+    await onOfficeAnswered(t.db, business, lost.bridge.id, deps());
+    expect(await status(lost.bridge.id)).toBe('connected');
+    // Just short of the hour the office still counts as on that call.
+    pass(59 * 60);
+    const during = await ring(mobile());
+    expect(said(during.twiml)).toBe(OFFICE_BUSY_LINE);
+    expect((await busyRow(during.bridge.id))?.error).toBe(OFFICE_BUSY);
+    // An hour, not four (the founder, 24 Nov 2026): the lost call no longer holds the line.
+    pass(60);
+    const after = await ring(mobile());
+    expect(after.twiml).toContain(`>${BEN}</Number>`);
+    expect(after.bridge.status).toBe('ringing_business');
+    await onInboundDialEnded(t.db, business, after.bridge.id, 'business', ended('no-answer'), deps());
+    await onInboundDialEnded(t.db, business, lost.bridge.id, 'business', ended('completed', 3600), deps());
+  });
 });
 
 describe('a call back after the office rang them', () => {

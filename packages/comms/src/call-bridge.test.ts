@@ -23,6 +23,7 @@ import {
 import { liftOptOut, recordOptOut, type Principal } from '@handy-os/identity';
 import {
   beginInboundCall,
+  HANDYMAN_BUSY,
   onAssigneeAnswered,
   onAssigneeStatus,
   onBridgeAccepted,
@@ -97,6 +98,7 @@ beforeAll(async () => {
     await setSetting(business, 'comms.approved_templates', {
       missed_call_utility_v2: { approved: true, id: `HX${'a'.repeat(32)}` },
       ben_missed_you_v2: { approved: true, id: `HX${'b'.repeat(32)}` },
+      handyman_missed_call_v1: { approved: true, id: `HX${'c'.repeat(32)}` },
     });
   for (const business of [seeded.first, seeded.second]) {
     await withBusiness(t.db, business, (scope) =>
@@ -181,6 +183,19 @@ async function miss(bridgeId: string, business: SeededBusiness = seeded.first) {
     { callStatus: 'no-answer', callSid: null, durationSeconds: null },
     deps(),
   );
+}
+
+/** What a customer whose call did not reach her handyman is sent (the seeded handyman is "Test"). */
+const HANDYMAN_MISSED_TEXT =
+  "Sorry, Test couldn't take your call just now. They've been told you rang and will ring you back.";
+
+/** The notices queued to tell a handyman his customer rang (`handyman.notify`, `customer_rang`). */
+async function rangNotices(bridgeId: string): Promise<Record<string, string>[]> {
+  const jobs = await t.admin<{ payload: Record<string, string> }>(
+    `select payload from queue.jobs where dedupe_key = $1`,
+    [`handyman.customer_rang:${bridgeId}`],
+  );
+  return jobs.map((job) => job.payload);
 }
 
 /** The kinds of push alert queued for a bridge (`call.alert`), in order. */
@@ -1108,7 +1123,7 @@ describe('an inbound call to the business number', () => {
       { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
       deps(),
     );
-    expect(missed).toContain('sent you a message');
+    expect(missed).toContain('been told you rang and will ring you back');
     expect(texts(business().customerPhone)).toHaveLength(before + 1);
     const again = await onInboundDialEnded(
       t.db,
@@ -1118,13 +1133,23 @@ describe('an inbound call to the business number', () => {
       { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
       deps(),
     );
-    expect(again).toContain('sent you a message');
+    expect(again).toContain('been told you rang and will ring you back');
     expect(texts(business().customerPhone)).toHaveLength(before + 1);
-    // They wrote on WhatsApp within the day: Ben's own words, not the template (the captain, 23 Oct 2026).
+    // They wrote on WhatsApp within the day, so it goes as free text, not the template. It was her
+    // handyman's call: the words say he has been told, and promise no call from the office.
     expect(texts(business().customerPhone).at(-1)).toMatchObject({
       channel: 'whatsapp',
-      body: 'Sorry we missed your call, when suits for a call back? Or send us some photos or a quick video here.',
+      body: HANDYMAN_MISSED_TEXT,
     });
+    // He is told she rang, once, on his notice path.
+    expect(await rangNotices(bridge!.id)).toEqual([
+      {
+        jobId: business().jobId,
+        contractorPartyId: business().parties.contractor,
+        kind: 'customer_rang',
+        subjectId: bridge!.id,
+      },
+    ]);
     const last = texts(business().customerPhone).at(-1);
     expect(last?.channel === 'whatsapp' ? last.template : undefined).toBeUndefined();
     expect((await row(bridge!.id)).status).toBe('missed');
@@ -1166,7 +1191,7 @@ describe('an inbound call to the business number', () => {
       // The call does not go on to the office (the founder, 23 Nov 2026): she is told and texted.
       expect(next).not.toContain('<Dial');
       expect(next).not.toContain(office);
-      expect(next).toContain('sent you a message');
+      expect(next).toContain('been told you rang and will ring you back');
       expect(texts(business().customerPhone)).toHaveLength(before + 1);
       const [moved] = await t.admin<{ status: string; contractor_party_id: string | null }>(
         `select status, contractor_party_id from bridge_calls where id = $1`,
@@ -1392,7 +1417,7 @@ describe('an inbound call to the business number', () => {
     expect(pings).toEqual([]);
   });
 
-  it('when her handyman is on another call, the office takes hers, is named as Ben, and the handyman still sees what was said', async () => {
+  it('when her handyman is on another call, hers rings nobody: she is told and texted, he is told she rang, the office is alerted, and Ben has no card', async () => {
     const before = now;
     now = new Date('2026-10-07T09:00:00Z'); // a Wednesday, 10:00 in the UK: open
     onTestFinished(() => {
@@ -1401,7 +1426,8 @@ describe('an inbound call to the business number', () => {
     const ben = '+441632960012';
     await setSetting(business(), 'call.ben_e164', ben);
     try {
-      // He is already on a bridged call, so hers cannot ring him: it is the office's from the start.
+      // He is already on a bridged call, so hers does not ring him. It does not go to the office
+      // either (the founder, 24 Nov 2026): it is his miss, like a ring he did not take.
       const his = placed(
         await placeAssignedCall(
           t.db,
@@ -1410,14 +1436,85 @@ describe('an inbound call to the business number', () => {
           deps(),
         ),
       );
+      const sentBefore = texts(business().customerPhone).length;
+      const callSid = sid();
+      const inbound = { callSid, from: business().customerPhone, to: business().businessPhone };
+      const told = await beginInboundCall(t.db, business(), inbound, deps());
+      expect(told).not.toContain('<Dial');
+      expect(told).not.toContain(ben);
+      expect(told).not.toContain(business().contractorPhone);
+      expect(said(told).replaceAll('&apos;', "'")).toBe(
+        "Sorry, Test is on another call just now. They've been told you rang and will ring you back. Please leave a short message about the job after the tone.",
+      );
+      const [open] = await t.admin<{ id: string; conversation_id: string }>(
+        `select id, conversation_id from bridge_calls where parent_call_sid = $1`,
+        [callSid],
+      );
+      const [missed] = await t.admin<Record<string, unknown>>(
+        `select status, error, contractor_party_id, assignee_tried, business_tried from bridge_calls where id = $1`,
+        [open!.id],
+      );
+      expect(missed).toEqual({
+        status: 'missed',
+        error: HANDYMAN_BUSY,
+        contractor_party_id: business().parties.contractor,
+        assignee_tried: true,
+        business_tried: true,
+      });
+      expect(await callOf(open!.id)).toEqual({ status: 'no_answer', ended: true });
+      // The missed-call text, once: he has been told, and nobody else is promised.
+      expect(texts(business().customerPhone)).toHaveLength(sentBefore + 1);
+      expect(texts(business().customerPhone).at(-1)?.body).toBe(HANDYMAN_MISSED_TEXT);
+      // He is told she rang, and the office by the same alert as any call he misses.
+      expect(await rangNotices(open!.id)).toEqual([
+        {
+          jobId: business().jobId,
+          contractorPartyId: business().parties.contractor,
+          kind: 'customer_rang',
+          subjectId: open!.id,
+        },
+      ]);
+      expect(await alertsFor(open!.id)).toEqual(['handyman_missed']);
+      // No card for Ben: neither the call back nor a call task.
+      expect(
+        await t.admin(
+          // (A lost call of an earlier test, closed as stale when this one began, is not this call's.)
+          `select reason from exceptions where business_id = $1 and conversation_id = $2 and raised_at >= $3 and reason <> 'call_to_reconcile'`,
+          [business().businessId, open!.conversation_id, now],
+        ),
+      ).toEqual([]);
+      // The provider asking again is told the same, and nothing more is sent or queued.
+      expect(await beginInboundCall(t.db, business(), inbound, deps())).toBe(told);
+      expect(texts(business().customerPhone)).toHaveLength(sentBefore + 1);
+      expect(await alertsFor(open!.id)).toEqual(['handyman_missed']);
+      // The call he was on is untouched.
+      expect((await row(his.bridgeId)).status).toBe('ringing_assignee');
+      await miss(his.bridgeId, business());
+    } finally {
+      await setSetting(business(), 'call.ben_e164', '');
+    }
+  });
+
+  it('when the office takes her call, it is named as Ben, and the handyman still sees what was said', async () => {
+    const before = now;
+    now = new Date('2026-10-07T09:00:00Z'); // a Wednesday, 10:00 in the UK: open
+    onTestFinished(() => {
+      now = before;
+    });
+    const ben = '+441632960012';
+    await setSetting(business(), 'call.ben_e164', ben);
+    try {
+      // His own phone cannot be dialled here, so her call is the office's from the start.
+      const officeOnly = deps({
+        dialAllowed: stagingPhoneAllowed({ phones: [ben, business().customerPhone], emails: [] }),
+      });
       const callSid = sid();
       const ringing = await beginInboundCall(
         t.db,
         business(),
         { callSid, from: business().customerPhone, to: business().businessPhone },
-        deps(),
+        officeOnly,
       );
-      await miss(his.bridgeId, business());
       expect(ringing).toContain(ben);
       expect(ringing).toContain('leg=business');
       const [open] = await t.admin<{ id: string }>(`select id from bridge_calls where parent_call_sid = $1`, [
@@ -1536,7 +1633,7 @@ describe('an inbound call to the business number', () => {
         deps(),
       );
       expect(missed).not.toContain(business().businessPhone);
-      expect(missed).toContain('sent you a message');
+      expect(missed).toContain('been told you rang and will ring you back');
       expect(texts(business().customerPhone)).toHaveLength(before + 1);
     } finally {
       await setSetting(business(), 'call.business_fallback_e164', '');
@@ -1567,7 +1664,7 @@ describe('an inbound call to the business number', () => {
       );
       expect(missed).not.toContain(office);
       expect(missed).not.toContain('<Dial');
-      expect(missed).toContain('sent you a message');
+      expect(missed).toContain('been told you rang and will ring you back');
       expect(texts(business().customerPhone)).toHaveLength(before + 1);
     } finally {
       await setSetting(business(), 'call.business_fallback_e164', '');
@@ -1684,7 +1781,7 @@ describe('an inbound call to the business number', () => {
       );
       expect(next).not.toContain('<Dial');
       expect(next).not.toContain(office);
-      expect(next).toContain('sent you a message');
+      expect(next).toContain('been told you rang and will ring you back');
       expect(texts(business().customerPhone)).toHaveLength(before + 1);
       expect((await row(open!.id)).status).toBe('missed');
     } finally {
@@ -1701,7 +1798,7 @@ describe('an inbound call to the business number', () => {
       deps(),
     );
     expect(withheld).toContain('Sorry we missed you.');
-    expect(withheld).not.toContain('sent you a message');
+    expect(withheld).not.toContain('been told you rang and will ring you back');
     expect(providers.messaging.sent).toHaveLength(before);
 
     const bridges = async () =>
