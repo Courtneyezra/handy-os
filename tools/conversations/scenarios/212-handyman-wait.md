@@ -78,11 +78,15 @@ Clock: 21:30 the same Wednesday.
 
 **Customer:** Here you go. Just the one door, and the postcode is NG5 3AB (a video of the doorway)
 > Thanks for the video, that's everything we need.
-> We'll have your price over in the morning, once we're open.
+> Your price is on its way.
 
-Checks: nobody is pricing it within the hour at half past nine at night, so the line does not say so: `quote_promised`;
-`quote_drafted`; `wait_line:when_open`; never "within the hour". As on the main path, one extra question may come
-first, and the line then follows its answer.
+[quote drafted, link sent on the same turn: Handy's own message, not the desk's reply]
+> Hi … 👋 Your quote for the … is ready. 👉 See your quote: [link]
+
+Checks: the founder, 24 Nov 2026: the link still goes at once at half past nine at night, so the line promises
+neither the hour nor the morning; the handymen's own prices may follow the next day: `quote_promised`;
+`quote_drafted`; `has_quote_link`; `wait_line:when_open`; never "within the hour", "in the morning" or "once we are
+open". As on the main path, one extra question may come first, and the line and the link then follow its answer.
 
 ## Whole-conversation rules
 

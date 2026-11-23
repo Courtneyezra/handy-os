@@ -2967,7 +2967,7 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
   });
 
   it('says the out-of-hours line instead of the hour, and still starts the clocks', async () => {
-    const closed = "We'll have your price over in the morning, once we're open.";
+    const closed = 'Your price is on its way.';
     const { door, started } = waitDoor(
       [
         { tools: [send('Is it an internal door?')] },
@@ -3035,14 +3035,14 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
       ],
       async () => ({
         promise: 'when_open',
-        line: "We'll have your price over in the morning, once we're open.",
+        line: 'Your price is on its way.',
       }),
     );
     const first = await door.message({ from: DRAMA_PHONE, text: 'Can you fit some doors?' });
     first.file.contactJobId = 'job-1';
     const { received } = await door.message({ from: DRAMA_PHONE, text: ASKED });
     expect(received.length).toBeLessThanOrEqual(3);
-    expect(received.join(' ')).toContain("We'll have your price over in the morning, once we're open.");
+    expect(received.join(' ')).toContain('Your price is on its way.');
     expect(received.join(' ')).not.toContain(READY_LINE);
     expect(started).toHaveLength(1);
   });
