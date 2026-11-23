@@ -41,6 +41,8 @@ import {
   Actor,
   EXCEPTION_REASON,
   HANDYMAN_INVITATION_TEMPLATE,
+  PRICE_ARRIVED_TEMPLATE,
+  QUOTE_READY_TEMPLATE,
   PICKS_JOB_ALERT_TEMPLATE,
   PREFERENCE_CONFIRMATIONS,
   STOP_LINES,
@@ -363,11 +365,15 @@ type Decision = { go: true; plan: Plan } | { go: false; result: SendResult };
 
 /**
  * The approved copy a sender may fall back to when the WhatsApp session is shut: a notice to a
- * handyman and his sign-in invitation. Any other sender's free text is refused once it has shut.
+ * handyman, his sign-in invitation, the customer's quote-ready message and a handyman's price
+ * arriving. Proposed copy goes only once approved and configured. Any other sender's free text is
+ * refused once it has shut.
  */
 const CLOSED_WINDOW_TEMPLATES: Partial<Record<SenderKey, readonly string[]>> = {
   'system.handyman_notice': ['handy_handyman_notice', PICKS_JOB_ALERT_TEMPLATE],
   'system.handyman_invitation': [HANDYMAN_INVITATION_TEMPLATE],
+  'system.quote': [QUOTE_READY_TEMPLATE],
+  'system.notification': [PRICE_ARRIVED_TEMPLATE],
 };
 
 const recordedKey = (key: string) => `turn.recorded:send:${key}`;

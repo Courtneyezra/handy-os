@@ -408,7 +408,7 @@ describe('the one update, 45 minutes after the wait message', () => {
         }),
       ).toBe(true);
       const before = sentTo(job.phone);
-      expect(before.at(-1)).toMatch(/^Your quote is ready: /);
+      expect(before.at(-1)).toMatch(/👉 See your quote: /);
 
       pass(4 * 60 * MINUTE);
       await queuePass();
@@ -572,7 +572,7 @@ describe('the one update, 45 minutes after the wait message', () => {
       get(target, key) {
         if (key === 'transaction')
           return (...args: Parameters<Database['transaction']>) => {
-            if (!lost && sentTo(job.phone).some((body) => body.startsWith('Your quote is ready:'))) {
+            if (!lost && sentTo(job.phone).some((body) => body.includes('👉 See your quote:'))) {
               lost = true;
               throw new Error('synthetic quote settlement unavailable');
             }
@@ -594,7 +594,7 @@ describe('the one update, 45 minutes after the wait message', () => {
     ).toBe(false);
     expect(lost).toBe(true);
     const wire = providers.messaging.sent.find(
-      (message) => message.to === job.phone && message.body.startsWith('Your quote is ready:'),
+      (message) => message.to === job.phone && message.body.includes('👉 See your quote:'),
     )!;
     pass((kind === 'update' ? 46 : 91) * MINUTE);
     if (status === 'unknown') await reconcilePendingSends(t.db, business, now());

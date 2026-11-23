@@ -84,6 +84,7 @@ import { addTestHandyman, recordEarlierOfferAlerts } from '@handy-os/orchestrati
 import {
   guideRangeOf,
   judgeInstantPrice,
+  instantPriceOf,
   loadQuoteVersion,
   overrideInstantPrice,
   retryApprovedQuoteLink,
@@ -289,7 +290,11 @@ function picksDoor(options: { fastTrack?: { premiumBps: number }; unsure?: boole
                 kind: p.kind as PicksCustomerNoticeKind,
                 subjectId: p.subjectId!,
               },
-              { providers, now: () => now },
+              {
+                providers,
+                now: () => now,
+                instantPrice: async (scope, jobId) => (await instantPriceOf(scope, jobId)).instant,
+              },
             );
             break;
           case 'customer.handyman_assigned':
@@ -1118,10 +1123,19 @@ describe('the picks view on the kept jobs', () => {
  */
 describe('the customer hears of offers', () => {
   const LINK = `${APP_ORIGIN.replace(/\./g, '\\.')}/q/\\S+`;
-  const offerSaid = (name: string, day: string) =>
-    new RegExp(`^${name} can do it ${day} for £\\d+\\. See your options: ${LINK}$`);
-  const roundupSaid = (count: number, fromPence: number) =>
-    new RegExp(`^You now have ${count} options for your job, from £${fromPence / 100}\\. See them: ${LINK}$`);
+  // No price and no day in either (the founder, 23 Nov 2026): the price is on the quote page.
+  const offerSaid = (name: string, compare: string) =>
+    new RegExp(
+      `^Good news, \\w+\\. \\*${name}\\* has looked at your photos and sent his price for your [^\\n]+\\. ⭐ (New|\\d\\.\\d)\\n\\n${compare}:\\n👉 ${LINK}\\n\\nHandy Services$`,
+    );
+  const roundupSaid = (count: number, compare: string) =>
+    new RegExp(
+      `^Good news, \\w+\\. \\*${count} of our handymen\\* have now priced your job\\.\\n\\n${compare}:\\n👉 ${LINK}\\n\\nHandy Services$`,
+    );
+  const OFFER_ALONE = 'See it on your quote and book it if it suits you';
+  const OFFER_AGAINST_INSTANT = 'Compare it with your instant price and book whichever suits you';
+  const ROUNDUP_ALONE = 'Compare their prices and book whichever suits you';
+  const ROUNDUP_AGAINST_INSTANT = 'Compare their prices with your instant price and book whichever suits you';
   const offer = (handyman: string, percent: number, daysAhead: number) =>
     ({ do: 'handyman_offer', handyman, percent, daysAhead, extra: 'Bleed the radiators' }) as Beat;
 
@@ -1185,7 +1199,8 @@ describe('the customer hears of offers', () => {
     const first = await play(offer('Tariq', -3, 4));
     // Monday 23 November and four days on.
     expect(first.received).toHaveLength(1);
-    expect(first.received[0]).toMatch(offerSaid('Tariq', 'Fri 27 Nov'));
+    expect(first.received[0]).toMatch(offerSaid('Tariq', OFFER_ALONE));
+    expect(first.received[0]).not.toMatch(/£|Fri 27 Nov/);
     expect((await play(offer('Joel', 5, 3))).received).toEqual([]);
 
     await play(clock(10));
@@ -1193,7 +1208,9 @@ describe('the customer hears of offers', () => {
     await play(clock(10));
     const close = await play(run);
     expect(close.received).toHaveLength(1);
-    expect(close.received[0]).toMatch(roundupSaid(2, Math.min(...(await offerPrices(jobId)))));
+    expect(await offerPrices(jobId)).toHaveLength(2);
+    expect(close.received[0]).toMatch(roundupSaid(2, ROUNDUP_ALONE));
+    expect(close.received[0]).not.toMatch(/£/);
 
     // Two messages of offers a job at most: a third offer and the later clocks add nothing.
     expect((await play(offer('Dev', -5, 5))).received).toEqual([]);
@@ -1209,14 +1226,15 @@ describe('the customer hears of offers', () => {
     expect((await play(offer('Joel', 5, 6))).received).toEqual([]);
     const cheaper = await play(offer('Dev', -5, 6));
     expect(cheaper.received).toHaveLength(1);
-    expect(cheaper.received[0]).toMatch(offerSaid('Dev', 'Sun 29 Nov'));
+    expect(cheaper.received[0]).toMatch(offerSaid('Dev', OFFER_AGAINST_INSTANT));
     // Cheaper still, but she has heard of an offer that beats Handy's price once already.
     expect((await play(offer('Tariq', -8, 7))).received).toEqual([]);
 
     await play(clock(20));
     const close = await play(run);
     expect(close.received).toHaveLength(1);
-    expect(close.received[0]).toMatch(roundupSaid(3, Math.min(...(await offerPrices(jobId)))));
+    expect(await offerPrices(jobId)).toHaveLength(3);
+    expect(close.received[0]).toMatch(roundupSaid(3, ROUNDUP_AGAINST_INSTANT));
   }, 300_000);
 
   it('sends no roundup with a single offer standing at the close', async () => {

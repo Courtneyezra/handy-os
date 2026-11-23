@@ -6,22 +6,29 @@
  *                   we tell them who is coming once one of our handymen takes it. No name, no figure.
  *   prices_coming   an unclear job had no offer in its first ten minutes: prices from our handymen
  *                   are on their way. No figure, no date.
- *   offer_arrived   a named offer worth hearing of (the subject is the offer): "Joel can do it Tue 13
- *                   Oct for £210. See your options: <link>". At most one a job: its key is the job's.
- *   offers_roundup  the 15-minute offers window closed with two or more offers standing (the subject
- *                   is the job): "You now have 3 options for your job, from £194. See them: <link>".
- *                   At most one a job.
+ *   offer_arrived   a named handyman has sent his own price (the subject is the offer): his first
+ *                   name and his rating, and the link to compare it. At most one a job: its key is
+ *                   the job's.
+ *   offers_roundup  the offers window closed with two or more offers standing (the subject is the
+ *                   job): "2 of our handymen have now priced your job", and the link. At most one a job.
  *
- * The two offer messages are read when they go, not when they were queued: an offer no longer
- * standing, fewer than two standing at the roundup, or a job booked or ended since, and nothing is
- * sent. Their link is the job's own quote link, the one its price page went out on.
+ * So a job's customer hears of handymen's prices at most twice. Neither carries a price or a
+ * handyman's day: the price is only on the quote page, and handymen are busy, so their timings are
+ * never promised (the founder, 23 Nov 2026). The two offer messages are read when they go, not when
+ * they were queued: an offer no longer standing, fewer than two standing at the roundup, or a job
+ * booked or ended since, and nothing is sent. Their link is the job's own quote link, the one its
+ * price page went out on.
  *
- * The handyman's name, once one holds the job, is `customer.handyman_assigned`'s message. None of
- * these has an approved template: once their 24-hour window has shut, the notice is held for Ben
- * (`message_unsent`), who tells them himself. Run twice, it sends once.
+ * Inside the customer's 24-hour WhatsApp window the words go as free text. Once it has shut, the
+ * gate sends the offer's proposed utility template (`handyman_price_arrived_v1`) once it is approved
+ * and configured; until then, and always for the roundup and the other two, the notice is held for
+ * Ben (`message_unsent`), who tells them himself. Run twice, it sends once.
+ *
+ * The handyman's name, once one holds the job, is `customer.handyman_assigned`'s message.
  */
 import {
   greetingFirstName,
+  PRICE_ARRIVED_TEMPLATE,
   quoteLinkPath,
   systemActor,
   type PicksCustomerNoticeKind,
@@ -29,10 +36,12 @@ import {
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { raiseMessageUnsent } from '@handy-os/desk';
 import { and, eq, gt, isNull } from 'drizzle-orm';
+import { carriesCustomerWords } from './approved-templates';
 import { sendMessage, type GateDeps, type SendResult } from './gate';
 import { originOf } from './handyman-notice';
 import { customerInputSequence } from './inbound-currentness';
 import { ENDED_JOB_STAGES } from './live-jobs';
+import type { TemplateRef } from './providers/types';
 
 export type { PicksCustomerNoticeKind };
 
@@ -44,31 +53,56 @@ export const PICKS_CUSTOMER_WORDS = {
     "Prices are on their way from our handymen. We'll message you as soon as the first one comes in.",
 } as const satisfies Partial<Record<PicksCustomerNoticeKind, string>>;
 
-const DAY = new Intl.DateTimeFormat('en-GB', {
-  weekday: 'short',
-  day: 'numeric',
-  month: 'short',
-  timeZone: 'UTC',
-});
+/** How the customer's messages around the quote are signed. */
+export const CUSTOMER_SIGN_OFF = 'Handy Services';
 
-/** A day as the customer reads it: "Tue 13 Oct". The day is a date, not a moment, so no zone moves it. */
-export const offerDayWords = (day: string): string =>
-  DAY.format(new Date(`${day}T12:00:00Z`)).replace(/,/g, '');
+/**
+ * A job's title as a customer message names it ("your *boiler service*"), or null when it has none
+ * or it reads as a message rather than a title. Its first letter is lower case, unless the first
+ * word is an abbreviation ("TV bracket").
+ */
+export function jobTopic(title: string | null | undefined): string | null {
+  const trimmed = (title ?? '').trim().replace(/\s+/g, ' ');
+  if (!trimmed || carriesCustomerWords(trimmed, new Set())) return null;
+  const first = trimmed.split(' ')[0]!;
+  return first.length > 1 && first === first.toUpperCase()
+    ? trimmed
+    : trimmed.charAt(0).toLowerCase() + trimmed.slice(1);
+}
 
-/** A price as the customer reads it: "£210", or "£210.50" were it ever not whole pounds. */
-export const offerPriceWords = (pence: number): string =>
-  `£${pence % 100 === 0 ? String(pence / 100) : (pence / 100).toFixed(2)}`;
+/** A handyman's rating as the customer reads it: "4.8", or "New" before anyone has rated him. */
+export const ratingWords = (rating: number | null): string => (rating === null ? 'New' : rating.toFixed(1));
 
-/** "Joel can do it Tue 13 Oct for £210. See your options: <link>" */
-export const offerArrivedWords = (
-  offer: { firstName: string; day: string; pricePence: number },
-  link: string,
-) =>
-  `${offer.firstName} can do it ${offerDayWords(offer.day)} for ${offerPriceWords(offer.pricePence)}. See your options: ${link}`;
+/**
+ * A named handyman has sent his own price. No price and no day: the price is on the quote page.
+ * With an instant price on the job, she is asked to compare the two.
+ */
+export const offerArrivedWords = (input: {
+  firstName: string | null;
+  handyman: string;
+  rating: number | null;
+  job: string | null;
+  instant: boolean;
+  link: string;
+}) =>
+  [
+    `Good news${input.firstName ? `, ${input.firstName}` : ''}. *${input.handyman}* has looked at your photos and sent his price for your ${input.job ?? 'job'}. ⭐ ${ratingWords(input.rating)}`,
+    `${input.instant ? 'Compare it with your instant price and book whichever suits you' : 'See it on your quote and book it if it suits you'}:\n👉 ${input.link}`,
+    CUSTOMER_SIGN_OFF,
+  ].join('\n\n');
 
-/** "You now have 3 options for your job, from £194. See them: <link>" */
-export const offersRoundupWords = (count: number, fromPence: number, link: string) =>
-  `You now have ${count} options for your job, from ${offerPriceWords(fromPence)}. See them: ${link}`;
+/** The second and last message of handymen's prices: how many have priced the job. No figure. */
+export const offersRoundupWords = (input: {
+  firstName: string | null;
+  count: number;
+  instant: boolean;
+  link: string;
+}) =>
+  [
+    `Good news${input.firstName ? `, ${input.firstName}` : ''}. *${input.count} of our handymen* have now priced your job.`,
+    `${input.instant ? 'Compare their prices with your instant price and book whichever suits you' : 'Compare their prices and book whichever suits you'}:\n👉 ${input.link}`,
+    CUSTOMER_SIGN_OFF,
+  ].join('\n\n');
 
 const NOTIFIER = systemActor('notification');
 const QUIET_REFUSALS = new Set(['person_in_control', 'opted_out', 'no_address']);
@@ -84,8 +118,12 @@ export const picksNoticeKey = (input: { jobId: string; kind: PicksCustomerNotice
 export type PicksCustomerNoticeResult =
   SendResult | { outcome: 'skipped'; reason: 'not_current' | 'no_link' | 'providers_unconfigured' };
 
-/** The job's quote link, as the customer opens it, or null without a link or a public origin. */
-async function quoteLinkOf(scope: BusinessScope, jobId: string, webBaseUrl?: string): Promise<string | null> {
+/** The job's quote link, as the customer opens it, and its token, or null without a link or a public origin. */
+async function quoteLinkOf(
+  scope: BusinessScope,
+  jobId: string,
+  webBaseUrl?: string,
+): Promise<{ url: string; token: string } | null> {
   const origin = webBaseUrl?.replace(/\/+$/, '') || (await originOf(scope));
   if (!origin) return null;
   const [link] = await scope.tx
@@ -99,17 +137,16 @@ async function quoteLinkOf(scope: BusinessScope, jobId: string, webBaseUrl?: str
       ),
     )
     .where(and(eq(schema.quoteLinks.businessId, scope.businessId), eq(schema.quotes.jobId, jobId)));
-  return link ? `${origin}${quoteLinkPath(link.token)}` : null;
+  return link ? { url: `${origin}${quoteLinkPath(link.token)}`, token: link.token } : null;
 }
 
-/** The offers standing on the job now, with each handyman's name. */
+/** The offers standing on the job now, with each handyman's name and rating. */
 async function standingOffersOf(scope: BusinessScope, jobId: string, now: Date) {
   return scope.tx
     .select({
       id: schema.jobOffers.id,
-      pricePence: schema.jobOffers.pricePence,
-      day: schema.jobOffers.day,
       name: schema.parties.displayName,
+      rating: schema.contractorProfiles.rating,
     })
     .from(schema.jobOffers)
     .innerJoin(
@@ -117,6 +154,13 @@ async function standingOffersOf(scope: BusinessScope, jobId: string, now: Date) 
       and(
         eq(schema.parties.businessId, schema.jobOffers.businessId),
         eq(schema.parties.id, schema.jobOffers.contractorPartyId),
+      ),
+    )
+    .leftJoin(
+      schema.contractorProfiles,
+      and(
+        eq(schema.contractorProfiles.businessId, schema.jobOffers.businessId),
+        eq(schema.contractorProfiles.partyId, schema.jobOffers.contractorPartyId),
       ),
     )
     .where(
@@ -145,6 +189,9 @@ async function heldByAHandyman(scope: BusinessScope, jobId: string): Promise<boo
   return Boolean(lead);
 }
 
+type OfferWords =
+  { body: string; closedWindowTemplate?: TemplateRef } | { body: null; why: 'not_current' | 'no_link' };
+
 /**
  * The words of an offer message as things stand, or null when there is nothing to tell: the offer is
  * no longer standing, fewer than two stand at the roundup, or the job has been booked since.
@@ -152,35 +199,41 @@ async function heldByAHandyman(scope: BusinessScope, jobId: string): Promise<boo
 async function offerWords(
   scope: BusinessScope,
   input: { jobId: string; kind: PicksCustomerNoticeKind; subjectId: string },
-  stage: string,
+  job: { stage: string; customerName: string | null; title: string | null },
   now: Date,
-  webBaseUrl?: string,
-): Promise<{ body: string } | { body: null; why: 'not_current' | 'no_link' }> {
-  if (!OPEN_STAGES.includes(stage) || (await heldByAHandyman(scope, input.jobId)))
+  deps: { webBaseUrl?: string; instantPrice?: InstantPriceReader },
+): Promise<OfferWords> {
+  if (!OPEN_STAGES.includes(job.stage) || (await heldByAHandyman(scope, input.jobId)))
     return { body: null, why: 'not_current' };
   const standing = await standingOffersOf(scope, input.jobId, now);
-  let words: ((link: string) => string) | null = null;
-  if (input.kind === 'offer_arrived') {
-    const offer = standing.find((o) => o.id === input.subjectId);
-    if (offer)
-      words = (link) =>
-        offerArrivedWords(
-          {
-            firstName: greetingFirstName(offer.name) ?? 'A handyman',
-            day: offer.day,
-            pricePence: offer.pricePence,
-          },
-          link,
-        );
-  } else if (standing.length >= 2) {
-    const from = Math.min(...standing.map((o) => o.pricePence));
-    words = (link) => offersRoundupWords(standing.length, from, link);
-  }
-  if (!words) return { body: null, why: 'not_current' };
-  const link = await quoteLinkOf(scope, input.jobId, webBaseUrl);
+  const firstName = greetingFirstName(job.customerName);
+  const offer = input.kind === 'offer_arrived' ? standing.find((o) => o.id === input.subjectId) : undefined;
+  if (input.kind === 'offer_arrived' ? !offer : standing.length < 2)
+    return { body: null, why: 'not_current' };
+  const link = await quoteLinkOf(scope, input.jobId, deps.webBaseUrl);
   if (!link) return { body: null, why: 'no_link' };
-  return { body: words(link) };
+  const instant = (await deps.instantPrice?.(scope, input.jobId)) ?? false;
+  if (!offer)
+    return { body: offersRoundupWords({ firstName, count: standing.length, instant, link: link.url }) };
+  const handyman = greetingFirstName(offer.name) ?? 'One of our handymen';
+  return {
+    body: offerArrivedWords({
+      firstName,
+      handyman,
+      rating: offer.rating,
+      job: jobTopic(job.title),
+      instant,
+      link: link.url,
+    }),
+    closedWindowTemplate: {
+      id: PRICE_ARRIVED_TEMPLATE,
+      variables: { '1': firstName ?? '', '2': handyman, '3': link.token },
+    },
+  };
 }
+
+/** Whether the job's quote sells Handy's instant price (@handy-os/quoting `instantPriceOf`). */
+export type InstantPriceReader = (scope: BusinessScope, jobId: string) => Promise<boolean>;
 
 export async function sendPicksCustomerNotice(
   db: Database,
@@ -190,27 +243,54 @@ export async function sendPicksCustomerNotice(
     providers: GateDeps['providers'] | null;
     /** The public site's origin the quote link is under; the business's `app.public_origin` when not given. */
     webBaseUrl?: string;
+    /**
+     * Whether the job sells Handy's instant price, so an offer is set against it. Without a reader
+     * the words name no instant price.
+     */
+    instantPrice?: InstantPriceReader;
   },
 ): Promise<PicksCustomerNoticeResult> {
-  const { webBaseUrl, ...gateDeps } = deps;
+  const { webBaseUrl, instantPrice, ...gateDeps } = deps;
   const key = picksNoticeKey(input);
   const now = deps.now?.() ?? new Date();
   const prepared = await withBusiness(db, context, async (scope) => {
     const [job] = await scope.tx
-      .select({ customerPartyId: schema.jobs.customerPartyId, stage: schema.jobs.stage })
+      .select({
+        customerPartyId: schema.jobs.customerPartyId,
+        stage: schema.jobs.stage,
+        customerName: schema.parties.displayName,
+        title: schema.objectives.title,
+      })
       .from(schema.jobs)
+      .leftJoin(
+        schema.parties,
+        and(
+          eq(schema.parties.businessId, schema.jobs.businessId),
+          eq(schema.parties.id, schema.jobs.customerPartyId),
+        ),
+      )
+      .leftJoin(
+        schema.objectives,
+        and(
+          eq(schema.objectives.businessId, schema.jobs.businessId),
+          eq(schema.objectives.id, schema.jobs.objectiveId),
+        ),
+      )
       .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.jobId)));
     if (!job || ENDED.includes(job.stage)) return null;
-    const body = OFFER_KINDS.has(input.kind)
-      ? await offerWords(scope, input, job.stage, now, webBaseUrl)
+    const words: OfferWords = OFFER_KINDS.has(input.kind)
+      ? await offerWords(scope, input, job, now, {
+          ...(webBaseUrl ? { webBaseUrl } : {}),
+          ...(instantPrice ? { instantPrice } : {}),
+        })
       : { body: PICKS_CUSTOMER_WORDS[input.kind as keyof typeof PICKS_CUSTOMER_WORDS] };
     return {
       customerPartyId: job.customerPartyId,
-      body,
+      words,
       preparedThrough: await customerInputSequence(scope, job.customerPartyId),
     };
   });
-  if (!prepared || (prepared.body.body === null && prepared.body.why === 'not_current'))
+  if (!prepared || (prepared.words.body === null && prepared.words.why === 'not_current'))
     return { outcome: 'skipped', reason: 'not_current' };
   const hold = (refusal: string) =>
     withBusiness(db, context, (scope) =>
@@ -222,7 +302,8 @@ export async function sendPicksCustomerNotice(
         ...(deps.now ? { at: deps.now() } : {}),
       }),
     );
-  if (prepared.body.body === null) {
+  const { words } = prepared;
+  if (words.body === null) {
     // Nothing to link the customer to: Ben tells them himself.
     await hold('no_link');
     return { outcome: 'skipped', reason: 'no_link' };
@@ -240,7 +321,9 @@ export async function sendPicksCustomerNotice(
       approver: NOTIFIER,
       toPartyId: prepared.customerPartyId,
       channel: 'whatsapp',
-      body: prepared.body.body,
+      body: words.body,
+      // Once her window has shut, the approved template goes in its place, or the gate refuses it.
+      ...(words.closedWindowTemplate ? { closedWindowTemplate: words.closedWindowTemplate } : {}),
       jobId: input.jobId,
       idempotencyKey: key,
     },

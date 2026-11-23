@@ -54,6 +54,7 @@ import {
   retryApprovedQuoteLink,
   assertQuoteScopeCurrent,
   findQuoteLinkForJob,
+  instantPriceOf,
   loadQuoteVersion,
   StaleQuoteScopeError,
   type ScrewfixApify,
@@ -425,6 +426,7 @@ export function queueHandlers({
         providers: providers ?? comms?.providers ?? null,
         now: () => now,
         ...(webBaseUrl ? { webBaseUrl } : {}),
+        instantPrice: async (scope, jobId) => (await instantPriceOf(scope, jobId)).instant,
       }),
     'invoice.remind': async (work, now) => {
       if (!comms) throw new Error('invoice.remind has no channel providers');
