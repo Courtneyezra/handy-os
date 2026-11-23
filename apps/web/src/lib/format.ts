@@ -4,12 +4,9 @@ import type { JobStage, OfferResponse } from '@handy-os/contracts';
 const ZONE = 'Europe/London';
 
 const CLOCK = new Intl.DateTimeFormat('en-GB', { timeZone: ZONE, hour: '2-digit', minute: '2-digit' });
-const DAY = new Intl.DateTimeFormat('en-GB', {
-  timeZone: ZONE,
-  weekday: 'short',
-  day: 'numeric',
-  month: 'short',
-});
+const WEEKDAY = new Intl.DateTimeFormat('en-GB', { timeZone: ZONE, weekday: 'short' });
+const DAY_OF_MONTH = new Intl.DateTimeFormat('en-GB', { timeZone: ZONE, day: 'numeric' });
+const MONTH = new Intl.DateTimeFormat('en-GB', { timeZone: ZONE, month: 'short' });
 const DATE_KEY = new Intl.DateTimeFormat('en-CA', { timeZone: ZONE });
 
 /** Whole pounds, or pounds and pence, as a positive number of pence. Anything else is not an amount. */
@@ -30,6 +27,15 @@ export function minutesLabel(minutes: number): string {
   return rest ? `${hours}h ${rest}m` : `${hours}h`;
 }
 
+/**
+ * A day in London: "Thu 8 Oct". Each part is formatted alone and joined here: asked for together,
+ * Safari's en-GB puts a comma after the weekday ("Thu, 8 Oct") where Chrome does not, so the same
+ * day would read differently on an iPhone.
+ */
+export function dayWords(at: Date): string {
+  return `${WEEKDAY.format(at)} ${DAY_OF_MONTH.format(at)} ${MONTH.format(at)}`;
+}
+
 /** How long between two moments, coarsely: "now", "20 min", "3h", "2 days". Never negative. */
 export function spanLabel(from: Date, to: Date): string {
   const minutes = Math.max(0, Math.floor((to.getTime() - from.getTime()) / 60_000));
@@ -45,13 +51,13 @@ export function spanLabel(from: Date, to: Date): string {
 export function timeLabel(iso: string, now: Date): string {
   const at = new Date(iso);
   const clock = CLOCK.format(at);
-  return DATE_KEY.format(at) === DATE_KEY.format(now) ? clock : `${DAY.format(at)}, ${clock}`;
+  return DATE_KEY.format(at) === DATE_KEY.format(now) ? clock : `${dayWords(at)}, ${clock}`;
 }
 
 /** A moment as day and time in London, with no zero in front of the hour: "Thu 8 Oct, 9:00". */
 export function dayTimeLabel(iso: string): string {
   const at = new Date(iso);
-  return `${DAY.format(at)}, ${CLOCK.format(at).replace(/^0/, '')}`;
+  return `${dayWords(at)}, ${CLOCK.format(at).replace(/^0/, '')}`;
 }
 
 export const STAGE_LABELS: Record<JobStage, string> = {
