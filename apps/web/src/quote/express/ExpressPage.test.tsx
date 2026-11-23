@@ -39,6 +39,8 @@ import {
   type View,
 } from './fixtures';
 import { GIFT_DECLINED, QuoteRouter } from './QuoteRouter';
+import type { SkeletonReveal } from './Skeleton';
+import { insuredWords } from '../Protection';
 
 const NOW = new Date('2026-10-06T10:00:00.000Z');
 const FAST = { toastAfterMs: 5, toastForMs: 150, nudgeAfterMs: 40 };
@@ -61,6 +63,8 @@ function show(
     storedGift?: string | null;
     pace?: typeof FAST;
     api?: FakeApi;
+    /** The first-open reveal; none unless a test asks for one. */
+    reveal?: SkeletonReveal | null;
   } = {},
 ): Shown {
   const api = options.api ?? fakeApi(page);
@@ -86,6 +90,7 @@ function show(
         loadWallet={options.wallet?.load}
         live={{ intro: false, gift }}
         pace={options.pace ?? SLOW}
+        reveal={options.reveal ?? null}
       />
     );
   }
@@ -142,6 +147,43 @@ describe('loading', () => {
     expect(api.opens).toBe(1);
     await waitFor(() => expect(api.interactions.map((i) => i.name)).toContain('skeleton_ms'));
     expect(api.interactions.filter((i) => i.name === 'quote_opened')).toHaveLength(1);
+  });
+
+  const REVEAL = { tickMs: 80, lobbyMs: 200, minMs: 400 };
+  const HELD = { tickMs: 60_000, lobbyMs: 60_000, minMs: 60_000 };
+
+  it('plays a staged reveal on the first open, held past a quick load: ready, then the handymen, then the quote', async () => {
+    const { api } = show(EXPRESS_VIEW, { firstVisit: true, reveal: REVEAL });
+    const skeleton = () => document.querySelector('.ex-skeleton');
+    expect(skeleton()).toHaveAttribute('data-stage', '0');
+    expect(skeleton()).toHaveTextContent('Pricing your job');
+    expect(skeleton()).not.toHaveTextContent('More prices coming');
+    // The quote has loaded, but the skeleton stays up until its reveal is played.
+    await waitFor(() => expect(api.opens).toBe(1));
+    expect(skeleton()).not.toBeNull();
+    await waitFor(() => expect(skeleton()).toHaveAttribute('data-stage', '1'));
+    expect(skeleton()).toHaveTextContent('Ready to book now');
+    expect(skeleton()).not.toHaveTextContent('More prices coming');
+    await waitFor(() => expect(skeleton()).toHaveAttribute('data-stage', '2'));
+    expect(skeleton()).toHaveTextContent('More prices coming');
+    await ready();
+    expect(skeleton()).toBeNull();
+    // The skeleton's time is reported once the quote shows: at least the reveal.
+    await waitFor(() => expect(api.interactions.map((i) => i.name)).toContain('skeleton_ms'));
+    const shown = api.interactions.find((i) => i.name === 'skeleton_ms') as { ms: number };
+    expect(shown.ms).toBeGreaterThanOrEqual(REVEAL.minMs - 20);
+  });
+
+  it('never holds a return from paying, or a link opened before, for the reveal', async () => {
+    show(EXPRESS_VIEW, { firstVisit: true, returned: true, reveal: HELD });
+    await screen.findByRole('heading', { name: 'Hi Priya,' });
+    expect(document.querySelector('.ex-skeleton')).toBeNull();
+    cleanup();
+    show(EXPRESS_VIEW, { firstVisit: false, reveal: HELD });
+    // Not a first open: the skeleton shows its last stage at once and leaves with the load.
+    expect(document.querySelector('.ex-skeleton')).toHaveAttribute('data-stage', '2');
+    await ready();
+    expect(document.querySelector('.ex-skeleton')).toBeNull();
   });
 });
 
@@ -1832,4 +1874,122 @@ it('keeps the baseline’s variation when the API names none', async () => {
   show({ ...EXPRESS_VIEW, express: undefined });
   await ready();
   expect(bar()).toHaveAttribute('data-theme', QUOTE_PAGE_BASELINE.barTheme);
+});
+
+describe('the job detail and what booking means', () => {
+  const STEPS = [
+    'Isolate water: turn off the supply at the valve under the sink',
+    'Fit new cartridge: swap the worn cartridge for a new one',
+    'Test and tidy: check for drips and clear away',
+  ];
+  const detailed = (trust?: View['trust']) =>
+    expressView({
+      welcomeGift: undefined,
+      trust,
+      quote: {
+        ...EXPRESS_VIEW.quote!,
+        lines: EXPRESS_VIEW.quote!.lines.map((line, index) =>
+          index === 0
+            ? {
+                ...line,
+                steps: STEPS,
+                assumptions: ['The isolation valve works'],
+                notIncluded: ['A new tap'],
+              }
+            : line,
+        ),
+      },
+    });
+
+  it('shows what we’ll do as bullets fading down the list, with the conditions in a closed Details fold', async () => {
+    const { user } = show(detailed());
+    await ready();
+    const jobs = screen.getByRole('list', { name: 'The jobs on your quote' });
+    // The steps are always shown, without a tap.
+    const what = within(jobs).getByRole('list', { name: 'What we’ll do' });
+    const items = within(what).getAllByRole('listitem');
+    expect(items).toHaveLength(3);
+    expect(within(what).getByText('Isolate water:').tagName).toBe('STRONG');
+    // A gradient down the bullets: the first full white, each after it softer, the last softest.
+    expect(items[0]!.style.color).toContain('var(--white) 100%');
+    expect(items[1]!.style.color).toContain('var(--white) 50%');
+    expect(items[2]!.style.color).toContain('var(--white) 0%');
+    // What the price assumes and what is not included wait, closed, in one Details fold.
+    const details = within(jobs).getByRole('button', { name: /^Details for Fix the dripping kitchen tap/ });
+    expect(details).toHaveTextContent('Details');
+    expect(details).toHaveAttribute('aria-expanded', 'false');
+    expect(jobs).not.toHaveTextContent('Priced assuming');
+    expect(within(jobs).queryByRole('list', { name: /^Not included/ })).toBeNull();
+    await user.click(details);
+    expect(details).toHaveAttribute('aria-expanded', 'true');
+    const fold = document.getElementById(details.getAttribute('aria-controls')!)!;
+    expect(
+      within(fold).getByRole('list', { name: 'Priced assuming: The isolation valve works' }),
+    ).toBeVisible();
+    expect(within(fold).getByRole('list', { name: 'Not included: A new tap' })).toBeVisible();
+    // The steps come first; the fold sits under them.
+    const text = jobs.textContent!;
+    expect(text.indexOf('What we’ll do')).toBeLessThan(text.indexOf('Details'));
+    await user.click(details);
+    expect(jobs).not.toHaveTextContent('Priced assuming');
+    // A job with no conditions has no fold.
+    expect(within(jobs).getAllByRole('button', { name: /^Details for/ })).toHaveLength(1);
+  });
+
+  it('says what booking means as three icons, the insurer from the business’s own cover', async () => {
+    const { user } = show(
+      detailed({
+        insured: '£5M public liability',
+        insurance: {
+          insurer: 'Example Mutual',
+          validFrom: '2026-01-01',
+          validUntil: '2027-01-01',
+          limits: ['Public liability £5M'],
+        },
+      }),
+    );
+    await ready();
+    const protection = screen.getByRole('region', { name: 'Handy booking protection' });
+    expect(protection).toHaveTextContent('What booking through Handy Services means');
+    const promises = within(protection).getAllByRole('listitem');
+    expect(promises.map((item) => item.textContent)).toEqual([
+      'Fixed priceFixed price, agreed before we start',
+      '12-month guaranteeNot right? We fix it free for 12 months',
+      'Insured£5M insured, underwritten by Example Mutual',
+    ]);
+    expect(protection.querySelectorAll('svg.lucide')).toHaveLength(4); // three icons and the fold's chevron
+    // The full words stay one tap away.
+    const more = within(protection).getByRole('button', { name: 'Read more' });
+    const legal = within(protection).getByText(/Your legal rights still apply/);
+    expect(legal).not.toBeVisible();
+    await user.click(more);
+    expect(legal).toBeVisible();
+    expect(legal).toHaveTextContent('put it right at no charge within 12 months of the job');
+    expect(within(protection).getByRole('button', { name: 'Read less' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+  });
+
+  it('words the cover from what the business set, and nothing more', () => {
+    const policy = { validFrom: '2026-01-01', validUntil: '2027-01-01', limits: ['£2m public liability'] };
+    expect(insuredWords({ insured: '£2M public liability', insurance: { ...policy, insurer: 'AXA' } })).toBe(
+      '£2M insured, underwritten by AXA',
+    );
+    expect(insuredWords({ insurance: { ...policy, insurer: 'AXA' } })).toBe(
+      '£2M insured, underwritten by AXA',
+    );
+    expect(insuredWords({ insured: 'Public liability insured' })).toBe('Public liability insured');
+    expect(insuredWords({ rating: '4.9 from 212 reviews' })).toBeNull();
+    expect(insuredWords(undefined)).toBeNull();
+  });
+
+  it('never claims insurance the business has not set', async () => {
+    show(detailed());
+    await ready();
+    const protection = screen.getByRole('region', { name: 'Handy booking protection' });
+    const promises = within(protection).getAllByRole('listitem');
+    expect(promises).toHaveLength(2);
+    expect(protection).not.toHaveTextContent(/insured|underwritten/i);
+  });
 });

@@ -804,7 +804,7 @@ export function ExpressPage({
                       </div>
                     )}
                     <div className="mt-4 text-left">
-                      <Protection businessName={view.business.name} />
+                      <Protection businessName={view.business.name} trust={view.trust} />
                     </div>
                     {view.business.whatsapp && (
                       <a
