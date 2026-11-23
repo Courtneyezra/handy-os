@@ -48,7 +48,7 @@ import {
 } from './commercial-pricing';
 import { allocateBucketsToLines, computeStructuralBuckets, type TravelBand } from './cost-buckets';
 import { formatPence, roundToWholePounds } from './money';
-import { labourAtRate, materialAtMarkup, type RateCardMaterial } from './rate-card';
+import { labourAtRate, lineMaterialsAtMarkup, lineMaterialsCost, type RateCardMaterial } from './rate-card';
 
 /** The pipeline's own version: a basis from another pipeline is not replayed by this one. */
 export const PRICE_FACTOR_PIPELINE = 2;
@@ -502,7 +502,10 @@ export function priceWithFactors(
     onLabour(
       'category_floor',
       { categoryMinimumPence: input.map((l) => l.categoryMinimumPence) },
-      (line, i) => Math.max(0, (input[i]!.categoryMinimumPence ?? 0) - line.labourPence),
+      // A line with no time is materials alone (a receipt above what the quote allowed): it has no
+      // labour for a minimum to hold up.
+      (line, i) =>
+        input[i]!.minutes > 0 ? Math.max(0, (input[i]!.categoryMinimumPence ?? 0) - line.labourPence) : 0,
       (d) =>
         d
           ? `Category floor: labour raised by ${formatPence(d)} to each category's minimum`
@@ -551,11 +554,8 @@ export function priceWithFactors(
 
   // ------------------------------------------------ line: materials
   const materials = input.map((line, i) => {
-    lines[i]!.materialsCostPence = line.materials.reduce((sum, m) => sum + m.unitCostPence * m.quantity, 0);
-    lines[i]!.materialsPence = line.materials.reduce(
-      (sum, m) => sum + materialAtMarkup(m.unitCostPence, m.quantity, m.atCost ? 0 : card.materialsMarkupBps),
-      0,
-    );
+    lines[i]!.materialsCostPence = lineMaterialsCost(line.materials);
+    lines[i]!.materialsPence = lineMaterialsAtMarkup(line.materials, card.materialsMarkupBps);
     return lines[i]!.materialsPence;
   });
   record(

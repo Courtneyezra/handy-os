@@ -1107,6 +1107,7 @@ export function Lines({
   const kept = quote.lines.filter((line) => !crossedOf(line));
   const saved = quote.lines.length - kept.length;
   const materials = kept.flatMap((line) => line.materials ?? []);
+  const materialsTotalPence = kept.reduce((sum, line) => sum + (line.materialsPence ?? 0), 0);
   // Only a job is crossed: a welcome gift and a chosen service option have their own controls, and
   // the last job kept stays, so the visit is never empty (the API refuses it too).
   const isJob = (line: QuotePageLine) => line.giftListPricePence === undefined && !line.serviceOption;
@@ -1143,11 +1144,11 @@ export function Lines({
         )}
       </ul>
       {giftStillYours}
-      {materials.length > 0 && (
-        <section aria-label="Quality materials included" className="mt-3 pt-3 border-t border-white/10">
-          <p className="text-[11px] font-semibold uppercase tracking-wide mb-2 text-slate-400">
-            Quality materials included
-          </p>
+      <section aria-label="Materials" className="mt-3 pt-3 border-t border-white/10">
+        <p className="text-[11px] font-semibold uppercase tracking-wide mb-2 text-slate-400">Materials</p>
+        {materials.length === 0 ? (
+          <p className="text-[12px] text-slate-300">No materials needed for this work.</p>
+        ) : (
           <ul className="grid grid-cols-2 sm:grid-cols-3 gap-2">
             {materials.map((m, i) => (
               <li key={`${m.name}-${i}`} className="flex items-center gap-2 rounded-lg p-2 bg-white/5">
@@ -1160,12 +1161,31 @@ export function Lines({
                 <span className="text-[12px] leading-snug line-clamp-2 text-slate-200">
                   {m.name}
                   {m.quantity !== 1 ? ` × ${m.quantity}` : ''}
+                  {m.estimate && (
+                    <span className="ml-1.5 text-[10px] font-semibold uppercase tracking-wide text-[#FACC15]">
+                      Estimate
+                    </span>
+                  )}
+                  {m.customerSupplies && (
+                    <span className="ml-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                      You supply
+                    </span>
+                  )}
                 </span>
               </li>
             ))}
           </ul>
-        </section>
-      )}
+        )}
+        {materials.some((m) => m.estimate) && (
+          <p className="text-[10.5px] text-slate-400 mt-2">
+            An estimate is an allowance for a part we confirm before the work. If the real part costs more, we
+            ask you first.
+          </p>
+        )}
+        <p className="mt-2 text-[12px] font-medium tabular-nums text-slate-300">
+          Materials {pounds(materialsTotalPence)}
+        </p>
+      </section>
       {options}
       <div className="mt-2 pt-2 border-t flex justify-between items-center font-bold border-white/10">
         <span className="text-white">{saved > 0 ? 'This visit' : 'Total'}</span>
@@ -1205,14 +1225,10 @@ function LineRow({
   const assumptions = line.assumptions ?? [];
   const steps = line.steps ?? [];
   const materialsPence = line.materialsPence ?? 0;
-  const labourPence = line.pricePence - materialsPence;
+  const labourPence = Math.max(0, line.pricePence - materialsPence);
+  const isWork = line.giftListPricePence === undefined && !line.serviceOption;
   const isGift = line.giftListPricePence !== undefined;
-  const hasContent =
-    steps.length > 0 ||
-    assumptions.length > 0 ||
-    line.notIncluded.length > 0 ||
-    line.includesMaterials ||
-    materialsPence > 0;
+  const hasContent = steps.length > 0 || assumptions.length > 0 || line.notIncluded.length > 0;
   const conditions = assumptions.length + line.notIncluded.length;
   const headerProps = collapsible
     ? {
@@ -1248,6 +1264,11 @@ function LineRow({
           >
             {line.description}
           </span>
+          {isWork && !crossed && (
+            <p className="text-[11px] font-medium tabular-nums mt-0.5 text-slate-300">
+              Labour {pounds(labourPence)} · Materials {pounds(materialsPence)}
+            </p>
+          )}
           {line.answer && !isGift && (
             <span
               className={`block text-[10px] font-semibold uppercase tracking-wide mt-0.5 ${line.answer === 'accepted' ? 'text-[#a3d65f]' : 'text-slate-400'}`}
@@ -1328,13 +1349,6 @@ function LineRow({
         >
           <div className="overflow-hidden">
             <div className="px-2.5 pb-2.5 flex flex-col gap-1.5">
-              {materialsPence > 0 && labourPence > 0 ? (
-                <p className="text-[11px] font-medium tabular-nums text-slate-300">
-                  Labour {pounds(labourPence)} · Materials {pounds(materialsPence)}
-                </p>
-              ) : line.includesMaterials ? (
-                <p className="text-[11px] font-medium text-slate-300">Materials included</p>
-              ) : null}
               {steps.length > 0 && <Steps steps={steps} />}
               {conditions > 0 && (
                 <Details

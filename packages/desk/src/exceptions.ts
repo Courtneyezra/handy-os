@@ -1077,6 +1077,9 @@ export async function raiseReceiptToCheck(
     jobId: string;
     documentId: string;
     material?: ExceptionContext<'receipt_to_check'>['material'];
+    /** The quote line a day receipt is for, and what it cost above what the quote allowed. */
+    lineKey?: string | undefined;
+    overspendPence?: number | undefined;
     by: Actor;
     at?: Date;
   },
@@ -1097,6 +1100,8 @@ export async function raiseReceiptToCheck(
   const context = {
     documentId: input.documentId,
     ...(input.material ? { material: input.material } : {}),
+    ...(input.lineKey ? { lineKey: input.lineKey } : {}),
+    ...(input.overspendPence != null ? { overspendPence: input.overspendPence } : {}),
   };
   const raised = await raiseException(scope, {
     jobId: input.jobId,
@@ -1113,7 +1118,9 @@ export async function raiseReceiptToCheck(
     !after ||
     (before?.name === after.name &&
       before.quantity === after.quantity &&
-      before.receiptUnitPence === after.receiptUnitPence)
+      before.receiptUnitPence === after.receiptUnitPence &&
+      raised.context.lineKey === context.lineKey &&
+      raised.context.overspendPence === context.overspendPence)
   )
     return raised;
   const [changes] = await scope.tx

@@ -25,6 +25,7 @@ export const AGENT_TOOLS = [
   'escalate',
   'rate_card',
   'materials_catalogue',
+  'materials_search',
   'similar_past_quotes',
   'prior_attempt',
   'send_quote',

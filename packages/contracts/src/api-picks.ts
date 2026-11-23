@@ -72,6 +72,8 @@ export const PICKS_UNAVAILABLE_WHY = [
  *   offers_full       three offers already stand
  *   already_offered   his offer already stands on this job
  *   outside_band      his price is not inside the band around Handy's, in whole pounds
+ *   unknown_material  a material he named is not on the price list, or its line is not on the job
+ *   material_needs_cost  a part he added that is not on the price list has no estimated cost
  *   extra_not_listed  his free extra is not on Handy's list
  *   day_unavailable   his diary cannot take the job that day
  *   closed            the job is not open for offers, or not up to claim
@@ -84,12 +86,70 @@ export const PICKS_HANDYMAN_REFUSALS = [
   'offers_full',
   'already_offered',
   'outside_band',
+  'unknown_material',
+  'material_needs_cost',
   'extra_not_listed',
   'day_unavailable',
   'closed',
   'not_yours',
 ] as const;
 export type PicksHandymanRefusal = (typeof PICKS_HANDYMAN_REFUSALS)[number];
+
+/**
+ * A material on a job, as a handyman sees it: at cost, never at what the customer pays. A
+ * price-list item has a `ref`; an allowance (an estimate for a part the list does not hold) has
+ * none and is named.
+ */
+export const PicksMaterialItem = z.object({
+  ref: z.string().nullable(),
+  name: z.string(),
+  quantity: z.number().int().positive(),
+  /** What one costs, before the mark-up. */
+  unitCostPence: pence,
+  /** An allowance: an estimate he confirms with the real part. */
+  estimate: z.boolean(),
+  /** The customer supplies it: nothing is charged for it and he does not buy it. */
+  customerSupplies: z.boolean(),
+});
+export type PicksMaterialItem = z.infer<typeof PicksMaterialItem>;
+
+/** The materials a job allows for, line by line, at cost. */
+export const PicksMaterials = z.object({
+  lines: z.array(
+    z.object({
+      lineKey: z.string(),
+      description: z.string(),
+      /** What the line's materials cost, leaving out what the customer supplies. */
+      costPence: pence,
+      items: z.array(PicksMaterialItem),
+    }),
+  ),
+  /** What the job's materials cost in all: what he is repaid by receipt with no check. */
+  costPence: pence,
+  /**
+   * The mark-up materials are charged at, in basis points, for the offer form to work out what his
+   * changes do to the price. Null unless he can put himself forward: a paid job shows him cost only.
+   */
+  markupBps: z.number().int().nonnegative().nullable(),
+});
+export type PicksMaterials = z.infer<typeof PicksMaterials>;
+
+/** One material of his own list for a line: a price-list item by its ref, or a part he names with what he expects it to cost. */
+export const FeedOfferMaterial = z.strictObject({
+  ref: z.string().trim().min(1).max(120).nullable().optional(),
+  name: z.string().trim().min(1).max(80).optional(),
+  quantity: z.number().int().min(1).max(500),
+  /** His estimate of what one costs, for a part not on the price list. A listed item's cost is the list's. */
+  unitCostPence: z.number().int().min(0).max(200_000).optional(),
+  customerSupplies: z.boolean().optional(),
+});
+export type FeedOfferMaterial = z.infer<typeof FeedOfferMaterial>;
+
+/** The price list searched for a material to add to his offer. Costs are trade cost, never a customer price. */
+export const FeedMaterialSearchView = z.object({
+  items: z.array(z.object({ ref: z.string(), name: z.string(), unit: z.string(), unitCostPence: pence })),
+});
+export type FeedMaterialSearchView = z.infer<typeof FeedMaterialSearchView>;
 
 export const PicksYourOffer = z.object({
   offerId: id,
@@ -145,6 +205,11 @@ export const FeedPicksView = z.object({
      */
     payByPound: z.array(pence).nullable(),
   }),
+  /**
+   * The materials the job allows for, at cost. On a job open for offers he may change them with his
+   * price; on a paid job they are what he buys and is repaid for by receipt. Never a customer price.
+   */
+  materials: PicksMaterials,
   /** Handy's list of free extras: an offer names exactly one. */
   extras: z.array(z.string()),
   /** When the 20-minute window for offers closes. For display: offers still stand after it. */
@@ -173,12 +238,26 @@ export const FeedMineView = z.object({
 });
 export type FeedMineView = z.infer<typeof FeedMineView>;
 
-/** He puts himself forward: his price (whole pounds, inside the band), his day, and one free extra. */
+/**
+ * He puts himself forward: his price (whole pounds, inside the band), his day, and one free extra.
+ * `materials` is his own list for the lines whose materials he changed, each in full; a line he
+ * leaves out keeps Handy's. The band is on labour only, so it moves with what his changes do to the
+ * materials: his price is the labour he chose plus the materials as he has them.
+ */
 export const FeedOfferRequest = z.strictObject({
   pricePence: z.number().int().positive(),
   day,
   slot,
   extra: z.string().trim().min(1).max(120),
+  materials: z
+    .array(
+      z.strictObject({
+        lineKey: z.string().trim().min(1).max(80),
+        items: z.array(FeedOfferMaterial).max(60),
+      }),
+    )
+    .max(40)
+    .optional(),
 });
 export type FeedOfferRequest = z.infer<typeof FeedOfferRequest>;
 

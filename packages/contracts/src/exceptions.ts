@@ -309,6 +309,13 @@ export const EXCEPTION_CONTEXT = {
         receiptUnitPence: z.number().int().min(1).max(100_000_000),
       })
       .optional(),
+    /** The quote line a day receipt was bought for, when he named one. */
+    lineKey: z.string().min(1).max(80).optional(),
+    /**
+     * What a day receipt cost above what the quote allowed for materials. 0: within the quote, so it
+     * was repaid with no check. Above 0: Ben checks it and the customer is asked to approve it.
+     */
+    overspendPence: pence.optional(),
   }),
   message_unsent: z.strictObject({ refusal: reasonWord }),
   call_to_reconcile: z.strictObject({ callId: id }),

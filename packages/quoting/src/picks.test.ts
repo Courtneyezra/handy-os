@@ -711,7 +711,10 @@ describe('fast-track', () => {
     // The handymen's band and his pay stay on the base price: Handy keeps the premium.
     const range = (await at(business())((scope) => guideRangeOf(scope, jobId)))!;
     expect(range.handyPricePence).toBe(version.totalPence);
-    expect(range).toMatchObject(priceBand(version.totalPence, await at(business())(loadPriceBandPercent)));
+    // The band is on labour only: the materials in the price do not move with it.
+    expect(range).toMatchObject(
+      priceBand(version.totalPence, await at(business())(loadPriceBandPercent), version.materialsPence),
+    );
     const { settings } = await at(business())(loadPricingSettings);
     expect(range.handyPayPence).toBe(payOf(version, settings.handymanLabourSharePercent));
 

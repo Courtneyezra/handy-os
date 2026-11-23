@@ -181,6 +181,7 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
     let invoiceId: string | null = null;
     let balanceReference: string | null = null;
     let receiptDocumentId: string | null = null;
+    let receiptRepaid = false;
     const commandPath = (key: keyof typeof API_ROUTES) =>
       API_ROUTES[key].path.replace(':jobId', fixture.jobId);
     const ask = (
@@ -700,16 +701,15 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
                 ).toBe(true);
                 await confirmJobFile(t.db, business, { ...input, documentId: receipt.documentId }, store);
                 receiptDocumentId = receipt.documentId;
-                expect(
-                  (
-                    await ask('jobReceipt', 'handyman', {
-                      documentId: receiptDocumentId,
-                      name: 'Example plugs',
-                      quantity: 3,
-                      receiptUnitPence: 200,
-                    })
-                  ).status,
-                ).toBe(200);
+                const filed = await ask('jobReceipt', 'handyman', {
+                  documentId: receiptDocumentId,
+                  name: 'Example plugs',
+                  quantity: 3,
+                  receiptUnitPence: 200,
+                });
+                expect(filed.status).toBe(200);
+                // Within what the quote allowed for materials it is repaid with no check of Ben's.
+                receiptRepaid = API_ROUTES.jobReceipt.response.parse(await filed.json()).outcome === 'repaid';
               }
             } else {
               if (journey.id === 'invoice-under-stop')
@@ -741,7 +741,8 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
                     },
                   },
                 );
-                expect(checked.status).toBe(200);
+                // An overspend is Ben's to check; a receipt within the quote has no open card to close.
+                expect(checked.status).toBe(receiptRepaid ? 404 : 200);
               }
               const confirmed = await post(path('completion'), { verdict: 'happy' });
               expect(confirmed.status).toBe(200);

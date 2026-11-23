@@ -141,6 +141,16 @@ export function recordedQuoteTools(fixture: QuoteFixture, tools: RecordedTools):
         unit: item.unit,
         unitCostPence: item.price_pence,
       })),
+    // The recorded catalogue is the whole price list the fixture knows: a search of it is a filter of it.
+    materials_search: async (terms) =>
+      tools.materialsCatalogue.items
+        .filter((item) => terms.some((term) => item.name.toLowerCase().includes(term.toLowerCase())))
+        .map((item) => ({
+          ref: item.sku,
+          name: item.name,
+          unit: item.unit,
+          unitCostPence: item.price_pence,
+        })),
     similar_past_quotes: async (category) =>
       tools.pastQuotes.quotes
         .filter((q) => q.category === category)

@@ -1670,8 +1670,22 @@ export const QuotePageLine = z.object({
    * The materials the business supplies for the line, by name and quantity only: never a cost, a
    * supplier, a code or a receipt.
    */
-  materials: z.array(z.object({ name: z.string().min(1), quantity: z.number().positive() })).optional(),
-  /** The part of `pricePence` that is the customer's materials charge, VAT included. Not a trade cost. */
+  materials: z
+    .array(
+      z.object({
+        name: z.string().min(1),
+        quantity: z.number().positive(),
+        /** An allowance: an estimate for a part still to be confirmed. The page says so. */
+        estimate: z.boolean().optional(),
+        /** The customer supplies it: listed, and nothing is charged for it. */
+        customerSupplies: z.boolean().optional(),
+      }),
+    )
+    .optional(),
+  /**
+   * The part of `pricePence` that is the customer's materials charge, VAT included. Not a trade cost.
+   * The page shows it on every line beside the labour figure, which is the rest of `pricePence`.
+   */
   materialsPence: pence.optional(),
   /** Set on the line that is the customer's welcome gift: what it would have cost. The line's price is £0. */
   giftListPricePence: pence.optional(),
@@ -2605,10 +2619,22 @@ export const JobReceiptRequest = z.object({
   quantity: z.number().int().min(1).max(1_000),
   receiptUnitPence: z.number().int().min(1).max(100_000_000),
   documentId: id,
+  /** The quote line the material was bought for. Absent: measured against the whole job's materials. */
+  lineKey: z.string().trim().min(1).max(80).optional(),
 });
 export type JobReceiptRequest = z.infer<typeof JobReceiptRequest>;
 
-export const JobReceiptResult = z.object({ documentId: id });
+/**
+ * What became of the receipt. `repaid`: within what the quote allowed for materials, so it is in his
+ * pay with no check. `overspend`: above it by `overspendPence`; Ben checks the receipt, and the
+ * customer is asked to approve the difference before the work continues (`askedCustomer`).
+ */
+export const JobReceiptResult = z.object({
+  documentId: id,
+  outcome: z.enum(['repaid', 'overspend']).optional(),
+  overspendPence: z.number().int().nonnegative().optional(),
+  askedCustomer: z.boolean().optional(),
+});
 export type JobReceiptResult = z.infer<typeof JobReceiptResult>;
 
 /** What he sends. A preset wins when both are set: its signed words, not the text beside it. */
@@ -2695,6 +2721,10 @@ export const HandymanMaterial = z.object({
   receiptUnitPence: z.number().int().positive().optional(),
   /** Priced from a shelf or web price photo at quote time: the receipt is owed after purchase. */
   pricePhoto: z.literal(true).optional(),
+  /** An allowance: an estimate for a part the price list does not hold. Shown, and not his to edit here. */
+  estimate: z.literal(true).optional(),
+  /** The customer supplies it: nothing is charged and he does not buy it. */
+  customerSupplies: z.literal(true).optional(),
 });
 export type HandymanMaterial = z.infer<typeof HandymanMaterial>;
 
@@ -2836,7 +2866,8 @@ export const QuoteLineEdit = z.strictObject({
       z.strictObject({
         title: z.string().trim().min(1).max(MAX_TITLE_LENGTH),
         category: z.enum(JOB_CATEGORIES),
-        minutes: editMinutes,
+        // No time at all only on a line that is materials alone: a receipt above what the quote allowed.
+        minutes: z.number().int().min(0).max(MAX_LINE_MINUTES),
       }),
       z.strictObject({
         skuCode: z.string().trim().min(1).max(80),

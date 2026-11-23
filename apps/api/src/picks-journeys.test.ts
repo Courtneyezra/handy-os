@@ -57,7 +57,7 @@ import {
   type ObservedFeedPost,
   type ObservedPricePage,
 } from '@handy-os/evals';
-import { priceBand } from '@handy-os/domain';
+import { lineMaterialsAtMarkup, priceBand } from '@handy-os/domain';
 import { addIdentifier, createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import {
   createFakeDocumentStore,
@@ -909,7 +909,17 @@ describe('fast-track', () => {
     const view = QuotePicksView.parse(await (await app.request(`${API}${quotePath('picks')}`)).json());
     expect(view.instant).toMatchObject({ totalPence: base + premium, fastTrack: { premiumPence: premium } });
     // The handymen's band stays round the base price, so waiting usually saves.
-    expect(range).toMatchObject(priceBand(base, 10));
+    // The band is on labour only: the materials in the price do not move with it.
+    const handyMaterialsPence = range.materials.reduce(
+      (sum, line) =>
+        sum +
+        lineMaterialsAtMarkup(
+          line.items.map((item) => ({ ...item, ref: item.ref ?? item.name })),
+          range.materialsMarkupBps,
+        ),
+      0,
+    );
+    expect(range).toMatchObject(priceBand(base, 10, handyMaterialsPence));
     // The quote page reads the premium back as its own amount, so its rows add up to the total: on
     // the quote, on each date tier, and on the price of a choice.
     const page = QuotePageView.parse(await (await app.request(`${API}${quotePath('view')}`)).json());

@@ -3006,7 +3006,12 @@ describe('a receipt he sends again from the day', () => {
     expect(rows).toEqual([
       {
         open: false,
-        context: { documentId, material: { name: 'Wall plugs', quantity: 3, receiptUnitPence: 120 } },
+        // Against a draft nothing is allowed for yet: all of it is over, and Ben's to check.
+        context: {
+          documentId,
+          material: { name: 'Wall plugs', quantity: 3, receiptUnitPence: 120 },
+          overspendPence: 360,
+        },
       },
     ]);
     expect(await contextChanges(key)).toBe(0);

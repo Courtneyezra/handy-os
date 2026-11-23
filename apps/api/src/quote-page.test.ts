@@ -69,6 +69,7 @@ import {
   newQuoteLinkToken,
   reissueQuote,
   reviewQuoteScope,
+  loadQuoteForJob,
   loadQuoteVersion,
   payOf,
   setQuotingSetting,
@@ -80,7 +81,7 @@ import {
   payRateCardOf,
 } from '@handy-os/quoting';
 import { welcomeGiftPayPence } from '@handy-os/domain';
-import { jobPay } from './job-money';
+import { jobPay, payAmounts } from './job-money';
 import {
   holdDateChange,
   recordImportedBooking,
@@ -238,6 +239,8 @@ const queuedFor = (jobId: string, status: string) =>
     [jobId, status],
   );
 /** The desk's exceptions about a job. */
+const loadedQuote = async (jobId: string) =>
+  (await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId)))?.current;
 const exceptionsOf = async (jobId: string) =>
   (await withBusiness(t.db, seeded.first, (scope) => exceptionsQueue(scope, now))).items.filter(
     (item) => item.job?.jobId === jobId,
@@ -2020,7 +2023,7 @@ describe('the quote link and its preview', () => {
 });
 
 describe('a receipt he adds on the day', () => {
-  it('goes to Ben with what he paid, and leaves the paid quote and the customer alone', async () => {
+  it('is repaid with no check within what the quote allowed for materials, and goes to Ben above it', async () => {
     const { token, jobId, versionId, handyman } = await quoted();
     const started = await checkout(token, DEPOSIT);
     const reference = referenceOf(started.payUrl);
@@ -2067,62 +2070,147 @@ describe('a receipt he adds on the day', () => {
         now: () => now,
       },
       delivery: { providers, now: () => now },
+      notices: { providers, now: () => now },
       photos,
+      quotePage: {
+        payments,
+        paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
+        publicBaseUrl: `${API}/`,
+        webBaseUrl: WEB,
+        documents,
+      },
     });
-    const bytes = Uint8Array.from([1, 2, 3, 4]);
     const headers = {
       authorization: 'Bearer dayreceipt',
       [BUSINESS_HEADER]: seeded.first.businessId,
       'content-type': 'application/json',
     };
-    const granted = await app.request(`${API}${API_ROUTES.jobFileUpload.path.replace(':jobId', jobId)}`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        kind: 'receipt',
-        contentType: 'image/jpeg',
-        byteLength: bytes.byteLength,
-        sha256: createHash('sha256').update(bytes).digest('hex'),
-      }),
-    });
-    expect(granted.status).toBe(200);
-    const upload = API_ROUTES.jobFileUpload.response.parse(await granted.json());
-    if (!('uploadUrl' in upload)) throw new Error('expected an upload URL');
-    const put = await app.request(upload.uploadUrl, {
-      method: 'PUT',
-      headers: upload.headers,
-      body: bytes,
-    });
-    expect(put.status).toBe(204);
-    const confirmed = await app.request(
-      `${API}${API_ROUTES.jobFileStored.path.replace(':jobId', jobId).replace(':documentId', upload.documentId)}`,
-      { method: 'POST', headers, body: '{}' },
-    );
-    expect(confirmed.status).toBe(200);
-    const response = await app.request(`${API}${API_ROUTES.jobReceipt.path.replace(':jobId', jobId)}`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        name: 'Wall plugs',
-        quantity: 3,
-        receiptUnitPence: 120,
-        documentId: upload.documentId,
-      }),
-    });
-    expect(response.status).toBe(200);
-    const { documentId } = API_ROUTES.jobReceipt.response.parse(await response.json());
+    const send = async (bytes: Uint8Array, receiptUnitPence: number, lineKey?: string) => {
+      const granted = await app.request(`${API}${API_ROUTES.jobFileUpload.path.replace(':jobId', jobId)}`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          kind: 'receipt',
+          contentType: 'image/jpeg',
+          byteLength: bytes.byteLength,
+          sha256: createHash('sha256').update(bytes).digest('hex'),
+        }),
+      });
+      expect(granted.status).toBe(200);
+      const upload = API_ROUTES.jobFileUpload.response.parse(await granted.json());
+      if (!('uploadUrl' in upload)) throw new Error('expected an upload URL');
+      const put = await app.request(upload.uploadUrl, {
+        method: 'PUT',
+        headers: upload.headers,
+        body: bytes,
+      });
+      expect(put.status).toBe(204);
+      const confirmed = await app.request(
+        `${API}${API_ROUTES.jobFileStored.path.replace(':jobId', jobId).replace(':documentId', upload.documentId)}`,
+        { method: 'POST', headers, body: '{}' },
+      );
+      expect(confirmed.status).toBe(200);
+      const response = await app.request(`${API}${API_ROUTES.jobReceipt.path.replace(':jobId', jobId)}`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: 'Wall plugs',
+          quantity: 3,
+          receiptUnitPence,
+          documentId: upload.documentId,
+          ...(lineKey ? { lineKey } : {}),
+        }),
+      });
+      expect(response.status).toBe(200);
+      return API_ROUTES.jobReceipt.response.parse(await response.json());
+    };
+    const receiptCards = async () =>
+      (await exceptionsOf(jobId)).filter((item) => item.kind === 'receipt_to_check');
+    const checks = () =>
+      t.admin<{ open: boolean; resolution: string | null; resolved_by: string | null; context: unknown }>(
+        `select resolved_at is null as open, resolution, resolved_by, context from exceptions
+         where job_id = $1 and kind = 'receipt_to_check' order by raised_at`,
+        [jobId],
+      );
 
+    // The quote allowed £8.99 of materials, at cost, on the tap line. £3.60 of it is within the
+    // quote: repaid with no check, so nothing reaches Ben.
+    const within = await send(Uint8Array.from([1, 2, 3, 4]), 120, 'line_1');
+    expect(within).toMatchObject({ outcome: 'repaid', overspendPence: 0, askedCustomer: false });
+    expect(await receiptCards()).toEqual([]);
+    expect(await checks()).toEqual([
+      expect.objectContaining({ open: false, resolution: 'checked', resolved_by: 'system:materials' }),
+    ]);
+    // It is in his pay at what he paid, and nothing holds his payout for a check.
+    const pay = await withBusiness(t.db, seeded.first, async (scope) => {
+      const rows = await scope.tx
+        .select()
+        .from(schema.exceptions)
+        .where(
+          and(
+            eq(schema.exceptions.businessId, scope.businessId),
+            eq(schema.exceptions.jobId, jobId),
+            eq(schema.exceptions.kind, 'receipt_to_check'),
+          ),
+        );
+      return payAmounts((await loadQuoteForJob(scope, jobId))?.current, rows);
+    });
+    expect(pay).toMatchObject({ blockers: [], materialsPence: 360 });
+
+    // The next one takes the line past what the quote allowed: £7.50 against the £5.39 left is
+    // £2.11 over. Ben checks it. He has not arrived, so the customer cannot be asked here.
+    const over = await send(Uint8Array.from([5, 6, 7, 8]), 250, 'line_1');
+    expect(over).toMatchObject({ outcome: 'overspend', overspendPence: 211, askedCustomer: false });
+    expect(await receiptCards()).toEqual([
+      expect.objectContaining({
+        id: `receipt_to_check:${over.documentId}`,
+        material: { name: 'Wall plugs', quantity: 3, receiptUnitPence: 250 },
+      }),
+    ]);
+    expect((await checks())[1]).toMatchObject({
+      open: true,
+      context: { lineKey: 'line_1', overspendPence: 211 },
+    });
+
+    // The paid quote and the customer are left alone either way.
     expect(await versions()).toEqual(versionsBefore);
     expect(await links()).toEqual(linksBefore);
     expect(providers.messaging.sent).toEqual([]);
     expect(providers.email.sent).toEqual([]);
-    const receipts = (await exceptionsOf(jobId)).filter((item) => item.kind === 'receipt_to_check');
-    expect(receipts).toEqual([
-      expect.objectContaining({
-        id: `receipt_to_check:${documentId}`,
-        material: { name: 'Wall plugs', quantity: 3, receiptUnitPence: 120 },
-      }),
-    ]);
+
+    // On site, a receipt over the quote is put to the customer before the work continues: extra
+    // work of materials alone, the amount over at cost, on her quote page to accept or decline.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    try {
+      for (const step of ['on_my_way', 'arrived'] as const)
+        await reportProgress(
+          t.db,
+          seeded.first,
+          { jobId, byPartyId: handyman, step },
+          { providers, now: () => now },
+        );
+      const sentBefore = providers.messaging.sent.length;
+      const onSite = await send(Uint8Array.from([9, 10, 11, 12]), 100, 'line_1');
+      expect(onSite).toMatchObject({ outcome: 'overspend', overspendPence: 300, askedCustomer: true });
+      const asked = providers.messaging.sent.slice(sentBefore).find((m) => m.body.includes('extra work'));
+      expect(asked?.body).toContain('Materials above the quote: Wall plugs');
+      // The amount over, at cost plus the mark-up, in whole pounds: £3.00 over is £4.
+      expect(asked?.body).toContain('Wall plugs, £4.00');
+      const [extra] = await t.admin<{ status: string; line_key: string; minutes: number }>(
+        `select status, line_key, minutes from extra_work where job_id = $1`,
+        [jobId],
+      );
+      expect(extra).toMatchObject({ status: 'proposed', minutes: 0 });
+      expect(extra!.line_key.startsWith('materials-')).toBe(true);
+      // The quote that stands is not replaced until she accepts, and Ben still has the receipt to check.
+      expect((await loadedQuote(jobId))?.id).toBe(versionId);
+      expect((await receiptCards()).map((card) => card.id)).toContain(
+        `receipt_to_check:${onSite.documentId}`,
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

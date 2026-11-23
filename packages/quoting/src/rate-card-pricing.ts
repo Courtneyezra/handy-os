@@ -96,6 +96,7 @@ export function priceLinesAtPriceCard(
       quantity: m.quantity,
       unitCostPence: m.unitCostPence,
       ...(m.receiptDocumentId ? { atCost: true } : {}),
+      ...(m.customerSupplies ? { customerSupplies: true } : {}),
     })),
     categoryMinimumPence:
       card.categoryMinimumPence[line.category] ?? CATEGORY_RATES[line.category]?.min ?? null,
