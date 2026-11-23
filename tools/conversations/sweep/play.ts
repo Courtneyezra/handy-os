@@ -381,7 +381,9 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
             n,
           );
           const refused = result.turns.at(-1)?.error ?? '';
-          if (refused.includes('no open offer')) {
+          if (refused.includes('no open offer') || refused.includes('no quote version to approve')) {
+            // The version counted is an earlier job's (a returning customer's finished one): the job
+            // this conversation is about has no draft yet, so there is nothing to approve this turn.
             result.turns.pop();
             result.errors.pop();
           } else if (/newest quote version is approved, not a draft/.test(refused)) {

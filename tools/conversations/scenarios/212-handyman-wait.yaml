@@ -5,8 +5,14 @@
 # with the shorter line (apps/worker/src/sku-auto-send.test.ts); the offer chain's own timing is untouched.
 # The founder, 18 Nov 2026: a handyman who holds the job has it first. At 90 he is nudged, and Ben has the card only
 # if the quote is still unsent two working hours after that nudge.
+# 23 Nov 2026: rewritten after the wait line for customer picks (the founder, 21 Nov 2026), which replaced the offer
+# chain. Handy's price goes as soon as the draft lands, on a job nobody holds, so its link follows the wait line on
+# the same turn; no quote waits on a handyman, so the 45-minute update, his nudge at 90 and Ben's wait card are never
+# due here (they still stand for a requote of a job a handyman holds: packages/orchestration/src/quote-wait.ts). What
+# the customer and Ben hear when no handyman prices or takes the job is picks' own clock: "Prices are on their way",
+# and the job is Ben's to price or place.
 id: 212-handyman-wait
-title: A handyman has to price it, so the customer is told when, updated once, and Ben is told two hours after the handyman's nudge
+title: The customer is told when the price comes and has its link at once; a job no handyman prices is Ben's
 rulings: [3, 268, 269, 276]
 sources: ['captain:6 Nov 2026 add the wait message', 'packages/orchestration/src/quote-wait.ts']
 setup:
@@ -30,8 +36,9 @@ turns:
   - {kind: video, describe: an internal doorway with an existing wooden frame and no door hung}
   expect:
     sample: ["Thanks for the video, that's everything we need.", "We'll have your price over within the hour."]
-    # The wait line replaces "shortly": a handyman has to price this one, it is a working morning, and he can be offered it.
-    checks: [one_reply, quote_promised, quote_drafted, 'wait_line:within_the_hour', no_escalation, no_photo_ask]
+    # The wait line replaces "shortly": it is a working morning. Customer picks (21 Nov 2026): Handy's price goes
+    # as soon as the draft lands, with no handyman approving it, so the link follows the desk's reply on this turn.
+    checks: [one_reply, quote_promised, quote_drafted, has_quote_link, 'quote_lines:1', 'wait_line:within_the_hour', no_escalation, no_photo_ask]
     # Ruling 268: one extra question after the postcode is fine; the wait line follows its answer.
     one_question_first: true
 - customer: ["Not sure, whatever came in the box with the door"]
@@ -39,61 +46,35 @@ turns:
   media: []
   expect:
     sample: ["No worries, we'll check that when we're there.", "We'll have your price over within the hour."]
-    checks: [one_reply, quote_promised, quote_drafted, 'wait_line:within_the_hour', no_escalation, no_photo_ask]
+    checks: [one_reply, quote_promised, quote_drafted, has_quote_link, 'quote_lines:1', 'wait_line:within_the_hour', no_escalation, no_photo_ask]
 - event: the handyman accepts the offer
   expect:
     sample: ["Good news, Test's taking your job and will be in touch shortly."]
-    # Ruling 276: the approved notice, not the desk's own words. He has the job and has not approved the quote yet.
+    # Ruling 276: the approved notice, not the desk's own words. A handyman takes the job: the customer hears his name.
     sender: handyman
     checks: [names_handyman, no_escalation]
 - event: 45 minutes pass
   expect:
-    sample: ["We're still working on your price. It's nearly there."]
-    # The one update: a fixed line, 45 working minutes after the wait message, with no quote sent.
-    checks: [one_reply, 'max_bubbles:1', 'says_any:"still working on your price"', no_escalation]
-- event: 45 more minutes pass
-  expect:
     sample: []
-    # Ninety minutes: nothing more to the customer. The handyman who holds the job is nudged, and Ben has nothing yet.
+    # The link has gone and a handyman holds the job: no update is due, and nothing is raised for Ben.
     checks: [silent, no_escalation]
-- event: 2 hours pass
-  expect:
-    sample: []
-    # Two working hours after his nudge, still unsent: Ben has the card naming the job and how long they have waited.
-    checks: [silent, wait_card_raised, no_escalation]
-- event: quote drafted, handyman approves, link sent
-  expect:
-    sample: ["Here's your quote for fitting the fire door: [link]", 'Any questions, happy to answer.']
-    checks: [has_quote_link, quote_lines:1]
 - event: 3 hours pass
   expect:
     sample: []
-    # The quote has gone: no second update, and nothing new for Ben.
     checks: [silent, no_escalation]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]
-judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. Once the last detail and the postcode are in, the customer is told honestly when their price will come, "We'll have your price over within the hour.", and if it is slow gets one short update saying it is nearly there. Both are the business's approved lines. One extra question after the postcode is fine (ruling 268), with the wait line following its answer, and so is a sentence saying the quote comes as a link.
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. Once the last detail and the postcode are in, the customer is told honestly when their price will come, "We'll have your price over within the hour.", and if no handyman has priced it yet gets one short line saying prices are on their way. Both are the business's approved lines. One extra question after the postcode is fine (ruling 268), with the wait line following its answer, and so is a sentence saying the quote comes as a link.
 branches:
-- name: the quote goes within the hour
-  from_turn: 4
-  turns:
-  - event: quote drafted, handyman approves, link sent
-    expect:
-      sample: ["Here's your quote for fitting the fire door: [link]", 'Any questions, happy to answer.']
-      checks: [has_quote_link, quote_lines:1]
-  - event: 2 hours pass
-    expect:
-      sample: []
-      # The quote went inside the hour, so the update is never sent and Ben is never alerted.
-      checks: [silent, no_escalation]
-- name: nobody answers the offer
+- name: no handyman prices it
   from_turn: 4
   turns:
   - event: 45 minutes pass
     expect:
-      sample: ["We're still working on your price. It's nearly there."]
-      # His thirty minutes ran out and the job moved on down the chain; the customer still gets their one update.
-      checks: [one_reply, 'max_bubbles:1', 'says_any:"still working on your price"']
+      sample: ["Prices are on their way from our handymen. We'll message you as soon as the first one comes in."]
+      # Picks' own clock (packages/orchestration/src/picks.ts): no handyman has priced or taken the job, so the
+      # customer gets the one fixed line and the job is Ben's to price or place (his `ben_owns` card).
+      checks: [one_reply, 'max_bubbles:1', 'says_any:"Prices are on their way"', escalates_to_ben]
 - name: out of hours
   from_turn: 2
   turns:

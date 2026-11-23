@@ -87,7 +87,7 @@ export interface TurnObservation {
   linksRead?: number;
   /** Web searches for a product the customer linked or named that answered during the turn. */
   productSearches?: number;
-  /** The display name of the handyman who accepted the customer's job, once one has. */
+  /** The display name of the handyman who holds the customer's job (its live lead), once one does. */
   handymanName?: string | null;
   notServiceable: boolean;
   optedOut: boolean;
@@ -373,7 +373,7 @@ export function evaluate(
       );
     case 'names_handyman': {
       const name = o.handymanName?.trim();
-      if (!name) return result(false, 'no handyman has accepted');
+      if (!name) return result(false, 'no handyman holds the job');
       const first = name.split(/\s+/)[0]!;
       const re = new RegExp(
         `\\b(?:${[name, first].map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\\b`,

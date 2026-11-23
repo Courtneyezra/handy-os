@@ -107,8 +107,14 @@ it.each(['119-gas-only', '120-gas-beside-other-work', '127-gas-smell'])(
 
 it('answers a correction to the sent quote from the desk, before booking (ruling 274)', () => {
   const scenario = readScenario(join(SCENARIOS_DIR, '106-customer-corrects-themselves.yaml'));
-  const [link, correction] = scenario.branches[0]!.turns.slice(-2);
-  expect(link!.expect.checks.map((check) => check.kind)).toContain('names_handyman');
+  // The link has gone before the branch begins: it went when the draft landed, on the main path
+  // (customer picks, 21 Nov 2026), with no handyman approving it or named on it.
+  const drafted = scenario.turns.filter((turn) =>
+    allOf(turn).some((check) => check.kind === 'quote_drafted'),
+  );
+  expect(drafted.length).toBeGreaterThan(0);
+  for (const turn of drafted) expect(allOf(turn).map((check) => check.kind)).toContain('has_quote_link');
+  const correction = scenario.branches[0]!.turns.at(-1);
   const kinds = allOf(correction!).map((check) => check.kind);
   expect(kinds).not.toContain('silent');
   expect(kinds).not.toContain('routes_to_handyman');
@@ -677,7 +683,7 @@ describe('the check vocabulary', () => {
     expect(passes('names_handyman', seen(['Davey will be there.'], named))).toBe(false);
     expect(evaluate(parseCheck('names_handyman'), seen(['Here is your quote.']))).toMatchObject({
       pass: false,
-      detail: 'no handyman has accepted',
+      detail: 'no handyman holds the job',
     });
   });
 
