@@ -48,6 +48,7 @@ import {
   type FakeDocumentStore,
   type FakePaymentProvider,
   type PaymentProvider,
+  fakeReferenceOfSecret,
 } from '@handy-os/money';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { addValidatedCompletion, addCompletionPhoto, TEST } from '@handy-os/money/testing';
@@ -229,7 +230,7 @@ function delivered(reference: string, amountPence: number, occurredAt: Date) {
   );
 }
 
-const referenceOf = (payUrl: string) => payUrl.split('/').at(-1)!;
+const referenceOf = (clientSecret: string) => fakeReferenceOfSecret(clientSecret);
 /** The queue work waiting on a job's checkouts in a status, by type. */
 const queuedFor = (jobId: string, status: string) =>
   t.admin(
@@ -869,7 +870,7 @@ describe('the price lock', () => {
     ).toHaveLength(1);
 
     const started = await checkout(token, DEPOSIT);
-    expect(started.payUrl).toBeTruthy();
+    expect(started.clientSecret).toBeTruthy();
   });
 
   it('refuses an address that is not a full postcode, outside the quote, or on a closed quote', async () => {
@@ -911,8 +912,8 @@ describe('the price lock', () => {
 
     const paid = await quoted();
     const started = await checkout(paid.token, DEPOSIT);
-    payments.settlePayment(referenceOf(started.payUrl), minutesOn(1));
-    expect((await webhook(referenceOf(started.payUrl))).status).toBe(200);
+    payments.settlePayment(referenceOf(started.clientSecret), minutesOn(1));
+    expect((await webhook(referenceOf(started.clientSecret))).status).toBe(200);
     const closed = await post(path('serviceAddress', paid.token), ADDRESS);
     expect([closed.status, await closed.json()]).toEqual([409, { error: 'already_accepted' }]);
     expect((await post(path('serviceAddress', 'nonsense-token'), ADDRESS)).status).toBe(404);
@@ -942,12 +943,12 @@ describe('book and pay in one step', () => {
     const { token, jobId, handyman } = await quoted();
     const started = await checkout(token, DEPOSIT);
     expect(started).toEqual({
-      payUrl: expect.stringMatching(/^https:\/\/pay\.example\.invalid\/fake_pay_\d+$/) as string,
+      clientSecret: expect.stringMatching(/^fake_pi_\d+_secret_fake$/) as string,
       amountPence: 6_900,
       // Twenty minutes to pay.
       holdExpiresAt: minutesOn(20).toISOString(),
     });
-    const asked = await payments.getPayment(referenceOf(started.payUrl));
+    const asked = await payments.getPayment(referenceOf(started.clientSecret));
     // The provider takes it only while the price is held.
     // The provider takes it only while the date is held for it: its window.
     expect(asked).toMatchObject({ status: 'pending', amountPence: 6_900, expiresAt: minutesOn(20) });
@@ -975,7 +976,7 @@ describe('book and pay in one step', () => {
       payment_option: 'deposit_then_balance',
       amount_pence: 6_900,
       provider: 'fake',
-      provider_reference: referenceOf(started.payUrl),
+      provider_reference: referenceOf(started.clientSecret),
     });
     // Nothing is owed, invoiced or posted until the money arrives, and the job has not moved.
     expect(await t.admin(`select 1 from invoices where job_id = $1`, [jobId])).toEqual([]);
@@ -985,8 +986,10 @@ describe('book and pay in one step', () => {
 
     // The page shows the payment in progress, and nothing else to choose.
     const waiting = await page(token);
+    // The secret is handed only to the request that started it; the page shows what is being paid.
     expect(waiting.checkout).toEqual({
-      ...started,
+      amountPence: started.amountPence,
+      holdExpiresAt: started.holdExpiresAt,
       day: WED,
       slot: 'am',
       paymentOption: 'deposit_then_balance',
@@ -1029,7 +1032,7 @@ describe('book and pay in one step', () => {
       hold_expires_at: new Date(first.holdExpiresAt),
     });
     // Nothing moved: the first payment and its morning stand.
-    expect(await payments.getPayment(referenceOf(first.payUrl))).toMatchObject({ status: 'pending' });
+    expect(await payments.getPayment(referenceOf(first.clientSecret))).toMatchObject({ status: 'pending' });
     expect(
       await t.admin(`select status, first_day::text as first_day from bookings where job_id = $1`, [jobId]),
     ).toEqual([{ status: 'held', first_day: WED }]);
@@ -1038,11 +1041,14 @@ describe('book and pay in one step', () => {
     ]);
 
     // The provider refuses it: the payment has ended, and they can choose again.
-    payments.failPayment(referenceOf(first.payUrl));
-    expect(await (await webhook(referenceOf(first.payUrl))).json()).toEqual({ ok: true, outcome: 'failed' });
+    payments.failPayment(referenceOf(first.clientSecret));
+    expect(await (await webhook(referenceOf(first.clientSecret))).json()).toEqual({
+      ok: true,
+      outcome: 'failed',
+    });
     const second = await checkout(token, { day: THU, slot: 'pm', paymentOption: 'pay_in_full' });
     expect(second).toMatchObject({ amountPence: 19_788, holdExpiresAt: minutesOn(35).toISOString() });
-    expect(second.payUrl).not.toBe(first.payUrl);
+    expect(second.clientSecret).not.toBe(first.clientSecret);
   });
 
   it('lets the customer cancel a payment in progress, and choose again at the price still held', async () => {
@@ -1056,7 +1062,7 @@ describe('book and pay in one step', () => {
       priceLockedUntil: hoursOn(48).toISOString(),
     });
     // The provider withdrew it before anything else changed.
-    expect(await payments.getPayment(referenceOf(first.payUrl))).toMatchObject({ status: 'cancelled' });
+    expect(await payments.getPayment(referenceOf(first.clientSecret))).toMatchObject({ status: 'cancelled' });
     expect(await one(`select status from checkouts where job_id = $1`, [jobId])).toEqual({
       status: 'abandoned',
     });
@@ -1079,7 +1085,9 @@ describe('book and pay in one step', () => {
     // The same morning again: held afresh for the whole window from this press, not the five minutes left.
     const again = await checkout(token, { ...DEPOSIT, paymentOption: 'pay_in_full' });
     expect(again.holdExpiresAt).toBe(minutesOn(35).toISOString());
-    expect(await payments.getPayment(referenceOf(again.payUrl))).toMatchObject({ expiresAt: minutesOn(35) });
+    expect(await payments.getPayment(referenceOf(again.clientSecret))).toMatchObject({
+      expiresAt: minutesOn(35),
+    });
     expect(await t.admin(`select status from bookings where job_id = $1 order by held_at`, [jobId])).toEqual([
       { status: 'released' },
       { status: 'held' },
@@ -1089,11 +1097,11 @@ describe('book and pay in one step', () => {
   it('leaves a payment the provider has already taken to settle when the customer cancels', async () => {
     const { token, jobId } = await quoted();
     const started = await checkout(token, DEPOSIT);
-    payments.settlePayment(referenceOf(started.payUrl), minutesOn(1));
+    payments.settlePayment(referenceOf(started.clientSecret), minutesOn(1));
     now = minutesOn(2);
-    expect((await page(token, 'cancel')).checkout).toMatchObject({ payUrl: started.payUrl });
+    expect((await page(token, 'cancel')).checkout).toMatchObject({ amountPence: started.amountPence });
     expect(await one(`select status from checkouts where job_id = $1`, [jobId])).toEqual({ status: 'open' });
-    expect(await (await webhook(referenceOf(started.payUrl))).json()).toEqual({
+    expect(await (await webhook(referenceOf(started.clientSecret))).json()).toEqual({
       ok: true,
       outcome: 'booked',
     });
@@ -1210,7 +1218,7 @@ describe('book and pay in one step', () => {
     now = minutesOn(25);
     const again = QuoteCheckoutStarted.parse(await (await press()).json());
     expect(again.holdExpiresAt).toBe(minutesOn(55).toISOString());
-    expect(await stripeLike.getPayment(referenceOf(again.payUrl))).toMatchObject({
+    expect(await stripeLike.getPayment(referenceOf(again.clientSecret))).toMatchObject({
       expiresAt: minutesOn(55),
     });
     expect(await t.admin(`select status, hold_expires_at from bookings where job_id = $1`, [jobId])).toEqual([
@@ -1252,7 +1260,7 @@ describe('the payment provider’s webhook', () => {
   it('proves itself before anything is read, and accepts nothing with no secret set', async () => {
     const { token, jobId } = await quoted();
     const started = await checkout(token, DEPOSIT);
-    const reference = referenceOf(started.payUrl);
+    const reference = referenceOf(started.clientSecret);
     payments.settlePayment(reference, minutesOn(4));
     now = minutesOn(5);
 
@@ -1284,7 +1292,7 @@ describe('the payment provider’s webhook', () => {
     async (reviewed) => {
       const { token, jobId, versionId } = await quoted();
       const refunds = vi.spyOn(payments, 'refundPayment');
-      const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+      const reference = referenceOf((await checkout(token, DEPOSIT)).clientSecret);
       await withBusiness(t.db, seeded.first, (scope) =>
         linkConversationJob(scope, { conversationId: seeded.first.conversationId, jobId, by: TEST }),
       );
@@ -1358,7 +1366,7 @@ describe('the payment provider’s webhook', () => {
 
   it('preserves genuinely completed booking receipts after later correction', async () => {
     const { token, jobId } = await quoted();
-    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    const reference = referenceOf((await checkout(token, DEPOSIT)).clientSecret);
     payments.settlePayment(reference, minutesOn(1));
     now = minutesOn(2);
     expect(await (await webhook(reference)).json()).toEqual({ ok: true, outcome: 'booked' });
@@ -1389,7 +1397,7 @@ describe('the payment provider’s webhook', () => {
   it('settles the deposit: the invoice, the ledger postings, the booked date, the job moved on', async () => {
     const { token, jobId } = await quoted();
     const started = await checkout(token, DEPOSIT);
-    const reference = referenceOf(started.payUrl);
+    const reference = referenceOf(started.clientSecret);
     const paidAt = minutesOn(4);
     payments.settlePayment(reference, paidAt);
     now = minutesOn(5);
@@ -1470,7 +1478,7 @@ describe('the payment provider’s webhook', () => {
 
   it('links the balance invoice once the work is finished, and serves its PDF to that link alone', async () => {
     const { token, jobId } = await quoted();
-    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    const reference = referenceOf((await checkout(token, DEPOSIT)).clientSecret);
     payments.settlePayment(reference, minutesOn(2));
     now = minutesOn(3);
     expect(await (await webhook(reference)).json()).toEqual({ ok: true, outcome: 'booked' });
@@ -1512,7 +1520,7 @@ describe('the payment provider’s webhook', () => {
     expect((await get(invoicePdfPath(guessed))).status).toBe(404);
     expect((await get(invoicePdfPath('not-a-token'))).status).toBe(404);
 
-    const balanceReference = referenceOf(presented.payUrl!);
+    const balanceReference = presented.payUrl!.split('/').at(-1)!;
     const failedBody = JSON.stringify({
       id: `evt_failed_${balanceReference}`,
       type: 'payment.failed',
@@ -1552,7 +1560,7 @@ describe('the payment provider’s webhook', () => {
 
   it('offers Book again only once the job is done, and through the web form when there is no WhatsApp', async () => {
     const { token, jobId } = await quoted();
-    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    const reference = referenceOf((await checkout(token, DEPOSIT)).clientSecret);
     payments.settlePayment(reference, minutesOn(2));
     now = minutesOn(3);
     await webhook(reference);
@@ -1601,7 +1609,7 @@ describe('the payment provider’s webhook', () => {
 
   it('changes nothing when the provider delivers the same payment again', async () => {
     const { token, jobId } = await quoted();
-    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    const reference = referenceOf((await checkout(token, DEPOSIT)).clientSecret);
     payments.settlePayment(reference, minutesOn(2));
     now = minutesOn(3);
     expect(await (await webhook(reference)).json()).toEqual({ ok: true, outcome: 'booked' });
@@ -1620,9 +1628,9 @@ describe('the payment provider’s webhook', () => {
     const { token, jobId } = await quoted();
     const started = await checkout(token, { day: THU, slot: 'pm', paymentOption: 'pay_in_full' });
     expect(started.amountPence).toBe(19_788);
-    payments.settlePayment(referenceOf(started.payUrl), minutesOn(1));
+    payments.settlePayment(referenceOf(started.clientSecret), minutesOn(1));
     now = minutesOn(2);
-    expect(await (await webhook(referenceOf(started.payUrl))).json()).toEqual({
+    expect(await (await webhook(referenceOf(started.clientSecret))).json()).toEqual({
       ok: true,
       outcome: 'booked',
     });
@@ -1642,11 +1650,11 @@ describe('the payment provider’s webhook', () => {
 
   it('keeps the money and says the date was lost when a late payment finds the day taken', async () => {
     const { token, jobId, handyman } = await quoted();
-    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    const reference = referenceOf((await checkout(token, DEPOSIT)).clientSecret);
     // The hold runs out, and another customer takes the morning and pays.
     now = minutesOn(21);
     const other = await seedQuoteFixture(t.db, seeded.first, { handyman });
-    const quick = referenceOf((await checkout(other.token, DEPOSIT)).payUrl);
+    const quick = referenceOf((await checkout(other.token, DEPOSIT)).clientSecret);
     payments.settlePayment(quick, minutesOn(22));
     now = minutesOn(23);
     expect(await (await webhook(quick)).json()).toEqual({ ok: true, outcome: 'booked' });
@@ -1679,7 +1687,7 @@ describe('the payment provider’s webhook', () => {
 
   it('books a late payment all the same when nobody took the day', async () => {
     const { token, jobId } = await quoted();
-    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    const reference = referenceOf((await checkout(token, DEPOSIT)).clientSecret);
     payments.settlePayment(reference, minutesOn(19.5));
     now = minutesOn(41);
     expect(await (await webhook(reference)).json()).toEqual({ ok: true, outcome: 'booked' });
@@ -1688,7 +1696,7 @@ describe('the payment provider’s webhook', () => {
 
   it('gives the date back when the payment fails, and the customer can try again', async () => {
     const { token, jobId } = await quoted();
-    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    const reference = referenceOf((await checkout(token, DEPOSIT)).clientSecret);
     payments.failPayment(reference);
     now = minutesOn(2);
     const failed = await webhook(reference);
@@ -1708,16 +1716,16 @@ describe('the payment provider’s webhook', () => {
 
     expect(await page(token)).toMatchObject({ state: 'open', checkout: null });
     const retry = await checkout(token, DEPOSIT);
-    expect(referenceOf(retry.payUrl)).not.toBe(reference);
-    payments.settlePayment(referenceOf(retry.payUrl), minutesOn(3));
+    expect(referenceOf(retry.clientSecret)).not.toBe(reference);
+    payments.settlePayment(referenceOf(retry.clientSecret), minutesOn(3));
     now = minutesOn(4);
-    expect(await (await webhook(referenceOf(retry.payUrl))).json()).toMatchObject({ ok: true });
+    expect(await (await webhook(referenceOf(retry.clientSecret))).json()).toMatchObject({ ok: true });
     expect((await exceptionsOf(jobId)).filter((item) => item.kind === 'payment_failed')).toEqual([]);
   });
 
   it('books nothing for a payment that lands after the price lock lapsed: the money is held for the desk', async () => {
     const { token, jobId } = await quoted();
-    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    const reference = referenceOf((await checkout(token, DEPOSIT)).clientSecret);
     // The provider refuses it after the lock, as it was told to.
     expect(() => payments.settlePayment(reference, hoursOn(48))).toThrow(/expired/);
 
@@ -1739,7 +1747,7 @@ describe('the payment provider’s webhook', () => {
 
   it('books nothing for a payment on a quote the handyman changed meanwhile: the money is held for the desk', async () => {
     const { token, jobId, versionId, handyman } = await quoted();
-    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    const reference = referenceOf((await checkout(token, DEPOSIT)).clientSecret);
     await approveOrEditQuote(
       t.db,
       seeded.first,
@@ -1773,7 +1781,7 @@ describe('the payment provider’s webhook', () => {
 
   it('books a payment made before the handyman changed the quote at the price paid, and raises the difference', async () => {
     const { token, jobId, versionId, handyman } = await quoted();
-    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    const reference = referenceOf((await checkout(token, DEPOSIT)).clientSecret);
     payments.settlePayment(reference, minutesOn(1));
     // The edit is approved before the provider's news of the payment arrives.
     const edited = await approveOrEditQuote(
@@ -1805,7 +1813,7 @@ describe('the payment provider’s webhook', () => {
 
   it('raises the difference when the handyman changes a quote already paid for, without the customer', async () => {
     const { token, jobId, versionId, handyman } = await quoted();
-    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    const reference = referenceOf((await checkout(token, DEPOSIT)).clientSecret);
     payments.settlePayment(reference, minutesOn(1));
     now = minutesOn(2);
     const paid = await webhook(reference);
@@ -1826,14 +1834,14 @@ describe('the payment provider’s webhook', () => {
 
   it('never fails on a second payment for a job already paid: it is held for the desk', async () => {
     const { token, jobId } = await quoted();
-    const first = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    const first = referenceOf((await checkout(token, DEPOSIT)).clientSecret);
     // Paid with half a minute of its window to spare; the provider's news of it is slow.
     payments.settlePayment(first, minutesOn(19.5));
 
     // Meanwhile the window passes, and they choose another day and pay all of it.
     now = minutesOn(25);
     const second = referenceOf(
-      (await checkout(token, { day: '2026-10-09', slot: 'pm', paymentOption: 'pay_in_full' })).payUrl,
+      (await checkout(token, { day: '2026-10-09', slot: 'pm', paymentOption: 'pay_in_full' })).clientSecret,
     );
     payments.settlePayment(second, minutesOn(26));
 
@@ -1859,7 +1867,7 @@ describe('the payment provider’s webhook', () => {
 
   it('says so about a payment that is no checkout of the business the address names', async () => {
     const { token } = await quoted();
-    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    const reference = referenceOf((await checkout(token, DEPOSIT)).clientSecret);
     payments.settlePayment(reference, minutesOn(1));
     now = minutesOn(2);
     // The first business's payment, delivered to the second's address with the second's own secret.
@@ -1888,7 +1896,7 @@ describe('the payment provider’s webhook', () => {
       documents,
       notices: { providers },
     });
-    const reference = referenceOf(started.payUrl);
+    const reference = referenceOf(started.clientSecret);
     payments.settlePayment(reference, minutesOn(4));
     now = minutesOn(5);
     const deliver = () => {
@@ -1931,7 +1939,7 @@ describe('the payment provider’s webhook', () => {
       documents,
       notices: { providers: down },
     });
-    const reference = referenceOf(started.payUrl);
+    const reference = referenceOf(started.clientSecret);
     payments.settlePayment(reference, minutesOn(4));
     now = minutesOn(5);
     const delivery = payments.webhookFor(reference, SECRET, now);
@@ -2023,7 +2031,7 @@ describe('a receipt he adds on the day', () => {
   it('goes to Ben with what he paid, and leaves the paid quote and the customer alone', async () => {
     const { token, jobId, versionId, handyman } = await quoted();
     const started = await checkout(token, DEPOSIT);
-    const reference = referenceOf(started.payUrl);
+    const reference = referenceOf(started.clientSecret);
     payments.settlePayment(reference, minutesOn(4));
     now = minutesOn(5);
     expect((await webhook(reference)).status).toBe(200);
@@ -2150,7 +2158,7 @@ describe('extra work found on site, answered on the quote page', () => {
       notices,
     });
     const started = await checkout(token, DEPOSIT);
-    const reference = referenceOf(started.payUrl);
+    const reference = referenceOf(started.clientSecret);
     payments.settlePayment(reference, minutesOn(4));
     now = minutesOn(5);
     const delivery = payments.webhookFor(reference, SECRET, now);
@@ -2318,7 +2326,7 @@ describe('extra work found on site, answered on the quote page', () => {
     const { token, jobId, handyman } = await quoted();
     const notices = { providers: texting, now: () => now };
     const started = await checkout(token, DEPOSIT);
-    const reference = referenceOf(started.payUrl);
+    const reference = referenceOf(started.clientSecret);
     payments.settlePayment(reference, minutesOn(4));
     now = minutesOn(5);
     await webhook(reference);
@@ -2379,7 +2387,7 @@ describe('extra work found on site, answered on the quote page', () => {
     const { token, jobId, handyman } = await quoted();
     const notices = { providers: texting, now: () => now };
     const started = await checkout(token, { ...DEPOSIT, paymentOption: 'pay_in_full' });
-    const reference = referenceOf(started.payUrl);
+    const reference = referenceOf(started.clientSecret);
     payments.settlePayment(reference, minutesOn(4));
     now = minutesOn(5);
     await webhook(reference);
@@ -2441,7 +2449,7 @@ describe('a concern about a paid job, and the trust line', () => {
     expect((await post(path('concern', token), { reason: 'refund' })).status).toBe(422);
     expect((await exceptionsOf(jobId)).filter((item) => item.kind === 'complaint')).toEqual([]);
 
-    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    const reference = referenceOf((await checkout(token, DEPOSIT)).clientSecret);
     payments.settlePayment(reference, minutesOn(2));
     now = minutesOn(3);
     expect(await (await webhook(reference)).json()).toEqual({ ok: true, outcome: 'booked' });
@@ -2462,7 +2470,7 @@ describe('a concern about a paid job, and the trust line', () => {
 
   it('keeps the first refund reason through pending retries and webhook completion', async () => {
     const { token, jobId } = await quoted();
-    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    const reference = referenceOf((await checkout(token, DEPOSIT)).clientSecret);
     payments.settlePayment(reference, minutesOn(2));
     now = minutesOn(3);
     expect((await webhook(reference)).status).toBe(200);
@@ -2627,7 +2635,7 @@ describe('customer date change — rulings 136, 230, 252', () => {
   async function booked(day = WED) {
     const fixture = await quoted();
     const started = await checkout(fixture.token, { ...DEPOSIT, day });
-    payments.settlePayment(referenceOf(started.payUrl), now);
+    payments.settlePayment(referenceOf(started.clientSecret), now);
     const [row] = await t.admin<{ provider_reference: string }>(
       `select provider_reference from checkouts where job_id = $1`,
       [fixture.jobId],
@@ -2929,7 +2937,7 @@ describe('the welcome gift', () => {
       sku: gift,
     });
 
-    const reference = referenceOf(started.payUrl);
+    const reference = referenceOf(started.clientSecret);
     payments.settlePayment(reference, minutesOn(4));
     now = minutesOn(5);
     expect((await webhook(reference)).status).toBe(200);
@@ -2993,7 +3001,7 @@ describe('the welcome gift', () => {
       );
       await giftSetting({ enabled: false });
       const reloaded = await page(token);
-      expect(reloaded.checkout?.payUrl).toBe(started.payUrl);
+      expect(reloaded.checkout?.amountPence).toBe(started.amountPence);
       expect(reloaded.quote?.lines.at(-1)?.key).toBe('welcome_gift');
       const preview = await post(path('price', token), { gift });
       expect(preview.status).toBe(200);
@@ -3069,10 +3077,10 @@ describe('the welcome gift', () => {
         const answer: unknown = await response.json();
         expect([response.status, answer]).toEqual([
           200,
-          expect.objectContaining({ payUrl: expect.any(String) }),
+          expect.objectContaining({ clientSecret: expect.any(String) }),
         ]);
         const started = QuoteCheckoutStarted.parse(answer);
-        const reference = referenceOf(started.payUrl);
+        const reference = referenceOf(started.clientSecret);
         payments.settlePayment(reference, minutesOn(4));
         now = minutesOn(5);
         expect((await webhook(reference)).status).toBe(200);
@@ -3210,9 +3218,9 @@ describe('the welcome gift', () => {
     const refused = await post(path('checkout', second.token), { ...DEPOSIT, day: THU, gift });
     expect([refused.status, await refused.json()]).toEqual([409, { error: 'gift_unavailable' }]);
 
-    payments.settlePayment(referenceOf(started.payUrl), minutesOn(4));
+    payments.settlePayment(referenceOf(started.clientSecret), minutesOn(4));
     now = minutesOn(5);
-    await webhook(referenceOf(started.payUrl));
+    await webhook(referenceOf(started.clientSecret));
     const third = await seedQuoteFixture(t.db, seeded.first, {
       handyman: first.handyman,
       customer: first.customer,

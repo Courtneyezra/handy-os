@@ -1,4 +1,5 @@
 import { devices, test, expect, type Page, type TestInfo } from '@playwright/test';
+import { typeTestCard } from './pay';
 import { openBeforeItGoes, timeEveryLine } from './quote-tape';
 
 interface Journey {
@@ -139,11 +140,9 @@ test('handyman sets his days, accepts an offer, the customer books Flex, and he 
   await expect(strip.locator('button[data-nearby="true"][aria-pressed="true"]')).toHaveCount(1);
   await shot(her, info, 'journey-06-customer-flex');
   await herBar.getByRole('button', { name: /^Book/ }).tap();
-  await her
-    .getByRole('dialog', { name: 'Review and pay' })
-    .getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ })
-    .tap();
-  await her.getByRole('button', { name: 'Pay with fake provider' }).tap();
+  const herReview = her.getByRole('dialog', { name: 'Review and pay' });
+  await typeTestCard(herReview);
+  await herReview.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
   const herBooked = her.getByRole('dialog', { name: /^You’re booked/ });
   await expect(herBooked).toBeVisible();
   await herBooked.getByRole('button', { name: 'See my booking' }).tap();

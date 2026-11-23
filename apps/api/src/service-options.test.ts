@@ -21,7 +21,7 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
+import { createFakeDocumentStore, createFakePaymentProvider, fakeReferenceOfSecret } from '@handy-os/money';
 import { proposeExtraWork, reportProgress } from '@handy-os/orchestration';
 import {
   DEFAULT_SERVICE_OPTIONS,
@@ -105,8 +105,8 @@ async function price(token: string, body: unknown): Promise<QuoteChoicePrice> {
   expect(response.status).toBe(200);
   return QuoteChoicePrice.parse(await response.json());
 }
-async function pay(payUrl: string) {
-  const reference = payUrl.split('/').at(-1)!;
+async function pay(clientSecret: string) {
+  const reference = fakeReferenceOfSecret(clientSecret);
   payments.settlePayment(reference, NOW);
   const delivery = payments.webhookFor(reference, SECRET, NOW);
   const response = await routes(
@@ -317,7 +317,7 @@ describe('the priced service options', () => {
     expect([other.status, await other.json()]).toEqual([409, { error: 'lines_fixed' }]);
     const retry = await post(path('checkout', fixture.token), { ...choice, options: [...options].reverse() });
     expect(retry.status).toBe(200);
-    await pay(QuoteCheckoutStarted.parse(await retry.json()).payUrl);
+    await pay(QuoteCheckoutStarted.parse(await retry.json()).clientSecret);
     expect((await currentOf(fixture)).lines).toHaveLength(5);
 
     const [invoice] = await t.admin('select total_gross_pence from invoices where job_id = $1', [
@@ -366,7 +366,7 @@ describe('the priced service options', () => {
       options: ['key_collection'],
     });
     expect(started.status).toBe(200);
-    await pay(QuoteCheckoutStarted.parse(await started.json()).payUrl);
+    await pay(QuoteCheckoutStarted.parse(await started.json()).clientSecret);
     const [original] = await t.admin('select total_gross_pence from invoices where job_id = $1', [
       fixture.jobId,
     ]);

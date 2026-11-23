@@ -23,7 +23,7 @@ import {
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { loadV1Journeys, playJourney, type BeatObservation, type JourneyDoor } from '@handy-os/evals';
-import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
+import { createFakeDocumentStore, createFakePaymentProvider, fakeReferenceOfSecret } from '@handy-os/money';
 import {
   memoryObjectStore,
   postJobToFeed,
@@ -572,7 +572,7 @@ it('plays the V1 manual quote journey under customer picks: Ben prices it, she b
           null,
         ]);
         const started = QuoteCheckoutStarted.parse(await checkout.json());
-        const reference = started.payUrl.split('/').at(-1)!;
+        const reference = fakeReferenceOfSecret(started.clientSecret);
         payments.settlePayment(reference, NOW);
         const webhook = payments.webhookFor(reference, SECRET, NOW);
         const settled = await api.fetch(
@@ -867,7 +867,7 @@ it.each([false, true, 'extra'] as const)(
     expect(checkout.status).toBe(200);
     const started = QuoteCheckoutStarted.parse(await checkout.json());
     expect(started.amountPence).toBe(priced.deposit.duePence);
-    const reference = started.payUrl.split('/').at(-1)!;
+    const reference = fakeReferenceOfSecret(started.clientSecret);
     payments.settlePayment(reference, testNow);
     const webhook = payments.webhookFor(reference, SECRET, testNow);
     const settled = await api.fetch(

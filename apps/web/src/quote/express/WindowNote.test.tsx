@@ -34,7 +34,6 @@ function show(page: ReturnType<typeof expressView>, widened: ReturnType<typeof e
         <QuoteRouter
           client={api.client}
           returnedFromPaying={false}
-          onPay={() => undefined}
           firstVisit={false}
           onSeen={() => undefined}
           storedGift={null}

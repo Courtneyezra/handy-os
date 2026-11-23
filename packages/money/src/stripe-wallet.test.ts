@@ -1,11 +1,12 @@
 /**
- * Wallet payments through the Stripe adapter (docs/handover/quote-express, section 3.5): a
- * PaymentIntent the page confirms, in place of a hosted Checkout session. No network: the SDK's
- * operations are mocked and its own generator signs the webhooks.
+ * Bookings paid on the quote page through the Stripe adapter: one PaymentIntent per booking attempt,
+ * confirmed by the page's card fields (Payment Element) or its wallet button (Express Checkout
+ * Element), never a hosted Checkout session. No network: the SDK's operations are mocked and its own
+ * generator signs the webhooks.
  */
 import Stripe from 'stripe';
 import { describe, expect, it, vi } from 'vitest';
-import { createFakePaymentProvider } from './provider';
+import { createFakePaymentProvider, fakeReferenceOfSecret } from './provider';
 import { createStripePaymentProvider } from './stripe';
 
 const now = new Date('2026-10-07T08:00:00Z');
@@ -14,7 +15,7 @@ const metadata = {
   businessId: 'business-invented',
   jobId: 'job-invented',
   checkoutId: 'checkout-invented',
-  flow: 'wallet',
+  flow: 'in_page',
 };
 const intent = {
   id: 'pi_invented',
@@ -36,7 +37,6 @@ const request = {
   currency: 'GBP' as const,
   expiresAt: new Date(now.getTime() + 1_860_000),
   returnUrl: 'https://example.invalid/quote/token?paid=1',
-  wallet: true,
 };
 
 function setup(publishableKey: string | undefined = 'pk_test_invented') {
@@ -73,20 +73,20 @@ function setup(publishableKey: string | undefined = 'pk_test_invented') {
   return { provider, create, retrieve, cancel, session, deliver };
 }
 
-describe('Stripe wallet payments (no network)', () => {
-  it('offers the wallet only when it has the publishable key', () => {
-    expect(setup().provider.wallet?.publishableKey).toBe('pk_test_invented');
-    expect(setup('').provider.wallet).toBeUndefined();
+describe('Stripe bookings paid on the page (no network)', () => {
+  it('takes bookings on the page only when it has the publishable key', () => {
+    expect(setup().provider.inPage?.publishableKey).toBe('pk_test_invented');
+    expect(setup('').provider.inPage).toBeUndefined();
   });
 
-  it('refuses a wallet payment it is not configured for, and creates nothing', async () => {
+  it('refuses a booking it is not configured for, and creates nothing, hosted or not', async () => {
     const { provider, create, session } = setup('');
     await expect(provider.requestPayment(request)).rejects.toThrow('not configured');
     expect(create).not.toHaveBeenCalled();
     expect(session).not.toHaveBeenCalled();
   });
 
-  it('creates a card-only GBP intent for the checkout amount, marked as a wallet payment', async () => {
+  it('creates a card-only GBP intent for the checkout amount, marked as paid on the page', async () => {
     const { provider, create, session } = setup();
     expect(await provider.requestPayment(request)).toEqual({
       reference: 'pi_invented',
@@ -105,29 +105,29 @@ describe('Stripe wallet payments (no network)', () => {
         description: 'Handy Services booking',
         metadata,
       },
-      { idempotencyKey: 'business-invented:checkout-invented:wallet' },
+      { idempotencyKey: 'business-invented:checkout-invented:in_page' },
     );
     expect(session).not.toHaveBeenCalled();
   });
 
-  it('never takes a balance invoice in the wallet', async () => {
-    const { provider, create } = setup();
-    await expect(provider.requestPayment({ ...request, invoiceId: 'invoice-invented' })).rejects.toThrow(
-      'not an invoice',
-    );
-    expect(create).not.toHaveBeenCalled();
+  it('reads an intent created before card fields joined the wallet as its own', async () => {
+    const { provider, retrieve, deliver } = setup();
+    const legacy = { ...intent, metadata: { ...metadata, flow: 'wallet' } };
+    retrieve.mockResolvedValue(legacy);
+    expect(await provider.inPage!.secretFor('pi_invented')).toBe('pi_invented_secret_invented');
+    expect(
+      deliver('payment_intent.succeeded', { ...legacy, status: 'succeeded', amount_received: 6000 }),
+    ).toMatchObject({ type: 'payment.succeeded', reference: 'pi_invented' });
   });
 
   it('gives the secret again only while the payment still waits', async () => {
     const { provider, retrieve } = setup();
-    expect(await provider.wallet!.secretFor('pi_invented')).toBe('pi_invented_secret_invented');
+    expect(await provider.inPage!.secretFor('pi_invented')).toBe('pi_invented_secret_invented');
     retrieve.mockResolvedValue({ ...intent, status: 'succeeded' });
-    expect(await provider.wallet!.secretFor('pi_invented')).toBeNull();
+    expect(await provider.inPage!.secretFor('pi_invented')).toBeNull();
     retrieve.mockResolvedValue({ ...intent, status: 'canceled' });
-    expect(await provider.wallet!.secretFor('pi_invented')).toBeNull();
-    expect(await provider.wallet!.secretFor('cs_invented')).toBeNull();
-    expect(provider.wallet!.owns('pi_invented')).toBe(true);
-    expect(provider.wallet!.owns('cs_invented')).toBe(false);
+    expect(await provider.inPage!.secretFor('pi_invented')).toBeNull();
+    expect(await provider.inPage!.secretFor('cs_invented')).toBeNull();
   });
 
   it('cancels a waiting intent and leaves a paid one alone', async () => {
@@ -156,10 +156,10 @@ describe('Stripe wallet payments (no network)', () => {
     expect((await provider.cancelPayment('pi_invented'))?.status).toBe('succeeded');
   });
 
-  it('refuses to read an intent it did not create as a wallet payment, or another business’s', async () => {
+  it('refuses to read an intent it did not create for the page, or another business’s', async () => {
     const { provider, retrieve } = setup();
     retrieve.mockResolvedValue({ ...intent, metadata: { ...metadata, flow: undefined } });
-    await expect(provider.getPayment('pi_invented')).rejects.toThrow('not a wallet payment');
+    await expect(provider.getPayment('pi_invented')).rejects.toThrow('not a booking paid on the page');
     const sdk = new Stripe('placeholder-for-offline-tests');
     sdk.paymentIntents.retrieve = vi.fn().mockResolvedValue(intent);
     const scoped = createStripePaymentProvider({
@@ -172,7 +172,7 @@ describe('Stripe wallet payments (no network)', () => {
     await expect(scoped.getPayment('pi_invented')).rejects.toThrow('another business');
   });
 
-  it('reads a paid wallet intent as the payment succeeding, for what was received', () => {
+  it('reads a paid intent as the payment succeeding, for what was received', () => {
     const { deliver } = setup();
     expect(
       deliver('payment_intent.succeeded', { ...intent, status: 'succeeded', amount_received: 6000 }),
@@ -186,7 +186,7 @@ describe('Stripe wallet payments (no network)', () => {
     });
   });
 
-  it('reads a cancelled wallet intent as the payment ending, and a declined attempt as nothing', () => {
+  it('reads a cancelled intent as the payment ending, and a declined attempt as nothing', () => {
     const { deliver } = setup();
     expect(deliver('payment_intent.canceled', { ...intent, status: 'canceled' })).toMatchObject({
       type: 'payment.expired',
@@ -206,39 +206,51 @@ describe('Stripe wallet payments (no network)', () => {
   });
 });
 
-describe('the fake provider’s wallet', () => {
-  it('has none unless a test gives it a key', async () => {
-    const plain = createFakePaymentProvider();
-    expect(plain.wallet).toBeUndefined();
-    await expect(
-      plain.requestPayment({
-        idempotencyKey: 'k',
-        amountPence: 100,
-        currency: 'GBP',
-        jobId: 'j',
-        wallet: true,
-      }),
-    ).rejects.toThrow('wallet');
+describe('the fake provider’s bookings on the page', () => {
+  const asked = { idempotencyKey: 'k', amountPence: 6000, currency: 'GBP' as const, jobId: 'j' };
+
+  it('answers a booking with a secret, the same one on a retry, until it is paid; an invoice has a pay page', async () => {
+    const fake = createFakePaymentProvider({ publishableKey: 'pk_test_fake', now: () => now });
+    expect(fake.inPage?.publishableKey).toBe('pk_test_fake');
+    const first = await fake.requestPayment(asked);
+    expect(first.clientSecret).toBe(`${first.reference}_secret_fake`);
+    expect(fakeReferenceOfSecret(first.clientSecret!)).toBe(first.reference);
+    expect((await fake.requestPayment(asked)).clientSecret).toBe(first.clientSecret);
+    expect(await fake.inPage!.secretFor(first.reference)).toBe(first.clientSecret);
+    fake.settlePayment(first.reference, now);
+    expect(await fake.inPage!.secretFor(first.reference)).toBeNull();
+    const balance = await fake.requestPayment({ ...asked, idempotencyKey: 'other', invoiceId: 'i' });
+    expect(balance.clientSecret).toBeUndefined();
+    expect(balance.payUrl).toMatch(/^https:\/\/pay\.example\.invalid\//);
+    expect(await fake.inPage!.secretFor(balance.reference)).toBeNull();
   });
 
-  it('answers a wallet payment with a secret, the same one on a retry, until it is paid', async () => {
-    const fake = createFakePaymentProvider({ walletPublishableKey: 'pk_test_fake', now: () => now });
-    const asked = {
-      idempotencyKey: 'k',
-      amountPence: 6000,
-      currency: 'GBP' as const,
-      jobId: 'j',
-      wallet: true,
-    };
-    const first = await fake.requestPayment(asked);
-    expect(first.clientSecret).toBeTruthy();
-    expect(fake.wallet!.owns(first.reference)).toBe(true);
-    expect((await fake.requestPayment(asked)).clientSecret).toBe(first.clientSecret);
-    expect(await fake.wallet!.secretFor(first.reference)).toBe(first.clientSecret);
-    fake.settlePayment(first.reference, now);
-    expect(await fake.wallet!.secretFor(first.reference)).toBeNull();
-    const hosted = await fake.requestPayment({ ...asked, idempotencyKey: 'other', wallet: false });
-    expect(hosted.clientSecret).toBeUndefined();
-    expect(fake.wallet!.owns(hosted.reference)).toBe(false);
+  it('plays Stripe’s published test cards: success, a decline she can retry, and the bank’s check', async () => {
+    const fake = createFakePaymentProvider({ now: () => now });
+    const { reference } = await fake.requestPayment(asked);
+    expect(fake.confirmInPage(reference, { card: '4000 0000 0000 0002' }, now)).toEqual({
+      status: 'declined',
+      message: 'Your card was declined.',
+    });
+    expect(fake.confirmInPage(reference, { card: '4000000000009995' }, now)).toMatchObject({
+      status: 'declined',
+      message: 'Your card has insufficient funds.',
+    });
+    expect((await fake.getPayment(reference))?.status).toBe('pending');
+    expect(fake.confirmInPage(reference, { card: '4000002760003184' }, now)).toEqual({
+      status: 'requires_action',
+    });
+    expect(
+      fake.confirmInPage(reference, { card: '4000002760003184', authenticated: true }, now),
+    ).toMatchObject({ status: 'succeeded', payment: { status: 'succeeded', succeededAt: now } });
+    const other = await fake.requestPayment({ ...asked, idempotencyKey: 'k2' });
+    expect(fake.confirmInPage(other.reference, { card: '4242424242424242' }, now).status).toBe('succeeded');
+    expect(
+      fake.confirmInPage(
+        (await fake.requestPayment({ ...asked, idempotencyKey: 'k3' })).reference,
+        { card: '1234' },
+        now,
+      ),
+    ).toMatchObject({ status: 'declined' });
   });
 });

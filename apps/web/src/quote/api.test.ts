@@ -78,7 +78,7 @@ describe('the quote page’s client', () => {
 
   it('asks for the payment with the date, the part of the day and which way they are paying', async () => {
     const started = {
-      payUrl: 'https://pay.example.invalid/abc',
+      clientSecret: 'pi_invented_secret_invented',
       amountPence: 6900,
       holdExpiresAt: '2026-10-06T10:20:00.000Z',
     };

@@ -256,9 +256,10 @@ export function loadProductionConfig(env: Env): ProductionConfig {
     // sign-off ends: a real customer's photo must never be put in it.
     if (input.OBJECT_STORAGE_BUCKET.startsWith('staging-')) problems.add('OBJECT_STORAGE_BUCKET');
   }
-  // Stripe's publishable key is optional: with it the quote page offers the device wallet, without
-  // it card only. It is public, but it must be a publishable key of the secret key's own mode, so a
-  // staging page can never start a live payment and a live page never a test one.
+  // Stripe's publishable key is what the quote page takes a booking with, in place (card fields and
+  // the device wallet): without it no booking can be paid, though the rest of the process runs. It is
+  // public, but it must be a publishable key of the secret key's own mode, so a staging page can
+  // never start a live payment and a live page never a test one.
   const stripePublishableKey = env.STRIPE_PUBLISHABLE_KEY?.trim() || null;
   if (stripePublishableKey) {
     const test = stripePublishableKey.startsWith('pk_test_');

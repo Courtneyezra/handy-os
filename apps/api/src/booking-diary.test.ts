@@ -22,6 +22,7 @@ import {
   createFakeDocumentStore,
   createFakePaymentProvider,
   type FakePaymentProvider,
+  fakeReferenceOfSecret,
 } from '@handy-os/money';
 import { renewQuoteFlexDays, loadQuoteVersion } from '@handy-os/quoting';
 import { setStandingDay, setTypedDay } from '@handy-os/scheduling';
@@ -89,7 +90,7 @@ const pay = async (
 ) => {
   const started = await post(path('checkout', token), request);
   expect(started.status).toBe(200);
-  const reference = ((await started.json()) as { payUrl: string }).payUrl.split('/').at(-1)!;
+  const reference = fakeReferenceOfSecret(((await started.json()) as { clientSecret: string }).clientSecret);
   await before?.();
   payments.settlePayment(reference, minutesOn(5));
   now = minutesOn(delay);

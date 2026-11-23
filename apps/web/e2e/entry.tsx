@@ -13,6 +13,7 @@ import { EnquireApp, enquiryBusinessIdOf } from '../src/enquire/EnquireApp';
 import { isPrivacyPath } from '../src/privacy/path';
 import { FakeSession, fakeSignedIn } from '../src/session/fake';
 import { RoleSwitcher } from './RoleSwitcher';
+import { loadFakePayments } from './fakePayments';
 const fixture = (await fetch('/__e2e/fixture').then((response) => response.json())) as { businessId: string };
 const person = localStorage.getItem('iphone-person') ?? 'handyman';
 const token = quoteTokenOf(location.pathname);
@@ -26,7 +27,7 @@ const PrivacyApp = isPrivacyPath(location.pathname)
 createRoot(document.getElementById('root')!).render(
   <ClockProvider value={() => new Date('2026-10-07T10:00:00Z')}>
     {token && QuoteApp ? (
-      <QuoteApp token={token} search={location.search} />
+      <QuoteApp token={token} search={location.search} loadWallet={loadFakePayments} />
     ) : enquiry ? (
       <EnquireApp businessId={enquiry} />
     ) : PrivacyApp ? (

@@ -10,7 +10,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ClockProvider } from '../../lib/clock';
-import { expressView, fakeApi } from '../express/fixtures';
+import { expressView, fakeApi, fakeWallet, payInPlace } from '../express/fixtures';
 import { QuoteRouter } from '../express/QuoteRouter';
 import { comingWords, REVIEW_NOTE, versusWords } from './ChooseHandyman';
 import { DEV, JOEL, picksView, TARIQ, withPicks } from './fixtures';
@@ -22,7 +22,9 @@ const SLOW = { toastAfterMs: 60_000, toastForMs: 60_000, nudgeAfterMs: 600_000 }
 function show(start: QuotePicksView, page = expressView()) {
   const api = fakeApi(page);
   const client = withPicks(api.client, start);
-  const paid: string[] = [];
+  // Payment in place: a phone with no wallet pays in the card fields.
+  const wallet = fakeWallet(null);
+  const paid = wallet.paid;
   const queries = new QueryClient({
     defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
   });
@@ -32,7 +34,7 @@ function show(start: QuotePicksView, page = expressView()) {
         <QuoteRouter
           client={client}
           returnedFromPaying={false}
-          onPay={(url) => paid.push(url)}
+          loadWallet={wallet.load}
           firstVisit={false}
           onSeen={() => undefined}
           storedGift={null}
@@ -43,10 +45,16 @@ function show(start: QuotePicksView, page = expressView()) {
       </ClockProvider>
     </QueryClientProvider>,
   );
-  return { client, paid, queries };
+  return { client, paid, queries, wallet };
 }
 
 afterEach(() => cleanup());
+
+/** Tap a button once it can be tapped: Pay waits for the card fields to be drawn. */
+async function clickWhenEnabled(button: HTMLElement) {
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+}
 
 const section = () => screen.getByRole('region', { name: 'Your price' });
 /** "How would you like it done?": the instant price and the handymen's lobby. */
@@ -255,8 +263,8 @@ describe('instant price and named offers', () => {
 
     fireEvent.click(within(bar).getByRole('button', { name: 'Book Dev' }));
 
-    fireEvent.click(screen.getByRole('button', { name: /^Pay £\d+ deposit · book Dev/ }));
-    await waitFor(() => expect(paid).toEqual(['https://pay.example.invalid/offer']));
+    await payInPlace({ click: async (el) => void fireEvent.click(el) });
+    await waitFor(() => expect(paid).toEqual(['pi_offer_secret_invented']));
     expect(client.fake.offerBookings).toEqual([
       {
         offerId: 'a1111111-1111-4111-8111-111111111111',
@@ -267,6 +275,53 @@ describe('instant price and named offers', () => {
     ]);
   });
 
+  it('pays him in full on his own sheet, with the saving, in his face’s modal, never leaving the page', async () => {
+    const { client, paid } = show(picksView({ offers: [{ ...DEV, payInFullPence: 18_333 }] }));
+    await screen.findByText('Dev');
+    fireEvent.click(card(/^Dev/));
+    fireEvent.click(screen.getByRole('button', { name: 'Book Dev' }));
+    const sheet = screen.getByRole('dialog', { name: 'Review and pay' });
+    expect(within(sheet).getByText('Dev')).toBeInTheDocument();
+    expect(within(sheet).getByRole('radio', { name: /£57 today/ })).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(within(sheet).getByRole('radio', { name: /£183\.33 in full/ }));
+    expect(within(sheet).getByRole('radio', { name: /£183\.33 in full/ })).toHaveTextContent('Save £5.67');
+    expect(within(sheet).getByRole('button', { name: 'Pay £183.33 · book Dev' })).toBeInTheDocument();
+    expect(within(sheet).getByTestId('card-fields')).toBeInTheDocument();
+    await payInPlace({ click: async (el) => void fireEvent.click(el) });
+    await waitFor(() => expect(paid).toEqual(['pi_offer_secret_invented']));
+    expect(client.fake.offerBookings).toEqual([
+      { offerId: 'a1111111-1111-4111-8111-111111111111', paymentOption: 'pay_in_full' },
+    ]);
+    expect(await screen.findByRole('dialog', { name: 'Confirming your payment' })).toBeInTheDocument();
+  });
+
+  it('offers his deposit only where paying in full was not priced', async () => {
+    show(picksView({ offers: [DEV] }));
+    await screen.findByText('Dev');
+    fireEvent.click(card(/^Dev/));
+    fireEvent.click(screen.getByRole('button', { name: 'Book Dev' }));
+    const sheet = screen.getByRole('dialog', { name: 'Review and pay' });
+    expect(within(sheet).getAllByRole('radio')).toHaveLength(1);
+  });
+
+  it('says a declined card on his sheet, and pays on the next try with the same booking', async () => {
+    const { client, paid, wallet } = show(picksView({ offers: [DEV] }));
+    await screen.findByText('Dev');
+    fireEvent.click(card(/^Dev/));
+    fireEvent.click(screen.getByRole('button', { name: 'Book Dev' }));
+    wallet.nextCard = { kind: 'declined', message: 'Your card was declined.' };
+    await payInPlace({ click: async (el) => void fireEvent.click(el) });
+    const sheet = screen.getByRole('dialog', { name: 'Review and pay' });
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent(
+      'Your card was declined. Nothing was taken. Please try again, or use another card.',
+    );
+    expect(paid).toEqual([]);
+    wallet.nextCard = { kind: 'paid' };
+    await payInPlace({ click: async (el) => void fireEvent.click(el) });
+    await waitFor(() => expect(paid).toEqual(['pi_offer_secret_invented']));
+    expect(client.fake.offerBookings).toHaveLength(2);
+  });
+
   it('books his held day as before when she taps its chip back', async () => {
     const { client } = show(picksView({ offers: [DEV] }));
     await screen.findByText('Dev');
@@ -275,7 +330,7 @@ describe('instant price and named offers', () => {
     fireEvent.click(within(days).getByRole('button', { name: 'Wed 14 Oct with Dev' }));
     expect(screen.getByRole('region', { name: 'Book and pay' })).toHaveTextContent('Wed 14 with Dev');
     fireEvent.click(screen.getByRole('button', { name: 'Book Dev' }));
-    fireEvent.click(screen.getByRole('button', { name: /^Pay £\d+ deposit · book Dev/ }));
+    await payInPlace({ click: async (el) => void fireEvent.click(el) });
     await waitFor(() => expect(client.fake.offerBookings).toHaveLength(1));
     expect(client.fake.offerBookings[0]).toEqual({
       offerId: 'a1111111-1111-4111-8111-111111111111',
@@ -288,8 +343,8 @@ describe('instant price and named offers', () => {
     await screen.findByText('Tariq');
     fireEvent.click(card(/^Tariq/));
     fireEvent.click(screen.getByRole('button', { name: 'Book Tariq' }));
-    fireEvent.click(screen.getByRole('button', { name: /^Pay £\d+ deposit · book Tariq/ }));
-    await waitFor(() => expect(paid).toEqual(['https://pay.example.invalid/offer']));
+    await payInPlace({ click: async (el) => void fireEvent.click(el) });
+    await waitFor(() => expect(paid).toEqual(['pi_offer_secret_invented']));
     expect(client.fake.offerBookings).toEqual([
       { offerId: 'a2222222-2222-4222-8222-222222222222', paymentOption: 'deposit_then_balance' },
     ]);
@@ -398,8 +453,8 @@ it('books Handy’s price through the picks route, on the day chosen', async () 
   const visit = within(review).getByRole('region', { name: 'Your visit' });
   expect(visit).toHaveTextContent('Wed 7 to Tue 13 Oct');
   expect(within(visit).queryByRole('button', { name: 'Change' })).not.toBeInTheDocument();
-  fireEvent.click(within(review).getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }));
-  await waitFor(() => expect(paid).toEqual(['https://pay.example.invalid/instant']));
+  await clickWhenEnabled(within(review).getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }));
+  await waitFor(() => expect(paid).toEqual(['pi_instant_secret_invented']));
   expect(client.fake.instantBookings).toHaveLength(1);
   expect(client.fake.instantBookings[0]).toMatchObject({ paymentOption: 'deposit_then_balance' });
 });
@@ -414,7 +469,7 @@ describe('the lines she keeps', () => {
     fireEvent.click(card(/^Dev/));
     await cross();
     fireEvent.click(screen.getByRole('button', { name: 'Book Dev' }));
-    fireEvent.click(screen.getByRole('button', { name: /^Pay £\d+ deposit · book Dev/ }));
+    await payInPlace({ click: async (el) => void fireEvent.click(el) });
     await waitFor(() => expect(client.fake.offerBookings).toHaveLength(1));
     expect(client.fake.offerBookings[0]).toMatchObject({ declined: [expect.any(String)] });
   });
@@ -447,7 +502,7 @@ describe('the lines she keeps', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /^Book/ })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: /^Book/ }));
     const review = await screen.findByRole('dialog', { name: 'Review and pay' });
-    fireEvent.click(within(review).getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }));
+    await clickWhenEnabled(within(review).getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }));
     await waitFor(() => expect(client.fake.instantBookings).toHaveLength(1));
     const sent = client.fake.instantBookings[0]!;
     expect(sent).toMatchObject({ declined: [expect.any(String)] });

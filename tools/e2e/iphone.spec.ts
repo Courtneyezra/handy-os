@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page, type TestInfo } from '@playwright/test';
+import { typeTestCard } from './pay';
 import { openBeforeItGoes, timeEveryLine } from './quote-tape';
 
 // The root test project has no DOM lib; describe only the browser APIs used here.
@@ -33,13 +34,13 @@ async function shot(page: Page, info: TestInfo, step: string) {
 }
 /** The Express page's sticky bar: what is paid today, the day, Change and the one Book button. */
 const bookBar = (page: Page) => page.getByRole('region', { name: 'Book and pay' });
-/** Book from the bar, pay on the provider's card page, and come back booked. */
+/** Book from the bar, pay by card in place on Review and pay, and be booked without leaving the page. */
 async function bookAndPayByCard(page: Page) {
   await bookBar(page).getByRole('button', { name: /^Book/ }).tap();
   const review = page.getByRole('dialog', { name: 'Review and pay' });
   await expect(review).toBeVisible();
+  await typeTestCard(review);
   await review.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
-  await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
   const booked = page.getByRole('dialog', { name: /^You’re booked/ });
   await expect(booked).toBeVisible();
   return booked;
@@ -125,8 +126,8 @@ test('customer gives the service address on Review and pay, then pays, without m
   await review.getByRole('button', { name: 'Save address' }).tap();
   await expect(form).toHaveCount(0);
   await expect(page.getByText(/message us with the full service address/i)).toHaveCount(0);
+  await typeTestCard(review);
   await review.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
-  await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
   await expect(page.getByRole('dialog', { name: /^You’re booked/ })).toBeVisible();
 });
 

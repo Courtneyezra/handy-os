@@ -1,15 +1,20 @@
 /**
- * The device wallet through Stripe's Express Checkout Element (docs/handover/quote-express,
- * section 3.5). The script is loaded from Stripe only when a quote page offers a wallet, and never
- * in the main bundle.
+ * Paying on the page through Stripe: the device wallet through its Express Checkout Element
+ * (docs/handover/quote-express, section 3.5) and the card through its Payment Element beneath it,
+ * one Elements group for the one amount. The script is loaded from Stripe only when a booking sheet
+ * opens, and never in the main bundle.
  *
- * Card wallets only: Apple Pay and Google Pay, one button, of the kind "Book". Link, PayPal, Klarna
- * and Amazon Pay are switched off: the business takes cards and offers no pay-later. Nothing is
- * charged here. The element collects the wallet's approval; the API creates the payment for the
- * amount it holds; and Stripe refuses to confirm one whose amount is not the element's.
+ * Cards only: Apple Pay and Google Pay, one button, of the kind "Book", and the card fields. Link,
+ * PayPal, Klarna and Amazon Pay are switched off: the business takes cards and offers no pay-later.
+ * Nothing is charged here. The element collects the wallet's approval or the card; the API creates
+ * the payment for the amount it holds; and Stripe refuses to confirm one whose amount is not the
+ * element's. The bank's check (3-D Secure) is Stripe's own, shown over the page.
  */
-import type { StripeExpressCheckoutElement } from '@stripe/stripe-js';
-import type { WalletKind, WalletLoader } from './wallet';
+import type { StripeError, StripeExpressCheckoutElement, StripePaymentElement } from '@stripe/stripe-js';
+import type { CardOutcome, WalletKind, WalletLoader } from './wallet';
+
+/** A refusal she can do something about: the card, the bank, or what she typed. She may try again. */
+const isDecline = (error: StripeError) => error.type === 'card_error' || error.type === 'validation_error';
 
 const kindOf = (type: string): WalletKind | null =>
   type === 'apple_pay' ? 'apple' : type === 'google_pay' ? 'google' : null;
@@ -23,8 +28,14 @@ export const loadStripeWallet: WalletLoader = async (start) => {
     amount: start.amountPence,
     currency: 'gbp',
     allowedPaymentMethodTypes: ['card'],
+    // The card fields sit on the sheet's dark ground.
+    appearance: {
+      theme: 'night',
+      variables: { borderRadius: '12px', colorPrimary: '#ffe500', fontSizeBase: '16px' },
+    },
   });
   let element: StripeExpressCheckoutElement | null = null;
+  let card: StripePaymentElement | null = null;
   let amountPence = start.amountPence;
   return {
     mount(node, handlers) {
@@ -84,6 +95,7 @@ export const loadStripeWallet: WalletLoader = async (start) => {
         let confirmationReturned = false;
         let paid = false;
         let failure: string | null = null;
+        let declined = false;
         try {
           const submitted = await elements.submit();
           if (submitted.error) failure = submitted.error.message ?? null;
@@ -98,8 +110,10 @@ export const loadStripeWallet: WalletLoader = async (start) => {
                 redirect: 'if_required',
               });
               confirmationReturned = true;
-              if (error) failure = error.message ?? null;
-              else paid = true;
+              if (error) {
+                failure = error.message ?? null;
+                declined = isDecline(error);
+              } else paid = true;
             }
           }
         } catch (error) {
@@ -109,10 +123,52 @@ export const loadStripeWallet: WalletLoader = async (start) => {
         try {
           if (!confirmationReturned) event.paymentFailed({ reason: 'fail' });
         } finally {
-          handlers.onFailed(failure);
+          handlers.onFailed(failure, declined);
         }
       });
       element.mount(node);
+    },
+    mountCard(node, handlers) {
+      card = elements.create('payment', {
+        layout: 'tabs',
+        // The wallets are the button above; the fields are for a card typed in.
+        wallets: { applePay: 'never', googlePay: 'never', link: 'never' },
+        terms: { card: 'never' },
+      });
+      card.on('ready', () => handlers.onReady());
+      card.on('change', (event) => handlers.onChange(event.complete));
+      card.mount(node);
+    },
+    async payByCard(begin): Promise<CardOutcome> {
+      if (!card) return { kind: 'unhandled' };
+      // What she typed is checked before anything is held or started.
+      const submitted = await elements.submit();
+      if (submitted.error) return { kind: 'incomplete', message: submitted.error.message ?? null };
+      let started;
+      try {
+        started = await begin();
+      } catch {
+        return { kind: 'unhandled' };
+      }
+      if (started.kind !== 'started') return started;
+      try {
+        const { error, paymentIntent } = await stripe.confirmPayment({
+          elements,
+          clientSecret: started.clientSecret,
+          confirmParams: { return_url: started.returnUrl },
+          redirect: 'if_required',
+        });
+        if (error)
+          return isDecline(error)
+            ? { kind: 'declined', message: error.message ?? null }
+            : { kind: 'unhandled' };
+        if (paymentIntent?.status === 'succeeded') return { kind: 'paid' };
+        if (paymentIntent?.status === 'processing') return { kind: 'processing' };
+        // Back from the bank's check without paying: the payment waits for another card.
+        return { kind: 'declined', message: null };
+      } catch {
+        return { kind: 'unhandled' };
+      }
     },
     setAmount(next) {
       amountPence = next;
@@ -121,6 +177,8 @@ export const loadStripeWallet: WalletLoader = async (start) => {
     destroy() {
       element?.destroy();
       element = null;
+      card?.destroy();
+      card = null;
     },
   };
 };

@@ -15,7 +15,6 @@ import {
   QuotePicksView,
   QuoteMessageUsSent,
   QuotePageView,
-  QuoteWalletCheckoutStarted,
   type CustomerCompletionRequest,
   type QuoteBookInstantRequest,
   type QuoteBookOfferRequest,
@@ -46,7 +45,10 @@ export interface QuoteClient {
   open(): Promise<QuotePageView>;
   /** The quote as it stands. Starts nothing. */
   view(): Promise<QuotePageView>;
-  /** Hold the date and start the one payment. */
+  /**
+   * Hold the date and start the one payment, confirmed on the page by the card typed in or the
+   * device wallet: the answer carries the provider's secret for it.
+   */
   checkout(request: QuoteCheckoutRequest): Promise<QuoteCheckoutStarted>;
   /** Ask for the expired quote again, at its refreshed price. */
   refresh(): Promise<QuotePageView>;
@@ -65,8 +67,6 @@ export interface QuoteClient {
   price?(request: QuoteChoicePriceRequest): Promise<QuoteChoicePrice>;
   /** Ask the business to message the customer on WhatsApp, from its own number. */
   messageUs?(): Promise<QuoteMessageUsSent>;
-  /** Hold the date and start a payment in the device wallet: the answer carries the provider's secret. */
-  checkoutWallet?(request: QuoteCheckoutRequest): Promise<QuoteWalletCheckoutStarted>;
   /** Report something the customer did on the page. Never awaited by the page, and never its problem. */
   interaction?(interaction: QuotePageInteraction): Promise<void>;
   /** Give the job's full service address before paying. Answers the page as it then stands. */
@@ -76,11 +76,9 @@ export interface QuoteClient {
   /** The customer-picks model: Handy's price or guide, and the named offers so far. Starts nothing. */
   picks?(declined?: readonly string[]): Promise<QuotePicksView>;
   /** Book Handy's price as the first available handyman: the day is held and the one payment starts. */
-  bookInstant?(request: Omit<QuoteBookInstantRequest, 'wallet'>): Promise<QuoteCheckoutStarted>;
-  /** The same, paid in the device wallet. */
-  bookInstantWallet?(request: Omit<QuoteBookInstantRequest, 'wallet'>): Promise<QuoteWalletCheckoutStarted>;
+  bookInstant?(request: QuoteBookInstantRequest): Promise<QuoteCheckoutStarted>;
   /** Book a named handyman on his offer: his held day is the job's, and the one payment starts. */
-  bookOffer?(offerId: string, request: Omit<QuoteBookOfferRequest, 'wallet'>): Promise<QuoteCheckoutStarted>;
+  bookOffer?(offerId: string, request: QuoteBookOfferRequest): Promise<QuoteCheckoutStarted>;
 }
 
 export interface QuoteClientOptions {
@@ -154,11 +152,6 @@ export function createQuoteClient({
     concern: (body) => ask('concern', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
     price: (body) => ask('price', QuoteChoicePrice, { method: 'POST', body: JSON.stringify(body) }),
     messageUs: () => ask('messageUs', QuoteMessageUsSent, { method: 'POST' }),
-    checkoutWallet: (body) =>
-      ask('checkout', QuoteWalletCheckoutStarted, {
-        method: 'POST',
-        body: JSON.stringify({ ...body, wallet: true }),
-      }),
     serviceAddress: (body) =>
       ask('serviceAddress', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
     widenWindow: (body) => ask('widenWindow', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
@@ -173,11 +166,6 @@ export function createQuoteClient({
       ),
     bookInstant: (body) =>
       ask('bookInstant', QuoteCheckoutStarted, { method: 'POST', body: JSON.stringify(body) }),
-    bookInstantWallet: (body) =>
-      ask('bookInstant', QuoteWalletCheckoutStarted, {
-        method: 'POST',
-        body: JSON.stringify({ ...body, wallet: true }),
-      }),
     bookOffer: (offerId, body) =>
       ask('bookOffer', QuoteCheckoutStarted, { method: 'POST', body: JSON.stringify(body) }, offerId),
     interaction: async (body) => {

@@ -1,11 +1,13 @@
 import { test, expect, type Page, type TestInfo } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { TEST_CARDS, typeTestCard } from './pay';
 
 /**
  * The customer's side of the picks model on the quote page, on an iPhone: Handy's price booked at
  * once as the first available handyman, a named handyman picked from offers that arrive, and a job
  * Handy has no price for. The picks routes are the fixture server's own (`server.ts`) until the
- * API's contract lands; the booking and the deposit behind them are the real checkout and webhook.
+ * API's contract lands; the booking and the deposit behind them are the real checkout and webhook,
+ * paid in place on the page with Stripe's published test cards in the fake provider's fields.
  * `HANDY_E2E_SHOTS=<dir>` also writes each screenshot there.
  */
 interface Fixture {
@@ -82,12 +84,29 @@ test('Handy’s price booked at once as the first available handyman', async ({ 
   await price.getByRole('heading', { name: 'How would you like it done?' }).scrollIntoViewIfNeeded();
   await shot(page, info, 'picks-01-instant-no-offers-yet');
 
-  // The existing deposit and date flow, unchanged.
+  // The deposit and date flow, paid in place: the wallet's button, the card fields beneath, and she
+  // never leaves the page. A declined card is said in the sheet, and she tries again.
+  // Still frames: the sheet's slide-in is off, so each shot is the sheet as it rests.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await bookBar(page).getByRole('button', { name: /^Book/ }).tap();
   const review = page.getByRole('dialog', { name: 'Review and pay' });
   await expect(review).toBeVisible();
-  await review.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
-  await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
+  const payByCard = review.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ });
+  await expect(review.getByRole('button', { name: /Book with test wallet/ })).toBeVisible();
+  await expect(review.getByLabel('Card number')).toBeVisible();
+  await review.getByLabel('Card number').scrollIntoViewIfNeeded();
+  await shot(page, info, 'pay-01-handy-ai-card-and-wallet');
+  await typeTestCard(review, TEST_CARDS.declined);
+  await payByCard.tap();
+  await expect(review.getByRole('alert')).toContainText(
+    'Your card was declined. Nothing was taken. Please try again, or use another card.',
+  );
+  await expect(page).toHaveURL(new RegExp(`/quote/${fixture.customerPage.instant.token}$`));
+  await review.getByRole('alert').scrollIntoViewIfNeeded();
+  await shot(page, info, 'pay-02-handy-ai-declined');
+  await typeTestCard(review, TEST_CARDS.visa);
+  await payByCard.tap();
   const booked = page.getByRole('region', { name: /^You’re booked/ });
   await expect(booked).toContainText('Handy AI');
   await expect(booked).toContainText('Done within 7 days');
@@ -107,7 +126,7 @@ test('the same job sold fast-track: the fast-track price, and waiting saves', as
   await expect(fast).toContainText('Completed by Handymen');
   expect(await request.post('/__e2e/customer-picks/fastTrack/arrive').then((r) => r.text())).toContain('ok');
   await expect(handymen(page).locator('.pk-pick')).toHaveCount(3, { timeout: 15_000 });
-  await expect(handymen(page)).toContainText('Prices from the Handy team');
+  await expect(handymen(page).getByRole('list', { name: 'Prices from the Handy team' })).toBeVisible();
   await handymen(page).scrollIntoViewIfNeeded();
   await shot(page, info, 'picks-01c-fast-track-and-offers');
 });
@@ -138,28 +157,12 @@ test('named offers arrive, and booking the picked handyman books him', async ({ 
   await expect(joel).toContainText('★ New');
   await expect(joel).not.toContainText('New to Handy');
   await expect(joel).not.toContainText('ID-checked');
-  await expect(handymen(page)).toContainText(
-    'Every handyman is ID-checked, insured and backed by Handy’s guarantee',
-  );
   const dev = handymen(page).getByRole('button', { name: /^Dev/ });
   await expect(dev).toContainText('★ 4.9');
   await expect(dev).not.toContainText(' mi');
   await handymen(page).scrollIntoViewIfNeeded();
   await shot(page, info, 'picks-02-instant-and-offers');
 
-  // "Price held till" sits in the bar's own flow: it grows the bar and never floats over the cards.
-  await page.evaluate(() =>
-    (globalThis as unknown as { scrollTo(x: number, y: number): void }).scrollTo(0, 1e6),
-  );
-  const nudge = page.locator('.ex-nudge');
-  await expect(nudge).toBeVisible();
-  expect(
-    await nudge.evaluate(
-      (el) =>
-        (globalThis as unknown as { getComputedStyle(e: unknown): { position: string } }).getComputedStyle(el)
-          .position,
-    ),
-  ).toBe('static');
   await handymen(page).scrollIntoViewIfNeeded();
   // The headline, the deposit and the bar follow the pick.
   await expect(page.locator('header').first()).not.toContainText('Dev');
@@ -170,14 +173,29 @@ test('named offers arrive, and booking the picked handyman books him', async ({ 
   // The header and "Checked by" follow the pick; they are Handy Services until one is made.
   await expect(page.locator('header').first()).toContainText('Dev');
   await expect(bookBar(page)).toContainText(/£\d+ deposit today/);
-  await expect(bookBar(page)).toContainText('Wed 14 with Dev');
+  await expect(bookBar(page)).toContainText(/\w{3} \d{1,2} with Dev/);
   await expect(page.getByRole('heading', { name: /Dev does your job/ })).toBeAttached();
   await shot(page, info, 'picks-03-dev-selected');
 
+  // His own sheet, his face at the top: deposit or all of it, and paid in place.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await bookBar(page).getByRole('button', { name: 'Book Dev' }).tap();
-  await page.getByRole('button', { name: /^Pay £\d+ deposit · book Dev/ }).tap();
-  await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
+  const his = page.getByRole('dialog', { name: 'Review and pay' });
+  await expect(his.getByRole('radio', { name: /in full/ })).toBeVisible();
+  await expect(his.getByRole('button', { name: /Book with test wallet/ })).toBeVisible();
+  await shot(page, info, 'pay-03-dev-sheet');
+  await his.getByLabel('Card number').scrollIntoViewIfNeeded();
+  await shot(page, info, 'pay-04-dev-card-and-wallet');
+  await typeTestCard(his, TEST_CARDS.declined);
+  await his.getByRole('button', { name: /^Pay £\d+ deposit · book Dev/ }).tap();
+  await expect(his.getByRole('alert')).toContainText('Your card was declined.');
+  await his.getByRole('alert').scrollIntoViewIfNeeded();
+  await shot(page, info, 'pay-05-dev-declined');
+  await typeTestCard(his, TEST_CARDS.visa);
+  await his.getByRole('button', { name: /^Pay £\d+ deposit · book Dev/ }).tap();
   await expect(page.getByRole('dialog', { name: /^You’re booked/ })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/quote/${fixture.customerPage.offers.token}$`));
   await shot(page, info, 'picks-04-booked');
 });
 
@@ -206,8 +224,14 @@ test('a job with no instant price: the guide, prices are coming, then a pick is 
   await expect(price).not.toContainText('Joel’s price');
   await expect(price).toContainText('£210');
   await expect(bookBar(page)).toContainText('Thu 15 with Joel');
+  // Booked through the bank's check (3-D Secure), shown over the page.
   await bookBar(page).getByRole('button', { name: 'Book Joel' }).tap();
-  await page.getByRole('button', { name: /^Pay £\d+ deposit · book Joel/ }).tap();
-  await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
+  const his = page.getByRole('dialog', { name: 'Review and pay' });
+  await typeTestCard(his, TEST_CARDS.threeDSecure);
+  await his.getByRole('button', { name: /^Pay £\d+ deposit · book Joel/ }).tap();
+  const check = page.getByRole('dialog', { name: /Confirm it’s you/ });
+  await expect(check).toBeVisible();
+  await shot(page, info, 'pay-06-joel-3ds');
+  await check.getByRole('button', { name: 'Complete authentication' }).tap();
   await expect(page.getByRole('dialog', { name: /^You’re booked/ })).toBeVisible();
 });

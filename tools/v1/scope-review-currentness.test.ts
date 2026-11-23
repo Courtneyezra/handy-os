@@ -8,7 +8,12 @@ import { FakeModelClient, routerReading } from '@handy-os/agents/testing';
 import { COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import { receiveMessage, setConversationControl, linkConversationJob } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
-import { createFakePaymentProvider, createFakeDocumentStore, accountBalance } from '@handy-os/money';
+import {
+  createFakePaymentProvider,
+  createFakeDocumentStore,
+  accountBalance,
+  fakeReferenceOfSecret,
+} from '@handy-os/money';
 import { QUOTE_PAGE_ROUTES, partyActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import {
@@ -486,8 +491,8 @@ it.each(explainedCases)('restricted processed scope review: $mode $words $varian
     }),
   );
   expect(response.status).toBe(200);
-  const checkout = (await response.json()) as { payUrl: string };
-  const reference = checkout.payUrl.split('/').at(-1)!;
+  const checkout = (await response.json()) as { clientSecret: string };
+  const reference = fakeReferenceOfSecret(checkout.clientSecret);
   const history = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, quoted.versionId));
   const beforeScope = await t.admin('select scope_version from jobs where business_id=$1 and id=$2', [
     business.businessId,
@@ -785,7 +790,7 @@ it.each([
     }),
   );
   expect(checkout.status).toBe(200);
-  const reference = ((await checkout.json()) as { payUrl: string }).payUrl.split('/').at(-1)!;
+  const reference = fakeReferenceOfSecret(((await checkout.json()) as { clientSecret: string }).clientSecret);
   payments.settlePayment(reference, NOW);
   const signed = payments.webhookFor(reference, 'synthetic-secret', NOW);
   const paid = await routes(

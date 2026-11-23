@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Locator } from '@playwright/test';
+import { typeTestCard } from './pay';
 
 interface Fixture {
   businessId: string;
@@ -148,11 +149,9 @@ test('Ben requests a refund with a reason and resolves it from the queue', async
   const { refundQuote } = (await (await request.get('/__e2e/fixture')).json()) as Fixture;
   await page.goto(`/quote/${refundQuote.token}`);
   await page.getByRole('region', { name: 'Book and pay' }).getByRole('button', { name: /^Book/ }).tap();
-  await page
-    .getByRole('dialog', { name: 'Review and pay' })
-    .getByRole('button', { name: /^Pay £.*by card$/ })
-    .tap();
-  await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
+  const review = page.getByRole('dialog', { name: 'Review and pay' });
+  await typeTestCard(review);
+  await review.getByRole('button', { name: /^Pay £.*by card$/ }).tap();
   await expect(page.getByRole('dialog', { name: /^You’re booked/ })).toBeVisible();
   await person(page, 'operator');
   await page.goto(`/jobs/${refundQuote.jobId}`);

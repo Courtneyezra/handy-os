@@ -20,6 +20,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ClockProvider } from '../lib/clock';
 import { QuoteFailure, type QuoteClient } from './api';
 import { QuotePage } from './QuotePage';
+import { CLIENT_SECRET, fakeWallet, payInPlace, takingPayment } from './express/fixtures';
 
 const NOW = new Date('2026-10-06T10:00:00.000Z');
 const line = (key: string, description: string, pricePence: number) => ({
@@ -166,22 +167,28 @@ interface Asked {
 
 function renderPage(
   page: View,
-  options: { messageUs?: boolean; cancelPage?: View; client?: Partial<QuoteClient> } = {},
+  options: {
+    messageUs?: boolean;
+    cancelPage?: View;
+    client?: Partial<QuoteClient>;
+    /** What a started payment comes to: the amount the page shows, as the API would answer it. */
+    startedPence?: number;
+  } = {},
 ): Asked {
   const asked: Asked = { checkouts: [], prices: [], messages: 0, paid: [] };
   const client: QuoteClient = {
-    open: async () => page,
-    view: async () => page,
+    open: async () => takingPayment(page),
+    view: async () => takingPayment(page),
     checkout: async (request) => {
       asked.checkouts.push(request);
       return {
-        payUrl: 'https://pay.example.invalid/abc',
-        amountPence: 6_000,
+        clientSecret: CLIENT_SECRET,
+        amountPence: options.startedPence ?? 6_000,
         holdExpiresAt: '2026-10-06T10:20:00.000Z',
       };
     },
-    refresh: async () => page,
-    cancel: async () => options.cancelPage ?? page,
+    refresh: async () => takingPayment(page),
+    cancel: async () => takingPayment(options.cancelPage ?? page),
     acceptExtraWork: async () => page,
     declineExtraWork: async () => page,
     concern: async () => page,
@@ -217,7 +224,11 @@ function renderPage(
   render(
     <QueryClientProvider client={queries}>
       <ClockProvider value={() => NOW}>
-        <QuotePage client={client} onPay={(url) => asked.paid.push(url)} />
+        <QuotePage
+          client={client}
+          loadWallet={fakeWallet(null).load}
+          onPaid={() => asked.paid.push('paid')}
+        />
       </ClockProvider>
     </QueryClientProvider>,
   );
@@ -270,6 +281,7 @@ describe('the quote page with lines to answer and date tiers', () => {
     expect(screen.getByRole('button', { name: /Fri 9 Oct/ })).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByText('3 picked.')).toBeInTheDocument();
     await user.click(hold());
+    await payInPlace(user);
     expect(asked.checkouts).toEqual([
       {
         paymentOption: 'deposit_then_balance',
@@ -278,7 +290,7 @@ describe('the quote page with lines to answer and date tiers', () => {
         days: ['2026-10-07', '2026-10-12', '2026-10-13'],
       },
     ]);
-    expect(asked.paid).toEqual(['https://pay.example.invalid/abc']);
+    expect(asked.paid).toEqual(['paid']);
   });
 
   it('books Priority at its premium only with the express request to start in the cancellation period', async () => {
@@ -320,6 +332,7 @@ describe('the quote page with lines to answer and date tiers', () => {
     );
     await user.click(screen.getByRole('checkbox', { name: EARLY_START_REQUEST.wording }));
     await user.click(screen.getByRole('button', { name: 'Book Wed 7 Oct · pay £97 deposit' }));
+    await payInPlace(user);
     expect(asked.checkouts).toEqual([
       {
         paymentOption: 'deposit_then_balance',
@@ -339,6 +352,7 @@ describe('the quote page with lines to answer and date tiers', () => {
     await user.click(screen.getByRole('button', { name: 'Wed 7 Oct' }));
     await user.click(screen.getByRole('button', { name: /Afternoon/ }));
     await user.click(screen.getByRole('button', { name: 'Book Wed 7 Oct · pay £88 deposit' }));
+    await payInPlace(user);
     expect(asked.checkouts).toEqual([
       { paymentOption: 'deposit_then_balance', tier: 'pick_a_day', day: '2026-10-07', slot: 'pm' },
     ]);
@@ -376,6 +390,7 @@ describe('the quote page with lines to answer and date tiers', () => {
     expect(asked.prices).toEqual([{ declined: [], tier: 'pick_a_day', day: '2026-10-08' }]);
     expect(screen.getByRole('region', { name: 'Your price' })).toHaveTextContent('£284');
     await user.click(screen.getByRole('button', { name: 'Book Thu 8 Oct · pay £94 deposit' }));
+    await payInPlace(user);
     expect(asked.checkouts).toEqual([
       { paymentOption: 'deposit_then_balance', tier: 'pick_a_day', day: '2026-10-08', slot: 'am' },
     ]);
@@ -411,6 +426,7 @@ describe('the quote page with lines to answer and date tiers', () => {
     expect(screen.getByRole('button', { name: 'Thu 8 Oct, +£20' })).toHaveAttribute('aria-pressed', 'true');
     expect(asked.prices).toContainEqual({ declined: ['line_3'], tier: 'pick_a_day', day: '2026-10-08' });
     await user.click(screen.getByRole('button', { name: 'Book Thu 8 Oct · pay £75 deposit' }));
+    await payInPlace(user);
     expect(asked.checkouts).toEqual([
       {
         paymentOption: 'deposit_then_balance',
@@ -455,6 +471,7 @@ describe('the quote page with lines to answer and date tiers', () => {
     });
     const book = await screen.findByRole('button', { name: 'Book Thu 8 Oct · pay £75 deposit' });
     await user.click(book);
+    await payInPlace(user);
     expect(asked.checkouts).toEqual([
       {
         paymentOption: 'deposit_then_balance',
@@ -475,6 +492,7 @@ describe('the quote page with lines to answer and date tiers', () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Wed 7 Oct' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Hold my place · pay £76 deposit' }));
+    await payInPlace(user);
     expect(asked.checkouts).toEqual([{ paymentOption: 'deposit_then_balance', tier: 'relax' }]);
   });
 
@@ -493,7 +511,7 @@ describe('the quote page with lines to answer and date tiers', () => {
       }),
       {
         client: {
-          view: async () => revised,
+          view: async () => takingPayment(revised),
           checkout: async () => {
             revision = 1;
             throw new QuoteFailure(409, 'quote_changed');
@@ -523,6 +541,7 @@ describe('the quote page with lines to answer and date tiers', () => {
     expect(screen.queryByRole('button', { name: /Fri 9 Oct/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Thu 8 Oct/ }));
     await user.click(screen.getByRole('button', { name: /Hold my dates · pay £60 deposit/ }));
+    await payInPlace(user);
     expect((await screen.findAllByText('£210')).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: /Thu 8 Oct/ })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: /Hold my dates · pay £70 deposit/ })).toBeEnabled();
@@ -556,7 +575,7 @@ describe('the quote page with lines to answer and date tiers', () => {
             throw new QuoteFailure(409, 'slot_unavailable');
           }
           return {
-            payUrl: 'https://pay.example.invalid/retry',
+            clientSecret: CLIENT_SECRET,
             amountPence: 6_000,
             holdExpiresAt: '2026-10-06T10:20:00.000Z',
           };
@@ -567,13 +586,15 @@ describe('the quote page with lines to answer and date tiers', () => {
     await user.click(door);
     await user.click(await screen.findByRole('button', { name: /Fri 9 Oct/ }));
     await user.click(screen.getByRole('button', { name: /Hold my dates/ }));
+    await payInPlace(user);
     await screen.findByRole('button', { name: /Mon 12 Oct/ });
     expect(screen.queryByRole('button', { name: /Fri 9 Oct/ })).not.toBeInTheDocument();
     expect(screen.getByText(/Pick your dates to hold and pay/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Mon 12 Oct/ }));
     await user.click(screen.getByRole('button', { name: /Hold my dates/ }));
+    await payInPlace(user);
     expect(checkouts.at(-1)?.days).toEqual(['2026-10-12']);
-    expect(asked.paid).toEqual(['https://pay.example.invalid/retry']);
+    expect(asked.paid).toEqual(['paid']);
   });
 
   it('drops removed declines after a revision while keeping choices for remaining lines', async () => {
@@ -591,7 +612,7 @@ describe('the quote page with lines to answer and date tiers', () => {
     });
     const asked = renderPage(CHOOSING, {
       client: {
-        view: async () => next,
+        view: async () => takingPayment(next),
         price: async (request) => {
           prices.push(request);
           if (revised && request.declined?.includes('line_3')) throw new QuoteFailure(409, 'lines_fixed');
@@ -610,7 +631,7 @@ describe('the quote page with lines to answer and date tiers', () => {
           }
           if (request.declined?.includes('line_3')) throw new QuoteFailure(409, 'lines_fixed');
           return {
-            payUrl: 'https://pay.example.invalid/retry',
+            clientSecret: CLIENT_SECRET,
             amountPence: 6_000,
             holdExpiresAt: '2026-10-06T10:20:00.000Z',
           };
@@ -624,19 +645,21 @@ describe('the quote page with lines to answer and date tiers', () => {
     expect((await screen.findAllByText('£184')).length).toBeGreaterThan(0);
     await user.click(screen.getByRole('button', { name: /Fri 9 Oct/ }));
     await user.click(screen.getByRole('button', { name: /Hold my dates/ }));
+    await payInPlace(user);
     expect((await screen.findAllByText('£150')).length).toBeGreaterThan(0);
     expect(prices.at(-1)).toEqual({ tier: 'flex', declined: ['line_2'] });
     expect(screen.queryByRole('button', { name: /Ease the sticking back door/ })).not.toBeInTheDocument();
     expect(crossed('Put up three shelves')).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: /Fri 9 Oct/ })).toHaveAttribute('aria-pressed', 'true');
     await user.click(await screen.findByRole('button', { name: /Hold my dates/ }));
+    await payInPlace(user);
     expect(checkouts.at(-1)).toEqual({
       paymentOption: 'deposit_then_balance',
       tier: 'flex',
       declined: ['line_2'],
       days: ['2026-10-09'],
     });
-    expect(asked.paid).toEqual(['https://pay.example.invalid/retry']);
+    expect(asked.paid).toEqual(['paid']);
   });
 
   it('retries payment with recorded declines after cancelling and updating the quote', async () => {
@@ -655,19 +678,20 @@ describe('the quote page with lines to answer and date tiers', () => {
         paymentOption: 'deposit_then_balance',
         day: '2026-10-09',
         slot: 'am',
-        payUrl: 'https://pay.example.invalid/abc',
+        clientSecret: CLIENT_SECRET,
         amountPence: 6_000,
         holdExpiresAt: '2026-10-06T10:20:00.000Z',
       },
     });
-    const asked = renderPage(pending, { cancelPage: answered });
+    const asked = renderPage(pending, { cancelPage: answered, startedPence: 8_000 });
     await user.click(await screen.findByRole('button', { name: 'Cancel this payment and choose again' }));
     await user.click(await screen.findByRole('button', { name: /Fri 9 Oct/ }));
     await user.click(screen.getByRole('button', { name: /Hold my dates/ }));
+    await payInPlace(user);
     expect(asked.checkouts).toEqual([
       { paymentOption: 'deposit_then_balance', tier: 'flex', declined: ['line_3'], days: ['2026-10-09'] },
     ]);
-    expect(asked.paid).toEqual(['https://pay.example.invalid/abc']);
+    expect(asked.paid).toEqual(['paid']);
   });
 
   it('keeps recorded answers fixed while letting a new line be declined', async () => {
@@ -692,6 +716,7 @@ describe('the quote page with lines to answer and date tiers', () => {
     expect(asked.prices.at(-1)).toEqual({ tier: 'flex', declined: ['line_3', 'patch'] });
     await user.click(screen.getByRole('button', { name: /Fri 9 Oct/ }));
     await user.click(screen.getByRole('button', { name: /Hold my dates/ }));
+    await payInPlace(user);
     expect(asked.checkouts.at(-1)).toEqual({
       paymentOption: 'deposit_then_balance',
       tier: 'flex',

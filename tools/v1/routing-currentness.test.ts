@@ -23,7 +23,7 @@ import {
   leadOwnsQuote,
 } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
-import { createFakePaymentProvider, createFakeDocumentStore } from '@handy-os/money';
+import { createFakePaymentProvider, createFakeDocumentStore, fakeReferenceOfSecret } from '@handy-os/money';
 import { partyActor, systemActor, QUOTE_PAGE_ROUTES, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
@@ -234,7 +234,9 @@ it.each(['route', 'close'] as const)(
         }),
       );
       expect(checkout.status).toBe(200);
-      const reference = ((await checkout.json()) as { payUrl: string }).payUrl.split('/').at(-1)!;
+      const reference = fakeReferenceOfSecret(
+        ((await checkout.json()) as { clientSecret: string }).clientSecret,
+      );
       let signed: ReturnType<typeof payments.webhookFor> | undefined;
       const pay = () => {
         signed ??= payments.webhookFor(reference, 'synthetic-secret', NOW);
@@ -786,7 +788,7 @@ it.each([
         }),
       );
       expect(checkout.status).toBe(200);
-      const ref = ((await checkout.json()) as { payUrl: string }).payUrl.split('/').at(-1)!;
+      const ref = fakeReferenceOfSecret(((await checkout.json()) as { clientSecret: string }).clientSecret);
       paymentsDuringRead.settlePayment(ref, NOW);
       const signed = paymentsDuringRead.webhookFor(ref, 'synthetic-secret', NOW);
       settleDuringRead = () =>

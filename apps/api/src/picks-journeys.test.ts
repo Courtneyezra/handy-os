@@ -63,6 +63,7 @@ import {
   createFakeDocumentStore,
   createFakePaymentProvider,
   type FakePaymentProvider,
+  fakeReferenceOfSecret,
 } from '@handy-os/money';
 import {
   alertNoOffers,
@@ -167,6 +168,8 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 type PicksDoor = JourneyDoor & {
   probe: () => {
     app: ReturnType<typeof createApp>;
+    /** The fake provider: the test plays the customer's card on it. */
+    payments: FakePaymentProvider;
     jobId: string;
     quotePath: (route: keyof typeof QUOTE_PAGE_ROUTES, extra?: Record<string, string>) => string;
     publicPost: (path: string, body?: unknown) => Response | Promise<Response>;
@@ -312,8 +315,8 @@ function picksDoor(options: { fastTrack?: { premiumBps: number }; unsure?: boole
       200,
       null,
     ]);
-    const { payUrl } = QuoteCheckoutStarted.parse(await started.json());
-    const reference = payUrl.split('/').at(-1)!;
+    const { clientSecret } = QuoteCheckoutStarted.parse(await started.json());
+    const reference = fakeReferenceOfSecret(clientSecret);
     payments.settlePayment(reference, new Date());
     const delivery = payments.webhookFor(reference, SECRET, new Date());
     const answer = await app.request(`${API}/webhooks/payments/${business.businessId}`, {
@@ -688,6 +691,7 @@ function picksDoor(options: { fastTrack?: { premiumBps: number }; unsure?: boole
   return {
     probe: () => ({
       app,
+      payments,
       jobId,
       quotePath: (route, extra) => quotePath(route, extra),
       publicPost,
@@ -1376,6 +1380,40 @@ describe("a named offer's available days", () => {
     );
     expect(version!.total).toBe(his.totalPence);
     expect((await view()).booked).toMatchObject({ kind: 'offer', day: chosen.day });
+  }, 300_000);
+
+  it('takes a declined card for him again on the same payment, and pays him in full by his own plan', async () => {
+    const { row, view, publicPost, quotePath, payments, app } = await tariqOffers();
+    const his = await row();
+    // His pay-in-full figure is the booking's own, by the same rule as Handy's price.
+    expect(his.payInFullPence).toBeLessThan(his.totalPence);
+    const ask = (paymentOption: 'deposit_then_balance' | 'pay_in_full') =>
+      publicPost(quotePath('bookOffer', { offerId: his.offerId }), { paymentOption });
+    const first = await ask('pay_in_full');
+    expect(first.status).toBe(200);
+    const started = QuoteCheckoutStarted.parse(await first.json());
+    expect(started.amountPence).toBe(his.payInFullPence);
+    const reference = fakeReferenceOfSecret(started.clientSecret);
+    expect(payments.confirmInPage(reference, { card: '4000000000000002' }, new Date()).status).toBe(
+      'declined',
+    );
+    // He is already hers: asked again, the same payment answers, with no second pick.
+    const again = await ask('pay_in_full');
+    expect(again.status).toBe(200);
+    expect(QuoteCheckoutStarted.parse(await again.json())).toEqual(started);
+    // Another way to pay while it waits is refused until she withdraws it (the page does).
+    expect((await ask('deposit_then_balance')).status).toBe(409);
+    expect(payments.confirmInPage(reference, { card: '4242424242424242' }, new Date()).status).toBe(
+      'succeeded',
+    );
+    const delivery = payments.webhookFor(reference, SECRET, new Date());
+    const answer = await app.request(`${API}/webhooks/payments/${business.businessId}`, {
+      method: 'POST',
+      body: delivery.rawBody,
+      headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
+    });
+    expect(answer.status).toBe(200);
+    expect((await view()).booked).toMatchObject({ kind: 'offer', day: his.day });
   }, 300_000);
 
   it('refuses a day taken meanwhile, and keeps his held day', async () => {

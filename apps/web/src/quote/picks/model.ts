@@ -16,6 +16,8 @@ export interface PickOffer {
   /** His price: what Handy charges for him. */
   pricePence: number;
   depositPence: number;
+  /** What paying all of it now comes to, less the pay-in-full saving. Absent: deposit only. */
+  payInFullPence?: number;
   /** The one day his offer holds in his diary. */
   day: string;
   slot: QuotePickOffer['slot'];
@@ -62,6 +64,7 @@ const toOffer = (o: QuotePickOffer): PickOffer => ({
   distanceMiles: o.handyman.distanceMiles,
   pricePence: o.totalPence,
   depositPence: o.depositPence,
+  ...(o.payInFullPence !== undefined ? { payInFullPence: o.payInFullPence } : {}),
   day: o.day,
   slot: o.slot,
   days: o.availableDays,

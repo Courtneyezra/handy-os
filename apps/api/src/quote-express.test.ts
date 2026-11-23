@@ -14,7 +14,6 @@ import {
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutStarted,
   QuotePageView,
-  QuoteWalletCheckoutStarted,
   systemActor,
   type QuoteCheckoutRequest,
   type QuotePageInteraction,
@@ -32,6 +31,8 @@ import {
   createFakePaymentProvider,
   loadOpenCheckout,
   type FakePaymentProvider,
+  type PaymentProvider,
+  fakeReferenceOfSecret,
 } from '@handy-os/money';
 import {
   approveOrEditQuote,
@@ -64,7 +65,7 @@ let routes: (request: Request) => Promise<Response>;
 let errors: unknown[];
 let reset: () => Promise<void>;
 
-const routesWith = (provider: FakePaymentProvider | null) =>
+const routesWith = (provider: PaymentProvider | null) =>
   createQuotePageRoutes({
     db: t.db,
     payments: provider,
@@ -85,7 +86,7 @@ afterAll(() => t.close());
 beforeEach(async () => {
   await reset();
   errors = [];
-  payments = createFakePaymentProvider({ now: () => NOW, walletPublishableKey: KEY });
+  payments = createFakePaymentProvider({ now: () => NOW, publishableKey: KEY });
   routes = routesWith(payments);
 });
 
@@ -155,18 +156,16 @@ function webhook(reference: string) {
 }
 
 describe('how the page is set out', () => {
-  it('shows every link the baseline while no test is running, and the wallet without visit days', async () => {
+  it('shows every link the baseline while no test is running, and payment on the page without visit days', async () => {
     const { token } = await quoted();
     expect((await page(token)).express).toEqual({
       variation: QUOTE_PAGE_BASELINE,
-      wallet: { provider: 'stripe', publishableKey: KEY, visitDays: false },
+      payments: { provider: 'stripe', publishableKey: KEY, visitDays: false },
     });
   });
 
-  it('offers no wallet when the provider has none, and none when payments are off', async () => {
+  it('offers no payment on the page when payments are off', async () => {
     const { token } = await quoted();
-    const cardOnly = routesWith(createFakePaymentProvider({ now: () => NOW }));
-    expect((await page(token, cardOnly)).express).toEqual({ variation: QUOTE_PAGE_BASELINE });
     expect((await page(token, routesWith(null))).express).toEqual({ variation: QUOTE_PAGE_BASELINE });
   });
 
@@ -175,7 +174,7 @@ describe('how the page is set out', () => {
     await configure(ALL_RUNNING);
     const first = (await page(token)).express;
     expect(first?.variation).toEqual(quotePageVariation(ALL_RUNNING, token));
-    expect(first?.wallet?.visitDays).toBe(true);
+    expect(first?.payments?.visitDays).toBe(true);
     expect((await page(token)).express).toEqual(first);
   });
 
@@ -217,28 +216,24 @@ describe('how the page is set out', () => {
   });
 });
 
-describe('a wallet payment', () => {
-  it('holds the date, answers a secret in place of a pay page, and books when the money lands', async () => {
+describe('a booking paid on the page', () => {
+  it('holds the date, answers a secret in place of a pay page, and books only when the money lands', async () => {
     const { token, jobId } = await quoted();
     const before = await page(token);
-    const response = await post(path('checkout', token), { ...DEPOSIT, wallet: true });
+    const response = await post(path('checkout', token), DEPOSIT);
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toBe('no-store');
-    const started = QuoteWalletCheckoutStarted.parse(await response.json());
+    const started = QuoteCheckoutStarted.parse(await response.json());
     expect(started.amountPence).toBe(before.quote!.deposit.duePence);
     expect(started).not.toHaveProperty('payUrl');
 
     const row = (await openCheckoutOf(jobId))!;
-    expect(payments.wallet!.owns(row.providerReference!)).toBe(true);
-    expect(started.clientSecret).toBe(await payments.wallet!.secretFor(row.providerReference!));
+    expect(started.clientSecret).toBe(await payments.inPage!.secretFor(row.providerReference!));
 
     const waiting = await page(token);
-    expect(waiting.checkout).toMatchObject({
-      day: WED,
-      slot: 'am',
-      amountPence: started.amountPence,
-      wallet: true,
-    });
+    expect(waiting.state).toBe('open');
+    expect(waiting.checkout).toMatchObject({ day: WED, slot: 'am', amountPence: started.amountPence });
+    expect(waiting.checkout).not.toHaveProperty('payUrl');
 
     payments.settlePayment(row.providerReference!, NOW);
     expect((await webhook(row.providerReference!)).status).toBe(200);
@@ -247,68 +242,59 @@ describe('a wallet payment', () => {
     expect(paid.booking).toMatchObject({ days: [WED], slot: 'am', paidPence: started.amountPence });
   });
 
-  it('charges exactly what the card path charges for the same choice', async () => {
-    const card = await quoted();
-    const wallet = await quoted();
-    const hosted = QuoteCheckoutStarted.parse(
-      await (await post(path('checkout', card.token), DEPOSIT)).json(),
-    );
-    const inWallet = QuoteWalletCheckoutStarted.parse(
-      await (await post(path('checkout', wallet.token), { ...DEPOSIT, wallet: true })).json(),
-    );
-    expect(inWallet.amountPence).toBe(hosted.amountPence);
-    const full: QuoteCheckoutRequest = { ...DEPOSIT, paymentOption: 'pay_in_full' };
-    const cardFull = await quoted();
-    const walletFull = await quoted();
-    expect(
-      QuoteWalletCheckoutStarted.parse(
-        await (await post(path('checkout', walletFull.token), { ...full, wallet: true })).json(),
-      ).amountPence,
-    ).toBe(
-      QuoteCheckoutStarted.parse(await (await post(path('checkout', cardFull.token), full)).json())
-        .amountPence,
-    );
-  });
-
-  it('answers the same payment again with the same secret, and no second hold', async () => {
+  it('is one path for card and wallet: the same choice is the same payment, with no second hold', async () => {
     const { token, jobId } = await quoted();
-    const ask = async () =>
-      QuoteWalletCheckoutStarted.parse(
-        await (await post(path('checkout', token), { ...DEPOSIT, wallet: true })).json(),
-      );
-    const first = await ask();
+    const ask = async (body: QuoteCheckoutRequest) =>
+      QuoteCheckoutStarted.parse(await (await post(path('checkout', token), body)).json());
+    const first = await ask(DEPOSIT);
     const reference = (await openCheckoutOf(jobId))!.providerReference;
-    expect(await ask()).toEqual(first);
+    expect(await ask(DEPOSIT)).toEqual(first);
     expect((await openCheckoutOf(jobId))!.providerReference).toBe(reference);
+    // A `wallet` flag from an older page is no longer a way to pay: refused as malformed.
+    expect((await post(path('checkout', token), { ...DEPOSIT, wallet: true })).status).toBe(422);
   });
 
-  it('refuses the same choice the other way while one payment is under way', async () => {
-    const wallet = await quoted();
-    expect((await post(path('checkout', wallet.token), { ...DEPOSIT, wallet: true })).status).toBe(200);
-    const byCard = await post(path('checkout', wallet.token), DEPOSIT);
-    expect(byCard.status).toBe(409);
-    expect(await byCard.json()).toEqual({ error: 'payment_in_progress' });
-
-    const card = await quoted();
-    expect((await post(path('checkout', card.token), DEPOSIT)).status).toBe(200);
-    const inWallet = await post(path('checkout', card.token), { ...DEPOSIT, wallet: true });
-    expect(inWallet.status).toBe(409);
-    expect(await inWallet.json()).toEqual({ error: 'payment_in_progress' });
-  });
-
-  it('is refused before any date is held when the provider has no wallet', async () => {
+  it('stays the same payment after a declined card, so she can try again', async () => {
     const { token, jobId } = await quoted();
-    const cardOnly = routesWith(createFakePaymentProvider({ now: () => NOW }));
-    const refused = await post(path('checkout', token), { ...DEPOSIT, wallet: true }, cardOnly);
-    expect(refused.status).toBe(409);
-    expect(await refused.json()).toEqual({ error: 'wallet_unavailable' });
+    const started = QuoteCheckoutStarted.parse(await (await post(path('checkout', token), DEPOSIT)).json());
+    const reference = fakeReferenceOfSecret(started.clientSecret);
+    expect(payments.confirmInPage(reference, { card: '4000000000000002' }, NOW)).toMatchObject({
+      status: 'declined',
+    });
+    const again = QuoteCheckoutStarted.parse(await (await post(path('checkout', token), DEPOSIT)).json());
+    expect(again.clientSecret).toBe(started.clientSecret);
+    expect((await page(token)).state).toBe('open');
+    expect(payments.confirmInPage(reference, { card: '4242424242424242' }, NOW).status).toBe('succeeded');
+    expect((await webhook(reference)).status).toBe(200);
+    expect((await page(token)).state).toBe('accepted');
     expect(await openCheckoutOf(jobId)).toBeNull();
-    expect((await page(token, cardOnly)).checkout).toBeNull();
+  });
+
+  it('refuses another choice while one payment is under way', async () => {
+    const { token } = await quoted();
+    expect((await post(path('checkout', token), DEPOSIT)).status).toBe(200);
+    const other = await post(path('checkout', token), { ...DEPOSIT, paymentOption: 'pay_in_full' });
+    expect(other.status).toBe(409);
+    expect(await other.json()).toEqual({ error: 'payment_in_progress' });
+  });
+
+  it('takes no booking, and holds no date, when the provider cannot take one on the page', async () => {
+    const { token, jobId } = await quoted();
+    const { inPage, ...withoutInPage } = createFakePaymentProvider({ now: () => NOW });
+    expect(inPage).toBeDefined();
+    const hostedOnly = routesWith(withoutInPage);
+    const refused = await post(path('checkout', token), DEPOSIT, hostedOnly);
+    expect(refused.status).toBe(503);
+    expect(await refused.json()).toEqual({ error: 'payments_not_configured' });
+    expect(await openCheckoutOf(jobId)).toBeNull();
+    const shown = await page(token, hostedOnly);
+    expect(shown.checkout).toBeNull();
+    expect(shown.express?.payments).toBeUndefined();
   });
 
   it('is withdrawn by the customer’s cancel, which frees the date to be chosen again', async () => {
     const { token, jobId } = await quoted();
-    await post(path('checkout', token), { ...DEPOSIT, wallet: true });
+    await post(path('checkout', token), DEPOSIT);
     const reference = (await openCheckoutOf(jobId))!.providerReference!;
     const after = QuotePageView.parse(await (await post(path('cancel', token))).json());
     expect(after.checkout).toBeNull();
@@ -442,9 +428,7 @@ describe('page interactions', () => {
 
   it('records `paid` itself when the money lands, with the amount and the mode, once', async () => {
     const { token, jobId, versionId } = await quoted();
-    const started = QuoteWalletCheckoutStarted.parse(
-      await (await post(path('checkout', token), { ...DEPOSIT, wallet: true })).json(),
-    );
+    const started = QuoteCheckoutStarted.parse(await (await post(path('checkout', token), DEPOSIT)).json());
     const reference = (await openCheckoutOf(jobId))!.providerReference!;
     payments.settlePayment(reference, NOW);
     expect((await webhook(reference)).status).toBe(200);
@@ -466,7 +450,7 @@ describe('page interactions', () => {
     const started = QuoteCheckoutStarted.parse(
       await (await post(path('checkout', token), { ...DEPOSIT, paymentOption: 'pay_in_full' })).json(),
     );
-    const reference = started.payUrl.split('/').at(-1)!;
+    const reference = fakeReferenceOfSecret(started.clientSecret);
     payments.settlePayment(reference, NOW);
     expect((await webhook(reference)).status).toBe(200);
     expect(await interactions(versionId)).toMatchObject([

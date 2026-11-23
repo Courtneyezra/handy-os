@@ -4,8 +4,9 @@
  * away in the bar as it grows.
  *
  * The page decides nothing. The price, the deposit, the days and what a choice comes to are what
- * the API answered; Book asks the API to hold the date and start the payment, in the device wallet
- * where the phone has one and on the provider's card page where it has not. Nothing that costs
+ * the API answered; Book opens Review and pay, where she pays in place, never leaving the page: in
+ * the device wallet where the phone has one, or by the card typed into the provider's fields. Either
+ * way the API holds the date and starts the one payment, and only its webhook books. Nothing that costs
  * extra is ever chosen for the customer: the day on arrival is a nearby one at the cheaper price,
  * the payment is the deposit, the gift is free, and no add-on is ticked.
  *
@@ -14,13 +15,12 @@
  * reviews, and the comparison. The gallery and the reviews are hidden while the business has none.
  */
 import {
-  QUOTE_CHECKOUT_REFUSALS,
   type QuoteCheckoutRequest,
   type QuotePageVariation,
   type QuotePageView,
   type ServiceOption,
 } from '@handy-os/contracts';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { MotionConfig } from 'framer-motion';
 import { MessageCircle, ShieldCheck } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -87,16 +87,23 @@ import robot from '../../assets/robot-handyman.svg';
 import { viewAs, type PicksPage } from '../picks/usePicksPage';
 import type { Track } from './track';
 import { useExpressChoice } from './useExpressChoice';
-import type { WalletHandlers, WalletKind, WalletLoader, WalletStart } from './wallet';
-import { WalletButton } from './WalletButton';
+import type { WalletApproval, WalletHandlers, WalletKind, WalletLoader, WalletStart } from './wallet';
+import { CardFields, usePaySession, WalletButton } from './WalletButton';
+import {
+  beginAfresh,
+  CARD_INCOMPLETE,
+  declinedWords,
+  isCheckoutRefusal,
+  PAYMENTS_UNAVAILABLE,
+  PRICE_MOVED,
+  returnUrlHere,
+} from './PayPanel';
 import { rowsAtTier, walletLineItems, walletVisitOptions, type VisitOption } from './walletSheet';
 
 /** The beats of the bar's two messages (the handoff's section 3.3). */
 export const EXPRESS_PACE = { toastAfterMs: 1_500, toastForMs: 3_000, nudgeAfterMs: 20_000 };
 /** The days the strip under the price shows. */
 const STRIP_DAYS = 6;
-
-const PRICE_MOVED = 'The price changed while you were paying, so we stopped. Please check it and book again.';
 
 const WEEKDAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', weekday: 'short' });
 /** When the price stops being held, as the customer reads it: "Thu 11:00". */
@@ -108,8 +115,6 @@ export interface ExpressPageProps {
   quote: Quote;
   client: QuoteClient;
   variation: QuotePageVariation;
-  /** Send the customer to the provider's card page. */
-  onPay: (payUrl: string) => void;
   /** Something changed under the page: read the quote again. */
   onChanged: () => void;
   /** The welcome gift on the visit, by id, or null for none; and a change to it (null is "no thanks"). */
@@ -118,11 +123,12 @@ export interface ExpressPageProps {
   /** A first visit to this link on this browser: the gift's welcome is shown once. */
   firstVisit: boolean;
   track: Track;
-  /** Load the provider's wallet. Absent, the page is paid for by card. */
+  /** Load the provider's script for paying on the page: the wallet and the card fields. */
   loadWallet?: WalletLoader | undefined;
-  /** The wallet took the payment: show the booked screen and wait for the API to confirm it. */
+  /** The provider took the payment, by wallet or card: show the booked screen and wait for the API to confirm it. */
   onWalletPaid: (paidFor: PaidFor) => void;
   onWalletActive: (active: boolean) => void;
+  /** It is not known how a payment ended: the page checks it, and lets the date go if nothing was taken. */
   onWalletFailed: () => void;
   pace?: typeof EXPRESS_PACE;
   /** The customer-picks model: named offers under Handy's price. Absent where the API has none. */
@@ -139,7 +145,6 @@ export function ExpressPage({
   quote,
   client,
   variation,
-  onPay,
   onChanged,
   gift,
   onGiftChange,
@@ -164,6 +169,8 @@ export function ExpressPage({
   const [addressAsked, setAddressAsked] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [walletKind, setWalletKind] = useState<WalletKind | null>(null);
+  const [cardReady, setCardReady] = useState(false);
+  const [cardPaying, setCardPaying] = useState(false);
   const [toast, setToast] = useState(false);
   const [nudge, setNudge] = useState(false);
   const activeWallet = useRef<WalletStart | null>(null);
@@ -358,15 +365,32 @@ export function ExpressPage({
     // Whatever changed under the customer, the page shows it as it stands now.
     onChanged();
   };
-  const pay = useMutation({
-    mutationFn: () => client.checkout(state.request!),
-    onSuccess: (started) => onPay(started.payUrl),
-    onError: (error) => refused(error, COULD_NOT_START),
-  });
-  const payByCard = () => {
-    if (!state.request || pay.isPending) return;
-    setProblem(null);
-    pay.mutate();
+  /**
+   * Hold the date and start the one payment for what she was shown, by wallet or card alike. The
+   * payment is for what the sheet showed, or it is not confirmed at all.
+   */
+  const begin = async (selected: WalletSelection, onRefused: () => void): Promise<WalletApproval> => {
+    try {
+      const started = await beginAfresh(client, () => client.checkout(selected.request));
+      if (started.amountPence !== selected.due.todayPence) {
+        await client.cancel().catch(() => undefined);
+        onRefused();
+        setProblem(PRICE_MOVED);
+        state.refresh();
+        onChanged();
+        return { kind: 'refused-and-explained' };
+      }
+      state.choose(selected.choice);
+      return { kind: 'started', clientSecret: started.clientSecret, returnUrl: returnUrlHere() };
+    } catch (error) {
+      if (isCheckoutRefusal(error) || (error instanceof QuoteFailure && error.status === 503)) {
+        onRefused();
+        if (error.status === 503) setProblem(PAYMENTS_UNAVAILABLE);
+        else refused(error, COULD_NOT_START);
+        return { kind: 'refused-and-explained' };
+      }
+      return { kind: 'unhandled' };
+    }
   };
   // A job with no full service address on record takes it on Review and pay, before any way to pay.
   const addressNeeded =
@@ -379,11 +403,9 @@ export function ExpressPage({
     setReview(true);
   };
 
-  // ---- the wallet
-  const wallet = view.express?.wallet;
-  const walletOffered = Boolean(
-    activeWallet.current || (wallet && loadWallet && client.checkoutWallet && !view.checkout),
-  );
+  // ---- paying on the page: the wallet, and the card beneath it
+  const wallet = view.express?.payments;
+  const walletOffered = Boolean(activeWallet.current || (wallet && loadWallet));
   // The wallet button stays mounted while a choice is being priced: it keeps the last amount.
   const lastAmount = useRef<number | null>(null);
   if (due) lastAmount.current = due.todayPence;
@@ -474,37 +496,9 @@ export function ExpressPage({
     onApprove: async () => {
       const selected = sheetOption.current;
       if (!selected) return { kind: 'unhandled' };
-      try {
-        const started = await client.checkoutWallet!(selected.request);
-        // The payment is for what the sheet showed, or it is not confirmed at all.
-        if (started.amountPence !== selected.due.todayPence) {
-          await client.cancel().catch(() => undefined);
-          endWallet();
-          setProblem(PRICE_MOVED);
-          state.refresh();
-          onChanged();
-          return { kind: 'refused-and-explained' };
-        }
-        state.choose(selected.choice);
-        paidFor.current = { when: selected.when };
-        return {
-          kind: 'started',
-          clientSecret: started.clientSecret,
-          returnUrl: `${window.location.href.split('?')[0]}?paid=1`,
-        };
-      } catch (error) {
-        if (
-          error instanceof QuoteFailure &&
-          error.status >= 400 &&
-          error.status < 500 &&
-          QUOTE_CHECKOUT_REFUSALS.some((code) => code === error.code)
-        ) {
-          endWallet();
-          refused(error, COULD_NOT_START);
-          return { kind: 'refused-and-explained' };
-        }
-        return { kind: 'unhandled' };
-      }
+      const approval = await begin(selected, endWallet);
+      if (approval.kind === 'started') paidFor.current = { when: selected.when };
+      return approval;
     },
     onPaid: () => {
       const chosen = paidFor.current ?? { when: sheetOption.current?.when ?? choiceLong(choice, who) };
@@ -512,10 +506,49 @@ export function ExpressPage({
       setReview(false);
       onWalletPaid(chosen);
     },
-    onFailed: () => {
+    onFailed: (message, declined) => {
       endWallet();
-      onWalletFailed();
+      // The card or the bank said no: the payment stands, and she can try again here.
+      if (declined) {
+        setProblem(declinedWords(message));
+        onChanged();
+      } else onWalletFailed();
     },
+  };
+  // The one payment session for Review and pay, loaded while it is open: the wallet and the card.
+  const sheetUp = review || Boolean(activeWallet.current);
+  // Not before the address is on record: no way to pay is offered until then.
+  const paying = usePaySession(loadWallet, sheetUp && walletOffered && !addressNeeded ? walletStart : null);
+  useEffect(() => {
+    if (!paying.session) setCardReady(false);
+  }, [paying.session]);
+  const payByCard = async () => {
+    const session = paying.session;
+    if (!session || !state.request || !due || cardPaying) return;
+    setProblem(null);
+    setCardPaying(true);
+    const selected: WalletSelection = structuredClone({
+      request: state.request,
+      choice,
+      due,
+      rows: state.rows,
+      when: choiceLong(choice, who),
+    });
+    const outcome = await session.payByCard(() => begin(selected, () => undefined));
+    setCardPaying(false);
+    switch (outcome.kind) {
+      case 'paid':
+      case 'processing':
+        setReview(false);
+        return onWalletPaid({ when: selected.when });
+      case 'declined':
+        setProblem(declinedWords(outcome.message));
+        return onChanged();
+      case 'incomplete':
+        return setProblem(outcome.message ?? CARD_INCOMPLETE);
+      case 'unhandled':
+        return onWalletFailed();
+    }
   };
   // wallet_shown: the wallet's own button is on Review and pay, ready to pay, once per opening.
   const walletOnSheet = review && !addressNeeded && walletOffered && walletKind !== null;
@@ -803,7 +836,13 @@ export function ExpressPage({
                     <PresentationAnswers view={view} quote={quote} facts={facts} />
                     {view.checkout && (
                       <div className="mt-4 text-left">
-                        <Waiting checkout={view.checkout} client={client} onChanged={onChanged} />
+                        <Waiting
+                          checkout={view.checkout}
+                          client={client}
+                          onChanged={onChanged}
+                          // Handy AI's payment is resumed on its own sheet; a handyman's, by booking him again.
+                          {...(pick ? {} : { onResume: () => setReview(true) })}
+                        />
                       </div>
                     )}
                     <div className="mt-4 text-left">
@@ -849,21 +888,32 @@ export function ExpressPage({
               offer={pick}
               day={picks.day}
               theme={variation.barTheme}
-              busy={picks.busy}
-              problem={picks.problem}
+              busy={false}
+              problem={null}
               onBook={() => setPickReview(true)}
             />
           )}
-          {pick && picks?.day && pickReview && !view.checkout && (
+          {pick && picks?.day && pickReview && (
             <PickReviewSheet
               offer={pick}
               day={picks.day}
               jobs={quote.lines
                 .filter((line) => !declined.includes(line.key))
                 .map((line) => line.description)}
-              busy={picks.busy}
-              problem={picks.problem}
-              onPay={() => picks.book(declined)}
+              client={client}
+              loadWallet={loadWallet}
+              publishableKey={wallet?.publishableKey ?? null}
+              theme={variation.barTheme}
+              begin={(option) => picks.begin(option, declined)}
+              refusal={picks.refusal}
+              onPaid={() => {
+                setPickReview(false);
+                onWalletPaid({ when: `${longDay(picks.day!)} with ${pick.firstName}` });
+              }}
+              onUnknown={() => {
+                setPickReview(false);
+                onWalletFailed();
+              }}
               onClose={() => setPickReview(false)}
             />
           )}
@@ -883,7 +933,7 @@ export function ExpressPage({
               onChoose={(next) => chooseFrom('panel', next)}
               onPayOption={payOption}
               onBook={book}
-              busy={pay.isPending}
+              busy={cardPaying}
               toast={toast && giftLabel ? `Welcome gift added: ${giftLabel}, free` : null}
               nudge={
                 // Customer picks shows no "price held" pill on the bar: the price card already says it is locked.
@@ -923,9 +973,9 @@ export function ExpressPage({
               declined={declined}
               giftLabel={giftLabel}
               heldUntil={heldUntil}
-              busy={pay.isPending}
+              busy={cardPaying}
               problem={shownProblem}
-              onPay={payByCard}
+              onPay={() => void payByCard()}
               onPayOption={payOption}
               onChange={() => {
                 setReview(false);
@@ -953,10 +1003,20 @@ export function ExpressPage({
               addressBusy={addressBusy}
               wallet={
                 walletOffered && walletStart ? (
-                  <WalletButton load={loadWallet!} start={walletStart} handlers={walletHandlers} />
+                  <WalletButton session={paying.session} start={walletStart} handlers={walletHandlers} />
                 ) : null
               }
               walletUsable={walletOffered && walletKind !== null}
+              card={
+                walletOffered && !paying.failed ? (
+                  <CardFields
+                    session={paying.session}
+                    handlers={{ onReady: () => setCardReady(true), onChange: () => setProblem(null) }}
+                  />
+                ) : null
+              }
+              cardReady={cardReady}
+              unavailable={!walletOffered || paying.failed}
             />
           )}
         </div>

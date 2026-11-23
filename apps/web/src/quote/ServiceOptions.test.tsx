@@ -21,6 +21,7 @@ import { ClockProvider } from '../lib/clock';
 import { QuoteFailure, type QuoteClient } from './api';
 import { QuotePage } from './QuotePage';
 import { optionPriceWords } from './ServiceOptions';
+import { CLIENT_SECRET, fakeWallet, payInPlace, takingPayment } from './express/fixtures';
 
 const NOW = new Date('2026-10-06T10:00:00.000Z');
 
@@ -101,12 +102,12 @@ interface Asked {
 /** What the API would say: the work kept, then each option on it, the window at £30 and 6%. */
 function client(page: View, asked: Asked, refuse = false): QuoteClient {
   return {
-    open: async () => page,
-    view: async () => page,
+    open: async () => takingPayment(page),
+    view: async () => takingPayment(page),
     checkout: async (request) => {
       asked.checkouts.push(request);
       return {
-        payUrl: 'https://pay.example.invalid/x',
+        clientSecret: CLIENT_SECRET,
         amountPence: 7_200,
         holdExpiresAt: NOW.toISOString(),
       };
@@ -136,8 +137,8 @@ function client(page: View, asked: Asked, refuse = false): QuoteClient {
         serviceOptions: prices,
       };
     },
-    refresh: async () => page,
-    cancel: async () => page,
+    refresh: async () => takingPayment(page),
+    cancel: async () => takingPayment(page),
     acceptExtraWork: async () => page,
     declineExtraWork: async () => page,
     concern: async () => page,
@@ -164,7 +165,7 @@ function Page({
       <ClockProvider value={() => NOW}>
         <QuotePage
           client={api ?? client(page, asked, refuse)}
-          onPay={() => undefined}
+          loadWallet={fakeWallet(null).load}
           gift={gift}
           onGiftChange={setGift}
         />
@@ -217,6 +218,7 @@ describe('the service options on the quote', () => {
     // Repricing the extras keeps the selected day when it is still available.
     expect(screen.getByRole('button', { name: 'Fri 9 Oct' })).toHaveAttribute('aria-pressed', 'true');
     await user.click(await screen.findByRole('button', { name: /Book Fri 9 Oct · pay £76.50 deposit/ }));
+    await payInPlace(user);
     expect(asked.checkouts).toEqual([
       { paymentOption: 'deposit_then_balance', day: '2026-10-09', slot: 'pm', options: ['photo_report'] },
     ]);
@@ -286,7 +288,7 @@ describe('the service options on the quote', () => {
         slot: 'pm',
         paymentOption: 'deposit_then_balance',
         amountPence: 7_650,
-        payUrl: 'https://pay.example.invalid/x',
+        clientSecret: CLIENT_SECRET,
         holdExpiresAt: '2026-10-06T10:20:00.000Z',
       },
     });
@@ -313,6 +315,7 @@ describe('the service options on the quote', () => {
     );
     await user.click(await screen.findByRole('button', { name: 'Fri 9 Oct' }));
     await user.click(screen.getByRole('button', { name: /Book Fri 9 Oct · pay £76.50 deposit/ }));
+    await payInPlace(user);
     expect(asked.checkouts[0]).toMatchObject({ gift, options: ['photo_report'] });
   });
 
@@ -348,6 +351,7 @@ describe('the service options on the quote', () => {
     expect(screen.queryByRole('list', { name: 'Add to your visit' })).not.toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: 'Fri 9 Oct' }));
     await user.click(screen.getByRole('button', { name: /Book Fri 9 Oct · pay £76.50 deposit/ }));
+    await payInPlace(user);
     expect(asked.checkouts[0]).toMatchObject({ options: ['photo_report'] });
     expect(asked.prices).toEqual([]);
   });

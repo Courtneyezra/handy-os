@@ -1931,13 +1931,7 @@ export const QuotePageView = z.object({
       slot,
       paymentOption: z.enum(PAYMENT_OPTIONS),
       amountPence: pence,
-      payUrl: z.string(),
       holdExpiresAt: at,
-      /**
-       * True when it was started in the device wallet: there is no pay page to go back to, so the
-       * page offers only to wait or to cancel it. Absent for a payment on the provider's page.
-       */
-      wallet: z.boolean().optional(),
     })
     .nullable(),
   /**
@@ -2043,19 +2037,18 @@ export const QuotePageView = z.object({
     .optional(),
   /**
    * How the Express page is set out for this link (docs/handover/quote-express): the variant of
-   * each A/B test it is shown, and the device wallet when the payment provider offers one. None of
-   * it is a price. Absent from a page served before it was carried: the page is then the baseline,
-   * paid for by card.
+   * each A/B test it is shown, and how the booking is paid on the page. None of it is a price.
    */
   express: z
     .object({
       variation: QuotePageVariation,
       /**
-       * The device wallet (Apple Pay, Google Pay) through the provider's express element: its
-       * public key, and whether the wallet sheet offers the visit day as its delivery options
-       * (off unless the business has switched it on). Absent when the provider has none.
+       * Payment on the page, never leaving it: the card typed into the provider's own fields and the
+       * device wallet (Apple Pay, Google Pay) through its express element, both with this public key;
+       * and whether the wallet sheet offers the visit day as its delivery options (off unless the
+       * business has switched it on). Absent when no payment can be taken.
        */
-      wallet: z
+      payments: z
         .object({
           provider: z.enum(['stripe']),
           publishableKey: z.string().min(1),
@@ -2173,11 +2166,6 @@ export const QuoteCheckoutRequest = z
     startWithinCancellationPeriod: z.literal(true).optional(),
     /** The service options the customer adds: each one of `serviceOptions`. */
     options: serviceOptionChoice.optional(),
-    /**
-     * Pay in the device wallet: the answer is a `QuoteWalletCheckoutStarted`, whose secret the
-     * provider's script confirms the payment with, in place of a pay page.
-     */
-    wallet: z.literal(true).optional(),
   })
   .refine((request) => request.tier !== undefined || (request.day && request.slot), {
     message: 'a date and a part of the day, or a tier',
@@ -2246,20 +2234,19 @@ export type QuoteMessageUsSent = z.infer<typeof QuoteMessageUsSent>;
 /** Where the customer pays, what for, and until when their date is kept. */
 export const QuoteNeedsConfirmation = z.object({ needsConfirmation: z.literal(true) });
 
-export const QuoteCheckoutStarted = z.object({ payUrl: z.string(), amountPence: pence, holdExpiresAt: at });
-export type QuoteCheckoutStarted = z.infer<typeof QuoteCheckoutStarted>;
-
 /**
- * A wallet payment started: the date is held and the provider has a payment waiting to be
- * confirmed. `clientSecret` is the provider's, for its own script and this one payment; the page
- * hands it over and keeps it nowhere.
+ * A booking's payment started: the date is held and the provider has one payment waiting to be
+ * confirmed on the page, by the card typed into its fields or the device wallet, whichever she
+ * uses. `clientSecret` is the provider's, for its own script and this one payment; the page hands it
+ * over and keeps it nowhere. Asked again for the same choice while it waits (a declined card tried
+ * again), the answer is the same payment.
  */
-export const QuoteWalletCheckoutStarted = z.object({
+export const QuoteCheckoutStarted = z.object({
   clientSecret: z.string().min(1),
   amountPence: pence,
   holdExpiresAt: at,
 });
-export type QuoteWalletCheckoutStarted = z.infer<typeof QuoteWalletCheckoutStarted>;
+export type QuoteCheckoutStarted = z.infer<typeof QuoteCheckoutStarted>;
 
 /**
  * Why a book-and-pay was refused, as the page words it to the customer:
@@ -2277,7 +2264,6 @@ export type QuoteWalletCheckoutStarted = z.infer<typeof QuoteWalletCheckoutStart
  *   early_start_required  Priority was chosen without the express request to start inside the
  *                     cancellation period
  *   option_unavailable  a service option named is not on offer for this quote
- *   wallet_unavailable  a wallet payment was asked for and the provider offers none: pay by card
  */
 export const QUOTE_CHECKOUT_REFUSALS = [
   'slot_unavailable',
@@ -2292,7 +2278,6 @@ export const QUOTE_CHECKOUT_REFUSALS = [
   'gift_unavailable',
   'early_start_required',
   'option_unavailable',
-  'wallet_unavailable',
 ] as const;
 export type QuoteCheckoutRefusal = (typeof QUOTE_CHECKOUT_REFUSALS)[number];
 

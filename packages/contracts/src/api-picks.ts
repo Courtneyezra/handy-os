@@ -203,6 +203,11 @@ export const QuotePickOffer = z.object({
   /** His price: what Handy charges for him. */
   totalPence: pence,
   depositPence: pence,
+  /**
+   * What paying all of it now comes to: his price less the pay-in-full discount, by the same rule as
+   * Handy's own price (`paymentPlan`). The price page's own figure; absent where it was not priced.
+   */
+  payInFullPence: pence.optional(),
   /** The day his offer holds. */
   day,
   slot,
@@ -293,7 +298,6 @@ export const QuoteBookInstantRequest = z
     declined: z.array(z.string().min(1).max(80)).max(50).optional(),
     /** The customer ticked the early-start request: Priority is booked only with it. */
     startWithinCancellationPeriod: z.literal(true).optional(),
-    wallet: z.literal(true).optional(),
   })
   .refine((request) => request.tier !== undefined || (request.day && request.slot), {
     message: 'a date and a part of the day, or a tier',
@@ -310,7 +314,6 @@ export const QuoteBookOfferRequest = z.strictObject({
   day: day.optional(),
   slot: slot.optional(),
   declined: z.array(z.string().min(1).max(80)).max(50).optional(),
-  wallet: z.literal(true).optional(),
 });
 export type QuoteBookOfferRequest = z.infer<typeof QuoteBookOfferRequest>;
 

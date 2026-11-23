@@ -108,8 +108,13 @@ test('a date closed after the quote opens is refused at checkout, then a restore
   const started = await request.post(`${quotePath}/checkout`, { data: body });
   expect(started.status()).toBe(200);
   const checkout = await started.json();
-  await page.goto(checkout.payUrl);
-  await page.getByRole('button', { name: 'Pay with fake provider' }).click();
+  // Paid as the page pays it: the provider's script confirms the payment with a test card, and the
+  // provider's webhook books it.
+  const paid = await request.post('/__e2e/pay/confirm', {
+    data: { clientSecret: checkout.clientSecret, card: '4242424242424242' },
+  });
+  expect(await paid.json()).toEqual({ status: 'succeeded' });
+  await page.goto(`/quote/${fixture.availabilityQuote.token}`);
   await expect(page.getByRole('region', { name: 'Your booking' })).toBeVisible();
   const booked = await (await request.get(quotePath)).json();
   expect(booked.booking.days).toContain(date.day);

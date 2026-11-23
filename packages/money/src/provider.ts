@@ -31,12 +31,6 @@ export interface PaymentRequest {
   returnUrl?: string;
   /** After this the provider takes no payment for it: the price it was asked for is no longer held. */
   expiresAt?: Date;
-  /**
-   * Take it in the customer's device wallet, on the business's own page: there is no pay page, and
-   * the answer carries the secret the provider's script confirms it with. Only a provider with
-   * `wallet` takes one.
-   */
-  wallet?: boolean;
 }
 
 export interface ProviderPayment {
@@ -44,32 +38,35 @@ export interface ProviderPayment {
   reference: string;
   status: ProviderStatus;
   amountPence: number;
-  /** Where the customer goes to pay. */
+  /**
+   * Where the customer goes to pay a balance invoice. For a booking paid on the business's own page
+   * there is no pay page: it is where the provider sends the customer back after a bank's check.
+   */
   payUrl: string;
   /** When the money arrived, once it has. */
   succeededAt: Date | null;
   /** After this it cannot be paid. Null when it has no end. */
   expiresAt: Date | null;
   /**
-   * For a wallet payment still to be confirmed: the provider's secret for its own script and this
-   * one payment. Handed to the page that asked and kept nowhere.
+   * For a booking still to be confirmed on the page: the provider's secret for its own script and
+   * this one payment. Handed to the page that asked and kept nowhere.
    */
   clientSecret?: string;
 }
 
 /**
- * Payments in the customer's device wallet (Apple Pay, Google Pay), confirmed on the business's own
- * page by the provider's script. A wallet payment is a card payment: it is recorded, cancelled and
- * refunded as any other, under its own reference.
+ * Bookings paid on the business's own page, never leaving it: the card typed into the provider's
+ * own fields, or the device wallet (Apple Pay, Google Pay, which are cards), confirmed by the
+ * provider's script against one payment per booking attempt. It is recorded, cancelled and refunded
+ * as any other payment, under its own reference, and only the provider's webhook settles it.
  */
-export interface WalletPayments {
+export interface InPagePayments {
   /** The provider's public key for its script. Public by design: it can only start a payment. */
   readonly publishableKey: string;
-  /** Whether a payment's reference is a wallet payment's. */
-  owns(reference: string): boolean;
   /**
-   * The secret a wallet payment still waiting is confirmed with, for a customer who asks again for
-   * the payment they already started. Null once it is paid, cancelled or unknown.
+   * The secret a payment still waiting is confirmed with, for a customer who asks again for the
+   * payment they already started (a declined card tried again). Null once it is paid, cancelled or
+   * unknown.
    */
   secretFor(reference: string): Promise<string | null>;
 }
@@ -141,9 +138,16 @@ export interface PaymentProvider {
   readonly name: string;
   /** The shortest time the provider lets a payment stay open for, in minutes. */
   readonly minSessionMinutes: number;
-  /** The device wallet, when the provider offers one and is configured for it. */
-  readonly wallet?: WalletPayments;
-  /** Ask a customer for a payment. Nothing has been paid until its status is `succeeded`. */
+  /**
+   * Bookings paid on the page, when the provider is configured for them. A provider without them
+   * takes no booking: a quote is never paid on a hosted page.
+   */
+  readonly inPage?: InPagePayments;
+  /**
+   * Ask a customer for a payment. A booking (no `invoiceId`) is taken on the page and answered with
+   * its `clientSecret`; a balance invoice has a pay page. Nothing has been paid until its status is
+   * `succeeded`.
+   */
   requestPayment(request: PaymentRequest): Promise<ProviderPayment>;
   getPayment(reference: string): Promise<ProviderPayment | null>;
   /**
@@ -171,6 +175,16 @@ export interface PaymentProvider {
 export interface FakePaymentProvider extends PaymentProvider {
   /** The customer pays. Refused after the payment's expiry, as a real provider refuses it. */
   settlePayment(reference: string, at: Date): ProviderPayment;
+  /**
+   * The customer confirms a booking on the page with one of Stripe's published test cards
+   * (`FAKE_TEST_CARDS`), as the provider's script would: a good card pays it, a declined one leaves
+   * it waiting to be tried again, and one that needs the bank's check pays only once `authenticated`.
+   */
+  confirmInPage(
+    reference: string,
+    attempt: { card: string; authenticated?: boolean },
+    at: Date,
+  ): FakeConfirmation;
   /** The customer's payment fails. */
   failPayment(reference: string): ProviderPayment;
   /** Make the next payouts fail, as a provider with no balance would. */
@@ -180,6 +194,27 @@ export interface FakePaymentProvider extends PaymentProvider {
   /** The webhook a real provider would post about a payment as it stands, signed with the business's secret. */
   webhookFor(reference: string, secret: string, at?: Date): { rawBody: string; signature: string };
 }
+
+/**
+ * Stripe's published test card numbers the fake knows (stripe.com/docs/testing), and what each does.
+ * Never a real card: any other number is declined as the provider declines an invalid one.
+ */
+export const FAKE_TEST_CARDS = {
+  /** Visa: succeeds. */
+  '4242424242424242': 'succeeds',
+  /** Generic decline. */
+  '4000000000000002': 'declined',
+  /** Insufficient funds decline. */
+  '4000000000009995': 'insufficient_funds',
+  /** 3-D Secure 2: always asks for the bank's check, then succeeds. */
+  '4000002760003184': 'authenticate',
+} as const;
+
+/** What confirming on the page came to, in the provider script's terms. */
+export type FakeConfirmation =
+  | { status: 'succeeded'; payment: ProviderPayment }
+  | { status: 'requires_action' }
+  | { status: 'declined'; message: string };
 
 /** How far a webhook's timestamp may be from now. Older is a replay. */
 export const WEBHOOK_TOLERANCE_SECONDS = 5 * 60;
@@ -228,6 +263,15 @@ function readFakeWebhook(delivery: WebhookDelivery): PaymentEvent | 'ignored' | 
   return { id, type, reference, amountPence, occurredAt: at };
 }
 
+/** What the fake's client secrets end in, after the payment's reference. */
+export const FAKE_SECRET_SUFFIX = '_secret_fake';
+
+/** The fake's payment reference inside one of its client secrets. */
+export const fakeReferenceOfSecret = (clientSecret: string): string =>
+  clientSecret.endsWith(FAKE_SECRET_SUFFIX)
+    ? clientSecret.slice(0, -FAKE_SECRET_SUFFIX.length)
+    : clientSecret;
+
 /** One sequence for every fake in the process, as a real provider's references never repeat. */
 let sequence = 0;
 
@@ -262,8 +306,8 @@ export function createFakePaymentProvider(
   options: {
     now?: () => Date;
     minSessionMinutes?: number;
-    /** Offer the device wallet, with this public key: the fake has none unless a test asks. */
-    walletPublishableKey?: string;
+    /** The public key it offers for bookings paid on the page; a placeholder unless a test names one. */
+    publishableKey?: string;
   } = {},
 ): FakePaymentProvider {
   refuseProductionHost('the fake payment provider');
@@ -292,35 +336,34 @@ export function createFakePaymentProvider(
     return { ...next };
   };
 
-  const walletSecret = (reference: string) => `${reference}_secret_fake`;
-  const isWallet = (reference: string) => reference.startsWith('fake_wallet_');
+  const settle = (reference: string, at: Date): ProviderPayment => {
+    const { expiresAt } = known(reference);
+    if (expiresAt && at >= expiresAt)
+      throw new Error(`payment ${reference} expired at ${expiresAt.toISOString()}`);
+    return update(reference, { status: 'succeeded', succeededAt: at });
+  };
+  const inPageSecret = (reference: string) => `${reference}${FAKE_SECRET_SUFFIX}`;
+  const isInPage = (reference: string) => reference.startsWith('fake_pi_');
   return {
     name: 'fake',
     minSessionMinutes: options.minSessionMinutes ?? 0,
-    ...(options.walletPublishableKey
-      ? {
-          wallet: {
-            publishableKey: options.walletPublishableKey,
-            owns: isWallet,
-            secretFor: async (reference: string) =>
-              isWallet(reference) && payments.get(reference)?.status === 'pending'
-                ? walletSecret(reference)
-                : null,
-          },
-        }
-      : {}),
+    inPage: {
+      publishableKey: options.publishableKey ?? 'pk_test_fake_provider',
+      secretFor: async (reference: string) =>
+        isInPage(reference) && payments.get(reference)?.status === 'pending' ? inPageSecret(reference) : null,
+    },
     async requestPayment(request) {
-      if (request.wallet && !options.walletPublishableKey)
-        throw new Error('the fake provider was not given a wallet');
       const seen = byKey.get(`payment:${request.idempotencyKey}`);
-      if (seen) return { ...known(seen), ...(isWallet(seen) ? { clientSecret: walletSecret(seen) } : {}) };
-      const reference = request.wallet ? `fake_wallet_${++sequence}` : `fake_pay_${++sequence}`;
+      if (seen) return { ...known(seen), ...(isInPage(seen) ? { clientSecret: inPageSecret(seen) } : {}) };
+      // A booking is paid on the page; a balance invoice on the provider's pay page.
+      const inPage = !request.invoiceId;
+      const reference = inPage ? `fake_pi_${++sequence}` : `fake_pay_${++sequence}`;
       const payment: ProviderPayment = {
         reference,
         status: 'pending',
         amountPence: amount(request.amountPence),
-        // A wallet payment has no pay page: the customer comes back to the business's own.
-        payUrl: request.wallet
+        // A booking has no pay page: the customer comes back to the business's own.
+        payUrl: inPage
           ? (request.returnUrl ?? 'https://quote.example.invalid/')
           : `https://pay.example.invalid/${reference}`,
         succeededAt: null,
@@ -328,7 +371,7 @@ export function createFakePaymentProvider(
       };
       payments.set(reference, payment);
       byKey.set(`payment:${request.idempotencyKey}`, reference);
-      return { ...payment, ...(request.wallet ? { clientSecret: walletSecret(reference) } : {}) };
+      return { ...payment, ...(inPage ? { clientSecret: inPageSecret(reference) } : {}) };
     },
     async getPayment(reference) {
       const payment = payments.get(reference);
@@ -386,11 +429,24 @@ export function createFakePaymentProvider(
       const transfer = transfers.get(reference);
       return transfer ? { ...transfer } : null;
     },
-    settlePayment: (reference, at) => {
-      const { expiresAt } = known(reference);
-      if (expiresAt && at >= expiresAt)
-        throw new Error(`payment ${reference} expired at ${expiresAt.toISOString()}`);
-      return update(reference, { status: 'succeeded', succeededAt: at });
+    settlePayment: settle,
+    confirmInPage(reference, attempt, at) {
+      if (!isInPage(reference)) throw new Error(`payment ${reference} is not paid on the page`);
+      const card = attempt.card.replace(/\s+/g, '');
+      const behaviour = (FAKE_TEST_CARDS as Record<string, string>)[card] ?? 'invalid';
+      if (behaviour === 'authenticate' && !attempt.authenticated) return { status: 'requires_action' };
+      if (behaviour === 'succeeds' || behaviour === 'authenticate')
+        return { status: 'succeeded', payment: settle(reference, at) };
+      // A declined card leaves the payment waiting, as the provider's does: she may try again.
+      return {
+        status: 'declined',
+        message:
+          behaviour === 'insufficient_funds'
+            ? 'Your card has insufficient funds.'
+            : behaviour === 'declined'
+              ? 'Your card was declined.'
+              : 'Your card number is invalid.',
+      };
     },
     failPayment: (reference) => update(reference, { status: 'failed' }),
     failPayouts(fail) {
