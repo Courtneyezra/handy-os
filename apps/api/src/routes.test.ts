@@ -632,6 +632,16 @@ describe('GET /v1/desk/exceptions', () => {
       since: new Date(NOW.getTime() - 180 * 60_000).toISOString(),
     });
     expect(fence).toMatchObject({ reason: 'offers_ran_out', job: { area: 'Nottingham NG5' } });
+    // Each card names its customer, so the desk folds one customer's cards into one stack.
+    const customers = await t.admin<{ id: string; customer_party_id: string }>(
+      'select id, customer_party_id from jobs where id = any($1)',
+      [[fixtures.first.jobs.window, fixtures.first.jobs.fence]],
+    );
+    for (const item of items)
+      expect(item.customerPartyId).toBe(
+        customers.find((row) => row.id === item.job?.jobId)?.customer_party_id,
+      );
+    expect(window?.customerPartyId).toBeTruthy();
     expect(window?.kind === 'unassigned' && window.handymen.map((h) => h.name)).toContain('Test Handyman');
     expect(fence?.kind === 'unassigned' && fence.offers.map((o) => o.response)).toEqual([
       'declined',

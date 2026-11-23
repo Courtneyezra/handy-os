@@ -509,7 +509,7 @@ export const QUOTE_CLOSING_LINE = "Any questions, or if you'd like more detail o
  *                   quote that sends itself (a matched SKU) keeps the shorter line.
  *   closedLine      the same moment when the promised time does not fit inside working hours: no
  *                   "within the hour", the price follows once the business is open.
- *   noHandymanLine  nobody can be offered the job: it is with Ben, who comes back to the customer.
+ *   noHandymanLine  the job waits for Ben to place it: it is with him, and he comes back to the customer.
  *   updateLine      the one update when the price has not gone `updateMinutes` after the wait message.
  *
  * `promiseMinutes` is the time `line` promises (its words say "within the hour", so the two change

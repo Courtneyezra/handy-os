@@ -91,14 +91,14 @@ export async function loadHandymen(scope: BusinessScope): Promise<Handyman[]> {
   return rows.sort((a, b) => a.name.localeCompare(b.name) || a.partyId.localeCompare(b.partyId));
 }
 
-/** The customer's name on each conversation a card with no job yet is about. */
+/** The customer, and their name, on each conversation a card with no job yet is about. */
 async function conversationCustomers(
   scope: BusinessScope,
   conversationIds: string[],
-): Promise<Map<string, string>> {
+): Promise<Map<string, { name: string; partyId: string }>> {
   if (!conversationIds.length) return new Map();
   const rows = await scope.tx
-    .select({ id: conversations.id, name: parties.displayName })
+    .select({ id: conversations.id, name: parties.displayName, partyId: parties.id })
     .from(conversations)
     .innerJoin(
       parties,
@@ -110,7 +110,7 @@ async function conversationCustomers(
         inArray(conversations.id, [...new Set(conversationIds)]),
       ),
     );
-  return new Map(rows.map((row) => [row.id, row.name]));
+  return new Map(rows.map((row) => [row.id, { name: row.name, partyId: row.partyId }]));
 }
 
 /** Open rows of the exceptions table, as the cards Ben's screen reads. */
@@ -321,10 +321,10 @@ export const storedExceptions: ExceptionSource = async (scope) => {
     .flatMap((row) => {
       const completion = row.jobId ? completionByJob.get(row.jobId) : undefined;
       if (!row.jobId) {
-        const customerName = row.conversationId ? customers.get(row.conversationId) : undefined;
-        return customerName === undefined
+        const customer = row.conversationId ? customers.get(row.conversationId) : undefined;
+        return customer === undefined
           ? []
-          : [toItem(row, null, customerName, [], names, handymen, refunded, payoutById)];
+          : [toItem(row, null, customer.name, customer.partyId, [], names, handymen, refunded, payoutById)];
       }
       const record = records.get(row.jobId);
       return record
@@ -333,6 +333,7 @@ export const storedExceptions: ExceptionSource = async (scope) => {
               row,
               record.card,
               record.customerName,
+              record.customerPartyId,
               trails.get(row.jobId) ?? [],
               names,
               handymen,
@@ -363,6 +364,7 @@ function toItem(
   row: OpenException,
   job: JobCard | null,
   customerName: string,
+  customerPartyId: string,
   offers: OfferTrail[],
   names: ReadonlyMap<string, string>,
   handymen: Handyman[],
@@ -375,6 +377,7 @@ function toItem(
     conversationId: row.conversationId,
     job,
     customerName,
+    customerPartyId,
     since: row.raisedAt.toISOString(),
     urgency: row.urgency,
     assignee: row.assignee,
@@ -522,6 +525,7 @@ export const messagesForWhichJob: ExceptionSource = async (scope, now) => {
             kind: 'held',
             job: record.card,
             customerName: record.customerName,
+            customerPartyId: record.customerPartyId,
             since,
             reason: 'which_job',
             urgency: EXCEPTION_URGENCY.held,
@@ -635,6 +639,7 @@ export const lateStarts: ExceptionSource = async (scope, now) => {
             kind: 'held',
             job: record.card,
             customerName: record.customerName,
+            customerPartyId: record.customerPartyId,
             since: startsAt.toISOString(),
             reason: 'late_start',
             urgency: EXCEPTION_URGENCY.held,

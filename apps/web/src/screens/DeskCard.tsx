@@ -290,7 +290,9 @@ function NeedCard({
           />
           {older.length > 0 && (
             <details className="dv-older">
-              <summary>{`${plural(older.length, 'older card')} for this job`}</summary>
+              <summary>{`${plural(older.length, 'older card')} for this ${
+                older.some((item) => item.job?.jobId !== first.job?.jobId) ? 'customer' : 'job'
+              }`}</summary>
               <ol className="hs-stack">
                 {older.map((item) => (
                   <li key={item.id}>

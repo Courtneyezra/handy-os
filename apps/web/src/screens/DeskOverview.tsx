@@ -2,7 +2,8 @@
  * Ben's one screen. Three lanes, read left to right:
  *
  *   1. Needs you: what waits on him, in order: customers waiting on a reply, calls to make or write
- *      up, jobs nobody can take, then the rest. Cards about the same job fold into one.
+ *      up, jobs nobody can take, then the rest. One customer's cards fold into one stack, whatever
+ *      jobs and conversations they are about (the founder's instruction of 23 Nov 2026).
  *   2. Moving on its own: work with a handyman or a customer, which the desk chases by itself.
  *   3. Team this week: each handyman's week in the handyman app's colours, his calendar opening in
  *      place to change his days.
@@ -68,9 +69,19 @@ function tagOf(item: ExceptionItem): string {
   return EXCEPTION_KIND_WORDS[item.kind].label;
 }
 
-/** The job a card is about, or the customer when there is no job yet: cards about it fold into one. */
+/**
+ * Who a card is about: cards about one customer fold into one stack, across their jobs and
+ * conversations. A card that names no customer folds by its job, then its conversation, then stands
+ * alone.
+ */
 const subjectOf = (item: ExceptionItem): string =>
-  item.job?.jobId ?? item.conversationId ?? `card:${item.id}`;
+  item.customerPartyId
+    ? `customer:${item.customerPartyId}`
+    : (item.job?.jobId ?? item.conversationId ?? `card:${item.id}`);
+
+/** Whether a stack's cards are about more than one job or conversation of its customer. */
+const spansSeveral = (items: readonly ExceptionItem[]): boolean =>
+  new Set(items.map((item) => item.job?.jobId ?? item.conversationId ?? item.id)).size > 1;
 
 interface Stack {
   key: string;
@@ -78,7 +89,10 @@ interface Stack {
   items: ExceptionItem[];
 }
 
-/** The queue as stacks, one per job, in the order Ben works in and the API's order within that. */
+/**
+ * The queue as stacks, one per customer, in the order Ben works in and the API's order within that.
+ * The API ranks the most urgent card first, so a stack sits in the lane of its most urgent card.
+ */
 export function stacksOf(items: readonly ExceptionItem[]): Record<Group, Stack[]> {
   const out: Record<Group, Stack[]> = { reply: [], call: [], nobody: [], other: [] };
   const seen = new Map<string, Stack>();
@@ -101,7 +115,8 @@ export function stacksOf(items: readonly ExceptionItem[]): Record<Group, Stack[]
 function StackRow({ stack, now, onOpen }: { stack: Stack; now: Date; onOpen: Open }) {
   const [first, ...older] = stack.items;
   if (!first) return null;
-  const title = first.job?.title ?? first.customerName;
+  // Several jobs of one customer: the row is the customer's, not any one job's.
+  const title = spansSeveral(stack.items) ? first.customerName : (first.job?.title ?? first.customerName);
   return (
     <li className="dv-card">
       <button
@@ -116,6 +131,7 @@ function StackRow({ stack, now, onOpen }: { stack: Stack; now: Date; onOpen: Ope
           <small>
             {[
               first.customerName !== title ? first.customerName : null,
+              first.customerName === title ? first.job?.title : null,
               first.job?.area,
               `${spanLabel(new Date(first.since), now)} ago`,
               older.length ? `+${plural(older.length, 'older card')}` : null,

@@ -687,6 +687,8 @@ const exception = {
   job: JobCard.nullable(),
   conversationId: id.nullable().optional(),
   customerName: z.string(),
+  /** The customer the card is about: Ben's desk folds one customer's cards into one stack. */
+  customerPartyId: id.optional(),
   since: at,
   urgency: z.number().int().min(0).max(100),
   assignee: z.enum(EXCEPTION_ASSIGNEES),

@@ -21,6 +21,8 @@ import {
   landPersonMessage,
   loadCaseFile,
   raiseException,
+  callbackOfRun,
+  closeMissedCallbackBooking,
   recordBenMissed,
   saveCaseFile,
 } from '@handy-os/desk';
@@ -109,7 +111,8 @@ export function callFirst(
 /**
  * Ben missed a call-first bridge (ruling 250): he is rung once more, five minutes on. Missed again,
  * or with no retry possible, the customer is told he is on a job and picks a time from the free
- * slots, and Ben has the call on his desk.
+ * slots, and Ben has the call on his desk. When the call was a booked callback, that one card replaces
+ * the booking's own.
  */
 export async function benMissed(
   db: Database,
@@ -237,8 +240,10 @@ export async function benMissed(
       await land();
     }
   }
-  await withBusiness(db, context, (scope) =>
-    raiseException(scope, {
+  // A missed booked callback is one card: "Call back now." replaces the booking's own.
+  const booked = callbackOfRun(key);
+  await withBusiness(db, context, async (scope) => {
+    await raiseException(scope, {
       kind: 'held',
       reason: 'call_back_now',
       context: {},
@@ -248,8 +253,9 @@ export async function benMissed(
       urgency: 95,
       by: BRIDGE,
       at,
-    }),
-  );
+    });
+    if (booked) await closeMissedCallbackBooking(scope, { exceptionId: booked, by: BRIDGE, at });
+  });
 }
 
 /** A booked callback is due (ruling 250: "the system rings Ben then"); where he cannot be rung, it is on his desk. */

@@ -265,7 +265,7 @@ as proved by [the ops thread tests](../../apps/api/src/ops/threads.test.ts) and 
 and question budgets and the nudges. `putStateConfig` writes the row and `state_config.set`
 together; a change must raise the version, and the same version with other content is refused.
 `syncStateConfig` puts the repository's file (`packages/agents/src/turn/state-config.json`). Proved
-by [`state-config.test.ts`](src/state-config.test.ts). `not_serviceable` belongs to the job lifecycle, reached on Ben's approval at the ladder's launch level, or by the lead agent itself only once the ladder has `transition.not_serviceable` at auto. The conversation
+by [`state-config.test.ts`](src/state-config.test.ts). `not_serviceable` belongs to the job lifecycle. At the ladder's launch level the lead agent's proposal closes a quiet case by rule (still scoping, nothing quoted or paid, nothing held for Ben or handed to him on the turn; `quietToClose` in @handy-os/agents) and waits for Ben's approval on any other; once the ladder has `transition.not_serviceable` at auto the lead agent closes every one itself. The conversation
 stages stay separate; `leadStateOf` reads their lead state ([`state-config.test.ts`](src/state-config.test.ts)).
 Ben's **Approve closure** action on an unsupported-work proposal moves the job through `transitionJobStage`
 to `not_serviceable` and closes its conversation, stopping scoping and nudges. A decline leaves the job

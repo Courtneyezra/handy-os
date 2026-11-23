@@ -10,8 +10,8 @@
  *                    inside working hours: "We'll have your price over within the hour."
  *   when_open        the promised time does not fit before the day closes, or the business is shut:
  *                    no "within the hour"; the price follows once it is open.
- *   no_handyman      no handyman can do the job: Ben comes back to the customer, and nothing more
- *                    is promised.
+ *   no_handyman      the job waits for Ben to place it (his `nobody_to_offer` card): he comes back
+ *                    to the customer, and nothing more is promised.
  *
  * `quoteWaitFor` makes that decision in code; no model chooses the line or writes it. Each line is a
  * setting read over its default (`QUOTE_WAIT_SETTINGS` in @handy-os/contracts).

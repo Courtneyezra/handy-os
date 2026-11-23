@@ -135,6 +135,23 @@ describe('Ben on an inbound call', () => {
     expect((await openCards(call.bridge.conversation_id)).map((c) => c.reason)).toEqual(['call_back_now']);
   });
 
+  it('closes "Call back now." when the caller rings again and Ben takes the call', async () => {
+    now = OPEN;
+    const phone = mobile();
+    const first = await ring(phone);
+    await onInboundDialEnded(t.db, business, first.bridge.id, 'business', ended('no-answer'), deps());
+    expect((await openCards(first.bridge.conversation_id)).map((c) => c.reason)).toEqual(['call_back_now']);
+    now = new Date(now.getTime() + 10 * 60_000);
+    const again = await ring(phone);
+    expect(again.bridge.conversation_id).toBe(first.bridge.conversation_id);
+    // Ringing is not speaking: the card stands until he has the caller.
+    expect((await openCards(first.bridge.conversation_id)).map((c) => c.reason)).toEqual(['call_back_now']);
+    await onBridgeAccepted(t.db, business, again.bridge.id, '1', deps());
+    expect(await status(again.bridge.id)).toBe('connected');
+    expect(await openCards(first.bridge.conversation_id)).toEqual([]);
+    await onInboundDialEnded(t.db, business, again.bridge.id, 'business', ended('completed'), deps());
+  });
+
   it('leaves a known caller with an open job one "Call back now." card', async () => {
     now = OPEN;
     const phone = mobile();

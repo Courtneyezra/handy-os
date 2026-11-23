@@ -27,7 +27,13 @@ import { LEAD_FLAG_FACT } from '../desk';
 import { stateConfigMap } from './config';
 import { gateBriefOf, leadCaseOf, leadThreadOf, recordLeadBrief } from './desk-case';
 import type { LeadBrief, LeadCase, LeadPorts } from '../tools/lead/types';
-import { withoutQuotePromise, withQuoteWait, type LeadDeskDeps, type LeadGateRecord } from './desk-turn';
+import {
+  quietToClose,
+  withoutQuotePromise,
+  withQuoteWait,
+  type LeadDeskDeps,
+  type LeadGateRecord,
+} from './desk-turn';
 import { READY_LINE, type LeadDecision } from './loop';
 import type { DraftInput } from '../quoting/intake';
 import { gate } from '@handy-os/domain';
@@ -2593,25 +2599,80 @@ describe('the lead agent on the desk', () => {
     expect(door.gate.sent).toHaveLength(0);
   });
 
-  it('proposes not_serviceable for Ben to approve rather than closing the case itself', async () => {
-    const { door } = leadDoor([
-      {
-        tools: [
-          { name: 'transition', input: { to_stage: 'not_serviceable' } },
-          {
-            name: 'send_message',
-            input: {
-              text: 'Sorry, gas work needs a registered engineer, so it is not one for us.',
-              template: null,
-            },
+  const NOT_FOR_US = [
+    {
+      tools: [
+        { name: 'transition', input: { to_stage: 'not_serviceable' } },
+        {
+          name: 'send_message',
+          input: {
+            text: 'Sorry, gas work needs a registered engineer, so it is not one for us.',
+            template: null,
           },
-        ],
-      },
-      final(),
-    ]);
-    const { file } = await door.message({ from: DRAMA_PHONE, text: 'Can you fit a new gas boiler?' });
-    expect(file.stage).not.toBe('not_serviceable');
+        },
+      ],
+    },
+    final(),
+  ];
+
+  it('closes a quiet case it proposes as not_serviceable by rule, with nothing held for Ben', async () => {
+    const transitionStage = vi.fn(async () => {});
+    const { door } = leadDoor(NOT_FOR_US, { ports: () => ({ knowledge: () => [], transitionStage }) });
+    const { file, received } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Can you fit a new gas boiler?',
+    });
+    // The ladder still has the move at approve: the rule, not the ladder, closes a quiet case.
+    expect(transitionStage).toHaveBeenCalledExactlyOnceWith('not_serviceable');
+    expect(file.stage).toBe('done');
+    expect(file.held).toEqual([]);
+    expect(received.join(' ')).toContain('not one for us');
+  });
+
+  it('keeps the proposal for Ben when the customer is stressed: a person decides that close', async () => {
+    const transitionStage = vi.fn(async () => {});
+    const { door } = leadDoor(NOT_FOR_US, { ports: () => ({ knowledge: () => [], transitionStage }) });
+    const { file } = await door.message({
+      from: DRAMA_PHONE,
+      text: "I'm panicking, the heating is off. Can you fit a new gas boiler?",
+    });
+    expect(transitionStage).not.toHaveBeenCalled();
+    expect(file.stage).not.toBe('done');
     expect(file.held.some((h) => /proposes closing this case as not_serviceable/.test(h.reason))).toBe(true);
+  });
+
+  it('keeps the proposal for Ben when the job cannot be moved', async () => {
+    const { door } = leadDoor(NOT_FOR_US);
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'Can you fit a new gas boiler?' });
+    expect(file.stage).not.toBe('done');
+    expect(file.held.some((h) => /Ben approves it before the case closes/.test(h.reason))).toBe(true);
+  });
+
+  it('is quiet only while scoping, with nothing held and nothing handed to Ben on the turn', () => {
+    const { file } = openConversation({ personId: 'p1', text: 'Can you fit a new gas boiler?' });
+    const scoping = { state: 'chat_scoping', quote: null } as unknown as LeadCase;
+    expect(quietToClose(file, scoping, [], 'Can you fit a new gas boiler?')).toBe(true);
+    expect(quietToClose(file, scoping, [], "I'm panicking, can you fit a gas boiler?")).toBe(false);
+    expect(quietToClose(file, scoping, [], 'This is an absolute disgrace')).toBe(false);
+    // A quote, a booking or money: the case is past scoping.
+    for (const state of ['ready', 'quoted', 'booked', 'post_job'] as const)
+      expect(quietToClose(file, { ...scoping, state }, [], null)).toBe(false);
+    expect(
+      quietToClose(file, { ...scoping, quote: { ref: 'q1', status: 'draft' } } as LeadCase, [], null),
+    ).toBe(false);
+    // The turn hands Ben something of its own.
+    expect(
+      quietToClose(file, scoping, [{ kind: 'flag_human', reason: 'question_for_ben', note: 'x' }], null),
+    ).toBe(false);
+    // Something is already held for him on the case: a complaint, a refund, a safety item.
+    const held = holdItem(file, {
+      approver: { kind: 'human', id: 'ben' },
+      asked: 'I want my money back',
+      reason: 'router_escalation: complaint',
+      missing: { kind: 'rule', name: 'router_escalation' },
+    });
+    expect(held.ok).toBe(true);
+    expect(quietToClose(file, scoping, [], null)).toBe(false);
   });
 
   it('holds a reply the ladder has at approve for Ben, with the send it would have made, and sends nothing', async () => {
@@ -2798,9 +2859,10 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
       expect(coverage).toHaveBeenCalledOnce();
       if (eligible) expect(received.join(' ')).toContain('send the quote');
       else {
+        // Ben has the job on its own card: the reply promises no time and nothing is held for him here.
         expect(received.join(' ')).not.toContain('send the quote');
         expect(received.join(' ')).toContain("We'll come back to you.");
-        expect(file.held.some((item) => item.reason.includes('nobody is eligible'))).toBe(true);
+        expect(file.held).toEqual([]);
       }
     },
   );
@@ -2916,7 +2978,7 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
     expect(started).toHaveLength(1);
   });
 
-  it('promises no time when nobody can be offered the job, and starts no clock: it is held for Ben', async () => {
+  it('promises no time when the job waits for Ben to place it, starts no clock and holds nothing', async () => {
     const { door, started, asked } = waitDoor(
       [
         { tools: [send('Is it an internal door?')] },
@@ -2933,7 +2995,7 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
     const { received, file } = await door.message({ from: DRAMA_PHONE, text: ASKED });
     expect(asked).toEqual([{ versionId: 'draft-1', covered: false }]);
     expect(received).toEqual(['Lovely, thanks for confirming.', "We'll be in touch."]);
-    expect(file.held.some((item) => item.reason.includes('nobody is eligible'))).toBe(true);
+    expect(file.held).toEqual([]);
     expect(started).toEqual([]);
   });
 

@@ -461,8 +461,9 @@ The page only reads; nothing on it starts a run. The
 side on a desk and stack on a phone:
 
 - **Needs you**: what waits on him, grouped in the order he works it: customers waiting on a reply,
-  calls to make or write up, jobs nobody can take, then everything else. Cards about the same job
-  fold into one row, newest first, with a count of the older ones. A row opens a slim card in
+  calls to make or write up, jobs nobody can take, then everything else. One customer's cards
+  fold into one row, across her jobs and conversations (a card that names no customer folds by its
+  job, then its conversation), in the lane of its most urgent card, newest first, with a count of the older ones. A row opens a slim card in
   place: what happened, why it stopped, then buttons that say what they do ("Close, nothing sent",
   "Release reply to customer", "Give it to this handyman"). The job, the conversation and the full
   card (`/desk/item/:exceptionId`) fold away under it. A lead with no first human contact is listed
