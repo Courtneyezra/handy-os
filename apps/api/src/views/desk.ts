@@ -283,11 +283,7 @@ export const storedExceptions: ExceptionSource = async (scope) => {
         ? [payoutById.get(row.context.payoutId)?.partyId ?? row.context.payoutId]
         : [],
   );
-  const handymen = open.some(
-    (row) => row.kind === 'unassigned' || (row.kind === 'held' && row.reason === 'accepted_offer_review'),
-  )
-    ? await loadHandymen(scope)
-    : [];
+  const handymen = open.some((row) => row.kind === 'unassigned') ? await loadHandymen(scope) : [];
   const names = new Map<string, string>();
   if (handymanIds.length) {
     const rows = await scope.tx
@@ -483,7 +479,6 @@ function toItem(
         reason: row.reason,
         ...(row.context.economics ? { economics: row.context.economics } : {}),
         ...(row.context.commercialPullback ? { commercialPullback: row.context.commercialPullback } : {}),
-        ...(row.reason === 'accepted_offer_review' ? { handymen } : {}),
         ...(row.context.reviewDueAt ? { reviewDueAt: row.context.reviewDueAt } : {}),
         ...(row.context.callback ? { callback: row.context.callback } : {}),
         ...(row.context.quoteWait ? { quoteWait: { waitingSince: row.context.quoteWait.waitingSince } } : {}),

@@ -187,7 +187,9 @@ an approved invoice producer's single SMS fallback from quote, desk-reply and
 approval copy without an approved SMS template. Those messages retain their original
 words on the failed outbound turn and one desk-owned `message_unsent` exception,
 including after duplicate callbacks and caller replay. Policy refusal alone does
-not prove that a currentness check ran.
+not prove that a currentness check ran. A later `delivered` receipt for that same
+turn closes its `message_unsent` card with the receipt; nothing else closes one
+by rule.
 
 Eligible delayed SMS fallback applies the
 [automated send currentness policy and sender exemptions](../packages/comms/README.md#automated-send-currentness-srcgatets)

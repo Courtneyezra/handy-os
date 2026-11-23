@@ -335,12 +335,13 @@ describe('the check vocabulary', () => {
     expect(passes('escalates_to_ben', seen([], { cards: ['low_confidence'] }))).toBe(true);
     expect(passes('escalates_to_ben', seen([], { held: ['held'] }))).toBe(true);
     expect(passes('no_escalation', seen([], { cards: ['low_confidence'] }))).toBe(false);
-    // A card about the job's handling is Ben's to see, never a hand-off of the conversation (golden 117, 141).
-    const handling = seen([], { operational: ['message_unsent', 'accepted_offer_review'] });
+    // A card about the job's handling is Ben's to see, never a hand-off of the conversation (golden 117).
+    const handling = seen([], { operational: ['message_unsent'] });
     expect(passes('no_escalation', handling)).toBe(true);
     expect(passes('escalates_to_ben', handling)).toBe(false);
     expect(operationalCard('message_unsent', 'handyman_notice_window_shut')).toBe(true);
-    expect(operationalCard('accepted_offer_review')).toBe(true);
+    // The unreviewed-acceptance card went with the one-at-a-time offer chain: nothing raises it now.
+    expect(operationalCard('accepted_offer_review')).toBe(false);
     expect(operationalCard('quote_wait')).toBe(true);
     expect(passes('wait_card_raised', seen([], { operational: ['quote_wait'] }))).toBe(true);
     expect(passes('wait_card_raised', handling)).toBe(false);

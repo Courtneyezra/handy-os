@@ -477,7 +477,7 @@ describe('production call-first', () => {
     }
   });
 
-  it('offers after the job description and rings Ben before connecting the customer; a miss retries once, then an ordinal reply goes to a person', async () => {
+  it('offers after the job description and rings Ben before connecting the customer; a miss retries once, then an ordinal reply is offered the nearest free times', async () => {
     const phone = `+447700900${n++}`;
     const client = models();
     const arrived = await write(phone, 'My kitchen tap is leaking.');
@@ -555,14 +555,13 @@ describe('production call-first', () => {
 
     await write(phone, 'The first one please');
     await work(client);
-    expect(sentTo().at(-1)?.body).toContain("No problem, we'll give you a call back.");
+    // No menu was shown, so "the first one" picks nothing: the nearest free times are put to them,
+    // and nothing more is held for a person (the founder's instruction of 23 Nov 2026).
+    expect(sentTo().at(-1)?.body).toMatch(/^We could ring you on .+ about .+ or .+\. Which suits\?$/);
     const handed = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
-    expect(handed?.file.callOffer).toMatchObject({ state: 'declined', takenAs: null });
-    expect(
-      handed?.file.held.some(
-        (item) => item.exception === 'callback' && item.asked === 'The first one please',
-      ),
-    ).toBe(true);
+    expect(handed?.file.callOffer).toMatchObject({ state: 'offered', takenAs: null, slotMenuShown: true });
+    expect(handed?.file.callOffer?.slots).toHaveLength(2);
+    expect(handed?.file.held.some((item) => item.exception === 'callback')).toBe(false);
   });
 
   it.each([false, true])(

@@ -14,7 +14,12 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { eq } from 'drizzle-orm';
-import { callbackOfRun, clearCallCardsOnConnect, closeMissedCallbackBooking } from './call-cards';
+import {
+  callbackOfRun,
+  clearCallCardsOnConnect,
+  clearCallCardsOnPersonReply,
+  closeMissedCallbackBooking,
+} from './call-cards';
 import { listOpenExceptions, raiseCallToReconcile, raiseException, resolveException } from './exceptions';
 
 const BY = systemActor('test');
@@ -263,5 +268,71 @@ describe('a missed booked callback', () => {
     expect(callbackOfRun(`ben:${randomUUID()}`)).toBeNull();
     expect(callbackOfRun(`${randomUUID()}:retry`)).toBeNull();
     expect(callbackOfRun('callback:not-an-id')).toBeNull();
+  });
+});
+
+describe('a call the router sent to Ben first (the founder, 23 Nov 2026)', () => {
+  const PERSON = `party:${randomUUID()}` as const;
+  /** The call's card as the worker raises it, a chat's escalation hold, and a complaint. */
+  const raised = (business: SeededBusinesses['first']) =>
+    within(business, async (scope) => {
+      const tag = randomUUID();
+      const held = (reason: string) =>
+        raiseException(scope, {
+          kind: 'held',
+          reason,
+          key: `held:${reason}:${tag}`,
+          context: {},
+          conversationId: business.conversationId,
+          jobId: null,
+          by: BY,
+          at,
+        });
+      await held('router_escalation');
+      await held('call_fit_uncertain');
+      return { tag };
+    });
+  const open = async (business: SeededBusinesses['first'], made: { tag: string }) =>
+    (await within(business, listOpenExceptions))
+      .filter((row) => row.key.endsWith(made.tag))
+      .map((row) => row.reason)
+      .sort();
+
+  it('closes when the office is next connected with the customer, never on a call with their handyman', async () => {
+    await closeAll(seeded.first);
+    const mine = await raised(seeded.first);
+    const connect = (connectedWith: 'office' | 'handyman') =>
+      within(seeded.first, (scope) =>
+        clearCallCardsOnConnect(scope, {
+          conversationId: seeded.first.conversationId,
+          jobId: null,
+          connectedWith,
+          by: BRIDGE,
+          at,
+        }),
+      );
+    expect(await connect('handyman')).toEqual([]);
+    expect(await open(seeded.first, mine)).toEqual(['call_fit_uncertain', 'router_escalation']);
+    expect(await connect('office')).toEqual([`held:router_escalation:${mine.tag}`]);
+    expect(await open(seeded.first, mine)).toEqual(['call_fit_uncertain']);
+  });
+
+  it('closes when someone at the desk writes to the customer, and leaves every other card and business', async () => {
+    await closeAll(seeded.first);
+    await closeAll(seeded.second);
+    const mine = await raised(seeded.first);
+    const theirs = await raised(seeded.second);
+    const closed = await within(seeded.first, (scope) =>
+      clearCallCardsOnPersonReply(scope, { conversationId: seeded.first.conversationId, by: PERSON, at }),
+    );
+    expect(closed).toEqual([`held:router_escalation:${mine.tag}`]);
+    expect(await open(seeded.first, mine)).toEqual(['call_fit_uncertain']);
+    expect(await open(seeded.second, theirs)).toEqual(['call_fit_uncertain', 'router_escalation']);
+    // Nothing left to close is a no-op.
+    expect(
+      await within(seeded.first, (scope) =>
+        clearCallCardsOnPersonReply(scope, { conversationId: seeded.first.conversationId, by: PERSON, at }),
+      ),
+    ).toEqual([]);
   });
 });

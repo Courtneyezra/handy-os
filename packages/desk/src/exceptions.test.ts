@@ -17,6 +17,7 @@ import {
   escalationsInHold,
   listOpenExceptions,
   raiseAnomaly,
+  raiseCommunicationRecovery,
   raiseComplaint,
   raiseConversationHolds,
   raiseEscalation,
@@ -232,6 +233,68 @@ describe('the ops console kinds (WP9; PRD section 6 requirement 26)', () => {
     expect(escalationsInHold('to ben, no_dates: the diary has no day to offer this job')).toEqual([]);
     expect(escalationsInHold('router_notice: safety')).toEqual(['safety']);
     expect(escalationsInHold('router_escalation: anger')).toEqual(['anger']);
+  });
+
+  // The founder's instruction of 23 Nov 2026: a hand-over that names a complaint, a refund or a
+  // safety matter in its note is ranked as that, whatever reason word the lead filed it under.
+  it('reads a complaint, a refund or a safety matter named in the note of a hand-over filed under another word', () => {
+    expect(escalationsInHold('to ben, other: she wants to complain about the mess left behind')).toEqual([
+      'complaint',
+    ]);
+    expect(escalationsInHold('to ben, pricing: asks for a refund of the deposit')).toEqual(['complaint']);
+    expect(escalationsInHold('to ben, other: wants his money back')).toEqual(['complaint']);
+    expect(escalationsInHold('to ben, other: says the shelf is unsafe and wants a refund')).toEqual([
+      'complaint',
+      'safety',
+    ]);
+    expect(escalationsInHold('To Ben, Complaint: the fence was left half done')).toEqual(['complaint']);
+    // Whole words only, and a note that names none stays a hold.
+    expect(escalationsInHold('to ben, pricing: asks whether the deposit is refundable')).toEqual([]);
+    expect(escalationsInHold('to ben, other: wants a different day')).toEqual([]);
+  });
+
+  it('replaces a generic held-message card with the escalation its hold names, leaving the item held', async () => {
+    const itemId = `held_${randomUUID()}`;
+    const reason = 'to ben, complaint: the fence was left half done';
+    // The card as it was raised before the hold's reason was read as an escalation.
+    await inFirst((scope) =>
+      raiseCommunicationRecovery(scope, {
+        jobId: seeded.first.jobId,
+        conversationId: seeded.first.conversationId,
+        sourceId: itemId,
+        failureKind: 'unresolved_hold',
+        itemId,
+        by: BY,
+      }),
+    );
+    expect(await keysOf()).toContain(`held:communication:unresolved_hold:${itemId}`);
+    const project = () =>
+      inFirst((scope) =>
+        raiseConversationHolds(scope, {
+          jobId: seeded.first.jobId,
+          conversationId: seeded.first.conversationId,
+          held: [{ id: itemId, exception: null, asked: 'words', reason }],
+          by: BY,
+        }),
+      );
+    await project();
+    await project();
+    const open = (await inFirst(listOpenExceptions)).filter((row) =>
+      JSON.stringify(row.context).includes(itemId),
+    );
+    expect(open.map((c) => ({ kind: c.kind, reason: c.reason, urgency: c.urgency }))).toEqual([
+      { kind: 'escalation', reason: 'complaint', urgency: 88 },
+    ]);
+    await inFirst((scope) =>
+      raiseConversationHolds(scope, {
+        jobId: seeded.first.jobId,
+        conversationId: seeded.first.conversationId,
+        held: [],
+        released: [{ itemId, reason }],
+        by: BY,
+      }),
+    );
+    expect(await keysOf()).not.toContain(`escalation:${itemId}`);
   });
 
   it.each([

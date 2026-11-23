@@ -682,7 +682,8 @@ describe('the lead agent on the desk', () => {
 
   it.each([
     ['books that time on the morning named', 'About 9?', ['2026-10-26T09:00:00Z']],
-    ['holds it for Ben when that morning has no slot then', 'About 11?', []],
+    // The founder's instruction of 23 Nov 2026: a time that is not free is answered with the nearest free ones.
+    ['offers the nearest free times when that morning has no slot then', 'About 11?', []],
   ])(
     'a time named in answer to the out-of-hours call offer %s (golden conversation 130, ruling 252)',
     async (_, text, expected) => {
@@ -737,7 +738,13 @@ describe('the lead agent on the desk', () => {
       if (expected.length) {
         expect(timed.received).toEqual(["OK, we'll ring you on Monday 26 October about 9am."]);
         expect(timed.file.held).toEqual([]);
-      } else expect(timed.file.held.map((h) => h.exception)).toEqual(['callback']);
+      } else {
+        expect(timed.received).toEqual([
+          "Sorry, we can't ring you then. We could ring you on Monday 26 October about 8am or 9am. Which suits?",
+        ]);
+        expect(timed.file.held).toEqual([]);
+        expect(timed.file.callOffer).toMatchObject({ state: 'offered', slotMenuShown: true });
+      }
     },
   );
 

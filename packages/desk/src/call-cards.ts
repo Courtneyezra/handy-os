@@ -9,9 +9,14 @@
  *                       when its words arrive
  *   callback_booked     a time Ben is to ring them: closed by the office's connected call, and by
  *                       the missed-callback card that replaces it, so one missed callback is one card
+ *   router_escalation   a call the router sent to Ben first (a complaint, safety, legal or urgent
+ *                       voicemail, or such a call their handyman took): closed by the office's next
+ *                       connected call with them, and by a message someone at the desk writes to
+ *                       them (`clearCallCardsOnPersonReply`). Either way a person has picked it up
  *
- * A call the customer has with their handyman does not close a callback booked with Ben: that call
- * was promised by the office and is still owed.
+ * A call the customer has with their handyman does not close a callback booked with Ben, nor a call
+ * the router sent to Ben: the first was promised by the office and is still owed, and the second is a
+ * matter for the office, not for the handyman it may be about.
  */
 import type { Actor } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
@@ -23,7 +28,7 @@ const { calls, exceptions } = schema;
 /** Who the customer was connected to: the office (Ben), or the handyman on their job. */
 export type CallConnectedWith = 'office' | 'handyman';
 
-const OFFICE_REASONS = ['call_back_now', 'callback_booked'] as const;
+const OFFICE_REASONS = ['call_back_now', 'callback_booked', 'router_escalation'] as const;
 const HANDYMAN_REASONS = ['call_back_now'] as const;
 
 /**
@@ -81,6 +86,36 @@ export async function clearCallCardsOnConnect(
     });
     if (resolved) closed.push(card.key);
   }
+  return closed;
+}
+
+/**
+ * Someone at the desk wrote to the customer in their own words: the calls the router sent to Ben
+ * first on that conversation are picked up, and their cards close as `cleared`. Only the bare
+ * `router_escalation` reason is a call's card (`held:router_escalation:<turn>`); a chat's escalation
+ * is its own kind, tied to a held item, and is closed by Ben. Returns the keys closed.
+ */
+export async function clearCallCardsOnPersonReply(
+  scope: BusinessScope,
+  input: { conversationId: string; by: Actor; at: Date },
+): Promise<string[]> {
+  const open = await scope.tx
+    .select({ key: exceptions.publicKey })
+    .from(exceptions)
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        isNull(exceptions.resolvedAt),
+        eq(exceptions.conversationId, input.conversationId),
+        eq(exceptions.kind, 'held'),
+        eq(exceptions.reason, 'router_escalation'),
+      ),
+    )
+    .orderBy(exceptions.raisedAt, exceptions.id);
+  const closed: string[] = [];
+  for (const card of open)
+    if (await resolveException(scope, { key: card.key, resolution: 'cleared', by: input.by, at: input.at }))
+      closed.push(card.key);
   return closed;
 }
 
