@@ -18,7 +18,7 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { listOpenExceptions, openEnquiryJob } from '@handy-os/desk';
+import { listOpenExceptions, openEnquiryJob, raiseException } from '@handy-os/desk';
 import {
   OFFICE_BUSY,
   beginInboundCall,
@@ -229,6 +229,45 @@ describe('the office on an inbound call', () => {
     expect(await cards()).toEqual(['call_back_now']);
 
     // A call that lasts is the call the card asked for.
+    pass(60);
+    const proper = await ring(phone);
+    await talk(proper.bridge.id, 20);
+    expect(await cards()).toEqual([]);
+  });
+
+  it('closes a call the router sent to Ben on the same rule: the office picking up is not yet the call', async () => {
+    now = OPEN;
+    const phone = mobile();
+    const first = await ring(phone);
+    await onInboundDialEnded(t.db, business, first.bridge.id, 'business', ended('no-answer'), deps());
+    const key = `held:router_escalation:${randomUUID()}`;
+    await withBusiness(t.db, business, (scope) =>
+      raiseException(scope, {
+        kind: 'held',
+        key,
+        reason: 'router_escalation',
+        conversationId: first.bridge.conversation_id,
+        jobId: null,
+        context: {},
+        by: 'system:test',
+        at: now,
+      }),
+    );
+    const cards = async () =>
+      (await openCards(first.bridge.conversation_id))
+        .map((c) => c.reason)
+        .filter((reason) => reason === 'router_escalation');
+    expect(await cards()).toEqual(['router_escalation']);
+
+    pass(10 * 60);
+    const brief = await ring(phone);
+    await onOfficeAnswered(t.db, business, brief.bridge.id, deps());
+    expect(await status(brief.bridge.id)).toBe('connected');
+    expect(await cards()).toEqual(['router_escalation']);
+    pass(5);
+    await onInboundDialEnded(t.db, business, brief.bridge.id, 'business', ended('completed', 5), deps());
+    expect(await cards()).toEqual(['router_escalation']);
+
     pass(60);
     const proper = await ring(phone);
     await talk(proper.bridge.id, 20);

@@ -196,7 +196,7 @@ export function realPersonLineText(nowOk: boolean, _slots: readonly CallSlot[]):
 export const CALL_OFFER_NUDGE_LINE = 'Just checking, fancy a quick call?';
 /**
  * A call now, while Ben's leg rings (the founder, 19 Nov 2026: never tell the customer "now" until a
- * person has accepted the leg). It promises no instant call; their phone ringing once Ben presses 1 is
+ * person has accepted the leg). It promises no instant call; their phone ringing once Ben answers is
  * the confirmation, and a call nobody takes becomes a booked callback (`callNowBookedLineText`).
  */
 export const CALL_HOLDING_LINE = 'Lovely, just grabbing someone for you, give us a couple of minutes.';
@@ -243,9 +243,9 @@ export function benOnAJobLineText(_slots: readonly CallSlot[]): string {
 export const CALL_NOW_FALLBACK_LEAD_MS = 15 * 60_000;
 
 /**
- * A call-now nobody took (no answer, a voicemail, answered without a press of 1, refused, a bridge
- * error): the next free callback, booked, named in the one message the customer gets, with a reply to
- * change it (the founder, 19 Nov 2026, approved word for word).
+ * A call-now nobody took (no answer, a voicemail, answered with the customer never dialled, refused, a
+ * bridge error): the next free callback, booked, named in the one message the customer gets, with a
+ * reply to change it (the founder, 19 Nov 2026, approved word for word).
  */
 export function callNowBookedLineText(slot: CallSlot): string {
   // The founder's wording, approved verbatim on 19 Nov 2026; the time is the slot's customer label.
@@ -266,7 +266,7 @@ export function callNowFailureWords(error: string | null, status?: string | null
     case 'no_answer':
       return "Ben's phone rang out";
     case 'no_press':
-      return "Ben's phone was answered (by him or his voicemail) but 1 was not pressed";
+      return "Ben's phone was answered but the customer was never rung";
     case 'machine':
       return "a machine answered Ben's phone";
     case 'busy':
@@ -279,7 +279,7 @@ export function callNowFailureWords(error: string | null, status?: string | null
     case 'stale':
       return 'the bridge never reported back';
     case 'superseded':
-      return 'the customer wrote again before Ben pressed 1, so they were not rung';
+      return 'the customer wrote again before Ben answered, so they were not rung';
     case 'no_pool_number':
       return 'no business line was free to ring the customer from';
     case 'switched_off':

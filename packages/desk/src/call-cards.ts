@@ -17,6 +17,10 @@
  * A call the customer has with their handyman does not close a callback booked with Ben, nor a call
  * the router sent to Ben: the first was promised by the office and is still owed, and the second is a
  * matter for the office, not for the handyman it may be about.
+ *
+ * "Connected" is a call that lasted, not a pick-up (the founder, 23 Nov 2026): the bridge calls
+ * `clearCallCardsOnConnect` only when a call ends having run `call.min_talk_seconds` of talk (20 by
+ * default), so a call answered and gone within seconds leaves every card above where it was.
  */
 import type { Actor } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';

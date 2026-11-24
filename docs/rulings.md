@@ -1124,6 +1124,23 @@ below as they are answered. It changes the page's quote-first opening (answer 14
 - 250 detail, 28 Sep: new job enquiries by EMAIL are offered the call too, by email, when we have a phone number.
 Revised 24 Nov 2026 (founder): a call time the desk cannot book is answered with the nearest free times from Ben's
 diary; Ben is asked only when there is no free time.
+Revised 24 Nov 2026 (founder): the office hears no whisper and presses no key. Its answering is the acceptance, and
+who is calling is told by a push alert as its phone starts ringing. This replaces the whisper detail above and the
+one-key accept of PRD requirement 6 and TECHNICAL-DECISIONS.md decision 11 for the office. A handyman's inbound leg
+keeps its press of 1, because his mobile's voicemail would otherwise take the call.
+Revised 24 Nov 2026 (founder): bridged calls stay recorded and transcribed, and no recording notice is spoken to
+anyone before a call is joined. This replaces the recorded-call notice of PRD requirement 6 and TECHNICAL-DECISIONS.md
+decision 11.
+Revised 24 Nov 2026 (founder): a customer's call to the handyman on her job rings him and nobody after him. If he
+does not take it, or is on another call, there is no bounce to the office and no card for Ben: she gets the
+missed-call text, he is told she rang, and the office gets a push alert only.
+Revised 24 Nov 2026 (founder): a customer who rings within 10 minutes of the office ringing her rings the office
+first, whoever holds her job.
+Revised 24 Nov 2026 (founder): no second call is put through to an office already on a call. The caller is told the
+line is busy, Ben has one call-back card, and the office gets a push alert. A ring with no reported end stops counting
+as busy after 3 minutes, and a connected call after 1 hour.
+Revised 24 Nov 2026 (founder): a call counts as connected, and closes its call cards, only once it has lasted 20
+seconds of talk.
 
 **251. Keep-an-eye is a badge only.** His choices, 28 Sep 2026: asked what Ben should do with a keep-an-eye job he first chose
 "Step in himself", then "Ring + review"; once big quotes carried the call offer (answer 250) he chose "No, badge only now" and

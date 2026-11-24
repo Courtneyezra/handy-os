@@ -20,8 +20,9 @@
  *   a complaint, safety, legal or urgent call the office answered   no card: Ben was on the call and
  *       heard it. The call is still not scoped by the desk.
  *   the same from a voicemail, or a call their handyman took   the card, until the office is next
- *       connected with the customer (`clearCallCardsOnConnect`) or someone at the desk writes to
- *       them (`clearCallCardsOnPersonReply`), either of which picks the matter up.
+ *       connected with the customer for `call.min_talk_seconds` of talk (`clearCallCardsOnConnect`,
+ *       judged when that call ends) or someone at the desk writes to them
+ *       (`clearCallCardsOnPersonReply`), either of which picks the matter up.
  *
  * A call with no words (missed, nothing left on voicemail) is not read: there is nothing to read,
  * and it stays where the bridge put it. Ben's own outbound calls are placed from a case, so they are

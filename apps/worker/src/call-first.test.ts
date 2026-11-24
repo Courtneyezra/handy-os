@@ -1034,7 +1034,7 @@ describe('production call-first', () => {
       expect(sent[0]!.body).toContain("We've booked you in for a call at");
       expect(
         (await call.read()).callOffer!.history.find((h) => h.event === 'call_now_failed')?.detail,
-      ).toContain('the customer wrote again before Ben pressed 1');
+      ).toContain('the customer wrote again before Ben answered');
     });
 
     it('books and sends nothing once Ben has taken the conversation, and records why', async () => {
