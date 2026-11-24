@@ -29,7 +29,7 @@ async function shot(page: Page, info: TestInfo, step: string) {
 }
 const postOf = (page: Page, title: string) => page.getByRole('article', { name: title });
 
-test('a handyman with nothing to price is told he is up to date, and Ben posts to the Feed and takes a post down', async ({
+test('a handyman with nothing to price is told why, and Ben posts to the Feed and takes a post down', async ({
   page,
 }, info) => {
   await signInAs(page, 'handyman', '/');
@@ -47,8 +47,11 @@ test('a handyman with nothing to price is told he is up to date, and Ben posts t
 
   // Nothing here is his to price or claim: the finished jobs and the tip the fixture holds are parked.
   const waiting = page.getByRole('region', { name: 'Waiting for jobs' });
-  await expect(waiting).toContainText('You are up to date');
-  await expect(waiting).toContainText('We will message you when one fits.');
+  // The fixture's handyman is approved and insured but not matched on the trades of the jobs that are
+  // up, so the Feed says that, and how to open more of them, not that he is up to date.
+  await expect(waiting).toContainText('Nothing for your trades right now');
+  await expect(waiting).toContainText('need trades you are not set up for');
+  await expect(waiting.getByRole('link', { name: 'Ask Handy to add a trade' })).toBeVisible();
   await expect(page.getByRole('article')).toHaveCount(0);
   await expect(page.getByRole('slider')).toHaveCount(0);
   // It fills the screen between the top bar and the tabs, as a job would.
