@@ -23,9 +23,9 @@ const LINES = [
 
 describe('which part a sentence is about', () => {
   it('gives a question to the line whose words it shares, and only that line', () => {
-    expect(questionOwners({ question: 'Are the hallway boards solid?', field: 'floor_type' }, LINES)).toEqual([
-      2,
-    ]);
+    expect(questionOwners({ question: 'Are the hallway boards solid?', field: 'floor_type' }, LINES)).toEqual(
+      [2],
+    );
     expect(questionOwners({ question: 'Is the door a fire door?', field: null }, LINES)).toEqual([1]);
     expect(questionOwners({ question: 'Is the base under the tiles level?' }, LINES)).toEqual([0]);
   });
@@ -89,7 +89,9 @@ describe("a part's detail and description", () => {
 
   it('splits sizes from what the part involves', () => {
     expect(
-      feedPartText('330 x 242 cm, about 99 tiles. Clip-together tiles laid over the existing slabs; cut around the drain.'),
+      feedPartText(
+        '330 x 242 cm, about 99 tiles. Clip-together tiles laid over the existing slabs; cut around the drain.',
+      ),
     ).toEqual({
       detail: '330 x 242 cm, about 99 tiles',
       description: 'Clip-together tiles laid over the existing slabs. Cut around the drain.',
@@ -107,7 +109,10 @@ describe("a part's detail and description", () => {
 
   it("uses the quote's steps when the scope says only sizes, and drops a time or a price", () => {
     expect(
-      feedPartText('One door, 762 mm wide. About 2 hours.', ['Hang the door on three hinges', 'Fit the latch']),
+      feedPartText('One door, 762 mm wide. About 2 hours.', [
+        'Hang the door on three hinges',
+        'Fit the latch',
+      ]),
     ).toEqual({
       detail: 'One door, 762 mm wide',
       description: 'Hang the door on three hinges. Fit the latch.',
@@ -178,7 +183,12 @@ describe('who brings the materials', () => {
       ]),
     ).toBe('3 parts, customer supplies tiles and door');
     expect(feedSummary([{ by: 'handyman', customerItems: [] }])).toBe('1 part, materials to bring');
-    expect(feedSummary([{ by: 'none', customerItems: [] }, { by: 'none', customerItems: [] }])).toBe('2 parts');
+    expect(
+      feedSummary([
+        { by: 'none', customerItems: [] },
+        { by: 'none', customerItems: [] },
+      ]),
+    ).toBe('2 parts');
   });
 });
 

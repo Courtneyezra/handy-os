@@ -86,7 +86,8 @@ export function stillToConfirm(assumption: string): string | null {
 // ---------------------------------------------------------------- what may be shown
 
 const RE_PRICE = /£\s?\d|\b\d+(?:\.\d+)?\s?(?:p|pence|pounds?|quid|gbp)\b|\bper hour\b/i;
-const RE_DURATION = /\b\d+(?:\.\d+)?\s?(?:hours?|hrs?|h|minutes?|mins?|days?)\b|\b(?:half|an|a) (?:hour|day)\b/i;
+const RE_DURATION =
+  /\b\d+(?:\.\d+)?\s?(?:hours?|hrs?|h|minutes?|mins?|days?)\b|\b(?:half|an|a) (?:hour|day)\b/i;
 const RE_EMAIL_OR_LINK = /@|\bhttps?:|\bwww\./i;
 const RE_PHONE = /(?:\+?\d[\s().-]?){9,}/;
 const RE_POSTCODE = /\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i;
@@ -236,7 +237,10 @@ const distinctItems = (items: readonly string[]): string[] => {
     const words = stemsOf(item);
     const held = out.some((kept) => {
       const has = new Set(stemsOf(kept));
-      return kept.toLowerCase() === item.toLowerCase() || (has.size > 0 && [...has].every((w) => words.includes(w)));
+      return (
+        kept.toLowerCase() === item.toLowerCase() ||
+        (has.size > 0 && [...has].every((w) => words.includes(w)))
+      );
     });
     if (!held) out.push(item);
   }
@@ -296,7 +300,8 @@ const CAPTION_WORDS = 8;
 const CAPTION_MOST = 60;
 const RE_CAPTION_LEAD =
   /^(?:(?:a|an|the)\s+)?(?:(?:close[- ]up|wide)\s+)?(?:(?:photo|photograph|picture|image|video|clip|shot|view)\s+(?:of|showing|shows)\s+)?(?:(?:a|an|the)\s+)?/i;
-const RE_CAPTION_TAIL = /\s+(?:and|with|on|of|the|a|an|in|at|to|for|by|next|from|that|which|is|are|one|two|some)$/i;
+const RE_CAPTION_TAIL =
+  /\s+(?:and|with|on|of|the|a|an|in|at|to|for|by|next|from|that|which|is|are|one|two|some)$/i;
 
 /**
  * A picture's caption: the first few words of the description the desk holds for it, less the
@@ -316,7 +321,10 @@ export function feedCaption(description: string, names: readonly string[] = []):
   // "Sarah's hallway", or a capitalised word mid-sentence: a name, a brand or a place.
   if (/^\p{Lu}\p{L}*['’]s$/u.test(words[0]!)) return null;
   if (words.slice(1).some((word) => /^\p{Lu}/u.test(word) && !/^\p{Lu}{2,5}s?\b/u.test(word))) return null;
-  let caption = clip(first.replace(RE_CAPTION_LEAD, '').split(' ').slice(0, CAPTION_WORDS).join(' '), CAPTION_MOST);
+  let caption = clip(
+    first.replace(RE_CAPTION_LEAD, '').split(' ').slice(0, CAPTION_WORDS).join(' '),
+    CAPTION_MOST,
+  );
   caption = caption.replace(/[,\s]+$/, '');
   while (RE_CAPTION_TAIL.test(caption)) caption = caption.replace(RE_CAPTION_TAIL, '');
   return caption ? sentence(caption) : null;
