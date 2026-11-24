@@ -114,6 +114,19 @@ of the agreed charge through later versions. The API records answers in the chec
 so the answers and hold commit together. Each previously unanswered line can be answered once;
 requests must retain existing answers even when a revision adds new lines.
 
+## Ben's Messages inbox
+
+`GET /v1/desk/messages` (`src/views/messages.ts`) lists every current customer conversation, for
+`approvals.decide`, the capability that already reads a whole thread: a row carries the customer's
+name and the first words of one message, never a number or an address. Current means a message in
+the last 14 days and a job that is still open, or no job yet; handymen's and staff's own threads are
+left out. Rows are newest activity first, up to 100, each with the job's title and stage, who is
+answering, the last message with who sent it and on which channel, and `waitingSince`: the
+customer's first written message with nothing sent to them after it. A reply still sending, or one
+that failed, answers nobody, and a call starts no wait. `GET /v1/desk/threads/:conversationId` says
+who sent each message the same way (`src/views/senders.ts`, from `turns.approver`). Both decide and
+send nothing, and no model writes any of it. Proved by `src/desk-messages.test.ts`.
+
 ## Ben's home read
 
 `GET /v1/desk/home` (`src/views/home.ts`) is Ben's home, for `approvals.decide`. The home is one
