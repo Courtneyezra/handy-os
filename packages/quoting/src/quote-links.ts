@@ -13,7 +13,8 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { isUuid, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { priceLockExpiry, priceLockState, type PriceLockState } from '@handy-os/domain';
-import { and, eq } from 'drizzle-orm';
+import { hasPendingQuoteInput, quoteHeldForPerson } from '@handy-os/desk';
+import { and, desc, eq } from 'drizzle-orm';
 
 const { quoteLinks, quotePriceLocks, quotes } = schema;
 
@@ -176,4 +177,82 @@ export async function findQuoteLinkForJob(scope: BusinessScope, jobId: string): 
     .innerJoin(quotes, and(eq(quotes.businessId, quoteLinks.businessId), eq(quotes.id, quoteLinks.quoteId)))
     .where(and(eq(quoteLinks.businessId, scope.businessId), eq(quotes.jobId, jobId)));
   return row ?? null;
+}
+
+/**
+ * Where a customer's quote link stands, as her page would answer her:
+ *
+ * - `open`: an approved version of the current scope stands with nothing pending on it; she can
+ *   book and pay on the link.
+ * - `expired`: that version's price lock has lapsed; the page offers its refresh.
+ * - `repricing`: the approved version is hidden and a newer draft is on its way to being approved
+ *   (a re-price after she changed the work); the new price is sent to her when it is.
+ * - `frozen`: the approved version is hidden and a person has to decide before it opens: a possible
+ *   change of scope held for Ben, a message nobody has placed. Nothing changes until he acts.
+ * - `accepted`: the job is booked or further on.
+ * - `none`: no version has been approved for her yet.
+ *
+ * The page shows `repricing` and `frozen` alike as being updated; the desk tells them apart so it
+ * never sends her to a link that will not let her book, and never promises "shortly" for a person.
+ */
+export type QuoteLinkStanding = 'open' | 'expired' | 'repricing' | 'frozen' | 'accepted' | 'none';
+
+const BEFORE_BOOKING = ['enquiry', 'scoping', 'quoted'];
+
+/**
+ * A job's quote link as it stands at `now`. `answering` names the customer turns the desk is
+ * answering right now, which do not count against the link (`hasPendingQuoteInput`).
+ */
+export async function quoteLinkStandingOf(
+  scope: BusinessScope,
+  jobId: string,
+  now: Date = new Date(),
+  answering: readonly string[] = [],
+): Promise<{ standing: QuoteLinkStanding; versionId: string | null }> {
+  const { jobs, quoteVersions } = schema;
+  if (!isUuid(jobId)) return { standing: 'none', versionId: null };
+  const [job] = await scope.tx
+    .select({ stage: jobs.stage, scopeVersion: jobs.scopeVersion })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  if (!job) return { standing: 'none', versionId: null };
+  const versions = await scope.tx
+    .select({
+      id: quoteVersions.id,
+      status: quoteVersions.status,
+      scopeVersion: quoteVersions.scopeVersion,
+      versionNo: quoteVersions.versionNo,
+      approvedAt: quoteVersions.approvedAt,
+    })
+    .from(quoteVersions)
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    )
+    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quotes.jobId, jobId)))
+    .orderBy(desc(quoteVersions.versionNo));
+  const approved = versions.find((version) => version.status === 'approved') ?? null;
+  if (!BEFORE_BOOKING.includes(job.stage))
+    return { standing: approved ? 'accepted' : 'none', versionId: approved?.id ?? null };
+  if (
+    approved &&
+    approved.scopeVersion === job.scopeVersion &&
+    !(await hasPendingQuoteInput(scope, jobId, approved.id, { answering }))
+  ) {
+    const lock = await loadPriceLock(scope, approved.id, now);
+    return { standing: lock.state === 'lapsed' ? 'expired' : 'open', versionId: approved.id };
+  }
+  // Nothing approved has ever stood: there is no link to speak of yet.
+  const replaced = versions.find((version) => version.status === 'superseded' && version.approvedAt);
+  if (!approved && !replaced) return { standing: 'none', versionId: null };
+  const redraft = versions.find(
+    (version) =>
+      version.scopeVersion === job.scopeVersion &&
+      (version.status === 'draft' || version.status === 'held') &&
+      (!approved || version.versionNo > approved.versionNo),
+  );
+  return {
+    standing: redraft && !(await quoteHeldForPerson(scope, jobId)) ? 'repricing' : 'frozen',
+    versionId: approved?.id ?? redraft?.id ?? null,
+  };
 }

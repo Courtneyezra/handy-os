@@ -189,17 +189,36 @@ const RE_DECLINED = new RegExp(
 );
 
 /**
+ * The Fixed-price guarantee line by its name, as the quote page labels it ("Fixed-price guarantee",
+ * apps/web/src/quote/express/choice.ts) or as the code calls it (the fixed-price cover): a noun
+ * phrase naming a line of the customer's own quote. "Fixed price guaranteed" and "we guarantee a
+ * fixed price" are not the name, and stay promises.
+ */
+const RE_COVER_LINE_NAME = /\bfixed[\s-]price\s+(?:guarantee|cover)\b(?!\w)/gi;
+
+/** Whether words name the Fixed-price guarantee line: its figure is then that line's, never a work line's. */
+export const namesCoverLine = (text: string): boolean =>
+  new RegExp(RE_COVER_LINE_NAME.source, 'i').test(text);
+
+/**
  * The first guarantee or promise a reply makes for the business, or null. Words that decline one
  * pass ("We can't promise anything until we've seen it"), and so does "as promised", which keeps
  * one rather than making it. A guarantee is Ben's to sign (ruling 140), so `send_message` lets one
  * through only in the approved entry's cited wording; remaining wording is checked here (ruling 267).
+ *
+ * `coverOnQuote` is true only when `read_quote` read a Fixed-price guarantee line on the case's own
+ * quote this turn. Then the line's name is a fact of that quote, like a line's label, and naming it
+ * promises nothing ("the higher price includes the Fixed-price guarantee line on your quote"). Any
+ * other guarantee or promise word in the same reply is still refused, and with no such line on the
+ * quote the name is refused as before: the desk may not offer a guarantee the quote does not carry.
+ * What the line means is the approved knowledge-base entry's to say, never the desk's.
  */
-export function guaranteeIn(text: string): string | null {
-  for (const sentence of sentencesOf(text))
+export function guaranteeIn(text: string, coverOnQuote = false): string | null {
+  for (const sentence of sentencesOf(coverOnQuote ? text.replace(RE_COVER_LINE_NAME, 'that line') : text))
     for (const match of sentence.matchAll(RE_GUARANTEE)) {
       const clause = sentence
         .slice(0, match.index)
-        .split(/[,;:!?—–]|\s-\s|\b(?:and|but|or|so|though|although)\b/i)
+        .split(/[,;:!?\u2014\u2013]|\s-\s|\b(?:and|but|or|so|though|although)\b/i)
         .at(-1)!;
       if (RE_DECLINED.test(clause)) continue;
       if (/\bas\s*$/i.test(clause) && /^promised$/i.test(match[0])) continue;

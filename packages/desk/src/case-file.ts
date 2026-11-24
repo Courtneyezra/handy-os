@@ -1745,6 +1745,9 @@ export function heldReasons(file: CaseFile): string {
   return file.held.map((i) => i.reason).join('; ');
 }
 
+/** The held item a possible change to quoted work waits under: `scope_changed:<turn id>: ...`. */
+export const SCOPE_CHANGED_HOLD = 'scope_changed:';
+
 /** The opening of the hold the desk raises when a customer asks us to stop, and the words `optOutItem` reads back (desk.ts `optOutOnTurn`). */
 export const OPT_OUT_HOLD = 'customer may have asked to stop';
 

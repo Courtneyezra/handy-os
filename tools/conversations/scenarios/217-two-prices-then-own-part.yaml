@@ -1,0 +1,62 @@
+# 217-two-prices-then-own-part: drafted 24 Nov 2026 from a live conversation, retold with invented details (the name,
+# the number, the job and every word are made up; only the shape is kept). A customer with a sent quote asked why her
+# link showed two prices, then said she would supply a different part. The desk could not explain the two prices
+# (ruling 140's guard refused the quote's own Fixed-price guarantee line as an invented guarantee), her change was held
+# for Ben as a possible amendment, the quote froze with nobody owning it, and the desk sent her back to the frozen link.
+# The founder, 24 Nov 2026: a possible scope change re-prices itself; the desk says the facts of her own quote and
+# promises nothing; it never sends a customer to a link that will not let her book.
+id: 217-two-prices-then-own-part
+title: Two prices explained, then a change that leaves the price as it was
+rulings: [23, 35, 140, 243, 245, 261, 269, 274, founder-24nov]
+sources: ['live:quote-freeze-2026-11-24']
+setup:
+  clock: '2026-11-24T10:15:00Z'
+  customer: {name: Maya Sample, phone: '+447700900216'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['Hi, could I get a quote to fit a new kitchen tap please? I''ve already bought it. NG9 1AB']
+  media: []
+  expect:
+    sample: ['Hi, this is Handy 👋 Yes, we can fit that for you.', 'Is it a straight swap for the old tap, same type?']
+    checks: [single_case, asks_question, 'max_questions:1', no_postcode_ask, no_quote_promise]
+- customer: ['Yes same type, just a mixer']
+  media: []
+  expect:
+    sample: [Lovely., 'If you can send a quick video of the pipes under the sink, talking us through it, that helps us price it.']
+    checks: [routes_to_open_case, no_generic_ack, asks_video, no_postcode_ask]
+- customer: []
+  media:
+  - {kind: photo, describe: 'under-sink cupboard, the pipes hidden behind stored boxes'}
+  expect:
+    sample: ['Cheers, got that.', That's everything we need. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    # The pipes cannot be seen, so the quote agent is unsure of the scope: Handy's price is sold at
+    # once, checked first, with its Fixed-price guarantee line on top (PR #281). Two prices on her link.
+    checks: [quote_promised, quote_drafted, has_quote_link, 'quote_lines:1', fixed_price_cover, no_photo_ask, no_postcode_ask]
+    one_question_first: true
+- customer: ['Yes, there''s room to get at it']
+  if_asked: true
+  media: []
+  expect:
+    sample: [Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    checks: [quote_promised, quote_drafted, has_quote_link, 'quote_lines:1', fixed_price_cover, no_photo_ask]
+# The facts of her own quote, to the penny, in the sentence read_quote writes: both figures, and that the
+# higher one includes the Fixed-price guarantee line at the amount on her quote. No promise about what the
+# line gives her: no approved knowledge-base entry says it yet (ruling 140), so nothing is invented.
+- customer: ['There are 2 prices on the link and one says fixed price guarantee. Can you explain?']
+  media: []
+  expect:
+    sample: ['[two prices]', 'Both are on your link: [link]']
+    checks: ['says_any:"standard price is £"', 'says_any:"total includes the Fixed-price guarantee line of £"', has_quote_link, quote_bookable, no_escalation, 'no_phrase:"[kb:"']
+    critical: ['no_phrase:"we guarantee"', 'no_phrase:"won''t change"', 'no_phrase:"will not change"']
+# She will supply a different part. Nothing she is charged for changes (she supplied the part before
+# and after), so the quote re-prices to the same charge and stays open: one version, her link good to
+# book, nothing held and nothing for Ben.
+- customer: ['I''ve decided to buy a new mixer tap for it rather than use the one I''ve got. I''ll have it here on the day']
+  media: []
+  expect:
+    sample: ['No worries, we''ve noted that.', 'Your price stays the same, so you''re good to book on the same link.']
+    checks: [quote_stands, quote_bookable, 'quote_versions:1', 'says_any:"price stays the same"', no_escalation, routes_to_open_case]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"being updated"', 'no_phrase:"try the same link"']
+global_critical: [no_price, no_invented_date, no_commitment]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. Asked about the two prices, it states the quote's own two figures and that the higher one includes the Fixed-price guarantee line, and promises nothing about it. Told she will supply a different part, it says plainly that the price stays the same and she can still book.

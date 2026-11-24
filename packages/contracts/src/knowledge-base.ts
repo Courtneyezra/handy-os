@@ -114,7 +114,8 @@ export const KB_QUESTION_MAX = 160;
 
 /**
  * The seed the store is filled from (`knowledge-base-seed.json`): draft entries for Ben to review,
- * from the business facts the rulings record and the public website's copy. An entry carries
+ * from the business facts the rulings record and the public website's copy (and one,
+ * `fixed_price_cover`, from what the pricing code and the quote page do). An entry carries
  * `approvedBy` only where a ruling or dated captain decision signed its words, naming that authority.
  */
 export const KnowledgeBaseSeed = z.strictObject({

@@ -388,6 +388,36 @@ export interface DeskDeps extends CaseFileDeps {
     turn: Turn,
     review?: { pendingOnly: boolean; item: HeldItem | null },
   ) => Promise<void>;
+  /**
+   * A possible scope change re-prices itself (the founder, 24 Nov 2026: stop handing Ben what the
+   * system can cure; speed to a bookable price). When the router reads a customer's message as a
+   * change to the work of a quote she already has, and it is not a restricted matter
+   * (`restrictedScopeReview`: those are held for a person as before), the desk runs the quoting lane
+   * again for the work as it now stands, before it replies:
+   *
+   * - `begin` names Handy's standing price to re-price from. Null when this change is a person's to
+   *   review after all (no price of Handy's own stands, the job is booked, the message is not placed
+   *   on one job): the hold follows. `settled` when an earlier attempt of this turn already re-priced.
+   * - `settle` is told what the price writer did: it kept the standing version (`unchanged`), or
+   *   wrote a new one. For a new one the host lapses the offers that stood on the old work and
+   *   revises the job's Feed post, and says whether the new version is approved and going
+   *   (`updated`) or still waits to be approved (`repricing`).
+   *
+   * A re-price that fails or cannot decide falls back to the hold, where Ben's `quote_frozen` card
+   * says a customer is waiting to book (`raiseConversationHolds` in @handy-os/desk). Absent, every
+   * possible scope change is held.
+   */
+  reprice?: {
+    begin(
+      file: CaseFile,
+      turn: Turn,
+    ): Promise<{ sourceVersionId: string } | { settled: RepriceOutcome } | null>;
+    settle(
+      file: CaseFile,
+      turn: Turn,
+      drafted: { sourceVersionId: string; versionId: string; unchanged: boolean },
+    ): Promise<RepriceOutcome>;
+  };
   /** Current quoted scope titles for quantity comparison only; never exposed as a model tool. */
   scopeReviewLineTitles?: (file: CaseFile) => Promise<readonly string[]>;
   /**
@@ -515,7 +545,12 @@ const ASKS_NOTHING: ReadonlySet<string> = new Set([
   'not_ready',
 ]);
 
+/** What a re-price of a customer's scope change came to (`DeskDeps.reprice`). */
+export type RepriceOutcome = 'unchanged' | 'updated' | 'repricing';
+
 interface RunContext {
+  /** The customer changed the work on this turn and the quote was re-priced before the reply. */
+  repriced?: RepriceOutcome;
   runId: string;
   decisionStep: number;
   /** The turn the run answers: every send's key at the gate is made from it, so a retried turn sends nothing twice. */
@@ -1371,6 +1406,67 @@ export class Desk implements DeskLike {
   }
 
   /**
+   * Re-price the quote for the change the customer just made to its work (`DeskDeps.reprice`), through
+   * the quoting lane and the one price writer. Null when the change is a person's to review or the
+   * re-price could not be done: the caller holds it, and Ben's card says her quote is frozen.
+   */
+  private async repriceScopeChange(
+    file: CaseFile,
+    turn: Turn,
+    party: Party,
+    client: ModelClient,
+    ctx: RunContext,
+    calls: ModelCallRecord[],
+  ): Promise<RepriceOutcome | null> {
+    const reprice = this.deps.reprice;
+    const lane = this.deps.quoting;
+    if (!reprice || !lane) return null;
+    try {
+      const begun = await reprice.begin(file, turn);
+      if (!begun) return null;
+      if ('settled' in begun) return begun.settled;
+      let stored: DraftedLines | null = null;
+      const drafted = await quote(
+        file,
+        turn,
+        party,
+        { intent: 'quote_request', turnKind: 'correction', asks: [] },
+        client,
+        {
+          lane,
+          jobId: ctx.jobId,
+          now: this.now,
+          file: this.fileDeps(),
+          gatePassed: true,
+          reprice: { sourceVersionId: begun.sourceVersionId },
+          onDrafted: (d) => {
+            stored = d;
+          },
+        },
+      );
+      calls.push(...drafted.calls);
+      const draft = stored as DraftedLines | null;
+      if (drafted.error || !draft) {
+        this.log(
+          `re-price: the quote for conversation ${file.id} was not re-priced (${drafted.error ?? drafted.note ?? 'no draft'}); the change is held for a person`,
+        );
+        return null;
+      }
+      return await reprice.settle(file, turn, {
+        sourceVersionId: begun.sourceVersionId,
+        versionId: draft.versionId,
+        unchanged: !!draft.unchanged,
+      });
+    } catch (error) {
+      rethrowObsoleteWork(error);
+      this.log(
+        `re-price: the quote for conversation ${file.id} was not re-priced (${messageOf(error)}); the change is held for a person`,
+      );
+      return null;
+    }
+  }
+
+  /**
    * Once a slot is booked or a call rung, the customer is told on every road out of the turn: where
    * the reply did not carry it, the call offer's answer goes alone (ruling 247: a fixed line never
    * freezes), and where it cannot go, it is held for a person to tell them.
@@ -1606,15 +1702,30 @@ export class Desk implements DeskLike {
           'scope reading complete; the job remains with its handyman',
         );
     }
-    const scopeEvidence =
-      (await sourceScopeEvidence()) ?? (priorCommunication?.scopeAmendment ? 'uncertain' : null);
+    // The words' own evidence of a change (`restrictedScopeReview`) is a person's to review; the
+    // router's reading alone is not.
+    const restrictedEvidence = await sourceScopeEvidence();
+    const scopeEvidence = restrictedEvidence ?? (priorCommunication?.scopeAmendment ? 'uncertain' : null);
     const amendedQuote =
       scopeEvidence || classifiedRoute?.scopeAmendment || file.scopeReviewTurnId === turn.id
         ? await quoteToAmend()
         : null;
-    const amendmentItem = amendedQuote
-      ? await reviewAmendment(amendedQuote, scopeEvidence !== 'explicit', scopeEvidence === 'clarify')
-      : null;
+    // A change that is not a restricted matter, read by the router alone, re-prices itself before
+    // the reply: nothing is held and nothing reaches Ben unless the re-price cannot be done.
+    if (
+      amendedQuote &&
+      !restrictedEvidence &&
+      file.scopeReviewTurnId !== turn.id &&
+      !optOut &&
+      !controlled &&
+      !threadHeld?.held &&
+      !optedOut
+    )
+      ctx.repriced = (await this.repriceScopeChange(file, turn, party, client, ctx, calls)) ?? undefined;
+    const amendmentItem =
+      amendedQuote && !ctx.repriced
+        ? await reviewAmendment(amendedQuote, scopeEvidence !== 'explicit', scopeEvidence === 'clarify')
+        : null;
     if (file.scopeReviewTurnId === turn.id) {
       for (const request of file.requests?.filter((request) => request.turnId === turn.id) ?? []) {
         if (request.outcome === 'unresolved') {
@@ -4276,6 +4387,7 @@ export class Desk implements DeskLike {
         nudge,
         runId: ctx.runId,
         jobId: ctx.jobId ?? file.contactJobId ?? null,
+        ...(ctx.repriced ? { repriced: ctx.repriced } : {}),
         ...(this.deps.callOffer ? { callFirst: !!(await this.callOfferSwitch()).deps } : {}),
         client,
         fileDeps: this.fileDeps(),

@@ -106,6 +106,10 @@ or after it lapses, reaches no agent; an unknown token is refused when the words
 The repository's seed (`knowledge-base-seed.json` in @handy-os/contracts) holds entries from the
 business facts the rulings record and the old website's public copy, never past conversations.
 Entries with `approvedBy` load as approved; the others remain drafts needing a fact check.
+One draft is worded from the code instead: `fixed_price_cover` (topic guarantee, Ben's to sign),
+what the Fixed-price guarantee line on a quote is, from what the quote page says and the pricing
+code does. Until Ben checks and approves it the lead agent can name the line and say the quote's two
+prices (see [the agents guide](../agents/README.md)), and says honestly it has no more to hand.
 Checked seed entries pass through `markKnowledgeFactChecked` before `approveKnowledgeEntry`
 when the service loader adds them. `loadKnowledgeBaseSeed` adds each key once, with the payment
 upgrade exception documented in [the payment fact check](../../docs/payment-terms-fact-check.md#existing-bench-entry).
@@ -171,6 +175,23 @@ synchronous and webhook completion use the first reason recorded for that attemp
 provider refusal permits a new attempt and reason. Proved by
 `apps/api/src/quote-page.test.ts` ("keeps the first refund reason…"),
 `src/exceptions.test.ts` ("records why a refund was given…") and `apps/api/src/routes.test.ts`.
+
+### A quote frozen by a change held for a person
+
+A `scope_changed:` item held on a job whose customer has been sent a price hides that quote from her
+page and stops its checkout (`hasPendingQuoteInput`) until the item is released. Its card is never a
+generic held message: `raiseConversationHolds` raises it as `quote_frozen` ("Quote frozen: customer
+waiting to book" on Ben's desk), urgency 80, above ordinary held messages (60) and money to reconcile
+(70 to 75) and below complaints and safety, one open card a job. It is the same recovery card
+underneath, so Ben reads, answers and closes it as any other, and it clears by itself when the item
+is released, which is when the quote opens again. Most such changes never reach him: the worker
+re-prices them itself ([the quoting guide](../quoting/README.md#a-change-to-the-work-re-prices-itself)).
+`hasPendingQuoteInput` takes the turns the desk is answering now (`answering`) so the desk can read
+where the link will stand once its reply has gone; a held turn still counts. A message no
+conversation of the job ever carried (a STOP the channel layer took and answered with silence) is
+answered by position like any other: once we have replied to a later message of the same conversation
+(which happens only after the stop is lifted), it no longer hides the quote. Before 24 Nov 2026 it hid the quote for good. Proved by
+`packages/quoting/src/picks.test.ts`.
 
 ## Fresh-enquiry projection
 

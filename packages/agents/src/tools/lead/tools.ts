@@ -56,6 +56,7 @@ import { approvedFacts, citationsIn, FACT_TOPICS, withoutCitations } from './bus
 import {
   caseStanding,
   guaranteeIn,
+  namesCoverLine,
   paymentTermsIn,
   priceInWordsIn,
   unsupportedStateClaim,
@@ -83,10 +84,12 @@ import type {
   FlagReason,
   LeadCase,
   LeadMessage,
+  LeadQuoteRef,
   LeadToolContext,
   LeadToolDef,
   ToolRun,
 } from './types';
+import { linkIsUsable } from './types';
 
 /**
  * What the case's own quote includes or covers: "the quote covers both jobs", "the tap is included".
@@ -1298,6 +1301,30 @@ export function awaitsFormAcknowledgement(c: LeadCase): boolean {
   );
 }
 
+const RE_SEND_TO_LINK =
+  /https?:\/\/\S+|\b(?:on|use|using|through|via|at|from|open|tap|click|try|check|follow)\s+(?:the|your|that|this)\s+(?:same\s+|quote\s+)?link\b|\bnext step is (?:the|your) link\b/i;
+const RE_SOON =
+  /\b(?:shortly|soon|any (?:minute|moment)|in a (?:few |couple of )?(?:minutes?|moments?|bit|sec(?:ond)?s?|mo)|straight away|right away|won['’]t be long)\b/i;
+
+/**
+ * Why a reply may not go while the customer's quote is hidden from her page, or null. Never a link
+ * that will not let her book (the founder, 24 Nov 2026: the desk told a customer to "try the same
+ * link again shortly" while nothing would change until a person acted); and while a person is
+ * checking, no promise of when.
+ */
+export function hiddenQuoteRefusal(quote: LeadQuoteRef | null | undefined, text: string): string | null {
+  if (linkIsUsable(quote)) return null;
+  const frozen = quote?.link === 'frozen';
+  const say = frozen
+    ? 'say one of us is checking the change before we confirm the price and that we will message them here once it is done'
+    : 'say we are re-pricing it for the change and the new price will be sent to them here';
+  if (RE_SEND_TO_LINK.test(text))
+    return `their quote link will not let them book right now (${frozen ? 'a person is checking a change' : 'it is being re-priced'}): do not paste it, send them to it or tell them to try it; ${say}`;
+  if (frozen && RE_SOON.test(text))
+    return `a person is checking their quote and nothing changes until they have: promise no time ("shortly", "soon", "in a few minutes"); ${say}`;
+  return null;
+}
+
 const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
   name: 'send_message',
   description:
@@ -1339,6 +1366,8 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     }
     if (args.template !== null)
       return refuse('the window is open: write the reply in your own words, not a template');
+    const hidden = hiddenQuoteRefusal(c.quote, args.text);
+    if (hidden) return refuse(hidden);
     // A business fact cites the approved entry it came from; the citation never reaches the customer.
     const known = await knowledgeFor(ctx);
     const cites = citationsIn(args.text);
@@ -1442,12 +1471,15 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       .filter(Boolean)
       .sort((a, b) => b.length - a.length);
     const approvedPaymentSentence = ctx.state.quotePaymentSentence;
+    // The quote's two prices, in the one sentence read_quote wrote from its Fixed-price guarantee line.
+    const approvedCoverSentence = ctx.state.quoteCover?.sentence;
     const unapproved = text
       .split(/\n\s*\n/)
       .map((bubble) =>
         withoutApprovedSentences(bubble.replace(/\s+/g, ' '), [
           ...approvedWords,
           ...(approvedPaymentSentence ? [approvedPaymentSentence] : []),
+          ...(approvedCoverSentence ? [approvedCoverSentence] : []),
         ]),
       )
       .join(' ');
@@ -1460,6 +1492,9 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
           )
         )
           return [];
+        // A figure said of the Fixed-price guarantee line is no work line's price: it goes only in
+        // the sentence read_quote wrote, so the amount is the line's own to the penny.
+        if (namesCoverLine(clause)) return [];
         const figures = figuresIn(clause);
         if (figures.length !== 1) return [];
         const named = contentWords(clause.replace(new RegExp(RE_FIGURE.source, 'gi'), ''));
@@ -1479,7 +1514,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     const amountCheck = lineAmounts.reduce((rest, clause) => rest.replace(clause, ''), checked);
     if (figuresIn(amountCheck).length)
       return refuse(
-        'no price: totals, deposits, balances and splits use the exact paymentSentence returned by read_quote; a line price must name the matching current quote line',
+        `no price: totals, deposits, balances and splits use the exact paymentSentence returned by read_quote; a line price must name the matching current quote line${approvedCoverSentence ? '; the two prices on this quote and its Fixed-price guarantee line are said only as the exact twoPricesSentence returned by read_quote' : ''}`,
       );
     // A price in words or a hint at one is a price all the same (ruling 277: no figure that is not on
     // the quote). Only the prompt held it until the scout probe of 30 Oct 2026 staged "It'll be about
@@ -1530,10 +1565,19 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       );
     // A guarantee is Ben's to sign (ruling 140) and stands only on the approved entry the reply cites
     // (ruling 267). Declining one is honest and passes: "We can't promise anything until we've seen it".
-    const guaranteed = safety ? null : guaranteeIn(checked);
+    // The Fixed-price guarantee line read_quote read on this case's own quote this turn may be named
+    // as that line, a fact of the quote; what it gives the customer is still the approved entry's to say.
+    const coverOnQuote = Boolean(ctx.state.quoteCover);
+    const guaranteed = safety ? null : guaranteeIn(checked, coverOnQuote);
     if (guaranteed)
       return refuse(
-        `"${guaranteed}" makes a guarantee or a promise for the business with no approved guarantee entry behind it: a guarantee is Ben's to sign (ruling 140). Answer a question about our guarantee only from the approved guarantee entry, quoted verbatim with its [kb:key]; otherwise promise nothing, and say plainly what we can do ("We can't promise anything until we've seen it, but we'll find what's causing it when we're there")`,
+        `"${guaranteed}" makes a guarantee or a promise for the business with no approved guarantee entry behind it: a guarantee is Ben's to sign (ruling 140). Answer a question about our guarantee only from the approved guarantee entry, quoted verbatim with its [kb:key]; otherwise promise nothing, and say plainly what we can do ("We can't promise anything until we've seen it, but we'll find what's causing it when we're there")${
+          coverOnQuote
+            ? ". This quote's Fixed-price guarantee line may be named only as a line on their quote, with its figures only as the exact twoPricesSentence returned by read_quote"
+            : /\bfixed[\s-]price\b/i.test(checked)
+              ? ". No Fixed-price guarantee line was read on this case's quote this turn: read_quote first, and name that line only when the quote carries it"
+              : ''
+        }`,
       );
     const questions = questionsIn(text);
     const jobAsks = jobDetailAsks(text);
@@ -1914,17 +1958,34 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
 const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
   name: 'read_quote',
   description:
-    "Read the case's own quote: its lines, each with the customer's own answer on it (accepted, declined or unanswered), and link, plus paymentSentence, the only sentence you may send with total, deposit, balance or split amounts. A line price may be stated only for its matching line on this quote. Quote paymentSentence verbatim without editing it. Other deposit, balance or split wording needs a whole sentence of a cited approved entry. Only once the contact is proven, and only this case's quote.",
+    "Read the case's own quote: its lines, each with the customer's own answer on it (accepted, declined or unanswered), and link, plus paymentSentence, the only sentence you may send with total, deposit, balance or split amounts. A line price may be stated only for its matching line on this quote. Quote paymentSentence verbatim without editing it. Other deposit, balance or split wording needs a whole sentence of a cited approved entry. When the quote carries a Fixed-price guarantee line it also returns twoPricesSentence, the only sentence that may say its two prices (the standard price and the total with that line): asked why there are two prices, send it verbatim, name the line only as a line on their quote, and say what it gives them only from an approved knowledge-base entry. Only once the contact is proven, and only this case's quote.",
   input: z.strictObject({ quote_ref: z.string().nullable() }),
   precondition: 'contact_identity',
   async run(args, ctx) {
     ctx.state.quotePaymentSentence = null;
+    ctx.state.quoteCover = null;
     ctx.state.quoteLines = [];
     const quote = ctx.leadCase.quote;
     if (!quote) return refuse('this case has no quote');
     if (args.quote_ref && args.quote_ref !== quote.ref)
       return refuse('only the case’s own quote is read back; another quote is never discussed');
     if (!ctx.ports.readQuote) return refuse('no quote reader is configured');
+    // A quote being re-priced, or one a person is checking a change to, is hidden from the customer's
+    // own page: its link will not let them book and its figures may not stand, so neither is read back.
+    if (!linkIsUsable(quote)) {
+      ctx.state.quotePence = [];
+      ctx.state.quoteLink = null;
+      return ok({
+        ref: quote.ref,
+        status: quote.status,
+        link: null,
+        linkState: quote.link,
+        note:
+          quote.link === 'repricing'
+            ? 'the quote is being re-priced for a change they asked for: its link will not let them book yet, so do not send it or any figure. Say we are re-pricing it and the new price will be sent to them here'
+            : 'one of us is checking a change they asked for before the price is confirmed: the link shows the quote as being updated and will not let them book, so do not send it, any figure, or tell them to try it again. Say one of us is checking it and we will message them here once it is done; promise no time',
+      });
+    }
     const summary = await ctx.ports.readQuote(quote.ref);
     if (!summary) return refuse('the quote could not be read; flag it for Ben');
     if (summary.status === 'draft') return refuse('an unapproved draft cannot be read back; flag it for Ben');
@@ -1932,24 +1993,46 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
     // The version's total and deposit are for every line as it was sent. Once the customer has left
     // a line out they are no longer what they pay, so neither figure is handed over or may be said.
     const leftOut = summary.lines.some((l) => l.status === 'declined');
+    // The Fixed-price guarantee line Handy's price carries on a scope the quote agent was unsure of
+    // (@handy-os/quoting picks.ts): the quote page then shows two prices, the standard price and the
+    // total with the line. A line of nothing is no line.
+    const cover =
+      summary.fixedPriceCover && summary.fixedPriceCover.coverPence > 0 ? summary.fixedPriceCover : null;
+    // What the customer pays is the total and deposit with the line where the quote carries one.
+    const payTotal = cover ? cover.totalWithCoverPence : summary.totalPence;
+    const payDeposit = cover ? cover.depositWithCoverPence : summary.depositPence;
     ctx.state.quotePence = [];
     ctx.state.quotePence.push(
       ...summary.lines.map((l) => l.pence),
       ...(leftOut ? [] : [summary.totalPence]),
       ...(!leftOut && summary.depositPence !== null ? [summary.depositPence] : []),
+      ...(!leftOut && cover
+        ? [cover.coverPence, cover.totalWithCoverPence, cover.depositWithCoverPence]
+        : []),
     );
     const pounds = (pence: number) => `£${(pence / 100).toFixed(2)}`;
     const paymentSentence =
-      leftOut || summary.depositPence === null
+      leftOut || payDeposit === null
         ? null
-        : `Your quote total is ${pounds(summary.totalPence)}, with a deposit of ${pounds(summary.depositPence)} and a balance of ${pounds(summary.totalPence - summary.depositPence)}.`;
+        : `Your quote total is ${pounds(payTotal)}, with a deposit of ${pounds(payDeposit)} and a balance of ${pounds(payTotal - payDeposit)}.`;
     ctx.state.quotePaymentSentence = paymentSentence;
+    // Both prices and the line, to the penny and in the page's own labels ("standard price",
+    // "Fixed-price guarantee": apps/web/src/quote/express/choice.ts). Written here, never by the model,
+    // so a figure that is not the quote's cannot be said of it; it states the line and promises nothing.
+    const twoPricesSentence =
+      cover && !leftOut
+        ? `Your quote's standard price is ${pounds(summary.totalPence)}, and its ${pounds(cover.totalWithCoverPence)} total includes the Fixed-price guarantee line of ${pounds(cover.coverPence)}.`
+        : null;
+    ctx.state.quoteCover = cover ? { coverPence: cover.coverPence, sentence: twoPricesSentence } : null;
+    const coverNote =
+      "this quote carries a Fixed-price guarantee line, so their link shows two prices: the standard price, and the total with that line, which is what they pay. Asked about the two prices, send twoPricesSentence verbatim. You may name the line as a line on their quote; what it gives them is said only in the whole sentences of an approved knowledge-base entry (business_facts, topic guarantee) with its [kb:key], and when none says it, say honestly we don't have that detail to hand and flag_human with fact_not_approved. Never promise the price will not change in your own words";
     ctx.state.quoteLink = summary.link;
     // An expired quote the customer can refresh on its own link needs nobody (golden 145, ruling 274).
     if (summary.expired)
       return ok({
         ...summary,
         paymentSentence,
+        ...(cover ? { twoPricesSentence } : {}),
         picker: undefined,
         note: summary.expired.canRefresh
           ? 'the quote has expired: the link shows a button that gives them a fresh quote, which they can then book; tell them to tap it and send the link; this needs nothing from Ben'
@@ -1959,6 +2042,7 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
       return ok({
         ...summary,
         paymentSentence,
+        ...(cover ? { twoPricesSentence } : {}),
         note: "the day picker on their quote link has no free day showing: if they ask when, say plainly we haven't got a day showing on the link for them yet and that we're on it, and name no day, date or time frame (not even a usual lead time); Ben is told and finds them one",
       });
     if (leftOut)
@@ -1966,10 +2050,15 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
         ...summary,
         totalPence: null,
         depositPence: null,
+        fixedPriceCover: undefined,
         paymentSentence,
         note: 'the customer left out the lines marked declined, so there is no total, deposit or balance to state here: say which lines they kept and which they left out, a line price only for its own line, and that their link shows what there is to pay',
       });
-    return ok({ ...summary, paymentSentence });
+    return ok(
+      cover
+        ? { ...summary, paymentSentence, twoPricesSentence, note: coverNote }
+        : { ...summary, paymentSentence },
+    );
   },
 };
 

@@ -80,9 +80,12 @@ export async function draftScopedQuote(
     caseFile?: CaseFile;
     location?: EnquiryLocation | null;
     gate?: DraftInput['gate'];
+    reprice?: DraftInput['reprice'];
   },
   deps: DraftFromIntakeDeps & { quoteAgent?: QuoteAgentLaneDeps },
 ): Promise<DraftedLines> {
+  // A re-price is the quote agent's or nobody's: the engine's draft cannot redraft a standing price.
+  if (input.reprice && !deps.quoteAgent) throw new Error('a re-price needs the quote agent');
   if (input.caseFile)
     await withBusiness(db, context, async (scope) => {
       await deps.assertCurrent?.(scope);
@@ -92,6 +95,7 @@ export async function draftScopedQuote(
         lines: input.lines,
         location: input.location,
         by: systemActor('desk-intake'),
+        ...(input.reprice ? { amend: true } : {}),
       });
     });
   const customerTimeframeFact = input.customerTimeframeFact;
@@ -104,9 +108,11 @@ export async function draftScopedQuote(
         by: systemActor('desk-intake'),
       });
     });
-  const drafter = deps.quoteAgent
-    ? await withBusiness(db, context, (scope) => loadQuoteDrafter(scope))
-    : 'engine';
+  const drafter = input.reprice
+    ? 'quote_agent'
+    : deps.quoteAgent
+      ? await withBusiness(db, context, (scope) => loadQuoteDrafter(scope))
+      : 'engine';
   const agent =
     drafter === 'quote_agent' && deps.quoteAgent
       ? await draftWithQuoteAgent(
@@ -118,6 +124,15 @@ export async function draftScopedQuote(
             briefFields: input.caseFile ? leadBriefOf(input.caseFile, new Map()).fields : {},
             assumedFields: input.caseFile ? assumedFieldsOf(input.caseFile) : [],
             intakeLines: input.lines.map((l) => ({ ...l, lineKey: l.lineId })),
+            // A re-price redrafts Handy's standing price, keeps it when the charge is the same, and
+            // waits for no answer: its questions are assumptions on its lines.
+            ...(input.reprice
+              ? {
+                  sourceVersionId: input.reprice.sourceVersionId,
+                  keepIfUnchanged: true,
+                  assumeOpenQuestions: true,
+                }
+              : {}),
             ...(input.gate
               ? {
                   holdForAnswers: !input.gate.reopenSpent,
@@ -132,10 +147,13 @@ export async function draftScopedQuote(
       : null;
   if (input.gate?.redraftOf && (!agent?.drafted || agent.drafted.versionId === input.gate.redraftOf))
     throw new Error('the quote agent did not produce a replacement draft');
+  if (input.reprice && !agent?.drafted)
+    throw new Error(`the quote agent did not re-price the job (${agent?.run.error ?? 'no draft'})`);
   const drafted = agent?.drafted
     ? { ...agent.drafted, estimatorFailed: null }
     : await draftQuoteFromIntake(db, context, { jobId: input.jobId, intakeLines: input.lines }, deps);
-  return readDraft(db, context, drafted, !!input.gate);
+  const read = await readDraft(db, context, drafted, !!input.gate);
+  return agent?.drafted?.unchanged ? { ...read, unchanged: true } : read;
 }
 
 /** A stored draft as the desk reads it. Throws when the version was not stored. */
@@ -170,12 +188,12 @@ async function readDraft(
 export async function storedScopedQuote(
   db: Database,
   context: BusinessContext,
-  input: { jobId: string; gate?: DraftInput['gate']; caseFile?: CaseFile },
+  input: { jobId: string; gate?: DraftInput['gate']; reprice?: DraftInput['reprice']; caseFile?: CaseFile },
 ): Promise<DraftedLines | null> {
   const stored = await withBusiness(db, context, (scope) =>
     storedAgentDraft(scope, {
       jobId: input.jobId,
-      attemptKey: agentDraftAttemptKey(input.jobId, input.gate?.redraftOf),
+      attemptKey: agentDraftAttemptKey(input.jobId, input.reprice?.sourceVersionId ?? input.gate?.redraftOf),
     }),
   );
   if (stored && input.caseFile) {
@@ -211,6 +229,7 @@ export function quotingLane(
               : null,
             ...(input.customerTimeframeFact ? { customerTimeframeFact: input.customerTimeframeFact } : {}),
             ...(input.gate ? { gate: input.gate } : {}),
+            ...(input.reprice ? { reprice: input.reprice } : {}),
           },
           {
             llm: asQuotingModel(client),
