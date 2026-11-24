@@ -16,6 +16,10 @@
  *   shelves   the other handyman's, quoted                  not on his list
  *   gutter    offered to him, and the offer ran out unanswered; the next offer is still open with
  *             the other handyman, so it is on nobody's exceptions and not on his list
+ *
+ * `seedFeedJobFixture` adds one more, apart from those: a three-part job in the Feed with everything
+ * a handyman prices it from (each part's sizes, description, materials, inclusions and what is
+ * still to check, and a caption on each picture).
  */
 import { randomUUID } from 'node:crypto';
 import {
@@ -30,7 +34,8 @@ import { appendEvent, schema as s, withBusiness, type Database, type BusinessSco
 import type { SeededBusiness } from '@handy-os/db/testing';
 import { raiseUnassigned } from '@handy-os/desk';
 import { assignRole } from '@handy-os/identity';
-import { loadCurrentQuoteVersions } from '@handy-os/quoting';
+import { postJobToFeed } from '@handy-os/orchestration';
+import { draftAgentQuote, loadCurrentQuoteVersions } from '@handy-os/quoting';
 import { priceTestJob } from '@handy-os/quoting/testing';
 import { and, eq } from 'drizzle-orm';
 
@@ -411,4 +416,294 @@ async function seedOffer(
     await record('offer.responded', offerId, { response: timing.response }, { jobId });
   }
   return offerId;
+}
+
+/** The Feed job fixture: the job, its post, and its three pictures in the order they were sent. */
+export interface FeedJobFixture {
+  jobId: string;
+  postId: string;
+  photos: { patio: string; door: string; hallway: string };
+}
+
+/** The question the quoter could not settle about the hallway floor, as the fixture's quote holds it. */
+export const FEED_JOB_FLOOR_QUESTION = 'Are the hallway boards solid?';
+
+/** A small thing still open about the decking, so every kind of part has something to check on arrival. */
+export const FEED_JOB_PATIO_QUESTION = 'Do the patio tiles need cutting round the drain?';
+
+/**
+ * A job in the Feed with every field of its post filled: decking tiles, a door and a hallway floor,
+ * the shape of a job a handyman had to price from a title alone. All of it is invented.
+ *
+ *   decking   sizes and a description in the scope; the customer supplies the tiles (said by her,
+ *             stated by the scope, and on the quote at no charge); one small question still open
+ *   door      sizes only, so the quote's steps describe it; he brings the hinges, the customer
+ *             supplies the door; its line wrongly carries the floor's question, as one did in
+ *             production, and the post puts it back on the floor
+ *   floor     no materials on the quote; one question still open
+ *
+ * Its three pictures are described on the desk's record: the patio and the door get a caption and
+ * a part, and the hallway's description names a street, so its caption is withheld.
+ */
+export async function seedFeedJobFixture(
+  db: Database,
+  seeded: SeededBusiness,
+  now: Date = new Date(),
+): Promise<FeedJobFixture> {
+  const { businessId, parties } = seeded;
+  const made = await withBusiness(db, { businessId }, async (scope) => {
+    const { tx } = scope;
+    const record = <T extends EventType>(
+      type: T,
+      subjectId: string,
+      payload: EventPayload<T>,
+      about: Pick<NewEvent, 'jobId' | 'partyId'> = {},
+    ) =>
+      appendEvent(scope, {
+        type,
+        actor: FIXTURES,
+        subjectId,
+        payload,
+        idempotencyKey: `fixtures:feed-job:${type}:${subjectId}`,
+        ...about,
+      });
+
+    const propertyId = randomUUID();
+    await tx.insert(s.properties).values({
+      id: propertyId,
+      businessId,
+      address: { line1: '3 Fixture Yard', town: 'Nottingham' },
+      postcode: 'NG7 1AA',
+      dedupeKey: `3-fixture-yard-ng7-1aa-${propertyId}`,
+      ownerPartyId: parties.customer,
+    });
+    await record('property.created', propertyId, {});
+    const objectiveId = randomUUID();
+    await tx.insert(s.objectives).values({
+      id: objectiveId,
+      businessId,
+      title: 'Decking tiles, a door and a hallway floor',
+      requestedByPartyId: parties.customer,
+      propertyId,
+    });
+    await record('objective.created', objectiveId, {}, { partyId: parties.customer });
+    const jobId = randomUUID();
+    await tx.insert(s.jobs).values({
+      id: jobId,
+      businessId,
+      objectiveId,
+      propertyId,
+      customerPartyId: parties.customer,
+      stage: 'scoping',
+      scope: {
+        summary: 'Lay decking tiles on the patio, hang an internal door and sand the hallway floor.',
+        lines: [
+          {
+            lineId: 'decking',
+            title: 'Lay decking tiles on the patio',
+            detail: '330 x 242 cm, about 99 tiles. Clip-together tiles laid over the existing slabs.',
+            category: 'flooring',
+            assumptions: ['Customer supplies the tiles', 'Slabs are level and sound'],
+            notIncluded: ['Levelling or replacing slabs'],
+          },
+          {
+            lineId: 'door',
+            title: 'Hang an internal door',
+            detail: 'One door, 762 x 1981 mm',
+            category: 'door_fitting',
+            assumptions: ['Door supplied by the customer'],
+            notIncluded: ['Painting the door'],
+          },
+          {
+            lineId: 'floor',
+            title: 'Sand the hallway floor',
+            detail: 'Pine boards, about 6 m2. Sand back to bare wood and leave ready to seal.',
+            category: 'flooring',
+            assumptions: ['Hallway is cleared before the visit'],
+            notIncluded: ['Sealing or varnishing'],
+          },
+        ],
+      },
+      createdAt: now,
+    });
+    await record(
+      'job.created',
+      jobId,
+      { objectiveId, stage: 'scoping' },
+      { jobId, partyId: parties.customer },
+    );
+
+    let sent = 0;
+    const photo = async (name: string): Promise<string> => {
+      const documentId = randomUUID();
+      await tx.insert(s.documents).values({
+        id: documentId,
+        businessId,
+        kind: 'customer_photo',
+        storageKey: `fixtures/${businessId}/${jobId}/${name}.jpg`,
+        durability: 'local_only',
+        retentionClass: 'job_record',
+        jobId,
+        partyId: parties.customer,
+        // In the order she sent them: the patio first, so page one opens on it.
+        createdAt: new Date(now.getTime() + sent++),
+      });
+      await record('document.recorded', documentId, { kind: 'customer_photo' }, { jobId });
+      return documentId;
+    };
+    const photos = { patio: '', door: '', hallway: '' };
+    photos.patio = await photo('patio');
+    photos.door = await photo('door');
+    photos.hallway = await photo('hallway');
+
+    // The desk's record of the conversation: what each picture shows, and what she said she supplies.
+    const conversationId = randomUUID();
+    await tx
+      .insert(s.conversations)
+      .values({ id: conversationId, businessId, partyId: parties.customer, jobId });
+    await record('conversation.opened', conversationId, { partyId: parties.customer }, { jobId });
+    const caseFileId = randomUUID();
+    const turnId = randomUUID();
+    const at = now.toISOString();
+    const fact = (key: string, value: string, mediaId?: string) => ({
+      id: randomUUID(),
+      key,
+      value,
+      source: mediaId ? { kind: 'media_description', turnId, mediaId } : { kind: 'thread', turnId },
+      at,
+      by: 'scoping',
+    });
+    await tx.insert(s.caseFiles).values({
+      id: caseFileId,
+      businessId,
+      conversationId,
+      partyId: parties.customer,
+      jobId,
+      stage: 'scoping',
+      openedAt: now,
+      record: {
+        id: caseFileId,
+        openedAt: at,
+        parties: [],
+        turns: [],
+        stage: 'scoping',
+        stageHistory: [{ from: null, to: 'scoping', at, why: 'opened' }],
+        facts: [
+          fact('customer_supplies_tiles', 'yes'),
+          fact(
+            'media_image',
+            'A bare concrete patio with a drain in one corner. Defects: one cracked slab. (confidence high)',
+            photos.patio,
+          ),
+          fact('media_image', 'an unpainted internal door leaning against a wall', photos.door),
+          fact(
+            'media_image',
+            'a hallway with pine boards and a parcel addressed to 14 Example Road on the mat',
+            photos.hallway,
+          ),
+        ],
+        ledger: [],
+        held: [],
+        releases: [],
+        flags: [],
+        intent: null,
+        intentHistory: [],
+        routes: [],
+        amendments: [],
+        scopingFrom: null,
+        job: {
+          type: 'decking tiles, a door and a hallway floor',
+          location: 'NG7',
+          quoteRef: null,
+          bookingRef: null,
+        },
+        sends: [],
+        sentRunIds: [],
+        runs: [],
+      },
+    });
+    await record('casefile.opened', caseFileId, { conversationId, partyId: parties.customer }, { jobId });
+    return { jobId, photos };
+  });
+
+  await draftAgentQuote(
+    db,
+    { businessId },
+    {
+      jobId: made.jobId,
+      pricedForPartyId: null,
+      lines: [
+        {
+          lineKey: 'decking',
+          description: 'Lay decking tiles on the patio',
+          category: 'flooring',
+          minutes: 180,
+          materials: [],
+          allowances: [{ name: 'Decking tiles', quantity: 99, unitCostPence: 0, customerSupplies: true }],
+          confidence: 0.8,
+          assumptions: ['Customer supplies the tiles', 'Slabs are level and sound'],
+          notIncluded: ['Levelling or replacing slabs'],
+          scopeSteps: [
+            'Sweep and check the slabs',
+            'Lay the tiles from the house wall out',
+            'Cut the edge tiles to fit',
+          ],
+        },
+        {
+          lineKey: 'door',
+          description: 'Hang an internal door',
+          category: 'door_fitting',
+          minutes: 120,
+          materials: [],
+          allowances: [
+            { name: 'Door hinges 75mm', quantity: 3, unitCostPence: 250 },
+            { name: 'Internal door', quantity: 1, unitCostPence: 0, customerSupplies: true },
+          ],
+          confidence: 0.8,
+          assumptions: [
+            'Door supplied by the customer',
+            // On the wrong line, as production had it: the post gives it back to the floor.
+            `Still to confirm: ${FEED_JOB_FLOOR_QUESTION} The handyman checks this on arrival.`,
+          ],
+          notIncluded: ['Painting the door'],
+          scopeSteps: [
+            'Hang the door on three hinges',
+            'Fit the latch and handles',
+            'Ease it to close cleanly',
+          ],
+        },
+        {
+          lineKey: 'floor',
+          description: 'Sand the hallway floor',
+          category: 'flooring',
+          minutes: 240,
+          materials: [],
+          confidence: 0.6,
+          assumptions: ['Hallway is cleared before the visit'],
+          notIncluded: ['Sealing or varnishing'],
+          scopeSteps: ['Punch down nails', 'Sand in three grades', 'Vacuum and wipe down'],
+        },
+      ],
+      openQuestions: [
+        { question: FEED_JOB_FLOOR_QUESTION, impact: 'medium', field: 'floor_type' },
+        { question: 'Does the door frame need trimming?', impact: 'low', field: null },
+        { question: FEED_JOB_PATIO_QUESTION, impact: 'low', field: null },
+      ],
+      explanation: 'Three jobs in one visit.',
+      flexDays: {},
+      attemptKey: `fixtures:feed-job:${made.jobId}`,
+    },
+    now,
+  );
+
+  const postId = await withBusiness(db, { businessId }, async (scope) => {
+    await postJobToFeed(scope, made.jobId, now);
+    const [post] = await scope.tx
+      .select({ id: s.feedPosts.id })
+      .from(s.feedPosts)
+      .where(and(eq(s.feedPosts.businessId, businessId), eq(s.feedPosts.jobId, made.jobId)));
+    if (!post) throw new Error('the Feed job fixture was not posted');
+    return post.id;
+  });
+  return { ...made, postId };
 }

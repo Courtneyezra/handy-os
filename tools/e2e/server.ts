@@ -414,12 +414,16 @@ await withBusiness(database.db, business, async (scope) => {
 // Her own photos and video on one customer-picks job, shown on its quote page and in its lobby.
 await addCustomerMedia(database.db, business, photos, customerPage.jobs.unsure);
 // The handymen's Feed: invented posts with times, reactions and comments on them.
-const feed = await seedFeedFixtures(database.db, business, {
-  photos,
-  now: now(),
-  self: business.parties.contractor,
-  withPhoto: chooser,
-});
+// HANDY_E2E_JOBS_ONLY=1 leaves them out, for looking at the job cards alone in a preview; no journey sets it.
+const feed =
+  process.env.HANDY_E2E_JOBS_ONLY === '1'
+    ? null
+    : await seedFeedFixtures(database.db, business, {
+        photos,
+        now: now(),
+        self: business.parties.contractor,
+        withPhoto: chooser,
+      });
 const documents = createFakeDocumentStore();
 let balance: { invoiceId: string; providerReference: string | null } | null = null;
 // Optional visual-proof fixture. No customer assets and no network/model calls.

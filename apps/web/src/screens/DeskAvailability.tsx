@@ -11,7 +11,7 @@ import type {
   HandymanAvailabilityView,
   StandingWeekState,
 } from '@handy-os/contracts';
-import { Button, Chip } from '@handy-os/ui';
+import { Button, Chip, OutlineIcon } from '@handy-os/ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { refusalOf, usePost, useRoute } from '../api/hooks';
@@ -93,7 +93,13 @@ function useDiaryChange(
       })
       .catch((error: unknown) => refused(refusedWords(error)));
   const choice: ReactNode = pending ? (
-    <div className="hs-card hs-stack" role="group" aria-label="Handy work on those days">
+    // On his own screen it is a sheet fixed above the tab bar, so the calendar stays where it is (the
+    // founder, 24 Nov 2026); on the desk it stays a card in the page.
+    <div
+      className={`hs-card hs-stack${keeper === 'self' ? ' hs-clash-sheet' : ''}`}
+      role="group"
+      aria-label="Handy work on those days"
+    >
       <p>
         <b>That shuts a day with Handy work on it.</b>
       </p>
@@ -340,7 +346,20 @@ function DiaryCalendar({
         </span>
       </p>
       {save.choice}
-      {said && <p role="status">{said}</p>}
+      {/* On his own screen "Saved." is said to a screen reader only: shown, it pushed the calendar up and
+          down with every tap (the founder, 24 Nov 2026). Anything else it has to say is shown. */}
+      {said && (
+        <p role="status" className={keeper === 'self' && said === 'Saved.' ? 'hs-sr' : undefined}>
+          {said}
+        </p>
+      )}
+      {keeper === 'self' && (
+        <Link href="/me" className="hs-cal-exit" aria-label="Back to Me">
+          <OutlineIcon>
+            <path d="M6 6l12 12M18 6L6 18" />
+          </OutlineIcon>
+        </Link>
+      )}
       {booked.length > 0 && (
         <ul className="hs-daylist" aria-label="Jobs booked">
           {booked.map(({ day, job }) => (

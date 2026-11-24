@@ -27,7 +27,7 @@ decision). The `offers` table and its events stay as the record of what happened
 - **A dropped claim** goes back up urgent; inside 48 hours he is barred from claiming for a week
   (`dropClaim`). `dropped-claim`.
 - **His soonest day** for the offer form is read from his diary through the one resolver
-  (`soonestDayFor`); a paid job shows him his pay, never the price the customer paid (`feedPicksOf`).
+  (`offerDaysFor`); a paid job shows him his pay, never the price the customer paid (`feedPicksOf`).
 
 ## Matching, and what proves each
 

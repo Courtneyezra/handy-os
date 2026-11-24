@@ -9,6 +9,8 @@
  * his name through the one route for his days, a moment after his last tap; his standing week is not
  * changed.
  */
+import { Link } from 'wouter';
+import { OutlineIcon } from '@handy-os/ui';
 import type { HandymanAvailabilityView } from '@handy-os/contracts';
 import { useEffect, useRef, useState } from 'react';
 import { refusalOf, usePost, useRoute } from '../api/hooks';
@@ -189,8 +191,20 @@ export function MyDiary({ partyId }: { partyId: string }) {
   return (
     <section className="hs-diary" aria-label="My diary">
       <header>
+        <span className="hs-extra-icon" aria-hidden="true">
+          <OutlineIcon>
+            <rect x="3" y="5" width="18" height="16" rx="2" />
+            <path d="M3 10h18M8 3v4M16 3v4" />
+          </OutlineIcon>
+        </span>
         <b>My diary</b>
         <small>{rangeWords(days[0]!, days[13]!)}</small>
+        {/* His standing week, one tap from the diary it fills: the row that used to carry it is gone. */}
+        <Link href="/days" className="hs-diary-more" aria-label="My working days">
+          <OutlineIcon>
+            <path d="M9 6l6 6-6 6" />
+          </OutlineIcon>
+        </Link>
       </header>
       <div className="hs-diary-grid">
         {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((letter, index) => (

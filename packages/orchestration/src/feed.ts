@@ -18,6 +18,11 @@
  * now) and comments (only now). The handyman who did the job cannot guess it and sees it revealed.
  * There are no points.
  *
+ * A job's post also says what the job knows about each part, so a handyman can price it from the
+ * post: its sizes, what it involves, who brings the materials, what is and is not included, what
+ * is still to check on arrival, and a caption on each picture. These are read from the job when the
+ * post is shown and never stored on it (./feed-job).
+ *
  * Proved by the journey `handyman-feed` (packages/evals/journeys/handyman-feed.json), played by
  * apps/api/src/feed-journey.test.ts.
  */
@@ -38,6 +43,7 @@ import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { postcodeDistrict } from '@handy-os/domain';
 import type { ObjectStore } from '@handy-os/money';
 import { and, asc, count, desc, eq, inArray, isNull, lt, or } from 'drizzle-orm';
+import { jobPostWords, type JobPostWords } from './feed-job';
 import { feedPicksOf } from './picks';
 import { profilePhotoUrls } from './profile-photo';
 import { signDocumentRead } from './storage';
@@ -729,6 +735,7 @@ async function mediaOf(
   scope: BusinessScope,
   post: PostRow,
   files: FeedFiles,
+  told: JobPostWords | null,
 ): Promise<FeedPostView['media']> {
   if (!post.media.length) return [];
   const rows = await scope.tx
@@ -755,7 +762,13 @@ async function mediaOf(
     const row = byId.get(item.documentId);
     if (!row || row.erasedAt) continue;
     const signed = await signDocumentRead(files.store, row);
-    out.push({ documentId: item.documentId, media: item.media, url: signed ? link(signed) : null });
+    out.push({
+      documentId: item.documentId,
+      media: item.media,
+      url: signed ? link(signed) : null,
+      // A job's pictures say what they show and which part they are of, when the desk knows.
+      ...(told ? (told.media.get(item.documentId) ?? { caption: null, part: null }) : {}),
+    });
   }
   // A video says more than a photo, so videos come first; within each the order they were sent in.
   return [...out.filter((item) => item.media === 'video'), ...out.filter((item) => item.media !== 'video')];
@@ -829,6 +842,8 @@ async function viewOf(
   const latest = comments[0];
   const yourTotal =
     partCount > 0 && mine.size >= partCount ? [...mine.values()].reduce((a, b) => a + b, 0) : null;
+  // What the job knows about each part, read from the job as it stands now (./feed-job).
+  const told = post.status === 'live' ? await jobPostWords(scope, post) : null;
 
   return {
     id: post.id,
@@ -837,11 +852,13 @@ async function viewOf(
     title: post.title,
     body: post.body,
     district: post.district,
+    ...(told ? { summary: told.summary } : {}),
     postedAt: post.postedAt.toISOString(),
-    media: await mediaOf(scope, post, files),
+    media: await mediaOf(scope, post, files, told),
     parts: post.parts.map((part, index) => ({
       part: index,
       title: part.title,
+      ...told?.parts[index],
       estimateMinutes: revealed ? (part.estimateMinutes ?? null) : null,
       yourMinutes: mine.get(index) ?? null,
       guesses: revealed
@@ -881,7 +898,7 @@ async function viewOf(
         : null,
     picks:
       post.kind === 'job' && reader.plays && post.status === 'live'
-        ? await feedPicksOf(scope, post, reader, new Date())
+        ? await feedPicksOf(scope, post, { ...reader, timed: guessed }, new Date())
         : null,
   };
 }

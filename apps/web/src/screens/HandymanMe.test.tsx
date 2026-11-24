@@ -5,7 +5,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { meAs } from '../test/fixtures';
-import { answer, renderApp, type Call } from '../test/harness';
+import { answer, refusal, renderApp, type Call } from '../test/harness';
 
 const ME = '00000000-0000-4000-8000-000000000900';
 const OWN = `/v1/handymen/${ME}/availability`;
@@ -139,5 +139,75 @@ describe('Me', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       'That shuts a day with Handy work on it. Ask Ben to move it.',
     );
+  });
+});
+
+describe('Me: the free extra his quotes carry', () => {
+  const PATH = '/v1/feed/free-extra';
+  const LIST = ['Reseal round the shower tray', 'Tighten loose door handles', 'Bleed the radiators'];
+  const chosen = (calls: Call[]) =>
+    calls.filter((call) => call.method === 'POST' && call.path === PATH).map((call) => call.body);
+
+  it('marks the first on Handy’s list until he chooses, and saves the one he taps', async () => {
+    const { calls } = renderApp({
+      at: '/me',
+      answers: {
+        ...answers(),
+        ...answer('feedFreeExtra', { extras: LIST, chosen: null }),
+        ...answer('feedFreeExtraSet', { extras: [LIST[2]!, LIST[0]!, LIST[1]!], chosen: LIST[2]! }),
+      },
+    });
+    // The card is small until he opens it.
+    await userEvent.click(await screen.findByRole('button', { name: /Free extra/ }));
+    const group = await screen.findByRole('radiogroup', { name: 'Free extra' });
+    expect(screen.getByText('Added free to every quote you send')).toBeInTheDocument();
+    const options = within(group).getAllByRole('radio');
+    expect(options.map((option) => option.textContent)).toEqual(LIST);
+    // Nothing chosen yet: the first on the list is the one that goes, so it is the one marked.
+    expect(options.map((option) => option.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false']);
+
+    await userEvent.click(within(group).getByRole('radio', { name: 'Bleed the radiators' }));
+    await waitFor(() => expect(chosen(calls)).toEqual([{ extra: 'Bleed the radiators' }]));
+    expect(await screen.findByRole('status')).toHaveTextContent('Saved');
+  });
+
+  it('marks the line he chose, and does not save it again when he taps it', async () => {
+    const { calls } = renderApp({
+      at: '/me',
+      answers: {
+        ...answers(),
+        ...answer('feedFreeExtra', { extras: [LIST[1]!, LIST[0]!, LIST[2]!], chosen: LIST[1]! }),
+      },
+    });
+    // The card is small until he opens it.
+    await userEvent.click(await screen.findByRole('button', { name: /Free extra/ }));
+    const group = await screen.findByRole('radiogroup', { name: 'Free extra' });
+    const his = within(group).getByRole('radio', { name: 'Tighten loose door handles' });
+    expect(his).toHaveAttribute('aria-checked', 'true');
+    await userEvent.click(his);
+    expect(chosen(calls)).toEqual([]);
+  });
+
+  it('says so when a choice does not save, and leaves the mark where it was', async () => {
+    renderApp({
+      at: '/me',
+      answers: {
+        ...answers(),
+        ...answer('feedFreeExtra', { extras: LIST, chosen: LIST[0]! }),
+        [`POST ${PATH}`]: refusal(422, 'extra_not_listed'),
+      },
+    });
+    // The card is small until he opens it.
+    await userEvent.click(await screen.findByRole('button', { name: /Free extra/ }));
+    const group = await screen.findByRole('radiogroup', { name: 'Free extra' });
+    await userEvent.click(within(group).getByRole('radio', { name: 'Bleed the radiators' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('That did not save. Try again.');
+    expect(within(group).getByRole('radio', { name: LIST[0]! })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('draws nothing while the list cannot be read', async () => {
+    renderApp({ at: '/me', answers: answers() });
+    await screen.findByRole('region', { name: 'My diary' });
+    expect(screen.queryByRole('button', { name: /Free extra/ })).not.toBeInTheDocument();
   });
 });

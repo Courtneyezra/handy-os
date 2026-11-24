@@ -107,6 +107,94 @@ export function ownPriceLineDeltas(deltaPence: number, lineLabourPence: readonly
   return foldDeltaIntoLines(deltaPence, lineLabourPence);
 }
 
+// ---------------------------------------------------------------- his own times (the Feed's send)
+
+/**
+ * What Send sends (the Feed flow the founder approved on 24 Nov 2026, in which a handyman sets his
+ * own time for each part of a job and then confirms a price). What his times DO has not been finally
+ * confirmed by the founder; the three switches below are the recommended version, each read in one
+ * place, so a different answer is a change of a constant and its tests.
+ *
+ *   OWN_TIMES_REPLACE_LINE_MINUTES  his time for each part replaces Handy's on the lines of his own
+ *                                   quote version, so the customer's page and his day show his time.
+ *                                   Off: his times are kept for calibration only.
+ *   OWN_TIMES_MOVE_PAY              off: his pay is reckoned on Handy's time, as it was before he
+ *                                   could set his own, so it moves with his price and never with his
+ *                                   tape (an hourly pay card or a pay tier's hourly floor would
+ *                                   otherwise pay him more for saying the job takes longer, with the
+ *                                   customer's price held by the band).
+ *   OWN_TIMES_SIZE_DIARY_HOLD       the day his offer holds in his diary fits his own total time,
+ *                                   not Handy's.
+ */
+export const OWN_TIMES_REPLACE_LINE_MINUTES = true;
+export const OWN_TIMES_MOVE_PAY = false;
+export const OWN_TIMES_SIZE_DIARY_HOLD = true;
+
+/**
+ * His time for one part, on the tape: quarter hours, from 15 minutes to the tape's end at 24 hours
+ * (the Feed's `FEED_GUESS_*` in the contracts, which this package cannot import). A time the tape can
+ * show is a time his offer can carry.
+ */
+export const OWN_PART_MINUTES_STEP = 15;
+export const OWN_PART_MINUTES_MIN = 15;
+export const OWN_PART_MINUTES_MAX = 24 * 60;
+
+export type OwnTimesRefusal = 'wrong_length' | 'off_the_tape';
+
+/**
+ * Whether his times may stand: exactly one for each part of the job as sold, in the parts' order,
+ * each a time the tape can show. His price is not checked against them: the band is the only rule on
+ * his price, with or without times.
+ */
+export function checkOwnPartMinutes(
+  partMinutes: readonly number[],
+  parts: number,
+): { ok: true } | { ok: false; reason: OwnTimesRefusal } {
+  if (partMinutes.length !== parts) return { ok: false, reason: 'wrong_length' };
+  const onTape = (minutes: number) =>
+    Number.isInteger(minutes) &&
+    minutes >= OWN_PART_MINUTES_MIN &&
+    minutes <= OWN_PART_MINUTES_MAX &&
+    minutes % OWN_PART_MINUTES_STEP === 0;
+  return partMinutes.every(onTape) ? { ok: true } : { ok: false, reason: 'off_the_tape' };
+}
+
+/**
+ * The labour price a handyman's own times suggest, and the per-minute figure it is worked from.
+ *
+ *   Handy's labour price  =  Handy's price  -  the materials in it
+ *   pence per minute      =  Handy's labour price  /  Handy's minutes over the parts as sold
+ *   suggested labour      =  his minutes over the parts  x  pence per minute, to the penny
+ *
+ * Handy's labour price is the same figure the band moves (`priceBand`): everything in Handy's price
+ * that is not materials. So it is the price card's rate on Handy's time AFTER the minimum charge has
+ * lifted it, with the job's structural costs in it, and after any discount and the rounding to whole
+ * pounds. Dividing that by Handy's minutes, not quoting the card's hourly rate, is what makes a
+ * handyman whose times add up to Handy's be suggested exactly Handy's labour price: a job on its
+ * minimum charge suggests the minimum, and a discounted job suggests the discounted labour. Minutes
+ * are the parts' own times, without the job's setup and cleanup allowance, because those are what he
+ * sets on the tape. Null when Handy has no time on the job to measure from.
+ *
+ * The suggestion is a starting figure only: the screen rounds it to whole pounds and clamps it into
+ * his band, and the offer is checked against the band as it always was.
+ */
+export function ownLabourPencePerMinute(handyLabourPence: number, handyMinutes: number): number | null {
+  assertPence("Handy's labour", handyLabourPence);
+  if (!Number.isInteger(handyMinutes) || handyMinutes < 0) throw new RangeError('minutes are a whole number');
+  return handyMinutes > 0 ? handyLabourPence / handyMinutes : null;
+}
+
+/** His times' suggested labour price in pence, exactly: his total minutes at Handy's labour per minute. */
+export function suggestOwnLabourPence(
+  partMinutes: readonly number[],
+  handyLabourPence: number,
+  handyMinutes: number,
+): number | null {
+  if (ownLabourPencePerMinute(handyLabourPence, handyMinutes) === null) return null;
+  const mine = partMinutes.reduce((sum, minutes) => sum + minutes, 0);
+  return Math.round((mine * handyLabourPence) / handyMinutes);
+}
+
 /** The least confidence a line may carry for its job to be sold at Handy's price at once. */
 export const INSTANT_LINE_CONFIDENCE = 0.8;
 

@@ -6,12 +6,14 @@
  *
  * Proved by the journey `handyman-feed`, played by feed-journey.test.ts.
  */
-import { partyActor, type FeedOfferRequest } from '@handy-os/contracts';
+import { partyActor, type FeedFreeExtraRequest, type FeedOfferRequest } from '@handy-os/contracts';
 import { searchMaterialsCatalogue } from '@handy-os/quoting';
 import {
   claimJob,
   dropClaim,
   feedMine,
+  handymanFreeExtra,
+  setHandymanFreeExtra,
   jobOfPost,
   makeOffer,
   PicksRefusal,
@@ -51,7 +53,9 @@ async function refused<T>(work: () => Promise<T>): Promise<T> {
     // Customer picks: a refusal is a word he is told. Input he got wrong is 422; the job's state, 409.
     if (error instanceof PicksRefusal)
       throw new OpsRefusal(
-        ['outside_band', 'extra_not_listed', 'day_unavailable'].includes(error.refusal) ? 422 : 409,
+        ['outside_band', 'extra_not_listed', 'day_unavailable', 'part_times_mismatch'].includes(error.refusal)
+          ? 422
+          : 409,
         error.refusal,
       );
     throw error;
@@ -169,6 +173,24 @@ export function mountFeed(ctx: OpsContext, photos: ObjectStore): void {
     }
     return { partyId: params.partyId!, approved, insuredUntil };
   });
+
+  // The free extra his quotes carry: his Me page reads it, and sets it.
+  opsRead(ctx, 'feedFreeExtra', ({ principal, scope }) =>
+    refused(() => handymanFreeExtra(scope, principal.partyId)),
+  );
+  opsWrite(ctx, 'feedFreeExtraSet', ({ principal, scope, body, now }) =>
+    refused(() =>
+      setHandymanFreeExtra(
+        scope,
+        {
+          partyId: principal.partyId,
+          extra: (body as FeedFreeExtraRequest).extra,
+          by: partyActor(principal.partyId),
+        },
+        now,
+      ),
+    ),
+  );
 
   opsRead(ctx, 'feedMine', ({ principal, scope, now }) =>
     refused(() => feedMine(scope, principal.partyId, now)),

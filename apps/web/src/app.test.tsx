@@ -55,7 +55,7 @@ describe('a handyman', () => {
 
   it('lands on the Feed, has his work a tab away, and is offered nothing of the desk', async () => {
     const landed = renderApp({ answers: { ...answers, ...answer('feed', { posts: [], next: null }) } });
-    expect(await screen.findByText('Nothing in the Feed yet')).toBeInTheDocument();
+    expect(await screen.findByText('You are up to date')).toBeInTheDocument();
     expect(landed.path()).toBe('/feed');
     cleanup();
     const { path } = renderApp({ answers, at: '/work' });
@@ -97,7 +97,10 @@ describe('a handyman', () => {
   it('sends his credential and names his business with every request', async () => {
     const { calls } = renderApp({ answers, at: '/work' });
     await screen.findByRole('heading', { name: 'My work' });
-    expect(calls.map((call) => call.path)).toEqual(['/v1/me', '/v1/handyman/work', '/v1/handyman/messages']);
+    // His work, and with it the quotes he has sent from the Feed.
+    expect(calls.map((call) => call.path).sort()).toEqual(
+      ['/v1/feed/mine', '/v1/handyman/messages', '/v1/handyman/work', '/v1/me'].sort(),
+    );
     for (const call of calls)
       expect(call.headers).toMatchObject({
         authorization: 'Bearer fake-token',

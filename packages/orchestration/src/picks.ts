@@ -95,6 +95,7 @@ import {
   SlotUnavailableError,
   ukDay,
 } from '@handy-os/scheduling';
+import { OWN_TIMES_SIZE_DIARY_HOLD, ownLabourPencePerMinute } from '@handy-os/domain';
 import { and, asc, count, desc, eq, gt, inArray, isNull, ne } from 'drizzle-orm';
 import { assignLead, releaseLead } from './assignments';
 import { distanceMiles } from './distance';
@@ -179,6 +180,72 @@ export async function setFreeExtras(scope: BusinessScope, extras: unknown, by: A
 }
 
 const sameExtra = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/**
+ * The free extra a handyman's quotes carry (the founder, 24 Nov 2026): he chooses it once, on his Me
+ * page, and is not asked with each quote. `extras` is Handy's list with his choice first, so the
+ * first line is the one that goes; `chosen` is null until he chooses, and when the line he chose is
+ * no longer on the list, which reads as not chosen.
+ */
+export async function handymanFreeExtra(
+  scope: BusinessScope,
+  partyId: string,
+): Promise<{ extras: string[]; chosen: string | null }> {
+  const extras = await readFreeExtras(scope);
+  const [profile] = !isUuid(partyId)
+    ? []
+    : await scope.tx
+        .select({ freeExtra: contractorProfiles.freeExtra })
+        .from(contractorProfiles)
+        .where(
+          and(eq(contractorProfiles.businessId, scope.businessId), eq(contractorProfiles.partyId, partyId)),
+        );
+  const stored = profile?.freeExtra;
+  const chosen = stored ? (extras.find((extra) => sameExtra(extra, stored)) ?? null) : null;
+  return { extras: chosen ? [chosen, ...extras.filter((extra) => extra !== chosen)] : extras, chosen };
+}
+
+/**
+ * He chooses his free extra: one line of Handy's list, kept as the list words it. A line that is not
+ * on the list is refused `extra_not_listed`; somebody with no profile is `not_eligible`.
+ */
+export async function setHandymanFreeExtra(
+  scope: BusinessScope,
+  input: { partyId: string; extra: string; by: Actor },
+  now: Date,
+): Promise<{ extras: string[]; chosen: string | null }> {
+  const listed = (await readFreeExtras(scope)).find((extra) => sameExtra(extra, input.extra));
+  if (!listed) throw new PicksRefusal('extra_not_listed');
+  const [profile] = !isUuid(input.partyId)
+    ? []
+    : await scope.tx
+        .select({ id: contractorProfiles.id, freeExtra: contractorProfiles.freeExtra })
+        .from(contractorProfiles)
+        .where(
+          and(
+            eq(contractorProfiles.businessId, scope.businessId),
+            eq(contractorProfiles.partyId, input.partyId),
+          ),
+        );
+  if (!profile) throw new PicksRefusal('not_eligible');
+  // The same line again changes nothing, and records nothing.
+  if (profile.freeExtra !== listed) {
+    await scope.tx
+      .update(contractorProfiles)
+      .set({ freeExtra: listed, updatedBy: input.by, updatedAt: now })
+      .where(and(eq(contractorProfiles.businessId, scope.businessId), eq(contractorProfiles.id, profile.id)));
+    await appendEvent(scope, {
+      type: 'contractor.free_extra_set',
+      actor: input.by,
+      subjectId: profile.id,
+      payload: { partyId: input.partyId, chosen: true },
+      idempotencyKey: `contractor.free_extra_set:${profile.id}:${now.toISOString()}`,
+      occurredAt: now,
+      partyId: input.partyId,
+    });
+  }
+  return handymanFreeExtra(scope, input.partyId);
+}
 
 // ---------------------------------------------------------------- who may
 
@@ -543,6 +610,8 @@ export interface OfferInput {
   extra: string;
   /** His own materials for the lines he changed; a line left out keeps Handy's. */
   materials?: OwnMaterialsLine[] | undefined;
+  /** His own time for each part of the job as sold, in the post's part order. Left out: the offer as it always was. */
+  partMinutes?: readonly number[] | undefined;
 }
 
 /**
@@ -577,6 +646,7 @@ export async function makeOffer(
       handymanPartyId: input.contractorPartyId,
       pricePence: input.pricePence,
       ...(input.materials?.length ? { materials: input.materials } : {}),
+      ...(input.partMinutes ? { partMinutes: input.partMinutes } : {}),
       by,
     },
     now,
@@ -591,11 +661,15 @@ export async function makeOffer(
     if (priced.reason === 'unknown_line' || priced.reason === 'unknown_material')
       throw new PicksRefusal('unknown_material');
     if (priced.reason === 'material_needs_cost') throw new PicksRefusal('material_needs_cost');
+    if (priced.reason === 'part_times_mismatch') throw new PicksRefusal('part_times_mismatch');
     if (priced.reason === 'already_accepted') throw new PicksRefusal('taken');
     throw new PicksRefusal('closed');
   }
-  const needs = await jobNeeds(scope, input.jobId);
-  const minutes = Math.max(needs.minutes, 1);
+  // His diary holds the job at his own total time when he sent times (`OWN_TIMES_SIZE_DIARY_HOLD`):
+  // his version's time on site, which is his times and the job's setup and cleanup allowance. With
+  // no times it is the job's time, as it always was. A total past a half day is held as whole days.
+  const ownTime = OWN_TIMES_SIZE_DIARY_HOLD && input.partMinutes ? priced.onSiteMinutes : null;
+  const minutes = Math.max(ownTime ?? (await jobNeeds(scope, input.jobId)).minutes, 1);
   const expiresAt = new Date(now.getTime() + JOB_OFFER_HOLD_HOURS * HOUR);
   let held;
   try {
@@ -971,16 +1045,21 @@ export async function instantDays(
   return (await picksDiary(scope, jobId, minutes, now)).dates;
 }
 
-/** His soonest free day and slot for the job: the offer form's starting day. Null when his diary has none. */
-export async function soonestDayFor(
+/**
+ * The days he may offer for the job, soonest first: every free slot of the first `OFFER_DAYS_SHOWN`
+ * days his diary could start it on over the next `OFFER_DAYS_AHEAD` days. The first is his soonest,
+ * the day his offer starts on. Empty when his diary has none.
+ */
+export async function offerDaysFor(
   scope: BusinessScope,
   jobId: string,
   partyId: string,
   now: Date,
-): Promise<{ day: string; slot: DiarySlot } | null> {
+): Promise<Array<{ day: string; slot: DiarySlot }>> {
   const minutes = Math.max((await jobNeeds(scope, jobId)).minutes, 1);
-  const [first] = await diaryDays(scope, partyId, minutes, now);
-  return first ?? null;
+  const open = await diaryDays(scope, partyId, minutes, now, OFFER_DAYS_AHEAD);
+  const days = [...new Set(open.map((slot) => slot.day))].slice(0, OFFER_DAYS_SHOWN);
+  return open.filter((slot) => days.includes(slot.day));
 }
 
 /**
@@ -1330,7 +1409,8 @@ export async function putBackOnFeed(
 export async function feedPicksOf(
   scope: BusinessScope,
   post: { jobId: string | null; postedAt: Date },
-  reader: { partyId: string; plays: boolean },
+  /** `timed`: he has set his own time for every part of the post. Only then is a price suggested. */
+  reader: { partyId: string; plays: boolean; timed?: boolean },
   now: Date,
 ): Promise<FeedPicksView | null> {
   if (!post.jobId) return null;
@@ -1362,7 +1442,8 @@ export async function feedPicksOf(
 
   const guide = await guideRangeOf(scope, jobId);
   if (!guide) return null;
-  const extras = await readFreeExtras(scope);
+  // Handy's list with the reader's own choice first: the first line is the one his quote carries.
+  const { extras } = await handymanFreeExtra(scope, reader.partyId);
   const standing = await standingOffers(scope, jobId, now);
   const bar = reader.plays ? await barredUntil(scope, reader.partyId, now) : null;
   const eligible =
@@ -1457,6 +1538,7 @@ export async function feedPicksOf(
 
   // A paid job (to claim, or claimed) shows him his pay, never the price the customer paid.
   const paid = !!claim && claim.status !== 'awaiting_payment';
+  const days = action === 'offer' ? await offerDaysFor(scope, jobId, reader.partyId, now) : [];
   return {
     jobId,
     state,
@@ -1467,16 +1549,29 @@ export async function feedPicksOf(
     handyPayPence: guide.handyPayPence,
     day: claim && claim.status !== 'awaiting_payment' ? claim.day : null,
     slot: claim && claim.status !== 'awaiting_payment' ? claim.slot : null,
-    soonest: action === 'offer' ? await soonestDayFor(scope, jobId, reader.partyId, now) : null,
+    soonest: days[0] ?? null,
+    days,
     band: {
-      minPence: guide.lowPence,
-      maxPence: guide.highPence,
+      // On a paid job there is no price of his to offer, and the range is Handy's price give or take:
+      // it would say what the customer paid, so it is not sent.
+      minPence: paid ? 0 : guide.lowPence,
+      maxPence: paid ? 0 : guide.highPence,
       payByPound:
         action === 'offer'
           ? ((await ownPricePayByPound(scope, { jobId, handymanPartyId: reader.partyId }))?.payByPound ??
             null)
           : null,
     },
+    // Only once he has timed every part himself: Handy's labour price beside its price per minute is
+    // Handy's time for the job, and that stays hidden until his own is set, as each part's estimate does.
+    suggest:
+      action === 'offer' && reader.timed
+        ? {
+            labourPencePerMinute: ownLabourPencePerMinute(guide.labour.pence, guide.labour.minutes),
+            handyLabourPence: guide.labour.pence,
+            parts: guide.labour.parts,
+          }
+        : null,
     // At cost, whatever the job's state: never what the customer pays for them.
     materials: {
       lines: guide.materials,

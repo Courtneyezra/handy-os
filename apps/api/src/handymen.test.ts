@@ -671,3 +671,35 @@ describe('Ben completes a handyman’s profile: his photo and introduction for t
     expect(stranger.status).toBe(404);
   });
 });
+
+describe('a handyman chooses the free extra his quotes carry', () => {
+  const path = API_ROUTES.feedFreeExtra.path;
+
+  it('reads Handy’s list with nothing chosen, saves his choice first in it, and refuses what is not his to do', async () => {
+    const before = await request('GET', path, 'handyman');
+    expect(before.status).toBe(200);
+    const { extras, chosen } = (await before.json()) as ApiResponse<'feedFreeExtra'>;
+    expect(chosen).toBeNull();
+    expect(extras.length).toBeGreaterThan(1);
+
+    const saved = await request('POST', path, 'handyman', { extra: extras[1] });
+    expect(saved.status).toBe(200);
+    const view = { extras: [extras[1], ...extras.filter((line) => line !== extras[1])], chosen: extras[1] };
+    expect(await saved.json()).toEqual(view);
+    expect(await (await request('GET', path, 'handyman')).json()).toEqual(view);
+
+    // A line that is not on Handy's list is refused in a word, and his choice stands.
+    const off = await request('POST', path, 'handyman', { extra: 'Paint the whole house' });
+    expect(off.status).toBe(422);
+    expect(await off.json()).toEqual({ error: 'extra_not_listed' });
+    expect(await (await request('GET', path, 'handyman')).json()).toEqual(view);
+
+    // An empty line never reaches the rule; nobody signed out reads or sets it.
+    expect((await request('POST', path, 'handyman', { extra: ' ' })).status).toBe(400);
+    expect((await request('GET', path, null)).status).toBe(401);
+    expect((await request('POST', path, null, { extra: extras[0] })).status).toBe(401);
+    // It is for those who take part in the Feed: Ben keeps the list, he does not quote from it.
+    expect((await request('GET', path, 'ben')).status).toBe(403);
+    expect((await request('POST', path, 'ben', { extra: extras[0] })).status).toBe(403);
+  });
+});
