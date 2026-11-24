@@ -872,6 +872,15 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ partyId: id, approved: z.boolean(), insuredUntil: day.nullable() }),
   },
+  /**
+   * A handyman chose the free extra his quotes carry, or cleared it (`chosen` false). Which line of
+   * Handy's list it is stays on his profile: the payload is ids and state.
+   */
+  'contractor.free_extra_set': {
+    subject: 'contractor_profiles',
+    version: 1,
+    payload: z.strictObject({ partyId: id, chosen: z.boolean() }),
+  },
   'feed_post.posted': {
     subject: 'feed_posts',
     version: 1,

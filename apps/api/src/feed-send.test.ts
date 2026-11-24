@@ -16,11 +16,13 @@ import {
 } from '@handy-os/db/testing';
 import { suggestOwnLabourPence } from '@handy-os/domain';
 import {
+  DEFAULT_FREE_EXTRAS,
   feedPicksOf,
   jobNeeds,
   makeOffer,
   pickOffer,
   PicksRefusal,
+  setHandymanFreeExtra,
   vetHandyman,
 } from '@handy-os/orchestration';
 import { addTestHandyman } from '@handy-os/orchestration/testing';
@@ -351,5 +353,44 @@ describe('the price his times suggest', () => {
     const after = (await at((scope) => feedPicksOf(scope, post, reader, NOW)))!;
     expect(after.state).toBe('put_forward');
     expect(after.suggest).toBeNull();
+  }, 120_000);
+});
+
+describe('the free extra he chose on his Me page', () => {
+  it('comes first in the list his quote is sent from, for him alone, and an offer of it is taken', async () => {
+    const job = await openJob();
+    const post = { jobId: job.jobId, postedAt: NOW };
+    const list = [...DEFAULT_FREE_EXTRAS];
+    const extrasFor = async (partyId: string) =>
+      (await at((scope) => feedPicksOf(scope, post, { partyId, plays: true }, NOW)))!.extras;
+    // Nothing chosen: Handy's list in its own order, so the first on it goes.
+    expect(await extrasFor(joel)).toEqual(list);
+    await at((scope) =>
+      setHandymanFreeExtra(scope, { partyId: joel, extra: list[2]!, by: partyActor(joel) }, NOW),
+    );
+    expect(await extrasFor(joel)).toEqual([list[2], list[0], list[1]]);
+    expect(await extrasFor(dev)).toEqual(list);
+
+    // The Feed sends the first of his list: the offer carries the line he chose.
+    const picks = (await at((scope) => feedPicksOf(scope, post, { partyId: joel, plays: true }, NOW)))!;
+    await at((scope) =>
+      makeOffer(
+        scope,
+        {
+          jobId: job.jobId,
+          contractorPartyId: joel,
+          pricePence: picks.band.minPence,
+          day: picks.soonest!.day,
+          slot: picks.soonest!.slot,
+          extra: picks.extras[0]!,
+        },
+        NOW,
+      ),
+    );
+    const [offer] = await t.admin<{ extra: string }>(
+      `select extra from job_offers where business_id = $1 and job_id = $2 and contractor_party_id = $3`,
+      [business.businessId, job.jobId, joel],
+    );
+    expect(offer!.extra).toBe(list[2]);
   }, 120_000);
 });

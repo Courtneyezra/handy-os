@@ -25,7 +25,14 @@ import {
   FEED_POST_STATUSES,
   FEED_REACTIONS,
 } from './vocabulary';
-import { FeedMaterialSearchView, FeedMineView, FeedOfferRequest, FeedPicksView } from './api-picks';
+import {
+  FeedFreeExtraRequest,
+  FeedFreeExtraView,
+  FeedMaterialSearchView,
+  FeedMineView,
+  FeedOfferRequest,
+  FeedPicksView,
+} from './api-picks';
 
 const id = z.uuid();
 const at = z.iso.datetime();
@@ -262,6 +269,16 @@ export const FEED_ROUTES = {
     anyOf: ['feed.take_part'],
     body: z.strictObject({}),
     response: FeedPostView,
+  },
+  /** The free extra his quotes carry, with Handy's list to choose from: his Me page. */
+  feedFreeExtra: { path: '/v1/feed/free-extra', anyOf: ['feed.take_part'], response: FeedFreeExtraView },
+  /** He chooses it. A line that is not on Handy's list is refused `extra_not_listed`. */
+  feedFreeExtraSet: {
+    path: '/v1/feed/free-extra',
+    method: 'POST',
+    anyOf: ['feed.take_part'],
+    body: FeedFreeExtraRequest,
+    response: FeedFreeExtraView,
   },
   /** His offers and claims, newest first, with why he was not picked. */
   feedMine: { path: '/v1/feed/mine', anyOf: ['feed.take_part'], response: FeedMineView },

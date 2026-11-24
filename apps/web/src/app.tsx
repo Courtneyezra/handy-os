@@ -270,6 +270,7 @@ function ScreenRoutes({
           <HandymanMe
             partyId={me.partyId}
             days={me.capabilities.includes('diary.manage_own')}
+            extra={routeOpenTo('feedFreeExtraSet', me.capabilities)}
             onSignOut={onSignOut}
           />
         </Gate>

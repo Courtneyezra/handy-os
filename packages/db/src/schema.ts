@@ -690,6 +690,12 @@ export const contractorProfiles = pgTable(
       .default({}),
     intro: text('intro'),
     /**
+     * The free extra he adds to every quote he sends from the Feed: one line of Handy's list
+     * (`picks.free_extras`), as he chose it on his Me page. Null until he chooses, and read as not
+     * chosen once the line is no longer on the list: the first on the list goes then.
+     */
+    freeExtra: text('free_extra'),
+    /**
      * His masked number (PRD requirement 18): one of the business's pool numbers, E.164, that his
      * customers see and reach him on. The business's, never his: null until Ben gives him one, and
      * when Ben takes it back it is the business's again.
