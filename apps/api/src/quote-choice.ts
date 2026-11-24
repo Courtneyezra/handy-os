@@ -101,10 +101,18 @@ export const linesOnPage = (version: QuoteVersionView, answers: LineAnswers): Qu
     category: line.category,
     steps: wordsIn(line.scopeSteps),
     assumptions: wordsIn(line.assumptions),
-    // Name and quantity only: the material's cost, supplier, code and receipt stay inside.
+    // Name and quantity only: the material's cost, supplier, code and receipt stay inside. An
+    // allowance says it is an estimate, and one the customer supplies says so.
     materials: line.materials
       .filter((material) => material.name.trim() !== '' && material.quantity > 0)
-      .map((material) => ({ name: material.name.trim(), quantity: material.quantity })),
+      .map((material) => ({
+        name: material.name.trim(),
+        quantity: material.quantity,
+        ...(material.estimate ? { estimate: true } : {}),
+        ...(material.customerSupplies ? { customerSupplies: true } : {}),
+      })),
+    // The page shows a labour figure beside this one on every line: the rest of the line's price.
+    // The line's own stored labour stays inside.
     materialsPence: line.materialsPence,
   }));
 

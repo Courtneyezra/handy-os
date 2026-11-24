@@ -306,7 +306,7 @@ describe('the gift on the quote', () => {
       within(price).getByRole('list', { name: 'Not included: The shelves themselves' }),
     ).toBeInTheDocument();
     expect(price).toHaveTextContent('Labour £100 · Materials £11');
-    const materials = within(price).getByRole('region', { name: 'Quality materials included' });
+    const materials = within(price).getByRole('region', { name: 'Materials' });
     expect(materials).toHaveTextContent('Wall plugs and screws × 12');
   });
 

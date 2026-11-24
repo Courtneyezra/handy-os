@@ -51,7 +51,10 @@ import {
   ANSWERED_BESIDE_BENS_LINE,
   BUBBLE_CEILING,
   BUBBLE_MAX_CHARS,
-  CALL_NOW_LINE,
+  CALL_HOLDING_LINE,
+  CALL_NOW_FALLBACK_LEAD_MS,
+  callNowBookedLineText,
+  EMERGENCY_HOLDING_LINE,
   morningSlot,
   EMERGENCY_OFFER_LINE,
   EMERGENCY_UNBRIDGED_LINE,
@@ -150,6 +153,7 @@ import {
   pickedSlot,
   callOfferedAs,
   recordAskedAfterDecline,
+  recordCallNowFailed,
   recordDeclined,
   recordFact,
   RECORD_READ_FIELD_PREFIX,
@@ -564,6 +568,8 @@ interface HoldOptions {
   onTop?: boolean;
   /** The send a `send_proposed` item holds for a person to approve. */
   proposal?: SendProposal;
+  /** The turn failed at the model: the HTTP status the provider refused it with (`HeldItem.modelFailure`). */
+  modelFailure?: { status: number | null };
 }
 
 type Composed = Awaited<ReturnType<typeof compose>>;
@@ -753,6 +759,12 @@ export class Desk implements DeskLike {
       return { line: null, pending: null, note: null };
     }
     let a = opts.answer;
+    // A call-now nobody took booked the next free callback and named it: a plain yes takes that time.
+    if (offer?.state === 'offered' && offer.slotStartsAt && a?.kind === 'yes') {
+      offer.state = 'taken';
+      offer.takenAs = 'slot';
+      return { line: null, pending: null, note: 'the booked callback time is confirmed' };
+    }
     if (offer?.state === 'offered' && a && a.kind !== 'declined') {
       const holdCallback = (why: string) => {
         const open = file.held.find((item) => item.exception === 'callback');
@@ -849,13 +861,17 @@ export class Desk implements DeskLike {
         if (rung.ok) {
           recordRungNow(offer, at, rung.bridgeId, turn.id);
           this.recordCallAction(file, turn, rung.bridgeId);
+          // No "now" until a person has accepted the leg (the founder, 19 Nov 2026): their phone
+          // ringing is the confirmation, and a leg nobody takes becomes a booked callback.
           return {
-            line: callOfferLine('call_offer_now', CALL_NOW_LINE),
+            line: callOfferLine('call_offer_now', CALL_HOLDING_LINE),
             pending: null,
-            note: `rung now: bridge ${rung.bridgeId}`,
+            note: `ringing Ben for a call now: bridge ${rung.bridgeId}`,
           };
         }
-        return timesAgain(`a call now could not ring (${rung.detail})`);
+        // Ben's leg could not even be placed: the next free callback is booked in its place.
+        const fallback = await this.bookCallNowFallback(file, turn, deps, at, rung.detail);
+        return fallback ?? timesAgain(`a call now could not ring (${rung.detail})`);
       }
       if (a.kind === 'later') {
         if (a.needsCallback) holdCallback('the customer requested a call time to arrange');
@@ -888,6 +904,44 @@ export class Desk implements DeskLike {
       line: callOfferLine('call_offer', offerLineText(t.nowOk, t.slots)),
       pending: { nowOffered: t.nowOk, slots: t.slots },
       note: `offered: ${t.nowOk ? 'now, ' : ''}${t.slots.length} slots, or photos`,
+    };
+  }
+
+  /**
+   * A call-now whose leg to Ben could not be placed at all (the founder, 19 Nov 2026): the next free
+   * callback, a quarter of an hour on at the soonest, is booked and named in the reply. Null when no
+   * slot could be booked, so the caller asks when suits.
+   */
+  private async bookCallNowFallback(
+    file: CaseFile,
+    turn: Turn,
+    deps: CallOfferDeps & { acts?: CallOfferActs },
+    at: Date,
+    detail: string,
+  ): Promise<{ line: FixedLine; pending: null; note: string } | null> {
+    const offer = file.callOffer;
+    if (!offer || !deps.acts) return null;
+    const read = await deps.times.nextSlots(new Date(at.getTime() + CALL_NOW_FALLBACK_LEAD_MS));
+    const slot = read.ok ? read.slots[0] : undefined;
+    if (!slot) return null;
+    const booked = await deps.acts.bookSlot(file, slot, turn.id).catch((error: unknown) => {
+      rethrowObsoleteWork(error);
+      return { ok: false as const, reason: 'conflict' as const, message: messageOf(error) };
+    });
+    if (!booked.ok) return null;
+    const reserved = booked.slot ?? slot;
+    recordCallNowFailed(offer, at, {
+      bridgeId: 'not placed',
+      why: `Ben's leg could not be placed (${detail})`,
+      slot: reserved,
+      slots: read.ok ? read.slots : [],
+      turnId: turn.id,
+    });
+    if (booked.exceptionId) this.recordCallAction(file, turn, booked.exceptionId);
+    return {
+      line: callOfferLine('call_offer_booked', callNowBookedLineText(reserved)),
+      pending: null,
+      note: `a call now could not ring (${detail}): callback booked for ${reserved.label}`,
     };
   }
 
@@ -3925,7 +3979,26 @@ export class Desk implements DeskLike {
     };
     const capped = await this.authorizeLeadReply(file, turn, party, ctx, [], 'released');
     if (capped) return capped;
-    return this.leadTurn(file, turn, party, watch, ctx, [], 'released');
+    const result = await this.leadTurn(file, turn, party, watch, ctx, [], 'released');
+    // A released turn is a customer's turn run again, so what it says of the models is reported as
+    // an inbound turn's is: the run that answers after an outage is what ends the outage's alert.
+    const report = this.deps.modelHealth;
+    if (report) {
+      try {
+        await report({
+          outcome: watch.outcome(),
+          at: this.now(),
+          runId: result.runId,
+          caseId: file.id,
+          decision: result.decision,
+          onTop: result.held.some((i) => i.onTop && i.turnId === turn.id),
+        });
+      } catch (error) {
+        rethrowObsoleteWork(error);
+        this.log(`model health: could not record the released turn (${messageOf(error)})`);
+      }
+    }
+    return result;
   }
 
   /** One customer turn answered by the lead agent: its outcome as the desk reports a run. */
@@ -4224,11 +4297,12 @@ export class Desk implements DeskLike {
                 },
                 ctx,
               ),
-        hold: (kind, why, onTop, proposal) => {
+        hold: (kind, why, onTop, proposal, modelFailure) => {
           const item = this.holdFor(file, kind, why, {
             turn,
             ...(onTop ? { onTop: true } : {}),
             ...(proposal ? { proposal } : {}),
+            ...(modelFailure ? { modelFailure } : {}),
           });
           if (item) {
             if (requests.length === 1) item.requestId = requests[0]!.id;
@@ -4626,6 +4700,7 @@ export class Desk implements DeskLike {
         flag: opts.flag,
         onTop: opts.onTop,
         ...(opts.proposal ? { proposal: opts.proposal } : {}),
+        ...(opts.modelFailure ? { modelFailure: opts.modelFailure } : {}),
       },
       this.fileDeps(),
     );
@@ -5136,7 +5211,7 @@ export class Desk implements DeskLike {
       recordRungNow(offer, at, rung.bridgeId, turn.id);
       this.recordCallAction(file, turn, rung.bridgeId);
       return finish(
-        callOfferLine('call_offer_now', CALL_NOW_LINE),
+        callOfferLine('call_offer_now', EMERGENCY_HOLDING_LINE),
         this.nothing(file, party.personId, runId, calls, `emergency bridged to Ben: bridge ${rung.bridgeId}`),
       );
     };

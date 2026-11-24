@@ -220,6 +220,8 @@ export async function quoteForHandyman(
           ...(material.receiptDocumentId && pricePhotos.has(material.receiptDocumentId)
             ? { pricePhoto: true as const }
             : {}),
+          ...(material.estimate ? { estimate: true as const } : {}),
+          ...(material.customerSupplies ? { customerSupplies: true as const } : {}),
         })),
         confidence: line.confidence ?? null,
         ...(redraft ? { changedInRedraft: redraft.lineKeys.has(line.lineKey) } : {}),

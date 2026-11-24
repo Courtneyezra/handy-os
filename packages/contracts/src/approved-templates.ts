@@ -189,6 +189,8 @@ export const PICKS_JOB_ALERT_TEMPLATE = 'picks_job_alert_v1';
 /** The proposed utility copy of the quote wait's one update, for a shut window (`PROPOSED_TEMPLATES`). */
 export const QUOTE_WAIT_UPDATE_TEMPLATE = 'quote_wait_update_v1';
 
+/** The proposed utility copy for a customer whose call did not reach their handyman (`PROPOSED_TEMPLATES`). */
+export const HANDYMAN_MISSED_CALL_TEMPLATE = 'handyman_missed_call_v1';
 /** The proposed utility copy of a handyman's sign-in invitation (`PROPOSED_TEMPLATES`). */
 export const HANDYMAN_INVITATION_TEMPLATE = 'handyman_invitation_v1';
 
@@ -218,6 +220,7 @@ export interface TemplateUrlButton {
  *
  *   missed_call_utility_v2   a missed inbound call, named as a call (PRD requirement 4), in Ben's first person
  *   ben_missed_you_v2        Ben rang a lead and they did not answer, in his first person (ruling 89)
+ *   handyman_missed_call_v1  the customer rang the handyman on their job and did not reach him
  *   quote_photos_request_v1  the handyman asks for photos or a video of a job he is quoting without them
  *   handyman_assigned_v1     the customer is told the first name of the handyman taking their job (ruling 276)
  *   handyman_invitation_v1   a new handyman's link to sign in to the app, sent when Ben adds him; also
@@ -251,6 +254,17 @@ export const PROPOSED_TEMPLATES: Readonly<
     body: 'Handy Services: {{1}}\nJob: {{2}}\nArea: {{3}}\nSee it on the Feed: {{4}}\nOpen the Feed in your Handy Services app for the details.',
     category: 'utility',
     variables: { '1': 'job', '2': 'job', '3': 'job', '4': 'link' },
+  },
+  /**
+   * The customer rang the handyman on their job and did not reach him: he did not take the call, or
+   * was on another (the founder, 24 Nov 2026). {{1}} is his first name, or "your handyman". It
+   * promises only what is owned: he is told she rang (`customer_rang`) and the call back is his.
+   * Inside the window the same words go as free text.
+   */
+  [HANDYMAN_MISSED_CALL_TEMPLATE]: {
+    body: "Sorry, {{1}} couldn't take your call just now. They've been told you rang and will ring you back.",
+    category: 'utility',
+    variables: { '1': 'handyman' },
   },
   missed_call_utility_v2: {
     body: "Hi {{1}}, it's Ben from Handy Services. Sorry I missed your call just now. Reply here with what needs doing, or leave it with me and I'll ring you back.",

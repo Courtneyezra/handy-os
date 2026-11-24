@@ -764,6 +764,20 @@
       "when": 1795348628845,
       "tag": "0108_fixed_price_cover",
       "breakpoints": true
+    },
+    {
+      "idx": 109,
+      "version": "7",
+      "when": 1795428370634,
+      "tag": "0109_material_allowance",
+      "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1795435309557,
+      "tag": "0110_materials_only_extra",
+      "breakpoints": true
     }
   ]
 }

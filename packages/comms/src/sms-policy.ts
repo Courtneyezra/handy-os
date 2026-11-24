@@ -2,6 +2,7 @@ import { unresolvedJobHolds } from './live-jobs';
 import {
   APPROVED_TEMPLATES,
   HANDYMAN_INVITATION_TEMPLATE,
+  HANDYMAN_MISSED_CALL_TEMPLATE,
   PROPOSED_TEMPLATES,
   PREFERENCE_CONFIRMATIONS,
   STOP_LINES,
@@ -15,7 +16,8 @@ import {
   emergencyDelivery,
   whichJobLine,
   bookedLineText,
-  CALL_NOW_LINE,
+  CALL_HOLDING_LINE,
+  EMERGENCY_HOLDING_LINE,
   EMERGENCY_UNBRIDGED_LINE,
 } from '@handy-os/desk';
 import { and, desc, eq, inArray } from 'drizzle-orm';
@@ -96,6 +98,11 @@ export const APPROVED_SMS_TEMPLATES = {
   missed_call_utility: {
     sender: 'system.call_bridge',
     matches: (body: string) => renderedFrom(PROPOSED_TEMPLATES.missed_call_utility_v2!.body, body),
+  },
+  /** Her call did not reach her handyman: the same rendered copy, when her number is not on WhatsApp. */
+  handyman_missed_call: {
+    sender: 'system.call_bridge',
+    matches: (body: string) => renderedFrom(PROPOSED_TEMPLATES[HANDYMAN_MISSED_CALL_TEMPLATE]!.body, body),
   },
   handyman_invitation: {
     sender: 'system.handyman_invitation',
@@ -220,7 +227,12 @@ export async function emergencyFollowupSms(
     }
   }
 
-  if ([CALL_NOW_LINE, EMERGENCY_UNBRIDGED_LINE].some((line) => normalize(line) === said)) return true;
+  if (
+    [CALL_HOLDING_LINE, EMERGENCY_HOLDING_LINE, EMERGENCY_UNBRIDGED_LINE].some(
+      (line) => normalize(line) === said,
+    )
+  )
+    return true;
   return cards.some((card) => {
     if (
       card.reason !== 'callback_booked' ||

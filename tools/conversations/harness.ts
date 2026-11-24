@@ -24,7 +24,12 @@ import { captureInspection, emptyInspection, type JourneyInspection } from './in
 import {
   beginInboundCall,
   createTwilioCustomerMediaProvider,
-  onBridgeAccepted,
+  onAssigneeAnswered,
+  onAssigneeStatus,
+  onOfficeAnswered,
+  onCustomerAnswered,
+  onCustomerDialEnded,
+  onCustomerMachine,
   onInboundDialEnded,
   recordCallRecording,
   sendMessage,
@@ -85,7 +90,7 @@ import {
 } from '@handy-os/worker';
 import { operationalCard, type Reply, type TurnObservation } from './checks';
 import { historyStart, seedClient, seedHistory, WebForm, type SeedStep } from './history';
-import { PAGES_DIR, type Scenario, type Turn } from './scenario';
+import { PAGES_DIR, type BenLeg, type Scenario, type Turn } from './scenario';
 
 type Media = { kind: 'photo' | 'video' | 'voice_note'; describe: string };
 
@@ -712,7 +717,7 @@ async function preparePlay(
   }
 
   /**
-   * A new caller rings and Ben answers (he presses 1 on his inbound screen), then the call ends; the
+   * A new caller rings and Ben answers, which is his acceptance, then the call ends; the
    * recording arrives and the queue copies it and has it transcribed as `words`, which wakes the desk
    * (apps/worker/src/post-call.ts), as production's worker does.
    */
@@ -732,7 +737,7 @@ async function preparePlay(
     );
     if (!call) throw new Error('the inbound bridge was not stored');
     partyId = call.customer_party_id;
-    await onBridgeAccepted(database.db, context, call.id, '1', deps);
+    await onOfficeAnswered(database.db, context, call.id, deps);
     await onInboundDialEnded(
       database.db,
       context,
@@ -753,6 +758,158 @@ async function preparePlay(
     transcript.push({ at: now().toISOString(), from: 'event', text: `[call answered by Ben]\n${words}` });
     await settle();
     transcriber.text = null;
+  }
+
+  /**
+   * Ben's office leg of a call-now, played as Twilio reports it: the answer (with the reading the
+   * provider gives when the leg was placed with machine detection, as a handset's is), or the leg
+   * ringing out. His answer is his acceptance, so it must dial the customer, and their phone
+   * answering is the confirmation. Then the desk and the queue settle, and every further Ben leg rung
+   * meanwhile (a retry) goes the same way.
+   */
+  async function benLegPlayed(leg: BenLeg): Promise<void> {
+    const deps = { ...bridge, now };
+    const played = new Set<string>();
+    for (let round = 0; round < 4; round++) {
+      const [row] = await database.admin<{ id: string; parent_call_sid: string | null }>(
+        `select id, parent_call_sid from bridge_calls where business_id=$1 and run_id like 'ben:%'
+           and status='ringing_assignee' and not (id = any($2::uuid[])) order by occurred_at desc limit 1`,
+        [business.businessId, [...played]],
+      );
+      if (!row) {
+        if (round === 0) throw new Error('no call-now leg is ringing Ben');
+        return;
+      }
+      played.add(row.id);
+      const placed = voice.placed.find((p) => p.statusCallbackUrl.includes(row.id));
+      const amd = placed?.machineDetection ?? false;
+      if (leg === 'voicemail' && !amd)
+        throw new Error("Ben's leg was placed without detection: a softphone has no voicemail to answer");
+      // Ben picks up a few seconds into the ring; the answer webhook carries AnsweredBy only with detection on.
+      advance(4_000);
+      const answeredBy = amd ? (leg === 'voicemail' ? 'machine_end_beep' : 'human') : null;
+      const pressed = leg.startsWith('answers');
+      if (leg === 'no_answer') {
+        // His phone rings out: the customer is never dialled.
+        advance(25_000);
+        await onAssigneeStatus(
+          database.db,
+          context,
+          row.id,
+          { callStatus: 'no-answer', callSid: row.parent_call_sid, durationSeconds: null },
+          deps,
+        );
+        transcript.push({ at: now().toISOString(), from: 'event', text: '[Ben did not answer]' });
+        await settle();
+        continue;
+      }
+
+      const dial = await onAssigneeAnswered(
+        database.db,
+        context,
+        row.id,
+        { answeredBy, callSid: row.parent_call_sid },
+        deps,
+      );
+      if (pressed) {
+        if (dial.includes('<Gather'))
+          throw new Error('Ben was asked for a key: his answer is his acceptance');
+        if (leg === 'answers_superseded') {
+          if (dial.includes(phone)) throw new Error('a superseded leg still rang the customer');
+          transcript.push({
+            at: now().toISOString(),
+            from: 'event',
+            text: '[Ben answered; the leg was refused as superseded]',
+          });
+          await settle();
+          return;
+        }
+        if (!dial.includes(phone)) throw new Error("Ben's answer did not ring the customer");
+        advance(5_000);
+        if (leg === 'answers_customer_voicemail') {
+          // Their voicemail picks up: Ben hears the greeting, says a few words and hangs up, and the
+          // recording (the greeting) is transcribed as a call recording is.
+          await onCustomerAnswered(
+            database.db,
+            context,
+            row.id,
+            { callStatus: 'in-progress', callSid: `CA${hex(16)}`, durationSeconds: null },
+            deps,
+          );
+          // The dialled leg's background detection reports the machine, where the dial asked for it.
+          if (dial.includes('amdStatusCallback='))
+            await onCustomerMachine(
+              database.db,
+              context,
+              row.id,
+              { answeredBy: 'machine_start', callSid: null },
+              deps,
+            );
+          advance(20_000);
+          await onCustomerDialEnded(
+            database.db,
+            context,
+            row.id,
+            { dialStatus: 'completed', callStatus: 'in-progress', dialCallSid: null, durationSeconds: 20 },
+            deps,
+          );
+          await onAssigneeStatus(
+            database.db,
+            context,
+            row.id,
+            { callStatus: 'completed', callSid: row.parent_call_sid, durationSeconds: 32 },
+            deps,
+          );
+          transcript.push({
+            at: now().toISOString(),
+            from: 'event',
+            text: "[Ben answered; the customer's voicemail answered]",
+          });
+          await settle();
+          if (row.parent_call_sid) {
+            transcriber.text =
+              "[Ben]: Hello?\n[Customer]: Hi, you've reached Test. I can't take your call right now, please leave a message after the tone.";
+            await recordCallRecording(database.db, context, {
+              providerCallId: row.parent_call_sid,
+              recordingId: `RE${hex(16)}`,
+            });
+            await settle();
+            transcriber.text = null;
+          }
+          return;
+        }
+        await onCustomerAnswered(
+          database.db,
+          context,
+          row.id,
+          { callStatus: 'in-progress', callSid: `CA${hex(16)}`, durationSeconds: null },
+          deps,
+        );
+        transcript.push({
+          at: now().toISOString(),
+          from: 'event',
+          text: '[Ben answered; the customer answered]',
+        });
+        await settle();
+        return;
+      }
+      // His handset's voicemail took it: detection hung up on the machine, and the leg ends.
+      advance(12_000);
+      await onAssigneeStatus(
+        database.db,
+        context,
+        row.id,
+        { callStatus: 'completed', callSid: row.parent_call_sid, durationSeconds: 16 },
+        deps,
+      );
+      transcript.push({
+        at: now().toISOString(),
+        from: 'event',
+        text: "[Ben's voicemail took the call]",
+      });
+      // Settling waits out anything the miss queued within five minutes, a retry among them.
+      await settle();
+    }
   }
 
   /** The website's enquiry form, posted as the page posts it. */
@@ -1283,6 +1440,8 @@ async function preparePlay(
                   await settle();
                 } else if ('inboundCall' in turn) {
                   await inboundCallAnswered(turn.inboundCall);
+                } else if ('benLeg' in turn) {
+                  await benLegPlayed(turn.benLeg);
                 } else if ('advanceMs' in turn) {
                   advance(turn.advanceMs);
                   transcript.push({ at: now().toISOString(), from: 'event', text: `[${turn.event}]` });

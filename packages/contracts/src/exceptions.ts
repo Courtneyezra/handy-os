@@ -314,6 +314,13 @@ export const EXCEPTION_CONTEXT = {
         receiptUnitPence: z.number().int().min(1).max(100_000_000),
       })
       .optional(),
+    /** The quote line a day receipt was bought for, when he named one. */
+    lineKey: z.string().min(1).max(80).optional(),
+    /**
+     * What a day receipt cost above what the quote allowed for materials. 0: within the quote, so it
+     * was repaid with no check. Above 0: Ben checks it and the customer is asked to approve it.
+     */
+    overspendPence: pence.optional(),
   }),
   message_unsent: z.strictObject({ refusal: reasonWord }),
   call_to_reconcile: z.strictObject({ callId: id }),
@@ -376,6 +383,17 @@ export const EXCEPTION_CONTEXT = {
       })
       .optional(),
     recovery: CommunicationRecovery.optional(),
+    /**
+     * The desk's models are refusing every call for a reason no retry cures (reason
+     * `desk_model_unavailable`): the HTTP status of the refusal (402 out of credit, 401 or 403 a bad
+     * key) and how many conversations have a customer waiting on it. Numbers only.
+     */
+    deskModel: z
+      .strictObject({
+        status: z.number().int().min(100).max(599),
+        conversations: z.number().int().positive(),
+      })
+      .optional(),
     /**
      * The handyman needs to see the job before he can quote it (`visit_needed`): the draft on his
      * screen, the line it is about when it is one line, and why, as a word.
@@ -447,6 +465,8 @@ export function refundAssignee(
  * resolved; a later one of the same kind about the same row may use the same key.
  */
 export const exceptionKey = {
+  /** The desk's models are refusing every call: one card a business, however many customers wait on it. */
+  deskModelUnavailable: () => 'desk_model_unavailable',
   unassigned: (jobId: string) => `unassigned:${jobId}`,
   outsideGuardrails: (versionId: string) => `outside_guardrails:${versionId}`,
   unallocatedPayment: (paymentKey: string) => `unallocated_payment:${paymentKey}`,

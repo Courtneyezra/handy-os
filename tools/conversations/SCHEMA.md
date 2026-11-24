@@ -175,9 +175,16 @@ nothing open).
   - `Ben lifts the stop ...`: through the API, naming every address the stop is on.
   - `Ben releases the held question ...`: Ben closes the customer's held card from his queue.
   - `inbound call answered by Ben; transcript: [Customer]: ...\n[Ben]: ...`: the customer rings the
-    business line, it rings Ben, he presses 1 and the call ends; the recording arrives, the queue
+    business line, it rings Ben, he answers and the call ends; the recording arrives, the queue
     copies it and the scripted transcriber hears the transcript, one line per speaker as Deepgram
     writes it, which wakes the desk's post-call path. Its `expect` is checked against the follow-up.
+  - Ben's office leg of a call-now, as Twilio reports it (`benLegPlayed`). His answering is his
+    acceptance: `Ben answers the call-now leg` (the customer is dialled and answers, which must
+    happen), `Ben answers the call-now leg, and the customer's voicemail answers`, `Ben answers the
+call-now leg, but the customer has written since` (the leg is refused as superseded),
+    `Ben does not answer the call-now leg`, and `Ben's voicemail answers the call-now leg` (a
+    handset's, whose leg is placed with detection). Every further Ben leg rung while it settles (a
+    retry) goes the same way. Its `expect` is checked against what the customer is sent meanwhile.
   - `N days pass`, `N more hours pass`, `N minutes pass`: the clock moves on, then the desk and the
     queue run. Workflows on the durable runtime (the lead agent's nudges) do not run here.
 - **Not playable yet**, and reported as such rather than skipped:

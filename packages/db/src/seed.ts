@@ -1364,6 +1364,24 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
         },
         { jobId },
       );
+      // A part the price list does not hold, which the customer supplies: on the line, charged at nothing.
+      const allowanceId = randomUUID();
+      await tx.insert(s.quoteLineMaterials).values({
+        id: allowanceId,
+        businessId,
+        quoteLineId: id,
+        source: 'allowance',
+        name: 'Fixings to suit the wall',
+        customerSupplies: true,
+        quantity: 1,
+        unitCostPence: 0,
+      });
+      await record(
+        'quote.line_material_priced',
+        allowanceId,
+        { source: 'allowance', quoteLineId: id, quantity: 1, unitCostPence: 0, customerSupplies: true },
+        { jobId },
+      );
       return id;
     };
     const quoteLineIds: [string, string] = [

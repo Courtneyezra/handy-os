@@ -206,6 +206,8 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   await page.getByLabel('Receipt photo').setInputFiles(photo);
   await page.getByRole('button', { name: 'Add the receipt' }).tap();
   await expect(page.getByLabel('Material name')).toHaveValue('');
+  // Within what the quote allowed for materials: repaid with no check of Ben's.
+  await expect(page.getByText('Within the quote. It goes in your pay, no check needed.')).toBeVisible();
   await shot(page, info, '09-handyman-receipt');
   const before = page.getByLabel(/^Before photo for/);
   await expect(before.first()).toBeVisible();
@@ -227,14 +229,6 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
     page.getByText('You have signed off. Waiting for the customer to confirm the work.'),
   ).toBeVisible();
   await shot(page, info, '11-handyman-finished');
-  await person(page, 'operator');
-  const receipt = await openDeskCard(page, (card) => card.getByText('Synthetic fixings'));
-  await receipt.getByRole('button', { name: 'Mark the receipt checked', exact: true }).tap();
-  // The card leaves the customer's stack; her other cards, if any, stay on the sheet.
-  await expect(
-    deskSheet(page).getByRole('button', { name: 'Mark the receipt checked', exact: true }),
-  ).toHaveCount(0);
-  await shot(page, info, 'receipt-checked');
   await page.goto(`/quote/${fixture.quote.token}`);
   await expect(page.getByRole('link', { name: /Pay.*balance/ })).toHaveCount(0);
   await shot(page, info, 'customer-awaiting-signoff');

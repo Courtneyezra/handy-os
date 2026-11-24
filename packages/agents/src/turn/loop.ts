@@ -172,6 +172,12 @@ export interface LeadTurnResult {
   decisions: LeadDecision[];
   calls: ModelCallRecord[];
   error: string | null;
+  /**
+   * The HTTP status the provider refused the failed round with, where it had one
+   * (`AgentStepResult.status`): how the desk tells a refusal no retry cures from one that may pass.
+   * Null when the turn did not fail at the provider, or the failure carried no status.
+   */
+  errorStatus?: number | null;
 }
 
 /** Tools whose call changes the case or what the customer sees, so each is a decision of its own. */
@@ -367,6 +373,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     error: string | null = null,
     declined = false,
     requestOutcomes: LeadTurnAnswer['requestOutcomes'] = [],
+    errorStatus: number | null = null,
   ): LeadTurnResult => {
     const effects = exit === 'error' ? [] : ctx.effects;
     const reply = exit === 'error' ? null : ctx.state.reply;
@@ -389,6 +396,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       ).filter((decision) => exit !== 'error' || decision.tool === 'escalate' || decision.tool === null),
       calls,
       error,
+      ...(exit === 'error' ? { errorStatus } : {}),
     };
   };
 
@@ -485,9 +493,9 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     calls.push(...read.calls);
     return read;
   };
-  const failed = async (rationale: string, error: string) => {
+  const failed = async (rationale: string, error: string, status: number | null = null) => {
     await drain();
-    return finish('error', 'silent', rationale, error);
+    return finish('error', 'silent', rationale, error, false, [], status);
   };
 
   // The extraction pass's brief, recorded through update_brief's guards after the loop's own updates.
@@ -693,7 +701,12 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     }
     calls.push(res.record);
     if (res.refused) return failed('the model declined', 'the model declined the turn');
-    if (res.error) return failed('the model failed', res.error);
+    if (res.error)
+      return failed(
+        'the model failed',
+        res.error,
+        res.failure === 'provider' && typeof res.status === 'number' ? res.status : null,
+      );
     if (!res.toolUses.length) {
       if (!res.output) return failed('no answer', 'the model gave no closing answer');
       const refusedSend = toolCalls.findLast((call) => call.name === 'send_message' && call.refused);

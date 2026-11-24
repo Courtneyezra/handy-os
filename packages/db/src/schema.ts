@@ -1769,7 +1769,9 @@ export const quoteLines = pgTable(
 /**
  * A material on a quote line. A price-list row points at a SKU and carries the list's cost that
  * day. A receipt row points at the photo, carries the cost on the receipt, and is flagged for a
- * check afterwards; it does not hold the quote.
+ * check afterwards; it does not hold the quote. An allowance row is an estimate for a part the price
+ * list does not hold: a name and an estimated unit cost, charged like a price-list item and shown as
+ * an estimate until the handyman confirms the real part.
  */
 export const quoteLineMaterials = pgTable(
   'quote_line_materials',
@@ -1778,10 +1780,12 @@ export const quoteLineMaterials = pgTable(
     businessId: businessId(),
     quoteLineId: uuid('quote_line_id').notNull(),
     source: text('source', { enum: MATERIAL_SOURCES }).notNull().default('price_list'),
-    /** The price-list row. Null on a receipt. */
+    /** The price-list row. Null on a receipt and on an allowance. */
     skuId: uuid('sku_id'),
-    /** The name he gave a receipt material. Null on a price-list row, whose name is the SKU's. */
+    /** The name of a receipt material or an allowance. Null on a price-list row, whose name is the SKU's. */
     name: text('name'),
+    /** The customer supplies it: it stays on the line, and nothing is charged for it. Never a receipt. */
+    customerSupplies: boolean('customer_supplies').notNull().default(false),
     /** The receipt photo. Null on a price-list row. */
     receiptDocumentId: uuid('receipt_document_id'),
     /** A receipt waits for Ben's check. A price-list row does not. */
@@ -1812,7 +1816,7 @@ export const quoteLineMaterials = pgTable(
     check('quote_line_materials_quantity_check', sql`${t.quantity} >= 1 and ${t.quantity} <= 500`),
     check(
       'quote_line_materials_shape_check',
-      sql`(${t.source} = 'price_list' and ${t.skuId} is not null and ${t.receiptDocumentId} is null and ${t.needsCheck} = false and ${t.name} is null and ${t.unitCostPence} >= 0) or (${t.source} = 'receipt' and ${t.skuId} is null and ${t.name} is not null and ${t.receiptDocumentId} is not null and ${t.needsCheck} = true and ${t.unitCostPence} > 0)`,
+      sql`(${t.source} = 'price_list' and ${t.skuId} is not null and ${t.receiptDocumentId} is null and ${t.needsCheck} = false and ${t.name} is null and ${t.unitCostPence} >= 0) or (${t.source} = 'receipt' and ${t.skuId} is null and ${t.name} is not null and ${t.receiptDocumentId} is not null and ${t.needsCheck} = true and ${t.unitCostPence} > 0 and ${t.customerSupplies} = false) or (${t.source} = 'allowance' and ${t.skuId} is null and ${t.name} is not null and ${t.receiptDocumentId} is null and ${t.needsCheck} = false and (${t.unitCostPence} > 0 or (${t.customerSupplies} and ${t.unitCostPence} >= 0)))`,
     ),
   ],
 );
@@ -2126,7 +2130,8 @@ export const extraWork = pgTable(
       .on(t.businessId, t.jobId)
       .where(sql`${t.status} in ('proposed', 'held')`),
     oneOf('extra_work_status_check', t.status, EXTRA_WORK_STATUSES),
-    check('extra_work_minutes_check', sql`${t.minutes} > 0 and ${t.bookedMinutes} > 0`),
+    // No minutes at all only on extra work that is materials alone: a receipt above what the quote allowed.
+    check('extra_work_minutes_check', sql`${t.minutes} >= 0 and ${t.bookedMinutes} > 0`),
     check(
       'extra_work_accepted_check',
       sql`(${t.status} = 'accepted') = (${t.acceptedBy} is not null and ${t.taskId} is not null)`,

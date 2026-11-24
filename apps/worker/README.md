@@ -201,11 +201,22 @@ releases its wait and leaves the newer input to its desk turn. Re-entry skips be
 read. Ben already owning the conversation at the call's boundary remains allowed. Proved by
 `src/post-call.test.ts` (clear and uncertain reads interrupted by corrections or takeover).
 
-Ben’s missed-call follow-up and emergency advice use the gate and record the delivered channel on
-the case. Delivery follows the [comms policy](../../packages/comms/README.md#the-call-first-flow-wp2),
-including the approval requirement outside the WhatsApp window. No free callback slot is required
-for the follow-up after Ben misses the call and its retry. Proved by
-`src/call-first.test.ts` (retry and emergency missed-call advice cases).
+A call-now gets one attempt (the founder, 19 Nov 2026). The desk answers the customer's "now" with a
+holding line that promises no instant call; their phone ringing once the office answers is the
+confirmation (its answering is its acceptance, with no whisper and no key). However the office's leg
+fails (it rings out, a handset's voicemail answers, the leg is refused or superseded, or the bridge
+errors), `callNowFailed` books the next free
+callback at least 15 minutes on through `bookCallback` and sends one message naming it, in the
+founder's approved words ("Sorry, we couldn't get to the phone just then. We've booked you in for a
+call at [time]. Reply here if another time suits better."). There is no retry. Outside the WhatsApp
+window it falls back to the approved `ben_missed_you_v2` template, which does not name the time. Why it failed is recorded on `CaseFile.callOffer` as a
+`call_now_failed` event and as a trace span. With no free slot the customer is asked when suits and
+Ben gets the `call_back_now` card. A conversation Ben has taken over gets nothing booked or sent.
+A missed booked callback is still rung once more after five minutes, then the customer is told he
+is on a job. Both follow-ups use the gate and record the delivered channel on the case. Delivery
+follows the [comms policy](../../packages/comms/README.md#the-call-first-flow-wp2), including the
+approval requirement outside the WhatsApp window. Proved by `src/call-first.test.ts` (the call-now
+fallback branches and emergency advice) and the bench journey `216-call-now-ben-leg`.
 
 Inbound voicemail seeds evidenced customer facts and continues scoping without Ben's fit confirmation;
 `src/post-call.test.ts` proves this through the recording callbacks and worker queue.
@@ -221,7 +232,8 @@ only while nobody has it (the founder's instruction of 23 Nov 2026). A reading b
 floor alone raises none: a placed call goes on to the post-call reading, and an unplaced one has the
 which-job hold as its one card. A complaint, safety, legal or urgent call the office answered raises
 none, since Ben heard it. From a voicemail, or a call their handyman took, the card stands until the
-office is next connected with the customer or someone at the desk writes to them. Proved by
+office is next connected with the customer for `call.min_talk_seconds` of talk or someone at the
+desk writes to them. Proved by
 `src/call-case-routing.test.ts` and `packages/desk/src/call-cards.test.ts`.
 
 Ambiguous calls lose their provisional attribution until Ben explicitly selects a job. A returning

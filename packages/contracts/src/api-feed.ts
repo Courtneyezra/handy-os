@@ -25,7 +25,7 @@ import {
   FEED_POST_STATUSES,
   FEED_REACTIONS,
 } from './vocabulary';
-import { FeedMineView, FeedOfferRequest, FeedPicksView } from './api-picks';
+import { FeedMaterialSearchView, FeedMineView, FeedOfferRequest, FeedPicksView } from './api-picks';
 
 const id = z.uuid();
 const at = z.iso.datetime();
@@ -215,6 +215,16 @@ export const FEED_ROUTES = {
     anyOf: ['feed.take_part'],
     body: FeedOfferRequest,
     response: FeedPostView,
+  },
+  /**
+   * The price list searched by words (`?q=`), for a material to add to his offer or to extra work
+   * on the day. Trade cost only, never a customer price.
+   */
+  feedMaterialSearch: {
+    path: '/v1/handyman/materials',
+    query: ['q'],
+    anyOf: ['feed.take_part', 'jobs.report_progress'],
+    response: FeedMaterialSearchView,
   },
   /** He claims a paid job at Handy's price: the first eligible claim wins. */
   feedClaim: {

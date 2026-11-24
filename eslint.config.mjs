@@ -4,6 +4,7 @@ import { boundaries } from './tools/eslint/boundaries.mjs';
 
 const EVENT_PATH = 'packages/db/src/events.ts';
 const GATES = ['packages/comms/src/gate.ts', 'packages/comms/src/providers/**/*.ts'];
+const PUSH_DOOR = 'packages/comms/src/call-alert.ts';
 const PRICE_WRITER = 'packages/quoting/src/price-writer.ts';
 const LEDGER_WRITER = 'packages/money/src/ledger.ts';
 const SEED = 'packages/db/src/seed.ts';
@@ -23,6 +24,12 @@ const ONE_GATE = {
   selector: 'CallExpression[callee.property.name=/^(sendWhatsApp|sendSms|sendEmail)$/]',
   message:
     'A message leaves only through the outbound gate (sendMessage in @handy-os/comms). Call it instead of a provider.',
+};
+// A push to staff devices leaves only through the call alert, as a message leaves only through the gate.
+const ONE_PUSH_DOOR = {
+  selector: 'CallExpression[callee.property.name="sendPush"]',
+  message:
+    'A push notification leaves only through the call alert (sendCallAlert in @handy-os/comms). Queue the alert instead of calling a provider.',
 };
 const ONE_PRICE_WRITER = {
   selector: writeTo('insert|update', 'quoteVersions|quoteLines|quoteLineMaterials|estimateAdjustments'),
@@ -131,7 +138,22 @@ export default tseslint.config(
   // whole list that applies to its files.
   {
     files: ['**/*.ts', '**/*.tsx'],
-    ignores: [EVENT_PATH, ...GATES, PRICE_WRITER, LEDGER_WRITER, SEED, SETTINGS_WRITER],
+    ignores: [EVENT_PATH, ...GATES, PUSH_DOOR, PRICE_WRITER, LEDGER_WRITER, SEED, SETTINGS_WRITER],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ONE_EVENT_PATH,
+        ONE_GATE,
+        ONE_PUSH_DOOR,
+        ONE_PRICE_WRITER,
+        ONE_LEDGER,
+        ONE_SETTINGS_WRITER,
+      ],
+    },
+  },
+  {
+    // The call alert hands a push to the provider, and nothing else may.
+    files: [PUSH_DOOR],
     rules: {
       'no-restricted-syntax': [
         'error',
@@ -146,7 +168,16 @@ export default tseslint.config(
   {
     // The one event path: only appendEvent writes the event record or its outbox.
     files: [EVENT_PATH],
-    rules: { 'no-restricted-syntax': ['error', ONE_GATE, ONE_PRICE_WRITER, ONE_LEDGER, ONE_SETTINGS_WRITER] },
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ONE_GATE,
+        ONE_PUSH_DOOR,
+        ONE_PRICE_WRITER,
+        ONE_LEDGER,
+        ONE_SETTINGS_WRITER,
+      ],
+    },
   },
   {
     // The outbound gate asks the providers, and the adapters are the providers.
@@ -158,25 +189,52 @@ export default tseslint.config(
   {
     // The one price writer.
     files: [PRICE_WRITER],
-    rules: { 'no-restricted-syntax': ['error', ONE_EVENT_PATH, ONE_GATE, ONE_LEDGER, ONE_SETTINGS_WRITER] },
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ONE_EVENT_PATH,
+        ONE_GATE,
+        ONE_PUSH_DOOR,
+        ONE_LEDGER,
+        ONE_SETTINGS_WRITER,
+      ],
+    },
   },
   {
     // postEntry's own file writes the ledger.
     files: [LEDGER_WRITER],
     rules: {
-      'no-restricted-syntax': ['error', ONE_EVENT_PATH, ONE_GATE, ONE_PRICE_WRITER, ONE_SETTINGS_WRITER],
+      'no-restricted-syntax': [
+        'error',
+        ONE_EVENT_PATH,
+        ONE_GATE,
+        ONE_PUSH_DOOR,
+        ONE_PRICE_WRITER,
+        ONE_SETTINGS_WRITER,
+      ],
     },
   },
   {
     // The synthetic seed puts a quote and a ledger entry in every test database. The database holds
     // its ledger entry to the same rules (a balanced, append-only entry).
     files: [SEED],
-    rules: { 'no-restricted-syntax': ['error', ONE_EVENT_PATH, ONE_GATE, ONE_SETTINGS_WRITER] },
+    rules: {
+      'no-restricted-syntax': ['error', ONE_EVENT_PATH, ONE_GATE, ONE_PUSH_DOOR, ONE_SETTINGS_WRITER],
+    },
   },
   {
     // writeSetting's own file writes a setting and its history.
     files: [SETTINGS_WRITER],
-    rules: { 'no-restricted-syntax': ['error', ONE_EVENT_PATH, ONE_GATE, ONE_PRICE_WRITER, ONE_LEDGER] },
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ONE_EVENT_PATH,
+        ONE_GATE,
+        ONE_PUSH_DOOR,
+        ONE_PRICE_WRITER,
+        ONE_LEDGER,
+      ],
+    },
   },
   {
     files: PRICE_SIDE,

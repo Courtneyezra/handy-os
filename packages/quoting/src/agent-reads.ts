@@ -13,7 +13,7 @@ import {
   type OpenQuestionImpact,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, desc, eq, gte, inArray, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ilike, inArray, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 import { suppliesGroup } from './materials/catalogue-import';
 import { loadMaterialsSettings } from './materials/settings';
 import { loadQuoteVersion } from './quotes';
@@ -40,11 +40,8 @@ export interface CatalogueEntry {
  * no captured price and is exempt from the freshness check; active status, routing and the
  * catalogue limit still apply.
  */
-export async function materialsCatalogue(
-  scope: BusinessScope,
-  category: string | null,
-  now: Date = new Date(),
-): Promise<CatalogueEntry[]> {
+/** The filter both reads of the catalogue share: active, fresh, and routed to its supplier. */
+async function catalogueFilter(scope: BusinessScope, now: Date) {
   const { settings } = await loadMaterialsSettings(scope);
   const freshSince = new Date(now.getTime() - settings.staleAfterDays * 24 * 60 * 60 * 1000);
   // The filters run in the database: an imported catalogue is thousands of rows.
@@ -52,32 +49,73 @@ export async function materialsCatalogue(
     const groups = MATERIAL_GROUPS.filter((group) => suppliesGroup(settings.sourcing, supplier, group));
     return groups.length ? [and(eq(skus.supplier, supplier), inArray(skus.materialGroup, groups))] : [];
   });
+  const where = and(
+    eq(skus.businessId, scope.businessId),
+    eq(skus.kind, 'material'),
+    eq(skus.isActive, true),
+    or(isNull(skus.priceCapturedAt), gte(skus.priceCapturedAt, freshSince)),
+    or(
+      isNull(skus.materialGroup),
+      isNull(skus.supplier),
+      notInArray(skus.supplier, [...MATERIAL_SUPPLIERS]),
+      ...routed,
+    ),
+  );
+  return { where, limit: settings.catalogueLimit };
+}
+
+const entryOf = (row: typeof skus.$inferSelect): CatalogueEntry => ({
+  ref: skuRef(row.code),
+  name: row.name,
+  unit: row.unitLabel ?? 'item',
+  unitCostPence: row.unitCostPence ?? 0,
+  category: row.category,
+});
+
+export async function materialsCatalogue(
+  scope: BusinessScope,
+  category: string | null,
+  now: Date = new Date(),
+): Promise<CatalogueEntry[]> {
+  const { where, limit } = await catalogueFilter(scope, now);
   const rows = await scope.tx
     .select()
     .from(skus)
-    .where(
-      and(
-        eq(skus.businessId, scope.businessId),
-        eq(skus.kind, 'material'),
-        eq(skus.isActive, true),
-        or(isNull(skus.priceCapturedAt), gte(skus.priceCapturedAt, freshSince)),
-        or(
-          isNull(skus.materialGroup),
-          isNull(skus.supplier),
-          notInArray(skus.supplier, [...MATERIAL_SUPPLIERS]),
-          ...routed,
-        ),
-      ),
-    )
+    .where(where)
     .orderBy(desc(isJobCategory(category) ? sql`${skus.category} = ${category}` : sql`false`), asc(skus.code))
-    .limit(settings.catalogueLimit);
-  return rows.map((row) => ({
-    ref: skuRef(row.code),
-    name: row.name,
-    unit: row.unitLabel ?? 'item',
-    unitCostPence: row.unitCostPence ?? 0,
-    category: row.category,
-  }));
+    .limit(limit);
+  return rows.map(entryOf);
+}
+
+/**
+ * The price list searched by words: the active materials whose name holds any of them, the ones
+ * holding the most first, as many as `materials.catalogue_limit`. The same freshness and sourcing
+ * rules as `materialsCatalogue`, so the quote agent still cites only a price a supplier stands
+ * behind. Words are letters and digits only; anything else in them is dropped.
+ */
+export async function searchMaterialsCatalogue(
+  scope: BusinessScope,
+  terms: readonly string[],
+  now: Date = new Date(),
+): Promise<CatalogueEntry[]> {
+  const words = [
+    ...new Set(
+      terms.map((term) => term.toLowerCase().replace(/[^a-z0-9]/g, '')).filter((w) => w.length >= 3),
+    ),
+  ].slice(0, 30);
+  if (!words.length) return [];
+  const { where, limit } = await catalogueFilter(scope, now);
+  const hits = sql.join(
+    words.map((word) => sql`(case when ${skus.name} ilike ${`%${word}%`} then 1 else 0 end)`),
+    sql` + `,
+  );
+  const rows = await scope.tx
+    .select()
+    .from(skus)
+    .where(and(where, or(...words.map((word) => ilike(skus.name, `%${word}%`)))))
+    .orderBy(desc(sql`(${hits})`), asc(skus.code))
+    .limit(limit);
+  return rows.map(entryOf);
 }
 
 export interface PastQuoteRead {
@@ -181,7 +219,8 @@ export interface PriorAttemptRead {
     assumptions: string[];
     notIncluded: string[];
     hours: number;
-    materials: Array<{ ref: string; quantity: number }>;
+    materials: Array<{ ref: string; quantity: number; customerSupplies?: boolean }>;
+    allowances: Array<{ name: string; quantity: number; customerSupplies?: boolean }>;
   }>;
   openQuestions: Array<{ question: string; impact: OpenQuestionImpact }>;
   clarification: string | null;
@@ -227,7 +266,19 @@ export async function priorAttempt(
         hours: Math.round((line.minutes / 60) * 4) / 4,
         materials: line.materials
           .filter((m) => m.skuCode)
-          .map((m) => ({ ref: skuRef(m.skuCode as string), quantity: m.quantity })),
+          .map((m) => ({
+            ref: skuRef(m.skuCode as string),
+            quantity: m.quantity,
+            ...(m.customerSupplies ? { customerSupplies: true } : {}),
+          })),
+        // What an earlier draft allowed for with no price-list item, by name only: no figure is shown.
+        allowances: line.materials
+          .filter((m) => m.estimate)
+          .map((m) => ({
+            name: m.name,
+            quantity: m.quantity,
+            ...(m.customerSupplies ? { customerSupplies: true } : {}),
+          })),
       })),
     openQuestions: openQuestionsOf(version.openQuestions),
     // His answer kept on the draft, else what the caller was told.

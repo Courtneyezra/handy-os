@@ -115,7 +115,8 @@ describe('the arguments', () => {
       ['call.pool_numbers', '+447700900201', /must be JSON/],
       ['compliance.retention_enabled', 'yes', /true or false/],
       ['vat.flat_rate_bps', '9.5', /whole number/],
-      ['call.recording_notice', '  ', /must not be empty/],
+      ['call.ben_e164', '  ', /must not be empty/],
+      ['call.ringback_minutes', 'ten', /whole number/],
     ];
     for (const [key, value, message] of bad)
       expect(() => parseOperatorArgs(['setting-set', ...business, '--key', key, '--value', value])).toThrow(
@@ -286,7 +287,12 @@ describe('setting-set', () => {
       'call.business_fallback_e164': ['01632 960010', '+441632960010'],
       'call.office_sip': ['sip:office@handy-test.sip.twilio.com', 'sip:office@handy-test.sip.twilio.com'],
       'call.inbound_hours': ['always', 'always'],
-      'call.new_caller_screen': ['direct', 'direct'],
+      'call.ringback_minutes': ['15', 15],
+      'call.min_talk_seconds': ['30', 30],
+      'call.alert_pushover_keys': [
+        JSON.stringify(['b'.repeat(30), 'f'.repeat(30)]),
+        ['b'.repeat(30), 'f'.repeat(30)],
+      ],
       'call.pool_numbers': ['["+447700900201","07700 900202"]', ['+447700900201', '+447700900202']],
       'call.recording_notice': ['This call is recorded for the job.', 'This call is recorded for the job.'],
       'app.public_origin': ['https://app.example.invalid', 'https://app.example.invalid'],
@@ -347,6 +353,14 @@ describe('setting-set', () => {
       expect(await loadRetentionPolicy(scope)).toMatchObject({ enabled: true, days: { call_recording: 60 } });
       expect((await loadCallSettings(scope)).poolNumbers).toEqual(['+447700900201', '+447700900202']);
     });
+    // The recording notice is cleared with an empty value (the founder, 23 Nov 2026): still recorded,
+    // nothing said. It is the one text key that may be empty.
+    const cleared = await set('call.recording_notice', '', '--confirm');
+    expect(cleared.code).toBe(0);
+    expect(await settingRows('call.recording_notice')).toEqual([{ value: '' }]);
+    await withBusiness(t.db, config, async (scope) => {
+      expect(await loadCallSettings(scope)).toMatchObject({ recordingNotice: '', recording: true });
+    });
     // The other businesses hold none of it.
     expect(
       await t.admin('select key from settings where business_id = $1 and key = $2', [
@@ -368,7 +382,9 @@ describe('setting-set', () => {
       ['call.business_fallback_e164', 'the office', /E\.164/],
       ['call.office_sip', 'sip:office@example.invalid', /Twilio SIP domain/],
       ['call.inbound_hours', 'weekends', /office, always/],
-      ['call.new_caller_screen', 'off', /screen, direct/],
+      ['call.ringback_minutes', '121', /0 to 120/],
+      ['call.min_talk_seconds', '601', /0 to 600/],
+      ['call.alert_pushover_keys', '["not-a-key"]', /Pushover user keys/],
       ['call.office_sip', 'sip:office@handy-test.sip.twilio.com;transport=tls', /Twilio SIP domain/],
       ['call.pool_numbers', '["+441632960201"]', /UK mobile/],
       ['app.public_origin', 'https://app.example.invalid/handyman', /https origin/],

@@ -283,7 +283,10 @@ const sameWords = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((x, i) => x === b[i]);
 
 export function labourBasisOf(
-  line: Pick<BaseLine, 'priceBasis' | 'labourPence' | 'aiLabourPence' | 'aiMinutes' | 'allowanceMinutes'>,
+  line: Pick<
+    BaseLine,
+    'priceBasis' | 'labourPence' | 'aiLabourPence' | 'aiMinutes' | 'allowanceMinutes' | 'minutes'
+  >,
 ): LabourBasis {
   if (
     line.priceBasis === 'catalogue' ||
@@ -291,6 +294,9 @@ export function labourBasisOf(
     line.priceBasis === 'service_option'
   )
     return { kind: 'held', basis: line.priceBasis, labourPence: line.labourPence };
+  // A line of materials alone keeps having no labour through a later edit of the quote.
+  if (line.priceBasis === 'reference' && line.labourPence === 0 && line.minutes === 0)
+    return { kind: 'held', basis: 'reference', labourPence: 0 };
   if (line.priceBasis === 'reference' || line.aiLabourPence == null || line.aiMinutes == null)
     return { kind: 'reference' };
   // The engine priced this line at the AI's time: an edited time is priced at the same rate a minute.
@@ -312,7 +318,13 @@ async function plannedMaterials(
   requested: readonly MaterialRequest[] | undefined,
   deps: { skuLookup: SkuLookup; hasReceipt: (documentId: string) => Promise<boolean> | boolean },
 ): Promise<PricedMaterial[]> {
-  if (!requested || sameMaterials(current, requested)) return [...current];
+  // An allowance is not in an edit's vocabulary (a price-list code or a receipt): it stays on the
+  // line through an edit of the line's other materials, and so does a price-list item's flag that
+  // the customer supplies it.
+  const allowances = current.filter((material) => material.estimate);
+  const listed = current.filter((material) => !material.estimate);
+  if (!requested || sameMaterials(listed, requested)) return [...current];
+  const supplied = new Set(listed.filter((m) => m.customerSupplies && m.skuCode).map((m) => m.skuCode));
   const skus = requested.filter((material): material is SkuMaterial => 'skuCode' in material);
   const receipts = requested.filter(isReceipt);
   const resolved = skus.length
@@ -330,7 +342,13 @@ async function plannedMaterials(
       receiptDocumentId: receipt.receiptDocumentId,
     });
   }
-  return [...resolved, ...pricedReceipts];
+  return [
+    ...resolved.map((material) =>
+      supplied.has(material.skuCode) ? { ...material, customerSupplies: true } : material,
+    ),
+    ...pricedReceipts,
+    ...allowances,
+  ];
 }
 
 export async function planEdit(
@@ -463,7 +481,12 @@ export async function planEdit(
           description: change.add.title,
           category: change.add.category,
           timeEstimateMinutes: change.add.minutes,
-          labour: { kind: 'reference' },
+          // A line with no time is materials alone (a receipt above what the quote allowed): there
+          // is no labour to price, so no reference rate, minimum or floor is put on it.
+          labour:
+            change.add.minutes === 0
+              ? { kind: 'held', basis: 'reference', labourPence: 0 }
+              : { kind: 'reference' },
         },
         facts: {
           ...facts,

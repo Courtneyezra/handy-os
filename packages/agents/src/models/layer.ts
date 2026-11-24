@@ -197,7 +197,7 @@ export class AnthropicModelClient implements ModelClient {
         };
       return { output, record, refused: false, error: null };
     } catch (err) {
-      const { error, failure } = await this.caught(err);
+      const { error, failure, status } = await this.caught(err);
       return {
         output: null,
         record: {
@@ -207,6 +207,7 @@ export class AnthropicModelClient implements ModelClient {
         refused: false,
         error,
         failure,
+        status,
         raw,
       };
     }
@@ -314,7 +315,7 @@ export class AnthropicModelClient implements ModelClient {
         };
       return { toolUses: [], output, text, record, refused: false, error: null };
     } catch (err) {
-      const { error, failure } = await this.caught(err);
+      const { error, failure, status } = await this.caught(err);
       return {
         toolUses: [],
         output: null,
@@ -326,6 +327,7 @@ export class AnthropicModelClient implements ModelClient {
         refused: false,
         error,
         failure,
+        status,
       };
     }
   }
@@ -414,15 +416,21 @@ export class AnthropicModelClient implements ModelClient {
   }
 
   /** A throw from the client, in one line and with where it came from. */
-  private async caught(err: unknown): Promise<{ error: string; failure: 'provider' | 'output' }> {
+  private async caught(
+    err: unknown,
+  ): Promise<{ error: string; failure: 'provider' | 'output'; status: number | null }> {
     const thrown = (err as { message?: unknown } | null | undefined)?.message;
     const error = typeof thrown === 'string' ? thrown : String(thrown ?? err);
     const failure = await failureKindOf(err);
+    // The SDK's `APIError` carries the HTTP status it was answered with; a time-out or a dropped
+    // connection carries none.
+    const stated = failure === 'provider' ? (err as { status?: unknown } | null)?.status : null;
+    const status = typeof stated === 'number' ? stated : null;
     // The one account the desk cannot do without: an Anthropic key with no credit is the
     // standby gone too (ruling 198), so the sink is told whenever the failure reads as one.
     if (failure === 'provider' && readsAsDryAccount(error))
       tell(this.balance, { source: 'anthropic', dry: true, detail: error.slice(0, 300) });
-    return { error, failure };
+    return { error, failure, status };
   }
 }
 
