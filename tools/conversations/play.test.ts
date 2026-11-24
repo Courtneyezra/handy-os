@@ -693,7 +693,7 @@ it('holds the change and tells Ben the quote is frozen when the re-price cannot 
       return scripted.client.structured(call);
     },
   };
-  await conversationsMain(['--only', '217', '--max-run-gbp', '0.5'], {
+  await conversationsMain(['--only', '218', '--max-run-gbp', '0.5'], {
     client,
     beforeTurn: scripted.beforeTurn,
     guardDir: join(root, 'guard'),
