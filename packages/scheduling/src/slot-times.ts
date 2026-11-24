@@ -37,6 +37,12 @@ const minuteOfDay = (time: string): number => {
   return hour * 60 + minute;
 };
 
+/**
+ * The least of a morning or an afternoon that is sold as one, on a day too short for both in full.
+ * Less than this on one side of midday is part of the other half, not a half of its own.
+ */
+export const MIN_HALF_MIN = 120;
+
 /** Where a working day's morning gives way to its afternoon. */
 const MIDDAY = minuteOfDay(SLOT_TIMES.am.end);
 
@@ -45,7 +51,8 @@ const MIDDAY = minuteOfDay(SLOT_TIMES.am.end);
  * sells afternoons and full days). A day that holds the standard morning and afternoon keeps them,
  * lunch hour and all. Any other day is split at midday; when it is long enough for two half days
  * but midday would leave one side short, the split moves so that each side holds a half day. A day
- * wholly on one side of midday is a morning, or an afternoon, alone. A missing end of the window is
+ * wholly on one side of midday is a morning, or an afternoon, alone. So is a day that reaches less
+ * than two hours across midday (`MIN_HALF_MIN`): that short side is not sold as a half. A missing end of the window is
  * the edge of the standard working day. What each half can take is its length, up to a half day
  * (`SLOT_CAPACITY_MIN`).
  */
@@ -64,6 +71,12 @@ export function dayHalves(window: DayWindow | undefined): Readonly<Record<HalfDa
     end - start >= 2 * half
       ? Math.min(Math.max(MIDDAY, start + half), end - half)
       : Math.min(Math.max(MIDDAY, start), end);
+  // A day too short for two half days does not sell a sliver of the other half: his app saves
+  // "afternoon only" from 12:00, and the hour before midday was a morning he had closed.
+  if (end - start < 2 * half) {
+    if (start < split && split < end && split - start < MIN_HALF_MIN) return { am: null, pm: { start, end } };
+    if (start < split && split < end && end - split < MIN_HALF_MIN) return { am: { start, end }, pm: null };
+  }
   return {
     am: start < split ? { start, end: split } : null,
     pm: split < end ? { start: split, end } : null,
