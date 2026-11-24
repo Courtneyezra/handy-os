@@ -16,9 +16,11 @@ const HALF_DAY = 240;
 /** Pixels between two quarter-hour marks, and between two half-day marks. */
 const QUARTER_PX = 16;
 const HALF_DAY_PX = 48;
-const QUARTERS_PX = (HALF_DAY / QUARTER) * QUARTER_PX;
 /** A keyboard change stands once he stops pressing for this long, or presses Enter. */
 const KEY_SETTLE_MS = 700;
+/** How near the needle a mark's label is hidden, and over how many more pixels it fades back in. */
+const NEEDLE_CLEAR_PX = 16;
+const NEEDLE_FADE_PX = 12;
 
 /** Every time the tape stops on: each quarter hour to four hours, then each half day. */
 export const TAPE_STEPS: readonly number[] = [
@@ -44,32 +46,11 @@ export function timeWords(minutes: number): string {
   return `${whole}${half ? '½' : ''}${whole === 1 && !half ? ' day' : ' days'}`;
 }
 
-/** Where a time sits on the tape, in pixels from zero. */
-export function tapeOffset(minutes: number): number {
+/** Where a time sits on the tape, in pixels from zero, at so many pixels a quarter hour. */
+export function tapeOffset(minutes: number, quarterPx: number = QUARTER_PX): number {
   const time = Math.min(Math.max(minutes, 0), MAX_LINE_MINUTES);
-  if (time <= HALF_DAY) return (time / QUARTER) * QUARTER_PX;
-  return QUARTERS_PX + ((time - HALF_DAY) / HALF_DAY) * HALF_DAY_PX;
-}
-
-/** The mark nearest a point on the tape. */
-function nearest(offset: number, steps: readonly number[] = TAPE_STEPS): number {
-  let best = 0;
-  for (const step of steps)
-    if (Math.abs(tapeOffset(step) - offset) < Math.abs(tapeOffset(best) - offset)) best = step;
-  return best;
-}
-
-function stepFrom(minutes: number, direction: 1 | -1, steps: readonly number[]): number {
-  if (direction === 1) return steps.find((step) => step > minutes) ?? steps.at(-1) ?? 0;
-  return [...steps].reverse().find((step) => step < minutes) ?? 0;
-}
-
-/** How much of his drag moves the tape: all of it towards the usual time, less and less away from it. */
-function give(offset: number, delta: number, usual: number | null): number {
-  if (usual == null) return 1;
-  const pivot = tapeOffset(usual);
-  if ((offset - pivot) * delta <= 0) return 1;
-  return 1 / (1 + Math.pow(Math.abs(offset - pivot) / 80, 1.6));
+  if (time <= HALF_DAY) return (time / QUARTER) * quarterPx;
+  return (HALF_DAY / QUARTER) * quarterPx + ((time - HALF_DAY) / HALF_DAY) * HALF_DAY_PX;
 }
 
 function markLabel(minutes: number): string {
@@ -87,56 +68,95 @@ export interface TapeMark {
   kind: string;
 }
 
-export function QuoteTape({
-  label,
-  minutes,
+/** One mark on a tape: how tall its line is, and what is printed under it. */
+export interface TapeTick {
+  weight: 'major' | 'half' | 'minor';
+  label: string;
+}
+
+/**
+ * The tape itself, whatever it measures: a ruler of marks he drags under a fixed red pointer, or
+ * steps along with the arrow keys. It stops only on its marks. A line's time is one use of it
+ * (`QuoteTape`); a price in whole pounds is another (the Feed's job card).
+ */
+export function Tape({
+  name,
+  value,
+  steps,
+  offsetOf,
+  tickOf,
+  wordsOf,
   band,
   usual,
   disabled,
   onLive,
   onCommit,
-  max = MAX_LINE_MINUTES,
   marks,
   locked = false,
 }: {
-  /** The line's name: the tape is "Time for" it. */
-  label: string;
-  /** The time it shows; 0 for a line he has not set. */
-  minutes: number;
-  /** The usual range, once it may be shown. */
+  /** What the tape sets, for a screen reader: "Time for Fit the tap", "Your price". */
+  name: string;
+  /** The mark it shows. */
+  value: number;
+  /** Every mark it stops on, rising. */
+  steps: readonly number[];
+  /** Where a value sits on the tape, in pixels from its first mark. */
+  offsetOf: (value: number) => number;
+  tickOf: (step: number) => TapeTick;
+  /** The mark under the pointer in words, for a screen reader. */
+  wordsOf: (step: number) => string;
+  /** A range shown on the tape. */
   band: { low: number; high: number } | null;
-  /** The usual time, once it may be shown: the tape resists moving away from it. */
+  /** A value the tape resists moving away from. */
   usual: number | null;
   disabled: boolean;
-  /** The time under the pointer while he drags or presses keys. */
-  onLive: (minutes: number) => void;
+  /** The mark under the pointer while he drags or presses keys. */
+  onLive: (value: number) => void;
   /** He let go on a mark. */
-  onCommit: (minutes: number) => void;
-  /** The longest time the tape runs to: the longest line the engine prices unless the Feed says less. */
-  max?: number;
-  /** Marks printed on the tape at their times. */
-  marks?: readonly TapeMark[];
-  /** A time that is set for good: the tape stays where it is, at full strength. */
+  onCommit: (value: number) => void;
+  marks?: readonly TapeMark[] | undefined;
+  /** A value that is set for good: the tape stays where it is, at full strength. */
   locked?: boolean;
 }) {
-  const steps = useMemo(() => TAPE_STEPS.filter((step) => step <= max), [max]);
-  const maxOffset = tapeOffset(max);
-  const [offset, setOffset] = useState(() => tapeOffset(minutes));
+  const first = steps[0] ?? 0;
+  const last = steps.at(-1) ?? first;
+  const maxOffset = offsetOf(last);
+  const [offset, setOffset] = useState(() => offsetOf(value));
   const [dragging, setDragging] = useState(false);
   const position = useRef(offset);
   const drag = useRef<{ x: number; pointer: number } | null>(null);
   const settle = useRef<{ timer: ReturnType<typeof setTimeout>; commit: () => void } | null>(null);
+
+  /** The mark nearest a point on the tape. */
+  const nearest = (point: number): number => {
+    let best = first;
+    for (const step of steps)
+      if (Math.abs(offsetOf(step) - point) < Math.abs(offsetOf(best) - point)) best = step;
+    return best;
+  };
+  const stepFrom = (from: number, direction: 1 | -1): number =>
+    direction === 1
+      ? (steps.find((step) => step > from) ?? last)
+      : ([...steps].reverse().find((step) => step < from) ?? first);
+  /** How much of his drag moves the tape: all of it towards the usual value, less and less away from it. */
+  const give = (point: number, delta: number): number => {
+    if (usual == null) return 1;
+    const pivot = offsetOf(usual);
+    if ((point - pivot) * delta <= 0) return 1;
+    return 1 / (1 + Math.pow(Math.abs(point - pivot) / 80, 1.6));
+  };
 
   const move = (next: number) => {
     position.current = next;
     setOffset(next);
   };
 
-  // A new line, or a time set from outside the tape: the tape goes to it unless he is moving it.
+  // A new tape, or a value set from outside it: the tape goes to it unless he is moving it.
+  const at = offsetOf(value);
   useEffect(() => {
     if (drag.current || settle.current) return;
-    move(tapeOffset(minutes));
-  }, [minutes, label]);
+    move(at);
+  }, [at, name]);
 
   // Whatever he pressed stands if he moves on before it settled.
   useEffect(
@@ -147,7 +167,7 @@ export function QuoteTape({
       settle.current = null;
       pending.commit();
     },
-    [label],
+    [name],
   );
 
   const flush = () => {
@@ -174,21 +194,18 @@ export function QuoteTape({
     if (!current || current.pointer !== event.pointerId) return;
     const delta = current.x - event.clientX;
     current.x = event.clientX;
-    const next = Math.min(
-      Math.max(position.current + delta * give(position.current, delta, usual), 0),
-      maxOffset,
-    );
+    const next = Math.min(Math.max(position.current + delta * give(position.current, delta), 0), maxOffset);
     move(next);
-    onLive(nearest(next, steps));
+    onLive(nearest(next));
   };
   const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
     const current = drag.current;
     if (!current || current.pointer !== event.pointerId) return;
     drag.current = null;
     setDragging(false);
-    const time = nearest(position.current, steps);
-    move(tapeOffset(time));
-    onCommit(time);
+    const landed = nearest(position.current);
+    move(offsetOf(landed));
+    onCommit(landed);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -206,11 +223,11 @@ export function QuoteTape({
           : 0;
     if (direction === 0) return;
     event.preventDefault();
-    const time = stepFrom(nearest(position.current, steps), direction, steps);
-    move(tapeOffset(time));
-    onLive(time);
+    const landed = stepFrom(nearest(position.current), direction);
+    move(offsetOf(landed));
+    onLive(landed);
     if (settle.current) clearTimeout(settle.current.timer);
-    const commit = () => onCommit(time);
+    const commit = () => onCommit(landed);
     settle.current = {
       commit,
       timer: setTimeout(() => {
@@ -220,18 +237,18 @@ export function QuoteTape({
     };
   };
 
-  const shown = nearest(offset, steps);
+  const shown = nearest(offset);
   return (
     <div className="hq-tapewrap">
       <div
         className={`hq-tape${dragging ? ' dragging' : ''}${locked ? ' locked' : ''}`}
         role="slider"
         tabIndex={disabled ? -1 : 0}
-        aria-label={`Time for ${label}`}
-        aria-valuemin={0}
-        aria-valuemax={max}
+        aria-label={name}
+        aria-valuemin={first}
+        aria-valuemax={last}
         aria-valuenow={shown}
-        aria-valuetext={shown === 0 ? 'Not set' : timeWords(shown)}
+        aria-valuetext={wordsOf(shown)}
         aria-disabled={disabled || undefined}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -245,34 +262,104 @@ export function QuoteTape({
             <i
               className="hq-tape-band"
               style={{
-                left: tapeOffset(band.low),
-                width: Math.max(4, tapeOffset(band.high) - tapeOffset(band.low)),
+                left: offsetOf(band.low),
+                width: Math.max(4, offsetOf(band.high) - offsetOf(band.low)),
               }}
             />
           )}
-          {/* The Handy mark is printed on the tape just before zero, so it slides with the tape. */}
+          {/* The Handy mark is printed on the tape just before its first mark, so it slides with the tape. */}
           <img className="hq-tape-mark" src={handyMark} alt="" />
-          {steps.map((step) => (
-            <span
-              key={step}
-              className={`hq-tick${step >= HALF_DAY || step % 60 === 0 ? ' major' : step % 30 === 0 ? ' half' : ''}`}
-              style={{ left: tapeOffset(step) }}
-            >
-              <i />
-              {markLabel(step) && <b>{markLabel(step)}</b>}
-            </span>
-          ))}
+          {steps.map((step) => {
+            const tick = tickOf(step);
+            // A label fades out as it passes under the needle, so the needle never cuts a figure in two.
+            const gap = Math.abs(offsetOf(step) - offset);
+            const clear = Math.min(1, Math.max(0, (gap - NEEDLE_CLEAR_PX) / NEEDLE_FADE_PX));
+            return (
+              <span
+                key={step}
+                className={`hq-tick${tick.weight === 'minor' ? '' : ` ${tick.weight}`}`}
+                style={{ left: offsetOf(step) }}
+              >
+                <i />
+                {tick.label && <b style={clear < 1 ? { opacity: clear } : undefined}>{tick.label}</b>}
+              </span>
+            );
+          })}
           {marks?.map((mark) => (
             <i
               key={`${mark.kind}:${mark.minutes}`}
               className={`hq-tape-flag ${mark.kind}`}
-              style={{ left: tapeOffset(mark.minutes) }}
+              style={{ left: offsetOf(mark.minutes) }}
             />
           ))}
         </div>
       </div>
       <span className="hq-pointer" aria-hidden="true" />
     </div>
+  );
+}
+
+const timeTick = (step: number): TapeTick => ({
+  weight: step >= HALF_DAY || step % 60 === 0 ? 'major' : step % 30 === 0 ? 'half' : 'minor',
+  label: markLabel(step),
+});
+const timeTapeWords = (step: number): string => (step === 0 ? 'Not set' : timeWords(step));
+
+export function QuoteTape({
+  label,
+  minutes,
+  band,
+  usual,
+  disabled,
+  onLive,
+  onCommit,
+  max = MAX_LINE_MINUTES,
+  marks,
+  locked = false,
+  quarterPx = QUARTER_PX,
+}: {
+  /** The line's name: the tape is "Time for" it. */
+  label: string;
+  /** The time it shows; 0 for a line he has not set. */
+  minutes: number;
+  /** The usual range, once it may be shown. */
+  band: { low: number; high: number } | null;
+  /** The usual time, once it may be shown: the tape resists moving away from it. */
+  usual: number | null;
+  disabled: boolean;
+  /** The time under the pointer while he drags or presses keys. */
+  onLive: (minutes: number) => void;
+  /** He let go on a mark. */
+  onCommit: (minutes: number) => void;
+  /** The longest time the tape runs to: the longest line the engine prices unless the Feed says less. */
+  max?: number;
+  /** Marks printed on the tape at their times. */
+  marks?: readonly TapeMark[];
+  /** A time that is set for good: the tape stays where it is, at full strength. */
+  locked?: boolean;
+  /**
+   * Pixels between two quarter-hour marks. The Feed's job card packs them closer, so a full day is
+   * one drag of the thumb from nothing; the quarter-hour steps and the day marks are the same.
+   */
+  quarterPx?: number;
+}) {
+  const steps = useMemo(() => TAPE_STEPS.filter((step) => step <= max), [max]);
+  return (
+    <Tape
+      name={`Time for ${label}`}
+      value={minutes}
+      steps={steps}
+      offsetOf={(time) => tapeOffset(time, quarterPx)}
+      tickOf={timeTick}
+      wordsOf={timeTapeWords}
+      band={band}
+      usual={usual}
+      disabled={disabled}
+      onLive={onLive}
+      onCommit={onCommit}
+      marks={marks}
+      locked={locked}
+    />
   );
 }
 

@@ -23,6 +23,7 @@ import {
 import { liftOptOut, recordOptOut, type Principal } from '@handy-os/identity';
 import {
   beginInboundCall,
+  HANDYMAN_BUSY,
   onAssigneeAnswered,
   onAssigneeStatus,
   onBridgeAccepted,
@@ -32,6 +33,7 @@ import {
   onCustomerAnswered,
   onCustomerDialEnded,
   onInboundDialEnded,
+  onOfficeAnswered,
   placeAssignedCall,
   type BridgeDeps,
   type PlaceCallResult,
@@ -52,9 +54,9 @@ import type * as CallTwiml from './call-twiml';
 import { openMaskedSession } from './masked-sessions';
 import { readHandymanThread } from './handyman-thread';
 import { caseFileOfJob, turnAsRead } from '@handy-os/desk';
-import { missingNotice } from './notice-check';
+import { saidBeforeRinging } from './notice-check';
 
-// WP2: the recording notice is present in every bridged call this file makes (./notice-check.ts).
+// Nothing is said before a phone rings in any call this file makes, but a notice a test set (./notice-check.ts).
 const dials = vi.hoisted(() => [] as string[]);
 vi.mock('./call-twiml', async (importOriginal) => {
   const real = await importOriginal<typeof CallTwiml>();
@@ -67,10 +69,12 @@ vi.mock('./call-twiml', async (importOriginal) => {
     },
   };
 });
+/** The recording notice a test sets when it wants one said. */
+const TEST_NOTICE = 'This call is recorded so it can be kept on the job.';
 let checkedDials = 0;
 afterEach(() => {
   for (const twiml of dials.splice(0)) {
-    expect(missingNotice(twiml), twiml).toBeNull();
+    expect([null, TEST_NOTICE], twiml).toContain(saidBeforeRinging(twiml));
     checkedDials++;
   }
 });
@@ -94,6 +98,7 @@ beforeAll(async () => {
     await setSetting(business, 'comms.approved_templates', {
       missed_call_utility_v2: { approved: true, id: `HX${'a'.repeat(32)}` },
       ben_missed_you_v2: { approved: true, id: `HX${'b'.repeat(32)}` },
+      handyman_missed_call_v1: { approved: true, id: `HX${'c'.repeat(32)}` },
     });
   for (const business of [seeded.first, seeded.second]) {
     await withBusiness(t.db, business, (scope) =>
@@ -178,6 +183,28 @@ async function miss(bridgeId: string, business: SeededBusiness = seeded.first) {
     { callStatus: 'no-answer', callSid: null, durationSeconds: null },
     deps(),
   );
+}
+
+/** What a customer whose call did not reach her handyman is sent (the seeded handyman is "Test"). */
+const HANDYMAN_MISSED_TEXT =
+  "Sorry, Test couldn't take your call just now. They've been told you rang and will ring you back.";
+
+/** The notices queued to tell a handyman his customer rang (`handyman.notify`, `customer_rang`). */
+async function rangNotices(bridgeId: string): Promise<Record<string, string>[]> {
+  const jobs = await t.admin<{ payload: Record<string, string> }>(
+    `select payload from queue.jobs where dedupe_key = $1`,
+    [`handyman.customer_rang:${bridgeId}`],
+  );
+  return jobs.map((job) => job.payload);
+}
+
+/** The kinds of push alert queued for a bridge (`call.alert`), in order. */
+async function alertsFor(bridgeId: string): Promise<string[]> {
+  const jobs = await t.admin<{ payload: { kind: string } }>(
+    `select payload from queue.jobs where type = 'call.alert' and payload->>'bridgeId' = $1 order by created_at`,
+    [bridgeId],
+  );
+  return jobs.map((job) => job.payload.kind);
 }
 
 async function setSetting(business: SeededBusiness, key: string, value: unknown) {
@@ -269,9 +296,9 @@ describe('a handyman calling the customer', () => {
     ).toContain('callerId="+447700900941"');
     expect(twiml).toContain(seeded.first.customerPhone);
     expect(twiml).toContain('record="record-from-answer-dual"');
-    expect(said(twiml)).toContain(DEFAULT_RECORDING_NOTICE);
-    expect(said(twiml)).toContain('Test Customer');
-    expect(said(twiml)).not.toContain('+');
+    // Recorded, and nothing is said to him or to her: no notice, no whisper, no page to fetch on answer.
+    expect(said(twiml)).toBe('');
+    expect(twiml).toMatch(/<Number statusCallback=/);
 
     await onCustomerAnswered(
       t.db,
@@ -552,7 +579,40 @@ describe('a handyman calling the customer', () => {
     );
     expect(second).toMatchObject({ duplicate: true, bridgeId: first.bridgeId });
     expect(voice.placed).toHaveLength(before + 1);
-    await miss(first.bridgeId);
+
+    // The call then connects and lasts: the customer has been spoken to, so the failed dial's card is
+    // closed. Not at the pick-up: only once the call has ended having lasted (`call.min_talk_seconds`).
+    await onAssigneeAnswered(
+      t.db,
+      seeded.first,
+      first.bridgeId,
+      { answeredBy: 'human', callSid: null },
+      deps(),
+    );
+    await onCustomerAnswered(
+      t.db,
+      seeded.first,
+      first.bridgeId,
+      { callStatus: 'answered', callSid: 'CAafterfailed', durationSeconds: null },
+      deps(),
+    );
+    const cardNow = () =>
+      t.admin<{ resolution: string | null; resolved_by: string | null }>(
+        `select e.resolution, e.resolved_by from exceptions e
+       join bridge_calls b on b.business_id = e.business_id and b.call_id = (e.context->>'callId')::uuid
+       where b.business_id = $1 and b.error = 'dial_failed' and e.kind = 'call_to_reconcile'`,
+        [seeded.first.businessId],
+      );
+    expect(await cardNow()).toEqual([{ resolution: null, resolved_by: null }]);
+    now = new Date(now.getTime() + 25_000);
+    await onCustomerDialEnded(
+      t.db,
+      seeded.first,
+      first.bridgeId,
+      { dialStatus: 'completed', dialCallSid: 'CAafterfailed', durationSeconds: 25 },
+      deps(),
+    );
+    expect(await cardNow()).toEqual([{ resolution: 'cleared', resolved_by: 'system:call_bridge' }]);
   });
 
   it('holds one open bridge, and a lost one is closed so the next call can start', async () => {
@@ -661,7 +721,7 @@ describe('a handyman calling the customer', () => {
   });
 
   it('reads the notice when it is spoken, and keeps a call unrecorded when the switch is off', async () => {
-    await setSetting(seeded.first, 'call.recording_notice', 'Calls are kept on the job.');
+    await setSetting(seeded.first, 'call.recording_notice', TEST_NOTICE);
     try {
       const call = placed(await placeAssignedCall(t.db, handyman(), { jobId: seeded.first.jobId }, deps()));
       const twiml = await onAssigneeAnswered(
@@ -671,7 +731,9 @@ describe('a handyman calling the customer', () => {
         { answeredBy: 'human', callSid: null },
         deps(),
       );
-      expect(said(twiml)).toContain('Calls are kept on the job.');
+      // A notice the business set is said to him before the dial and fetched for her as she answers.
+      expect(said(twiml)).toBe(TEST_NOTICE);
+      expect(twiml).toContain(`/bridge/${call.bridgeId}/notice"`);
       await setSetting(seeded.first, 'call.recording_notice', 'A different notice.');
       await setSetting(seeded.first, 'call.recording', false);
       const notice = await onBridgeNotice(t.db, seeded.first, call.bridgeId);
@@ -1061,7 +1123,7 @@ describe('an inbound call to the business number', () => {
       { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
       deps(),
     );
-    expect(missed).toContain('sent you a message');
+    expect(missed).toContain('been told you rang and will ring you back');
     expect(texts(business().customerPhone)).toHaveLength(before + 1);
     const again = await onInboundDialEnded(
       t.db,
@@ -1071,20 +1133,30 @@ describe('an inbound call to the business number', () => {
       { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
       deps(),
     );
-    expect(again).toContain('sent you a message');
+    expect(again).toContain('been told you rang and will ring you back');
     expect(texts(business().customerPhone)).toHaveLength(before + 1);
-    // They wrote on WhatsApp within the day: Ben's own words, not the template (the captain, 23 Oct 2026).
+    // They wrote on WhatsApp within the day, so it goes as free text, not the template. It was her
+    // handyman's call: the words say he has been told, and promise no call from the office.
     expect(texts(business().customerPhone).at(-1)).toMatchObject({
       channel: 'whatsapp',
-      body: 'Sorry we missed your call, when suits for a call back? Or send us some photos or a quick video here.',
+      body: HANDYMAN_MISSED_TEXT,
     });
+    // He is told she rang, once, on his notice path.
+    expect(await rangNotices(bridge!.id)).toEqual([
+      {
+        jobId: business().jobId,
+        contractorPartyId: business().parties.contractor,
+        kind: 'customer_rang',
+        subjectId: bridge!.id,
+      },
+    ]);
     const last = texts(business().customerPhone).at(-1);
     expect(last?.channel === 'whatsapp' ? last.template : undefined).toBeUndefined();
     expect((await row(bridge!.id)).status).toBe('missed');
     expect(await callOf(bridge!.id)).toEqual({ status: 'no_answer', ended: true });
   });
 
-  it('screens the assignee: his voicemail is a miss, and he is free once the office is rung', async () => {
+  it('screens the assignee: his voicemail is a miss, the office is not rung after him, and it is told', async () => {
     const office = '+441632960011';
     await setSetting(business(), 'call.business_fallback_e164', office);
     try {
@@ -1104,8 +1176,10 @@ describe('an inbound call to the business number', () => {
       expect(said(screen)).not.toContain('+');
       expect(await onBridgeAccepted(t.db, business(), open!.id, '', deps())).toContain('<Hangup/>');
       expect((await row(open!.id)).status).toBe('ringing_assignee');
+      expect(await alertsFor(open!.id)).toEqual([]);
 
       // His voicemail answered and heard the screen out: the provider calls the dial completed.
+      const before = texts(business().customerPhone).length;
       const next = await onInboundDialEnded(
         t.db,
         business(),
@@ -1114,13 +1188,35 @@ describe('an inbound call to the business number', () => {
         { dialStatus: 'completed', dialCallSid: null, durationSeconds: 20 },
         deps(),
       );
-      expect(next).toContain(office);
+      // The call does not go on to the office (the founder, 23 Nov 2026): she is told and texted.
+      expect(next).not.toContain('<Dial');
+      expect(next).not.toContain(office);
+      expect(next).toContain('been told you rang and will ring you back');
+      expect(texts(business().customerPhone)).toHaveLength(before + 1);
       const [moved] = await t.admin<{ status: string; contractor_party_id: string | null }>(
         `select status, contractor_party_id from bridge_calls where id = $1`,
         [open!.id],
       );
-      expect(moved).toEqual({ status: 'ringing_business', contractor_party_id: null });
+      expect(moved).toEqual({ status: 'missed', contractor_party_id: business().parties.contractor });
+      // The office knows by a push alert, once, however often the provider repeats itself.
+      await onInboundDialEnded(
+        t.db,
+        business(),
+        open!.id,
+        'assignee',
+        { dialStatus: 'completed', dialCallSid: null, durationSeconds: 20 },
+        deps(),
+      );
+      expect(await alertsFor(open!.id)).toEqual(['handyman_missed']);
+      // It is his customer's call, not a card on Ben's desk.
+      expect(
+        await t.admin(`select 1 from exceptions where business_id = $1 and public_key = $2`, [
+          business().businessId,
+          `call_back_now:${open!.id}`,
+        ]),
+      ).toEqual([]);
 
+      // He is not held busy by the call he missed.
       const callBack = placed(
         await placeAssignedCall(
           t.db,
@@ -1130,41 +1226,12 @@ describe('an inbound call to the business number', () => {
         ),
       );
       await miss(callBack.bridgeId, business());
-
-      // The office handset answering is not Ben taking the call: it may be his voicemail.
-      await onCustomerAnswered(
-        t.db,
-        business(),
-        open!.id,
-        { callStatus: 'in-progress', callSid: null, durationSeconds: null },
-        deps(),
-      );
-      expect((await row(open!.id)).status).toBe('ringing_business');
-      // Ben hears who is calling, and the notice, and presses 1.
-      const benScreen = await onBridgeWhisper(t.db, business(), open!.id, deps());
-      expect(said(benScreen)).toContain('Press 1 to connect.');
-      expect(benScreen).toContain('<Gather');
-      expect(said(benScreen)).not.toContain('+');
-      await onBridgeAccepted(t.db, business(), open!.id, '1', deps());
-      expect((await row(open!.id)).status).toBe('connected');
-      const before = texts(business().customerPhone).length;
-      const done = await onInboundDialEnded(
-        t.db,
-        business(),
-        open!.id,
-        'business',
-        { dialStatus: 'completed', dialCallSid: null, durationSeconds: 40 },
-        deps(),
-      );
-      expect(done).toContain('<Hangup/>');
-      expect((await row(open!.id)).status).toBe('completed');
-      expect(texts(business().customerPhone)).toHaveLength(before);
     } finally {
       await setSetting(business(), 'call.business_fallback_e164', '');
     }
   });
 
-  it("falls back to Ben's handset after the assignee misses, with no office handset set", async () => {
+  it("does not ring Ben's handset after the assignee misses, whichever handset is set", async () => {
     const ben = '+441632960012';
     await setSetting(business(), 'call.ben_e164', ben);
     try {
@@ -1186,9 +1253,12 @@ describe('an inbound call to the business number', () => {
         { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
         deps(),
       );
-      expect(next).toContain(ben);
-      expect(await row(open!.id)).toMatchObject({ status: 'ringing_business' });
-      await onInboundDialEnded(
+      expect(next).not.toContain(ben);
+      expect(next).not.toContain('<Dial');
+      expect(await row(open!.id)).toMatchObject({ status: 'missed' });
+      expect(await alertsFor(open!.id)).toEqual(['handyman_missed']);
+      // A late result for an office leg that was never rung changes nothing.
+      const stale = await onInboundDialEnded(
         t.db,
         business(),
         open!.id,
@@ -1196,11 +1266,8 @@ describe('an inbound call to the business number', () => {
         { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
         deps(),
       );
-      const [held] = await t.admin<{ count: number }>(
-        `select count(*)::int as count from exceptions where business_id = $1 and reason = 'call_back_now' and public_key = $2`,
-        [business().businessId, `call_back_now:${open!.id}`],
-      );
-      expect(held?.count).toBe(1);
+      expect(stale).not.toContain('<Dial');
+      expect(await row(open!.id)).toMatchObject({ status: 'missed' });
     } finally {
       await setSetting(business(), 'call.ben_e164', '');
     }
@@ -1350,7 +1417,7 @@ describe('an inbound call to the business number', () => {
     expect(pings).toEqual([]);
   });
 
-  it('when her handyman does not answer, Ben takes it, is named as Ben, and the handyman still sees what was said', async () => {
+  it('when her handyman is on another call, hers rings nobody: she is told and texted, he is told she rang, the office is alerted, and Ben has no card', async () => {
     const before = now;
     now = new Date('2026-10-07T09:00:00Z'); // a Wednesday, 10:00 in the UK: open
     onTestFinished(() => {
@@ -1359,26 +1426,102 @@ describe('an inbound call to the business number', () => {
     const ben = '+441632960012';
     await setSetting(business(), 'call.ben_e164', ben);
     try {
+      // He is already on a bridged call, so hers does not ring him. It does not go to the office
+      // either (the founder, 24 Nov 2026): it is his miss, like a ring he did not take.
+      const his = placed(
+        await placeAssignedCall(
+          t.db,
+          principal(business(), business().parties.contractor, ['contractor']),
+          { jobId: business().jobId },
+          deps(),
+        ),
+      );
+      const sentBefore = texts(business().customerPhone).length;
       const callSid = sid();
-      await beginInboundCall(
+      const inbound = { callSid, from: business().customerPhone, to: business().businessPhone };
+      const told = await beginInboundCall(t.db, business(), inbound, deps());
+      expect(told).not.toContain('<Dial');
+      expect(told).not.toContain(ben);
+      expect(told).not.toContain(business().contractorPhone);
+      expect(said(told).replaceAll('&apos;', "'")).toBe(
+        "Sorry, Test is on another call just now. They've been told you rang and will ring you back. Please leave a short message about the job after the tone.",
+      );
+      const [open] = await t.admin<{ id: string; conversation_id: string }>(
+        `select id, conversation_id from bridge_calls where parent_call_sid = $1`,
+        [callSid],
+      );
+      const [missed] = await t.admin<Record<string, unknown>>(
+        `select status, error, contractor_party_id, assignee_tried, business_tried from bridge_calls where id = $1`,
+        [open!.id],
+      );
+      expect(missed).toEqual({
+        status: 'missed',
+        error: HANDYMAN_BUSY,
+        contractor_party_id: business().parties.contractor,
+        assignee_tried: true,
+        business_tried: true,
+      });
+      expect(await callOf(open!.id)).toEqual({ status: 'no_answer', ended: true });
+      // The missed-call text, once: he has been told, and nobody else is promised.
+      expect(texts(business().customerPhone)).toHaveLength(sentBefore + 1);
+      expect(texts(business().customerPhone).at(-1)?.body).toBe(HANDYMAN_MISSED_TEXT);
+      // He is told she rang, and the office by the same alert as any call he misses.
+      expect(await rangNotices(open!.id)).toEqual([
+        {
+          jobId: business().jobId,
+          contractorPartyId: business().parties.contractor,
+          kind: 'customer_rang',
+          subjectId: open!.id,
+        },
+      ]);
+      expect(await alertsFor(open!.id)).toEqual(['handyman_missed']);
+      // No card for Ben: neither the call back nor a call task.
+      expect(
+        await t.admin(
+          // (A lost call of an earlier test, closed as stale when this one began, is not this call's.)
+          `select reason from exceptions where business_id = $1 and conversation_id = $2 and raised_at >= $3 and reason <> 'call_to_reconcile'`,
+          [business().businessId, open!.conversation_id, now],
+        ),
+      ).toEqual([]);
+      // The provider asking again is told the same, and nothing more is sent or queued.
+      expect(await beginInboundCall(t.db, business(), inbound, deps())).toBe(told);
+      expect(texts(business().customerPhone)).toHaveLength(sentBefore + 1);
+      expect(await alertsFor(open!.id)).toEqual(['handyman_missed']);
+      // The call he was on is untouched.
+      expect((await row(his.bridgeId)).status).toBe('ringing_assignee');
+      await miss(his.bridgeId, business());
+    } finally {
+      await setSetting(business(), 'call.ben_e164', '');
+    }
+  });
+
+  it('when the office takes her call, it is named as Ben, and the handyman still sees what was said', async () => {
+    const before = now;
+    now = new Date('2026-10-07T09:00:00Z'); // a Wednesday, 10:00 in the UK: open
+    onTestFinished(() => {
+      now = before;
+    });
+    const ben = '+441632960012';
+    await setSetting(business(), 'call.ben_e164', ben);
+    try {
+      // His own phone cannot be dialled here, so her call is the office's from the start.
+      const officeOnly = deps({
+        dialAllowed: stagingPhoneAllowed({ phones: [ben, business().customerPhone], emails: [] }),
+      });
+      const callSid = sid();
+      const ringing = await beginInboundCall(
         t.db,
         business(),
         { callSid, from: business().customerPhone, to: business().businessPhone },
-        deps(),
+        officeOnly,
       );
+      expect(ringing).toContain(ben);
+      expect(ringing).toContain('leg=business');
       const [open] = await t.admin<{ id: string }>(`select id from bridge_calls where parent_call_sid = $1`, [
         callSid,
       ]);
-      const next = await onInboundDialEnded(
-        t.db,
-        business(),
-        open!.id,
-        'assignee',
-        { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
-        deps(),
-      );
-      expect(next).toContain(ben);
-      await onBridgeAccepted(t.db, business(), open!.id, '1', deps());
+      expect(await alertsFor(open!.id)).toEqual(['office_ringing']);
+      await onOfficeAnswered(t.db, business(), open!.id, deps());
       await onInboundDialEnded(
         t.db,
         business(),
@@ -1444,7 +1587,7 @@ describe('an inbound call to the business number', () => {
         [callSid],
       );
       expect(open?.job_id).toBeNull();
-      await onBridgeAccepted(t.db, business(), open!.id, '1', deps());
+      await onOfficeAnswered(t.db, business(), open!.id, deps());
       await onInboundDialEnded(
         t.db,
         business(),
@@ -1466,7 +1609,7 @@ describe('an inbound call to the business number', () => {
     }
   });
 
-  it('rings the office handset after the assignee, and never the number the customer called', async () => {
+  it('never rings the number the customer called, nor the office after the assignee', async () => {
     await setSetting(business(), 'call.business_fallback_e164', business().businessPhone);
     try {
       const skipped = await beginInboundCall(
@@ -1490,12 +1633,13 @@ describe('an inbound call to the business number', () => {
         deps(),
       );
       expect(missed).not.toContain(business().businessPhone);
-      expect(missed).toContain('sent you a message');
+      expect(missed).toContain('been told you rang and will ring you back');
       expect(texts(business().customerPhone)).toHaveLength(before + 1);
     } finally {
       await setSetting(business(), 'call.business_fallback_e164', '');
     }
 
+    // With an office handset set, a miss by the assignee still ends the call: nobody else is rung.
     const office = '+441632960010';
     await setSetting(business(), 'call.business_fallback_e164', office);
     try {
@@ -1509,7 +1653,8 @@ describe('an inbound call to the business number', () => {
       const [open] = await t.admin<{ id: string }>(`select id from bridge_calls where parent_call_sid = $1`, [
         callSid,
       ]);
-      const next = await onInboundDialEnded(
+      const before = texts(business().customerPhone).length;
+      const missed = await onInboundDialEnded(
         t.db,
         business(),
         open!.id,
@@ -1517,78 +1662,69 @@ describe('an inbound call to the business number', () => {
         { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
         deps(),
       );
-      expect(next).toContain(office);
-      expect(next).toContain('leg=business');
-      const before = texts(business().customerPhone).length;
-      const missed = await onInboundDialEnded(
-        t.db,
-        business(),
-        open!.id,
-        'business',
-        { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
-        deps(),
-      );
-      expect(missed).toContain('sent you a message');
+      expect(missed).not.toContain(office);
+      expect(missed).not.toContain('<Dial');
+      expect(missed).toContain('been told you rang and will ring you back');
       expect(texts(business().customerPhone)).toHaveLength(before + 1);
     } finally {
       await setSetting(business(), 'call.business_fallback_e164', '');
     }
   });
 
-  it.each(['assignee', 'business'] as const)(
-    'refuses a removed %s recipient on inbound retries and stale callbacks',
-    async (leg) => {
-      const office = '+441632960012';
-      await setSetting(business(), 'call.business_fallback_e164', office);
-      try {
-        const allowed = deps({
-          dialAllowed: stagingPhoneAllowed({
-            phones: [business().contractorPhone, office],
-            emails: [],
-          }),
-        });
-        const inbound = {
-          callSid: sid(),
-          from: business().customerPhone,
-          to: business().businessPhone,
-        };
-        const first = await beginInboundCall(t.db, business(), inbound, allowed);
-        expect(first).toContain(business().contractorPhone);
-        const [open] = await t.admin<{ id: string }>(
-          `select id from bridge_calls where parent_call_sid = $1`,
-          [inbound.callSid],
-        );
-        const ended = { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null };
-        if (leg === 'business') {
-          const next = await onInboundDialEnded(t.db, business(), open!.id, 'assignee', ended, allowed);
-          expect(next).toContain(office);
-        }
-        const restricted = deps({
-          dialAllowed: stagingPhoneAllowed({
-            phones: [leg === 'assignee' ? office : business().contractorPhone],
-            emails: [],
-          }),
-        });
-        const retry = await beginInboundCall(t.db, business(), inbound, restricted);
-        expect(retry).toContain('<Hangup/>');
-        expect(retry).not.toContain('<Dial');
-        const stale = await onInboundDialEnded(
-          t.db,
-          business(),
-          open!.id,
-          leg === 'assignee' ? 'business' : 'assignee',
-          ended,
-          restricted,
-        );
-        expect(stale).toContain('<Hangup/>');
-        expect(stale).not.toContain('<Dial');
-        expect((await row(open!.id)).status).toBe(`ringing_${leg}`);
-        await onInboundDialEnded(t.db, business(), open!.id, leg, ended, restricted);
-      } finally {
-        await setSetting(business(), 'call.business_fallback_e164', '');
-      }
-    },
-  );
+  it('refuses a removed assignee recipient on inbound retries and stale callbacks', async () => {
+    const office = '+441632960012';
+    await setSetting(business(), 'call.business_fallback_e164', office);
+    try {
+      const allowed = deps({
+        dialAllowed: stagingPhoneAllowed({ phones: [business().contractorPhone, office], emails: [] }),
+      });
+      const inbound = { callSid: sid(), from: business().customerPhone, to: business().businessPhone };
+      const first = await beginInboundCall(t.db, business(), inbound, allowed);
+      expect(first).toContain(business().contractorPhone);
+      const [open] = await t.admin<{ id: string }>(`select id from bridge_calls where parent_call_sid = $1`, [
+        inbound.callSid,
+      ]);
+      const ended = { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null };
+      const restricted = deps({ dialAllowed: stagingPhoneAllowed({ phones: [office], emails: [] }) });
+      const retry = await beginInboundCall(t.db, business(), inbound, restricted);
+      expect(retry).toContain('<Hangup/>');
+      expect(retry).not.toContain('<Dial');
+      const stale = await onInboundDialEnded(t.db, business(), open!.id, 'business', ended, restricted);
+      expect(stale).toContain('<Hangup/>');
+      expect(stale).not.toContain('<Dial');
+      expect((await row(open!.id)).status).toBe('ringing_assignee');
+      await onInboundDialEnded(t.db, business(), open!.id, 'assignee', ended, restricted);
+    } finally {
+      await setSetting(business(), 'call.business_fallback_e164', '');
+    }
+  });
+
+  it('refuses a removed office recipient on inbound retries and stale callbacks', async () => {
+    const office = '+441632960012';
+    await setSetting(business(), 'call.business_fallback_e164', office);
+    try {
+      const inbound = { callSid: sid(), from: '+447700900873', to: business().businessPhone };
+      const first = await beginInboundCall(t.db, business(), inbound, deps());
+      expect(first).toContain(office);
+      const [open] = await t.admin<{ id: string }>(`select id from bridge_calls where parent_call_sid = $1`, [
+        inbound.callSid,
+      ]);
+      const ended = { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null };
+      const restricted = deps({
+        dialAllowed: stagingPhoneAllowed({ phones: [business().contractorPhone], emails: [] }),
+      });
+      const retry = await beginInboundCall(t.db, business(), inbound, restricted);
+      expect(retry).toContain('<Hangup/>');
+      expect(retry).not.toContain('<Dial');
+      const stale = await onInboundDialEnded(t.db, business(), open!.id, 'assignee', ended, restricted);
+      expect(stale).toContain('<Hangup/>');
+      expect(stale).not.toContain('<Dial');
+      expect((await row(open!.id)).status).toBe('ringing_business');
+      await onInboundDialEnded(t.db, business(), open!.id, 'business', ended, restricted);
+    } finally {
+      await setSetting(business(), 'call.business_fallback_e164', '');
+    }
+  });
 
   it('dials only allowlisted legs: a refused assignee is skipped to the office, a refused office to the text', async () => {
     const office = '+441632960012';
@@ -1645,7 +1781,7 @@ describe('an inbound call to the business number', () => {
       );
       expect(next).not.toContain('<Dial');
       expect(next).not.toContain(office);
-      expect(next).toContain('sent you a message');
+      expect(next).toContain('been told you rang and will ring you back');
       expect(texts(business().customerPhone)).toHaveLength(before + 1);
       expect((await row(open!.id)).status).toBe('missed');
     } finally {
@@ -1662,7 +1798,7 @@ describe('an inbound call to the business number', () => {
       deps(),
     );
     expect(withheld).toContain('Sorry we missed you.');
-    expect(withheld).not.toContain('sent you a message');
+    expect(withheld).not.toContain('been told you rang and will ring you back');
     expect(providers.messaging.sent).toHaveLength(before);
 
     const bridges = async () =>

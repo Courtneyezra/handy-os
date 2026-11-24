@@ -704,7 +704,14 @@ export class GatewayModelClient implements ModelClient {
       context?: StructuredCall<unknown>['context'];
     },
     t0: number,
-  ): { record: ModelCallRecord; refused: boolean; error: string; failure?: 'provider'; billed?: true } {
+  ): {
+    record: ModelCallRecord;
+    refused: boolean;
+    error: string;
+    failure?: 'provider';
+    status?: number | null;
+    billed?: true;
+  } {
     const err: GatewayError =
       error instanceof GatewayError ? error : new GatewayError(null, String(thrownMessage(error)));
     if (err.policyRefusal)
@@ -719,6 +726,7 @@ export class GatewayModelClient implements ModelClient {
       refused: false,
       error: err.message,
       failure: 'provider',
+      status: err.status,
       ...(err.billed ? { billed: true as const } : {}),
     };
   }

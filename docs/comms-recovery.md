@@ -62,7 +62,10 @@ those hours, with reason `with_the_handyman`.
 A reply counts only when a later outbound turn in the conversation is `sent` (provider acceptance)
 or `delivered`; a pending send does not suppress or clear the card. Deliberate no-reply outcomes
 in `NO_REPLY_ALLOWED`, an all-contact opt-out, and messages already visible to Ben as a card or
-held for job selection are excluded. Calls and non-customer senders are outside this watch.
+held for job selection are excluded. A thanks, an ok or a thumbs-up the desk read and chose not
+to answer is one of those outcomes: its turn settled as `none` and the decision log holds
+`turn.acknowledgement` for it, so no card is raised, and a stall card already open for such a turn
+is cleared by the watch. Calls and non-customer senders are outside this watch.
 
 There is no age cutoff: after an outage, still-unanswered turns remain eligible. The watch raises
 one **Customer waiting: no reply sent** recovery card for the latest stalled turn per conversation,
@@ -136,6 +139,11 @@ receipt. `unknown` preserves uncertainty after transport or settlement loss. It 
 failure and never authorizes automatic replay or SMS fallback. A retry with the same stable key
 returns the local record without another provider attempt; this is not exactly-once delivery.
 
+A delivery receipt that arrives after the card was raised closes it: when the turn becomes
+`delivered` (every part of a multi-part WhatsApp), `noteReport` resolves
+`held:communication:delivery_unknown:delivery:<turn id>` as `cleared` by `system:outbound_gate` in
+the receipt's own transaction. Acceptance alone leaves the card open, as does a failure receipt.
+
 The existing worker desk pass calls `reconcilePendingSends` even without due inbound work. Each pass
 reconciles up to 50 outbound pending turns older than five minutes into unknown outcomes and recovery
 cards owned by the desk role. The clock belongs to the current attempt, including replacement SMS.
@@ -179,7 +187,9 @@ an approved invoice producer's single SMS fallback from quote, desk-reply and
 approval copy without an approved SMS template. Those messages retain their original
 words on the failed outbound turn and one desk-owned `message_unsent` exception,
 including after duplicate callbacks and caller replay. Policy refusal alone does
-not prove that a currentness check ran.
+not prove that a currentness check ran. A later `delivered` receipt for that same
+turn closes its `message_unsent` card with the receipt; nothing else closes one
+by rule.
 
 Eligible delayed SMS fallback applies the
 [automated send currentness policy and sender exemptions](../packages/comms/README.md#automated-send-currentness-srcgatets)

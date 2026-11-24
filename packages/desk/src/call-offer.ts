@@ -29,8 +29,12 @@
  *                  hidden slots, and bare numbers cannot select an unseen slot; "now", or a plain
  *                  yes to an offer that included now, rings where a call can ring; a yes to a
  *                  named morning books its first free morning slot, otherwise asks when suits.
- *                  A time that cannot be booked goes to Ben to arrange, so nobody is rung
- *                  unexpectedly. Job information is not an answer. The quote continues independently.
+ *                  A stated time that names no slot they were shown is looked up in Ben's whole
+ *                  diary (`slotsNear`): free, on the day they meant, it is booked; otherwise they
+ *                  are offered the nearest free times and pick one. It goes to Ben to arrange only
+ *                  when the diary has no time to offer at all or the booking itself fails (the
+ *                  founder's instruction of 23 Nov 2026), so nobody is rung unexpectedly. Job
+ *                  information is not an answer. The quote continues independently.
  *   No answer      one gentle call-only nudge, then nothing more. It goes after two quiet
  *                  hours and only between 8am and 8pm, from the clock pass: the one message the
  *                  clock sends a customer. Never on an offer more than a day old, and spent unsent
@@ -97,7 +101,8 @@ export interface CallOfferEvent {
     | 'slot_booked'
     | 'asked_after_decline'
     | 'ben_missed'
-    | 'customer_missed';
+    | 'customer_missed'
+    | 'call_now_failed';
   /** What happened, in the desk's own words: never the customer's. */
   detail: string | null;
   turnId: string | null;
@@ -189,8 +194,17 @@ export function realPersonLineText(nowOk: boolean, _slots: readonly CallSlot[]):
 
 /** The one gentle call nudge. */
 export const CALL_OFFER_NUDGE_LINE = 'Just checking, fancy a quick call?';
-/** A call now, rung. */
-export const CALL_NOW_LINE = "OK, we'll give you a ring now.";
+/**
+ * A call now, while Ben's leg rings (the founder, 19 Nov 2026: never tell the customer "now" until a
+ * person has accepted the leg). It promises no instant call; their phone ringing once Ben answers is
+ * the confirmation, and a call nobody takes becomes a booked callback (`callNowBookedLineText`).
+ */
+export const CALL_HOLDING_LINE = 'Lovely, just grabbing someone for you, give us a couple of minutes.';
+/**
+ * The same, for an emergency's yes (ruling 256): not "Lovely", and it still says the call is being
+ * connected, as the signed emergency-any-hour journey asks, without promising it this instant.
+ */
+export const EMERGENCY_HOLDING_LINE = "We're getting you connected to someone, give us a couple of minutes.";
 /** The customer missed Ben's call and their WhatsApp window is open (ruling 250, the captain 23 Oct 2026). */
 export const CUSTOMER_MISSED_LINE =
   'Sorry we missed you, when suits for a call? Or send us some photos or a quick video here.';
@@ -212,9 +226,71 @@ export function pickLineText(_slots: readonly CallSlot[], slotGone: boolean): st
   return `${slotGone ? 'Sorry, that time has just gone. ' : ''}When would suit you for a quick call?`;
 }
 
+/**
+ * The time they asked for is not free: the nearest free times, for them to pick from. `timed` false
+ * when their words held no clock time to be sorry about ("the first one", "sometime Wednesday").
+ */
+export function nearLineText(slots: readonly CallSlot[], timed = true): string {
+  return `${timed ? "Sorry, we can't ring you then. " : ''}We could ring you on ${slotsInWords(slots)}. Which suits?`;
+}
+
 /** Ben missed the call and its one retry (ruling 250): he is on a job, and the customer picks a time. */
 export function benOnAJobLineText(_slots: readonly CallSlot[]): string {
   return "Sorry, we're on a job right now. When would suit you for a quick call?";
+}
+
+/** A call-now's fallback callback starts at least this far on, so it is never a second "now". */
+export const CALL_NOW_FALLBACK_LEAD_MS = 15 * 60_000;
+
+/**
+ * A call-now nobody took (no answer, a voicemail, answered with the customer never dialled, refused, a
+ * bridge error): the next free callback, booked, named in the one message the customer gets, with a
+ * reply to change it (the founder, 19 Nov 2026, approved word for word).
+ */
+export function callNowBookedLineText(slot: CallSlot): string {
+  // The founder's wording, approved verbatim on 19 Nov 2026; the time is the slot's customer label.
+  return `Sorry, we couldn't get to the phone just then. We've booked you in for a call at ${slot.label}. Reply here if another time suits better.`;
+}
+
+/** A call-now nobody took, with no free callback to book: they are asked when suits, and Ben has the card. */
+export function callNowNoSlotLineText(): string {
+  return "Sorry, we couldn't get to the phone just then. When would suit you for a quick call?";
+}
+
+/**
+ * Why a call-now became a booked callback, in the desk's own words, from the bridge's recorded error
+ * (and the status it ended in). Read on Ben's desk and in the trace.
+ */
+export function callNowFailureWords(error: string | null, status?: string | null): string {
+  switch (error) {
+    case 'no_answer':
+      return "Ben's phone rang out";
+    case 'no_press':
+      return "Ben's phone was answered but the customer was never rung";
+    case 'machine':
+      return "a machine answered Ben's phone";
+    case 'busy':
+      return "Ben's phone was busy";
+    case 'canceled':
+      return "Ben's leg was cancelled";
+    case 'failed':
+    case 'dial_failed':
+      return "the bridge could not ring Ben's phone";
+    case 'stale':
+      return 'the bridge never reported back';
+    case 'superseded':
+      return 'the customer wrote again before Ben answered, so they were not rung';
+    case 'no_pool_number':
+      return 'no business line was free to ring the customer from';
+    case 'switched_off':
+      return 'calls were switched off';
+    case 'not_allowed':
+      return "the customer's number may not be dialled";
+    case 'no_customer_phone':
+      return 'the customer has no number to ring';
+    default:
+      return `the call did not connect (${[status, error].filter(Boolean).join(': ') || 'no reason recorded'})`;
+  }
 }
 
 /** The slot, booked. */
@@ -683,6 +759,77 @@ export function pickedSlot(
   return null;
 }
 
+/** Words that make a stated time a range or a week we cannot see ("before 3pm", "Tuesday next week"): never booked on a guess. */
+const RE_LOOSE_TIME =
+  /\b(?:before|after|by|until|till|between|from|around|next|week|weekend|month|or|either|any ?time|sometime|later|earlier)\b|\dish\b/i;
+
+/** A UK wall-clock instant as a number, so times are compared as the customer reads them. */
+const wallClock = (d: Date) => {
+  const p = ukParts(d);
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
+};
+
+/**
+ * The free times nearest the one the customer asked for, from Ben's whole diary (the founder's
+ * instruction of 23 Nov 2026: the desk offers a time itself before it asks a person to arrange one).
+ * `slots` are the resolver's free candidates, oldest first. The time is read as a customer types it
+ * (a bare hour from 1 to 7 is the afternoon), on the day they name, else today, else tomorrow once
+ * today's has passed. `exact` is the free slot at that very time, and only when the words leave no
+ * doubt: one stated time, not a bare number or a range ("before 3pm"), on a day that did not have to
+ * be guessed. `slots` are
+ * the `limit` nearest, oldest first; with no time in the words (`timed` false), the first free ones
+ * on the day named.
+ */
+export function slotsNear(
+  text: string,
+  slots: readonly CallSlot[],
+  now: Date = new Date(),
+  limit = 2,
+): { exact: CallSlot | null; slots: CallSlot[]; timed: boolean } {
+  const times = timesIn(text);
+  const t = times[0];
+  if (!slots.length) return { exact: null, slots: [], timed: !!t };
+  if (!t) {
+    const onDay = slotsOnNamedDay(text, slots, now);
+    return { exact: null, slots: (onDay.length ? onDay : slots).slice(0, limit), timed: false };
+  }
+  const hour =
+    t.meridiem === 'pm' && t.hour < 12
+      ? t.hour + 12
+      : t.meridiem === 'am' && t.hour === 12
+        ? 0
+        : !t.meridiem && t.hour >= 1 && t.hour <= 7
+          ? t.hour + 12
+          : t.hour;
+  const today = ukParts(now);
+  const weekday = WEEKDAYS.findIndex((d) => new RegExp(`\\b${d}\\b`, 'i').test(text));
+  const ahead = /\b(?:today|tonight|this (?:morning|afternoon|evening))\b/i.test(text)
+    ? 0
+    : /\btomorrow\b/i.test(text)
+      ? 1
+      : weekday >= 0
+        ? (weekday - today.weekday + 7) % 7
+        : null;
+  let target = Date.UTC(today.year, today.month - 1, today.day + (ahead ?? 0), hour, t.minute);
+  const rolled = ahead === null && target <= wallClock(now);
+  if (rolled) target += 86_400_000;
+  const ranked = slots
+    .map((slot) => ({ slot, away: Math.abs(wallClock(new Date(slot.startsAt)) - target) }))
+    .sort((a, b) => a.away - b.away || a.slot.startsAt.localeCompare(b.slot.startsAt));
+  const bare = /^\s*\d{1,2}\s*[.!]?\s*$/.test(text);
+  return {
+    exact:
+      !rolled && !bare && !RE_LOOSE_TIME.test(text) && times.length === 1 && ranked[0]!.away === 0
+        ? ranked[0]!.slot
+        : null,
+    slots: ranked
+      .slice(0, limit)
+      .map((r) => r.slot)
+      .sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
+    timed: true,
+  };
+}
+
 // ---------------------------------------------------------------- the record
 
 function event(
@@ -776,6 +923,24 @@ export function recordTimesAgain(
   event(offer, at, 'times_again', why, turnId);
 }
 
+/**
+ * The nearest free times were put to the customer in place of the one they asked for: these are a
+ * menu they saw, so the time they answer with picks from them.
+ */
+export function recordSlotsShown(
+  offer: CallOffer,
+  at: Date,
+  slots: CallSlot[],
+  why: string,
+  turnId: string,
+): void {
+  offer.slots = slots;
+  offer.slotMenuShown = true;
+  offer.nowOffered = false;
+  delete offer.morningOf;
+  event(offer, at, 'times_again', why, turnId);
+}
+
 export function recordRungNow(offer: CallOffer, at: Date, bridgeId: string, turnId: string): void {
   offer.state = 'taken';
   offer.takenAs = 'now';
@@ -804,8 +969,43 @@ export function recordBenMissed(offer: CallOffer, at: Date, slots: CallSlot[], t
   offer.nowOffered = false;
   offer.slots = slots;
   offer.slotMenuShown = false;
+  offer.slotStartsAt = null;
   delete offer.morningOf;
   event(offer, at, 'ben_missed', 'Ben missed the call and its retry: which time suits', turnId);
+}
+
+/**
+ * A call-now nobody took (the founder, 19 Nov 2026): why, and the callback booked in its place, or
+ * none when no slot was free. The offer stands again with the fresh free times, so a better time they
+ * reply with is read and booked as any callback time is; a plain yes to the booked time is taken as
+ * it stands (`slotStartsAt`). Once a bridge.
+ */
+export function recordCallNowFailed(
+  offer: CallOffer,
+  at: Date,
+  input: { bridgeId: string; why: string; slot: CallSlot | null; slots: CallSlot[]; turnId: string | null },
+): boolean {
+  if (
+    offer.history.some(
+      (h) => h.event === 'call_now_failed' && h.detail?.startsWith(`bridge ${input.bridgeId}:`),
+    )
+  )
+    return false;
+  offer.state = 'offered';
+  offer.takenAs = null;
+  offer.nowOffered = false;
+  offer.slots = input.slots;
+  offer.slotMenuShown = false;
+  offer.slotStartsAt = input.slot?.startsAt ?? null;
+  delete offer.morningOf;
+  event(
+    offer,
+    at,
+    'call_now_failed',
+    `bridge ${input.bridgeId}: ${input.why}; ${input.slot ? `callback booked for ${input.slot.label}` : 'no free callback to book'}`,
+    input.turnId,
+  );
+  return true;
 }
 
 /**
@@ -827,6 +1027,7 @@ export function recordCustomerMissed(
   offer.nowOffered = false;
   offer.slots = slots;
   offer.slotMenuShown = false;
+  offer.slotStartsAt = null;
   delete offer.morningOf;
   event(offer, at, 'customer_missed', `bridge ${bridgeId}`, null);
   return true;

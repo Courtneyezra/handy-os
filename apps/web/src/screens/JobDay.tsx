@@ -3,11 +3,18 @@
  * A material he bought goes to Ben with what he paid and a receipt photo. Extra work is described,
  * never priced: the engine prices it, or Ben does.
  */
-import { JOB_CATEGORIES, type JobCategory, type JobSheet as Sheet } from '@handy-os/contracts';
+import {
+  JOB_CATEGORIES,
+  type JobCategory,
+  type JobReceiptResult,
+  type JobSheet as Sheet,
+} from '@handy-os/contracts';
+import { formatPence } from '@handy-os/domain';
 import { Button, ProgressBar } from '@handy-os/ui';
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { ApiFailure } from '../api/client';
-import { refusalOf, useJobFileUpload, usePost } from '../api/hooks';
+import { refusalOf, useApiClient, useJobFileUpload, usePost, useRoute } from '../api/hooks';
 import { wordsOf } from '../lib/format';
 import { ReceiptForm, ReceiptRefusal } from './ReceiptForm';
 
@@ -20,17 +27,202 @@ const freshKey = (): string => {
   return `day-${messageKeys}-${Date.now()}`;
 };
 
+const MATERIAL_MAX = 500;
+const SEARCH_MIN = 3;
+
+/** A material from the price list as he chose it, with his count. Trade cost only: he never sees a customer price. */
+interface ChosenMaterial {
+  skuCode: string;
+  name: string;
+  unitCostPence: number;
+  quantity: number;
+}
+
+/** The price list searched by words. Nothing is asked until he has typed enough to mean something. */
+function useMaterialSearch(words: string) {
+  const client = useApiClient();
+  const text = words.trim();
+  return useQuery({
+    queryKey: ['feedMaterialSearch', text],
+    queryFn: () => client.get('feedMaterialSearch', undefined, { q: text }),
+    enabled: text.length >= SEARCH_MIN,
+    staleTime: 60_000,
+  });
+}
+
+/** Add a material from the price list to the extra work: search, tap to add, set how many, or take it off. */
+function MaterialPicker({
+  chosen,
+  onChange,
+}: {
+  chosen: readonly ChosenMaterial[];
+  onChange: (next: ChosenMaterial[]) => void;
+}) {
+  const [words, setWords] = useState('');
+  const search = useMaterialSearch(words);
+  const searching = words.trim().length >= SEARCH_MIN;
+  const results = (search.data?.items ?? []).filter(
+    (item) => !chosen.some((material) => `sku:${material.skuCode}` === item.ref),
+  );
+  const setQuantity = (skuCode: string, quantity: number) =>
+    onChange(
+      chosen.map((material) =>
+        material.skuCode === skuCode
+          ? { ...material, quantity: Math.min(MATERIAL_MAX, Math.max(1, quantity)) }
+          : material,
+      ),
+    );
+  return (
+    <section className="hs-stack" aria-label="Materials for the extra work">
+      <b>Materials</b>
+      {chosen.length === 0 ? (
+        <p className="hs-tiny hs-mut">No materials added.</p>
+      ) : (
+        <ul className="hs-mat-on">
+          {chosen.map((material) => (
+            <li key={material.skuCode}>
+              <span>
+                {material.name}
+                <small className="hs-tiny hs-mut">
+                  {' '}
+                  · {formatPence(material.unitCostPence)} each ·{' '}
+                  {formatPence(material.unitCostPence * material.quantity)}
+                </small>
+              </span>
+              <span className="hs-qty">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  block={false}
+                  disabled={material.quantity <= 1}
+                  onClick={() => setQuantity(material.skuCode, material.quantity - 1)}
+                >
+                  <span aria-hidden="true">−</span>
+                  <span className="hs-sr">Fewer {material.name}</span>
+                </Button>
+                <span className="hs-qty-n">{material.quantity}</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  block={false}
+                  disabled={material.quantity >= MATERIAL_MAX}
+                  onClick={() => setQuantity(material.skuCode, material.quantity + 1)}
+                >
+                  <span aria-hidden="true">+</span>
+                  <span className="hs-sr">More {material.name}</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  block={false}
+                  onClick={() => onChange(chosen.filter((item) => item.skuCode !== material.skuCode))}
+                >
+                  <span aria-hidden="true">Remove</span>
+                  <span className="hs-sr">Remove {material.name}</span>
+                </Button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <label className="hs-stack">
+        Add a material
+        <input
+          type="search"
+          value={words}
+          onChange={(event) => setWords(event.target.value)}
+          className="hs-field"
+          placeholder="Search for a material"
+        />
+      </label>
+      {searching && search.isError && <p role="alert">The price list could not be searched. Try again.</p>}
+      {searching && search.isSuccess && results.length === 0 && <p>Nothing on the list matches.</p>}
+      {searching && results.length > 0 && (
+        <ul className="hs-mat-add">
+          {results.map((item) => (
+            <li key={item.ref}>
+              <span>
+                {item.name}
+                <small className="hs-tiny hs-mut"> · {formatPence(item.unitCostPence)} each</small>
+              </span>
+              <Button
+                type="button"
+                variant="line"
+                size="sm"
+                block={false}
+                onClick={() => {
+                  onChange([
+                    ...chosen,
+                    {
+                      skuCode: item.ref.replace(/^sku:/, ''),
+                      name: item.name,
+                      unitCostPence: item.unitCostPence,
+                      quantity: 1,
+                    },
+                  ]);
+                  setWords('');
+                }}
+              >
+                <span aria-hidden="true">Add</span>
+                <span className="hs-sr">Add {item.name}</span>
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** What became of a receipt, in his words. Absent outcome: the old wording stands. */
+function receiptWords(result: JobReceiptResult | undefined): string[] {
+  if (!result) return [];
+  if (result.outcome === 'repaid') return ['Within the quote. It goes in your pay, no check needed.'];
+  if (result.outcome === 'overspend')
+    return [
+      `${formatPence(result.overspendPence ?? 0)} over what the quote allowed for materials. Ben will check the receipt.`,
+      result.askedCustomer
+        ? 'The customer has been asked to approve the extra before you carry on.'
+        : 'Call Ben before you carry on.',
+    ];
+  return ['Receipt sent. Ben will check it.'];
+}
+
 /** A receipt he bought on the day goes to Ben to check. It does not change the quote. */
 function DayReceipt({ jobId }: { jobId: string }) {
   const upload = useJobFileUpload(jobId);
   const file = usePost('jobReceipt', { jobId }, []);
+  // The quote's lines, when the screen can read them: the receipt says which one it was bought for.
+  const quote = useRoute('handymanQuote', { jobId });
+  const lines = quote.data?.lines ?? [];
+  const [lineKey, setLineKey] = useState('');
+  const words = receiptWords(file.data);
   return (
     <div className="hs-stack">
+      {lines.length > 0 && (
+        <label className="hs-stack">
+          Which part of the job is it for
+          <select value={lineKey} onChange={(event) => setLineKey(event.target.value)} className="hs-field">
+            <option value="">The job as a whole</option>
+            {lines.map((line) => (
+              <option key={line.lineKey} value={line.lineKey}>
+                {line.description}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <ReceiptForm
         onAdd={async ({ name, quantity, receiptUnitPence, file: photo }) => {
           const stored = await upload(photo, 'receipt');
           await file
-            .mutateAsync({ name, quantity, receiptUnitPence, documentId: stored.documentId })
+            .mutateAsync({
+              name,
+              quantity,
+              receiptUnitPence,
+              documentId: stored.documentId,
+              ...(lineKey && lines.some((line) => line.lineKey === lineKey) ? { lineKey } : {}),
+            })
             .catch((error: unknown) => {
               if (refusalOf(error) === 'already_checked')
                 throw new ReceiptRefusal('Ben has already checked this receipt.');
@@ -38,7 +230,13 @@ function DayReceipt({ jobId }: { jobId: string }) {
             });
         }}
       />
-      {file.isSuccess && <p role="status">Receipt sent. Ben will check it.</p>}
+      {file.isSuccess && (
+        <div role="status" className="hs-stack">
+          {words.map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -58,6 +256,7 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<JobCategory>('general_fixing');
   const [minutes, setMinutes] = useState(EXTRA_STEP);
+  const [extraMaterials, setExtraMaterials] = useState<ChosenMaterial[]>([]);
 
   const step = sheet.progress?.step ?? null;
   const current = step == null ? 0 : step === 'on_my_way' ? 1 : 2;
@@ -239,7 +438,16 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
               onSubmit={(event) => {
                 event.preventDefault();
                 if (!title.trim() || extra.isPending) return;
-                extra.mutate({ title: title.trim(), category, minutes });
+                extra.mutate({
+                  title: title.trim(),
+                  category,
+                  minutes,
+                  ...(extraMaterials.length
+                    ? {
+                        materials: extraMaterials.map(({ skuCode, quantity }) => ({ skuCode, quantity })),
+                      }
+                    : {}),
+                });
               }}
             >
               <p>She gets a fixed price to accept before you start. You do not price it.</p>
@@ -288,6 +496,7 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
                   More extra time
                 </Button>
               </div>
+              <MaterialPicker chosen={extraMaterials} onChange={setExtraMaterials} />
               <Button type="submit" disabled={title.trim().length === 0} busy={extra.isPending}>
                 Send the extra work
               </Button>

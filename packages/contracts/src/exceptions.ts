@@ -172,16 +172,19 @@ export type FailedPaymentStage = (typeof FAILED_PAYMENT_STAGES)[number];
 /**
  * What the desk itself hands to Ben beside what the router flags (the founder's decision of 18 Nov 2026): the lead agent's
  * escalation of abuse, a minor or an identity doubt, and anger or stress in the customer's words
- * (answer 238). Each is raised as an escalation, ranked as one, never as a generic hold.
+ * (answer 238). Each is raised as an escalation, ranked as one, never as a generic hold. A refund
+ * asked for in a hand-over is told apart from a complaint (the founder, 24 Nov 2026): its own word,
+ * ranked just under one.
  */
-export const DESK_ESCALATIONS = ['anger', 'stress', 'abuse', 'minor', 'identity'] as const;
+export const DESK_ESCALATIONS = ['anger', 'stress', 'abuse', 'minor', 'identity', 'refund'] as const;
 /** Every reason an escalation card can carry: the router's, then the desk's. */
 export const ESCALATIONS = [...ROUTER_ESCALATIONS, ...DESK_ESCALATIONS] as const;
 export type Escalation = (typeof ESCALATIONS)[number];
 
 /**
  * The order an escalation's reason is picked in, when the router gave more than one: the most at
- * stake first. Safety and an urgent job rank the card above a complaint.
+ * stake first. Safety and an urgent job rank the card above a complaint, and a refund sits just
+ * under a complaint.
  */
 export const ESCALATION_RANK = [
   'safety',
@@ -191,6 +194,7 @@ export const ESCALATION_RANK = [
   'abuse',
   'complaint',
   'anger',
+  'refund',
   'stress',
   'identity',
   'low_confidence',
@@ -203,6 +207,7 @@ export const ESCALATION_URGENCY: Record<Escalation, number> = {
   abuse: 88,
   complaint: 88,
   anger: 88,
+  refund: 87,
   stress: 85,
   identity: 85,
   low_confidence: 85,
@@ -309,6 +314,13 @@ export const EXCEPTION_CONTEXT = {
         receiptUnitPence: z.number().int().min(1).max(100_000_000),
       })
       .optional(),
+    /** The quote line a day receipt was bought for, when he named one. */
+    lineKey: z.string().min(1).max(80).optional(),
+    /**
+     * What a day receipt cost above what the quote allowed for materials. 0: within the quote, so it
+     * was repaid with no check. Above 0: Ben checks it and the customer is asked to approve it.
+     */
+    overspendPence: pence.optional(),
   }),
   message_unsent: z.strictObject({ refusal: reasonWord }),
   call_to_reconcile: z.strictObject({ callId: id }),
@@ -371,6 +383,17 @@ export const EXCEPTION_CONTEXT = {
       })
       .optional(),
     recovery: CommunicationRecovery.optional(),
+    /**
+     * The desk's models are refusing every call for a reason no retry cures (reason
+     * `desk_model_unavailable`): the HTTP status of the refusal (402 out of credit, 401 or 403 a bad
+     * key) and how many conversations have a customer waiting on it. Numbers only.
+     */
+    deskModel: z
+      .strictObject({
+        status: z.number().int().min(100).max(599),
+        conversations: z.number().int().positive(),
+      })
+      .optional(),
     /**
      * The handyman needs to see the job before he can quote it (`visit_needed`): the draft on his
      * screen, the line it is about when it is one line, and why, as a word.
@@ -442,6 +465,8 @@ export function refundAssignee(
  * resolved; a later one of the same kind about the same row may use the same key.
  */
 export const exceptionKey = {
+  /** The desk's models are refusing every call: one card a business, however many customers wait on it. */
+  deskModelUnavailable: () => 'desk_model_unavailable',
   unassigned: (jobId: string) => `unassigned:${jobId}`,
   outsideGuardrails: (versionId: string) => `outside_guardrails:${versionId}`,
   unallocatedPayment: (paymentKey: string) => `unallocated_payment:${paymentKey}`,

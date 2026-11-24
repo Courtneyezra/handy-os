@@ -523,6 +523,41 @@ describe('Ben adds a handyman, and he signs in from his phone and is offered wor
   });
 });
 
+describe('Ben vets a handyman for jobs, and his list reads it back', () => {
+  const vetting = (partyId: string) => API_ROUTES.deskHandymanVetting.path.replace(':partyId', partyId);
+
+  it('says neither once Ben takes them back, then when he approved him and his last insured day', async () => {
+    const partyId = seeded.first.parties.contractor;
+    const before = clock;
+    try {
+      // Each save is its own moment: the event's key is the profile and the time.
+      clock = new Date(NOW.getTime() + 3_600_000);
+      const taken = await request('POST', vetting(partyId), 'ben', { approved: false, insuredUntil: null });
+      expect(taken.status).toBe(200);
+      expect(await personIn(partyId)).toMatchObject({ approvedAt: null, insuredUntil: null });
+
+      clock = new Date(NOW.getTime() + 7_200_000);
+      const saved = await request('POST', vetting(partyId), 'ben', {
+        approved: true,
+        insuredUntil: '2027-11-01',
+      });
+      expect(saved.status).toBe(200);
+      expect(await personIn(partyId)).toMatchObject({
+        approvedAt: clock.toISOString(),
+        insuredUntil: '2027-11-01',
+      });
+
+      const refused = await request('POST', vetting(partyId), 'handyman', {
+        approved: true,
+        insuredUntil: null,
+      });
+      expect(refused.status).toBe(403);
+    } finally {
+      clock = before;
+    }
+  });
+});
+
 describe('Ben completes a handyman’s profile: his photo and introduction for the quote page', () => {
   const photos = memoryObjectStore();
   let app: ReturnType<typeof appWith>;
@@ -634,5 +669,37 @@ describe('Ben completes a handyman’s profile: his photo and introduction for t
       app,
     );
     expect(stranger.status).toBe(404);
+  });
+});
+
+describe('a handyman chooses the free extra his quotes carry', () => {
+  const path = API_ROUTES.feedFreeExtra.path;
+
+  it('reads Handy’s list with nothing chosen, saves his choice first in it, and refuses what is not his to do', async () => {
+    const before = await request('GET', path, 'handyman');
+    expect(before.status).toBe(200);
+    const { extras, chosen } = (await before.json()) as ApiResponse<'feedFreeExtra'>;
+    expect(chosen).toBeNull();
+    expect(extras.length).toBeGreaterThan(1);
+
+    const saved = await request('POST', path, 'handyman', { extra: extras[1] });
+    expect(saved.status).toBe(200);
+    const view = { extras: [extras[1], ...extras.filter((line) => line !== extras[1])], chosen: extras[1] };
+    expect(await saved.json()).toEqual(view);
+    expect(await (await request('GET', path, 'handyman')).json()).toEqual(view);
+
+    // A line that is not on Handy's list is refused in a word, and his choice stands.
+    const off = await request('POST', path, 'handyman', { extra: 'Paint the whole house' });
+    expect(off.status).toBe(422);
+    expect(await off.json()).toEqual({ error: 'extra_not_listed' });
+    expect(await (await request('GET', path, 'handyman')).json()).toEqual(view);
+
+    // An empty line never reaches the rule; nobody signed out reads or sets it.
+    expect((await request('POST', path, 'handyman', { extra: ' ' })).status).toBe(400);
+    expect((await request('GET', path, null)).status).toBe(401);
+    expect((await request('POST', path, null, { extra: extras[0] })).status).toBe(401);
+    // It is for those who take part in the Feed: Ben keeps the list, he does not quote from it.
+    expect((await request('GET', path, 'ben')).status).toBe(403);
+    expect((await request('POST', path, 'ben', { extra: extras[0] })).status).toBe(403);
   });
 });

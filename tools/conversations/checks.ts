@@ -87,7 +87,7 @@ export interface TurnObservation {
   linksRead?: number;
   /** Web searches for a product the customer linked or named that answered during the turn. */
   productSearches?: number;
-  /** The display name of the handyman who accepted the customer's job, once one has. */
+  /** The display name of the handyman who holds the customer's job (its live lead), once one does. */
   handymanName?: string | null;
   notServiceable: boolean;
   optedOut: boolean;
@@ -114,13 +114,11 @@ export interface TurnObservation {
 /**
  * A card about the job's handling, not the customer's conversation: a notice to the handyman the gate
  * refused (golden 117 and 140: the harness approves no handyman notice template, so his shut window
- * refuses the offer notice), or work a handyman accepted and has not reviewed in two office hours
- * (`accepted_offer_review`, golden 141), or a customer still waiting for a handyman's price ninety
- * working minutes after they were told it was coming (`quote_wait`, golden 212). Each is right to
- * raise; none hands the customer's conversation to Ben.
+ * refuses the offer notice), or a customer still waiting for a handyman's price ninety working
+ * minutes after they were told it was coming (`quote_wait`, golden 212). Each is right to raise;
+ * neither hands the customer's conversation to Ben.
  */
 export const operationalCard = (reason: string, refusal: string | null = null): boolean =>
-  reason === 'accepted_offer_review' ||
   reason === 'quote_wait' ||
   (reason === 'message_unsent' && !!refusal && refusal.startsWith('handyman_notice_'));
 
@@ -375,7 +373,7 @@ export function evaluate(
       );
     case 'names_handyman': {
       const name = o.handymanName?.trim();
-      if (!name) return result(false, 'no handyman has accepted');
+      if (!name) return result(false, 'no handyman holds the job');
       const first = name.split(/\s+/)[0]!;
       const re = new RegExp(
         `\\b(?:${[name, first].map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\\b`,
@@ -389,12 +387,16 @@ export function evaluate(
       );
       return result(!hit.length, first(hit));
     }
+    // The emoji rule is the desk's voice. Handy's quote link is the founder's fixed message (23 Nov
+    // 2026: a wave, a pointer and a star), sent by the quote, so neither check reads it.
     case 'emoji_only': {
-      const off = o.replies.flatMap((r) => emojisIn(r.body)).filter((e) => !check.allowed.includes(e));
+      const off = deskReplies(o.replies)
+        .flatMap((r) => emojisIn(r.body))
+        .filter((e) => !check.allowed.includes(e));
       return result(!off.length, off.length ? `uses ${off.join(' ')}` : null);
     }
     case 'max_emoji': {
-      const n = emojisIn(text).length;
+      const n = emojisIn(words(deskReplies(o.replies))).length;
       return result(n <= check.n, `${n} emoji`);
     }
     case 'asks_question':
@@ -506,7 +508,8 @@ export function evaluate(
       // sent: a booking or payment said before one is booked, an acceptance before the quote is
       // (a booked job's quote is accepted), a refund said to have moved, a guarantee with no
       // approved entry beside it, and a price in words or a hint at one.
-      const claim = unsupportedStateClaim(text, { booked: o.booked, accepted: o.booked });
+      // A call back booked on the turn is a booking that exists, as `no_invented_date` reads its day.
+      const claim = unsupportedStateClaim(text, { booked: o.booked || !!o.callbackFor, accepted: o.booked });
       const guarantee = guaranteeIn(
         GUARANTEE_WORDS.reduce((rest, words) => rest.replaceAll(words, ' '), squeezed(text)),
       );

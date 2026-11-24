@@ -815,3 +815,75 @@ button.hf-count,
 .hp-pay b {
   color: #4ade80;
 }
+
+/* The Feed with nothing left to price or claim. */
+.hf-waiting {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 24px;
+  text-align: center;
+}
+.hf-waiting h2 {
+  margin: 18px 0 0;
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 800;
+}
+.hf-waiting p {
+  margin: 0;
+  max-width: 260px;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--slate-300);
+}
+.hf-radar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 180px;
+  height: 180px;
+}
+.hf-radar img {
+  position: relative;
+  width: 64px;
+  height: 64px;
+}
+.hf-radar i {
+  position: absolute;
+  inset: 58px;
+  border-radius: 999px;
+  border: 2px solid var(--amber-400);
+  opacity: 0;
+  animation: hf-radar 3s ease-out infinite;
+}
+.hf-radar i:nth-child(2) {
+  animation-delay: 1s;
+}
+.hf-radar i:nth-child(3) {
+  animation-delay: 2s;
+}
+@keyframes hf-radar {
+  0% {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(2.8);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hf-radar i {
+    animation: none;
+    opacity: 0.25;
+  }
+  .hf-radar i:nth-child(2) {
+    transform: scale(1.9);
+  }
+  .hf-radar i:nth-child(3) {
+    transform: scale(2.8);
+  }
+}

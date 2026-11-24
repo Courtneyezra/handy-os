@@ -1,5 +1,5 @@
 {
-  "about": "Ben's operative-first call to a new lead, as Twilio reports it: his leg answered by a person, the whisper's key press, the customer's leg answered, the dial ending, his leg ending and the dual-channel recording. Each callback carries the seconds after the call was placed and the form fields Twilio posts, as the bridge webhooks read them.",
+  "about": "Ben's operative-first call to a new lead, as Twilio reports it: his leg answered by a person, which dials the customer at once, the customer's leg answered, the dial ending, his leg ending and the dual-channel recording. Each callback carries the seconds after the call was placed and the form fields Twilio posts, as the bridge webhooks read them.",
   "source": "invented",
   "recorded": "2026-10-19",
   "parentCallSid": "CA5e0b1d4f2a9c4e7b8d6f0a1c3e5b7d90",
@@ -15,25 +15,12 @@
       }
     },
     {
-      "at": 15,
-      "route": "accept",
-      "fields": { "CallSid": "CA5e0b1d4f2a9c4e7b8d6f0a1c3e5b7d90", "Digits": "1" }
-    },
-    {
       "at": 24,
       "route": "customer",
       "fields": {
         "CallSid": "CA8c2e4a6b0d1f3e5a7c9b1d3f5e7a9c01",
         "ParentCallSid": "CA5e0b1d4f2a9c4e7b8d6f0a1c3e5b7d90",
         "CallStatus": "in-progress"
-      }
-    },
-    {
-      "at": 24,
-      "route": "notice",
-      "fields": {
-        "CallSid": "CA8c2e4a6b0d1f3e5a7c9b1d3f5e7a9c01",
-        "ParentCallSid": "CA5e0b1d4f2a9c4e7b8d6f0a1c3e5b7d90"
       }
     },
     {

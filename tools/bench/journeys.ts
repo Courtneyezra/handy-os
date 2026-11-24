@@ -7,6 +7,7 @@ export const JOURNEY_IDS = [
   '01-two-jobs-has-parts',
   '125-electrical-danger',
   '134-stop-and-unsubscribe',
+  '216-call-now-ben-leg',
 ] as const;
 export const journeyScenarios = () => loadScenarios().filter((s) => JOURNEY_IDS.some((id) => id === s.id));
 export async function playScriptedJourney(id: string) {

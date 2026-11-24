@@ -1094,8 +1094,11 @@ including its variables, retain their punctuation.
   The untranscribed-voice-note and unreadable-attachment lines ask the
   customer to type it out, with no call offer.
   Callback replies are clock times, never menu positions: “3” and “3pm” request 3pm.
-  Times must match one availability-resolver candidate; an unavailable time reaches the human
-  callback queue. A time answering the next-working-morning offer is matched against that morning.
+  Times must match one availability-resolver candidate. A stated time that matches none they were
+  shown is looked up in Ben's diary: free, on the day they meant, it is booked; otherwise the two
+  nearest free times are offered for them to pick, and it reaches the human callback queue only when
+  the diary has no time to offer (the founder's instruction of 23 Nov 2026).
+  A time answering the next-working-morning offer is matched against that morning.
   Otherwise, a time without a day can match only today; a future callback needs a customer-selected day.
   A confirmed booking can name its time.
   Call offers and their nudge ask only about a call, without a photos alternative.
@@ -1103,8 +1106,8 @@ including its variables, retain their punctuation.
   or request rings now within ordinary call hours unless the consenting sentence states a time or
   defers the call; job updates beside it do not defer it, and job information alone never requests
   a callback. A deferral without a bookable time asks when suits. Unsupported timing qualifiers
-  such as “before 3pm”, “Tuesday next week” or “this weekend” reach Ben instead of booking a guessed
-  slot. No call is offered on a bare greeting. The [agents guide](packages/agents/README.md#reading-call-replies)
+  such as “before 3pm”, “Tuesday next week” or “this weekend” never book a guessed slot: the nearest
+  free times are offered instead. No call is offered on a bare greeting. The [agents guide](packages/agents/README.md#reading-call-replies)
   owns the reader and its failure policy.
   An offer is left when the next customer reply does not take it, so a later yes to a scoping
   question does not accept that offer; an emergency's too, now that scoping goes on after it.

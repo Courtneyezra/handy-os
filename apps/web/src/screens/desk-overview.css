@@ -144,6 +144,12 @@
   font-size: 13px;
   color: var(--slate-600);
 }
+/* Which job a card is about, in a stack of one customer's cards about several. */
+.dv-about {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+}
 .dv-empty {
   margin: 0;
   padding: 16px;

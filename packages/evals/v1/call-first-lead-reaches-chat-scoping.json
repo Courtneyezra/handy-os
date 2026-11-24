@@ -37,14 +37,14 @@
           "recording": "call-first-lead",
           "checkpoints": [
             {
-              "id": "ben-presses-one",
-              "title": "Ben hears the job, the customer and the area, and the customer is dialled only when he presses 1",
-              "pressOneToConnect": true
+              "id": "ben-answers-and-the-customer-rings",
+              "title": "Ben answering is his acceptance: he is asked for no key, and the customer is dialled at once on a recorded call",
+              "pressOneToConnect": false
             },
             {
-              "id": "both-told-it-is-recorded",
-              "title": "Ben and the customer both hear that the call is recorded before they are joined",
-              "recordingNotice": true
+              "id": "nothing-said-before-they-are-joined",
+              "title": "Nothing is said to Ben or the customer before they are joined: no recording notice and no whisper",
+              "recordingNotice": false
             },
             {
               "id": "brief-seeded-from-the-call",

@@ -51,6 +51,7 @@ import {
 import { paymentPlan, pricedLinesOfQuote, sumPence } from '@handy-os/money';
 import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
 import { quotePaymentTerms } from './economics';
+import { jobMaterialsOf, materialsMarkupBpsOf, type JobMaterialsLine } from './job-materials';
 import { payOf } from './pay';
 import { PICKS_APPROVER } from './price-writer';
 import {
@@ -94,6 +95,15 @@ export interface GuideRange {
   bandPercent: number;
   /** A handyman's pay at Handy's price: the usual pay share of it. */
   handyPayPence: number;
+  /** The materials Handy's price allows for, line by line, at cost, and the mark-up they are charged at. */
+  materials: JobMaterialsLine[];
+  materialsMarkupBps: number;
+  /**
+   * What a price is suggested from when a handyman sets his own times (`ownLabourPencePerMinute`):
+   * the labour in Handy's price (everything that is not materials, the figure the band moves),
+   * Handy's minutes over the parts as sold, and how many parts there are for his times to cover.
+   */
+  labour: { pence: number; minutes: number; parts: number };
 }
 
 /** Handy's price for the job and the band either side of it; null while the job has no price. */
@@ -103,14 +113,23 @@ export async function guideRangeOf(scope: BusinessScope, jobId: string): Promise
   if (!version || version.totalPence <= 0) return null;
   const bandPercent = await loadPriceBandPercent(scope);
   const { settings } = await loadPricingSettings(scope);
-  const band = priceBand(version.totalPence, bandPercent);
+  // The band is on labour only: the materials in Handy's price do not move with it.
+  const band = priceBand(version.totalPence, bandPercent, version.materialsPence);
+  const sold = version.lines.filter((line) => line.status !== 'declined');
   return {
+    labour: {
+      pence: version.totalPence - Math.min(version.materialsPence, version.totalPence),
+      minutes: sold.reduce((sum, line) => sum + line.minutes, 0),
+      parts: sold.length,
+    },
     versionId: version.id,
     handyPricePence: version.totalPence,
     lowPence: band.lowPence,
     highPence: band.highPence,
     bandPercent,
     handyPayPence: payOf(version, settings.handymanLabourSharePercent),
+    materials: jobMaterialsOf(version),
+    materialsMarkupBps: materialsMarkupBpsOf(version.pricing, settings.materialsMarginPercent),
   };
 }
 

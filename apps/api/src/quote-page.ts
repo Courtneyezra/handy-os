@@ -2513,7 +2513,17 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         // A job Handy sells by guide range only shows the range round this choice's price.
         const guide =
           !standing.handyman && !(await instantPriceOf(scope, standing.jobId)).instant
-            ? priceBand(totals.totalPence, await loadPriceBandPercent(scope))
+            ? // The range is the handymen's band: on labour only, so the materials in the price stay put.
+              priceBand(
+                totals.totalPence,
+                await loadPriceBandPercent(scope),
+                Math.min(
+                  totals.totalPence,
+                  version.lines
+                    .filter((line) => accepted.includes(line.lineKey))
+                    .reduce((sum, line) => sum + line.materialsPence, 0),
+                ),
+              )
             : null;
         const dateTiers = await tiersOnPage(
           scope,

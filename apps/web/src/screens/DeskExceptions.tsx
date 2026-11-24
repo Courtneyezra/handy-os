@@ -74,7 +74,19 @@ const ESCALATION_WORDS: Record<Escalation, string> = {
   abuse: 'abuse',
   minor: 'someone who may be a child',
   identity: 'a doubt about who the customer is',
+  refund: 'a refund asked for',
 };
+
+/**
+ * What an exception is called on its card and its tag. A hand-over that is a complaint or a refund
+ * says which (the founder, 24 Nov 2026: a refund is told apart from a complaint); every other card
+ * is its kind.
+ */
+export function exceptionLabel(item: ExceptionItem): string {
+  if (item.kind === 'escalation' && (item.reason === 'complaint' || item.reason === 'refund'))
+    return EXCEPTION_KIND_WORDS[item.reason].label;
+  return EXCEPTION_KIND_WORDS[item.kind].label;
+}
 
 function contextOf(item: ExceptionItem, now: Date): Context {
   switch (item.kind) {
@@ -410,6 +422,35 @@ function contextOf(item: ExceptionItem, now: Date): Context {
           options: [
             'Review the scope, agreed costs and pricing configuration',
             'Prepare an explicit replacement offer if needed',
+          ],
+        };
+      if (item.reason === 'desk_model_unavailable')
+        return {
+          happened: (
+            <div>
+              <p>
+                The desk cannot answer customers.{' '}
+                {item.deskModel?.status === 402
+                  ? 'The model account is out of credit.'
+                  : item.deskModel?.status === 401 || item.deskModel?.status === 403
+                    ? 'The model account refused its key.'
+                    : "The model provider is refusing the desk's requests."}
+                {item.deskModel && ` (status ${item.deskModel.status})`}
+              </p>
+              {item.deskModel && (
+                <p>
+                  {item.deskModel.conversations === 1
+                    ? '1 conversation is waiting on it.'
+                    : `${item.deskModel.conversations} conversations are waiting on it.`}
+                </p>
+              )}
+            </div>
+          ),
+          stopped:
+            'Each customer has had the holding line once and nothing else. Trying again will not help until the account is fixed.',
+          options: [
+            'Top up or fix the model account',
+            'Answer the waiting customers by hand; this card clears itself when the desk next answers',
           ],
         };
       if (item.recovery)
@@ -1122,7 +1163,7 @@ export function ExceptionCard({
       ? 'Customer waiting: no reply sent'
       : item.kind === 'held'
         ? `${kind.label}: ${wordsOf(item.reason).toLowerCase()}`
-        : kind.label;
+        : exceptionLabel(item);
   const threadId =
     item.conversationId ??
     (item.kind === 'held' ? (item.recovery?.conversationId ?? item.callTask?.conversationId) : undefined);

@@ -1811,7 +1811,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
 const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
   name: 'transition',
   description:
-    'Move the case on: to ready once the brief has everything the category needs (the gate decides), or propose not_serviceable for work the business does not do, which Ben approves. Every other move is a person’s or a payment’s.',
+    'Move the case on: to ready once the brief has everything the category needs (the gate decides), or propose not_serviceable for work the business does not do: the case then closes by rule, or Ben approves it first when something on it needs a person. Every other move is a person’s or a payment’s.',
   input: z.strictObject({ to_stage: z.enum(LEAD_STATES) }),
   async run(args, ctx) {
     const c = ctx.leadCase;
@@ -1904,7 +1904,7 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
       autonomy === 'approve'
         ? {
             proposed: args.to_stage,
-            note: 'Ben approves this before the case closes; tell the customer kindly',
+            note: 'the case closes by rule, or with Ben when something on it needs a person; tell the customer kindly',
           }
         : { moved: args.to_stage },
     );

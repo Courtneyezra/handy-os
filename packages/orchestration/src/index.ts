@@ -214,6 +214,8 @@ export {
   feedMine,
   feedPicksOf,
   FREE_EXTRAS_SETTING,
+  handymanFreeExtra,
+  setHandymanFreeExtra,
   instantBookingPaid,
   offerIsNews,
   instantDays,

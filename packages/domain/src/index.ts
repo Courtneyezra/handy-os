@@ -105,7 +105,12 @@ export {
   type GuardrailOutcome,
   type Urgency,
 } from './guardrails';
-export { materialsAtMargin, materialsCostPence, type MaterialQuantity } from './materials';
+export {
+  materialsAtMargin,
+  materialsCostPence,
+  receiptOverspendPence,
+  type MaterialQuantity,
+} from './materials';
 export {
   DEFAULT_FILL_FIRST_BELOW_PERCENT,
   FAIRNESS_HORIZON_DAYS,
@@ -213,6 +218,8 @@ export {
 } from './gate-precision';
 export {
   labourAtRate,
+  lineMaterialsAtMarkup,
+  lineMaterialsCost,
   materialAtMarkup,
   priceAtRateCard,
   type RateCard,
@@ -303,6 +310,7 @@ export * from './commercial-pricing';
 export * from './customer-window';
 export {
   checkOwnPrice,
+  ownMaterialsDeltaPence,
   INSTANT_LINE_CONFIDENCE,
   judgeInstantPrice,
   ownPriceLineDeltas,
@@ -311,5 +319,16 @@ export {
   type OwnPriceCheck,
   type OwnPriceRefusal,
   type PriceBand,
+  checkOwnPartMinutes,
+  ownLabourPencePerMinute,
+  suggestOwnLabourPence,
+  OWN_PART_MINUTES_MAX,
+  OWN_PART_MINUTES_MIN,
+  OWN_PART_MINUTES_STEP,
+  OWN_TIMES_MOVE_PAY,
+  OWN_TIMES_REPLACE_LINE_MINUTES,
+  OWN_TIMES_SIZE_DIARY_HOLD,
+  type OwnTimesRefusal,
 } from './own-price';
 export { FAST_TRACK_MAX_PREMIUM_BPS, fastTrackPremiumPence } from './fast-track';
+export * from './feed-job';

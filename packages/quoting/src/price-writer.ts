@@ -82,11 +82,13 @@ import {
   raiseOutsideGuardrails,
   raiseReceiptToCheck,
   resolveException,
-  resolveAcceptedReviews,
 } from '@handy-os/desk';
 import {
   checkEnvelope,
+  checkOwnPartMinutes,
   checkOwnPrice,
+  OWN_TIMES_REPLACE_LINE_MINUTES,
+  ownMaterialsDeltaPence,
   priceBand,
   depositFor,
   ownPriceLineDeltas,
@@ -119,6 +121,7 @@ import { z } from 'zod';
 import { reprice, SkuResolutionError, UnknownMaterialError } from './engine';
 import {
   getLayoutTier,
+  materialSourceOf,
   STANDARD_SIGNALS,
   type ContextualSignals,
   type PricedLine,
@@ -144,6 +147,7 @@ import { loadPriceLock } from './quote-links';
 import {
   findEngineDraft,
   loadQuoteVersion,
+  onSiteMinutes,
   type DraftedQuote,
   type QuoteLineView,
   type QuoteVersionView,
@@ -172,6 +176,12 @@ import {
 } from './service-options';
 import { loadPricingSettings, type PricingSettings } from './settings';
 import { loadSkuLookup } from './sku';
+import {
+  materialsMarkupBpsOf,
+  resolveOwnMaterials,
+  type OwnMaterialsLine,
+  type ResolvedOwnMaterials,
+} from './job-materials';
 import { skuCodeOf, skuRef } from './agent-reads';
 import {
   dateRouteEntry,
@@ -377,7 +387,13 @@ interface VersionToWrite {
 }
 
 const materialRefOf = (m: PricedMaterial): string =>
-  m.skuCode ? skuRef(m.skuCode) : `receipt:${m.receiptDocumentId ?? m.name}`;
+  m.skuCode
+    ? skuRef(m.skuCode)
+    : m.receiptDocumentId
+      ? `receipt:${m.receiptDocumentId}`
+      : m.estimate
+        ? `allowance:${m.name}`
+        : `receipt:${m.name}`;
 
 const diffableOf = (
   line: Pick<
@@ -1123,43 +1139,8 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
       ...about,
     });
     for (const material of priced.materials) {
-      const id = randomUUID();
       const receipt = material.receiptDocumentId ?? null;
-      if (!receipt && !material.skuId) throw new Error('a price-list material has no sku');
-      await tx.insert(quoteLineMaterials).values({
-        id,
-        businessId,
-        quoteLineId: lineId,
-        source: receipt ? 'receipt' : 'price_list',
-        skuId: receipt ? null : material.skuId,
-        name: receipt ? material.name : null,
-        receiptDocumentId: receipt,
-        needsCheck: receipt !== null,
-        quantity: material.quantity,
-        unitCostPence: material.unitCostPence,
-      });
-      await appendEvent(scope, {
-        type: 'quote.line_material_priced',
-        actor: v.createdBy,
-        subjectId: id,
-        payload: receipt
-          ? {
-              source: 'receipt',
-              quoteLineId: lineId,
-              documentId: receipt,
-              quantity: material.quantity,
-              unitCostPence: material.unitCostPence,
-            }
-          : {
-              source: 'price_list',
-              quoteLineId: lineId,
-              skuId: material.skuId as string,
-              quantity: material.quantity,
-              unitCostPence: material.unitCostPence,
-            },
-        idempotencyKey: `quote.line_material_priced:${id}`,
-        ...about,
-      });
+      await insertLineMaterial(scope, { lineId, material, actor: v.createdBy, about });
       // A receipt is flagged once the version can reach the customer. A held version waits.
       if (receipt && (v.status === 'approved' || v.status === 'offered')) {
         await raiseReceiptToCheck(scope, {
@@ -1636,8 +1617,19 @@ export interface AgentDraftLine {
   description: string;
   category: JobCategory;
   minutes: number;
-  /** Price-list items, cited as `sku:<code>`. An item not on the list is refused. */
-  materials: Array<{ ref: string; quantity: number }>;
+  /**
+   * Price-list items, cited as `sku:<code>`. An item not on the list is refused. One the customer
+   * supplies stays on the line and is charged at nothing.
+   */
+  materials: Array<{ ref: string; quantity: number; customerSupplies?: boolean }>;
+  /**
+   * Parts the work needs that the price list does not hold: Handy AI's allowance for each, by name,
+   * at an estimated trade cost. Charged at the mark-up like a price-list item and shown as an
+   * estimate until the handyman confirms the real part.
+   */
+  allowances?: Array<{ name: string; quantity: number; unitCostPence: number; customerSupplies?: boolean }>;
+  /** A material the line needs that has neither a price-list item nor an estimate: for a person to source. */
+  unresolved?: string | null;
   /** The agent's confidence in the line's time and materials, 0 to 1. */
   confidence: number;
   reviewNote?: string | null;
@@ -1826,6 +1818,24 @@ export async function draftAgentQuote(
           name: sku.name,
           quantity: Math.max(1, Math.round(m.quantity)),
           unitCostPence: sku.unitCostPence,
+          ...(m.customerSupplies ? { customerSupplies: true } : {}),
+        });
+      }
+      for (const allowance of line.allowances ?? []) {
+        const name = allowance.name.trim().slice(0, 80);
+        const unitCostPence = Math.round(allowance.unitCostPence);
+        const supplied = !!allowance.customerSupplies;
+        // An allowance with no cost would price a needed part at nothing: refused, never stored.
+        if (!name || !Number.isInteger(unitCostPence) || (supplied ? unitCostPence < 0 : unitCostPence <= 0))
+          throw new QuoteEditRejectedError([`An allowance on "${line.description}" has no estimated cost.`]);
+        materials.push({
+          skuId: null,
+          skuCode: null,
+          name,
+          quantity: Math.min(500, Math.max(1, Math.round(allowance.quantity))),
+          unitCostPence: supplied ? 0 : unitCostPence,
+          estimate: true,
+          ...(supplied ? { customerSupplies: true } : {}),
         });
       }
       lines.push({ line, materials });
@@ -1997,16 +2007,20 @@ export async function draftAgentQuote(
           allowanceMinutes: 0,
           timeSource: 'model',
           confidence: confidenceOf(line.confidence),
-          checkThis: line.confidence < 0.5 || !!line.reviewNote,
+          checkThis: line.confidence < 0.5 || !!line.reviewNote || !!line.unresolved,
           checkReason:
-            [line.reviewNote, line.confidence < 0.5 ? 'the draft is unsure of this line' : null]
+            [
+              line.reviewNote,
+              line.confidence < 0.5 ? 'the draft is unsure of this line' : null,
+              line.unresolved ? 'a material on this line has no price' : null,
+            ]
               .filter(Boolean)
               .join('; ') || null,
           flags: [],
           assumptions: line.assumptions,
           notIncluded: line.notIncluded ?? [],
           scopeSteps: line.scopeSteps ?? [],
-          unresolved: null,
+          unresolved: line.unresolved?.trim().slice(0, 300) || null,
           aiLabourPence: priced.get(line.lineKey)?.guardedPricePence ?? null,
         },
       })),
@@ -3317,7 +3331,6 @@ async function approveOrEditInScope(
       await supersede(scope, held, { versionId: base.id, actor: by, jobId: base.jobId });
     }
     await flagReceiptsOnVersion(scope, base.id, base.jobId, by);
-    await resolveAcceptedReviews(scope, { jobId: base.jobId, by, at: now });
     return {
       quoteId: base.quoteId,
       jobId: base.jobId,
@@ -3419,7 +3432,6 @@ async function approveOrEditInScope(
     }
   }
   if (!extra) await reviewSkuDraft(scope, base, 'edited', by, now);
-  await resolveAcceptedReviews(scope, { jobId: base.jobId, by, at: now });
   return {
     quoteId: base.quoteId,
     jobId: base.jobId,
@@ -4382,10 +4394,25 @@ async function copyLinesOnto(
     shares: readonly number[];
     by: Actor;
     jobId: string;
+    /** A line's own materials in place of the ones copied, by line key, with what they cost and are charged at. */
+    ownMaterials?: ResolvedOwnMaterials['byLine'];
+    /** A handyman's own time for a line in place of the one copied, by line key (`OWN_TIMES_REPLACE_LINE_MINUTES`). */
+    ownMinutes?: ReadonlyMap<string, number>;
   },
 ): Promise<void> {
   for (const [index, line] of input.lines.entries()) {
-    const { materials, row } = copiedLine(line);
+    const copied = copiedLine(line);
+    const own = input.ownMaterials?.get(line.lineKey);
+    const materials = own?.materials ?? copied.materials;
+    const priced = own
+      ? { ...copied.row, materialsCostPence: own.costPence, materialsPence: own.pence }
+      : copied.row;
+    const minutes = input.ownMinutes?.get(line.lineKey);
+    // His time is his: the line says so. Handy's estimate stays beside it as the baseline (`aiMinutes`).
+    const row =
+      minutes !== undefined && minutes !== priced.minutes
+        ? { ...priced, minutes, timeSource: 'handyman' as const }
+        : priced;
     const lineId = randomUUID();
     await scope.tx.insert(quoteLines).values({
       ...row,
@@ -4411,46 +4438,78 @@ async function copyLinesOnto(
       idempotencyKey: `quote.line_priced:${lineId}`,
       jobId: input.jobId,
     });
-    for (const material of materials) {
-      const id = randomUUID();
-      const receipt = material.receiptDocumentId ?? null;
-      if (!receipt && !material.skuId) throw new Error('a price-list material has no sku');
-      await scope.tx.insert(quoteLineMaterials).values({
-        id,
-        businessId: scope.businessId,
-        quoteLineId: lineId,
-        source: receipt ? 'receipt' : 'price_list',
-        skuId: receipt ? null : material.skuId,
-        name: receipt ? material.name : null,
-        receiptDocumentId: receipt,
-        needsCheck: receipt !== null,
-        quantity: material.quantity,
-        unitCostPence: material.unitCostPence,
-      });
-      await appendEvent(scope, {
-        type: 'quote.line_material_priced',
+    for (const material of materials)
+      await insertLineMaterial(scope, {
+        lineId,
+        material,
         actor: input.by,
-        subjectId: id,
-        payload: receipt
+        about: { jobId: input.jobId },
+      });
+  }
+}
+
+/**
+ * One material onto a quote line, with its event: a price-list item by its SKU, a receipt by its
+ * photo, or an allowance (an estimate for a part the price list does not hold) by its name. The one
+ * place a material row is written.
+ */
+async function insertLineMaterial(
+  scope: BusinessScope,
+  input: { lineId: string; material: PricedMaterial; actor: Actor; about: { jobId?: string } },
+): Promise<void> {
+  const { lineId, material } = input;
+  const id = randomUUID();
+  const source = materialSourceOf(material);
+  const customerSupplies = source !== 'receipt' && !!material.customerSupplies;
+  if (source === 'allowance' && !material.name.trim()) throw new Error('an allowance has no name');
+  if (source === 'allowance' && !customerSupplies && material.unitCostPence <= 0)
+    throw new Error('an allowance has no estimated cost');
+  await scope.tx.insert(quoteLineMaterials).values({
+    id,
+    businessId: scope.businessId,
+    quoteLineId: lineId,
+    source,
+    skuId: source === 'price_list' ? material.skuId : null,
+    name: source === 'price_list' ? null : material.name,
+    receiptDocumentId: source === 'receipt' ? (material.receiptDocumentId as string) : null,
+    needsCheck: source === 'receipt',
+    customerSupplies,
+    quantity: material.quantity,
+    unitCostPence: material.unitCostPence,
+  });
+  const flag = customerSupplies ? { customerSupplies: true } : {};
+  await appendEvent(scope, {
+    type: 'quote.line_material_priced',
+    actor: input.actor,
+    subjectId: id,
+    payload:
+      source === 'receipt'
+        ? {
+            source,
+            quoteLineId: lineId,
+            documentId: material.receiptDocumentId as string,
+            quantity: material.quantity,
+            unitCostPence: material.unitCostPence,
+          }
+        : source === 'price_list'
           ? {
-              source: 'receipt',
-              quoteLineId: lineId,
-              documentId: receipt,
-              quantity: material.quantity,
-              unitCostPence: material.unitCostPence,
-            }
-          : {
-              source: 'price_list',
+              source,
               quoteLineId: lineId,
               skuId: material.skuId as string,
               quantity: material.quantity,
               unitCostPence: material.unitCostPence,
+              ...flag,
+            }
+          : {
+              source,
+              quoteLineId: lineId,
+              quantity: material.quantity,
+              unitCostPence: material.unitCostPence,
+              ...flag,
             },
-        idempotencyKey: `quote.line_material_priced:${id}`,
-        jobId: input.jobId,
-      });
-    }
-  }
+    idempotencyKey: `quote.line_material_priced:${id}`,
+    ...input.about,
+  });
 }
 
 export interface ReissueInput {
@@ -5070,7 +5129,11 @@ export type OwnPriceRefusal =
   | 'below_band'
   | 'above_band'
   | 'not_whole_pounds'
-  | 'below_margin';
+  | 'below_margin'
+  | 'unknown_line'
+  | 'unknown_material'
+  | 'material_needs_cost'
+  | 'part_times_mismatch';
 
 export interface OwnPriceInput {
   jobId: string;
@@ -5078,6 +5141,17 @@ export interface OwnPriceInput {
   handymanPartyId: string;
   /** What he would charge for the job: what Handy charges the customer for him. */
   pricePence: number;
+  /**
+   * His own materials for the lines he changed, each line's list in full. A line he does not name
+   * keeps Handy's. The band is on labour only, so it moves with what his changes do to the price.
+   */
+  materials?: OwnMaterialsLine[];
+  /**
+   * His own time for each part of the job as sold (the lines of Handy's price the customer has not
+   * declined, in their order), in minutes. Left out, the offer is written exactly as it was before he
+   * could send times. His price is checked against the band alone, never against his times.
+   */
+  partMinutes?: readonly number[];
   by: Actor;
 }
 
@@ -5092,6 +5166,11 @@ export type OwnPriceResult =
       /** His pay at his own price: his usual pay basis on the labour as he priced it. */
       payPence: number;
       handyPricePence: number;
+      /**
+       * How long his version says the work is on site: his own times where he sent them, with the
+       * job's setup and cleanup allowance. What his diary holds for the offer.
+       */
+      onSiteMinutes: number;
     }
   | { ok: false; reason: OwnPriceRefusal; band: PriceBand | null };
 
@@ -5168,6 +5247,49 @@ function ownPriceRecord(
 }
 
 /**
+ * His own time for each part, kept where a handyman's time for a line is already kept: the line's
+ * `minutes` on his own version (written by `copyLinesOnto`), and one calibration row for each line
+ * whose time differs from Handy's estimate (`estimate_adjustments`, as an edit's changed time is). A
+ * line Handy never estimated has nothing to be measured from and gets no row.
+ */
+async function recordOwnTimes(
+  scope: BusinessScope,
+  input: {
+    jobId: string;
+    versionId: string;
+    by: Actor;
+    lines: readonly QuoteLineView[];
+    partMinutes: readonly number[];
+    timeSteps: PricingSettings['timeSteps'];
+  },
+): Promise<void> {
+  for (const [index, line] of input.lines.entries()) {
+    const minutes = input.partMinutes[index]!;
+    if (line.aiMinutes == null || minutes === line.minutes) continue;
+    const id = randomUUID();
+    const stepMinutes = stepMinutesFor(line.aiMinutes, input.timeSteps);
+    const adjustment = {
+      jobId: input.jobId,
+      quoteVersionId: input.versionId,
+      lineKey: line.lineKey,
+      category: line.category,
+      aiMinutes: line.aiMinutes,
+      minutes,
+      stepMinutes,
+    };
+    await scope.tx.insert(estimateAdjustments).values({ id, businessId: scope.businessId, ...adjustment });
+    await appendEvent(scope, {
+      type: 'quote.estimate_adjusted',
+      actor: input.by,
+      subjectId: id,
+      payload: adjustment,
+      idempotencyKey: `quote.estimate_adjusted:${id}`,
+      jobId: input.jobId,
+    });
+  }
+}
+
+/**
  * His pay at each whole-pound price he may offer for the job, from the band's low end to its high
  * end inclusive, worked as `proposeOwnPrice` writes it (`ownPriceRecord`, then `payOf`). Null when
  * the job has no Handy price open for offers. Reads only.
@@ -5184,7 +5306,7 @@ export async function ownPricePayByPound(
   if (!found) return null;
   const { stage, base } = found;
   if (!OPEN_FOR_PRICES.includes(stage) || !base || base.totalPence <= 0) return null;
-  const band = priceBand(base.totalPence, await loadPriceBandPercent(scope));
+  const band = priceBand(base.totalPence, await loadPriceBandPercent(scope), base.materialsPence);
   const { settings } = await loadPricingSettings(scope);
   const payBasis = await payBasisFor(scope, input.handymanPartyId);
   const payByPound: number[] = [];
@@ -5233,29 +5355,79 @@ export async function proposeOwnPrice(
     if (error instanceof StaleQuoteScopeError) return { ok: false, reason: 'quote_changed', band: null };
     throw error;
   }
+  const { settings } = await loadPricingSettings(scope);
+  // His materials first: the band is on labour only, so it sits round the price as his materials leave it.
+  const own = await resolveOwnMaterials(
+    base,
+    input.materials,
+    materialsMarkupBpsOf(base.pricing, settings.materialsMarginPercent),
+    await loadSkuLookup(scope),
+  );
+  if (!own.ok) return { ok: false, reason: own.reason, band: null };
+  const { byLine: ownMaterials, ownPence, handyPence } = own.resolved;
+  const materialsDeltaPence = ownMaterials.size ? ownMaterialsDeltaPence(handyPence, ownPence) : 0;
   const check = checkOwnPrice({
     handyPricePence: base.totalPence,
     pricePence: input.pricePence,
     bandPercent: await loadPriceBandPercent(scope),
+    handyMaterialsPence: base.materialsPence,
+    materialsDeltaPence,
   });
   if (!check.ok) return { ok: false, reason: check.reason, band: check.band };
 
-  const { settings } = await loadPricingSettings(scope);
   const payBasis = await payBasisFor(scope, input.handymanPartyId);
-  const { lines, shares, pricing } = ownPriceRecord(
-    base,
-    check.deltaPence,
-    payBasis,
-    settings.handymanLabourSharePercent,
+  const record = ownPriceRecord(base, check.deltaPence, payBasis, settings.handymanLabourSharePercent);
+  const { lines } = record;
+  // His own times, one for each part as sold. They are recorded, never priced from: the band above
+  // is the only rule on his price.
+  if (input.partMinutes && !checkOwnPartMinutes(input.partMinutes, lines.length).ok)
+    return { ok: false, reason: 'part_times_mismatch', band: check.band };
+  const ownMinutes = new Map(
+    OWN_TIMES_REPLACE_LINE_MINUTES && input.partMinutes
+      ? lines.map((line, i) => [line.lineKey, input.partMinutes![i]!] as const)
+      : [],
   );
+  const pricing = {
+    ...record.pricing,
+    ownPrice: {
+      ...(record.pricing.ownPrice as object),
+      ...(ownMaterials.size ? { materialsDeltaPence } : {}),
+      // Handy's time on each line, kept beside his: his pay is still reckoned on it (`labourAsPriced`).
+      ...(ownMinutes.size
+        ? { handyMinutes: Object.fromEntries(lines.map((line) => [line.lineKey, line.minutes])) }
+        : {}),
+    },
+  };
+  // What each line moves by on the page: his move of its labour, and on the first line whose
+  // materials he changed, the pence the whole-pound change of materials leaves over.
+  const shares = [...record.shares];
+  const residuePence = materialsDeltaPence - (ownPence - handyPence);
+  if (residuePence !== 0) {
+    const at = lines.findIndex((line) => ownMaterials.has(line.lineKey));
+    shares[at] = (shares[at] ?? 0) + residuePence;
+  }
   const versionId = randomUUID();
   const pricedFor = partyActor(input.handymanPartyId);
   const totalPence = input.pricePence;
-  const depositPence = depositFor(totalPence, base.materialsPence, settings.depositPercent);
-  // The business still has to make its contribution at his price: the economics see the labour as he priced it.
+  const materialsPence = ownMaterials.size ? ownPence : base.materialsPence;
+  const depositPence = depositFor(totalPence, materialsPence, settings.depositPercent);
+  // The business still has to make its contribution at his price: the economics see the labour as
+  // he priced it and the materials as he has them.
   const asPriced = labourAsPriced(
     pricing,
-    lines.map((line, i) => ({ ...line, linePence: line.linePence + shares[i]! })),
+    lines.map((line, i) => {
+      const mine = ownMaterials.get(line.lineKey);
+      const moved = mine
+        ? {
+            ...line,
+            materials: mine.materials,
+            materialsCostPence: mine.costPence,
+            materialsPence: mine.pence,
+            linePence: line.linePence - line.materialsPence + mine.pence,
+          }
+        : line;
+      return { ...moved, linePence: moved.linePence + shares[i]! };
+    }),
   );
   let economics;
   try {
@@ -5300,7 +5472,7 @@ export async function proposeOwnPrice(
     labourPence: base.labourPence,
     batchDiscountPercent: base.batchDiscountPercent,
     discountPence: base.discountPence,
-    materialsPence: base.materialsPence,
+    materialsPence,
     structuralPence: base.structuralPence,
     totalPence,
     depositPence,
@@ -5335,7 +5507,24 @@ export async function proposeOwnPrice(
     occurredAt: now,
     jobId: base.jobId,
   });
-  await copyLinesOnto(scope, { versionId, lines, shares, by: input.by, jobId: base.jobId });
+  await copyLinesOnto(scope, {
+    versionId,
+    lines,
+    shares,
+    by: input.by,
+    jobId: base.jobId,
+    ownMaterials,
+    ownMinutes,
+  });
+  if (input.partMinutes)
+    await recordOwnTimes(scope, {
+      jobId: base.jobId,
+      versionId,
+      by: input.by,
+      lines,
+      partMinutes: input.partMinutes,
+      timeSteps: settings.timeSteps,
+    });
   const written = await loadQuoteVersion(scope, versionId);
   return {
     ok: true,
@@ -5346,6 +5535,7 @@ export async function proposeOwnPrice(
     depositPence,
     payPence: payOf(written!, settings.handymanLabourSharePercent),
     handyPricePence: base.totalPence,
+    onSiteMinutes: onSiteMinutes(written!.lines.filter((line) => line.status !== 'declined')),
   };
 }
 

@@ -18,6 +18,7 @@
 import {
   handymanPayPence,
   labourAtRate,
+  OWN_TIMES_MOVE_PAY,
   roundToWholePounds,
   tierLinePay,
   tierPay,
@@ -37,6 +38,14 @@ export const OwnPriceRecord = z.object({
   handyVersionId: z.string(),
   handyPricePence: z.number().int().nonnegative(),
   lineDeltas: z.record(z.string(), z.number().int()),
+  /** What his own changes to the materials did to the price, in whole pounds. Absent when he changed none. */
+  materialsDeltaPence: z.number().int().optional(),
+  /**
+   * Handy's time on each line whose time he replaced with his own (the Feed's send, 24 Nov 2026), by
+   * line key. Absent when he sent no times. His pay is reckoned on these, not on his own times
+   * (`OWN_TIMES_MOVE_PAY`).
+   */
+  handyMinutes: z.record(z.string(), z.number().int().nonnegative()).optional(),
 });
 export type OwnPriceRecord = z.infer<typeof OwnPriceRecord>;
 
@@ -46,17 +55,27 @@ export function ownPriceOf(pricing: unknown): OwnPriceRecord | null {
   return parsed.success ? parsed.data : null;
 }
 
-/** The lines with the labour as the handyman priced it: his own price's move on each, none at Handy's price. */
-export function labourAsPriced<L extends { lineKey: string; labourPence: number }>(
+/**
+ * The lines as his pay is reckoned on them: the labour as the handyman priced it (his own price's
+ * move on each, none at Handy's price), and the time as Handy had it. On a version whose lines carry
+ * his own times, the time his pay is worked from is still Handy's (`ownPrice.handyMinutes`), so an
+ * hourly pay card or a tier's hourly floor pays what it paid before he could set his own time, and
+ * the pay he was shown for each price (`ownPricePayByPound`) is the pay his offer is written at.
+ */
+export function labourAsPriced<L extends { lineKey: string; labourPence: number; minutes?: number }>(
   pricing: unknown,
   lines: readonly L[],
 ): L[] {
   const own = ownPriceOf(pricing);
   if (!own) return [...lines];
-  return lines.map((line) => ({
-    ...line,
-    labourPence: line.labourPence + (own.lineDeltas[line.lineKey] ?? 0),
-  }));
+  return lines.map((line) => {
+    const handyMinutes = OWN_TIMES_MOVE_PAY ? undefined : own.handyMinutes?.[line.lineKey];
+    return {
+      ...line,
+      labourPence: line.labourPence + (own.lineDeltas[line.lineKey] ?? 0),
+      ...(handyMinutes !== undefined && line.minutes !== undefined ? { minutes: handyMinutes } : {}),
+    };
+  });
 }
 
 /** Pick a Day's route band a booking charged, as the version's price record keeps it for his pay. */

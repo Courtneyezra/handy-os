@@ -60,9 +60,9 @@ export interface BeatObservation {
    * due, or null when no call is waiting for him. When the door looks.
    */
   callTaskDueMinutes?: number | null;
-  /** Both people on the call heard that it is recorded, before they were joined. When the door looks. */
+  /** Anything was said to either person on the call before they were joined. When the door looks. */
   recordingNotice?: boolean;
-  /** Ben heard who and where, and the customer was dialled only once he pressed 1. When the door looks. */
+  /** Ben was asked for a key before the customer was dialled. When the door looks. */
   pressOneToConnect?: boolean;
   /** What was said on the call (their name, postcode and job) is on their case, from the call. */
   briefSeeded?: boolean;

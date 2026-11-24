@@ -157,7 +157,9 @@ sends nothing; lifting the hold lets the next reply go on its own.
    segment** undoes it.
 
 It takes effect on the next turn; nothing restarts. `transition.not_serviceable` (closing a case as
-work Handy does not do) and `quote.auto_send` already start at approval, and auto-send is off.
+work Handy does not do) and `quote.auto_send` already start at approval, and auto-send is off. At
+approval a quiet case (still scoping, nothing quoted or paid, nothing else on Ben's desk about it)
+is closed by rule; Ben is asked only when the close has something for a person to decide.
 
 Only the founder can move a rung (`business.manage`); Ben sees the screen without the buttons.
 

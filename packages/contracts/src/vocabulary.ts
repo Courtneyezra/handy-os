@@ -530,7 +530,11 @@ export const ENVELOPE_BREACH_KINDS = ['time_outside_steps', 'no_ai_estimate', 's
 export type EnvelopeBreachKind = (typeof ENVELOPE_BREACH_KINDS)[number];
 
 /** Where a material on a quote line was priced from. */
-export const MATERIAL_SOURCES = ['price_list', 'receipt'] as const;
+/**
+ * Where a material on a quote line came from: the price list, a receipt, or an allowance (an
+ * estimate for a part the price list does not hold, which the handyman confirms when he prices).
+ */
+export const MATERIAL_SOURCES = ['price_list', 'receipt', 'allowance'] as const;
 export type MaterialSource = (typeof MATERIAL_SOURCES)[number];
 
 /**
@@ -779,3 +783,13 @@ export type PicksCustomerNoticeKind = (typeof PICKS_CUSTOMER_NOTICE_KINDS)[numbe
 export type PicksAlertKind = (typeof PICKS_ALERT_KINDS)[number];
 /** The most jobs-open-for-offers alerts one handyman is sent in a UK day (the founder, 21 Nov 2026). */
 export const PICKS_OFFER_ALERTS_PER_DAY = 5;
+
+/**
+ * Why the office is sent a push alert about a call (`call.alert`, @handy-os/comms `call-alert.ts`):
+ *
+ *   office_ringing   the office leg of a call has started ringing: who it is, in place of a whisper
+ *   handyman_missed  a customer rang the handyman on their job and he did not take it, or was on another call
+ *   office_busy      a caller rang while the office was on another call, and was told we will ring back
+ */
+export const CALL_ALERT_KINDS = ['office_ringing', 'handyman_missed', 'office_busy'] as const;
+export type CallAlertKind = (typeof CALL_ALERT_KINDS)[number];

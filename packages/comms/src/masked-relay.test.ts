@@ -250,13 +250,26 @@ const release = (jobId: string) =>
     await closeMaskedSession(scope, { jobId, reason: 'released', by: TEST }, now);
   });
 
-const ringing = (from: string, to: string) =>
-  beginInboundCall(
-    t.db,
-    business(),
-    { callSid: `CA${randomUUID().replace(/-/g, '')}`, from, to },
-    { publicBaseUrl: BASE, now: () => now },
+/** One inbound call's first instruction. A leg it left ringing then rings out, so the line is free again. */
+const ringing = async (from: string, to: string) => {
+  const callSid = `CA${randomUUID().replace(/-/g, '')}`;
+  const deps = { publicBaseUrl: BASE, now: () => now };
+  const twiml = await beginInboundCall(t.db, business(), { callSid, from, to }, deps);
+  const [bridge] = await t.admin<{ id: string; status: string }>(
+    'select id, status from bridge_calls where parent_call_sid = $1',
+    [callSid],
   );
+  if (bridge?.status.startsWith('ringing_'))
+    await onInboundDialEnded(
+      t.db,
+      business(),
+      bridge.id,
+      bridge.status === 'ringing_assignee' ? 'assignee' : 'business',
+      { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: 0 },
+      deps,
+    );
+  return twiml;
+};
 
 describe('Ben gives a handyman one of the business’s numbers', () => {
   it('only a pool number, never another handyman’s, never someone without a profile; the record names no number', async () => {
@@ -641,7 +654,7 @@ describe('a text to his number (PRD requirement 18)', () => {
 
 describe('a call to his number (PRD requirement 18)', () => {
   it.each([false, true])(
-    'rings him with the job whisper, then Ben, and records the job; finished in grace: %s',
+    'rings him with the job screen and nobody after him, and records the job; finished in grace: %s',
     async (finished) => {
       const job = await placedJob({ accepted: true });
       if (finished) await finishJob(job.jobId);
@@ -664,8 +677,15 @@ describe('a call to his number (PRD requirement 18)', () => {
         title!.title.trim().slice(0, 60).toLowerCase(),
       );
       const ended = { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: 0 };
-      expect(await onInboundDialEnded(t.db, business(), bridge!.id, 'assignee', ended, deps)).toContain(BEN);
-      await onInboundDialEnded(t.db, business(), bridge!.id, 'business', ended, deps);
+      // He does not take it: the call ends with him, and the office is told by a push alert.
+      const afterHim = await onInboundDialEnded(t.db, business(), bridge!.id, 'assignee', ended, deps);
+      expect(afterHim).not.toContain('<Dial');
+      expect(afterHim).not.toContain(BEN);
+      expect(
+        await t.admin(`select 1 from queue.jobs where dedupe_key = $1`, [
+          `call.alert:${bridge!.id}:handyman_missed`,
+        ]),
+      ).toHaveLength(1);
       await release(job.jobId);
     },
   );

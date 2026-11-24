@@ -464,7 +464,10 @@ interface ExtraLine {
   title: string;
   category: JobCategory;
   minutes: number;
-  materials?: ReadonlyArray<{ skuCode: string; quantity: number }>;
+  materials?: ReadonlyArray<
+    | { skuCode: string; quantity: number }
+    | { name: string; quantity: number; receiptUnitPence: number; receiptDocumentId: string }
+  >;
   /** An existing line whose time he is changing. The time is his to set. */
   changes?: ReadonlyArray<{ lineKey: string; minutes: number }>;
   /** He passes the extra line to the operator: the offer is held, and the customer is not asked yet. */
@@ -651,9 +654,19 @@ async function askCustomer(
 export async function proposeExtraWork(
   db: Database,
   context: BusinessContext,
-  input: { jobId: string; byPartyId: string; line: ExtraLine },
+  input: {
+    jobId: string;
+    byPartyId: string;
+    line: ExtraLine;
+    /**
+     * Materials alone, no time: a receipt above what the quote allowed, put to the customer before
+     * the work continues. Its line key says so (`materials-`), and it may carry no minutes.
+     */
+    materialsOnly?: boolean;
+  },
   notices?: ExtraWorkNotices | null,
 ): Promise<ExtraWorkResult> {
+  if (!input.materialsOnly && input.line.minutes < 1) throw new JobCommandError('out_of_order');
   const preview = await withBusiness(db, context, async (scope) => {
     const job = await assignedJob(scope, input.byPartyId, input.jobId, 'quotes.approve_within_guardrails');
     requireBooked(job);
@@ -667,7 +680,7 @@ export async function proposeExtraWork(
   });
   if (preview.open) return askCustomer(db, context, input.jobId, preview.open, notices);
 
-  const lineKey = `extra-${randomUUID()}`;
+  const lineKey = `${input.materialsOnly ? 'materials' : 'extra'}-${randomUUID()}`;
   const decision = await approveOrEditQuote(db, context, {
     versionId: preview.versionId,
     byPartyId: input.byPartyId,

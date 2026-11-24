@@ -10,6 +10,7 @@ import {
   AGENT_NAMES,
   ASSIGNMENT_ROLES,
   BRIDGE_STATUSES,
+  CALL_ALERT_KINDS,
   CALL_DIRECTIONS,
   CALL_STATUSES,
   CHANNELS,
@@ -877,6 +878,15 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ partyId: id, approved: z.boolean(), insuredUntil: day.nullable() }),
   },
+  /**
+   * A handyman chose the free extra his quotes carry, or cleared it (`chosen` false). Which line of
+   * Handy's list it is stays on his profile: the payload is ids and state.
+   */
+  'contractor.free_extra_set': {
+    subject: 'contractor_profiles',
+    version: 1,
+    payload: z.strictObject({ partyId: id, chosen: z.boolean() }),
+  },
   'feed_post.posted': {
     subject: 'feed_posts',
     version: 1,
@@ -1094,6 +1104,19 @@ export const EVENT_REGISTRY = {
       outcome: z.enum(BRIDGE_STATUSES),
       durationSeconds: z.number().int().min(0).nullable(),
       voicemail: z.boolean().optional(),
+    }),
+  },
+  /**
+   * The office was sent a push alert about this call (`call.alert`): which kind, and how many of the
+   * recipients the provider took it for. Never the alert's words, a name or a number.
+   */
+  'call.alert_sent': {
+    subject: 'bridge_calls',
+    version: 1,
+    payload: z.strictObject({
+      kind: z.enum(CALL_ALERT_KINDS),
+      recipients: z.number().int().min(1),
+      delivered: z.number().int().min(0),
     }),
   },
   /** The transcript was handed to the conversation. The words stay on the turn, not here. */
@@ -1642,6 +1665,16 @@ export const EVENT_REGISTRY = {
         skuId: id,
         quantity: z.number().int().min(1),
         unitCostPence: pence,
+        /** The customer supplies it: it is on the line and nothing is charged for it. */
+        customerSupplies: z.boolean().optional(),
+      }),
+      /** An estimate for a part the price list does not hold. Its name stays on the row. */
+      z.strictObject({
+        source: z.literal('allowance'),
+        quoteLineId: id,
+        quantity: z.number().int().min(1),
+        unitCostPence: pence,
+        customerSupplies: z.boolean().optional(),
       }),
       z.strictObject({
         source: z.literal('receipt'),

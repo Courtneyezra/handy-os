@@ -41,7 +41,7 @@
 import { isUuid, type CustomerTimeframe } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { customerWindow, WINDOW_HORIZON_DAYS } from '@handy-os/domain';
-import { onSiteMinutes } from '@handy-os/quoting';
+import { onSiteMinutes, ownPriceOf } from '@handy-os/quoting';
 import {
   bookingFits,
   capacityOverDays,
@@ -166,12 +166,19 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
       .from(quotes)
       .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, jobId)));
     if (quote) {
-      const [version] = await scope.tx
-        .select({ id: quoteVersions.id })
+      const versions = await scope.tx
+        .select({ id: quoteVersions.id, status: quoteVersions.status, pricing: quoteVersions.pricing })
         .from(quoteVersions)
         .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.quoteId, quote.id)))
-        .orderBy(desc(quoteVersions.versionNo))
-        .limit(1);
+        .orderBy(desc(quoteVersions.versionNo));
+      // The newest version, passing over a handyman's own price that does not stand: one still
+      // proposed, or one withdrawn or beaten. His lines may carry his own times (the Feed's send),
+      // and those are the job's time only once the customer has picked him.
+      const version = versions.find(
+        (v) =>
+          v.status !== 'proposed' &&
+          !((v.status === 'declined' || v.status === 'superseded') && ownPriceOf(v.pricing)),
+      );
       if (version) {
         const booked = (await loadJobBooking(scope, jobId))?.status === 'confirmed';
         const lines = await scope.tx

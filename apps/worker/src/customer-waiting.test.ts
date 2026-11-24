@@ -452,6 +452,106 @@ describe('the stall watch', () => {
     expect(await stallCards(customer.conversationId)).toEqual([]);
   });
 
+  /** The desk read the turn and decided it needed no reply: settled as `none`, with its decision on the log. */
+  async function acknowledgedByTheDesk(turnId: string, partyId: string, decided = true) {
+    await withBusiness(t.db, business, async (scope) => {
+      const [event] = await scope.tx
+        .select({ id: schema.events.id })
+        .from(schema.events)
+        .where(and(eq(schema.events.subjectId, turnId), eq(schema.events.type, 'turn.recorded')));
+      await scope.tx
+        .update(schema.eventOutbox)
+        .set({ status: 'delivered', deliveredAt: now() })
+        .where(eq(schema.eventOutbox.eventId, event!.id));
+      await appendEvent(scope, {
+        type: 'turn.intake_settled',
+        actor: systemActor('desk-intake'),
+        subjectId: turnId,
+        payload: { outcome: 'handled', reason: 'none' },
+        idempotencyKey: `test:none-intake:${turnId}`,
+        occurredAt: now(),
+      });
+      if (!decided) return;
+      const stored = (await openCaseFileOf(scope, partyId))!;
+      await appendEvent(scope, {
+        type: 'agent.decided',
+        actor: 'agent:lead',
+        subjectId: stored.file.id,
+        payload: {
+          decisionId: randomUUID(),
+          agent: 'lead',
+          action: 'turn.acknowledgement',
+          tool: null,
+          arguments: {},
+          autonomy: 'auto',
+          turnId,
+        },
+        idempotencyKey: `test:acknowledged:${turnId}`,
+        occurredAt: now(),
+      });
+    });
+  }
+
+  it('leaves a thumbs-up the desk chose not to answer alone: the decision is on its log', async () => {
+    nextDay();
+    const customer = await openCase();
+    const ok = await writesIn(customer.phone, 'ok');
+    await acknowledgedByTheDesk(ok.turnId, customer.partyId);
+    expect((await watch(PAST_BOUND)).raised).toEqual([]);
+    expect(await stallCards(customer.conversationId)).toEqual([]);
+  });
+
+  it('still cards a turn the desk said nothing to without deciding it was a thanks', async () => {
+    nextDay();
+    const customer = await openCase();
+    const question = await writesIn(customer.phone, 'Any news?');
+    await acknowledgedByTheDesk(question.turnId, customer.partyId, false);
+    expect((await watch(PAST_BOUND)).raised).toEqual([question.turnId]);
+    const [card] = await stallCards(customer.conversationId);
+    expect(card?.context.recovery).toMatchObject({ turnId: question.turnId, failureCode: 'none' });
+  });
+
+  it('clears a card already open for a thanks the desk chose not to answer, and cards what still waits', async () => {
+    nextDay();
+    const customer = await openCase();
+    const question = await writesIn(customer.phone, 'Did you get my postcode?');
+    await skippedIntake(question.turnId);
+    const thanks = await writesIn(customer.phone, 'Thanks');
+    await acknowledgedByTheDesk(thanks.turnId, customer.partyId, false);
+    // Carded as it was before the watch read the decision: the thanks is the latest stalled turn.
+    expect((await watch(PAST_BOUND)).raised).toEqual([thanks.turnId]);
+    await withBusiness(t.db, business, async (scope) => {
+      const stored = (await openCaseFileOf(scope, customer.partyId))!;
+      await appendEvent(scope, {
+        type: 'agent.decided',
+        actor: 'agent:lead',
+        subjectId: stored.file.id,
+        payload: {
+          decisionId: randomUUID(),
+          agent: 'lead',
+          action: 'turn.acknowledgement',
+          tool: null,
+          arguments: {},
+          autonomy: 'auto',
+          turnId: thanks.turnId,
+        },
+        idempotencyKey: `test:acknowledged:${thanks.turnId}`,
+        occurredAt: now(),
+      });
+    });
+    // The thanks's card goes; the question before it is still unanswered, so it has the card now.
+    expect(await watch(PAST_BOUND + 30_000)).toEqual({ raised: [question.turnId], cleared: [thanks.turnId] });
+    const cards = await stallCards(customer.conversationId);
+    expect(cards.map((card) => card.context.recovery?.turnId)).toEqual([question.turnId]);
+    const [closed] = await t.admin<{ resolution: string; actor: string }>(
+      `select e.payload->>'resolution' as resolution, e.actor from events e
+        join exceptions x on x.id = e.subject_id
+       where e.type = 'exception.resolved' and x.public_key = $1`,
+      [`held:communication:customer_waiting:${thanks.turnId}`],
+    );
+    expect(closed).toEqual({ resolution: 'cleared', actor: 'system:stall_watch' });
+  });
+
   it('leaves a known supplier’s number alone, whatever is open', async () => {
     nextDay();
     const customer = await openCase();

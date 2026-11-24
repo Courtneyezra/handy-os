@@ -27,7 +27,13 @@ import { LEAD_FLAG_FACT } from '../desk';
 import { stateConfigMap } from './config';
 import { gateBriefOf, leadCaseOf, leadThreadOf, recordLeadBrief } from './desk-case';
 import type { LeadBrief, LeadCase, LeadPorts } from '../tools/lead/types';
-import { withoutQuotePromise, withQuoteWait, type LeadDeskDeps, type LeadGateRecord } from './desk-turn';
+import {
+  quietToClose,
+  withoutQuotePromise,
+  withQuoteWait,
+  type LeadDeskDeps,
+  type LeadGateRecord,
+} from './desk-turn';
 import { READY_LINE, type LeadDecision } from './loop';
 import type { DraftInput } from '../quoting/intake';
 import { gate } from '@handy-os/domain';
@@ -166,7 +172,7 @@ describe('the lead agent on the desk', () => {
     });
     expect(rings).toHaveLength(1);
     expect(yes.file.callOffer).toMatchObject({ state: 'taken', takenAs: 'now', bridgeId: 'leak-bridge' });
-    expect(yes.received.at(-1)).toBe("OK, we'll give you a ring now.");
+    expect(yes.received.at(-1)).toBe("We're getting you connected to someone, give us a couple of minutes.");
     expect(agentCalls(door)).toEqual([]);
     // A new emergency after the call is offered the call again.
     const again = await door.message({
@@ -413,7 +419,9 @@ describe('the lead agent on the desk', () => {
     const result = await door.message({ from: DRAMA_PHONE, text: 'Yes' });
     expect(ringNow).toHaveBeenCalledTimes(1);
     expect(result.file.callOffer).toMatchObject({ bridgeId: 'emergency-bridge', state: 'taken' });
-    expect(result.received.at(-1)).toBe("OK, we'll give you a ring now.");
+    expect(result.received.at(-1)).toBe(
+      "We're getting you connected to someone, give us a couple of minutes.",
+    );
   });
 
   // The final golden run (24 Oct 2026, 03-door-planing-thanks): the call offered, a reply that did
@@ -495,7 +503,7 @@ describe('the lead agent on the desk', () => {
     const quiet = await door.message({ from: DRAMA_PHONE, text: 'It is the hot side that drips' });
     expect(quiet.received).toEqual(['Got it, thanks.']);
     const asked = await door.message({ from: DRAMA_PHONE, text: 'Actually, can you give me a ring?' });
-    expect(asked.received).toEqual(["OK, we'll give you a ring now."]);
+    expect(asked.received).toEqual(['Lovely, just grabbing someone for you, give us a couple of minutes.']);
     expect(asked.file.callOffer).toMatchObject({ state: 'taken', takenAs: 'now' });
   });
 
@@ -541,7 +549,7 @@ describe('the lead agent on the desk', () => {
       const { door, ringNow } = askingDoor(text, 'now');
       const told = await door.message({ from: DRAMA_PHONE, text });
       expect(ringNow).toHaveBeenCalledOnce();
-      expect(told.received).toEqual(["OK, we'll give you a ring now."]);
+      expect(told.received).toEqual(['Lovely, just grabbing someone for you, give us a couple of minutes.']);
       expect(told.file.callOffer).toMatchObject({ state: 'taken', takenAs: 'now' });
       expect(agentCalls(door)).toEqual([]);
     });
@@ -676,7 +684,8 @@ describe('the lead agent on the desk', () => {
 
   it.each([
     ['books that time on the morning named', 'About 9?', ['2026-10-26T09:00:00Z']],
-    ['holds it for Ben when that morning has no slot then', 'About 11?', []],
+    // The founder's instruction of 23 Nov 2026: a time that is not free is answered with the nearest free ones.
+    ['offers the nearest free times when that morning has no slot then', 'About 11?', []],
   ])(
     'a time named in answer to the out-of-hours call offer %s (golden conversation 130, ruling 252)',
     async (_, text, expected) => {
@@ -731,7 +740,13 @@ describe('the lead agent on the desk', () => {
       if (expected.length) {
         expect(timed.received).toEqual(["OK, we'll ring you on Monday 26 October about 9am."]);
         expect(timed.file.held).toEqual([]);
-      } else expect(timed.file.held.map((h) => h.exception)).toEqual(['callback']);
+      } else {
+        expect(timed.received).toEqual([
+          "Sorry, we can't ring you then. We could ring you on Monday 26 October about 8am or 9am. Which suits?",
+        ]);
+        expect(timed.file.held).toEqual([]);
+        expect(timed.file.callOffer).toMatchObject({ state: 'offered', slotMenuShown: true });
+      }
     },
   );
 
@@ -755,7 +770,7 @@ describe('the lead agent on the desk', () => {
     expect(file.held.some((item) => item.reason.startsWith('emergency: Ben could not be bridged'))).toBe(
       true,
     );
-    expect(received.join(' ')).not.toMatch(/give you a ring now/);
+    expect(received.join(' ')).not.toMatch(/grabbing someone for you/);
   });
 
   it('coalesces revised facts to their final value and evidence in the turn', async () => {
@@ -2511,7 +2526,7 @@ describe('the lead agent on the desk', () => {
       });
     expect(door.gate.sent).toHaveLength(sendsBefore);
     expect(accepted.file.callOffer).toMatchObject({ state: 'taken', takenAs: 'now' });
-    expect(accepted.received.join(' ')).toMatch(/give you a ring now/);
+    expect(accepted.received.join(' ')).toMatch(/grabbing someone for you/);
     expect(
       agentCalls(door)
         .map((c) => c.role)
@@ -2593,25 +2608,80 @@ describe('the lead agent on the desk', () => {
     expect(door.gate.sent).toHaveLength(0);
   });
 
-  it('proposes not_serviceable for Ben to approve rather than closing the case itself', async () => {
-    const { door } = leadDoor([
-      {
-        tools: [
-          { name: 'transition', input: { to_stage: 'not_serviceable' } },
-          {
-            name: 'send_message',
-            input: {
-              text: 'Sorry, gas work needs a registered engineer, so it is not one for us.',
-              template: null,
-            },
+  const NOT_FOR_US = [
+    {
+      tools: [
+        { name: 'transition', input: { to_stage: 'not_serviceable' } },
+        {
+          name: 'send_message',
+          input: {
+            text: 'Sorry, gas work needs a registered engineer, so it is not one for us.',
+            template: null,
           },
-        ],
-      },
-      final(),
-    ]);
-    const { file } = await door.message({ from: DRAMA_PHONE, text: 'Can you fit a new gas boiler?' });
-    expect(file.stage).not.toBe('not_serviceable');
+        },
+      ],
+    },
+    final(),
+  ];
+
+  it('closes a quiet case it proposes as not_serviceable by rule, with nothing held for Ben', async () => {
+    const transitionStage = vi.fn(async () => {});
+    const { door } = leadDoor(NOT_FOR_US, { ports: () => ({ knowledge: () => [], transitionStage }) });
+    const { file, received } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Can you fit a new gas boiler?',
+    });
+    // The ladder still has the move at approve: the rule, not the ladder, closes a quiet case.
+    expect(transitionStage).toHaveBeenCalledExactlyOnceWith('not_serviceable');
+    expect(file.stage).toBe('done');
+    expect(file.held).toEqual([]);
+    expect(received.join(' ')).toContain('not one for us');
+  });
+
+  it('keeps the proposal for Ben when the customer is stressed: a person decides that close', async () => {
+    const transitionStage = vi.fn(async () => {});
+    const { door } = leadDoor(NOT_FOR_US, { ports: () => ({ knowledge: () => [], transitionStage }) });
+    const { file } = await door.message({
+      from: DRAMA_PHONE,
+      text: "I'm panicking, the heating is off. Can you fit a new gas boiler?",
+    });
+    expect(transitionStage).not.toHaveBeenCalled();
+    expect(file.stage).not.toBe('done');
     expect(file.held.some((h) => /proposes closing this case as not_serviceable/.test(h.reason))).toBe(true);
+  });
+
+  it('keeps the proposal for Ben when the job cannot be moved', async () => {
+    const { door } = leadDoor(NOT_FOR_US);
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'Can you fit a new gas boiler?' });
+    expect(file.stage).not.toBe('done');
+    expect(file.held.some((h) => /Ben approves it before the case closes/.test(h.reason))).toBe(true);
+  });
+
+  it('is quiet only while scoping, with nothing held and nothing handed to Ben on the turn', () => {
+    const { file } = openConversation({ personId: 'p1', text: 'Can you fit a new gas boiler?' });
+    const scoping = { state: 'chat_scoping', quote: null } as unknown as LeadCase;
+    expect(quietToClose(file, scoping, [], 'Can you fit a new gas boiler?')).toBe(true);
+    expect(quietToClose(file, scoping, [], "I'm panicking, can you fit a gas boiler?")).toBe(false);
+    expect(quietToClose(file, scoping, [], 'This is an absolute disgrace')).toBe(false);
+    // A quote, a booking or money: the case is past scoping.
+    for (const state of ['ready', 'quoted', 'booked', 'post_job'] as const)
+      expect(quietToClose(file, { ...scoping, state }, [], null)).toBe(false);
+    expect(
+      quietToClose(file, { ...scoping, quote: { ref: 'q1', status: 'draft' } } as LeadCase, [], null),
+    ).toBe(false);
+    // The turn hands Ben something of its own.
+    expect(
+      quietToClose(file, scoping, [{ kind: 'flag_human', reason: 'question_for_ben', note: 'x' }], null),
+    ).toBe(false);
+    // Something is already held for him on the case: a complaint, a refund, a safety item.
+    const held = holdItem(file, {
+      approver: { kind: 'human', id: 'ben' },
+      asked: 'I want my money back',
+      reason: 'router_escalation: complaint',
+      missing: { kind: 'rule', name: 'router_escalation' },
+    });
+    expect(held.ok).toBe(true);
+    expect(quietToClose(file, scoping, [], null)).toBe(false);
   });
 
   it('holds a reply the ladder has at approve for Ben, with the send it would have made, and sends nothing', async () => {
@@ -2798,9 +2868,10 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
       expect(coverage).toHaveBeenCalledOnce();
       if (eligible) expect(received.join(' ')).toContain('send the quote');
       else {
+        // Ben has the job on its own card: the reply promises no time and nothing is held for him here.
         expect(received.join(' ')).not.toContain('send the quote');
         expect(received.join(' ')).toContain("We'll come back to you.");
-        expect(file.held.some((item) => item.reason.includes('nobody is eligible'))).toBe(true);
+        expect(file.held).toEqual([]);
       }
     },
   );
@@ -2898,7 +2969,7 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
   });
 
   it('says the out-of-hours line instead of the hour, and still starts the clocks', async () => {
-    const closed = "We'll have your price over in the morning, once we're open.";
+    const closed = 'Your price is on its way.';
     const { door, started } = waitDoor(
       [
         { tools: [send('Is it an internal door?')] },
@@ -2916,7 +2987,7 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
     expect(started).toHaveLength(1);
   });
 
-  it('promises no time when nobody can be offered the job, and starts no clock: it is held for Ben', async () => {
+  it('promises no time when the job waits for Ben to place it, starts no clock and holds nothing', async () => {
     const { door, started, asked } = waitDoor(
       [
         { tools: [send('Is it an internal door?')] },
@@ -2933,7 +3004,7 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
     const { received, file } = await door.message({ from: DRAMA_PHONE, text: ASKED });
     expect(asked).toEqual([{ versionId: 'draft-1', covered: false }]);
     expect(received).toEqual(['Lovely, thanks for confirming.', "We'll be in touch."]);
-    expect(file.held.some((item) => item.reason.includes('nobody is eligible'))).toBe(true);
+    expect(file.held).toEqual([]);
     expect(started).toEqual([]);
   });
 
@@ -2966,14 +3037,14 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
       ],
       async () => ({
         promise: 'when_open',
-        line: "We'll have your price over in the morning, once we're open.",
+        line: 'Your price is on its way.',
       }),
     );
     const first = await door.message({ from: DRAMA_PHONE, text: 'Can you fit some doors?' });
     first.file.contactJobId = 'job-1';
     const { received } = await door.message({ from: DRAMA_PHONE, text: ASKED });
     expect(received.length).toBeLessThanOrEqual(3);
-    expect(received.join(' ')).toContain("We'll have your price over in the morning, once we're open.");
+    expect(received.join(' ')).toContain('Your price is on its way.');
     expect(received.join(' ')).not.toContain(READY_LINE);
     expect(started).toHaveLength(1);
   });
@@ -3823,7 +3894,10 @@ describe('an emergency written to us (ruling 279)', () => {
     });
     const next = await door.message({ from: DRAMA_PHONE, text });
     expect(rings).toHaveLength(rung ? 1 : 0);
-    if (rung) expect(next.received.at(-1)).toBe("OK, we'll give you a ring now.");
+    if (rung)
+      expect(next.received.at(-1)).toBe(
+        "We're getting you connected to someone, give us a couple of minutes.",
+      );
     if (text.includes('dinner')) expect(next.received.join(' ')).toMatch(/When would suit you/);
     if (text === 'The leak is around the base') expect(next.received).toEqual([asked]);
   });
@@ -3873,7 +3947,7 @@ describe('an emergency written to us (ruling 279)', () => {
     await again.door.message({ from: DRAMA_PHONE, text: 'Water is pouring through the kitchen ceiling' });
     const ask = await again.door.message({ from: DRAMA_PHONE, text: 'Can you ring me please?' });
     expect(again.rings).toHaveLength(1);
-    expect(ask.received).toEqual(["OK, we'll give you a ring now."]);
+    expect(ask.received).toEqual(["We're getting you connected to someone, give us a couple of minutes."]);
   });
 
   it.each([

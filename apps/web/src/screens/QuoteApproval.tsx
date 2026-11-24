@@ -64,6 +64,10 @@ interface DraftMaterial {
   receiptUnitPence?: number;
   /** Priced from a shelf or web price photo: the receipt is owed once he buys it. */
   pricePhoto?: boolean;
+  /** An allowance for a part the price list does not hold. Shown read-only, never sent back in an edit. */
+  estimate?: boolean;
+  /** The customer supplies it: nothing is charged and he does not buy it. */
+  customerSupplies?: boolean;
 }
 
 interface DraftLine {
@@ -117,6 +121,8 @@ const savedReviewSchema = z.object({
           receiptDocumentId: z.string().optional(),
           receiptUnitPence: z.number().optional(),
           pricePhoto: z.boolean().optional(),
+          estimate: z.boolean().optional(),
+          customerSupplies: z.boolean().optional(),
         }),
       ),
     }),
@@ -159,12 +165,20 @@ const materialLabel = (material: DraftMaterial): string =>
     material.receiptUnitPence != null
       ? ` · ${formatPence(material.receiptUnitPence)} each · ${formatPence(material.receiptUnitPence * material.quantity)}`
       : ''
-  }${material.receipt ? (material.pricePhoto ? ' price photo · receipt owed' : ' receipt photo') : ''}`;
+  }${material.receipt ? (material.pricePhoto ? ' price photo · receipt owed' : ' receipt photo') : ''}${
+    material.estimate ? ` · ${ALLOWANCE_WORDS}` : ''
+  }${material.customerSupplies ? ` · ${CUSTOMER_SUPPLIES_WORDS}` : ''}`;
+
+/** An allowance is the quote's estimate for a part with no price-list row: he reads it, he does not edit it. */
+const ALLOWANCE_WORDS = 'Allowance (estimate)';
+const CUSTOMER_SUPPLIES_WORDS = 'Customer supplies';
 
 const materialKey = (material: DraftMaterial): string =>
-  material.receipt
-    ? `receipt:${material.receiptDocumentId ?? material.name}:${material.quantity}`
-    : `sku:${material.skuCode}:${material.quantity}`;
+  material.estimate
+    ? `estimate:${material.name}:${material.quantity}`
+    : material.receipt
+      ? `receipt:${material.receiptDocumentId ?? material.name}:${material.quantity}`
+      : `sku:${material.skuCode}:${material.quantity}`;
 
 function toDraft(line: HandymanQuoteLine): DraftLine {
   return {
@@ -179,9 +193,11 @@ function toDraft(line: HandymanQuoteLine): DraftLine {
     allowedLowMinutes: line.allowedLowMinutes,
     allowedHighMinutes: line.allowedHighMinutes,
     materials: line.materials.map((material) => ({
-      key: material.receipt
-        ? `receipt:${material.receiptDocumentId ?? material.name}`
-        : `sku:${material.skuCode}`,
+      key: material.estimate
+        ? `estimate:${material.name}`
+        : material.receipt
+          ? `receipt:${material.receiptDocumentId ?? material.name}`
+          : `sku:${material.skuCode}`,
       skuCode: material.skuCode,
       name: material.name,
       quantity: material.quantity,
@@ -189,6 +205,8 @@ function toDraft(line: HandymanQuoteLine): DraftLine {
       ...(material.receiptDocumentId ? { receiptDocumentId: material.receiptDocumentId } : {}),
       ...(material.receiptUnitPence ? { receiptUnitPence: material.receiptUnitPence } : {}),
       ...(material.pricePhoto ? { pricePhoto: true } : {}),
+      ...(material.estimate ? { estimate: true } : {}),
+      ...(material.customerSupplies ? { customerSupplies: true } : {}),
     })),
     confidence: line.confidence ?? null,
     changedInRedraft: line.changedInRedraft === true,
@@ -481,17 +499,21 @@ function decisionBody(view: HandymanQuoteView, drafts: readonly DraftLine[]): Re
   const reasons: { lineKey: string; reason: TimeChangeReason }[] = [];
   const lines = drafts.flatMap((line) => {
     const base = view.lines.find((item) => item.lineKey === line.lineKey);
-    const baseMaterials: DraftMaterial[] = (base?.materials ?? []).map((material) => ({
-      key: '',
-      skuCode: material.skuCode,
-      name: material.name,
-      quantity: material.quantity,
-      receipt: material.receipt,
-      ...(material.receiptDocumentId ? { receiptDocumentId: material.receiptDocumentId } : {}),
-      ...(material.receiptUnitPence ? { receiptUnitPence: material.receiptUnitPence } : {}),
-    }));
+    // An allowance is the quote's own: the server keeps it through an edit, so it is neither compared nor sent.
+    const baseMaterials: DraftMaterial[] = (base?.materials ?? [])
+      .filter((material) => material.estimate !== true)
+      .map((material) => ({
+        key: '',
+        skuCode: material.skuCode,
+        name: material.name,
+        quantity: material.quantity,
+        receipt: material.receipt,
+        ...(material.receiptDocumentId ? { receiptDocumentId: material.receiptDocumentId } : {}),
+        ...(material.receiptUnitPence ? { receiptUnitPence: material.receiptUnitPence } : {}),
+      }));
     const minutesChanged = line.minutes !== base?.minutes;
-    const materialsChanged = !sameMaterials(baseMaterials, line.materials);
+    const editable = line.materials.filter((material) => material.estimate !== true);
+    const materialsChanged = !sameMaterials(baseMaterials, editable);
     if (!minutesChanged && !materialsChanged) return [];
     if (minutesChanged && line.reason && farFromUsual(line))
       reasons.push({ lineKey: line.lineKey, reason: line.reason });
@@ -499,7 +521,7 @@ function decisionBody(view: HandymanQuoteView, drafts: readonly DraftLine[]): Re
       {
         lineKey: line.lineKey,
         ...(minutesChanged ? { minutes: line.minutes } : {}),
-        ...(materialsChanged ? { materials: line.materials.map(materialRequest) } : {}),
+        ...(materialsChanged ? { materials: editable.map(materialRequest) } : {}),
       },
     ];
   });
@@ -539,8 +561,11 @@ function MaterialsEditor({
   const [query, setQuery] = useState('');
   const [browse, setBrowse] = useState(false);
   const needle = query.trim().toLowerCase();
-  const onLine = line.materials.filter((material) => !material.receipt && material.skuCode !== null);
-  const receipts = line.materials.filter((material) => material.receipt);
+  const onLine = line.materials.filter(
+    (material) => !material.estimate && !material.receipt && material.skuCode !== null,
+  );
+  const receipts = line.materials.filter((material) => material.receipt && !material.estimate);
+  const allowances = line.materials.filter((material) => material.estimate);
   const listing = needle !== '' || browse;
   const addable = catalogue.filter(
     (item) =>
@@ -577,13 +602,18 @@ function MaterialsEditor({
   return (
     <section className="hs-mat" aria-label={`Materials for ${line.description}`}>
       <h3 className="hq-ey">Materials</h3>
-      {onLine.length + receipts.length === 0 ? (
+      {onLine.length + receipts.length + allowances.length === 0 ? (
         <p className="hs-tiny hs-mut">No materials yet.</p>
       ) : (
         <ul className="hs-mat-on">
           {onLine.map((material) => (
             <li key={material.key}>
-              <span>{material.name}</span>
+              <span>
+                {material.name}
+                {material.customerSupplies && (
+                  <small className="hs-tiny hs-mut"> · {CUSTOMER_SUPPLIES_WORDS}</small>
+                )}
+              </span>
               <span className="hs-qty">
                 <Button
                   variant="ghost"
@@ -607,6 +637,9 @@ function MaterialsEditor({
             </li>
           ))}
           {receipts.map((material) => (
+            <li key={material.key}>{materialLabel(material)}</li>
+          ))}
+          {allowances.map((material) => (
             <li key={material.key}>{materialLabel(material)}</li>
           ))}
         </ul>

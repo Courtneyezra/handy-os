@@ -247,8 +247,15 @@ export class FaultModelClient implements ModelClient {
   }
 }
 
+/** A scripted provider failure: `{ error }`, with the HTTP status it came back with where a test names one. */
+function isScriptedFailure(out: unknown): out is { error: unknown; status?: unknown } {
+  if (!out || typeof out !== 'object' || !('error' in out)) return false;
+  const keys = Object.keys(out);
+  return keys.length === 1 || (keys.length === 2 && 'status' in out);
+}
+
 /**
- * A scripted client for tests: one handler per role, or a queue of outputs. A handler's `{ error }` is a provider failure.
+ * A scripted client for tests: one handler per role, or a queue of outputs. A handler's `{ error }` is a provider failure, and `{ error, status }` one with that HTTP status.
  * The `lead` handler scripts the lead agent's rounds: `{ tools: [...] }` asks for tools, `{ final }` is
  * the closing answer, and `{ refused: true }` and `{ error }` are as for a structured call.
  */
@@ -272,7 +279,7 @@ export class FakeModelClient implements ModelClient {
           n: number;
           /** The turn so far, on a lead agent's round only. */
           messages?: AgentMessage[];
-        }) => unknown | { refused: true } | { error: string }
+        }) => unknown | { refused: true } | { error: string; status?: number }
       >
     >,
   ) {
@@ -301,13 +308,14 @@ export class FakeModelClient implements ModelClient {
     const out = await h({ user: call.user, system: call.system, tools: call.tools, n });
     if (out && typeof out === 'object' && 'refused' in out)
       return { output: null, record, refused: true, error: 'the model declined the request' };
-    if (out && typeof out === 'object' && 'error' in out && Object.keys(out).length === 1)
+    if (isScriptedFailure(out))
       return {
         output: null,
         record,
         refused: false,
-        error: String((out as { error: string }).error),
+        error: String(out.error),
         failure: 'provider',
+        ...(typeof out.status === 'number' ? { status: out.status } : {}),
       };
     const parsed = call.schema.safeParse(out);
     // The scripted output as it was written, so a test can drive a reading that failed to parse and is
@@ -338,7 +346,7 @@ export class FakeModelClient implements ModelClient {
     const n = this.calls.filter((c) => c.role === 'lead').length;
     const h = this.handlers['lead'];
     const record = this.fakeRecord(call.role, call.model, call.effort, call.context);
-    const failed = (error: string, failure: 'provider' | 'output'): AgentStepResult<T> => ({
+    const failed = (error: string, failure: 'provider' | 'output', status?: number): AgentStepResult<T> => ({
       toolUses: [],
       output: null,
       text: null,
@@ -346,6 +354,7 @@ export class FakeModelClient implements ModelClient {
       refused: false,
       error,
       failure,
+      ...(status === undefined ? {} : { status }),
     });
     if (!h) return failed('no fake handler for lead', 'provider');
     const out = (await h({ user, system: call.system, tools: call.tools, n, messages: call.messages })) as {
@@ -353,6 +362,7 @@ export class FakeModelClient implements ModelClient {
       final?: unknown;
       refused?: boolean;
       error?: unknown;
+      status?: unknown;
     } | null;
     if (out?.refused)
       return {
@@ -363,7 +373,8 @@ export class FakeModelClient implements ModelClient {
         refused: true,
         error: 'the model declined the request',
       };
-    if (typeof out?.error === 'string') return failed(out.error, 'provider');
+    if (typeof out?.error === 'string')
+      return failed(out.error, 'provider', typeof out.status === 'number' ? out.status : undefined);
     if (Array.isArray(out?.tools)) {
       const toolUses: AgentToolUse[] = out.tools.map((t, i) => ({
         id: t.id ?? `toolu_fake_${n}_${i}`,

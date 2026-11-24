@@ -24,7 +24,7 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { listOpenExceptions, loadCaseFile, MODEL_RETRY_DELAYS_MS } from '@handy-os/desk';
+import { listOpenExceptions, loadCaseFile, MODEL_RETRY_DELAYS_MS, type OpenException } from '@handy-os/desk';
 import { createFakePaymentProvider } from '@handy-os/money';
 import { deskFor, PRODUCTION_DESK_FLAGS, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
 import { queueHandlers } from './handlers';
@@ -46,12 +46,23 @@ const later = (ms: number) => void (clock += ms);
 
 const REPLY = 'Thanks. Is the drip from the spout or from the base of the tap?';
 
+/** How the gateway refuses the lead agent's call: its words, and the HTTP status the layer carries beside them. */
+interface Failure {
+  error: string;
+  status: number;
+}
+const GATEWAY_500: Failure = { error: 'the gateway answered 500: Internal Server Error', status: 500 };
+const GATEWAY_402: Failure = {
+  error: 'the gateway answered 402: This request requires more credits, or fewer max_tokens.',
+  status: 402,
+};
+
 /**
  * The models: a gateway 500 on every lead round until `reachable()` is true. With `confidentRouter`
  * the case router reads a new enquiry, so nothing but the model holds the turn; without it, the
  * reading does not parse and the turn is also held for Ben as a low-confidence reading.
  */
-function models(reachable: () => boolean, confidentRouter: boolean) {
+function models(reachable: () => boolean, confidentRouter: boolean, failure: Failure = GATEWAY_500) {
   return new FakeModelClient({
     router: (call) =>
       call.system === COMMUNICATION_SYSTEM
@@ -67,7 +78,7 @@ function models(reachable: () => boolean, confidentRouter: boolean) {
           : routerReading(),
     specialist: () => ({}),
     lead: ({ messages }) => {
-      if (!reachable()) return { error: 'the gateway answered 500: Internal Server Error' };
+      if (!reachable()) return failure;
       return messages?.at(-1)?.role === 'tool_results'
         ? { final: { rationale: 'Asked the one open question.', outcome: 'replied', declined: false } }
         : {
@@ -89,9 +100,9 @@ function models(reachable: () => boolean, confidentRouter: boolean) {
 }
 
 /** A customer writes in on WhatsApp and the desk is worked while the model cannot be reached. */
-async function failedTurn(phone: string, confidentRouter: boolean) {
+async function failedTurn(phone: string, confidentRouter: boolean, failure: Failure = GATEWAY_500) {
   let reachable = false;
-  const client = models(() => reachable, confidentRouter);
+  const client = models(() => reachable, confidentRouter, failure);
   const providers = createFakeProviders(`model-retry-${phone}-`);
   const deskDeps: DeskWorkerDeps = { providers, now, desk: { client }, ...PRODUCTION_DESK_FLAGS };
   // As `startWorker` wires it: the released turn runs through the lead agent's own desk.
@@ -111,21 +122,26 @@ async function failedTurn(phone: string, confidentRouter: boolean) {
         )(caseFileId, releasedItemId),
     }),
   });
-  const arrived = await receiveMessage(
-    t.db,
-    business,
-    {
-      channel: 'whatsapp',
-      from: `whatsapp:${phone}`,
-      to: `whatsapp:${business.businessPhone}`,
-      body: 'My kitchen tap drips all the time. NG9 2AB',
-      providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
-    },
-    { now },
-  );
-  if (arrived.outcome !== 'recorded') throw new Error(`the message was ${arrived.outcome}`);
-  later(8_000);
-  await workDeskQueue(t.db, business, deskDeps);
+  /** The customer writes on WhatsApp and the desk's queue is worked. */
+  const writes = async (body: string) => {
+    const message = await receiveMessage(
+      t.db,
+      business,
+      {
+        channel: 'whatsapp',
+        from: `whatsapp:${phone}`,
+        to: `whatsapp:${business.businessPhone}`,
+        body,
+        providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+      },
+      { now },
+    );
+    if (message.outcome !== 'recorded') throw new Error(`the message was ${message.outcome}`);
+    later(8_000);
+    await workDeskQueue(t.db, business, deskDeps);
+    return message;
+  };
+  const arrived = await writes('My kitchen tap drips all the time. NG9 2AB');
   const failedAt = now().getTime();
   expect(client.calls.some((call) => call.role === 'lead')).toBe(true);
 
@@ -134,7 +150,8 @@ async function failedTurn(phone: string, confidentRouter: boolean) {
   const cards = async () =>
     (await withBusiness(t.db, business, listOpenExceptions)).filter(
       // The communication recovery cards; the routine call-first task every new lead gets is not one.
-      (row) => row.kind === 'held' && row.conversationId === arrived.conversationId && !!row.context.recovery,
+      (row): row is OpenException<'held'> =>
+        row.kind === 'held' && row.conversationId === arrived.conversationId && !!row.context.recovery,
     );
   const retryJobs = () =>
     t.admin<{ payload: { caseFileId: string; itemId: string }; run_at: Date; status: string }>(
@@ -145,13 +162,20 @@ async function failedTurn(phone: string, confidentRouter: boolean) {
     );
   const held = async (caseFileId: string) =>
     (await withBusiness(t.db, business, (scope) => loadCaseFile(scope, caseFileId)))!.file.held;
+  const alerts = async () =>
+    (await withBusiness(t.db, business, listOpenExceptions)).filter(
+      (row): row is OpenException<'held'> => row.kind === 'held' && row.reason === 'desk_model_unavailable',
+    );
   return {
     toCustomer,
     cards,
+    alerts,
     retryJobs,
     held,
     failedAt,
     worker,
+    writes,
+    leadCalls: () => client.calls.filter((call) => call.role === 'lead').length,
     modelIsBack: () => void (reachable = true),
   };
 }
@@ -206,4 +230,84 @@ it('runs again only the item the failed turn held, with a low-confidence reading
   expect((await retryJobs()).map((j) => j.status)).toEqual(['done']);
   expect(await held(job!.payload.caseFileId)).toEqual([]);
   expect(await cards()).toEqual([]);
+});
+
+// 24 Nov 2026: every run of the turn failed and held a new item under a new id, the limit was counted
+// an item, and eight conversations were run again some 3,150 times in 17 hours.
+it('runs a turn the gateway keeps failing three times more and no further, then cards Ben once', async () => {
+  const { toCustomer, cards, alerts, retryJobs, held, worker, leadCalls } = await failedTurn(
+    '+447700900316',
+    true,
+  );
+  const first = leadCalls();
+  const perRun: number[] = [];
+  for (const wait of MODEL_RETRY_DELAYS_MS) {
+    expect(await cards()).toEqual([]);
+    const before = leadCalls();
+    later(wait + 1_000);
+    await worker.runDue();
+    perRun.push(leadCalls() - before);
+  }
+  // Three runs by the rule, each of which called the model and failed.
+  expect(perRun.every((calls) => calls > 0 && calls <= first)).toBe(true);
+  const jobs = await retryJobs();
+  expect(jobs.map((job) => job.status)).toEqual(['done', 'done', 'done']);
+  expect(new Set(jobs.map((job) => job.payload.itemId)).size).toBe(3);
+  const spent = leadCalls();
+
+  // However long the gateway stays down, nothing runs again: no job, no model call.
+  for (let n = 0; n < 6; n++) {
+    later(31 * 60_000);
+    await worker.runDue();
+  }
+  expect(await retryJobs()).toHaveLength(3);
+  expect(leadCalls()).toBe(spent);
+  // The customer had the holding line once, and Ben has the one card, for the item still held.
+  expect(toCustomer()).toEqual([HOLDING_LINE]);
+  const open = await cards();
+  expect(open).toHaveLength(1);
+  const items = await held(jobs[0]!.payload.caseFileId);
+  expect(items).toHaveLength(1);
+  expect(open[0]!.context.recovery).toMatchObject({ failureKind: 'model_failure', itemId: items[0]!.id });
+  // A 500 is an outage that may pass, not a refusal: no alert that the desk is down.
+  expect(await alerts()).toEqual([]);
+});
+
+it('does not run a turn again that the gateway refused for want of credit, and tells the business once', async () => {
+  const { toCustomer, cards, alerts, retryJobs, worker, writes, leadCalls, modelIsBack } = await failedTurn(
+    '+447700900317',
+    true,
+    GATEWAY_402,
+  );
+  // Refused with a 402: retrying cannot cure it, so nothing is queued to run the turn again.
+  expect(await retryJobs()).toEqual([]);
+  const refused = leadCalls();
+  later(31 * 60_000);
+  await worker.runDue();
+  expect(await retryJobs()).toEqual([]);
+  expect(leadCalls()).toBe(refused);
+  // The customer has the holding line, Ben has the conversation's card, and the business its alert.
+  expect(toCustomer()).toEqual([HOLDING_LINE]);
+  expect((await cards()).map((card) => card.context.recovery?.failureKind)).toEqual(['model_failure']);
+  const [alert, ...more] = await alerts();
+  expect(more).toEqual([]);
+  expect(alert).toMatchObject({ key: 'desk_model_unavailable', urgency: 100, assignee: 'founder' });
+  // A status and a count, never her words: this conversation, and the one above that Ben was carded
+  // for when its retries ran out, each have a customer the desk could not answer.
+  expect(alert!.context).toEqual({ deskModel: { status: 402, conversations: 2 } });
+
+  // She writes again while it is still refused: no retry, no second card, still the one alert.
+  await writes('Hello? Is anyone there?');
+  later(31 * 60_000);
+  await worker.runDue();
+  expect(await retryJobs()).toEqual([]);
+  expect(await cards()).toHaveLength(1);
+  expect(await alerts()).toHaveLength(1);
+
+  // The account is topped up and she writes once more: the desk answers and the alert clears itself.
+  modelIsBack();
+  await writes('The tap is still dripping.');
+  await worker.runDue();
+  expect(toCustomer().at(-1)).toBe(REPLY);
+  expect(await alerts()).toEqual([]);
 });

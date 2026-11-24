@@ -270,7 +270,7 @@ describe('the customer’s quote', () => {
     expect(price).toHaveTextContent('Includes £34 VAT');
     expect(price).toHaveTextContent('Fix the dripping kitchen tap');
     expect(price).toHaveTextContent('£93');
-    expect(price).toHaveTextContent('Materials included');
+    expect(price).toHaveTextContent('Labour £93 · Materials £0');
     expect(price).toHaveTextContent('Put up three shelves');
     await userEvent
       .setup()
@@ -1124,6 +1124,78 @@ it('explains a replacement before the customer chooses to book the fresh quote',
   renderQuote([view({ repeatHandymanUnavailable: true })]);
   expect(await screen.findByText(/Your previous handyman could not take this job/)).toBeInTheDocument();
   expect(screen.getByText(/book if you’re happy/)).toBeInTheDocument();
+});
+
+describe('labour and materials on every line', () => {
+  const withLines = (lines: object[]): View =>
+    QuotePageView.parse({ ...OPEN, quote: { ...OPEN.quote, lines } });
+  const base = (key: string, description: string, pricePence: number, extra: object = {}) => ({
+    key,
+    answer: null,
+    description,
+    pricePence,
+    includesMaterials: false,
+    notIncluded: [],
+    ...extra,
+  });
+
+  it('shows labour and materials on each line, with £0 where nothing is charged', async () => {
+    renderQuote([
+      withLines([
+        base('a_tap', 'Fix the tap', 9300, { materialsPence: 1300 }),
+        base('b_shelves', 'Put up shelves', 8500, {
+          materials: [{ name: 'Shelf brackets', quantity: 4, customerSupplies: true }],
+        }),
+      ]),
+    ]);
+    const price = await screen.findByRole('region', { name: 'Your price' });
+    expect(price).toHaveTextContent('Labour £80 · Materials £13');
+    expect(price).toHaveTextContent('Labour £85 · Materials £0');
+  });
+
+  it('labels an allowance as an estimate and says what that means', async () => {
+    renderQuote([
+      withLines([
+        base('a_tap', 'Fix the tap', 9300, {
+          materialsPence: 1300,
+          materials: [{ name: 'Tap washer', quantity: 2, estimate: true }],
+        }),
+      ]),
+    ]);
+    const section = await screen.findByRole('region', { name: 'Materials' });
+    expect(section).toHaveTextContent('Tap washer × 2');
+    expect(section).toHaveTextContent('Estimate');
+    expect(section).toHaveTextContent(
+      'An estimate is an allowance for a part we confirm before the work. If the real part costs more, we ask you first.',
+    );
+  });
+
+  it('lists a customer-supplied item as You supply, uncharged, and totals the lines', async () => {
+    renderQuote([
+      withLines([
+        base('a_tap', 'Fix the tap', 9300, {
+          materialsPence: 1300,
+          materials: [{ name: 'Washer', quantity: 1 }],
+        }),
+        base('b_shelves', 'Put up shelves', 8500, {
+          materialsPence: 2000,
+          materials: [{ name: 'Brackets', quantity: 4, customerSupplies: true }],
+        }),
+      ]),
+    ]);
+    const section = await screen.findByRole('region', { name: 'Materials' });
+    expect(section).toHaveTextContent('Brackets × 4');
+    expect(section).toHaveTextContent('You supply');
+    expect(section).not.toHaveTextContent('Estimate');
+    expect(section).toHaveTextContent('Materials £33');
+  });
+
+  it('says so when no materials are needed', async () => {
+    renderQuote([withLines([base('a_tap', 'Fix the tap', 9300)])]);
+    const section = await screen.findByRole('region', { name: 'Materials' });
+    expect(section).toHaveTextContent('No materials needed for this work.');
+    expect(section).toHaveTextContent('Materials £0');
+  });
 });
 
 describe('changing a booked date', () => {

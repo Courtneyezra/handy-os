@@ -11,7 +11,7 @@ import { FakeModelClient, composerWrites, routerReading } from '@handy-os/agents
 import {
   beginInboundCall,
   noteBridgeRecording,
-  onBridgeAccepted,
+  onOfficeAnswered,
   onInboundDialEnded,
   receiveMessage,
   recordCallRecording,
@@ -20,7 +20,12 @@ import {
   readHeldTurn,
   whichJobHolds,
 } from '@handy-os/comms';
-import { createFakeProviders, createFakeTranscriber, setTestSetting } from '@handy-os/comms/testing';
+import {
+  createFakeProviders,
+  createFakeTranscriber,
+  officeRangUnanswered,
+  setTestSetting,
+} from '@handy-os/comms/testing';
 import { exceptionKey, partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
@@ -227,7 +232,11 @@ const callCards = (bridgeId: string) =>
     [`call_on_handyman_job:${bridgeId}`],
   );
 
-/** They ring the business number, Ben answers, and the recording's transcript comes back. */
+/**
+ * They ring the business number, Ben answers, and the recording's transcript comes back. A customer
+ * whose job a handyman holds (`initialJobId`) would ring him, and nobody after him, so theirs is the
+ * call back the office gets after ringing them a moment before.
+ */
 async function rings(
   phone: string,
   transcript: string,
@@ -238,13 +247,15 @@ async function rings(
 ) {
   const callSid = `CA${randomUUID().replaceAll('-', '')}`;
   const deps = { publicBaseUrl: 'https://api.handy.example.invalid', providers, now };
+  if (initialJobId) await officeRangUnanswered(t.db, business, phone, at);
   const twiml = await beginInboundCall(
     t.db,
     business,
     { callSid, from: phone, to: business.businessPhone },
     deps,
   );
-  expect(twiml).toContain(initialJobId ? business.contractorPhone : BEN);
+  expect(twiml).toContain(BEN);
+  expect(twiml).not.toContain(business.contractorPhone);
   const [bridge] = await t.admin<{ id: string; job_id: string | null; turn_id: string }>(
     'select id, job_id, turn_id from bridge_calls where business_id = $1 and parent_call_sid = $2',
     [business.businessId, callSid],
@@ -252,16 +263,7 @@ async function rings(
   // Two open cases and nothing said yet: no job is guessed at the start of the call.
   expect(bridge!.job_id).toBe(initialJobId);
   await beforeTranscript?.(bridge!.turn_id);
-  if (initialJobId)
-    await onInboundDialEnded(
-      t.db,
-      business,
-      bridge!.id,
-      'assignee',
-      { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
-      deps,
-    );
-  if (!missed) await onBridgeAccepted(t.db, business, bridge!.id, '1', deps);
+  if (!missed) await onOfficeAnswered(t.db, business, bridge!.id, deps);
   await onInboundDialEnded(
     t.db,
     business,
@@ -415,6 +417,79 @@ describe('an inbound call goes through the case router before it is put on a job
       });
       expect(await callCards(bridgeId)).toHaveLength(0);
     }
+  });
+
+  // The founder's instruction of 23 Nov 2026: a card only while the system has no next step of its own.
+  const routerCards = (bridgeId: string) =>
+    t.admin<{ id: string }>(
+      `select e.id from exceptions e join bridge_calls b on b.business_id = e.business_id
+        where b.id = $1 and e.public_key = 'held:router_escalation:' || b.turn_id::text and e.resolved_at is null`,
+      [bridgeId],
+    );
+  const turnOf = async (bridgeId: string) =>
+    (await t.admin<{ turn_id: string }>('select turn_id from bridge_calls where id=$1', [bridgeId]))[0]!
+      .turn_id;
+  const complaintModel = () =>
+    new FakeModelClient({ router: (call) => ({ ...caseReading(call.user), intent: 'complaint' }) });
+
+  it('raises no router card for a complaint on a call the office answered: Ben heard it himself', async () => {
+    const customer = await twoCases();
+    const bridgeId = await rings(
+      customer.phone,
+      '[Customer]: I want to make a complaint about the fence repair.',
+    );
+    const turnId = await turnOf(bridgeId);
+    for (let i = 0; i < 2; i++)
+      expect(
+        await withBusiness(t.db, business, (scope) =>
+          routeCallTurn(scope, turnId, { client: complaintModel() }, async () => 'known_customer', at),
+        ),
+      ).toMatchObject({ kind: 'held' });
+    expect(await decisionOf(bridgeId)).toMatchObject({ escalations: 'complaint' });
+    expect(await routerCards(bridgeId)).toHaveLength(0);
+  });
+
+  it('raises the router card for a complaint left on voicemail, once', async () => {
+    const customer = await twoCases();
+    const bridgeId = await rings(
+      customer.phone,
+      '[Customer]: I want to make a complaint about the fence repair.',
+      undefined,
+      null,
+      true,
+    );
+    const turnId = await turnOf(bridgeId);
+    for (let i = 0; i < 2; i++)
+      expect(
+        await withBusiness(t.db, business, (scope) =>
+          routeCallTurn(scope, turnId, { client: complaintModel() }, async () => 'known_customer', at),
+        ),
+      ).toMatchObject({ kind: 'held' });
+    expect(await routerCards(bridgeId)).toHaveLength(1);
+  });
+
+  it('raises no router card for a call read below the confidence floor: the which-job hold is its one card', async () => {
+    const customer = await twoCases();
+    const bridgeId = await rings(customer.phone, '[Customer]: I am ringing about the job, I think.');
+    const turnId = await turnOf(bridgeId);
+    const unsure = new FakeModelClient({
+      router: (call) => ({ ...caseReading(call.user), confidence: 0.2 }),
+    });
+    for (let i = 0; i < 2; i++)
+      expect(
+        await withBusiness(t.db, business, (scope) =>
+          routeCallTurn(scope, turnId, { client: unsure }, async () => 'known_customer', at),
+        ),
+      ).toMatchObject({
+        kind: 'held',
+        jobIds: expect.arrayContaining([customer.tap.jobId, customer.fence.jobId]),
+      });
+    expect(await decisionOf(bridgeId)).toMatchObject({
+      attachment: 'ambiguous',
+      escalations: 'low_confidence',
+    });
+    expect(await withBusiness(t.db, business, (scope) => whichJobHolds(scope))).not.toHaveLength(0);
+    expect(await routerCards(bridgeId)).toHaveLength(0);
   });
 
   it.each([

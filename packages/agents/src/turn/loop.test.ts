@@ -18,7 +18,9 @@ const context = { caseId: 'case-1', turnId: 'turn-1', runId: 'run-1' };
 const NOW = new Date('2026-10-20T10:00:00Z');
 
 type Step =
-  { tools: { name: string; input: Record<string, unknown> }[] } | { final: unknown } | { error: string };
+  | { tools: { name: string; input: Record<string, unknown> }[] }
+  | { final: unknown }
+  | { error: string; status?: number };
 
 function scripted(steps: Step[]) {
   return new FakeModelClient({
@@ -515,6 +517,13 @@ describe('the lead turn loop', () => {
     expect(result.reply).toBeNull();
     expect(result.effects).toEqual([]);
     expect(result.decisions.map((d) => d.action)).toEqual(['turn.failed']);
+    expect(result.errorStatus).toBeNull();
+  });
+
+  it('carries the status the provider refused the turn with, beside its words', async () => {
+    const result = await turn(scripted([{ error: 'the gateway answered 402: no credit', status: 402 }]));
+    expect(result.exit).toBe('error');
+    expect(result.errorStatus).toBe(402);
   });
 
   it.each(['ben', 'handyman'] as const)(

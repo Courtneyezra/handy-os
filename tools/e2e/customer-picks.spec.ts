@@ -107,7 +107,9 @@ test('the same job sold fast-track: the fast-track price, and waiting saves', as
   await expect(fast).toContainText('Completed by Handymen');
   expect(await request.post('/__e2e/customer-picks/fastTrack/arrive').then((r) => r.text())).toContain('ok');
   await expect(handymen(page).locator('.pk-pick')).toHaveCount(3, { timeout: 15_000 });
-  await expect(handymen(page)).toContainText('Prices from the Handy team');
+  // The handymen's prices sit in one panel under Handy AI's card. It carries no printed heading
+  // (the quote page since #279): its name is the panel's own, read by a screen reader.
+  await expect(handymen(page).getByRole('list', { name: 'Prices from the Handy team' })).toBeVisible();
   await handymen(page).scrollIntoViewIfNeeded();
   await shot(page, info, 'picks-01c-fast-track-and-offers');
 });
@@ -138,28 +140,21 @@ test('named offers arrive, and booking the picked handyman books him', async ({ 
   await expect(joel).toContainText('★ New');
   await expect(joel).not.toContainText('New to Handy');
   await expect(joel).not.toContainText('ID-checked');
-  await expect(handymen(page)).toContainText(
-    'Every handyman is ID-checked, insured and backed by Handy’s guarantee',
-  );
+  // No vetting line is printed in the handymen's list any more (the quote page since #279).
+  await expect(handymen(page)).not.toContainText('ID-checked');
   const dev = handymen(page).getByRole('button', { name: /^Dev/ });
   await expect(dev).toContainText('★ 4.9');
   await expect(dev).not.toContainText(' mi');
   await handymen(page).scrollIntoViewIfNeeded();
   await shot(page, info, 'picks-02-instant-and-offers');
 
-  // "Price held till" sits in the bar's own flow: it grows the bar and never floats over the cards.
+  // A picks page shows no "Price held till" pill on the bar, even at the foot of the page (the quote
+  // page since #279: the price card already says the price is locked).
   await page.evaluate(() =>
     (globalThis as unknown as { scrollTo(x: number, y: number): void }).scrollTo(0, 1e6),
   );
-  const nudge = page.locator('.ex-nudge');
-  await expect(nudge).toBeVisible();
-  expect(
-    await nudge.evaluate(
-      (el) =>
-        (globalThis as unknown as { getComputedStyle(e: unknown): { position: string } }).getComputedStyle(el)
-          .position,
-    ),
-  ).toBe('static');
+  await expect(bookBar(page)).toBeVisible();
+  await expect(page.locator('.ex-nudge')).toHaveCount(0);
   await handymen(page).scrollIntoViewIfNeeded();
   // The headline, the deposit and the bar follow the pick.
   await expect(page.locator('header').first()).not.toContainText('Dev');
@@ -170,7 +165,8 @@ test('named offers arrive, and booking the picked handyman books him', async ({ 
   // The header and "Checked by" follow the pick; they are Handy Services until one is made.
   await expect(page.locator('header').first()).toContainText('Dev');
   await expect(bookBar(page)).toContainText(/£\d+ deposit today/);
-  await expect(bookBar(page)).toContainText('Wed 14 with Dev');
+  // Dev's day on this job in the fixture: fifteen days on from the fixture clock (7 Oct).
+  await expect(bookBar(page)).toContainText('Thu 22 with Dev');
   await expect(page.getByRole('heading', { name: /Dev does your job/ })).toBeAttached();
   await shot(page, info, 'picks-03-dev-selected');
 
@@ -190,7 +186,8 @@ test('a job with no instant price: the guide, prices are coming, then a pick is 
   await page.goto(`/quote/${fixture.customerPage.guide.token}`);
   const price = page.getByRole('region', { name: 'Your price' });
   await expect(price).toContainText('Handy’s guide for this job');
-  await expect(price).toContainText('£184 to £224');
+  // The guide is the handymen's band, on labour only: the materials in the price do not move.
+  await expect(price).toContainText('£185 to £223');
   await expect(price).toContainText('Handymen are pricing your job');
   await expect(price).not.toContainText(/first available/i);
   await expect(page.getByRole('button', { name: /^Book/ })).toHaveCount(0);

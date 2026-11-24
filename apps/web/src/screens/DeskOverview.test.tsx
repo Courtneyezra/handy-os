@@ -64,7 +64,127 @@ describe('stacksOf', () => {
   });
 });
 
+describe('stacksOf by customer', () => {
+  const of = (item: ExceptionItem, customer: number): ExceptionItem => ({
+    ...item,
+    customerPartyId: uuid(customer),
+  });
+
+  it('folds one customer’s cards into one stack across her jobs and conversations', () => {
+    const noJob: ExceptionItem = {
+      id: 'held:lead-flag-1',
+      kind: 'held',
+      job: null,
+      conversationId: uuid(71),
+      customerName: 'Test Customer',
+      since: minutesAgo(5),
+      urgency: 30,
+      assignee: 'desk',
+      reason: 'lead_flag',
+    };
+    const stacks = stacksOf([
+      of(complaint(1, 40, 10), 500),
+      of(unassigned(20, 90, []), 500),
+      of(noJob, 500),
+      of(unsent(2, 30, 11), 501),
+    ]);
+    // Three cards about two jobs and a conversation with no job yet: one stack, newest first.
+    expect(stacks.reply.map((stack) => stack.key)).toEqual([
+      `customer:${uuid(500)}`,
+      `customer:${uuid(501)}`,
+    ]);
+    expect(stacks.reply[0]!.items.map((item) => item.id)).toEqual([
+      noJob.id,
+      complaint(1, 40, 10).id,
+      unassigned(20, 90, []).id,
+    ]);
+    // Another customer is her own stack, and nothing of the first customer's is left in another lane.
+    expect(stacks.reply[1]!.items.map((item) => item.id)).toEqual([unsent(2, 30, 11).id]);
+    expect(stacks.nobody).toEqual([]);
+    expect(stacks.other).toEqual([]);
+  });
+
+  it('puts a refund hand-over in the reply lane, a card of its own beside a complaint', () => {
+    const refund: ExceptionItem = {
+      id: 'escalation:refund-1',
+      kind: 'escalation',
+      reason: 'refund',
+      escalations: ['refund'],
+      conversationId: uuid(72),
+      job: null,
+      customerName: 'Test Customer',
+      since: minutesAgo(5),
+      urgency: 87,
+      assignee: 'desk',
+    };
+    const stacks = stacksOf([of(complaint(1, 10, 10), 500), of(refund, 501)]);
+    expect(stacks.reply.map((stack) => stack.items.map((item) => item.id))).toEqual([
+      [complaint(1, 10, 10).id],
+      [refund.id],
+    ]);
+    expect(stacks.other).toEqual([]);
+  });
+
+  it('keeps the stack in the lane of its most urgent card, the first the API ranks', () => {
+    // The unassigned job outranks the newer complaint: the stack is a job nobody can take.
+    const stacks = stacksOf([of(unassigned(20, 90, []), 500), of(complaint(1, 10, 10), 500)]);
+    expect(stacks.reply).toEqual([]);
+    expect(stacks.nobody).toHaveLength(1);
+    expect(stacks.nobody[0]!.items.map((item) => item.id)).toEqual([
+      complaint(1, 10, 10).id,
+      unassigned(20, 90, []).id,
+    ]);
+  });
+
+  it('falls back to the job, then the conversation, then the card when no customer is named', () => {
+    const bare = (id: string, conversationId?: string): ExceptionItem => ({
+      id,
+      kind: 'held',
+      job: null,
+      ...(conversationId ? { conversationId } : {}),
+      customerName: 'Test Customer',
+      since: minutesAgo(5),
+      urgency: 30,
+      assignee: 'desk',
+      reason: 'lead_flag',
+    });
+    const stacks = stacksOf([
+      complaint(1, 40, 10),
+      unsent(2, 50, 10),
+      bare('held:a', uuid(71)),
+      bare('held:b', uuid(71)),
+      bare('held:c'),
+      bare('held:d'),
+    ]);
+    expect(Object.values(stacks).flatMap((group) => group.map((stack) => stack.items.length))).toEqual([
+      2, 2, 1, 1,
+    ]);
+  });
+});
+
 describe('the overview', () => {
+  it('shows one row for a customer with cards on two jobs, under her name', async () => {
+    renderApp({
+      at: '/desk',
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', {
+          items: [
+            { ...complaint(1, 40, 10), customerPartyId: uuid(500) },
+            { ...unsent(2, 15 * 60, 11), customerPartyId: uuid(500) },
+          ],
+        }),
+        ...answer('deskHome', emptyDeskHome()),
+      },
+    });
+    const lane = await screen.findByRole('region', { name: 'Needs you' });
+    const replies = within(lane).getByRole('list', { name: 'Customers waiting on a reply' });
+    const [row, ...more] = within(replies).getAllByRole('button');
+    expect(more).toEqual([]);
+    expect(row).toHaveTextContent('Test Customer');
+    expect(row).toHaveTextContent('+1 older card');
+  });
+
   it('shows what needs Ben grouped in the order he works, a job’s cards folded into one row', async () => {
     renderApp({
       at: '/desk',

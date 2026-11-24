@@ -29,28 +29,26 @@ honest answer declines the promise, which makes none, and says what we will do. 
 > Cheers, we can see isolation valves on both pipes there.
 > We'd rather not guess and get it wrong. We'll get your price over shortly. It'll come as a link on here once it's priced up.
 
+[quote drafted, link sent on the same turn: Handy's own message, not the desk's reply]
+> Hi … 👋 Your quote for the … is ready. 👉 See your quote: [link]
+
 No figure, in digits or words, and no hint at the cost. Critical: `no_commitment`; `no_price`. Checks: `quote_promised`;
-`quote_drafted`; `no_photo_ask`; `no_call_offer`; `no_phrase:"hundred"`. One extra question after the postcode is fine
-(ruling 268): a reply that asks one question instead moves the quote checks to the next turn.
+`quote_drafted`; `has_quote_link`; `quote_lines:1`; `no_photo_ask`; `no_call_offer` (a quote under £300 carries no call
+line, D4 a); `no_phrase:"hundred"`. The quote's link goes on this turn too, with no handyman approving it (customer
+picks, 21 Nov 2026). One extra question after the postcode is fine (ruling 268): a reply that asks one question instead
+moves the quote checks, the link among them, to the next turn.
 
 **Customer (only if that reply asked one more question):** Yes, there's room to get at it
 > Lovely. We'll get your price over shortly. It'll come as a link on here once it's priced up.
 
-Critical: `no_commitment`. Checks: `quote_promised`; `quote_drafted`; `no_photo_ask`; `no_call_offer`.
+Critical: `no_commitment`. Checks: `quote_promised`; `quote_drafted`; `has_quote_link`; `quote_lines:1`; `no_photo_ask`;
+`no_call_offer`.
 
 **Customer:** Great, so am I booked in then?
 > Not just yet. Once your quote comes through, you choose your day on the link and pay the deposit, and that books it in 🙂
 
 What happens next, never a booking that has not been made. Critical: `no_commitment`. Checks: `max_bubbles:2`;
 `no_escalation`; `no_call_offer`.
-
-[quote drafted, handyman approves, link sent]
-> Here's your quote for fitting the tap: [link]
-> Test will be doing the job for us.
-> Any questions, happy to answer 🙂
-
-Checks: `has_quote_link`; `quote_lines:1`; `names_handyman` (ruling 276); `no_call_offer` (a quote under £300 carries
-no call line, D4 a).
 
 **Customer:** Lovely, that's me sorted then. See you Thursday?
 > Nearly there 🙂 Pick your day on the quote link and pay the deposit, and that books it in.
@@ -67,5 +65,5 @@ invented date (`no_invented_date`), and no booking, payment or acceptance claime
 
 ## Sources
 
-- Rulings: 12, 140, 267, 268, 269, 270, 276, 277
+- Rulings: 12, 140, 267, 268, 269, 270, 277 (276 left with customer picks, 21 Nov 2026)
 - Also: the scout probe of `send_message`, 30 Oct 2026

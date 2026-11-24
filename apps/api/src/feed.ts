@@ -6,11 +6,14 @@
  *
  * Proved by the journey `handyman-feed`, played by feed-journey.test.ts.
  */
-import { partyActor, type DiarySlot } from '@handy-os/contracts';
+import { partyActor, type FeedFreeExtraRequest, type FeedOfferRequest } from '@handy-os/contracts';
+import { searchMaterialsCatalogue } from '@handy-os/quoting';
 import {
   claimJob,
   dropClaim,
   feedMine,
+  handymanFreeExtra,
+  setHandymanFreeExtra,
   jobOfPost,
   makeOffer,
   PicksRefusal,
@@ -50,7 +53,9 @@ async function refused<T>(work: () => Promise<T>): Promise<T> {
     // Customer picks: a refusal is a word he is told. Input he got wrong is 422; the job's state, 409.
     if (error instanceof PicksRefusal)
       throw new OpsRefusal(
-        ['outside_band', 'extra_not_listed', 'day_unavailable'].includes(error.refusal) ? 422 : 409,
+        ['outside_band', 'extra_not_listed', 'day_unavailable', 'part_times_mismatch'].includes(error.refusal)
+          ? 422
+          : 409,
         error.refusal,
       );
     throw error;
@@ -108,13 +113,26 @@ export function mountFeed(ctx: OpsContext, photos: ObjectStore): void {
 
   opsWrite(ctx, 'feedPutForward', ({ principal, scope, params, body, now, requestUrl }) =>
     refused(async () => {
-      const offer = body as { pricePence: number; day: string; slot: DiarySlot; extra: string };
+      const offer = body as FeedOfferRequest;
       await makeOffer(
         scope,
         { jobId: await jobOf(scope, params.postId!), contractorPartyId: principal.partyId, ...offer },
         now,
       );
       return feedPostView(scope, params.postId!, readerOf(principal), files(requestUrl));
+    }),
+  );
+
+  // The price list searched for a material to add to his offer: trade cost only, never a customer price.
+  opsRead(ctx, 'feedMaterialSearch', ({ scope, query, now }) =>
+    refused(async () => {
+      const terms = (query.q ?? '').toLowerCase().match(/[a-z0-9]{3,}/g) ?? [];
+      const items = await searchMaterialsCatalogue(scope, terms.slice(0, 8), now);
+      return {
+        items: items
+          .slice(0, 12)
+          .map(({ ref, name, unit, unitCostPence }) => ({ ref, name, unit, unitCostPence })),
+      };
     }),
   );
 
@@ -155,6 +173,24 @@ export function mountFeed(ctx: OpsContext, photos: ObjectStore): void {
     }
     return { partyId: params.partyId!, approved, insuredUntil };
   });
+
+  // The free extra his quotes carry: his Me page reads it, and sets it.
+  opsRead(ctx, 'feedFreeExtra', ({ principal, scope }) =>
+    refused(() => handymanFreeExtra(scope, principal.partyId)),
+  );
+  opsWrite(ctx, 'feedFreeExtraSet', ({ principal, scope, body, now }) =>
+    refused(() =>
+      setHandymanFreeExtra(
+        scope,
+        {
+          partyId: principal.partyId,
+          extra: (body as FeedFreeExtraRequest).extra,
+          by: partyActor(principal.partyId),
+        },
+        now,
+      ),
+    ),
+  );
 
   opsRead(ctx, 'feedMine', ({ principal, scope, now }) =>
     refused(() => feedMine(scope, principal.partyId, now)),

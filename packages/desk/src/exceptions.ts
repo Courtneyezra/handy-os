@@ -27,6 +27,7 @@ import {
   EXCEPTION_URGENCY,
   exceptionKey,
   refundAssignee,
+  systemActor,
   type Actor,
   type CommunicationRecovery,
   type EnvelopeBreachKind,
@@ -47,7 +48,7 @@ import { closeFile, OPT_OUT_HOLD, releaseItem } from './case-file';
 import { missingFor } from './hold-reasons';
 import { transitionJobStage } from './transition';
 import { loadCaseFile, saveCaseFile } from './database-store';
-import { LEAD_TURN_FAILED_HOLD, scheduleModelRetry } from './model-retry';
+import { LEAD_TURN_FAILED_HOLD, modelFailureIsTransient, scheduleModelRetry } from './model-retry';
 import { BEN } from './guards';
 import { readRefundLimit } from './refund-limit';
 
@@ -199,12 +200,18 @@ export async function raiseException<K extends ExceptionKind>(
       (input.kind === 'held' &&
         input.reason === 'quote_economics' &&
         (open.reason !== input.reason || !isDeepStrictEqual(open.context, context))) ||
+      // How many conversations wait on a desk that cannot answer, and on what refusal, moves on.
+      (input.kind === 'held' &&
+        input.reason === DESK_MODEL_UNAVAILABLE &&
+        open.reason === input.reason &&
+        !isDeepStrictEqual(open.context, context)) ||
       (input.kind === 'held' &&
         input.reason === 'call_on_handyman_job' &&
         open.reason === input.reason &&
         open.jobId !== jobId)
     ) {
-      const updatedJobId = input.kind === 'held' ? jobId : open.jobId;
+      const updatedJobId =
+        input.kind === 'held' && input.reason !== DESK_MODEL_UNAVAILABLE ? jobId : open.jobId;
       const [changes] = await scope.tx
         .select({ n: sql<number>`count(*)::int` })
         .from(events)
@@ -330,6 +337,11 @@ export async function resolveException(
      * their cards; ruling 38's "release or answer" are two actions).
      */
     reply?: boolean;
+    /**
+     * Another card carries the same held item from here (a generic held message re-read as an
+     * escalation): this one is closed and the case file's item is left held, with no approver asked.
+     */
+    keepHold?: boolean;
   },
 ): Promise<OpenException | null> {
   const open = await findOpen(scope, input.key, true);
@@ -379,7 +391,7 @@ export async function resolveException(
       : open.kind === 'held'
         ? (toOpen(open) as OpenException<'held'>).context.recovery
         : undefined;
-  if (link?.caseFileId && link.itemId) {
+  if (link?.caseFileId && link.itemId && !input.keepHold) {
     const stored = await loadCaseFile(scope, link.caseFileId);
     const item = stored?.file.held.find((held) => held.id === link.itemId);
     const closure =
@@ -445,26 +457,6 @@ export async function resolveException(
   // Asked to reply where there is no held question to answer: refused, so the card never reads as answered.
   if (input.reply && !replied) throw new TypeError('this card has no held question to answer');
   return toOpen(open);
-}
-
-/** A real quote review clears the assistance reminder for this job. */
-export async function resolveAcceptedReviews(
-  scope: BusinessScope,
-  input: { jobId: string; by: Actor; at: Date },
-): Promise<void> {
-  const held = await scope.tx
-    .select({ key: exceptions.publicKey })
-    .from(exceptions)
-    .where(
-      and(
-        eq(exceptions.businessId, scope.businessId),
-        eq(exceptions.jobId, input.jobId),
-        eq(exceptions.reason, 'accepted_offer_review'),
-        isNull(exceptions.resolvedAt),
-      ),
-    );
-  for (const row of held)
-    await resolveException(scope, { key: row.key, resolution: 'checked', by: input.by, at: input.at });
 }
 
 /**
@@ -819,11 +811,26 @@ export async function joinEscalation(
 }
 
 /**
+ * What a hand-over's note names when its reason word is no escalation (`to ben, other: wants to
+ * complain about the fence`): a complaint, a refund or a safety matter is ranked as that, never left
+ * a generic held message (the founder's instruction of 23 Nov 2026). A refund is told apart from a
+ * complaint and ranked just under one (the founder, 24 Nov 2026); a note that names both is a
+ * complaint. Whole words only: a question about a "refundable" deposit names no refund.
+ */
+const NAMED_IN_NOTE: readonly (readonly [RegExp, Escalation])[] = [
+  [/\b(?:safety|unsafe|danger(?:ous)?)\b/i, 'safety'],
+  [/\bcomplain(?:t|ts|s|ed|ing)?\b/i, 'complaint'],
+  [/\b(?:refunds?|refunded|money back)\b/i, 'refund'],
+];
+
+/**
  * The escalations a hold's reason names, each raised as an escalation card ranked as one (the
  * founder's decision of 18 Nov 2026): the router's (`router_escalation: urgent, complaint`), a router notice the conversation
  * went on past (`router_notice: safety`), and what the desk handed to Ben itself (`to ben, legal:
- * ...`, the lead agent's escalation, or anger or stress in the customer's words). A hand-over for
- * a reason that is no escalation (`to ben, pricing: ...`) names none and stays a hold.
+ * ...`, the lead agent's escalation, or anger or stress in the customer's words). A hand-over whose
+ * reason word is no escalation is read for what its note names (`NAMED_IN_NOTE`); one that names
+ * none (`to ben, pricing: asks for instalments`) stays a hold. A hand-over that names a complaint
+ * and a refund is a complaint, whichever word it was filed under.
  */
 export function escalationsInHold(reason: string | undefined): Escalation[] {
   const router = /^router_(?:escalation|notice):\s*([a-z_,\s]*)/.exec(reason ?? '');
@@ -831,8 +838,14 @@ export function escalationsInHold(reason: string | undefined): Escalation[] {
     const named = router[1]!.split(/[,\s]+/);
     return ESCALATIONS.filter((e) => named.includes(e));
   }
-  const desk = /^to ben, ([a-z_]+):/.exec(reason ?? '');
-  return desk ? ESCALATIONS.filter((e) => e === desk[1]) : [];
+  const desk = /^to ben, ([a-z_]+):([\s\S]*)/i.exec(reason ?? '');
+  if (!desk) return [];
+  const word = desk[1]!.toLowerCase();
+  const inNote = new Set(NAMED_IN_NOTE.filter(([words]) => words.test(desk[2]!)).map(([, e]) => e));
+  const own = ESCALATIONS.filter((e) => e === word);
+  if (own.length) return word === 'refund' && inNote.has('complaint') ? ['complaint'] : own;
+  if (inNote.has('complaint')) inNote.delete('refund');
+  return ESCALATIONS.filter((e) => inNote.has(e));
 }
 
 /**
@@ -1095,6 +1108,9 @@ export async function raiseReceiptToCheck(
     jobId: string;
     documentId: string;
     material?: ExceptionContext<'receipt_to_check'>['material'];
+    /** The quote line a day receipt is for, and what it cost above what the quote allowed. */
+    lineKey?: string | undefined;
+    overspendPence?: number | undefined;
     by: Actor;
     at?: Date;
   },
@@ -1115,6 +1131,8 @@ export async function raiseReceiptToCheck(
   const context = {
     documentId: input.documentId,
     ...(input.material ? { material: input.material } : {}),
+    ...(input.lineKey ? { lineKey: input.lineKey } : {}),
+    ...(input.overspendPence != null ? { overspendPence: input.overspendPence } : {}),
   };
   const raised = await raiseException(scope, {
     jobId: input.jobId,
@@ -1131,7 +1149,9 @@ export async function raiseReceiptToCheck(
     !after ||
     (before?.name === after.name &&
       before.quantity === after.quantity &&
-      before.receiptUnitPence === after.receiptUnitPence)
+      before.receiptUnitPence === after.receiptUnitPence &&
+      raised.context.lineKey === context.lineKey &&
+      raised.context.overspendPence === context.overspendPence)
   )
     return raised;
   const [changes] = await scope.tx
@@ -1372,6 +1392,96 @@ export const raiseCustomerWaiting = (
     at: input.at,
   });
 
+/** The business's one alert that the desk's models are refusing every call. */
+export const DESK_MODEL_UNAVAILABLE = 'desk_model_unavailable';
+const MODEL_FAILURE_CARD = 'communication_model_failure';
+const DESK_MODEL = systemActor('desk-model');
+
+/**
+ * The desk cannot answer: the model layer refused a customer's turn for a reason no retry cures (out
+ * of credit, a bad key, a request the provider will not take). One open card a business, above every
+ * other, with the founder, whose account it is; Ben sees it. Raised again while it is open it only
+ * counts: how many conversations have a customer waiting, read from their own cards. It is about the
+ * first conversation it stopped, because a card is about a job or a conversation; it carries the
+ * refusal's status and the count, never a customer's words. Cleared by the next turn the models
+ * answer (`clearDeskModelUnavailable`).
+ *
+ * `refusedAt` is when the turn was refused. A turn refused before the alert was last cleared does
+ * not raise it again (answered null): its item stays held for Ben after the models are back, and
+ * every later save of its file passes through here.
+ */
+export async function raiseDeskModelUnavailable(
+  scope: BusinessScope,
+  input: { conversationId: string; status: number; refusedAt?: Date; by: Actor; at?: Date },
+): Promise<OpenException<'held'> | null> {
+  if (input.refusedAt) {
+    const [cleared] = await scope.tx
+      .select({ at: exceptions.resolvedAt })
+      .from(exceptions)
+      .where(
+        and(
+          eq(exceptions.businessId, scope.businessId),
+          eq(exceptions.publicKey, exceptionKey.deskModelUnavailable()),
+          isNotNull(exceptions.resolvedAt),
+        ),
+      )
+      .orderBy(desc(exceptions.resolvedAt))
+      .limit(1);
+    if (cleared?.at && input.refusedAt.getTime() <= cleared.at.getTime()) return null;
+  }
+  const [waiting] = await scope.tx
+    .select({ n: sql<number>`count(distinct ${exceptions.conversationId})::int` })
+    .from(exceptions)
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        eq(exceptions.reason, MODEL_FAILURE_CARD),
+        isNull(exceptions.resolvedAt),
+      ),
+    );
+  return raiseException(scope, {
+    jobId: null,
+    conversationId: input.conversationId,
+    kind: 'held',
+    key: exceptionKey.deskModelUnavailable(),
+    reason: DESK_MODEL_UNAVAILABLE,
+    urgency: 100,
+    assignee: 'founder',
+    context: { deskModel: { status: input.status, conversations: Math.max(1, waiting?.n ?? 0) } },
+    by: input.by,
+    at: input.at,
+  });
+}
+
+/** The models answered a customer's turn: the alert that the desk cannot answer is over. Not open, a no-op. */
+export const clearDeskModelUnavailable = (
+  scope: BusinessScope,
+  input: { by?: Actor; at?: Date } = {},
+): Promise<OpenException | null> =>
+  resolveException(scope, {
+    key: exceptionKey.deskModelUnavailable(),
+    resolution: 'cleared',
+    by: input.by ?? DESK_MODEL,
+    at: input.at,
+  });
+
+/** Whether Ben already has an open card that the desk could not answer this conversation. */
+async function modelFailureCardOpen(scope: BusinessScope, conversationId: string): Promise<boolean> {
+  const [open] = await scope.tx
+    .select({ id: exceptions.id })
+    .from(exceptions)
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        eq(exceptions.conversationId, conversationId),
+        eq(exceptions.reason, MODEL_FAILURE_CARD),
+        isNull(exceptions.resolvedAt),
+      ),
+    )
+    .limit(1);
+  return !!open;
+}
+
 /** The queue's dedicated producer owns this held item's projection. */
 export const INBOUND_EXHAUSTED_HOLD = 'inbound_queue_exhausted:';
 
@@ -1388,8 +1498,11 @@ export async function raiseConversationHolds(
       reason?: string;
       since?: string;
       turnId?: string | null;
+      modelFailure?: { status: number | null };
     }[];
     modelFailureTurnIds?: readonly string[];
+    /** How many times the retry rule has already run each turn again, by turn id (`modelRetriesOf`). */
+    modelRetries?: ReadonlyMap<string, number>;
     released?: readonly { itemId?: string; reason: string }[];
     by: Actor;
     at?: Date;
@@ -1477,6 +1590,15 @@ export async function raiseConversationHolds(
     }
     const escalations = escalationsInHold(item.reason);
     if (escalations.length && item.exception !== 'complaint' && item.exception !== 'refund') {
+      // A generic held-message card raised for this item before its reason was read as an
+      // escalation is replaced by the escalation's card: one card a matter, ranked as what it is.
+      await resolveException(scope, {
+        key: `held:communication:unresolved_hold:${item.id}`,
+        resolution: 'cleared',
+        keepHold: true,
+        by: input.by,
+        at: input.at,
+      });
       const key = exceptionKey.escalation(item.id);
       if (!(await alreadyResolved(scope, key)))
         await raiseEscalation(scope, {
@@ -1500,22 +1622,18 @@ export async function raiseConversationHolds(
       )
         continue;
       if (item.reason?.startsWith(INBOUND_EXHAUSTED_HOLD)) continue;
-      const modelFailure = !!item.turnId && !!input.modelFailureTurnIds?.includes(item.turnId);
-      // A turn the model failed is run again by itself at 2, 10 and 30 minutes. While a retry is still
-      // to come, Ben has no card: the customer gets the signed holding line once and engineering is
-      // paged (answer 288 (5), revisiting 170). The card comes only once the retries are spent.
-      if (
-        modelFailure &&
-        input.caseFileId &&
-        item.reason?.startsWith(LEAD_TURN_FAILED_HOLD) &&
-        (await scheduleModelRetry(scope, {
-          caseFileId: input.caseFileId,
-          itemId: item.id,
-          failedRuns: input.modelFailureTurnIds!.filter((id) => id === item.turnId).length,
-          at: input.at ?? new Date(),
-        }))
-      ) {
-        await enqueueJob(
+      const leadFailed = !!item.turnId && !!item.reason?.startsWith(LEAD_TURN_FAILED_HOLD);
+      const modelFailure =
+        !!item.turnId &&
+        (!!input.modelFailureTurnIds?.includes(item.turnId) || (leadFailed && !!item.modelFailure));
+      // A refusal no retry cures (out of credit, a bad key, a request the provider will not take) is
+      // not run again: decided on the status the failure carried, never on the reason's words.
+      const refusedStatus =
+        leadFailed && modelFailure && item.modelFailure && !modelFailureIsTransient(item.modelFailure.status)
+          ? item.modelFailure.status
+          : null;
+      const holdingLine = () =>
+        enqueueJob(
           scope,
           {
             type: 'desk.holding_line',
@@ -1524,19 +1642,54 @@ export async function raiseConversationHolds(
           },
           input.at ?? new Date(),
         );
+      // A turn the model failed is run again by itself at 2, 10 and 30 minutes. While a retry is still
+      // to come, Ben has no card: the customer gets the signed holding line once and engineering is
+      // paged (answer 288 (5), revisiting 170). The card comes only once the retries are spent. The
+      // runs are counted against the customer's turn, never the held item: each failed run holds a
+      // new item, and the third run of the turn is the last whatever id it is held under.
+      if (
+        modelFailure &&
+        leadFailed &&
+        refusedStatus === null &&
+        input.caseFileId &&
+        (await scheduleModelRetry(scope, {
+          caseFileId: input.caseFileId,
+          itemId: item.id,
+          turnId: item.turnId!,
+          retries: Math.max(
+            input.modelRetries?.get(item.turnId!) ?? 0,
+            (input.modelFailureTurnIds ?? []).filter((id) => id === item.turnId).length - 1,
+          ),
+          at: input.at ?? new Date(),
+        }))
+      ) {
+        await holdingLine();
         continue;
       }
-      await raiseCommunicationRecovery(scope, {
-        jobId: input.jobId,
-        conversationId: input.conversationId,
-        sourceId: item.id,
-        failureKind: modelFailure ? 'model_failure' : 'unresolved_hold',
-        turnId: item.turnId ?? undefined,
-        caseFileId: input.caseFileId,
-        itemId: item.id,
-        by: input.by,
-        at: item.since ? new Date(item.since) : input.at,
-      });
+      if (refusedStatus !== null) await holdingLine();
+      // One card a conversation says the lead agent could not answer, not one a turn or an attempt:
+      // the next turn it failed has its card when Ben has dealt with this one. Any other item held
+      // on a turn the model failed keeps its own card, as before.
+      if (!(modelFailure && leadFailed && (await modelFailureCardOpen(scope, input.conversationId))))
+        await raiseCommunicationRecovery(scope, {
+          jobId: input.jobId,
+          conversationId: input.conversationId,
+          sourceId: item.id,
+          failureKind: modelFailure ? 'model_failure' : 'unresolved_hold',
+          turnId: item.turnId ?? undefined,
+          caseFileId: input.caseFileId,
+          itemId: item.id,
+          by: input.by,
+          at: item.since ? new Date(item.since) : input.at,
+        });
+      if (refusedStatus !== null)
+        await raiseDeskModelUnavailable(scope, {
+          conversationId: input.conversationId,
+          status: refusedStatus,
+          ...(item.since ? { refusedAt: new Date(item.since) } : {}),
+          by: input.by,
+          at: input.at,
+        });
       continue;
     }
     const amount = item.exception === 'refund' && input.jobId ? poundsAsked(item.asked) : null;

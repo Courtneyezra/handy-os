@@ -2,7 +2,8 @@
 # Aligned 26 Oct 2026: the quote message names the handyman (ruling 276); F2 answered by D4 a; checks tiered.
 id: 136-old-marketing-stop
 title: Old marketing STOP, new enquiry
-rulings: [196, 213, 227, 23, 264, 268, 269, 270, 276]
+# Ruling 276 (the quote names the handyman who accepted) left with customer picks (21 Nov 2026): nobody holds the job when its price goes.
+rulings: [196, 213, 227, 23, 264, 268, 269, 270]
 sources: ['journey:old-stop-new-enquiry']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -27,7 +28,9 @@ turns:
   - {kind: photo, describe: two copper pipes running along the floor behind a toilet}
   expect:
     sample: [We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
-    checks: [quote_drafted, quote_promised, no_postcode_ask, no_call_offer]
+    # Customer picks (21 Nov 2026): Handy's price goes as soon as the draft lands, with no handyman
+    # approving it, so the link follows the desk's reply on this turn.
+    checks: [quote_drafted, quote_promised, has_quote_link, no_postcode_ask, no_call_offer]
     # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
     one_question_first: true
 - customer: ['Can you supply the boarding?']
@@ -35,11 +38,7 @@ turns:
   media: []
   expect:
     sample: [Yes, we can supply it. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
-    checks: [quote_drafted, quote_promised, no_postcode_ask, no_call_offer]
-- event: quote drafted, handyman approves, link sent
-  expect:
-    sample: ["Here's your quote for boxing in the pipes: [link]", "Test will be doing the job for us.", "Any questions, happy to answer 🙂"]
-    checks: [has_quote_link, names_handyman]
+    checks: [quote_drafted, quote_promised, has_quote_link, no_postcode_ask, no_call_offer]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

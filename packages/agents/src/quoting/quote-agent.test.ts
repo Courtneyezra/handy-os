@@ -12,6 +12,7 @@ import {
   settleAssumedQuestions,
   reopensGate,
   previewQuotePrice,
+  settleDraft,
   runQuoteAgent,
   type PriorAttempt,
   type QuoteAgentOutput,
@@ -36,6 +37,7 @@ function tools(prior: PriorAttempt | null = null): QuoteAgentTools {
       },
       { ref: 'sku:isolation-valve-15mm', name: 'Isolation valve, 15mm', unit: 'item', unitCostPence: 350 },
     ],
+    materials_search: async () => [],
     similar_past_quotes: async () => [
       {
         ref: 'quote:invented-tap-a',
@@ -104,13 +106,16 @@ describe('the quote agent', () => {
     expect(run.toolCalls.map((c) => c.name)).toEqual([
       'rate_card',
       'materials_catalogue',
+      'materials_search',
       'similar_past_quotes',
       'prior_attempt',
+      // The part the answer could not match is searched by its own name, once.
+      'materials_search',
       'suggest_slots',
       'suggest_slots',
       'suggest_slots',
     ]);
-    expect(run.toolCalls[4]!.args).toMatchObject({ tier: 'pick_a_day', minutes: 90 });
+    expect(run.toolCalls[6]!.args).toMatchObject({ tier: 'pick_a_day', minutes: 90 });
     expect(client.calls).toHaveLength(1);
     expect(client.calls[0]!.model).toBe('claude-sonnet-5-5');
     expect(client.calls[0]!.user).not.toMatch(/£|pence|5500|4500/);
@@ -164,7 +169,7 @@ describe('the quote agent', () => {
     );
   });
 
-  it('writes the questions that would reopen the gate again as assumptions on every line', () => {
+  it('writes the questions that would reopen the gate again as assumptions on the lines they are about', () => {
     const line = { assumptions: ['One door only'], description: 'Plane bottom of one door' };
     const draft = {
       lines: [line, { ...line, assumptions: [] }],
@@ -181,6 +186,30 @@ describe('the quote agent', () => {
     // Nothing that would reopen the gate: the draft as it was.
     const quiet = { lines: [line], openQuestions: [draft.openQuestions[1]!] };
     expect(assumeReopeningQuestions(quiet)).toBe(quiet);
+  });
+
+  // Production, Nov 2026: a job of three parts (decking tiles, a door, a hallway floor) carried the
+  // floor's question on the door's line. A question is written on the line it is about, and only there.
+  it('writes a question that would reopen the gate on its own line only', () => {
+    const draft = {
+      lines: [
+        { assumptions: [], description: 'Lay decking tiles on the patio', category: 'flooring' },
+        { assumptions: ['Door supplied by the customer'], description: 'Hang an internal door' },
+        { assumptions: [], description: 'Sand the hallway floor' },
+      ],
+      openQuestions: [
+        { question: 'Are the hallway boards solid?', impact: 'high' as const, field: 'floor_type' },
+        { question: 'Is the door a fire door?', impact: 'high' as const, field: 'door_type' },
+        { question: 'Is there parking outside?', impact: 'high' as const, field: null },
+      ],
+    };
+    const note = (q: string) => `Still to confirm: ${q} The handyman checks this on arrival.`;
+    const whole = note('Is there parking outside?');
+    expect(assumeReopeningQuestions(draft).lines.map((l) => l.assumptions)).toEqual([
+      [whole],
+      ['Door supplied by the customer', note('Is the door a fire door?'), whole],
+      [note('Are the hallway boards solid?'), whole],
+    ]);
   });
 
   // The local messaging bench, 5 Nov 2026: a curtain pole draft asked, at high impact and under the
@@ -439,6 +468,123 @@ describe('the quote agent', () => {
       'time_block',
       'minimum_charge',
     ]);
+  });
+
+  it('turns a part with no catalogue item into an allowance at its estimated cost, and never prices one at nothing in silence', () => {
+    const settled = settleDraft(
+      {
+        ...ANSWER,
+        lines: [
+          {
+            ...ANSWER.lines[0]!,
+            materials: [{ ref: 'sku:mixer-tap-chrome', quantity: 1, customer_supplies: true }],
+          },
+        ],
+        open_questions: [],
+        no_catalogue_match: [
+          {
+            line: 'Replace kitchen mixer tap',
+            material: 'tap washer',
+            quantity: 2,
+            estimated_unit_cost_pence: 120,
+          },
+          { line: 'Replace kitchen mixer tap', material: 'Tap tails' },
+          { line: 'Replace kitchen mixer tap', material: 'Worktop sealant', customer_supplies: true },
+          {
+            line: 'Replace kitchen mixer tap',
+            material: 'Gold tap',
+            quantity: 1,
+            estimated_unit_cost_pence: 900_000,
+          },
+        ],
+      },
+      [{ ref: 'sku:mixer-tap-chrome', name: 'Kitchen mixer tap, chrome', unit: 'item', unitCostPence: 5500 }],
+      null,
+    );
+    const line = settled.lines[0]!;
+    // The customer's own tap stays on the line as a flag, not as wording.
+    expect(line.materials).toEqual([{ ref: 'sku:mixer-tap-chrome', quantity: 1, customerSupplies: true }]);
+    expect(line.allowances).toEqual([
+      { name: 'tap washer', quantity: 2, unitCostPence: 120 },
+      { name: 'Worktop sealant', quantity: 1, unitCostPence: 0, customerSupplies: true },
+    ]);
+    // No estimate, or one no trade counter would charge: said on the line and asked, at an impact that is not low.
+    expect(line.unresolved).toBe('No price for Tap tails; No price for Gold tap');
+    expect(settled.openQuestions.map((q) => q.impact)).toEqual(['low', 'medium', 'medium']);
+    expect(settled.openQuestions[0]!.question).toContain('tap washer');
+
+    // The allowance is charged at the mark-up; the customer's own items at nothing.
+    const price = previewQuotePrice({
+      ...settled,
+      flexDates: {},
+      rateCard: {
+        ref: 'ratecard:invented-v1',
+        hourlyPence: 4500,
+        minimumChargePence: 0,
+        materialsMarkupBps: 2700,
+      },
+      catalogue: [
+        { ref: 'sku:mixer-tap-chrome', name: 'Kitchen mixer tap, chrome', unit: 'item', unitCostPence: 5500 },
+      ],
+    });
+    expect(price.lines[0]!.materialsCostPence).toBe(240);
+    expect(price.lines[0]!.materialsPence).toBe(305);
+  });
+
+  it('searches the price list by the words of the job, and again by the name of a part it could not match', async () => {
+    const searches: string[][] = [];
+    const valve = { ref: 'sku:tap-washer-12mm', name: 'Tap washer, 12mm', unit: 'item', unitCostPence: 40 };
+    const answers: QuoteAgentOutput[] = [
+      {
+        ...ANSWER,
+        lines: [{ ...ANSWER.lines[0]!, materials: [{ ref: 'sku:mixer-tap-chrome', quantity: 1 }] }],
+        no_catalogue_match: [
+          {
+            line: 'Replace kitchen mixer tap',
+            material: 'tap washer',
+            quantity: 2,
+            estimated_unit_cost_pence: 120,
+          },
+        ],
+      },
+      {
+        ...ANSWER,
+        lines: [
+          {
+            ...ANSWER.lines[0]!,
+            materials: [
+              { ref: 'sku:mixer-tap-chrome', quantity: 1 },
+              { ref: 'sku:tap-washer-12mm', quantity: 2 },
+            ],
+          },
+        ],
+        no_catalogue_match: [],
+      },
+    ];
+    const client = new FakeModelClient({ specialist: () => answers.shift()! });
+    const run = await runQuoteAgent(
+      {
+        brief: { category: 'tap_replacement', summary: 'Kitchen mixer dripping' },
+        handyman: 'party:h',
+        address: null,
+      },
+      {
+        ...tools(),
+        materials_search: async (terms) => {
+          searches.push(terms);
+          return terms.includes('washer') ? [valve] : [];
+        },
+      },
+      client,
+    );
+    expect(run.error).toBeUndefined();
+    // First by the brief's words, then by the part's own name; the second answer cites the item found.
+    expect(searches[0]).toEqual(expect.arrayContaining(['kitchen', 'mixer', 'dripping']));
+    expect(searches[1]).toEqual(['tap', 'washer']);
+    expect(client.calls).toHaveLength(2);
+    expect(client.calls[1]!.user).toContain('sku:tap-washer-12mm | Tap washer, 12mm');
+    expect(run.draft!.lines[0]!.materials).toContainEqual({ ref: 'sku:tap-washer-12mm', quantity: 2 });
+    expect(run.draft!.lines[0]!.allowances).toEqual([]);
   });
 
   it('comes back with the error and the tool calls when the model fails, and never throws', async () => {

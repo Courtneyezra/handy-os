@@ -20,13 +20,18 @@ import {
   beginInboundCall,
   callFile,
   noteBridgeRecording,
-  onBridgeAccepted,
+  onOfficeAnswered,
   onInboundDialEnded,
   receiveMessage,
   recordCallRecording,
   setConversationControl,
 } from '@handy-os/comms';
-import { createFakeProviders, createFakeTranscriber, setTestSetting } from '@handy-os/comms/testing';
+import {
+  createFakeProviders,
+  createFakeTranscriber,
+  officeRangUnanswered,
+  setTestSetting,
+} from '@handy-os/comms/testing';
 import { APPROVED_TEMPLATES, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
@@ -168,7 +173,7 @@ async function transcribe(callSid: string, words: string) {
 }
 
 async function benTakes(call: Awaited<ReturnType<typeof ring>>, words: string, leg: 'business' = 'business') {
-  await onBridgeAccepted(t.db, business, call.id, '1', deps());
+  await onOfficeAnswered(t.db, business, call.id, deps());
   await onInboundDialEnded(
     t.db,
     business,
@@ -279,19 +284,12 @@ describe('after a customer rings in', () => {
     async (recording) => {
       await setTestSetting(t.db, business, 'call.recording', recording, now());
       const customer = await withCases(['tap repair'], true);
+      // Their handyman takes their calls; this one is the call back after the office rang them.
+      await officeRangUnanswered(t.db, business, customer.phone, now());
       const call = await ring(customer.phone);
-      // The handyman's phone is first; he does not pick up, so Ben's rings and he takes it.
-      await onInboundDialEnded(
-        t.db,
-        business,
-        call.id,
-        'assignee',
-        { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
-        deps(),
-      );
       const words =
         '[Customer]: Hi, it is about the tap repair, what time is he coming tomorrow?\n[Ben]: I will check with him and come back to you.';
-      await onBridgeAccepted(t.db, business, call.id, '1', deps());
+      await onOfficeAnswered(t.db, business, call.id, deps());
       await onInboundDialEnded(
         t.db,
         business,
@@ -456,9 +454,9 @@ describe('after a customer rings in', () => {
     );
   });
 
-  // G2 of the post-call read (29 Oct 2026): most calls read as unclear, and the customer can reply to
-  // the generic request before Ben confirms; the lead then has the call's facts, unconfirmed.
-  it("hands a reply sent while Ben's fit card is open to the lead with the call's facts, unconfirmed", async () => {
+  // G2 of the post-call read (29 Oct 2026): most calls read as unclear, and the customer replies to
+  // the generic request; the lead then has the call's facts, unconfirmed.
+  it("hands a reply after an unclear call to the lead with the call's facts, unconfirmed, with no card for Ben", async () => {
     const phone = mobile();
     const cases: string[] = [];
     const client = new FakeModelClient({
@@ -500,7 +498,8 @@ describe('after a customer rings in', () => {
     tick(30_000);
     await run();
     expect(sentTo(phone)).toMatchObject([{ template: { id: APPROVED_TEMPLATES.video_request!.id } }]);
-    expect((await cards(call.conversationId)).map((c) => c.reason)).toContain('call_fit_uncertain');
+    // The generic request went, so the desk carries on in the chat: no fit card for Ben.
+    expect((await cards(call.conversationId)).map((c) => c.reason)).not.toContain('call_fit_uncertain');
     const [party] = await t.admin<{ customer_party_id: string }>(
       'select customer_party_id from bridge_calls where business_id = $1 and id = $2',
       [business.businessId, call.id],
@@ -517,8 +516,8 @@ describe('after a customer rings in', () => {
     expect(cases.at(-1)).toMatch(/- postcode: "NG9 2AB"/);
     expect(cases.at(-1)).toMatch(/- customer_name: "Alex"/);
     expect(sentTo(phone).at(-1)?.body).toBe('Thanks Alex, that helps.');
-    // Ruling 158 stands: the case waits on Ben's confirmation, and the call alone readies nothing.
-    expect((await cards(call.conversationId)).map((c) => c.reason)).toContain('call_fit_uncertain');
+    // Ruling 158 stands: the call alone readies nothing. The chat carries the case, not a card.
+    expect((await cards(call.conversationId)).map((c) => c.reason)).not.toContain('call_fit_uncertain');
     const after = await withBusiness(t.db, business, (scope) =>
       openCaseFileOf(scope, party!.customer_party_id),
     );

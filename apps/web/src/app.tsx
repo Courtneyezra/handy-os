@@ -270,6 +270,7 @@ function ScreenRoutes({
           <HandymanMe
             partyId={me.partyId}
             days={me.capabilities.includes('diary.manage_own')}
+            extra={routeOpenTo('feedFreeExtraSet', me.capabilities)}
             onSignOut={onSignOut}
           />
         </Gate>
@@ -349,7 +350,10 @@ function ScreenRoutes({
       <Route path="/desk/handymen/:partyId">
         {({ partyId }) => (
           <Gate me={me} route="deskHandymen">
-            <DeskHandymanPage partyId={partyId} />
+            <DeskHandymanPage
+              partyId={partyId}
+              canVet={routeOpenTo('deskHandymanVetting', me.capabilities)}
+            />
           </Gate>
         )}
       </Route>

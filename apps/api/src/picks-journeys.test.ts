@@ -57,7 +57,7 @@ import {
   type ObservedFeedPost,
   type ObservedPricePage,
 } from '@handy-os/evals';
-import { priceBand } from '@handy-os/domain';
+import { lineMaterialsAtMarkup, priceBand } from '@handy-os/domain';
 import { addIdentifier, createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import {
   createFakeDocumentStore,
@@ -387,13 +387,21 @@ function picksDoor(options: { fastTrack?: { premiumBps: number }; unsure?: boole
         expect(picks.band.payByPound).toHaveLength((picks.band.maxPence - picks.band.minPence) / 100 + 1);
         expect(picks.soonest, 'his soonest day for the offer form').not.toBeNull();
         expect(picks.soonest!.day > ukDay(new Date())).toBe(true);
+        // His free days to choose from, soonest first: the first is the soonest, over a few days at most.
+        expect(picks.days![0]).toEqual(picks.soonest);
+        expect([...picks.days!].sort((a, b) => a.day.localeCompare(b.day))).toEqual(picks.days);
+        expect(new Set(picks.days!.map((free) => free.day)).size).toBeLessThanOrEqual(5);
       } else {
         expect(picks.soonest).toBeNull();
+        expect(picks.days).toEqual([]);
         expect(picks.band.payByPound).toBeNull();
       }
       // A paid job shows him his pay, never the price the customer paid.
       if (picks.state === 'claimable' || picks.state === 'claimed') {
         expect(picks.handyPricePence).toBeNull();
+        // Nor anything it could be worked back from: no range round it, and no suggestion.
+        expect(picks.band).toMatchObject({ minPence: 0, maxPence: 0 });
+        expect(picks.suggest).toBeNull();
         expect(picks.handyPayPence).toBeGreaterThan(0);
       }
     }
@@ -909,7 +917,17 @@ describe('fast-track', () => {
     const view = QuotePicksView.parse(await (await app.request(`${API}${quotePath('picks')}`)).json());
     expect(view.instant).toMatchObject({ totalPence: base + premium, fastTrack: { premiumPence: premium } });
     // The handymen's band stays round the base price, so waiting usually saves.
-    expect(range).toMatchObject(priceBand(base, 10));
+    // The band is on labour only: the materials in the price do not move with it.
+    const handyMaterialsPence = range.materials.reduce(
+      (sum, line) =>
+        sum +
+        lineMaterialsAtMarkup(
+          line.items.map((item) => ({ ...item, ref: item.ref ?? item.name })),
+          range.materialsMarkupBps,
+        ),
+      0,
+    );
+    expect(range).toMatchObject(priceBand(base, 10, handyMaterialsPence));
     // The quote page reads the premium back as its own amount, so its rows add up to the total: on
     // the quote, on each date tier, and on the price of a choice.
     const page = QuotePageView.parse(await (await app.request(`${API}${quotePath('view')}`)).json());
