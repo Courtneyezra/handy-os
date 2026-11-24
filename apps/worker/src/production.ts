@@ -25,6 +25,7 @@ import {
   createResendCustomerMediaProvider,
   createCustomerMediaProvider,
   createTwilioVoiceProvider,
+  createPushoverProvider,
   createDeepgramCallTranscriber,
   createDeepgramVoiceNoteTranscriber,
   DEEPGRAM_MODEL,
@@ -191,6 +192,10 @@ export function workerComposition(
       webBaseUrl: config.webBaseUrl,
       completionEvidence: objects,
       bridge,
+      // The office's call alerts: sent only when the host has a Pushover application token.
+      push: config.pushoverAppToken
+        ? createPushoverProvider({ appToken: config.pushoverAppToken, ...fetched })
+        : null,
       quoteAgent: { client: modelLayer(), vroom: configuredVroom() },
       screwfix,
     }),

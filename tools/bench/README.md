@@ -13,7 +13,9 @@ pnpm bench:web
 
 Open <http://127.0.0.1:4396/chat/> and select **Journey inspector**. Choose a golden journey and
 **Run scripted journey**. The curated cases cover a multi-job enquiry through quote approval and
-link delivery, electrical danger, and an exact STOP with later contact control. Main paths and
+link delivery, electrical danger, an exact STOP with later contact control, and a yes to a call now
+with each way Ben's office leg can go on the fake voice provider (`216-call-now-ben-leg`: he presses
+1; he answers without pressing; his voicemail answers; the customer writes before he presses). Main paths and
 branches have separate inspectors. This proves instrumentation and scripted behavior, not model quality.
 
 Every retained step is expandable, with complete input/output text. The timeline includes messages,

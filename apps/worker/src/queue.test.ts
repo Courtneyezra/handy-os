@@ -71,6 +71,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'masked.reassigned': note,
     'call.remind': note,
     'call.ben_missed': note,
+    'call.alert': note,
     'quote.redraft': note,
     'quote.wait_update': note,
     'quote.wait_alert': note,

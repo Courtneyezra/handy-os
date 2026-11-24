@@ -112,23 +112,62 @@ describe("comms's checked setters", () => {
     expect((await withBusiness(t.db, seeded.first, loadCallSettings)).inboundHours).toBe('office');
   });
 
-  it('keeps the new-caller screen to screen or direct, screen until set', async () => {
+  it('says no recording notice until one is set, and an empty value clears it again', async () => {
     await withBusiness(t.db, seeded.second, async (scope) => {
-      expect((await loadCallSettings(scope)).newCallerScreen).toBe('screen');
-      for (const bad of ['off', 'Direct', '', null, false])
-        await expect(setCallSetting(scope, 'newCallerScreen', bad, BY), JSON.stringify(bad)).rejects.toThrow(
+      expect((await loadCallSettings(scope)).recordingNotice).toBe('');
+      expect(await setCallSetting(scope, 'recordingNotice', 'This call is recorded.', BY)).toEqual({
+        changed: true,
+      });
+      expect((await loadCallSettings(scope)).recordingNotice).toBe('This call is recorded.');
+      // The founder's instruction of 23 Nov 2026: cleared, calls are still recorded and nothing is said.
+      expect(await setCallSetting(scope, 'recordingNotice', '', BY)).toEqual({ changed: true });
+      const cleared = await loadCallSettings(scope);
+      expect(cleared.recordingNotice).toBe('');
+      expect(cleared.recording).toBe(true);
+    });
+  });
+
+  it('keeps the ring-back window and the least talk time to whole numbers in range, 10 and 20 until set', async () => {
+    await withBusiness(t.db, seeded.second, async (scope) => {
+      const fresh = await loadCallSettings(scope);
+      expect([fresh.ringbackMinutes, fresh.minTalkSeconds]).toEqual([10, 20]);
+      for (const bad of [-1, 121, 2.5, '10', null])
+        await expect(setCallSetting(scope, 'ringbackMinutes', bad, BY), JSON.stringify(bad)).rejects.toThrow(
           CallSettingError,
         );
-      expect(await setCallSetting(scope, 'newCallerScreen', 'direct', BY)).toEqual({ changed: true });
-      expect((await loadCallSettings(scope)).newCallerScreen).toBe('direct');
+      for (const bad of [-1, 601, 0.5, '20', null])
+        await expect(setCallSetting(scope, 'minTalkSeconds', bad, BY), JSON.stringify(bad)).rejects.toThrow(
+          CallSettingError,
+        );
+      expect(await setCallSetting(scope, 'ringbackMinutes', 0, BY)).toEqual({ changed: true });
+      expect(await setCallSetting(scope, 'minTalkSeconds', 45, BY)).toEqual({ changed: true });
+      const set = await loadCallSettings(scope);
+      expect([set.ringbackMinutes, set.minTalkSeconds]).toEqual([0, 45]);
     });
-    expect((await withBusiness(t.db, seeded.first, loadCallSettings)).newCallerScreen).toBe('screen');
+  });
+
+  it('keeps the call alert to a list of Pushover user keys, nobody until set', async () => {
+    const key = 'u'.repeat(30);
+    await withBusiness(t.db, seeded.second, async (scope) => {
+      expect((await loadCallSettings(scope)).alertPushoverKeys).toEqual([]);
+      for (const bad of ['u'.repeat(30), ['short'], [`${'u'.repeat(29)}!`], [1], null, Array(11).fill(key)])
+        await expect(
+          setCallSetting(scope, 'alertPushoverKeys', bad, BY),
+          JSON.stringify(bad),
+        ).rejects.toThrow(CallSettingError);
+      expect(await setCallSetting(scope, 'alertPushoverKeys', [key, key, 'A1'.repeat(15)], BY)).toEqual({
+        changed: true,
+      });
+      expect((await loadCallSettings(scope)).alertPushoverKeys).toEqual([key, 'A1'.repeat(15)]);
+      expect(await setCallSetting(scope, 'alertPushoverKeys', [], BY)).toEqual({ changed: true });
+      expect((await loadCallSettings(scope)).alertPushoverKeys).toEqual([]);
+    });
+    expect((await withBusiness(t.db, seeded.first, loadCallSettings)).alertPushoverKeys).toEqual([]);
   });
 
   it('refuses a call value its reader would ignore', async () => {
     await withBusiness(t.db, seeded.first, async (scope) => {
       await expect(setCallSetting(scope, 'benPhone', 'not a number', BY)).rejects.toThrow(CallSettingError);
-      await expect(setCallSetting(scope, 'recordingNotice', ' ', BY)).rejects.toThrow(/1 to 240/);
       await expect(setCallSetting(scope, 'recordingNotice', 'x'.repeat(241), BY)).rejects.toThrow(
         CallSettingError,
       );

@@ -1,15 +1,14 @@
 /**
  * The TwiML a bridged call speaks. Both legs are dialled with the business number as caller id.
- * A recorded call says the notice before the parties are joined; the whisper is for the assignee
- * only, and it is said before the customer is connected.
+ * Nothing is said before a phone rings or a call is joined (the founder, 23 Nov 2026): a `before` line
+ * is only ever a recording notice the business has chosen to set. The one screen left is a handyman's
+ * on an inbound call, which keeps his voicemail from taking the caller.
  */
-import { knownName } from '@handy-os/contracts';
-
 /** How long the assignee's or the office's phone rings before that leg is a miss. */
 export const ASSIGNEE_RING_SECONDS = 25;
 /** How long the customer's phone rings once the assignee is on the line. */
 export const CUSTOMER_RING_SECONDS = 30;
-/** How long the assignee has to press 1 on an inbound call before his leg is a miss. */
+/** How long a handyman has to press 1 on an inbound call before his leg is a miss. */
 export const SCREEN_SECONDS = 8;
 
 /** What the assignee hears when the customer does not answer. */
@@ -26,12 +25,27 @@ export const TEXTED_LINE =
 export const MISSED_AND_TEXTED_LINE = `Sorry we missed you. ${TEXTED_LINE}`;
 /** What the customer hears when nobody answered and no text could be sent. */
 export const MISSED_LINE = 'Sorry we missed you.';
+/** Who a caller is told did not take their call: the handyman's first name, or "your handyman". */
+export const handymanNamed = (firstName: string | null): string => firstName ?? 'your handyman';
+/**
+ * What a caller hears when the handyman on their job did not take their call (the founder,
+ * 24 Nov 2026). It promises what is owned: he is told she rang, and the call back is his.
+ */
+export const handymanMissedLine = (firstName: string | null): string =>
+  `Sorry, ${handymanNamed(firstName)} couldn't take your call just now. They've been told you rang and will ring you back.`;
+/** The same when he was already on another call through the system: his phone was not rung. */
+export const handymanBusyLine = (firstName: string | null): string =>
+  `Sorry, ${handymanNamed(firstName)} is on another call just now. They've been told you rang and will ring you back.`;
 /** What the caller hears after the missed-call line, before the voicemail tone. */
 export const VOICEMAIL_PROMPT = 'Please leave a short message about the job after the tone.';
 /** The longest voicemail or note recorded, in seconds. */
 export const VOICEMAIL_SECONDS = 120;
-/** How long Ben has to press 1 on his whisper before his leg is a miss. */
-export const BEN_SCREEN_SECONDS = 10;
+/**
+ * What a caller hears when the office is already on a call: their call rings nobody, and Ben has it
+ * to ring back (the founder, 23 Nov 2026).
+ */
+export const OFFICE_BUSY_LINE =
+  "Sorry, we're on another call just now. We'll ring you back as soon as we're free.";
 
 /** Text made safe inside XML. */
 export function xmlEscape(text: string): string {
@@ -71,7 +85,7 @@ export function emptyTwiml(): string {
 
 export interface DialTwiml {
   voice: string;
-  /** Said on this leg before the other party is dialled. */
+  /** Said on this leg before the other party is dialled: the recording notice when one is set, else nothing. */
   before: readonly string[];
   /** The business number. Shown on the dialled leg. */
   callerId: string;
@@ -82,15 +96,22 @@ export interface DialTwiml {
   recordingStatusUrl: string | null;
   /** Who is dialled: a phone number, or the office's SIP address (`sip:...`), dialled as `<Sip>`. */
   to: string;
-  /** Fetched on the dialled party's leg before the two are joined. The notice, or the whisper. */
+  /** Fetched on the dialled party's leg as it answers, before the two are joined. Null, they are joined at once. */
   numberUrl: string | null;
   /** Where Twilio posts when the dialled party answers. */
   statusCallbackUrl: string | null;
+  /**
+   * Where Twilio posts its answering-machine reading of the dialled party. Set, detection runs on
+   * that leg. On a `<Dial>` noun it is always asynchronous: the party is connected at once and the
+   * reading arrives in the background, so nobody answers to silence.
+   */
+  amdStatusCallbackUrl?: string | null;
 }
 
 /**
- * The screen on the assignee's inbound leg: the line, then one key. Only a press of 1 reaches
- * `actionUrl`; silence, as from a voicemail, hangs his leg up and the call is a miss.
+ * The screen on a handyman's inbound leg: the line, then one key. Only a press of 1 reaches
+ * `actionUrl`; silence, as from his voicemail, hangs his leg up and the call is a miss. The office
+ * has no screen: its answer is the acceptance.
  */
 export function screenTwiml(
   voice: string,
@@ -102,25 +123,13 @@ export function screenTwiml(
     .filter((text) => text.trim())
     .map((text) => `<Say voice="${xmlEscape(voice)}">${xmlEscape(text)}</Say>`)
     .join('');
+  // A key pressed while the line is still being said interrupts it (barge-in), so a callee who knows
+  // the drill need not wait for the end.
   return (
     `<?xml version="1.0" encoding="UTF-8"?><Response>` +
-    `<Gather input="dtmf" numDigits="1" timeout="${seconds}" action="${xmlEscape(actionUrl)}" method="POST">` +
+    `<Gather input="dtmf" numDigits="1" timeout="${seconds}" bargeIn="true" action="${xmlEscape(actionUrl)}" method="POST">` +
     `${said}</Gather><Hangup/></Response>`
   );
-}
-
-/**
- * Ben's whisper on a call he is about to be connected to (PRD requirement 6; TECHNICAL-DECISIONS
- * 11): the job, the customer and the area, the recording notice when the call is recorded, then one
- * key. Only a press of 1 connects the customer; silence or his voicemail hangs up and is a miss.
- */
-export function benScreenTwiml(
-  voice: string,
-  whisper: string,
-  notice: string | null,
-  actionUrl: string,
-): string {
-  return screenTwiml(voice, [whisper, notice ?? '', 'Press 1 to connect.'], actionUrl, BEN_SCREEN_SECONDS);
 }
 
 /**
@@ -144,7 +153,7 @@ export function voicemailTwiml(input: {
 /**
  * Dial one party from the business number, saying `before` on the leg already open. A `sip:` target
  * is dialled as `<Sip>`, which takes the same `url` and status callback as `<Number>`, so a softphone
- * is screened, recorded and reported exactly as a handset is.
+ * is recorded and reported exactly as a handset is.
  */
 export function dialTwiml(dial: DialTwiml): string {
   const said = dial.before
@@ -158,49 +167,20 @@ export function dialTwiml(dial: DialTwiml): string {
   const status = dial.statusCallbackUrl
     ? ` statusCallback="${xmlEscape(dial.statusCallbackUrl)}" statusCallbackEvent="answered" statusCallbackMethod="POST"`
     : '';
+  const amd = dial.amdStatusCallbackUrl
+    ? ` machineDetection="Enable" amdStatusCallback="${xmlEscape(dial.amdStatusCallbackUrl)}" amdStatusCallbackMethod="POST"`
+    : '';
   const noun = dial.to.startsWith('sip:') ? 'Sip' : 'Number';
   return (
     `<?xml version="1.0" encoding="UTF-8"?><Response>${said}` +
     `<Dial callerId="${xmlEscape(dial.callerId)}" timeout="${dial.timeoutSeconds}" ringTone="uk" action="${xmlEscape(dial.actionUrl)}" method="POST"${record}>` +
-    `<${noun}${numberUrl}${status}>${xmlEscape(dial.to)}</${noun}>` +
+    `<${noun}${numberUrl}${status}${amd}>${xmlEscape(dial.to)}</${noun}>` +
     `</Dial></Response>`
   );
 }
 
 /**
- * The short whisper the assignee hears: the business, who is calling, and the job. A name the
- * record does not hold is left out. No phone number is spoken.
- */
-export function bridgeWhisper(input: {
-  businessName: string;
-  customerName: string | null;
-  jobTitle: string | null;
-}): string {
-  const name = spokenName(input.customerName);
-  const job = input.jobTitle?.trim().slice(0, 60) || null;
-  const who = job ? `${name}, ${job}` : name;
-  return `${input.businessName} call. ${who}. Connecting you now.`;
-}
-
-/**
- * What Ben hears before he accepts a call to a customer: the business, who, the job and where it is.
- * A name the record does not hold is left out, as is a job or an area. No phone number is spoken.
- */
-export function benWhisper(input: {
-  businessName: string;
-  customerName: string | null;
-  jobTitle: string | null;
-  area: string | null;
-}): string {
-  const title = input.jobTitle?.trim().slice(0, 60);
-  // An enquiry's job is titled "New enquiry" until it is scoped: spoken as it reads in a sentence.
-  const job = title && !/^new enquiry$/i.test(title) ? title : 'a new enquiry';
-  const area = input.area?.trim().slice(0, 60);
-  return `${input.businessName} call to ${spokenName(input.customerName)}, about ${job}${area ? `, in ${area}` : ''}.`;
-}
-
-/**
- * What the assignee hears on an inbound call before he accepts it: the business, the job by its
+ * What a handyman hears on an inbound call before he accepts it: the business, the job by its
  * title, and where it is, so a handyman with several jobs knows which one. No phone number is spoken.
  */
 export function bridgeScreen(input: {
@@ -216,26 +196,6 @@ export function bridgeScreen(input: {
 }
 
 /**
- * What Ben hears when a customer rings in, before he accepts it (PRD requirement 6): the business,
- * who is calling, the job and its area when there is one. His phone shows the business number, so
- * this is how he knows who it is. A withheld caller is said so. No phone number is spoken.
- */
-export function benInboundWhisper(input: {
-  businessName: string;
-  customerName: string | null;
-  withheld: boolean;
-  jobTitle: string | null;
-  area: string | null;
-}): string {
-  const title = input.jobTitle?.trim().slice(0, 60);
-  const job = title ? (/^new enquiry$/i.test(title) ? 'a new enquiry' : title) : null;
-  const area = input.area?.trim().slice(0, 60);
-  const named = spokenName(input.customerName);
-  const who = input.withheld ? 'a withheld number' : named === 'A customer' ? 'a customer' : named;
-  return `${input.businessName} call from ${who}${job ? `, about ${job}` : ''}${area ? `, in ${area}` : ''}.`;
-}
-
-/**
  * What a caller hears outside call hours, before the voicemail tone: when they will be rung back,
  * the day named truly when it is not the next morning (the captain, 26 Oct 2026: "We're closed now,
  * we'll ring you back from 8am").
@@ -248,13 +208,3 @@ export function closedLine(opening: { hour: number; weekday: number | null }): s
 }
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-
-/**
- * A display name that is safe to speak. A blank, a placeholder such as "Unknown", a number, or a name too long to be one
- * is spoken as "A customer". A phone number is never spoken.
- */
-function spokenName(name: string | null): string {
-  const known = knownName(name);
-  if (!known || known.length > 40) return 'A customer';
-  return known;
-}

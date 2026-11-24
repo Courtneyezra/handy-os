@@ -18,13 +18,21 @@ export {
   onBridgeWhisper,
   onOfficeAnswered,
   onCustomerAnswered,
+  onCustomerMachine,
   onCustomerDialEnded,
   onInboundDialEnded,
   placeAssignedCall,
   benMissedMessage,
   placeBenCall,
+  beginOfficeDial,
+  NOT_A_NUMBER_LINE,
+  NOT_OFFICE_LINE,
   benBusy,
   benRetryRun,
+  BEN_NO_PRESS,
+  OFFICE_BUSY,
+  HANDYMAN_BUSY,
+  isCallNowRun,
   benCallSuperseded,
   type AssigneeAnswer,
   type BridgeDeps,
@@ -43,9 +51,24 @@ export {
   DEFAULT_CALLBACK_TARGET_MINUTES,
   DEFAULT_CALL_KEYTERMS,
   DEFAULT_MASKED_GRACE_DAYS,
+  DEFAULT_MIN_TALK_SECONDS,
+  DEFAULT_RINGBACK_MINUTES,
   loadCallSettings,
   type CallSettings,
 } from './call-settings';
+export {
+  callAlertWords,
+  queueCallAlert,
+  sendCallAlert,
+  type CallAlertDeps,
+  type CallAlertResult,
+} from './call-alert';
+export {
+  createPushoverProvider,
+  type PushMessage,
+  type PushProvider,
+  type PushoverConfig,
+} from './providers/pushover';
 export {
   CallSettingError,
   CommsSettingError,
@@ -278,6 +301,8 @@ export {
   HANGUP_TWIML,
   MISSED_AND_TEXTED_LINE,
   MISSED_LINE,
+  handymanBusyLine,
+  handymanMissedLine,
   NO_ANSWER_LINE,
   REFUSED_LINE,
 } from './call-twiml';
@@ -352,3 +377,4 @@ export {
 export { recordClassifiedOptOut } from './classified-opt-out';
 
 export { hasNewerInbound, customerInputSequence } from './inbound-currentness';
+export { isOfficeSip, sipDialledNumber } from './sip-address';

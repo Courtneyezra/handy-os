@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PICKS_ALERT_KINDS, PICKS_CUSTOMER_NOTICE_KINDS } from './vocabulary';
+import { CALL_ALERT_KINDS, PICKS_ALERT_KINDS, PICKS_CUSTOMER_NOTICE_KINDS } from './vocabulary';
 
 /**
  * The work the queue can carry: closed, like the event vocabulary.
@@ -55,6 +55,7 @@ export const HANDYMAN_NOTIFY_KINDS = [
   'booked',
   'customer_message',
   'office_took_call',
+  'customer_rang',
   'open_days',
   'message_waiting',
   'quote_waiting',
@@ -141,6 +142,13 @@ export const QUEUE_REGISTRY = {
   'call.remind': { payload: z.strictObject({ exceptionId: id }) },
   /** Ben missed a call-first bridge: he is rung once more, then the customer picks a time (ruling 250). */
   'call.ben_missed': { payload: z.strictObject({ bridgeId: id }) },
+  /**
+   * A call the office should know about now, told by a push alert to Ben and the founder in place of
+   * a whisper (the founder, 23 Nov 2026): the office leg has started ringing, a handyman missed his
+   * customer's call, or a caller rang while the office was on another call. Ids and a kind only; the
+   * words are built when it is sent.
+   */
+  'call.alert': { payload: z.strictObject({ bridgeId: id, kind: z.enum(CALL_ALERT_KINDS) }) },
   'call.recording.store': { payload: z.strictObject({ documentId: id }) },
   /**
    * The customer was told their price is on its way from a handyman (`turnId` is that wait message):
@@ -196,6 +204,9 @@ export const QUEUE_REGISTRY = {
    * review (`review_waiting`), his completion came back with what is missing (`completion_returned`),
    * a text to his number was put on the newest of two jobs (`message_filed`), and his customer was
    * sent the link to choose another day (`day_move_sent`).
+   *
+   * His customer rang and did not reach him, because he did not take the call or was on another
+   * (`customer_rang`, the founder, 24 Nov 2026): the call is his to return, and nobody else's.
    */
   'handyman.notify': {
     payload: z.strictObject({

@@ -35,7 +35,7 @@ import {
   placeBenCall,
   onAssigneeAnswered,
   onAssigneeStatus,
-  onBridgeAccepted,
+  onOfficeAnswered,
   onBridgeNotice,
   onBridgeWhisper,
   onCustomerAnswered,
@@ -1464,7 +1464,11 @@ export function createV1Door(
         db,
         business,
         'comms.approved_templates',
-        { missed_call_utility_v2: { approved: true, id: `HX${'a'.repeat(32)}` } },
+        {
+          missed_call_utility_v2: { approved: true, id: `HX${'a'.repeat(32)}` },
+          // The call is her handyman's, so his miss is told in its own words (the founder, 24 Nov 2026).
+          handyman_missed_call_v1: { approved: true, id: `HX${'c'.repeat(32)}` },
+        },
         now(),
       );
       await withBusiness(db, business, (scope) =>
@@ -2056,7 +2060,7 @@ export function createV1Door(
           }
           return;
         }
-        // He hears a whisper naming the job before he is joined; unanswered, Ben's phone rings next.
+        // He hears a screen naming the job before he is joined; unanswered, nobody is rung after him.
         const whisper = await onBridgeWhisper(db, business, bridge.id, deps);
         const [title] = await admin<{ title: string }>(
           `select o.title from jobs j join objectives o on o.business_id = j.business_id and o.id = j.objective_id
@@ -2064,16 +2068,17 @@ export function createV1Door(
           [business.businessId, play.jobId],
         );
         const ended = { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: 0 };
-        const fallback = await onInboundDialEnded(db, business, bridge.id, 'assignee', ended, deps);
-        await onInboundDialEnded(db, business, bridge.id, 'business', ended, deps);
+        const afterHim = await onInboundDialEnded(db, business, bridge.id, 'assignee', ended, deps);
         masked = {
           maskedCall:
             !twiml.includes(from) &&
             twiml.includes('record="record-from-answer-dual"') &&
-            twiml.includes('<Say') &&
+            // Nothing is said to her before his phone rings.
+            !twiml.includes('<Say') &&
             !!title &&
             whisper.toLowerCase().includes(title.title.trim().slice(0, 60).toLowerCase()) &&
-            /\+44163296081[01]/.test(fallback) &&
+            // No bounce to the office: his miss ends the call.
+            !afterHim.includes('<Dial') &&
             bridge.job_id === play.jobId &&
             bridge.contractor_party_id === business.parties.contractor,
           toldToUseApp,
@@ -2151,8 +2156,8 @@ export function createV1Door(
           if (!call) throw new Error('the inbound bridge was not stored');
           play.partyId = call.customer_party_id;
           play.conversationId = call.conversation_id;
-          // Ben hears who is calling and presses 1 (his inbound screen), then the call ends.
-          await onBridgeAccepted(db, business, call.id, '1', deps);
+          // The office answers, which is its acceptance, then the call ends.
+          await onOfficeAnswered(db, business, call.id, deps);
           await onInboundDialEnded(
             db,
             business,
@@ -2192,10 +2197,10 @@ export function createV1Door(
         );
         if (!bridge) throw new Error('the inbound bridge was not stored');
         const ended = { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: 0 };
-        const fallback = await onInboundDialEnded(db, business, bridge.id, 'assignee', ended, deps);
-        if (!fallback.includes('+441632960810'))
-          throw new Error('the inbound call did not ring the business fallback');
-        await onInboundDialEnded(db, business, bridge.id, 'business', ended, deps);
+        // He does not take it: nobody is rung after him (the founder, 23 Nov 2026), and the caller is
+        // told and texted.
+        const afterHim = await onInboundDialEnded(db, business, bridge.id, 'assignee', ended, deps);
+        if (afterHim.includes('<Dial')) throw new Error('the inbound call rang someone after the assignee');
         return;
       }
       case 'ben_call':
@@ -2277,8 +2282,10 @@ export function createV1Door(
     if (!placed.ok || placed.duplicate)
       throw new Error(`Ben's call was not placed: ${JSON.stringify(placed)}`);
     const benLeg = voice.placed.at(-1);
+    // A handset may have a voicemail and there is no key to press: its leg carries detection, and
+    // only a person's answer dials the customer.
     if (!benLeg || benLeg.to !== BEN_PHONE || !benLeg.machineDetection)
-      throw new Error('Ben was not rung first, with answering-machine detection');
+      throw new Error('Ben was not rung first, with answering-machine detection on his handset');
     const [row] = await admin<{ parent_call_sid: string }>(
       'select parent_call_sid from bridge_calls where business_id = $1 and id = $2',
       [business.businessId, placed.bridgeId],
@@ -2293,22 +2300,19 @@ export function createV1Door(
           ? row!.parent_call_sid
           : (replayed.get(value) ??
             replayed.set(value, `${value.slice(0, 2)}${randomUUID().replaceAll('-', '')}`).get(value)!);
-    let screen = '';
     let dial = '';
     let notice = '';
     for (const callback of twilio.callbacks) {
       clock.ms = placedAt + callback.at * 1000;
       const f = callback.fields;
       if (callback.route === 'answer')
-        screen = await onAssigneeAnswered(
+        dial = await onAssigneeAnswered(
           db,
           business,
           placed.bridgeId,
           { answeredBy: f.AnsweredBy ?? null, callSid: sid(f.CallSid) },
           deps,
         );
-      else if (callback.route === 'accept')
-        dial = await onBridgeAccepted(db, business, placed.bridgeId, f.Digits ?? '', deps);
       else if (callback.route === 'customer')
         await onCustomerAnswered(
           db,
@@ -2367,7 +2371,14 @@ export function createV1Door(
     play.jobId = stored.jobId;
 
     const customerPhone = play.phone;
-    const noticeWords = 'This call is recorded so it can be kept on the job.';
+    // Ben's answer is his acceptance: it must have dialled the customer, recorded, or nothing below
+    // is worth reading.
+    if (
+      !dial.includes(customerPhone) ||
+      !dial.includes('record="record-from-answer-dual"') ||
+      !dial.includes('recordingStatusCallback=')
+    )
+      throw new Error("Ben's answer did not dial the customer on a recorded call");
     const [ended] = await admin<{ occurred_at: Date }>(
       `select occurred_at from events where business_id = $1 and subject_id = $2 and type = 'call.ended'`,
       [business.businessId, placed.bridgeId],
@@ -2397,15 +2408,11 @@ export function createV1Door(
       : [];
     const seededAt = briefSeeded ? Math.max(...fromCall.map((fact) => Date.parse(fact!.at))) : null;
     return {
-      recordingNotice:
-        screen.includes(noticeWords) && dial.includes(noticeWords) && notice.includes(noticeWords),
-      pressOneToConnect:
-        /<Gather input="dtmf" numDigits="1"/.test(screen) &&
-        screen.includes('Press 1 to connect.') &&
-        !screen.includes(customerPhone) &&
-        dial.includes(customerPhone) &&
-        dial.includes('record="record-from-answer-dual"') &&
-        dial.includes('recordingStatusCallback='),
+      // Whether anything was said to either of them before they were joined: a recording notice, or
+      // any other words. Nothing is, since the founder's instruction of 23 Nov 2026.
+      recordingNotice: /<Say/.test(dial) || /<Say/.test(notice),
+      // Whether Ben was asked for a key before the customer was dialled. He is not: his answer is it.
+      pressOneToConnect: /<Gather/.test(dial),
       briefSeeded,
       afterCallSeconds:
         ended && sent && seededAt !== null

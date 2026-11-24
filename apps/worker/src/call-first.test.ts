@@ -19,13 +19,13 @@ import {
   noteBridgeRecording,
   linkConversationJob,
   onAssigneeAnswered,
-  onBridgeAccepted,
   onAssigneeStatus,
   onCustomerAnswered,
   onCustomerDialEnded,
   onInboundDialEnded,
   receiveMessage,
   receiveEmail,
+  setConversationControl,
 } from '@handy-os/comms';
 import {
   setTestSetting,
@@ -51,6 +51,7 @@ import {
   resolveException,
   ringUsLineText,
   bookedLineText,
+  callNowBookedLineText,
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { bookCallback, nextCallbackSlots, dueCallback } from '@handy-os/scheduling';
@@ -477,7 +478,7 @@ describe('production call-first', () => {
     }
   });
 
-  it('offers after the job description and rings Ben before connecting the customer; a miss retries once, then an ordinal reply is offered the nearest free times', async () => {
+  it('offers after the job description and rings Ben before connecting the customer; a miss is not retried: the next free callback is booked and named once, then an ordinal reply is offered the nearest free times', async () => {
     const phone = `+447700900${n++}`;
     const client = models();
     const arrived = await write(phone, 'My kitchen tap is leaking.');
@@ -508,6 +509,8 @@ describe('production call-first', () => {
     expect(bridgeId).toBeTruthy();
     const miss = { callStatus: 'no-answer', callSid: null, durationSeconds: null };
     const sentTo = () => providers.messaging.sent.filter((message) => message.to === phone);
+    // The reply promises no instant call (the founder, 19 Nov 2026).
+    expect(sentTo().at(-1)?.body).toBe('Lovely, just grabbing someone for you, give us a couple of minutes.');
     const before = sentTo().length;
     await onAssigneeStatus(t.db, seeded.first, bridgeId!, miss, bridge);
     await onAssigneeStatus(t.db, seeded.first, bridgeId!, miss, bridge);
@@ -516,41 +519,44 @@ describe('production call-first', () => {
       'select run_at from queue.jobs where business_id = $1 and type = $2 and dedupe_key = $3',
       [seeded.first.businessId, 'call.ben_missed', `call.ben_missed:${bridgeId}`],
     );
-    expect(new Date(queued[0]!.run_at).getTime()).toBe(at.getTime() + 5 * 60_000);
-    const callBackNow = async () =>
-      (await withBusiness(t.db, seeded.first, (scope) => listOpenExceptions(scope))).filter(
-        (row) => row.reason === 'call_back_now' && row.conversationId === arrived.conversationId,
-      );
-    expect(await callBackNow()).toEqual([]);
-
-    at = new Date(at.getTime() + 5 * 60_000);
+    // No five-minute retry: the fallback runs at once.
+    expect(new Date(queued[0]!.run_at).getTime()).toBe(at.getTime());
+    const open = () => withBusiness(t.db, seeded.first, (scope) => listOpenExceptions(scope));
+    const [slot] = await withBusiness(t.db, seeded.first, (scope) =>
+      nextCallbackSlots(scope, new Date(at.getTime() + 15 * 60_000)),
+    );
     const placed = voice.placed.length;
     await benMissed(t.db, seeded.first, bridgeId!, bridge, now);
     await benMissed(t.db, seeded.first, bridgeId!, bridge, now);
-    expect(voice.placed.length).toBe(placed + 1);
-    expect(voice.placed.at(-1)).toMatchObject({ to: '+441632960811', from: '+447700900996' });
-    const [retry] = await t.admin<{ id: string }>(
-      'select id from bridge_calls where business_id = $1 and run_id like $2',
-      [seeded.first.businessId, '%:retry'],
+    expect(voice.placed.length).toBe(placed);
+    const booked = (await open()).filter(
+      (row) => row.reason === 'callback_booked' && row.conversationId === arrived.conversationId,
     );
-    await onAssigneeStatus(t.db, seeded.first, retry!.id, miss, bridge);
-    await benMissed(t.db, seeded.first, retry!.id, bridge, now);
-    await benMissed(t.db, seeded.first, retry!.id, bridge, now);
+    expect(booked).toHaveLength(1);
+    expect((booked[0]!.context as { callback: { startsAt: string } }).callback.startsAt).toBe(slot!.startsAt);
     expect(
       sentTo()
         .slice(before)
-        .map((message) => message.body),
-    ).toEqual(["Sorry, we're on a job right now. When would suit you for a quick call?"]);
+        .map((message) => [message.channel, message.body]),
+    ).toEqual([['whatsapp', callNowBookedLineText(slot!)]]);
+    expect(sentTo().slice(before)[0]!.body).toMatch(
+      /^Sorry, we couldn't get to the phone just then\. We've booked you in for a call at Tuesday 6 October, \d{1,2}:\d\d(am|pm)\. Reply here if another time suits better\.$/,
+    );
+    // The booked callback is Ben's; no "call back now" card beside it.
     expect(
-      sentTo()
-        .slice(before)
-        .map((message) => message.channel),
-    ).toEqual(['whatsapp']);
-    expect(sentTo().some((message) => message.body.includes('Sorry we missed your call'))).toBe(false);
-    expect(await callBackNow()).toHaveLength(1);
+      (await open()).filter(
+        (row) => row.reason === 'call_back_now' && row.conversationId === arrived.conversationId,
+      ),
+    ).toEqual([]);
     const after = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
-    expect(after?.file.callOffer).toMatchObject({ state: 'offered', nowOffered: false });
-    expect(after?.file.callOffer?.slots).toHaveLength(3);
+    expect(after?.file.callOffer).toMatchObject({
+      state: 'offered',
+      nowOffered: false,
+      slotStartsAt: slot!.startsAt,
+    });
+    expect(
+      after?.file.callOffer?.history.filter((h) => h.event === 'call_now_failed').map((h) => h.detail),
+    ).toEqual([`bridge ${bridgeId}: Ben's phone rang out; callback booked for ${slot!.label}`]);
     expect(await withBusiness(t.db, seeded.second, (scope) => listOpenExceptions(scope))).toEqual([]);
 
     await write(phone, 'The first one please');
@@ -564,87 +570,83 @@ describe('production call-first', () => {
     expect(handed?.file.held.some((item) => item.exception === 'callback')).toBe(false);
   });
 
-  it.each([false, true])(
-    'reopens the offer when the customer misses Ben’s call (retry: %s)',
-    async (useRetry) => {
-      const phone = `+447700900${n++}`;
-      const client = models();
-      const arrived = await write(phone, 'My kitchen tap is leaking.');
-      await work(client);
-      await write(phone, 'NG9 2AB. It drips when closed, the mixer tap.');
-      await work(client);
-      await write(phone, 'Now please');
-      await work(client);
-      const read = async () =>
-        (await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId)))!.file;
-      let bridgeId = (await read()).callOffer!.bridgeId!;
-      if (useRetry) {
-        await onAssigneeStatus(
-          t.db,
-          seeded.first,
-          bridgeId,
-          { callStatus: 'no-answer', callSid: null, durationSeconds: null },
-          bridge,
-        );
-        at = new Date(at.getTime() + 5 * 60_000);
-        await benMissed(t.db, seeded.first, bridgeId, bridge, now);
-        const [original] = await t.admin<{ run_id: string }>(
-          'select run_id from bridge_calls where business_id = $1 and id = $2',
-          [seeded.first.businessId, bridgeId],
-        );
-        const [retry] = await t.admin<{ id: string }>(
-          'select id from bridge_calls where business_id = $1 and run_id = $2',
-          [seeded.first.businessId, `${original!.run_id}:retry`],
-        );
-        bridgeId = retry!.id;
-      }
-      await onAssigneeAnswered(t.db, seeded.first, bridgeId, { answeredBy: 'human', callSid: null }, bridge);
-      await onBridgeAccepted(t.db, seeded.first, bridgeId, '1', bridge);
-      await onCustomerDialEnded(
+  it.each([false])('reopens the offer when the customer misses Ben’s call (retry: %s)', async (useRetry) => {
+    const phone = `+447700900${n++}`;
+    const client = models();
+    const arrived = await write(phone, 'My kitchen tap is leaking.');
+    await work(client);
+    await write(phone, 'NG9 2AB. It drips when closed, the mixer tap.');
+    await work(client);
+    await write(phone, 'Now please');
+    await work(client);
+    const read = async () =>
+      (await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId)))!.file;
+    let bridgeId = (await read()).callOffer!.bridgeId!;
+    if (useRetry) {
+      await onAssigneeStatus(
         t.db,
         seeded.first,
         bridgeId,
-        { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: 0 },
+        { callStatus: 'no-answer', callSid: null, durationSeconds: null },
         bridge,
       );
-      // A replayed dial callback reopens it once.
-      await onCustomerDialEnded(
-        t.db,
-        seeded.first,
-        bridgeId,
-        { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: 0 },
-        bridge,
+      at = new Date(at.getTime() + 5 * 60_000);
+      await benMissed(t.db, seeded.first, bridgeId, bridge, now);
+      const [original] = await t.admin<{ run_id: string }>(
+        'select run_id from bridge_calls where business_id = $1 and id = $2',
+        [seeded.first.businessId, bridgeId],
       );
-      const reopened = (await read()).callOffer!;
-      expect(reopened).toMatchObject({ state: 'offered', takenAs: null, nowOffered: false });
-      expect(reopened.slots).toHaveLength(3);
-      expect(reopened.history.filter((h) => h.event === 'customer_missed')).toHaveLength(1);
-      // They wrote on WhatsApp within the day, so the missed-call text is Ben's own words, sent once.
-      expect(
-        providers.messaging.sent
-          .filter((message) => message.to === phone && message.body.startsWith('Sorry we missed you'))
-          .map((message) => [
-            message.channel,
-            message.body,
-            message.channel === 'whatsapp' ? (message.template ?? null) : null,
-          ]),
-      ).toEqual([
-        [
-          'whatsapp',
-          'Sorry we missed you, when suits for a call? Or send us some photos or a quick video here.',
-          null,
-        ],
-      ]);
+      const [retry] = await t.admin<{ id: string }>(
+        'select id from bridge_calls where business_id = $1 and run_id = $2',
+        [seeded.first.businessId, `${original!.run_id}:retry`],
+      );
+      bridgeId = retry!.id;
+    }
+    await onAssigneeAnswered(t.db, seeded.first, bridgeId, { answeredBy: 'human', callSid: null }, bridge);
+    await onCustomerDialEnded(
+      t.db,
+      seeded.first,
+      bridgeId,
+      { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: 0 },
+      bridge,
+    );
+    // A replayed dial callback reopens it once.
+    await onCustomerDialEnded(
+      t.db,
+      seeded.first,
+      bridgeId,
+      { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: 0 },
+      bridge,
+    );
+    const reopened = (await read()).callOffer!;
+    expect(reopened).toMatchObject({ state: 'offered', takenAs: null, nowOffered: false });
+    expect(reopened.slots).toHaveLength(3);
+    expect(reopened.history.filter((h) => h.event === 'customer_missed')).toHaveLength(1);
+    // They wrote on WhatsApp within the day, so the missed-call text is Ben's own words, sent once.
+    expect(
+      providers.messaging.sent
+        .filter((message) => message.to === phone && message.body.startsWith('Sorry we missed you'))
+        .map((message) => [
+          message.channel,
+          message.body,
+          message.channel === 'whatsapp' ? (message.template ?? null) : null,
+        ]),
+    ).toEqual([
+      [
+        'whatsapp',
+        'Sorry we missed you, when suits for a call? Or send us some photos or a quick video here.',
+        null,
+      ],
+    ]);
 
-      await write(phone, 'Sorry, missed you, can you call me later?');
-      await work(client);
-      const sent = providers.messaging.sent.filter((message) => message.to === phone);
-      expect(sent.at(-1)?.body).toBe('When would suit you for a quick call?');
-      expect((await read()).callOffer!.state).toBe('offered');
-    },
-  );
+    await write(phone, 'Sorry, missed you, can you call me later?');
+    await work(client);
+    const sent = providers.messaging.sent.filter((message) => message.to === phone);
+    expect(sent.at(-1)?.body).toBe('When would suit you for a quick call?');
+    expect((await read()).callOffer!.state).toBe('offered');
+  });
 
-  it.each([false, true])(
+  it.each([false])(
     'uses the current emergency bridge for missed-call advice (retry: %s)',
     async (useRetry) => {
       const phone = `+447700900${n++}`;
@@ -716,25 +718,20 @@ describe('production call-first', () => {
     if (!call.ok) throw new Error(call.detail);
     expect(await deps.acts!.ringNow(stored!.file, 'test-human')).toEqual(call);
     expect(voice.placed.length).toBe(count + 1);
-    // Operative-first (PRD requirement 6): Ben hears the whisper with the recording notice and
-    // presses 1 before the customer is dialled.
-    const screen = await onAssigneeAnswered(
+    // Operative-first, and the office answering is the acceptance (the founder, 23 Nov 2026): a
+    // person's answer dials the customer at once, with no whisper, no key and no recording notice.
+    const twiml = await onAssigneeAnswered(
       t.db,
       seeded.first,
       call.bridgeId,
       { answeredBy: 'human', callSid: null },
       bridge,
     );
-    expect(screen).toContain('<Gather input="dtmf" numDigits="1"');
-    expect(screen).toContain('This call is recorded so it can be kept on the job.');
-    expect(screen).toContain('Press 1 to connect.');
-    expect(screen).not.toContain(phone);
-    expect(await onBridgeAccepted(t.db, seeded.first, call.bridgeId, '2', bridge)).toContain('<Hangup/>');
-    const twiml = await onBridgeAccepted(t.db, seeded.first, call.bridgeId, '1', bridge);
+    expect(twiml).not.toContain('<Gather');
+    expect(twiml).not.toContain('<Say');
     expect(twiml).toContain(phone);
     expect(twiml).toContain('callerId="+447700900996"');
     expect(twiml).toContain('record="record-from-answer-dual"');
-    expect(twiml).toContain('This call is recorded so it can be kept on the job.');
     await onCustomerAnswered(
       t.db,
       seeded.first,
@@ -868,6 +865,24 @@ describe('production call-first', () => {
   });
 
   it('rings Ben first for a new inbound caller and sends the approved WhatsApp acknowledgement', async () => {
+    // The office's legs left open by earlier tests end first: while it is on a call, or being rung
+    // for one, a caller is told the line is busy and rings nobody.
+    const open = await t.admin<{ id: string; status: string }>(
+      "select id, status from bridge_calls where business_id = $1 and run_id like 'ben:%' and status in ('ringing_assignee', 'connecting', 'connected')",
+      [seeded.first.businessId],
+    );
+    for (const row of open)
+      await onAssigneeStatus(
+        t.db,
+        seeded.first,
+        row.id,
+        {
+          callStatus: row.status === 'ringing_assignee' ? 'no-answer' : 'completed',
+          callSid: null,
+          durationSeconds: null,
+        },
+        bridge,
+      );
     const phone = `+447700900${n++}`;
     const sid = 'CAnew-lead';
     const twiml = await beginInboundCall(
@@ -908,15 +923,211 @@ describe('production call-first', () => {
     ]);
   });
 
+  describe('a call-now nobody took (the founder, 19 Nov 2026)', () => {
+    /** A described enquiry whose customer said yes to a call now: Ben's leg is ringing. */
+    async function callNowRinging() {
+      await benFree();
+      const phone = `+447700900${n++}`;
+      const client = models();
+      const arrived = await write(phone, 'My kitchen tap is leaking.');
+      await work(client);
+      await write(phone, 'NG9 2AB. It drips when closed, the mixer tap.');
+      await work(client);
+      await write(phone, 'Now please');
+      await work(client);
+      const read = async () =>
+        (await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId)))!.file;
+      const bridgeId = (await read()).callOffer!.bridgeId!;
+      const sentTo = () => providers.messaging.sent.filter((message) => message.to === phone);
+      return { phone, client, arrived, bridgeId, read, sentTo, before: sentTo().length };
+    }
+    /** Ben's legs left ringing by earlier tests ring out, so a call now can ring him. */
+    async function benFree() {
+      const open = await t.admin<{ id: string }>(
+        "select id from bridge_calls where business_id = $1 and run_id like 'ben:%' and status in ('ringing_assignee', 'connecting', 'connected')",
+        [seeded.first.businessId],
+      );
+      for (const row of open)
+        await onAssigneeStatus(
+          t.db,
+          seeded.first,
+          row.id,
+          { callStatus: 'no-answer', callSid: null, durationSeconds: null },
+          bridge,
+        );
+    }
+    const bridgeRow = async (id: string) =>
+      (
+        await t.admin<{ status: string; error: string | null }>(
+          'select status, error from bridge_calls where business_id = $1 and id = $2',
+          [seeded.first.businessId, id],
+        )
+      )[0]!;
+    const queuedFor = async (id: string) =>
+      t.admin<{ run_at: Date }>('select run_at from queue.jobs where business_id = $1 and dedupe_key = $2', [
+        seeded.first.businessId,
+        `call.ben_missed:${id}`,
+      ]);
+
+    it("answered by the office handset's voicemail: the customer is not rung, one message naming the booked callback, no retry", async () => {
+      const call = await callNowRinging();
+      const placed = voice.placed.length;
+      // A handset's leg is placed with detection, since there is no key to press: a machine is a miss.
+      const answered = await onAssigneeAnswered(
+        t.db,
+        seeded.first,
+        call.bridgeId,
+        { answeredBy: 'machine_start', callSid: null },
+        bridge,
+      );
+      expect(answered).toContain('<Hangup/>');
+      expect(answered).not.toContain(call.phone);
+      await onAssigneeStatus(
+        t.db,
+        seeded.first,
+        call.bridgeId,
+        { callStatus: 'completed', callSid: null, durationSeconds: 14 },
+        bridge,
+      );
+      expect(await bridgeRow(call.bridgeId)).toEqual({ status: 'assignee_missed', error: 'machine' });
+      await benMissed(t.db, seeded.first, call.bridgeId, bridge, now);
+      await benMissed(t.db, seeded.first, call.bridgeId, bridge, now);
+      expect(voice.placed.length).toBe(placed);
+      const sent = call.sentTo().slice(call.before);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]!.body).toMatch(
+        /^Sorry, we couldn't get to the phone just then\. We've booked you in for a call at /,
+      );
+      const failed = (await call.read()).callOffer!.history.filter((h) => h.event === 'call_now_failed');
+      expect(failed).toHaveLength(1);
+      expect(failed[0]!.detail).toContain("a machine answered Ben's phone");
+      expect(failed[0]!.turnId).toBe(sent[0] && (await call.read()).turns.at(-1)!.id);
+
+      // A plain yes takes the time named; it is not asked about again.
+      await write(call.phone, 'Yes please');
+      await work(call.client);
+      expect((await call.read()).callOffer).toMatchObject({ state: 'taken', takenAs: 'slot' });
+      expect(
+        call
+          .sentTo()
+          .slice(call.before)
+          .map((m) => m.body),
+      ).not.toContain('When would suit you for a quick call?');
+    });
+
+    it('superseded by a newer message before the office answered: the customer is not rung, and is still told when we will ring', async () => {
+      const call = await callNowRinging();
+      await write(call.phone, 'Oh and it is the hot tap');
+      const dial = await onAssigneeAnswered(
+        t.db,
+        seeded.first,
+        call.bridgeId,
+        { answeredBy: 'human', callSid: null },
+        bridge,
+      );
+      expect(dial).not.toContain(call.phone);
+      expect(await bridgeRow(call.bridgeId)).toEqual({ status: 'refused', error: 'superseded' });
+      expect(new Date((await queuedFor(call.bridgeId))[0]!.run_at).getTime()).toBe(at.getTime());
+      await benMissed(t.db, seeded.first, call.bridgeId, bridge, now);
+      const sent = call.sentTo().slice(call.before);
+      expect(sent.map((m) => m.body)).toHaveLength(1);
+      expect(sent[0]!.body).toContain("We've booked you in for a call at");
+      expect(
+        (await call.read()).callOffer!.history.find((h) => h.event === 'call_now_failed')?.detail,
+      ).toContain('the customer wrote again before Ben answered');
+    });
+
+    it('books and sends nothing once Ben has taken the conversation, and records why', async () => {
+      const call = await callNowRinging();
+      await withBusiness(t.db, seeded.first, (scope) =>
+        setConversationControl(scope, {
+          conversationId: call.arrived.conversationId,
+          control: 'human',
+          by: actor,
+          at,
+        }),
+      );
+      await onAssigneeAnswered(
+        t.db,
+        seeded.first,
+        call.bridgeId,
+        { answeredBy: 'human', callSid: null },
+        bridge,
+      );
+      await benMissed(t.db, seeded.first, call.bridgeId, bridge, now);
+      expect(call.sentTo()).toHaveLength(call.before);
+      expect(
+        (await withBusiness(t.db, seeded.first, (scope) => listOpenExceptions(scope))).filter(
+          (row) => row.reason === 'callback_booked' && row.conversationId === call.arrived.conversationId,
+        ),
+      ).toEqual([]);
+      expect(
+        (await call.read()).callOffer!.history.find((h) => h.event === 'call_now_failed')?.detail,
+      ).toContain('no free callback to book');
+    });
+
+    it('a better time replied with replaces the booked callback, so Ben is rung once', async () => {
+      const call = await callNowRinging();
+      await onAssigneeStatus(
+        t.db,
+        seeded.first,
+        call.bridgeId,
+        { callStatus: 'no-answer', callSid: null, durationSeconds: null },
+        bridge,
+      );
+      await benMissed(t.db, seeded.first, call.bridgeId, bridge, now);
+      const booked = () =>
+        withBusiness(t.db, seeded.first, async (scope) =>
+          (await listOpenExceptions(scope)).filter(
+            (row) => row.reason === 'callback_booked' && row.conversationId === call.arrived.conversationId,
+          ),
+        );
+      const [first] = await booked();
+      const [later] = (
+        await withBusiness(t.db, seeded.first, (scope) =>
+          nextCallbackSlots(scope, new Date(at.getTime() + 3 * 3_600_000)),
+        )
+      ).filter(
+        (slot) => slot.startsAt !== (first!.context as { callback: { startsAt: string } }).callback.startsAt,
+      );
+      await withBusiness(t.db, seeded.first, (scope) =>
+        bookCallback(scope, call.arrived.conversationId, later!, at, null, 'better-time'),
+      );
+      const open = await booked();
+      expect(open).toHaveLength(1);
+      expect((open[0]!.context as { callback: { startsAt: string } }).callback.startsAt).toBe(
+        later!.startsAt,
+      );
+    });
+
+    it("books the next free callback when Ben's leg cannot even be placed", async () => {
+      await benFree();
+      const phone = `+447700900${n++}`;
+      const client = models();
+      await write(phone, 'My kitchen tap is leaking.');
+      await work(client);
+      await write(phone, 'NG9 2AB. It drips when closed, the mixer tap.');
+      await work(client);
+      voice.failNext();
+      await write(phone, 'Now please');
+      await work(client);
+      const last = providers.messaging.sent.filter((message) => message.to === phone).at(-1)!;
+      expect(last.body).toMatch(
+        /^Sorry, we couldn't get to the phone just then\. We've booked you in for a call at .+\. Reply here if another time suits better\.$/,
+      );
+    });
+  });
+
   it('stops counting Ben as on a call once a bridge whose callback never came is stale', async () => {
     const phone = `+447700900${n++}`;
     const arrived = await write(phone, 'My garden gate is broken.');
     await work(models());
     const stored = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
-    const ringAt = new Date(at.getTime() + 3 * 60 * 60_000);
+    // Clear of the booked callback rung earlier in this file, which holds Ben for its own hour.
+    const ringAt = new Date(at.getTime() + 4 * 60 * 60_000);
     const deps = callFirst(t.db, seeded.first, bridge, () => ringAt);
     const call = await deps.acts!.ringNow(stored!.file, 'stale-test');
-    expect(call.ok).toBe(true);
+    expect(call).toMatchObject({ ok: true });
     expect(await deps.times.nowCanRing(ringAt)).toBe(false);
     expect(await deps.times.nowCanRing(new Date(ringAt.getTime() + 61 * 60_000))).toBe(true);
   });
@@ -1067,7 +1278,6 @@ describe('production call-first', () => {
         { answeredBy: 'human', callSid: parentSid },
         { ...bridge, now: due },
       );
-      await onBridgeAccepted(t.db, seeded.first, call!.id, '1', { ...bridge, now: due });
       expect(
         (await withBusiness(t.db, seeded.first, readBenCalls)).items.some(
           (item) => item.bridgeId === call!.id,
@@ -1082,12 +1292,13 @@ describe('production call-first', () => {
         { callStatus: 'in-progress', callSid: customerSid, durationSeconds: null },
         { ...bridge, now: due },
       );
+      // They talk for a minute: a call that lasted is what closes the booking.
       await onCustomerDialEnded(
         t.db,
         seeded.first,
         call!.id,
         { dialStatus: 'completed', dialCallSid: customerSid, durationSeconds: 60 },
-        { ...bridge, now: due },
+        { ...bridge, now: () => new Date(due().getTime() + 60_000) },
       );
       const transcript =
         '[Customer]: I am Riley Example. The postcode is NG9 2AB. I need a tap repair.\n[Ben]: Yes, we can take that tap repair. Send over photos here.';
@@ -1147,7 +1358,7 @@ describe('production call-first', () => {
       expect(
         await handleCallTurn(t.db, seeded.first, recorded!.turn_id, { providers, now: due, client: model }),
       ).toBeNull();
-      // The callback connected, so its booking is closed and a later ring raises no reminder.
+      // The callback was a conversation, so its booking is closed and a later ring raises no reminder.
       await ringCallback(t.db, seeded.first, booked.id, undefined, due);
       const open = await withBusiness(t.db, seeded.first, listOpenExceptions);
       expect(open.some((row) => row.id === booked.id || row.key === `call.remind:${booked.id}`)).toBe(false);

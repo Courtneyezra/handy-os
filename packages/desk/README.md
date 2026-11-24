@@ -146,8 +146,11 @@ helper in `src/exceptions.ts`, with ids, closed words and pence only on the card
 - A call the router sent to Ben first (`held:router_escalation:<turn>`, raised by the worker for a
   complaint, safety, legal or urgent voicemail, or such a call their handyman took) closes itself
   once a person has picked it up: the office's next connected call with the customer
-  (`clearCallCardsOnConnect`) or a message someone at the desk writes to them
-  (`clearCallCardsOnPersonReply`, called by the outbound gate). Proved by `src/call-cards.test.ts`.
+  (`clearCallCardsOnConnect`, which the bridge calls only for a call that lasted
+  `call.min_talk_seconds` of talk, judged when it ends) or a message someone at the desk writes to
+  them (`clearCallCardsOnPersonReply`, called by the outbound gate). Proved by
+  `src/call-cards.test.ts` and `packages/comms/src/inbound-call.test.ts` ("closes a call the router
+  sent to Ben on the same rule…").
 - `payment_failed` (`raisePaymentFailed`, `clearPaymentFailed`): a customer's deposit or balance
   failed after the checkout took it; one card per job and stage, cleared when a payment of that stage
   goes through. Proved by `src/exceptions.test.ts` and `apps/api/src/quote-page.test.ts` ("gives the

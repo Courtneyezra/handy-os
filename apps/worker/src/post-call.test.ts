@@ -2,14 +2,14 @@ import { customerInputSequence } from '@handy-os/comms';
 /** Production call callbacks, durable queue and gate: the call-to-scoping handoff. */
 import { eq, and } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
 import {
   beginInboundCall,
   confirmBenCallFacts,
   noteBridgeRecording,
   onInboundDialEnded,
-  onBridgeAccepted,
+  onOfficeAnswered,
   readBenCalls,
   conversationControl,
   callFile,
@@ -67,6 +67,28 @@ beforeAll(async () => {
   });
 }, 120_000);
 afterAll(() => t.close());
+// One call at a time reaches the office (a second caller is told the line is busy), so a call a test
+// leaves ringing or connected is ended before the next test rings.
+afterEach(async () => {
+  const open = await t.admin<{ id: string; status: string }>(
+    `select id, status from bridge_calls
+     where business_id = $1 and direction = 'inbound' and status in ('ringing_business', 'connected')`,
+    [seeded.first.businessId],
+  );
+  for (const call of open)
+    await onInboundDialEnded(
+      t.db,
+      seeded.first,
+      call.id,
+      'business',
+      {
+        dialStatus: call.status === 'connected' ? 'completed' : 'no-answer',
+        dialCallSid: null,
+        durationSeconds: null,
+      },
+      { publicBaseUrl: 'https://api.handy.example.invalid', providers, now },
+    );
+});
 async function inbound(phone = `+447700900${phoneIndex++}`) {
   const callSid = `CA${randomUUID().replaceAll('-', '')}`;
   const deps = { publicBaseUrl: 'https://api.handy.example.invalid', providers, now };
@@ -85,8 +107,8 @@ async function inbound(phone = `+447700900${phoneIndex++}`) {
   return { ...bridge!, phone, callSid, deps };
 }
 async function finish(call: Awaited<ReturnType<typeof inbound>>, text: string | null = transcript) {
-  // Ben takes the call by pressing 1 on his screen.
-  await onBridgeAccepted(t.db, seeded.first, call.id, '1', call.deps);
+  // The office takes the call by answering it.
+  await onOfficeAnswered(t.db, seeded.first, call.id, call.deps);
   await onInboundDialEnded(
     t.db,
     seeded.first,
@@ -224,14 +246,23 @@ describe('Ben call handoff', () => {
         reads.mockRestore();
       }
     });
-    const active = await inbound();
+    // One call at a time reaches the office: the unread one is over before the next rings.
     const unresolved = await inbound();
     await finish(unresolved, null);
+    const active = await inbound();
     const items = (await withBusiness(t.db, seeded.first, readBenCalls)).items;
     expect(items.map((item) => item.bridgeId).sort()).toEqual([active.id, unresolved.id].sort());
     expect(items.find((item) => item.bridgeId === active.id)?.status).toBe('ringing_business');
     expect(items.find((item) => item.bridgeId === unresolved.id)?.status).toBe('completed');
     expect((await withBusiness(t.db, seeded.second, readBenCalls)).items).toEqual([]);
+    await onInboundDialEnded(
+      t.db,
+      seeded.first,
+      active.id,
+      'business',
+      { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
+      active.deps,
+    );
   });
   it('prefills the live call, consumes his confirmed facts once, acknowledges after fit, and scopes the next message without asking the same facts', async () => {
     const call = await inbound();
@@ -329,7 +360,7 @@ describe('Ben call handoff', () => {
   });
   it('wakes live confirmed facts consumed while connected when completion has no transcript', async () => {
     const call = await inbound();
-    await onBridgeAccepted(t.db, seeded.first, call.id, '1', call.deps);
+    await onOfficeAnswered(t.db, seeded.first, call.id, call.deps);
     await withBusiness(t.db, seeded.first, (scope) =>
       confirmBenCallFacts(scope, call.id, facts, actor, now()),
     );
@@ -506,13 +537,23 @@ describe('Ben call handoff', () => {
           idempotencyKey: randomUUID(),
         });
       });
+      // The old call rang out before they rang again: one call at a time reaches the office.
+      await onInboundDialEnded(
+        t.db,
+        seeded.first,
+        old.id,
+        'business',
+        { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
+        old.deps,
+      );
+      const before = sent(old).length;
       const next = await inbound(old.phone);
       await finish(next);
       await work();
       const fresh = (await file(next))!;
       expect(fresh.jobId).not.toBe(oldFile.jobId);
       expect(fresh.file.stage).toBe('scoping');
-      expect(sent(next)).toHaveLength(1);
+      expect(sent(next)).toHaveLength(before + 1);
       expect(
         (await withBusiness(t.db, seeded.first, (scope) => conversationControl(scope, fresh.conversationId)))
           .control,

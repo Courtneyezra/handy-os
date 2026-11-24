@@ -8,7 +8,7 @@
     "about": "An invented homeowner in Nottingham whose job a handyman has just taken.",
     "style": "Short texts from her own phone, to the number she was given for her handyman."
   },
-  "note": "PRD.md requirement 18 and non-negotiable 6; TECHNICAL-DECISIONS 10; the captain's choice of one masked number per handyman with app-only contact (26 Oct 2026). The job was placed with its handyman (claimed or picked under customer picks), which opened its masked session on the handyman's own number. Her text to it lands on the job and he is told, with a link, in his app; her call rings him first with a whisper naming the job and Ben behind him. His own texts and calls to his number reach nobody: he is told to use the app. Someone with no live job with him reaches the business, not him.",
+  "note": "PRD.md requirement 18 and non-negotiable 6; TECHNICAL-DECISIONS 10; the captain's choice of one masked number per handyman with app-only contact (26 Oct 2026). The job was placed with its handyman (claimed or picked under customer picks), which opened its masked session on the handyman's own number. Her text to it lands on the job and he is told, with a link, in his app; her call rings him with a screen naming the job, and nobody after him (the founder, 23 Nov 2026: no bounce to the office, which is told by a push alert). His own texts and calls to his number reach nobody: he is told to use the app. Someone with no live job with him reaches the business, not him.",
   "stages": [
     {
       "id": "on-his-number",
@@ -47,7 +47,7 @@
           "checkpoints": [
             {
               "id": "customer-rings-handyman",
-              "title": "Her call rings him first, with a whisper naming the job and Ben behind him, recorded and on the job",
+              "title": "Her call rings him, with a screen naming the job and nobody rung after him, recorded with nothing said to her, and on the job",
               "maskedCall": true
             }
           ]
