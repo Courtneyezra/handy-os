@@ -169,7 +169,7 @@ describe('the quote agent', () => {
     );
   });
 
-  it('writes the questions that would reopen the gate again as assumptions on every line', () => {
+  it('writes the questions that would reopen the gate again as assumptions on the lines they are about', () => {
     const line = { assumptions: ['One door only'], description: 'Plane bottom of one door' };
     const draft = {
       lines: [line, { ...line, assumptions: [] }],
@@ -186,6 +186,30 @@ describe('the quote agent', () => {
     // Nothing that would reopen the gate: the draft as it was.
     const quiet = { lines: [line], openQuestions: [draft.openQuestions[1]!] };
     expect(assumeReopeningQuestions(quiet)).toBe(quiet);
+  });
+
+  // Production, Nov 2026: a job of three parts (decking tiles, a door, a hallway floor) carried the
+  // floor's question on the door's line. A question is written on the line it is about, and only there.
+  it('writes a question that would reopen the gate on its own line only', () => {
+    const draft = {
+      lines: [
+        { assumptions: [], description: 'Lay decking tiles on the patio', category: 'flooring' },
+        { assumptions: ['Door supplied by the customer'], description: 'Hang an internal door' },
+        { assumptions: [], description: 'Sand the hallway floor' },
+      ],
+      openQuestions: [
+        { question: 'Are the hallway boards solid?', impact: 'high' as const, field: 'floor_type' },
+        { question: 'Is the door a fire door?', impact: 'high' as const, field: 'door_type' },
+        { question: 'Is there parking outside?', impact: 'high' as const, field: null },
+      ],
+    };
+    const note = (q: string) => `Still to confirm: ${q} The handyman checks this on arrival.`;
+    const whole = note('Is there parking outside?');
+    expect(assumeReopeningQuestions(draft).lines.map((l) => l.assumptions)).toEqual([
+      [whole],
+      ['Door supplied by the customer', note('Is the door a fire door?'), whole],
+      [note('Are the hallway boards solid?'), whole],
+    ]);
   });
 
   // The local messaging bench, 5 Nov 2026: a curtain pole draft asked, at high impact and under the

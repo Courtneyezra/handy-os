@@ -52,6 +52,7 @@ import {
   NO_FACTOR_INPUTS,
   priceWithFactors,
   questionAbout,
+  questionOwners,
   jobFieldKey,
   type GateFieldRule,
   type PriceCard,
@@ -730,22 +731,44 @@ export function reopensGate(draft: Pick<QuoteAgentDraft, 'openQuestions'>): bool
 /**
  * A draft whose questions may not reopen the gate again: the case has had the quoter's reopen it
  * gets (`QUOTER_REOPENS_PER_CASE` in @handy-os/desk). Each question that would have reopened it is
- * written on every line as what the quote assumes and the handyman confirms on arrival, and stays on
- * the draft for him at medium impact, so the draft goes to the offer instead of back to the customer.
+ * written as what the quote assumes and the handyman confirms on arrival, on the line it is about
+ * and only there (`questionOwners` in @handy-os/domain); one about no line in particular is of the
+ * whole job, and is written on every line. It stays on the draft for him at medium impact, so the
+ * draft goes to the offer instead of back to the customer.
  */
 export function assumeReopeningQuestions<
-  D extends { lines: ReadonlyArray<{ assumptions: string[] }>; openQuestions: DraftOpenQuestion[] },
+  D extends {
+    lines: ReadonlyArray<{
+      assumptions: string[];
+      description?: string;
+      detail?: string | null;
+      category?: string | null;
+    }>;
+    openQuestions: DraftOpenQuestion[];
+  },
 >(draft: D, include: (question: DraftOpenQuestion) => boolean = () => true): D {
   const reopening = draft.openQuestions.filter(
     (q) => GATE_TAXONOMY.reopenImpacts.includes(q.impact) && include(q),
   );
   if (!reopening.length) return draft;
-  const assumed = reopening.map(
-    (q) => `Still to confirm: ${q.question.trim()} The handyman checks this on arrival.`,
-  );
+  const words = draft.lines.map((line) => ({
+    title: line.description ?? '',
+    detail: line.detail ?? null,
+    category: line.category ?? null,
+  }));
+  const assumed = reopening.map((q) => ({
+    note: `Still to confirm: ${q.question.trim()} The handyman checks this on arrival.`,
+    owners: questionOwners(q, words),
+  }));
   return {
     ...draft,
-    lines: draft.lines.map((line) => ({ ...line, assumptions: [...line.assumptions, ...assumed] })),
+    lines: draft.lines.map((line, index) => ({
+      ...line,
+      assumptions: [
+        ...line.assumptions,
+        ...assumed.filter((a) => !a.owners.length || a.owners.includes(index)).map((a) => a.note),
+      ],
+    })),
     openQuestions: draft.openQuestions.map((q) =>
       reopening.includes(q) ? { ...q, impact: 'medium' as const } : q,
     ),
