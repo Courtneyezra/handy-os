@@ -17,6 +17,7 @@ import {
   escalationsInHold,
   listOpenExceptions,
   raiseAnomaly,
+  raiseCommunicationRecovery,
   raiseComplaint,
   raiseConversationHolds,
   raiseEscalation,
@@ -234,11 +235,86 @@ describe('the ops console kinds (WP9; PRD section 6 requirement 26)', () => {
     expect(escalationsInHold('router_escalation: anger')).toEqual(['anger']);
   });
 
+  // The founder's instruction of 23 Nov 2026: a hand-over that names a complaint, a refund or a
+  // safety matter in its note is ranked as that, whatever reason word the lead filed it under.
+  // 24 Nov 2026: a refund is its own word, not a complaint; a note naming both is a complaint.
+  it('reads a complaint, a refund or a safety matter named in the note of a hand-over filed under another word', () => {
+    expect(escalationsInHold('to ben, other: she wants to complain about the mess left behind')).toEqual([
+      'complaint',
+    ]);
+    expect(escalationsInHold('to ben, pricing: asks for a refund of the deposit')).toEqual(['refund']);
+    expect(escalationsInHold('to ben, other: wants his money back')).toEqual(['refund']);
+    expect(escalationsInHold('to ben, refund: wants the deposit back')).toEqual(['refund']);
+    expect(escalationsInHold('to ben, other: says the shelf is unsafe and wants a refund')).toEqual([
+      'safety',
+      'refund',
+    ]);
+    // A complaint and a refund together are a complaint, whichever word the hand-over was filed under.
+    expect(
+      escalationsInHold('to ben, other: complains the fence was left half done and wants a refund'),
+    ).toEqual(['complaint']);
+    expect(escalationsInHold('to ben, complaint: wants her money back')).toEqual(['complaint']);
+    expect(escalationsInHold('to ben, refund: she complained about the mess and wants it back')).toEqual([
+      'complaint',
+    ]);
+    expect(escalationsInHold('To Ben, Complaint: the fence was left half done')).toEqual(['complaint']);
+    // Whole words only, and a note that names none stays a hold.
+    expect(escalationsInHold('to ben, pricing: asks whether the deposit is refundable')).toEqual([]);
+    expect(escalationsInHold('to ben, other: wants a different day')).toEqual([]);
+  });
+
+  it('replaces a generic held-message card with the escalation its hold names, leaving the item held', async () => {
+    const itemId = `held_${randomUUID()}`;
+    const reason = 'to ben, complaint: the fence was left half done';
+    // The card as it was raised before the hold's reason was read as an escalation.
+    await inFirst((scope) =>
+      raiseCommunicationRecovery(scope, {
+        jobId: seeded.first.jobId,
+        conversationId: seeded.first.conversationId,
+        sourceId: itemId,
+        failureKind: 'unresolved_hold',
+        itemId,
+        by: BY,
+      }),
+    );
+    expect(await keysOf()).toContain(`held:communication:unresolved_hold:${itemId}`);
+    const project = () =>
+      inFirst((scope) =>
+        raiseConversationHolds(scope, {
+          jobId: seeded.first.jobId,
+          conversationId: seeded.first.conversationId,
+          held: [{ id: itemId, exception: null, asked: 'words', reason }],
+          by: BY,
+        }),
+      );
+    await project();
+    await project();
+    const open = (await inFirst(listOpenExceptions)).filter((row) =>
+      JSON.stringify(row.context).includes(itemId),
+    );
+    expect(open.map((c) => ({ kind: c.kind, reason: c.reason, urgency: c.urgency }))).toEqual([
+      { kind: 'escalation', reason: 'complaint', urgency: 88 },
+    ]);
+    await inFirst((scope) =>
+      raiseConversationHolds(scope, {
+        jobId: seeded.first.jobId,
+        conversationId: seeded.first.conversationId,
+        held: [],
+        released: [{ itemId, reason }],
+        by: BY,
+      }),
+    );
+    expect(await keysOf()).not.toContain(`escalation:${itemId}`);
+  });
+
   it.each([
     ['to ben, complaint: the fence was left half done', 'complaint', 88],
     ['to ben, legal: asks about their rights', 'legal', 88],
     ["to ben, anger: the customer's words carry anger (ruling 238)", 'anger', 88],
     ["to ben, stress: the customer's words carry stress (ruling 238)", 'stress', 85],
+    // The founder, 24 Nov 2026: a refund is its own card, ranked just under a complaint.
+    ['to ben, other: wants a refund of the deposit', 'refund', 87],
+    ['to ben, other: complains about the mess and wants a refund', 'complaint', 88],
   ] as const)(
     'raises a lead hand-over as an escalation card above every hold: %s',
     async (reason, expected, urgency) => {

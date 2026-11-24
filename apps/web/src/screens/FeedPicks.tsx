@@ -15,7 +15,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { ApiFailure } from '../api/client';
 import { useApiClient } from '../api/hooks';
-import { dayTimeLabel } from '../lib/format';
+import { dayTimeLabel, dayWords } from '../lib/format';
 
 /** The customer's reason, in a word. */
 export const REASON_WORDS: Record<JobOfferOutcome, string> = {
@@ -38,15 +38,9 @@ const OFFER_REFUSALS: Record<string, string> = {
 };
 
 const pounds = (pence: number) => `£${(pence / 100).toFixed(pence % 100 ? 2 : 0)}`;
-const DAY = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Europe/London',
-  weekday: 'short',
-  day: 'numeric',
-  month: 'short',
-});
 /** A day and the part of it: "Thu 3 Dec, morning". */
 const SLOT_WORDS = { am: 'morning', pm: 'afternoon', full_day: 'all day' } as const;
-const dayOf = (date: string) => DAY.format(new Date(`${date}T12:00:00Z`));
+const dayOf = (date: string) => dayWords(new Date(`${date}T12:00:00Z`));
 
 /** The three things he can do, each answered with the post as it now stands. */
 type Action = { action: 'offer'; body: FeedOfferRequest } | { action: 'claim' } | { action: 'drop' };

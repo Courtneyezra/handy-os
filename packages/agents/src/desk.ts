@@ -146,6 +146,9 @@ import {
   partyOf,
   photosWaitForOffer,
   pickLineText,
+  nearLineText,
+  recordSlotsShown,
+  slotsNear,
   offerAnswerOf,
   pickedSlot,
   callOfferedAs,
@@ -724,8 +727,9 @@ export class Desk implements DeskLike {
   /**
    * The call offer on one customer turn (rulings 250, 258, 259). An answer to a standing offer is
    * acted on: a requested clock time matching a resolver candidate is booked; consent rings
-   * where a call can ring. Hidden future slots require a customer-selected day. Otherwise ask
-   * when suits, or hold a callback for Ben when the requested time cannot be confirmed.
+   * where a call can ring. Hidden future slots require a customer-selected day. A stated time that
+   * names none of them is booked when Ben's diary has it free, else the nearest free times are
+   * offered. Otherwise ask when suits; a callback is held for Ben only when there is no time to offer.
    * With no offer yet, the offer is made where
    * the moment is right (`notTheMoment`). Nothing is recorded as offered until the reply carrying it has gone.
    */
@@ -783,7 +787,25 @@ export class Desk implements DeskLike {
         const slot = pickedSlot(turn.body, morning, at);
         if (slot) a = { kind: 'slot', slot };
       }
-      if (a.kind === 'another_time') return humanCallback('the requested call time needs a person');
+      // A stated time that names no slot they were shown: free in Ben's diary on the day they meant,
+      // it is booked; otherwise the nearest free times are offered. Ben has it only when the diary
+      // has no time to offer at all (the founder's instruction of 23 Nov 2026).
+      if (a.kind === 'another_time') {
+        const diary = await deps.times.nextSlots(at, true);
+        const near = slotsNear(turn.body, diary.ok ? diary.slots : [], at);
+        if (near.exact && deps.acts) a = { kind: 'slot', slot: near.exact };
+        else if (!near.slots.length)
+          return humanCallback('the requested call time is not free, and no free call time could be offered');
+        else {
+          const why = 'the requested call time is not free: the nearest free times were offered';
+          recordSlotsShown(offer, at, near.slots, why, turn.id);
+          return {
+            line: callOfferLine('call_offer_pick', nearLineText(near.slots, near.timed)),
+            pending: null,
+            note: why,
+          };
+        }
+      }
       const timesAgain = async (why: string) => {
         const t = await offerTimes(at, deps);
         if (!t.slots.length && a?.kind !== 'later')

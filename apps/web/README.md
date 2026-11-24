@@ -220,6 +220,12 @@ tracker and the web form:
   or says he needs one, and stops or restarts his work. Stopping asks Ben to confirm: he can no
   longer be offered jobs or sign in, his number reaches the desk, and any live jobs still with him
   are counted for Ben to give to someone else. A restarted handyman needs a new invitation.
+  His page opens with **Can take jobs**: an **Approved** switch and an **Insured until** date, saved
+  together through `deskHandymanVetting` (`handymen.manage`; without it the section is read-only).
+  A handyman is shown and alerted to jobs only while he is approved and that date has not passed,
+  and the section says which in words: not approved, no insurance date, insurance expired, insurance
+  running out within 30 days, or shown jobs. Each working handyman on the list carries the same
+  standing as a word ("Not approved", "No insurance date", "Insurance expired", "Can take jobs").
   Changing his mobile or email withdraws unused invitations; Ben must send a fresh one to the
   corrected number. Each handyman on the list reads **Profile complete** or **Missing:** his gaps in
   plain words (photo, intro, working week, sign-in, masked number, tax paperwork, HMRC verification,

@@ -341,6 +341,37 @@ it('a delivery receipt that arrives after the wait closes the card Ben was given
   ).toEqual({ outcome: 'unchanged', turnId: sent.turnId });
 });
 
+it('a delivered receipt for a message first reported failed closes its unsent card', async () => {
+  const { message, inbound } = await customer();
+  const providers = createFakeProviders('failed-then-delivered');
+  const sent = await sendMessage(t.db, businesses.first, message, { providers, now: () => T0 });
+  if (sent.outcome !== 'sent') throw new Error(`expected sent, got ${sent.outcome}`);
+  const report = {
+    deliveryId: providers.messaging.sent[0]!.id,
+    correlation: { turnId: sent.turnId, channel: 'whatsapp' as const },
+  };
+  await deliveryReported(t.db, businesses.first, { ...report, status: 'failed' }, { providers });
+  const unsent = (await openCards(inbound.conversationId)).filter(
+    (card) => card.key === `message_unsent:${sent.turnId}`,
+  );
+  expect(unsent).toHaveLength(1);
+  const at = new Date(T0.getTime() + 5 * 60_000);
+  await deliveryReported(
+    t.db,
+    businesses.first,
+    { ...report, status: 'delivered' },
+    { providers, now: () => at },
+  );
+  expect(
+    (await openCards(inbound.conversationId)).filter((card) => card.key === `message_unsent:${sent.turnId}`),
+  ).toEqual([]);
+  const [closed] = await t.admin<{ resolution: string; resolved_by: string }>(
+    `select resolution, resolved_by from exceptions where public_key = $1`,
+    [`message_unsent:${sent.turnId}`],
+  );
+  expect(closed).toMatchObject({ resolution: 'cleared', resolved_by: 'system:outbound_gate' });
+});
+
 it('preserves the original receipt through uncertain SMS fallback; old callbacks cannot settle the SMS', async () => {
   const { message } = await customer();
   const providers = createFakeProviders('fallback');

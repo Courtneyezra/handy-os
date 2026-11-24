@@ -44,27 +44,37 @@ async function bookAndPayByCard(page: Page) {
   await expect(booked).toBeVisible();
   return booked;
 }
+/** The sheet a row of Needs you opens over the lanes. */
+const deskSheet = (page: Page) => page.getByRole('dialog', { name: 'Needs you' });
+
 /**
- * Ben's overview at /desk, with the card opened for the row in Needs you whose card matches. Each
- * row opens one card over the lanes, so the rows are tried in turn; the card's own fold is opened,
- * and the card is then found by what it says.
+ * Ben's overview at /desk, with one card found among the rows of Needs you. A row is one customer's
+ * stack (the founder, 23 Nov 2026): it opens a sheet holding all of that customer's cards, the first
+ * open and the older ones folded. The rows are tried in turn; every fold is opened, the outer one
+ * first, and the card is found by what it says. What only the sheet says (its heading, the job under
+ * it) is about the stack's first card. Returns that card alone, so what is done next is done to it.
  */
-async function openDeskCard(page: Page, matches: (card: Locator) => Locator): Promise<Locator> {
+async function openDeskCard(page: Page, matches: (within: Page | Locator) => Locator): Promise<Locator> {
   await page.goto('/desk');
   const lane = page.getByRole('region', { name: 'Needs you' });
   await expect(lane).toBeVisible();
   const rows = lane.locator('button.dv-row');
   await expect(rows.first()).toBeVisible();
-  const card = page.getByRole('dialog', { name: 'Needs you' });
+  const sheet = deskSheet(page);
   const total = await rows.count();
   for (let index = 0; index < total; index += 1) {
     await rows.nth(index).tap();
-    await expect(card).toBeVisible();
-    const shut = card.locator('details.dv-more:not([open]) > summary');
-    while ((await shut.count()) > 0) await shut.first().tap();
-    if ((await matches(card).count()) > 0) return card;
-    await card.getByRole('button', { name: 'Close', exact: true }).tap();
-    await expect(card).toHaveCount(0);
+    await expect(sheet).toBeVisible();
+    for (const fold of ['details.dv-older', 'details.dv-more']) {
+      const shut = sheet.locator(`${fold}:not([open]) > summary`);
+      while ((await shut.count()) > 0) await shut.first().tap();
+    }
+    const cards = sheet.locator('.dk-decide > .dv-slim, .dk-decide > .dv-older > ol > li');
+    const said = cards.filter({ has: matches(page) });
+    if ((await said.count()) > 0) return said.first();
+    if ((await matches(sheet).count()) > 0) return cards.first();
+    await sheet.getByRole('button', { name: 'Close', exact: true }).tap();
+    await expect(sheet).toHaveCount(0);
   }
   throw new Error('No card in Needs you matches');
 }
@@ -220,7 +230,10 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   await person(page, 'operator');
   const receipt = await openDeskCard(page, (card) => card.getByText('Synthetic fixings'));
   await receipt.getByRole('button', { name: 'Mark the receipt checked', exact: true }).tap();
-  await expect(receipt).toContainText('Done. Nothing more needs you here.');
+  // The card leaves the customer's stack; her other cards, if any, stay on the sheet.
+  await expect(
+    deskSheet(page).getByRole('button', { name: 'Mark the receipt checked', exact: true }),
+  ).toHaveCount(0);
   await shot(page, info, 'receipt-checked');
   await page.goto(`/quote/${fixture.quote.token}`);
   await expect(page.getByRole('link', { name: /Pay.*balance/ })).toHaveCount(0);
@@ -662,12 +675,12 @@ test('Ben sees exceptions and the 8am brief; founder sees the week', async ({ pa
   const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
   await person(page, 'operator');
   const fence = await openDeskCard(page, (card) =>
-    card.locator('.dk-card-title').getByText('Repair the garden fence'),
+    card.getByText('Repair the garden fence', { exact: true }),
   );
   await shot(page, info, 'ben-exceptions');
   await fence.getByRole('combobox', { name: /^Handyman/ }).selectOption({ label: 'Test Handyman' });
   await fence.getByRole('button', { name: 'Give it to this handyman', exact: true }).tap();
-  await expect(fence).toContainText('Done. Nothing more needs you here.');
+  await expect(deskSheet(page).getByText('Repair the garden fence', { exact: true })).toHaveCount(0);
   await shot(page, info, 'ben-assigned');
   await page.goto(`/jobs/${fixture.dashboard.jobs.worktop}`);
   await page.getByRole('button', { name: 'Open a complaint' }).tap();
@@ -679,7 +692,9 @@ test('Ben sees exceptions and the 8am brief; founder sees the week', async ({ pa
     .getByLabel('What you did to put it right (include any refund or return visit)')
     .fill('Synthetic check completed; arranged a return visit.');
   await complaint.getByRole('button', { name: 'Close, no refund', exact: true }).tap();
-  await expect(complaint).toContainText('Done. Nothing more needs you here.');
+  await expect(
+    deskSheet(page).getByLabel('What you did to put it right (include any refund or return visit)'),
+  ).toHaveCount(0);
   await shot(page, info, 'ben-complaint-resolved');
   await page.goto('/desk/brief');
   await expect(page.getByRole('heading', { name: '8am brief' })).toBeVisible();

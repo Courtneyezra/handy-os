@@ -173,23 +173,31 @@ describe('at the gate', () => {
   let t: TestDatabase;
   let business: SeededBusiness;
   let providers: FakeProviders;
+  /**
+   * A customer of this test's own, on a number the seed never wrote from. The seeded customer has
+   * an inbound WhatsApp turn stamped when the database was seeded, on the wall clock, so her window
+   * would be open or shut by the hour the test ran.
+   */
+  let customer: string;
   beforeAll(async () => {
     t = await createTestDatabase();
     business = (await seedTestBusinesses(t.db)).first;
     providers = createFakeProviders();
     // She wrote to us on WhatsApp at nine: her window is open for a day.
-    await receiveMessage(
+    const arrived = await receiveMessage(
       t.db,
       business,
       {
         channel: 'whatsapp',
-        from: `whatsapp:${business.customerPhone}`,
+        from: 'whatsapp:+447700900642',
         to: `whatsapp:${business.businessPhone}`,
         body: 'Thanks, I will wait for the prices.',
         providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
       },
       { now: () => NOW },
     );
+    if (arrived.outcome !== 'recorded') throw new Error(`her message was ${arrived.outcome}`);
+    customer = arrived.partyId;
   }, 300_000);
   afterAll(() => t?.close());
 
@@ -215,10 +223,10 @@ describe('at the gate', () => {
       {
         sender: 'system.notification',
         preparedThrough: await withBusiness(t.db, business, (scope) =>
-          customerInputSequence(scope, business.parties.customer),
+          customerInputSequence(scope, customer),
         ),
         approver: systemActor('notification'),
-        toPartyId: business.parties.customer,
+        toPartyId: customer,
         channel: 'whatsapp',
         body: offerBody(rating),
         closedWindowTemplate: {
@@ -262,10 +270,10 @@ describe('at the gate', () => {
         {
           sender,
           preparedThrough: await withBusiness(t.db, business, (scope) =>
-            customerInputSequence(scope, business.parties.customer),
+            customerInputSequence(scope, customer),
           ),
           approver: systemActor(sender === 'system.quote' ? 'quote' : 'notification'),
-          toPartyId: business.parties.customer,
+          toPartyId: customer,
           channel: 'whatsapp',
           body: 'free text',
           closedWindowTemplate: {

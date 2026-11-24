@@ -1170,12 +1170,14 @@ async function preparePlay(
           and conversation_id in (select id from conversations where business_id=$1 and party_id=$2)`,
       [b, partyId],
     );
+    // The handyman who holds the customer's newest held job: its live lead. The one-at-a-time offer
+    // he used to accept went with customer picks (21 Nov 2026), so no offer row says it any more.
     const [accepted] = await database.admin<{ name: string }>(
-      `select p.display_name as name from offers o
-         join jobs j on j.business_id=o.business_id and j.id=o.job_id
-         join parties p on p.business_id=o.business_id and p.id=o.contractor_party_id
-        where o.business_id=$1 and j.customer_party_id=$2 and o.response='accepted'
-        order by o.responded_at desc limit 1`,
+      `select p.display_name as name from assignments a
+         join jobs j on j.business_id=a.business_id and j.id=a.job_id
+         join parties p on p.business_id=a.business_id and p.id=a.contractor_party_id
+        where a.business_id=$1 and j.customer_party_id=$2 and a.role='lead' and a.released_at is null
+        order by a.assigned_at desc limit 1`,
       [b, partyId],
     );
     const [priority] = await database.admin<{ n: number }>(

@@ -1075,6 +1075,13 @@ export const DeskHandyman = z.object({
   identityOnFile: z.boolean(),
   insuranceOnFile: z.boolean(),
   insuranceExpiresOn: z.iso.date().nullable(),
+  /**
+   * Ben's vetting for customer picks (`deskHandymanVetting`): when he approved him, and the last day
+   * his insurance covers. He is shown and alerted to jobs only while he is approved and that day has
+   * not passed; null is not approved, and no insurance date on record.
+   */
+  approvedAt: at.nullable(),
+  insuredUntil: z.iso.date().nullable(),
   /** His name and address for paperwork are on record: what a verification is recorded against. */
   taxProfileOnFile: z.boolean(),
   /** HMRC's latest answer about him; null when he has never been verified, and cannot be paid. */

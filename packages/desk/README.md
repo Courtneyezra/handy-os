@@ -136,7 +136,18 @@ helper in `src/exceptions.ts`, with ids, closed words and pence only on the card
   escalation with the most at stake (safety and urgent at 95, legal and complaint at 88, low
   confidence at 85); the desk releasing the hold closes it. Proved by `src/exceptions.test.ts` ("ranks
   an escalation by what is at stake…") and `apps/worker/src/case-routing.test.ts` ("an escalated
-  message gets the acknowledgement alone, and Ben's card…").
+  message gets the acknowledgement alone, and Ben's card…"). What the lead hands to Ben itself
+  (`to ben, complaint: …`) is the same card, and a hand-over filed under another word whose note
+  names a complaint, a refund or a safety matter is ranked as that (`escalationsInHold`; a refund
+  asked for in chat is a complaint for Ben to weigh). A generic held-message card raised for the
+  item earlier is closed when the escalation card is raised, the item staying held: one card a
+  matter. Proved by `src/exceptions.test.ts` ("reads a complaint, a refund or a safety matter…",
+  "replaces a generic held-message card…").
+- A call the router sent to Ben first (`held:router_escalation:<turn>`, raised by the worker for a
+  complaint, safety, legal or urgent voicemail, or such a call their handyman took) closes itself
+  once a person has picked it up: the office's next connected call with the customer
+  (`clearCallCardsOnConnect`) or a message someone at the desk writes to them
+  (`clearCallCardsOnPersonReply`, called by the outbound gate). Proved by `src/call-cards.test.ts`.
 - `payment_failed` (`raisePaymentFailed`, `clearPaymentFailed`): a customer's deposit or balance
   failed after the checkout took it; one card per job and stage, cleared when a payment of that stage
   goes through. Proved by `src/exceptions.test.ts` and `apps/api/src/quote-page.test.ts` ("gives the

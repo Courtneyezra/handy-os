@@ -29,8 +29,12 @@
  *                  hidden slots, and bare numbers cannot select an unseen slot; "now", or a plain
  *                  yes to an offer that included now, rings where a call can ring; a yes to a
  *                  named morning books its first free morning slot, otherwise asks when suits.
- *                  A time that cannot be booked goes to Ben to arrange, so nobody is rung
- *                  unexpectedly. Job information is not an answer. The quote continues independently.
+ *                  A stated time that names no slot they were shown is looked up in Ben's whole
+ *                  diary (`slotsNear`): free, on the day they meant, it is booked; otherwise they
+ *                  are offered the nearest free times and pick one. It goes to Ben to arrange only
+ *                  when the diary has no time to offer at all or the booking itself fails (the
+ *                  founder's instruction of 23 Nov 2026), so nobody is rung unexpectedly. Job
+ *                  information is not an answer. The quote continues independently.
  *   No answer      one gentle call-only nudge, then nothing more. It goes after two quiet
  *                  hours and only between 8am and 8pm, from the clock pass: the one message the
  *                  clock sends a customer. Never on an offer more than a day old, and spent unsent
@@ -220,6 +224,14 @@ export const EMERGENCY_UNBRIDGED_LINE = "We'll pick this up as soon as we can.";
 /** Ask when suits after consent, without listing a clock menu. */
 export function pickLineText(_slots: readonly CallSlot[], slotGone: boolean): string {
   return `${slotGone ? 'Sorry, that time has just gone. ' : ''}When would suit you for a quick call?`;
+}
+
+/**
+ * The time they asked for is not free: the nearest free times, for them to pick from. `timed` false
+ * when their words held no clock time to be sorry about ("the first one", "sometime Wednesday").
+ */
+export function nearLineText(slots: readonly CallSlot[], timed = true): string {
+  return `${timed ? "Sorry, we can't ring you then. " : ''}We could ring you on ${slotsInWords(slots)}. Which suits?`;
 }
 
 /** Ben missed the call and its one retry (ruling 250): he is on a job, and the customer picks a time. */
@@ -747,6 +759,77 @@ export function pickedSlot(
   return null;
 }
 
+/** Words that make a stated time a range or a week we cannot see ("before 3pm", "Tuesday next week"): never booked on a guess. */
+const RE_LOOSE_TIME =
+  /\b(?:before|after|by|until|till|between|from|around|next|week|weekend|month|or|either|any ?time|sometime|later|earlier)\b|\dish\b/i;
+
+/** A UK wall-clock instant as a number, so times are compared as the customer reads them. */
+const wallClock = (d: Date) => {
+  const p = ukParts(d);
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
+};
+
+/**
+ * The free times nearest the one the customer asked for, from Ben's whole diary (the founder's
+ * instruction of 23 Nov 2026: the desk offers a time itself before it asks a person to arrange one).
+ * `slots` are the resolver's free candidates, oldest first. The time is read as a customer types it
+ * (a bare hour from 1 to 7 is the afternoon), on the day they name, else today, else tomorrow once
+ * today's has passed. `exact` is the free slot at that very time, and only when the words leave no
+ * doubt: one stated time, not a bare number or a range ("before 3pm"), on a day that did not have to
+ * be guessed. `slots` are
+ * the `limit` nearest, oldest first; with no time in the words (`timed` false), the first free ones
+ * on the day named.
+ */
+export function slotsNear(
+  text: string,
+  slots: readonly CallSlot[],
+  now: Date = new Date(),
+  limit = 2,
+): { exact: CallSlot | null; slots: CallSlot[]; timed: boolean } {
+  const times = timesIn(text);
+  const t = times[0];
+  if (!slots.length) return { exact: null, slots: [], timed: !!t };
+  if (!t) {
+    const onDay = slotsOnNamedDay(text, slots, now);
+    return { exact: null, slots: (onDay.length ? onDay : slots).slice(0, limit), timed: false };
+  }
+  const hour =
+    t.meridiem === 'pm' && t.hour < 12
+      ? t.hour + 12
+      : t.meridiem === 'am' && t.hour === 12
+        ? 0
+        : !t.meridiem && t.hour >= 1 && t.hour <= 7
+          ? t.hour + 12
+          : t.hour;
+  const today = ukParts(now);
+  const weekday = WEEKDAYS.findIndex((d) => new RegExp(`\\b${d}\\b`, 'i').test(text));
+  const ahead = /\b(?:today|tonight|this (?:morning|afternoon|evening))\b/i.test(text)
+    ? 0
+    : /\btomorrow\b/i.test(text)
+      ? 1
+      : weekday >= 0
+        ? (weekday - today.weekday + 7) % 7
+        : null;
+  let target = Date.UTC(today.year, today.month - 1, today.day + (ahead ?? 0), hour, t.minute);
+  const rolled = ahead === null && target <= wallClock(now);
+  if (rolled) target += 86_400_000;
+  const ranked = slots
+    .map((slot) => ({ slot, away: Math.abs(wallClock(new Date(slot.startsAt)) - target) }))
+    .sort((a, b) => a.away - b.away || a.slot.startsAt.localeCompare(b.slot.startsAt));
+  const bare = /^\s*\d{1,2}\s*[.!]?\s*$/.test(text);
+  return {
+    exact:
+      !rolled && !bare && !RE_LOOSE_TIME.test(text) && times.length === 1 && ranked[0]!.away === 0
+        ? ranked[0]!.slot
+        : null,
+    slots: ranked
+      .slice(0, limit)
+      .map((r) => r.slot)
+      .sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
+    timed: true,
+  };
+}
+
 // ---------------------------------------------------------------- the record
 
 function event(
@@ -835,6 +918,24 @@ export function recordTimesAgain(
 ): void {
   offer.slots = slots;
   offer.slotMenuShown = false;
+  offer.nowOffered = false;
+  delete offer.morningOf;
+  event(offer, at, 'times_again', why, turnId);
+}
+
+/**
+ * The nearest free times were put to the customer in place of the one they asked for: these are a
+ * menu they saw, so the time they answer with picks from them.
+ */
+export function recordSlotsShown(
+  offer: CallOffer,
+  at: Date,
+  slots: CallSlot[],
+  why: string,
+  turnId: string,
+): void {
+  offer.slots = slots;
+  offer.slotMenuShown = true;
   offer.nowOffered = false;
   delete offer.morningOf;
   event(offer, at, 'times_again', why, turnId);

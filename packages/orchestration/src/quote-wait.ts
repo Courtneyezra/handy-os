@@ -9,7 +9,9 @@
  *   within_the_hour  working hours, with somebody to offer the job to, and the promised time still
  *                    inside working hours: "We'll have your price over within the hour."
  *   when_open        the promised time does not fit before the day closes, or the business is shut:
- *                    no "within the hour"; the price follows once it is open.
+ *                    no "within the hour" and no morning (the founder, 24 Nov 2026): the price is
+ *                    on its way, with no time promised. Nothing is sent later for it: Handy's own
+ *                    link still goes at once, at any hour.
  *   no_handyman      the job waits for Ben to place it (his `nobody_to_offer` card): he comes back
  *                    to the customer, and nothing more is promised.
  *
@@ -17,7 +19,10 @@
  * setting read over its default (`QUOTE_WAIT_SETTINGS` in @handy-os/contracts).
  *
  * Once the wait message has gone (`startQuoteWait`), two clocks run from it, in working minutes on
- * the offer clock, so neither falls due overnight:
+ * the offer clock, so neither falls due overnight. They are kept for the requote of a job a handyman
+ * holds (the founder, 24 Nov 2026). The desk's turn puts them on the queue behind every wait line but
+ * `no_handyman`, so a new job under picks has them too: there they settle as `quote_sent` when
+ * Handy's link goes, and say or raise something only if that link has still not gone.
  *
  *   quote.wait_update  after `updateMinutes` (45) with no quote sent, the customer gets one fixed
  *                      update. Once only for a wait message, and never after the quote has gone, the

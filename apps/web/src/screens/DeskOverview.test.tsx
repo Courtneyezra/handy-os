@@ -104,6 +104,27 @@ describe('stacksOf by customer', () => {
     expect(stacks.other).toEqual([]);
   });
 
+  it('puts a refund hand-over in the reply lane, a card of its own beside a complaint', () => {
+    const refund: ExceptionItem = {
+      id: 'escalation:refund-1',
+      kind: 'escalation',
+      reason: 'refund',
+      escalations: ['refund'],
+      conversationId: uuid(72),
+      job: null,
+      customerName: 'Test Customer',
+      since: minutesAgo(5),
+      urgency: 87,
+      assignee: 'desk',
+    };
+    const stacks = stacksOf([of(complaint(1, 10, 10), 500), of(refund, 501)]);
+    expect(stacks.reply.map((stack) => stack.items.map((item) => item.id))).toEqual([
+      [complaint(1, 10, 10).id],
+      [refund.id],
+    ]);
+    expect(stacks.other).toEqual([]);
+  });
+
   it('keeps the stack in the lane of its most urgent card, the first the API ranks', () => {
     // The unassigned job outranks the newer complaint: the stack is a job nobody can take.
     const stacks = stacksOf([of(unassigned(20, 90, []), 500), of(complaint(1, 10, 10), 500)]);

@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   API_ROUTES,
   BUSINESS_HEADER,
+  ESCALATION_URGENCY,
   exceptionKey,
   partyActor,
   systemActor,
@@ -3400,6 +3401,35 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     expect(brief.items.map((item) => item.id)).toEqual(queue.items.map((item) => item.id));
     expect(brief.items.map((item) => item.id)).toContain('held:complaint-brief');
     expect(brief.needsYou).toBe(queue.items.filter((item) => item.assignee === 'desk').length);
+  });
+
+  // The founder, 24 Nov 2026: a refund handed to Ben is told apart from a complaint, ranked just under it.
+  it('counts a refund hand-over as a refund and a complaint hand-over as a complaint, each apart', async () => {
+    const before = await read('deskBrief', { as: 'operator' });
+    const said = (lines: string[], words: RegExp) => lines.join(' ').match(words)?.length ?? 0;
+    const lane: ExceptionSource = async (_scope, now) =>
+      (['refund', 'complaint'] as const).map((reason) => ({
+        id: `escalation:${reason}-brief`,
+        kind: 'escalation' as const,
+        reason,
+        escalations: [reason],
+        conversationId: null,
+        job: null,
+        customerName: 'Test Customer',
+        since: new Date(now.getTime() - 30 * 60_000).toISOString(),
+        urgency: ESCALATION_URGENCY[reason],
+        assignee: 'desk' as const,
+      }));
+    const queue = await read('deskExceptions', { as: 'operator', sources: [lane] });
+    const ranked = queue.items.map((item) => item.id);
+    expect(ESCALATION_URGENCY.refund).toBe(ESCALATION_URGENCY.complaint - 1);
+    expect(ranked.indexOf('escalation:complaint-brief')).toBeLessThan(
+      ranked.indexOf('escalation:refund-brief'),
+    );
+    const brief = await read('deskBrief', { as: 'operator', sources: [lane] });
+    expect(said(brief.lines, /\brefunds?\b/g)).toBe(said(before.lines, /\brefunds?\b/g) + 1);
+    expect(said(brief.lines, /sent to you first/g)).toBe(said(before.lines, /sent to you first/g));
+    expect(brief.needsYou).toBe(before.needsYou + 2);
   });
 
   it('has not opened before 8am London, and the lines are empty', async () => {

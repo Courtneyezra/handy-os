@@ -523,6 +523,41 @@ describe('Ben adds a handyman, and he signs in from his phone and is offered wor
   });
 });
 
+describe('Ben vets a handyman for jobs, and his list reads it back', () => {
+  const vetting = (partyId: string) => API_ROUTES.deskHandymanVetting.path.replace(':partyId', partyId);
+
+  it('says neither once Ben takes them back, then when he approved him and his last insured day', async () => {
+    const partyId = seeded.first.parties.contractor;
+    const before = clock;
+    try {
+      // Each save is its own moment: the event's key is the profile and the time.
+      clock = new Date(NOW.getTime() + 3_600_000);
+      const taken = await request('POST', vetting(partyId), 'ben', { approved: false, insuredUntil: null });
+      expect(taken.status).toBe(200);
+      expect(await personIn(partyId)).toMatchObject({ approvedAt: null, insuredUntil: null });
+
+      clock = new Date(NOW.getTime() + 7_200_000);
+      const saved = await request('POST', vetting(partyId), 'ben', {
+        approved: true,
+        insuredUntil: '2027-11-01',
+      });
+      expect(saved.status).toBe(200);
+      expect(await personIn(partyId)).toMatchObject({
+        approvedAt: clock.toISOString(),
+        insuredUntil: '2027-11-01',
+      });
+
+      const refused = await request('POST', vetting(partyId), 'handyman', {
+        approved: true,
+        insuredUntil: null,
+      });
+      expect(refused.status).toBe(403);
+    } finally {
+      clock = before;
+    }
+  });
+});
+
 describe('Ben completes a handyman’s profile: his photo and introduction for the quote page', () => {
   const photos = memoryObjectStore();
   let app: ReturnType<typeof appWith>;

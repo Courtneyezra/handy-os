@@ -227,6 +227,14 @@ the [scheduling guide](../../packages/scheduling/README.md).
 Filtered phone intents stop before scoping, and Ben's explicit selection of a held call takes
 precedence over its cached ambiguous routing. `src/call-case-routing.test.ts` proves both.
 
+A call the router escalates is Ben's first, and its card (`held:router_escalation:<turn>`) is raised
+only while nobody has it (the founder's instruction of 23 Nov 2026). A reading below the confidence
+floor alone raises none: a placed call goes on to the post-call reading, and an unplaced one has the
+which-job hold as its one card. A complaint, safety, legal or urgent call the office answered raises
+none, since Ben heard it. From a voicemail, or a call their handyman took, the card stands until the
+office is next connected with the customer or someone at the desk writes to them. Proved by
+`src/call-case-routing.test.ts` and `packages/desk/src/call-cards.test.ts`.
+
 Ambiguous calls lose their provisional attribution until Ben explicitly selects a job. A returning
 customer's new missed-call enquiry raises one arrival-timed callback task. These WP2 paths are
 proved by `src/call-case-routing.test.ts`.

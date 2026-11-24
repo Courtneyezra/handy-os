@@ -46,6 +46,7 @@ import {
   PICKS_JOB_ALERT_TEMPLATE,
   PREFERENCE_CONFIRMATIONS,
   STOP_LINES,
+  exceptionKey,
   isUuid,
   SendLine,
   type LineType,
@@ -75,7 +76,12 @@ import {
   marketingNeedsConsent,
   type PartyIdentifier,
 } from '@handy-os/identity';
-import { raiseCommunicationRecovery, raiseMessageUnsent, resolveException } from '@handy-os/desk';
+import {
+  clearCallCardsOnPersonReply,
+  raiseCommunicationRecovery,
+  raiseMessageUnsent,
+  resolveException,
+} from '@handy-os/desk';
 import { and, asc, desc, eq, gt, inArray, isNull, isNotNull, lte, or, sql } from 'drizzle-orm';
 import { conversationOf, conversationControl, ensureConversation, type EmailThread } from './conversations';
 import { ProviderSendError, type Providers, type TemplateRef } from './providers/types';
@@ -850,6 +856,9 @@ async function decide(
       at: now,
       idempotencyKey: `human_reply:${message.idempotencyKey}`,
     });
+  // Someone at the desk is writing to them: a call the router sent to Ben first is picked up.
+  if (message.sender === 'desk.human_reply')
+    await clearCallCardsOnPersonReply(scope, { conversationId: opened.conversationId, by: who, at: now });
   const turnId = randomUUID();
   // With more than one live job, or once the conversation's job has ended, that job is not hers to
   // assume: the turn names none.
@@ -2203,6 +2212,13 @@ async function noteReport(
       // with the receipt, in this transaction (the founder's instruction of 23 Nov 2026). No card, no change.
       await resolveException(scope, {
         key: deliveryUnknownCardKey(turn.id),
+        resolution: 'cleared',
+        by: systemGate,
+        at: now,
+      });
+      // And the card for this very message reported failed: the provider now says it reached them.
+      await resolveException(scope, {
+        key: exceptionKey.messageUnsent(turn.id),
         resolution: 'cleared',
         by: systemGate,
         at: now,

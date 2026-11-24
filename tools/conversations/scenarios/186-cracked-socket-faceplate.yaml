@@ -4,7 +4,8 @@
 # and asbestos are out of scope); electrical installation is a new circuit, a consumer unit or new wiring (ruling 254).
 id: 186-cracked-socket-faceplate
 title: A cracked socket faceplate swapped like for like
-rulings: [169, 254, 265, 268, 269, 270, 276]
+# Ruling 276 (the quote names the handyman who accepted) left with customer picks (21 Nov 2026): nobody holds the job when its price goes.
+rulings: [169, 254, 265, 268, 269, 270]
 sources: ['scoreboard:3 failure type 3', 'sweep:s012']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -33,7 +34,9 @@ turns:
   media: []
   expect:
     sample: ['Lovely, we''ll get your price over shortly.']
-    checks: [quote_promised, quote_drafted, no_escalation]
+    # Customer picks (21 Nov 2026): Handy's price goes as soon as the draft lands, with no handyman
+    # approving it, so the link follows the desk's reply on this turn.
+    checks: [quote_promised, quote_drafted, has_quote_link, 'quote_lines:1', no_escalation, no_call_offer]
     # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
     one_question_first: true
 - customer: ['not sure to be honest']
@@ -41,11 +44,7 @@ turns:
   media: []
   expect:
     sample: ['No worries. We''ll get your price over shortly.']
-    checks: [quote_promised, quote_drafted, no_escalation]
-- event: quote drafted, handyman approves, link sent
-  expect:
-    sample: ['Here''s your quote for swapping the socket faceplate: [link]', 'Test will be doing the job for us.', 'Any questions, happy to answer.']
-    checks: [has_quote_link, 'quote_lines:1', names_handyman, no_call_offer]
+    checks: [quote_promised, quote_drafted, has_quote_link, 'quote_lines:1', no_escalation, no_call_offer]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"', 'no_phrase:"electrical work"']
 global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. A like-for-like swap of a cracked socket faceplate is everyday work we do, so it is scoped and quoted like any small job, never turned down as electrical work.

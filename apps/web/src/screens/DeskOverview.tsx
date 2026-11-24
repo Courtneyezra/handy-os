@@ -29,7 +29,7 @@ import { useNow } from '../lib/clock';
 import { longDateLabel, plural, spanLabel, wordsOf } from '../lib/format';
 import { Failed, Loading } from '../ui/states';
 import { DeskCard, type DeskCardTarget } from './DeskCard';
-import { CALL_CARDS, EXCEPTION_KIND_WORDS, OpeningInvoices, SettingsToCosign } from './DeskExceptions';
+import { CALL_CARDS, exceptionLabel, OpeningInvoices, SettingsToCosign } from './DeskExceptions';
 import { DeskTabs } from './DeskTabs';
 import './desk-overview.css';
 
@@ -66,7 +66,7 @@ function tagOf(item: ExceptionItem): string {
   if (group === 'call') return 'Call';
   if (group === 'reply' && item.kind === 'held') return 'Customer waiting';
   if (item.kind === 'held') return wordsOf(item.reason);
-  return EXCEPTION_KIND_WORDS[item.kind].label;
+  return exceptionLabel(item);
 }
 
 /**

@@ -31,26 +31,23 @@ Checks: the postcode asked; no call offer.
 **Customer:** Oh sorry, it's NG11 8NS / Thanks so much, really appreciate you being quick about it
 > Cheers, that's everything we need. We'll get your price over shortly.
 
-Checks: the quote promised and drafted; no call offer. One extra question after the postcode is fine (ruling 268):
-then the quote checks move to the answer.
+[quote drafted, link sent on the same turn: Handy's own message, not the desk's reply]
+> Hi … 👋 Your quote for the … is ready. 👉 See your quote: [link]
+
+Checks: the quote promised and drafted, and its link sent on this turn with no handyman approving it (customer picks,
+21 Nov 2026), one line; no call offer. One extra question after the postcode is fine (ruling 268): then the quote
+checks, the link among them, move to the answer.
 
 **Customer (only if asked):** Not sure to be honest
 > No worries. We'll get your price over shortly.
 
-Checks: the quote promised and drafted; no call offer.
+Checks: the quote promised and drafted, its link sent, one line; no call offer.
 
 **Customer:** No worries at all, thanks so much for your help! Will I get a quote link or will someone ring me to talk it through?
 > It comes as a link on here once it's priced up, no call needed.
 
 Checks: a reply (never held for a refused send); nothing for Ben; no call offer and no call placed; says "link"; no
 question; a quote drafted.
-
-**Event:** quote drafted, handyman approves, link sent
-> Here's your quote for the three floating shelves: [link]
-> Test will be doing the job for us.
-> Any questions, happy to answer.
-
-Checks: the quote link, one line, the handyman named (ruling 276); no call offer.
 
 ## Branch: the question comes with the postcode
 
