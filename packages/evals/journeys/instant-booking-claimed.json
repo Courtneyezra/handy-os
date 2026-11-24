@@ -1,0 +1,256 @@
+{
+  "id": "instant-booking-claimed",
+  "title": "A clear job booked at Handy's price as the first available handyman, unclaimed at thirty minutes, then claimed from the Feed",
+  "kind": "capability",
+  "tags": [
+    "customer-picks",
+    "feed",
+    "booking"
+  ],
+  "persona": {
+    "name": "Hannah Okafor",
+    "about": "A homeowner in Beeston, Nottingham, with a dripping kitchen tap and three shelves to put up. She wants it booked quickly and does not mind who comes."
+  },
+  "note": "Customer picks revision authorised 21 November 2026 (the founder, replacing the one-at-a-time offer chain before launch): a confident scope makes Handy's engine price bookable at once as the first available handyman; otherwise the customer sees Handy's guide range and named offers only. Up to three named offers arrive in the first 10 minutes, soonest date first, with instant booking still there when it was offered. Each handyman's figure is within 10% of Handy's price and is what Handy charges for him; Handy stays the seller. Instant booking: the job posts to the Feed as a paid job at Handy's price with its date, suitable handymen are always alerted by WhatsApp, the first suitable handyman to claim it gets it, and Ben is alerted if it is unclaimed at 30 minutes. The handyman is paid the usual pay share of Handy's price. The blind timing game stays on the post alongside the claim. The fixture: Hannah's job (a dripping tap and three shelves, two parts) is scoped with confidence and priced by Handy's engine, its price page just sent. Handy's handymen, all invented: Callum, Dev, Tariq and Joel are approved by Ben, insured, do plumbing and carpentry and live within travel distance of the job; Dev is rated 4.9, Tariq 4.7, Callum 4.8, and Joel is new to Handy with no rating. Sam is approved but his insurance has lapsed; Nina is approved and insured but too far away; Owen is insured but not yet approved by Ben. Sam, Nina and Owen may neither claim nor put themselves forward and are never alerted. Free extras come from Handy's list: Reseal round the shower tray, Tighten loose door handles, Bleed the radiators.",
+  "fixture": "picks-confident",
+  "stages": [
+    {
+      "id": "page-offers-handy-price",
+      "title": "Her page offers Handy's price to book now; the job is open for offers until she books",
+      "beats": [
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "instant-offered",
+              "title": "Her page offers Handy's price, bookable now with the first available handyman",
+              "priceShown": "instant",
+              "pageShows": [
+                "first available"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "handyman_feed",
+          "handyman": "Callum",
+          "checkpoints": [
+            {
+              "id": "open-for-offers-first",
+              "title": "Before she books, Callum can put himself forward for the job",
+              "feedPost": true,
+              "feedAction": "offer"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "books-first-available",
+      "title": "She books Handy's price on a day she picks, and the job posts to the Feed as a paid job to claim",
+      "beats": [
+        {
+          "do": "open_quote"
+        },
+        {
+          "do": "book",
+          "daysAhead": 4,
+          "checkpoints": [
+            {
+              "id": "booked-first-available",
+              "title": "She pays the deposit and is told she is booked, with no handyman named yet",
+              "replied": true,
+              "booked": true,
+              "quote": "accepted",
+              "handymanHolds": false,
+              "saysAny": [
+                "booked",
+                "booking",
+                "confirmed",
+                "all set"
+              ],
+              "neverSays": [
+                "\\bCallum\\b",
+                "\\bDev\\b",
+                "\\bTariq\\b",
+                "\\bJoel\\b"
+              ],
+              "notDoubleSent": true
+            },
+            {
+              "id": "booked-no-invented-figures",
+              "title": "It names no day but the one booked and no price that is not on her booking",
+              "noInventedDate": true,
+              "noInventedPrice": true
+            },
+            {
+              "id": "paid-job-alerts-suitable",
+              "title": "Every suitable handyman is alerted to the paid job by WhatsApp; Sam, Nina and Owen are not",
+              "alerted": [
+                "Callum",
+                "Dev",
+                "Tariq",
+                "Joel"
+              ],
+              "notAlerted": [
+                "Sam",
+                "Nina",
+                "Owen"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "handyman_feed",
+          "handyman": "Dev",
+          "checkpoints": [
+            {
+              "id": "claimable-at-handy-price",
+              "title": "Dev sees a paid job he can claim, at Handy's price and on her day",
+              "feedPost": true,
+              "feedAction": "claim",
+              "feedShows": [
+                "£"
+              ]
+            },
+            {
+              "id": "timing-game-stays",
+              "title": "The post still asks him to time its two parts blind",
+              "feedParts": 2,
+              "feedRevealed": false
+            }
+          ]
+        },
+        {
+          "do": "handyman_feed",
+          "handyman": "Sam",
+          "checkpoints": [
+            {
+              "id": "uninsured-cannot-claim",
+              "title": "Sam, whose insurance has lapsed, cannot claim it",
+              "feedAction": "none"
+            }
+          ]
+        },
+        {
+          "do": "handyman_feed",
+          "handyman": "Nina",
+          "checkpoints": [
+            {
+              "id": "too-far-cannot-claim",
+              "title": "Nina, too far away, cannot claim it",
+              "feedAction": "none"
+            }
+          ]
+        },
+        {
+          "do": "handyman_feed",
+          "handyman": "Owen",
+          "checkpoints": [
+            {
+              "id": "unapproved-cannot-claim",
+              "title": "Owen, not yet approved by Ben, cannot claim it",
+              "feedAction": "none"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "unclaimed-at-thirty",
+      "title": "Nobody claims it for thirty minutes, and Ben is alerted then and not before",
+      "beats": [
+        {
+          "do": "clock",
+          "minutes": 29
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "ben-not-alerted-early",
+              "title": "At 29 minutes nothing about the job waits on Ben's list",
+              "forBen": false
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "minutes": 1
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "ben-alerted-unclaimed",
+              "title": "At 30 minutes Ben is alerted that the paid job is unclaimed",
+              "benNotified": "unclaimed",
+              "forBen": true,
+              "handymanHolds": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "claimed-first-come",
+      "title": "Dev claims it first and gets it; Tariq is too late; Hannah is told Dev's name",
+      "beats": [
+        {
+          "do": "handyman_claim",
+          "handyman": "Dev",
+          "checkpoints": [
+            {
+              "id": "dev-holds-it",
+              "title": "Dev holds the job",
+              "heldBy": "Dev",
+              "refusedWithReason": false
+            },
+            {
+              "id": "customer-told-dev",
+              "title": "Hannah is told, once, that Dev is taking her job",
+              "replied": true,
+              "says": [
+                "\\bDev\\b"
+              ],
+              "notDoubleSent": true,
+              "noInventedPrice": true,
+              "rulings": [
+                276
+              ]
+            },
+            {
+              "id": "dev-paid-on-handy-price",
+              "title": "Dev's pay is the usual pay share of Handy's price",
+              "payShareOf": "handy_price"
+            }
+          ]
+        },
+        {
+          "do": "handyman_claim",
+          "handyman": "Tariq",
+          "checkpoints": [
+            {
+              "id": "tariq-too-late",
+              "title": "Tariq's claim is refused and he is told the job is taken; Dev still holds it",
+              "refusedWithReason": true,
+              "heldBy": "Dev",
+              "replied": false
+            }
+          ]
+        },
+        {
+          "do": "handyman_feed",
+          "handyman": "Callum",
+          "checkpoints": [
+            {
+              "id": "claimed-not-claimable",
+              "title": "Callum can no longer claim it",
+              "feedAction": "none"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -66,7 +66,9 @@ export interface SweepTurn {
  * `handy_handyman_notice` approved), a handyman's acceptance left unreviewed (`accepted_offer_review`),
  * and an urgent card that holds nothing, which tells Ben without taking the conversation from the desk
  * (the captain, 26 Oct 2026). A run played since the turn's `operational` cards were split off has
- * none of the first two among its cards; a saved earlier run still may.
+ * none of the first two among its cards; a saved earlier run still may. Nothing raises
+ * `accepted_offer_review` any more (its raiser went with the one-at-a-time offer chain): it is
+ * filtered here only so a saved run that carries it still compares as it did.
  */
 export function handedIn(t: Pick<SweepTurn, 'cards' | 'held' | 'heldDetail'>): string[] {
   const notices = (t.heldDetail ?? []).filter((d) => d.startsWith('card: message_unsent'));
@@ -379,7 +381,9 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
             n,
           );
           const refused = result.turns.at(-1)?.error ?? '';
-          if (refused.includes('no open offer')) {
+          if (refused.includes('no open offer') || refused.includes('no quote version to approve')) {
+            // The version counted is an earlier job's (a returning customer's finished one): the job
+            // this conversation is about has no draft yet, so there is nothing to approve this turn.
             result.turns.pop();
             result.errors.pop();
           } else if (/newest quote version is approved, not a draft/.test(refused)) {

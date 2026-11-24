@@ -80,6 +80,7 @@ import {
 } from '@handy-os/identity';
 import {
   CaseFileConflictError,
+  clearCallCardsOnConnect,
   CUSTOMER_MISSED_LINE,
   INBOUND_MISSED_LINE,
   raiseException,
@@ -140,7 +141,6 @@ const {
   events,
   jobs,
   objectives,
-  offers,
   parties,
   properties,
   turns,
@@ -471,33 +471,11 @@ async function liveLead(scope: BusinessScope, jobId: string): Promise<string | n
   return row?.contractorPartyId ?? null;
 }
 
-/** A live lead only qualifies for inbound calls through the offer they accepted for this job. */
-async function acceptedLead(scope: BusinessScope, jobId: string): Promise<string | null> {
-  const [row] = await scope.tx
-    .select({ contractorPartyId: offers.contractorPartyId })
-    .from(assignments)
-    .innerJoin(offers, acceptedOfferJoin())
-    .where(
-      and(
-        eq(assignments.businessId, scope.businessId),
-        eq(assignments.jobId, jobId),
-        eq(assignments.role, 'lead'),
-        isNull(assignments.releasedAt),
-      ),
-    )
-    .limit(1);
-  return row?.contractorPartyId ?? null;
-}
-
-function acceptedOfferJoin() {
-  return and(
-    eq(offers.businessId, assignments.businessId),
-    eq(offers.id, assignments.offerId),
-    eq(offers.jobId, assignments.jobId),
-    eq(offers.contractorPartyId, assignments.contractorPartyId),
-    eq(offers.response, 'accepted'),
-  );
-}
+/**
+ * The handyman who takes the job's inbound calls: its live lead. Under customer picks he took it
+ * himself (a claim), was picked by the customer, or was placed by Ben; every way is his to answer.
+ */
+const acceptedLead = liveLead;
 
 /**
  * The one card a missed inbound call puts on Ben's desk: a withheld caller's own card (there is no
@@ -1426,46 +1404,37 @@ export async function onCustomerAnswered(
       status.callSid ? { customerCallSid: status.callSid } : {},
       now,
     );
-    // Ben has the lead on the phone: his call task is done (PRD requirement 5).
-    if (moved.status === 'connected' && moved.conversationId && (isBen(moved) || !moved.contractorPartyId))
-      await resolveException(scope, {
-        key: exceptionKey.callTask(moved.conversationId),
-        resolution: 'cleared',
-        by: BRIDGE,
-        at: now,
-      });
-    // He dialled them himself, so no card was pressed: every open card asking him to ring them is done.
-    if (moved.status === 'connected' && moved.conversationId && isDialled(moved))
-      await clearCallCards(scope, moved.conversationId, now);
+    if (moved.status === 'connected') await closeAnsweredCallCards(scope, moved, now);
   });
 }
 
 /**
- * Ben has the customer on a call he dialled himself: the cards on their conversation that ask him to
- * ring them are closed, the call task, "Call back now." and a booked callback alike. A card already
- * closed is left as it is, so a repeated answer closes nothing twice.
+ * The customer is on the phone with someone: the call cards that asked for it are done. With Ben or
+ * the office, a new lead's call task (PRD requirement 5), "Call back now.", a booked callback and a
+ * failed dial's card all close. With their handyman, "Call back now." and a failed dial's card close;
+ * a call task and a callback booked with Ben are the office's own call and stand. The one place a
+ * connected call closes Ben's cards, for a call we placed and a call that came in.
  */
-async function clearCallCards(scope: BusinessScope, conversationId: string, now: Date): Promise<void> {
-  const cards = await scope.tx
-    .select({ key: schema.exceptions.publicKey })
-    .from(schema.exceptions)
-    .where(
-      and(
-        eq(schema.exceptions.businessId, scope.businessId),
-        eq(schema.exceptions.conversationId, conversationId),
-        isNull(schema.exceptions.resolvedAt),
-        or(
-          eq(schema.exceptions.publicKey, exceptionKey.callTask(conversationId)),
-          and(
-            eq(schema.exceptions.kind, 'held'),
-            inArray(schema.exceptions.reason, ['call_back_now', 'callback_booked']),
-          ),
-        ),
-      ),
-    )
-    .for('update');
-  for (const card of cards)
-    await resolveException(scope, { key: card.key, resolution: 'cleared', by: BRIDGE, at: now });
+async function closeAnsweredCallCards(
+  scope: BusinessScope,
+  row: Bridge,
+  now: Date,
+  office = isBen(row) || !row.contractorPartyId,
+): Promise<void> {
+  if (office && row.conversationId)
+    await resolveException(scope, {
+      key: exceptionKey.callTask(row.conversationId),
+      resolution: 'cleared',
+      by: BRIDGE,
+      at: now,
+    });
+  await clearCallCardsOnConnect(scope, {
+    conversationId: row.conversationId,
+    jobId: row.jobId,
+    connectedWith: office ? 'office' : 'handyman',
+    by: BRIDGE,
+    at: now,
+  });
 }
 
 /**
@@ -1942,6 +1911,8 @@ async function finishConnected(
     const row = await lockBridge(scope, bridgeId);
     if (!row || !from.includes(row.status)) return;
     const duration = durationSeconds !== null && durationSeconds >= 0 ? Math.floor(durationSeconds) : null;
+    // The dial reported an answered call that `onCustomerAnswered` never saw: its cards close here.
+    if (row.status === 'connecting') await closeAnsweredCallCards(scope, row, now);
     const finished = await advance(
       scope,
       row,
@@ -2383,7 +2354,7 @@ export async function beginInboundCall(
             title: objectives.title,
             address: properties.address,
             postcode: properties.postcode,
-            acceptedContractorPartyId: offers.contractorPartyId,
+            acceptedContractorPartyId: assignments.contractorPartyId,
           })
           .from(jobs)
           .innerJoin(
@@ -2403,7 +2374,6 @@ export async function beginInboundCall(
               isNull(assignments.releasedAt),
             ),
           )
-          .leftJoin(offers, acceptedOfferJoin())
           .where(
             and(
               eq(jobs.businessId, scope.businessId),
@@ -2739,6 +2709,8 @@ async function openInbound(scope: BusinessScope, open: OpenInbound): Promise<str
           mediaCount: 0,
           at: open.now,
           by: BRIDGE,
+          // A closed line told them we would ring: that call is Ben's whatever the default.
+          mustRing: open.closed,
         });
     }
   }
@@ -2962,19 +2934,13 @@ async function officeScreen(
 }
 
 /**
- * The office has the caller: the bridge is connected and a new lead's call task is done (PRD
- * requirement 5). The one place an inbound office leg becomes connected, whether by a press of 1
+ * The office has the caller: the bridge is connected and the call cards on the conversation are done
+ * (`closeAnsweredCallCards`). The one place an inbound office leg becomes connected, whether by a press of 1
  * (`onBridgeAccepted`) or by answering a new caller it takes directly (`onOfficeAnswered`).
  */
 async function officeAccepted(scope: BusinessScope, row: Bridge, now: Date): Promise<void> {
   const moved = await advance(scope, row, ['ringing_business'], 'connected', {}, now);
-  if (moved.conversationId)
-    await resolveException(scope, {
-      key: exceptionKey.callTask(moved.conversationId),
-      resolution: 'cleared',
-      by: BRIDGE,
-      at: now,
-    });
+  if (moved.status === 'connected') await closeAnsweredCallCards(scope, moved, now, true);
 }
 
 /**
@@ -3049,7 +3015,8 @@ export async function onBridgeAccepted(
     if (row.status !== 'ringing_assignee' && !(row.status === 'connected' && row.contractorPartyId))
       return HANGUP_TWIML;
     if (!(await bridgeContactAllowed(scope, row))) return HANGUP_TWIML;
-    await advance(scope, row, ['ringing_assignee'], 'connected', {}, now);
+    const moved = await advance(scope, row, ['ringing_assignee'], 'connected', {}, now);
+    if (moved.status === 'connected') await closeAnsweredCallCards(scope, moved, now, false);
     const settings = await loadCallSettings(scope);
     return recordingOn(row) ? sayTwiml(settings.voice, settings.recordingNotice) : emptyTwiml();
   });

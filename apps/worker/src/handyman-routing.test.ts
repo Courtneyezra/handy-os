@@ -36,6 +36,7 @@ import {
   type DeskResult,
   type TurnOptions,
 } from '@handy-os/desk';
+import { runDayMove } from '@handy-os/orchestration';
 import { handleInboundTurn } from './desk-intake';
 
 const TEST = systemActor('test');
@@ -1061,20 +1062,38 @@ describe('a date change on a booked job a handyman holds', () => {
     'Cancel the booking and move it to Thursday',
     'Cancel the booking and choose another day',
     'Cancel the booking and do Thursday instead',
-  ])('routes a qualified cancellation with a booking-change card: %s', async (body) => {
-    const { phone, jobId } = await booked();
-    const { desk, asked } = pickerDesk();
-    const message = await writesIn(phone, body);
-    const outcome = await handleInboundTurn(t.db, business, message.turnId, {
-      desk,
-      now: () => NOW,
-      quietMs: 0,
-    });
-    expect(asked).toEqual([]);
-    expect(outcome).toMatchObject({ outcome: 'routed', contractorPartyId: business.parties.contractor });
-    const cards = (await withBusiness(t.db, business, listOpenExceptions)).filter((e) => e.jobId === jobId);
-    expect(cards.map((e) => [e.reason, e.key])).toEqual([['booking_change', `booking_change:${jobId}`]]);
-  });
+  ])(
+    'routes a qualified cancellation and sends her the date picker, Ben carded only when it cannot go: %s',
+    async (body) => {
+      const { phone, jobId } = await booked();
+      const { desk, asked } = pickerDesk();
+      const message = await writesIn(phone, body);
+      const outcome = await handleInboundTurn(t.db, business, message.turnId, {
+        desk,
+        now: () => NOW,
+        quietMs: 0,
+      });
+      expect(asked).toEqual([]);
+      expect(outcome).toMatchObject({ outcome: 'routed', contractorPartyId: business.parties.contractor });
+      const cards = async () =>
+        (await withBusiness(t.db, business, listOpenExceptions)).filter((e) => e.jobId === jobId);
+      // Not a card at once (ruling 252, the founder’s decision of 18 Nov 2026): the date picker is queued for her.
+      expect(await cards()).toEqual([]);
+      const [work] = await t.admin<{
+        payload: { jobId: string; reason: 'booking_change'; subjectId: string };
+      }>(`select payload from queue.jobs where type = 'booking.day_move' and payload->>'subjectId' = $1`, [
+        message.turnId,
+      ]);
+      expect(work?.payload).toEqual({ jobId, reason: 'booking_change', subjectId: message.turnId });
+      // This booking was not paid online, so its quote page has no picker: Ben has the card, as before.
+      expect(
+        await runDayMove(t.db, business, work!.payload, { gate: { providers }, now: NOW }),
+      ).toMatchObject({ outcome: 'carded', reason: 'not_paid_online' });
+      expect((await cards()).map((e) => [e.reason, e.key])).toEqual([
+        ['booking_change', `booking_change:${jobId}`],
+      ]);
+    },
+  );
 
   it('puts a cancellation on Ben’s desk on a card that holds nothing, and still routes it (ruling 139)', async () => {
     const { phone, jobId } = await booked();

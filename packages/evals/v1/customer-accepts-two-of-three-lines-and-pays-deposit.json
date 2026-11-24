@@ -13,14 +13,12 @@
       "title": "She answers each line, then picks a day and pays",
       "beats": [
         {
-          "do": "handyman_approve",
+          "do": "run",
           "checkpoints": [
             {
-              "id": "quote-sent",
-              "title": "The approved quote's link reaches her",
-              "replied": true,
-              "hasQuoteLink": true,
-              "quote": "sent"
+              "id": "instant-price",
+              "title": "Her page offers Handy's price to book now with the first available handyman",
+              "priceShown": "instant"
             }
           ]
         },
@@ -39,9 +37,22 @@
               "held": false
             }
           ]
+        },
+        {
+          "do": "handyman_claim",
+          "handyman": "Sam",
+          "checkpoints": [
+            {
+              "id": "claimed",
+              "title": "Sam claims the paid job and holds it, paid his share of Handy's price",
+              "heldBy": "Sam",
+              "payShareOf": "handy_price"
+            }
+          ]
         }
       ]
     }
   ],
-  "fixture": "quote-choice"
+  "fixture": "quote-choice",
+  "note": "Rewritten for customer picks (the founder's decision of 21 Nov 2026, which retires the one-at-a-time offer chain and the handyman's approval of a drafted quote): a scoped job's price page goes to the customer at once; a confident scope is bookable at Handy's price as the first available handyman, who claims it from the Feed; named offers from handymen within 10% of Handy's price can be tapped instead. The handyman's approval at the start is gone: the fixture's price page is Handy's, and the handyman who does the work claims the paid booking. The date tiers (Pick a Day, Flex, Relax) of WP7 are kept on an instant booking until the founder rules otherwise. Sam is the fixture's invented handyman, approved by Ben and insured."
 }

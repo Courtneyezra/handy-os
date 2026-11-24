@@ -107,8 +107,18 @@ export async function confirmWorkExample(
 
 /**
  * A `work_example` document whose bytes are in the store and are the file that was named, marked
- * stored when the store is the durable one.
+ * stored when the store is the durable one: what the hero image and Ben's Feed posts take.
  */
+export async function uploadedWorkExample(
+  scope: BusinessScope,
+  documentId: string,
+  by: Actor,
+  store: ObjectStore,
+): Promise<{ documentId: string; media: WorkExample['media'] }> {
+  const { document, type } = await uploadedExample(scope, documentId, by, store);
+  return { documentId: document.id, media: type.media };
+}
+
 async function uploadedExample(
   scope: BusinessScope,
   documentId: string,

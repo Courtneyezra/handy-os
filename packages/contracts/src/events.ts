@@ -22,6 +22,7 @@ import {
   ESCALATION_REASONS,
   ENVELOPE_BREACH_KINDS,
   ENVELOPE_CHECKS,
+  INSTANT_JUDGED_REASONS,
   BOOKING_MOVE_KINDS,
   BOOKING_MOVE_OUTCOMES,
   BOOKING_MOVE_REASONS,
@@ -31,6 +32,7 @@ import {
   IDENTIFIER_KINDS,
   JOB_CATEGORIES,
   JOB_STAGES,
+  TIME_CHANGE_REASONS,
   PROGRESS_STEPS,
   QUOTE_LINE_STATUSES,
   SERVICE_OPTIONS,
@@ -56,6 +58,12 @@ import {
   INTAKE_REASONS,
   WHATSAPP_FAILURES,
   MASKED_SESSION_CLOSE_REASONS,
+  FEED_POST_KINDS,
+  FEED_REACTIONS,
+  FEED_TAKE_DOWN_REASONS,
+  JOB_CLAIM_STATUSES,
+  PICKS_ALERT_KINDS,
+  JOB_OFFER_OUTCOMES,
 } from './vocabulary';
 import {
   AGREEMENT_CLAUSES,
@@ -163,6 +171,13 @@ export const DOMAIN_TABLES = [
   'knowledge_base_versions',
   'setting_versions',
   'setting_proposals',
+  'feed_posts',
+  'feed_guesses',
+  'feed_reactions',
+  'feed_comments',
+  'job_offers',
+  'job_claims',
+  'picks_alerts',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -795,6 +810,118 @@ export const EVENT_REGISTRY = {
       signs: z.enum(KB_SIGNERS),
     }),
   },
+  /**
+   * The handyman Feed (@handy-os/orchestration `feed.ts`). Titles, tips and comments are in the rows,
+   * never here: an event says which post, part or comment changed and to what state.
+   */
+  /**
+   * Customer picks (@handy-os/orchestration `picks.ts`). A handyman's offer on a job: his price, day
+   * and free extra are on the row, never here.
+   */
+  'job_offer.made': {
+    subject: 'job_offers',
+    version: 1,
+    payload: z.strictObject({ jobId: id, contractorPartyId: id, quoteVersionId: id, bookingId: id }),
+  },
+  /**
+   * The customer booked him on another of his free days: the offer now holds that day
+   * (`bookingId`), and the day it held before (`replacedBookingId`) was given up.
+   */
+  'job_offer.moved': {
+    subject: 'job_offers',
+    version: 1,
+    payload: z.strictObject({ bookingId: id, replacedBookingId: id }),
+  },
+  /** The customer picked an offer: this one won, or lost and why in a word, or it ran out. */
+  'job_offer.closed': {
+    subject: 'job_offers',
+    version: 1,
+    payload: z.strictObject({ outcome: z.enum(JOB_OFFER_OUTCOMES), wonByOfferId: id.nullable() }),
+  },
+  /** A paid job at Handy's price: put up to claim, claimed, dropped, or given up. */
+  'job_claim.opened': {
+    subject: 'job_claims',
+    version: 1,
+    payload: z.strictObject({ jobId: id, urgent: z.boolean(), status: z.enum(JOB_CLAIM_STATUSES) }),
+  },
+  'job_claim.changed': {
+    subject: 'job_claims',
+    version: 1,
+    payload: z.strictObject({
+      status: z.enum(JOB_CLAIM_STATUSES),
+      contractorPartyId: id.nullable(),
+      bookingId: id.nullable(),
+      /** A drop inside 48 hours of the job: he may not claim until then. */
+      barsUntil: z.iso.datetime().nullable(),
+    }),
+  },
+  /** A handyman was chosen for a WhatsApp alert about a job on the Feed: a paid job to claim, or one open for offers. */
+  'picks_alert.chosen': {
+    subject: 'picks_alerts',
+    version: 1,
+    payload: z.strictObject({
+      jobId: id,
+      contractorPartyId: id,
+      kind: z.enum(PICKS_ALERT_KINDS),
+      subjectId: id,
+    }),
+  },
+  /** Ben vetted a handyman for customer picks: approved by him, and insured until a day. */
+  'contractor.vetted': {
+    subject: 'contractor_profiles',
+    version: 1,
+    payload: z.strictObject({ partyId: id, approved: z.boolean(), insuredUntil: day.nullable() }),
+  },
+  'feed_post.posted': {
+    subject: 'feed_posts',
+    version: 1,
+    payload: z.strictObject({
+      kind: z.enum(FEED_POST_KINDS),
+      jobId: id.nullable(),
+      parts: z.number().int().min(0),
+      media: z.number().int().min(0),
+    }),
+  },
+  /** The job a post is of was finished: the post now has its real time and the handyman who did it. */
+  'feed_post.timed': {
+    subject: 'feed_posts',
+    version: 1,
+    payload: z.strictObject({ jobId: id, actualMinutes: z.number().int().positive() }),
+  },
+  /** A post's title or its parts' estimates were put right after posting. The parts themselves never change. */
+  'feed_post.revised': {
+    subject: 'feed_posts',
+    version: 1,
+    payload: z.strictObject({ parts: z.number().int().min(0) }),
+  },
+  'feed_post.taken_down': {
+    subject: 'feed_posts',
+    version: 1,
+    payload: z.strictObject({ reason: z.enum(FEED_TAKE_DOWN_REASONS) }),
+  },
+  /** Erasure removed the customer's job words and media from a post (its title and parts). */
+  'feed_post.redacted': { subject: 'feed_posts', version: 1, payload: redaction },
+  /** A handyman set his time for one part of a post. Locked once set. */
+  'feed_guess.set': {
+    subject: 'feed_guesses',
+    version: 1,
+    payload: z.strictObject({
+      postId: id,
+      part: z.number().int().min(0),
+      minutes: z.number().int().positive(),
+    }),
+  },
+  /** A handyman set, changed or took back his one reaction to a post. */
+  'feed_reaction.set': {
+    subject: 'feed_reactions',
+    version: 1,
+    payload: z.strictObject({ postId: id, kind: z.enum(FEED_REACTIONS).nullable() }),
+  },
+  'feed_comment.posted': {
+    subject: 'feed_comments',
+    version: 1,
+    payload: z.strictObject({ postId: id }),
+  },
   /** Approved words a later approval replaced. They stay as history. */
   'knowledge_base_version.superseded': {
     subject: 'knowledge_base_versions',
@@ -1277,6 +1404,62 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ quoteId: id, versionNo, totalPence: pence, depositPence: pence }),
   },
+  /**
+   * A handyman's own price for the job, inside the band of Handy's (customer picks). It does not
+   * replace the quote that stands until the customer picks him.
+   */
+  'quote.version_proposed': {
+    subject: 'quote_versions',
+    version: 1,
+    payload: z.strictObject({
+      quoteId: id,
+      versionNo,
+      totalPence: pence,
+      depositPence: pence,
+      /** Handy's price it was measured against, and the version that carried it. */
+      handyPricePence: pence,
+      handyVersionId: id,
+    }),
+  },
+  /** The quote agent's verdict on whether the scope is confident enough to sell Handy's price at once. */
+  'quote.instant_price_judged': {
+    subject: 'quotes',
+    version: 1,
+    payload: z.strictObject({
+      scopeVersion: z.number().int().nonnegative(),
+      instant: z.boolean(),
+      reason: z.enum(INSTANT_JUDGED_REASONS),
+    }),
+  },
+  /**
+   * Handy's price for this job is sold fast-track (the founder's decision of 22 Nov 2026): fixed when
+   * it was first sold at once with fast-track on, with the premium it is sold at. Set once: a later
+   * setting never moves it.
+   */
+  'quote.fast_track_set': {
+    subject: 'quotes',
+    version: 1,
+    payload: z.strictObject({ premiumBps: z.number().int().min(0).max(5000) }),
+  },
+  /**
+   * Handy's price for this job is sold at once on a scope the quote agent was unsure of (the founder's
+   * decision of 22 Nov 2026), with the fixed-price guarantee it carries: a percent of Handy's price
+   * (`quoting.fixed_price_cover_percent`). Set once: the price never moves between visits.
+   */
+  'quote.fixed_price_cover_set': {
+    subject: 'quotes',
+    version: 1,
+    payload: z.strictObject({ coverPence: z.number().int().nonnegative() }),
+  },
+  /** Ben decided for this job whether Handy's price is sold at once; null cleared his override. */
+  'quote.instant_price_overridden': {
+    subject: 'quotes',
+    version: 1,
+    payload: z.strictObject({
+      scopeVersion: z.number().int().nonnegative(),
+      instant: z.boolean().nullable(),
+    }),
+  },
   'quote.auto_send_decided': {
     subject: 'quote_versions',
     version: 1,
@@ -1400,6 +1583,21 @@ export const EVENT_REGISTRY = {
     }),
   },
   /**
+   * A line the customer kept, priced again as if the lines kept were the whole quote, when the
+   * customer answered the lines: its adjustment (the job's rules' share, the time block among them)
+   * moved; its labour and materials did not.
+   */
+  'quote.line_kept_repriced': {
+    subject: 'quote_lines',
+    version: 1,
+    payload: z.strictObject({
+      quoteVersionId: id,
+      fromAdjustmentPence: z.number().int(),
+      toAdjustmentPence: z.number().int(),
+      keptLines: z.number().int().min(1),
+    }),
+  },
+  /**
    * The customer chose priced service options with their booking: each is an accepted line of the
    * approved version, at the business's one price for it, recorded in the version's price factors.
    */
@@ -1460,6 +1658,8 @@ export const EVENT_REGISTRY = {
       aiMinutes: z.number().int().min(0),
       minutes: z.number().int().min(0),
       stepMinutes: z.number().int().min(1),
+      /** What he said is different about the job, when the time is far from the usual one. */
+      reason: z.enum(TIME_CHANGE_REASONS).optional(),
     }),
   },
   'exception.raised': {
@@ -1637,7 +1837,8 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({
       quoteVersionId: id,
-      bookingId: id,
+      /** Null for an instant booking at Handy's price: nobody holds a day until a handyman claims it. */
+      bookingId: id.nullable(),
       paymentOption: z.enum(PAYMENT_OPTIONS),
       amountPence: Pence.min(1),
     }),

@@ -9,15 +9,14 @@ import type { FakeProviders } from '@handy-os/comms/testing';
 import { appendEvent, schema, withBusiness, type Database } from '@handy-os/db';
 import type { SeededBusiness } from '@handy-os/db/testing';
 import { findPartyByAddress, parsePhone } from '@handy-os/identity';
-import { routedDayMatch, startOfferChain } from '@handy-os/orchestration';
 import { priceTestJob } from '@handy-os/quoting/testing';
 
 /** Sherwood, NG5: inside a radius from a base in NG5. */
 const SHERWOOD = { latitude: 52.9842, longitude: -1.1497 };
 const fixtures = systemActor('iphone-onboarding-journey');
 
-/** A placed job that needs one trade, put to the handyman by the real routed match, narrowed to him. */
-async function offerJobTo(db: Database, business: SeededBusiness, partyId: string, skill: string, now: Date) {
+/** A placed job that needs one trade. Under customer picks it reaches him on the Feed, not as an offer. */
+async function offerJobTo(db: Database, business: SeededBusiness, skill: string) {
   const jobId = await withBusiness(db, business, async (scope) => {
     const { tx, businessId } = scope;
     const record = async (type: 'property.created' | 'objective.created', subjectId: string) =>
@@ -88,13 +87,8 @@ async function offerJobTo(db: Database, business: SeededBusiness, partyId: strin
     await priceTestJob(scope, id, 60);
     return id;
   });
-  return withBusiness(db, business, (scope) =>
-    startOfferChain(scope, { jobId, by: fixtures }, now, {
-      // The real routed match, narrowed to him so the seeded handymen cannot take it first.
-      match: async (inner, query, at) =>
-        (await routedDayMatch(inner, query, at)).filter((c) => c.contractorPartyId === partyId),
-    }),
-  );
+  // Customer picks: the job goes on the Feed for him; no offer is made to him alone.
+  return jobId;
 }
 
 /** The onboarding journey's doors, or null for any other path. */
@@ -120,7 +114,7 @@ export function onboardingDoors(deps: {
           )
         : null;
       if (!holder) return Response.json({ outcome: 'no_such_handyman' }, { status: 404 });
-      return Response.json(await offerJobTo(deps.db, deps.business, holder.partyId, skill, deps.now()));
+      return Response.json(await offerJobTo(deps.db, deps.business, skill));
     }
     return null;
   };

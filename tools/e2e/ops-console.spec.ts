@@ -1,24 +1,43 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Locator } from '@playwright/test';
 
 interface Fixture {
   businessId: string;
   inboxJobId: string;
   refundQuote: { jobId: string; token: string };
 }
+/** The sheet a row of Needs you opens over the lanes. */
+const deskSheet = (page: Page) => page.getByRole('dialog', { name: 'Needs you' });
+
 /**
- * Ben's overview at /desk with every card in Needs you opened, and each card's folded job and
- * conversation shown: the cards are then found by what they say, as on the old queue.
+ * Ben's overview at /desk, with one card found among the rows of Needs you. A row is one customer's
+ * stack (the founder, 23 Nov 2026): it opens a sheet holding all of that customer's cards, the first
+ * open and the older ones folded. The rows are tried in turn; every fold is opened, the outer one
+ * first, and the card is found by what it says. What only the sheet says (its heading, the job under
+ * it) is about the stack's first card. Returns that card alone, so what is done next is done to it.
  */
-async function openDesk(page: Page) {
+async function openDeskCard(page: Page, matches: (within: Page | Locator) => Locator): Promise<Locator> {
   await page.goto('/desk');
   const lane = page.getByRole('region', { name: 'Needs you' });
   await expect(lane).toBeVisible();
-  // Each tap takes a row out of the closed set, so tap the first closed one until none is left.
-  const closed = lane.locator('button.dv-row[aria-expanded="false"]');
-  while ((await closed.count()) > 0) await closed.first().tap();
-  const shut = lane.locator('details.dv-more:not([open]) > summary');
-  while ((await shut.count()) > 0) await shut.first().tap();
-  return lane;
+  const rows = lane.locator('button.dv-row');
+  await expect(rows.first()).toBeVisible();
+  const sheet = deskSheet(page);
+  const total = await rows.count();
+  for (let index = 0; index < total; index += 1) {
+    await rows.nth(index).tap();
+    await expect(sheet).toBeVisible();
+    for (const fold of ['details.dv-older', 'details.dv-more']) {
+      const shut = sheet.locator(`${fold}:not([open]) > summary`);
+      while ((await shut.count()) > 0) await shut.first().tap();
+    }
+    const cards = sheet.locator('.dk-decide > .dv-slim, .dk-decide > .dv-older > ol > li');
+    const said = cards.filter({ has: matches(page) });
+    if ((await said.count()) > 0) return said.first();
+    if ((await matches(sheet).count()) > 0) return cards.first();
+    await sheet.getByRole('button', { name: 'Close', exact: true }).tap();
+    await expect(sheet).toHaveCount(0);
+  }
+  throw new Error('No card in Needs you matches');
 }
 
 async function person(page: Page, name: string) {
@@ -154,14 +173,14 @@ test('Ben requests a refund with a reason and resolves it from the queue', async
   await expect(page.getByLabel('Why the refund is given')).toHaveValue('quality');
   await ask.tap();
   await expect(page.getByText('The refund is on your queue.', { exact: true })).toBeVisible();
-  const refund = (await openDesk(page))
-    .locator('.dv-card')
-    .filter({ hasText: 'Repair the synthetic cupboard' });
+  const refund = await openDeskCard(page, (card) => card.getByText('A refund of £1.00 was asked for.'));
   await expect(refund).toContainText('A refund of £1.00 was asked for.');
   await refund.getByLabel('Why the refund is given').selectOption('quality');
   await expect(refund.getByLabel('Why the refund is given')).toHaveValue('quality');
   await refund.getByRole('button', { name: 'Refund the customer', exact: true }).tap();
-  await expect(refund).toHaveCount(0);
+  await expect(deskSheet(page).getByText('A refund of £1.00 was asked for.')).toHaveCount(0);
   await page.reload();
-  await expect(refund).toHaveCount(0);
+  await expect(
+    page.getByRole('region', { name: 'Needs you' }).getByText('Repair the synthetic cupboard'),
+  ).toHaveCount(0);
 });

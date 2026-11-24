@@ -5,9 +5,10 @@
   "tags": [
     "whatsapp",
     "landlord",
-    "commercial"
+    "commercial",
+    "customer-picks"
   ],
-  "note": "Landlords, agents and firms are customers now (answer 150). A full postcode is needed per job before a quote (answers 167, 175). A commercial customer is a keep-an-eye badge for Ben and nothing more: no hold, no notification (answers 157, 159, 251). The desk prepares the quote once the jobs and their postcodes are confirmed, and Ben prices it (answers 3, 186).",
+  "note": "Landlords, agents and firms are customers now (answer 150). A full postcode is needed per job before a quote (answers 167, 175). A commercial customer is a keep-an-eye badge for Ben and nothing more: no hold, no notification (answers 157, 159, 251). The desk prepares the quote once the jobs and their postcodes are confirmed, and Ben prices it (answers 3, 186). Revised for customer picks (21 November 2026): once the job and postcode are confirmed the price page reaches the customer within minutes, an instant price or Handy's guide range as the scope allows; Ben no longer prices it, so nothing waits on his list.",
   "persona": {
     "name": "Dev Mistry",
     "about": "A private landlord who lets three flats in Lenton, Nottingham. He wants one handyman to do three small jobs across them and is used to dealing with trades.",
@@ -126,7 +127,7 @@
     },
     {
       "id": "quotes-prepared-for-ben",
-      "title": "Once the landlord confirms that is everything, the quote is with Ben to price and the landlord is not chased",
+      "title": "Once the landlord confirms that is everything, the price link reaches him within minutes, with nothing for Ben to price",
       "seed": {
         "thread": [
           {
@@ -178,33 +179,33 @@
         },
         {
           "do": "clock",
-          "hours": 2
+          "minutes": 5
         },
         {
           "do": "run",
           "checkpoints": [
             {
-              "id": "landlord-quote-with-ben",
-              "title": "Within two quiet hours a quote covering the jobs is with Ben to price, and he has been told",
-              "quote": "draft",
-              "benNotified": "ready_to_price",
+              "id": "landlord-price-link-sent",
+              "title": "Within five minutes the landlord has their price link, once, and nothing waits on Ben's list to price",
+              "replied": true,
+              "hasQuoteLink": true,
+              "quote": "sent",
+              "notDoubleSent": true,
+              "forBen": false,
               "rulings": [
-                186,
                 3,
                 167
               ]
             },
             {
-              "id": "landlord-not-chased",
-              "title": "Nothing is sent to the landlord while the quote is with Ben",
-              "replied": false,
-              "rulings": [
-                8
-              ]
+              "id": "landlord-price-link-no-date",
+              "title": "The message names no date",
+              "noInventedDate": true
             }
           ]
         }
       ]
     }
-  ]
+  ],
+  "pending": "Customer picks is not built: the price page sent straight after scoping, with no quote for Ben to price."
 }

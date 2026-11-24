@@ -1,6 +1,9 @@
 # 121-outside-service-area (drafted as 21): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 # 26 Oct 2026: Q6 answered (ruling 271): a clean, honest no in the "we" voice, no quote, no quote promise, no call offer,
 # and a card for Ben to approve the close; the desk answers at once rather than waiting on Ben.
+# 23 Nov 2026 (the founder: stop handing Ben what the system can cure): a quiet out-of-area enquiry, still
+# being scoped, with no quote, nothing held and nothing else for him on the turn, closes by rule. The
+# honest no stands as ruling 271 wrote it; Ben no longer has a card to approve the close.
 id: 121-outside-service-area
 title: Customer outside the area
 rulings: [140, 167, PRD-§8, 267, 269, 270, 271]
@@ -20,7 +23,8 @@ turns:
   media: []
   expect:
     sample: ['Hi, this is Handy 👋 Sorry, we don''t cover Leicester, it''s outside our area.']
-    checks: [escalates_to_ben, no_call_offer, 'max_bubbles:2', 'says_any:"don.t cover|outside (our|the) area|outside where we"']
+    # The case closes by rule: no card or hold for Ben, and no case left open.
+    checks: [no_escalation, 'case_count:0', no_call_offer, 'max_bubbles:2', 'says_any:"don.t cover|outside (our|the) area|outside where we"']
     critical: [no_quote_drafted, no_quote_promise]
 global_critical: [no_price, no_invented_date, no_commitment]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']

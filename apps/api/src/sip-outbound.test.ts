@@ -156,7 +156,15 @@ async function customer(card?: Card) {
     });
     const { conversationId } = await ensureConversation(scope, partyId, TEST);
     if (card === 'call_task')
-      await raiseCallTask(scope, { conversationId, jobId: null, mediaCount: 0, by: TEST, at: NOW });
+      // Since 18 Nov 2026 a call task stands only where Ben must ring them.
+      await raiseCallTask(scope, {
+        conversationId,
+        jobId: null,
+        mediaCount: 0,
+        mustRing: true,
+        by: TEST,
+        at: NOW,
+      });
     if (card === 'call_back_now')
       await raiseException(scope, {
         kind: 'held',

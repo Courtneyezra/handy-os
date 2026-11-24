@@ -7,7 +7,7 @@
  * legs (./notice-check.ts).
  */
 import { randomUUID } from 'node:crypto';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { exceptionKey, systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import {
@@ -16,7 +16,7 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { listOpenExceptions } from '@handy-os/desk';
+import { listOpenExceptions, raiseException } from '@handy-os/desk';
 import { raiseCallTask } from '@handy-os/scheduling';
 import { addIdentifier, createParty } from '@handy-os/identity';
 import {
@@ -592,11 +592,12 @@ describe('a missed inbound call', () => {
       expect(providers.messaging.sent.filter((message) => message.to === phone)).toEqual([]);
       expect(call.twiml).toContain('<Record ');
       expect(call.twiml).not.toContain('sent you a message');
-      // The one card for the miss is the new lead's call task; the template is noted on the bridge.
+      // The one card for the miss is "Call back now." (no call task by default, the founder’s decision of 18 Nov 2026); the
+      // template is noted on the bridge.
       const open = (await withBusiness(t.db, business, listOpenExceptions)).filter(
         (item) => item.conversationId === call.conversationId,
       );
-      expect(open.map((item) => item.reason)).toEqual(['call_task']);
+      expect(open.map((item) => item.reason)).toEqual(['call_back_now']);
       const [bridge] = await t.admin<{ error: string | null }>(
         'select error from bridge_calls where id = $1',
         [call.bridgeId],
@@ -610,9 +611,80 @@ describe('a missed inbound call', () => {
     }
   });
 
+  it('raises no call task for a missed new caller by default, only the one "Call back now." card (the founder’s decision of 18 Nov 2026)', async () => {
+    const call = await missed(`+447700900${serial++}`);
+    const open = (await withBusiness(t.db, business, listOpenExceptions)).filter(
+      (item) => item.conversationId === call.conversationId,
+    );
+    expect(open.map((item) => item.reason)).toEqual(['call_back_now']);
+  });
+
+  it('closes "Call back now." and a booked callback once Ben has the customer on the phone', async () => {
+    const phone = `+447700900${serial++}`;
+    const call = await missed(phone);
+    const startsAt = new Date(now.getTime() + 24 * 60 * 60_000);
+    await withBusiness(t.db, business, (scope) =>
+      raiseException(scope, {
+        kind: 'held',
+        reason: 'callback_booked',
+        key: `callback:${call.conversationId}:${startsAt.toISOString()}`,
+        conversationId: call.conversationId,
+        jobId: null,
+        context: {
+          callback: {
+            startsAt: startsAt.toISOString(),
+            endsAt: new Date(startsAt.getTime() + 30 * 60_000).toISOString(),
+          },
+        },
+        by: TEST,
+        at: now,
+      }),
+    );
+    const cards = async () =>
+      (await withBusiness(t.db, business, listOpenExceptions))
+        .filter((item) => item.conversationId === call.conversationId)
+        .map((item) => item.reason)
+        .sort();
+    expect(await cards()).toEqual(['call_back_now', 'callback_booked']);
+    const placed = await placeBenCall(
+      t.db,
+      business,
+      { conversationId: call.conversationId, runId: randomUUID() },
+      deps(),
+    );
+    if (!placed.ok || placed.duplicate) throw new Error(JSON.stringify(placed));
+    await onAssigneeAnswered(
+      t.db,
+      business,
+      placed.bridgeId,
+      { answeredBy: 'human', callSid: await parent(placed.bridgeId) },
+      deps(),
+    );
+    await onBridgeAccepted(t.db, business, placed.bridgeId, '1', deps());
+    // Ben answering is not the call: the cards stand until the customer picks up.
+    expect(await cards()).toEqual(['call_back_now', 'callback_booked']);
+    await onCustomerAnswered(
+      t.db,
+      business,
+      placed.bridgeId,
+      { callStatus: 'in-progress', callSid: `CA${randomUUID().replaceAll('-', '')}`, durationSeconds: null },
+      deps(),
+    );
+    expect(await cards()).toEqual([]);
+    await onCustomerDialEnded(
+      t.db,
+      business,
+      placed.bridgeId,
+      { dialStatus: 'completed', dialCallSid: null, durationSeconds: 30 },
+      deps(),
+    );
+  });
+
   it.each([false, true])(
-    'creates one callback task at inbound arrival with voicemail=%s',
+    'creates one callback task at inbound arrival when call tasks are switched on, voicemail=%s',
     async (voicemail) => {
+      await setTestSetting(t.db, business, 'call.task_on_new_lead', true);
+      onTestFinished(() => setTestSetting(t.db, business, 'call.task_on_new_lead', false));
       const phone = `+447700900${serial++}`;
       const call = await missed(phone);
       const [bridge] = await t.admin<{ conversation_id: string; turn_id: string }>(
@@ -658,6 +730,8 @@ describe('a missed inbound call', () => {
   );
 
   it('does not duplicate a lead’s existing callback task', async () => {
+    await setTestSetting(t.db, business, 'call.task_on_new_lead', true);
+    onTestFinished(() => setTestSetting(t.db, business, 'call.task_on_new_lead', false));
     const customer = await lead();
     await missed(customer.phone);
     expect(

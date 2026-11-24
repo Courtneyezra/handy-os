@@ -1,13 +1,11 @@
 /**
  * The case router at the worker's intake (WORK-PACKAGES.md WP1; PRD.md section 6, requirements 1 to
- * 4). What happens to an inbound turn before the desk reads it:
+ * 3; the founder's decision of 18 Nov 2026, which replaced requirement 4's holding reply). What happens to an inbound turn before the desk reads it:
  *
  *   pre-filter   a known supplier's number or a system SMS is skipped: it never reaches a model,
  *                the desk or a reply (a handyman's and staff's are the intake's `not_a_customer`)
- *   SMS, email   neither is a conversational channel: Ben's queue gets a card, and the person gets
- *                the one holding reply pointing to WhatsApp (`@handy-os/comms` `sendHoldingReply`)
- *   route        a WhatsApp message or a web form is read by the case router (`@handy-os/agents`
- *                `routeCase`) against the open cases the person had before it arrived; its decision
+ *   route        a message on WhatsApp, SMS or email, or a web form, is read by the case router
+ *                (`@handy-os/agents` `routeCase`) against the open cases the person had before it arrived; its decision
  *                is recorded with its confidence (`router.decided`), and an escalation goes to the desk
  *                as `TurnOptions.escalation`, so nothing beyond an acknowledgement goes before Ben
  *   greeting     a greeting and nothing else from someone with no open case gets the greeting line
@@ -16,12 +14,7 @@
  * Each step is the worker's to switch on (`IntakeDeps`), as the production worker does; with none
  * handed in the desk reads every turn as before.
  */
-import {
-  knownSupplierAddresses,
-  KNOWN_SUPPLIERS_SETTING,
-  systemSmsReason,
-  type HoldingReply,
-} from '@handy-os/comms';
+import { knownSupplierAddresses, KNOWN_SUPPLIERS_SETTING, systemSmsReason } from '@handy-os/comms';
 import {
   DEFAULT_ROUTER_LOW_CONFIDENCE,
   ROUTER_LOW_CONFIDENCE_SETTING,
@@ -31,9 +24,7 @@ import {
   type RouterEscalation,
 } from '@handy-os/contracts';
 import {
-  coveredByCall,
   DANGER_KINDS,
-  emergencyIn,
   routeCase,
   type CaseRoute,
   type Emergency,
@@ -43,18 +34,14 @@ import {
 } from '@handy-os/agents';
 import { schema, type BusinessScope } from '@handy-os/db';
 import {
-  NOT_A_CUSTOMER_ROLES,
-  openCaseFileOf,
   raiseEscalation,
   joinEscalation,
-  raiseException,
   recordAgentDecision,
   type CaseFile,
   type Role,
   type StoredCaseFile,
 } from '@handy-os/desk';
 import { and, eq, inArray } from 'drizzle-orm';
-import { communicationOf } from './communication-intake';
 
 const { partyIdentifiers, settings, turns } = schema;
 
@@ -150,87 +137,6 @@ export async function raiseEmergencyCard(
     by: input.by,
     at: input.at,
   });
-}
-
-/**
- * An SMS or an email from a customer the desk would read: the card goes on Ben's queue and the
- * holding reply is what to send. Null for any other turn, which the intake goes on with. An SMS that
- * names an emergency the call that began the conversation did not cover (ruling 279) also goes to
- * the top of his desk, and its holding reply carries the safety line and the push to ring us.
- */
-export async function holdNotConversational(
-  scope: BusinessScope,
-  turnId: string,
-  roleOf: (partyId: string) => Promise<Role>,
-  now: Date,
-): Promise<HoldingReply | null> {
-  const [row] = await scope.tx
-    .select({
-      direction: turns.direction,
-      channel: turns.channel,
-      conversationId: turns.conversationId,
-      jobId: turns.jobId,
-      body: turns.body,
-      partyId: partyIdentifiers.partyId,
-    })
-    .from(turns)
-    .innerJoin(
-      partyIdentifiers,
-      and(
-        eq(partyIdentifiers.businessId, turns.businessId),
-        eq(partyIdentifiers.id, turns.partyIdentifierId),
-      ),
-    )
-    .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
-  if (!row || row.direction !== 'inbound' || (row.channel !== 'sms' && row.channel !== 'email')) return null;
-  if (NOT_A_CUSTOMER_ROLES.has(await roleOf(row.partyId))) return null;
-  // One open card per conversation: a second message while Ben has the first is the same card.
-  await raiseException(scope, {
-    kind: 'held',
-    key: `held:inbound_sms_email:${row.conversationId}`,
-    reason: 'inbound_sms_email',
-    conversationId: row.conversationId,
-    jobId: row.jobId,
-    context: {},
-    by: CASE_ROUTER,
-    at: now,
-  });
-  // Prepared through every message already read for a withdrawal and found none: a second message
-  // of the same burst does not supersede the one pointer, while one not yet read, or read as a
-  // stop, still does (the sweep's s026 and s057 got no reply at all).
-  const read: string[] = [];
-  for (const other of await scope.tx
-    .select({ id: turns.id })
-    .from(turns)
-    .where(
-      and(
-        eq(turns.businessId, scope.businessId),
-        eq(turns.conversationId, row.conversationId),
-        eq(turns.direction, 'inbound'),
-        eq(turns.channel, row.channel),
-      ),
-    ))
-    if (other.id !== turnId && (await communicationOf(scope, other.id))?.blocked === false)
-      read.push(other.id);
-  const named = row.channel === 'sms' ? emergencyIn(row.body) : null;
-  const open = named ? await openCaseFileOf(scope, row.partyId) : null;
-  const emergency = named && !(open && coveredByCall(open.file, named, row.body)) ? named : null;
-  if (emergency) await raiseEmergencyCard(scope, { turnId, emergency, by: CASE_ROUTER, at: now });
-  return {
-    partyId: row.partyId,
-    conversationId: row.conversationId,
-    channel: row.channel,
-    jobId: row.jobId,
-    preparedThrough: read.length ? [turnId, ...read] : turnId,
-    ...(emergency
-      ? {
-          emergency: {
-            sourceTurnId: turnId,
-            advice: emergency.advice,
-          },
-        }
-      : {}),
-  };
 }
 
 /** How many messages on a case, up to our last, the router reads beside the new one. */

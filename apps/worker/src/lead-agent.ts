@@ -50,6 +50,7 @@ import {
   isWithinClock,
   open,
   openEnquiryJob,
+  openException,
   createCaseFile,
   raiseUnassigned,
   recordAgentDecision,
@@ -60,7 +61,7 @@ import {
   transitionJobStage,
   type EnquiryLocation,
 } from '@handy-os/desk';
-import { matchJob, quoteWaitFor, startQuoteWait } from '@handy-os/orchestration';
+import { quoteWaitFor, startQuoteWait } from '@handy-os/orchestration';
 import { onSiteMinutes, loadPriceLock, loadQuoteForJob, lastSentQuote, quoteLink } from '@handy-os/quoting';
 import {
   quoteDiary,
@@ -169,7 +170,10 @@ async function readQuote(
         )
       : { dates: [] };
     return {
-      ...(!diary.dates.length ? { picker: 'no_days' as const } : {}),
+      // Customer picks: before anyone holds the job its days are the price page's (eligible handymen's
+      // diaries, or named offers), and Ben is alerted by picks' own clocks when nobody takes it. Only
+      // a job a handyman holds can have a diary with no day to offer.
+      ...(assigned && !diary.dates.length ? { picker: 'no_days' as const } : {}),
       ref: quoteId,
       status: 'sent',
       lines: version.lines.map((l) => ({
@@ -486,10 +490,17 @@ export function leadAgentFor(
             });
           });
         },
+        // Under customer picks Handy's own price goes out whoever is free to do the job, and picks
+        // raises its own cards if nobody offers or claims it. The one draft that waits is a job
+        // Ben has to place first (`nobody_to_offer`, above): he has that card already, so the reply
+        // promises no time and nothing more is held for him.
         coverage: async () =>
           !!c.jobId &&
-          (await withBusiness(db, context, (scope) => matchJob(scope, { jobId: c.jobId! }, now()))).length >
-            0,
+          (
+            await withBusiness(db, context, (scope) =>
+              openException(scope, exceptionKey.unassigned(c.jobId!)),
+            )
+          )?.reason !== 'nobody_to_offer',
         // The wait line for a draft a handyman has to price: decided in code from the draft, the
         // offer clock and whether anybody can be offered the job. Null for a quote that sends itself.
         quoteWait: async ({ versionId, covered }) =>

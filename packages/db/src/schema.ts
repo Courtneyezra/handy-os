@@ -58,18 +58,27 @@ import {
   DOCUMENT_KINDS,
   DOMAIN_TABLES,
   ERASURE_VERIFICATIONS,
+  FEED_POST_KINDS,
+  FEED_POST_STATUSES,
+  FEED_REACTIONS,
+  FEED_TAKE_DOWN_REASONS,
   E164_PATTERN,
   EXCEPTION_ASSIGNEES,
   EXCEPTION_KINDS,
   EXCEPTION_RESOLUTIONS,
   EMAIL_PATTERN,
   ENVELOPE_CHECKS,
+  INSTANT_JUDGED_REASONS,
   ESTIMATE_CONFIDENCES,
   EXTRA_WORK_STATUSES,
   IDENTIFIER_KINDS,
   INVOICE_STATUSES,
   JOB_CATEGORIES,
+  JOB_CLAIM_STATUSES,
+  PICKS_ALERT_KINDS,
   JOB_COMPLEXITIES,
+  JOB_OFFER_OUTCOMES,
+  JOB_OFFER_STATUSES,
   JOB_STAGES,
   LEAD_STATES,
   LEDGER_ACCOUNTS,
@@ -572,9 +581,10 @@ export const offers = pgTable(
     respondedAt: at('responded_at'),
     nextOfferId: uuid('next_offer_id'),
     /**
-     * True for an offer that has not been sent: the job is held for a handyman who fits it but has
-     * opened no working days. `expiresAt` is then when the hold runs out, not an answer clock. Sending
-     * it sets this false and starts the clock; a hold that ends unsent closes as `lapsed` and keeps it.
+     * True for an offer to a handyman who had opened no working days: it is sent like any other, and
+     * he accepts it only by picking days inside the customer's window (the founder's decision of
+     * 18 Nov 2026). Before that decision such an offer was held unsent instead, `expiresAt` being when
+     * the hold ran out; a hold that ended unsent closed as `lapsed`, and only such a row lapses.
      */
     awaitingDays: boolean('awaiting_days').notNull().default(false),
   },
@@ -596,11 +606,8 @@ export const offers = pgTable(
     check('offers_rank_check', sql`${t.rank} >= 1`),
     check('offers_expiry_check', sql`${t.expiresAt} > ${t.offeredAt}`),
     check('offers_responded_check', sql`(${t.response} is null) = (${t.respondedAt} is null)`),
-    // An unsent offer is open or lapsed, and only an unsent offer lapses: he cannot answer it.
-    check(
-      'offers_awaiting_days_check',
-      sql`case when ${t.awaitingDays} then (${t.response} is null or ${t.response} = 'lapsed') else ${t.response} is distinct from 'lapsed' end`,
-    ),
+    // Only an offer marked `awaitingDays` lapses: a hold from before 18 Nov 2026 that ended unsent.
+    check('offers_awaiting_days_check', sql`${t.awaitingDays} or ${t.response} is distinct from 'lapsed'`),
   ],
 );
 
@@ -688,6 +695,12 @@ export const contractorProfiles = pgTable(
      * when Ben takes it back it is the business's again.
      */
     maskedNumber: text('masked_number'),
+    /**
+     * Customer picks (21 Nov 2026): Ben approved him to offer for and claim jobs, and his insurance
+     * holds to this day. Null until Ben vets him; either missing, he is never put to a customer.
+     */
+    approvedAt: at('approved_at'),
+    insuredUntil: date('insured_until'),
     updatedBy: text('updated_by').notNull(),
     updatedAt: at('updated_at').notNull().defaultNow(),
   },
@@ -1445,12 +1458,56 @@ export const quotes = pgTable(
     id: id(),
     businessId: businessId(),
     jobId: uuid('job_id').notNull(),
+    /**
+     * Customer picks: the quote agent's verdict on whether the scope is confident enough to sell
+     * Handy's price at once as the first available handyman, its reason, and the agent's words for
+     * Ben (never shown to the customer). It holds for the scope version it judged and no other.
+     */
+    instantJudged: boolean('instant_judged'),
+    instantReason: text('instant_reason', { enum: INSTANT_JUDGED_REASONS }),
+    instantNote: text('instant_note'),
+    instantScopeVersion: integer('instant_scope_version'),
+    /** Ben's override for this job, on the scope version he made it on: true sells at once, false never. */
+    instantOverride: boolean('instant_override'),
+    instantOverrideBy: text('instant_override_by'),
+    instantOverrideAt: at('instant_override_at'),
+    instantOverrideScopeVersion: integer('instant_override_scope_version'),
+    /**
+     * Fast-track (22 Nov 2026): the premium, in basis points of Handy's price, the job is sold at,
+     * fixed when its price was first sold at once with fast-track on. Null: not sold fast-track. Set
+     * once and never changed, so the price does not move between visits or with a later setting.
+     */
+    fastTrackPremiumBps: integer('fast_track_premium_bps'),
+    /**
+     * The fixed-price guarantee (22 Nov 2026): on a job sold at once on a scope the quote agent was
+     * unsure of, a percent of Handy's price (`quoting.fixed_price_cover_percent`), fixed when it was
+     * first sold so. Null: never sold on an unsure scope. Set once, so the price does not move between visits.
+     */
+    fixedPriceCoverPence: integer('fixed_price_cover_pence'),
     createdAt: createdAt(),
   },
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
     within('quotes_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
     unique('quotes_job_key').on(t.businessId, t.jobId),
+    oneOf('quotes_instant_reason_check', t.instantReason, INSTANT_JUDGED_REASONS),
+    check(
+      'quotes_instant_judged_check',
+      sql`(${t.instantJudged} is null) = (${t.instantReason} is null) and (${t.instantJudged} is null) = (${t.instantScopeVersion} is null)`,
+    ),
+    check(
+      'quotes_instant_override_check',
+      sql`(${t.instantOverride} is null) = (${t.instantOverrideBy} is null) and (${t.instantOverride} is null) = (${t.instantOverrideAt} is null) and (${t.instantOverride} is null) = (${t.instantOverrideScopeVersion} is null)`,
+    ),
+    isActor('quotes_instant_override_by_check', t.instantOverrideBy),
+    check(
+      'quotes_fast_track_check',
+      sql`${t.fastTrackPremiumBps} is null or ${t.fastTrackPremiumBps} between 0 and 5000`,
+    ),
+    check(
+      'quotes_fixed_price_cover_check',
+      sql`${t.fixedPriceCoverPence} is null or ${t.fixedPriceCoverPence} >= 0`,
+    ),
   ],
 );
 
@@ -1545,6 +1602,14 @@ export const quoteVersions = pgTable(
     uniqueIndex('quote_versions_held_key')
       .on(t.businessId, t.quoteId)
       .where(sql`${t.status} = 'held'`),
+    // A handyman has one own price standing on a quote at a time (customer picks).
+    uniqueIndex('quote_versions_proposed_key')
+      .on(t.businessId, t.quoteId, t.pricedFor)
+      .where(sql`${t.status} = 'proposed'`),
+    check(
+      'quote_versions_proposed_check',
+      sql`${t.status} <> 'proposed' or (${t.pricedFor} is not null and ${t.approvedBy} is not null and ${t.pricing} ? 'ownPrice')`,
+    ),
     // One extra-work offer at a time. It is not the version that stands.
     uniqueIndex('quote_versions_offered_key')
       .on(t.businessId, t.quoteId)
@@ -1565,10 +1630,11 @@ export const quoteVersions = pgTable(
     check('quote_versions_number_check', sql`${t.versionNo} >= 1`),
     check('quote_versions_approved_check', sql`(${t.approvedAt} is null) = (${t.approvedBy} is null)`),
     check('quote_versions_declined_check', sql`(${t.declinedAt} is null) = (${t.declinedBy} is null)`),
-    // Only the SKU auto-send actor may bypass a person, with its recorded authorization.
+    // Only the SKU auto-send actor and customer picks' system approval may bypass a person, each
+    // with its recorded authorization.
     check(
       'quote_versions_approver_check',
-      sql`${t.approvedBy} is null or ${t.approvedBy} like 'party:%' or (${t.approvedBy} = 'agent:sku-auto-send' and coalesce(${t.pricing}->>'autoSend', 'false') = 'true')`,
+      sql`${t.approvedBy} is null or ${t.approvedBy} like 'party:%' or (${t.approvedBy} = 'agent:sku-auto-send' and coalesce(${t.pricing}->>'autoSend', 'false') = 'true') or (${t.approvedBy} = 'agent:picks' and coalesce(${t.pricing}->>'picksSend', 'false') = 'true')`,
     ),
     check(
       'quote_versions_status_approver_check',
@@ -1893,10 +1959,20 @@ export const bookings = pgTable(
     moveReason: text('move_reason', { enum: BOOKING_MOVE_REASONS }),
     moveRequestedAt: at('move_requested_at'),
     moveRequestedBy: text('move_requested_by'),
+    /**
+     * Customer picks: a day held in his diary for his standing offer on the job, not the job's own
+     * place. Several handymen's offers may each hold one; it counts against his diary until it ends.
+     * The customer's pick makes the winner's the job's place (false) and frees the others'.
+     */
+    offerHold: boolean('offer_hold').notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
+    check(
+      'bookings_offer_hold_check',
+      sql`not ${t.offerHold} or (${t.status} <> 'confirmed' and ${t.changeOfBookingId} is null)`,
+    ),
     oneOf('bookings_move_kind_check', t.moveKind, BOOKING_MOVE_KINDS),
     oneOf('bookings_move_reason_check', t.moveReason, BOOKING_MOVE_REASONS),
     isActor('bookings_move_requested_by_check', t.moveRequestedBy),
@@ -1919,7 +1995,9 @@ export const bookings = pgTable(
     // A job has one place in the diary at a time.
     uniqueIndex('bookings_live_job_key')
       .on(t.businessId, t.jobId)
-      .where(sql`${t.status} in ('held', 'confirmed') and ${t.changeOfBookingId} is null`),
+      .where(
+        sql`${t.status} in ('held', 'confirmed') and ${t.changeOfBookingId} is null and not ${t.offerHold}`,
+      ),
     uniqueIndex('bookings_live_change_key')
       .on(t.businessId, t.changeOfBookingId)
       .where(sql`${t.status} = 'held'`),
@@ -2276,6 +2354,155 @@ export const knowledgeBaseVersions = pgTable(
   ],
 );
 
+// ---------------------------------------------------------------- the handyman Feed
+
+/** One part of a post to guess: a line of the job as it was sold, or the whole of a staged job. */
+export interface FeedPostPart {
+  title: string;
+  /** What Handy estimated for this part when it was quoted, in minutes: shown beside the handymen's times. */
+  estimateMinutes?: number;
+}
+
+/** One photo or video on a post: a document of the one object store. */
+export interface FeedPostMedia {
+  documentId: string;
+  media: 'photo' | 'video';
+}
+
+/**
+ * A post in the handymen's Feed (@handy-os/orchestration `feed.ts`). A job's post holds what the
+ * Feed may show of it, copied when it was posted: the title, the lines as sold, the postcode
+ * district and the time from arrived to complete. Never the street, the customer's name, a price or
+ * the customer's own words. Its parts and media are held here, in order, so a post is one row.
+ */
+export const feedPosts = pgTable(
+  'feed_posts',
+  {
+    id: id(),
+    businessId: businessId(),
+    kind: text('kind', { enum: FEED_POST_KINDS }).notNull(),
+    /** The finished job a `job` post is of; one post per job. */
+    jobId: uuid('job_id'),
+    /** That job's customer, so their erasure finds the post. */
+    customerPartyId: uuid('customer_party_id'),
+    /** The handyman who did the job, once it is finished: he sees it revealed and cannot guess it. */
+    doneByPartyId: uuid('done_by_party_id'),
+    title: text('title').notNull(),
+    /** A tip's words, or Handy's note on a staged job. */
+    body: text('body'),
+    district: text('district'),
+    /** A `past` post's reference in the records it was brought in from: imported once, and found again by it. */
+    sourceRef: text('source_ref'),
+    parts: jsonb('parts').$type<FeedPostPart[]>().notNull().default([]),
+    media: jsonb('media').$type<FeedPostMedia[]>().notNull().default([]),
+    /** The real time: arrived to complete on a job (null until it is finished), Handy's timing on a staged job. Null on a tip. */
+    actualMinutes: integer('actual_minutes'),
+    status: text('status', { enum: FEED_POST_STATUSES }).notNull().default('live'),
+    takenDownReason: text('taken_down_reason', { enum: FEED_TAKE_DOWN_REASONS }),
+    takenDownBy: text('taken_down_by'),
+    takenDownAt: at('taken_down_at'),
+    /** Set when erasure removed the customer's job words and media from the post. */
+    redactedAt: at('redacted_at'),
+    postedBy: text('posted_by').notNull(),
+    postedAt: at('posted_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('feed_posts_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within('feed_posts_customer_fk', [t.businessId, t.customerPartyId], [parties.businessId, parties.id]),
+    within('feed_posts_done_by_fk', [t.businessId, t.doneByPartyId], [parties.businessId, parties.id]),
+    unique('feed_posts_job_key').on(t.businessId, t.jobId),
+    unique('feed_posts_source_ref_key').on(t.businessId, t.sourceRef),
+    check('feed_posts_source_ref_check', sql`(${t.kind} = 'past') = (${t.sourceRef} is not null)`),
+    index('feed_posts_feed_idx').on(t.businessId, t.postedAt),
+    index('feed_posts_customer_idx').on(t.businessId, t.customerPartyId),
+    oneOf('feed_posts_kind_check', t.kind, FEED_POST_KINDS),
+    oneOf('feed_posts_status_check', t.status, FEED_POST_STATUSES),
+    oneOf('feed_posts_taken_down_reason_check', t.takenDownReason, FEED_TAKE_DOWN_REASONS),
+    isActor('feed_posts_posted_by_check', t.postedBy),
+    isActor('feed_posts_taken_down_by_check', t.takenDownBy),
+    check('feed_posts_parts_check', sql`jsonb_typeof(${t.parts}) = 'array'`),
+    check('feed_posts_media_check', sql`jsonb_typeof(${t.media}) = 'array'`),
+    check('feed_posts_actual_check', sql`${t.actualMinutes} is null or ${t.actualMinutes} > 0`),
+    // A job's post is of a job and its customer; Handy's own are of neither. A tip never has a time,
+    // a staged job always has one, and a job has one once it is finished.
+    check(
+      'feed_posts_kind_shape_check',
+      sql`(${t.kind} = 'job') = (${t.jobId} is not null) and (${t.kind} = 'job') = (${t.customerPartyId} is not null) and (${t.kind} <> 'tip' or ${t.actualMinutes} is null) and (${t.kind} <> 'staged' or ${t.actualMinutes} is not null)`,
+    ),
+    // Taken down says why, by whom and when; live says none of them.
+    check(
+      'feed_posts_taken_down_check',
+      sql`(${t.status} = 'taken_down') = (${t.takenDownReason} is not null) and (${t.takenDownReason} is null) = (${t.takenDownAt} is null) and (${t.takenDownReason} is null) = (${t.takenDownBy} is null)`,
+    ),
+  ],
+);
+
+/**
+ * A handyman's time for one part of a post, blind, locked once set. Kept as data for estimates
+ * later; nothing prices from it.
+ */
+export const feedGuesses = pgTable(
+  'feed_guesses',
+  {
+    id: id(),
+    businessId: businessId(),
+    postId: uuid('post_id').notNull(),
+    part: integer('part').notNull(),
+    partyId: uuid('party_id').notNull(),
+    minutes: integer('minutes').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('feed_guesses_post_fk', [t.businessId, t.postId], [feedPosts.businessId, feedPosts.id]),
+    within('feed_guesses_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    unique('feed_guesses_one_key').on(t.businessId, t.postId, t.part, t.partyId),
+    check('feed_guesses_part_check', sql`${t.part} >= 0`),
+    check('feed_guesses_minutes_check', sql`${t.minutes} > 0`),
+  ],
+);
+
+/** A handyman's one reaction to a post; null once he took it back. */
+export const feedReactions = pgTable(
+  'feed_reactions',
+  {
+    id: id(),
+    businessId: businessId(),
+    postId: uuid('post_id').notNull(),
+    partyId: uuid('party_id').notNull(),
+    kind: text('kind', { enum: FEED_REACTIONS }),
+    changedAt: at('changed_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('feed_reactions_post_fk', [t.businessId, t.postId], [feedPosts.businessId, feedPosts.id]),
+    within('feed_reactions_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    unique('feed_reactions_one_key').on(t.businessId, t.postId, t.partyId),
+    oneOf('feed_reactions_kind_check', t.kind, FEED_REACTIONS),
+  ],
+);
+
+/** A comment on a post, in a handyman's (or Ben's) own words. */
+export const feedComments = pgTable(
+  'feed_comments',
+  {
+    id: id(),
+    businessId: businessId(),
+    postId: uuid('post_id').notNull(),
+    partyId: uuid('party_id').notNull(),
+    body: text('body').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('feed_comments_post_fk', [t.businessId, t.postId], [feedPosts.businessId, feedPosts.id]),
+    within('feed_comments_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    index('feed_comments_post_idx').on(t.businessId, t.postId, t.createdAt),
+    check('feed_comments_body_check', sql`length(${t.body}) between 1 and 500`),
+  ],
+);
+
 // ---------------------------------------------------------------- travel times
 
 /**
@@ -2525,7 +2752,11 @@ export const checkouts = pgTable(
     businessId: businessId(),
     jobId: uuid('job_id').notNull(),
     quoteVersionId: uuid('quote_version_id').notNull(),
-    bookingId: uuid('booking_id').notNull(),
+    /**
+     * The held place this payment books. Null for an instant booking at Handy's price (customer
+     * picks): the day is on its `job_claims` row, and a handyman's place is booked when he claims it.
+     */
+    bookingId: uuid('booking_id'),
     paymentOption: text('payment_option', { enum: PAYMENT_OPTIONS }).notNull(),
     /** The quote's lines as money sees them, before any pay-in-full discount. */
     lines: jsonb('lines').$type<PricedLine[]>().notNull(),
@@ -2595,6 +2826,163 @@ export const checkouts = pgTable(
       'checkouts_unallocated_check',
       sql`(${t.unallocatedAt} is null) = (${t.unallocatedEntryId} is null) and (${t.unallocatedAt} is null or ${t.closedAt} is not null)`,
     ),
+  ],
+);
+
+// ---------------------------------------------------------------- customer picks (21 Nov 2026)
+
+/**
+ * A handyman's offer on a job: his own price (a `proposed` quote version, written by the price
+ * writer), the day his diary holds for it, and one free extra from Handy's list at his cost. It binds
+ * for 24 hours. The customer's pick closes every offer on the job: one `won`, the rest `not_picked`
+ * with the word he is told; one nobody picked in time `lapsed`.
+ */
+export const jobOffers = pgTable(
+  'job_offers',
+  {
+    id: id(),
+    businessId: businessId(),
+    jobId: uuid('job_id').notNull(),
+    contractorPartyId: uuid('contractor_party_id').notNull(),
+    quoteVersionId: uuid('quote_version_id').notNull(),
+    /** His day held in his diary for this offer (`bookings.offer_hold`). */
+    bookingId: uuid('booking_id').notNull(),
+    pricePence: integer('price_pence').notNull(),
+    payPence: integer('pay_pence').notNull(),
+    /** Handy's price when he made it: what his price is compared with. */
+    handyPricePence: integer('handy_price_pence').notNull(),
+    day: date('day').notNull(),
+    slot: text('slot', { enum: DIARY_SLOTS }).notNull(),
+    /** One of Handy's free extras, as the list named it when he offered. */
+    extra: text('extra').notNull(),
+    status: text('status', { enum: JOB_OFFER_STATUSES }).notNull().default('standing'),
+    outcome: text('outcome', { enum: JOB_OFFER_OUTCOMES }),
+    wonByOfferId: uuid('won_by_offer_id'),
+    madeAt: at('made_at').notNull(),
+    expiresAt: at('expires_at').notNull(),
+    closedAt: at('closed_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('job_offers_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within('job_offers_contractor_fk', [t.businessId, t.contractorPartyId], [parties.businessId, parties.id]),
+    within(
+      'job_offers_version_fk',
+      [t.businessId, t.quoteVersionId],
+      [quoteVersions.businessId, quoteVersions.id],
+    ),
+    within('job_offers_booking_fk', [t.businessId, t.bookingId], [bookings.businessId, bookings.id]),
+    within('job_offers_won_by_fk', [t.businessId, t.wonByOfferId], [t.businessId, t.id]),
+    // One standing offer per handyman per job.
+    uniqueIndex('job_offers_standing_key')
+      .on(t.businessId, t.jobId, t.contractorPartyId)
+      .where(sql`${t.status} = 'standing'`),
+    index('job_offers_contractor_idx').on(t.businessId, t.contractorPartyId, t.madeAt),
+    oneOf('job_offers_status_check', t.status, JOB_OFFER_STATUSES),
+    oneOf('job_offers_outcome_check', t.outcome, JOB_OFFER_OUTCOMES),
+    oneOf('job_offers_slot_check', t.slot, DIARY_SLOTS),
+    check(
+      'job_offers_price_check',
+      sql`${t.pricePence} > 0 and ${t.payPence} >= 0 and ${t.handyPricePence} > 0`,
+    ),
+    check('job_offers_expiry_check', sql`${t.expiresAt} > ${t.madeAt}`),
+    check('job_offers_extra_check', sql`char_length(${t.extra}) between 1 and 120`),
+    // Standing has no outcome; closed has one and a time.
+    check(
+      'job_offers_closed_check',
+      sql`(${t.status} = 'standing') = (${t.outcome} is null) and (${t.status} = 'standing') = (${t.closedAt} is null) and (${t.status} <> 'won' or ${t.outcome} = 'won') and (${t.status} <> 'lapsed' or ${t.outcome} = 'lapsed') and (${t.status} <> 'not_picked' or ${t.outcome} in ('sooner_date', 'price', 'rating'))`,
+    ),
+  ],
+);
+
+/**
+ * A paid job at Handy's price on the Feed, to claim. The customer picked the day; the first eligible
+ * handyman to claim it is booked on it. A drop closes the row (`dropped`, with the bar it earned
+ * when inside 48 hours of the job) and a new `open` one, urgent, follows.
+ */
+export const jobClaims = pgTable(
+  'job_claims',
+  {
+    id: id(),
+    businessId: businessId(),
+    jobId: uuid('job_id').notNull(),
+    status: text('status', { enum: JOB_CLAIM_STATUSES }).notNull(),
+    day: date('day').notNull(),
+    slot: text('slot', { enum: DIARY_SLOTS }).notNull(),
+    /** The work's minutes, as the customer booked it. */
+    minutes: integer('minutes').notNull(),
+    /** The checkout that pays for it; null on a repost after a drop. */
+    checkoutId: uuid('checkout_id'),
+    urgent: boolean('urgent').notNull().default(false),
+    /** When it went up to claim: paid, or reposted. Null while the customer is paying. */
+    openedAt: at('opened_at'),
+    contractorPartyId: uuid('contractor_party_id'),
+    claimedAt: at('claimed_at'),
+    bookingId: uuid('booking_id'),
+    droppedAt: at('dropped_at'),
+    /** A drop inside 48 hours of the job: he may not claim again until then. */
+    barsUntil: at('bars_until'),
+    closedAt: at('closed_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('job_claims_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within('job_claims_checkout_fk', [t.businessId, t.checkoutId], [checkouts.businessId, checkouts.id]),
+    within('job_claims_contractor_fk', [t.businessId, t.contractorPartyId], [parties.businessId, parties.id]),
+    within('job_claims_booking_fk', [t.businessId, t.bookingId], [bookings.businessId, bookings.id]),
+    // A job is up to claim, or held from a claim, once at a time.
+    uniqueIndex('job_claims_live_key')
+      .on(t.businessId, t.jobId)
+      .where(sql`${t.status} in ('awaiting_payment', 'open', 'claimed')`),
+    index('job_claims_contractor_idx').on(t.businessId, t.contractorPartyId, t.barsUntil),
+    oneOf('job_claims_status_check', t.status, JOB_CLAIM_STATUSES),
+    oneOf('job_claims_slot_check', t.slot, DIARY_SLOTS),
+    check('job_claims_minutes_check', sql`${t.minutes} > 0`),
+    check(
+      'job_claims_opened_check',
+      sql`${t.status} = 'awaiting_payment' or ${t.status} = 'cancelled' or ${t.openedAt} is not null`,
+    ),
+    check(
+      'job_claims_holder_check',
+      sql`(${t.contractorPartyId} is null) = (${t.claimedAt} is null) and (${t.contractorPartyId} is null) = (${t.bookingId} is null) and (${t.status} not in ('claimed', 'dropped') or ${t.contractorPartyId} is not null)`,
+    ),
+    check(
+      'job_claims_dropped_check',
+      sql`(${t.status} = 'dropped') = (${t.droppedAt} is not null) and (${t.barsUntil} is null or ${t.droppedAt} is not null)`,
+    ),
+  ],
+);
+
+/**
+ * A handyman chosen for a WhatsApp alert about a job on the Feed (customer picks): a paid job to claim
+ * (`subject_id` is the claim) or a job open for offers (`subject_id` is the job). One row per handyman
+ * per alert, so a retry chooses nobody twice; `day` is the UK day it was chosen on, which the daily cap
+ * on offers alerts counts. The words and the delivery are the outbound gate's turn.
+ */
+export const picksAlerts = pgTable(
+  'picks_alerts',
+  {
+    id: id(),
+    businessId: businessId(),
+    jobId: uuid('job_id').notNull(),
+    contractorPartyId: uuid('contractor_party_id').notNull(),
+    kind: text('kind', { enum: PICKS_ALERT_KINDS }).notNull(),
+    subjectId: uuid('subject_id').notNull(),
+    day: date('day').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('picks_alerts_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within(
+      'picks_alerts_contractor_fk',
+      [t.businessId, t.contractorPartyId],
+      [parties.businessId, parties.id],
+    ),
+    uniqueIndex('picks_alerts_once_key').on(t.businessId, t.kind, t.subjectId, t.contractorPartyId),
+    index('picks_alerts_daily_idx').on(t.businessId, t.contractorPartyId, t.day, t.kind),
+    oneOf('picks_alerts_kind_check', t.kind, PICKS_ALERT_KINDS),
   ],
 );
 

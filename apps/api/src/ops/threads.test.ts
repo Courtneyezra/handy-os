@@ -295,8 +295,8 @@ it.each(['sms', 'email'] as const)(
     const card = await withBusiness(t.db, seeded.first, async (scope) => {
       await raiseException(scope, {
         kind: 'held',
-        key: `held:inbound_sms_email:${received.conversationId}`,
-        reason: 'inbound_sms_email',
+        key: `held:email_attachment_inbox:${received.conversationId}`,
+        reason: 'email_attachment_inbox',
         conversationId: received.conversationId,
         jobId: null,
         context: {},
@@ -304,7 +304,7 @@ it.each(['sms', 'email'] as const)(
       });
       return API_ROUTES.deskExceptions.response
         .parse(await exceptionsQueue(scope, NOW))
-        .items.find((item) => item.id === `held:inbound_sms_email:${received.conversationId}`);
+        .items.find((item) => item.id === `held:email_attachment_inbox:${received.conversationId}`);
     });
     expect(card).toMatchObject({ kind: 'held', job: null, conversationId: received.conversationId });
     const thread = API_ROUTES.deskThread.response.parse(

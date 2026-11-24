@@ -1,22 +1,20 @@
 /**
  * The handyman's work: everything that is his, one list at a time. Three tabs that never move: To do
  * (what needs him), Waiting (what is with someone else) and Booked. Every job is the same card, and
- * each opens the one job page. An offer is a card like any other, with its pay and its clock in
- * words; he answers it on the job.
+ * each opens the one job page.
  */
-import type { AssignedJobCard, OfferCard } from '@handy-os/contracts';
+import type { AssignedJobCard } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
-import { HandymanChip, OfferClock, OutlineIcon, WorkCard, WorkGroup } from '@handy-os/ui';
+import { OutlineIcon, WorkCard, WorkGroup } from '@handy-os/ui';
 import type { ReactNode } from 'react';
 import { Link, useLocation, useSearch } from 'wouter';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
-import { useNow } from '../lib/clock';
-import { onSiteWords, plural } from '../lib/format';
+import { plural } from '../lib/format';
 import { Muted } from '../ui/chrome';
-import { Empty, Failed, Loading } from '../ui/states';
+import { WorkSkeleton } from '../ui/skeleton';
+import { Empty, Failed } from '../ui/states';
 import { CategoryIcon } from '../quote/CategoryIcon';
 import { ukDayOf } from '../quote/format';
-import { secondsLeft } from './JobOffer';
 import { QuoteWorkNotice } from './QuoteSent';
 import { WeekStrip } from './WeekStrip';
 
@@ -66,52 +64,6 @@ function Thumb({ url }: { url?: string | null | undefined }) {
 }
 
 const todayUK = (): string => ukDayOf(new Date());
-
-/** The clock as words: "24 min left", or that it waits for the morning. No ring, no movement. */
-export function clockWords(offer: OfferCard, now: Date): string {
-  if (offer.paused) return 'Paused until 8am';
-  return `${Math.max(1, Math.ceil(secondsLeft(offer, now) / 60))} min left`;
-}
-
-function OfferRow({ offer, now }: { offer: OfferCard; now: Date }) {
-  const { job } = offer;
-  return (
-    <li className="hs-stack">
-      <Link href={jobHref(job.jobId)} className="hs-work-link">
-        <WorkCard offer>
-          <Thumb url={job.thumbnailUrl} />
-          <div className="hs-work-main">
-            <h3 className="hs-work-title" title={job.title}>
-              {job.title}
-            </h3>
-            <div className="hs-work-pay">
-              <small>About</small>
-              <b>{formatPence(offer.payPence)}</b>
-              {(offer.payMinutes ?? job.estimatedMinutes) !== null && (
-                <span>· {onSiteWords(offer.payMinutes ?? job.estimatedMinutes ?? 0)}</span>
-              )}
-            </div>
-            {job.customerTimeframe && <p className="hs-tiny hs-mut">{job.customerTimeframe.label}</p>}
-            <p className="hs-tiny hs-mut">
-              {[job.area, offer.distanceMiles !== null ? `${plural(offer.distanceMiles, 'mile')} away` : null]
-                .filter(Boolean)
-                .join(' · ')}
-            </p>
-          </div>
-          {offer.paused ? (
-            <HandymanChip>{clockWords(offer, now)}</HandymanChip>
-          ) : (
-            <OfferClock
-              className="hs-clock-compact hs-clock-small"
-              seconds={secondsLeft(offer, now)}
-              total={offer.workingSecondsTotal}
-            />
-          )}
-        </WorkCard>
-      </Link>
-    </li>
-  );
-}
 
 export function AssignedRow({
   job,
@@ -251,25 +203,21 @@ export function HandymanWork() {
   const asked = new URLSearchParams(useSearch()).get('tab');
   const tab: TabId = TABS.find((item) => item.id === asked)?.id ?? 'todo';
   const work = useRoute('handymanWork', undefined, { refetchInterval: LIVE_REFRESH_MS });
-  const now = useNow(1_000);
 
-  if (work.isPending) return <Loading label="Loading your work" />;
+  if (work.isPending) return <WorkSkeleton />;
   if (work.isError) return <Failed what="your work" onRetry={() => void work.refetch()} />;
-  const { offers, toApprove, quoted, booked, verifying = [], completed = [], withDesk = [] } = work.data;
-  const open = offers.filter((offer) => new Date(offer.expiresAt).getTime() > now.getTime());
-  const expired = offers.length > open.length;
+  const { toApprove, quoted, booked, verifying = [], completed = [], withDesk = [] } = work.data;
   const sortedBooked = [...booked].sort((a, b) =>
     (a.bookingDay ?? '9999-12-31').localeCompare(b.bookingDay ?? '9999-12-31'),
   );
   const todayBooking = sortedBooked.find((job) => job.bookingDays?.includes(todayUK()));
-  const needYou = open.length + toApprove.length;
+  const needYou = toApprove.length;
   const counts: Record<TabId, number> = {
     todo: needYou,
     waiting: quoted.length + withDesk.length + verifying.length,
     booked: booked.length,
   };
   const nothing =
-    !open.length &&
     !toApprove.length &&
     !quoted.length &&
     !booked.length &&
@@ -284,12 +232,11 @@ export function HandymanWork() {
         <h1>My work</h1>
         <p>
           {`${
-            needYou ? `${needYou} need you` : expired ? 'That offer has moved on.' : 'No offers waiting.'
+            needYou ? `${needYou} need you` : 'Nothing needs you.'
           }${todayBooking ? ` · today, ${todayBooking.title.toLowerCase()}` : ''}`}
         </p>
       </header>
       <QuoteWorkNotice quotedJobIds={quoted.map((job) => job.jobId)} />
-      {expired && <p role="status">This has gone to the next handyman.</p>}
       <WeekStrip today={todayUK()} booked={booked} done={[...verifying, ...completed]} />
       <div className="hs-work-tabs" role="tablist" aria-label="My work">
         {TABS.map((item) => (
@@ -318,15 +265,6 @@ export function HandymanWork() {
         <div role="tabpanel" aria-label={TABS.find((item) => item.id === tab)?.label} className="hs-stack">
           {tab === 'todo' && (
             <>
-              {open.length > 0 && (
-                <WorkGroup title="New offers" count={open.length} hot>
-                  <ul className="hs-stack">
-                    {open.map((offer) => (
-                      <OfferRow key={offer.offerId} offer={offer} now={now} />
-                    ))}
-                  </ul>
-                </WorkGroup>
-              )}
               <AssignedList
                 title="Quotes to check"
                 about="The quote is yours to check"

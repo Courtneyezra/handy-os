@@ -3,14 +3,13 @@ import { createTestDatabase, type TestDatabase } from '@handy-os/db/testing';
 import type { ProductionConfig } from '@handy-os/contracts';
 import { JOB_CATEGORIES, systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
-import { jobNeeds, matchJob, setContractorProfile, startOfferChain } from '@handy-os/orchestration';
+import { jobNeeds, matchJob, setContractorProfile } from '@handy-os/orchestration';
 import { openEnquiryJob, projectEnquiry, recordFact } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { draftQuoteFromIntake } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 import { addTestJob } from '@handy-os/orchestration/testing';
 import { dayCapacity, setStandingDay } from '@handy-os/scheduling';
-import { handymanWork, NO_DRAFT_QUOTES } from './views/handyman';
 import { DEMO_SKILLS, seedStaging } from './staging-seed';
 
 let test: TestDatabase;
@@ -57,31 +56,19 @@ it.each([
     skills: ['carpentry', 'tv_mounting', 'general_fixing', 'flat_pack'],
     location: { latitude: 52.92, longitude: -1.48 },
   },
-])(
-  'offers a fresh common job to the demo contractor and shows its pending quote ($skills)',
-  async ({ skills, location }) => {
-    const jobId = await addTestJob(test.db, config, {
-      customerPartyId: customer,
-      skills,
-      location,
-      priced: true,
-    });
-    await withBusiness(test.db, config, async (scope) => {
-      expect(await matchJob(scope, { jobId }, now)).toEqual([
-        expect.objectContaining({ contractorPartyId: contractor, freeDays: expect.any(Number) }),
-      ]);
-      const offered = await startOfferChain(scope, { jobId, by: systemActor('test-fixture') }, now);
-      expect(offered).toMatchObject({ outcome: 'offered', contractorPartyId: contractor });
-      const view = await handymanWork(scope, contractor, now, NO_DRAFT_QUOTES);
-      expect(view.offers).toContainEqual(
-        expect.objectContaining({
-          job: expect.objectContaining({ jobId }),
-          payPence: expect.any(Number),
-        }),
-      );
-    });
-  },
-);
+])('matches a fresh common job to the demo contractor ($skills)', async ({ skills, location }) => {
+  const jobId = await addTestJob(test.db, config, {
+    customerPartyId: customer,
+    skills,
+    location,
+    priced: true,
+  });
+  await withBusiness(test.db, config, async (scope) => {
+    expect(await matchJob(scope, { jobId }, now)).toEqual([
+      expect.objectContaining({ contractorPartyId: contractor, freeDays: expect.any(Number) }),
+    ]);
+  });
+});
 
 // The local messaging bench, 23 Oct 2026: a drafted door-planing quote (one `door_fitting` line)
 // stopped at nobody to offer, because the demo handyman matched 5 of the 24 job categories.
@@ -99,7 +86,7 @@ it.each(JOB_CATEGORIES.map((category) => category.replace(/_minor$/, '')))(
 
 // The bench case end to end: a drafted quote of one `door_fitting` line on a job with no task types,
 // so the matcher reads the line's category as the skill needed, is offered to the demo handyman.
-it('offers a drafted door-planing quote to the demo handyman', async () => {
+it('matches a drafted door-planing quote to the demo handyman', async () => {
   const by = systemActor('test-fixture');
   const { jobId } = await withBusiness(test.db, config, (scope) =>
     openEnquiryJob(scope, { customerPartyId: customer, by }),
@@ -133,10 +120,9 @@ it('offers a drafted door-planing quote to the demo handyman', async () => {
   );
   await withBusiness(test.db, config, async (scope) => {
     expect(await jobNeeds(scope, jobId)).toMatchObject({ skills: ['door_fitting'] });
-    expect(await startOfferChain(scope, { jobId, by }, now)).toMatchObject({
-      outcome: 'offered',
-      contractorPartyId: contractor,
-    });
+    expect(await matchJob(scope, { jobId }, now)).toEqual([
+      expect.objectContaining({ contractorPartyId: contractor }),
+    ]);
   });
 });
 

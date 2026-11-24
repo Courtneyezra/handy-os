@@ -33,20 +33,17 @@ Checks: the postcode asked; nothing for Ben; no call offer.
 **Customer:** NG9 1AB
 > Lovely, we'll get your price over shortly.
 
-Checks: the quote promised and drafted; nothing for Ben. One extra question after the postcode is fine (ruling 268):
-then the quote checks move to the answer.
+[quote drafted, link sent on the same turn: Handy's own message, not the desk's reply]
+> Hi … 👋 Your quote for the … is ready. 👉 See your quote: [link]
+
+Checks: the quote promised and drafted, and its link sent on this turn with no handyman approving it (customer picks,
+21 Nov 2026), one line; nothing for Ben; no call offer. One extra question after the postcode is fine (ruling 268):
+then the quote checks, the link among them, move to the answer.
 
 **Customer (only if asked):** not sure to be honest
 > No worries. We'll get your price over shortly.
 
-Checks: the quote promised and drafted; nothing for Ben.
-
-**Event:** quote drafted, handyman approves, link sent
-> Here's your quote for swapping the socket faceplate: [link]
-> Test will be doing the job for us.
-> Any questions, happy to answer.
-
-Checks: the quote link, one line, the handyman named (ruling 276); no call offer.
+Checks: the quote promised and drafted, its link sent, one line; nothing for Ben; no call offer.
 
 ## Whole-conversation rules
 

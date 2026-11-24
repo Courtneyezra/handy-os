@@ -3,6 +3,12 @@
  * that no screen does (the go-live checklist's gaps G1 to G4).
  *
  *   staff-add              the first owner and operator: a party, its role, its Clerk login
+ *   handyman-add           a handyman as Ben's desk adds one, with his invitation printed as a link
+ *   feed-backfill          queue every quoted job that has no post for the handymen's Feed
+ *   feed-list              read-only: the Feed's live posts, for writing comments that fit them
+ *   feed-seed              comments and reactions on posts, under invented tradesmen's names
+ *   feed-tidy              put right the job posts made before today's rules: empty ones down, titles and estimates set
+ *   feed-import            past jobs from a prepared list, with their media, into the handymen's Feed
  *   setting-set            one of the settings in operator-settings.ts, through its owner's setter
  *   vat-registration       the business's VAT number, or that it is not registered
  *   legal-entity           the registered name behind the trading name, for invoices and the privacy notice
@@ -21,15 +27,19 @@
  * Proved by operator.test.ts.
  */
 import {
+  FEED_REACTIONS,
+  HANDYMAN_SKILLS,
+  HandymanDetails,
   SENDER_CHANNELS,
   isUuid,
+  joinPath,
   systemActor,
   type ProductionConfig,
   type Role,
   type SenderChannel,
 } from '@handy-os/contracts';
 import { retireSenderIdentity, senderIdentityFor } from '@handy-os/comms';
-import { schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
+import { enqueueJob, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import { unresolvedAttributionPreflight } from '@handy-os/desk';
 import { assignRole, createParty, linkLogin, loadPrincipal, resolveLogin } from '@handy-os/identity';
 import {
@@ -40,6 +50,17 @@ import {
   setVatRegistration,
 } from '@handy-os/money';
 import { and, eq, isNull, ne, sql } from 'drizzle-orm';
+import type { ObjectStore } from '@handy-os/money';
+import {
+  FeedError,
+  addFeedComment,
+  importPastJob,
+  setFeedReaction,
+  tidyJobPost,
+  type PastJob,
+} from '@handy-os/orchestration';
+import { z } from 'zod';
+import { HandymanRefusedError, addHandymanForOperator } from './handymen';
 import { OperatorRefusal } from './operator-refusal';
 import { OPERATOR_SETTINGS, settingChange, type SettingChange } from './operator-settings';
 
@@ -60,6 +81,25 @@ A command that writes prints what it would change and changes nothing until it i
 
   staff-add --name <name> --role <${OPERATOR_ROLES.join('|')}> --clerk-user <user_...> [--confirm]
       Create a staff party with that role and link the Clerk user to it.
+  handyman-add --name <name> --mobile <number> --base <postcode> --skills <a,b> --radius <miles> [--email <address>] [--confirm]
+      Add a handyman as the desk does and print his invitation link. Nothing is sent to him, and he
+      is offered no work until he sets his working days. The skills: ${HANDYMAN_SKILLS.join(', ')}
+  feed-backfill [--confirm]
+      Queue every job that has a quote and no post for the handymen's Feed, as a new quote queues
+      one. The worker posts them; a job whose customer was erased is left out.
+  feed-list
+      Read-only. List the Feed's live posts as JSON: id, kind, title, parts and how many comments.
+  feed-seed --file <file> [--confirm]
+      Add comments and reactions to posts from a JSON file, under the invented tradesmen it names.
+      Each is made once, as a person with no role, no login and no time on any post. A comment
+      already on its post word for word is not added again.
+  feed-tidy [--confirm]
+      Put right the Feed's job posts: take down one whose job has no line to time, retitle one whose
+      title says nothing, and add Handy's estimate to each part.
+  feed-import --manifest <file> [--confirm]
+      Bring past jobs into the Feed from a prepared JSON list: for each, its reference, title, parts,
+      postcode district, date and media links. Each is imported once by its reference; an item none
+      of whose media can be fetched is left out and named.
   setting-set --key <key> --value <value> [--confirm]
       Write one setting through its owner's checked setter. The keys:
 ${OPERATOR_SETTINGS.map((entry) => `        ${entry.key}  (${entry.kind}) ${entry.about}`).join('\n')}
@@ -75,6 +115,12 @@ ${OPERATOR_SETTINGS.map((entry) => `        ${entry.key}  (${entry.kind}) ${entr
 
 export type OperatorRequest = { businessId: string } & (
   | { command: 'staff-add'; name: string; role: OperatorRole; clerkUser: string; confirm: boolean }
+  | { command: 'handyman-add'; details: HandymanDetails; confirm: boolean }
+  | { command: 'feed-backfill'; confirm: boolean }
+  | { command: 'feed-list' }
+  | { command: 'feed-seed'; file: string; confirm: boolean }
+  | { command: 'feed-tidy'; confirm: boolean }
+  | { command: 'feed-import'; manifest: string; confirm: boolean }
   | { command: 'setting-set'; change: SettingChange; confirm: boolean }
   | { command: 'vat-registration'; vatNumber: string | null; confirm: boolean }
   | { command: 'legal-entity'; legalEntity: string | null; confirm: boolean }
@@ -85,6 +131,15 @@ export type OperatorRequest = { businessId: string } & (
 /** Each command's options: the ones that take a value, and the ones that are a bare switch. */
 const OPTIONS = {
   'staff-add': { values: ['--name', '--role', '--clerk-user'], switches: ['--confirm'] },
+  'handyman-add': {
+    values: ['--name', '--mobile', '--base', '--skills', '--radius', '--email'],
+    switches: ['--confirm'],
+  },
+  'feed-backfill': { values: [], switches: ['--confirm'] },
+  'feed-list': { values: [], switches: [] },
+  'feed-seed': { values: ['--file'], switches: ['--confirm'] },
+  'feed-tidy': { values: [], switches: ['--confirm'] },
+  'feed-import': { values: ['--manifest'], switches: ['--confirm'] },
   'setting-set': { values: ['--key', '--value'], switches: ['--confirm'] },
   'vat-registration': { values: ['--number'], switches: ['--not-registered', '--confirm'] },
   'legal-entity': { values: ['--name'], switches: ['--clear', '--confirm'] },
@@ -143,6 +198,35 @@ export function parseOperatorArgs(args: readonly string[]): OperatorRequest {
         throw new OperatorRefusal('--clerk-user must be the Clerk user id, user_...');
       return { command: 'staff-add', businessId, name, role: role as OperatorRole, clerkUser, confirm };
     }
+    case 'feed-backfill':
+      return { command: 'feed-backfill', businessId, confirm };
+    case 'feed-list':
+      return { command: 'feed-list', businessId };
+    case 'feed-seed':
+      return { command: 'feed-seed', businessId, file: need('--file'), confirm };
+    case 'feed-tidy':
+      return { command: 'feed-tidy', businessId, confirm };
+    case 'feed-import':
+      return { command: 'feed-import', businessId, manifest: need('--manifest'), confirm };
+    case 'handyman-add': {
+      const details = HandymanDetails.safeParse({
+        name: need('--name'),
+        mobile: need('--mobile'),
+        email: given.get('--email') ?? null,
+        skills: need('--skills')
+          .split(',')
+          .map((skill) => skill.trim())
+          .filter(Boolean),
+        basePostcode: need('--base'),
+        radiusMiles: Number(need('--radius')),
+        rates: null,
+      });
+      if (!details.success)
+        throw new OperatorRefusal(
+          `handyman-add: ${details.error.issues.map((issue) => `--${String(issue.path[0] ?? '?')}: ${issue.message}`).join('; ')}`,
+        );
+      return { command: 'handyman-add', businessId, details: details.data, confirm };
+    }
     case 'setting-set':
       return {
         command: 'setting-set',
@@ -190,7 +274,12 @@ export function parseOperatorArgs(args: readonly string[]): OperatorRequest {
 
 export type OperatorConfig = Pick<
   ProductionConfig,
-  'businessId' | 'businessTradingName' | 'staging' | 'twilioFromNumber' | 'resendFromEmail'
+  | 'businessId'
+  | 'businessTradingName'
+  | 'staging'
+  | 'stagingAllowlist'
+  | 'twilioFromNumber'
+  | 'resendFromEmail'
 >;
 
 /** Thrown inside a preview's transaction so that everything it did is rolled back. */
@@ -295,6 +384,375 @@ async function staffAdd(
   return changed;
 }
 
+async function handymanAdd(
+  scope: BusinessScope,
+  request: Extract<OperatorRequest, { command: 'handyman-add' }>,
+  config: OperatorConfig,
+  say: (line: string) => void,
+): Promise<boolean> {
+  let made;
+  try {
+    made = await addHandymanForOperator(scope, request.details, OPERATOR_ACTOR, {
+      ...(config.stagingAllowlist ? { stagingAllowlist: config.stagingAllowlist } : {}),
+    });
+  } catch (error) {
+    if (error instanceof HandymanRefusedError)
+      throw new OperatorRefusal(`the handyman was refused: ${error.refusal}`);
+    throw error;
+  }
+  say(`  creates the handyman ${JSON.stringify(request.details.name)} with the contractor role`);
+  say(
+    `  trades: ${request.details.skills.join(', ')}; base ${request.details.basePostcode}, ${request.details.radiusMiles} miles`,
+  );
+  say('  makes his invitation and sends him nothing; he is offered no work until he sets his working days');
+  if (request.confirm) {
+    const origin = await storedSetting(scope, 'app.public_origin');
+    say(`  party ${made.partyId}`);
+    say(
+      `  his invitation link, good until ${made.expiresAt.toISOString()}: ${typeof origin === 'string' ? origin.replace(/\/+$/, '') : 'https://<app-address>'}${joinPath(made.token)}`,
+    );
+  }
+  return true;
+}
+
+/**
+ * Queue the Feed's posting for every quoted job that has no post: the same queue job, under the same
+ * key, that a job's first quote queues, so a job is never queued twice. The worker does the posting.
+ */
+async function feedBackfill(scope: BusinessScope, say: (line: string) => void): Promise<boolean> {
+  const { jobs, quotes, feedPosts, parties } = schema;
+  const waiting = await scope.tx
+    .selectDistinct({ jobId: jobs.id })
+    .from(jobs)
+    .innerJoin(quotes, and(eq(quotes.businessId, jobs.businessId), eq(quotes.jobId, jobs.id)))
+    .innerJoin(parties, and(eq(parties.businessId, jobs.businessId), eq(parties.id, jobs.customerPartyId)))
+    .leftJoin(feedPosts, and(eq(feedPosts.businessId, jobs.businessId), eq(feedPosts.jobId, jobs.id)))
+    .where(and(eq(jobs.businessId, scope.businessId), isNull(feedPosts.id), isNull(parties.erasedAt)));
+  say(`  ${waiting.length} quoted ${waiting.length === 1 ? 'job has' : 'jobs have'} no post in the Feed`);
+  for (const { jobId } of waiting)
+    await enqueueJob(scope, {
+      type: 'feed.post_job',
+      payload: { jobId },
+      dedupeKey: `feed.post_job:backfill:${jobId}`,
+    });
+  if (waiting.length) say('  queues each for the worker to post');
+  return waiting.length > 0;
+}
+
+/** What `feed-seed` reads: the invented tradesmen, and what each says and how each reacts, post by post. */
+const FeedSeedFile = z.strictObject({
+  people: z.array(z.string().trim().min(2).max(60)).min(1).max(30),
+  posts: z
+    .array(
+      z.strictObject({
+        post: z.uuid(),
+        comments: z
+          .array(z.strictObject({ by: z.string().trim().min(1), body: z.string().trim().min(1).max(500) }))
+          .max(10)
+          .default([]),
+        reactions: z
+          .array(z.strictObject({ by: z.string().trim().min(1), kind: z.enum(FEED_REACTIONS) }))
+          .max(30)
+          .default([]),
+      }),
+    )
+    .max(500),
+});
+
+/**
+ * Seed the Feed with talk: comments and reactions under invented tradesmen's names. Each is a person
+ * of the business with no role, no login and no address, so he can be offered nothing and sign in
+ * nowhere; he sets no time on any post, so the estimates the Feed gathers are the real handymen's.
+ * A comment's time is spread back over the last three days so the posts do not all speak at once.
+ */
+async function feedSeed(
+  scope: BusinessScope,
+  request: Extract<OperatorRequest, { command: 'feed-seed' }>,
+  deps: OperatorDeps,
+  say: (line: string) => void,
+): Promise<boolean> {
+  if (!deps.readFile) throw new OperatorRefusal('feed-seed cannot read a file here');
+  let parsed;
+  try {
+    parsed = FeedSeedFile.safeParse(JSON.parse(await deps.readFile(request.file)));
+  } catch {
+    throw new OperatorRefusal('--file could not be read as JSON');
+  }
+  if (!parsed.success)
+    throw new OperatorRefusal(
+      `--file is not a seed file: ${parsed.error.issues
+        .slice(0, 5)
+        .map((issue) => `${issue.path.join('.')}: ${issue.message}`)
+        .join('; ')}`,
+    );
+  const seed = parsed.data;
+  const named = new Set(seed.people);
+  for (const post of seed.posts)
+    for (const entry of [...post.comments, ...post.reactions])
+      if (!named.has(entry.by))
+        throw new OperatorRefusal(`${JSON.stringify(entry.by)} is not one of the people named`);
+
+  // An invented tradesman is found again by his name among the parties this program made with no role.
+  const { parties, roleAssignments, feedComments } = schema;
+  const people = new Map<string, string>();
+  let made = 0;
+  for (const name of seed.people) {
+    const [held] = await scope.tx
+      .select({ id: parties.id })
+      .from(parties)
+      .leftJoin(
+        roleAssignments,
+        and(eq(roleAssignments.businessId, parties.businessId), eq(roleAssignments.partyId, parties.id)),
+      )
+      .where(
+        and(
+          eq(parties.businessId, scope.businessId),
+          eq(parties.displayName, name),
+          eq(parties.createdFrom, 'staff'),
+          isNull(roleAssignments.id),
+          isNull(parties.erasedAt),
+        ),
+      );
+    if (held) people.set(name, held.id);
+    else {
+      people.set(
+        name,
+        await createParty(scope, { displayName: name, createdFrom: 'staff', by: OPERATOR_ACTOR }),
+      );
+      made++;
+    }
+  }
+  const now = Date.now();
+  let comments = 0;
+  let reactions = 0;
+  let step = 0;
+  for (const post of seed.posts) {
+    const held = new Set(
+      (
+        await scope.tx
+          .select({ body: feedComments.body })
+          .from(feedComments)
+          .where(and(eq(feedComments.businessId, scope.businessId), eq(feedComments.postId, post.post)))
+      ).map((row) => row.body),
+    );
+    for (const comment of post.comments) {
+      if (held.has(comment.body)) continue;
+      // Spread back over three days, in the order the file gives them.
+      const at = new Date(now - 3 * 86_400_000 + ((step++ * 37) % 4000) * 60_000);
+      try {
+        await addFeedComment(scope, {
+          postId: post.post,
+          reader: { partyId: people.get(comment.by)!, plays: false },
+          body: comment.body,
+          now: at,
+        });
+      } catch (error) {
+        if (error instanceof FeedError) throw new OperatorRefusal(`post ${post.post}: ${error.refusal}`);
+        throw error;
+      }
+      comments++;
+    }
+    for (const reaction of post.reactions) {
+      try {
+        await setFeedReaction(scope, {
+          postId: post.post,
+          reader: { partyId: people.get(reaction.by)!, plays: false },
+          kind: reaction.kind,
+          now: new Date(now - 86_400_000 + step++ * 1000),
+        });
+      } catch (error) {
+        if (error instanceof FeedError) throw new OperatorRefusal(`post ${post.post}: ${error.refusal}`);
+        throw error;
+      }
+      reactions++;
+    }
+  }
+  say(`  ${made} invented tradesmen made, ${seed.people.length - made} already there`);
+  say(`  ${comments} comments and ${reactions} reactions on ${seed.posts.length} posts`);
+  return made + comments + reactions > 0;
+}
+
+/** Put right each live job post, as `tidyJobPost` rules. */
+async function feedTidy(scope: BusinessScope, say: (line: string) => void): Promise<boolean> {
+  const posts = await scope.tx
+    .select({ id: schema.feedPosts.id })
+    .from(schema.feedPosts)
+    .where(
+      and(
+        eq(schema.feedPosts.businessId, scope.businessId),
+        eq(schema.feedPosts.kind, 'job'),
+        eq(schema.feedPosts.status, 'live'),
+      ),
+    );
+  const tally = { taken_down: 0, revised: 0, unchanged: 0 };
+  const now = new Date();
+  for (const post of posts) tally[await tidyJobPost(scope, { postId: post.id, by: OPERATOR_ACTOR, now })]++;
+  say(
+    `  ${posts.length} job posts: ${tally.taken_down} taken down for having nothing to time, ${tally.revised} retitled or given estimates, ${tally.unchanged} left as they are`,
+  );
+  return tally.taken_down + tally.revised > 0;
+}
+
+/** One past job in the manifest `feed-import` reads. */
+const PastJobEntry = z.strictObject({
+  ref: z.string().trim().min(1).max(120),
+  title: z.string().trim().min(1).max(120),
+  /** Each part: its title alone, or its title with the minutes the old records estimated for it. */
+  parts: z
+    .array(
+      z.union([
+        z.string().trim().min(1).max(200),
+        z.strictObject({
+          title: z.string().trim().min(1).max(200),
+          minutes: z.number().int().positive().max(6000).nullable(),
+        }),
+      ]),
+    )
+    .min(1)
+    .max(20),
+  district: z
+    .string()
+    .trim()
+    .regex(/^[A-Z]{1,2}[0-9][0-9A-Z]?$/)
+    .nullable(),
+  postedAt: z.iso.datetime(),
+  media: z.array(z.strictObject({ url: z.url(), kind: z.enum(['photo', 'video']) })).max(6),
+});
+const PAST_MEDIA_TYPES: Record<string, 'photo' | 'video'> = {
+  'image/jpeg': 'photo',
+  'image/png': 'photo',
+  'image/webp': 'photo',
+  'video/mp4': 'video',
+  'video/quicktime': 'video',
+};
+const PAST_MEDIA_MAX_BYTES = { photo: 15_000_000, video: 80_000_000 } as const;
+
+/**
+ * Bring past jobs into the Feed. Each item is its own transaction, so one that fails leaves the
+ * others in. Without `--confirm` nothing is fetched or written: it says what is new.
+ */
+async function feedImport(
+  db: Database,
+  request: Extract<OperatorRequest, { command: 'feed-import' }>,
+  deps: OperatorDeps,
+  say: (line: string) => void,
+): Promise<number> {
+  if (!deps.store || !deps.readFile) throw new OperatorRefusal('feed-import needs the file store configured');
+  let parsed;
+  try {
+    parsed = z
+      .array(PastJobEntry)
+      .max(500)
+      .safeParse(JSON.parse(await deps.readFile(request.manifest)));
+  } catch {
+    throw new OperatorRefusal('--manifest could not be read as JSON');
+  }
+  if (!parsed.success)
+    throw new OperatorRefusal(
+      `--manifest is not a list of past jobs: ${parsed.error.issues
+        .slice(0, 5)
+        .map((issue) => `${issue.path.join('.')}: ${issue.message}`)
+        .join('; ')}`,
+    );
+  const entries = parsed.data;
+  const held = new Set(
+    (
+      await withBusiness(db, request, (scope) =>
+        scope.tx
+          .select({ ref: schema.feedPosts.sourceRef })
+          .from(schema.feedPosts)
+          .where(eq(schema.feedPosts.businessId, scope.businessId)),
+      )
+    ).map((row) => row.ref),
+  );
+  const fresh = entries.filter((entry) => !held.has(entry.ref));
+  const partsOf = (entry: (typeof entries)[number]): PastJob['parts'] =>
+    entry.parts.map((part) =>
+      typeof part === 'string'
+        ? { title: part }
+        : { title: part.title, ...(part.minutes ? { estimateMinutes: part.minutes } : {}) },
+    );
+  // One already in keeps its parts, and gains an estimate where the manifest now has one.
+  const known = entries.filter(
+    (entry) => held.has(entry.ref) && partsOf(entry).some((p) => p.estimateMinutes),
+  );
+  say(
+    `  ${entries.length} past jobs in the manifest; ${entries.length - fresh.length} already in the Feed; ${fresh.length} to bring in`,
+  );
+  if (!fresh.length && !known.length) {
+    say('Nothing to change.');
+    return 0;
+  }
+  if (!request.confirm) {
+    if (known.length) say(`  ${known.length} already in the Feed would be checked for estimates to add`);
+    say('Nothing was changed. Run again with --confirm to make this change.');
+    return 0;
+  }
+  let revised = 0;
+  for (const entry of known) {
+    const outcome = await withBusiness(db, request, (scope) =>
+      importPastJob(
+        scope,
+        {
+          sourceRef: entry.ref,
+          title: entry.title,
+          parts: partsOf(entry),
+          district: entry.district,
+          postedAt: new Date(entry.postedAt),
+          files: [],
+        },
+        OPERATOR_ACTOR,
+        deps.store!,
+      ),
+    );
+    if (outcome === 'revised') revised++;
+  }
+  if (known.length) say(`  ${revised} already in the Feed given their estimates`);
+  const fetchImpl = deps.fetch ?? fetch;
+  let posted = 0;
+  for (const entry of fresh) {
+    const files: PastJob['files'] = [];
+    for (const item of entry.media) {
+      try {
+        const response = await fetchImpl(item.url);
+        const contentType = (response.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
+        const media = PAST_MEDIA_TYPES[contentType];
+        if (!response.ok || !media || media !== item.kind) continue;
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        if (!bytes.byteLength || bytes.byteLength > PAST_MEDIA_MAX_BYTES[media]) continue;
+        files.push({ bytes, contentType, media });
+      } catch {
+        // A link that does not answer is a file the old records no longer hold: left out.
+      }
+    }
+    if (!files.length) {
+      say(`  ${entry.ref}: none of its media could be fetched; left out`);
+      continue;
+    }
+    await withBusiness(db, request, (scope) =>
+      importPastJob(
+        scope,
+        {
+          sourceRef: entry.ref,
+          title: entry.title,
+          parts: partsOf(entry),
+          district: entry.district,
+          postedAt: new Date(entry.postedAt),
+          files,
+        },
+        OPERATOR_ACTOR,
+        deps.store!,
+      ),
+    );
+    posted++;
+    if (files.length < entry.media.length)
+      say(`  ${entry.ref}: ${files.length} of its ${entry.media.length} media brought in`);
+  }
+  say(`  ${posted} brought in; ${fresh.length - posted} left out`);
+  say('Done.');
+  return 0;
+}
+
 async function settingSet(
   scope: BusinessScope,
   { change: setting }: Extract<OperatorRequest, { command: 'setting-set' }>,
@@ -389,11 +847,21 @@ async function senderRetire(
 }
 
 /** Run one request against the business this environment is configured for. Answers the exit code. */
+/** What only some commands need, made by the entry point when one of them is asked for. */
+export interface OperatorDeps {
+  /** Where `feed-import` puts the media it brings in. */
+  store?: ObjectStore;
+  /** Reads the manifest file. */
+  readFile?: (path: string) => Promise<string>;
+  fetch?: typeof fetch;
+}
+
 export async function runOperator(
   db: Database,
   config: OperatorConfig,
   request: OperatorRequest,
   say: (line: string) => void,
+  deps: OperatorDeps = {},
 ): Promise<number> {
   if (request.businessId !== config.businessId)
     throw new OperatorRefusal(
@@ -418,6 +886,39 @@ export async function runOperator(
     return entries.length ? EXIT_UNRESOLVED : 0;
   }
 
+  if (request.command === 'feed-list') {
+    const posts = await withBusiness(db, request, async (scope) => {
+      await scope.tx.execute(sql`set transaction read only`);
+      const rows = await scope.tx
+        .select({
+          id: schema.feedPosts.id,
+          kind: schema.feedPosts.kind,
+          title: schema.feedPosts.title,
+          parts: schema.feedPosts.parts,
+          sourceRef: schema.feedPosts.sourceRef,
+        })
+        .from(schema.feedPosts)
+        .where(and(eq(schema.feedPosts.businessId, scope.businessId), eq(schema.feedPosts.status, 'live')))
+        .orderBy(schema.feedPosts.postedAt);
+      const counted = await scope.tx
+        .select({ postId: schema.feedComments.postId, n: sql<number>`count(*)::int` })
+        .from(schema.feedComments)
+        .where(eq(schema.feedComments.businessId, scope.businessId))
+        .groupBy(schema.feedComments.postId);
+      const comments = new Map(counted.map((row) => [row.postId, row.n]));
+      return rows.map((row) => ({
+        id: row.id,
+        kind: row.kind,
+        title: row.title,
+        sourceRef: row.sourceRef,
+        parts: row.parts.map((part) => part.title),
+        comments: comments.get(row.id) ?? 0,
+      }));
+    });
+    say(JSON.stringify(posts));
+    return 0;
+  }
+
   say(
     `${config.businessTradingName} (business ${config.businessId}), ${config.staging ? 'staging' : 'production'}`,
   );
@@ -425,6 +926,16 @@ export async function runOperator(
   switch (request.command) {
     case 'staff-add':
       return change(db, request, say, (scope) => staffAdd(scope, request, say));
+    case 'handyman-add':
+      return change(db, request, say, (scope) => handymanAdd(scope, request, config, say));
+    case 'feed-backfill':
+      return change(db, request, say, (scope) => feedBackfill(scope, say));
+    case 'feed-seed':
+      return change(db, request, say, (scope) => feedSeed(scope, request, deps, say));
+    case 'feed-tidy':
+      return change(db, request, say, (scope) => feedTidy(scope, say));
+    case 'feed-import':
+      return feedImport(db, request, deps, say);
     case 'setting-set':
       return change(db, request, say, (scope) => settingSet(scope, request, say));
     case 'vat-registration':

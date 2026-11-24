@@ -9,7 +9,8 @@ import { assertCommercialSelection } from '@handy-os/quoting';
  *   tiersOf         the date tiers on offer, Priority, Pick a Day, Flex and Relax, with their days (requirement 21)
  *   charge          the priced lines a choice is charged as: the lines kept, at the tier's discount
  *                   or Priority's premium
- *                   and any service options chosen at their own price
+ *                   and any service options chosen at their own price, then the fast-track
+ *                   booking's own line where Handy's instant price is sold fast-track
  *
  * The page decides none of it. A line's standing (`quote_lines.status`), the tiers' config and the
  * discount belong to the quote and its one price writer (`packages/quoting`); this file only names
@@ -31,9 +32,13 @@ import {
   assertAcceptedCommercialEnvelope,
   decideQuoteLines,
   emergencyChargeLines,
+  instantFeeLinesOf,
+  isFastTrackLine,
+  isFixedPriceCoverLine,
   flexOptionsOf,
   flexConfigForPricing,
   isServiceOptionLine,
+  keptLinesPriced,
   keptTierPrice,
   loadFlexConfig,
   routeBanded,
@@ -84,6 +89,10 @@ export interface ChargedChoice {
   premiumPence: number;
   /** Pick a Day's route band for the day picked, on the labour lines; 0 otherwise. */
   routeBandPence: number;
+  /** The fast-track booking's own line, on Handy's instant price sold fast-track; absent or 0 otherwise. */
+  fastTrackPence?: number;
+  /** The fixed-price guarantee's own line, on Handy's instant price sold checked first; absent or 0 otherwise. */
+  fixedPriceCoverPence?: number;
 }
 
 /** The tier is not one the quote offers. */
@@ -199,7 +208,8 @@ export const recordedQuoteChoices: QuoteChoices = {
     })),
   charge: async (scope, version, { accepted, tier, day }) => {
     assertCommercialSelection(version, accepted);
-    const kept = keptLines(version, accepted);
+    // The lines kept, priced as if they were the whole quote (the price writer's figures).
+    const kept = keptLinesPriced(version, accepted);
     const added = pricedLinesOfQuote(kept.filter(isServiceOptionLine));
     const work = kept.filter((line) => !isServiceOptionLine(line));
     const emergency = emergencyChargeLines({ ...version, lines: work }, accepted);
@@ -214,7 +224,17 @@ export const recordedQuoteChoices: QuoteChoices = {
       tier,
       band && band !== 'unpriced' ? band.kind : undefined,
     );
-    return { ...charged, lines: [...charged.lines, ...added] };
+    // Fast-track and the fixed-price guarantee: on Handy's instant price, each is its own line on
+    // the work, after the envelope is checked on the work alone.
+    const fees = await instantFeeLinesOf(scope, version, charged.lines);
+    const fastTrack = fees.find(isFastTrackLine);
+    const cover = fees.find(isFixedPriceCoverLine);
+    return {
+      ...charged,
+      lines: [...charged.lines, ...added, ...fees],
+      ...(fastTrack ? { fastTrackPence: fastTrack.grossPence } : {}),
+      ...(cover ? { fixedPriceCoverPence: cover.grossPence } : {}),
+    };
   },
 };
 

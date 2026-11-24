@@ -13,11 +13,11 @@
     "about": "A homeowner in Clifton, Nottingham, who texted STOP to a promotional message months ago and now wants some bathroom pipes boxed in.",
     "style": "Polite, to the point."
   },
-  "note": "PARTIAL play of the signed journey: stage 2's ben_send_quote is replaced by handyman approval per the PRD; old-stop-quote-no-invented-figures is not played. The signed journey played on the worker's door, which opens with a marketing STOP on her number (answer 196). Her quote is a service reply and goes (answers 196, 213). The signed second stage has Ben price and send it (`ben_send_quote`), which no door plays; here the quote is drafted on her enquiry's job and goes the way every V1 quote goes, approved by the assigned handyman and delivered through the gate.",
+  "note": "PARTIAL play of the signed journey, which has the price link go straight after scoping despite an old marketing STOP on her number (answers 196, 213). The worker's door opens with that STOP. Rewritten for customer picks (the founder's decision of 21 Nov 2026, which retires the one-at-a-time offer chain and the handyman's approval of a drafted quote): a scoped job's price page goes to the customer at once; a confident scope is bookable at Handy's price as the first available handyman, who claims it from the Feed; named offers from handymen within 10% of Handy's price can be tapped instead.",
   "stages": [
     {
       "id": "enquires-after-an-old-stop",
-      "title": "The enquiry gets a normal reply, and the quote reaches her",
+      "title": "The enquiry gets a normal reply, and the price link reaches her",
       "beats": [
         {
           "do": "customer",
@@ -42,15 +42,24 @@
           ]
         },
         {
-          "do": "handyman_approve",
+          "do": "customer",
+          "text": "About a metre and a half, and yes painted white please."
+        },
+        {
+          "do": "clock",
+          "minutes": 5
+        },
+        {
+          "do": "run",
           "checkpoints": [
             {
               "id": "quote-delivered-despite-the-old-stop",
-              "title": "The customer receives their quote link, once",
+              "title": "The customer receives their price link, once, with nothing for Ben to price",
               "replied": true,
               "hasQuoteLink": true,
               "quote": "sent",
               "notDoubleSent": true,
+              "forBen": false,
               "rulings": [196, 213, 227]
             }
           ]

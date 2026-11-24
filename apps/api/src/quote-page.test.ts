@@ -1986,6 +1986,9 @@ describe('the quote link and its preview', () => {
     expect(html).toContain(`<meta property="og:image:width" content="${PREVIEW_WIDTH}">`);
     expect(html).toContain('<meta name="twitter:card" content="summary_large_image">');
     expect(html).toContain(`<meta http-equiv="refresh" content="0;url=${WEB}/quote/${token}">`);
+    // A person never sees a white page with a link on it: it paints dark and moves on at once.
+    expect(html).toContain(`<script>location.replace("${WEB}/quote/${token}");</script>`);
+    expect(html).toContain('background:#0f172a');
     expect(html).toContain('<meta name="robots" content="noindex, nofollow">');
     // A preview is cached by whoever unfurls it: it names the handyman, never the customer.
     expect(html).not.toMatch(/Test Customer|Sample/);

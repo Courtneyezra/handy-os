@@ -8,6 +8,7 @@ import { pathOf } from '../api/client';
 import { runningFineLabel } from '../lib/format';
 import { job, meAs, minutesAgo, sheet, trail, unassigned } from '../test/fixtures';
 import { answer, atFor, DESK_CARD, refusal, renderApp as mount } from '../test/harness';
+import { exceptionLabel } from './DeskExceptions';
 
 /**
  * A card in full lives at /desk/item/:id; the overview at /desk opens a slim one in place. A test
@@ -1230,6 +1231,30 @@ describe('the ops console cards (WP9; PRD section 6 requirement 26)', () => {
     expect(screen.getByText(/Nothing more is sent until a person answers/)).toBeVisible();
   });
 
+  // The founder, 24 Nov 2026: a refund handed to Ben is told apart from a complaint.
+  it('labels a refund hand-over as a refund, a complaint hand-over as a complaint, and any other by its kind', async () => {
+    const handedOver = (reason: 'refund' | 'complaint' | 'legal'): ExceptionItem => ({
+      id: `escalation:${reason}-1`,
+      kind: 'escalation',
+      reason,
+      escalations: [reason],
+      conversationId: null,
+      job: null,
+      customerName: 'Test Customer',
+      since: minutesAgo(3),
+      urgency: reason === 'refund' ? 87 : 88,
+      assignee: 'desk',
+    });
+    expect(exceptionLabel(handedOver('refund'))).toBe('Refund');
+    expect(exceptionLabel(handedOver('complaint'))).toBe('Complaint');
+    expect(exceptionLabel(handedOver('legal'))).toBe('Sent to you first');
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [handedOver('refund')] }) } });
+    expect(await screen.findByText('Refund')).toBeVisible();
+    expect(screen.getByText(/a refund asked for/)).toBeVisible();
+    expect(screen.queryByText('Complaint')).toBeNull();
+    expect(screen.queryByText(/a complaint/)).toBeNull();
+  });
+
   it('shows a failed customer payment with its stage and amount', async () => {
     const item: ExceptionItem = {
       id: 'payment_failed:job-4:deposit',
@@ -1384,10 +1409,10 @@ it.each(['SMS', 'email'])(
     const conversationId = '00000000-0000-4000-8000-000000000908';
     const item: ExceptionItem = {
       ...held,
-      id: `held:inbound_sms_email:${conversationId}`,
+      id: `held:email_attachment_inbox:${conversationId}`,
       job: null,
       conversationId,
-      reason: 'inbound_sms_email',
+      reason: 'email_attachment_inbox',
     };
     const body = `Please fix the invented cupboard hinge from my ${channel} enquiry.`;
     const thread = {

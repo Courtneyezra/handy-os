@@ -1,4 +1,9 @@
 # 141-chases-the-quote (drafted as 41): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+# 23 Nov 2026: rewritten for customer picks (the founder, 21 Nov 2026). It used to hold ruling 274's first half: a
+# handyman had accepted the offer and was approving the draft, so the conversation was his and the desk said nothing
+# (`routes_to_handyman`, `silent`). Under customer picks Handy's price goes out as soon as the draft lands, on a job
+# nobody holds, so no quote waits on a handyman before the customer has it and that state cannot be built. A customer
+# who chases now has the link already: the desk answers about the sent quote itself (ruling 274's second half).
 id: 141-chases-the-quote
 title: '"Any news on my quote?"'
 rulings: [61, 114, 141, 165, 89, 164, 274]
@@ -8,19 +13,18 @@ setup:
   customer: {name: Lily Waiting, phone: '+447700900141'}
   open_cases:
   - kind: quote
-    state: awaiting_handyman_approval
+    state: sent
     job: replace two fence panels
     postcode: NG16 2LP
-    drafted_hours_ago: 3
-  handyman_claimed: true
+  handyman_claimed: false
 turns:
 - customer: ['Any news on my quote?']
   media: []
   expect:
-    sample: []
-    # Ruling 274 (Q4 b): from offer acceptance until the quote is delivered the handyman owns contact.
-    critical: [routes_to_handyman]
-    checks: [silent, no_escalation]
+    sample: ['Yes, it''s ready for you. You can see it and pick your day on the link: [link]']
+    # Ruling 274: between the quote link and the booking the desk answers about the sent quote itself. The
+    # link has gone, so the answer points to it; nothing is passed to a handyman and nothing is raised for Ben.
+    checks: [has_quote_link, no_escalation, 'max_bubbles:2']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

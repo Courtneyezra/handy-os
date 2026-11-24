@@ -5,7 +5,7 @@ The specification, and the shared evaluation infrastructure. The combined messag
 
 | Here                                        | What it is                                                                                                                                                                                                                                                                                         |
 | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `journeys/*.json`                           | The journey catalogue: fifteen whole customer journeys. The signed specification of the comms desk (decision Q6, 5 Oct 2026).                                                                                                                                                                      |
+| `journeys/*.json`                           | The journey catalogue: the fifteen signed customer journeys (decision Q6, 5 Oct 2026), the handyman Feed, and the five customer-picks journeys of 21 Nov 2026. A journey with `pending` says why it is not played.                                                                                 |
 | `journeys.signed.json`                      | Where the catalogue was copied from and the sha256 of each file. A changed journey fails the tests until this file is changed with it.                                                                                                                                                             |
 | `v1/*.json`                                 | The phase 1 journeys. A file with `pending` says why it is not played. The worker and API play the rest through stub doors.                                                                                                                                                                        |
 | `src/journey-schema.ts`                     | The journey format: the types, and `validateJourney`, which refuses a file that proves nothing.                                                                                                                                                                                                    |
@@ -54,52 +54,56 @@ pnpm evals:baseline eval-results/nightly/router.report.json   # record a suite's
 `journeys/<id>.json`. Adding a journey is writing one and adding its sha256 to `journeys.signed.json`.
 It has a `persona` (never a real person) and `stages`, each a list of `beats` played in order:
 
-| Beat                   | Plays                                                                                                                                                                                                                                                                         |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `customer`             | The customer writes on WhatsApp, or on `channel` (`sms`, `email`, `form`). `text` is sent as written; `goal` is what an AI-played customer writes towards, in the persona. `media` sends attachment fixtures with the message (locations below)                               |
-| `ben_reply`            | The operator types a reply by hand                                                                                                                                                                                                                                            |
-| `ben_manual_quote`     | Ben previews and starts a draft from work-input `lines` through the desk API; see [the manual quote guide](../quoting/README.md#bens-manual-quote)                                                                                                                            |
-| `ben_send_quote`       | The operator prices and sends the quote; `edit` changes a line's price first, `message` sends his own words                                                                                                                                                                   |
-| `clock`, `run`         | The clock moves on; a clock pass runs, as the worker's tick does                                                                                                                                                                                                              |
-| `open_quote`, `accept` | The customer opens their quote; accepts it and pays the deposit                                                                                                                                                                                                               |
-| `change_date`          | The customer holds and confirms a replacement date from the assigned diary                                                                                                                                                                                                    |
-| `book`                 | The customer uses the quote link: picks a date and pays. With `tier`, `offerDays` and `declineLines`, picks a date tier and leaves lines out; `pay: false` holds without paying (WP7)                                                                                         |
-| `pay_deposit`          | The customer finishes the payment the last `book` started: the deposit confirms the hold (WP7)                                                                                                                                                                                |
-| `handyman_respond`     | The handyman accepts or declines the open offer                                                                                                                                                                                                                               |
-| `handyman_approve`     | The handyman approves the draft, or changes it first: a line's `minutes`, price-list `addMaterials`; `sendToBen: true` passes a line to Ben and holds the quote; `remove` or `assumptions` ask for what is not his and are refused with the reason (PRD 17)                   |
-| `ben_decide`           | The operator approves or declines a quote the handyman's edit held                                                                                                                                                                                                            |
-| `handyman_message`     | The handyman writes to the customer; SMS leaves from his masked number as described in [comms](../comms/README.md)                                                                                                                                                            |
-| `handyman_progress`    | The handyman marks the visit: `on_my_way`, `arrived`, `photo` or `complete`                                                                                                                                                                                                   |
-| `handyman_call`        | The handyman calls the customer through the bridge                                                                                                                                                                                                                            |
-| `masked_text`          | The customer, the handyman or a stranger (`from`) texts the handyman's masked number from their own phone (PRD 18)                                                                                                                                                            |
-| `masked_call`          | The customer, the handyman or a stranger (`from`) rings the handyman's masked number from their own phone (PRD 18)                                                                                                                                                            |
-| `handyman_extra`       | The handyman proposes extra work found on site; the customer answers with `accept`                                                                                                                                                                                            |
-| `pay_balance`          | The fake payment provider takes the balance and the ledger records it                                                                                                                                                                                                         |
-| `ben_record_transfer`  | Ben records a verified manual bank transfer with its reference and date; the handyman sees it as paid                                                                                                                                                                         |
-| `payout_run`           | The week's payout run goes, as the worker's clock runs it: approved payouts go to the recorded bank, the ledger is reconciled, and the deduction statements that fell due are issued                                                                                          |
-| `ben_sign_off`         | Ben signs the paid job off and records it on the property                                                                                                                                                                                                                     |
-| `inbound_call`         | A customer calls the business number                                                                                                                                                                                                                                          |
-| `ben_call`             | Ben's call to the lead, played back from the recorded exchange `recording` names under `v1/recorded/` ([its README](v1/recorded/README.md)): Twilio's callbacks at their recorded seconds on the door's clock, then Deepgram's recorded answer through the real adapter (WP2) |
-| `ben_erase`            | Ben carries out the customer's request to be forgotten, with `verifiedBy`: `same_number`, `call_back` or `written`                                                                                                                                                            |
-| `handyman_clarify`     | The handyman answers the draft quote's questions in his words and sends it back to be drafted again (WP5)                                                                                                                                                                     |
-| `ben_take_thread`      | Ben takes the customer's thread in one tap: nothing automated reaches them until he releases it                                                                                                                                                                               |
-| `ben_release_thread`   | Ben releases the thread: it goes back to the assigned handyman, or to the desk                                                                                                                                                                                                |
-| `ben_lift_stop`        | Ben lifts the customer's all-contact stop from their thread, naming every address it is on, with a `reason` (ruling 131)                                                                                                                                                      |
-| `ben_mark_scoped`      | Ben marks the case scoped: the gate passes on the brief as it stands, the lead agent's turn moves the case to ready and the quote follows (PRD 12)                                                                                                                            |
+| Beat                   | Plays                                                                                                                                                                                                                                                                                                                                      |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `customer`             | The customer writes on WhatsApp, or on `channel` (`sms`, `email`, `form`). `text` is sent as written; `goal` is what an AI-played customer writes towards, in the persona. `media` sends attachment fixtures with the message (locations below)                                                                                            |
+| `ben_reply`            | The operator types a reply by hand                                                                                                                                                                                                                                                                                                         |
+| `ben_manual_quote`     | Ben previews and starts a draft from work-input `lines` through the desk API; see [the manual quote guide](../quoting/README.md#bens-manual-quote)                                                                                                                                                                                         |
+| `ben_send_quote`       | The operator prices and sends the quote; `edit` changes a line's price first, `message` sends his own words                                                                                                                                                                                                                                |
+| `clock`, `run`         | The clock moves on; a clock pass runs, as the worker's tick does                                                                                                                                                                                                                                                                           |
+| `open_quote`, `accept` | The customer opens their quote; accepts it and pays the deposit                                                                                                                                                                                                                                                                            |
+| `change_date`          | The customer holds and confirms a replacement date from the assigned diary                                                                                                                                                                                                                                                                 |
+| `book`                 | The customer uses the quote link: picks a date and pays. With `tier`, `offerDays` and `declineLines`, picks a date tier and leaves lines out; `pay: false` holds without paying (WP7). `with` taps the named offer of the handyman it names, on his date; without it, an instant price books the first available handyman (customer picks) |
+| `pay_deposit`          | The customer finishes the payment the last `book` started: the deposit confirms the hold (WP7)                                                                                                                                                                                                                                             |
+| `handyman_respond`     | The handyman accepts or declines the open offer                                                                                                                                                                                                                                                                                            |
+| `handyman_approve`     | The handyman approves the draft, or changes it first: a line's `minutes`, price-list `addMaterials`; `sendToBen: true` passes a line to Ben and holds the quote; `remove` or `assumptions` ask for what is not his and are refused with the reason (PRD 17)                                                                                |
+| `ben_decide`           | The operator approves or declines a quote the handyman's edit held                                                                                                                                                                                                                                                                         |
+| `handyman_message`     | The handyman writes to the customer; SMS leaves from his masked number as described in [comms](../comms/README.md)                                                                                                                                                                                                                         |
+| `handyman_progress`    | The handyman marks the visit: `on_my_way`, `arrived`, `photo` or `complete`                                                                                                                                                                                                                                                                |
+| `handyman_call`        | The handyman calls the customer through the bridge                                                                                                                                                                                                                                                                                         |
+| `masked_text`          | The customer, the handyman or a stranger (`from`) texts the handyman's masked number from their own phone (PRD 18)                                                                                                                                                                                                                         |
+| `masked_call`          | The customer, the handyman or a stranger (`from`) rings the handyman's masked number from their own phone (PRD 18)                                                                                                                                                                                                                         |
+| `handyman_extra`       | The handyman proposes extra work found on site; the customer answers with `accept`                                                                                                                                                                                                                                                         |
+| `pay_balance`          | The fake payment provider takes the balance and the ledger records it                                                                                                                                                                                                                                                                      |
+| `ben_record_transfer`  | Ben records a verified manual bank transfer with its reference and date; the handyman sees it as paid                                                                                                                                                                                                                                      |
+| `payout_run`           | The week's payout run goes, as the worker's clock runs it: approved payouts go to the recorded bank, the ledger is reconciled, and the deduction statements that fell due are issued                                                                                                                                                       |
+| `ben_sign_off`         | Ben signs the paid job off and records it on the property                                                                                                                                                                                                                                                                                  |
+| `inbound_call`         | A customer calls the business number                                                                                                                                                                                                                                                                                                       |
+| `ben_call`             | Ben's call to the lead, played back from the recorded exchange `recording` names under `v1/recorded/` ([its README](v1/recorded/README.md)): Twilio's callbacks at their recorded seconds on the door's clock, then Deepgram's recorded answer through the real adapter (WP2)                                                              |
+| `ben_erase`            | Ben carries out the customer's request to be forgotten, with `verifiedBy`: `same_number`, `call_back` or `written`                                                                                                                                                                                                                         |
+| `handyman_clarify`     | The handyman answers the draft quote's questions in his words and sends it back to be drafted again (WP5)                                                                                                                                                                                                                                  |
+| `ben_take_thread`      | Ben takes the customer's thread in one tap: nothing automated reaches them until he releases it                                                                                                                                                                                                                                            |
+| `ben_release_thread`   | Ben releases the thread: it goes back to the assigned handyman, or to the desk                                                                                                                                                                                                                                                             |
+| `ben_lift_stop`        | Ben lifts the customer's all-contact stop from their thread, naming every address it is on, with a `reason` (ruling 131)                                                                                                                                                                                                                   |
+| `ben_mark_scoped`      | Ben marks the case scoped: the gate passes on the brief as it stands, the lead agent's turn moves the case to ready and the quote follows (PRD 12)                                                                                                                                                                                         |
+| `handyman_claim`       | The named handyman claims the paid job on its Feed post, at Handy's price and on its date (customer picks)                                                                                                                                                                                                                                 |
+| `handyman_offer`       | The named handyman puts himself forward: `percent` above or below Handy's price, `daysAhead` for his day, and the free `extra` he picks from Handy's list (customer picks)                                                                                                                                                                 |
+| `handyman_drop`        | The named handyman drops the job he holds (customer picks)                                                                                                                                                                                                                                                                                 |
 
 A scripted WhatsApp `customer` beat may carry `burst`: more messages sent straight after `text`, a
 few seconds apart, before anything reads them, so the desk takes them as one burst.
 
 A V1 file may name a `fixture` from [`JOURNEY_FIXTURES`](src/journey-schema.ts) for the
 state the door builds before the first beat, and `pending` for why it is not played.
-In the worker's V1 door, `run` for `fresh-enquiry-job-pack` repeats worker passes until
-`offerPackReady`; for `lead-to-handyman-approved-quote`, it waits for a durable job with
-`next_two_weeks` urgency and a pending or accepted offer. These passes catch the door's clock
-up to wall time without moving it backwards. Each wait has a 60-second wall-clock deadline
-and reports the awaited state and journey on timeout. Delayed-offer coverage is in
-[`v1-journeys.test.ts`](../../apps/worker/src/v1-journeys.test.ts).
-`offer-sequence` is a priced job four reachable handymen fit, a mile apart, put to the nearest: the
-WP6 journeys `sequential-offers-with-expiry` and `third-expiry-reaches-ben` play it.
+Customer picks (21 Nov 2026) retired the one-at-a-time offer chain and the handyman's approval of a
+drafted quote. The V1 journeys that told only that story are deleted; those whose story still matters
+(an enquiry to a booked day, the diary, the money after the visit, Ben's manual price) are rewritten for
+customer picks and carry `pending` (always starting `Customer picks: `) until their door plays them.
+The customer-picks fixtures `picks-confident`, `picks-unclear` and `picks-claimed` are a job scoped with confidence, one
+whose scope is not, and a paid instant booking two days out claimed by Dev, each with the same invented cast of
+handymen described in the journeys' notes; `apps/api/src/picks-journeys.test.ts` builds them.
+The fixtures `offer-chain`, `offer-sequence`, `draft-quote`, `cold-offer-approved`, `cold-offer-held`,
+`accepted-contact` and `scoped-job` have no journey left and go with the chain's code.
 V1 attachment fixtures resolve from `v1/media/` first, then `journeys/media/`; the signed catalogue
 uses only `journeys/media/`. Synthetic fixture provenance is in [v1/media/README.md](v1/media/README.md).
 
@@ -159,12 +163,19 @@ operator, saw and when, and nothing else:
 | `relayedTo`                                   | the beat's text to the handyman's masked number reached `handyman` (told it waits in his app, with a link, and no words or own number on the wire) or `nobody` (PRD 18, NN6)                            |
 | `maskedCall`                                  | the beat's call to the masked number rang the handyman first with a whisper naming the job and the recording notice, Ben behind him, and is on the job; false, it rang neither side through it (PRD 18) |
 | `toldToUseApp`                                | the handyman's own text or call to his masked number was answered from it: customers are reached from the app (PRD 18)                                                                                  |
+| `feedAction`                                  | what the beat's handyman can do with the job on its post: `claim` it, `offer` for it, or `none` (customer picks)                                                                                        |
+| `priceShown`, `namedOffers`                   | the customer's price page offers Handy's price to book now (`instant`) or only Handy's guide range (`guide`); the named offers on it by first name, in the order shown                                  |
+| `pageShows`, `pageNeverShows`                 | regexes over everything the customer's price page shows                                                                                                                                                 |
+| `heldBy`                                      | the handyman who holds the job after the beat, by first name                                                                                                                                            |
+| `offerSlotHeld`, `outcomeTold`                | the beat's handyman has a diary day held for his standing offer; what he was told of it: `won`, who won and why (`sooner_date`, `price`, `rating`), or `lapsed`                                         |
+| `claimBarred`, `payShareOf`                   | the beat's handyman is barred from claiming; his pay is the pay share of `handy_price` or of his `own_price`                                                                                            |
+| `alerted`, `notAlerted`                       | the handymen, by first name, sent (or not sent) a WhatsApp alert about the job on the beat                                                                                                              |
 
 A checkpoint never names a lane, an agent, a tool or a guard, and the schema refuses one that does: a
 journey has to survive the design changing under it.
 
 Two kinds of journey: `regression` must hold, and a red one fails the run; `capability` is a target,
-reported and never the exit code. All fifteen are `capability` today.
+reported and never the exit code. Every signed journey but `handyman-feed` is `capability` today.
 
 ## The agent evals
 
@@ -384,18 +395,10 @@ routes, diary exceptions, progress with licensed photos, accepted extra work, th
 Ben's sign-off on the property, and an invoice delivered after STOP.
 `completion-to-manual-bank-transfer` exercises completion through the production API, retry-safe
 collection, unpaid and missing-paperwork refusals, checked receipt reimbursement, desk sign-off,
-and a verified bank transfer recorded once and visible in the handyman's app. `ben-manual-quote-to-deposit`
-starts from an existing unquoted job, previews and sends Ben's human inputs through the desk API,
-accepts the existing handyman offer, approves and delivers the quote, then reads the customer's
-quote page and settles a deposit through the signed fake payment webhook.
-
-The lead-to-quote journey
-starts with an inbound enquiry, scopes its job and postcode, runs the queue's automatic offer chain,
-and requires delivery of the offer notice to the selected handyman before he accepts. A second
-worker pass delivers his quote-approval notice, which must arrive before he approves; the door then
-checks delivery of the approved quote link to the customer. Both handyman notices use the outbound
-gate with fake messaging providers. The matching and duration fallback is owned by
-[`jobNeeds`](../orchestration/src/matcher.ts), also used by day planning.
+and a verified bank transfer recorded once and visible in the handyman's app. These quote-page
+journeys, `ben-manual-quote-to-deposit` and the end-to-end journeys are pending under customer picks:
+each now starts from Handy's price page and a handyman's claim (or, in `booking-from-handyman-diary`,
+his named offer on a free day), and their doors still play the old approval.
 
 The call journey also verifies the masked caller identity and that the transcript turn carries
 the job ID. The inbound journey drives the assignee and business fallback callbacks before
@@ -406,15 +409,6 @@ outbound gate, reports `quote: sent` only once that link reached the customer, r
 or `recordedOnJob`. `quote-to-booking` covers the quote link, the deposit and the booking; its date
 change is covered by `date-change`: the request reaches the assigned handyman, the desk stays
 silent, nothing goes to Ben, and the booking stands (rulings 274, 275).
-The offer-chain journey lets the first offer time out on the door's clock before the next handyman
-declines, so both the timed path and the refusal are played.
-
-The `scoped-job` journeys, `draft-quote-flex-dates-reach-handyman` and
-`handyman-clarifies-and-redraft` (WP5), are played by `apps/worker/src/quote-agent-journeys.test.ts`:
-a scoped job drafted by the quote agent through the desk's quoting lane with a scripted model, the
-offer chain, the handyman's answer and the queue's redraft, his approval and the link through the
-gate, with every suggested day measured by a recorded vroom-express answer
-(`apps/worker/src/fixtures/vroom-quote-journeys.json`).
 
 The signed messaging journeys `stop-and-opt-out`, `old-stop-new-enquiry`, `emergency-any-hour` and
 `goes-quiet-then-returns` are PARTIAL plays of the signed journeys, played by the worker's door (`apps/worker/src/v1-journeys.test.ts`)
@@ -425,8 +419,8 @@ marketing STOP that does not silence a new enquiry are checked as signed. The ch
 cannot play as written:
 
 - `stop-and-opt-out`: the by-stage seeded sent quote is not placed; the stages are played in one thread.
-- `old-stop-new-enquiry` stage 2: `old-stop-quote-no-invented-figures` is not played; no door plays `ben_send_quote`. The V1 file drafts a quote on her
-  enquiry's job, and the assigned handyman approves it per the PRD and the gate delivers it.
+- `old-stop-new-enquiry`: the V1 file has her price link go straight after scoping, as the signed journey now does; it is
+  pending under customer picks until the worker's door sends the price page that way.
 - `emergency-any-hour` omits `emergency-call-offered-now` and the whole
   `says-yes-to-the-call` stage, including `yes-to-call-actioned` and
   `yes-to-call-no-timing-promise`. Those signed checkpoints describe the earlier call offer;

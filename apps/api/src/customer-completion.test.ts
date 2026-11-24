@@ -28,7 +28,10 @@ import {
   confirmJobFile,
   memoryObjectStore,
   revalidateCustomerCompletion,
+  completionBackstop,
+  confirmCustomerCompletion,
 } from '@handy-os/orchestration';
+import { completionWords } from '@handy-os/comms';
 import { and, eq } from 'drizzle-orm';
 import { createApp } from './app';
 import { seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
@@ -474,4 +477,83 @@ it('keeps a business pricing pullback notice from holding customer completion', 
   const response = await f.publicPost('completion', { verdict: 'happy' });
   expect(response.status).toBe(200);
   expect(QuotePageView.parse(await response.json()).completion?.status).toBe('passed');
+});
+
+it('returns a completion that fails only on his evidence to the handyman first, and cards Ben only at the backstop', async () => {
+  const f = await fixture();
+  expect((await f.command('jobComplete', { nothingToReport: true })).status).toBe(200);
+  const [{ customer } = { customer: '' }] = await t.admin<{ customer: string }>(
+    'select customer_party_id as customer from jobs where id = $1',
+    [f.jobId],
+  );
+  // The evidence store no longer has his photos: every failure is his to put right.
+  const empty = memoryObjectStore();
+  const checkedAt = Date.now();
+  expect(
+    await confirmCustomerCompletion(
+      t.db,
+      f.business,
+      { jobId: f.jobId, byPartyId: customer, verdict: 'happy' },
+      empty,
+    ),
+  ).toEqual({ status: 'failed' });
+  const open = () =>
+    t.admin<{ reason: string }>('select reason from exceptions where job_id = $1 and resolved_at is null', [
+      f.jobId,
+    ]);
+  expect(await open()).toEqual([]);
+  const queued = await t.admin<{ type: string; kind: string | null; reason: string | null; run_at: Date }>(
+    "select type, payload->>'kind' as kind, payload->>'reason' as reason, run_at from queue.jobs where payload->>'jobId' = $1 and (type = 'handyman.backstop' or (type = 'handyman.notify' and payload->>'kind' = 'completion_returned')) order by type",
+    [f.jobId],
+  );
+  expect(queued.map(({ type, kind, reason }) => ({ type, kind, reason }))).toEqual([
+    { type: 'handyman.backstop', kind: null, reason: 'completion_validation_failed' },
+    { type: 'handyman.notify', kind: 'completion_returned', reason: null },
+  ]);
+  // Two working hours on the offer clock (08:00 to 20:00 UK) from the check, which runs on the
+  // real clock: never sooner than two hours.
+  expect(new Date(queued[0]!.run_at).getTime() - checkedAt).toBeGreaterThanOrEqual(120 * 60_000);
+  // His notice lists what is missing, read from the completion and its tasks.
+  const [completion] = await t.admin<{ failures: string[] }>(
+    'select validation_failures as failures from job_completions where job_id = $1',
+    [f.jobId],
+  );
+  const titles = await t.admin<{ id: string; title: string }>(
+    'select id, title from tasks where job_id = $1',
+    [f.jobId],
+  );
+  const words = completionWords(completion!.failures, new Map(titles.map((task) => [task.id, task.title])));
+  expect(words).toMatch(/^a before photo for .+, an after photo for /);
+  expect(words).not.toMatch(/£/);
+  // Still failing at the backstop: Ben has the card.
+  expect(
+    await completionBackstop(t.db, f.business, f.jobId, empty, new Date(NOW.getTime() + 120 * 60_000)),
+  ).toBe('raised');
+  expect(await open()).toEqual([{ reason: 'completion_validation_failed' }]);
+});
+
+it('completes the job at the backstop when his evidence is there by then, with no card', async () => {
+  const f = await fixture();
+  expect((await f.command('jobComplete', { nothingToReport: true })).status).toBe(200);
+  const [{ customer } = { customer: '' }] = await t.admin<{ customer: string }>(
+    'select customer_party_id as customer from jobs where id = $1',
+    [f.jobId],
+  );
+  await confirmCustomerCompletion(
+    t.db,
+    f.business,
+    { jobId: f.jobId, byPartyId: customer, verdict: 'happy' },
+    memoryObjectStore(),
+  );
+  expect(
+    await completionBackstop(t.db, f.business, f.jobId, f.photos, new Date(NOW.getTime() + 120 * 60_000)),
+  ).toBe('passed');
+  expect(
+    await t.admin('select id from exceptions where job_id = $1 and resolved_at is null', [f.jobId]),
+  ).toEqual([]);
+  expect(
+    await t.admin("select id from queue.jobs where type = 'invoice.present' and payload->>'jobId' = $1", [
+      f.jobId,
+    ]),
+  ).toHaveLength(1);
 });

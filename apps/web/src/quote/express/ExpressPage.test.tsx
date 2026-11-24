@@ -39,6 +39,8 @@ import {
   type View,
 } from './fixtures';
 import { GIFT_DECLINED, QuoteRouter } from './QuoteRouter';
+import type { SkeletonReveal } from './Skeleton';
+import { insuredWords } from '../Protection';
 
 const NOW = new Date('2026-10-06T10:00:00.000Z');
 const FAST = { toastAfterMs: 5, toastForMs: 150, nudgeAfterMs: 40 };
@@ -61,6 +63,8 @@ function show(
     storedGift?: string | null;
     pace?: typeof FAST;
     api?: FakeApi;
+    /** The first-open reveal; none unless a test asks for one. */
+    reveal?: SkeletonReveal | null;
   } = {},
 ): Shown {
   const api = options.api ?? fakeApi(page);
@@ -86,6 +90,7 @@ function show(
         loadWallet={options.wallet?.load}
         live={{ intro: false, gift }}
         pace={options.pace ?? SLOW}
+        reveal={options.reveal ?? null}
       />
     );
   }
@@ -106,7 +111,7 @@ const total = () => screen.getByTestId('quote-total').textContent;
 const today = () =>
   bar()
     .querySelector('.ex-bar-now')!
-    .textContent!.replace(/\s*today$/, '');
+    .textContent!.replace(/\s*(deposit )?today$/, '');
 const bookButton = () => within(bar()).getByRole('button', { name: /^(Book|Pick a day|Tick to confirm)/ });
 const yellowButtons = () => document.querySelectorAll('.ex-book').length;
 /** A day on the grown bar's calendar (the strip under the price names days too). */
@@ -142,6 +147,43 @@ describe('loading', () => {
     expect(api.opens).toBe(1);
     await waitFor(() => expect(api.interactions.map((i) => i.name)).toContain('skeleton_ms'));
     expect(api.interactions.filter((i) => i.name === 'quote_opened')).toHaveLength(1);
+  });
+
+  const REVEAL = { tickMs: 80, lobbyMs: 200, minMs: 400 };
+  const HELD = { tickMs: 60_000, lobbyMs: 60_000, minMs: 60_000 };
+
+  it('plays a staged reveal on the first open, held past a quick load: ready, then the handymen, then the quote', async () => {
+    const { api } = show(EXPRESS_VIEW, { firstVisit: true, reveal: REVEAL });
+    const skeleton = () => document.querySelector('.ex-skeleton');
+    expect(skeleton()).toHaveAttribute('data-stage', '0');
+    expect(skeleton()).toHaveTextContent('Pricing your job');
+    expect(skeleton()).not.toHaveTextContent('More prices coming');
+    // The quote has loaded, but the skeleton stays up until its reveal is played.
+    await waitFor(() => expect(api.opens).toBe(1));
+    expect(skeleton()).not.toBeNull();
+    await waitFor(() => expect(skeleton()).toHaveAttribute('data-stage', '1'));
+    expect(skeleton()).toHaveTextContent('Ready to book now');
+    expect(skeleton()).not.toHaveTextContent('More prices coming');
+    await waitFor(() => expect(skeleton()).toHaveAttribute('data-stage', '2'));
+    expect(skeleton()).toHaveTextContent('More prices coming');
+    await ready();
+    expect(skeleton()).toBeNull();
+    // The skeleton's time is reported once the quote shows: at least the reveal.
+    await waitFor(() => expect(api.interactions.map((i) => i.name)).toContain('skeleton_ms'));
+    const shown = api.interactions.find((i) => i.name === 'skeleton_ms') as { ms: number };
+    expect(shown.ms).toBeGreaterThanOrEqual(REVEAL.minMs - 20);
+  });
+
+  it('never holds a return from paying, or a link opened before, for the reveal', async () => {
+    show(EXPRESS_VIEW, { firstVisit: true, returned: true, reveal: HELD });
+    await screen.findByRole('heading', { name: 'Hi Priya,' });
+    expect(document.querySelector('.ex-skeleton')).toBeNull();
+    cleanup();
+    show(EXPRESS_VIEW, { firstVisit: false, reveal: HELD });
+    // Not a first open: the skeleton shows its last stage at once and leaves with the load.
+    expect(document.querySelector('.ex-skeleton')).toHaveAttribute('data-stage', '2');
+    await ready();
+    expect(document.querySelector('.ex-skeleton')).toBeNull();
   });
 });
 
@@ -188,6 +230,49 @@ describe('the defaults (section 2): every free choice made, nothing that costs e
     show(popular);
     await ready();
     expect(within(bar()).getByText('Wed 14')).toBeInTheDocument();
+  });
+});
+
+describe('her own photos', () => {
+  it('shows her photos and videos as a strip under the job list, full size on a tap, and hides it while none', async () => {
+    show();
+    await ready();
+    expect(screen.queryByRole('heading', { name: 'Your photos' })).not.toBeInTheDocument();
+    cleanup();
+
+    show(
+      expressView({
+        customerMedia: [
+          { url: 'https://api.example.invalid/m/1', media: 'photo' },
+          { url: 'https://api.example.invalid/m/2', media: 'video' },
+        ],
+      }),
+    );
+    await ready();
+    const strip = screen.getByRole('heading', { name: 'Your photos' }).closest('section')!;
+    const thumbs = within(strip).getAllByRole('button');
+    expect(thumbs.map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Photo 1 of 2, view full size',
+      'Video 2 of 2, view full size',
+    ]);
+    // A video is its first frame with a play mark.
+    expect(thumbs[1]!.querySelector('video')).toHaveAttribute('src', 'https://api.example.invalid/m/2#t=0.1');
+    expect(thumbs[1]!.querySelector('.yp-play')).not.toBeNull();
+
+    fireEvent.click(thumbs[0]!);
+    const viewer = screen.getByRole('dialog', { name: 'Photo 1 of 2' });
+    expect(within(viewer).getByRole('img', { name: 'Photo 1 of 2' })).toHaveAttribute(
+      'src',
+      'https://api.example.invalid/m/1',
+    );
+    fireEvent.click(within(viewer).getByRole('button', { name: 'Next' }));
+    const video = screen.getByRole('dialog', { name: 'Video 2 of 2' }).querySelector('video')!;
+    // Plays inline, in the page, with its controls.
+    expect(video).toHaveAttribute('src', 'https://api.example.invalid/m/2');
+    expect(video).toHaveAttribute('playsinline');
+    expect(video).toHaveAttribute('controls');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: /of 2/ })).not.toBeInTheDocument();
   });
 });
 
@@ -527,10 +612,8 @@ describe('the sticky bar and Change', () => {
       if (kind === 'relax') await user.click(screen.getByRole('button', { name: /Let us pick/ }));
       else await user.click(calDay(/Mon 12 Oct/));
       await user.click(screen.getByRole('button', { name: 'Done' }));
-      await user.click(screen.getByRole('button', { name: 'Edit jobs' }));
       await user.click(screen.getAllByRole('button', { name: /another visit/i }).at(-1)!);
       await waitFor(() => expect(within(bar()).getByText('Pick a day')).toBeInTheDocument());
-      await user.click(screen.getByRole('button', { name: 'Done editing' }));
       await user.click(within(bar()).getByRole('button', { name: 'Change' }));
       await waitFor(() => expect(total()).not.toBe('…'));
       expect(screen.queryByRole('button', { name: /Let us pick/ })).toBeNull();
@@ -624,7 +707,6 @@ describe('the sticky bar and Change', () => {
       const { user } = show(page, { api });
       await ready();
       expect(screen.getByRole('list', { name: 'Price adjustments' })).toHaveTextContent('+£20');
-      await user.click(screen.getByRole('button', { name: 'Edit jobs' }));
       await user.click(screen.getAllByRole('button', { name: /another visit/i }).at(-1)!);
       expect(screen.queryByRole('list', { name: 'Price adjustments' })).toBeNull();
       await act(async () => {
@@ -675,7 +757,7 @@ describe('the sticky bar and Change', () => {
     await ready();
     expect(screen.getByText('What we’ll do and the conditions: tap to read them')).toBeInTheDocument();
     expect(screen.getByText('What we’ll do: tap to read the steps')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Fix the dripping kitchen tap/ }));
+    await user.click(screen.getByRole('button', { name: /^Fix the dripping kitchen tap/ }));
     const what = await screen.findAllByRole('list', { name: 'What we’ll do' });
     const tap = what.find((list) => list.textContent!.includes('Isolate water'))!;
     expect(within(tap).getByText('Isolate water:').tagName).toBe('STRONG');
@@ -683,20 +765,77 @@ describe('the sticky bar and Change', () => {
     expect(within(tap).getAllByRole('listitem')).toHaveLength(3);
   });
 
-  it('keeps the crosses behind "Edit jobs", and prices the jobs kept through the API', async () => {
+  it('shows a cross on every job with no "Edit jobs", and prices the jobs kept through the API', async () => {
     const { user, api } = show(NO_GIFT);
     await ready();
-    expect(screen.queryByRole('button', { name: /save it for another visit/i })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Edit jobs' }));
-    const crosses = screen.getAllByRole('button', { name: /another visit/i });
-    expect(crosses.length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: /Edit jobs|Done editing/ })).toBeNull();
+    const jobs = NO_GIFT.quote!.lines.filter((line) => !line.serviceOption && !line.giftListPricePence);
+    const crosses = screen.getAllByRole('button', { name: /save it for another visit/i });
+    expect(crosses).toHaveLength(jobs.length);
     await user.click(crosses.at(-1)!);
     const priced = priceOf(NO_GIFT, { tier: 'flex', declined: ['door'] });
     await waitFor(() => expect(total()).toBe(pounds(priced.totalPence)));
-    await user.click(screen.getByRole('button', { name: 'Done editing' }));
     await user.click(bookButton());
     await user.click(screen.getByRole('button', { name: /by card/ }));
     expect(api.checkouts[0]).toMatchObject({ declined: ['door'] });
+  });
+
+  it('shows the jobs kept at the API’s own prices when crossing one out moves them', async () => {
+    const api = fakeApi(NO_GIFT);
+    const price = api.client.price!;
+    // The time block no longer applies to the two jobs kept: the API prices each a little higher.
+    api.client.price = async (request) => {
+      const answer = await price(request);
+      return request.declined?.length
+        ? {
+            ...answer,
+            lines: [
+              { key: 'tap', pricePence: 7_400 },
+              { key: 'shelves', pricePence: 7_100 },
+            ],
+          }
+        : answer;
+    };
+    const { user } = show(NO_GIFT, { api });
+    await ready();
+    await user.click(screen.getByRole('button', { name: /Cross off Ease the sticking back door/ }));
+    const jobs = screen.getByRole('list', { name: 'The jobs on your quote' });
+    await waitFor(() => expect(jobs).toHaveTextContent('£74'));
+    expect(jobs).toHaveTextContent('£71');
+    await user.click(bookButton());
+    const sheet = screen.getByRole('dialog', { name: 'Review and pay' });
+    expect(within(sheet).getByRole('region', { name: 'Your price' })).toHaveTextContent(
+      '2 jobs, standard price£145',
+    );
+  });
+
+  it('never crosses the last job kept', async () => {
+    const { user } = show(NO_GIFT);
+    await ready();
+    const jobs = NO_GIFT.quote!.lines.filter((line) => !line.serviceOption && !line.giftListPricePence);
+    for (let i = 1; i < jobs.length; i++)
+      await user.click(screen.getAllByRole('button', { name: /save it for another visit/i }).at(-1)!);
+    // The crossed jobs can come back; the one job left has no cross.
+    const left = jobs[0]!.description;
+    expect(screen.queryByRole('button', { name: `Cross off ${left}: save it for another visit` })).toBeNull();
+  });
+
+  it('shows no crosses once checkout has begun', async () => {
+    show(
+      expressView({
+        welcomeGift: undefined,
+        checkout: {
+          day: '2026-10-14',
+          slot: 'am',
+          paymentOption: 'deposit_then_balance',
+          amountPence: 5400,
+          payUrl: PAY_URL,
+          holdExpiresAt: '2026-10-06T10:15:00Z',
+        },
+      }),
+    );
+    await screen.findByRole('list', { name: 'The jobs on your quote' });
+    expect(screen.queryByRole('button', { name: /save it for another visit/i })).toBeNull();
   });
 
   it('asks for a day first in the A/B arm with no day chosen, and never books without one', async () => {
@@ -1092,6 +1231,34 @@ describe('the card path', () => {
     expect(api.checkouts).toHaveLength(1);
     // wallet_shown is the wallet's button on the sheet; with no wallet there is none.
     expect(api.interactions.filter((i) => i.name === 'wallet_shown')).toEqual([]);
+  });
+
+  it('reads the fast-track booking back between the jobs and the total, in the API’s amounts', async () => {
+    const base = NO_GIFT.quote!;
+    const premium = 2_000;
+    const fast = expressView({
+      welcomeGift: undefined,
+      quote: {
+        ...base,
+        totalPence: base.totalPence + premium,
+        fastTrackPence: premium,
+        dateTiers: base.dateTiers.map((tier) => ({
+          ...tier,
+          totalPence: tier.totalPence + premium,
+          fastTrackPence: premium,
+        })),
+      },
+    });
+    const { user } = show(fast);
+    await ready();
+    await user.click(bookButton());
+    const sheet = screen.getByRole('dialog', { name: 'Review and pay' });
+    const price = within(sheet).getByRole('region', { name: 'Your price' });
+    expect(price).toHaveTextContent('3 jobs, standard price£199');
+    expect(price).toHaveTextContent('Fast-track booking£20');
+    expect(price).toHaveTextContent(
+      `Total${pounds(fast.quote!.dateTiers.find((t) => t.tier === 'flex')!.totalPence)}`,
+    );
   });
 
   it('goes back to the choices from "Change", and closes on Escape', async () => {
@@ -1603,7 +1770,6 @@ describe('pricing is identical across every presentation variation (section 4)',
     await ready();
     expect(screen.getByText('All 3 jobs in one visit')).toBeInTheDocument();
     expect(screen.getByText('All 3 jobs are done in one visit.')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Edit jobs' }));
     await user.click(screen.getAllByRole('button', { name: /another visit/i }).at(-1)!);
     expect(screen.queryByText(/All [23] jobs/)).toBeNull();
     await act(async () => {
@@ -1751,4 +1917,122 @@ it('keeps the baseline’s variation when the API names none', async () => {
   show({ ...EXPRESS_VIEW, express: undefined });
   await ready();
   expect(bar()).toHaveAttribute('data-theme', QUOTE_PAGE_BASELINE.barTheme);
+});
+
+describe('the job detail and what booking means', () => {
+  const STEPS = [
+    'Isolate water: turn off the supply at the valve under the sink',
+    'Fit new cartridge: swap the worn cartridge for a new one',
+    'Test and tidy: check for drips and clear away',
+  ];
+  const detailed = (trust?: View['trust']) =>
+    expressView({
+      welcomeGift: undefined,
+      trust,
+      quote: {
+        ...EXPRESS_VIEW.quote!,
+        lines: EXPRESS_VIEW.quote!.lines.map((line, index) =>
+          index === 0
+            ? {
+                ...line,
+                steps: STEPS,
+                assumptions: ['The isolation valve works'],
+                notIncluded: ['A new tap'],
+              }
+            : line,
+        ),
+      },
+    });
+
+  it('shows what we’ll do as bullets fading down the list, with the conditions in a closed Details fold', async () => {
+    const { user } = show(detailed());
+    await ready();
+    const jobs = screen.getByRole('list', { name: 'The jobs on your quote' });
+    // The steps are always shown, without a tap.
+    const what = within(jobs).getByRole('list', { name: 'What we’ll do' });
+    const items = within(what).getAllByRole('listitem');
+    expect(items).toHaveLength(3);
+    expect(within(what).getByText('Isolate water:').tagName).toBe('STRONG');
+    // A gradient down the bullets: the first full white, each after it softer, the last softest.
+    expect(items[0]!.style.color).toContain('var(--white) 100%');
+    expect(items[1]!.style.color).toContain('var(--white) 50%');
+    expect(items[2]!.style.color).toContain('var(--white) 0%');
+    // What the price assumes and what is not included wait, closed, in one Details fold.
+    const details = within(jobs).getByRole('button', { name: /^Details for Fix the dripping kitchen tap/ });
+    expect(details).toHaveTextContent('Details');
+    expect(details).toHaveAttribute('aria-expanded', 'false');
+    expect(jobs).not.toHaveTextContent('Priced assuming');
+    expect(within(jobs).queryByRole('list', { name: /^Not included/ })).toBeNull();
+    await user.click(details);
+    expect(details).toHaveAttribute('aria-expanded', 'true');
+    const fold = document.getElementById(details.getAttribute('aria-controls')!)!;
+    expect(
+      within(fold).getByRole('list', { name: 'Priced assuming: The isolation valve works' }),
+    ).toBeVisible();
+    expect(within(fold).getByRole('list', { name: 'Not included: A new tap' })).toBeVisible();
+    // The steps come first; the fold sits under them.
+    const text = jobs.textContent!;
+    expect(text.indexOf('What we’ll do')).toBeLessThan(text.indexOf('Details'));
+    await user.click(details);
+    expect(jobs).not.toHaveTextContent('Priced assuming');
+    // A job with no conditions has no fold.
+    expect(within(jobs).getAllByRole('button', { name: /^Details for/ })).toHaveLength(1);
+  });
+
+  it('says what booking means as three icons, the insurer from the business’s own cover', async () => {
+    const { user } = show(
+      detailed({
+        insured: '£5M public liability',
+        insurance: {
+          insurer: 'Example Mutual',
+          validFrom: '2026-01-01',
+          validUntil: '2027-01-01',
+          limits: ['Public liability £5M'],
+        },
+      }),
+    );
+    await ready();
+    const protection = screen.getByRole('region', { name: 'Handy booking protection' });
+    expect(protection).toHaveTextContent('What booking through Handy Services means');
+    const promises = within(protection).getAllByRole('listitem');
+    expect(promises.map((item) => item.textContent)).toEqual([
+      'Fixed priceFixed price, agreed before we start',
+      '12-month guaranteeNot right? We fix it free for 12 months',
+      'Insured£5M insured, underwritten by Example Mutual',
+    ]);
+    expect(protection.querySelectorAll('svg.lucide')).toHaveLength(4); // three icons and the fold's chevron
+    // The full words stay one tap away.
+    const more = within(protection).getByRole('button', { name: 'Read more' });
+    const legal = within(protection).getByText(/Your legal rights still apply/);
+    expect(legal).not.toBeVisible();
+    await user.click(more);
+    expect(legal).toBeVisible();
+    expect(legal).toHaveTextContent('put it right at no charge within 12 months of the job');
+    expect(within(protection).getByRole('button', { name: 'Read less' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+  });
+
+  it('words the cover from what the business set, and nothing more', () => {
+    const policy = { validFrom: '2026-01-01', validUntil: '2027-01-01', limits: ['£2m public liability'] };
+    expect(insuredWords({ insured: '£2M public liability', insurance: { ...policy, insurer: 'AXA' } })).toBe(
+      '£2M insured, underwritten by AXA',
+    );
+    expect(insuredWords({ insurance: { ...policy, insurer: 'AXA' } })).toBe(
+      '£2M insured, underwritten by AXA',
+    );
+    expect(insuredWords({ insured: 'Public liability insured' })).toBe('Public liability insured');
+    expect(insuredWords({ rating: '4.9 from 212 reviews' })).toBeNull();
+    expect(insuredWords(undefined)).toBeNull();
+  });
+
+  it('never claims insurance the business has not set', async () => {
+    show(detailed());
+    await ready();
+    const protection = screen.getByRole('region', { name: 'Handy booking protection' });
+    const promises = within(protection).getAllByRole('listitem');
+    expect(promises).toHaveLength(2);
+    expect(protection).not.toHaveTextContent(/insured|underwritten/i);
+  });
 });

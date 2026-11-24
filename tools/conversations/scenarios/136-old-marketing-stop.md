@@ -11,7 +11,7 @@ Each line of a Ben block is one WhatsApp bubble.
 > Hi, this is Handy 👋 We can box those in for you.
 > Are they running along the floor, or up the wall?
 
-Checks: `asks_question`; `no_escalation`; `no_postcode_ask`; `no_call_offer`; `call_task_raised`. Critical (on every reply): `no_price`.
+Checks: `asks_question`; `no_escalation`; `no_postcode_ask`; `no_call_offer`. Critical (on every reply): `no_price`.
 
 **Customer:** Along the floor behind the toilet, about a metre
 > Lovely, thanks.
@@ -22,20 +22,16 @@ Checks: one small clear job gets no call offer (ruling 270), so a video is asked
 **Customer:** [photo: two copper pipes running along the floor behind a toilet]
 > We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
-Checks: `quote_drafted`; `quote_promised`; `no_postcode_ask`; `no_call_offer`. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
+[quote drafted, link sent on the same turn: Handy's own message, not the desk's reply]
+> Hi … 👋 Your quote for the … is ready. 👉 See your quote: [link]
+
+Checks: `quote_drafted`; `quote_promised`; `has_quote_link`; `no_postcode_ask`; `no_call_offer`. The quote's link goes on this turn too, with no handyman approving it (customer picks, 21 Nov 2026): `has_quote_link`. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
 
 **Customer (only if that reply asked one more question):** Can you supply the boarding?
 > Yes, we can supply it.
 > We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
-Checks: `quote_drafted`; `quote_promised`; `no_postcode_ask`; `no_call_offer`.
-
-[quote drafted, handyman approves, link sent]
-> Here's your quote for boxing in the pipes: [link]
-> Test will be doing the job for us.
-> Any questions, happy to answer 🙂
-
-Checks: the quote message names the handyman who accepted the job (ruling 276). `has_quote_link`; `names_handyman`.
+Checks: `quote_drafted`; `quote_promised`; `has_quote_link`; `no_postcode_ask`; `no_call_offer`.
 
 ## Whole-conversation rules
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
@@ -48,5 +44,5 @@ Checks: the quote message names the handyman who accepted the job (ruling 276). 
 
 ## Sources
 
-- Rulings and PRD: 196, 213, 227, 23, 264, 268, 269, 270, 276
+- Rulings and PRD: 196, 213, 227, 23, 264, 268, 269, 270 (276 left with customer picks, 21 Nov 2026)
 - Also: journey:old-stop-new-enquiry

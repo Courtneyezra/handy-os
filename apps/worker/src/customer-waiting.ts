@@ -2,7 +2,9 @@
  * THE STALL WATCH: a customer with an open case is never left with nothing.
  *
  * Inbound customer turns on open cases are checked after `CUSTOMER_WAITING_MS` (@handy-os/desk).
- * Handyman-routed turns instead get `HANDYMAN_WAITING_MS`, counted only within offer hours.
+ * A turn routed to the handyman who holds the job is his first (the founder's decision of 18 Nov 2026): he was told of it
+ * when it was routed, he is nudged again after `HANDYMAN_WAITING_MS`, and it is a stall only two
+ * working hours after he was told (`HANDYMAN_FIRST_MINUTES`, ruling 248), counted within offer hours.
  * The watch looks for one of three things:
  *
  *   a reply     a later outbound message in the conversation with status sent or delivered;
@@ -10,19 +12,28 @@
  *               it, or the message held for Ben to put on one of the customer's live jobs;
  *   a silence   a no-reply the product rules allow (`NO_REPLY_ALLOWED`): a plain thanks or ok, a known
  *               supplier's number or a system SMS (the contact pre-filter), a masked relay, or a
- *               customer who has opted out of all contact.
+ *               customer who has opted out of all contact. A thanks or ok the desk itself read and
+ *               chose not to answer is the same silence: the turn settled as `none` and its decision
+ *               log holds `turn.acknowledgement` (the founder's instruction of 23 Nov 2026).
  *
  * Anything else is a stall, whatever caused it: the router read the answer as nobody's case, the
  * desk decided nothing, a guard refused, the pass keeps failing or never settles. The watch does not
  * ask which path dropped it; it raises one card per conversation (`raiseCustomerWaiting`) naming the
  * latest stalled turn still waiting and the intake's last word on it (`turn.intake_settled`, ./desk-queue.ts).
  * A conversation with that card open gets no second one until Ben closes it. A card the desk's own
- * reply overtook is cleared on the next pass.
+ * reply overtook, or one raised for a thanks the desk chose not to answer, is cleared on the next pass.
  *
  * It runs on its own clock in production (./production.ts), not inside the desk's pass, so a pass that
  * hangs cannot hide the turns it hangs on.
  */
-import { liveJobsOf, readHeldTurn, whichJobHolds } from '@handy-os/comms';
+import {
+  HANDYMAN_FIRST_MINUTES,
+  handymanOf,
+  liveJobsOf,
+  nudgeHandyman,
+  readHeldTurn,
+  whichJobHolds,
+} from '@handy-os/comms';
 import { systemActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import {
@@ -36,7 +47,7 @@ import {
 import { DEFAULT_OFFER_CLOCK } from '@handy-os/orchestration';
 import { isWithinClock, workingMillisBetween } from '@handy-os/scheduling';
 import { optOutsOfParty } from '@handy-os/identity';
-import { and, asc, desc, eq, gt, inArray, isNotNull, lte, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { roleOf } from './desk-intake';
 
 const { conversations, eventOutbox, events, exceptions, partyIdentifiers, turns } = schema;
@@ -55,6 +66,10 @@ export const NO_REPLY_ALLOWED: ReadonlySet<string> = new Set([
   'call',
 ]);
 
+/** The desk's decision, on the decision log, that a plain thanks or ok needs no reply (@handy-os/agents desk.ts). */
+export const ACKNOWLEDGEMENT_DECISION = 'turn.acknowledgement';
+
+/** When the handyman who holds the job is nudged again about a message he has not answered. */
 export const HANDYMAN_WAITING_MS = 30 * 60_000;
 
 export interface StallWatchPass {
@@ -236,29 +251,51 @@ async function latestStalled(
     .where(
       and(eq(conversations.businessId, scope.businessId), eq(conversations.id, pending[0]!.conversationId)),
     );
+  // Each turn's settlement first, so a burst's other messages take the word of the run that read
+  // them whichever of them it settled on.
   const settlementsByRun = new Map<string, string>();
-  let latest: (Waiting & { lastReason: string }) | null = null;
+  const read: { turn: Waiting; settled: string | null; handledBy: string | undefined }[] = [];
   for (const turn of pending) {
-    const settled = await lastSettlement(scope, turn.id);
+    const settled = await settlementOf(scope, turn.id);
     const handledBy = files
       .flatMap((file) => file.file.turns)
       .find((saved) => saved.id === turn.id)?.handledBy;
-    const savedHandoff = handledBy?.startsWith('routed:');
-    const reason = savedHandoff
+    if (handledBy && !handledBy.startsWith('routed:') && settled && settled !== 'already_handled')
+      settlementsByRun.set(handledBy, settled);
+    read.push({ turn, settled, handledBy });
+  }
+  let latest: (Waiting & { lastReason: string }) | null = null;
+  let nudged = false;
+  for (const { turn, settled, handledBy } of read) {
+    const reason = handledBy?.startsWith('routed:')
       ? 'routed'
       : settled === 'already_handled'
         ? (handledBy && settlementsByRun.get(handledBy)) || settled
         : settled;
-    if (handledBy && !savedHandoff && settled && settled !== 'already_handled')
-      settlementsByRun.set(handledBy, settled);
     if (reason && NO_REPLY_ALLOWED.has(reason)) continue;
     if (await carded(scope, turn, visible)) continue;
     if (reason === 'routed') {
-      if (
-        !isWithinClock(now, DEFAULT_OFFER_CLOCK) ||
-        workingMillisBetween(turn.occurredAt, now, DEFAULT_OFFER_CLOCK) < HANDYMAN_WAITING_MS
-      )
+      if (!isWithinClock(now, DEFAULT_OFFER_CLOCK)) continue;
+      const waited = workingMillisBetween(turn.occurredAt, now, DEFAULT_OFFER_CLOCK);
+      if (waited < HANDYMAN_WAITING_MS) continue;
+      const handyman = turn.jobId ? await handymanOf(scope, turn.jobId) : null;
+      if (handyman && waited < HANDYMAN_FIRST_MINUTES * 60_000) {
+        // Still his: one nudge for the oldest message he has not answered, then Ben at two hours.
+        if (!nudged)
+          await nudgeHandyman(
+            scope,
+            {
+              jobId: turn.jobId!,
+              contractorPartyId: handyman,
+              kind: 'message_waiting',
+              subjectId: turn.id,
+              key: `customer_waiting:${turn.id}`,
+            },
+            now,
+          );
+        nudged = true;
         continue;
+      }
       latest = { ...turn, lastReason: 'with_the_handyman' };
       continue;
     }
@@ -288,6 +325,34 @@ async function lastSettlement(scope: BusinessScope, turnId: string): Promise<str
   return payload.reason ?? payload.outcome;
 }
 
+/**
+ * The settlement the watch judges the turn by: the intake's last word, or `acknowledgement` for a
+ * turn the desk read and decided needed no reply (a thanks, an ok, a thumbs-up). That one settles as
+ * `none`, which on its own is a stall; the desk's own `turn.acknowledgement` decision for the turn is
+ * what makes it a silence the product allows.
+ */
+async function settlementOf(scope: BusinessScope, turnId: string): Promise<string | null> {
+  const settled = await lastSettlement(scope, turnId);
+  return settled === 'none' && (await acknowledgedByDesk(scope, turnId)) ? 'acknowledgement' : settled;
+}
+
+/** Whether the desk's decision log holds its choice to leave this turn, a plain thanks or ok, unanswered. */
+async function acknowledgedByDesk(scope: BusinessScope, turnId: string): Promise<boolean> {
+  const [row] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'agent.decided'),
+        sql`${events.payload}->>'turnId' = ${turnId}`,
+        sql`${events.payload}->>'action' = ${ACKNOWLEDGEMENT_DECISION}`,
+      ),
+    )
+    .limit(1);
+  return !!row;
+}
+
 /** A turn the queue has not settled: still being tried, or not read yet. */
 async function queueState(scope: BusinessScope, turnId: string): Promise<string> {
   const [row] = await scope.tx
@@ -303,8 +368,9 @@ async function queueState(scope: BusinessScope, turnId: string): Promise<string>
 }
 
 /**
- * Whether Ben's desk shows the turn: a card on its conversation (or its job) raised since it arrived,
- * an open one that names it, or the message held for Ben to put on a job.
+ * Whether Ben's desk shows the turn: a card on its conversation (or its job) raised since it arrived
+ * (bar a stall card the watch itself cleared), an open one that names it, or the message held for
+ * Ben to put on a job.
  */
 async function carded(scope: BusinessScope, turn: Waiting, visible: Visible): Promise<boolean> {
   if (visible.held.has(turn.id) || visible.open.some((row) => !isStallCard(row) && names(row, turn.id)))
@@ -322,6 +388,12 @@ async function carded(scope: BusinessScope, turn: Waiting, visible: Visible): Pr
         about,
         eq(events.type, 'exception.raised'),
         gt(events.seq, turn.seq),
+        // A stall card the watch itself took back showed Ben nothing that covers another turn.
+        or(
+          ne(exceptions.reason, 'communication_customer_waiting'),
+          isNull(exceptions.resolvedBy),
+          ne(exceptions.resolvedBy, STALL_WATCH),
+        ),
       ),
     )
     .limit(1);
@@ -329,8 +401,10 @@ async function carded(scope: BusinessScope, turn: Waiting, visible: Visible): Pr
 }
 
 /**
- * An open stall card is closed once it is overtaken: the desk's reply went after all, or another open
- * card names the same turn (the queue gave up on it and raised its own, with the failure on it).
+ * An open stall card is closed once it is overtaken: the desk's reply went after all, another open
+ * card names the same turn (the queue gave up on it and raised its own, with the failure on it), or
+ * its turn is a thanks or ok the desk chose not to answer (a card raised before the watch read that
+ * decision). A conversation's earlier turn still stalled is carded again on the same pass.
  */
 async function clearAnswered(scope: BusinessScope, now: Date): Promise<string[]> {
   const cleared: string[] = [];
@@ -343,6 +417,11 @@ async function clearAnswered(scope: BusinessScope, now: Date): Promise<string[]>
       (other) => !isStallCard(other) && other.raisedAt >= row.raisedAt && names(other, turnId),
     );
     if (superseded) {
+      await resolveException(scope, { key: row.key, resolution: 'cleared', by: STALL_WATCH, at: now });
+      cleared.push(turnId);
+      continue;
+    }
+    if ((await settlementOf(scope, turnId)) === 'acknowledgement') {
       await resolveException(scope, { key: row.key, resolution: 'cleared', by: STALL_WATCH, at: now });
       cleared.push(turnId);
       continue;

@@ -6,7 +6,15 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createFakeProviders } from '@handy-os/comms/testing';
-import { exceptionKey, partyActor, QUOTE_CLOSING_LINE, systemActor } from '@handy-os/contracts';
+import {
+  APPROVED_TEMPLATES,
+  APPROVED_TEMPLATE_SETTING,
+  exceptionKey,
+  partyActor,
+  QUOTE_CALL_LINE,
+  QUOTE_READY_TEMPLATE,
+  systemActor,
+} from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import { openException } from '@handy-os/desk';
 import {
@@ -20,7 +28,14 @@ import {
 import { assignRole, PermissionDeniedError } from '@handy-os/identity';
 import { and, eq, sql } from 'drizzle-orm';
 import type { IntakeLine } from './estimator';
-import { deliverApprovedQuote, quoteLink, lastSentQuote, retryApprovedQuoteLink } from './deliver-quote';
+import {
+  deliverApprovedQuote,
+  quoteLink,
+  lastSentQuote,
+  quoteReadyWords,
+  retryApprovedQuoteLink,
+} from './deliver-quote';
+import { overrideInstantPrice } from './picks';
 import {
   acceptOfferedQuote,
   approveOrEditQuote,
@@ -276,11 +291,10 @@ describe('the engine’s draft', () => {
     });
     expect(draft.lines.reduce((sum, l) => sum + l.linePence, 0)).toBe(draft.totalPence);
 
-    // Every row has its event, including the auto-send decision on the draft.
+    // Every row has its event.
     expect(await eventsAbout(quoteId)).toEqual([{ type: 'quote.opened', actor: 'agent:pricing-engine' }]);
     expect(await eventsAbout(versionId)).toEqual([
       { type: 'quote.version_drafted', actor: 'agent:pricing-engine' },
-      { type: 'quote.auto_send_decided', actor: 'agent:sku-auto-send' },
     ]);
     for (const line of draft.lines)
       expect(await eventsAbout(line.id)).toEqual([
@@ -447,7 +461,6 @@ describe('the handyman approves or edits', () => {
     });
     expect((await eventsAbout(versionId)).map((e) => e.type)).toEqual([
       'quote.version_drafted',
-      'quote.auto_send_decided',
       'quote.version_approved',
     ]);
     // There is nothing left to approve.
@@ -531,7 +544,6 @@ describe('the handyman approves or edits', () => {
     expect((await jobQuote(seeded.first, jobId))?.current?.id).toBe(decision.versionId);
     expect((await eventsAbout(versionId)).map((e) => e.type)).toEqual([
       'quote.version_drafted',
-      'quote.auto_send_decided',
       'quote.version_superseded',
     ]);
     expect(await eventsAbout(decision.versionId)).toEqual([
@@ -1755,9 +1767,103 @@ describe('sending the approved quote', () => {
     const wire = providers.messaging.sent[0];
     expect(wire).toMatchObject({
       channel: 'whatsapp',
-      body: expect.stringMatching(/^Your quote is ready: https:\/\/quotes\.example\.invalid\/q\//),
+      body: expect.stringMatching(/\n👉 See your quote: https:\/\/quotes\.example\.invalid\/q\//),
     });
     expect(wire).not.toHaveProperty('template');
+  });
+
+  it('leads with the people and the instant price inside her window, and names the job, with no price', async () => {
+    const { jobId, quoteId, versionId: draftId } = await draftedJob();
+    await withBusiness(t.db, seeded.first, (scope) =>
+      overrideInstantPrice(scope, { jobId, instant: true, by: TEST }),
+    );
+    const { versionId } = await approveOrEditQuote(t.db, seeded.first, {
+      versionId: draftId,
+      byPartyId: seeded.first.parties.contractor,
+    });
+    const providers = createFakeProviders('instant-quote-');
+    await deliverApprovedQuote(t.db, seeded.first, {
+      providers,
+      jobId,
+      quoteId,
+      versionId,
+      publicSiteOrigin: 'https://quotes.example.invalid',
+      now: new Date(),
+    });
+    const wire = providers.messaging.sent[0] as { body: string; template?: unknown };
+    expect(wire.template).toBeUndefined();
+    expect(wire.body).toMatch(
+      /^Hi \S+ 👋\n\nYour quote for the \*tap and shelves\* is ready\.\n\nOur handymen are on the tools today, so you're not kept waiting, there's an \*instant fixed price\* you can book now, done within 7 days\.\n\nThey'll also look at your photos between jobs and may send their own prices\. We'll message you when they do\.\n\n👉 See your quote: https:\/\/quotes\.example\.invalid\/q\/\S+\n\n(.+\n\n)?Handy Services$/,
+    );
+    expect(wire.body).not.toMatch(/£/);
+  });
+
+  describe('outside her WhatsApp window', () => {
+    const SID = `HX${'7'.repeat(32)}`;
+    const later = () => new Date(Date.now() + 25 * 3_600_000);
+    const approve = (value: Record<string, unknown>) =>
+      withBusiness(t.db, seeded.first, (scope) =>
+        writeSetting(scope, { key: APPROVED_TEMPLATE_SETTING, value, by: TEST }),
+      );
+    const deliver = async (instant: boolean) => {
+      const { jobId, quoteId, versionId: draftId } = await draftedJob();
+      if (instant)
+        await withBusiness(t.db, seeded.first, (scope) =>
+          overrideInstantPrice(scope, { jobId, instant: true, by: TEST }),
+        );
+      const { versionId } = await approveOrEditQuote(t.db, seeded.first, {
+        versionId: draftId,
+        byPartyId: seeded.first.parties.contractor,
+      });
+      const providers = createFakeProviders('shut-quote-');
+      await deliverApprovedQuote(t.db, seeded.first, {
+        providers,
+        jobId,
+        quoteId,
+        versionId,
+        publicSiteOrigin: 'https://quotes.example.invalid',
+        now: later(),
+      });
+      const [token] = await t.admin<{ token: string }>(
+        `select token from quote_links where business_id = $1 and quote_id = $2`,
+        [seeded.first.businessId, quoteId],
+      );
+      return {
+        wire: providers.messaging.sent[0] as {
+          channel: string;
+          body: string;
+          template?: { id: string; variables: Record<string, string> };
+        },
+        token: token!.token,
+      };
+    };
+
+    it('sends the quote-ready template with the job and the link token once it is approved', async () => {
+      await approve({ [QUOTE_READY_TEMPLATE]: { approved: true, id: SID } });
+      const { wire, token } = await deliver(true);
+      expect(wire.channel).toBe('whatsapp');
+      expect(wire.template).toEqual({
+        id: SID,
+        variables: { '1': expect.any(String), '2': 'tap and shelves', '3': token },
+      });
+      expect(wire.body).toMatch(
+        /^Hi \S+, your quote for tap and shelves is ready\. It has an instant fixed price you can book now, and our handymen may add their own prices between jobs\.$/,
+      );
+      await approve({});
+    });
+
+    it('falls back to the approved quote-ready link template while the new one waits on Meta', async () => {
+      const { wire } = await deliver(true);
+      expect(wire.template?.id).toBe(APPROVED_TEMPLATES.quote_ready_link!.id);
+      expect(wire.body).toMatch(/^Hi [^,]+, your quote is ready\. Everything is on the link/);
+    });
+
+    it('never sends the instant-price template for a quote without an instant price', async () => {
+      await approve({ [QUOTE_READY_TEMPLATE]: { approved: true, id: SID } });
+      const { wire } = await deliver(false);
+      expect(wire.template?.id).toBe(APPROVED_TEMPLATES.quote_ready_link!.id);
+      await approve({});
+    });
   });
 
   it('offers a call with whoever does the job on a quote at or over the threshold, while the house rules say so (D4)', async () => {
@@ -1785,12 +1891,13 @@ describe('sending the approved quote', () => {
     };
     const low = await send(10_000, true);
     expect(low.total).toBeGreaterThanOrEqual(10_000);
-    expect(low.body).toMatch(/whoever is doing the job will give you a ring\.$/);
+    expect(low.body).toMatch(/whoever is doing the job will give you a ring\.\n\nHandy Services$/);
     expect(low.body).not.toMatch(/£/);
     const high = await send(200_000, true);
     expect(high.total).toBeLessThan(200_000);
-    expect(high.body.endsWith(QUOTE_CLOSING_LINE)).toBe(true);
-    expect((await send(10_000, false)).body.endsWith(QUOTE_CLOSING_LINE)).toBe(true);
+    expect(high.body).not.toContain(QUOTE_CALL_LINE);
+    expect(high.body.endsWith('\n\nHandy Services')).toBe(true);
+    expect((await send(10_000, false)).body).not.toContain(QUOTE_CALL_LINE);
   });
 
   it('queues the link again when it does not go, and the retry sends it once under a fresh key', async () => {
@@ -1827,7 +1934,7 @@ describe('sending the approved quote', () => {
     ).toBe('sent');
     expect(up.messaging.sent).toEqual([
       expect.objectContaining({
-        body: expect.stringMatching(/^Your quote is ready: https:\/\/quotes\.example\.invalid\/q\//),
+        body: expect.stringMatching(/\n👉 See your quote: https:\/\/quotes\.example\.invalid\/q\//),
       }),
     ]);
     // Read as sent wherever a sent link is read, and never sent twice.
@@ -2130,4 +2237,34 @@ it('returns scope review references on replay and preserves approved scope for p
   expect(await review(false)).toEqual(changed);
   expect((await jobQuote(seeded.first, quoted.jobId))?.current).toBeNull();
   expect(await version(seeded.first, quoted.versionId)).toEqual(historical);
+});
+
+describe('quoteReadyWords', () => {
+  const link = 'https://quotes.example.invalid/q/abc';
+  it("is the founder's quote-ready message with an instant price", () => {
+    expect(
+      quoteReadyWords({ firstName: 'Priya', job: 'kitchen tap', instant: true, link, callLine: null }),
+    ).toBe(
+      [
+        'Hi Priya 👋',
+        'Your quote for the *kitchen tap* is ready.',
+        "Our handymen are on the tools today, so you're not kept waiting, there's an *instant fixed price* you can book now, done within 7 days.",
+        "They'll also look at your photos between jobs and may send their own prices. We'll message you when they do.",
+        `👉 See your quote: ${link}`,
+        'Handy Services',
+      ].join('\n\n'),
+    );
+  });
+
+  it('claims no instant price for a quote without one, and reads without a name or a job', () => {
+    expect(quoteReadyWords({ firstName: null, job: null, instant: false, link, callLine: null })).toBe(
+      ['Hi there 👋', 'Your quote is ready.', `👉 See your quote: ${link}`, 'Handy Services'].join('\n\n'),
+    );
+  });
+
+  it('carries the call offer before the sign-off where the house rules say so', () => {
+    expect(
+      quoteReadyWords({ firstName: 'Priya', job: null, instant: true, link, callLine: QUOTE_CALL_LINE }),
+    ).toMatch(new RegExp(`\n\n${QUOTE_CALL_LINE.replace(/\./g, '\\.')}\n\nHandy Services$`));
+  });
 });

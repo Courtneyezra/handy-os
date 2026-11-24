@@ -234,6 +234,7 @@ export const INTAKE_REASONS = [
   'prefiltered',
   'router_unattached',
   'masked_relay',
+  /** Historical: an SMS or email held for Ben with a holding reply, before the founder's decision of 18 Nov 2026. */
   'not_conversational',
   'communication_held',
   'acknowledgement',
@@ -476,11 +477,45 @@ export const QUOTE_VERSION_STATUSES = [
   'draft',
   'offered',
   'approved',
+  // A handyman's own price for the job, within the band of Handy's (customer picks, 21 Nov 2026).
+  // It stands beside the quote that stands until the customer picks him.
+  'proposed',
   'held',
   'declined',
   'superseded',
 ] as const;
 export type QuoteVersionStatus = (typeof QUOTE_VERSION_STATUSES)[number];
+
+/**
+ * Why a job's quote is or is not sold at Handy's price at once, as the first available handyman
+ * (customer picks, 21 Nov 2026). The quote agent judges the scope; the price writer refuses instant
+ * on an unsure line or an open question that could change the work; Ben may override per job.
+ */
+export const INSTANT_PRICE_REASONS = [
+  'confident_scope',
+  'model_unsure',
+  'open_questions',
+  'line_unsure',
+  'not_judged',
+  'ben_instant',
+  'ben_guide',
+] as const;
+export type InstantPriceReason = (typeof INSTANT_PRICE_REASONS)[number];
+/** The reasons a judgement records: Ben's two are his override's, never the model's. */
+export const INSTANT_JUDGED_REASONS = [
+  'confident_scope',
+  'model_unsure',
+  'open_questions',
+  'line_unsure',
+] as const satisfies readonly InstantPriceReason[];
+
+/**
+ * Fast-track (the founder's decision of 22 Nov 2026): Handy's instant price sold as a paid
+ * convenience, with a premium for booking now. `off` sells no job fast-track, `on` every instant job
+ * judged while it is on.
+ */
+export const FAST_TRACK_MODES = ['off', 'on'] as const;
+export type FastTrackMode = (typeof FAST_TRACK_MODES)[number];
 
 /** Whether an edited version sits inside what the assigned handyman may approve himself. */
 export const ENVELOPE_CHECKS = ['inside', 'outside'] as const;
@@ -561,6 +596,13 @@ export const ESTIMATE_CONFIDENCES = ['low', 'medium', 'high'] as const;
 export type EstimateConfidence = (typeof ESTIMATE_CONFIDENCES)[number];
 
 /**
+ * What the handyman says is different about a job when the time he sets for a line is far from the
+ * usual time: picked from icons, never typed, so an event can carry it.
+ */
+export const TIME_CHANGE_REASONS = ['access', 'surface', 'more_work', 'materials', 'other'] as const;
+export type TimeChangeReason = (typeof TIME_CHANGE_REASONS)[number];
+
+/**
  * What reissuing a lapsed quote did to its price. `uplift` is the one reissue at five per cent over
  * what the customer first saw (answer 153); `held` is that same one reissue at the original price,
  * because our own delay caused the lapse (answer 141); `renewal` is the one renewal after either, at
@@ -581,7 +623,16 @@ export const BOOKING_STATUSES = ['held', 'confirmed', 'released'] as const;
 export type BookingStatus = (typeof BOOKING_STATUSES)[number];
 
 /** Why a place in the diary was given up. */
-export const BOOKING_RELEASE_REASONS = ['replaced', 'payment_failed', 'slot_taken'] as const;
+export const BOOKING_RELEASE_REASONS = [
+  'replaced',
+  'payment_failed',
+  'slot_taken',
+  // Customer picks: a held day for a handyman's offer that the customer did not pick, that lapsed,
+  // or a claimed job's day he dropped.
+  'offer_not_picked',
+  'offer_lapsed',
+  'claim_dropped',
+] as const;
 export type BookingReleaseReason = (typeof BOOKING_RELEASE_REASONS)[number];
 
 /**
@@ -611,3 +662,120 @@ export type CheckoutStatus = (typeof CHECKOUT_STATUSES)[number];
 /** The agents that decide (PRD.md section 6): the router, the lead agent and the quote agent. */
 export const AGENT_NAMES = ['router', 'lead', 'quote'] as const;
 export type AgentName = (typeof AGENT_NAMES)[number];
+
+/**
+ * The handyman Feed (@handy-os/orchestration `feed.ts`): where Handy's own handymen guess how long a
+ * past job took on a tape measure, blind, then see the real time and each other's guesses.
+ *
+ *   job      a finished job, posted by itself when the handyman marks it complete: the customer's
+ *            photos and videos, the job's title and lines, its postcode district, and the time from
+ *            arrived to complete
+ *   tip      a tip from Handy: words and optional media, nothing to guess
+ *   staged   a job Handy filmed itself: media, a title and the time it took on camera
+ *   past     a job brought in from the business's records before Handy OS: its title, lines, district
+ *            and the customer's media, with no job row behind it and, usually, no real time
+ */
+export const FEED_POST_KINDS = ['job', 'tip', 'staged', 'past'] as const;
+export type FeedPostKind = (typeof FEED_POST_KINDS)[number];
+
+/** A post is live in the Feed, or taken down: by the desk, or because its customer was erased. */
+export const FEED_POST_STATUSES = ['live', 'taken_down'] as const;
+export type FeedPostStatus = (typeof FEED_POST_STATUSES)[number];
+
+export const FEED_TAKE_DOWN_REASONS = ['desk', 'erasure'] as const;
+export type FeedTakeDownReason = (typeof FEED_TAKE_DOWN_REASONS)[number];
+
+/** The three reactions, one per handyman per post: way off, cowboy, spot on. */
+export const FEED_REACTIONS = ['laugh', 'cowboy', 'bullseye'] as const;
+export type FeedReaction = (typeof FEED_REACTIONS)[number];
+
+/**
+ * A guess on the tape, in minutes: a quarter of an hour at least, in quarter-hour steps, at most
+ * three working days of eight hours. The tape's own steps (quarters to half a day, then half days)
+ * are the screen's; the record keeps the minutes.
+ */
+export const FEED_GUESS_MIN_MINUTES = 15;
+export const FEED_GUESS_MAX_MINUTES = 24 * 60;
+export const FEED_GUESS_STEP_MINUTES = 15;
+
+// ---------------------------------------------------------------- customer picks (21 Nov 2026)
+
+/**
+ * A handyman's offer on a job (customer picks): it stands, binding, with his day held, for 24
+ * hours; then the customer picked him (`won`), picked someone else (`not_picked`), or it ran out
+ * (`lapsed`).
+ */
+export const JOB_OFFER_STATUSES = ['standing', 'won', 'not_picked', 'lapsed'] as const;
+export type JobOfferStatus = (typeof JOB_OFFER_STATUSES)[number];
+
+/** What a handyman is told of his offer, in a word: he won, or why he did not. */
+export const JOB_OFFER_OUTCOMES = ['won', 'sooner_date', 'price', 'rating', 'lapsed'] as const;
+export type JobOfferOutcome = (typeof JOB_OFFER_OUTCOMES)[number];
+
+/** At most this many offers stand on a job at once. */
+export const JOB_OFFER_CAP = 3;
+/** An offer binds, with his day held, for this long. */
+export const JOB_OFFER_HOLD_HOURS = 24;
+/**
+ * The window named offers are asked for in, from the price page going out: the page counts down to
+ * its close, and at its close a customer with two or more offers standing is told how many.
+ */
+export const JOB_OFFER_WINDOW_MINUTES = 15;
+/**
+ * An unclear job with no offer this long after its price page went out: the customer is told prices
+ * are on their way and Ben is alerted. Inside the offers window, not its close.
+ */
+export const JOB_NO_OFFER_ALERT_MINUTES = 10;
+/** An unclear job with no offer is Ben's this long after its price page went out. */
+export const JOB_BEN_OWNS_MINUTES = 30;
+/** A paid job nobody has claimed is put in front of Ben after this long on the Feed. */
+export const JOB_UNCLAIMED_ALERT_MINUTES = 30;
+/** Dropping a claimed job inside this many hours of its start bars him from claiming. */
+export const CLAIM_DROP_BAR_WITHIN_HOURS = 48;
+/** How long that bar lasts. */
+export const CLAIM_DROP_BAR_DAYS = 7;
+
+/**
+ * A paid job at Handy's price on the Feed, to claim (customer picks):
+ *
+ *   awaiting_payment  the customer pressed book on Handy's price and is paying
+ *   open              paid: the first eligible handyman to claim it gets it
+ *   claimed           a handyman holds it
+ *   dropped           he gave it back; a new `open` claim, urgent, follows
+ *   cancelled         the payment never came, or Ben placed it himself
+ */
+export const JOB_CLAIM_STATUSES = ['awaiting_payment', 'open', 'claimed', 'dropped', 'cancelled'] as const;
+export type JobClaimStatus = (typeof JOB_CLAIM_STATUSES)[number];
+
+/**
+ * A WhatsApp alert to a handyman about a job on the Feed (customer picks):
+ *
+ *   claimable  a paid job is up to claim, first posted or reposted urgent after a drop. Always sent
+ *              to every eligible handyman, never capped.
+ *   offers     a job is open for named offers. Capped at `PICKS_OFFER_ALERTS_PER_DAY` a handyman a UK
+ *              day, so he does not learn to ignore Handy's messages.
+ */
+export const PICKS_ALERT_KINDS = ['claimable', 'offers'] as const;
+
+/**
+ * What customer picks tells the customer (@handy-os/comms `picks-notice.ts`), each through the one
+ * gate, each once:
+ *
+ *   booked_instant  they booked Handy's price and paid: booked, a handyman's name to follow
+ *   prices_coming   an unclear job had no offer at `JOB_NO_OFFER_ALERT_MINUTES`
+ *   offer_arrived   a named offer worth hearing of: on a job with no instant price, the first; on a
+ *                   job with one, the first cheaper than Handy's price or sooner than its soonest day.
+ *                   At most one a job.
+ *   offers_roundup  the offers window closed with two or more offers standing and nothing booked.
+ *                   At most one a job.
+ */
+export const PICKS_CUSTOMER_NOTICE_KINDS = [
+  'booked_instant',
+  'prices_coming',
+  'offer_arrived',
+  'offers_roundup',
+] as const;
+export type PicksCustomerNoticeKind = (typeof PICKS_CUSTOMER_NOTICE_KINDS)[number];
+export type PicksAlertKind = (typeof PICKS_ALERT_KINDS)[number];
+/** The most jobs-open-for-offers alerts one handyman is sent in a UK day (the founder, 21 Nov 2026). */
+export const PICKS_OFFER_ALERTS_PER_DAY = 5;

@@ -294,6 +294,12 @@ describe('the gift on the quote', () => {
   it('shows what the price assumes, what is not included, and the materials by name only', async () => {
     render(<Page page={OFFERED} asked={fresh()} />);
     const price = await screen.findByRole('region', { name: 'Your price' });
+    // What the price assumes and leaves out sit in the job's Details fold, closed until she taps it.
+    const details = within(price).getByRole('button', { name: /^Details for Put up three shelves/ });
+    expect(details).toHaveAttribute('aria-expanded', 'false');
+    expect(price).not.toHaveTextContent('Priced assuming');
+    await userEvent.setup().click(details);
+    expect(details).toHaveAttribute('aria-expanded', 'true');
     expect(price).toHaveTextContent('Priced assuming');
     expect(price).toHaveTextContent('Solid brick wall');
     expect(

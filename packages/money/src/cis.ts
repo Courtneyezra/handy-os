@@ -36,6 +36,8 @@ export const CIS_TREATMENT = {
   /** A repair or small addition to a system that is already there: a new tap, an extra radiator. */
   system_small_addition: 'outside',
   reschedule_fee: 'outside',
+  fast_track_fee: 'outside',
+  fixed_price_cover_fee: 'outside',
 } as const satisfies Record<LineCategory, 'construction' | 'outside'>;
 
 /**

@@ -106,6 +106,45 @@ export interface BeatObservation {
   maskedCall?: boolean;
   /** The handyman's own text or call to his masked number was answered: use the app. */
   toldToUseApp?: boolean;
+  /** The Feed post the beat names, as the beat's handyman sees it; null when it is not in his Feed. */
+  feed?: ObservedFeedPost | null;
+  /** The customer's price page after the beat, when the door looks (customer picks). */
+  pricePage?: ObservedPricePage;
+  /** The handyman who holds the job after the beat, by first name, or null; when the door looks. */
+  heldBy?: string | null;
+  /** The beat's handyman has a diary place held for his standing offer, when the door looks. */
+  offerSlotHeld?: boolean;
+  /** What the beat's handyman was told of his offer's outcome, or null when nothing; when the door looks. */
+  outcomeTold?: 'won' | 'sooner_date' | 'price' | 'rating' | 'lapsed' | null;
+  /** The beat's handyman is barred from claiming, when the door looks. */
+  claimBarred?: boolean;
+  /** The handymen, by first name, sent a WhatsApp alert about the job on the beat, when the door looks. */
+  alerted?: string[];
+  /** What the beat's handyman's pay on the job is a share of, when the door looks. */
+  payShareOf?: 'handy_price' | 'own_price' | null;
+}
+
+/** The customer's price page as they see it. `shown` is every word it shows them, one per line. */
+export interface ObservedPricePage {
+  /** Handy's price bookable now (`instant`), Handy's guide range only (`guide`), or neither. */
+  offers: 'instant' | 'guide' | null;
+  /** The named offers, by the handyman's first name, in the order the page shows them. */
+  namedOffers: string[];
+  shown: string;
+}
+
+/** One Feed post as a handyman sees it. `shown` is every word it shows him, one per line. */
+export interface ObservedFeedPost {
+  shown: string;
+  media: number;
+  parts: number;
+  revealed: boolean;
+  realMinutes: number | null;
+  guessesSeen: number;
+  reactions: number;
+  comments: number;
+  /** What he can do with the job on it: claim it, offer for it, or nothing. Absent when the door does not say. */
+  action?: 'claim' | 'offer' | 'none';
 }
 
 /** The door a journey is played through. One is built by the worker; a test may hand a fake. */
@@ -446,6 +485,8 @@ export function scoreCheckpoint(
         ? 'the quote that stands is not approved in the handyman’s name'
         : 'the quote that stands is approved in the handyman’s name',
     );
+  failures.push(...scoreFeed(checkpoint, observed));
+  failures.push(...scorePicks(checkpoint, observed));
   if (
     checkpoint.refusedWithReason !== undefined &&
     observed.refusedWithReason !== checkpoint.refusedWithReason
@@ -530,4 +571,125 @@ export async function playJourney(door: JourneyDoor, journey: Journey): Promise<
       prior.push(...observed.received);
     }
   return { id: journey.id, pending: null, failures };
+}
+
+/** What the Feed checkpoints missed: what the beat's handyman saw of the post the beat names. */
+function scoreFeed(checkpoint: Checkpoint, observed: BeatObservation): string[] {
+  const failures: string[] = [];
+  const asks = [
+    'feedPost',
+    'feedShows',
+    'feedNeverShows',
+    'feedMedia',
+    'feedParts',
+    'feedRevealed',
+    'feedRealMinutes',
+    'feedRealTime',
+    'feedGuessesSeen',
+    'feedReactions',
+    'feedComments',
+    'feedAction',
+  ] as const;
+  if (!asks.some((f) => checkpoint[f] !== undefined)) return failures;
+  if (observed.feed === undefined) return ['the door did not look at the Feed'];
+  const post = observed.feed;
+  if (checkpoint.feedPost !== undefined && (post !== null) !== checkpoint.feedPost)
+    failures.push(checkpoint.feedPost ? 'the post is not in his Feed' : 'the post is still in his Feed');
+  if (!post) {
+    const needsPost = asks.filter((f) => f !== 'feedPost' && f !== 'feedNeverShows');
+    if (needsPost.some((f) => checkpoint[f] !== undefined)) failures.push('there is no post to look at');
+    return failures;
+  }
+  for (const source of checkpoint.feedShows ?? []) {
+    const re = compiles(source);
+    if (!re || !re.test(post.shown)) failures.push(`the post does not show /${source}/`);
+  }
+  for (const source of checkpoint.feedNeverShows ?? []) {
+    const re = compiles(source);
+    if (re?.test(post.shown)) failures.push(`the post shows /${source}/`);
+  }
+  const counts = [
+    ['feedMedia', post.media, 'photos and videos'],
+    ['feedParts', post.parts, 'parts to time'],
+    ['feedGuessesSeen', post.guessesSeen, 'guesses seen'],
+    ['feedReactions', post.reactions, 'reactions'],
+    ['feedComments', post.comments, 'comments'],
+  ] as const;
+  for (const [field, got, what] of counts)
+    if (checkpoint[field] !== undefined && got !== checkpoint[field])
+      failures.push(`${got} ${what}, wanted ${checkpoint[field]}`);
+  if (checkpoint.feedRevealed !== undefined && post.revealed !== checkpoint.feedRevealed)
+    failures.push(post.revealed ? 'the post is revealed to him' : 'the post is not revealed to him');
+  if (checkpoint.feedRealMinutes !== undefined && post.realMinutes !== checkpoint.feedRealMinutes)
+    failures.push(
+      `the real time shown is ${post.realMinutes ?? 'nothing'}, wanted ${checkpoint.feedRealMinutes}`,
+    );
+  if (checkpoint.feedRealTime !== undefined && (post.realMinutes !== null) !== checkpoint.feedRealTime)
+    failures.push(
+      checkpoint.feedRealTime ? 'no real time is shown to him' : `a real time is shown: ${post.realMinutes}`,
+    );
+  if (checkpoint.feedAction !== undefined && post.action !== checkpoint.feedAction)
+    failures.push(
+      `he can ${post.action ?? 'do an unknown thing'} on the post, wanted ${checkpoint.feedAction}`,
+    );
+  return failures;
+}
+
+/** What the customer-picks checkpoints missed: the price page, who holds the job, offers, claims and alerts. */
+function scorePicks(checkpoint: Checkpoint, observed: BeatObservation): string[] {
+  const failures: string[] = [];
+  const fail = (why: string) => failures.push(why);
+  const pageAsks = ['priceShown', 'namedOffers', 'pageShows', 'pageNeverShows'] as const;
+  if (pageAsks.some((f) => checkpoint[f] !== undefined)) {
+    const page = observed.pricePage;
+    if (!page) fail('the door did not look at the price page');
+    else {
+      if (checkpoint.priceShown !== undefined && page.offers !== checkpoint.priceShown)
+        fail(`the price page offers ${page.offers ?? 'no price'}, wanted ${checkpoint.priceShown}`);
+      if (
+        checkpoint.namedOffers !== undefined &&
+        (page.namedOffers.length !== checkpoint.namedOffers.length ||
+          page.namedOffers.some((n, i) => !same(n, checkpoint.namedOffers![i]!)))
+      )
+        fail(
+          `the named offers shown are [${page.namedOffers.join(', ')}], wanted [${checkpoint.namedOffers.join(', ')}]`,
+        );
+      for (const source of checkpoint.pageShows ?? []) {
+        const re = compiles(source);
+        if (!re || !re.test(page.shown)) fail(`the price page does not show /${source}/`);
+      }
+      for (const source of checkpoint.pageNeverShows ?? []) {
+        const re = compiles(source);
+        if (re?.test(page.shown)) fail(`the price page shows /${source}/`);
+      }
+    }
+  }
+  if (checkpoint.heldBy !== undefined) {
+    if (observed.heldBy === undefined) fail('the door did not look at who holds the job');
+    else if (observed.heldBy === null || !same(observed.heldBy, checkpoint.heldBy))
+      fail(`the job is held by ${observed.heldBy ?? 'nobody'}, wanted ${checkpoint.heldBy}`);
+  }
+  if (checkpoint.offerSlotHeld !== undefined && observed.offerSlotHeld !== checkpoint.offerSlotHeld)
+    fail(
+      checkpoint.offerSlotHeld
+        ? 'no place in his diary is held for his offer'
+        : 'a place in his diary is still held for his offer',
+    );
+  if (checkpoint.outcomeTold !== undefined && observed.outcomeTold !== checkpoint.outcomeTold)
+    fail(`he was told ${observed.outcomeTold ?? 'nothing'} of his offer, wanted ${checkpoint.outcomeTold}`);
+  if (checkpoint.claimBarred !== undefined && observed.claimBarred !== checkpoint.claimBarred)
+    fail(checkpoint.claimBarred ? 'he is free to claim' : 'he is barred from claiming');
+  if (checkpoint.alerted !== undefined || checkpoint.notAlerted !== undefined) {
+    const alerted = observed.alerted;
+    if (!alerted) fail('the door did not look at who was alerted');
+    else {
+      for (const name of checkpoint.alerted ?? [])
+        if (!alerted.some((a) => same(a, name))) fail(`${name} was not alerted`);
+      for (const name of checkpoint.notAlerted ?? [])
+        if (alerted.some((a) => same(a, name))) fail(`${name} was alerted`);
+    }
+  }
+  if (checkpoint.payShareOf !== undefined && observed.payShareOf !== checkpoint.payShareOf)
+    fail(`his pay is a share of ${observed.payShareOf ?? 'nothing known'}, wanted ${checkpoint.payShareOf}`);
+  return failures;
 }

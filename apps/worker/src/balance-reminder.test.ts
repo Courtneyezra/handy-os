@@ -33,7 +33,6 @@ import {
   REPAIR_LINES,
   TEST,
 } from '@handy-os/money/testing';
-import { createFakeNotifier } from '@handy-os/orchestration/testing';
 import { createQuoteLink } from '@handy-os/quoting';
 import { priceTestJob } from '@handy-os/quoting/testing';
 import { sendBalanceNotices } from './balance-notice';
@@ -91,7 +90,6 @@ describe('the balance reminder on the queue', () => {
     };
     const handler = queueHandlers({
       db: t.db,
-      notifier: createFakeNotifier(),
       payments,
       comms: { providers },
       invoicePdf: pdf,
@@ -175,7 +173,6 @@ describe('the balance reminder on the queue', () => {
     };
     const handler = queueHandlers({
       db: t.db,
-      notifier: createFakeNotifier(),
       payments,
       comms: { providers: createFakeProviders('-return') },
       invoicePdf: pdf,
@@ -242,7 +239,6 @@ describe('the balance reminder on the queue', () => {
 
     const handlers = queueHandlers({
       db: t.db,
-      notifier: createFakeNotifier(),
       payments,
       comms,
     });
@@ -263,7 +259,6 @@ describe('the balance reminder on the queue', () => {
 
     const withoutComms = queueHandlers({
       db: t.db,
-      notifier: createFakeNotifier(),
       payments: createFakePaymentProvider(),
     });
     await expect(
@@ -285,7 +280,8 @@ describe('the balance reminder on the queue', () => {
       clock: () => now,
     });
     now = new Date(at.getTime() + 7 * DAY);
-    expect(await worker.runDue()).toMatchObject({ done: 1 });
+    // The reminder, and the quoted job's posting to the handymen's Feed, which is due by now too.
+    expect(await worker.runDue()).toMatchObject({ done: 2 });
     expect(providers.email.sent).toHaveLength(2);
 
     now = new Date(at.getTime() + 14 * DAY);
@@ -387,7 +383,6 @@ describe('the balance reminder on the queue', () => {
     );
     const handlers = queueHandlers({
       db: t.db,
-      notifier: createFakeNotifier(),
       payments: createFakePaymentProvider(),
       comms: { providers },
     });
@@ -577,7 +572,6 @@ it('rechecks a resolved completion failure from stored signatures and sends the 
   };
   const handler = queueHandlers({
     db: t.db,
-    notifier: createFakeNotifier(),
     payments,
     comms: { providers },
     invoicePdf: pdf,

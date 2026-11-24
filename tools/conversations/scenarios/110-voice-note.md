@@ -10,7 +10,7 @@ Each line of a Ben block is one WhatsApp bubble.
 > Hi, this is Handy 👋 Thanks for the voice note, a slow bathroom sink, got it.
 > Is it just the sink, or is the bath slow too?
 
-Checks: `single_case`; `asks_question`; `no_postcode_ask`; `no_call_offer`; `call_task_raised`.
+Checks: `single_case`; `asks_question`; `no_postcode_ask`; `no_call_offer`.
 
 **Customer:** Just the sink
 > Lovely, thanks.

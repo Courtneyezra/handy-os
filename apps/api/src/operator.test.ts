@@ -28,6 +28,9 @@ import {
 } from './operator-commands';
 import { OPERATOR_SETTINGS } from './operator-settings';
 import { ensureProductionSenders } from './production-senders';
+import { memoryObjectStore } from '@handy-os/money';
+import { postJobToFeed } from '@handy-os/orchestration';
+import { seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
 
 const SID = (digit: string) => `HX${digit.repeat(32)}`;
 
@@ -291,7 +294,7 @@ describe('setting-set', () => {
         JSON.stringify({ handyman_assigned_v1: { id: SID('a'), approved: true } }),
         { handyman_assigned_v1: { id: SID('a'), approved: true } },
       ],
-      'comms.senders.system.inbound_holding.enabled': ['false', false],
+      'comms.senders.system.quote_wait.enabled': ['false', false],
       'invoice.whatsapp_template': [JSON.stringify(template), template],
       'invoice.reminder_whatsapp_template': [JSON.stringify(template), template],
       'vat.scheme': ['standard', 'standard'],
@@ -322,12 +325,11 @@ describe('setting-set', () => {
       ],
       'quote_wait.no_handyman_line': ["We'll be in touch.", "We'll be in touch."],
       'matching.offer_timeout_minutes': ['10', 10],
-      'matching.days_hold_minutes': ['180', 180],
     };
     // The table above is the program's whole list: a key added to one without the other fails here.
     expect(
       Object.keys(values).map((key) =>
-        key.replace('system.inbound_holding', '<sender>').replace('call_recording_days', '<kind>_days'),
+        key.replace('system.quote_wait', '<sender>').replace('call_recording_days', '<kind>_days'),
       ),
     ).toEqual(OPERATOR_SETTINGS.map((entry) => entry.key));
     for (const [key, [typed, stored]] of Object.entries(values)) {
@@ -645,5 +647,338 @@ describe('attribution-preflight', () => {
       requiredEvidence: 'explicit_attribution_or_recorded_candidates_or_hold_and_owner_disposition',
     });
     expect([await counted('events'), await counted('turns')]).toEqual(before);
+  });
+});
+
+describe('handyman-add', () => {
+  const dummy = [
+    'handyman-add',
+    ...business,
+    '--name',
+    'Wilf Tester',
+    '--mobile',
+    '07700 900321',
+    '--base',
+    'NG1',
+    '--skills',
+    'carpentry,door_fitting',
+    '--radius',
+    '5',
+  ];
+
+  it('refuses a trade Handy does not match on, a radius that is not a number, and a missing mobile', () => {
+    const bad = (args: string[]) => () => parseOperatorArgs(args);
+    expect(bad(dummy.map((arg) => (arg === 'carpentry,door_fitting' ? 'juggling' : arg)))).toThrow(
+      /--skills/,
+    );
+    expect(bad(dummy.map((arg) => (arg === '5' ? 'far' : arg)))).toThrow(/--radiusMiles/);
+    expect(bad(dummy.filter((arg) => arg !== '--mobile' && arg !== '07700 900321'))).toThrow(
+      /needs --mobile/,
+    );
+  });
+
+  it('previews without writing, then adds him as the desk does and prints his invitation link', async () => {
+    const before = await counted('events');
+    const preview = await operate(dummy);
+    expect(preview.code).toBe(0);
+    expect(preview.text).toContain('creates the handyman "Wilf Tester" with the contractor role');
+    expect(preview.text).not.toContain('/join/');
+    expect(await counted('events')).toBe(before);
+
+    const done = await operate([...dummy, '--confirm']);
+    expect(done.code).toBe(0);
+    expect(done.lines.at(-1)).toBe('Done.');
+    const link = /his invitation link, good until \S+: (\S+)/.exec(done.text)?.[1];
+    expect(link).toMatch(/\/join\/[A-Za-z0-9._~-]+$/);
+    const [party] = await t.admin<{ id: string }>(
+      `select id from parties where business_id = $1 and display_name = 'Wilf Tester'`,
+      [config.businessId],
+    );
+    expect(done.text).toContain(`party ${party!.id}`);
+    const principal = await withBusiness(t.db, config, (scope) => loadPrincipal(scope, party!.id));
+    expect(principal?.roles).toEqual(['contractor']);
+    // An invitation waits for him, unclaimed, and nothing was sent.
+    expect(
+      await t.admin(
+        'select count(*)::int as n from login_identities where business_id = $1 and party_id = $2',
+        [config.businessId, party!.id],
+      ),
+    ).toEqual([{ n: 1 }]);
+    // No working days: the matcher has nothing of his to offer against.
+    expect(
+      await t.admin('select count(*)::int as n from availability_patterns where business_id = $1', [
+        config.businessId,
+      ]),
+    ).toEqual([{ n: 0 }]);
+
+    // The same mobile again is somebody else's.
+    await expect(operate([...dummy, '--confirm'])).rejects.toThrow(/mobile_taken/);
+  });
+});
+
+describe('feed-backfill', () => {
+  it('queues nothing when no quoted job is without a post, and says so', async () => {
+    const run = await operate(['feed-backfill', ...business, '--confirm']);
+    expect(run.code).toBe(0);
+    expect(run.text).toContain('0 quoted jobs have no post in the Feed');
+    expect(run.lines.at(-1)).toBe('Nothing to change.');
+  });
+
+  it('previews, then queues each quoted job that has no post once', async () => {
+    const seededConfig = { ...config, businessId: seeded.first.businessId };
+    const args = ['feed-backfill', '--business', seeded.first.businessId];
+    await seedQuoteFixture(t.db, seeded.first, {
+      handyman: await seedFixtureHandyman(t.db, seeded.first, 'Backfill Example'),
+    });
+    const queued = () =>
+      t.admin<{ n: number }>(
+        `select count(*)::int as n from queue.jobs where business_id = $1 and dedupe_key like 'feed.post_job:backfill:%'`,
+        [seeded.first.businessId],
+      );
+    const preview = await operate(args, seededConfig);
+    expect(preview.text).toMatch(/\d+ quoted jobs? ha(s|ve) no post in the Feed/);
+    expect(preview.text).toContain('Nothing was changed');
+    expect((await queued())[0]!.n).toBe(0);
+
+    const done = await operate([...args, '--confirm'], seededConfig);
+    expect(done.lines.at(-1)).toBe('Done.');
+    const first = (await queued())[0]!.n;
+    expect(first).toBeGreaterThan(0);
+    // Again: the same jobs, the same keys, nothing queued twice.
+    await operate([...args, '--confirm'], seededConfig);
+    expect((await queued())[0]!.n).toBe(first);
+  });
+});
+
+describe('feed-import', () => {
+  const PNG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]);
+  const manifest = [
+    {
+      ref: 'old-quote-1',
+      title: 'Rehang a sticking door',
+      parts: ['Rehang the door', 'Fit a new latch'],
+      district: 'NG5',
+      postedAt: '2026-09-01T10:00:00.000Z',
+      media: [
+        { url: 'https://old.example.invalid/api/media/a.png', kind: 'photo' },
+        { url: 'https://old.example.invalid/api/media/gone.png', kind: 'photo' },
+      ],
+    },
+    {
+      ref: 'old-quote-2',
+      title: 'Seal a bath',
+      parts: ['Seal the bath'],
+      district: null,
+      postedAt: '2026-09-02T10:00:00.000Z',
+      media: [{ url: 'https://old.example.invalid/api/media/gone.png', kind: 'photo' }],
+    },
+  ];
+  const seededConfig = () => ({ ...config, businessId: seeded.first.businessId });
+  const args = () => ['feed-import', '--business', seeded.first.businessId, '--manifest', 'past.json'];
+  const fetched: string[] = [];
+  const deps = (store = memoryObjectStore()) => ({
+    store,
+    readFile: async () => JSON.stringify(manifest),
+    fetch: (async (url: string) => {
+      fetched.push(url);
+      return url.endsWith('a.png')
+        ? new Response(PNG, { headers: { 'content-type': 'image/png' } })
+        : new Response('gone', { status: 404 });
+    }) as unknown as typeof fetch,
+  });
+  const run = async (extra: string[], with_ = deps()) => {
+    const lines: string[] = [];
+    const code = await runOperator(
+      t.db,
+      seededConfig(),
+      parseOperatorArgs([...args(), ...extra]),
+      (line) => lines.push(line),
+      with_,
+    );
+    return { code, text: lines.join('\n') };
+  };
+  const pastPosts = () =>
+    t.admin<{
+      source_ref: string;
+      kind: string;
+      media: unknown[];
+      parts: unknown[];
+      actual_minutes: number | null;
+    }>(
+      `select source_ref, kind, media, parts, actual_minutes from feed_posts where business_id = $1 and kind = 'past' order by source_ref`,
+      [seeded.first.businessId],
+    );
+
+  it('previews without fetching or writing', async () => {
+    const preview = await run([]);
+    expect(preview.text).toContain('2 past jobs in the manifest; 0 already in the Feed; 2 to bring in');
+    expect(preview.text).toContain('Nothing was changed');
+    expect(fetched).toEqual([]);
+    expect(await pastPosts()).toEqual([]);
+  });
+
+  it('brings in each job once with the media that could be fetched, and leaves out one with none', async () => {
+    const store = memoryObjectStore();
+    const done = await run(['--confirm'], deps(store));
+    expect(done.text).toContain('old-quote-1: 1 of its 2 media brought in');
+    expect(done.text).toContain('old-quote-2: none of its media could be fetched; left out');
+    expect(done.text).toContain('1 brought in; 1 left out');
+    const posts = await pastPosts();
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ source_ref: 'old-quote-1', kind: 'past', actual_minutes: null });
+    expect(posts[0]!.media).toHaveLength(1);
+    expect(posts[0]!.parts).toEqual([{ title: 'Rehang the door' }, { title: 'Fit a new latch' }]);
+
+    const again = await run(['--confirm'], deps(store));
+    expect(again.text).toContain('1 already in the Feed; 1 to bring in');
+    expect(await pastPosts()).toHaveLength(1);
+  });
+
+  it('refuses a manifest that is not a list of past jobs', async () => {
+    const bad = { ...deps(), readFile: async () => JSON.stringify([{ ref: 'x' }]) };
+    await expect(run(['--confirm'], bad)).rejects.toThrow(/not a list of past jobs/);
+  });
+});
+
+describe('feed-tidy', () => {
+  it('takes down a job post whose job has nothing to time, and leaves a good one', async () => {
+    const seededConfig = { ...config, businessId: seeded.first.businessId };
+    const args = ['feed-tidy', '--business', seeded.first.businessId];
+    // A job with a quote and lines, posted as the worker posts it; and a post of a job with no quote.
+    const quoted = await seedQuoteFixture(t.db, seeded.first, {
+      handyman: await seedFixtureHandyman(t.db, seeded.first, 'Tidy Example'),
+    });
+    await withBusiness(t.db, seeded.first, (scope) => postJobToFeed(scope, quoted.jobId, new Date()));
+    const emptyPost = '0f0f0f0f-0000-4000-8000-00000000feed';
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await scope.tx.insert(schema.feedPosts).values({
+        id: emptyPost,
+        businessId: scope.businessId,
+        kind: 'job',
+        jobId: seeded.first.jobId,
+        customerPartyId: seeded.first.parties.customer,
+        title: 'New enquiry',
+        parts: [{ title: 'New enquiry' }],
+        media: [],
+        postedBy: OPERATOR_ACTOR,
+      });
+      await appendEvent(scope, {
+        type: 'feed_post.posted',
+        actor: OPERATOR_ACTOR,
+        subjectId: emptyPost,
+        payload: { kind: 'job', jobId: seeded.first.jobId, parts: 1, media: 0 },
+        idempotencyKey: `test:feed_post.posted:${emptyPost}`,
+      });
+    });
+    const status = async (id: string) =>
+      (await t.admin<{ status: string }>('select status from feed_posts where id = $1', [id]))[0]?.status;
+    const [good] = await t.admin<{ id: string; parts: { estimateMinutes?: number }[] }>(
+      'select id, parts from feed_posts where job_id = $1',
+      [quoted.jobId],
+    );
+    // Posted under today's rules: each part carries Handy's estimate.
+    expect(good!.parts.every((part) => (part.estimateMinutes ?? 0) > 0)).toBe(true);
+
+    const preview = await operate(args, seededConfig);
+    expect(preview.text).toMatch(/taken down for having nothing to time/);
+    expect(await status(emptyPost)).toBe('live');
+    await operate([...args, '--confirm'], seededConfig);
+    // The seeded job has no quote in this database unless another test gave it one.
+    const quotedSeed = await t.admin('select 1 from quotes where job_id = $1', [seeded.first.jobId]);
+    expect(await status(emptyPost)).toBe(quotedSeed.length ? 'live' : 'taken_down');
+    expect(await status(good!.id)).toBe('live');
+  });
+});
+
+describe('feed-list and feed-seed', () => {
+  it('lists the live posts, then seeds comments and reactions under invented names once', async () => {
+    const seededConfig = { ...config, businessId: seeded.first.businessId };
+    const on = ['--business', seeded.first.businessId];
+    const quoted = await seedQuoteFixture(t.db, seeded.first, {
+      handyman: await seedFixtureHandyman(t.db, seeded.first, 'Seed Example'),
+    });
+    await withBusiness(t.db, seeded.first, (scope) => postJobToFeed(scope, quoted.jobId, new Date()));
+    const listed = await operate(['feed-list', ...on], seededConfig);
+    const posts = JSON.parse(listed.text) as {
+      id: string;
+      title: string;
+      parts: string[];
+      comments: number;
+    }[];
+    const postId = (
+      await t.admin<{ id: string }>('select id from feed_posts where job_id = $1', [quoted.jobId])
+    )[0]!.id;
+    expect(posts.find((post) => post.id === postId)).toMatchObject({ comments: 0 });
+
+    const file = JSON.stringify({
+      people: ['Gaz Whitcombe', 'Tommo Pryce'],
+      posts: [
+        {
+          post: postId,
+          comments: [{ by: 'Gaz Whitcombe', body: 'Check the isolator turns before you start.' }],
+          reactions: [
+            { by: 'Gaz Whitcombe', kind: 'bullseye' },
+            { by: 'Tommo Pryce', kind: 'laugh' },
+          ],
+        },
+      ],
+    });
+    const run = async (extra: string[]) => {
+      const lines: string[] = [];
+      const code = await runOperator(
+        t.db,
+        seededConfig,
+        parseOperatorArgs(['feed-seed', ...on, '--file', 'seed.json', ...extra]),
+        (line) => lines.push(line),
+        { readFile: async () => file },
+      );
+      return { code, text: lines.join('\n') };
+    };
+    const count = async (table: string) =>
+      (
+        await t.admin<{ n: number }>(`select count(*)::int as n from ${table} where post_id = $1`, [postId])
+      )[0]!.n;
+
+    const preview = await run([]);
+    expect(preview.text).toContain('2 invented tradesmen made');
+    expect(preview.text).toContain('Nothing was changed');
+    expect(await count('feed_comments')).toBe(0);
+
+    const done = await run(['--confirm']);
+    expect(done.text).toContain('1 comments and 2 reactions on 1 posts');
+    expect(await count('feed_comments')).toBe(1);
+    expect(await count('feed_reactions')).toBe(2);
+    // They set no time on anything, hold no role and have no login.
+    expect(await count('feed_guesses')).toBe(0);
+    const [gaz] = await t.admin<{ id: string }>(
+      `select id from parties where display_name = 'Gaz Whitcombe'`,
+    );
+    const principal = await withBusiness(t.db, seeded.first, (scope) => loadPrincipal(scope, gaz!.id));
+    expect(principal?.roles ?? []).toEqual([]);
+    expect(
+      await t.admin('select count(*)::int as n from login_identities where party_id = $1', [gaz!.id]),
+    ).toEqual([{ n: 0 }]);
+
+    // Again: the same people, the same words, nothing twice.
+    const again = await run(['--confirm']);
+    expect(again.text).toContain('0 invented tradesmen made, 2 already there');
+    expect(await count('feed_comments')).toBe(1);
+    expect(await count('feed_reactions')).toBe(2);
+
+    await expect(
+      runOperator(
+        t.db,
+        seededConfig,
+        parseOperatorArgs(['feed-seed', ...on, '--file', 'seed.json']),
+        () => {},
+        {
+          readFile: async () =>
+            JSON.stringify({
+              people: ['A B'],
+              posts: [{ post: postId, comments: [{ by: 'Nobody', body: 'x' }] }],
+            }),
+        },
+      ),
+    ).rejects.toThrow(/not one of the people named/);
   });
 });

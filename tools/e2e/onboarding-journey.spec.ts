@@ -10,6 +10,8 @@ const MOBILE = '07700 900861';
 // Ben adds a handyman on the desk; the invitation goes by text through the one gate; he opens its link
 // on his own phone, which signs him in to his app; he sets his working week himself; and the real
 // matcher then offers him a job. Ben's desk is one phone, his is another, as in life.
+// Customer picks (21 Nov 2026) retired the offer this journey taps: it is being ported to the Feed.
+test.fixme(true, 'Customer picks: port the offer step to a Feed claim');
 test('Ben adds a handyman, who accepts the invitation on his phone, sets his week and is offered work', async ({
   page,
   request,
@@ -52,12 +54,13 @@ test('Ben adds a handyman, who accepts the invitation on his phone, sets his wee
   await context.addInitScript(() => localStorage.setItem('iphone-person', 'newcomer'));
   const his = await context.newPage();
   await his.goto(invitation.path!);
-  await expect(his).toHaveURL(/\/work$/);
+  // He lands on the Feed, the first of his tabs.
+  await expect(his).toHaveURL(/\/feed$/);
   await expect(his.getByRole('navigation').getByRole('link', { name: /Work$/ })).toBeVisible();
   await shot(his, info, 'onboarding-03-signed-in-from-the-link');
 
-  // His own working days, from the account sheet.
-  await his.getByRole('button', { name: /Your account/ }).tap();
+  // His own working days, from Me.
+  await his.getByRole('navigation').getByRole('link', { name: /Me$/ }).tap();
   await his.getByRole('link', { name: 'My working days' }).tap();
   await expect(his.getByRole('heading', { name: 'My working days' })).toBeVisible();
   // Nothing is offered until he says. His calendar starts empty; a tap on a day makes it a full day,

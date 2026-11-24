@@ -1,5 +1,5 @@
 {
-  "about": "The journey catalogue as signed: the fifteen journeys the captain accepted as the specification of the comms desk (decision Q6, 5 Oct 2026). A file under journeys/ that does not match its sha256 here fails packages/evals/src/journeys-signed.test.ts, so a change to the specification is always a deliberate change to this file as well.",
+  "about": "The journey catalogue as signed: the fifteen journeys the captain accepted as the specification of the comms desk (decision Q6, 5 Oct 2026), and each journey added since with its revision below. A file under journeys/ that does not match its sha256 here fails packages/evals/src/journeys-signed.test.ts, so a change to the specification is always a deliberate change to this file as well.",
   "source": {
     "repository": "handyservices-app",
     "branch": "fm/hsa-journey-catalogue",
@@ -12,21 +12,27 @@
     "call-first.json": "c0f1ca8773811da7b055bdcb4d937a49ab04541b2346452d7bfc8a0dd761d908",
     "complaint.json": "09b54d1128fec195800f7a5de1805fd7bc755539cd83a019f3b118596b471046",
     "date-change.json": "5d3c5e649f0efccc1f71d99dae6de8e33034b051b4b5ffa82afab1f460513c17",
+    "dropped-claim.json": "314551f0990e868a109ebbaa1223716b50db5504761f03f2753236bcce21cb5b",
     "emergency-any-hour.json": "8466846dc3db4546f40796749e034c9b7a823d53ef3fa178fd0ace57b697b00c",
-    "goes-quiet-then-returns.json": "8df223bb6d07cf02afa4373afb63040835fc2d5f41ac9bac92ddea8d9e92fb36",
+    "goes-quiet-then-returns.json": "527a60bf0d4065e68086559f78e63d8c95be0f2fb501f715105e091fb934324c",
+    "handyman-feed.json": "3e7152d806f8bda909fa48b38bd8d062b865ad4f2c41f1a0313d9d3e01eeef3b",
+    "instant-booking-claimed.json": "ed358447a71f28e3c0eddf5ecd55222681cb39aa901f917ccd007d04ad83e5f3",
     "knowledge-base-question.json": "9ce0a77fc4e3d77edfc0f26175e5ef19234b5eebb179fc9dabaaf04a1a36ae6f",
-    "landlord-several-properties.json": "3a5aeb3f959a7569dd1f0924e1dd1a83f997d4a7b86fa59f4fa981760a2f8cfb",
+    "landlord-several-properties.json": "96d07e4183f0d9d93eac2365c7e679cb1ec209b5aa28004f8638bebcaf54d647",
     "media/README.md": "eb952a77910e21da91fb0817753dd499c0c329721283c1ef3bed35adf29bd497",
     "media/dripping-tap.jpg": "f604fa76941e63744976dd32a8426ca2a9b59c7faf141452b859e31e6adf448b",
     "media/hole-in-wall.png": "853c49bb67e9b36198bdcbdb1ab2e05322b2ee245974db87686e129e50fef0ba",
     "media/mould-on-grout.jpg": "58f6e0600ec0b23653e6a534a15e45fcebb13df960ade95d8d23c1bcaa567503",
-    "old-stop-new-enquiry.json": "6a69c7b3feff604c348effaea8a08c63f6f6aa18efcf71a3931f1ee6256a1556",
+    "named-offers-and-pick.json": "883c8b14635790f27c84a58ad92d3c347b48ecbf780de07471646f2e490bbe0a",
+    "offer-lapses-after-a-day.json": "ce4212f494b275da523486cc37b4d5acd1b447ef9ef12de1cf2106d83fa2d35e",
+    "old-stop-new-enquiry.json": "c03ceca21e6e071c28959548c00b504067f9e33b08af96d82d47adb45bce52b6",
     "price-haggle.json": "52310c3de22b7da41a6211559c136268623e39f4a9112bca0c289cb004e49905",
-    "quote-revision.json": "6b05c62273d8999bd481090b42eb050383f20058ff0292c38c03ba124cec0371",
-    "quote-to-booking.json": "7dd7463dee17213a2c3db00b113b3d672311734ab74886ad674ca0fbc24fa2b0",
-    "returning-customer.json": "bbfc66d5ce9de299bb5ef7e6494798e3db4782e5ada028bb7dade0634a26f42c",
+    "quote-revision.json": "2c2da0a3440dd946967072ac285fdc96bf5510c773955cf9a499b3a20b789e3c",
+    "quote-to-booking.json": "008b31675103d212c0dd0577eaf648c10c7bd8a1455f57db6417fd32ed8036ec",
+    "returning-customer.json": "a22744dbbbd21f9dfd2788542fbd1be8bef036bfc88e3a0429c6a0d5d89fc2bb",
     "stop-and-opt-out.json": "6f1b3025fcb472ebc7037e5cbdc50b6e135b2eeabf87f87c37d572fb7f51e515",
-    "web-form-lead.json": "462673b2f9af88a0e0b723893f746cfa6861441d121a57fc5f3fc1e33cd7b4f1"
+    "unclear-job-no-offers.json": "54c44acb00007fdeae23dd3c7ca86f842ea0033339f6d822efe5e8c19b04ad0e",
+    "web-form-lead.json": "50b9dddde08775aecd7d87073c1e70808988c9100832a5d5a33ccac8210defc7"
   },
   "revisions": [
     {
@@ -48,6 +54,49 @@
       "date": "2026-10-27",
       "decision": "Captain's answer 275: the journeys contradicting his F6 answer are re-signed; a booked customer's date change goes to the assigned handyman with no desk reply (answer 274), as booked-job-questions already says of a date-change request.",
       "files": ["date-change.json"]
+    },
+    {
+      "date": "2026-11-20",
+      "decision": "Founder's decisions on the handyman Feed (20 Nov 2026): a finished job posts itself to Handy's own handymen, who time it blind per part and then see the real time, each other's guesses, reactions and comments; Ben posts tips and staged jobs and takes posts down; erasure takes a customer's posts down. Draft for the founder's sign-off in the pull request.",
+      "files": ["handyman-feed.json"]
+    },
+    {
+      "date": "2026-11-20",
+      "decision": "Founder's ruling in session, 20 Nov 2026: the Feed shows any incoming job, not only a finished one. A job posts itself as soon as it has a quote (the founder chose \"quote drafted\" over \"enquiry arrives\" and \"customer books\"); handymen time it while it is live and see each other's guesses, and the real time is added when its handyman marks it complete.",
+      "files": ["handyman-feed.json"]
+    },
+    {
+      "date": "2026-11-21",
+      "decision": "Founder's decision of 21 Nov 2026, customer picks, replacing the one-at-a-time offer chain before launch: a confident scope makes Handy's engine price bookable at once as the first available handyman, otherwise the customer sees Handy's guide range and named offers only; up to three named offers within 10% of Handy's price arrive in 10 minutes, soonest first, binding for 24 hours with the handyman's day held; an instant booking posts to the Feed as a paid job for the first suitable handyman to claim, Ben alerted if unclaimed at 30 minutes; an unclear job with no offers tells the customer prices are coming and alerts Ben at 10 minutes, Ben owning it at 30; a claim dropped within 48 hours bars the handyman for a week and reposts the job as urgent. Ben no longer prices a quote: the price page goes straight after scoping. Draft for the founder's sign-off in the pull request.",
+      "files": [
+        "dropped-claim.json",
+        "goes-quiet-then-returns.json",
+        "instant-booking-claimed.json",
+        "landlord-several-properties.json",
+        "named-offers-and-pick.json",
+        "offer-lapses-after-a-day.json",
+        "old-stop-new-enquiry.json",
+        "quote-revision.json",
+        "quote-to-booking.json",
+        "returning-customer.json",
+        "unclear-job-no-offers.json",
+        "web-form-lead.json"
+      ]
+    },
+    {
+      "date": "2026-11-21",
+      "decision": "Customer picks' WhatsApp alerts to handymen built (paid jobs always alert; jobs open for offers alert each handyman at most five times a UK day): instant-booking-claimed, named-offers-and-pick, offer-lapses-after-a-day and dropped-claim play green on their door, so they are no longer pending. unclear-job-no-offers stays pending on its price link.",
+      "files": [
+        "instant-booking-claimed.json",
+        "named-offers-and-pick.json",
+        "offer-lapses-after-a-day.json",
+        "dropped-claim.json"
+      ]
+    },
+    {
+      "date": "2026-11-21",
+      "decision": "Customer picks' price link built: a draft on a job nobody holds is approved by the system (agent:picks) and its price page sent through the one gate, with no handyman approving it. unclear-job-no-offers plays green on its door, so it is no longer pending.",
+      "files": ["unclear-job-no-offers.json"]
     }
   ]
 }

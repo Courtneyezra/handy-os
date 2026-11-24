@@ -85,7 +85,8 @@ export type AutonomyLevel = (typeof AUTONOMY_LEVELS)[number];
 /**
  * The autonomy ladder at launch (PRD.md section 8), per action an agent decides: scoping messages,
  * call offers, nudges and business answers at auto; quote drafting at auto with the handyman as the
- * approver; closing a case as `not_serviceable` at approve (Ben); a send outside the window, a price,
+ * approver; closing a case as `not_serviceable` at approve (Ben, when the case has something for a person to
+ * decide; a quiet one is closed by rule, @handy-os/agents `quietToClose`); a send outside the window, a price,
  * a discount, an acceptance lock and a payment never agentic. An action not named here starts at
  * approve. A `never` action can never be promoted (PRD.md section 7, non-negotiables 1, 2 and 8).
  */

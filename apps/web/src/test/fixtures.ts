@@ -13,7 +13,6 @@ import {
   type JobSheet,
   type MeView,
   type OfferCard,
-  type OfferPackView,
   type OfferTrail,
   type QuoteShowcaseView,
   type Role,
@@ -43,6 +42,8 @@ export const deskHandyman = (over: Partial<DeskHandyman> & Pick<DeskHandyman, 'p
   identityOnFile: false,
   insuranceOnFile: false,
   insuranceExpiresOn: null,
+  approvedAt: null,
+  insuredUntil: null,
   taxProfileOnFile: false,
   cis: null,
   payoutRecipients: [],
@@ -127,34 +128,6 @@ export const handymanQuote = (jobId: string, over: Partial<HandymanQuoteView> = 
     materialsMarkupPercent: 15,
     lines: [{ lineKey: 'line_1', payPencePerHour: 2500 }],
   },
-  ...over,
-});
-
-/** The offer pack for an offer: Ben's call note, the draft quote and two days with their route reason. */
-export const offerPack = (
-  offerId: string,
-  jobId: string,
-  over: Partial<OfferPackView> = {},
-): OfferPackView => ({
-  offerId,
-  jobId,
-  brief: { title: 'Hang three internal doors', summary: 'Three doors to hang, frames already in.' },
-  callSummary: 'the customer wants three internal doors hung; frames are already in',
-  draftQuote: [
-    {
-      description: 'Hang three internal doors',
-      minutes: 240,
-      materials: [{ name: 'Door hinges', quantity: 6 }],
-    },
-  ],
-  suggestedDays: [
-    {
-      day: '2026-10-07',
-      grouped: true,
-      reason: 'Near your 1 job in Nottingham NG2 that day, about 6 min extra driving',
-    },
-    { day: '2026-10-08', grouped: false, reason: 'A clear day: this would be your first job' },
-  ],
   ...over,
 });
 

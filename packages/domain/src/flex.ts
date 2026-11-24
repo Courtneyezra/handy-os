@@ -10,7 +10,7 @@
  * discount is computed here, deterministically, and stored only by the one price writer. No model
  * ever sees or sets it (PRD section 7, non-negotiable 1).
  *
- * Proved by `flex.test.ts` and the journey `draft-quote-flex-dates-reach-handyman` (packages/evals/v1).
+ * Proved by `flex.test.ts`.
  */
 /** A tier's id. Mirrors `FLEX_TIERS` in @handy-os/contracts, which this package may not import. */
 export type FlexTier = 'pick_a_day' | 'flex' | 'relax' | 'priority';

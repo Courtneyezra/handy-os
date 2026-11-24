@@ -2,8 +2,7 @@
  * What changed between two versions of one quote (WP5, PRD requirement 14): a second attempt after
  * the handyman's clarification, or any edit, carries this against the version it supersedes. Lines
  * are matched by their key, which is a line's identity across a quote's versions; a line in only one
- * of the two is added or removed. Proved by `quote-diff.test.ts` and by the journey
- * `handyman-clarifies-and-redraft` (packages/evals/v1).
+ * of the two is added or removed. Proved by `quote-diff.test.ts`.
  */
 
 export interface DiffableMaterial {

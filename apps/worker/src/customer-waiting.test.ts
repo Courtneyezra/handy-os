@@ -18,7 +18,7 @@ import {
   setConversationControl,
 } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
-import { systemActor } from '@handy-os/contracts';
+import { systemActor, type QueueJobPayload } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -38,7 +38,8 @@ import {
 } from '@handy-os/desk';
 import { HANDYMAN_WAITING_MS, watchCustomerWaiting } from './customer-waiting';
 import { handleInboundTurn } from './desk-intake';
-import { MAX_ATTEMPTS, RETRY_BASE_MS, runDeskQueue } from './desk-queue';
+import { INBOUND_RECOVERY_DUE_MS, MAX_ATTEMPTS, RETRY_BASE_MS, runDeskQueue } from './desk-queue';
+import { inboundRecoveryDue } from './failure-holding';
 import { workDeskQueue, type DeskWorkerDeps } from './desk-worker';
 
 let t: TestDatabase;
@@ -84,7 +85,6 @@ const worker = (client: FakeModelClient): DeskWorkerDeps => ({
   quietMs: 0,
   desk: { client },
   caseRouter: true,
-  holdingReply: true,
 });
 
 async function writesIn(from: string, body: string) {
@@ -177,6 +177,15 @@ const stallCards = async (conversationId: string) =>
       row.kind === 'held' &&
       row.context.recovery?.failureKind === 'customer_waiting',
   );
+
+/** The handyman-first nudges queued about a turn he has not answered. */
+const nudgesFor = async (turnId: string) =>
+  (
+    await t.admin<{ payload: { contractorPartyId: string; kind: string; subjectId: string } }>(
+      `select payload from queue.jobs where type = 'handyman.notify' and payload->>'kind' = 'message_waiting' and payload->>'subjectId' = $1`,
+      [turnId],
+    )
+  ).map(({ payload: { contractorPartyId, kind, subjectId } }) => ({ contractorPartyId, kind, subjectId }));
 
 const settlementOf = (turnId: string) =>
   t.admin<{ payload: { outcome: string; reason?: string } }>(
@@ -328,7 +337,7 @@ describe('the stall watch', () => {
     expect((await watch(PAST_BOUND + 2_000)).cleared).toEqual([answer.turnId]);
   });
 
-  it('bounds a handyman handoff using offer hours and raises only one card', async () => {
+  it('nudges the handyman at 30 working minutes and cards Ben only two working hours after he was told, once', async () => {
     nextDay();
     clock = new Date('2026-11-15T19:50:00Z').getTime();
     const customer = await openCase();
@@ -344,7 +353,17 @@ describe('the stall watch', () => {
     expect((await watch(HANDYMAN_WAITING_MS - 1_000)).raised).toEqual([]);
     expect((await watch(12 * 60 * 60_000)).raised).toEqual([]);
     expect((await watch(12 * 60 * 60_000 + 29 * 60_000)).raised).toEqual([]);
-    expect((await watch(12 * 60 * 60_000 + 30 * 60_000)).raised).toEqual([question.turnId]);
+    expect(await nudgesFor(question.turnId)).toEqual([]);
+    // 30 working minutes: he is nudged again, and Ben has nothing yet (the founder’s decision of 18 Nov 2026).
+    expect((await watch(12 * 60 * 60_000 + 30 * 60_000)).raised).toEqual([]);
+    expect(await nudgesFor(question.turnId)).toEqual([
+      { contractorPartyId: business.parties.contractor, kind: 'message_waiting', subjectId: question.turnId },
+    ]);
+    expect((await watch(13 * 60 * 60_000 + 59 * 60_000)).raised).toEqual([]);
+    expect(await nudgesFor(question.turnId)).toHaveLength(1);
+    expect(await stallCards(customer.conversationId)).toEqual([]);
+    // Two working hours after he was told: Ben has the card.
+    expect((await watch(14 * 60 * 60_000)).raised).toEqual([question.turnId]);
     expect((await stallCards(customer.conversationId))[0]?.context.recovery).toMatchObject({
       turnId: question.turnId,
       failureCode: 'with_the_handyman',
@@ -352,9 +371,9 @@ describe('the stall watch', () => {
     const [card] = await stallCards(customer.conversationId);
     const recovery = await withBusiness(t.db, business, (scope) => readCommunicationRecovery(scope, card!));
     expect(recovery?.reason).toBe(
-      'No reply was sent after the handyman’s 30-minute allowance within offer hours (08:00–20:00 UK time).',
+      'The handyman did not reply within two working hours of being told, nor after a reminder, within offer hours (08:00 to 20:00 UK time).',
     );
-    expect((await watch(12 * 60 * 60_000 + 31 * 60_000)).raised).toEqual([]);
+    expect((await watch(14 * 60 * 60_000 + 60_000)).raised).toEqual([]);
     expect(await stallCards(customer.conversationId)).toHaveLength(1);
   });
 
@@ -389,12 +408,15 @@ describe('the stall watch', () => {
       expect((await watch(HANDYMAN_WAITING_MS - 1_000)).raised).toEqual([]);
       expect((await watch(12 * 60 * 60_000)).raised).toEqual([]);
       expect((await watch(12 * 60 * 60_000 + 29 * 60_000)).raised).toEqual([]);
-      expect((await watch(12 * 60 * 60_000 + 30 * 60_000)).raised).toEqual([question.turnId]);
+      expect((await watch(12 * 60 * 60_000 + 30 * 60_000)).raised).toEqual([]);
+      expect(await nudgesFor(question.turnId)).toHaveLength(1);
+      expect((await watch(13 * 60 * 60_000 + 59 * 60_000)).raised).toEqual([]);
+      expect((await watch(14 * 60 * 60_000)).raised).toEqual([question.turnId]);
       expect((await stallCards(customer.conversationId))[0]?.context.recovery).toMatchObject({
         turnId: question.turnId,
         failureCode: 'with_the_handyman',
       });
-      expect((await watch(12 * 60 * 60_000 + 31 * 60_000)).raised).toEqual([]);
+      expect((await watch(14 * 60 * 60_000 + 60_000)).raised).toEqual([]);
       expect(await stallCards(customer.conversationId)).toHaveLength(1);
     },
   );
@@ -428,6 +450,106 @@ describe('the stall watch', () => {
     });
     expect((await watch(PAST_BOUND)).raised).toEqual([]);
     expect(await stallCards(customer.conversationId)).toEqual([]);
+  });
+
+  /** The desk read the turn and decided it needed no reply: settled as `none`, with its decision on the log. */
+  async function acknowledgedByTheDesk(turnId: string, partyId: string, decided = true) {
+    await withBusiness(t.db, business, async (scope) => {
+      const [event] = await scope.tx
+        .select({ id: schema.events.id })
+        .from(schema.events)
+        .where(and(eq(schema.events.subjectId, turnId), eq(schema.events.type, 'turn.recorded')));
+      await scope.tx
+        .update(schema.eventOutbox)
+        .set({ status: 'delivered', deliveredAt: now() })
+        .where(eq(schema.eventOutbox.eventId, event!.id));
+      await appendEvent(scope, {
+        type: 'turn.intake_settled',
+        actor: systemActor('desk-intake'),
+        subjectId: turnId,
+        payload: { outcome: 'handled', reason: 'none' },
+        idempotencyKey: `test:none-intake:${turnId}`,
+        occurredAt: now(),
+      });
+      if (!decided) return;
+      const stored = (await openCaseFileOf(scope, partyId))!;
+      await appendEvent(scope, {
+        type: 'agent.decided',
+        actor: 'agent:lead',
+        subjectId: stored.file.id,
+        payload: {
+          decisionId: randomUUID(),
+          agent: 'lead',
+          action: 'turn.acknowledgement',
+          tool: null,
+          arguments: {},
+          autonomy: 'auto',
+          turnId,
+        },
+        idempotencyKey: `test:acknowledged:${turnId}`,
+        occurredAt: now(),
+      });
+    });
+  }
+
+  it('leaves a thumbs-up the desk chose not to answer alone: the decision is on its log', async () => {
+    nextDay();
+    const customer = await openCase();
+    const ok = await writesIn(customer.phone, 'ok');
+    await acknowledgedByTheDesk(ok.turnId, customer.partyId);
+    expect((await watch(PAST_BOUND)).raised).toEqual([]);
+    expect(await stallCards(customer.conversationId)).toEqual([]);
+  });
+
+  it('still cards a turn the desk said nothing to without deciding it was a thanks', async () => {
+    nextDay();
+    const customer = await openCase();
+    const question = await writesIn(customer.phone, 'Any news?');
+    await acknowledgedByTheDesk(question.turnId, customer.partyId, false);
+    expect((await watch(PAST_BOUND)).raised).toEqual([question.turnId]);
+    const [card] = await stallCards(customer.conversationId);
+    expect(card?.context.recovery).toMatchObject({ turnId: question.turnId, failureCode: 'none' });
+  });
+
+  it('clears a card already open for a thanks the desk chose not to answer, and cards what still waits', async () => {
+    nextDay();
+    const customer = await openCase();
+    const question = await writesIn(customer.phone, 'Did you get my postcode?');
+    await skippedIntake(question.turnId);
+    const thanks = await writesIn(customer.phone, 'Thanks');
+    await acknowledgedByTheDesk(thanks.turnId, customer.partyId, false);
+    // Carded as it was before the watch read the decision: the thanks is the latest stalled turn.
+    expect((await watch(PAST_BOUND)).raised).toEqual([thanks.turnId]);
+    await withBusiness(t.db, business, async (scope) => {
+      const stored = (await openCaseFileOf(scope, customer.partyId))!;
+      await appendEvent(scope, {
+        type: 'agent.decided',
+        actor: 'agent:lead',
+        subjectId: stored.file.id,
+        payload: {
+          decisionId: randomUUID(),
+          agent: 'lead',
+          action: 'turn.acknowledgement',
+          tool: null,
+          arguments: {},
+          autonomy: 'auto',
+          turnId: thanks.turnId,
+        },
+        idempotencyKey: `test:acknowledged:${thanks.turnId}`,
+        occurredAt: now(),
+      });
+    });
+    // The thanks's card goes; the question before it is still unanswered, so it has the card now.
+    expect(await watch(PAST_BOUND + 30_000)).toEqual({ raised: [question.turnId], cleared: [thanks.turnId] });
+    const cards = await stallCards(customer.conversationId);
+    expect(cards.map((card) => card.context.recovery?.turnId)).toEqual([question.turnId]);
+    const [closed] = await t.admin<{ resolution: string; actor: string }>(
+      `select e.payload->>'resolution' as resolution, e.actor from events e
+        join exceptions x on x.id = e.subject_id
+       where e.type = 'exception.resolved' and x.public_key = $1`,
+      [`held:communication:customer_waiting:${thanks.turnId}`],
+    );
+    expect(closed).toEqual({ resolution: 'cleared', actor: 'system:stall_watch' });
   });
 
   it('leaves a known supplier’s number alone, whatever is open', async () => {
@@ -599,6 +721,21 @@ describe('the stall watch', () => {
     expect(await settlementOf(failing.turnId)).toEqual([
       { payload: { outcome: 'failed', reason: 'exhausted' } },
     ]);
+    // The founder's decision of 18 Nov 2026: the holding line and the page go now; the queue's card
+    // comes two hours on, if the customer is still unanswered, and the stall card gives way to it.
+    const [due] = await t.admin<{ payload: QueueJobPayload<'desk.inbound_recovery_due'>; run_at: Date }>(
+      `select payload, run_at from queue.jobs where business_id = $1 and type = 'desk.inbound_recovery_due'`,
+      [business.businessId],
+    );
+    expect(due!.payload.turnId).toBe(failing.turnId);
+    expect(new Date(due!.run_at).getTime() - clock).toBe(INBOUND_RECOVERY_DUE_MS);
+    expect(
+      await t.admin(`select id from queue.jobs where business_id = $1 and dedupe_key = $2`, [
+        business.businessId,
+        `desk.holding_line:${failing.turnId}`,
+      ]),
+    ).toHaveLength(1);
+    expect(await inboundRecoveryDue(t.db, business, due!.payload, new Date(due!.run_at))).toBe('raised');
     expect((await watch(1_000)).cleared).toEqual([failing.turnId]);
     expect(await stallCards(customer.conversationId)).toEqual([]);
     const cards = (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).filter(

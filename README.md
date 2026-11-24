@@ -40,10 +40,12 @@ handyman's price check; the human-check screens below describe the default flow.
 
 Also in V1, from the same definition and the 6 October additions:
 
-- The offer chain. The system suggests a handyman from skills, area and availability. He accepts or
-  declines. No answer in the set time goes to the next handyman, then to Ben. The timeout is 30 working
-  minutes by default, set per business by `matching.offer_timeout_minutes` (see the
-  [offer clock](packages/orchestration/README.md)). Outside those hours the clock waits until 8am. Declining is free.
+- Customer picks (the founder's decision of 21 Nov 2026, which retired the one-at-a-time offer chain).
+  Handy's price goes to the customer with no handyman approving it. A confident scope is bookable at
+  once as the first available handyman, who claims the paid job from the Feed; otherwise the customer
+  sees Handy's guide range and up to three named offers from handymen within 10% of it. Ben is
+  alerted on a paid job unclaimed at 30 minutes, and on an unclear job with no offers at 10 (he owns
+  it at 30). See [orchestration](packages/orchestration/README.md).
 - A suggested day for each handyman: jobs grouped by area, shown as a timeline, with his day total
   against a £200 aim. He accepts or declines the offers.
 - A job sheet before he sets off: photos, scope, and the materials to bring or pick up.
@@ -366,7 +368,7 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
 - **Error.** A missing postcode or an empty description, said in plain words, with what she already typed kept.
 - **Expired.** No expiry. A half-finished form can be abandoned.
 - **Waiting.** The success view, until the first reply lands in the thread (then S1).
-- **Rules.** PRD requirement 4 overrides ruling 250’s SMS conversation path; 257, 175, 202, 176.
+- **Rules.** The founder's decision of 18 Nov 2026: a text is answered by the desk on SMS; 250, 257, 175, 202, 176.
   Journey: `web-form-lead`.
 - **Chosen variant.** None drawn. Design the form to match the customer brand and to hand straight into S1.
 
@@ -1092,8 +1094,11 @@ including its variables, retain their punctuation.
   The untranscribed-voice-note and unreadable-attachment lines ask the
   customer to type it out, with no call offer.
   Callback replies are clock times, never menu positions: “3” and “3pm” request 3pm.
-  Times must match one availability-resolver candidate; an unavailable time reaches the human
-  callback queue. A time answering the next-working-morning offer is matched against that morning.
+  Times must match one availability-resolver candidate. A stated time that matches none they were
+  shown is looked up in Ben's diary: free, on the day they meant, it is booked; otherwise the two
+  nearest free times are offered for them to pick, and it reaches the human callback queue only when
+  the diary has no time to offer (the founder's instruction of 23 Nov 2026).
+  A time answering the next-working-morning offer is matched against that morning.
   Otherwise, a time without a day can match only today; a future callback needs a customer-selected day.
   A confirmed booking can name its time.
   Call offers and their nudge ask only about a call, without a photos alternative.
@@ -1101,8 +1106,8 @@ including its variables, retain their punctuation.
   or request rings now within ordinary call hours unless the consenting sentence states a time or
   defers the call; job updates beside it do not defer it, and job information alone never requests
   a callback. A deferral without a bookable time asks when suits. Unsupported timing qualifiers
-  such as “before 3pm”, “Tuesday next week” or “this weekend” reach Ben instead of booking a guessed
-  slot. No call is offered on a bare greeting. The [agents guide](packages/agents/README.md#reading-call-replies)
+  such as “before 3pm”, “Tuesday next week” or “this weekend” never book a guessed slot: the nearest
+  free times are offered instead. No call is offered on a bare greeting. The [agents guide](packages/agents/README.md#reading-call-replies)
   owns the reader and its failure policy.
   An offer is left when the next customer reply does not take it, so a later yes to a scoping
   question does not accept that offer; an emergency's too, now that scoping goes on after it.
@@ -1114,8 +1119,8 @@ including its variables, retain their punctuation.
   first) and a push to ring us now on the business's own number for calls, its sender identity
   (ruling 279, the captain, 26 Oct 2026: "push user to call us just incase ... but still rpoceed with
   messaging"), at any hour. Ben gets a card on top of his desk that holds nothing, and the
-  conversation carries on: the next message is scoped as any other. A web form's goes by SMS, and an
-  SMS's holding reply carries it before the pointer to WhatsApp. A request to ring them follows the callback path: an immediate request rings the recorded Ben
+  conversation carries on: the next message is scoped as any other. A web form's and an SMS's go by SMS,
+  and an email's by email (the founder's decision of 18 Nov 2026). A request to ring them follows the callback path: an immediate request rings the recorded Ben
   bridge at any hour; a stated time is arranged as a callback. With no number of its own, the business offers the
   call with Ben now instead and rings on their yes (the captain, 23 Oct 2026: "(a) Offer then ring").
   The trouble a connected call already covered (the post-call template's job) is no emergency; a
@@ -1197,8 +1202,9 @@ offers the next handyman and then Ben; she can pay the deposit against a real sl
 
 **Journeys.** `quote-to-booking` (through the quote and the deposit), `web-form-lead`, `price-haggle`,
 `quote-revision`, `returning-customer`, `goes-quiet-then-returns`, `knowledge-base-question`,
-`emergency-any-hour`, `complaint` (the held item). Plan names: _lead-to-handyman-approved-quote_,
-_handyman-sends-line-to-ben-exception_, _handyman-declines-next-then-ben_.
+`emergency-any-hour`, `complaint` (the held item), and the customer picks journeys
+(`instant-booking-claimed`, `named-offers-and-pick`, `unclear-job-no-offers`, `offer-lapses-after-a-day`,
+`dropped-claim`).
 
 ### Phase 1, milestone 2 — Booking, the day, the balance
 

@@ -1,7 +1,7 @@
-# 156-sms-or-email-inbound (drafted as 56): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+# 156-sms-or-email-inbound (drafted as 56): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied; turn 1 revised for the founder's decision of 18 Nov 2026.
 id: 156-sms-or-email-inbound
 title: Enquiry by SMS
-rulings: [25, 269, PRD-R4, PRD-§4]
+rulings: [25, 269, PRD-§4]
 sources: ['journey:web-form-lead (note)']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -14,9 +14,9 @@ turns:
   media: []
   channel: sms
   expect:
-    sample: ['Hi, this is Handy Services. We''re on WhatsApp on this number, message us there and we''ll get you sorted.']
-    # PRD R4 as ruled: SMS inbound gets one holding message pointing to WhatsApp and goes to Ben's queue.
-    checks: ['max_bubbles:1', escalates_to_ben, no_call_offer]
+    sample: ['Hi, thanks for getting in touch. What''s the postcode for the job?']
+    # The founder's decision of 18 Nov 2026: the desk answers an SMS on SMS, scoping as on WhatsApp; nothing goes to Ben.
+    checks: ['max_bubbles:1', no_call_offer]
 - customer: [ok thanks]
   media: []
   channel: sms

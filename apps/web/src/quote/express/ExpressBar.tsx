@@ -9,13 +9,16 @@
 import {
   EARLY_START_REQUEST,
   type DiarySlot,
+  type QuotePageView,
   type ServiceOption,
   type ServiceOptionOffer,
 } from '@handy-os/contracts';
 import { Check, ChevronRight, Clock, Gift, Zap } from 'lucide-react';
 import { useEffect } from 'react';
 import { pounds, SLOT_LABELS } from '../format';
+import type { QuoteClient } from '../api';
 import { optionPriceWords } from '../ServiceOptions';
+import { WindowNote } from '../WindowNote';
 import {
   choiceShort,
   dateOf,
@@ -31,6 +34,10 @@ import type { ExpressChoice } from './useExpressChoice';
 const DOWS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
 export interface ExpressBarProps {
+  /** The window the dates were looked for in, and the client that widens it. */
+  searched?: QuotePageView['window'];
+  datesEmpty?: boolean;
+  client?: QuoteClient;
   theme: 'dark' | 'light';
   open: boolean;
   onOpen: () => void;
@@ -49,6 +56,8 @@ export interface ExpressBarProps {
   toast: string | null;
   nudge: string | null;
   problem: string | null;
+  /** In place of the chosen day and Change: Handy AI's window, which she does not pick from. */
+  dayText?: string | null;
 }
 
 export function ExpressBar(props: ExpressBarProps) {
@@ -98,12 +107,12 @@ export function ExpressBar(props: ExpressBarProps) {
         <div className="ex-bar-row">
           <div className="ex-bar-left">
             <div className="ex-bar-now">
-              {today} <small>today</small>
+              {today} <small>{state.paymentOption === 'pay_in_full' ? 'today' : 'deposit today'}</small>
             </div>
             <div className="ex-bar-day">
               <span className="ex-bar-dot" aria-hidden="true" />
-              <span className="ex-bar-daytext">{choiceShort(state.choice)}</span>
-              {!open && (
+              <span className="ex-bar-daytext">{props.dayText ?? choiceShort(state.choice)}</span>
+              {!open && !props.dayText && (
                 <button type="button" className="ex-bar-change" aria-expanded="false" onClick={props.onOpen}>
                   Change
                 </button>
@@ -131,6 +140,9 @@ function Panel({
   onChoose,
   onPayOption,
   onClose,
+  searched,
+  datesEmpty = false,
+  client,
 }: ExpressBarProps) {
   const { choice, tiers } = state;
   const who = handymanName ?? 'Your handyman';
@@ -157,6 +169,7 @@ function Panel({
           Done
         </button>
       </div>
+      {searched && client && <WindowNote window={searched} datesEmpty={datesEmpty} client={client} />}
 
       {state.availability && noDayOnOffer(state.availability.tiers, state.availability.dates) && (
         <p className="ex-nodays">{NO_DAY_WORDS}</p>

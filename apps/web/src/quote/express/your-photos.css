@@ -1,0 +1,131 @@
+/* "Your photos": a small strip of her own photos and videos under the job list, swiped sideways. */
+.yp {
+  margin-top: 14px;
+  text-align: left;
+}
+.yp-cap {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--slate-400, #94a3b8);
+}
+.yp-strip {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 0 0 4px;
+  list-style: none;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.yp-strip::-webkit-scrollbar {
+  display: none;
+}
+.yp-strip > li {
+  flex: none;
+  scroll-snap-align: start;
+}
+.yp-thumb {
+  position: relative;
+  display: block;
+  width: 72px;
+  height: 72px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, #fff 14%, transparent);
+  border-radius: 12px;
+  overflow: hidden;
+  background: color-mix(in srgb, #fff 7%, transparent);
+  cursor: pointer;
+}
+.yp-thumb:focus-visible {
+  outline: 2px solid var(--quote-yellow, #f5b500);
+  outline-offset: 2px;
+}
+.yp-thumb img,
+.yp-thumb video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  display: block;
+}
+.yp-play {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  padding-left: 2px;
+  color: #fff;
+  background: color-mix(in srgb, #0f172a 65%, transparent);
+  box-shadow: 0 1px 6px rgb(0 0 0 / 35%);
+}
+
+/* One of them full size, over the page. */
+.yp-view {
+  position: fixed;
+  inset: 0;
+  /* Over the page's top bar and its Book bar, so its own controls are never covered. */
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 56px 12px 72px;
+  background: rgb(2 6 23 / 94%);
+}
+.yp-full {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 10px;
+  object-fit: contain;
+}
+.yp-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: color-mix(in srgb, #fff 14%, transparent);
+  cursor: pointer;
+}
+.yp-steps {
+  position: absolute;
+  bottom: 18px;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  color: #e2e8f0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.yp-steps button {
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: color-mix(in srgb, #fff 14%, transparent);
+  cursor: pointer;
+}
+.yp-steps button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}

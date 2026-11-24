@@ -311,6 +311,8 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       baseLatitude: 52.9548,
       baseLongitude: -1.1581,
       radiusMiles: 10,
+      approvedAt: new Date('2026-10-01T09:00:00Z'),
+      insuredUntil: '2027-10-01',
       updatedBy: SEED,
     });
     await record(
@@ -707,6 +709,49 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
           : { entryId, version: 1 },
       );
     }
+
+    // The handyman Feed: one job Handy staged and timed, with the seeded handyman's guess, his
+    // reaction and a comment, so every Feed table is seeded like every other.
+    const feedPostId = randomUUID();
+    await tx.insert(s.feedPosts).values({
+      id: feedPostId,
+      businessId,
+      kind: 'staged',
+      title: 'Fit a TV bracket to a plasterboard wall',
+      body: 'Filmed start to finish by Handy. Bracket supplied, cables left on show.',
+      parts: [{ title: 'Fit a TV bracket to a plasterboard wall' }],
+      actualMinutes: 70,
+      postedBy: SEED,
+    });
+    await record('feed_post.posted', feedPostId, { kind: 'staged', jobId: null, parts: 1, media: 0 });
+    const feedGuessId = randomUUID();
+    await tx.insert(s.feedGuesses).values({
+      id: feedGuessId,
+      businessId,
+      postId: feedPostId,
+      part: 0,
+      partyId: parties.contractor,
+      minutes: 90,
+    });
+    await record('feed_guess.set', feedGuessId, { postId: feedPostId, part: 0, minutes: 90 });
+    const feedReactionId = randomUUID();
+    await tx.insert(s.feedReactions).values({
+      id: feedReactionId,
+      businessId,
+      postId: feedPostId,
+      partyId: parties.contractor,
+      kind: 'bullseye',
+    });
+    await record('feed_reaction.set', feedReactionId, { postId: feedPostId, kind: 'bullseye' });
+    const feedCommentId = randomUUID();
+    await tx.insert(s.feedComments).values({
+      id: feedCommentId,
+      businessId,
+      postId: feedPostId,
+      partyId: parties.contractor,
+      body: 'Use the long fixings on old plasterboard.',
+    });
+    await record('feed_comment.posted', feedCommentId, { postId: feedPostId });
 
     // One stored drive, between two sectors, so the table is seeded like every other. Not a door.
     const travelTimeId = randomUUID();
@@ -1505,6 +1550,109 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       { quoteVersionId, bookingId, paymentOption: 'deposit_then_balance', amountPence: 4100 },
       { jobId },
     );
+
+    // Customer picks: the seeded job as a claim of a paid job, held by the seeded handyman, and an
+    // earlier offer of his on it that lapsed with its held day freed, so both tables have a row.
+    const claimId = randomUUID();
+    await tx.insert(s.jobClaims).values({
+      id: claimId,
+      businessId,
+      jobId,
+      status: 'claimed',
+      day: '2026-10-07',
+      slot: 'am',
+      minutes: 90,
+      checkoutId,
+      openedAt: paidAt,
+      contractorPartyId: parties.contractor,
+      claimedAt: paidAt,
+      bookingId,
+    });
+    await record('job_claim.opened', claimId, { jobId, urgent: false, status: 'open' }, { jobId });
+    await record(
+      'job_claim.changed',
+      claimId,
+      { status: 'claimed', contractorPartyId: parties.contractor, bookingId, barsUntil: null },
+      { jobId },
+    );
+    // The seeded handyman was alerted to that paid job when it went up to claim.
+    const picksAlertId = randomUUID();
+    await tx.insert(s.picksAlerts).values({
+      id: picksAlertId,
+      businessId,
+      jobId,
+      contractorPartyId: parties.contractor,
+      kind: 'claimable',
+      subjectId: claimId,
+      day: '2026-10-05',
+      createdAt: paidAt,
+    });
+    await record(
+      'picks_alert.chosen',
+      picksAlertId,
+      { jobId, contractorPartyId: parties.contractor, kind: 'claimable', subjectId: claimId },
+      { jobId },
+    );
+    const offerHoldId = randomUUID();
+    const pickOfferedAt = new Date('2026-10-03T10:00:00Z');
+    await tx.insert(s.bookings).values({
+      id: offerHoldId,
+      businessId,
+      jobId,
+      contractorPartyId: parties.contractor,
+      status: 'released',
+      slot: 'am',
+      days: ['2026-10-06'],
+      firstDay: '2026-10-06',
+      lastDay: '2026-10-06',
+      minutes: 90,
+      heldBy: SEED,
+      heldAt: pickOfferedAt,
+      holdExpiresAt: new Date(pickOfferedAt.getTime() + 24 * 3_600_000),
+      offerHold: true,
+      releasedAt: new Date(pickOfferedAt.getTime() + 24 * 3_600_000),
+      releasedReason: 'offer_lapsed',
+    });
+    await record(
+      'booking.held',
+      offerHoldId,
+      {
+        contractorPartyId: parties.contractor,
+        day: '2026-10-06',
+        slot: 'am',
+        days: 1,
+        holdExpiresAt: new Date(pickOfferedAt.getTime() + 24 * 3_600_000).toISOString(),
+      },
+      { jobId },
+    );
+    await record('booking.released', offerHoldId, { reason: 'offer_lapsed' }, { jobId });
+    const jobOfferId = randomUUID();
+    await tx.insert(s.jobOffers).values({
+      id: jobOfferId,
+      businessId,
+      jobId,
+      contractorPartyId: parties.contractor,
+      quoteVersionId,
+      bookingId: offerHoldId,
+      pricePence: 15_000,
+      payPence: 9_000,
+      handyPricePence: 15_700,
+      day: '2026-10-06',
+      slot: 'am',
+      extra: 'Bleed the radiators',
+      status: 'lapsed',
+      outcome: 'lapsed',
+      madeAt: pickOfferedAt,
+      expiresAt: new Date(pickOfferedAt.getTime() + 24 * 3_600_000),
+      closedAt: new Date(pickOfferedAt.getTime() + 24 * 3_600_000),
+    });
+    await record(
+      'job_offer.made',
+      jobOfferId,
+      { jobId, contractorPartyId: parties.contractor, quoteVersionId, bookingId: offerHoldId },
+      { jobId },
+    );
+    await record('job_offer.closed', jobOfferId, { outcome: 'lapsed', wonByOfferId: null }, { jobId });
 
     // A finished sign-off and a declined extra, so both tables have a row. The seed job stays in
     // scoping: these rows are not its live progress.

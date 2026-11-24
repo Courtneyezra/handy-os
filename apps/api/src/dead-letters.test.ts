@@ -55,8 +55,8 @@ beforeAll(async () => {
   const queue = (business: typeof seeded.first, key: string) =>
     withBusiness(t.db, business, (scope) =>
       enqueueJob(scope, {
-        type: 'offer.notify',
-        payload: { offerId: business.offerId },
+        type: 'checkout.expire',
+        payload: { checkoutId: business.offerId },
         dedupeKey: key,
         maxAttempts: 3,
       }),
@@ -65,7 +65,7 @@ beforeAll(async () => {
   await queue(seeded.first, 'dead-letters:pending');
   await queue(seeded.second, 'dead-letters:other');
   await t.admin(
-    `update queue.jobs set status = 'dead', attempts = 3, last_error = 'TypeError: no such offer', finished_at = $1 where dedupe_key in ('dead-letters:dead', 'dead-letters:other')`,
+    `update queue.jobs set status = 'dead', attempts = 3, last_error = 'TypeError: no such checkout', finished_at = $1 where dedupe_key in ('dead-letters:dead', 'dead-letters:other')`,
     [NOW],
   );
 }, 180_000);
@@ -83,11 +83,11 @@ describe('GET /v1/desk/queue/dead', () => {
     const view = API_ROUTES.deskDeadLetters.response.parse(await response.json());
     expect(view.jobs).toHaveLength(1);
     expect(view.jobs[0]).toMatchObject({
-      type: 'offer.notify',
-      payload: { offerId: seeded.first.offerId },
+      type: 'checkout.expire',
+      payload: { checkoutId: seeded.first.offerId },
       attempts: 3,
       maxAttempts: 3,
-      lastError: 'TypeError: no such offer',
+      lastError: 'TypeError: no such checkout',
       diedAt: NOW.toISOString(),
     });
   });

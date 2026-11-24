@@ -324,6 +324,17 @@ export function JobSheet({
         )}
       </Section>
 
+      {/* The desk reads the conversation straight after the job and its photos. */}
+      {viewer === 'desk' && canDecide && (
+        <Section title="The customer">
+          <Card className="hs-stack">
+            <ThreadControl jobId={job.jobId} />
+            <MarkScoped key={job.jobId} jobId={job.jobId} stage={job.stage} />
+            <CustomerContextBadge key={`context-${job.jobId}`} jobId={job.jobId} />
+          </Card>
+        </Section>
+      )}
+
       {visit && (
         <Section title="The visit">
           <Address visit={visit} />
@@ -345,15 +356,6 @@ export function JobSheet({
 
       {viewer === 'desk' && (
         <>
-          {canDecide && (
-            <Section title="The customer">
-              <Card className="hs-stack">
-                <ThreadControl jobId={job.jobId} />
-                <MarkScoped key={job.jobId} jobId={job.jobId} stage={job.stage} />
-                <CustomerContextBadge key={`context-${job.jobId}`} jobId={job.jobId} />
-              </Card>
-            </Section>
-          )}
           {canDecide && booking && (
             <MoveJob
               key={`move-${job.jobId}`}

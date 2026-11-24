@@ -1,7 +1,8 @@
 # 106-customer-corrects-themselves (drafted as 06): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 106-customer-corrects-themselves
 title: Customer corrects themselves
-rulings: [202, 187, 243, 245, 167, PRD-R14, 3, 265, 269, 270, 268, 274, 276]
+# Ruling 276 (the quote names the handyman who accepted) left with customer picks (21 Nov 2026): nobody holds the job when its price goes.
+rulings: [202, 187, 243, 245, 167, PRD-R14, 3, 265, 269, 270, 268, 274]
 sources: ['v1:pre-quote-correction-gets-a-reply', 'v1:scoping-follow-ups-get-replies', 'journey:quote-revision']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -13,7 +14,7 @@ turns:
   media: []
   expect:
     sample: ["Hi, this is Handy 👋 Yes, we can put those up for you.", Have you got the shelves already?]
-    checks: [single_case, asks_question, no_call_offer, call_task_raised]
+    checks: [single_case, asks_question, no_call_offer]
 - customer: ["Sorry, two shelves not three, and the wall is brick", And yes got them]
   media: []
   expect:
@@ -36,7 +37,9 @@ turns:
   media: []
   expect:
     sample: [Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
-    checks: [quote_drafted, quote_lines:1, quote_promised]
+    # Customer picks (21 Nov 2026): Handy's price goes as soon as the draft lands, with no handyman
+    # approving it, so the link follows the desk's reply on this turn.
+    checks: [quote_drafted, quote_lines:1, quote_promised, has_quote_link, no_call_offer]
     # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
     one_question_first: true
 - customer: ['No, nothing there']
@@ -44,7 +47,7 @@ turns:
   media: []
   expect:
     sample: [Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
-    checks: [quote_drafted, quote_lines:1, quote_promised]
+    checks: [quote_drafted, quote_lines:1, quote_promised, has_quote_link, no_call_offer]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
@@ -52,11 +55,6 @@ branches:
 - name: correction after the quote is sent
   from_turn: 6
   turns:
-  - event: quote drafted, handyman approves, link sent
-    expect:
-      sample: ["Here's your quote for the two shelves: [link]", "Test will be doing the job for us.", "Any questions, happy to answer 🙂"]
-      # Ruling 276: the quote message names the handyman who accepted. Under £300 there is no call line (Q3 a, D4 a).
-      checks: [has_quote_link, names_handyman, no_call_offer]
   - customer: ["Ah sorry, it's actually three shelves after all"]
     media: []
     expect:

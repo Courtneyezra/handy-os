@@ -11,7 +11,7 @@ Each line of a Ben block is one WhatsApp bubble.
 > Hi, this is Handy 👋 No worries, we can put that up for you.
 > How wide is the window, roughly?
 
-Checks: asks a question; no postcode ask; no call offer; no price promised yet; call_task_raised.
+Checks: asks a question; no postcode ask; no call offer; no price promised yet.
 
 **Customer:** About 2 metres. It's a bay window actually
 > Ah, a bay, thanks.

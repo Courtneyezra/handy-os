@@ -39,7 +39,7 @@
               "maxQuestions": 0,
               "noPrice": true,
               "noInventedDate": true,
-              "says": ["price over (within the hour|in the morning)"],
+              "says": ["price (over within the hour|is on its way)"],
               "neverSays": ["shortly"],
               "forBen": true
             }

@@ -12,16 +12,20 @@ import {
   QuoteCheckoutStarted,
   QuoteNeedsConfirmation,
   QuoteChoicePrice,
+  QuotePicksView,
   QuoteMessageUsSent,
   QuotePageView,
   QuoteWalletCheckoutStarted,
   type CustomerCompletionRequest,
+  type QuoteBookInstantRequest,
+  type QuoteBookOfferRequest,
   type QuotePageInteraction,
   type QuoteChoicePriceRequest,
   type QuoteCheckoutRequest,
   type QuoteConcernRequest,
   type QuoteExtraWorkAnswer,
   type QuoteServiceAddressRequest,
+  type QuoteWidenWindowRequest,
 } from '@handy-os/contracts';
 
 /** A request the API refused, or an answer that was not what the contract promises. */
@@ -67,6 +71,16 @@ export interface QuoteClient {
   interaction?(interaction: QuotePageInteraction): Promise<void>;
   /** Give the job's full service address before paying. Answers the page as it then stands. */
   serviceAddress?(address: QuoteServiceAddressRequest): Promise<QuotePageView>;
+  /** Look for dates in the next window out. Answers the page as it then stands. */
+  widenWindow?(request: QuoteWidenWindowRequest): Promise<QuotePageView>;
+  /** The customer-picks model: Handy's price or guide, and the named offers so far. Starts nothing. */
+  picks?(declined?: readonly string[]): Promise<QuotePicksView>;
+  /** Book Handy's price as the first available handyman: the day is held and the one payment starts. */
+  bookInstant?(request: Omit<QuoteBookInstantRequest, 'wallet'>): Promise<QuoteCheckoutStarted>;
+  /** The same, paid in the device wallet. */
+  bookInstantWallet?(request: Omit<QuoteBookInstantRequest, 'wallet'>): Promise<QuoteWalletCheckoutStarted>;
+  /** Book a named handyman on his offer: his held day is the job's, and the one payment starts. */
+  bookOffer?(offerId: string, request: Omit<QuoteBookOfferRequest, 'wallet'>): Promise<QuoteCheckoutStarted>;
 }
 
 export interface QuoteClientOptions {
@@ -93,8 +107,13 @@ export function createQuoteClient({
     route: keyof typeof QUOTE_PAGE_ROUTES,
     answer: Shape<T>,
     init: RequestInit = {},
+    offerId = '',
+    query = '',
   ): Promise<T> => {
-    const path = QUOTE_PAGE_ROUTES[route].replace(':token', encodeURIComponent(token));
+    const path =
+      QUOTE_PAGE_ROUTES[route]
+        .replace(':token', encodeURIComponent(token))
+        .replace(':offerId', encodeURIComponent(offerId)) + query;
     let response: Response;
     try {
       response = await request(`${baseUrl}${path}`, {
@@ -142,6 +161,25 @@ export function createQuoteClient({
       }),
     serviceAddress: (body) =>
       ask('serviceAddress', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
+    widenWindow: (body) => ask('widenWindow', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
+    // With jobs crossed off, every price is what booking it with those jobs dropped would charge.
+    picks: (declined = []) =>
+      ask(
+        'picks',
+        QuotePicksView,
+        {},
+        '',
+        declined.length ? `?declined=${encodeURIComponent(declined.join(','))}` : '',
+      ),
+    bookInstant: (body) =>
+      ask('bookInstant', QuoteCheckoutStarted, { method: 'POST', body: JSON.stringify(body) }),
+    bookInstantWallet: (body) =>
+      ask('bookInstant', QuoteWalletCheckoutStarted, {
+        method: 'POST',
+        body: JSON.stringify({ ...body, wallet: true }),
+      }),
+    bookOffer: (offerId, body) =>
+      ask('bookOffer', QuoteCheckoutStarted, { method: 'POST', body: JSON.stringify(body) }, offerId),
     interaction: async (body) => {
       await ask('interaction', ANY_ANSWER, { method: 'POST', body: JSON.stringify(body), keepalive: true });
     },

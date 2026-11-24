@@ -44,6 +44,8 @@ export {
   type BeatObservation,
   type JourneyDoor,
   type ObservedQuoteLine,
+  type ObservedFeedPost,
+  type ObservedPricePage,
   type PlayReport,
 } from './player';
 export {

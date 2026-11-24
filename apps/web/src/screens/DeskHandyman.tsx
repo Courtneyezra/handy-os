@@ -3,7 +3,9 @@
  * reads), his sign-in invitation, the business's number his customers reach him on, and stopping or
  * restarting his work. Adding one makes his party, gives him the handyman's role and his profile in
  * one step (`deskAddHandyman`); his invitation goes to his phone through the outbound gate with a
- * link that signs him in on it. His working days are his to set once he is in.
+ * link that signs him in on it. His working days are his to set once he is in. Ben also vets him
+ * for jobs here (`deskHandymanVetting`): approved, and insured until a day. Without both he is shown
+ * no jobs, and the page says so.
  */
 import {
   HANDYMAN_SCENE_SLOTS,
@@ -15,9 +17,10 @@ import {
   type HandymanInvitationView,
   type HandymanInviteChannel,
 } from '@handy-os/contracts';
-import { Avatar, Button, Chip } from '@handy-os/ui';
+import { Avatar, Button, Chip, initialsOf } from '@handy-os/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { useNow } from '../lib/clock';
 import { Link, useLocation } from 'wouter';
 import { refusalOf, useApiClient, usePost, useRoute } from '../api/hooks';
 import { uploadHandymanPhoto } from '../lib/files';
@@ -25,7 +28,17 @@ import { Muted, PageTitle, Section } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { MaskedNumberForm, phoneWords } from './DeskHandymen';
 import { DeskTabs } from './DeskTabs';
-import { CHANNEL_WORDS, dayWords, loginWords, notSentWords, tradeWords } from './handymanWords';
+import {
+  CHANNEL_WORDS,
+  dateWords,
+  dayWords,
+  jobsStanding,
+  jobsStandingLabels,
+  jobsStandingWords,
+  loginWords,
+  notSentWords,
+  tradeWords,
+} from './handymanWords';
 
 /** What an add or a change reads again: the handymen, and the payouts and jobs that name them. */
 const CHANGES = ['deskHandymen', 'deskJobMoney', 'deskPayouts', 'deskPayoutRuns', 'deskJobs'] as const;
@@ -137,22 +150,15 @@ function detailsOf(
   };
 }
 
-/** His photo and introduction as the customer's quote page shows them. Photo uploads on its own. */
-function QuotePageFields({
-  person,
-  intro,
-  onIntro,
-}: {
-  person: DeskHandyman;
-  intro: string;
-  onIntro: (value: string) => void;
-}) {
+/**
+ * His photo, as Ben sets it: his face wherever Handy shows him, on his quotes, the desk's lists and
+ * the handymen's feed. Initials stand in until there is one. It uploads on its own.
+ */
+function PhotoField({ person }: { person: DeskHandyman }) {
   const client = useApiClient();
   const queries = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
-  const first = person.name.trim().split(/\s+/)[0] ?? person.name;
-  const initial = first.slice(0, 1).toUpperCase();
 
   const choose = (file: File | undefined) => {
     if (!file) return;
@@ -169,8 +175,8 @@ function QuotePageFields({
 
   return (
     <fieldset className="hs-stack">
-      <legend>Quote page</legend>
-      <Muted>What the customer sees of him on their quote.</Muted>
+      <legend>Photo</legend>
+      <Muted>His face wherever Handy shows him. His initials stand in until you set one.</Muted>
       <div className="hs-row">
         {person.photoUrl ? (
           <img
@@ -181,7 +187,7 @@ function QuotePageFields({
             style={{ borderRadius: '50%', objectFit: 'cover', flex: 'none' }}
           />
         ) : (
-          <Avatar initials={initial} size={64} />
+          <Avatar initials={initialsOf(person.name)} size={64} />
         )}
         <label className="hs-stack">
           {person.photoUrl ? 'Replace photo' : 'Choose photo'}
@@ -197,6 +203,26 @@ function QuotePageFields({
         </label>
       </div>
       {said && <p role="status">{said}</p>}
+    </fieldset>
+  );
+}
+
+/** His introduction as the customer's quote page shows it, beside his photo. */
+function QuotePageFields({
+  person,
+  intro,
+  onIntro,
+}: {
+  person: DeskHandyman;
+  intro: string;
+  onIntro: (value: string) => void;
+}) {
+  const first = person.name.trim().split(/\s+/)[0] ?? person.name;
+
+  return (
+    <fieldset className="hs-stack">
+      <legend>Quote page</legend>
+      <Muted>What the customer sees of him on their quote.</Muted>
       <label className="hs-stack">
         Introduction
         <textarea
@@ -210,17 +236,7 @@ function QuotePageFields({
       <Muted>Two or three sentences the customer reads on their quote. {intro.length} of 400.</Muted>
       <div className="hs-card hs-stack" aria-label="How the customer sees him">
         <div className="hs-row">
-          {person.photoUrl ? (
-            <img
-              src={person.photoUrl}
-              alt=""
-              width={40}
-              height={40}
-              style={{ borderRadius: '50%', objectFit: 'cover', flex: 'none' }}
-            />
-          ) : (
-            <Avatar initials={initial} size={40} />
-          )}
+          <Avatar initials={initialsOf(person.name)} photoUrl={person.photoUrl} size={40} />
           <b>{first}</b>
         </div>
         <p className="hs-tiny">{intro.trim() || 'No introduction yet.'}</p>
@@ -376,6 +392,7 @@ function HandymanForm({
         if (!pending) submit();
       }}
     >
+      {person && <PhotoField person={person} />}
       <label className="hs-stack">
         Name
         <input className="hs-field" autoComplete="off" value={values.name} onChange={set('name')} />
@@ -683,7 +700,96 @@ function ActiveForm({ person }: { person: DeskHandyman }) {
   );
 }
 
-export function DeskHandymanPage({ partyId }: { partyId: string }) {
+/**
+ * Whether he is shown jobs: Ben's approval and the last day his insurance covers, saved together
+ * through the one vetting route. Someone who may not change them reads them.
+ */
+function CanTakeJobs({ person, canChange }: { person: DeskHandyman; canChange: boolean }) {
+  const now = useNow();
+  const save = usePost('deskHandymanVetting', { partyId: person.partyId }, ['deskHandymen']);
+  const standing = jobsStanding(person, now);
+  const [approved, setApproved] = useState(standing.approved);
+  const [insuredUntil, setInsuredUntil] = useState(person.insuredUntil ?? '');
+  const [said, setSaid] = useState<string | null>(null);
+
+  if (person.stage !== 'onboarded')
+    return <p className="hs-tiny">He is not shown any jobs: he has no profile yet.</p>;
+
+  const state = (
+    <>
+      <div className="hs-row">
+        {jobsStandingLabels(standing).map((label) => (
+          <Chip key={label} tone={standing.shown && standing.insurance === 'current' ? 'g' : 'a'}>
+            {label}
+          </Chip>
+        ))}
+      </div>
+      <p>{jobsStandingWords(person, standing)}</p>
+      {!person.active && <Muted>His work is stopped, so he is shown no jobs whatever is set here.</Muted>}
+    </>
+  );
+
+  if (!canChange)
+    return (
+      <div className="hs-stack">
+        {state}
+        <p className="hs-tiny">Approved: {standing.approved ? 'Yes' : 'No'}</p>
+        <p className="hs-tiny">
+          Insured until: {person.insuredUntil ? dateWords(person.insuredUntil) : 'No date'}
+        </p>
+        <Muted>Only someone who manages the handymen can change this.</Muted>
+      </div>
+    );
+
+  const submit = () => {
+    if (insuredUntil && !/^\d{4}-\d{2}-\d{2}$/.test(insuredUntil))
+      return setSaid('Give the last day his insurance covers, or leave it empty.');
+    setSaid(null);
+    void save
+      .mutateAsync({ approved, insuredUntil: insuredUntil || null })
+      .then(() => setSaid('Saved.'))
+      .catch(() => setSaid('That was not saved. Try again.'));
+  };
+
+  return (
+    <form
+      className="hs-stack"
+      noValidate
+      aria-label={`Can ${person.name} take jobs`}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!save.isPending) submit();
+      }}
+    >
+      {state}
+      <label className="hs-row">
+        <input
+          type="checkbox"
+          role="switch"
+          checked={approved}
+          onChange={(event) => setApproved(event.target.checked)}
+        />
+        Approved
+      </label>
+      <label className="hs-stack">
+        Insured until
+        <input
+          className="hs-field"
+          type="date"
+          value={insuredUntil}
+          onChange={(event) => setInsuredUntil(event.target.value)}
+        />
+      </label>
+      <Muted>The last day his insurance covers, from his certificate. Empty means none on record.</Muted>
+      <Button variant="dark" type="submit" disabled={save.isPending}>
+        Save
+      </Button>
+      {said && <p role="status">{said}</p>}
+    </form>
+  );
+}
+
+export function DeskHandymanPage({ partyId, canVet = false }: { partyId: string; canVet?: boolean }) {
   const list = useRoute('deskHandymen');
   const edit = usePost('deskEditHandyman', { partyId }, CHANGES);
   const queries = useQueryClient();
@@ -721,6 +827,9 @@ export function DeskHandymanPage({ partyId }: { partyId: string }) {
             : invitationWords(added)}
         </p>
       )}
+      <Section title="Can take jobs">
+        <CanTakeJobs key={person.partyId} person={person} canChange={canVet} />
+      </Section>
       <Section title="Sign-in">
         <p className="hs-tiny">{loginWords(person.login)}</p>
         <InvitationForm person={person} />

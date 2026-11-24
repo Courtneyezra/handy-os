@@ -1,11 +1,27 @@
 import { Body, Button, Screen, Wordmark } from '@handy-os/ui';
 import type { ReactNode } from 'react';
+import handyMark from '../assets/handy-mark.png';
 
 /** Something is being fetched. */
 export function Loading({ label = 'Loading' }: { label?: string }) {
   return (
     <div role="status" className="hs-tiny hs-mut" style={{ padding: 32, textAlign: 'center' }}>
       {label}
+    </div>
+  );
+}
+
+/**
+ * The cold start, carried on by the app: index.html paints the same slate and mark before any
+ * script arrives, and this holds it while the sign-in and the person are being found. Only on the
+ * addresses index.html marked as the handyman's; anywhere else it is the plain loading line.
+ */
+export function Splash({ label }: { label?: string }) {
+  if (!document.documentElement.classList.contains('hs-boot')) return <Loading label={label} />;
+  return (
+    <div className="hs-splash" role="status">
+      <img src={handyMark} alt="" width={96} height={96} />
+      <span className="hs-sr">{label ?? 'Loading'}</span>
     </div>
   );
 }

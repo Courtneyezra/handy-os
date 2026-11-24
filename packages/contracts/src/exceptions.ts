@@ -58,15 +58,21 @@ export const INFORMATIONAL_EXCEPTION_REASONS = ['commercial_acceptance_pullback'
 /**
  * Why a job is unassigned: everyone offered it said no or did not answer, there was nobody to offer it
  * to, or its offers ran out of time unanswered as many times as the business allows.
- * `awaiting_handyman_days`: a handyman fits the job but has opened no working days, so the offer is
- * held, unsent, until he does or the hold runs out (`matching.days_hold_minutes`). The queue watches
- * that one (`WATCH_UNASSIGNED_REASONS`): it clears itself, and Ben may still place the job by hand.
+ * `awaiting_handyman_days`: before 18 Nov 2026, a handyman fit the job but had opened no working days,
+ * so the offer was held unsent. Nothing raises it now (he accepts by picking his days); it stays for
+ * the cards already raised. The queue watches it (`WATCH_UNASSIGNED_REASONS`).
  */
 export const UNASSIGNED_REASONS = [
   'offers_ran_out',
   'nobody_to_offer',
   'offers_expired',
   'awaiting_handyman_days',
+  // Customer picks (21 Nov 2026): a paid job unclaimed at 30 minutes; an unclear job with no offer at
+  // 10; still none at 30, so the job is Ben's to price or place; a claimed job dropped inside 48 hours.
+  'unclaimed',
+  'no_offers',
+  'ben_owns',
+  'dropped_claim',
 ] as const;
 export type UnassignedReason = (typeof UNASSIGNED_REASONS)[number];
 
@@ -166,16 +172,19 @@ export type FailedPaymentStage = (typeof FAILED_PAYMENT_STAGES)[number];
 /**
  * What the desk itself hands to Ben beside what the router flags (the founder's decision of 18 Nov 2026): the lead agent's
  * escalation of abuse, a minor or an identity doubt, and anger or stress in the customer's words
- * (answer 238). Each is raised as an escalation, ranked as one, never as a generic hold.
+ * (answer 238). Each is raised as an escalation, ranked as one, never as a generic hold. A refund
+ * asked for in a hand-over is told apart from a complaint (the founder, 24 Nov 2026): its own word,
+ * ranked just under one.
  */
-export const DESK_ESCALATIONS = ['anger', 'stress', 'abuse', 'minor', 'identity'] as const;
+export const DESK_ESCALATIONS = ['anger', 'stress', 'abuse', 'minor', 'identity', 'refund'] as const;
 /** Every reason an escalation card can carry: the router's, then the desk's. */
 export const ESCALATIONS = [...ROUTER_ESCALATIONS, ...DESK_ESCALATIONS] as const;
 export type Escalation = (typeof ESCALATIONS)[number];
 
 /**
  * The order an escalation's reason is picked in, when the router gave more than one: the most at
- * stake first. Safety and an urgent job rank the card above a complaint.
+ * stake first. Safety and an urgent job rank the card above a complaint, and a refund sits just
+ * under a complaint.
  */
 export const ESCALATION_RANK = [
   'safety',
@@ -185,6 +194,7 @@ export const ESCALATION_RANK = [
   'abuse',
   'complaint',
   'anger',
+  'refund',
   'stress',
   'identity',
   'low_confidence',
@@ -197,6 +207,7 @@ export const ESCALATION_URGENCY: Record<Escalation, number> = {
   abuse: 88,
   complaint: 88,
   anger: 88,
+  refund: 87,
   stress: 85,
   identity: 85,
   low_confidence: 85,
@@ -469,4 +480,6 @@ export const exceptionKey = {
   /** A booked customer calling the job off: one card per job, his to settle the deposit (ruling 139). */
   bookingChange: (jobId: string) => `booking_change:${jobId}`,
   bookingCancelled: (jobId: string) => `booking_cancelled:${jobId}`,
+  /** A job sold at once on an unsure scope was paid for: its photos are checked before a handyman goes. */
+  checkFirst: (jobId: string) => `check_first:${jobId}`,
 } as const;

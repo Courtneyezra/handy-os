@@ -116,6 +116,14 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
 - `handyman_invitation_v1` was approved by Meta as **marketing**, not utility. It still sends, at the
   marketing rate, and Meta may limit how many marketing templates a number receives; if an invitation
   does not arrive, Ben sends it again from the handyman's row.
+- `picks_job_alert_v1` (customer picks' WhatsApp alerts to handymen, 21 Nov 2026) is **not yet
+  submitted**: the founder submits it to Meta as utility. Until it is approved and added above, the
+  alerts go as the approved `handy_handyman_notice`, so they work at launch either way.
+- `quote_ready_picks_v1` and `handyman_price_arrived_v1` (the customer's quote-ready message and a
+  handyman's price arriving, 23 Nov 2026) are **not yet submitted**: the founder submits each to Meta
+  as utility, with its URL button (`See your quote`, `Compare prices`) on `<public origin>/q/{{3}}`.
+  Until the quote-ready one is approved and added above, a customer outside her window gets the
+  approved `quote_ready_link`; until the price one is, that message is held for Ben outside her window.
 - `quote_wait_update_v1` was **never submitted**. Leave it out. The one "still working on your price"
   update then goes only while the customer's window is open, which it normally is (they wrote within
   the day); out of window the update is skipped and Ben's card at 90 working minutes still appears.
@@ -149,7 +157,9 @@ sends nothing; lifting the hold lets the next reply go on its own.
    segment** undoes it.
 
 It takes effect on the next turn; nothing restarts. `transition.not_serviceable` (closing a case as
-work Handy does not do) and `quote.auto_send` already start at approval, and auto-send is off.
+work Handy does not do) and `quote.auto_send` already start at approval, and auto-send is off. At
+approval a quiet case (still scoping, nothing quoted or paid, nothing else on Ben's desk about it)
+is closed by rule; Ben is asked only when the close has something for a person to decide.
 
 Only the founder can move a rung (`business.manage`); Ben sees the screen without the buttons.
 
@@ -186,7 +196,6 @@ signed, or follows a person's own decision.
 | The greeting to a bare "hello", "which job is this about?", the escalation acknowledgement | `system.case_router`                                            | Fixed copy, sent before any agent turn.                              | `comms.senders.system.case_router.enabled false`        |
 | The one follow-up two hours after that greeting                                            | `system.greeting_followup`                                      | Fixed copy.                                                          | `comms.senders.system.greeting_followup.enabled false`  |
 | "We'll have your price over within the hour" and its one update                            | `system.quote_wait`                                             | Fixed copy, editable (`quote_wait.*`). Kept at launch (gap 4).       | `comms.senders.system.quote_wait.enabled false`         |
-| The holding reply to an SMS or an email, pointing to WhatsApp                              | `system.inbound_holding`                                        | Fixed copy.                                                          | `comms.senders.system.inbound_holding.enabled false`    |
 | The confirmation of a STOP, and of a channel preference                                    | `system.opt_out_confirmation`, `system.preference_confirmation` | Required of us.                                                      | Cannot be switched off.                                 |
 | The web form's acknowledgement                                                             |                                                                 | Owned by the "web-form-reply" session.                               |                                                         |
 | Handymen's and Ben's own messages                                                          | `contractor.message`, `desk.human_reply`                        | A person's own words.                                                | Not applicable.                                         |

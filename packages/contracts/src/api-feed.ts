@@ -1,0 +1,237 @@
+/**
+ * The handyman Feed: `GET /v1/feed` and what a handyman does on a post, and Ben's two desk commands.
+ *
+ * A post is a finished job (posted by itself when its handyman marks it complete), a tip from Handy,
+ * or a job Handy staged and timed on camera. On a job he guesses each part's time on the tape,
+ * blind; once every part has his time the post is revealed to him: the real time against the total
+ * of his parts, everyone's guesses on each part, the reactions and the comments. A tip has nothing to
+ * guess, so it is revealed from the start. Nothing here scores him: there are no points.
+ *
+ * What reaches the screen about a job is its title, its parts (the quote's lines as sold), its
+ * postcode district and the customer's photos and videos. Never the street, the customer's name,
+ * a price, or words the customer wrote beyond the title and lines. About a handyman: his first name
+ * and his photo, when the business has one.
+ *
+ * Customer picks adds `picks` to a job's post and the offer, claim and drop routes (./api-picks).
+ *
+ * Spread into `API_ROUTES` (./api). Imports only from ./vocabulary, ./api-picks and zod.
+ */
+import { z } from 'zod';
+import {
+  FEED_GUESS_MAX_MINUTES,
+  FEED_GUESS_MIN_MINUTES,
+  FEED_GUESS_STEP_MINUTES,
+  FEED_POST_KINDS,
+  FEED_POST_STATUSES,
+  FEED_REACTIONS,
+} from './vocabulary';
+import { FeedMineView, FeedOfferRequest, FeedPicksView } from './api-picks';
+
+const id = z.uuid();
+const at = z.iso.datetime();
+const count = z.number().int().nonnegative();
+const minutes = z.number().int().positive();
+
+/** A time on the tape, as a guess or as Handy's own timing of a staged job. */
+export const FeedMinutes = z
+  .number()
+  .int()
+  .min(FEED_GUESS_MIN_MINUTES)
+  .max(FEED_GUESS_MAX_MINUTES)
+  .refine((m) => m % FEED_GUESS_STEP_MINUTES === 0, { message: 'A quarter of an hour at a time.' });
+
+/** A handyman as the Feed shows him: his first name and his photo when the business has one. */
+export const FeedPerson = z.object({
+  firstName: z.string(),
+  /** A short-lived read link, or null: the screen then shows his initials. */
+  photoUrl: z.string().nullable(),
+  /** This is the reader himself. */
+  you: z.boolean(),
+});
+export type FeedPerson = z.infer<typeof FeedPerson>;
+
+export const FeedMedia = z.object({
+  documentId: id,
+  media: z.enum(['photo', 'video']),
+  /** A short-lived read link, or null while the file is not yet in the durable store. */
+  url: z.string().nullable(),
+});
+
+/** One guess on a part, or on the whole post, as the reveal shows it. */
+export const FeedGuessView = FeedPerson.extend({ minutes });
+
+/** One part to guess: a line of the job as it was sold, or the whole of a single-part post. */
+export const FeedPartView = z.object({
+  part: count,
+  title: z.string(),
+  /** His own time for this part, once set. Locked. */
+  yourMinutes: minutes.nullable(),
+  /** Everyone's times for this part, his included. Empty until the post is revealed to him. */
+  guesses: z.array(FeedGuessView),
+  /** What Handy estimated for this part when it was quoted. Null until revealed, and when there is none. */
+  estimateMinutes: minutes.nullable(),
+});
+
+export const FeedReactionCounts = z.object({ laugh: count, cowboy: count, bullseye: count });
+
+export const FeedCommentView = z.object({
+  id,
+  by: FeedPerson,
+  /** The total he gave, when he has timed every part: "said 1h 45m". Null on a tip, and for the desk. */
+  saidMinutes: minutes.nullable(),
+  body: z.string(),
+  at,
+});
+export type FeedCommentView = z.infer<typeof FeedCommentView>;
+
+export const FeedPostView = z.object({
+  id,
+  kind: z.enum(FEED_POST_KINDS),
+  status: z.enum(FEED_POST_STATUSES),
+  title: z.string(),
+  /** A tip's words, or Handy's note on a staged job. Never the customer's words. */
+  body: z.string().nullable(),
+  /** The job's postcode district (`NG7`), never more. Null on Handy's own posts. */
+  district: z.string().nullable(),
+  postedAt: at,
+  media: z.array(FeedMedia),
+  /** The parts to guess, in the quote's order. Empty on a tip. */
+  parts: z.array(FeedPartView),
+  /** How many handymen have set a time for every part: the "timed" count shown before he guesses. */
+  timedBy: count,
+  /** He did this job himself: he cannot guess it, and it is revealed to him. */
+  yours: z.boolean(),
+  /** He has set a time for every part (always true on a tip, and on his own job). */
+  guessed: z.boolean(),
+  /** The real time, the guesses, reactions and comments are shown to him. */
+  revealed: z.boolean(),
+  /** The real time, arrived to complete (or Handy's timing). Null until revealed, and on a tip. */
+  actualMinutes: minutes.nullable(),
+  /** The total of his parts, compared with the real time. Null until he has guessed every part. */
+  yourTotalMinutes: minutes.nullable(),
+  /** Everyone's total, for those who timed every part, his included. Empty until revealed. */
+  totals: z.array(FeedGuessView),
+  /** Null until revealed. */
+  reactions: z.object({ counts: FeedReactionCounts, yours: z.enum(FEED_REACTIONS).nullable() }).nullable(),
+  commentCount: count,
+  /** The newest comment, once revealed: the teaser under the media. */
+  latestComment: FeedCommentView.nullable(),
+  /** Customer picks: what he can do with the job (claim, put himself forward) and where his offer stands. */
+  picks: FeedPicksView.nullable().optional(),
+});
+export type FeedPostView = z.infer<typeof FeedPostView>;
+
+export const FeedView = z.object({
+  posts: z.array(FeedPostView),
+  /** Pass as `?before=` for the next page, or null at the end. */
+  next: z.string().nullable(),
+});
+export type FeedView = z.infer<typeof FeedView>;
+
+export const FeedGuessRequest = z.strictObject({ part: count, minutes: FeedMinutes });
+export const FeedReactRequest = z.strictObject({ kind: z.enum(FEED_REACTIONS).nullable() });
+export const FeedCommentRequest = z.strictObject({ body: z.string().trim().min(1).max(500) });
+export const FeedCommentsView = z.object({ comments: z.array(FeedCommentView) });
+
+/**
+ * Ben posts for Handy. Media are photos or videos uploaded first through `deskWorkExample` (the
+ * same signed upload the quote page's gallery uses; uploading never adds one to the gallery).
+ */
+export const DeskFeedPostRequest = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('tip'),
+    title: z.string().trim().min(1).max(120),
+    body: z.string().trim().min(1).max(1000),
+    media: z.array(id).max(6).default([]),
+  }),
+  z.strictObject({
+    kind: z.literal('staged'),
+    title: z.string().trim().min(1).max(120),
+    body: z.string().trim().min(1).max(1000).nullable().default(null),
+    actualMinutes: FeedMinutes,
+    media: z.array(id).min(1).max(6),
+  }),
+]);
+export type DeskFeedPostRequest = z.infer<typeof DeskFeedPostRequest>;
+
+export const FEED_ROUTES = {
+  /** The Feed, newest first, a page at a time: `?before=<next>&limit=<1..20>`. */
+  feed: {
+    path: '/v1/feed',
+    anyOf: ['feed.take_part', 'feed.manage'],
+    query: ['before', 'limit'],
+    response: FeedView,
+  },
+  /** Set his time for one part. Locked once set: the same time again is accepted, another is a 409. */
+  feedGuess: {
+    path: '/v1/feed/:postId/guess',
+    method: 'POST',
+    anyOf: ['feed.take_part'],
+    body: FeedGuessRequest,
+    response: FeedPostView,
+  },
+  /** Set, change or (with null) take back his one reaction. Only once the post is revealed to him. */
+  feedReact: {
+    path: '/v1/feed/:postId/reaction',
+    method: 'POST',
+    anyOf: ['feed.take_part'],
+    body: FeedReactRequest,
+    response: FeedPostView,
+  },
+  /** The post's comments, oldest first. Only once the post is revealed to him. */
+  feedComments: {
+    path: '/v1/feed/:postId/comments',
+    anyOf: ['feed.take_part', 'feed.manage'],
+    response: FeedCommentsView,
+  },
+  /** Add a comment. Only once the post is revealed to him. */
+  feedComment: {
+    path: '/v1/feed/:postId/comments',
+    method: 'POST',
+    anyOf: ['feed.take_part', 'feed.manage'],
+    body: FeedCommentRequest,
+    response: FeedCommentsView,
+  },
+  /** Ben takes a post down: it leaves every handyman's Feed. */
+  deskFeedTakeDown: {
+    path: '/v1/desk/feed/:postId/take-down',
+    method: 'POST',
+    anyOf: ['feed.manage'],
+    body: z.strictObject({}),
+    response: FeedPostView,
+  },
+  /** Ben posts a tip or a staged job for Handy. */
+  deskFeedPost: {
+    path: '/v1/desk/feed/posts',
+    method: 'POST',
+    anyOf: ['feed.manage'],
+    body: DeskFeedPostRequest,
+    response: FeedPostView,
+  },
+  /** He puts himself forward for a job open for offers. Refused with a `PICKS_HANDYMAN_REFUSALS` word. */
+  feedPutForward: {
+    path: '/v1/feed/:postId/offer',
+    method: 'POST',
+    anyOf: ['feed.take_part'],
+    body: FeedOfferRequest,
+    response: FeedPostView,
+  },
+  /** He claims a paid job at Handy's price: the first eligible claim wins. */
+  feedClaim: {
+    path: '/v1/feed/:postId/claim',
+    method: 'POST',
+    anyOf: ['feed.take_part'],
+    body: z.strictObject({}),
+    response: FeedPostView,
+  },
+  /** He gives back a job he claimed. Inside 48 hours of it: a week without claiming. */
+  feedDrop: {
+    path: '/v1/feed/:postId/drop',
+    method: 'POST',
+    anyOf: ['feed.take_part'],
+    body: z.strictObject({}),
+    response: FeedPostView,
+  },
+  /** His offers and claims, newest first, with why he was not picked. */
+  feedMine: { path: '/v1/feed/mine', anyOf: ['feed.take_part'], response: FeedMineView },
+} as const;

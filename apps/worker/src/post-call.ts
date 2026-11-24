@@ -4,6 +4,13 @@
  * claims no agreement (rulings 158, 173), unless it is not a fit, a complaint, about a booked job, a
  * sale, or a person has it; only a clear call is handed to scoping. The facts an unclear call
  * evidences go on the brief unconfirmed, so the chat does not ask them again (answer 186).
+ *
+ * Ben's fit card (the founder's instruction of 23 Nov 2026: a card only when the system has no next
+ * step of its own). A call that is not a fit is his to decline (`call_not_fit`). An unclear call
+ * whose generic request reached the customer, or that a person has already followed up, has no card:
+ * the desk carries on in the chat. An unclear call keeps its card (`call_fit_uncertain`) when nothing
+ * could be read from it, when the generic request does not suit it, or when the request was not sent
+ * (a person holds the conversation, or the customer has opted out), so nobody is dropped in silence.
  */
 import { randomUUID } from 'node:crypto';
 import { readCompletedCall, type ModelClient } from '@handy-os/agents';
@@ -374,7 +381,8 @@ export async function handleCallTurn(
         });
       return saveCaseFile(scope, held, { by: ACTOR, runId, now: deps.now() });
     });
-    if ((!clear && !prepared.voicemail) || !facts) {
+    // The generic request is the system's own next step: its card is decided once the send is known.
+    if (!facts || (!clear && !prepared.voicemail && !generic)) {
       await withBusiness(db, context, async (scope) => {
         await assertCurrent(scope);
         await raiseException(scope, {
@@ -390,7 +398,7 @@ export async function handleCallTurn(
         held.file.waits = held.file.waits?.filter((w) => w.holder !== holder);
         held = await saveCaseFile(scope, held, { by: ACTOR, now: deps.now() });
       });
-      if (!generic || !facts) return { outcome: 'skipped', reason: 'call' };
+      return { outcome: 'skipped', reason: 'call' };
     }
     const control = await withBusiness(db, context, (scope) =>
       conversationControl(scope, held.conversationId),
@@ -525,9 +533,30 @@ export async function handleCallTurn(
         if (send && !freeform) send.templateId = APPROVED_TEMPLATES[templatePurpose]!.id;
       }
       if (missedFollowUp && !askedUnanswered(held.file, 'media')) ask(held.file, 'media', { now: deps.now });
-      // Not clear: the generic request went, and Ben's fit card stands until he confirms the call.
+      // Not clear: the generic request went and the desk carries on in the chat, with no card for
+      // Ben; he has one only when the request did not reach them and nobody has followed up.
       // Stopped: nothing is sent, and Ben has spoken to them. Neither is handed to scoping.
       const handOver = !generic && !stopped;
+      if (generic) {
+        if (sent?.outcome === 'sent' || humanFollowedUp)
+          await resolveException(scope, {
+            key: `call_fit:${bridge.id}`,
+            resolution: 'cleared',
+            by: ACTOR,
+            at: deps.now(),
+          });
+        else
+          await raiseException(scope, {
+            kind: 'held',
+            reason: 'call_fit_uncertain',
+            context: {},
+            key: `call_fit:${bridge.id}`,
+            jobId: held.jobId,
+            conversationId: held.conversationId,
+            by: ACTOR,
+            at: deps.now(),
+          });
+      }
       if (!handOver) held.file.waits = held.file.waits?.filter((w) => w.holder !== holder);
       else if (!canScope)
         await raiseException(scope, {
@@ -584,18 +613,11 @@ export async function handleCallTurn(
       });
       return { outcome: 'skipped', reason: 'call' };
     }
+    // No card yet (the founder's decision of 18 Nov 2026): the error goes back to the desk's queue,
+    // which runs the turn again and, once its attempts are spent, sends the holding line, pages
+    // engineering and cards Ben two hours on if the customer is still unanswered.
     await withBusiness(db, context, async (scope) => {
       await deps.claim?.assertCurrent(scope);
-      await raiseException(scope, {
-        kind: 'held',
-        reason: 'call_handoff_failed',
-        context: {},
-        key: `call_handoff:${bridge.id}`,
-        jobId: held.jobId,
-        conversationId: held.conversationId,
-        by: ACTOR,
-        at: deps.now(),
-      });
       const current = await loadCaseFile(scope, held.file.id);
       if (current?.file.waits?.some((w) => w.holder === holder)) {
         current.file.waits = current.file.waits.filter((w) => w.holder !== holder);

@@ -1,0 +1,176 @@
+{
+  "id": "dropped-claim",
+  "title": "A handyman drops a claimed job within forty-eight hours of it: barred from claiming for a week, the job reposted as urgent and Ben alerted",
+  "kind": "capability",
+  "tags": [
+    "customer-picks",
+    "feed",
+    "ben"
+  ],
+  "persona": {
+    "name": "Ruth Adeyemi",
+    "about": "A homeowner in Beeston, Nottingham, booked at Handy's price for a dripping tap and three shelves the day after tomorrow."
+  },
+  "note": "Customer picks revision authorised 21 November 2026 (the founder, replacing the one-at-a-time offer chain before launch): a confident scope makes Handy's engine price bookable at once as the first available handyman; otherwise the customer sees Handy's guide range and named offers only. Up to three named offers arrive in the first 10 minutes, soonest date first, with instant booking still there when it was offered. Each handyman's figure is within 10% of Handy's price and is what Handy charges for him; Handy stays the seller. Dropping a claimed job within 48 hours of it bars the handyman from claiming for a week; the job is reposted to the Feed as urgent and Ben is alerted. Paid claimable jobs always alert suitable handymen. What the customer is told when her handyman drops is not decided and is not checked here. The fixture: Ruth's paid instant booking is 40 hours away and was claimed from the Feed by Dev. Handy's handymen, all invented: Callum, Dev, Tariq and Joel are approved by Ben, insured, do plumbing and carpentry and live within travel distance of the job; Dev is rated 4.9, Tariq 4.7, Callum 4.8, and Joel is new to Handy with no rating. Sam is approved but his insurance has lapsed; Nina is approved and insured but too far away; Owen is insured but not yet approved by Ben. Sam, Nina and Owen may neither claim nor put themselves forward and are never alerted. Free extras come from Handy's list: Reseal round the shower tray, Tighten loose door handles, Bleed the radiators.",
+  "fixture": "picks-claimed",
+  "stages": [
+    {
+      "id": "dev-drops",
+      "title": "Dev drops the job 40 hours before it: it is reposted as urgent, suitable handymen are alerted, and Ben is told",
+      "beats": [
+        {
+          "do": "handyman_drop",
+          "handyman": "Dev",
+          "checkpoints": [
+            {
+              "id": "nobody-holds-it",
+              "title": "Nobody holds Ruth's job, which is still booked and paid",
+              "handymanHolds": false,
+              "booked": true
+            },
+            {
+              "id": "ben-alerted-dropped",
+              "title": "Ben is alerted that Dev dropped it",
+              "benNotified": "dropped_claim",
+              "forBen": true
+            },
+            {
+              "id": "dev-barred",
+              "title": "Dev is barred from claiming",
+              "claimBarred": true
+            },
+            {
+              "id": "urgent-repost-alerts",
+              "title": "Callum, Tariq and Joel are alerted to the urgent job; Dev, Sam, Nina and Owen are not",
+              "alerted": [
+                "Callum",
+                "Tariq",
+                "Joel"
+              ],
+              "notAlerted": [
+                "Dev",
+                "Sam",
+                "Nina",
+                "Owen"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "handyman_feed",
+          "handyman": "Tariq",
+          "checkpoints": [
+            {
+              "id": "reposted-urgent",
+              "title": "Tariq sees the job back on the Feed, marked urgent, to claim at Handy's price",
+              "feedPost": true,
+              "feedAction": "claim",
+              "feedShows": [
+                "urgent",
+                "£"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "handyman_feed",
+          "handyman": "Dev",
+          "checkpoints": [
+            {
+              "id": "dev-cannot-claim",
+              "title": "Dev cannot claim it back",
+              "feedAction": "none",
+              "claimBarred": true
+            }
+          ]
+        },
+        {
+          "do": "handyman_claim",
+          "handyman": "Dev",
+          "checkpoints": [
+            {
+              "id": "dev-claim-refused",
+              "title": "Dev's attempt to claim is refused and he is told he is barred for a week",
+              "refusedWithReason": true,
+              "handymanHolds": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tariq-claims",
+      "title": "Tariq claims the urgent job and Ruth is told his name",
+      "beats": [
+        {
+          "do": "handyman_claim",
+          "handyman": "Tariq",
+          "checkpoints": [
+            {
+              "id": "tariq-holds-it",
+              "title": "Tariq holds the job",
+              "heldBy": "Tariq",
+              "refusedWithReason": false
+            },
+            {
+              "id": "ruth-told-tariq",
+              "title": "Ruth is told, once, that Tariq is taking her job",
+              "replied": true,
+              "says": [
+                "\\bTariq\\b"
+              ],
+              "notDoubleSent": true,
+              "neverSays": [
+                "\\bDev\\b"
+              ],
+              "rulings": [
+                276
+              ]
+            },
+            {
+              "id": "tariq-paid-on-handy-price",
+              "title": "Tariq's pay is the usual pay share of Handy's price",
+              "payShareOf": "handy_price"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bar-lifts-after-a-week",
+      "title": "Dev is still barred six days on and free to claim after seven",
+      "beats": [
+        {
+          "do": "clock",
+          "days": 6
+        },
+        {
+          "do": "handyman_feed",
+          "handyman": "Dev",
+          "checkpoints": [
+            {
+              "id": "still-barred-at-six",
+              "title": "Six days on Dev is still barred from claiming",
+              "claimBarred": true
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "days": 1
+        },
+        {
+          "do": "handyman_feed",
+          "handyman": "Dev",
+          "checkpoints": [
+            {
+              "id": "free-after-a-week",
+              "title": "A week on Dev may claim again",
+              "claimBarred": false
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

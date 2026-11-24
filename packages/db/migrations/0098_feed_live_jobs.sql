@@ -1,0 +1,2 @@
+ALTER TABLE "feed_posts" DROP CONSTRAINT "feed_posts_kind_shape_check";--> statement-breakpoint
+ALTER TABLE "feed_posts" ADD CONSTRAINT "feed_posts_kind_shape_check" CHECK (("feed_posts"."kind" = 'job') = ("feed_posts"."job_id" is not null) and ("feed_posts"."kind" = 'job') = ("feed_posts"."customer_party_id" is not null) and ("feed_posts"."kind" <> 'tip' or "feed_posts"."actual_minutes" is null) and ("feed_posts"."kind" <> 'staged' or "feed_posts"."actual_minutes" is not null));

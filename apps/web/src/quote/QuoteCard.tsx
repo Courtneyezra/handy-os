@@ -44,14 +44,18 @@ import {
   Tag,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNow } from '../lib/clock';
 import { QuoteFailure, type QuoteClient } from './api';
 import { CardBrandStrip } from './CardBrands';
 import { CategoryIcon } from './CategoryIcon';
+import { WindowNote } from './WindowNote';
 import { bookingLabel, clockLabel, pounds, SLOT_LABELS } from './format';
 import { optionPriceWords } from './ServiceOptions';
+import { Protection } from './Protection';
+
+export { Protection };
 
 type Quote = NonNullable<QuotePageView['quote']>;
 type Tier = Quote['dateTiers'][number];
@@ -554,6 +558,14 @@ export function QuoteCard({
                       ))}
                     </div>
                   )}
+                  {view.window && (
+                    <WindowNote
+                      window={view.window}
+                      datesEmpty={view.dates.length === 0}
+                      client={client}
+                      className="mb-3 text-center"
+                    />
+                  )}
                   {chooser === 'business_picks' ? null : gridDays.length === 0 ? (
                     <p className="text-sm text-center text-slate-300">
                       {(activeGift || adding.length > 0) && choicePrice.isPending
@@ -712,7 +724,7 @@ export function QuoteCard({
                           : 'Pick a date to book and pay the deposit in one step. There is no pay-later option.'}
                     </p>
                   )}
-                  <Protection businessName={view.business.name} />
+                  <Protection businessName={view.business.name} trust={view.trust} />
                 </div>
               </>
             )}
@@ -806,13 +818,38 @@ export const CHIPS = [
  * The old card's cover pill under the price ("£2M public liability · underwritten by AXA"), with
  * what the business has set: its insured line, and its insurer when it has entered current proof.
  */
+/** The insurer's mark, drawn small for the cover bubble: AXA's blue square, white letters, red stroke. */
+function AxaMark() {
+  return (
+    <svg viewBox="0 0 40 40" className="h-6 w-6 flex-shrink-0 rounded-[3px]" role="img" aria-label="AXA">
+      <rect width="40" height="40" fill="#00008F" />
+      <path d="M27 8 L33 8 L15 34 L12 34 Z" fill="#FF1721" />
+      <text
+        x="20"
+        y="25"
+        textAnchor="middle"
+        fontFamily="Arial, Helvetica, sans-serif"
+        fontWeight="700"
+        fontSize="13"
+        fill="#FFFFFF"
+      >
+        AXA
+      </text>
+    </svg>
+  );
+}
+
 export function CoverBadge({ trust }: { trust: QuotePageView['trust'] }) {
   const label = trust?.insured ?? (trust?.insurance ? 'Insured' : null);
   if (!label) return null;
   return (
     <div className="mt-2 flex justify-center">
       <span className="inline-flex items-center gap-2 rounded-full border px-2.5 py-1 border-white/15 bg-white/5 text-slate-200">
-        <ShieldCheck className="h-4 w-4 text-[#7DB00E]" aria-hidden="true" />
+        {/^axa$/i.test(trust?.insurance?.insurer ?? '') ? (
+          <AxaMark />
+        ) : (
+          <ShieldCheck className="h-4 w-4 text-[#7DB00E]" aria-hidden="true" />
+        )}
         <span className="text-[11px] font-medium leading-tight">
           {label}
           {trust?.insurance && (
@@ -1049,13 +1086,16 @@ export function Lines({
   giftStillYours,
   options,
   totalPence,
-  editing = true,
+  afterTotal = null,
+  keptPrices = null,
 }: {
   quote: Quote;
+  /** The API's price for each job kept, for this choice, where it differs from the quote's own. */
+  keptPrices?: ReadonlyMap<string, number> | null;
+  /** What sits straight under the total: the Express page puts the card marks there. */
+  afterTotal?: ReactNode;
   declined: readonly string[];
   onCross: (key: string) => void;
-  /** Whether the crosses are on show. The Express page keeps them behind "Edit jobs". */
-  editing?: boolean;
   gift: { option: GiftOption; paused: boolean; minQuotePence: number } | null;
   onRemoveGift: (() => void) | undefined;
   giftStillYours: ReactNode;
@@ -1067,7 +1107,11 @@ export function Lines({
   const kept = quote.lines.filter((line) => !crossedOf(line));
   const saved = quote.lines.length - kept.length;
   const materials = kept.flatMap((line) => line.materials ?? []);
-  const crossable = editing && quote.answerable && quote.lines.length >= 2;
+  // Only a job is crossed: a welcome gift and a chosen service option have their own controls, and
+  // the last job kept stays, so the visit is never empty (the API refuses it too).
+  const isJob = (line: QuotePageLine) => line.giftListPricePence === undefined && !line.serviceOption;
+  const keptJobs = kept.filter(isJob).length;
+  const crossable = quote.answerable && quote.lines.filter(isJob).length >= 2;
   return (
     <div className="mt-3 pt-3 border-t text-left border-white/10">
       <ul className="space-y-1.5" aria-label="The jobs on your quote">
@@ -1076,11 +1120,15 @@ export function Lines({
           return (
             <li key={line.key}>
               <LineRow
-                line={line}
+                line={
+                  !crossed && keptPrices?.has(line.key)
+                    ? { ...line, pricePence: keptPrices.get(line.key)! }
+                    : line
+                }
                 collapsible={quote.lines.length >= FOLD_FROM}
                 crossed={crossed}
                 onCross={
-                  crossable && line.answer === null && !(kept.length === 1 && !crossed)
+                  crossable && isJob(line) && line.answer === null && !(keptJobs === 1 && !crossed)
                     ? () => onCross(line.key)
                     : undefined
                 }
@@ -1125,6 +1173,7 @@ export function Lines({
           {totalPence === null ? '…' : pounds(totalPence)}
         </span>
       </div>
+      {afterTotal}
       {quote.answerable && saved > 0 && (
         <p className="text-[10.5px] text-slate-400 mt-1.5" role="status">
           {saved} job{saved === 1 ? '' : 's'} saved for another visit. Full quote{' '}
@@ -1287,8 +1336,13 @@ function LineRow({
                 <p className="text-[11px] font-medium text-slate-300">Materials included</p>
               ) : null}
               {steps.length > 0 && <Steps steps={steps} />}
-              {assumptions.length > 0 && <Conditions title="Priced assuming" items={assumptions} />}
-              {line.notIncluded.length > 0 && <Conditions title="Not included" items={line.notIncluded} />}
+              {conditions > 0 && (
+                <Details
+                  description={line.description}
+                  assumptions={assumptions}
+                  notIncluded={line.notIncluded}
+                />
+              )}
             </div>
           </div>
         </div>
@@ -1304,39 +1358,97 @@ function stepParts(step: string): { lead: string | null; rest: string } {
   return { lead: step.slice(0, at).trim(), rest: step.slice(at + 1).trim() };
 }
 
-/** What will be done on the line, in order. */
+/**
+ * A step's colour down the list: white at the top, easing to the last step's softer grey. The last
+ * stop is a mix of slate-300 and slate-400 that still reads at better than 4.5:1 on the job row
+ * (WCAG AA for small text), so the fade guides the eye without hiding anything.
+ */
+export function stepTone(index: number, count: number): string {
+  const share = count <= 1 ? 100 : Math.round(100 - (index / (count - 1)) * 100);
+  return `color-mix(in srgb, var(--white) ${share}%, ${STEP_LAST})`;
+}
+const STEP_LAST = 'color-mix(in srgb, var(--slate-300) 70%, var(--slate-400))';
+
+/** What will be done on the line: short bullets, always shown, fading from white down the list. */
 function Steps({ steps }: { steps: string[] }) {
   return (
-    <div className="mt-1 rounded-md px-2 py-1.5 border bg-white/[0.03] border-white/10">
-      <p className="text-[10px] font-semibold uppercase tracking-wide mb-0.5 text-slate-400">What we’ll do</p>
-      <ol className="flex flex-col gap-0.5" aria-label="What we’ll do">
+    <div className="mt-1">
+      <p className="text-[10px] font-semibold uppercase tracking-wide mb-1 text-slate-400">What we’ll do</p>
+      <ul className="flex flex-col gap-1" aria-label="What we’ll do">
         {steps.map((step, index) => {
           const { lead, rest } = stepParts(step);
           return (
             <li
               key={`${index}-${step}`}
-              className="text-[11.5px] leading-snug flex items-start gap-1.5 text-slate-400"
+              className="text-[12.5px] leading-snug flex items-start gap-2"
+              style={{ color: stepTone(index, steps.length) }}
             >
-              <span className="shrink-0 w-3 tabular-nums text-slate-500">{index + 1}.</span>
+              <span className="shrink-0 mt-[6px] w-1.5 h-1.5 rounded-full bg-current" aria-hidden="true" />
               <span>
-                {lead && <strong className="font-semibold text-slate-200">{lead}:</strong>} {rest}
+                {lead && <strong className="font-semibold">{lead}:</strong>} {rest}
               </span>
             </li>
           );
         })}
-      </ol>
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * What the price assumes and what it leaves out, folded under the steps: one tap opens both as two
+ * short labelled lists. Closed until she asks, so the job reads as what will be done.
+ */
+function Details({
+  description,
+  assumptions,
+  notIncluded,
+}: {
+  description: string;
+  assumptions: string[];
+  notIncluded: string[];
+}) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className="mt-0.5">
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen((o) => !o);
+        }}
+        aria-expanded={open}
+        aria-controls={id}
+        aria-label={`Details for ${description}: what the price assumes and what is not included`}
+        className="inline-flex items-center gap-1 min-h-[32px] -ml-0.5 px-0.5 text-[11.5px] font-semibold text-slate-300 underline-offset-2 hover:underline"
+      >
+        Details
+        <ChevronDown
+          className={`w-3.5 h-3.5 transition-transform duration-200 motion-reduce:transition-none ${open ? 'rotate-180' : ''}`}
+          aria-hidden="true"
+        />
+      </button>
+      <div id={id} hidden={!open}>
+        {open && (
+          <div className="mt-0.5 rounded-md px-2 py-1.5 border bg-white/[0.03] border-white/10 flex flex-col gap-1.5">
+            {assumptions.length > 0 && <Conditions title="Priced assuming" items={assumptions} />}
+            {notIncluded.length > 0 && <Conditions title="Not included" items={notIncluded} />}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
 
 function Conditions({ title, items }: { title: string; items: string[] }) {
   return (
-    <div className="mt-1 rounded-md px-2 py-1.5 border bg-white/[0.03] border-white/10">
+    <div>
       <p className="text-[10px] font-semibold uppercase tracking-wide mb-0.5 text-slate-400">{title}</p>
       <ul className="flex flex-col gap-0.5" aria-label={`${title}: ${items.join(', ')}`}>
         {items.map((item) => (
-          <li key={item} className="text-[11.5px] leading-snug flex items-start gap-1.5 text-slate-400">
-            <span className="shrink-0 mt-[3px] w-1 h-1 rounded-full bg-current opacity-60" />
+          <li key={item} className="text-[11.5px] leading-snug flex items-start gap-1.5 text-slate-300">
+            <span className="shrink-0 mt-[5px] w-1 h-1 rounded-full bg-current opacity-60" />
             <span>{item}</span>
           </li>
         ))}
@@ -1610,26 +1722,6 @@ export function Alert({ children }: { children: ReactNode }) {
       <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
       <span>{children}</span>
     </p>
-  );
-}
-
-/** What booking through the business means, as the signed guarantee and the Handy record say it. */
-export function Protection({ businessName }: { businessName: string }) {
-  return (
-    <section
-      aria-label="Handy booking protection"
-      className="rounded-xl p-3 bg-white/[0.03] border border-white/10"
-    >
-      <p className="text-[11px] font-semibold uppercase tracking-wide mb-1 text-slate-400">
-        What booking through {businessName} means
-      </p>
-      <p className="text-[11px] leading-relaxed text-slate-400">
-        Your job and payment stay on one Handy record. If the work is not right, tell us and we will review it
-        and put it right at no charge within 12 months of the job. Any agreed fix or return visit is recorded
-        against your job. If extra work is needed, you accept a revised quote before it starts. Your legal
-        rights still apply.
-      </p>
-    </section>
   );
 }
 

@@ -6,6 +6,9 @@
  * him (PRD requirement 18), and the spare ones are the pool numbers Ben can still give a handyman.
  * His mobile, email, trades, base, radius, rates and sign-in are what Ben keeps for him here.
  *
+ * Ben's vetting for customer picks is here: when he approved him and the last day his insurance
+ * covers (`vetHandyman` writes both). Without both he is shown no jobs.
+ *
  * His quote-page photo and introduction are here too, and what his profile still lacks
  * (`HANDYMAN_PROFILE_GAPS`): one fixed rule over the same rows, so Ben sees who is not set up yet.
  */
@@ -54,6 +57,8 @@ export async function deskHandymen(
       baseLatitude: contractorProfiles.baseLatitude,
       baseLongitude: contractorProfiles.baseLongitude,
       radiusMiles: contractorProfiles.radiusMiles,
+      approvedAt: contractorProfiles.approvedAt,
+      insuredUntil: contractorProfiles.insuredUntil,
       hourlyPence: contractorRateCards.hourlyPence,
       minimumChargePence: contractorRateCards.minimumChargePence,
       materialsMarkupBps: contractorRateCards.materialsMarkupBps,
@@ -188,6 +193,8 @@ export async function deskHandymen(
       identityOnFile: false,
       insuranceOnFile: false,
       insuranceExpiresOn: null,
+      approvedAt: row.approvedAt?.toISOString() ?? null,
+      insuredUntil: row.insuredUntil ?? null,
       taxProfileOnFile: withProfile.has(row.partyId),
       cis: cis
         ? { cisStatus: cis.cisStatus, rateBps: cis.rateBps, verifiedOn: cis.verifiedOn, source: cis.source }

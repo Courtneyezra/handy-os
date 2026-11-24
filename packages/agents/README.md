@@ -99,11 +99,9 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   suite's "zero invented catalogue items" therefore rests on code. Proved by
   `src/quoting/quote-agent.test.ts` and `tools/evals/agents.test.ts`.
 - **Its dates are the diary's.** The Flex date options are `suggest_slots`'s days, copied as they
-  came. Proved by `src/quoting/quote-agent.test.ts` and the journey
-  `draft-quote-flex-dates-reach-handyman`.
+  came. Proved by `src/quoting/quote-agent.test.ts`.
 - **A redraft keeps a line's key** for the same work, so the version it becomes carries a diff
-  against the first. Proved by `src/quoting/quote-agent.test.ts` and the journey
-  `handyman-clarifies-and-redraft`.
+  against the first. Proved by `src/quoting/quote-agent.test.ts`.
 - **High-impact open questions reopen the gate.** The [domain gate guide](../domain/README.md#the-scoping-gate-srcgatets)
   owns the field rules and the open-answer exception. A draft asked for once the case passed the gate
   waits for the customer when its questions reopen it (`reopensGate`); the lead agent's turn puts
@@ -372,8 +370,8 @@ below names the test or journey that proves it.
   with a postcode on the brief or the job; a brief field only from a message a customer, a call or a person wrote, never a price;
   `read_quote` and `read_case_notes` only to a contact proven on the case's own number; `ready` only
   when the gate passes, no scoping question is still being asked (a validated optional call
-  invitation does not block readiness) and none is still unanswered; `not_serviceable` proposed for Ben to approve at the
-  ladder's launch level; every other move a person's or a payment's. A turn keeps the final value and evidence for each fact key, however many brief updates repeat it. Proved by
+  invitation does not block readiness) and none is still unanswered; `not_serviceable` proposed at the ladder's launch level, which closes a quiet
+  case by rule and is Ben's to approve only when something on the case needs a person (below); every other move a person's or a payment's. A turn keeps the final value and evidence for each fact key, however many brief updates repeat it. Proved by
   [`tools.test.ts`](src/tools/lead/tools.test.ts), [`questions.test.ts`](src/tools/lead/questions.test.ts)
   and the bench transcripts in [`desk-turn.test.ts`](src/turn/desk-turn.test.ts).
   Question counting uses the shared `questionParts` helper: only sentences ending in `?` count.
@@ -381,10 +379,12 @@ below names the test or journey that proves it.
   stays whole. Closing lines and call invitations do not consume the job-detail allowance or block
   readiness. The same classification applies to sent history. Proved through the public tool paths
   in [`tools.test.ts`](src/tools/lead/tools.test.ts).
-  A quote promise requires a successful move to `ready` on that turn. After drafting, the
-  worker's coverage port uses the existing matcher's eligibility (area, skill, engagement and
-  capacity). If nobody is eligible, the draft is held for Ben and the reply says the desk will
-  come back to the customer. Extraction that returns the case to scoping or a draft that cannot
+  A quote promise requires a successful move to `ready` on that turn. Under customer picks Handy's
+  own price goes out whoever is free to do the job, and picks raises its own `unassigned` cards
+  when nobody offers or claims it. After drafting, the worker's coverage port is false only while
+  the job waits for Ben to place it (an open `nobody_to_offer` card): the reply then says the desk
+  will come back to the customer and promises no time, and nothing more is held for him, since
+  that card is the one signal (the founder's instruction of 23 Nov 2026). Extraction that returns the case to scoping or a draft that cannot
   proceed strips the quote promise; if nothing remains, the turn is held for Ben rather than
   silently abandoned. Proved by `src/turn/desk-turn.test.ts` and the worker's `src/lead-agent.test.ts`.
 - **The house rules.** The business's own settings for its taste and policy
@@ -555,7 +555,11 @@ below names the test or journey that proves it.
   riding on it (`replyAutonomy`), is held for Ben as a `send_proposed` item instead of sent; his
   disposition follows the [approval delivery contract](../comms/README.md#approved-agent-replies).
   At `auto` everything goes as at launch, and `transition.not_serviceable` closes the case
-  without him. With no port each action stands at its launch level. Proved by
+  without him. At `approve` that close is carried out by rule on a quiet case (`quietToClose` in
+  `src/turn/desk-turn.ts`, the founder's instruction of 23 Nov 2026): still scoping in chat with
+  nothing quoted, booked or paid, nothing held for Ben on the case, and nothing handed to him on
+  the turn (no escalation, no flag, no stress or anger in the customer's words). Any other close
+  stays a `not_serviceable_proposed` item for him to approve, as does one whose job did not move. With no port each action stands at its launch level. Proved by
   [`ladder.test.ts`](src/turn/ladder.test.ts) for every level of every action,
   [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), the journey-level
   [`apps/worker/src/lead-ladder.test.ts`](../../apps/worker/src/lead-ladder.test.ts) and the

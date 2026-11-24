@@ -24,7 +24,6 @@ import {
   routeHeldTurn,
   attributeTurnToJob,
   recordClassifiedOptOut,
-  sendHoldingReply,
   sendMessage,
   senderIdentityFor,
   customerInputSequence,
@@ -76,15 +75,14 @@ import { raiseEmergencyCard } from './case-routing';
 import { deskInputGuard, type DeskClaimGuard } from './desk-currentness';
 
 /**
- * The desk as production runs it: the case router before the desk, SMS and email held for Ben with
- * the holding reply, and the lead agent answering each turn. The production worker and every runner
+ * The desk as production runs it: the case router before the desk, and the lead agent answering each
+ * turn, SMS and email included on their own channel (the founder's decision of 18 Nov 2026). The production worker and every runner
  * that claims to exercise the production path spread this one value, so they cannot drift apart.
  */
 export const PRODUCTION_DESK_FLAGS = {
   caseRouter: true,
-  holdingReply: true,
   leadAgent: true,
-} as const satisfies Pick<DeskWorkerDeps, 'caseRouter' | 'holdingReply' | 'leadAgent'>;
+} as const satisfies Pick<DeskWorkerDeps, 'caseRouter' | 'leadAgent'>;
 
 export interface DeskWorkerDeps {
   /** The business's providers: what the gate sends through. */
@@ -114,11 +112,6 @@ export interface DeskWorkerDeps {
    * client, and records what it decided. The production worker switches it on.
    */
   caseRouter?: boolean;
-  /**
-   * SMS and email are not conversational (PRD.md requirement 4): a customer's goes on Ben's queue
-   * with the one holding reply. The production worker switches it on.
-   */
-  holdingReply?: boolean;
   /**
    * The lead agent (WP3; ./lead-agent.ts) answers each customer turn past the desk's deterministic
    * stops, in place of the desk's own lanes and composer. The production worker switches it on.
@@ -686,7 +679,10 @@ export async function workDeskQueue(
                 preparedThrough: turnId,
                 approver: systemActor('case_router'),
                 toPartyId: partyId,
-                channel: emergencyReply?.channel ?? 'whatsapp',
+                // A text or an email is answered on the channel it came on (the founder's decision of 18 Nov 2026).
+                channel:
+                  emergencyReply?.channel ??
+                  (source?.channel === 'sms' || source?.channel === 'email' ? source.channel : 'whatsapp'),
                 body:
                   emergencyReply?.body ??
                   (kind === 'question'
@@ -724,18 +720,6 @@ export async function workDeskQueue(
                 },
               );
             if (emergency && callbackTurnId) await placeEmergencyCallback(callbackTurnId, claim);
-          },
-        }
-      : {}),
-    ...(deps.holdingReply
-      ? {
-          holdingReply: async (reply, claim) => {
-            await sendHoldingReply(db, context, reply, {
-              providers: deps.providers,
-              now: deps.now,
-              ...(claim ? { assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) } : {}),
-            });
-            if (reply.emergency) await placeEmergencyCallback(reply.emergency.sourceTurnId, claim);
           },
         }
       : {}),

@@ -1085,23 +1085,80 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(result.received.join(' ')).not.toBe(DEFAULT_FIXED_LINES.discount);
   });
 
+  // The founder's instruction of 23 Nov 2026: a time the desk cannot book is answered with the
+  // nearest free times, and is Ben's only when his diary has none to offer.
   it.each(['2', 'the second one', 'tomorrow at 2pm', 'Wednesday at 2pm'])(
-    'hands unsupported call time %s to a person without booking or repeating the question',
+    'offers the nearest free times for call time %s, with no card for a person, and books the one picked',
     async (text) => {
       const offer = callFirst();
-      const door = offerDoor({ callOffer: offer }, { [text]: atTime(text) });
+      const door = offerDoor(
+        { callOffer: offer, now: () => NOW },
+        { [text]: atTime(text), '11am': atTime('11am') },
+      );
       await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
       await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
       const third = await door.message({ from: DRAMA_PHONE, text });
       expect(offer.booked).toEqual([]);
-      expect(third.file.held.some((item) => item.exception === 'callback' && item.asked === text)).toBe(true);
-      expect(third.received.join(' ')).not.toMatch(/When would suit/);
-      expect(third.file.callOffer?.state).toBe('declined');
-      const fourth = await door.message({ from: DRAMA_PHONE, text: 'Thanks' });
-      expect(offer.booked).toEqual([]);
-      expect(fourth.received.join(' ')).not.toMatch(/When would suit/);
+      expect(third.file.held.some((item) => item.exception === 'callback')).toBe(false);
+      // The apology goes only where their words held a clock time ("the second one" holds none).
+      expect(third.received.join(' ')).toContain(
+        `${text === 'the second one' ? '' : "Sorry, we can't ring you then. "}We could ring you on Wednesday 7 October about 10am or 11am. Which suits?`,
+      );
+      expect(third.received.join(' ')).not.toContain(DEFAULT_FIXED_LINES.callback_to_ben);
+      expect(third.file.callOffer).toMatchObject({ state: 'offered', slotMenuShown: true, slots: SLOTS });
+      const fourth = await door.message({ from: DRAMA_PHONE, text: '11am' });
+      expect(offer.booked).toEqual([SLOTS[1]]);
+      expect(fourth.received.join(' ')).toMatch(/we'll ring you on Wednesday 7 October about 11am/);
     },
   );
+
+  it('books a stated time the offer never held when the diary has it free', async () => {
+    const offer = callFirst();
+    const door = offerDoor(
+      {
+        now: () => NOW,
+        callOffer: {
+          ...offer,
+          times: {
+            nowCanRing: async () => false,
+            nextSlots: async (_at, requested) => ({ ok: true, slots: requested ? SLOTS : [SLOTS[0]!] }),
+          },
+        },
+      },
+      { 'Wednesday at 11am please': atTime('Wednesday at 11am') },
+    );
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+    const third = await door.message({ from: DRAMA_PHONE, text: 'Wednesday at 11am please' });
+    expect(offer.booked).toEqual([SLOTS[1]]);
+    expect(third.file.held.some((item) => item.exception === 'callback')).toBe(false);
+    expect(third.received.join(' ')).toMatch(/we'll ring you on Wednesday 7 October about 11am/);
+  });
+
+  it('holds a requested call time for Ben only when the diary has no time to offer', async () => {
+    const offer = callFirst();
+    const door = offerDoor(
+      {
+        now: () => NOW,
+        callOffer: {
+          ...offer,
+          times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
+        },
+      },
+      { 'At 9pm please': atTime('At 9pm') },
+    );
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+    const third = await door.message({ from: DRAMA_PHONE, text: 'At 9pm please' });
+    expect(offer.booked).toEqual([]);
+    expect(
+      third.file.held.some(
+        (item) => item.exception === 'callback' && /no free call time could be offered/.test(item.reason),
+      ),
+    ).toBe(true);
+    expect(third.received.join(' ')).toContain(DEFAULT_FIXED_LINES.callback_to_ben);
+    expect(third.file.callOffer?.state).toBe('declined');
+  });
 
   it('hands a named time to a person when booking loses availability', async () => {
     const bookSlot = vi.fn(async () => ({
@@ -1196,7 +1253,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     ['Give me a buzz. Found the stopcock', 'now', 'ring'],
     ['Yes ring me, I switched it off before messaging', 'now', 'ring'],
     ['Yes please. Tomorrow would be better', atTime('Tomorrow'), 'book'],
-    ['Yes please. At 3pm if possible.', atTime('At 3pm'), 'person'],
+    ['Yes please. At 3pm if possible.', atTime('At 3pm'), 'near'],
     ["Yes please. In five minutes since I'm at work.", { answer: 'later', time: 'In five minutes' }, 'ask'],
     ['Yes ring me after I finish dinner', { answer: 'later', time: 'after I finish dinner' }, 'ask'],
     ["Yes please, it's not a good time", 'later', 'ask'],
@@ -1223,8 +1280,10 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     const callback = answer.file.held.some((item) => item.exception === 'callback');
     expect(ringNow).toHaveBeenCalledTimes(outcome === 'ring' ? 1 : 0);
     expect(offer.booked).toHaveLength(outcome === 'book' ? 1 : 0);
-    expect(callback).toBe(outcome === 'person');
-    expect(said.includes(DEFAULT_FIXED_LINES.callback_to_ben)).toBe(outcome === 'person');
+    // A time that cannot be booked is answered with the nearest free ones, never handed to a person.
+    expect(callback).toBe(false);
+    expect(said.includes(DEFAULT_FIXED_LINES.callback_to_ben)).toBe(false);
+    expect(/We could ring you on Wednesday 7 October about 10am or 11am/.test(said)).toBe(outcome === 'near');
     expect(/When would suit you for a (?:quick )?call/.test(said)).toBe(outcome === 'ask');
     // Job information goes on to scoping: the legacy lane leaves the offer standing and scopes the turn.
     if (outcome === 'scope') {
@@ -1507,19 +1566,20 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     ]);
   });
 
-  it('hands an unspecified future-day callback to Ben without booking a hidden slot', async () => {
+  it('offers the nearest free times for a time with no day named, without booking a hidden slot', async () => {
     const offer = callFirst();
     const door = offerDoor({ callOffer: offer, now: () => NOW }, { '11am please': atTime('11am') });
     await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
     await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
     const reply = await door.message({ from: DRAMA_PHONE, text: '11am please' });
 
+    // Today's 11am has gone, and tomorrow's was never named: it is offered, not booked on a guess.
     expect(offer.booked).toEqual([]);
-    expect(reply.file.callOffer).toMatchObject({ state: 'declined', takenAs: null });
-    expect(
-      reply.file.held.some((item) => item.exception === 'callback' && item.asked === '11am please'),
-    ).toBe(true);
-    expect(reply.received.join('\n')).toContain("No problem, we'll give you a call back.");
+    expect(reply.file.callOffer).toMatchObject({ state: 'offered', takenAs: null, slotMenuShown: true });
+    expect(reply.file.held.some((item) => item.exception === 'callback')).toBe(false);
+    expect(reply.received.join('\n')).toContain(
+      'We could ring you on Wednesday 7 October about 10am or 11am. Which suits?',
+    );
   });
 
   it('is made at ready while the quote request waits for the Quoting lane, once the job is described (ruling 258)', async () => {
@@ -1760,9 +1820,10 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(unsaved.callOffer).toMatchObject({ state: 'offered', offeredTurnId: first.landedTurnId });
   });
 
-  it('sends gas safety advice separately from handing an unconfirmed callback time to a person', async () => {
+  it('sends gas safety advice separately from offering the nearest free callback times', async () => {
     const door = offerDoor(
       {
+        now: () => NOW,
         models: {
           composer: ({ n, user }) =>
             /smell gas/.test(user)
@@ -1772,20 +1833,21 @@ describe('the call offer (rulings 250, 258, 259)', () => {
                 ),
         },
       },
-      { 'Could you call me tomorrow instead? Also I can smell gas': atTime('tomorrow') },
+      { 'Could you call me on Friday instead? Also I can smell gas': atTime('Friday') },
     );
     await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
     await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
     const third = await door.message({
       from: DRAMA_PHONE,
-      text: 'Could you call me tomorrow instead? Also I can smell gas',
+      text: 'Could you call me on Friday instead? Also I can smell gas',
     });
 
     expect(third.received.join(' ')).toContain(SAFETY_LINES.gas);
-    expect(third.file.callOffer?.state).toBe('declined');
-    expect(third.received.join(' ')).toContain(DEFAULT_FIXED_LINES.callback_to_ben);
-    expect(third.received.join(' ')).not.toMatch(/Wednesday 7 October/);
-    expect(third.file.held.some((i) => i.exception === 'callback' && /tomorrow/.test(i.asked))).toBe(true);
+    expect(third.file.callOffer?.state).toBe('offered');
+    expect(third.received.join(' ')).not.toContain(DEFAULT_FIXED_LINES.callback_to_ben);
+    expect(third.received.join(' ')).toMatch(/We could ring you on Wednesday 7 October about 10am or 11am/);
+    // The emergency is on Ben's desk as an emergency; the call time itself is held for nobody.
+    expect(third.file.held.map((i) => i.reason)).toEqual(["emergency (gas): on Ben's desk at once"]);
   });
 
   it('nudges once however often the clock pass is retried', async () => {

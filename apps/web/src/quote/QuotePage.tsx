@@ -617,7 +617,7 @@ function Tracker({
       <p>{when}</p>
       {name && (
         <div className="hs-row">
-          <Avatar initials={name.charAt(0).toUpperCase()} size={42} />
+          <Avatar initials={name.charAt(0).toUpperCase()} photoUrl={view.skin?.photoUrl ?? null} size={42} />
           <div>
             <b>{name}</b> is doing your job
             <div className="hs-tiny hs-mut">

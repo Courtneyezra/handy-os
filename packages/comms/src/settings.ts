@@ -138,6 +138,7 @@ const WRITABLE_CALL_SETTINGS = {
   newCallerScreen: CALL_SETTING_KEYS.newCallerScreen,
   poolNumbers: CALL_SETTING_KEYS.poolNumbers,
   recordingNotice: CALL_SETTING_KEYS.recordingNotice,
+  callTaskOnNewLead: CALL_SETTING_KEYS.callTaskOnNewLead,
 } as const;
 
 export type CallSettingName = keyof typeof WRITABLE_CALL_SETTINGS;
@@ -242,6 +243,10 @@ export async function setCallSetting(
       break;
     case 'poolNumbers':
       checked = await checkedPool(scope, key, value);
+      break;
+    case 'callTaskOnNewLead':
+      if (typeof value !== 'boolean') throw new CallSettingError(key, 'true or false is needed');
+      checked = value;
       break;
   }
   const { changed } = await writeSetting(scope, { key, value: checked, by });

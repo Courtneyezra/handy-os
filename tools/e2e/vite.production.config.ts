@@ -8,6 +8,8 @@ export default defineConfig({
   root: new URL('../../apps/web', import.meta.url).pathname,
   plugins: [react()],
   build: {
+    // As apps/web/vite.config.ts: the splash's mark is inlined.
+    assetsInlineLimit: (file) => (file.endsWith('handy-mark.png') ? true : undefined),
     outDir: new URL('../../node_modules/.cache/handy-e2e-production', import.meta.url).pathname,
     emptyOutDir: true,
   },

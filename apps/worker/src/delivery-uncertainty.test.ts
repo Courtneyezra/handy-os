@@ -1,4 +1,4 @@
-import { customerInputSequence } from '@handy-os/comms';
+import { customerInputSequence, deliveryUnknownDue } from '@handy-os/comms';
 /** Synthetic D2/D3/W2 probes: real gate, worker, recovery producer and isolated database; no wire. */
 import { randomUUID } from 'node:crypto';
 import net from 'node:net';
@@ -19,7 +19,7 @@ import {
   type OutboundMessage,
 } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
-import { partyActor } from '@handy-os/contracts';
+import { partyActor, systemActor } from '@handy-os/contracts';
 import { withBusiness, type Database } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -118,10 +118,25 @@ function beforeSettlement(wait: () => Promise<void>) {
   });
 }
 
-const cards = (conversationId: string, business = businesses.first) =>
+const openCards = (conversationId: string, business = businesses.first) =>
   withBusiness(t.db, business, async (scope) =>
     (await listOpenExceptions(scope)).filter((card) => card.conversationId === conversationId),
   );
+/**
+ * The cards once every send of unknown outcome has waited out `DELIVERY_UNKNOWN_WAIT_MS` for its
+ * receipt (the founder's decision of 18 Nov 2026): the queued waits are run, as the worker would.
+ */
+const cards = async (conversationId: string, business = businesses.first) => {
+  const waits = await t.admin<{ payload: { turnId: string }; run_at: Date }>(
+    `select payload, run_at from queue.jobs where business_id = $1 and type = 'desk.delivery_unknown_due'`,
+    [business.businessId],
+  );
+  for (const wait of waits)
+    await withBusiness(t.db, business, (scope) =>
+      deliveryUnknownDue(scope, wait.payload.turnId, systemActor('outbound_gate'), new Date(wait.run_at)),
+    );
+  return openCards(conversationId, business);
+};
 const turn = async (id: string) =>
   (
     await t.admin(
@@ -269,16 +284,92 @@ it('a signed correlated receipt recovers unknown acceptance; accepted remains di
     await deliveryReported(t.db, businesses.first, { ...report, status: 'delivered' }, { providers }),
   ).toEqual({ outcome: 'delivered', turnId: sent.turnId });
   expect(await turn(sent.turnId)).toMatchObject({ status: 'delivered' });
-  const [card] = await cards(inbound.conversationId);
-  if (card?.kind !== 'held') throw new Error('expected recovery still awaiting human disposition');
-  expect(
-    await withBusiness(t.db, businesses.first, (scope) => readCommunicationRecovery(scope, card)),
-  ).toMatchObject({
-    outgoingStatus: 'delivered',
-    notification: 'not_recorded',
-    acknowledgement: 'not_recorded',
-  });
+  // The receipt settled it inside the wait, so Ben gets no card (the founder's decision of 18 Nov 2026).
+  expect(await cards(inbound.conversationId)).toEqual([]);
   expect(providers.messaging.sent).toHaveLength(1);
+});
+
+it('a delivery receipt that arrives after the wait closes the card Ben was given, as the gate', async () => {
+  const { message, inbound } = await customer();
+  const providers = createFakeProviders('late-receipt');
+  const accept = providers.messaging.sendWhatsApp.bind(providers.messaging);
+  providers.messaging.sendWhatsApp = async (wire) => {
+    await accept(wire);
+    throw new Error('synthetic response lost');
+  };
+  const sent = await sendMessage(t.db, businesses.first, message, { providers, now: () => T0 });
+  if (sent.outcome !== 'unknown') throw new Error('expected unknown');
+  const [card] = await cards(inbound.conversationId);
+  expect(card).toMatchObject({
+    key: `held:communication:delivery_unknown:delivery:${sent.turnId}`,
+    reason: 'communication_delivery_unknown',
+  });
+  const report = {
+    deliveryId: providers.messaging.sent[0]!.id,
+    correlation: { turnId: sent.turnId, channel: 'whatsapp' as const },
+  };
+  // Acceptance alone is not delivery: the card stands.
+  await deliveryReported(t.db, businesses.first, { ...report, status: 'accepted' }, { providers });
+  expect(await openCards(inbound.conversationId)).toHaveLength(1);
+  const at = new Date(T0.getTime() + 45 * 60_000);
+  expect(
+    await deliveryReported(
+      t.db,
+      businesses.first,
+      { ...report, status: 'delivered' },
+      { providers, now: () => at },
+    ),
+  ).toEqual({ outcome: 'delivered', turnId: sent.turnId });
+  expect(await openCards(inbound.conversationId)).toEqual([]);
+  const [closed] = await t.admin<{ resolution: string; resolved_by: string; resolved_at: Date }>(
+    `select resolution, resolved_by, resolved_at from exceptions where public_key = $1`,
+    [card!.key],
+  );
+  expect(closed).toMatchObject({ resolution: 'cleared', resolved_by: 'system:outbound_gate' });
+  expect(new Date(closed!.resolved_at).toISOString()).toBe(at.toISOString());
+  // The card's closing is on the event record with the receipt, and nothing was sent again.
+  const events = await t.admin<{ type: string; actor: string }>(
+    `select e.type, e.actor from events e join exceptions x on x.id = e.subject_id
+      where x.public_key = $1 and e.type = 'exception.resolved'`,
+    [card!.key],
+  );
+  expect(events).toEqual([{ type: 'exception.resolved', actor: 'system:outbound_gate' }]);
+  expect(providers.messaging.sent).toHaveLength(1);
+  // The same receipt again changes nothing.
+  expect(
+    await deliveryReported(t.db, businesses.first, { ...report, status: 'delivered' }, { providers }),
+  ).toEqual({ outcome: 'unchanged', turnId: sent.turnId });
+});
+
+it('a delivered receipt for a message first reported failed closes its unsent card', async () => {
+  const { message, inbound } = await customer();
+  const providers = createFakeProviders('failed-then-delivered');
+  const sent = await sendMessage(t.db, businesses.first, message, { providers, now: () => T0 });
+  if (sent.outcome !== 'sent') throw new Error(`expected sent, got ${sent.outcome}`);
+  const report = {
+    deliveryId: providers.messaging.sent[0]!.id,
+    correlation: { turnId: sent.turnId, channel: 'whatsapp' as const },
+  };
+  await deliveryReported(t.db, businesses.first, { ...report, status: 'failed' }, { providers });
+  const unsent = (await openCards(inbound.conversationId)).filter(
+    (card) => card.key === `message_unsent:${sent.turnId}`,
+  );
+  expect(unsent).toHaveLength(1);
+  const at = new Date(T0.getTime() + 5 * 60_000);
+  await deliveryReported(
+    t.db,
+    businesses.first,
+    { ...report, status: 'delivered' },
+    { providers, now: () => at },
+  );
+  expect(
+    (await openCards(inbound.conversationId)).filter((card) => card.key === `message_unsent:${sent.turnId}`),
+  ).toEqual([]);
+  const [closed] = await t.admin<{ resolution: string; resolved_by: string }>(
+    `select resolution, resolved_by from exceptions where public_key = $1`,
+    [`message_unsent:${sent.turnId}`],
+  );
+  expect(closed).toMatchObject({ resolution: 'cleared', resolved_by: 'system:outbound_gate' });
 });
 
 it('preserves the original receipt through uncertain SMS fallback; old callbacks cannot settle the SMS', async () => {
@@ -872,6 +963,8 @@ it('a crash after the pending write but before any provider call ages into an ow
       draining: () => true,
     });
   expect(await turn(outbound!.id)).toMatchObject({ status: 'unknown', send_pending_at: null });
+  // The founder's decision of 18 Nov 2026: no card while the receipt may still come.
+  expect(await openCards(inbound.conversationId, business)).toEqual([]);
   const recovery = await cards(inbound.conversationId, business);
   expect(recovery).toHaveLength(1);
   expect(recovery[0]).toMatchObject({ assignee: 'desk', conversationId: inbound.conversationId });

@@ -259,4 +259,25 @@ describe('the words and rows for a choice', () => {
       { label: 'Reseal your bath · welcome gift', pence: 0, good: true, free: true },
     ]);
   });
+
+  it('reads the fast-track booking back as its own row, so the rows add up to the total', () => {
+    expect(
+      priceRows(
+        {
+          jobs: { count: 2, pence: 20_400 },
+          options: [],
+          discountPence: 0,
+          premiumPence: 0,
+          routeBandPence: 0,
+          fastTrackPence: 2_000,
+          tierLabel: null,
+          giftLabel: null,
+        },
+        { kind: 'day', day: '2026-10-14', slot: 'am' },
+      ),
+    ).toEqual([
+      { label: '2 jobs, standard price', pence: 20_400 },
+      { label: 'Fast-track booking', pence: 2_000 },
+    ]);
+  });
 });

@@ -70,11 +70,10 @@ import {
 import { JOURNEY_MEDIA_DIR } from '@handy-os/evals';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { createFakeDocumentStore, createFakePaymentProvider, memoryObjectStore } from '@handy-os/money';
-import { configuredVroom, setContractorProfile } from '@handy-os/orchestration';
+import { assignLead, configuredVroom, setContractorProfile } from '@handy-os/orchestration';
 import { setQuotingSetting } from '@handy-os/quoting';
 import { setStandingDay } from '@handy-os/scheduling';
 import {
-  createHandymanNotifier,
   createWorker,
   queueHandlers,
   workDeskQueue,
@@ -402,7 +401,6 @@ async function preparePlay(
             (assertCurrent) => deskFor(database.db, context, { ...deskDeps, assertCurrent }),
             now,
           )(caseFileId, releasedItemId),
-        notifier: createHandymanNotifier(database.db, providers),
         providers,
         payments,
         comms: { providers, now },
@@ -550,66 +548,79 @@ async function preparePlay(
     return job.id;
   }
 
-  /** The matched handyman accepts the offer, if it is still open, and approves the newest draft as it is. */
   /**
-   * The matched handyman takes the job and does nothing more: the draft is his to approve, and the
+   * The runner's handyman takes the customer's newest job, as a claim on the Feed makes him its
+   * lead, unless he holds it already. Another handyman holding it is a runner fault.
+   */
+  async function handymanTakesJob(): Promise<string> {
+    const jobId = await latestJob();
+    const contractor = business.parties.contractor;
+    const [held] = await database.admin<{ contractor_party_id: string }>(
+      `select contractor_party_id from assignments
+        where business_id=$1 and job_id=$2 and role='lead' and released_at is null`,
+      [business.businessId, jobId],
+    );
+    if (held && held.contractor_party_id !== contractor)
+      throw new Error('the job is held by a handyman the runner has no login for');
+    if (!held)
+      await withBusiness(database.db, context, (scope) =>
+        assignLead(scope, { jobId, contractorPartyId: contractor, by: partyActor(contractor) }, now()),
+      );
+    return jobId;
+  }
+
+  /**
+   * The handyman takes the job and does nothing more: the draft is his to approve, and the
    * customer waits on him. What follows is theirs to see (his name, then the wait's update).
    */
   async function handymanAcceptsOffer(): Promise<void> {
     if (!partyId) throw new Error('no customer yet');
-    const [offer] = await database.admin<{ id: string; contractor_party_id: string }>(
-      `select o.id, o.contractor_party_id from offers o
-         join jobs j on j.business_id=o.business_id and j.id=o.job_id
-        where o.business_id=$1 and j.customer_party_id=$2 and o.response is null
-        order by o.offered_at desc limit 1`,
-      [business.businessId, partyId],
-    );
-    if (!offer) throw new Error('no open offer to a handyman for this customer');
-    if (offer.contractor_party_id !== business.parties.contractor)
-      throw new Error('the offer went to a handyman the runner has no login for');
-    await api('offerRespond', 'handyman', { offerId: offer.id }, { response: 'accepted' });
-    transcript.push({ at: now().toISOString(), from: 'handyman', text: '[accepts the offer]' });
+    await handymanTakesJob();
+    transcript.push({ at: now().toISOString(), from: 'handyman', text: '[takes the job]' });
   }
 
+  /**
+   * The handyman approves the newest draft as it is, taking the job first if he does not hold it.
+   * Under customer picks (21 Nov 2026) Handy's price on a job nobody holds went out when the draft
+   * landed, approved by `agent:picks`: there is nothing for him to approve, and approving is not one
+   * of the ways a handyman becomes a job's lead, so nobody takes the job and nothing is sent. A
+   * scenario that put him on the job another way finds the same price already gone.
+   */
   async function handymanApprovesQuote(): Promise<void> {
     if (!partyId) throw new Error('no customer yet');
-    const [offer] = await database.admin<{ id: string; job_id: string; contractor_party_id: string }>(
-      `select o.id, o.job_id, o.contractor_party_id from offers o
-         join jobs j on j.business_id=o.business_id and j.id=o.job_id
-        where o.business_id=$1 and j.customer_party_id=$2 and o.response is null
-        order by o.offered_at desc limit 1`,
-      [business.businessId, partyId],
-    );
-    if (offer && offer.contractor_party_id !== business.parties.contractor)
-      throw new Error('the offer went to a handyman the runner has no login for');
-    const [led] = offer
-      ? []
-      : await database.admin<{ job_id: string }>(
-          `select a.job_id from assignments a join jobs j on j.business_id=a.business_id and j.id=a.job_id
-            where a.business_id=$1 and j.customer_party_id=$2 and a.contractor_party_id=$3 and a.role='lead'
-              and a.released_at is null order by a.assigned_at desc limit 1`,
-          [business.businessId, partyId, business.parties.contractor],
-        );
-    const jobId = offer?.job_id ?? led?.job_id;
-    if (!jobId)
-      throw new Error('no open offer to a handyman for this customer, and no job of theirs he holds');
-    if (offer) {
-      await api('offerRespond', 'handyman', { offerId: offer.id }, { response: 'accepted' });
-      await settle();
-    }
-    const [version] = await database.admin<{ id: string; status: string }>(
-      `select v.id, v.status from quote_versions v join quotes q on q.business_id=v.business_id and q.id=v.quote_id
-        where q.business_id=$1 and q.job_id=$2 order by v.version_no desc limit 1`,
+    const jobId = await latestJob();
+    const [held] = await database.admin<{ id: string }>(
+      `select id from assignments where business_id=$1 and job_id=$2 and role='lead' and released_at is null`,
       [business.businessId, jobId],
     );
-    if (!version) throw new Error('no quote version to approve');
+    const newest = async () => {
+      const [version] = await database.admin<{ id: string; status: string; approved_by: string | null }>(
+        `select v.id, v.status, v.approved_by from quote_versions v join quotes q on q.business_id=v.business_id and q.id=v.quote_id
+          where q.business_id=$1 and q.job_id=$2 order by v.version_no desc limit 1`,
+        [business.businessId, jobId],
+      );
+      if (!version) throw new Error('no quote version to approve');
+      return version;
+    };
+    const priced = await newest();
+    if (priced.status === 'approved' && priced.approved_by === 'agent:picks') {
+      transcript.push({
+        at: now().toISOString(),
+        from: 'event',
+        text: "[Handy's price went when the draft landed: there is nothing to approve]",
+      });
+      return;
+    }
+    await handymanTakesJob();
+    if (!held) await settle();
+    const version = await newest();
     if (version.status !== 'draft')
       throw new Error(`the newest quote version is ${version.status}, not a draft`);
     await api('handymanQuoteDecision', 'handyman', { jobId }, { versionId: version.id });
     transcript.push({
       at: now().toISOString(),
       from: 'handyman',
-      text: offer ? '[accepts the offer and approves the quote]' : '[approves the revised quote]',
+      text: held ? '[approves the revised quote]' : '[takes the job and approves the quote]',
     });
   }
 
@@ -784,8 +795,9 @@ async function preparePlay(
         id: string;
         lines: Reply['lines'];
         template_id: string | null;
+        approver: string | null;
       }>(
-        `select id, lines, template_id from turns where business_id=$1
+        `select id, lines, template_id, approver from turns where business_id=$1
            and (delivery_id=$2 or delivery_receipts @> jsonb_build_array(jsonb_build_object('deliveryId', $2::text)))`,
         [business.businessId, m.id],
       );
@@ -795,6 +807,7 @@ async function preparePlay(
         lines: row?.lines ?? [],
         template: row?.template_id ? templateName(row.template_id) : null,
         turnId: row?.id ?? m.id,
+        quoteLink: row?.approver === systemActor('quote'),
       });
       transcript.push({ at: now().toISOString(), from: 'ben', text: m.body });
     }
@@ -1000,12 +1013,14 @@ async function preparePlay(
           and conversation_id in (select id from conversations where business_id=$1 and party_id=$2)`,
       [b, partyId],
     );
+    // The handyman who holds the customer's newest held job: its live lead. The one-at-a-time offer
+    // he used to accept went with customer picks (21 Nov 2026), so no offer row says it any more.
     const [accepted] = await database.admin<{ name: string }>(
-      `select p.display_name as name from offers o
-         join jobs j on j.business_id=o.business_id and j.id=o.job_id
-         join parties p on p.business_id=o.business_id and p.id=o.contractor_party_id
-        where o.business_id=$1 and j.customer_party_id=$2 and o.response='accepted'
-        order by o.responded_at desc limit 1`,
+      `select p.display_name as name from assignments a
+         join jobs j on j.business_id=a.business_id and j.id=a.job_id
+         join parties p on p.business_id=a.business_id and p.id=a.contractor_party_id
+        where a.business_id=$1 and j.customer_party_id=$2 and a.role='lead' and a.released_at is null
+        order by a.assigned_at desc limit 1`,
       [b, partyId],
     );
     const [priority] = await database.admin<{ n: number }>(

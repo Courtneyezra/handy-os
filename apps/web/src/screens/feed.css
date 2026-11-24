@@ -1,0 +1,817 @@
+/* The handyman Feed: one post to a screen, snapping as he scrolls. The tape is the quote check's
+   (quote-review.css); everything here is the post round it. */
+.hs-handyman:has(.hf-feed) > .hs-body {
+  padding: 0;
+  gap: 0;
+}
+.hf-feed {
+  --hf-gutter: 16px;
+  height: calc(100dvh - 56px - 69px - env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overflow-x: hidden;
+  scroll-snap-type: y mandatory;
+  overscroll-behavior-y: contain;
+  scrollbar-width: none;
+  background: var(--slate-900);
+}
+.hf-feed::-webkit-scrollbar {
+  display: none;
+}
+.hf-more {
+  height: 1px;
+}
+.hf-post {
+  position: relative;
+  height: 100%;
+  min-height: 440px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
+/* Until a photo or a video's first frame is there, its place shimmers. */
+.hf-media,
+.hf-media .hs-media-swipe li {
+  background: linear-gradient(100deg, var(--slate-800) 30%, var(--slate-700) 50%, var(--slate-800) 70%) 0 0 /
+    200% 100%;
+  animation: hf-shimmer 1.4s linear infinite;
+}
+@keyframes hf-shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+/* Media fills whatever the panel leaves. */
+.hf-media {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.hf-media .hs-media-hero,
+.hf-media .hs-media.hs-media-swipe {
+  height: 100%;
+}
+.hf-media .hs-media {
+  margin: 0;
+  list-style: none;
+}
+.hf-media .hs-media-swipe li {
+  overflow: hidden;
+}
+.hf-media .hs-media-t img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  touch-action: pan-x pan-y;
+  will-change: transform;
+}
+.hf-media.zoomed .hs-media-swipe {
+  overflow: hidden;
+}
+.hf-media .hs-media-count {
+  display: none;
+}
+.hf-media .hs-media-dots {
+  bottom: 10px;
+}
+.hf-media .hs-media-dots i:only-child {
+  display: none;
+}
+.hf-media .hs-media-dots i {
+  box-shadow: 0 0 0 1px rgb(15 23 42 / 0.6);
+  transition: width 0.15s ease;
+}
+.hf-media .hs-media-dots .on {
+  width: 18px;
+  border-radius: 999px;
+}
+
+.hf-panel {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px var(--hf-gutter) 14px;
+}
+.hf-title::first-letter,
+.hf-line span::first-letter {
+  text-transform: uppercase;
+}
+.hf-title {
+  margin: 0;
+  height: 22px;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 22px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The comment row. */
+.hf-crow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+}
+.hf-count {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 0 8px 0 0;
+  border: 0;
+  background: none;
+  color: var(--slate-300);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+}
+button.hf-count,
+.hf-teaser,
+.hf-react {
+  cursor: pointer;
+}
+.hf-blur,
+.hf-teaser {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  color: var(--slate-300);
+}
+.hf-blur {
+  filter: blur(5px);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.hf-blur b,
+.hf-teaser b {
+  color: var(--white);
+}
+.hf-teaser {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+.hf-react {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--slate-600);
+  border-radius: 999px;
+  background: none;
+  color: var(--slate-200);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition:
+    color 0.15s,
+    border-color 0.15s,
+    background 0.15s;
+}
+.hf-glyph {
+  flex: none;
+  display: block;
+}
+.hf-react[aria-pressed='true'] {
+  border-color: var(--amber-400);
+  background: rgb(251 191 36 / 0.12);
+  color: var(--amber-400);
+}
+.hf-crow.in .hf-teaser {
+  animation: hf-unblur 0.35s ease-out both;
+}
+.hf-crow.in .hf-react {
+  animation: hf-fade 0.25s ease-out both;
+}
+
+/* The lines of a job, in a window that never grows: the one he is on in the middle, the next
+   rising into its place when he lets go. */
+.hf-lines {
+  position: relative;
+  height: 94px;
+  overflow: hidden;
+  padding: 29px 0;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28%, #000 72%, transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 28%, #000 72%, transparent);
+}
+.hf-lines::-webkit-scrollbar {
+  display: none;
+}
+.hf-line {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--slate-300);
+  font: inherit;
+  font-size: 14px;
+  line-height: 18px;
+  text-align: left;
+  opacity: 0.4;
+  scroll-snap-align: center;
+  transition:
+    opacity 0.35s ease,
+    color 0.35s ease;
+}
+.hf-line.active {
+  color: var(--amber-400);
+  font-weight: 700;
+  opacity: 1;
+}
+/* A long line is read in full: up to two lines of words, never cut on one. */
+.hf-line span {
+  flex: 1;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.hf-line b {
+  flex: none;
+  min-width: 44px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+/* The pull at the top of the Feed: the Handy hand in a disc, drawn down by his finger and turning
+   while the Feed is read. */
+.hf-pull {
+  position: sticky;
+  top: 0;
+  left: 50%;
+  z-index: 6;
+  display: block;
+  width: 40px;
+  height: 40px;
+  margin-bottom: -40px;
+  border-radius: 999px;
+  background: var(--slate-800);
+  box-shadow:
+    0 4px 14px rgb(0 0 0 / 0.5),
+    inset 0 0 0 2px var(--slate-600);
+  pointer-events: none;
+  transition:
+    transform 0.2s ease-out,
+    opacity 0.2s ease-out,
+    box-shadow 0.15s;
+}
+.hf-pull img {
+  display: block;
+  width: 26px;
+  height: 26px;
+  margin: 7px;
+}
+/* Far enough: letting go now reads the Feed again. */
+.hf-pull.ready {
+  box-shadow:
+    0 4px 14px rgb(0 0 0 / 0.5),
+    inset 0 0 0 2px var(--amber-400);
+}
+.hf-pull.busy {
+  box-shadow:
+    0 4px 14px rgb(0 0 0 / 0.5),
+    inset 0 0 0 2px var(--amber-400);
+}
+.hf-pull.busy img {
+  animation: hf-turn 0.8s linear infinite;
+}
+@keyframes hf-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+/* A job he has timed: no tape, a post like any other. It comes in as the tape goes. */
+.hf-settled {
+  gap: 10px;
+  padding-top: 12px;
+  animation: hf-fade 0.35s ease-out both;
+}
+/* One figure: how far over or under he was, and what that is measured against. */
+.hf-result {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.hf-result b {
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1;
+  /* Over or under is a fact, not a fault: only being close is marked. */
+  color: var(--white);
+  font-variant-numeric: tabular-nums;
+}
+.hf-result.near b {
+  color: #4ade80;
+}
+.hf-result small {
+  min-width: 0;
+  font-size: 13px;
+  color: var(--slate-400);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hf-reacts {
+  display: flex;
+  gap: 8px;
+}
+.hf-reacts .hf-react {
+  min-height: 40px;
+  padding: 0 14px;
+  font-size: 14px;
+  gap: 8px;
+}
+.hf-talk {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--slate-200);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+.hf-talk span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.hf-talk b {
+  color: var(--white);
+}
+.hf-talk small {
+  font-size: 13px;
+  color: var(--slate-400);
+}
+.hf-say {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--slate-600);
+  border-radius: 999px;
+  background: var(--slate-900);
+  color: var(--slate-400);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+/* In the Feed a video is watched, not driven: a tap opens it full screen with the phone's own controls. */
+.hf-media .hs-media-play {
+  display: none;
+}
+
+/* Above the tape: his time while he drags, then everyone's along it. Always the same height. */
+.hf-strip {
+  position: relative;
+  height: 32px;
+  margin: 0 calc(-1 * var(--hf-gutter));
+  overflow: hidden;
+}
+.hf-big {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.hf-panel .hq-tapewrap {
+  margin: 0 calc(-1 * var(--hf-gutter));
+}
+.hf-panel .hq-tape.locked {
+  opacity: 1;
+}
+
+/* A face: his photo, or his initial. */
+.hf-av {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--slate-500);
+  color: var(--white);
+  font-size: 12px;
+  font-weight: 700;
+}
+.hf-av.you {
+  background: var(--amber-400);
+  color: var(--slate-900);
+}
+.hf-av img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* A tip from Handy: words, no tape. */
+.hf-card {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px var(--hf-gutter);
+  background: var(--slate-800);
+}
+.hf-card h2 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+.hf-card p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--slate-200);
+}
+.hf-from {
+  align-self: flex-start;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--amber-400);
+  color: var(--slate-900);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* Comments, in a sheet from the bottom. */
+.hf-sheetwrap {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  background: rgb(0 0 0 / 0.5);
+}
+.hf-sheet {
+  width: 100%;
+  max-width: 480px;
+  max-height: 72%;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-radius: 20px 20px 0 0;
+  background: var(--slate-800);
+  color: var(--white);
+  animation: hf-sheetup 0.28s ease-out both;
+}
+.hf-sheet header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 8px 10px 16px;
+  border-bottom: 1px solid var(--slate-700);
+  font-size: 15px;
+  font-weight: 700;
+}
+.hf-sheet header button {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--slate-300);
+  font-size: 22px;
+  cursor: pointer;
+}
+.hf-sheet ul {
+  list-style: none;
+  margin: 0;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+  min-height: 60px;
+}
+.hf-sheet li {
+  display: flex;
+  gap: 10px;
+}
+.hf-sheet li div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.hf-sheet li small {
+  font-size: 12px;
+  color: var(--slate-300);
+}
+.hf-sheet li small b {
+  font-size: 13px;
+  color: var(--white);
+}
+.hf-sheet li p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.hf-sheet form {
+  display: flex;
+  gap: 8px;
+  padding: 10px 14px 14px;
+  border-top: 1px solid var(--slate-700);
+}
+.hf-sheet input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--slate-600);
+  border-radius: 999px;
+  background: var(--slate-900);
+  color: var(--white);
+  font: inherit;
+  /* 16px: iOS zooms the page into anything smaller. */
+  font-size: 16px;
+}
+.hf-sheet form button {
+  min-width: 64px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--amber-400);
+  color: var(--slate-900);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.hf-sheet form button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.hf-sheet-err {
+  margin: 0;
+  padding: 0 16px 12px;
+  font-size: 13px;
+  color: var(--bad-line);
+}
+.hf-feed :is(button, input):focus-visible,
+.hf-sheet :is(button, input):focus-visible {
+  outline: 3px solid var(--white);
+  outline-offset: 2px;
+}
+
+@media (min-width: 600px) {
+  .hf-feed {
+    max-width: 480px;
+    margin: 0 auto;
+  }
+}
+@keyframes hf-unblur {
+  from {
+    filter: blur(5px);
+  }
+  to {
+    filter: blur(0);
+  }
+}
+@keyframes hf-fade {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes hf-grow {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+@keyframes hf-sheetup {
+  from {
+    transform: translateY(40%);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hf-feed *,
+  .hf-sheet {
+    animation-duration: 0.01s !important;
+  }
+  /* A placeholder that loops must stop, not loop a hundred times a second. */
+  .hf-media,
+  .hf-media .hs-media-swipe li {
+    animation: none !important;
+  }
+}
+
+/* Customer picks: one bar under the tape, in thumb reach; the price form and the drop warning are
+   sheets over the post. Navy and amber, like the rest of the Feed. */
+.hp-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 12px;
+  border: 1px solid var(--amber-400);
+  border-radius: 16px;
+  background: rgb(251 191 36 / 0.08);
+}
+.hp-bar p,
+.hp-bar small {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--slate-200);
+}
+.hp-bar small {
+  color: var(--slate-300);
+}
+.hp-bar b {
+  color: var(--white);
+}
+.hp-bar.quiet {
+  border-color: var(--slate-600);
+  background: none;
+}
+.hp-bar.in,
+.hp-bar.won {
+  border-color: #4ade80;
+  background: rgb(74 222 128 / 0.08);
+}
+.hp-paid {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--amber-400);
+  color: var(--slate-900);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.hp-go {
+  min-height: 48px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 14px;
+  background: #fde047;
+  color: var(--slate-900);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.hp-go:disabled {
+  opacity: 0.55;
+}
+.hp-go.danger {
+  background: #f87171;
+}
+.hp-keep,
+.hp-drop {
+  min-height: 44px;
+  border: 0;
+  background: none;
+  color: var(--slate-300);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.hp-err {
+  color: #fca5a5 !important;
+}
+.hp-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 16px 18px;
+}
+.hp-cap {
+  margin: 10px 0 2px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--slate-300);
+}
+.hp-price {
+  margin: 0;
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1.1;
+  text-align: center;
+}
+.hp-form input[type='range'] {
+  width: 100%;
+  min-height: 44px;
+  accent-color: var(--amber-400);
+}
+.hp-note,
+.hp-warn,
+.hp-form .hp-err {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  text-align: center;
+  color: var(--slate-300);
+}
+.hp-warn {
+  padding: 12px;
+  border: 1px solid var(--amber-400);
+  border-radius: 12px;
+  color: var(--white);
+  text-align: left;
+}
+.hp-line {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.hp-line span {
+  font-weight: 400;
+  color: var(--slate-300);
+}
+.hp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.hp-chip {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1.5px solid var(--slate-600);
+  border-radius: 999px;
+  background: none;
+  color: var(--white);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.hp-chip[aria-checked='true'] {
+  border-color: var(--amber-400);
+  background: rgb(251 191 36 / 0.12);
+}
+.hp-form .hp-go {
+  margin-top: 14px;
+}
+.hp-sheet {
+  max-height: 90%;
+  overflow: hidden;
+}
+.hp-sheet .hp-form {
+  min-height: 0;
+  overflow-y: auto;
+}
+.hp-pay {
+  margin: 0;
+  text-align: center;
+  font-size: 14px;
+  color: var(--slate-300);
+}
+.hp-pay b {
+  color: #4ade80;
+}

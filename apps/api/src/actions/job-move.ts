@@ -50,7 +50,8 @@ export async function moveDeskJob(
     throw error;
   }
   if (moved.to === 'handyman')
-    return { jobId, to: 'handyman', outcome: moved.step.outcome === 'offered' ? 'offered' : 'with_ben' };
+    // Back up on the Feed for another handyman to claim; with nothing to post, it is Ben's.
+    return { jobId, to: 'handyman', outcome: moved.claimId ? 'offered' : 'with_ben' };
   const { asked } = moved;
   const sent = await sendDayMoveLink(
     db,

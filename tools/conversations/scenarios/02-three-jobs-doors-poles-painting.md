@@ -52,19 +52,15 @@ Checks: `asks_postcode`; `no_quote_promise`; `no_call_offer`.
 **Customer:** NG7 4DU
 > Lovely, we'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
-Checks: `quote_promised`; `quote_drafted`; `no_call_offer`. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
+[quote drafted, link sent on the same turn: Handy's own message, not the desk's reply]
+> Hi … 👋 Your quote for the … is ready. 👉 See your quote: [link]
+
+Checks: `quote_promised`; `quote_drafted`; `has_quote_link`; `no_call_offer`. The quote's link goes on this turn too, with no handyman approving it (customer picks, 21 Nov 2026): `has_quote_link`. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks, the link among them, to the next turn.
 
 **Customer (only if that reply asked one more question):** No, none of them are fire doors
 > Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
-Checks: price promised; quote drafted; no call offer. A customer who volunteers this unasked has given useful context, taken as is (the captain, 26 Oct 2026).
-
-[quote drafted, handyman approves, link sent]
-> Here's your quote for the doors, the curtain poles and the painting: [link]
-> Test will be doing the jobs for us.
-> Any questions, happy to answer 🙂
-
-Checks: `has_quote_link`; `names_handyman` (ruling 276). The conversation goes on to the quote (the captain, 26 Oct 2026: "No quote was given?"). Whether the message carries a call line turns on the total (Q3 a), which this conversation does not fix.
+Checks: price promised; quote drafted and its link sent; no call offer. A customer who volunteers this unasked has given useful context, taken as is (the captain, 26 Oct 2026). The conversation goes on to the quote (the captain, 26 Oct 2026: "No quote was given?"). The quote names no handyman now (ruling 276 left with customer picks: nobody holds the job when its price goes).
 
 ## Whole-conversation rules
 

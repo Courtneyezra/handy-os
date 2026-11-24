@@ -15,7 +15,7 @@
  * The public origin is the setting `app.public_origin` (an https origin, no path). Without it the
  * link is the path alone.
  */
-import { systemActor } from '@handy-os/contracts';
+import { systemActor, type HandymanNotifyKind } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { and, eq, isNull } from 'drizzle-orm';
 import { hasPendingQuoteInput, raiseMessageUnsent } from '@handy-os/desk';
@@ -39,7 +39,50 @@ const LEADS = {
   customer_message: 'Your customer has sent you a message. Read and reply in the app.',
   office_took_call: 'The office took a call from your customer. Read what was said in the app.',
   open_days: 'A job is waiting for you. Open your working days to see it.',
-} as const;
+  // The handyman-first nudges (the founder's decision of 18 Nov 2026): the problem is his for two working hours before Ben has it.
+  message_waiting: 'Your customer is still waiting for your reply. Read and reply in the app.',
+  quote_waiting: 'Your customer is still waiting for your quote. Please review it in the app.',
+  review_waiting: 'A job you accepted is still waiting for you to review its quote in the app.',
+  // The failures replace this with what is missing (`completionWords`).
+  completion_returned: 'Your job could not be signed off yet. See what is missing in the app.',
+  message_filed:
+    'Your customer has sent you a message. They have two jobs with you, so it is on the newest one. Read and reply in the app.',
+  day_move_sent:
+    'We have sent your customer a link to choose another day for this job. You will be told the day.',
+} as const satisfies Record<HandymanNotifyKind | 'offer', string>;
+
+/** Each completion failure he can put right, as he would read it. */
+const COMPLETION_WORDS: Record<string, string> = {
+  photo_finished: 'a photo of the finished work',
+  leftover: 'the leftover materials report',
+  handyman_sign_off: 'your sign-off',
+};
+
+/** "a before photo for Fix the tap, the leftover materials report": what his completion is missing. */
+export function completionWords(failures: readonly string[], titles: ReadonlyMap<string, string>): string {
+  const words = failures.map((failure) => {
+    const [code, taskId] = failure.split(':');
+    if ((code === 'photo_before' || code === 'photo_after') && taskId) {
+      const title = titles.get(taskId);
+      const phase = code === 'photo_before' ? 'a before photo' : 'an after photo';
+      return title ? `${phase} for ${title}` : phase;
+    }
+    return COMPLETION_WORDS[failure] ?? null;
+  });
+  return [...new Set(words.filter((word): word is string => !!word))].join(', ');
+}
+
+/** The completion failures he can put right himself: anything else is the customer's or Ben's. */
+export const isHandymanCompletionFailure = (failure: string): boolean =>
+  /^photo_(before|after):/.test(failure) || Object.hasOwn(COMPLETION_WORDS, failure);
+
+/** The notices whose link opens the job's messages, not the job. */
+const MESSAGE_PAGES: ReadonlySet<HandymanNoticeKind> = new Set([
+  'customer_message',
+  'office_took_call',
+  'message_waiting',
+  'message_filed',
+]);
 
 /** His working days screen. */
 const DAYS_PAGE = '/days';
@@ -56,7 +99,7 @@ const SLOT_WORDS = { am: 'morning', pm: 'afternoon', full_day: 'full day' } as c
 const dayWords = (day: string): string => DAY.format(new Date(`${day}T12:00:00Z`)).replace(',', '');
 
 /** A booking as words: "Wednesday 14 October, full day", or its first and last day when it takes several. */
-function bookingWords(days: readonly string[], slot: keyof typeof SLOT_WORDS): string {
+export function bookingWords(days: readonly string[], slot: keyof typeof SLOT_WORDS): string {
   const [first, last] = [days[0]!, days.at(-1)!];
   return days.length > 1
     ? `${dayWords(first)} to ${dayWords(last)}, ${SLOT_WORDS[slot]}`
@@ -137,6 +180,24 @@ async function factsOf(scope: BusinessScope, jobId: string) {
   return { title: text(row.title) ?? '', area };
 }
 
+/** What his completion still needs, in words, or null when it records nothing he can put right. */
+async function completionMissing(scope: BusinessScope, jobId: string): Promise<string | null> {
+  const [completion] = await scope.tx
+    .select({ failures: schema.jobCompletions.validationFailures })
+    .from(schema.jobCompletions)
+    .where(
+      and(eq(schema.jobCompletions.businessId, scope.businessId), eq(schema.jobCompletions.jobId, jobId)),
+    );
+  const failures = Array.isArray(completion?.failures)
+    ? (completion.failures as unknown[]).filter((f): f is string => typeof f === 'string')
+    : [];
+  const tasks = await scope.tx
+    .select({ id: schema.tasks.id, title: schema.tasks.title })
+    .from(schema.tasks)
+    .where(and(eq(schema.tasks.businessId, scope.businessId), eq(schema.tasks.jobId, jobId)));
+  return completionWords(failures, new Map(tasks.map((task) => [task.id, task.title]))) || null;
+}
+
 /** The app's public origin (`app.public_origin`), or null when it is not set to an https origin. */
 export async function originOf(scope: BusinessScope): Promise<string | null> {
   const [row] = await scope.tx
@@ -198,13 +259,18 @@ export async function notifyHandyman(
     const page =
       notice.kind === 'open_days'
         ? DAYS_PAGE
-        : notice.kind === 'customer_message' || notice.kind === 'office_took_call'
+        : MESSAGE_PAGES.has(notice.kind)
           ? `/jobs/${notice.jobId}/messages`
           : `/jobs/${notice.jobId}`;
     const link = `${origin ?? ''}${page}`;
     let lead: string = LEADS[notice.kind];
     if (notice.kind === 'offer' && notice.answerWithinMinutes)
       lead = `A job has been offered to you. Please answer within ${answerWords(notice.answerWithinMinutes)}.`;
+    if (notice.kind === 'completion_returned') {
+      const missing = await completionMissing(scope, notice.jobId);
+      if (missing)
+        lead = `Your job could not be signed off yet. Still needed: ${missing}. Add it in the app.`;
+    }
     if (notice.kind === 'date_change' || notice.kind === 'booked') {
       const [booking] = await scope.tx
         .select({ days: schema.bookings.days, slot: schema.bookings.slot })

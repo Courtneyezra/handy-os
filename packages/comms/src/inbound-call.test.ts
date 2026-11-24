@@ -98,7 +98,7 @@ describe('Ben on an inbound call', () => {
     expect(screen).toContain('<Gather');
     expect(said(screen)).toMatch(/call from a customer\./);
     expect(said(screen)).toContain('Press 1 to connect.');
-    // His phone answering is not him taking it: the call task stays until he presses 1.
+    // No call task by default (the founder’s decision of 18 Nov 2026): nothing is on Ben's list while his phone rings.
     await onCustomerAnswered(
       t.db,
       business,
@@ -107,7 +107,7 @@ describe('Ben on an inbound call', () => {
       deps(),
     );
     expect(await status(call.bridge.id)).toBe('ringing_business');
-    expect((await openCards(call.bridge.conversation_id)).map((c) => c.reason)).toEqual(['call_task']);
+    expect(await openCards(call.bridge.conversation_id)).toEqual([]);
     await onBridgeAccepted(t.db, business, call.bridge.id, '1', deps());
     expect(await status(call.bridge.id)).toBe('connected');
     expect(await openCards(call.bridge.conversation_id)).toEqual([]);
@@ -131,8 +131,25 @@ describe('Ben on an inbound call', () => {
     expect(await status(call.bridge.id)).toBe('missed');
     expect(said(missed)).toContain('Sorry we missed you.');
     expect(missed).toContain('<Record ');
-    // A new caller's one card is the call task already raised: no "Call back now." beside it.
-    expect((await openCards(call.bridge.conversation_id)).map((c) => c.reason)).toEqual(['call_task']);
+    // A new caller's one card is "Call back now.": no call task is raised by default (the founder’s decision of 18 Nov 2026).
+    expect((await openCards(call.bridge.conversation_id)).map((c) => c.reason)).toEqual(['call_back_now']);
+  });
+
+  it('closes "Call back now." when the caller rings again and Ben takes the call', async () => {
+    now = OPEN;
+    const phone = mobile();
+    const first = await ring(phone);
+    await onInboundDialEnded(t.db, business, first.bridge.id, 'business', ended('no-answer'), deps());
+    expect((await openCards(first.bridge.conversation_id)).map((c) => c.reason)).toEqual(['call_back_now']);
+    now = new Date(now.getTime() + 10 * 60_000);
+    const again = await ring(phone);
+    expect(again.bridge.conversation_id).toBe(first.bridge.conversation_id);
+    // Ringing is not speaking: the card stands until he has the caller.
+    expect((await openCards(first.bridge.conversation_id)).map((c) => c.reason)).toEqual(['call_back_now']);
+    await onBridgeAccepted(t.db, business, again.bridge.id, '1', deps());
+    expect(await status(again.bridge.id)).toBe('connected');
+    expect(await openCards(first.bridge.conversation_id)).toEqual([]);
+    await onInboundDialEnded(t.db, business, again.bridge.id, 'business', ended('completed'), deps());
   });
 
   it('leaves a known caller with an open job one "Call back now." card', async () => {
@@ -318,7 +335,7 @@ describe('call.new_caller_screen at direct', () => {
       expect(call.twiml).not.toContain('/whisper');
       expect(call.twiml).toContain('record="record-from-answer-dual"');
       expect(await status(call.bridge.id)).toBe('ringing_business');
-      expect((await openCards(call.bridge.conversation_id)).map((c) => c.reason)).toEqual(['call_task']);
+      expect(await openCards(call.bridge.conversation_id)).toEqual([]);
       // The office answers: connected at once, hearing only the notice.
       const answered = await onOfficeAnswered(t.db, business, call.bridge.id, deps());
       expect(answered).not.toContain('<Gather');
@@ -387,7 +404,9 @@ describe('call.new_caller_screen at direct', () => {
         expect(said(missed)).toContain("Sorry we missed you. We've just sent you a message.");
         expect(missed).toContain('<Record ');
         expect(sentTo(phone), dialStatus).toHaveLength(1);
-        expect((await openCards(call.bridge.conversation_id)).map((c) => c.reason)).toEqual(['call_task']);
+        expect((await openCards(call.bridge.conversation_id)).map((c) => c.reason)).toEqual([
+          'call_back_now',
+        ]);
         // An answer that comes after the miss joins nobody.
         expect(await onOfficeAnswered(t.db, business, call.bridge.id, deps())).toContain('<Hangup/>');
         expect(await status(call.bridge.id)).toBe('missed');
@@ -407,7 +426,7 @@ describe('call.new_caller_screen at direct', () => {
     expect(screen).toContain('<Gather');
     expect(screen).toContain(`/bridge/${call.bridge.id}/accept`);
     expect(await status(call.bridge.id)).toBe('ringing_business');
-    expect((await openCards(call.bridge.conversation_id)).map((c) => c.reason)).toEqual(['call_task']);
+    expect(await openCards(call.bridge.conversation_id)).toEqual([]);
     await onInboundDialEnded(t.db, business, call.bridge.id, 'business', ended('completed'), deps());
     expect(await status(call.bridge.id)).toBe('missed');
   });

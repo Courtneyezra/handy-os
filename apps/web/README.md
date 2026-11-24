@@ -4,6 +4,23 @@ The web app. Ben works his queue, reads the 8am brief and the handymen, the foun
 the handyman answers offers, checks quotes and works his day, and the customer has the quote page, the
 tracker and the web form:
 
+- **The handyman's Feed** (`/feed`), the first of his five tabs (Feed, Work, Today, Messages, Me)
+  and where he lands. `HandymanFeed.tsx` shows one post to a screen, scroll-snapped, in a frame of
+  fixed heights: the post's photos and videos through `MediaStrip` (videos first, pinch a photo to
+  zoom, only the one on screen fetched), one row for the comment count, the title on one line, and
+  the quote check's own tape (`QuoteTape.tsx`, run to 24 hours) with a tick on each mark. He drags
+  to a time and lets go, and that is his guess for good. A job of several lines lists them in a
+  window of fixed height, the one he is on in the middle and the next rising into place, so the
+  media never shrinks. The moment every line has his time the tape is gone, a chime plays (brighter
+  when he is close to the real time) and the job reads like any post: one figure for how far
+  over or under he was (against the real time once the job is done, else what the others said, else
+  Handy's estimate; green only when he is close), the three reactions as outline icons, the newest
+  comment and a way to add one. A tip is words and one reaction, kept as the bullseye.
+  Comments open in a bottom sheet with what each handyman said. A pull at the top, or a tap on the
+  Feed tab, reads the Feed again.
+- **Ben's Feed page** (`/desk/feed`, under More): `DeskFeed.tsx` writes a tip, posts a staged job
+  with the time it took and its photos or videos (uploaded as `deskWorkExample`, never added to the
+  gallery), and takes any post down after asking once.
 - **The handyman's work** (`/work`), for a phone. Cards are grouped into new offers, quotes to
   check, jobs with the customer, quotes with Handy, booked jobs, done work being checked before payment,
   and finished work. Approved current quotes appear **With the customer** only after a recorded outbound
@@ -39,33 +56,29 @@ tracker and the web form:
   2.6-second confirmation before the existing quote check on the same job route.
   On the offer (under Material costs) and the assigned handyman's job sheet, returned material costs appear as a
   unit cost and line total when the quantity is known; materials without a cost have no money figure.
-  On quote check he reviews photo cards one line at a time using page controls, round judgement
-  buttons or swipes, adjusts time, changes materials in a sheet, and finishes on the **Ready to
-  send** card. Swiping a card right, or the green round button, says the line **Looks right**;
-  swiping it left, or the left round button, sends that line to Ben (**Send to Ben**), and **Looks
-  right** takes it back. Every rabbit tap removes 15 minutes and every turtle tap adds 15 minutes.
-  Its navy surface uses shared UI green for **Looks right** and yellow for the final primary button.
-  Times within the server's allowed range are his; going beyond it is not blocked and marks
-  the line **Goes to Ben**. **Ready to send** lists the lines (a line
-  of Ben's says **For Ben**), his pay from the server, the version the customer gets in plain words
-  (short, standard or detailed, and what it leads with, from the directives kept with the quote
-  version, never why), and whether the welcome gift is on. After edits, gift eligibility comes
-  from the same server preview as his pay; until that preview arrives it shows an updating or
-  unavailable state. Its one yellow button reads **Send as
-  {his first name}**, or **Ben finishes and sends it** when any line is Ben's: the quote is then
-  held on Ben's queue with those lines named and nothing reaches the customer. The card's tilt is
-  dropped when the device asks for reduced motion. Job photos retain whole-photo framing over blurred fill; media
-  navigation, native video controls and scope controls occupy separate areas. Photos and videos
-  open full screen. They are job media, with no line or assumption association.
-  Stored assumptions appear on each line; stored exclusions appear under **Not included** on the
-  review document. Empty notes are hidden. The edit limits and read-only rates are owned by
-  [the quoting guide](../../packages/quoting/README.md#the-handymans-envelope).
-  With no customer photo or video he can open, a banner says he is quoting from the description and
-  offers **Ask for photos** (successful asks are deduplicated per quote version; see
-  [the comms guide](../../packages/comms/README.md) for the shut-window path), and the review asks him
-  to tick every assumption, or the line itself where it states none, before the send button is
-  active. The ticks are not saved. Proved by `QuoteApproval.test.tsx` and the iPhone
-  journey.
+  The quote check is one screen: the job's photos on top (whole-photo framing over blurred fill,
+  full screen on request; job media, with no line association), the job title and who and where,
+  the lines as a plain list, and a tape measure under them. Back is top left; Conversation, Call
+  and a quiet **More** (send back with a note, or need to see it first) are top right. There is no
+  photo control: with no customer photo or video he can open, the media area says he is quoting
+  from the description, and he asks by message or call. He sets each line's time by dragging the
+  tape (quarter hours to four hours, then half days; arrow keys step it). Every line he can time
+  starts blind, with no time and no range; once he lets go, the usual range shows on the tape and
+  on the line's small rail, the tape resists dragging away from the usual time, and the next unset
+  line comes up. A time outside the range and at least an hour (or half the usual time) from it asks
+  **What's different?** from six icons; the answer is sent as a closed-list reason on the decision
+  and recorded on the time-change event, and **Usual** puts the line back. Each row's basket opens
+  the line's sheet: materials first, then assumptions, what we'll do, not included, and passing the
+  line to Ben. A line with no estimate has no tape and goes to Ben. When every line has a time,
+  **You earn** (his pay from the server preview, the only money on the screen) and **Send quote**
+  appear; that opens **Before it goes** (the ticks below, the customer's version and the welcome
+  gift state, not included) whose button, **Send to {her first name}** or **Send to Ben** when any
+  line is Ben's or the preview says so, is the only thing that sends. Times are kept on the device
+  per identity and version until it goes. With no photos he ticks every assumption, or the line
+  itself where it states none, before that button is active; the ticks are not saved. Animations
+  are short and stop when the device asks for reduced motion. The edit limits and read-only rates
+  are owned by [the quoting guide](../../packages/quoting/README.md#the-handymans-envelope). Proved
+  by `QuoteApproval.test.tsx` and the iPhone journeys.
   On quote check, returned receipt costs appear wherever materials
   are shown; catalogue costs are unavailable. **Not on the list? Add it with a price photo** takes the
   material, how many, a photo of the shelf price or the web page (uploaded as `price_photo`, before
@@ -129,18 +142,27 @@ tracker and the web form:
   Calls use their latest recorded status: no answer, busy or failed appears as Missed call.
   See
   [S9 in the product guide](../../README.md#s9--messages-and-calls) for messaging behavior when the WhatsApp window closes.
-- **The handyman's Statements** (`/statements`), opened from his avatar account sheet, shows weekly pay, monthly
+- **The handyman's Statements** (`/statements`), opened from My pay on Me, shows weekly pay, monthly
   deduction statements and per-job statements or self-billed invoices. Weekly pay lists each job’s
   labour, materials, tax withheld, VAT and net pay, with paid and still-owed totals. Bank failures,
   transfers in flight and reversals have their own labels; reconciliation alone does not mean he was paid.
   Manual payments appear separately from runs, in the week ending on the first run day on or after
   payment, even after an earlier failed run. Reversed payments are neither upcoming nor owed. See
   [the money guide](../../packages/money/README.md#the-rules) for issuance and corrected versions.
-- **The handyman's working days** (`/days`), opened from his avatar account sheet: he keeps his own
-  diary using the same [working-days panel](#working-days-panel) as Ben.
+- **The handyman's working days** (`/days`), opened from the My working days row on Me: he
+  keeps his own diary using the same [working-days panel](#working-days-panel) as Ben.
+- **Me** (`/me`): sign out beside the title, then **My diary**, this week and next, Monday first. Each
+  day shows its date and a bar of 8am to 6pm: Handy work amber at its real times (the
+  `handymanAvailability` view's `bookings`), free time grey, time he does not work dark; a day off has
+  no bar and a dashed edge, today is outlined amber and gone days are faded. A tap on a day still to
+  come moves it on (all day, morning, afternoon, off, split at 12:00) and is saved a moment later as a
+  one-off for that date through the same route; his standing week is unchanged. On a day with work the
+  first tap lists it under the grid, and a half with work in it never closes: he is told to ask Ben.
+  My pay sits under the diary.
 - **The handyman's Today view** (`/day`): his next packed day, headed **Your next day** when it is
-  not today in UK time; his jobs in visit order, the drive between them, and his
-  pay against the aim, with stops labelled Held while the customer pays and Booked once confirmed.
+  not today in UK time; a day bar from 8am to 6pm (each stop amber at its real start and length, its
+  drive striped before it, free time grey, a white line for now, and the longest stretch still free);
+  his jobs in visit order, the drive between them, and his pay against the aim in words, with stops labelled Held while the customer pays and Booked once confirmed.
   It expands the job under way from returned job-sheet progress, including
   multi-day visits, otherwise the next unfinished accepted stop whose scheduled end is still ahead.
   Each accepted stop opens its job sheet with a progress bar and next-step action: I'm on my way,
@@ -198,6 +220,12 @@ tracker and the web form:
   or says he needs one, and stops or restarts his work. Stopping asks Ben to confirm: he can no
   longer be offered jobs or sign in, his number reaches the desk, and any live jobs still with him
   are counted for Ben to give to someone else. A restarted handyman needs a new invitation.
+  His page opens with **Can take jobs**: an **Approved** switch and an **Insured until** date, saved
+  together through `deskHandymanVetting` (`handymen.manage`; without it the section is read-only).
+  A handyman is shown and alerted to jobs only while he is approved and that date has not passed,
+  and the section says which in words: not approved, no insurance date, insurance expired, insurance
+  running out within 30 days, or shown jobs. Each working handyman on the list carries the same
+  standing as a word ("Not approved", "No insurance date", "Insurance expired", "Can take jobs").
   Changing his mobile or email withdraws unused invitations; Ben must send a fresh one to the
   corrected number. Each handyman on the list reads **Profile complete** or **Missing:** his gaps in
   plain words (photo, intro, working week, sign-in, masked number, tax paperwork, HMRC verification,
@@ -357,7 +385,8 @@ presentation and variation.
 
 | What               | How it works                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Loading            | A skeleton of the quote (`Skeleton.tsx`) until the quote arrives, never on a timer. The customer's name is part of the answer it waits for and nothing of it is kept in the browser, so the greeting is plain until then                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Loading            | A skeleton of the quote (`Skeleton.tsx`). On the first open of a link it plays a staged reveal of at least 4 seconds (1.5 under reduced motion, with nothing moving), or the real load when that is slower: Handy AI's row ticks ready, then the handymen's row rises in. A payment return or a link opened before skips it and leaves the moment the quote arrives. The customer's name is part of the answer it waits for and nothing of it is kept in the browser, so the greeting is plain until then                                                                                                                                                                                                                                          |
+| Job detail         | Each job's steps ("What we'll do") are short bullets, always shown, fading from white down the list with the last still above 4.5:1. What the price assumes and what is not included sit under them in one **Details** fold, closed until tapped. What booking means (`Protection.tsx`) is three icons: fixed price, the 12-month guarantee, and the business's own insurance with its insurer (left out when none is set); the full terms stay under **Read more**                                                                                                                                                                                                                                                                                |
 | Defaults           | `defaultChoice` (`choice.ts`): the nearest day the handyman is nearby, at the Flex price; failing that the first exact day that adds nothing; failing that no day, and Book asks for one. The deposit. The first welcome gift on offer. Never Priority, a day with a route band, an add-on or pay in full: nothing that costs extra is chosen for the customer, whatever a tier is marked as. Until the customer chooses, the default follows fresh nearby days as they arrive                                                                                                                                                                                                                                                                     |
 | Welcome gift card  | `GiftCard.tsx`: the API's first three gifts, "worth up to" the dearest of them, "No thanks" and "Add it back". It says the price is held until the quote's lock ends, and does not say the gift lapses then, because it does not. A first visit is welcomed once by a toast above the bar; after 20 seconds without booking, or at the bottom of the page, a nudge says how long the price is held                                                                                                                                                                                                                                                                                                                                                 |
 | Sticky bar         | `ExpressBar.tsx`: what is paid today, the day, **Change**, and the one yellow Book button, for every customer whether or not the phone has a wallet. Book opens Review and pay (a repair is not an impulse buy). Under the price, the cards and wallets taken are shown as acceptance marks, never as buttons                                                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -438,8 +467,9 @@ The page only reads; nothing on it starts a run. The
 side on a desk and stack on a phone:
 
 - **Needs you**: what waits on him, grouped in the order he works it: customers waiting on a reply,
-  calls to make or write up, jobs nobody can take, then everything else. Cards about the same job
-  fold into one row, newest first, with a count of the older ones. A row opens a slim card in
+  calls to make or write up, jobs nobody can take, then everything else. One customer's cards
+  fold into one row, across her jobs and conversations (a card that names no customer folds by its
+  job, then its conversation), in the lane of its most urgent card, newest first, with a count of the older ones. A row opens a slim card in
   place: what happened, why it stopped, then buttons that say what they do ("Close, nothing sent",
   "Release reply to customer", "Give it to this handyman"). The job, the conversation and the full
   card (`/desk/item/:exceptionId`) fold away under it. A lead with no first human contact is listed
@@ -520,7 +550,10 @@ Screens are built from `@handy-os/ui`; its [README](../../packages/ui/README.md)
 surfaces follow `docs/design-system/` and which use the approved handyman previews.
 Customer pages use the Handy Services surface (navy, amber, Poppins). The handyman app, Ben's desk
 and the founder view use slate and amber. The handyman uses the dark shell with Work, Today and Messages
-bottom tabs and an avatar account sheet containing My work, Statements and sign-out; the other internal
+bottom tabs and a top bar of the Handy mark and word with his days on the right; sign out is on Me.
+A handyman's face is his photo, which Ben sets on the desk's handyman page, or his initials until
+there is one. Every job video starts muted with a speaker at its bottom right (top right on the quote
+check, above the video's own controls); one tap is sound for every video until it is tapped off. The other internal
 surfaces retain their existing shell. The approved handyman visual source is recorded in
 [the re-skin handoff](../../docs/handoff/handyman-reskin.md). `/gallery` renders each component
 on invented data; it is not in the navigation.

@@ -41,7 +41,7 @@ export function main(argv: string[]): number {
     const checkpoints = checkpointsOf(journey);
     const cited = new Set(checkpoints.flatMap((c) => c.checkpoint.rulings ?? []));
     console.log(
-      `${journey.id}  (${journey.kind}, ${journey.stages.length} stages, ${checkpoints.length} checkpoints, ${cited.size} rulings cited)`,
+      `${journey.id}  (${journey.kind}, ${journey.stages.length} stages, ${checkpoints.length} checkpoints, ${cited.size} rulings cited)${journey.pending ? `  pending: ${journey.pending}` : ''}`,
     );
     for (const stage of journey.stages) console.log(`    ${stage.id}: ${stage.title}`);
     cite(journey, journey.id);

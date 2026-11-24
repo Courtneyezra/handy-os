@@ -2,7 +2,8 @@
  * Ben's one screen. Three lanes, read left to right:
  *
  *   1. Needs you: what waits on him, in order: customers waiting on a reply, calls to make or write
- *      up, jobs nobody can take, then the rest. Cards about the same job fold into one.
+ *      up, jobs nobody can take, then the rest. One customer's cards fold into one stack, whatever
+ *      jobs and conversations they are about (the founder's instruction of 23 Nov 2026).
  *   2. Moving on its own: work with a handyman or a customer, which the desk chases by itself.
  *   3. Team this week: each handyman's week in the handyman app's colours, his calendar opening in
  *      place to change his days.
@@ -11,6 +12,7 @@
  * API already offers, through the card that carries it (`ExceptionCard`).
  */
 import type {
+  DeskBriefView,
   DeskHomeView,
   ExceptionItem,
   HomeFlowJob,
@@ -20,20 +22,14 @@ import type {
 import { routeOpenTo } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
 import { Button } from '@handy-os/ui';
-import { useState } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { LIVE_REFRESH_MS, usePost, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
 import { longDateLabel, plural, spanLabel, wordsOf } from '../lib/format';
 import { Failed, Loading } from '../ui/states';
-import { DeskDiary } from './DeskAvailability';
-import {
-  CALL_CARDS,
-  EXCEPTION_KIND_WORDS,
-  ExceptionCard,
-  OpeningInvoices,
-  SettingsToCosign,
-} from './DeskExceptions';
+import { DeskCard, type DeskCardTarget } from './DeskCard';
+import { CALL_CARDS, exceptionLabel, OpeningInvoices, SettingsToCosign } from './DeskExceptions';
 import { DeskTabs } from './DeskTabs';
 import './desk-overview.css';
 
@@ -45,6 +41,8 @@ const GROUP_WORDS: Record<Group, string> = {
   nobody: 'Jobs nobody can take',
   other: 'Everything else',
 };
+type Open = (target: DeskCardTarget) => void;
+
 const GROUP_ORDER: readonly Group[] = ['reply', 'call', 'nobody', 'other'];
 
 const CALL_REASONS = new Set([...Object.keys(CALL_CARDS), 'call_back_now', 'call_task', 'callback_booked']);
@@ -68,12 +66,22 @@ function tagOf(item: ExceptionItem): string {
   if (group === 'call') return 'Call';
   if (group === 'reply' && item.kind === 'held') return 'Customer waiting';
   if (item.kind === 'held') return wordsOf(item.reason);
-  return EXCEPTION_KIND_WORDS[item.kind].label;
+  return exceptionLabel(item);
 }
 
-/** The job a card is about, or the customer when there is no job yet: cards about it fold into one. */
+/**
+ * Who a card is about: cards about one customer fold into one stack, across their jobs and
+ * conversations. A card that names no customer folds by its job, then its conversation, then stands
+ * alone.
+ */
 const subjectOf = (item: ExceptionItem): string =>
-  item.job?.jobId ?? item.conversationId ?? `card:${item.id}`;
+  item.customerPartyId
+    ? `customer:${item.customerPartyId}`
+    : (item.job?.jobId ?? item.conversationId ?? `card:${item.id}`);
+
+/** Whether a stack's cards are about more than one job or conversation of its customer. */
+const spansSeveral = (items: readonly ExceptionItem[]): boolean =>
+  new Set(items.map((item) => item.job?.jobId ?? item.conversationId ?? item.id)).size > 1;
 
 interface Stack {
   key: string;
@@ -81,7 +89,10 @@ interface Stack {
   items: ExceptionItem[];
 }
 
-/** The queue as stacks, one per job, in the order Ben works in and the API's order within that. */
+/**
+ * The queue as stacks, one per customer, in the order Ben works in and the API's order within that.
+ * The API ranks the most urgent card first, so a stack sits in the lane of its most urgent card.
+ */
 export function stacksOf(items: readonly ExceptionItem[]): Record<Group, Stack[]> {
   const out: Record<Group, Stack[]> = { reply: [], call: [], nobody: [], other: [] };
   const seen = new Map<string, Stack>();
@@ -101,30 +112,26 @@ export function stacksOf(items: readonly ExceptionItem[]): Record<Group, Stack[]
   return out;
 }
 
-function StackRow({
-  stack,
-  now,
-  canManage,
-  refundLimitPence,
-}: {
-  stack: Stack;
-  now: Date;
-  canManage: boolean;
-  refundLimitPence?: number;
-}) {
-  const [open, setOpen] = useState(false);
+function StackRow({ stack, now, onOpen }: { stack: Stack; now: Date; onOpen: Open }) {
   const [first, ...older] = stack.items;
   if (!first) return null;
-  const title = first.job?.title ?? first.customerName;
+  // Several jobs of one customer: the row is the customer's, not any one job's.
+  const title = spansSeveral(stack.items) ? first.customerName : (first.job?.title ?? first.customerName);
   return (
-    <li className={`dv-card${open ? ' dv-open' : ''}`}>
-      <button type="button" className="dv-row" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <li className="dv-card">
+      <button
+        type="button"
+        className="dv-row"
+        aria-haspopup="dialog"
+        onClick={() => onOpen({ kind: 'need', key: stack.key, title })}
+      >
         <span className="dv-row-main">
           <span className="dv-tag">{tagOf(first)}</span>
           <b>{title}</b>
           <small>
             {[
               first.customerName !== title ? first.customerName : null,
+              first.customerName === title ? first.job?.title : null,
               first.job?.area,
               `${spanLabel(new Date(first.since), now)} ago`,
               older.length ? `+${plural(older.length, 'older card')}` : null,
@@ -134,49 +141,18 @@ function StackRow({
           </small>
         </span>
         <span className="dv-chev" aria-hidden="true">
-          {open ? '–' : '+'}
+          ›
         </span>
       </button>
-      {open && (
-        <div className="dv-body hs-stack">
-          <ExceptionCard
-            item={first}
-            rank={1}
-            now={now}
-            canManage={canManage}
-            refundLimitPence={refundLimitPence}
-            slim
-          />
-          {older.length > 0 && (
-            <details className="dv-older">
-              <summary>{`${plural(older.length, 'older card')} for this job`}</summary>
-              <ol className="hs-stack">
-                {older.map((item) => (
-                  <li key={item.id}>
-                    <ExceptionCard
-                      item={item}
-                      rank={1}
-                      now={now}
-                      canManage={canManage}
-                      refundLimitPence={refundLimitPence}
-                      slim
-                    />
-                  </li>
-                ))}
-              </ol>
-            </details>
-          )}
-        </div>
-      )}
     </li>
   );
 }
 
-function NeedsLane({ now, canManage }: { now: Date; canManage: boolean }) {
+function NeedsLane({ now, onOpen }: { now: Date; onOpen: Open }) {
   const queue = useRoute('deskExceptions', undefined, { refetchInterval: LIVE_REFRESH_MS });
   if (queue.isPending) return <Loading label="Loading what needs you" />;
   if (queue.isError) return <Failed what="what needs you" onRetry={() => void queue.refetch()} />;
-  const { items, leads, refundLimitPence } = queue.data;
+  const { items, leads } = queue.data;
   const stacks = stacksOf(items);
   const count = GROUP_ORDER.reduce((sum, group) => sum + stacks[group].length, 0);
   // A customer who already has a card is shown once, on the card.
@@ -215,13 +191,7 @@ function NeedsLane({ now, canManage }: { now: Date; canManage: boolean }) {
           <h3>{`${GROUP_WORDS[group]} · ${stacks[group].length}`}</h3>
           <ul className="dv-list" aria-label={GROUP_WORDS[group]}>
             {stacks[group].map((stack) => (
-              <StackRow
-                key={stack.key}
-                stack={stack}
-                now={now}
-                canManage={canManage}
-                refundLimitPence={refundLimitPence}
-              />
+              <StackRow key={stack.key} stack={stack} now={now} onOpen={onOpen} />
             ))}
           </ul>
         </div>
@@ -251,24 +221,37 @@ function NudgeButton({ item }: { item: Extract<HomeProposal, { kind: 'nudge' }> 
   );
 }
 
-function MovingRows({ jobs, says }: { jobs: readonly HomeFlowJob[]; says: (job: HomeFlowJob) => string }) {
+function MovingRows({
+  jobs,
+  says,
+  onOpen,
+}: {
+  jobs: readonly HomeFlowJob[];
+  says: (job: HomeFlowJob) => string;
+  onOpen: Open;
+}) {
   return (
     <ul className="dv-list">
       {jobs.map((job) => (
         <li key={job.jobId} className="dv-card">
-          <Link href={`/jobs/${job.jobId}`} className="dv-row">
+          <button
+            type="button"
+            className="dv-row"
+            aria-haspopup="dialog"
+            onClick={() => onOpen({ kind: 'job', jobId: job.jobId })}
+          >
             <span className="dv-row-main">
               <b>{job.title}</b>
               <small>{[job.district, says(job)].filter(Boolean).join(' · ')}</small>
             </span>
-          </Link>
+          </button>
         </li>
       ))}
     </ul>
   );
 }
 
-function MovingLane({ view, now }: { view: DeskHomeView; now: Date }) {
+function MovingLane({ view, now, onOpen }: { view: DeskHomeView; now: Date; onOpen: Open }) {
   const stage = (name: DeskHomeView['flow'][number]['stage']) =>
     (view.flow.find((one) => one.stage === name)?.jobs ?? []).filter(
       (job) => job.turn !== 'you' && !job.stuck,
@@ -280,60 +263,116 @@ function MovingLane({ view, now }: { view: DeskHomeView; now: Date }) {
     (one): one is Extract<HomeProposal, { kind: 'nudge' }> => one.kind === 'nudge',
   );
   const total = withHandyman.length + withCustomer.length + chatting.length + nudges.length;
+  const [open, setOpen] = useState<string | null>(null);
+  const groups = [
+    {
+      key: 'nudge',
+      label: 'waiting on a handyman',
+      count: nudges.length,
+      body: (
+        <ul className="dv-list">
+          {nudges.map((item) => (
+            <li key={item.jobId} className="dv-card dv-row dv-static">
+              <button
+                type="button"
+                className="dv-row-main dv-plain"
+                aria-haspopup="dialog"
+                onClick={() => onOpen({ kind: 'job', jobId: item.jobId })}
+              >
+                <b>{item.title}</b>
+                <small>{`${item.handyman.name} · ${spanLabel(new Date(item.waitingSince), now)}`}</small>
+              </button>
+              <NudgeButton item={item} />
+            </li>
+          ))}
+        </ul>
+      ),
+    },
+    {
+      key: 'handyman',
+      label: 'with a handyman',
+      count: withHandyman.length,
+      body: (
+        <MovingRows
+          onOpen={onOpen}
+          jobs={withHandyman}
+          says={(job) => (job.holder ? `${job.holder} to approve the quote` : 'Offered round')}
+        />
+      ),
+    },
+    {
+      key: 'customer',
+      label: withCustomer.length === 1 ? 'quote with a customer' : 'quotes with customers',
+      count: withCustomer.length,
+      body: (
+        <MovingRows
+          onOpen={onOpen}
+          jobs={withCustomer}
+          says={(job) => (job.holder ? `${job.holder} · waiting on the customer` : 'Waiting on the customer')}
+        />
+      ),
+    },
+    {
+      key: 'scoping',
+      label: 'being scoped by the desk',
+      count: chatting.length,
+      body: (
+        <MovingRows
+          onOpen={onOpen}
+          jobs={chatting}
+          says={(job) => (job.turn === 'customer' ? 'Waiting on the customer' : 'The desk is replying')}
+        />
+      ),
+    },
+  ];
+  const shown = groups.find((group) => group.key === open && group.count > 0);
   return (
-    <section aria-label="Moving on its own" className="dv-lane hs-stack">
-      <h2 className="dv-lane-title">
-        Moving on its own <span>{total}</span>
-      </h2>
-      {total === 0 && <p className="dv-empty">Nothing in flight.</p>}
-      {nudges.length > 0 && (
-        <div className="dv-group">
-          <h3>Waiting on a handyman</h3>
-          <ul className="dv-list">
-            {nudges.map((item) => (
-              <li key={item.jobId} className="dv-card dv-row dv-static">
-                <Link href={`/jobs/${item.jobId}`} className="dv-row-main">
-                  <b>{item.title}</b>
-                  <small>{`${item.handyman.name} · ${spanLabel(new Date(item.waitingSince), now)}`}</small>
-                </Link>
-                <NudgeButton item={item} />
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {withHandyman.length > 0 && (
-        <div className="dv-group">
-          <h3>{`With a handyman · ${withHandyman.length}`}</h3>
-          <MovingRows
-            jobs={withHandyman}
-            says={(job) => (job.holder ? `${job.holder} to approve the quote` : 'Offered round')}
-          />
-        </div>
-      )}
-      {withCustomer.length > 0 && (
-        <div className="dv-group">
-          <h3>{`Quotes with customers · ${withCustomer.length}`}</h3>
-          <MovingRows
-            jobs={withCustomer}
-            says={(job) =>
-              job.holder ? `${job.holder} · waiting on the customer` : 'Waiting on the customer'
-            }
-          />
-        </div>
-      )}
-      {chatting.length > 0 && (
-        <div className="dv-group">
-          <h3>{`The desk is scoping · ${chatting.length}`}</h3>
-          <MovingRows
-            jobs={chatting}
-            says={(job) => (job.turn === 'customer' ? 'Waiting on the customer' : 'The desk is replying')}
-          />
-        </div>
-      )}
+    <section aria-label="Agent status" className="dv-moving">
+      <div className="dv-moving-line">
+        <h2 className="dv-lane-title">
+          Agent status <span>{total}</span>
+        </h2>
+        {total === 0 && <span className="dv-moving-none">Nothing in flight.</span>}
+        {groups.map((group) => (
+          <button
+            key={group.key}
+            type="button"
+            className="dv-count"
+            aria-expanded={shown?.key === group.key}
+            disabled={group.count === 0}
+            onClick={() => setOpen(open === group.key ? null : group.key)}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              {STATUS_ICONS[group.key]}
+            </svg>
+            <b>{group.count}</b> {group.label}
+          </button>
+        ))}
+      </div>
+      {shown && <div className="dv-moving-open">{shown.body}</div>}
     </section>
   );
 }
+
+/** One small line icon per kind of work the agents have in hand. */
+const STATUS_ICONS: Record<string, ReactNode> = {
+  nudge: (
+    <>
+      <path d="M12 7v5l3 2" />
+      <circle cx="12" cy="12" r="9" />
+    </>
+  ),
+  handyman: (
+    <path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z" />
+  ),
+  customer: (
+    <>
+      <path d="M22 2 11 13" />
+      <path d="m22 2-7 20-4-9-9-4z" />
+    </>
+  ),
+  scoping: <path d="M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-6.4A8 8 0 1 1 21 12z" />,
+};
 
 const DAY_LETTERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] as const;
 
@@ -367,8 +406,7 @@ function Week({ handyman, today }: { handyman: HomeHandyman; today: string }) {
   );
 }
 
-function TeamLane({ view, canEdit }: { view: DeskHomeView; canEdit: boolean }) {
-  const [editing, setEditing] = useState<string | null>(null);
+function TeamLane({ view, onOpen }: { view: DeskHomeView; onOpen: Open }) {
   return (
     <section aria-label="Team this week" className="dv-lane hs-stack">
       <h2 className="dv-lane-title">
@@ -383,32 +421,24 @@ function TeamLane({ view, canEdit }: { view: DeskHomeView; canEdit: boolean }) {
         {view.team.map((handyman) => {
           // Only the days still to come: a day gone by can no longer be offered.
           const noDays = handyman.week.filter((day) => day.day >= view.day).every((day) => day.off);
-          const open = editing === handyman.partyId;
           return (
-            <li key={handyman.partyId} className={`dv-man${open ? ' dv-open' : ''}`}>
-              <div className="dv-man-top">
+            <li key={handyman.partyId} className="dv-man">
+              <button
+                type="button"
+                className="dv-man-top dv-plain"
+                aria-haspopup="dialog"
+                onClick={() => onOpen({ kind: 'handyman', partyId: handyman.partyId })}
+              >
                 <span className="dv-man-name">
                   <b>{handyman.name}</b>
-                  <small>
+                  <small className={noDays ? 'dv-warn' : undefined}>
                     {noDays
-                      ? 'No working days left this week: nothing can be offered to him'
+                      ? 'No working days left this week'
                       : `${handyman.bookedPercent ?? 0}% booked · ${formatPence(handyman.bookedPence)}`}
                   </small>
                 </span>
                 <Week handyman={handyman} today={view.day} />
-              </div>
-              {canEdit && (
-                <Button
-                  variant={noDays ? 'amber' : 'ghost'}
-                  size="sm"
-                  block={false}
-                  aria-expanded={open}
-                  onClick={() => setEditing(open ? null : handyman.partyId)}
-                >
-                  {open ? 'Done' : noDays ? `Set ${handyman.name.split(' ')[0]}’s days` : 'Change days'}
-                </Button>
-              )}
-              {open && <DeskDiary partyId={handyman.partyId} />}
+              </button>
             </li>
           );
         })}
@@ -428,6 +458,124 @@ function TeamLane({ view, canEdit }: { view: DeskHomeView; canEdit: boolean }) {
   );
 }
 
+/** How much of the work moves without Ben: the amber arc is what waits on him. */
+function HealthRing({ needsYou, runningFine }: { needsYou: number; runningFine: number }) {
+  const total = needsYou + runningFine;
+  const share = total === 0 ? 1 : runningFine / total;
+  const r = 42;
+  const round = 2 * Math.PI * r;
+  const percent = Math.round(share * 100);
+  return (
+    <figure className="dv-ring">
+      <svg viewBox="0 0 100 100" role="img" aria-label={`${percent}% of the work is running without you`}>
+        <circle className="dv-ring-need" cx="50" cy="50" r={r} />
+        <circle
+          className="dv-ring-fine"
+          cx="50"
+          cy="50"
+          r={r}
+          strokeDasharray={`${share * round} ${round}`}
+          transform="rotate(-90 50 50)"
+        />
+        <text x="50" y="50" textAnchor="middle" dominantBaseline="central">
+          {`${percent}%`}
+        </text>
+      </svg>
+      <figcaption>
+        <span className="dv-lane-title">8am brief</span>
+        <b>Running without you</b>
+        <small>{`${runningFine} of ${total} in flight`}</small>
+      </figcaption>
+    </figure>
+  );
+}
+
+/** The morning in a couple of plain sentences, the way a colleague would say it. */
+export function casualBrief(view: DeskBriefView): string[] {
+  const { enquiries, waiting } = view.overnight;
+  const night =
+    enquiries === 0
+      ? 'Quiet night, nothing new came in.'
+      : waiting === 0
+        ? `${plural(enquiries, 'new enquiry', 'new enquiries')} overnight, all handled.`
+        : `${plural(enquiries, 'new enquiry', 'new enquiries')} overnight, ${waiting} waiting on you.`;
+  const jobs =
+    view.today.jobs === 0
+      ? 'No jobs on today.'
+      : view.today.everyOneHasAHandyman
+        ? `${plural(view.today.jobs, 'job')} on today, all covered.`
+        : `${plural(view.today.jobs, 'job')} on today and not all of them have a handyman yet.`;
+  const you =
+    view.needsYou === 0
+      ? 'Nothing needs you right now.'
+      : `${plural(view.needsYou, 'thing')} could do with you when you are ready.`;
+  return [night, jobs, you];
+}
+
+/** This morning's brief, above the lanes: the desk's own words, so Ben reads the day before the queue. */
+function BriefStrip() {
+  const brief = useRoute('deskBrief');
+  const me = useRoute('me');
+  if (!brief.data) return null;
+  const view = brief.data;
+  const firstName = me.data?.displayName.split(' ')[0];
+  // The agent's own note, when the server has one for these figures; otherwise the set phrasing.
+  // Read loosely until the brief's `note` field lands in the contract (handy-os PR 257).
+  const note = (view as { note?: { greeting: string; sentences: readonly string[] } }).note;
+  return (
+    <section aria-label="This morning's brief" className="dv-brief">
+      {view.available && (
+        <div className="dv-brief-note">
+          <h2>{note?.greeting ?? `Morning${firstName ? `, ${firstName}` : ''}`}</h2>
+          <p>
+            {(note?.sentences ?? casualBrief(view)).map((sentence) => (
+              <span key={sentence}>
+                {sentence
+                  .split(/(\d+)/)
+                  .map((part, index) => (index % 2 ? <b key={index}>{part}</b> : part))}{' '}
+              </span>
+            ))}
+          </p>
+        </div>
+      )}
+      {view.available ? (
+        <div className="dv-brief-row">
+          <HealthRing needsYou={view.needsYou} runningFine={view.runningFine} />
+          <dl className="dv-brief-stats">
+            <div className={view.needsYou > 0 ? 'dv-stat-hot' : undefined}>
+              <dt>{view.needsYou === 1 ? 'Needs you' : 'Need you'}</dt>
+              <dd>{view.needsYou}</dd>
+              <small>{view.needsYou === 0 ? 'Nothing is waiting on you' : 'In your list below'}</small>
+            </div>
+            <div>
+              <dt>New overnight</dt>
+              <dd>{view.overnight.enquiries}</dd>
+              <small>{`${view.overnight.scoped} scoped · ${view.overnight.waiting} waiting for you`}</small>
+            </div>
+            <div
+              className={view.today.jobs > 0 && !view.today.everyOneHasAHandyman ? 'dv-stat-hot' : undefined}
+            >
+              <dt>{view.today.jobs === 1 ? 'Job today' : 'Jobs today'}</dt>
+              <dd>{view.today.jobs}</dd>
+              <small>
+                {view.today.jobs === 0
+                  ? 'Nothing booked'
+                  : view.today.everyOneHasAHandyman
+                    ? 'Every one has a handyman'
+                    : 'Not every one has a handyman'}
+              </small>
+            </div>
+          </dl>
+        </div>
+      ) : (
+        <p className="dv-brief-wait">
+          <span className="dv-lane-title">8am brief</span> Today's brief arrives at 8am.
+        </p>
+      )}
+    </section>
+  );
+}
+
 export function DeskOverview() {
   const now = useNow();
   const me = useRoute('me');
@@ -435,6 +583,9 @@ export function DeskOverview() {
   const capabilities = me.data?.capabilities ?? [];
   const canManage = capabilities.includes('business.manage');
   const canEdit = routeOpenTo('setHandymanAvailability', capabilities);
+  const canDecide = routeOpenTo('deskTakeThread', capabilities);
+  const [card, setCard] = useState<DeskCardTarget | null>(null);
+  const close = useCallback(() => setCard(null), []);
   return (
     <div className="hs-span dv">
       <DeskTabs />
@@ -445,19 +596,33 @@ export function DeskOverview() {
           Live conversations
         </Link>
       </header>
-      <div className="dv-lanes">
-        <NeedsLane now={now} canManage={canManage} />
+      <BriefStrip />
+      {home.data && <MovingLane view={home.data} now={now} onOpen={setCard} />}
+      <div className="dv-lanes dv-two">
+        <NeedsLane now={now} onOpen={setCard} />
         {home.isPending ? (
           <Loading label="Loading your desk" />
         ) : home.isError ? (
           <Failed what="your desk" onRetry={() => void home.refetch()} />
         ) : (
           <>
-            <MovingLane view={home.data} now={now} />
-            <TeamLane view={home.data} canEdit={canEdit} />
+            <TeamLane view={home.data} onOpen={setCard} />
           </>
         )}
       </div>
+      {card && (
+        <DeskCard
+          target={card}
+          home={home.data}
+          now={now}
+          canManage={canManage}
+          canDecide={canDecide}
+          canEdit={canEdit}
+          stacksOf={stacksOf}
+          onOpen={setCard}
+          onClose={close}
+        />
+      )}
     </div>
   );
 }

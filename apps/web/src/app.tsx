@@ -13,6 +13,7 @@ import { Redirect, Route, Switch, useLocation } from 'wouter';
 import { claimInvitation, forgetInvitation, pendingInvitation, rememberInvitation } from './join/invitation';
 import { createApiClient } from './api/client';
 import { ApiProvider, createQueryClient, refusalOf, useRoute } from './api/hooks';
+import { DeskFeed } from './screens/DeskFeed';
 import { DeskErasure } from './screens/DeskErasure';
 import { DeskBrief } from './screens/DeskBrief';
 import { DeskCisReturn } from './screens/DeskCisReturn';
@@ -38,6 +39,7 @@ import { DeskManualQuote } from './screens/DeskManualQuote';
 import { DeskDeadLetters } from './screens/DeskDeadLetters';
 import { DeskPayouts } from './screens/DeskPayouts';
 import { DeskJobs } from './screens/DeskJobs';
+import { HandymanFeed } from './screens/HandymanFeed';
 import { HandymanMessages } from './screens/HandymanMessages';
 import { HandymanStatements } from './screens/HandymanStatements';
 import { HandymanMe } from './screens/HandymanMe';
@@ -50,7 +52,7 @@ import { useSessionSeam, type SignedIn } from './session/session';
 import { AppShell } from './shell/AppShell';
 import { navFor } from './shell/nav';
 import { Button } from '@handy-os/ui';
-import { Empty, Loading, Notice } from './ui/states';
+import { Empty, Notice, Splash } from './ui/states';
 
 export interface AppProps {
   /** Where the API is and how it is reached; the app's own origin and the browser's fetch when not given. */
@@ -74,7 +76,7 @@ export function App({ api }: AppProps) {
         : session,
     [session, claimed],
   );
-  if (signedIn.status === 'loading') return <Loading />;
+  if (signedIn.status === 'loading') return <Splash />;
   if (signedIn.status === 'signed_out') return <SignIn />;
   if (pending)
     return (
@@ -124,7 +126,7 @@ function ClaimInvitation({
       Sign out
     </Button>
   );
-  if (state === 'claiming') return <Loading label="Accepting your invitation" />;
+  if (state === 'claiming') return <Splash label="Accepting your invitation" />;
   if (state === 'refused')
     return (
       <Notice title="This invitation can't be used" action={signOut}>
@@ -174,7 +176,7 @@ function Home({ onSignOut }: { onSignOut: () => void }) {
     </Button>
   );
 
-  if (me.isPending) return <Loading />;
+  if (me.isPending) return <Splash />;
   if (me.isError)
     return refusalOf(me.error) === 'unauthenticated' ? (
       <Notice title="This login has not been invited" action={signOut}>
@@ -197,7 +199,7 @@ function Home({ onSignOut }: { onSignOut: () => void }) {
 
   return (
     <AppShell me={me.data} onSignOut={onSignOut}>
-      <Screens me={me.data} />
+      <Screens me={me.data} onSignOut={onSignOut} />
     </AppShell>
   );
 }
@@ -211,12 +213,22 @@ function NotHere() {
   return <Empty title="There is nothing at this address" />;
 }
 
-function Screens({ me }: { me: MeView }) {
+function Screens({ me, onSignOut }: { me: MeView; onSignOut: () => void }) {
+  // The first screen a person may open is their home: for a handyman, the Feed. His Work tab carries
+  // the count of what is waiting for him.
   const [home] = navFor(me.capabilities);
-  return <ScreenRoutes me={me} home={home} />;
+  return <ScreenRoutes me={me} home={home} onSignOut={onSignOut} />;
 }
 
-function ScreenRoutes({ me, home }: { me: MeView; home: ReturnType<typeof navFor>[number] | undefined }) {
+function ScreenRoutes({
+  me,
+  home,
+  onSignOut,
+}: {
+  me: MeView;
+  home: ReturnType<typeof navFor>[number] | undefined;
+  onSignOut: () => void;
+}) {
   return (
     <Switch>
       <Route path="/">
@@ -227,6 +239,11 @@ function ScreenRoutes({ me, home }: { me: MeView; home: ReturnType<typeof navFor
             Your login works, but it has not been given anything to do.
           </Empty>
         )}
+      </Route>
+      <Route path="/feed">
+        <Gate me={me} route="feedGuess">
+          <HandymanFeed />
+        </Gate>
       </Route>
       <Route path="/work">
         <Gate me={me} route="handymanWork">
@@ -250,7 +267,11 @@ function ScreenRoutes({ me, home }: { me: MeView; home: ReturnType<typeof navFor
       </Route>
       <Route path="/me">
         <Gate me={me} route="handymanStatements">
-          <HandymanMe days={me.capabilities.includes('diary.manage_own')} />
+          <HandymanMe
+            partyId={me.partyId}
+            days={me.capabilities.includes('diary.manage_own')}
+            onSignOut={onSignOut}
+          />
         </Gate>
       </Route>
       <Route path="/statements">
@@ -277,7 +298,8 @@ function ScreenRoutes({ me, home }: { me: MeView; home: ReturnType<typeof navFor
           <Gate me={me} route="jobSheet">
             <JobPage
               jobId={jobId}
-              backHref={home?.href ?? '/'}
+              // A handyman's job is reached from his work; everyone else goes back to their home.
+              backHref={routeOpenTo('handymanWork', me.capabilities) ? '/work' : (home?.href ?? '/')}
               handyman={routeOpenTo('handymanWork', me.capabilities)}
               canDecide={routeOpenTo('deskTakeThread', me.capabilities)}
             />
@@ -327,7 +349,10 @@ function ScreenRoutes({ me, home }: { me: MeView; home: ReturnType<typeof navFor
       <Route path="/desk/handymen/:partyId">
         {({ partyId }) => (
           <Gate me={me} route="deskHandymen">
-            <DeskHandymanPage partyId={partyId} />
+            <DeskHandymanPage
+              partyId={partyId}
+              canVet={routeOpenTo('deskHandymanVetting', me.capabilities)}
+            />
           </Gate>
         )}
       </Route>
@@ -339,6 +364,11 @@ function ScreenRoutes({ me, home }: { me: MeView; home: ReturnType<typeof navFor
       <Route path="/desk/quote-page">
         <Gate me={me} route="deskQuoteShowcase">
           <DeskQuotePage />
+        </Gate>
+      </Route>
+      <Route path="/desk/feed">
+        <Gate me={me} route="deskFeedPost">
+          <DeskFeed />
         </Gate>
       </Route>
       <Route path="/desk/knowledge">

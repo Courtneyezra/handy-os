@@ -242,7 +242,7 @@ export async function qualityMain(
             desk: { client },
             media: { store, provider: { read: async () => ({ bytes, contentType: 'image/jpeg' }) } },
             publicBaseUrl: 'https://quotes.example.invalid',
-            // The desk as production runs it: the case router, the holding reply and the lead agent.
+            // The desk as production runs it: the case router and the lead agent.
             ...PRODUCTION_DESK_FLAGS,
           });
           for (const message of providers.messaging.sent.slice(before)) {

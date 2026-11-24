@@ -330,6 +330,11 @@ export async function resolveException(
      * their cards; ruling 38's "release or answer" are two actions).
      */
     reply?: boolean;
+    /**
+     * Another card carries the same held item from here (a generic held message re-read as an
+     * escalation): this one is closed and the case file's item is left held, with no approver asked.
+     */
+    keepHold?: boolean;
   },
 ): Promise<OpenException | null> {
   const open = await findOpen(scope, input.key, true);
@@ -379,7 +384,7 @@ export async function resolveException(
       : open.kind === 'held'
         ? (toOpen(open) as OpenException<'held'>).context.recovery
         : undefined;
-  if (link?.caseFileId && link.itemId) {
+  if (link?.caseFileId && link.itemId && !input.keepHold) {
     const stored = await loadCaseFile(scope, link.caseFileId);
     const item = stored?.file.held.find((held) => held.id === link.itemId);
     const closure =
@@ -445,26 +450,6 @@ export async function resolveException(
   // Asked to reply where there is no held question to answer: refused, so the card never reads as answered.
   if (input.reply && !replied) throw new TypeError('this card has no held question to answer');
   return toOpen(open);
-}
-
-/** A real quote review clears the assistance reminder for this job. */
-export async function resolveAcceptedReviews(
-  scope: BusinessScope,
-  input: { jobId: string; by: Actor; at: Date },
-): Promise<void> {
-  const held = await scope.tx
-    .select({ key: exceptions.publicKey })
-    .from(exceptions)
-    .where(
-      and(
-        eq(exceptions.businessId, scope.businessId),
-        eq(exceptions.jobId, input.jobId),
-        eq(exceptions.reason, 'accepted_offer_review'),
-        isNull(exceptions.resolvedAt),
-      ),
-    );
-  for (const row of held)
-    await resolveException(scope, { key: row.key, resolution: 'checked', by: input.by, at: input.at });
 }
 
 /**
@@ -819,11 +804,26 @@ export async function joinEscalation(
 }
 
 /**
+ * What a hand-over's note names when its reason word is no escalation (`to ben, other: wants to
+ * complain about the fence`): a complaint, a refund or a safety matter is ranked as that, never left
+ * a generic held message (the founder's instruction of 23 Nov 2026). A refund is told apart from a
+ * complaint and ranked just under one (the founder, 24 Nov 2026); a note that names both is a
+ * complaint. Whole words only: a question about a "refundable" deposit names no refund.
+ */
+const NAMED_IN_NOTE: readonly (readonly [RegExp, Escalation])[] = [
+  [/\b(?:safety|unsafe|danger(?:ous)?)\b/i, 'safety'],
+  [/\bcomplain(?:t|ts|s|ed|ing)?\b/i, 'complaint'],
+  [/\b(?:refunds?|refunded|money back)\b/i, 'refund'],
+];
+
+/**
  * The escalations a hold's reason names, each raised as an escalation card ranked as one (the
  * founder's decision of 18 Nov 2026): the router's (`router_escalation: urgent, complaint`), a router notice the conversation
  * went on past (`router_notice: safety`), and what the desk handed to Ben itself (`to ben, legal:
- * ...`, the lead agent's escalation, or anger or stress in the customer's words). A hand-over for
- * a reason that is no escalation (`to ben, pricing: ...`) names none and stays a hold.
+ * ...`, the lead agent's escalation, or anger or stress in the customer's words). A hand-over whose
+ * reason word is no escalation is read for what its note names (`NAMED_IN_NOTE`); one that names
+ * none (`to ben, pricing: asks for instalments`) stays a hold. A hand-over that names a complaint
+ * and a refund is a complaint, whichever word it was filed under.
  */
 export function escalationsInHold(reason: string | undefined): Escalation[] {
   const router = /^router_(?:escalation|notice):\s*([a-z_,\s]*)/.exec(reason ?? '');
@@ -831,8 +831,14 @@ export function escalationsInHold(reason: string | undefined): Escalation[] {
     const named = router[1]!.split(/[,\s]+/);
     return ESCALATIONS.filter((e) => named.includes(e));
   }
-  const desk = /^to ben, ([a-z_]+):/.exec(reason ?? '');
-  return desk ? ESCALATIONS.filter((e) => e === desk[1]) : [];
+  const desk = /^to ben, ([a-z_]+):([\s\S]*)/i.exec(reason ?? '');
+  if (!desk) return [];
+  const word = desk[1]!.toLowerCase();
+  const inNote = new Set(NAMED_IN_NOTE.filter(([words]) => words.test(desk[2]!)).map(([, e]) => e));
+  const own = ESCALATIONS.filter((e) => e === word);
+  if (own.length) return word === 'refund' && inNote.has('complaint') ? ['complaint'] : own;
+  if (inNote.has('complaint')) inNote.delete('refund');
+  return ESCALATIONS.filter((e) => inNote.has(e));
 }
 
 /**
@@ -1032,6 +1038,22 @@ export const raiseBookingCancelled = (
     reason: 'booking_cancelled',
     context: {},
     key: exceptionKey.bookingCancelled(input.jobId),
+    by: input.by,
+    at: input.at,
+  });
+
+/**
+ * Customer picks, Handy AI always bookable (22 Nov 2026): a job sold at once on a scope the quote
+ * agent was unsure of has been paid for. Ben checks it against her photos before a handyman goes, and
+ * sends a revised quote if it is bigger (`held`, reason `check_first`). One per job.
+ */
+export const raiseCheckFirst = (scope: BusinessScope, input: { jobId: string; by: Actor; at?: Date }) =>
+  raiseException(scope, {
+    jobId: input.jobId,
+    kind: 'held',
+    reason: 'check_first',
+    context: {},
+    key: exceptionKey.checkFirst(input.jobId),
     by: input.by,
     at: input.at,
   });
@@ -1443,6 +1465,15 @@ export async function raiseConversationHolds(
     }
     const escalations = escalationsInHold(item.reason);
     if (escalations.length && item.exception !== 'complaint' && item.exception !== 'refund') {
+      // A generic held-message card raised for this item before its reason was read as an
+      // escalation is replaced by the escalation's card: one card a matter, ranked as what it is.
+      await resolveException(scope, {
+        key: `held:communication:unresolved_hold:${item.id}`,
+        resolution: 'cleared',
+        keepHold: true,
+        by: input.by,
+        at: input.at,
+      });
       const key = exceptionKey.escalation(item.id);
       if (!(await alreadyResolved(scope, key)))
         await raiseEscalation(scope, {
@@ -1467,13 +1498,31 @@ export async function raiseConversationHolds(
         continue;
       if (item.reason?.startsWith(INBOUND_EXHAUSTED_HOLD)) continue;
       const modelFailure = !!item.turnId && !!input.modelFailureTurnIds?.includes(item.turnId);
-      if (modelFailure && input.caseFileId && item.reason?.startsWith(LEAD_TURN_FAILED_HOLD))
-        await scheduleModelRetry(scope, {
+      // A turn the model failed is run again by itself at 2, 10 and 30 minutes. While a retry is still
+      // to come, Ben has no card: the customer gets the signed holding line once and engineering is
+      // paged (answer 288 (5), revisiting 170). The card comes only once the retries are spent.
+      if (
+        modelFailure &&
+        input.caseFileId &&
+        item.reason?.startsWith(LEAD_TURN_FAILED_HOLD) &&
+        (await scheduleModelRetry(scope, {
           caseFileId: input.caseFileId,
           itemId: item.id,
           failedRuns: input.modelFailureTurnIds!.filter((id) => id === item.turnId).length,
           at: input.at ?? new Date(),
-        });
+        }))
+      ) {
+        await enqueueJob(
+          scope,
+          {
+            type: 'desk.holding_line',
+            payload: { turnId: item.turnId!, failure: 'model_failure' },
+            dedupeKey: `desk.holding_line:${item.turnId}`,
+          },
+          input.at ?? new Date(),
+        );
+        continue;
+      }
       await raiseCommunicationRecovery(scope, {
         jobId: input.jobId,
         conversationId: input.conversationId,

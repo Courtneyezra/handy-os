@@ -173,7 +173,9 @@ const escapeHtml = (text: string): string =>
 
 /**
  * The document a quote link answers with: the preview in its head for whatever unfurls the link,
- * and the way on to the quote page for a person. It says nothing the preview does not.
+ * and the way on to the quote page for a person. It says nothing the preview does not. A person
+ * never sees it: it paints the quote page's dark slate and moves on at once, the link kept only
+ * for a reader without scripts or refresh.
  */
 export function quoteLinkDocument(input: {
   preview: QuotePreview;
@@ -209,9 +211,12 @@ export function quoteLinkDocument(input: {
 <meta name="twitter:description" content="${d}">
 <meta name="twitter:image" content="${image}">
 <meta http-equiv="refresh" content="0;url=${page}">
+<meta name="theme-color" content="#0f172a">
+<style>html,body{margin:0;height:100%;background:#0f172a}a{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}</style>
+<script>location.replace(${JSON.stringify(input.pageUrl).replace(/</g, '\\u003c')});</script>
 </head>
 <body>
-<p><a href="${page}">Open your quote</a></p>
+<a href="${page}">Open your quote</a>
 </body>
 </html>
 `;

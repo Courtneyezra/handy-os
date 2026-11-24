@@ -24,6 +24,8 @@
  *          clarification: prose about the customer's situation, which no amount depends on.
  *   goes   a completion's reason (the customer's own words on why they were not happy) and its
  *          access notes (how to get into their home, as the property's own access notes go).
+ *   goes   their jobs' posts in the handymen's Feed: taken down, with the title, lines and media
+ *          they held. The handymen's own guesses and comments on them stay, naming no customer.
  *   stays  a quote's lines as they were sold (description, time, price, the customer's answer) and
  *          every amount on the version: this is what was sold and for how much, the same record the
  *          invoice carries, kept six years.
@@ -57,6 +59,7 @@ import {
   redactCaseFile,
   redactDecisionRationale,
   redactExceptionNote,
+  redactFeedPost,
   redactJob,
   redactJobCompletion,
   redactObjectiveTitle,
@@ -77,6 +80,7 @@ const {
   documents,
   erasureRequests,
   exceptions,
+  feedPosts,
   invoices,
   jobCompletions,
   jobs,
@@ -412,6 +416,12 @@ async function completeRequest(
         .where(and(eq(quoteVersions.businessId, businessId), inArray(quotes.jobId, theirJobs)))
     : [];
   await count('quote_versions', ids(versions), (id) => redactQuoteWords(scope, id, how));
+  // Their jobs' posts in the handymen's Feed come down, with their title, lines and media.
+  const posts = await tx
+    .select({ id: feedPosts.id })
+    .from(feedPosts)
+    .where(and(eq(feedPosts.businessId, businessId), inArray(feedPosts.customerPartyId, partyIds)));
+  await count('feed_posts', ids(posts), (id) => redactFeedPost(scope, id, how));
   const servicePropertyIds = jobRows.flatMap((job) => (job.propertyId ? [job.propertyId] : []));
 
   const turnsOf = or(

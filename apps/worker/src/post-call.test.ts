@@ -28,9 +28,9 @@ import {
   type SeededBusinesses,
 } from '@handy-os/db/testing';
 import { factFor, isReady, listOpenExceptions, openCaseFileOf, takeThread } from '@handy-os/desk';
-import { startOfferChain, respondToOffer } from '@handy-os/orchestration';
+import { recordOptOut } from '@handy-os/identity';
+import { assignLead } from '@handy-os/orchestration';
 import { priceTestJob } from '@handy-os/quoting/testing';
-import { loadPrincipal } from '@handy-os/identity';
 import { greetingName, handleCallTurn, jobPhrase } from './post-call';
 import { workDeskQueue } from './desk-worker';
 import { DESK_PASS_LEASE_MS } from './desk-intake';
@@ -382,7 +382,7 @@ describe('Ben call handoff', () => {
     expect(sent(call)).toHaveLength(1);
   });
   it.each(['reading', 'delivery', 'fallback'] as const)(
-    'does not acknowledge or begin scoping when an offer is accepted before %s',
+    'does not acknowledge or begin scoping when a handyman takes the job before %s',
     async (timing) => {
       const call = await inbound();
       await finish(call);
@@ -397,22 +397,18 @@ describe('Ben call handoff', () => {
       });
       await withBusiness(t.db, seeded.first, (scope) => priceTestJob(scope, held.jobId!));
       const contractorPartyId = seeded.first.parties.contractor;
-      const offer = await withBusiness(t.db, seeded.first, (scope) =>
-        startOfferChain(scope, { jobId: held.jobId!, by: actor }, at, {
-          match: async () => [
-            { contractorPartyId, skills: [], distanceMiles: 1, firstFreeDay: '2026-10-09', freeDays: 1 },
-          ],
-        }),
-      );
-      if (offer.outcome !== 'offered') throw new Error('expected offer');
       const [bridge] = await t.admin<{ turn_id: string }>(
         'select turn_id from bridge_calls where business_id=$1 and id=$2',
         [seeded.first.businessId, call.id],
       );
+      // He claims the job: its lead now, as any claim on the Feed makes him.
       const accept = () =>
         withBusiness(t.db, seeded.first, async (scope) => {
-          const by = (await loadPrincipal(scope, contractorPartyId))!;
-          await respondToOffer(scope, { offerId: offer.offerId, response: 'accepted', by }, at);
+          await assignLead(
+            scope,
+            { jobId: held.jobId!, contractorPartyId, by: partyActor(contractorPartyId) },
+            at,
+          );
         });
       const model = new FakeModelClient({
         specialist: async () => {
@@ -489,14 +485,11 @@ describe('Ben call handoff', () => {
       await withBusiness(t.db, seeded.first, async (scope) => {
         await priceTestJob(scope, oldFile.jobId!);
         const contractorPartyId = seeded.first.parties.contractor;
-        const offer = await startOfferChain(scope, { jobId: oldFile.jobId!, by: actor }, at, {
-          match: async () => [
-            { contractorPartyId, skills: [], distanceMiles: 1, firstFreeDay: '2026-10-09', freeDays: 1 },
-          ],
-        });
-        if (offer.outcome !== 'offered') throw new Error('expected offer');
-        const by = (await loadPrincipal(scope, contractorPartyId))!;
-        await respondToOffer(scope, { offerId: offer.offerId, response: 'accepted', by }, at);
+        await assignLead(
+          scope,
+          { jobId: oldFile.jobId!, contractorPartyId, by: partyActor(contractorPartyId) },
+          at,
+        );
         const [job] = await scope.tx
           .select()
           .from(schema.jobs)
@@ -650,7 +643,7 @@ describe('Ben call handoff', () => {
     expect(factFor((await file(call))!.file, 'job_type')).toBeNull();
     expect((await file(call))?.file.stage).not.toBe('scoping');
   });
-  it('holds an uncertain call for Ben after the generic request; a confirmed correction resumes the handoff', async () => {
+  it('raises no card for an uncertain call once the generic request is sent; a confirmed correction resumes the handoff', async () => {
     const call = await inbound();
     await finish(call);
     const model = new FakeModelClient({
@@ -666,12 +659,13 @@ describe('Ben call handoff', () => {
     expect(factFor(unconfirmed, 'location')?.value).toBe(facts.postcode);
     expect(factFor(unconfirmed, 'job_type')?.source).not.toHaveProperty('callConfirmed');
     expect(isReady(unconfirmed)).toBe(false);
+    // The desk carries on in the chat, so Ben has no card (the founder's instruction of 23 Nov 2026).
     const conversationId = (await file(call))?.conversationId;
     expect(
-      (await withBusiness(t.db, seeded.first, listOpenExceptions)).some(
-        (e) => e.reason === 'call_fit_uncertain' && e.conversationId === conversationId,
+      (await withBusiness(t.db, seeded.first, listOpenExceptions)).filter(
+        (e) => e.conversationId === conversationId,
       ),
-    ).toBe(true);
+    ).toEqual([]);
     await withBusiness(t.db, seeded.first, (scope) =>
       confirmBenCallFacts(scope, call.id, facts, actor, now()),
     );
@@ -685,6 +679,36 @@ describe('Ben call handoff', () => {
         (e) => e.key === `call_fit:${call.id}`,
       ),
     ).toEqual([]);
+  });
+
+  it('keeps the card for an uncertain call whose generic request could not be sent', async () => {
+    const call = await inbound();
+    await finish(call);
+    // They have opted out of messages: nothing is sent after the call, so it is on Ben's desk.
+    const [identifier] = await t.admin<{ id: string }>(
+      `select id from party_identifiers where business_id = $1 and party_id = $2 and kind = 'phone_e164'`,
+      [seeded.first.businessId, call.customer_party_id],
+    );
+    await withBusiness(t.db, seeded.first, (scope) =>
+      recordOptOut(scope, {
+        identifierId: identifier!.id,
+        partyId: call.customer_party_id,
+        scope: 'all',
+        by: actor,
+      }),
+    );
+    const model = new FakeModelClient({
+      specialist: () => ({ ...reading, facts: { ...facts, fit: 'uncertain' }, fitEvidence: '' }),
+    });
+    await work(model);
+    expect(model.calls).toHaveLength(1);
+    expect(sent(call)).toEqual([]);
+    const conversationId = (await file(call))?.conversationId;
+    expect(
+      (await withBusiness(t.db, seeded.first, listOpenExceptions))
+        .filter((e) => e.conversationId === conversationId)
+        .map((e) => ({ reason: e.reason, key: e.key })),
+    ).toEqual([{ reason: 'call_fit_uncertain', key: `call_fit:${call.id}` }]);
   });
 
   it('sends nothing after a call that is not a fit', async () => {

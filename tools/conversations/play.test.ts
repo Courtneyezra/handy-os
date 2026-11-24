@@ -32,6 +32,12 @@ import type { Tiers } from './run';
 import { readScenario } from './scenario';
 
 const base = join(process.cwd(), 'eval-results', 'conversations-tests');
+/**
+ * The quote's own message to the customer (the founder, 23 Nov 2026): her name, the job, the link
+ * and the sign-off, with no price in it.
+ */
+const QUOTE_READY =
+  /^Hi Test 👋\n\nYour quote for the \*[^*\n]+\* is ready\.\n\n👉 See your quote: \S+\/q\/[A-Za-z0-9_-]+\n\nHandy Services$/;
 mkdirSync(base, { recursive: true });
 const dirs: string[] = [];
 afterEach(() => {
@@ -106,7 +112,7 @@ it('plays scenario 01 with --fake through the webhook, the production desk and t
   expect(json.status).toBe('passed');
   expect(exit).toBe(0);
   expect(main!.error).toBeNull();
-  expect(main!.turns).toHaveLength(9);
+  expect(main!.turns).toHaveLength(8);
   const check = (turn: number, name: string) => main!.turns[turn - 1]!.checks.find((c) => c.check === name);
   // A bare hello gets the case router's fixed greeting, and no case is opened for it.
   expect(main!.turns[0]!.replies).toEqual(['Hi, how can we help?']);
@@ -130,16 +136,18 @@ it('plays scenario 01 with --fake through the webhook, the production desk and t
     for (const turn of path.turns.filter((t) => !t.replayed && t.replies.length && t.n !== 3))
       expect(turn.checks.find((c) => c.check === 'no_call_offer')?.pass ?? true).toBe(true);
   expect(check(2, 'max_bubbles:3')?.pass).toBe(true);
-  // The scripted desk records a brief the gate passes for the two jobs and moves the case to ready,
-  // so the quote agent drafts a line for each; the handyman's approval names him (ruling 276) and
-  // sends the link.
-  const approval = main!.turns.find((t) => t.action === 'handyman_approves_quote')!;
-  expect(approval).toMatchObject({ error: null });
-  expect(approval.replies).toEqual([
-    "Good news, Test's taking your job and will be in touch shortly.",
-    expect.stringMatching(/\/q\/[A-Za-z0-9_-]+/),
-  ]);
-  expect(main!.turns.some((t) => t.checks.some((c) => c.check === 'quote_lines:2' && c.pass))).toBe(true);
+  // The scripted desk records a brief the gate passes for the two jobs once the postcode is in and
+  // moves the case to ready, so the quote agent drafts a line for each. Under customer picks Handy's
+  // price goes when the draft lands, with no handyman approving it: the link follows the desk's
+  // reply on the postcode's turn, names no handyman, and nobody has taken the job.
+  expect(main!.turns.some((t) => t.action === 'handyman_approves_quote')).toBe(false);
+  const priced = main!.turns[6]!;
+  expect(priced).toMatchObject({ n: 7, error: null });
+  expect(priced.replies).toEqual([expect.stringMatching(/price over/), expect.stringMatching(QUOTE_READY)]);
+  expect(check(7, 'has_quote_link')?.pass).toBe(true);
+  expect(check(7, 'quote_lines:2')?.pass).toBe(true);
+  expect(main!.transcript.some((l) => l.from === 'handyman')).toBe(false);
+  expect(main!.turns.flatMap((t) => t.replies).filter((r) => /\/q\//.test(r))).toHaveLength(1);
   // The branch plays the first three turns again on a fresh database, then its own.
   expect(branch!.turns.map((t) => [t.n, t.replayed, t.checks.length > 0])).toEqual([
     [1, true, false],
@@ -192,14 +200,14 @@ it('plays the same scripted conversation twice to the same result: the fake desk
   expect(await play('twice-b')).toEqual(first);
 }, 300_000);
 
-it('drafts a quote, has the handyman approve it and checks the link the customer is sent', async () => {
+it('drafts a quote and checks the link the customer is sent on the same turn, with nobody approving it', async () => {
   const root = place('quote');
   const scenarios = join(root, 'scenarios');
   mkdirSync(scenarios);
   writeFileSync(
     join(scenarios, '90-one-shelf.yaml'),
     `id: 90-one-shelf
-title: One shelf, quoted and approved
+title: One shelf, quoted and its link sent
 setup:
   clock: '2026-10-23T10:15:00+01:00'
   customer: { name: 'Test Customer', phone: '+447700900124' }
@@ -207,11 +215,9 @@ turns:
   - customer: ['Can you put up one small shelf? Plasterboard wall, I have the shelf, NG1 1AA']
     media: [{ kind: photo, describe: 'A bare plasterboard wall above a desk.' }]
     expect:
-      checks: [one_reply, single_case, quote_promised, quote_drafted, quote_lines:1]
-  - action: handyman_approves_quote
-    expect:
-      # Two sends: his name as he takes the job (ruling 276), then the quote link.
-      checks: [has_quote_link, quote_lines:1, 'says_any:"taking your job"']
+      # Customer picks: the desk's one reply promises the price, and Handy's price follows as the
+      # draft lands, with no handyman approving it and nobody taking the job.
+      checks: [one_reply, single_case, quote_promised, quote_drafted, quote_lines:1, has_quote_link, 'no_phrase:"taking your job"']
 global_checks: [we_voice, judge_min:4]
 judge: Friendly.
 `,
@@ -343,17 +349,18 @@ judge: Friendly.
     log: logInto(root),
   });
   const { json } = reportIn(root);
-  const [first, second] = json.scenarios[0]!.paths[0]!.turns;
-  const failed = [first!, second!].flatMap((t) => t.checks.filter((c) => !c.pass));
-  expect({ failed, errors: [first!.error, second!.error] }).toEqual({ failed: [], errors: [null, null] });
+  const { turns, transcript } = json.scenarios[0]!.paths[0]!;
+  expect(turns).toHaveLength(1);
+  const [first] = turns;
+  const failed = first!.checks.filter((c) => !c.pass);
+  expect({ failed, error: first!.error }).toEqual({ failed: [], error: null });
   expect(json.status).toBe('passed');
   expect(exit).toBe(0);
   // The photo reached the lead agent as the scenario described it, through the media path.
   expect(leadSaw).toContain('A bare plasterboard wall above a desk.');
-  expect(second!.replies).toEqual([
-    "Good news, Test's taking your job and will be in touch shortly.",
-    expect.stringMatching(/\/q\/[A-Za-z0-9_-]+/),
-  ]);
+  // The desk's reply, then the link Handy's price went out with: the quote's own send, not a second reply.
+  expect(first!.replies).toEqual([expect.stringMatching(/price over/), expect.stringMatching(QUOTE_READY)]);
+  expect(transcript.some((l) => l.from === 'handyman')).toBe(false);
   expect(existsSync(join(root, 'guard', 'spend.jsonl'))).toBe(true);
 }, 300_000);
 

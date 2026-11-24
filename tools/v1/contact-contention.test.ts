@@ -12,11 +12,11 @@ import {
   deliveryReported,
 } from '@handy-os/comms';
 import { createFakeVoiceProvider, createFakeProviders, setTestSetting } from '@handy-os/comms/testing';
-import { agentActor, systemActor } from '@handy-os/contracts';
+import { agentActor, partyActor, systemActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import { seedTestBusinesses, type TestDatabase, type SeededBusiness } from '@handy-os/db/testing';
 import { addIdentifier, createParty, loadPrincipal } from '@handy-os/identity';
-import { respondToOffer, startOfferChain, reassignAcceptedJob } from '@handy-os/orchestration';
+import { assignByOperator, assignLead, releaseLead } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import { handleInboundTurn } from '@handy-os/worker';
 import { realPostgres } from './postgres';
@@ -74,17 +74,6 @@ async function fixture() {
     skills: [skill],
     priced: true,
   });
-  const candidates = [handyman, next].map((contractorPartyId) => ({
-    contractorPartyId,
-    skills: [skill],
-    distanceMiles: 1,
-    firstFreeDay: '2026-10-12',
-    freeDays: 2,
-  }));
-  const match = async (_scope: BusinessScope, input: { exclude?: readonly string[] }) =>
-    candidates.filter((c) => !input.exclude?.includes(c.contractorPartyId));
-  const offer = await inside((scope) => startOfferChain(scope, { jobId, by: BY }, NOW, { match }));
-  if (offer.outcome !== 'offered') throw new Error('No test offer');
   const receive = (key: string = randomUUID()) =>
     receiveMessage(
       t.db,
@@ -100,14 +89,26 @@ async function fixture() {
     );
   const first = await receive();
   if (first.outcome !== 'recorded') throw new Error('No conversation');
-  const answer = (scope: BusinessScope) =>
-    loadPrincipal(scope, handyman).then((by) =>
-      respondToOffer(scope, { offerId: offer.offerId, response: 'accepted', by: by! }, NOW, { match }),
-    );
-  const reassignment = (scope: BusinessScope) =>
-    loadPrincipal(scope, business.parties.operator).then((by) =>
-      reassignAcceptedJob(scope, { jobId, contractorPartyId: next, by: by! }, NOW),
-    );
+  /** He takes the job, as a claim on the Feed does: behind the job's row lock, he becomes its lead. */
+  const answer = async (scope: BusinessScope) => {
+    await scope.tx
+      .select({ id: schema.jobs.id })
+      .from(schema.jobs)
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)))
+      .for('no key update');
+    return assignLead(scope, { jobId, contractorPartyId: handyman, by: partyActor(handyman) }, NOW);
+  };
+  /** Ben moves it from him to the next handyman: behind the job's row lock, the lead released, then placed by hand. */
+  const reassignment = async (scope: BusinessScope) => {
+    await scope.tx
+      .select({ id: schema.jobs.id })
+      .from(schema.jobs)
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)))
+      .for('no key update');
+    const by = (await loadPrincipal(scope, business.parties.operator))!;
+    await releaseLead(scope, jobId, partyActor(by.partyId), NOW, 'reassigned');
+    return assignByOperator(scope, { jobId, contractorPartyId: next, by }, NOW);
+  };
   return { customer, jobId, handyman, next, receive, first, answer, reassignment };
 }
 async function lockContact(scope: BusinessScope, f: Awaited<ReturnType<typeof fixture>>) {
@@ -131,7 +132,7 @@ const refusesDesk = {
   },
 };
 
-it('an inbound message waits for an accepting transaction and routes once to its committed holder', async () => {
+it('an inbound message waits for a claiming transaction and routes once to its committed holder', async () => {
   const f = await fixture();
   const held = latch(),
     release = latch();

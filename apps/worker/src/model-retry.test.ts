@@ -26,10 +26,10 @@ import {
 } from '@handy-os/db/testing';
 import { listOpenExceptions, loadCaseFile, MODEL_RETRY_DELAYS_MS } from '@handy-os/desk';
 import { createFakePaymentProvider } from '@handy-os/money';
-import { createFakeNotifier } from '@handy-os/orchestration/testing';
 import { deskFor, PRODUCTION_DESK_FLAGS, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
 import { queueHandlers } from './handlers';
 import { leadScopedTurn } from './lead-agent';
+import { HOLDING_LINE } from './failure-holding';
 import { createWorker } from './queue';
 
 let t: TestDatabase;
@@ -100,7 +100,6 @@ async function failedTurn(phone: string, confidentRouter: boolean) {
     clock: now,
     handlers: queueHandlers({
       db: t.db,
-      notifier: createFakeNotifier(),
       payments: createFakePaymentProvider(),
       providers,
       scopedCase: () => (context, caseFileId, releasedItemId) =>
@@ -163,28 +162,27 @@ it('runs a turn the model failed again by itself, and the customer has the reply
     true,
   );
 
-  // The model cannot be reached: the turn is held, silently, with a card for Ben and a retry queued.
+  // The model cannot be reached: the turn is held with a retry queued and no card for Ben while
+  // retries remain (the founder's decision of 18 Nov 2026, revisiting ruling 170).
   expect(toCustomer()).toEqual([]);
-  const [card, ...more] = await cards();
-  expect(more).toEqual([]);
-  expect(card?.kind === 'held' && card.context.recovery?.failureKind).toBe('model_failure');
+  expect(await cards()).toEqual([]);
   const [job, ...others] = await retryJobs();
   expect(others).toEqual([]);
-  expect(job!.payload.itemId).toBe(card!.kind === 'held' ? card!.context.recovery?.itemId : undefined);
   expect(new Date(job!.run_at).getTime() - failedAt).toBe(MODEL_RETRY_DELAYS_MS[0]);
 
-  // Not yet due: the queue leaves it alone.
+  // Not yet due: the queue leaves the retry alone, and the customer has had the signed holding line.
   later(MODEL_RETRY_DELAYS_MS[0] - 60_000);
   await worker.runDue();
   expect((await retryJobs())[0]!.status).toBe('pending');
-  expect(toCustomer()).toEqual([]);
+  expect(toCustomer()).toEqual([HOLDING_LINE]);
+  expect(await cards()).toEqual([]);
 
   // The model is back and the retry falls due: the turn runs again and the customer has the reply.
   modelIsBack();
   later(61_000);
   await worker.runDue();
   expect((await retryJobs()).map((j) => j.status)).toEqual(['done']);
-  expect(toCustomer()).toEqual([REPLY]);
+  expect(toCustomer()).toEqual([HOLDING_LINE, REPLY]);
   expect(await cards()).toEqual([]);
 });
 

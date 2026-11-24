@@ -1,18 +1,24 @@
 import { assessSkuAutoSend } from './sku-auto-send';
 import { assertQuoteScopeCurrent, StaleQuoteScopeError } from './price-writer';
 import { loadQuoteVersion } from './quotes';
+import { instantPriceOf } from './picks';
 /**
  * Send the customer the link to a quote that has been approved.
  *
- * The words go through the one outbound gate. WhatsApp uses session text while the window is open,
- * then the approved quote-ready template outside it; email-only customers receive an email. The body
- * carries the link and no price. The link is the quote's own token, the address the customer's
+ * The words go through the one outbound gate, and lead with the people: our handymen are on the
+ * tools, so the instant price is there for her not to be kept waiting, and they may add their own
+ * prices between jobs (the founder, 23 Nov 2026). The body carries the link and no price, and never
+ * a handyman's timing. WhatsApp uses free text while her 24-hour window is open. Once it has shut,
+ * the gate sends the proposed quote-ready template (`quote_ready_picks_v1`, for a quote with an
+ * instant price) once it is approved and configured; until then, or for a quote without one, the
+ * approved `quote_ready_link` template goes; email-only customers receive an email. The link is the quote's own token, the address the customer's
  * page is opened at. A quote at or over the business's call threshold carries one more line, offering a
  * call with whoever is doing the job (the captain's answer D4, the house rules). The origin is supplied by production configuration or the business setting. A failure
  * here does not undo the approval.
  *
  * Nothing is sent for a version nobody approved: the version must be `approved` with its `approved_by`
- * recorded (PRD section 7, non-negotiable 3; WP5), whoever the caller is. Proved by
+ * recorded (PRD section 7, non-negotiable 3; WP5), whoever the caller is. Under customer picks that
+ * approver is the system (`agent:picks`, `approveForPicks`), with the authorization the database checks. Proved by
  * `price-writer.test.ts` and `agent-quote.test.ts`.
  */
 import {
@@ -20,13 +26,16 @@ import {
   HOUSE_RULE_SETTINGS,
   houseRulesFrom,
   QUOTE_CALL_LINE,
-  QUOTE_CLOSING_LINE,
   quoteLinkPath,
   quoteLinkSendKeys,
   QUOTE_LINK_SLOTS,
+  QUOTE_READY_TEMPLATE,
+  greetingFirstName,
   systemActor,
 } from '@handy-os/contracts';
 import {
+  CUSTOMER_SIGN_OFF,
+  jobTopic,
   sendInSlots,
   sendMessage,
   sendStatusesByKey,
@@ -63,6 +72,36 @@ export const quoteLink = (token: string, origin: string): string => {
     throw new TypeError('A quote link needs a public site origin');
   return `${url.origin}${quoteLinkPath(token)}`;
 };
+
+/**
+ * The quote-ready message as the customer reads it on WhatsApp. With an instant price, the people
+ * lead and the instant price follows as a courtesy; without one (a guide range, or a quote a
+ * handyman priced), only the quote and its link. Never a price, never a handyman's timing.
+ */
+export function quoteReadyWords(input: {
+  firstName: string | null;
+  job: string | null;
+  instant: boolean;
+  link: string;
+  callLine: string | null;
+}): string {
+  return [
+    `Hi ${input.firstName ?? 'there'} 👋`,
+    input.job ? `Your quote for the *${input.job}* is ready.` : 'Your quote is ready.',
+    ...(input.instant
+      ? [
+          "Our handymen are on the tools today, so you're not kept waiting, there's an *instant fixed price* you can book now, done within 7 days.",
+          "They'll also look at your photos between jobs and may send their own prices. We'll message you when they do.",
+        ]
+      : []),
+    `👉 See your quote: ${input.link}`,
+    ...(input.callLine ? [input.callLine] : []),
+    CUSTOMER_SIGN_OFF,
+  ].join('\n\n');
+}
+
+/** WhatsApp's bold marks, taken out for an email. */
+const unmarked = (body: string) => body.replace(/\*([^*\n]+)\*/g, '$1');
 
 export interface DeliverQuoteInput {
   providers: Providers;
@@ -203,6 +242,14 @@ async function tryQuoteLink(
       .where(
         and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, job.customerPartyId)),
       );
+    const [objective] = await scope.tx
+      .select({ title: schema.objectives.title })
+      .from(jobs)
+      .innerJoin(
+        schema.objectives,
+        and(eq(schema.objectives.businessId, jobs.businessId), eq(schema.objectives.id, jobs.objectiveId)),
+      )
+      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
     const link = await createQuoteLink(scope, { quoteId: input.quoteId, by: systemActor('quote') });
     const rules = houseRulesFrom(
       Object.fromEntries(
@@ -225,15 +272,30 @@ async function tryQuoteLink(
       token: link.token,
       origin,
       name: customer?.name ?? '',
+      job: jobTopic(objective?.title),
+      instant: (await instantPriceOf(scope, input.jobId)).instant,
       preparedThrough: await customerInputSequence(scope, job.customerPartyId),
     };
   });
   if (!prepared) return 'not_sendable';
 
-  // Ben's offer to help rides after the link (ruling 264).
-  const body = `Your quote is ready: ${quoteLink(prepared.token, prepared.origin)}\n\n${
-    prepared.callLine ? QUOTE_CALL_LINE : QUOTE_CLOSING_LINE
-  }`;
+  // The offer of a call rides after the link where the house rules say so (D4).
+  const link = quoteLink(prepared.token, prepared.origin);
+  const firstName = greetingFirstName(prepared.name);
+  const body = quoteReadyWords({
+    firstName,
+    job: prepared.job,
+    instant: prepared.instant,
+    link,
+    callLine: prepared.callLine ? QUOTE_CALL_LINE : null,
+  });
+  // Outside her window, with an instant price: the proposed template, once approved and configured.
+  const closedWindowTemplate = prepared.instant
+    ? {
+        id: QUOTE_READY_TEMPLATE,
+        variables: { '1': firstName ?? '', '2': prepared.job ?? '', '3': prepared.token },
+      }
+    : undefined;
   const deps = {
     providers: input.providers,
     ...(input.now ? { now: () => input.now as Date } : {}),
@@ -258,10 +320,16 @@ async function tryQuoteLink(
     jobId: input.jobId,
     quoteVersionId: input.versionId,
   };
-  // One try: session text, then the approved template where the window is shut, then email.
+  // One try: session text (or the proposed template, approved, where the window is shut), then the
+  // approved quote-ready template where it is shut, then email.
   const attempt = async (slot: number): Promise<SendResult> => {
     const keys = linkKeys(input.versionId, slot);
-    const first = await sendMessage(db, context, { ...base, idempotencyKey: keys.text }, deps);
+    const first = await sendMessage(
+      db,
+      context,
+      { ...base, ...(closedWindowTemplate ? { closedWindowTemplate } : {}), idempotencyKey: keys.text },
+      deps,
+    );
     if (first.outcome !== 'refused' || first.reason !== 'window_shut') return first;
     const approved = await sendMessage(
       db,
@@ -270,7 +338,7 @@ async function tryQuoteLink(
         ...base,
         template: {
           id: 'quote_ready_link',
-          variables: { '1': prepared.name, '2': quoteLink(prepared.token, prepared.origin) },
+          variables: { '1': prepared.name, '2': link },
         },
         idempotencyKey: keys.template,
       },
@@ -280,7 +348,7 @@ async function tryQuoteLink(
     return sendMessage(
       db,
       context,
-      { ...base, channel: 'email', subject: 'Your quote', idempotencyKey: keys.email },
+      { ...base, body: unmarked(body), channel: 'email', subject: 'Your quote', idempotencyKey: keys.email },
       deps,
     );
   };

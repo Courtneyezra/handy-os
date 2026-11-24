@@ -4,7 +4,9 @@
  * the document. Ben records HMRC's answer to verifying a handyman (PRD requirement 24) and the bank's
  * payee reference for him here: nothing is paid to a handyman without either. He also gives each
  * handyman one of the business's spare numbers as his masked number, the one his customers see and
- * reach him on (PRD requirement 18), and takes it back when he leaves.
+ * reach him on (PRD requirement 18), and takes it back when he leaves. Each working handyman's card
+ * says whether he is shown jobs, and in words what stops him: not approved, no insurance date, or
+ * insurance expired.
  */
 import {
   BANK_PAYOUT_PROVIDERS,
@@ -15,7 +17,7 @@ import {
   type CisVerificationSource,
   type DeskHandyman,
 } from '@handy-os/contracts';
-import { Button, Chip } from '@handy-os/ui';
+import { Avatar, Button, Chip, initialsOf } from '@handy-os/ui';
 import { useState } from 'react';
 import { Link } from 'wouter';
 import { refusalOf, usePost, useRoute } from '../api/hooks';
@@ -23,7 +25,16 @@ import { useNow } from '../lib/clock';
 import { Muted, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { DeskTabs } from './DeskTabs';
-import { baseWords, gapWords, loginWords, tradesWords } from './handymanWords';
+import {
+  baseWords,
+  dateWords,
+  gapWords,
+  jobsStanding,
+  jobsStandingLabels,
+  loginWords,
+  tradesWords,
+  ukDay,
+} from './handymanWords';
 
 export const CIS_STATUS_WORDS: Record<CisStatus, string> = {
   registered_net: 'Registered: 20% withheld from labour',
@@ -51,7 +62,7 @@ export const phoneWords = (e164: string): string =>
   e164.startsWith('+44') ? `0${e164.slice(3, 7)} ${e164.slice(7)}` : e164;
 
 /** The UK date today, for the latest a verification can have been made. */
-const ukToday = (now: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(now);
+const ukToday = ukDay;
 
 /** Something that reads as a sort code or an account number: those are never held here. */
 const LOOKS_LIKE_BANK_DETAILS = /^\s*\d{2}[-\s]?\d{2}[-\s]?\d{2}\b|^\s*\d{8}\s*$/;
@@ -313,9 +324,12 @@ export function MaskedNumberForm({ person, spare }: { person: DeskHandyman; spar
 }
 
 function Handyman({ person, spare }: { person: DeskHandyman; spare: readonly string[] }) {
+  const now = useNow();
+  const standing = jobsStanding(person, now);
   return (
     <li className="hs-card hs-stack">
       <div className="hs-row">
+        <Avatar initials={initialsOf(person.name)} photoUrl={person.photoUrl} size={36} />
         <b>{person.name}</b>
         <Chip tone={person.stage === 'onboarded' ? 'g' : 's'}>
           {person.stage === 'onboarded' ? 'Onboarded' : 'Applied'}
@@ -329,14 +343,23 @@ function Handyman({ person, spare }: { person: DeskHandyman; spare: readonly str
       ) : (
         <p className="hs-tiny">Profile complete</p>
       )}
+      {person.stage === 'onboarded' && person.active ? (
+        <p className="hs-tiny hs-row" aria-label="Jobs">
+          {standing.shown ? null : <b>Shown no jobs:</b>}
+          {jobsStandingLabels(standing).map((label) => (
+            <Chip key={label} tone={standing.shown && standing.insurance === 'current' ? 'g' : 'a'}>
+              {label}
+            </Chip>
+          ))}
+        </p>
+      ) : null}
       <p className="hs-tiny">Sign-in: {loginWords(person.login)}</p>
       {person.skills.length ? <p className="hs-tiny">Trades: {tradesWords(person.skills)}</p> : null}
       {person.basePostcode ? <p className="hs-tiny">{baseWords(person)}</p> : null}
       <Link href={`/desk/handymen/${person.partyId}`}>His details, sign-in and work</Link>
       <p className="hs-tiny hs-mut">Identity: {person.identityOnFile ? 'On file' : 'Not on file'}</p>
       <p className="hs-tiny hs-mut">
-        Insurance: {person.insuranceOnFile ? 'On file' : 'Not on file'}
-        {person.insuranceExpiresOn ? `, until ${person.insuranceExpiresOn}` : ''}
+        Insurance: {person.insuredUntil ? `until ${dateWords(person.insuredUntil)}` : 'No date on record'}
       </p>
       <p className="hs-tiny hs-mut">Tax paperwork: {person.taxProfileOnFile ? 'On file' : 'Not on file'}</p>
       {person.cis ? (

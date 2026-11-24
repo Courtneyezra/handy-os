@@ -1,17 +1,19 @@
 /**
- * One handyman's suggested day: the jobs in visit order, the drive between them, and his pay
- * against the aim. It shows; it does not book. The customer price is not on this screen.
+ * One handyman's suggested day: a bar of the day from 8am to 6pm, the jobs in visit order, the drive
+ * between them, and his pay against the aim. It shows; it does not book. The customer price is not on
+ * this screen.
  */
 import { formatPence } from '@handy-os/domain';
-import { Button, Meter, Timeline } from '@handy-os/ui';
-import { useState } from 'react';
+import { Timeline } from '@handy-os/ui';
 import { Link } from 'wouter';
-import { LIVE_REFRESH_MS, useJobSheets, useOfferAnswer, useRoute } from '../api/hooks';
+import { LIVE_REFRESH_MS, useJobSheets, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
-import { minutesLabel, plural, timeLabel } from '../lib/format';
+import { minutesLabel, timeLabel } from '../lib/format';
 import { PageTitle, Section } from '../ui/chrome';
+import { DayBar } from './DayBar';
 import { JobSheet } from './JobSheet';
-import { Empty, Failed, Loading } from '../ui/states';
+import { DaySkeleton } from '../ui/skeleton';
+import { Empty, Failed } from '../ui/states';
 
 const DAY = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Europe/London',
@@ -40,35 +42,10 @@ export function SuggestedDay() {
   );
   const expandedJobId = (current ?? next)?.jobId;
 
-  const answer = useOfferAnswer();
-  const [acceptError, setAcceptError] = useState(false);
-
-  if (day.isPending) return <Loading label="The route is being arranged" />;
+  if (day.isPending) return <DaySkeleton />;
   if (day.isError) return <Failed what="the day" onRetry={() => void day.refetch()} />;
   const view = day.data;
   const stops = view.stops;
-  const openOffers = stops.filter(
-    (stop) =>
-      stop.state === 'offer' &&
-      stop.offerId !== null &&
-      stop.expiresAt !== null &&
-      new Date(stop.expiresAt).getTime() > now.getTime(),
-  );
-
-  const acceptOpen = () => {
-    setAcceptError(false);
-    void (async () => {
-      for (const stop of openOffers) {
-        if (!stop.offerId) continue;
-        try {
-          await answer.mutateAsync({ offerId: stop.offerId, response: 'accepted' });
-        } catch {
-          setAcceptError(true);
-        }
-      }
-    })();
-  };
-
   return (
     <div className="hs-stack">
       <PageTitle
@@ -76,11 +53,18 @@ export function SuggestedDay() {
         title={view.day === ukToday(now) ? 'Today' : 'Your next day'}
         about={`${dayLabel(view.day)}. ${formatPence(view.totalPayPence)} towards ${formatPence(view.aimPence)}.`}
       />
-      <Meter
-        value={view.totalPayPence}
-        max={view.aimPence}
-        label={`Your pay ${formatPence(view.totalPayPence)} of ${formatPence(view.aimPence)}`}
-      />
+      {stops.length > 0 && (
+        <DayBar
+          // An offer that has moved on to someone else is not part of his day.
+          stops={stops.filter(
+            (stop) =>
+              stop.state !== 'offer' ||
+              (stop.expiresAt !== null && new Date(stop.expiresAt).getTime() > now.getTime()),
+          )}
+          now={now}
+          isToday={view.day === ukToday(now)}
+        />
+      )}
       {stops.length === 0 ? (
         <Empty title="No suggested jobs">
           The day is clear.{' '}
@@ -145,22 +129,6 @@ export function SuggestedDay() {
             )}
           </section>
           {!view.withinDriveLimit && <p>A drive on this day is over the {view.maxDriveMinutes} min limit.</p>}
-          {openOffers.length > 0 && (
-            <Button onClick={acceptOpen} busy={answer.isPending}>
-              Accept the {plural(openOffers.length, 'open offer')}
-            </Button>
-          )}
-          {acceptError && (
-            <p role="alert">
-              One offer did not go through. The ones that went through still stand. Try again.
-            </p>
-          )}
-          {stops.some((stop) => stop.state === 'offer') && (
-            <p>
-              <Link href="/work">Open an offer on My work</Link> to accept or decline it on its own. Declining
-              costs nothing.
-            </p>
-          )}
         </Section>
       )}
     </div>

@@ -1,0 +1,2 @@
+ALTER TABLE "quotes" ADD COLUMN "fixed_price_cover_pence" integer;--> statement-breakpoint
+ALTER TABLE "quotes" ADD CONSTRAINT "quotes_fixed_price_cover_check" CHECK ("quotes"."fixed_price_cover_pence" is null or "quotes"."fixed_price_cover_pence" >= 0);

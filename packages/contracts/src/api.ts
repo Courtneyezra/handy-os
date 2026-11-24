@@ -41,6 +41,8 @@ import { OPS_MONEY_ROUTES } from './api-ops-money';
 import { OPS_THREAD_ROUTES } from './api-ops-threads';
 import { KNOWLEDGE_ROUTES } from './api-knowledge';
 import { DESK_HOME_ROUTES } from './api-desk-home';
+import { FEED_ROUTES } from './api-feed';
+import { PICKS_DESK_ROUTES, PICKS_QUOTE_PAGE_ROUTES } from './api-picks';
 import {
   AddHandymanRequest,
   HANDYMAN_LOGIN_STATES,
@@ -80,7 +82,6 @@ import {
   FLEX_TIERS,
   JOB_CATEGORIES,
   JOB_STAGES,
-  OFFER_DECLINE_REASONS,
   OFFER_RESPONSES,
   OPEN_QUESTION_IMPACTS,
   PROGRESS_STEPS,
@@ -88,7 +89,9 @@ import {
   SERVICE_OPTIONS,
   SIGN_OFF_VERDICTS,
   TASK_STATUSES,
+  TIME_CHANGE_REASONS,
   TURN_STATUSES,
+  INSTANT_PRICE_REASONS,
 } from './vocabulary';
 
 /**
@@ -168,12 +171,26 @@ export const OfferTrail = z.object({
   response: z.enum(OFFER_RESPONSES).nullable(),
   respondedAt: at.nullable(),
   /**
-   * True for an offer that was never sent: the job is held for him until he opens working days
-   * (`response` null), or was and the hold ended (`lapsed`). `expiresAt` is then when the hold runs out.
+   * True for an offer to a handyman who had opened no working days: he accepts it only by picking a
+   * day inside the customer's window. Before 18 Nov 2026 such an offer was held unsent instead.
    */
   awaitingDays: z.boolean(),
 });
 export type OfferTrail = z.infer<typeof OfferTrail>;
+
+/** The customer's window a job is matched and booked inside, as the desk inferred it at scoping. */
+export const WINDOW_URGENCY = ['urgent', 'this_week', 'next_two_weeks', 'flexible', 'by_date'] as const;
+
+/**
+ * He has opened no working days: he accepts this offer only by picking at least one of `days`, all
+ * inside the customer's window (`urgency`, to `through`). Absent when his diary already has a day.
+ */
+export const OfferPickDays = z.object({
+  urgency: z.enum(WINDOW_URGENCY),
+  through: z.iso.date(),
+  days: z.array(z.iso.date()).min(1),
+});
+export type OfferPickDays = z.infer<typeof OfferPickDays>;
 
 // ---------------------------------------------------------------- the handyman's list
 
@@ -208,6 +225,7 @@ export const OfferCard = z.object({
   payPence: z.number().int().nonnegative(),
   /** Always null: materials he buys are paid back against a receipt, not promised on the offer. */
   materialsBackPence: z.number().int().nonnegative().nullable(),
+  pickDays: OfferPickDays.optional(),
 });
 export type OfferCard = z.infer<typeof OfferCard>;
 
@@ -624,6 +642,31 @@ export const JobSheet = z.object({
 });
 export type JobSheet = z.infer<typeof JobSheet>;
 
+// ---------------------------------------------------------------- customer picks: instant price
+
+/**
+ * Whether a job's quote is sold at Handy's price at once, as the first available handyman, and why
+ * (customer picks, 21 Nov 2026). `note` is the quote agent's reason, for Ben only.
+ */
+export const InstantPriceView = z.object({
+  jobId: z.uuid(),
+  instant: z.boolean(),
+  reason: z.enum(INSTANT_PRICE_REASONS),
+  note: z.string().nullable(),
+  overriddenBy: z.string().nullable(),
+  scopeVersion: z.number().int().nonnegative(),
+  /**
+   * Sold at once on a scope the quote agent was unsure of (22 Nov 2026): with the fixed-price guarantee on top,
+   * and the job's photos are checked before a handyman goes. False when Ben's override decides it.
+   */
+  checkFirst: z.boolean(),
+});
+export type InstantPriceView = z.infer<typeof InstantPriceView>;
+
+/** Ben's decision for one job: true sells at once, false guide range only, null hands it back to the verdict. */
+export const InstantPriceOverrideRequest = z.strictObject({ instant: z.boolean().nullable() });
+export type InstantPriceOverrideRequest = z.infer<typeof InstantPriceOverrideRequest>;
+
 // ---------------------------------------------------------------- the desk's exceptions
 
 /**
@@ -644,6 +687,8 @@ const exception = {
   job: JobCard.nullable(),
   conversationId: id.nullable().optional(),
   customerName: z.string(),
+  /** The customer the card is about: Ben's desk folds one customer's cards into one stack. */
+  customerPartyId: id.optional(),
   since: at,
   urgency: z.number().int().min(0).max(100),
   assignee: z.enum(EXCEPTION_ASSIGNEES),
@@ -1030,6 +1075,13 @@ export const DeskHandyman = z.object({
   identityOnFile: z.boolean(),
   insuranceOnFile: z.boolean(),
   insuranceExpiresOn: z.iso.date().nullable(),
+  /**
+   * Ben's vetting for customer picks (`deskHandymanVetting`): when he approved him, and the last day
+   * his insurance covers. He is shown and alerted to jobs only while he is approved and that day has
+   * not passed; null is not approved, and no insurance date on record.
+   */
+  approvedAt: at.nullable(),
+  insuredUntil: z.iso.date().nullable(),
   /** His name and address for paperwork are on record: what a verification is recorded against. */
   taxProfileOnFile: z.boolean(),
   /** HMRC's latest answer about him; null when he has never been verified, and cannot be paid. */
@@ -1065,6 +1117,67 @@ export const DeskHandymenView = z.object({
   spareMaskedNumbers: z.array(z.string()),
 });
 export type DeskHandymenView = z.infer<typeof DeskHandymenView>;
+
+/**
+ * How one handyman has been running over the last `days` days, for Ben's glance at him: the offers
+ * sent to him and what became of them, how fast he answers, the quotes he approved and how long one
+ * waited on him, and the business's own rating of his work. Counts and times only.
+ */
+export const HandymanStatsView = z.object({
+  days: z.number().int().positive(),
+  /** Offers that were sent to him. `missed` ran out unanswered. */
+  offers: z.object({ sent: count, accepted: count, declined: count, missed: count }),
+  /** The middle time he took to answer an offer, in minutes; null when he answered none. */
+  answerMinutes: z.number().nonnegative().nullable(),
+  /** Quotes he approved, and the middle time from the job becoming his to his approval, in minutes. */
+  quotes: z.object({ sent: count, medianMinutes: z.number().nonnegative().nullable() }),
+  /** The business's rating of his work, 1 to 5; null until somebody rates him. */
+  rating: z.number().min(1).max(5).nullable(),
+  /** The offers behind the counts, newest first. `response` is null while he has not answered. */
+  offerList: z.array(
+    z.object({
+      offerId: id,
+      jobId: id,
+      title: z.string(),
+      offeredAt: at,
+      response: z.enum(OFFER_RESPONSES).nullable(),
+    }),
+  ),
+  /** The quotes he approved, newest first. `accepted` once the customer has taken it. */
+  quoteList: z.array(
+    z.object({
+      jobId: id,
+      title: z.string(),
+      approvedAt: at,
+      totalPence: z.number().int().nonnegative(),
+      accepted: z.boolean(),
+    }),
+  ),
+});
+export type HandymanStatsView = z.infer<typeof HandymanStatsView>;
+
+/**
+ * One customer as the desk sees them: how to reach them, their jobs, and what has happened across
+ * all of those jobs, newest first. The timeline carries event types and times, never a person's words.
+ */
+export const DeskCustomerView = z.object({
+  partyId: id,
+  name: z.string(),
+  /** How they can be reached, the best first. */
+  contact: z.array(z.object({ kind: z.string(), value: z.string() })),
+  jobs: z.array(z.object({ jobId: id, title: z.string(), stage: z.enum(JOB_STAGES), createdAt: at })),
+  timeline: z.array(
+    z.object({
+      id,
+      type: z.string(),
+      at,
+      actor: z.enum(EVENT_ACTOR_KINDS),
+      /** The job it happened on, when it was about one. */
+      jobId: id.nullable(),
+    }),
+  ),
+});
+export type DeskCustomerView = z.infer<typeof DeskCustomerView>;
 
 /** A time of day on the 24-hour clock, 'HH:MM'. */
 const timeOfDay = z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/);
@@ -1146,6 +1259,23 @@ export const HandymanAvailabilityView = z.object({
       afternoonMinutes: z.number().int().nonnegative(),
     }),
   ),
+  /**
+   * The Handy work booked or held on his days from this week's Monday through the fortnight shown: one
+   * row a day a job takes, at its start on the UK wall clock and for the minutes it takes that day.
+   * The job's title and area, never a door.
+   */
+  bookings: z.array(
+    z.object({
+      jobId: id,
+      title: z.string(),
+      area: z.string().nullable(),
+      day: z.iso.date(),
+      startTime: timeOfDay,
+      minutes: z.number().int().positive(),
+      /** Held while a customer pays, or booked. */
+      status: z.enum(['held', 'confirmed']),
+    }),
+  ),
 });
 export type HandymanAvailabilityView = z.infer<typeof HandymanAvailabilityView>;
 
@@ -1182,9 +1312,9 @@ export const AvailabilityChangeRequest = z
     clearDays: z.array(z.iso.date()).max(92).optional(),
     /**
      * What to do with Handy work on a day the change shuts (captain, 25 Oct 2026: never silent).
-     * `keep`: he still does it, and the day is shut to anything new. `move`: Ben is asked to move it
-     * with the customer. Absent, a change that shuts a day with work on it is not written: the
-     * answer names the work, for a person to choose.
+     * `keep`: he still does it, and the day is shut to anything new. `move`: its customer is sent the
+     * date picker to choose another day (ruling 252). Absent, a change that shuts a day with work on
+     * it is not written: the answer names the work, for a person to choose.
      */
     clashes: z.enum(['keep', 'move']).optional(),
   })
@@ -1646,6 +1776,10 @@ export const QuoteDateTier = z.object({
   /** What Priority's published premium adds, and how it is worded ("+20% on labour"). Absent on other tiers. */
   premiumPence: pence.optional(),
   premiumLabel: z.string().optional(),
+  /** What the fast-track booking adds as its own line, on Handy's instant price sold fast-track. Absent otherwise. */
+  fastTrackPence: pence.optional(),
+  /** What the fixed-price guarantee adds as its own line, on Handy's instant price sold on an unsure scope. Absent otherwise. */
+  fixedPriceCoverPence: pence.optional(),
   /** The pay-in-full amount and saving at this tier with every line in it. */
   payInFull: z.object({ duePence: pence, discountPence: pence }).optional(),
   /** The deposit at this tier with every line in it. */
@@ -1754,6 +1888,10 @@ export const QuotePageView = z.object({
        */
       presentation: QuotePagePresentation.default(standardQuotePresentation),
       totalPence: pence,
+      /** What the fast-track booking adds to the total as its own line, on Handy's instant price sold fast-track. Absent otherwise. */
+      fastTrackPence: pence.optional(),
+      /** What the fixed-price guarantee adds as its own line, on Handy's instant price sold on an unsure scope. Absent otherwise. */
+      fixedPriceCoverPence: pence.optional(),
       /** The VAT inside the total. */
       vatPence: pence,
       /** Book with a deposit: what is paid now, and what is left for when the work is done. */
@@ -1770,6 +1908,22 @@ export const QuotePageView = z.object({
   canRefresh: z.boolean(),
   /** The days the customer can pick, soonest first, and the parts of each. Empty unless the page is `open`. */
   dates: z.array(z.object({ day, slots: z.array(slot).min(1) })),
+  /**
+   * The window the dates were looked for in, as the desk inferred it at scoping (the founder's
+   * decision of 18 Nov 2026): "we looked for dates this week". `dates` stay inside it. `wider` is the
+   * next window out, which the customer may widen to (`QUOTE_PAGE_ROUTES.widenWindow`); null once it
+   * is any time. Absent when no window narrows the dates, or the page is not `open`.
+   */
+  window: z
+    .object({
+      urgency: z.enum(WINDOW_URGENCY),
+      through: day,
+      byDate: day.nullable(),
+      wider: z.enum(WINDOW_URGENCY).nullable(),
+      /** Later dates his diary has, outside the window: widening would show them. */
+      laterDates: z.boolean(),
+    })
+    .optional(),
   /**
    * The Flex and Relax days are being suggested afresh from the handyman's diary (they had gone
    * stale): read the page again shortly for them. Absent when nothing is being suggested.
@@ -1878,6 +2032,20 @@ export const QuotePageView = z.object({
         url: z.url({ protocol: /^https?$/ }),
         media: z.enum(WORK_EXAMPLE_MEDIA),
         caption: z.string().min(1).max(80),
+      }),
+    )
+    .min(1)
+    .optional(),
+  /**
+   * The photos and videos the customer herself sent of this job, oldest first: only hers, only this
+   * job's. Each `url` is this link's own address for the file (`QUOTE_PAGE_ROUTES.customerMedia`),
+   * which redirects to a short-lived signed read. Absent while she has sent none.
+   */
+  customerMedia: z
+    .array(
+      z.object({
+        url: z.url({ protocol: /^https?$/ }),
+        media: z.enum(['photo', 'video']),
       }),
     )
     .min(1)
@@ -2056,8 +2224,23 @@ export const QuoteChoicePrice = z.object({
   premiumPence: pence.optional(),
   /** What the day picked on Pick a Day adds by its route band; absent otherwise. */
   routeBandPence: pence.optional(),
+  /** What the fast-track booking adds as its own line, on Handy's instant price sold fast-track; absent otherwise. */
+  fastTrackPence: pence.optional(),
+  /** What the fixed-price guarantee adds as its own line, on Handy's instant price sold on an unsure scope. Absent otherwise. */
+  fixedPriceCoverPence: pence.optional(),
+  /**
+   * Each job kept, at its price for this choice before the tier: the lines kept are priced as if
+   * they were the whole quote, so a job's price can move when another is crossed out (the time
+   * block). The page shows these in place of the quote's own line prices.
+   */
+  lines: z.array(z.object({ key: lineKey, pricePence: pence })).optional(),
   vatPence: pence,
   deposit: z.object({ duePence: pence, balancePence: pence }),
+  /**
+   * Customer picks, on a job sold by guide range only: Handy's guide range for this choice (the lines
+   * kept and the tier), inclusive, whole pounds. Absent when Handy's price is bookable now.
+   */
+  guide: z.object({ lowPence: pence, highPence: pence }).optional(),
 });
 export type QuoteChoicePrice = z.infer<typeof QuoteChoicePrice>;
 
@@ -2131,6 +2314,10 @@ export const CustomerCompletionRequest = z
   .refine((value) => value.verdict !== 'not_happy' || !!value.reason, { message: 'A reason is required.' });
 export type CustomerCompletionRequest = z.infer<typeof CustomerCompletionRequest>;
 
+/** The customer widens the window to the next one out, the one the page offered as `window.wider`. */
+export const QuoteWidenWindowRequest = z.strictObject({ to: z.enum(WINDOW_URGENCY) });
+export type QuoteWidenWindowRequest = z.infer<typeof QuoteWidenWindowRequest>;
+
 export const QUOTE_PAGE_ROUTES = {
   completion: '/public/v1/quotes/:token/completion',
   /** GET: the quote as it stands. Reads only. */
@@ -2147,6 +2334,12 @@ export const QUOTE_PAGE_ROUTES = {
   workExample: '/public/v1/quotes/:token/work/:documentId',
   /** GET: the page's hero image. Redirects to a short-lived signed read; 404 while none is set. */
   heroImage: '/public/v1/quotes/:token/hero',
+  /**
+   * GET: one of the customer's own photos or videos of this link's job. Redirects to a short-lived
+   * signed read of it; 404 when it is not hers, not this job's, erased or not yet stored. The page's
+   * `customerMedia[].url` points here.
+   */
+  customerMedia: '/public/v1/quotes/:token/media/:documentId',
   /**
    * GET: one scene of the handyman who holds the job (`HANDYMAN_SCENE_SLOTS`). Redirects to a
    * short-lived signed read of it; 404 when he has none in that slot.
@@ -2166,6 +2359,11 @@ export const QUOTE_PAGE_ROUTES = {
   declineExtraWork: '/public/v1/quotes/:token/extra-work/decline',
   /** POST a `QuoteConcernRequest`: the customer says the finished job is not right. Answers the view. */
   concern: '/public/v1/quotes/:token/concern',
+  /**
+   * POST a `QuoteWidenWindowRequest`: the customer widens the window the dates are looked for in, to
+   * the next one out. Answers the view.
+   */
+  widenWindow: '/public/v1/quotes/:token/window',
   holdDateChange: '/public/v1/quotes/:token/date-change/hold',
   confirmDateChange: '/public/v1/quotes/:token/date-change/confirm',
   /** POST a `QuoteChoicePriceRequest`: what the lines kept come to at a tier. Reads only. Answers `QuoteChoicePrice`. */
@@ -2179,6 +2377,8 @@ export const QUOTE_PAGE_ROUTES = {
    * paying, on an open quote. Answers the view; refused with a `QuoteServiceAddressRefusal`.
    */
   serviceAddress: '/public/v1/quotes/:token/address',
+  /** Customer picks: the named offers and instant booking (./api-picks). */
+  ...PICKS_QUOTE_PAGE_ROUTES,
 } as const;
 
 /** A full UK postcode, written as a person might: outward code, an optional space, inward code. */
@@ -2404,53 +2604,6 @@ export const HandymanInboxView = z.object({
   conversations: z.array(HandymanConversation),
 });
 export type HandymanInboxView = z.infer<typeof HandymanInboxView>;
-
-/** His answer to one offer. Decline is free: the job moves on and nothing is held against him. */
-export const OfferRespondRequest = z.object({
-  response: z.enum(['accepted', 'declined']),
-  /** Why he declined, if he chose to say. Never read by matching. Refused on an accept. */
-  declineReason: z.enum(OFFER_DECLINE_REASONS).optional(),
-});
-export type OfferRespondRequest = z.infer<typeof OfferRespondRequest>;
-
-export const OfferRespondResult = z.object({
-  response: z.enum(['accepted', 'declined']),
-  changed: z.boolean(),
-  jobId: id,
-});
-export type OfferRespondResult = z.infer<typeof OfferRespondResult>;
-
-/** Why an answer to an offer was refused: somebody else has the job, his time ran out, or it closed. */
-export const OFFER_REFUSALS = ['taken', 'expired', 'closed'] as const;
-export type OfferRefusalReason = (typeof OFFER_REFUSALS)[number];
-
-/**
- * The offer pack (PRD requirement 16): what he sees before he says yes, beside the offer card's pay
- * and clock and the job sheet's photos. No customer name, door, number or price.
- */
-export const OfferPackView = z.object({
-  offerId: id,
-  jobId: id,
-  brief: z.object({ title: z.string(), summary: z.string().nullable() }),
-  /** Ben's note of the work from the call, contact details taken out. Null when there was no call. */
-  callSummary: z.string().nullable(),
-  /** The draft quote: the work, its time and its materials. */
-  draftQuote: z.array(
-    z.object({
-      description: z.string(),
-      minutes: z.number().int().nonnegative(),
-      materials: z.array(z.object({ name: z.string(), quantity: z.number().int().positive() })),
-    }),
-  ),
-  /** Days his diary could take it, best first, each with its route reason. */
-  suggestedDays: z.array(z.object({ day: z.iso.date(), grouped: z.boolean(), reason: z.string() })),
-  /** The day the customer has already booked, when the job is being moved to him: it is not his to choose. */
-  booked: z
-    .object({ days: z.array(z.iso.date()).min(1), slot: z.enum(DIARY_SLOTS) })
-    .nullable()
-    .optional(),
-});
-export type OfferPackView = z.infer<typeof OfferPackView>;
 
 /**
  * A receipt he added on the day: the material, how many, what he paid, and the receipt photo already
@@ -2773,6 +2926,15 @@ export const HandymanQuoteDecisionRequest = z.strictObject({
    * quote for Ben, who finishes and sends it: nothing goes to the customer until he has.
    */
   sendToBen: z.array(z.string().trim().min(1).max(80)).min(1).max(100).optional(),
+  /**
+   * Why a line's time is far from the usual time, by key, as he picked it. Recorded with the time
+   * change for calibration; it never changes a price or where the quote goes.
+   */
+  timeReasons: z
+    .array(z.strictObject({ lineKey: z.string().trim().min(1).max(80), reason: z.enum(TIME_CHANGE_REASONS) }))
+    .min(1)
+    .max(100)
+    .optional(),
 });
 export type HandymanQuoteDecisionRequest = z.infer<typeof HandymanQuoteDecisionRequest>;
 
@@ -2982,20 +3144,6 @@ export const API_ROUTES = {
     anyOf: ['offers.respond', 'jobs.view_assigned'],
     response: SuggestedDayView,
   },
-  /** The offer pack: the brief, the call summary, the draft quote and the days, for the offer open to him. */
-  handymanOfferPack: {
-    path: '/v1/offers/:offerId/pack',
-    anyOf: ['offers.respond'],
-    response: OfferPackView,
-  },
-  /** Accept or decline the offer that is in front of him. A refusal says why (`OFFER_REFUSALS`). */
-  offerRespond: {
-    path: '/v1/offers/:offerId/respond',
-    method: 'POST',
-    anyOf: ['offers.respond'],
-    body: OfferRespondRequest,
-    response: OfferRespondResult,
-  },
   jobDates: {
     path: '/v1/jobs/:jobId/dates',
     anyOf: ['desk.view_all', 'quotes.accept'],
@@ -3043,6 +3191,20 @@ export const API_ROUTES = {
     response: HandymanQuotePreview,
   },
   deskCalls: { path: '/v1/desk/calls', anyOf: ['desk.view_all'], response: BenCallsView },
+  /** Whether the job's quote is sold at Handy's price at once, and why. */
+  deskInstantPrice: {
+    path: '/v1/desk/jobs/:jobId/instant-price',
+    anyOf: ['desk.view_all'],
+    response: InstantPriceView,
+  },
+  /** Ben decides for one job whether Handy's price is sold at once. */
+  deskInstantPriceOverride: {
+    path: '/v1/desk/jobs/:jobId/instant-price',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: InstantPriceOverrideRequest,
+    response: InstantPriceView,
+  },
   deskCallFacts: {
     path: '/v1/desk/calls/:bridgeId/facts',
     method: 'POST',
@@ -3181,6 +3343,24 @@ export const API_ROUTES = {
   deskBrief: { path: '/v1/desk/brief', anyOf: ['approvals.decide'], response: DeskBriefView },
   /** The handymen Ben can offer work to, and whether identity and insurance are on file. */
   deskHandymen: { path: '/v1/desk/handymen', anyOf: ['approvals.decide'], response: DeskHandymenView },
+  /** One customer: contact, jobs, and the timeline across all their jobs. */
+  deskCustomer: {
+    path: '/v1/desk/customers/:partyId',
+    anyOf: ['desk.view_all'],
+    response: DeskCustomerView,
+  },
+  /** The same, found by one of their jobs. */
+  deskJobCustomer: {
+    path: '/v1/desk/jobs/:jobId/customer',
+    anyOf: ['desk.view_all'],
+    response: DeskCustomerView,
+  },
+  /** One handyman's last thirty days: offers, answer speed, quotes approved and the business's rating. */
+  deskHandymanStats: {
+    path: '/v1/desk/handymen/:partyId/stats',
+    anyOf: ['approvals.decide'],
+    response: HandymanStatsView,
+  },
   /** The founder's last closed week and month. The owner, who holds the business. */
   founderView: { path: '/v1/founder', anyOf: ['business.manage'], response: FounderView },
   /** The evaluation harness's latest run per tier, read only: the founder and Ben. */
@@ -3560,6 +3740,9 @@ export const API_ROUTES = {
   ...KNOWLEDGE_ROUTES,
   // Ben's home: the report, then the team board.
   ...DESK_HOME_ROUTES,
+  // The handyman Feed, and Ben's posting and taking down.
+  ...FEED_ROUTES,
+  ...PICKS_DESK_ROUTES,
 } as const satisfies Record<string, ApiRoute>;
 
 export type ApiRouteKey = keyof typeof API_ROUTES;

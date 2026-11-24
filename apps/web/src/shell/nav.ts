@@ -1,5 +1,8 @@
 import { routeOpenTo, type ApiRouteKey, type Capability } from '@handy-os/contracts';
 
+/** Sent on the window when he taps the Feed tab while already on the Feed. */
+export const FEED_AGAIN = 'hs-feed-again';
+
 export interface NavItem {
   href: string;
   label: string;
@@ -10,6 +13,8 @@ export interface NavItem {
 /** Every screen that can be navigated to, in the order they are offered. The first one a person may open is their home. */
 export const NAV: readonly NavItem[] = [
   { href: '/founder', label: 'The week', route: 'founderView' },
+  // Open to whoever takes part in the Feed: the handymen. The desk has its own Feed page.
+  { href: '/feed', label: 'Feed', route: 'feedGuess' },
   { href: '/work', label: 'Work', route: 'handymanWork' },
   { href: '/day', label: 'Today', route: 'handymanDay' },
   { href: '/messages', label: 'Messages', route: 'handymanInbox' },

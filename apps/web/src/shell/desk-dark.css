@@ -1,0 +1,430 @@
+/* Ben's one screen in the handyman app's look: dark slate ground, slate cards, amber for what
+   needs him. Everything here is scoped to the desk's dark shell; other desk pages keep their own. */
+.hs-desk-dark {
+  background: var(--slate-900);
+  color: var(--white);
+}
+.dk-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 20px 4px;
+}
+.dk-top img {
+  width: 36px;
+  height: 36px;
+}
+.dk-top b {
+  flex: 1;
+  font-size: 18px;
+  font-weight: 800;
+}
+.dk-who {
+  font-size: 14px;
+  color: var(--slate-300);
+}
+.dk-out {
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--amber-400);
+  cursor: pointer;
+}
+
+/* Navigation: Today and More as slate pills. */
+.hs-desk-dark .hs-desk-today,
+.hs-desk-dark .hs-desk-more > summary {
+  border-color: var(--slate-700);
+  background: var(--slate-800);
+  color: var(--white);
+}
+.hs-desk-dark .hs-desk-today[aria-current='page'] {
+  border-color: var(--amber-400);
+  background: var(--amber-400);
+  color: var(--slate-900);
+}
+.hs-desk-dark .hs-desk-menu {
+  border: 1px solid var(--slate-700);
+  background: var(--slate-800);
+  box-shadow: 0 12px 30px rgb(0 0 0 / 0.5);
+}
+.hs-desk-dark .hs-desk-menu a {
+  color: var(--white);
+}
+.hs-desk-dark .hs-desk-menu a:hover,
+.hs-desk-dark .hs-desk-menu a[aria-current='page'] {
+  background: var(--slate-700);
+}
+.hs-desk-dark .hs-desk-builder {
+  border-top-color: var(--slate-700);
+}
+
+/* The three lanes. */
+.hs-desk-dark .dv-head h1 {
+  font-size: 26px;
+  font-weight: 800;
+}
+.hs-desk-dark .dv-head small,
+.hs-desk-dark .dv-head time {
+  color: var(--amber-200, #fde68a);
+}
+.hs-desk-dark .dv-live-link {
+  color: var(--amber-400);
+}
+.hs-desk-dark .dv-lane-title {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--slate-400);
+}
+.hs-desk-dark .dv-lane:first-child .dv-lane-title {
+  color: var(--amber-400);
+}
+.hs-desk-dark .dv-lane-title span {
+  background: var(--slate-800);
+  color: var(--white);
+}
+.hs-desk-dark .dv-lane:first-child .dv-lane-title span {
+  background: var(--amber-400);
+  color: var(--slate-900);
+}
+.hs-desk-dark .dv-group h3 {
+  color: var(--slate-300);
+}
+.hs-desk-dark .dv-card,
+.hs-desk-dark .dv-man,
+.hs-desk-dark .hs-card {
+  border: 0;
+  border-radius: 16px;
+  background: var(--slate-800);
+  color: var(--white);
+}
+.hs-desk-dark .dv-card.dv-open {
+  box-shadow: 0 0 0 1.5px var(--amber-400);
+}
+.hs-desk-dark .dv-row {
+  min-height: 60px;
+  padding: 10px 14px;
+}
+.hs-desk-dark .dv-row-main b {
+  font-size: 15px;
+  font-weight: 700;
+}
+.hs-desk-dark .dv-row-main small,
+.hs-desk-dark .dv-man-name small,
+.hs-desk-dark .dv-why,
+.hs-desk-dark .dv-key,
+.hs-desk-dark .dv-older summary,
+.hs-desk-dark .dv-more summary {
+  color: var(--slate-300);
+}
+.hs-desk-dark .dv-tag {
+  background: rgb(248 113 113 / 0.18);
+  color: #fca5a5;
+}
+.hs-desk-dark .dv-tag-a {
+  background: rgb(251 191 36 / 0.16);
+  color: var(--amber-400);
+}
+.hs-desk-dark .dv-chev {
+  background: var(--slate-700);
+  color: var(--white);
+}
+.hs-desk-dark .dv-empty {
+  border-color: var(--slate-700);
+  color: var(--slate-400);
+}
+.hs-desk-dark .dv-slim {
+  border-top-color: var(--slate-700);
+}
+.hs-desk-dark .dv-what blockquote {
+  border-left-color: var(--amber-400);
+  background: var(--slate-900);
+}
+.hs-desk-dark .dv-week li {
+  --top: var(--slate-900);
+  --bottom: var(--slate-900);
+  border-color: var(--slate-600, #475569);
+}
+.hs-desk-dark .dv-week .t-free {
+  --top: var(--slate-500);
+}
+.hs-desk-dark .dv-week .b-free {
+  --bottom: var(--slate-500);
+}
+.hs-desk-dark .dv-week .t-booked {
+  --top: var(--amber-400);
+}
+.hs-desk-dark .dv-week .b-booked {
+  --bottom: var(--amber-400);
+}
+.hs-desk-dark .dv-week .past {
+  border-color: var(--slate-800);
+  background: var(--slate-800);
+  opacity: 0.5;
+}
+.hs-desk-dark .dv-week .today {
+  outline-color: var(--amber-400);
+}
+.hs-desk-dark .dv-week-head li {
+  color: var(--slate-400);
+}
+.hs-desk-dark .dv-key .free i {
+  background: var(--slate-500);
+}
+.hs-desk-dark select,
+.hs-desk-dark textarea,
+.hs-desk-dark input:not([type='checkbox']):not([type='radio']) {
+  border: 1px solid var(--slate-600, #475569);
+  background: var(--slate-900);
+  color: var(--white);
+}
+
+/* The 8am brief: four numbers on a slate card, amber where one needs him. */
+.hs-desk-dark .dv-brief {
+  border: 0;
+  padding: 16px 20px 18px;
+  background: var(--slate-800);
+}
+.hs-desk-dark .dv-brief-stats > div {
+  border-left-color: var(--slate-700);
+}
+.hs-desk-dark .dv-brief-stats dt,
+.hs-desk-dark .dv-brief-stats small,
+.hs-desk-dark .dv-brief-wait {
+  color: var(--slate-300);
+}
+.hs-desk-dark .dv-brief-stats .dv-stat-hot dd {
+  color: var(--amber-400);
+}
+.hs-desk-dark .dv-ring figcaption small {
+  color: var(--slate-300);
+}
+.hs-desk-dark .dv-brief {
+  padding: 10px 16px;
+}
+.hs-desk-dark .dv-brief-stats > div:first-child {
+  border-left-color: var(--slate-700);
+}
+.hs-desk-dark .dv-brief-note {
+  border-bottom-color: var(--slate-700);
+}
+.hs-desk-dark .dv-brief-note p {
+  color: var(--slate-300);
+}
+.hs-desk-dark .dv-brief-note p b {
+  color: var(--white);
+}
+.hs-desk-dark .dv-brief-note p span:last-child b {
+  color: var(--amber-400);
+}
+
+/* The centred card in the dark look. */
+.hs-desk-dark .dv-warn {
+  color: var(--amber-400);
+}
+.hs-desk-dark .dk-card {
+  background: var(--slate-900);
+  color: var(--white);
+  box-shadow:
+    0 0 0 1px var(--slate-700),
+    0 30px 80px rgb(0 0 0 / 0.6);
+}
+.hs-desk-dark .dk-card-head {
+  border-bottom-color: var(--slate-700);
+}
+.hs-desk-dark .dk-card-title small,
+.hs-desk-dark .dk-decide > .dv-older summary {
+  color: var(--amber-400);
+}
+.hs-desk-dark .dk-card-title span,
+.hs-desk-dark .dk-figures dt,
+.hs-desk-dark .dk-quiet,
+.hs-desk-dark .dk-part > h3,
+.hs-desk-dark .dk-sheet h2,
+.hs-desk-dark .dk-card .hs-mut {
+  color: var(--slate-300);
+}
+.hs-desk-dark .dk-card-close {
+  background: var(--slate-800);
+}
+.hs-desk-dark .dk-card-close:hover {
+  background: var(--slate-700);
+}
+.hs-desk-dark .dk-figures > div,
+.hs-desk-dark .dk-decide {
+  background: var(--slate-800);
+}
+.hs-desk-dark .dk-card a:not(.dk-call):not(.hs-btn) {
+  color: var(--amber-400);
+}
+/* Conversation bubbles in the card: the customer in slate, the desk in amber. */
+.hs-desk-dark .dk-card .hs-msg-them {
+  background: var(--slate-700);
+  color: var(--white);
+}
+.hs-desk-dark .dk-card .hs-msg small {
+  color: inherit;
+  opacity: 0.7;
+}
+.hs-desk-dark .dk-card .hs-msg-ai {
+  align-self: flex-end;
+  background: var(--slate-900);
+  color: var(--slate-200);
+}
+.hs-desk-dark .dk-figures small {
+  color: var(--slate-300);
+}
+.hs-desk-dark .dk-link,
+.hs-desk-dark .dk-fold > summary {
+  color: var(--amber-400);
+}
+.hs-desk-dark .dk-card .hs-msg-ai {
+  border: 1px solid var(--slate-700);
+}
+.hs-desk-dark .dk-face {
+  background: var(--slate-700);
+  color: var(--white);
+}
+.hs-desk-dark .dk-flags li {
+  background: rgb(251 191 36 / 0.16);
+  color: var(--amber-400);
+}
+.hs-desk-dark .dk-flags .dk-ok {
+  background: rgb(74 222 128 / 0.14);
+  color: #86efac;
+}
+.hs-desk-dark .dk-week-line span {
+  color: var(--slate-300);
+}
+.hs-desk-dark .dk-rail li button,
+.hs-desk-dark .dk-rail-arrow,
+.hs-desk-dark .dk-seg {
+  background: var(--slate-800);
+}
+.hs-desk-dark .dk-rail li button small {
+  color: var(--slate-300);
+}
+.hs-desk-dark .dk-halves i {
+  background: var(--slate-600, #475569);
+}
+.hs-desk-dark .dk-halves .free {
+  background: #4ade80;
+}
+.hs-desk-dark .dk-halves .booked {
+  background: var(--amber-400);
+}
+.hs-desk-dark .dv-count {
+  border-color: var(--slate-700);
+  background: var(--slate-800);
+  color: var(--slate-300);
+}
+.hs-desk-dark .dv-count b {
+  color: var(--white);
+}
+.hs-desk-dark .dv-count[aria-expanded='true'] {
+  border-color: var(--amber-400);
+}
+.hs-desk-dark .dv-moving-none {
+  color: var(--slate-400);
+}
+.hs-desk-dark .dk-tabs {
+  border-bottom-color: var(--slate-700);
+}
+.hs-desk-dark .dk-tabs button {
+  color: var(--slate-300);
+}
+.hs-desk-dark .dk-tabs button[aria-selected='true'] {
+  color: var(--white);
+}
+.hs-desk-dark .dk-tabs button span {
+  background: var(--slate-800);
+}
+.hs-desk-dark .dk-good {
+  background: rgb(74 222 128 / 0.14);
+  color: #86efac;
+}
+.hs-desk-dark .dk-bad {
+  background: rgb(248 113 113 / 0.18);
+  color: #fca5a5;
+}
+.hs-desk-dark .dk-wait {
+  background: rgb(251 191 36 / 0.16);
+  color: var(--amber-400);
+}
+.hs-desk-dark .dv-count svg {
+  color: var(--amber-400);
+}
+
+/* Today is one fixed screen on a desktop: the lanes scroll inside it, the page does not. */
+@media (min-width: 1000px) {
+  .hs-desk-dark {
+    height: 100dvh;
+    overflow: hidden;
+  }
+  .hs-desk-dark > .hs-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .hs-desk-dark .dv {
+    flex: 1;
+    min-height: 0;
+  }
+  .hs-desk-dark .dv-moving {
+    margin-bottom: 0;
+  }
+  .hs-desk-dark .dv-brief {
+    margin-bottom: 0;
+  }
+  .hs-desk-dark .dv-lanes {
+    flex: 1;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+  }
+  .hs-desk-dark .dv-lane {
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 6px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--slate-700) transparent;
+  }
+  .hs-desk-dark .dv-lane > .dv-lane-title {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin: 0;
+    padding-bottom: 8px;
+    background: var(--slate-900);
+  }
+}
+@media (min-width: 1000px) {
+  .hs-desk-dark > .hs-body {
+    align-items: stretch;
+  }
+}
+.hs-desk-dark button.dk-figure-button {
+  background: var(--slate-800);
+}
+.hs-desk-dark button.dk-figure-button:hover {
+  background: var(--slate-700);
+}
+.hs-desk-dark button.dk-figure-button dt {
+  color: var(--slate-300);
+}
+.hs-desk-dark button.dk-figure-button small {
+  color: var(--amber-400);
+}
+.hs-desk-dark .dk-timeline time,
+.hs-desk-dark .dk-timeline small {
+  color: var(--slate-300);
+}
+.hs-desk-dark .dk-timeline li.dk-minor {
+  border-left-color: var(--slate-700);
+}

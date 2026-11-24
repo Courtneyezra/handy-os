@@ -10,6 +10,19 @@
  *   several, and nothing says which  the call is held for Ben with the candidate jobs
  *   an escalation                    a complaint, safety, legal or urgent call is Ben's first
  *
+ * Ben's card for an escalated call (`held:router_escalation:<turn>`; the founder's instruction of
+ * 23 Nov 2026: a card only while the system has no next step of its own):
+ *
+ *   a reading below the confidence floor and nothing else   no card of its own. A call nothing
+ *       places still has the which-job hold, its one card; a call that is placed goes on to the
+ *       post-call reading (`handleCallTurn`), which reads the transcript itself and scopes it, sends
+ *       the generic follow-up request, or raises its own fit card.
+ *   a complaint, safety, legal or urgent call the office answered   no card: Ben was on the call and
+ *       heard it. The call is still not scoped by the desk.
+ *   the same from a voicemail, or a call their handyman took   the card, until the office is next
+ *       connected with the customer (`clearCallCardsOnConnect`) or someone at the desk writes to
+ *       them (`clearCallCardsOnPersonReply`), either of which picks the matter up.
+ *
  * A call with no words (missed, nothing left on voicemail) is not read: there is nothing to read,
  * and it stays where the bridge put it. Ben's own outbound calls are placed from a case, so they are
  * not routed again.
@@ -18,7 +31,7 @@ import { attributeTurnToJob, holdForWhichJob, liveJobsOf, reconcileInboundCallCa
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { raiseCallTask } from '@handy-os/scheduling';
 import { NOT_A_CUSTOMER_ROLES, openCaseFilesOf, raiseException, type Role } from '@handy-os/desk';
-import { and, eq, like } from 'drizzle-orm';
+import { and, eq, like, sql } from 'drizzle-orm';
 import {
   CASE_ROUTER,
   classifyBurst,
@@ -58,6 +71,27 @@ export async function selectedCallJob(
     )
     .limit(1);
   return !!selected;
+}
+
+/** What Ben must read first. A reading below the confidence floor alone is the post-call reading's to carry. */
+const forBen = (escalations: readonly string[]) => escalations.filter((e) => e !== 'low_confidence');
+
+/** Whether the office took this inbound call itself: its bridge went from ringing the office to connected. */
+async function officeAnswered(scope: BusinessScope, bridgeId: string): Promise<boolean> {
+  const [answered] = await scope.tx
+    .select({ id: schema.events.id })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.subjectId, bridgeId),
+        eq(schema.events.type, 'bridge.advanced'),
+        sql`${schema.events.payload}->>'from' = 'ringing_business'`,
+        sql`${schema.events.payload}->>'to' = 'connected'`,
+      ),
+    )
+    .limit(1);
+  return !!answered;
 }
 
 export async function routeCallTurn(
@@ -119,7 +153,7 @@ export async function routeCallTurn(
       });
     }
     await reconcileInboundCallCard(scope, turnId, row.jobId, now);
-    if (decided.escalations.length)
+    if (forBen(decided.escalations).length)
       return { kind: 'held', partyId: row.partyId, jobIds: [row.jobId], ask: false };
     return { kind: 'case', jobId: row.jobId, fresh: false };
   }
@@ -147,7 +181,8 @@ export async function routeCallTurn(
   await reconcileInboundCallCard(scope, turnId, jobId, now);
   if (routed.prefiltered || routed.attachment === 'none') return { kind: 'skipped' };
   const candidates = openCases.map((c) => jobOfRef(c.ref, files)).filter((id): id is string => !!id);
-  if (routed.attachment === 'ambiguous' || routed.escalations.length) {
+  const escalated = forBen(routed.escalations).length > 0;
+  if (routed.attachment === 'ambiguous' || escalated) {
     if (routed.attachment === 'ambiguous') {
       if (row.jobId) {
         await scope.tx
@@ -179,7 +214,8 @@ export async function routeCallTurn(
       }
       await holdForWhichJob(scope, { turnIds: [turnId], jobIds: candidates, by: CASE_ROUTER });
     }
-    if (routed.escalations.length)
+    // A call the office answered is one Ben heard himself: the card would tell him nothing.
+    if (escalated && !(await officeAnswered(scope, bridge.id)))
       await raiseException(scope, {
         kind: 'held',
         key: `held:router_escalation:${turnId}`,
@@ -215,6 +251,8 @@ export async function routeCallTurn(
         mediaCount: 0,
         at: bridge.occurredAt,
         by: CASE_ROUTER,
+        // A missed call was told "we will call you back": that call is Ben's whatever the default.
+        mustRing: true,
       });
   }
   if (!decided && jobId !== bridge.jobId) {

@@ -8,7 +8,6 @@ import {
   relayMaskedTurn,
   setMaskedNumber,
   USE_THE_APP_LINE,
-  type HoldingReply,
 } from '@handy-os/comms';
 import { createFakeProviders, setTestSetting } from '@handy-os/comms/testing';
 import { systemActor } from '@handy-os/contracts';
@@ -23,7 +22,7 @@ import { openEnquiryJob, type DeskLike } from '@handy-os/desk';
 import { addIdentifier, createParty } from '@handy-os/identity';
 import { createFakePaymentProvider } from '@handy-os/money';
 import { queueHandlers } from './handlers';
-import { handleInboundTurn } from './desk-intake';
+import { BurstFailedError, handleInboundTurn } from './desk-intake';
 
 let t: TestDatabase;
 let business: SeededBusiness;
@@ -140,7 +139,6 @@ it.each([
       const advancing = createFakeProviders(randomUUID());
       const handlers = queueHandlers({
         db: t.db,
-        notifier: { offerMade: async () => {}, jobUnassigned: async () => {} },
         payments: createFakePaymentProvider(),
         comms: { providers: advancing, now: () => clock },
       });
@@ -163,13 +161,9 @@ it.each([
       ]);
       return;
     }
-    const holding: HoldingReply[] = [];
     const intake = () =>
       handleInboundTurn(t.db, business, inbound.turnId, {
         desk: noDesk,
-        holdingReply: async (reply) => {
-          holding.push(reply);
-        },
         now: () => NOW,
         quietMs: 0,
       });
@@ -179,7 +173,6 @@ it.each([
     if (relayFirst) expect(await relay()).toMatchObject(followed);
     expect(await intake()).toEqual({ outcome: 'skipped', reason: 'masked_relay' });
     if (!relayFirst) expect(await relay()).toMatchObject(followed);
-    expect(holding).toEqual([]);
     // Nothing reaches the customer: her text tells him in his app, and his own text is answered to him.
     expect(providers.messaging.sent.slice(before)).toEqual([
       side === 'customer'
@@ -195,9 +188,7 @@ it.each([
       { job_id: fixture.jobId, body: 'Please use the side entrance.' },
     ]);
     expect(
-      await t.admin("select id from exceptions where conversation_id = $1 and reason = 'inbound_sms_email'", [
-        inbound.conversationId,
-      ]),
+      await t.admin('select id from exceptions where conversation_id = $1', [inbound.conversationId]),
     ).toEqual([]);
     expect(await intake()).toEqual({ outcome: 'skipped', reason: 'masked_relay' });
     if (side === 'customer') {
@@ -214,16 +205,21 @@ it.each([
         { now: () => NOW },
       );
       if (ordinary.outcome !== 'recorded') throw new Error('expected ordinary SMS');
+      // Her SMS to the business's own number is no masked text: it goes to the desk, which answers it
+      // (the founder's decision of 18 Nov 2026), and no card is raised for it.
+      const reached = await handleInboundTurn(t.db, business, ordinary.turnId, {
+        desk: noDesk,
+        now: () => NOW,
+        quietMs: 0,
+      }).catch((error: unknown) => error);
+      expect(reached).toBeInstanceOf(BurstFailedError);
+      expect((reached as BurstFailedError).cause).toEqual(new Error('masked SMS must not reach the desk'));
       expect(
-        await handleInboundTurn(t.db, business, ordinary.turnId, {
-          desk: noDesk,
-          holdingReply: async (reply) => {
-            holding.push(reply);
-          },
-          now: () => NOW,
-        }),
-      ).toEqual({ outcome: 'skipped', reason: 'not_conversational' });
-      expect(holding).toHaveLength(1);
+        await t.admin(
+          "select reason from exceptions where conversation_id = $1 and reason = 'inbound_sms_email'",
+          [ordinary.conversationId],
+        ),
+      ).toEqual([]);
     }
   },
 );

@@ -155,8 +155,9 @@ it('callback transport fencing settles the preparation without a successful retr
 });
 
 describe('production call-first', () => {
-  it('uses arrival time and keeps every opening-burst turn when processing after closing', async () => {
+  it('uses arrival time and keeps every opening-burst turn when processing after closing, with call tasks switched on', async () => {
     const previous = at;
+    await setTestSetting(t.db, seeded.first, 'call.task_on_new_lead', true);
     try {
       at = new Date('2026-10-06T16:58:00Z');
       const phone = `+447700900${n++}`;
@@ -181,10 +182,12 @@ describe('production call-first', () => {
       );
     } finally {
       at = previous;
+      await setTestSetting(t.db, seeded.first, 'call.task_on_new_lead', false);
     }
   });
 
-  it('puts an out-of-hours call task on Ben’s desk for every routine lead, due the next working morning (ruling 266)', async () => {
+  // The founder’s decision of 18 Nov 2026 supersedes ruling 266's task on every routine lead: none by default, in hours or out.
+  it('puts no call task on Ben’s desk for a routine lead by default, in hours or out', async () => {
     const previous = at;
     try {
       // A Tuesday evening, after Ben's call hours.
@@ -197,21 +200,14 @@ describe('production call-first', () => {
       at = new Date('2026-10-06T19:31:00Z');
       await work(models());
       const tasks = (await withBusiness(t.db, seeded.first, listOpenExceptions)).filter(
-        (task) => task.reason === 'call_task',
+        (task) =>
+          task.reason === 'call_task' &&
+          [quiet, asked].some(
+            (lead) =>
+              (task.context as { callTask?: { firstTurnId?: string } }).callTask?.firstTurnId === lead.turnId,
+          ),
       );
-      for (const lead of [quiet, asked]) {
-        const task = tasks.find(
-          (task) =>
-            (task.context as { callTask?: { firstTurnId?: string } }).callTask?.firstTurnId === lead.turnId,
-        );
-        // Call first: 15 working minutes into Wednesday morning, whether or not they asked.
-        expect(
-          (task?.context as { callTask?: { dueAt?: string; outOfHours?: boolean } }).callTask,
-        ).toMatchObject({
-          dueAt: '2026-10-07T07:15:00.000Z',
-          outOfHours: true,
-        });
-      }
+      expect(tasks).toEqual([]);
     } finally {
       at = previous;
     }
@@ -481,7 +477,7 @@ describe('production call-first', () => {
     }
   });
 
-  it('offers after the job description and rings Ben before connecting the customer; a miss retries once, then an ordinal reply goes to a person', async () => {
+  it('offers after the job description and rings Ben before connecting the customer; a miss retries once, then an ordinal reply is offered the nearest free times', async () => {
     const phone = `+447700900${n++}`;
     const client = models();
     const arrived = await write(phone, 'My kitchen tap is leaking.');
@@ -559,14 +555,13 @@ describe('production call-first', () => {
 
     await write(phone, 'The first one please');
     await work(client);
-    expect(sentTo().at(-1)?.body).toContain("No problem, we'll give you a call back.");
+    // No menu was shown, so "the first one" picks nothing: the nearest free times are put to them,
+    // and nothing more is held for a person (the founder's instruction of 23 Nov 2026).
+    expect(sentTo().at(-1)?.body).toMatch(/^We could ring you on .+ about .+ or .+\. Which suits\?$/);
     const handed = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
-    expect(handed?.file.callOffer).toMatchObject({ state: 'declined', takenAs: null });
-    expect(
-      handed?.file.held.some(
-        (item) => item.exception === 'callback' && item.asked === 'The first one please',
-      ),
-    ).toBe(true);
+    expect(handed?.file.callOffer).toMatchObject({ state: 'offered', takenAs: null, slotMenuShown: true });
+    expect(handed?.file.callOffer?.slots).toHaveLength(2);
+    expect(handed?.file.held.some((item) => item.exception === 'callback')).toBe(false);
   });
 
   it.each([false, true])(
@@ -807,8 +802,68 @@ describe('production call-first', () => {
       (row) => row.key === `call.remind:${booked.id}`,
     );
     expect(reminders).toHaveLength(1);
+    // One card for the missed callback: the reminder replaces the booking's own, which frees its time.
+    const open = await withBusiness(t.db, seeded.first, (scope) => listOpenExceptions(scope));
+    expect(open.filter((row) => row.conversationId === a.conversationId).map((row) => row.reason)).toEqual([
+      'call_back_now',
+    ]);
+    expect(
+      await withBusiness(t.db, seeded.first, (scope) =>
+        bookCallback(scope, b.conversationId, slot, now(), null),
+      ),
+    ).toMatchObject({ ok: true, slot });
+    for (const row of await withBusiness(t.db, seeded.first, (scope) => listOpenExceptions(scope)))
+      if (row.conversationId === a.conversationId || row.conversationId === b.conversationId)
+        await withBusiness(t.db, seeded.first, (scope) =>
+          resolveException(scope, { key: row.key, resolution: 'cleared', by: actor }),
+        );
+  });
+
+  it('leaves one card when Ben misses the ring for a booked callback', async () => {
+    const lead = await write(`+447700900${n++}`, 'Need a gate latch fixed.');
+    // A later day than the callbacks above, so Ben's line is free when this one is due.
+    const [slot] = await withBusiness(t.db, seeded.first, (scope) =>
+      nextCallbackSlots(scope, new Date(now().getTime() + 3 * 24 * 60 * 60_000)),
+    );
+    const booking = await withBusiness(t.db, seeded.first, (scope) =>
+      bookCallback(scope, lead.conversationId, slot!, now(), null),
+    );
+    if (!booking.ok) throw new Error(booking.reason);
+    const due = () => new Date(slot!.startsAt);
+    await ringCallback(t.db, seeded.first, booking.exceptionId, bridge, due);
+    const [rung] = await t.admin<{ id: string }>(
+      'select id from bridge_calls where business_id = $1 and run_id = $2',
+      [seeded.first.businessId, `ben:callback:${booking.exceptionId}`],
+    );
+    const cards = async () =>
+      (await withBusiness(t.db, seeded.first, (scope) => listOpenExceptions(scope)))
+        .filter(
+          (row) =>
+            row.conversationId === lead.conversationId &&
+            (row.reason === 'callback_booked' || row.reason === 'call_back_now'),
+        )
+        .map((row) => ({ reason: row.reason, key: row.key }));
+    // While he is being rung, and through the one retry, the booking is still his only card.
+    expect((await cards()).map((card) => card.reason)).toEqual(['callback_booked']);
+    await onAssigneeStatus(
+      t.db,
+      seeded.first,
+      rung!.id,
+      { callStatus: 'no-answer', callSid: null, durationSeconds: null },
+      { ...bridge, now: due },
+    );
+    const noVoice = { providers, now: due, publicBaseUrl: bridge.publicBaseUrl };
+    await benMissed(t.db, seeded.first, rung!.id, noVoice, due);
+    await benMissed(t.db, seeded.first, rung!.id, noVoice, due);
+    expect(await cards()).toEqual([
+      { reason: 'call_back_now', key: `call_back_now:callback:${booking.exceptionId}:retry` },
+    ]);
     await withBusiness(t.db, seeded.first, (scope) =>
-      resolveException(scope, { key: booked.key, resolution: 'cleared', by: actor }),
+      resolveException(scope, {
+        key: `call_back_now:callback:${booking.exceptionId}:retry`,
+        resolution: 'cleared',
+        by: actor,
+      }),
     );
   });
 
@@ -1092,11 +1147,15 @@ describe('production call-first', () => {
       expect(
         await handleCallTurn(t.db, seeded.first, recorded!.turn_id, { providers, now: due, client: model }),
       ).toBeNull();
+      // The callback connected, so its booking is closed and a later ring raises no reminder.
       await ringCallback(t.db, seeded.first, booked.id, undefined, due);
-      const reminder = (await withBusiness(t.db, seeded.first, listOpenExceptions)).find(
-        (row) => row.key === `call.remind:${booked.id}`,
+      const open = await withBusiness(t.db, seeded.first, listOpenExceptions);
+      expect(open.some((row) => row.id === booked.id || row.key === `call.remind:${booked.id}`)).toBe(false);
+      const [closed] = await t.admin<{ resolution: string; resolved_by: string }>(
+        'select resolution, resolved_by from exceptions where business_id = $1 and id = $2',
+        [seeded.first.businessId, booked.id],
       );
-      expect(reminder!.jobId).toBe(tap.jobId);
+      expect(closed).toEqual({ resolution: 'cleared', resolved_by: 'system:call_bridge' });
     },
   );
 });

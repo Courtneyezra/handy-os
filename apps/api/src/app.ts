@@ -35,11 +35,11 @@ import {
   BenCallFacts,
   HandymanMessageRequest,
   HandymanQuoteDecisionRequest,
+  type TimeChangeReason,
   JobReceiptRequest,
   ManualPayoutRequest,
   CisVerificationRequest,
   PayoutRecipientRequest,
-  OfferRespondRequest,
   partyActor,
   RouteHeldTurnRequest,
   CloseHeldTurnRequest,
@@ -62,7 +62,7 @@ import {
   reportFailure,
 } from '@handy-os/contracts';
 import { eraseParty, loadPrivacyNotice } from '@handy-os/compliance';
-import { databaseReady, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
+import { databaseReady, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import {
   businessOfInvitationToken,
   can,
@@ -80,12 +80,7 @@ import {
 import {
   assertRoutingConfigured,
   isMemoryObjectStore,
-  JobNotOpenError,
   objectStoreFromEnv,
-  OfferClosedError,
-  OfferNotFoundError,
-  offerPack,
-  offerRefusalReason,
   ProfilePhotoError,
   arrangeWorkGallery,
   confirmWorkExample,
@@ -95,9 +90,7 @@ import {
   setHeroImage,
   WorkGalleryError,
   requireJobFileLead,
-  respondToOffer,
   type ObjectStore,
-  type OfferPackSources,
 } from '@handy-os/orchestration';
 import {
   approveOrEditQuote,
@@ -117,8 +110,10 @@ import {
   StaleQuoteVersionError,
   StaleQuoteScopeError,
   QuotingSettingError,
+  instantPriceOf,
+  NoQuoteToOverrideError,
+  overrideInstantPrice,
 } from '@handy-os/quoting';
-import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { JobMoveError, moveDeskJob } from './actions/job-move';
 import {
@@ -175,6 +170,8 @@ import {
   signOffFromDesk,
 } from './job-money';
 import { deskBrief } from './views/brief';
+import { deskCustomer, deskJobCustomer } from './views/customer';
+import { handymanStats } from './views/handyman-stats';
 import { deadLetters } from './views/dead-letters';
 import { founderView } from './views/founder';
 import {
@@ -214,6 +211,7 @@ import { jobsWithDraftQuotes, payOf, quoteForHandyman, standingForLead } from '.
 import { jobSheet } from './views/sheet';
 import { createQuotePageRoutes, type QuotePageDeps } from './quote-page';
 import { createChannelRoutes, handleClerkWebhook, type ChannelRouteDeps } from './webhooks';
+import { mountFeed } from './feed';
 import { mountOpsConsole } from './ops';
 import {
   scoreboardSourceFrom,
@@ -231,11 +229,6 @@ export interface AppOptions {
   exceptionSources?: readonly ExceptionSource[];
   /** Which of a handyman's jobs have a draft quote waiting for him. The drafts on record, when not given. */
   draftQuotes?: DraftQuoteSource;
-  /**
-   * Where the offer pack reads Ben's call summary and the suggested days. Ben's confirmed call notes
-   * and the straight-line routed day when not given (the seams WP2 and WP5 fill).
-   */
-  offerPackSources?: OfferPackSources;
   /**
    * What places a bridged call. Absent, `placeCall` answers 503: the host has not handed a voice
    * provider in, and nothing is dialled.
@@ -353,7 +346,12 @@ function refusalOf(error: unknown): Response | null {
   return null;
 }
 
-function editOf(body: unknown): { versionId: string; edit?: unknown; sendToBen?: string[] } {
+function editOf(body: unknown): {
+  versionId: string;
+  edit?: unknown;
+  sendToBen?: string[];
+  timeReasons?: Record<string, TimeChangeReason>;
+} {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new RouteRefusal(400, 'rejected');
   const record = { ...(body as Record<string, unknown>) };
   const { versionId } = record;
@@ -363,10 +361,18 @@ function editOf(body: unknown): { versionId: string; edit?: unknown; sendToBen?:
   const sent = HandymanQuoteDecisionRequest.shape.sendToBen.safeParse(record.sendToBen);
   if (!sent.success) throw new RouteRefusal(400, 'rejected');
   delete record.sendToBen;
+  // Why a time is far from the usual one is a note on the change, not a change to the inputs.
+  const why = HandymanQuoteDecisionRequest.shape.timeReasons.safeParse(record.timeReasons);
+  if (!why.success) throw new RouteRefusal(400, 'rejected');
+  delete record.timeReasons;
+  const timeReasons = why.data
+    ? Object.fromEntries(why.data.map((item) => [item.lineKey, item.reason]))
+    : undefined;
   return {
     versionId,
     ...(Object.keys(record).length ? { edit: record } : {}),
     ...(sent.data ? { sendToBen: [...new Set(sent.data)] } : {}),
+    ...(timeReasons ? { timeReasons } : {}),
   };
 }
 
@@ -393,7 +399,6 @@ export function createApp(options: AppOptions): Hono<Env> {
     auth,
     exceptionSources = [],
     draftQuotes = jobsWithDraftQuotes,
-    offerPackSources = {},
     calls,
     quotePage,
     providers,
@@ -504,13 +509,18 @@ export function createApp(options: AppOptions): Hono<Env> {
   };
 
   serve('me', ({ scope, principal }) => me(scope, principal));
-  serve('handymanWork', ({ scope, principal, now, requestUrl }) =>
-    handymanWork(scope, principal.partyId, now, draftQuotes, photos, requestUrl),
+  serve('handymanWork', ({ scope, principal, requestUrl }) =>
+    handymanWork(scope, principal.partyId, draftQuotes, photos, requestUrl),
   );
   serve('jobPay', ({ scope, principal, params }) =>
     isUuid(params.jobId) ? jobPay(scope, principal.partyId, params.jobId) : Promise.resolve(null),
   );
   serve('deskPayouts', ({ scope, now }) => deskPayouts(scope, now));
+  serve('deskInstantPrice', async ({ scope, params }) => {
+    if (!isUuid(params.jobId)) return null;
+    const answer = await instantPriceOf(scope, params.jobId);
+    return answer.scopeVersion === 0 ? null : { jobId: params.jobId, ...answer };
+  });
   serve('deskPayoutRuns', ({ scope, now }) => deskPayoutRuns(scope, now));
   serve('handymanStatements', ({ scope, principal }) => handymanStatements(scope, principal.partyId));
   serve('handymanWeeklyStatements', ({ scope, principal, now }) =>
@@ -810,69 +820,6 @@ export function createApp(options: AppOptions): Hono<Env> {
   }
   serve('handymanDay', ({ scope, principal, now }) => handymanDay(scope, principal.partyId, now));
 
-  const offerRespond = API_ROUTES.offerRespond;
-  app.post(offerRespond.path, async (c) => {
-    const principal = c.get('principal');
-    if (!offerRespond.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
-    const { offerId } = c.req.param();
-    if (!isUuid(offerId)) return refuse(404, 'not_found');
-    const body = OfferRespondRequest.safeParse(await c.req.json().catch(() => null));
-    if (!body.success || (body.data.declineReason && body.data.response !== 'declined'))
-      return refuse(400, 'rejected');
-    const now = auth.now?.() ?? new Date();
-    try {
-      const answer = await withBusiness(auth.db, principal, async (scope) => {
-        const result = await respondToOffer(
-          scope,
-          {
-            offerId,
-            response: body.data.response,
-            by: principal,
-            ...(body.data.declineReason ? { declineReason: body.data.declineReason } : {}),
-          },
-          now,
-        );
-        const [row] = await scope.tx
-          .select({ jobId: schema.offers.jobId })
-          .from(schema.offers)
-          .where(and(eq(schema.offers.businessId, scope.businessId), eq(schema.offers.id, offerId)));
-        if (!row) throw new OfferNotFoundError(offerId);
-        return { response: result.response, changed: result.changed, jobId: row.jobId };
-      });
-      return c.json(offerRespond.response.parse(answer));
-    } catch (error) {
-      if (error instanceof OfferNotFoundError) return refuse(404, 'not_found');
-      if (error instanceof OfferClosedError || error instanceof JobNotOpenError) {
-        // A second or late accept is refused with the reason: taken, expired or closed (PRD 16).
-        const reason = await withBusiness(auth.db, principal, (scope) =>
-          offerRefusalReason(scope, { offerId, partyId: principal.partyId }, error),
-        );
-        return Response.json({ error: 'closed', reason: reason ?? 'closed' }, { status: 409 });
-      }
-      const refused = refusalOf(error);
-      if (refused) return refused;
-      throw error;
-    }
-  });
-  app.get(API_ROUTES.handymanOfferPack.path, async (c) => {
-    const principal = c.get('principal');
-    const route = API_ROUTES.handymanOfferPack;
-    if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
-    const { offerId } = c.req.param();
-    if (!isUuid(offerId)) return refuse(404, 'not_found');
-    const now = auth.now?.() ?? new Date();
-    try {
-      const pack = await withBusiness(auth.db, principal, (scope) =>
-        offerPack(scope, { offerId, by: principal }, now, offerPackSources),
-      );
-      c.header('cache-control', 'no-store');
-      return c.json(route.response.parse(pack));
-    } catch (error) {
-      if (error instanceof OfferNotFoundError) return refuse(404, 'not_found');
-      if (error instanceof OfferClosedError) return refuse(409, 'closed');
-      throw error;
-    }
-  });
   serve('jobDates', async ({ scope, principal, params, now }) => {
     const { jobId } = params;
     return isUuid(jobId) ? jobDates(scope, principal, jobId, now) : null;
@@ -992,6 +939,15 @@ export function createApp(options: AppOptions): Hono<Env> {
   serve('deskBrief', ({ scope, principal, now }) =>
     deskBrief(scope, now, principal.partyId, exceptionSources),
   );
+  serve('deskCustomer', ({ scope, params }) =>
+    isUuid(params.partyId) ? deskCustomer(scope, params.partyId) : Promise.resolve(null),
+  );
+  serve('deskJobCustomer', ({ scope, params }) =>
+    isUuid(params.jobId) ? deskJobCustomer(scope, params.jobId) : Promise.resolve(null),
+  );
+  serve('deskHandymanStats', ({ scope, params, now }) =>
+    isUuid(params.partyId) ? handymanStats(scope, params.partyId, now) : Promise.resolve(null),
+  );
   serve('deskHandymen', ({ scope, now, requestUrl }) => deskHandymen(scope, now, { photos, requestUrl }));
   serve('handymanAvailability', ({ scope, principal, params, now }) =>
     handymanAvailability(scope, principal, params.partyId ?? '', now),
@@ -1064,6 +1020,7 @@ export function createApp(options: AppOptions): Hono<Env> {
       byPartyId: principal.partyId,
       ...(parsed.edit ? { edit: parsed.edit } : {}),
       ...(parsed.sendToBen ? { sentToOperator: parsed.sendToBen } : {}),
+      ...(parsed.timeReasons ? { timeReasons: parsed.timeReasons } : {}),
     };
   };
 
@@ -1212,6 +1169,7 @@ export function createApp(options: AppOptions): Hono<Env> {
       | 'reassignException'
       | 'openingBalances'
       | 'deskCallFacts'
+      | 'deskInstantPriceOverride'
       | 'deskNudgeHandyman',
   >(
     key: K,
@@ -1247,6 +1205,23 @@ export function createApp(options: AppOptions): Hono<Env> {
     ),
   );
 
+  servePost('deskInstantPriceOverride', async ({ principal, params, body, now }) => {
+    if (!isUuid(params.jobId)) throw new DeskActionError(404, 'not_found');
+    const { instant } = API_ROUTES.deskInstantPriceOverride.body.parse(body);
+    try {
+      const answer = await withBusiness(auth.db, principal, (scope) =>
+        overrideInstantPrice(
+          scope,
+          { jobId: params.jobId!, instant, by: partyActor(principal.partyId) },
+          now,
+        ),
+      );
+      return { jobId: params.jobId!, ...answer };
+    } catch (error) {
+      if (error instanceof NoQuoteToOverrideError) throw new DeskActionError(404, 'not_found');
+      throw error;
+    }
+  });
   servePost('deskCallFacts', async ({ principal, params, body, now }) => {
     if (!isUuid(params.bridgeId)) throw new DeskActionError(404, 'not_found');
     const answer = await withBusiness(auth.db, principal, (scope) =>
@@ -1584,6 +1559,7 @@ export function createApp(options: AppOptions): Hono<Env> {
   );
 
   mountOpsConsole(app, { ...options, photos, notices });
+  mountFeed({ app, options: { ...options, photos, notices } }, photos);
 
   app.notFound(() => refuse(404, 'not_found'));
   app.onError((error, c) => {

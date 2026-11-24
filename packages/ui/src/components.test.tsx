@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import '@testing-library/jest-dom/vitest';
 import {
+  Avatar,
   Button,
   CheckItem,
   Chip,
@@ -18,9 +19,27 @@ import {
   TabBar,
   TimeStepper,
   Wordmark,
+  initialsOf,
 } from './components';
 
 afterEach(() => cleanup());
+
+describe('Avatar', () => {
+  it('shows the photo when there is one, else the initials', () => {
+    const { container, rerender } = render(<Avatar initials={initialsOf('Alex Smith')} size={36} />);
+    expect(container.firstChild).toHaveTextContent('AS');
+    rerender(<Avatar initials="AS" photoUrl="https://example.invalid/face.webp" size={36} />);
+    const img = container.querySelector('img')!;
+    expect(img).toHaveAttribute('src', 'https://example.invalid/face.webp');
+    expect(img).toHaveAttribute('alt', '');
+    expect(container).not.toHaveTextContent('AS');
+  });
+
+  it('takes up to two initials from a name', () => {
+    expect(initialsOf('  Sam ')).toBe('S');
+    expect(initialsOf('Alex de Smith')).toBe('AD');
+  });
+});
 
 describe('Button', () => {
   it('is a button, fills the row, and goes busy as disabled', async () => {

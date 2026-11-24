@@ -41,8 +41,12 @@ import {
   Actor,
   EXCEPTION_REASON,
   HANDYMAN_INVITATION_TEMPLATE,
+  PRICE_ARRIVED_TEMPLATE,
+  QUOTE_READY_TEMPLATE,
+  PICKS_JOB_ALERT_TEMPLATE,
   PREFERENCE_CONFIRMATIONS,
   STOP_LINES,
+  exceptionKey,
   isUuid,
   SendLine,
   type LineType,
@@ -55,6 +59,7 @@ import {
 } from '@handy-os/contracts';
 import {
   appendEvent,
+  enqueueJob,
   schema,
   withBusiness,
   type BusinessContext,
@@ -71,7 +76,12 @@ import {
   marketingNeedsConsent,
   type PartyIdentifier,
 } from '@handy-os/identity';
-import { raiseCommunicationRecovery, raiseMessageUnsent } from '@handy-os/desk';
+import {
+  clearCallCardsOnPersonReply,
+  raiseCommunicationRecovery,
+  raiseMessageUnsent,
+  resolveException,
+} from '@handy-os/desk';
 import { and, asc, desc, eq, gt, inArray, isNull, isNotNull, lte, or, sql } from 'drizzle-orm';
 import { conversationOf, conversationControl, ensureConversation, type EmailThread } from './conversations';
 import { ProviderSendError, type Providers, type TemplateRef } from './providers/types';
@@ -272,6 +282,34 @@ export interface GateDeps {
   now?: () => Date;
 }
 
+/**
+ * Who answers a customer by SMS on the conversation she wrote on by SMS (the founder's decision of 18 Nov 2026): the desk
+ * and its router's fixed lines. Ben's own words and every other sender keep the approved-copy rule.
+ */
+const SMS_ANSWERERS: ReadonlySet<string> = new Set<SenderKey>(['agent.desk', 'system.case_router']);
+
+/** Whether this number has written to us by SMS on this conversation: the desk's evidence to answer by SMS. */
+async function wroteBySms(
+  scope: BusinessScope,
+  conversationId: string,
+  identifierId: string,
+): Promise<boolean> {
+  const [inbound] = await scope.tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.conversationId, conversationId),
+        eq(turns.partyIdentifierId, identifierId),
+        eq(turns.direction, 'inbound'),
+        eq(turns.channel, 'sms'),
+      ),
+    )
+    .limit(1);
+  return !!inbound;
+}
+
 async function hasInboundSms(scope: BusinessScope, identifierId: string): Promise<boolean> {
   const [inbound] = await scope.tx
     .select({ id: turns.id })
@@ -333,11 +371,15 @@ type Decision = { go: true; plan: Plan } | { go: false; result: SendResult };
 
 /**
  * The approved copy a sender may fall back to when the WhatsApp session is shut: a notice to a
- * handyman and his sign-in invitation. Any other sender's free text is refused once it has shut.
+ * handyman, his sign-in invitation, the customer's quote-ready message and a handyman's price
+ * arriving. Proposed copy goes only once approved and configured. Any other sender's free text is
+ * refused once it has shut.
  */
-const CLOSED_WINDOW_TEMPLATES: Partial<Record<SenderKey, string>> = {
-  'system.handyman_notice': 'handy_handyman_notice',
-  'system.handyman_invitation': HANDYMAN_INVITATION_TEMPLATE,
+const CLOSED_WINDOW_TEMPLATES: Partial<Record<SenderKey, readonly string[]>> = {
+  'system.handyman_notice': ['handy_handyman_notice', PICKS_JOB_ALERT_TEMPLATE],
+  'system.handyman_invitation': [HANDYMAN_INVITATION_TEMPLATE],
+  'system.quote': [QUOTE_READY_TEMPLATE],
+  'system.notification': [PRICE_ARRIVED_TEMPLATE],
 };
 
 const recordedKey = (key: string) => `turn.recorded:send:${key}`;
@@ -737,7 +779,7 @@ async function decide(
       if (!template && !(await whatsappWindowOpen(scope, target, now))) {
         const fallback =
           message.closedWindowTemplate &&
-          CLOSED_WINDOW_TEMPLATES[message.sender] === message.closedWindowTemplate.id
+          CLOSED_WINDOW_TEMPLATES[message.sender]?.includes(message.closedWindowTemplate.id)
             ? await resolveApprovedTemplate(scope, message.closedWindowTemplate, message.toPartyId)
             : null;
         if (fallback) {
@@ -762,25 +804,12 @@ async function decide(
       (systemSms(message.sender) || (await hasInboundSms(scope, target.identifierId))));
   const smsApproved =
     needsSmsApproval && (await approvedSms(scope, body, message.sender, conversation?.conversationId));
-  const [inboundSms] =
+  // A customer who writes to us by SMS is answered by SMS, in the desk's own words (the founder's decision of 18 Nov 2026).
+  const answersSms =
     channel === 'sms' &&
-    message.sender === 'system.inbound_holding' &&
-    conversation &&
-    message.idempotencyKey === `inbound_holding:${conversation.conversationId}:sms`
-      ? await scope.tx
-          .select({ id: turns.id })
-          .from(turns)
-          .where(
-            and(
-              eq(turns.businessId, scope.businessId),
-              eq(turns.conversationId, conversation.conversationId),
-              eq(turns.partyIdentifierId, target.identifierId),
-              eq(turns.direction, 'inbound'),
-              eq(turns.channel, 'sms'),
-            ),
-          )
-          .limit(1)
-      : [];
+    SMS_ANSWERERS.has(message.sender) &&
+    !!conversation &&
+    (await wroteBySms(scope, conversation.conversationId, target.identifierId));
   // An emergency's reply (ruling 279) goes to whoever has just written to us about it, by the form
   // or by SMS: its copy is its evidence.
   const emergency = channel === 'sms' && (await emergencySms(scope, body, message.sender));
@@ -791,16 +820,16 @@ async function decide(
   if (
     channel === 'sms' &&
     !masked &&
+    !answersSms &&
     (!smsApproved ||
       (!systemSms(message.sender) &&
-        !inboundSms &&
         !emergency &&
         !emergencyFollowup &&
         !(await notOnWhatsApp(scope, target.identifierId))))
   )
     return refuse(
       'not_permitted',
-      'SMS requires approved copy from its registered sender; desk sends also need inbound holding or WhatsApp rejection evidence',
+      'SMS requires approved copy from its registered sender, or a reply from the desk to someone who wrote to us by SMS; other desk sends also need WhatsApp rejection evidence',
       { channel, purpose },
     );
 
@@ -827,6 +856,9 @@ async function decide(
       at: now,
       idempotencyKey: `human_reply:${message.idempotencyKey}`,
     });
+  // Someone at the desk is writing to them: a call the router sent to Ben first is picked up.
+  if (message.sender === 'desk.human_reply')
+    await clearCallCardsOnPersonReply(scope, { conversationId: opened.conversationId, by: who, at: now });
   const turnId = randomUUID();
   // With more than one live job, or once the conversation's job has ended, that job is not hers to
   // assume: the turn names none.
@@ -1649,15 +1681,55 @@ async function unknownSend(
     channel,
     ...(turn.jobId ? { jobId: turn.jobId } : {}),
   });
+  // The receipt usually follows: Ben's card waits for it, and is raised only if the outcome is still
+  // unknown then (the founder's decision of 18 Nov 2026, revisiting ruling 170).
+  await enqueueJob(
+    scope,
+    {
+      type: 'desk.delivery_unknown_due',
+      payload: { turnId: turn.id },
+      dedupeKey: `desk.delivery_unknown_due:${turn.id}`,
+      runAt: new Date(at.getTime() + DELIVERY_UNKNOWN_WAIT_MS),
+    },
+    at,
+  );
+}
+
+/** How long a send of unknown outcome waits for its delivery receipt before it is Ben's. */
+export const DELIVERY_UNKNOWN_WAIT_MS = 30 * 60 * 1000;
+
+/** The source a delivery-unknown recovery card is raised under, and so its key. */
+const deliveryUnknownSource = (turnId: string) => `delivery:${turnId}`;
+/** The key of Ben's card for a send of unknown outcome (`raiseCommunicationRecovery`'s, in @handy-os/desk). */
+export const deliveryUnknownCardKey = (turnId: string) =>
+  `held:communication:delivery_unknown:${deliveryUnknownSource(turnId)}`;
+
+/**
+ * A send of unknown outcome whose wait is over: Ben's recovery card, unless a receipt settled it
+ * (delivered, or failed and carded as unsent) in the meantime. A delivery receipt that arrives after
+ * the card closes it (`noteReport`): the receipt is the answer he was asked to find.
+ */
+export async function deliveryUnknownDue(
+  scope: BusinessScope,
+  turnId: string,
+  by: Actor,
+  at: Date,
+): Promise<'raised' | 'settled'> {
+  const [turn] = await scope.tx
+    .select()
+    .from(turns)
+    .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
+  if (!turn || turn.status !== 'unknown') return 'settled';
   await raiseCommunicationRecovery(scope, {
     conversationId: turn.conversationId,
     jobId: turn.jobId,
-    sourceId: `delivery:${turn.id}`,
+    sourceId: deliveryUnknownSource(turn.id),
     failureKind: 'delivery_unknown',
     turnId: turn.id,
     by,
     at,
   });
+  return 'raised';
 }
 
 /** Five minutes exceeds the adapters' 15-second timeout. Age is uncertainty, never failure. */
@@ -2135,6 +2207,21 @@ async function noteReport(
         payload: { channel },
         idempotencyKey: `turn.delivered:${turn.id}:${report.deliveryId}`,
         channel,
+      });
+      // A late receipt answers the card Ben was given for this send's unknown outcome: it is closed
+      // with the receipt, in this transaction (the founder's instruction of 23 Nov 2026). No card, no change.
+      await resolveException(scope, {
+        key: deliveryUnknownCardKey(turn.id),
+        resolution: 'cleared',
+        by: systemGate,
+        at: now,
+      });
+      // And the card for this very message reported failed: the provider now says it reached them.
+      await resolveException(scope, {
+        key: exceptionKey.messageUnsent(turn.id),
+        resolution: 'cleared',
+        by: systemGate,
+        at: now,
       });
     } else if (report.status === 'delivered') {
       await appendEvent(scope, {

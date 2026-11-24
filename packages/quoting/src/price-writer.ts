@@ -1,5 +1,5 @@
 import { welcomeGiftOffer } from './welcome-gift';
-import { assessSkuAutoSend, reviewSkuDraft } from './sku-auto-send';
+import { reviewSkuDraft } from './sku-auto-send';
 import { assertCommercialSelection, monitorCommercialPricing } from './commercial-policy';
 /**
  * THE ONE PRICE WRITER. A price is stored in exactly this file. Every price it stores is one the
@@ -63,6 +63,7 @@ import {
   type VisitReason,
   type QuoteVersionStatus,
   type ServiceOption,
+  type TimeChangeReason,
 } from '@handy-os/contracts';
 import {
   appendEvent,
@@ -81,16 +82,20 @@ import {
   raiseOutsideGuardrails,
   raiseReceiptToCheck,
   resolveException,
-  resolveAcceptedReviews,
 } from '@handy-os/desk';
 import {
   checkEnvelope,
+  checkOwnPrice,
+  priceBand,
   depositFor,
+  ownPriceLineDeltas,
+  type PriceBand,
   diffQuoteVersions,
   type DiffableLine,
   foldDeltaIntoLines,
   allocateBucketsToLines,
   replayPriceFactors,
+  commercialIsActive,
   CommercialEnvelopeError,
   serviceOptionEntry,
   type PriceFactorBasis,
@@ -145,6 +150,9 @@ import {
 import {
   dateRouteChosenOf,
   handymanPayOf,
+  labourAsPriced,
+  ownPriceOf,
+  payOf,
   payAtRateCard,
   payAtTiers,
   payRateCardOf,
@@ -184,6 +192,7 @@ import {
 import {
   loadEmergencyRate,
   loadFlexConfig,
+  loadPriceBandPercent,
   loadPriceCard,
   loadServiceOptionsConfig,
   PriceCardSchema,
@@ -201,6 +210,7 @@ import {
   type RateCardTotals,
 } from './rate-card-pricing';
 import { payBasisFor, rateCardFor } from './rate-cards';
+import { judgeInstantPrice, overrideInstantPrice } from './picks';
 
 const {
   assignments,
@@ -994,6 +1004,12 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
   });
   const about = { jobId: v.jobId, ...(v.at ? { occurredAt: v.at } : {}) };
   const summary = { quoteId: v.quoteId, versionNo: v.versionNo, totalPence: totals.finalPricePence };
+  // A job with a quote goes to the handymen's Feed, once, apart from this write (orchestration feed.ts).
+  await enqueueJob(scope, {
+    type: 'feed.post_job',
+    payload: { jobId: v.jobId },
+    dedupeKey: `feed.post_job:quoted:${v.jobId}`,
+  });
   if (v.status === 'draft') {
     await appendEvent(scope, {
       type: 'quote.version_drafted',
@@ -1288,6 +1304,7 @@ async function liveVersions(scope: BusinessScope, quoteId: string) {
       quoteId: quoteVersions.quoteId,
       versionNo: quoteVersions.versionNo,
       status: quoteVersions.status,
+      approvedBy: quoteVersions.approvedBy,
     })
     .from(quoteVersions)
     .where(
@@ -1651,6 +1668,12 @@ export interface AgentDraftInput {
    * no handyman is offered it or asked to approve it. The redraft after the answers is.
    */
   awaitingAnswers?: boolean;
+  /**
+   * Customer picks: the agent's verdict on whether the scope is confident enough to sell Handy's
+   * price at once, and its reason for Ben. Absent or null leaves the job unjudged: guide range only.
+   */
+  scopeConfident?: boolean | null;
+  scopeNote?: string | null;
 }
 
 const confidenceOf = (score: number) => (score >= 0.8 ? 'high' : score >= 0.5 ? 'medium' : 'low');
@@ -1688,9 +1711,10 @@ export async function storedAgentDraft(
  * Store the quote agent's draft as the job's draft quote, priced at the rate card: labour at his
  * hourly rate, price-list materials at his markup, the minimum charge, and the date tiers' prices from
  * config (PRD requirements 13, 17 and 21). A redraft supersedes the draft that stands, so the new
- * version carries a diff against it (requirement 14). The draft then waits for the handyman, as the
- * engine's does: the offer chain, or his approval notice when he already holds the job; a draft
- * awaiting the customer's answers waits for its redraft instead.
+ * version carries a diff against it (requirement 14). The draft then goes out as the engine's does
+ * (`notifyDraft`): approved by the system and sent on a job nobody holds, or to the handyman to
+ * approve when he already holds the job; a draft awaiting the customer's answers waits for its
+ * redraft instead.
  *
  * The agent ran before this and outside any transaction; nothing here calls a model.
  */
@@ -1721,6 +1745,7 @@ export async function draftAgentQuote(
       .select({
         id: jobs.id,
         scopeVersion: jobs.scopeVersion,
+        stage: jobs.stage,
         customerPartyId: jobs.customerPartyId,
         propertyId: jobs.propertyId,
         customerTimeframe: jobs.customerTimeframe,
@@ -1764,12 +1789,18 @@ export async function draftAgentQuote(
     }
 
     const live = await liveVersions(scope, quote.id);
+    // Handy's own price under customer picks, approved by the system before the customer has accepted
+    // it, is redrafted like a draft: nobody stands behind it, and the redraft replaces it.
+    const handyPrice =
+      live.current?.status === 'approved' &&
+      live.current.approvedBy === PICKS_APPROVER &&
+      BEFORE_ACCEPTANCE.includes(job.stage);
     // A quote the handyman already stands behind is not redrafted underneath him.
-    if (live.current?.status === 'approved')
+    if (live.current?.status === 'approved' && !handyPrice)
       throw new StaleQuoteVersionError(live.current.id, 'approved', 'a draft');
     if (input.sourceVersionId && live.current?.id !== input.sourceVersionId)
       throw new StaleQuoteVersionError(input.sourceVersionId, 'superseded', 'the redraft source');
-    const supersedes = input.sourceVersionId ? live.current : null;
+    const supersedes = input.sourceVersionId || handyPrice ? live.current : null;
     const sourceVersion = supersedes ? await loadQuoteVersion(scope, supersedes.id) : null;
     const priorBasis = sourceVersion
       ? (PricingRecord.parse(sourceVersion.pricing).factorBasis as PriceFactorBasis | undefined)
@@ -1984,6 +2015,19 @@ export async function draftAgentQuote(
       pricedFor: input.pricedForPartyId ? partyActor(input.pricedForPartyId) : null,
       flexDays: input.flexDays,
     });
+    if (typeof input.scopeConfident === 'boolean')
+      await judgeInstantPrice(scope, {
+        quoteId: quote.id,
+        jobId: input.jobId,
+        scopeVersion: job.scopeVersion,
+        modelConfident: input.scopeConfident,
+        note: input.scopeNote ?? null,
+        lineConfidences: input.lines.map((line) => line.confidence),
+        openQuestionImpacts: input.openQuestions.map((q) => q.impact),
+        by: QUOTE_AGENT,
+        attemptKey: input.attemptKey,
+        now,
+      });
     await onDraft?.(scope, { quoteId: quote.id, versionId, versionNo, created: true });
     if (!input.awaitingAnswers) await notifyDraft(scope, input.jobId, versionId);
     return { quoteId: quote.id, versionId, versionNo, created: true };
@@ -2390,26 +2434,53 @@ export async function startManualQuote(
       lines: totals.lineItems.map((priced, i) => ({ priced, facts: plan.lines[i]!.facts })),
       idempotencyKey: `quote.manual:${job.id}:${preview.previewKey}`,
     });
+    // Ben priced it himself: his price is bookable at once, as the first available handyman.
+    await overrideInstantPrice(scope, { jobId: job.id, instant: true, by });
     await notifyDraft(scope, job.id, versionId);
     return { quoteId, versionId, versionNo: 1, created: true };
   });
 }
 
+/**
+ * A draft has landed. On a job nobody holds (customer picks), Handy's price goes out now: the system
+ * approves it and its link is queued through the quote-link sender and the one gate. On a job a
+ * handyman already holds (a requote of his booked job), he is asked to approve it.
+ */
 async function notifyDraft(scope: BusinessScope, jobId: string, versionId: string, now = new Date()) {
-  const auto = await authorizeSkuAutoSend(scope, versionId, now);
   const leadId = await liveLeadPartyId(scope, jobId);
-  if (leadId && !auto)
+  if (leadId) {
     await enqueueJob(scope, {
       type: 'handyman.notify',
       payload: { jobId, contractorPartyId: leadId, kind: 'quote_to_approve', subjectId: versionId },
       dedupeKey: `handyman.quote_to_approve:${versionId}`,
     });
-  else
-    await enqueueJob(scope, {
-      type: 'offer.start',
-      payload: { jobId, versionId },
-      dedupeKey: `offer.start:${jobId}:${versionId}`,
-    });
+    return;
+  }
+  // An in-area postcode nobody can place is Ben's to place first (`nobody_to_offer`): the draft waits
+  // for him, and goes when he places the job (`sendHandyPrice`).
+  const card = await openException(scope, exceptionKey.unassigned(jobId));
+  if (card?.reason === 'nobody_to_offer') return;
+  await sendHandyPrice(scope, versionId, now);
+}
+
+/**
+ * Customer picks: approve Handy's draft as the system and queue its price link (the quote-link
+ * sender, through the one gate). Nothing happens to a version that is not a standing draft.
+ */
+export async function sendHandyPrice(scope: BusinessScope, versionId: string, now = new Date()) {
+  if (!(await approveForPicks(scope, versionId, now))) return false;
+  const version = (await loadQuoteVersion(scope, versionId))!;
+  await enqueueJob(
+    scope,
+    {
+      type: 'quote.send_link',
+      payload: { jobId: version.jobId, quoteId: version.quoteId, versionId },
+      dedupeKey: `quote.send_link:${versionId}`,
+      runAt: now,
+    },
+    now,
+  );
+  return true;
 }
 
 // ---------------------------------------------------------------- the handyman's approve or edit
@@ -2427,6 +2498,11 @@ export interface ApproveOrEditInput {
    * however small the change. Ignored from the operator, whose approval is the decision.
    */
   sentToOperator?: readonly string[];
+  /**
+   * Why a line's time is far from the usual time, by line key, as the handyman picked it. Carried on
+   * the line's time-change event only; it changes no price and no decision.
+   */
+  timeReasons?: Readonly<Record<string, TimeChangeReason>>;
   /**
    * `extra_work`: a line found on site. It is offered for the customer to accept, and the quote
    * that stands is not replaced. When he sends a line to the operator it is held instead, and the
@@ -2543,6 +2619,7 @@ async function recordAdjustments(
     settings: PricingSettings;
     base: readonly BaseLine[];
     lines: readonly PlannedLine[];
+    reasons?: Readonly<Record<string, TimeChangeReason>> | undefined;
   },
 ) {
   const before = new Map(input.base.map((line) => [line.lineKey, line.minutes]));
@@ -2553,6 +2630,9 @@ async function recordAdjustments(
     if (line.facts.minutes === previous) continue;
     const id = randomUUID();
     const stepMinutes = stepMinutesFor(aiMinutes, input.settings.timeSteps);
+    const reason = Object.hasOwn(input.reasons ?? {}, line.facts.lineKey)
+      ? input.reasons?.[line.facts.lineKey]
+      : undefined;
     await scope.tx.insert(estimateAdjustments).values({
       id,
       businessId: scope.businessId,
@@ -2576,6 +2656,7 @@ async function recordAdjustments(
         aiMinutes,
         minutes: line.facts.minutes,
         stepMinutes,
+        ...(reason ? { reason } : {}),
       },
       idempotencyKey: `quote.estimate_adjusted:${id}`,
       jobId: input.jobId,
@@ -3235,7 +3316,6 @@ async function approveOrEditInScope(
       await supersede(scope, held, { versionId: base.id, actor: by, jobId: base.jobId });
     }
     await flagReceiptsOnVersion(scope, base.id, base.jobId, by);
-    await resolveAcceptedReviews(scope, { jobId: base.jobId, by, at: now });
     return {
       quoteId: base.quoteId,
       jobId: base.jobId,
@@ -3314,6 +3394,7 @@ async function approveOrEditInScope(
     settings,
     base: baseLines,
     lines: plan.lines,
+    reasons: editor === 'handyman' ? input.timeReasons : undefined,
   });
   if (written === 'held') {
     const breach = envelope.breaches[0];
@@ -3336,7 +3417,6 @@ async function approveOrEditInScope(
     }
   }
   if (!extra) await reviewSkuDraft(scope, base, 'edited', by, now);
-  await resolveAcceptedReviews(scope, { jobId: base.jobId, by, at: now });
   return {
     quoteId: base.quoteId,
     jobId: base.jobId,
@@ -3349,15 +3429,19 @@ async function approveOrEditInScope(
   };
 }
 
-/** Authorize only the stored, current catalogue draft that passes the complete SKU gate. */
-export async function authorizeSkuAutoSend(
-  scope: BusinessScope,
-  versionId: string,
-  now = new Date(),
-): Promise<boolean> {
+/** The actor that approves Handy's own price for customer picks: the system, never a person. */
+export const PICKS_APPROVER = agentActor('picks');
+
+/**
+ * Customer picks: approve Handy's current draft as the price the customer is sent, with nobody
+ * approving it (the founder's decision, 21 Nov 2026). Whether the page offers it to book now (checked
+ * first, with the fixed-price guarantee on top, on an unsure scope) or shows only the guide range and named
+ * offers is `instantPriceOf`'s, read when the page is opened. A held version (outside the envelope) is not approved here: Ben decides it.
+ * True when the draft is approved (or already was, by this path).
+ */
+export async function approveForPicks(scope: BusinessScope, versionId: string, now = new Date()) {
   const version = await loadQuoteVersion(scope, versionId);
   if (!version) return false;
-  // Same job lock as the offer and quote edit paths; never authorize a superseded scope.
   await scope.tx
     .select({ id: jobs.id })
     .from(jobs)
@@ -3365,50 +3449,28 @@ export async function authorizeSkuAutoSend(
     .for('update');
   const current = await loadQuoteVersion(scope, versionId);
   if (!current) return false;
-  const [prior] = await scope.tx
-    .select({ payload: schema.events.payload })
-    .from(schema.events)
-    .where(
-      and(
-        eq(schema.events.businessId, scope.businessId),
-        eq(schema.events.type, 'quote.auto_send_decided'),
-        eq(schema.events.subjectId, versionId),
-      ),
-    );
-  if (prior) return (prior.payload as { eligible: boolean }).eligible && current.status === 'approved';
-  if (current.status !== 'draft') return false;
+  if (current.status === 'approved') return current.approvedBy === PICKS_APPROVER;
+  if (current.status !== 'draft' || current.clarification != null) return false;
   await assertQuoteScopeCurrent(scope, current);
-  const decision = await assessSkuAutoSend(scope, current);
-  const by = agentActor('sku-auto-send');
-  await appendEvent(scope, {
-    type: 'quote.auto_send_decided',
-    actor: by,
-    subjectId: versionId,
-    jobId: current.jobId,
-    payload: { quoteId: current.quoteId, ...decision },
-    idempotencyKey: `quote.auto_send_decided:${versionId}`,
-    occurredAt: now,
-  });
-  if (!decision.eligible) return false;
   const { settings } = await loadPricingSettings(scope);
   await scope.tx
     .update(quoteVersions)
     .set({
       status: 'approved',
-      approvedBy: by,
+      approvedBy: PICKS_APPROVER,
       approvedAt: now,
       envelopeCheck: 'inside',
       envelopeBreaches: [],
       pricing: {
         ...(current.pricing as Record<string, unknown>),
-        autoSend: true,
+        picksSend: true,
         handymanLabourSharePercent: settings.handymanLabourSharePercent,
       },
     })
     .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, versionId)));
   await appendEvent(scope, {
     type: 'quote.version_approved',
-    actor: by,
+    actor: PICKS_APPROVER,
     subjectId: versionId,
     jobId: current.jobId,
     payload: {
@@ -3421,7 +3483,7 @@ export async function authorizeSkuAutoSend(
     idempotencyKey: `quote.version_approved:${versionId}`,
     occurredAt: now,
   });
-  // Its lines remain proposed until the customer accepts: no handyman price check took place.
+  // Its lines stay proposed: no handyman stood behind them. Whoever is picked does the job as priced.
   return true;
 }
 
@@ -3886,6 +3948,77 @@ export class QuoteLinesFixedError extends Error {
   }
 }
 
+/**
+ * The lines a customer keeps, priced as if they were the whole quote (the founder's call of 22 Nov
+ * 2026): the job's rules, the time block above all, apply only while the jobs kept still qualify for
+ * them. Crossing a job out of a quote over four hours on site that leaves it under four takes the 5%
+ * off with it; 8 hours to between 4 and 8 takes 10% to 5%.
+ *
+ * Read from the version's own price record, never from anything about the customer: its price factor
+ * basis is replayed on the kept lines alone, and each kept line moves by what the replay moves it, in
+ * its adjustment (its labour and materials are its own and do not move). Every line of the version
+ * comes back unchanged, in the quote's order, when:
+ *   - no job is crossed (the quote prices exactly as it was stored)
+ *   - the version has no price factor basis (an engine draft, a manual or imported quote)
+ *   - its stored lines are not what its basis prices (an edit, an own price, an emergency rate):
+ *     the record does not explain the price, so it is not repriced from it
+ *   - the commercial policy is active on it (its envelope is checked on the stored lines)
+ * Service option lines are their own price on the work and pass through.
+ *
+ * Pure: the charge reads it for what it takes, and `decideQuoteLines` writes the same figures on
+ * the lines kept, so the page, the checkout, the invoice and the job all read one price.
+ */
+export function keptLinesPriced(version: QuoteVersionView, accepted: readonly string[]): QuoteLineView[] {
+  const kept = version.lines.filter((line) => accepted.includes(line.lineKey));
+  const work = version.lines.filter((line) => !isServiceOptionLine(line));
+  const keptWork = work.filter((line) => accepted.includes(line.lineKey));
+  if (!keptWork.length || keptWork.length === work.length) return kept;
+  const pricing = version.pricing as {
+    factorBasis?: PriceFactorBasis;
+    emergencyRate?: unknown;
+  } | null;
+  const basis = pricing?.factorBasis;
+  if (!basis || pricing?.emergencyRate || ownPriceOf(version.pricing)) return kept;
+  if (commercialIsActive(basis.config?.commercial, basis.inputs?.commercial)) return kept;
+  let full: ReturnType<typeof replayPriceFactors>;
+  let alone: ReturnType<typeof replayPriceFactors>;
+  try {
+    full = replayPriceFactors(basis);
+    const keys = new Set(keptWork.map((line) => line.lineKey));
+    alone = replayPriceFactors({
+      ...basis,
+      lines: basis.lines.filter((line) => keys.has(line.key)),
+      ...(basis.lineOrder ? { lineOrder: basis.lineOrder.filter((key) => keys.has(key)) } : {}),
+      ...(basis.adjustments ? { adjustments: basis.adjustments.filter((a) => keys.has(a.lineKey)) } : {}),
+    });
+  } catch {
+    return kept;
+  }
+  // The basis must price every work line as it is stored, penny for penny, or it does not explain it.
+  const fullOf = new Map(full.lines.map((line) => [line.key, line]));
+  if (
+    full.lines.length !== work.length ||
+    work.some((line) => fullOf.get(line.lineKey)?.totalPence !== line.linePence)
+  )
+    return kept;
+  const aloneOf = new Map(alone.lines.map((line) => [line.key, line]));
+  return kept.map((line) => {
+    if (isServiceOptionLine(line)) return line;
+    const was = fullOf.get(line.lineKey)!;
+    const now = aloneOf.get(line.lineKey);
+    if (!now || now.labourPence !== was.labourPence || now.materialsPence !== was.materialsPence) return line;
+    const delta = now.totalPence - was.totalPence;
+    if (delta === 0) return line;
+    const linePence = line.linePence + delta;
+    return {
+      ...line,
+      adjustmentPence: line.adjustmentPence + delta,
+      linePence,
+      vatPence: vatWithin(linePence, line.vatRateBps),
+    };
+  });
+}
+
 export interface QuoteLinesDecision {
   versionId: string;
   /** The keys of the lines the customer leaves out. Every other line is accepted. */
@@ -3943,9 +4076,37 @@ export async function decideQuoteLines(scope: BusinessScope, input: QuoteLinesDe
     )
   )
     throw new QuoteLinesFixedError(version.id, 'the lines are answered already');
+  // The lines kept, priced as if they were the whole quote: the figures the checkout charged.
+  const priced = new Map(
+    keptLinesPriced(
+      version,
+      version.lines.filter((line) => !input.declined.includes(line.lineKey)).map((line) => line.lineKey),
+    ).map((line) => [line.lineKey, line]),
+  );
   for (const row of rows) {
     if (row.status === 'accepted' || row.status === 'declined') continue;
     const to = wanted(row.lineKey);
+    const stored = version.lines.find((line) => line.lineKey === row.lineKey)!;
+    const repriced = to === 'accepted' ? priced.get(row.lineKey) : undefined;
+    if (repriced && repriced.adjustmentPence !== stored.adjustmentPence) {
+      await scope.tx
+        .update(quoteLines)
+        .set({ adjustmentPence: repriced.adjustmentPence })
+        .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.id, row.id)));
+      await appendEvent(scope, {
+        type: 'quote.line_kept_repriced',
+        actor: input.by,
+        subjectId: row.id,
+        payload: {
+          quoteVersionId: version.id,
+          fromAdjustmentPence: stored.adjustmentPence,
+          toAdjustmentPence: repriced.adjustmentPence,
+          keptLines: priced.size,
+        },
+        idempotencyKey: `quote.line_kept_repriced:${row.id}`,
+        jobId: version.jobId,
+      });
+    }
     await scope.tx
       .update(quoteLines)
       .set({ status: to })
@@ -4206,6 +4367,89 @@ function copiedLine(line: QuoteLineView) {
   return { materials, row };
 }
 
+/**
+ * Copy a version's lines, with their materials, onto a new version: each line moved by its share of
+ * a change of price (`adjustmentPence`), every row with its event.
+ */
+async function copyLinesOnto(
+  scope: BusinessScope,
+  input: {
+    versionId: string;
+    lines: readonly QuoteLineView[];
+    shares: readonly number[];
+    by: Actor;
+    jobId: string;
+  },
+): Promise<void> {
+  for (const [index, line] of input.lines.entries()) {
+    const { materials, row } = copiedLine(line);
+    const lineId = randomUUID();
+    await scope.tx.insert(quoteLines).values({
+      ...row,
+      id: lineId,
+      quoteVersionId: input.versionId,
+      adjustmentPence: row.adjustmentPence + (input.shares[index] ?? 0),
+    });
+    await appendEvent(scope, {
+      type: 'quote.line_priced',
+      actor: input.by,
+      subjectId: lineId,
+      payload: {
+        quoteVersionId: input.versionId,
+        position: row.position,
+        category: row.category,
+        minutes: row.minutes,
+        labourPence: row.labourPence,
+        materialsPence: row.materialsPence,
+        floorPence: row.floorPence,
+        ceilingPence: row.ceilingPence,
+        vatRateBps: row.vatRateBps,
+      },
+      idempotencyKey: `quote.line_priced:${lineId}`,
+      jobId: input.jobId,
+    });
+    for (const material of materials) {
+      const id = randomUUID();
+      const receipt = material.receiptDocumentId ?? null;
+      if (!receipt && !material.skuId) throw new Error('a price-list material has no sku');
+      await scope.tx.insert(quoteLineMaterials).values({
+        id,
+        businessId: scope.businessId,
+        quoteLineId: lineId,
+        source: receipt ? 'receipt' : 'price_list',
+        skuId: receipt ? null : material.skuId,
+        name: receipt ? material.name : null,
+        receiptDocumentId: receipt,
+        needsCheck: receipt !== null,
+        quantity: material.quantity,
+        unitCostPence: material.unitCostPence,
+      });
+      await appendEvent(scope, {
+        type: 'quote.line_material_priced',
+        actor: input.by,
+        subjectId: id,
+        payload: receipt
+          ? {
+              source: 'receipt',
+              quoteLineId: lineId,
+              documentId: receipt,
+              quantity: material.quantity,
+              unitCostPence: material.unitCostPence,
+            }
+          : {
+              source: 'price_list',
+              quoteLineId: lineId,
+              skuId: material.skuId as string,
+              quantity: material.quantity,
+              unitCostPence: material.unitCostPence,
+            },
+        idempotencyKey: `quote.line_material_priced:${id}`,
+        jobId: input.jobId,
+      });
+    }
+  }
+}
+
 export interface ReissueInput {
   /** The lapsed version. It must still be the one that stands. */
   versionId: string;
@@ -4392,73 +4636,7 @@ export async function reissueQuote(
       jobId: base.jobId,
     });
 
-    for (const [index, line] of work.entries()) {
-      const { materials, row } = copiedLine(line);
-      const lineId = randomUUID();
-      await scope.tx.insert(quoteLines).values({
-        ...row,
-        id: lineId,
-        quoteVersionId: versionId,
-        adjustmentPence: row.adjustmentPence + (shares[index] ?? 0),
-      });
-      await appendEvent(scope, {
-        type: 'quote.line_priced',
-        actor: input.by,
-        subjectId: lineId,
-        payload: {
-          quoteVersionId: versionId,
-          position: row.position,
-          category: row.category,
-          minutes: row.minutes,
-          labourPence: row.labourPence,
-          materialsPence: row.materialsPence,
-          floorPence: row.floorPence,
-          ceilingPence: row.ceilingPence,
-          vatRateBps: row.vatRateBps,
-        },
-        idempotencyKey: `quote.line_priced:${lineId}`,
-        jobId: base.jobId,
-      });
-      for (const material of materials) {
-        const id = randomUUID();
-        const receipt = material.receiptDocumentId ?? null;
-        if (!receipt && !material.skuId) throw new Error('a price-list material has no sku');
-        await scope.tx.insert(quoteLineMaterials).values({
-          id,
-          businessId: scope.businessId,
-          quoteLineId: lineId,
-          source: receipt ? 'receipt' : 'price_list',
-          skuId: receipt ? null : material.skuId,
-          name: receipt ? material.name : null,
-          receiptDocumentId: receipt,
-          needsCheck: receipt !== null,
-          quantity: material.quantity,
-          unitCostPence: material.unitCostPence,
-        });
-        await appendEvent(scope, {
-          type: 'quote.line_material_priced',
-          actor: input.by,
-          subjectId: id,
-          payload: receipt
-            ? {
-                source: 'receipt',
-                quoteLineId: lineId,
-                documentId: receipt,
-                quantity: material.quantity,
-                unitCostPence: material.unitCostPence,
-              }
-            : {
-                source: 'price_list',
-                quoteLineId: lineId,
-                skuId: material.skuId as string,
-                quantity: material.quantity,
-                unitCostPence: material.unitCostPence,
-              },
-          idempotencyKey: `quote.line_material_priced:${id}`,
-          jobId: base.jobId,
-        });
-      }
-    }
+    await copyLinesOnto(scope, { versionId, lines: work, shares, by: input.by, jobId: base.jobId });
     if (base.flexOptions && base.pricedFor && (await pendingFlexRefresh(scope, base)))
       await enqueueJob(scope, {
         type: 'quote.refresh_flex',
@@ -4877,4 +5055,395 @@ export async function redactQuoteVersionWords(
     occurredAt: how.now,
   });
   return true;
+}
+
+// ---------------------------------------------------------------- customer picks: a handyman's own price
+
+/** Why a handyman's own price was refused, to word to him. */
+export type OwnPriceRefusal =
+  | 'no_handy_price'
+  | 'already_accepted'
+  | 'quote_changed'
+  | 'below_band'
+  | 'above_band'
+  | 'not_whole_pounds'
+  | 'below_margin';
+
+export interface OwnPriceInput {
+  jobId: string;
+  /** The handyman's party id (the uuid, not `party:`). */
+  handymanPartyId: string;
+  /** What he would charge for the job: what Handy charges the customer for him. */
+  pricePence: number;
+  by: Actor;
+}
+
+export type OwnPriceResult =
+  | {
+      ok: true;
+      quoteId: string;
+      versionId: string;
+      versionNo: number;
+      totalPence: number;
+      depositPence: number;
+      /** His pay at his own price: his usual pay basis on the labour as he priced it. */
+      payPence: number;
+      handyPricePence: number;
+    }
+  | { ok: false; reason: OwnPriceRefusal; band: PriceBand | null };
+
+/** The stages at which a handyman may still price a job: before the customer has accepted a price. */
+const OPEN_FOR_PRICES: readonly JobStage[] = ['enquiry', 'scoping', 'chat_scoping', 'quoted'];
+
+/** The job's quote and the version that carries Handy's price now (the draft or the approved one), with the job locked. */
+async function handyPriceOfJob(scope: BusinessScope, jobId: string, lock = true) {
+  const read = scope.tx
+    .select({ stage: jobs.stage })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  const [job] = lock ? await read.for('update') : await read;
+  if (!job) throw new JobNotFoundError(jobId);
+  const [quote] = await scope.tx
+    .select({ id: quotes.id })
+    .from(quotes)
+    .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, jobId)));
+  const current = quote ? (await liveVersions(scope, quote.id)).current : null;
+  const base = current ? await loadQuoteVersion(scope, current.id) : null;
+  return { stage: job.stage, quoteId: quote?.id ?? null, base };
+}
+
+async function proposedVersions(scope: BusinessScope, quoteId: string) {
+  return scope.tx
+    .select({
+      id: quoteVersions.id,
+      quoteId: quoteVersions.quoteId,
+      versionNo: quoteVersions.versionNo,
+      status: quoteVersions.status,
+      pricedFor: quoteVersions.pricedFor,
+    })
+    .from(quoteVersions)
+    .where(
+      and(
+        eq(quoteVersions.businessId, scope.businessId),
+        eq(quoteVersions.quoteId, quoteId),
+        eq(quoteVersions.status, 'proposed'),
+      ),
+    );
+}
+
+/**
+ * His own price's record on Handy's version: the difference spread over the labour of the lines kept
+ * (`ownPriceLineDeltas`), his own pay basis, and the pay share. One place, so the pay he is shown
+ * before he offers (`ownPricePayByPound`) is the pay his offer is written at (`proposeOwnPrice`).
+ */
+function ownPriceRecord(
+  base: QuoteVersionView,
+  deltaPence: number,
+  payBasis: Awaited<ReturnType<typeof payBasisFor>>,
+  sharePercent: number,
+) {
+  const lines = base.lines.filter((line) => line.status !== 'declined');
+  const shares = ownPriceLineDeltas(
+    deltaPence,
+    lines.map((line) => line.labourPence),
+  );
+  const lineDeltas = Object.fromEntries(lines.map((line, i) => [line.lineKey, shares[i]!]));
+  // His version inherits Handy's pricing record but not its approval's authorization or pay basis.
+  const inherited = Object.fromEntries(
+    Object.entries(base.pricing as Record<string, unknown>).filter(
+      ([key]) => !['autoSend', 'picksSend', 'payRateCard', 'payTiers'].includes(key),
+    ),
+  );
+  const pricing: Record<string, unknown> = {
+    ...inherited,
+    ...(payBasis.kind === 'rate_card' ? { payRateCard: payBasis.card } : { payTiers: payBasis.tiers }),
+    payRateCardRef: payBasis.ref,
+    handymanLabourSharePercent: sharePercent,
+    ownPrice: { handyVersionId: base.id, handyPricePence: base.totalPence, lineDeltas },
+  };
+  return { lines, shares, pricing };
+}
+
+/**
+ * His pay at each whole-pound price he may offer for the job, from the band's low end to its high
+ * end inclusive, worked as `proposeOwnPrice` writes it (`ownPriceRecord`, then `payOf`). Null when
+ * the job has no Handy price open for offers. Reads only.
+ */
+export async function ownPricePayByPound(
+  scope: BusinessScope,
+  input: { jobId: string; handymanPartyId: string },
+): Promise<{ minPence: number; maxPence: number; payByPound: number[] } | null> {
+  if (!isUuid(input.jobId) || !isUuid(input.handymanPartyId)) return null;
+  const found = await handyPriceOfJob(scope, input.jobId, false).catch((error: unknown) => {
+    if (error instanceof JobNotFoundError) return null;
+    throw error;
+  });
+  if (!found) return null;
+  const { stage, base } = found;
+  if (!OPEN_FOR_PRICES.includes(stage) || !base || base.totalPence <= 0) return null;
+  const band = priceBand(base.totalPence, await loadPriceBandPercent(scope));
+  const { settings } = await loadPricingSettings(scope);
+  const payBasis = await payBasisFor(scope, input.handymanPartyId);
+  const payByPound: number[] = [];
+  for (let price = band.lowPence; price <= band.highPence; price += 100) {
+    const { pricing } = ownPriceRecord(
+      base,
+      price - base.totalPence,
+      payBasis,
+      settings.handymanLabourSharePercent,
+    );
+    payByPound.push(
+      payOf(
+        { ...base, pricing, approvedBy: partyActor(input.handymanPartyId) },
+        settings.handymanLabourSharePercent,
+      ),
+    );
+  }
+  return { minPence: band.lowPence, maxPence: band.highPence, payByPound };
+}
+
+/**
+ * A handyman puts his own price on a job (customer picks, 21 Nov 2026). Handy stays the seller, so
+ * his price is what Handy charges the customer for him: Handy's price moved by at most the band
+ * either way (`quoting.price_band_percent`, whole pounds, inclusive). The new version copies the
+ * lines of Handy's price that stands, spreads the difference over their labour, and stands beside
+ * Handy's version as `proposed` until the customer picks him (`adoptOwnPrice`). His pay is his usual
+ * pay basis on the labour as he priced it. A second price from the same handyman replaces his first.
+ *
+ * Whether he may put himself forward at all (approved, insured, trade, distance), the free extra,
+ * the cap of three and his diary hold are the offer's rules, not the price's: the caller checks them.
+ * Refusals come back as a reason; nothing is written.
+ */
+export async function proposeOwnPrice(
+  scope: BusinessScope,
+  input: OwnPriceInput,
+  now: Date = new Date(),
+): Promise<OwnPriceResult> {
+  if (!isUuid(input.jobId)) throw new JobNotFoundError(input.jobId);
+  if (!isUuid(input.handymanPartyId)) throw new RangeError('a handyman is named by his party id');
+  const { stage, quoteId, base } = await handyPriceOfJob(scope, input.jobId);
+  if (!OPEN_FOR_PRICES.includes(stage)) return { ok: false, reason: 'already_accepted', band: null };
+  if (!quoteId || !base || base.totalPence <= 0) return { ok: false, reason: 'no_handy_price', band: null };
+  try {
+    await assertQuoteScopeCurrent(scope, base);
+  } catch (error) {
+    if (error instanceof StaleQuoteScopeError) return { ok: false, reason: 'quote_changed', band: null };
+    throw error;
+  }
+  const check = checkOwnPrice({
+    handyPricePence: base.totalPence,
+    pricePence: input.pricePence,
+    bandPercent: await loadPriceBandPercent(scope),
+  });
+  if (!check.ok) return { ok: false, reason: check.reason, band: check.band };
+
+  const { settings } = await loadPricingSettings(scope);
+  const payBasis = await payBasisFor(scope, input.handymanPartyId);
+  const { lines, shares, pricing } = ownPriceRecord(
+    base,
+    check.deltaPence,
+    payBasis,
+    settings.handymanLabourSharePercent,
+  );
+  const versionId = randomUUID();
+  const pricedFor = partyActor(input.handymanPartyId);
+  const totalPence = input.pricePence;
+  const depositPence = depositFor(totalPence, base.materialsPence, settings.depositPercent);
+  // The business still has to make its contribution at his price: the economics see the labour as he priced it.
+  const asPriced = labourAsPriced(
+    pricing,
+    lines.map((line, i) => ({ ...line, linePence: line.linePence + shares[i]! })),
+  );
+  let economics;
+  try {
+    economics = await checkStoredEconomics(
+      scope,
+      {
+        ...base,
+        id: versionId,
+        status: 'proposed',
+        pricedFor,
+        pricing,
+        totalPence,
+        depositPence,
+        lines: asPriced,
+      },
+      null,
+      true,
+    );
+  } catch (error) {
+    if (error instanceof QuoteEconomicsError) return { ok: false, reason: 'below_margin', band: check.band };
+    throw error;
+  }
+
+  const earlier = (await proposedVersions(scope, quoteId)).find((v) => v.pricedFor === pricedFor);
+  if (earlier) await supersede(scope, earlier, { versionId, actor: input.by, jobId: base.jobId, at: now });
+  const versionNo = await nextVersionNo(scope, quoteId);
+  await scope.tx.insert(quoteVersions).values({
+    id: versionId,
+    businessId: scope.businessId,
+    quoteId,
+    versionNo,
+    status: 'proposed',
+    supersedesVersionId: null,
+    scopeVersion: base.scopeVersion,
+    createdBy: input.by,
+    // He stands behind his own price by making it.
+    approvedBy: pricedFor,
+    approvedAt: now,
+    envelopeCheck: 'inside',
+    envelopeBreaches: [],
+    engineTotalPence: base.engineTotalPence,
+    labourPence: base.labourPence,
+    batchDiscountPercent: base.batchDiscountPercent,
+    discountPence: base.discountPence,
+    materialsPence: base.materialsPence,
+    structuralPence: base.structuralPence,
+    totalPence,
+    depositPence,
+    bandLowPence: null,
+    bandHighPence: null,
+    pricing: {
+      ...pricing,
+      economics,
+      marginCheckPassed: economics.outcomes.every((basis) => basis.passed),
+    },
+    messaging: base.messaging,
+    openQuestions: base.openQuestions,
+    explanation: base.explanation,
+    pricedFor,
+    // He names his own day: the date tiers are not offered on his price.
+    flexOptions: null,
+    diff: null,
+  });
+  await appendEvent(scope, {
+    type: 'quote.version_proposed',
+    actor: input.by,
+    subjectId: versionId,
+    payload: {
+      quoteId,
+      versionNo,
+      totalPence,
+      depositPence,
+      handyPricePence: base.totalPence,
+      handyVersionId: base.id,
+    },
+    idempotencyKey: `quote.version_proposed:${versionId}`,
+    occurredAt: now,
+    jobId: base.jobId,
+  });
+  await copyLinesOnto(scope, { versionId, lines, shares, by: input.by, jobId: base.jobId });
+  const written = await loadQuoteVersion(scope, versionId);
+  return {
+    ok: true,
+    quoteId,
+    versionId,
+    versionNo,
+    totalPence,
+    depositPence,
+    payPence: payOf(written!, settings.handymanLabourSharePercent),
+    handyPricePence: base.totalPence,
+  };
+}
+
+export interface OwnPriceDecision {
+  /** The handyman's proposed version. */
+  versionId: string;
+  by: Actor;
+}
+
+/**
+ * The customer picked a handyman's own price: it becomes the quote that stands, so checkout and the
+ * quote page read it, and Handy's version and every other handyman's price on the quote are
+ * superseded by it. Refused when Handy's price has changed since he priced it, or the job is past
+ * acceptance.
+ */
+export async function adoptOwnPrice(
+  scope: BusinessScope,
+  input: OwnPriceDecision,
+  now: Date = new Date(),
+): Promise<{ quoteId: string; versionId: string; totalPence: number; depositPence: number }> {
+  const proposed = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
+  if (!proposed) throw new QuoteVersionNotFoundError(input.versionId);
+  const { stage, base } = await handyPriceOfJob(scope, proposed.jobId);
+  const own = ownPriceOf(proposed.pricing);
+  // Read again under the job's lock: a concurrent pick or lapse may have moved it.
+  const current = await loadQuoteVersion(scope, proposed.id);
+  if (!current || current.status !== 'proposed' || !own)
+    throw new StaleQuoteVersionError(proposed.id, current?.status ?? proposed.status, 'a standing own price');
+  if (!OPEN_FOR_PRICES.includes(stage)) throw new QuoteAlreadyAcceptedError(proposed.jobId);
+  if (!base || base.id !== own.handyVersionId)
+    throw new StaleQuoteVersionError(own.handyVersionId, 'superseded', "Handy's price he priced against");
+  await assertQuoteScopeCurrent(scope, base);
+  const by = {
+    versionId: proposed.id,
+    actor: input.by,
+    jobId: proposed.jobId,
+    at: now,
+    acceptedByCustomer: true,
+  };
+  await supersede(scope, base, by);
+  const { held } = await liveVersions(scope, proposed.quoteId);
+  if (held) await supersede(scope, held, by);
+  for (const other of await proposedVersions(scope, proposed.quoteId))
+    if (other.id !== proposed.id) await supersede(scope, other, by);
+  await scope.tx
+    .update(quoteVersions)
+    .set({ status: 'approved', supersedesVersionId: base.id })
+    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, proposed.id)));
+  await appendEvent(scope, {
+    type: 'quote.version_approved',
+    actor: input.by,
+    subjectId: proposed.id,
+    payload: {
+      quoteId: proposed.quoteId,
+      versionNo: proposed.versionNo,
+      totalPence: proposed.totalPence,
+      depositPence: proposed.depositPence,
+      envelope: 'inside',
+    },
+    idempotencyKey: `quote.version_approved:${proposed.id}`,
+    occurredAt: now,
+    jobId: proposed.jobId,
+  });
+  return {
+    quoteId: proposed.quoteId,
+    versionId: proposed.id,
+    totalPence: proposed.totalPence,
+    depositPence: proposed.depositPence,
+  };
+}
+
+/**
+ * A handyman's own price that no longer stands: his offer lapsed, he withdrew it, or the customer
+ * picked someone else. Nothing happens to a price that already stands no more (picked, superseded or
+ * withdrawn), so a caller may withdraw every offer it closes without asking first.
+ */
+export async function withdrawOwnPrice(
+  scope: BusinessScope,
+  input: OwnPriceDecision,
+  now: Date = new Date(),
+): Promise<{ withdrawn: boolean }> {
+  const proposed = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
+  if (!proposed) throw new QuoteVersionNotFoundError(input.versionId);
+  await handyPriceOfJob(scope, proposed.jobId);
+  const [row] = await scope.tx
+    .select({ status: quoteVersions.status })
+    .from(quoteVersions)
+    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, proposed.id)));
+  if (row?.status !== 'proposed') return { withdrawn: false };
+  await scope.tx
+    .update(quoteVersions)
+    .set({ status: 'declined', declinedBy: input.by, declinedAt: now })
+    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, proposed.id)));
+  await appendEvent(scope, {
+    type: 'quote.version_declined',
+    actor: input.by,
+    subjectId: proposed.id,
+    payload: { quoteId: proposed.quoteId, versionNo: proposed.versionNo },
+    idempotencyKey: `quote.version_declined:${proposed.id}`,
+    occurredAt: now,
+    jobId: proposed.jobId,
+  });
+  return { withdrawn: true };
 }

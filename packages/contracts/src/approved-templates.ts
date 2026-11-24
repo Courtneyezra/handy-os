@@ -180,11 +180,34 @@ export const HANDYMAN_NOTICE_COPY = {
   variables: { '1': 'job', '2': 'job', '3': 'job', '4': 'link' },
 } as const;
 
+/**
+ * The proposed utility copy of a handyman's alert to a job on the Feed (customer picks): a paid job to
+ * claim, or one open for offers (`PROPOSED_TEMPLATES`). Sent by `system.handyman_notice`.
+ */
+export const PICKS_JOB_ALERT_TEMPLATE = 'picks_job_alert_v1';
+
 /** The proposed utility copy of the quote wait's one update, for a shut window (`PROPOSED_TEMPLATES`). */
 export const QUOTE_WAIT_UPDATE_TEMPLATE = 'quote_wait_update_v1';
 
 /** The proposed utility copy of a handyman's sign-in invitation (`PROPOSED_TEMPLATES`). */
 export const HANDYMAN_INVITATION_TEMPLATE = 'handyman_invitation_v1';
+
+/** The proposed utility copy of the quote-ready message, for a shut window (`PROPOSED_TEMPLATES`). */
+export const QUOTE_READY_TEMPLATE = 'quote_ready_picks_v1';
+
+/** The proposed utility copy of a handyman's price arriving, for a shut window (`PROPOSED_TEMPLATES`). */
+export const PRICE_ARRIVED_TEMPLATE = 'handyman_price_arrived_v1';
+
+/**
+ * A button on a template: a URL button whose address ends in one of the template's numbered
+ * variables. The address up to the variable is fixed when the template is submitted to Meta.
+ */
+export interface TemplateUrlButton {
+  type: 'url';
+  text: string;
+  /** The address as submitted, with the business's public site origin written `{origin}`. */
+  url: string;
+}
 
 /**
  * Utility copy proposed for approval: what the call-first flow needs (WORK-PACKAGES.md WP2), and the
@@ -200,6 +223,8 @@ export const HANDYMAN_INVITATION_TEMPLATE = 'handyman_invitation_v1';
  *   handyman_invitation_v1   a new handyman's link to sign in to the app, sent when Ben adds him; also
  *                            the fixed copy the same invitation goes as by text
  *   quote_wait_update_v1     the one update to a customer still waiting for a handyman's price
+ *   quote_ready_picks_v1     the customer's quote is ready: the instant price, and handymen's own prices may follow
+ *   handyman_price_arrived_v1 a named handyman has sent his own price for the customer's job
  *
  * Each is sent only while the customer's WhatsApp window is shut: inside it, the same meaning goes
  * as free text (the call bridge: the captain, 23 Oct 2026; the photo ask: the handyman's quick reply).
@@ -211,10 +236,22 @@ export const PROPOSED_TEMPLATES: Readonly<
       body: string;
       category: 'utility';
       variables: Readonly<Record<string, TemplateVariableKind>>;
+      buttons?: readonly TemplateUrlButton[];
     }
   >
 > = {
   handy_handyman_notice: HANDYMAN_NOTICE_COPY,
+  /**
+   * A job on the Feed for him: {{1}} is the alert's line (a paid job up to claim on its day, the
+   * same reposted urgent, or a job open for offers), {{2}} the job's title, {{3}} the area (town and
+   * outward postcode only), {{4}} the link that opens the job's post on the Feed. Never a price.
+   * Inside his 24-hour window the same words go as free text. The founder submits it to Meta.
+   */
+  [PICKS_JOB_ALERT_TEMPLATE]: {
+    body: 'Handy Services: {{1}}\nJob: {{2}}\nArea: {{3}}\nSee it on the Feed: {{4}}\nOpen the Feed in your Handy Services app for the details.',
+    category: 'utility',
+    variables: { '1': 'job', '2': 'job', '3': 'job', '4': 'link' },
+  },
   missed_call_utility_v2: {
     body: "Hi {{1}}, it's Ben from Handy Services. Sorry I missed your call just now. Reply here with what needs doing, or leave it with me and I'll ring you back.",
     category: 'utility',
@@ -258,6 +295,31 @@ export const PROPOSED_TEMPLATES: Readonly<
     body: 'Hi {{1}}, Handy Services has invited you to take jobs as one of our handymen. Sign in on your phone with this link: {{2}}\nThe link works for 7 days.',
     category: 'utility',
     variables: { '1': 'name', '2': 'link' },
+  },
+  /**
+   * The customer's quote is ready, sold at Handy's instant price (customer picks), for a window that
+   * has shut. {{1}} her first name, {{2}} the job's title; the button's {{3}} is the quote link's
+   * token. Never a price, never a handyman's timing (the founder, 23 Nov 2026). Inside the window the
+   * longer free text goes instead (`quoteReadyWords` in @handy-os/quoting). Needs Meta's approval:
+   * not submitted.
+   */
+  [QUOTE_READY_TEMPLATE]: {
+    body: 'Hi {{1}}, your quote for {{2}} is ready. It has an instant fixed price you can book now, and our handymen may add their own prices between jobs.',
+    category: 'utility',
+    variables: { '1': 'name', '2': 'job', '3': 'link' },
+    buttons: [{ type: 'url', text: 'See your quote', url: '{origin}/q/{{3}}' }],
+  },
+  /**
+   * A handyman has sent his own price for the customer's job, for a window that has shut. {{1}} her
+   * first name, {{2}} his first name; the button's {{3}} is the quote link's token. Never a price.
+   * Inside the window the free text goes instead (`offerArrivedWords` in @handy-os/comms). Needs
+   * Meta's approval: not submitted.
+   */
+  [PRICE_ARRIVED_TEMPLATE]: {
+    body: 'Hi {{1}}, {{2}} has sent his price for your job.',
+    category: 'utility',
+    variables: { '1': 'name', '2': 'handyman', '3': 'link' },
+    buttons: [{ type: 'url', text: 'Compare prices', url: '{origin}/q/{{3}}' }],
   },
   ben_missed_you_v2: {
     body: "Hi {{1}}, it's Ben from Handy Services. I tried to give you a ring just now about {{2}}. Reply here with a time that suits for a call, or send me a few photos or a quick video of the job and I'll get it priced up.",

@@ -63,6 +63,11 @@ export interface ExpressChoice {
   adjustments: Quote['adjustments'];
   /** What the rows are made of, and what every checkout of this page carries besides its visit. */
   parts: PriceParts;
+  /**
+   * Each job kept at the API's price for this choice, where crossing a job out moved it (the lines
+   * kept are priced as if they were the whole quote). Null while the quote's own prices stand.
+   */
+  linePrices: ReadonlyMap<string, number> | null;
   extras: ChoiceExtras;
   /** What the choice saves against the standard price, for "You're saving £x". */
   savingPence: number;
@@ -304,11 +309,24 @@ export function useExpressChoice({
   const discountPence = exact ? (priceTier?.discountPence ?? 0) : (priced?.discountPence ?? 0);
   const premiumPence = exact ? (priceTier?.premiumPence ?? 0) : (priced?.premiumPence ?? 0);
   const routeBandPence = priced?.routeBandPence ?? 0;
+  // The fast-track booking's own line on Handy's instant price, as the API priced it.
+  const fastTrackPence = exact
+    ? ((priceTier ? priceTier.fastTrackPence : quote.fastTrackPence) ?? 0)
+    : (priced?.fastTrackPence ?? 0);
+  // Handy AI on an unsure scope: the fixed-price guarantee's own line, as the API priced it.
+  const fixedPriceCoverPence = exact
+    ? ((priceTier ? priceTier.fixedPriceCoverPence : quote.fixedPriceCoverPence) ?? 0)
+    : (priced?.fixedPriceCoverPence ?? 0);
 
   const optionPrices = priced?.serviceOptions;
+  const linePrices = useMemo(
+    () => (!exact && priced?.lines ? new Map(priced.lines.map((line) => [line.key, line.pricePence])) : null),
+    [exact, priced?.lines],
+  );
+  const priceOfLine = (line: Quote['lines'][number]) => linePrices?.get(line.key) ?? line.pricePence;
   const jobLines = keptLines.filter((line) => !line.serviceOption && line.giftListPricePence === undefined);
   const parts: PriceParts = {
-    jobs: { count: jobLines.length, pence: jobLines.reduce((sum, line) => sum + line.pricePence, 0) },
+    jobs: { count: jobLines.length, pence: jobLines.reduce((sum, line) => sum + priceOfLine(line), 0) },
     options: recorded.length
       ? keptLines
           .filter((line) => line.serviceOption)
@@ -321,6 +339,8 @@ export function useExpressChoice({
     discountPence,
     premiumPence,
     routeBandPence,
+    fastTrackPence,
+    fixedPriceCoverPence,
     tierLabel: priceTier?.label ?? null,
     giftLabel: activeGift && giftOption ? giftOption.label : null,
   };
@@ -379,6 +399,7 @@ export function useExpressChoice({
     paymentOption,
     setPaymentOption,
     parts,
+    linePrices: pricing || failed ? null : linePrices,
     extras,
     earlyStart,
     setEarlyStart,

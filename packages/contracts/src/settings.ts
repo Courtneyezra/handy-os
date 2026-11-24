@@ -76,6 +76,9 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'quoting.emergency_rate': value('quoting'),
   'quoting.service_options': value('quoting'),
   'quoting.cost_assumptions': value('quoting'),
+  'quoting.price_band_percent': value('quoting'),
+  'quoting.fast_track': value('quoting'),
+  'quoting.fixed_price_cover_percent': value('quoting'),
 
   'vat.scheme': value('money'),
   'vat.flat_rate_bps': value('money'),
@@ -107,6 +110,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'call.callback_target_minutes': value('comms'),
   'call.keyterms': value('comms'),
   'call.first_enabled': flag('comms'),
+  'call.task_on_new_lead': flag('comms'),
   'calls.offer_policy': value('desk'),
   'calls.offer_threshold_pence': value('desk'),
   'calls.quote_call_line': flag('desk'),
@@ -125,10 +129,11 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'routing.grouped_days_first': flag('orchestration'),
   'routing.outside_provider': value('orchestration'),
   'matching.offer_timeout_minutes': value('orchestration'),
-  'matching.days_hold_minutes': value('orchestration'),
   'matching.fill_first_below_percent': value('orchestration'),
   'matching.offer_floor_days': value('orchestration'),
   'matching.soft_radius_miles': value('orchestration'),
+  // Customer picks: Handy's list of free extras a handyman's offer may name, one each, at his cost.
+  'picks.free_extras': value('orchestration'),
   'routing.new_day_cost_minutes': value('orchestration'),
   'quote_wait.promise_minutes': value('orchestration'),
   'quote_wait.update_minutes': value('orchestration'),
@@ -503,8 +508,11 @@ export const QUOTE_CLOSING_LINE = "Any questions, or if you'd like more detail o
  *                   the job to. It replaces "We'll get your price over shortly." on that path; a
  *                   quote that sends itself (a matched SKU) keeps the shorter line.
  *   closedLine      the same moment when the promised time does not fit inside working hours: no
- *                   "within the hour", the price follows once the business is open.
- *   noHandymanLine  nobody can be offered the job: it is with Ben, who comes back to the customer.
+ *                   "within the hour" and no morning either (the founder, 24 Nov 2026). Under
+ *                   customer picks the link still goes at once at any hour, and the handymen's
+ *                   own prices may follow the next day, so the line says the price is on its way
+ *                   and promises no time.
+ *   noHandymanLine  the job waits for Ben to place it: it is with him, and he comes back to the customer.
  *   updateLine      the one update when the price has not gone `updateMinutes` after the wait message.
  *
  * `promiseMinutes` is the time `line` promises (its words say "within the hour", so the two change
@@ -513,7 +521,7 @@ export const QUOTE_CLOSING_LINE = "Any questions, or if you'd like more detail o
  * long the customer has waited. Every count is working minutes on the offer clock.
  */
 export const QUOTE_WAIT_LINE = "We'll have your price over within the hour.";
-export const QUOTE_WAIT_CLOSED_LINE = "We'll have your price over in the morning, once we're open.";
+export const QUOTE_WAIT_CLOSED_LINE = 'Your price is on its way.';
 export const QUOTE_WAIT_NO_HANDYMAN_LINE = "We'll come back to you.";
 export const QUOTE_WAIT_UPDATE_LINE = "We're still working on your price. It's nearly there.";
 

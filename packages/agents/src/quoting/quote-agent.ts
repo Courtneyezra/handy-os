@@ -24,8 +24,7 @@ import { PresentationDirectives } from '@handy-os/contracts';
  * A second attempt after the handyman's clarification reads `prior_attempt` and keeps a line's key
  * when it is the same piece of work, so the version it becomes carries a diff against the first.
  *
- * Proved by `quote-agent.test.ts`, the quote suite bound in `tools/evals/agents.ts`, and the journeys
- * `draft-quote-flex-dates-reach-handyman` and `handyman-clarifies-and-redraft` (packages/evals/v1).
+ * Proved by `quote-agent.test.ts` and the quote suite bound in `tools/evals/agents.ts`.
  */
 import {
   FLEX_TIERS,
@@ -207,6 +206,9 @@ export interface QuoteAgentDraft {
   /** The quote page's headline, at most six words, and the work in one line. Empty when none came back. */
   headline: string;
   jobTopLine: string;
+  /** Customer picks: the agent's verdict on the scope, and its reason for Ben. Null when it gave none. */
+  scopeConfident: boolean | null;
+  scopeNote: string;
   flexDates: Partial<Record<FlexTier, SuggestedDay[]>>;
   /** Materials the model named that the catalogue does not hold: taken off their lines, now open questions. */
   removedItems: string[];
@@ -261,6 +263,12 @@ export const quoteAgentOutputSchema = z.object({
   explanation: z.string(),
   headline: z.string().optional(),
   job_top_line: z.string().optional(),
+  /**
+   * Customer picks: whether the scope is clear enough to sell the price at once to the first
+   * available handyman, and why, for Ben. Optional so an older recorded answer still reads.
+   */
+  scope_confident: z.boolean().optional(),
+  scope_confidence_reason: z.string().optional(),
 });
 export type QuoteAgentOutput = z.infer<typeof quoteAgentOutputSchema>;
 
@@ -275,6 +283,7 @@ export const QUOTE_AGENT_SYSTEM = [
   'When a prior attempt and the handyman’s clarification are given, redraft from them: keep a line’s line_key when it is the same piece of work, use null for new work, and drop a line the clarification rules out.',
   'explanation: two or three plain-English sentences for the customer saying what the work is and what is assumed. No prices, no dates, no promises.',
   'scope_steps: for each line, three or four steps the customer will read under "What we\'ll do", in the order the work is done. Each step is a lead of at most three words, a colon, then a short clause of at most fifteen words saying what is done ("Protect floors: dust sheets down before any work starts", "Isolate water: turn off the supply at the valve under the sink", "Fit new tap: connect the mixer and its flexible hoses", "Test and tidy: check for leaks and clear away the old tap"). Plain British English. Only work the line covers: no extra work, no guarantees, no prices, no times or dates, nothing about the customer or the home\'s occupants.',
+  'scope_confident: true only when what is to be done, how long it takes and what it needs are all clear from the brief and the photos, so any experienced handyman could turn up and do it at this price; false when the cause is unknown, the work could grow once something is opened up or inspected, or an open question could change the lines or the time. scope_confidence_reason: one short sentence saying why, for the office, not the customer.',
   'headline: at most six words naming the outcome for this customer\'s job ("Kitchen tap swapped, no more drips"). job_top_line: the work of every line in one natural phrase of at most twelve words, without "and more" or "etc" ("Kitchen tap replaced and three shelves put up"). Neither has a price, a date, a discount or a claim about the business.',
   'Use what the photos and videos show to size the time and the materials and to word the assumptions, but a defect seen only in a photo is never a line of its own.',
   'Keep the line_key of the scoped intake line when refining that work, just as for prior attempts. Return its category and carry its supported assumptions and notIncluded into assumptions and not_included. New work has its own category.',
@@ -335,7 +344,14 @@ export function settleDraft(
   intakeLines: QuoteAgentInput['intakeLines'] = [],
 ): Pick<
   QuoteAgentDraft,
-  'lines' | 'openQuestions' | 'explanation' | 'headline' | 'jobTopLine' | 'removedItems'
+  | 'lines'
+  | 'openQuestions'
+  | 'explanation'
+  | 'headline'
+  | 'jobTopLine'
+  | 'removedItems'
+  | 'scopeConfident'
+  | 'scopeNote'
 > {
   const known = new Set(catalogue.map((c) => c.ref));
   const sourceLines = new Map<
@@ -423,6 +439,8 @@ export function settleDraft(
     headline: clamp(output.headline ?? '', 60),
     jobTopLine: clamp(output.job_top_line ?? '', 120),
     removedItems,
+    scopeConfident: output.scope_confident ?? null,
+    scopeNote: clamp(output.scope_confidence_reason ?? '', 300),
   };
 }
 

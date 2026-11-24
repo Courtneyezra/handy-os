@@ -300,3 +300,16 @@ export * from './transcription-cost';
 
 export * from './sku-auto-send';
 export * from './commercial-pricing';
+export * from './customer-window';
+export {
+  checkOwnPrice,
+  INSTANT_LINE_CONFIDENCE,
+  judgeInstantPrice,
+  ownPriceLineDeltas,
+  type InstantJudgedReason,
+  priceBand,
+  type OwnPriceCheck,
+  type OwnPriceRefusal,
+  type PriceBand,
+} from './own-price';
+export { FAST_TRACK_MAX_PREMIUM_BPS, fastTrackPremiumPence } from './fast-track';
