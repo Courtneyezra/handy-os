@@ -76,6 +76,7 @@ import {
   ownPricePayByPound,
   PICKS_APPROVER,
   proposeOwnPrice,
+  type OwnMaterialsLine,
   withdrawOwnPrice,
 } from '@handy-os/quoting';
 import {
@@ -540,6 +541,8 @@ export interface OfferInput {
   day: string;
   slot: DiarySlot;
   extra: string;
+  /** His own materials for the lines he changed; a line left out keeps Handy's. */
+  materials?: OwnMaterialsLine[] | undefined;
 }
 
 /**
@@ -569,7 +572,13 @@ export async function makeOffer(
   const by = partyActor(input.contractorPartyId);
   const priced = await proposeOwnPrice(
     scope,
-    { jobId: input.jobId, handymanPartyId: input.contractorPartyId, pricePence: input.pricePence, by },
+    {
+      jobId: input.jobId,
+      handymanPartyId: input.contractorPartyId,
+      pricePence: input.pricePence,
+      ...(input.materials?.length ? { materials: input.materials } : {}),
+      by,
+    },
     now,
   );
   if (!priced.ok) {
@@ -579,6 +588,9 @@ export async function makeOffer(
       priced.reason === 'not_whole_pounds'
     )
       throw new PicksRefusal('outside_band');
+    if (priced.reason === 'unknown_line' || priced.reason === 'unknown_material')
+      throw new PicksRefusal('unknown_material');
+    if (priced.reason === 'material_needs_cost') throw new PicksRefusal('material_needs_cost');
     if (priced.reason === 'already_accepted') throw new PicksRefusal('taken');
     throw new PicksRefusal('closed');
   }
@@ -1464,6 +1476,12 @@ export async function feedPicksOf(
           ? ((await ownPricePayByPound(scope, { jobId, handymanPartyId: reader.partyId }))?.payByPound ??
             null)
           : null,
+    },
+    // At cost, whatever the job's state: never what the customer pays for them.
+    materials: {
+      lines: guide.materials,
+      costPence: guide.materials.reduce((sum, line) => sum + line.costPence, 0),
+      markupBps: action === 'offer' ? guide.materialsMarkupBps : null,
     },
     extras,
     offersCloseAt: new Date(opened.getTime() + JOB_OFFER_WINDOW_MINUTES * MINUTE).toISOString(),

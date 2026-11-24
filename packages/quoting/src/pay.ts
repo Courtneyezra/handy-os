@@ -37,6 +37,8 @@ export const OwnPriceRecord = z.object({
   handyVersionId: z.string(),
   handyPricePence: z.number().int().nonnegative(),
   lineDeltas: z.record(z.string(), z.number().int()),
+  /** What his own changes to the materials did to the price, in whole pounds. Absent when he changed none. */
+  materialsDeltaPence: z.number().int().optional(),
 });
 export type OwnPriceRecord = z.infer<typeof OwnPriceRecord>;
 

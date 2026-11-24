@@ -78,7 +78,8 @@ raising that fallback card. Regressions are in `src/call-reply.test.ts`, `src/de
 `QUOTE_MODEL` (Sonnet 5.5, TECHNICAL-DECISIONS.md decision 6). The tools come from the closed
 vocabulary:
 
-- `rate_card`, `materials_catalogue`, `similar_past_quotes` and `prior_attempt` are read before the
+- `rate_card`, `materials_catalogue`, `materials_search` (the price list by the words of the job, and once
+  more by the name of a part the first answer could not match), `similar_past_quotes` and `prior_attempt` are read before the
   call.
 - `suggest_slots` is read after it, for each date tier but Priority (whose days are the diary's
   when the customer looks), for the draft's time on site.

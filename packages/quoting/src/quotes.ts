@@ -59,6 +59,8 @@ async function linesOf(
           quantity: quoteLineMaterials.quantity,
           unitCostPence: quoteLineMaterials.unitCostPence,
           receiptDocumentId: quoteLineMaterials.receiptDocumentId,
+          source: quoteLineMaterials.source,
+          customerSupplies: quoteLineMaterials.customerSupplies,
         })
         .from(quoteLineMaterials)
         .leftJoin(
@@ -85,6 +87,8 @@ async function linesOf(
       quantity: row.quantity,
       unitCostPence: row.unitCostPence,
       receiptDocumentId: row.receiptDocumentId,
+      ...(row.source === 'allowance' ? { estimate: true } : {}),
+      ...(row.customerSupplies ? { customerSupplies: true } : {}),
     };
     byLine.set(row.quoteLineId, [...(byLine.get(row.quoteLineId) ?? []), material]);
   }

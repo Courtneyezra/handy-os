@@ -90,6 +90,8 @@ import {
   setHeroImage,
   WorkGalleryError,
   requireJobFileLead,
+  JobCommandError,
+  proposeExtraWork,
   type ObjectStore,
 } from '@handy-os/orchestration';
 import {
@@ -1540,9 +1542,51 @@ export function createApp(options: AppOptions): Hono<Env> {
       await requireJobFileLead(auth.db, principal, jobId ?? '', principal.partyId);
       const body = JobReceiptRequest.safeParse(await c.req.json().catch(() => null));
       if (!body.success) return refuse(400, 'rejected');
-      const documentId = await recordDayReceipt(auth.db, principal, jobId ?? '', body.data, photos);
-      if (!documentId) return refuse(404, 'not_found');
-      return c.json(receipt.response.parse({ documentId }));
+      const filed = await recordDayReceipt(auth.db, principal, jobId ?? '', body.data, photos);
+      if (!filed) return refuse(404, 'not_found');
+      // An overspend is put to the customer before the work continues: extra work of materials
+      // alone, the receipt's amount over the quote at cost. Where it cannot be asked (he has not
+      // arrived, or other extra work is already open), Ben's card is what stands and he is told to call.
+      let askedCustomer = false;
+      // Asked only where she can be told: a proposal nobody hears of would hold the job for nothing.
+      if (filed.ask && commands.notices && commands.quoteLinkUrl) {
+        try {
+          const asked = await proposeExtraWork(
+            auth.db,
+            principal,
+            {
+              jobId: jobId ?? '',
+              byPartyId: principal.partyId,
+              line: {
+                title: filed.ask.title,
+                category: filed.ask.category,
+                minutes: 0,
+                materials: [
+                  {
+                    name: filed.ask.name,
+                    quantity: 1,
+                    receiptUnitPence: filed.overspendPence,
+                    receiptDocumentId: filed.documentId,
+                  },
+                ],
+              },
+              materialsOnly: true,
+            },
+            { ...commands.notices, quoteLinkUrl: commands.quoteLinkUrl },
+          );
+          askedCustomer = asked.status === 'proposed' && asked.lineKey.startsWith('materials-');
+        } catch (error) {
+          if (!(error instanceof JobCommandError) && !(error instanceof QuoteEditRejectedError)) throw error;
+        }
+      }
+      return c.json(
+        receipt.response.parse({
+          documentId: filed.documentId,
+          outcome: filed.outcome,
+          overspendPence: filed.overspendPence,
+          askedCustomer,
+        }),
+      );
     } catch (error) {
       const refused = commandFailure(error) ?? refusalOf(error);
       if (refused) return refused;

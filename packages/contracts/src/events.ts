@@ -1637,6 +1637,16 @@ export const EVENT_REGISTRY = {
         skuId: id,
         quantity: z.number().int().min(1),
         unitCostPence: pence,
+        /** The customer supplies it: it is on the line and nothing is charged for it. */
+        customerSupplies: z.boolean().optional(),
+      }),
+      /** An estimate for a part the price list does not hold. Its name stays on the row. */
+      z.strictObject({
+        source: z.literal('allowance'),
+        quoteLineId: id,
+        quantity: z.number().int().min(1),
+        unitCostPence: pence,
+        customerSupplies: z.boolean().optional(),
       }),
       z.strictObject({
         source: z.literal('receipt'),

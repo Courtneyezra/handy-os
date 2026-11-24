@@ -310,6 +310,7 @@ export {
 } from './price-writer';
 export {
   materialsCatalogue,
+  searchMaterialsCatalogue,
   openQuestionsOf,
   priorAttempt,
   similarPastQuotes,
@@ -491,3 +492,16 @@ export * from './economics';
 
 export { recordCheckoutEconomics } from './price-writer';
 export * from './commercial-policy';
+export {
+  jobMaterialsOf,
+  materialRef,
+  materialsMarkupBpsOf,
+  quotedMaterialsOf,
+  resolveOwnMaterials,
+  type JobMaterialItem,
+  type JobMaterialsLine,
+  type OwnMaterialItem,
+  type OwnMaterialsLine,
+  type OwnMaterialsRefusal,
+} from './job-materials';
+export { materialSourceOf } from './engine-types';

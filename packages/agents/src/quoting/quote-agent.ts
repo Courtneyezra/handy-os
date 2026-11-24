@@ -3,7 +3,7 @@ import { PresentationDirectives } from '@handy-os/contracts';
 /**
  * The quote agent (WP5, PRD requirements 13 and 14): one structured-generation step that drafts a
  * scoped job's quote for the handyman to approve. Its tools are read first, in the closed vocabulary
- * (`AGENT_TOOLS`): `rate_card`, `materials_catalogue`, `similar_past_quotes`, `prior_attempt` and
+ * (`AGENT_TOOLS`): `rate_card`, `materials_catalogue`, `materials_search`, `similar_past_quotes`, `prior_attempt` and
  * `suggest_slots` (after the call, for the draft's time on site). One call on `QUOTE_MODEL` returns,
  * from the brief's words and what the photos and videos showed, each line with its category from the
  * closed list, its time, its materials, what it is priced assuming, what it does not include and its
@@ -16,9 +16,20 @@ import { PresentationDirectives } from '@handy-os/contracts';
  *   time and materials. The price is the rate card's arithmetic and the business's price factors
  *   (`priceWithFactors` in @handy-os/domain), written by the one price writer in `@handy-os/quoting`;
  *   `previewQuotePrice` here is the same arithmetic for the eval trial.
- * - **A catalogue item.** A material that is not in the catalogue the tool returned is taken off the
- *   line and becomes an open question; the model can also say no item matches. So the draft never
- *   carries an invented item (the quote suite's hard gate, EVALS.md section 5).
+ * - **A catalogue item.** A material that is not in the catalogue the tools returned is taken off the
+ *   line, marked on it as unresolved and asked as an open question. So the draft never carries an
+ *   invented item (the quote suite's hard gate, EVALS.md section 5).
+ *
+ * The catalogue the model reads is searched, not the list's first rows (the founder's decisions of
+ * 23 Nov 2026): the category's items, then `materials_search` by the words of the brief. When the
+ * model says the work needs a part no item shown matches, the part's own name is searched once more,
+ * and if that finds items the model has not seen it is asked again with them. A part that still has
+ * no match comes back as an allowance: its name, how many, and the model's estimate of its trade
+ * cost. That estimate is the one figure the model writes; code charges it at the business's mark-up,
+ * marks it as an estimate, and the handyman confirms the real part when he prices. A needed part with
+ * neither a match nor an estimate is never priced at nothing in silence: it is marked on its line
+ * (`unresolved`) and asked at medium impact. A material the customer supplies stays on the line with
+ * a flag, charged at nothing.
  * - **A date.** The Flex date options are `suggest_slots`'s days for each tier, copied as they came.
  *
  * A second attempt after the handyman's clarification reads `prior_attempt` and keeps a line's key
@@ -98,7 +109,9 @@ export interface PriorAttemptLine {
   lineKey: string;
   description: string;
   hours: number;
-  materials: Array<{ ref: string; quantity: number }>;
+  materials: Array<{ ref: string; quantity: number; customerSupplies?: boolean }>;
+  /** What an earlier draft allowed for with no catalogue item, by name. */
+  allowances?: Array<{ name: string; quantity: number; customerSupplies?: boolean }>;
 }
 
 export interface PriorAttempt {
@@ -132,6 +145,8 @@ export interface SlotSuggestion {
 export interface QuoteAgentTools {
   rate_card(handyman: string): Promise<RateCardView>;
   materials_catalogue(category: string | null): Promise<CatalogueItem[]>;
+  /** The price list's items whose name matches any of the words, best match first. */
+  materials_search(terms: string[]): Promise<CatalogueItem[]>;
   similar_past_quotes(category: string | null): Promise<PastQuote[]>;
   prior_attempt(): Promise<PriorAttempt | null>;
   /** The days this handyman can do the job in a tier, for the draft's time on site. */
@@ -181,12 +196,27 @@ export interface DraftLine {
   minutes: number;
   unit: 'hour';
   quantity: number;
-  materials: Array<{ ref: string; quantity: number }>;
+  materials: Array<{ ref: string; quantity: number; customerSupplies?: boolean }>;
+  /** Parts no catalogue item matches: an allowance each, at the model's estimate of the trade cost. */
+  allowances: DraftAllowance[];
+  /** A part the line needs that has neither a catalogue item nor an estimate. Null when every part is priced. */
+  unresolved: string | null;
   confidence: number;
   assumptions: string[];
   /** What the work is, in three or four "Lead: clause" steps for the customer ("What we'll do"). */
   scopeSteps: string[];
 }
+
+export interface DraftAllowance {
+  name: string;
+  quantity: number;
+  /** The estimated trade cost of one, before VAT and before the mark-up. 0 only when the customer supplies it. */
+  unitCostPence: number;
+  customerSupplies?: boolean;
+}
+
+/** The most one unit of an allowance may be estimated at: above it the part is for a person to source. */
+export const MAX_ALLOWANCE_UNIT_PENCE = 200_000;
 
 /** The most steps a line's "What we'll do" carries. */
 const MAX_SCOPE_STEPS = 4;
@@ -241,7 +271,14 @@ export const quoteAgentOutputSchema = z.object({
       line_key: z.string().nullable(),
       description: z.string(),
       hours: z.number(),
-      materials: z.array(z.object({ ref: z.string(), quantity: z.number() })),
+      materials: z.array(
+        z.object({
+          ref: z.string(),
+          quantity: z.number(),
+          /** The customer supplies this item: it stays on the line and is not charged. */
+          customer_supplies: z.boolean().optional(),
+        }),
+      ),
       confidence: z.number(),
       assumptions: z.array(z.string()),
       /** One of the job categories; any other value falls back to the intake line's category, else other. */
@@ -258,8 +295,20 @@ export const quoteAgentOutputSchema = z.object({
       field: z.string().nullable(),
     }),
   ),
-  /** A material the work needs that no catalogue item matches. Never invent a reference for it. */
-  no_catalogue_match: z.array(z.object({ line: z.string(), material: z.string() })),
+  /**
+   * A material the work needs that no catalogue item matches. Never invent a reference for it. The
+   * quantity and the estimated trade cost of one make it an allowance; optional so an older recorded
+   * answer still reads.
+   */
+  no_catalogue_match: z.array(
+    z.object({
+      line: z.string(),
+      material: z.string(),
+      quantity: z.number().optional(),
+      estimated_unit_cost_pence: z.number().optional(),
+      customer_supplies: z.boolean().optional(),
+    }),
+  ),
   explanation: z.string(),
   headline: z.string().optional(),
   job_top_line: z.string().optional(),
@@ -274,10 +323,11 @@ export type QuoteAgentOutput = z.infer<typeof quoteAgentOutputSchema>;
 
 export const QUOTE_AGENT_SYSTEM = [
   'You are the quote agent for a handyman business. You draft the quote for one scoped job; the assigned handyman approves or edits it before the customer sees it.',
-  'You never set a price. You are shown no money, and you write none: no figures in pounds, no discounts, no dates. Prices and dates are worked out after you, by the business’s own rules.',
+  'You never set a price. You are shown no money, and you write none: no figures in pounds, no discounts, no dates. Prices and dates are worked out after you, by the business’s own rules. The one figure you give is the estimated trade cost of a part the catalogue does not hold (no_catalogue_match).',
   'lines: one per kind of work the brief supports. Two different jobs are two lines even on one visit (fence panels and a fence post; patching a wall and repainting it). Write each description as a handyman writes a quote line: a verb, how many, and the thing, in at most eight words ("Replace two fence panels", "Replace kitchen mixer tap"). Name the work by what is fitted, as the catalogue names it ("Replace one concrete fence post"), not by what is wrong with the old one; a repaint of a repaired patch is "Repaint patched area to match". When a new part is fitted the verb is Replace, not Repair. When the customer supplies the item, the description says so ("Fit three customer-supplied shelves"). No sizes, brands or method in the description; they belong in assumptions.',
   'hours: time on site for that line, in quarter hours, as an experienced handyman would quote it, setting up and clearing away included; touching up a small repaired area is about an hour. When a similar past quote has a line for the same work, use its description and its time unless the brief says the job is bigger or smaller.',
-  'materials: only items from the catalogue given, by their exact ref, with a whole-number quantity (two panels is quantity 2). Size materials to the job: a small repair takes filler or an offcut from the van, not a new sheet or board, unless the brief says a large area is damaged. A repaint line includes the paint for it from the catalogue (the matching emulsion), and a repair line its filler. Leave a material off when the customer supplies it. If the work needs a material and no catalogue item matches it, put it in no_catalogue_match and do not invent a ref. Never write a ref that is not in the catalogue.',
+  'materials: only items from the catalogue given, by their exact ref, with a whole-number quantity (two panels is quantity 2). Size materials to the job: a small repair takes filler or an offcut from the van, not a new sheet or board, unless the brief says a large area is damaged. A repaint line includes the paint for it from the catalogue (the matching emulsion), and a repair line its filler. When the customer supplies a material, still list it and set customer_supplies true: it is shown on the quote and not charged. Never write a ref that is not in the catalogue.',
+  'no_catalogue_match: every material the work needs that no catalogue item matches, and do not invent a ref for it. Give the line it belongs to (that line’s description, word for word), the material named as a trade counter would list it ("15mm isolating valve", "2.4m featheredge board"), a whole-number quantity, and estimated_unit_cost_pence: your best estimate of what one costs at a UK trade counter today, before VAT, in whole pence (a tube of sealant about 600, a mixer tap about 4500). It is an allowance the handyman confirms, so estimate sensibly rather than leave it out; never 0. Set customer_supplies true, with no cost, when the customer supplies it. Sundries the handyman carries on the van (screws, plugs, tape) are not materials.',
   'confidence: 0 to 1 for each line, how sure you are of its time and materials from what the brief and photos show.',
   'open_questions: what the handyman must check before he can stand behind the quote and the brief does not say, each with its impact (high: it could change the lines or the time a lot; medium: a material or some time; low: wording) and the brief field it settles, or null. Ask about the hidden thing the work depends on: for plumbing, whether there is a working isolation valve; for repainting, which colour and finish the existing paint is (always ask this when a line repaints); for anything fixed to a wall, what the wall is made of when the brief does not say. Each question asks one thing in one short sentence, as a handyman would text it ("Is there an isolation valve under the sink?", "What colour and finish is the existing paint?"). Ask nothing the brief already answers, and at most three.',
   'When a prior attempt and the handyman’s clarification are given, redraft from them: keep a line’s line_key when it is the same piece of work, use null for new work, and drop a line the clarification rules out.',
@@ -295,6 +345,27 @@ const clamp = (s: string, n: number): string => {
   const t = s.trim();
   return t.length <= n ? t : `${t.slice(0, n - 1).trimEnd()}…`;
 };
+
+const SEARCH_STOP_WORDS = new Set(
+  'the and for with that this from have has not are was were will can you your our they them his her its out off one two three new old replace repair fit fix install supply customer need needs needed please job work category null true false title detail description'.split(
+    ' ',
+  ),
+);
+
+/** The words worth searching the price list for: letters and digits, three or more, each once, at most thirty. */
+export function searchTermsOf(texts: readonly string[]): string[] {
+  const terms = new Set<string>();
+  for (const text of texts)
+    for (const word of text.toLowerCase().match(/[a-z0-9]{3,}/g) ?? [])
+      if (!SEARCH_STOP_WORDS.has(word) && !/^\d+$/.test(word)) terms.add(word);
+  return [...terms].slice(0, 30);
+}
+
+/** Two reads of the catalogue as one, each item once, the first read's order kept. */
+function mergeCatalogue(first: readonly CatalogueItem[], more: readonly CatalogueItem[]): CatalogueItem[] {
+  const seen = new Set(first.map((item) => item.ref));
+  return [...first, ...more.filter((item) => !seen.has(item.ref) && seen.add(item.ref))];
+}
 
 /** Hours to the quarter, never below a quarter. */
 const quarterHours = (hours: number): number => Math.max(0.25, Math.round(hours * 4) / 4);
@@ -382,9 +453,11 @@ export function settleDraft(
     const revising = prior?.lines.some((l) => l.lineKey === lineKey);
     const description = clamp(line.description, 120);
     const materials: DraftLine['materials'] = [];
+    const unpriced: string[] = [];
     for (const m of line.materials) {
       if (!known.has(m.ref)) {
         removedItems.push(m.ref);
+        unpriced.push(m.ref);
         openQuestions.push({
           question: clamp(
             `No catalogue item matches "${m.ref}" for "${description}": which item should it be?`,
@@ -398,7 +471,8 @@ export function settleDraft(
       const quantity = Math.max(1, Math.round(m.quantity));
       const same = materials.find((x) => x.ref === m.ref);
       if (same) same.quantity += quantity;
-      else materials.push({ ref: m.ref, quantity });
+      else
+        materials.push({ ref: m.ref, quantity, ...(m.customer_supplies ? { customerSupplies: true } : {}) });
     }
     const hours = quarterHours(line.hours);
     return {
@@ -409,6 +483,8 @@ export function settleDraft(
       unit: 'hour',
       quantity: hours,
       materials,
+      allowances: [],
+      unresolved: unpriced.length ? clamp(`No price-list item for ${unpriced.join(', ')}`, 300) : null,
       confidence: Math.min(1, Math.max(0, line.confidence)),
       category: JOB_CATEGORIES.includes(source?.category as JobCategory)
         ? (source!.category as JobCategory)
@@ -422,10 +498,51 @@ export function settleDraft(
       ].slice(0, MAX_SCOPE_STEPS),
     };
   });
+  const lineOf = (words: string): DraftLine | undefined => {
+    const wanted = words.trim().toLowerCase();
+    return (
+      lines.find((l) => l.description.toLowerCase() === wanted || l.lineKey.toLowerCase() === wanted) ??
+      lines.find(
+        (l) =>
+          wanted &&
+          (l.description.toLowerCase().includes(wanted) || wanted.includes(l.description.toLowerCase())),
+      ) ??
+      // A part is never dropped for want of a line to put it on: the work's first line carries it.
+      lines[0]
+    );
+  };
   for (const gap of output.no_catalogue_match) {
+    const name = clamp(gap.material, 80);
+    const line = lineOf(gap.line);
+    if (!name || !line) continue;
+    const quantity = Math.min(500, Math.max(1, Math.round(gap.quantity ?? 1)));
+    const cost = Math.round(gap.estimated_unit_cost_pence ?? 0);
+    if (gap.customer_supplies) {
+      line.allowances.push({ name, quantity, unitCostPence: 0, customerSupplies: true });
+      continue;
+    }
+    if (Number.isFinite(cost) && cost > 0 && cost <= MAX_ALLOWANCE_UNIT_PENCE) {
+      // An allowance: charged at the mark-up, shown as an estimate, confirmed by the handyman.
+      const same = line.allowances.find(
+        (a) => a.name.toLowerCase() === name.toLowerCase() && !a.customerSupplies,
+      );
+      if (same) same.quantity = Math.min(500, same.quantity + quantity);
+      else line.allowances.push({ name, quantity, unitCostPence: cost });
+      openQuestions.push({
+        question: clamp(
+          `"${line.description}" allows for ${name} at an estimate: confirm the real part.`,
+          200,
+        ),
+        impact: 'low',
+        field: null,
+      });
+      continue;
+    }
+    // Neither a catalogue item nor an estimate: said on the line and asked, never priced at nothing in silence.
+    line.unresolved = clamp([line.unresolved, `No price for ${name}`].filter(Boolean).join('; '), 300);
     openQuestions.push({
       question: clamp(
-        `No catalogue item matches ${gap.material} for "${gap.line}": which item should it be?`,
+        `No catalogue item matches ${name} for "${line.description}": which item should it be?`,
         200,
       ),
       impact: 'medium',
@@ -468,24 +585,50 @@ export async function runQuoteAgent(
     const rateCard = await call('rate_card', { handyman: input.handyman }, () =>
       tools.rate_card(input.handyman),
     );
-    const catalogue = await call('materials_catalogue', { category }, () =>
+    const byCategory = await call('materials_catalogue', { category }, () =>
       tools.materials_catalogue(category),
     );
+    // The catalogue the model reads is searched by the words of the job, not the list's first rows.
+    const terms = searchTermsOf([
+      JSON.stringify(input.brief),
+      ...(input.intakeLines ?? []).map((l) => `${l.title} ${l.detail ?? ''}`),
+    ]);
+    const searched = terms.length
+      ? await call('materials_search', { terms }, () => tools.materials_search(terms))
+      : [];
+    let catalogue = mergeCatalogue(byCategory, searched);
     const past = await call('similar_past_quotes', { category }, () => tools.similar_past_quotes(category));
     const prior = await call('prior_attempt', {}, () => tools.prior_attempt());
 
-    const res = await client.structured({
-      role: 'specialist',
-      model: QUOTE_MODEL,
-      effort: 'medium',
-      // The approved entries follow the stable instructions, under the same cache breakpoint.
-      system: input.knowledge?.length
-        ? `${QUOTE_AGENT_SYSTEM}\n\n${knowledgeReference(input.knowledge)}`
-        : QUOTE_AGENT_SYSTEM,
-      user: userPrompt(input, catalogue, past, prior),
-      schema: quoteAgentOutputSchema,
-      maxTokens: 2000,
-    });
+    const ask = () =>
+      client.structured({
+        role: 'specialist',
+        model: QUOTE_MODEL,
+        effort: 'medium',
+        // The approved entries follow the stable instructions, under the same cache breakpoint.
+        system: input.knowledge?.length
+          ? `${QUOTE_AGENT_SYSTEM}\n\n${knowledgeReference(input.knowledge)}`
+          : QUOTE_AGENT_SYSTEM,
+        user: userPrompt(input, catalogue, past, prior),
+        schema: quoteAgentOutputSchema,
+        maxTokens: 2000,
+      });
+    let res = await ask();
+    // The parts it could not match are searched by their own names, once; items it has not seen
+    // are worth one more ask before a part is left as an allowance.
+    const gaps = searchTermsOf(
+      (res.output?.no_catalogue_match ?? []).filter((g) => !g.customer_supplies).map((g) => g.material),
+    );
+    if (res.output && gaps.length) {
+      const found = await call('materials_search', { terms: gaps }, () => tools.materials_search(gaps));
+      const wider = mergeCatalogue(catalogue, found);
+      if (wider.length > catalogue.length) {
+        catalogue = wider;
+        const again = await ask();
+        // A second answer that failed leaves the first standing: its allowances are still a priced draft.
+        if (again.output?.lines.length) res = again;
+      }
+    }
     if (!res.output)
       return {
         draft: null,
@@ -553,11 +696,20 @@ export function previewQuotePrice(
       key: line.lineKey,
       category: line.category,
       minutes: line.minutes,
-      materials: line.materials.map((m) => ({
-        ref: m.ref,
-        quantity: m.quantity,
-        unitCostPence: cost.get(m.ref) ?? 0,
-      })),
+      materials: [
+        ...line.materials.map((m) => ({
+          ref: m.ref,
+          quantity: m.quantity,
+          unitCostPence: cost.get(m.ref) ?? 0,
+          ...(m.customerSupplies ? { customerSupplies: true } : {}),
+        })),
+        ...line.allowances.map((a) => ({
+          ref: `allowance:${a.name}`,
+          quantity: a.quantity,
+          unitCostPence: a.unitCostPence,
+          ...(a.customerSupplies ? { customerSupplies: true } : {}),
+        })),
+      ],
       categoryMinimumPence:
         card.categoryMinimumPence[line.category] ?? factors.categoryMinimumPence?.(line.category) ?? null,
     })),

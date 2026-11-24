@@ -243,6 +243,7 @@ describe('the quote suite binding', () => {
       expect(trial.toolCalls.map((c) => c.name)).toEqual([
         'rate_card',
         'materials_catalogue',
+        'materials_search',
         'similar_past_quotes',
         'prior_attempt',
         'suggest_slots',

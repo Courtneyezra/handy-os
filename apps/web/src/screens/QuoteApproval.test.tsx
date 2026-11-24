@@ -183,6 +183,98 @@ describe('checking a quote', () => {
     expect(decision(calls)).toEqual(preview?.body);
   });
 
+  it('shows an allowance read-only and never sends it back in an edit of the same line', async () => {
+    const base = handymanQuote(JOB);
+    const quote = {
+      ...base,
+      lines: [
+        {
+          ...base.lines[0]!,
+          materials: [
+            ...base.lines[0]!.materials,
+            {
+              skuCode: null,
+              name: 'Sealant and fixings',
+              quantity: 1,
+              receipt: false,
+              estimate: true as const,
+            },
+            {
+              skuCode: 'MAT-PTFE',
+              name: 'PTFE tape',
+              quantity: 1,
+              receipt: false,
+              customerSupplies: true as const,
+            },
+          ],
+        },
+      ],
+    };
+    const { calls } = renderApp({
+      at: `/jobs/${JOB}/quote`,
+      answers: { ...ME, ...answer('handymanQuote', quote, { jobId: JOB }), ...PREVIEW(9000), ...APPROVED },
+    });
+    await setTime(TAP, 4);
+    await userEvent.click(screen.getByRole('button', { name: /^Details and materials for / }));
+    const lineSheet = screen.getByRole('dialog', { name: TAP });
+    const allowance = within(lineSheet).getByText(/Sealant and fixings/);
+    expect(allowance).toHaveTextContent('Allowance (estimate)');
+    expect(within(allowance).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(lineSheet).queryByRole('button', { name: /Sealant and fixings/ })).not.toBeInTheDocument();
+    const supplied = within(lineSheet)
+      .getAllByRole('listitem')
+      .find((item) => item.textContent?.includes('PTFE tape'));
+    expect(supplied).toHaveTextContent('Customer supplies');
+    await userEvent.click(within(lineSheet).getByRole('button', { name: 'More Tap cartridge' }));
+    await userEvent.click(within(lineSheet).getByRole('button', { name: 'Done' }));
+    const ready = await screen.findByRole('region', { name: 'Ready to send' });
+    await waitFor(() => expect(ready).toHaveTextContent('£90.00'));
+    const preview = calls.filter((call) => call.path === `/v1/jobs/${JOB}/quote/preview`).at(-1);
+    expect(preview?.body).toEqual({
+      versionId: quote.versionId,
+      lines: [
+        {
+          lineKey: 'line_1',
+          minutes: 60,
+          materials: [
+            { skuCode: 'MAT-TAP-CART-35', quantity: 2 },
+            { skuCode: 'MAT-PTFE', quantity: 1 },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('does not send a line as changed when only its allowance is on it', async () => {
+    const base = handymanQuote(JOB);
+    const quote = {
+      ...base,
+      lines: [
+        {
+          ...base.lines[0]!,
+          materials: [
+            {
+              skuCode: null,
+              name: 'Sealant and fixings',
+              quantity: 1,
+              receipt: false,
+              estimate: true as const,
+            },
+          ],
+        },
+      ],
+    };
+    const { calls } = renderApp({
+      at: `/jobs/${JOB}/quote`,
+      answers: { ...ME, ...answer('handymanQuote', quote, { jobId: JOB }), ...PREVIEW(), ...APPROVED },
+    });
+    await setTime(TAP, 3);
+    const send = await openSend();
+    await userEvent.click(within(send).getByRole('button', { name: 'Send to the customer' }));
+    expect(await screen.findByText('Approved. The customer has the link.')).toBeInTheDocument();
+    expect(decision(calls)).toEqual({ versionId: quote.versionId });
+  });
+
   it('asks what is different only when he is far from the usual time, and records his answer', async () => {
     const quote = handymanQuote(JOB);
     const { calls } = renderApp({

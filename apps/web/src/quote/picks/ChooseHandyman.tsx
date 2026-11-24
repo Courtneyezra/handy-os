@@ -422,7 +422,7 @@ export interface WhyLine {
   key: string;
   description: string;
   steps?: string[];
-  materials?: { name: string; quantity: number }[];
+  materials?: { name: string; quantity: number; estimate?: boolean; customerSupplies?: boolean }[];
   assumptions?: string[];
 }
 
@@ -481,7 +481,14 @@ function WhyThisPrice({
               <ul>
                 <li>
                   All materials supplied:{' '}
-                  {materials.map((m) => (m.quantity > 1 ? `${m.quantity} × ${m.name}` : m.name)).join(', ')}
+                  {materials
+                    .map(
+                      (m) =>
+                        (m.quantity > 1 ? `${m.quantity} × ${m.name}` : m.name) +
+                        (m.estimate ? ' (Estimate)' : '') +
+                        (m.customerSupplies ? ' (You supply)' : ''),
+                    )
+                    .join(', ')}
                 </li>
               </ul>
             </section>

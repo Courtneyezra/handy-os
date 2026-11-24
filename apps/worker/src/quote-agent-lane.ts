@@ -60,6 +60,7 @@ import {
   loadPriceCard,
   loadQuoteVersion,
   materialsCatalogue,
+  searchMaterialsCatalogue,
   priorAttempt,
   priorityReachEnds,
   similarPastQuotes,
@@ -309,6 +310,7 @@ export function quoteAgentTools(
         };
       }),
     materials_catalogue: (category) => scoped((scope) => materialsCatalogue(scope, category, deps.now)),
+    materials_search: (terms) => scoped((scope) => searchMaterialsCatalogue(scope, terms, deps.now)),
     similar_past_quotes: (category) =>
       scoped((scope) => similarPastQuotes(scope, category, { excludeJobId: job.jobId })),
     prior_attempt: () =>
@@ -478,6 +480,8 @@ export async function draftWithQuoteAgent(
         notIncluded: line.notIncluded,
         minutes: line.minutes,
         materials: line.materials,
+        allowances: line.allowances,
+        unresolved: line.unresolved,
         confidence: line.confidence,
         assumptions: line.assumptions,
         reviewNote: intakeLines.find(

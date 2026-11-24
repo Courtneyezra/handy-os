@@ -1,0 +1,2 @@
+ALTER TABLE "extra_work" DROP CONSTRAINT "extra_work_minutes_check";--> statement-breakpoint
+ALTER TABLE "extra_work" ADD CONSTRAINT "extra_work_minutes_check" CHECK ("extra_work"."minutes" >= 0 and "extra_work"."booked_minutes" > 0);
