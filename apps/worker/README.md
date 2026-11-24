@@ -270,5 +270,5 @@ post's revision when the price changed, and the turn's one receipt on the decisi
 re-prices nothing twice. The intake no longer holds a change the desk will re-price
 (`reviewHandoff`'s `deskReprices`): it holds one only when the customer's own words ask outright for
 a change, a handyman holds the job, or no price of Handy's own stands. Proved end to end by
-`tools/conversations/play.test.ts` (golden conversations 216 and 217, and the failed re-price that
+`tools/conversations/play.test.ts` (golden conversations 217 and 218, and the failed re-price that
 is held with the `quote_frozen` card).

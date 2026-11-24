@@ -492,7 +492,7 @@ it), the desk asks for a redraft from it with `keepIfUnchanged` (`draftAgentQuot
 `repricing`, `frozen`, `accepted` or `none`. The desk reads it on every turn so it never sends a
 customer to a link that will not let her book. Proved by `picks.test.ts` ("a re-price after the
 customer changed the work", "Ben's card for a quote frozen by a change held for a person") and the
-golden conversations 216 and 217 (`tools/conversations/play.test.ts`).
+golden conversations 217 and 218 (`tools/conversations/play.test.ts`).
 
 ## The service options
 

@@ -1,4 +1,4 @@
-# Golden conversation 216: Two prices explained, then a change that leaves the price as it was
+# Golden conversation 217: Two prices explained, then a change that leaves the price as it was
 
 A customer with a sent quote asks why her link shows two prices, then says she will supply a different part. The desk states the facts of her own quote and promises nothing; her change re-prices itself, the price is the same, and her quote stays open. Nothing reaches Ben.
 

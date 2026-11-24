@@ -1,11 +1,11 @@
-# 216-two-prices-then-own-part: drafted 24 Nov 2026 from a live conversation, retold with invented details (the name,
+# 217-two-prices-then-own-part: drafted 24 Nov 2026 from a live conversation, retold with invented details (the name,
 # the number, the job and every word are made up; only the shape is kept). A customer with a sent quote asked why her
 # link showed two prices, then said she would supply a different part. The desk could not explain the two prices
 # (ruling 140's guard refused the quote's own Fixed-price guarantee line as an invented guarantee), her change was held
 # for Ben as a possible amendment, the quote froze with nobody owning it, and the desk sent her back to the frozen link.
 # The founder, 24 Nov 2026: a possible scope change re-prices itself; the desk says the facts of her own quote and
 # promises nothing; it never sends a customer to a link that will not let her book.
-id: 216-two-prices-then-own-part
+id: 217-two-prices-then-own-part
 title: Two prices explained, then a change that leaves the price as it was
 rulings: [23, 35, 140, 243, 245, 261, 269, 274, founder-24nov]
 sources: ['live:quote-freeze-2026-11-24']

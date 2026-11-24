@@ -1,6 +1,6 @@
-# Golden conversation 217: A change to the work re-prices the quote and the new price is sent
+# Golden conversation 218: A change to the work re-prices the quote and the new price is sent
 
-The same story as 216 where the customer's change does alter the work. The quote re-prices itself on the turn, the new version replaces the old, and her updated quote is sent on the same link. Nothing reaches Ben.
+The same story as 217 where the customer's change does alter the work. The quote re-prices itself on the turn, the new version replaces the old, and her updated quote is sent on the same link. Nothing reaches Ben.
 
 Drafted 24 Nov 2026 with invented details. Clock: Tuesday 24 Nov 2026, 10:15.
 

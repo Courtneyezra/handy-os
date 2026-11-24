@@ -1,7 +1,7 @@
-# 217-change-reprices-the-quote: drafted 24 Nov 2026 beside 216, with invented details. The same story where the
+# 218-change-reprices-the-quote: drafted 24 Nov 2026 beside 217, with invented details. The same story where the
 # customer's change does alter the work: the quote re-prices itself on the turn, the new version replaces the old
 # by the customer-picks approval, and her updated quote is sent on the same link. Nothing is held for Ben.
-id: 217-change-reprices-the-quote
+id: 218-change-reprices-the-quote
 title: A change to the work re-prices the quote and the new price is sent
 rulings: [23, 35, 243, 245, 261, 269, 274, founder-24nov]
 sources: ['live:quote-freeze-2026-11-24']

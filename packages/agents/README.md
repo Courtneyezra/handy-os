@@ -698,7 +698,7 @@ back to the frozen link.
   a reply that pastes a link, sends her to it or tells her to try it (`hiddenQuoteRefusal`); while a
   person is checking it also refuses "shortly", "soon" and the like. Proved by
   [`tools.test.ts`](src/tools/lead/tools.test.ts) ("the state of the customer's quote link") and the
-  golden conversations 216 and 217.
+  golden conversations 217 and 218.
 
 ## Identity: a second factor before money and history (design note, not built)
 

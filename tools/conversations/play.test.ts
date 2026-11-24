@@ -642,7 +642,7 @@ it('plays the voice-note scenario: a transcript is answered as words, and a fail
 // supply a different part. A possible change to quoted work now re-prices itself.
 it('re-prices a change to quoted work on the turn: the same charge keeps the quote, a different one replaces it', async () => {
   const root = place('reprice');
-  const exit = await conversationsMain(['--fake', '--only', '216,217'], {
+  const exit = await conversationsMain(['--fake', '--only', '217,218'], {
     guardDir: join(root, 'guard'),
     outputRoot: root,
     log: logInto(root),
