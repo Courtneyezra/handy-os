@@ -285,7 +285,16 @@ test('a handyman puts himself forward on one job, claims and drops paid ones, an
   await expect(open).toHaveAttribute('data-slide', '3');
   expect(await height()).toBe(tall);
   // His free extra is one line; the choices open when he asks, and nothing sits behind a button.
-  await priced.getByRole('button', { name: 'Change' }).tap();
+  // His day is his soonest to start with; his other free days open when he asks, and he keeps the first.
+  await priced.getByRole('button', { name: 'Change your day' }).tap();
+  const days = priced.getByRole('radio');
+  expect(await days.count()).toBeGreaterThan(1);
+  await expect(days.first()).toHaveText('Thu 8 Oct, morning');
+  await expect(days.first()).toHaveAttribute('aria-checked', 'true');
+  await shot(page, info, 'picks-03a-choose-day');
+  await days.first().tap();
+  await expect(priced.getByRole('radio')).toHaveCount(0);
+  await priced.getByRole('button', { name: 'Change your free extra' }).tap();
   const extra = priced.getByRole('radio', { name: 'Bleed the radiators' });
   await extra.tap();
   await expect(priced).toContainText('Bleed the radiators');
@@ -320,15 +329,15 @@ test('a handyman puts himself forward on one job, claims and drops paid ones, an
   // 2. A paid job: the same card. He is shown his pay, never what the customer paid, and the last
   // slide's one button claims it.
   const paid = await reach(page, jobs.claimFeed.title);
-  await expect(paid).not.toContainText('£');
-  await swipe(page, paid, 'on');
-  await timePart(paid, 1, 3);
-  await timePart(paid, 2, 5);
-  const claim = paid.getByRole('group', { name: 'Check and claim' });
+  // It is claimed from page one, with no part timed: the first suitable handyman to claim gets it.
+  await expect(paid).toHaveAttribute('data-slide', '0');
+  const claim = paid.getByRole('group', { name: 'The job' });
   await expect(claim).toContainText('Paid');
   await expect(claim).toContainText(/£\d+(\.\d\d)? for you/);
   await expect(claim).toContainText('Fri 9 Oct, morning');
   await expect(paid).not.toContainText(`£${paidPence.claimFeed / 100}`);
+  await expect(paid.getByRole('button', { name: 'Your price and day' })).toHaveCount(0);
+  await page.waitForTimeout(400);
   await shot(page, info, 'picks-06-claimable');
   await claim.getByRole('button', { name: 'Claim this job' }).tap();
   await expect(paid.getByText('Claimed', { exact: true })).toBeVisible();
@@ -337,12 +346,16 @@ test('a handyman puts himself forward on one job, claims and drops paid ones, an
   const booked = paid.getByRole('status', { name: 'Booked' });
   await expect(booked).toContainText('You claimed it');
   await expect(booked).toContainText('Booked for Fri 9 Oct, morning');
-  // The second paid job too, so there is one to drop from its own page. He goes by the dots this time.
+  // The second paid job too, so there is one to drop from its own page. This one he times first, by
+  // the dots, and claims from the slide after its parts: his pay again, never what she paid.
   const second = await reach(page, jobs.claimPage.title);
   await second.getByRole('button', { name: /^Part 1 of 2/ }).tap();
   await timePart(second, 1, 3);
   await timePart(second, 2, 5);
-  await second.getByRole('button', { name: 'Claim this job' }).tap();
+  const lastSlide = second.getByRole('group', { name: 'Check and claim' });
+  await expect(lastSlide).toContainText(/£\d+(\.\d\d)? for you/);
+  await expect(second).not.toContainText(`£${paidPence.claimPage / 100}`);
+  await lastSlide.getByRole('button', { name: 'Claim this job' }).tap();
   await second.scrollIntoViewIfNeeded();
   await expect(second.getByRole('status', { name: 'Booked' })).toContainText(
     'Booked for Thu 8 Oct, afternoon',

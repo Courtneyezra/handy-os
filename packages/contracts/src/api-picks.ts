@@ -203,6 +203,12 @@ export const FeedPicksView = z.object({
    * diary has no room.
    */
   soonest: z.object({ day, slot }).nullable(),
+  /**
+   * The days he may offer for this job, soonest first: each free day and slot in his own diary over
+   * the next fortnight, through the one resolver, for the first few days that have room. The first is
+   * `soonest`, the day his offer starts on. Empty unless he can put himself forward.
+   */
+  days: z.array(z.object({ day, slot })).optional(),
   /** The prices he may offer: inclusive, whole pounds. Both 0 on a paid job, as `handyPricePence` is null there. */
   band: z.object({
     minPence: pence,

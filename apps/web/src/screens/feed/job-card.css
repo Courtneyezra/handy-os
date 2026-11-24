@@ -680,6 +680,22 @@
   width: 100%;
 }
 
+/* A paid job's page one rests a little higher: his pay, the day and the claim sit under the parts. */
+.fj-paid[data-slide='0'] .fj-sheet[data-state='rest'] {
+  height: 372px;
+}
+.fj-pay {
+  flex-wrap: wrap;
+}
+.fj-pay .fj-payday {
+  margin-left: auto;
+  font-size: 14px;
+  font-weight: 700;
+}
+.fj-slide > .fj-pay {
+  flex: none;
+}
+
 /* His price, on the same tape as a time, inside the slide's own words. */
 .fj-pricetape {
   margin: 6px 0 4px;

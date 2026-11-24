@@ -387,8 +387,13 @@ function picksDoor(options: { fastTrack?: { premiumBps: number }; unsure?: boole
         expect(picks.band.payByPound).toHaveLength((picks.band.maxPence - picks.band.minPence) / 100 + 1);
         expect(picks.soonest, 'his soonest day for the offer form').not.toBeNull();
         expect(picks.soonest!.day > ukDay(new Date())).toBe(true);
+        // His free days to choose from, soonest first: the first is the soonest, over a few days at most.
+        expect(picks.days![0]).toEqual(picks.soonest);
+        expect([...picks.days!].sort((a, b) => a.day.localeCompare(b.day))).toEqual(picks.days);
+        expect(new Set(picks.days!.map((free) => free.day)).size).toBeLessThanOrEqual(5);
       } else {
         expect(picks.soonest).toBeNull();
+        expect(picks.days).toEqual([]);
         expect(picks.band.payByPound).toBeNull();
       }
       // A paid job shows him his pay, never the price the customer paid.

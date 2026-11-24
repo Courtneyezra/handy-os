@@ -10,8 +10,9 @@
  *                        and his free extra, and the one button. It is there only once every part
  *                        has his time and his diary has a day; until then the slide says what to do.
  *
- * A paid job has no price slide: after the parts comes Check and claim, with his pay and the
- * customer's booked day, never the price she paid.
+ * A paid job has no price slide and needs no times: it is claimed from page one, with his pay and
+ * the customer's booked day (never the price she paid), and the same claim is on the slide after
+ * its parts for a handyman who timed them first.
  *
  * The materials are changed on the price slide, not on a part's: the contract ties a materials line
  * to the quote's line, not to a part's number, and what a change does is move the price.
@@ -33,12 +34,27 @@ import {
 import { Tape, timeWords, type TapeTick } from '../QuoteTape';
 import { hoursWords } from './shared';
 
+type OfferDay = NonNullable<FeedPicksView['soonest']>;
+const sameDay = (a: OfferDay, b: OfferDay) => a.day === b.day && a.slot === b.slot;
+const dayWordsOf = (at: OfferDay) => `${dayOf(at.day)}, ${SLOT_WORDS[at.slot]}`;
+
+/** The days his diary has for the job, soonest first. An older API sends the soonest alone. */
+const daysOf = (picks: FeedPicksView): OfferDay[] =>
+  picks.days?.length ? picks.days : picks.soonest ? [picks.soonest] : [];
+
+/** The day his offer is for: the one he chose while his diary still has it, else his soonest. */
+export function offerDay(picks: FeedPicksView, offer: OfferDraft): OfferDay | null {
+  const days = daysOf(picks);
+  return (offer.day && days.find((free) => sameDay(free, offer.day!))) ?? days[0] ?? null;
+}
+
 /** What he has chosen for his offer, kept by the card so a look back at a part does not lose it. */
 export function useOfferDraft(picks: FeedPicksView) {
   const [chosen, setChosen] = useState<number | null>(null);
   const [edits, setEdits] = useState<MaterialEdits>({});
   const [extra, setExtra] = useState<string | null>(picks.extras[0] ?? null);
-  return { chosen, setChosen, edits, setEdits, extra, setExtra };
+  const [day, setDay] = useState<OfferDay | null>(null);
+  return { chosen, setChosen, edits, setEdits, extra, setExtra, day, setDay };
 }
 export type OfferDraft = ReturnType<typeof useOfferDraft>;
 
@@ -102,10 +118,13 @@ export function PriceAndDay({
 }) {
   const total = times.reduce<number>((sum, minutes) => sum + (minutes ?? 0), 0);
   const { low, high, price, delta, markup, payAt } = offerOf(picks, offer, total);
-  const { materials, soonest } = picks;
+  const { materials } = picks;
+  const days = daysOf(picks);
+  const day = offerDay(picks, offer);
   /** The price under the pointer while he drags. */
   const [live, setLive] = useState<number | null>(null);
-  const [choosing, setChoosing] = useState(false);
+  /** The one list of choices that is open: his days, or his free extras. */
+  const [choosing, setChoosing] = useState<'day' | 'extra' | null>(null);
   const shown = live ?? price;
   const pay = payAt(shown);
   const px = poundPx(low, high);
@@ -175,16 +194,41 @@ export function PriceAndDay({
           )}
         </details>
       )}
+      {/* One line for the day he has chosen, his soonest to start with; his other free days open when he asks. */}
       <p className="fj-row">
-        <span>Your day</span>
-        {soonest ? (
-          <b>
-            {dayOf(soonest.day)}, {SLOT_WORDS[soonest.slot]} <small>from your diary</small>
-          </b>
-        ) : (
-          <b>Your diary cannot take this job</b>
+        <span id={`fj-day-${post.id}`}>Your day</span>
+        <b>{day ? dayWordsOf(day) : 'Your diary cannot take this job'}</b>
+        {days.length > 1 && (
+          <button
+            type="button"
+            className="fj-change"
+            aria-label={choosing === 'day' ? 'Done choosing your day' : 'Change your day'}
+            aria-expanded={choosing === 'day'}
+            onClick={() => setChoosing((was) => (was === 'day' ? null : 'day'))}
+          >
+            {choosing === 'day' ? 'Done' : 'Change'}
+          </button>
         )}
       </p>
+      {choosing === 'day' && (
+        <div className="hp-chips" role="radiogroup" aria-labelledby={`fj-day-${post.id}`}>
+          {days.map((free) => (
+            <button
+              key={`${free.day}:${free.slot}`}
+              type="button"
+              role="radio"
+              aria-checked={day != null && sameDay(free, day)}
+              className="hp-chip"
+              onClick={() => {
+                offer.setDay(free);
+                setChoosing(null);
+              }}
+            >
+              {dayWordsOf(free)}
+            </button>
+          ))}
+        </div>
+      )}
       {/* One line for the extra he has chosen; the choices open only when he asks for them. */}
       <p className="fj-row">
         <span id={`fj-extra-${post.id}`}>Your free extra</span>
@@ -193,14 +237,15 @@ export function PriceAndDay({
           <button
             type="button"
             className="fj-change"
-            aria-expanded={choosing}
-            onClick={() => setChoosing((was) => !was)}
+            aria-label={choosing === 'extra' ? 'Done choosing your free extra' : 'Change your free extra'}
+            aria-expanded={choosing === 'extra'}
+            onClick={() => setChoosing((was) => (was === 'extra' ? null : 'extra'))}
           >
-            {choosing ? 'Done' : 'Change'}
+            {choosing === 'extra' ? 'Done' : 'Change'}
           </button>
         )}
       </p>
-      {choosing && (
+      {choosing === 'extra' && (
         <div className="hp-chips" role="radiogroup" aria-labelledby={`fj-extra-${post.id}`}>
           {picks.extras.map((item) => (
             <button
@@ -211,7 +256,7 @@ export function PriceAndDay({
               className="hp-chip"
               onClick={() => {
                 offer.setExtra(item);
-                setChoosing(false);
+                setChoosing(null);
               }}
             >
               {item}
@@ -222,6 +267,46 @@ export function PriceAndDay({
       <p className="fj-hint">
         Swipe to check and send <span aria-hidden="true">→</span>
       </p>
+    </div>
+  );
+}
+
+/** A paid job in his words: his pay and the customer's booked day. Never the price she paid. */
+export function ClaimWords({ picks }: { picks: FeedPicksView }) {
+  return (
+    <p className="fj-pay">
+      <span className="hp-paid">{picks.urgent ? 'Paid · urgent' : 'Paid'}</span>
+      <b>{pounds(picks.handyPayPence)}</b> for you
+      {picks.day && (
+        <span className="fj-payday">
+          {dayOf(picks.day)}
+          {picks.slot ? `, ${SLOT_WORDS[picks.slot]}` : ''}
+        </span>
+      )}
+    </p>
+  );
+}
+
+/** The claim, by the existing route: one tap, and the refusal in a word when somebody was first. */
+export function ClaimFoot({
+  busy,
+  refused,
+  onClaim,
+}: {
+  busy: boolean;
+  refused: string | null;
+  onClaim: () => void;
+}) {
+  return (
+    <div className="fj-foot">
+      <button type="button" className="hp-go" disabled={busy} onClick={onClaim}>
+        Claim this job
+      </button>
+      {refused && (
+        <p className="hp-err" role="alert">
+          {refused === 'taken' ? 'Somebody was first.' : 'That did not go through.'}
+        </p>
+      )}
     </div>
   );
 }
@@ -252,7 +337,7 @@ export function Confirm({
   const total = times.reduce<number>((sum, minutes) => sum + (minutes ?? 0), 0);
   const { price, changed, payAt, pricePence } = offerOf(picks, offer, total);
   const pay = payAt(price);
-  const { materials, soonest } = picks;
+  const soonest = offerDay(picks, offer);
   const partMinutes = times.filter((minutes): minutes is number => minutes != null);
   const title = action === 'claim' ? 'Check and claim' : 'Check and send';
 
@@ -271,6 +356,27 @@ export function Confirm({
     </ul>
   );
 
+  // A paid job is claimed with or without his times: the first suitable handyman to claim gets it.
+  if (action === 'claim')
+    return (
+      <>
+        <div className="fj-body">
+          <h2 className="fj-title">{title}</h2>
+          {total > 0 && list}
+          <ClaimWords picks={picks} />
+          {picks.materials.lines.length > 0 && (
+            <details className="fj-fold">
+              <summary>
+                Materials at cost <b>{pounds(picks.materials.costPence)}</b>
+              </summary>
+              <MaterialsBlock materials={picks.materials} paid />
+            </details>
+          )}
+        </div>
+        <ClaimFoot busy={busy} refused={refused} onClaim={() => onSend(null)} />
+      </>
+    );
+
   if (missing.length > 0)
     return (
       <div className="fj-body">
@@ -281,49 +387,10 @@ export function Confirm({
           {missing.length === 1
             ? `${missing[0]!.title} still needs a time.`
             : `${missing.length} parts still need a time.`}{' '}
-          Swipe right to go back, set {missing.length === 1 ? 'it' : 'them'} on the tape, and the button to{' '}
-          {action === 'claim' ? 'claim' : 'send'} appears here.
+          Swipe right to go back, set {missing.length === 1 ? 'it' : 'them'} on the tape, and the button to
+          send appears here.
         </p>
       </div>
-    );
-
-  if (action === 'claim')
-    return (
-      <>
-        <div className="fj-body">
-          <h2 className="fj-title">{title}</h2>
-          {list}
-          <p className="fj-pay">
-            <span className="hp-paid">{picks.urgent ? 'Paid · urgent' : 'Paid'}</span>
-            <b>{pounds(picks.handyPayPence)}</b> for you
-          </p>
-          <p className="fj-row">
-            <span>Booked day</span>
-            <b>
-              {picks.day ? dayOf(picks.day) : ''}
-              {picks.slot ? `, ${SLOT_WORDS[picks.slot]}` : ''}
-            </b>
-          </p>
-          {materials.lines.length > 0 && (
-            <details className="fj-fold">
-              <summary>
-                Materials at cost <b>{pounds(materials.costPence)}</b>
-              </summary>
-              <MaterialsBlock materials={materials} paid />
-            </details>
-          )}
-        </div>
-        <div className="fj-foot">
-          <button type="button" className="hp-go" disabled={busy} onClick={() => onSend(null)}>
-            Claim this job
-          </button>
-          {refused && (
-            <p className="hp-err" role="alert">
-              {refused === 'taken' ? 'Somebody was first.' : 'That did not go through.'}
-            </p>
-          )}
-        </div>
-      </>
     );
 
   const extra = offer.extra;
@@ -350,7 +417,7 @@ export function Confirm({
           <div>
             <dt>Your day</dt>
             <dd>
-              <b>{soonest ? `${dayOf(soonest.day)}, ${SLOT_WORDS[soonest.slot]}` : 'No free day'}</b>
+              <b>{soonest ? dayWordsOf(soonest) : 'No free day'}</b>
             </dd>
           </div>
           {extra != null && (

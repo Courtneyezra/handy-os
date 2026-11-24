@@ -375,6 +375,11 @@ export const feedPicks = (over: Partial<FeedPicksView> = {}): FeedPicksView => (
   },
   extras: ['Reseal round the shower tray', 'Tighten loose door handles', 'Bleed the radiators'],
   soonest: { day: '2026-12-03', slot: 'am' },
+  days: [
+    { day: '2026-12-03', slot: 'am' },
+    { day: '2026-12-03', slot: 'pm' },
+    { day: '2026-12-07', slot: 'am' },
+  ],
   offersCloseAt: null,
   offersStanding: 0,
   yourOffer: null,

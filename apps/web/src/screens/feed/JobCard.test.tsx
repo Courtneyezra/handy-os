@@ -508,11 +508,39 @@ describe('the job card: his price and day, and the last slide, open for offers',
     const slide = await toPrice(card);
     expect(slide).toHaveTextContent('Your free extraReseal round the shower tray');
     expect(within(slide).queryByRole('radio')).toBeNull();
-    await userEvent.click(within(slide).getByRole('button', { name: 'Change' }));
+    await userEvent.click(within(slide).getByRole('button', { name: 'Change your free extra' }));
     expect(within(slide).getAllByRole('radio')).toHaveLength(3);
     await userEvent.click(within(slide).getByRole('radio', { name: 'Bleed the radiators' }));
     expect(within(slide).queryByRole('radio')).toBeNull();
     expect(slide).toHaveTextContent('Your free extraBleed the radiators');
+  });
+
+  it('starts on his soonest day, and lets him choose another of his free days', async () => {
+    const { card } = await open(full(feedPicksOpen(), [120, 90]));
+    const slide = await toPrice(card);
+    expect(slide).toHaveTextContent('Your dayThu 3 Dec, morning');
+    expect(within(slide).queryByRole('radio')).toBeNull();
+    await userEvent.click(within(slide).getByRole('button', { name: 'Change your day' }));
+    const days = within(slide).getAllByRole('radio');
+    expect(days.map((day) => day.textContent)).toEqual([
+      'Thu 3 Dec, morning',
+      'Thu 3 Dec, afternoon',
+      'Mon 7 Dec, morning',
+    ]);
+    expect(days[0]).toHaveAttribute('aria-checked', 'true');
+    // Only one list of choices is open at a time.
+    await userEvent.click(within(slide).getByRole('button', { name: 'Change your free extra' }));
+    expect(within(slide).queryByRole('radio', { name: 'Mon 7 Dec, morning' })).toBeNull();
+    await userEvent.click(within(slide).getByRole('button', { name: 'Change your day' }));
+    await userEvent.click(within(slide).getByRole('radio', { name: 'Mon 7 Dec, morning' }));
+    expect(within(slide).queryByRole('radio')).toBeNull();
+    expect(slide).toHaveTextContent('Your dayMon 7 Dec, morning');
+    // With one free day there is nothing to change.
+    const one = await open(
+      feedPost(2, { picks: feedPicksOpen({ days: [{ day: '2026-12-03', slot: 'am' }] }) }),
+    );
+    await userEvent.click(within(one.card).getByRole('button', { name: 'Your price and day' }));
+    expect(within(one.card).queryByRole('button', { name: 'Change your day' })).toBeNull();
   });
 
   it('checks his times, price, pay, day and free extra, then sends them with one button', async () => {
@@ -523,8 +551,10 @@ describe('the job card: his price and day, and the last slide, open for offers',
     const price = within(priced).getByRole('slider', { name: 'Your price' });
     for (let press = 0; press < 6; press += 1) fireEvent.keyDown(price, { key: 'ArrowLeft' });
     fireEvent.keyDown(price, { key: 'Enter' });
-    await userEvent.click(within(priced).getByRole('button', { name: 'Change' }));
+    await userEvent.click(within(priced).getByRole('button', { name: 'Change your free extra' }));
     await userEvent.click(within(priced).getByRole('radio', { name: 'Bleed the radiators' }));
+    await userEvent.click(within(priced).getByRole('button', { name: 'Change your day' }));
+    await userEvent.click(within(priced).getByRole('radio', { name: 'Mon 7 Dec, morning' }));
     swipeOn(card);
     expect(slideOf(card)).toBe(4);
     const slide = within(card).getByRole('group', { name: 'Check and send' });
@@ -535,7 +565,7 @@ describe('the job card: his price and day, and the last slide, open for offers',
     expect([...slide.querySelectorAll('.fj-sum > div')].map((row) => row.textContent)).toEqual([
       'Your price£199 to the customer',
       'You earn£109.80',
-      'Your dayThu 3 Dec, morning',
+      'Your dayMon 7 Dec, morning',
       'Free extraBleed the radiators',
     ]);
     // One button in the whole card.
@@ -544,7 +574,7 @@ describe('the job card: his price and day, and the last slide, open for offers',
     await waitFor(() => expect(sent(calls, offerUrl)).toHaveLength(1));
     expect(sent(calls, offerUrl)[0]!.body).toEqual({
       pricePence: 19900,
-      day: '2026-12-03',
+      day: '2026-12-07',
       slot: 'am',
       extra: 'Bleed the radiators',
       partMinutes: [120, 90],
@@ -630,7 +660,7 @@ describe('the job card: his price and day, and the last slide, open for offers',
   });
 
   it('cannot send with no day in his diary', async () => {
-    const { card } = await open(full(feedPicksOpen({ soonest: null }), [120, 90]));
+    const { card } = await open(full(feedPicksOpen({ soonest: null, days: [] }), [120, 90]));
     const slide = await toConfirm(card);
     expect(within(slide).getByRole('note')).toHaveTextContent('Your diary has no free day for this job');
     expect(within(slide).queryByRole('button', { name: 'Send' })).toBeNull();
@@ -759,15 +789,47 @@ describe('the job card: the last slide, a paid job', () => {
     );
   });
 
-  it('has no button until every part has a time', async () => {
-    const { card } = await open(full(feedPicksClaimable(), [null, null]));
-    const slide = await toConfirm(card);
-    expect(within(slide).queryByRole('button', { name: 'Claim this job' })).toBeNull();
-    expect(within(slide).getByRole('note')).toHaveTextContent(
-      '2 parts still need a time. Swipe right to go back',
+  it('is claimed from page one, with his pay and the day, and no part timed', async () => {
+    const { card, calls, feedNow } = await open(full(feedPicksClaimable({ urgent: true })), {
+      [`POST ${claimUrl}`]: full(claimed),
+    });
+    feedNow(full(claimed));
+    expect(slideOf(card)).toBe(0);
+    const page = within(card).getByRole('group', { name: 'The job' });
+    expect(page).toHaveTextContent('Paid · urgent');
+    expect(page).toHaveTextContent('£143.50 for you');
+    expect(page).toHaveTextContent('Thu 3 Dec, morning');
+    // His pay, never her price, and nothing to set a price with.
+    expect(card).not.toHaveTextContent('£205');
+    expect(within(card).queryByRole('button', { name: 'Your price and day' })).toBeNull();
+    await userEvent.click(within(page).getByRole('button', { name: 'Claim this job' }));
+    await waitFor(() => expect(sent(calls, claimUrl)).toHaveLength(1));
+    expect(sent(calls, guessUrl)).toHaveLength(0);
+    expect(await within(card).findByText('Claimed')).toBeVisible();
+    expect(await screen.findByRole('status', { name: 'Booked' }, { timeout: 3000 })).toHaveTextContent(
+      'You claimed it',
     );
-    // His pay is on the last slide only once there is something to claim with.
-    expect(slide).not.toHaveTextContent('£');
+  });
+
+  it('can still be timed by swiping, and claimed from the last slide whatever he has timed', async () => {
+    const { card } = await open(full(feedPicksClaimable(), [120, null]));
+    swipeOn(card);
+    expect(within(card).getByRole('slider', { name: 'Time for Tile the floor' })).toBeVisible();
+    const slide = await toConfirm(card);
+    expect(within(slide).getByRole('list', { name: 'Your times' })).toHaveTextContent(
+      'Hang the doorNo time yet',
+    );
+    expect(within(slide).queryByRole('note')).toBeNull();
+    expect(within(slide).getByRole('button', { name: 'Claim this job' })).toBeEnabled();
+  });
+
+  it('a claim somebody else got first says so on page one', async () => {
+    const { card } = await open(full(feedPicksClaimable()), {
+      [`POST ${claimUrl}`]: refusal(409, 'taken'),
+    });
+    await userEvent.click(within(card).getByRole('button', { name: 'Claim this job' }));
+    expect(await within(card).findByRole('alert')).toHaveTextContent('Somebody was first.');
+    expect(within(card).getByRole('button', { name: 'Claim this job' })).toBeEnabled();
   });
 
   it('a claim somebody else got first says so', async () => {

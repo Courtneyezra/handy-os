@@ -30,7 +30,7 @@ import { useApiClient } from '../../api/hooks';
 import { tick } from '../../ui/tick';
 import { QuoteTape, timeWords } from '../QuoteTape';
 import { CardMedia, mediaFor } from './CardMedia';
-import { Confirm, PriceAndDay, useOfferDraft } from './Confirm';
+import { ClaimFoot, ClaimWords, Confirm, PriceAndDay, useOfferDraft } from './Confirm';
 import { buzz, hoursWords, reducedMotion, usePostUpdate } from './shared';
 import './job-card.css';
 
@@ -150,6 +150,12 @@ export function JobCard({
     },
   });
   const refused = send.error instanceof ApiFailure ? send.error.code : null;
+  const sendNow = (body: FeedOfferRequest | null) => {
+    setSentFrom(picks);
+    setPhase('sending');
+    onHold(true);
+    send.mutate(body);
+  };
 
   const holdDraft = (next: Draft | null) => {
     draftAt.current = next;
@@ -316,7 +322,7 @@ export function JobCard({
   return (
     <article
       ref={root}
-      className={`hf-post fj${sheet === 'clear' ? ' cleared' : ''}`}
+      className={`hf-post fj${sheet === 'clear' ? ' cleared' : ''}${action === 'claim' ? ' fj-paid' : ''}`}
       aria-label={post.title}
       data-post={post.id}
       data-slide={slide}
@@ -382,10 +388,18 @@ export function JobCard({
                     ))}
                   </ol>
                 </div>
-                <p className="fj-hint">
-                  Swipe to time {parts.length === 1 ? 'the job' : 'each part'}{' '}
-                  <span aria-hidden="true">→</span>
-                </p>
+                {action === 'claim' ? (
+                  // A paid job is claimed from here: timing its parts is his to do, never a condition.
+                  <>
+                    <ClaimWords picks={phase !== 'idle' && sentFrom ? sentFrom : picks} />
+                    <ClaimFoot busy={phase !== 'idle'} refused={refused} onClaim={() => sendNow(null)} />
+                  </>
+                ) : (
+                  <p className="fj-hint">
+                    Swipe to time {parts.length === 1 ? 'the job' : 'each part'}{' '}
+                    <span aria-hidden="true">→</span>
+                  </p>
+                )}
               </>
             ) : part ? (
               <>
@@ -503,12 +517,7 @@ export function JobCard({
                 // His last time is still on its way: the price it suggests comes back with it.
                 busy={phase !== 'idle' || (action === 'offer' && guess.isPending)}
                 refused={refused}
-                onSend={(body) => {
-                  setSentFrom(picks);
-                  setPhase('sending');
-                  onHold(true);
-                  send.mutate(body);
-                }}
+                onSend={sendNow}
               />
             )}
           </div>

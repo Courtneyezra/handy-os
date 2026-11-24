@@ -979,16 +979,21 @@ export async function instantDays(
   return (await picksDiary(scope, jobId, minutes, now)).dates;
 }
 
-/** His soonest free day and slot for the job: the offer form's starting day. Null when his diary has none. */
-export async function soonestDayFor(
+/**
+ * The days he may offer for the job, soonest first: every free slot of the first `OFFER_DAYS_SHOWN`
+ * days his diary could start it on over the next `OFFER_DAYS_AHEAD` days. The first is his soonest,
+ * the day his offer starts on. Empty when his diary has none.
+ */
+export async function offerDaysFor(
   scope: BusinessScope,
   jobId: string,
   partyId: string,
   now: Date,
-): Promise<{ day: string; slot: DiarySlot } | null> {
+): Promise<Array<{ day: string; slot: DiarySlot }>> {
   const minutes = Math.max((await jobNeeds(scope, jobId)).minutes, 1);
-  const [first] = await diaryDays(scope, partyId, minutes, now);
-  return first ?? null;
+  const open = await diaryDays(scope, partyId, minutes, now, OFFER_DAYS_AHEAD);
+  const days = [...new Set(open.map((slot) => slot.day))].slice(0, OFFER_DAYS_SHOWN);
+  return open.filter((slot) => days.includes(slot.day));
 }
 
 /**
@@ -1466,6 +1471,7 @@ export async function feedPicksOf(
 
   // A paid job (to claim, or claimed) shows him his pay, never the price the customer paid.
   const paid = !!claim && claim.status !== 'awaiting_payment';
+  const days = action === 'offer' ? await offerDaysFor(scope, jobId, reader.partyId, now) : [];
   return {
     jobId,
     state,
@@ -1476,7 +1482,8 @@ export async function feedPicksOf(
     handyPayPence: guide.handyPayPence,
     day: claim && claim.status !== 'awaiting_payment' ? claim.day : null,
     slot: claim && claim.status !== 'awaiting_payment' ? claim.slot : null,
-    soonest: action === 'offer' ? await soonestDayFor(scope, jobId, reader.partyId, now) : null,
+    soonest: days[0] ?? null,
+    days,
     band: {
       // On a paid job there is no price of his to offer, and the range is Handy's price give or take:
       // it would say what the customer paid, so it is not sent.

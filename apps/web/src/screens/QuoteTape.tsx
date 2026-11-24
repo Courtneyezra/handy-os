@@ -18,6 +18,9 @@ const QUARTER_PX = 16;
 const HALF_DAY_PX = 48;
 /** A keyboard change stands once he stops pressing for this long, or presses Enter. */
 const KEY_SETTLE_MS = 700;
+/** How near the needle a mark's label is hidden, and over how many more pixels it fades back in. */
+const NEEDLE_CLEAR_PX = 16;
+const NEEDLE_FADE_PX = 12;
 
 /** Every time the tape stops on: each quarter hour to four hours, then each half day. */
 export const TAPE_STEPS: readonly number[] = [
@@ -268,6 +271,9 @@ export function Tape({
           <img className="hq-tape-mark" src={handyMark} alt="" />
           {steps.map((step) => {
             const tick = tickOf(step);
+            // A label fades out as it passes under the needle, so the needle never cuts a figure in two.
+            const gap = Math.abs(offsetOf(step) - offset);
+            const clear = Math.min(1, Math.max(0, (gap - NEEDLE_CLEAR_PX) / NEEDLE_FADE_PX));
             return (
               <span
                 key={step}
@@ -275,7 +281,7 @@ export function Tape({
                 style={{ left: offsetOf(step) }}
               >
                 <i />
-                {tick.label && <b>{tick.label}</b>}
+                {tick.label && <b style={clear < 1 ? { opacity: clear } : undefined}>{tick.label}</b>}
               </span>
             );
           })}
