@@ -5,40 +5,37 @@ the handyman answers offers, checks quotes and works his day, and the customer h
 tracker and the web form:
 
 - **The handyman's Feed** (`/feed`), the first of his five tabs (Feed, Work, Today, Messages, Me)
-  and where he lands. `HandymanFeed.tsx` shows one post to a screen, scroll-snapped, in a frame of
-  fixed heights: the post's photos and videos through `MediaStrip` (videos first, pinch a photo to
-  zoom, only the one on screen fetched), one row for the comment count, the title on one line, and
-  the quote check's own tape (`QuoteTape.tsx`, run to 24 hours) with a tick on each mark. He drags
-  to a time and lets go, and that is his guess for good. A job of several lines lists them in a
-  window of fixed height, the one he is on in the middle and the next rising into place, so the
-  media never shrinks. The moment every line has his time the tape is gone, a chime plays (brighter
-  when he is close to the real time) and the job reads like any post: one figure for how far
-  over or under he was (against the real time once the job is done, else what the others said, else
-  Handy's estimate; green only when he is close), the three reactions as outline icons, the newest
-  comment and a way to add one. A tip is words and one reaction, kept as the bullseye.
-  Comments open in a bottom sheet with what each handyman said. A pull at the top, or a tap on the
-  Feed tab, reads the Feed again.
-- **The job card** (`screens/feed/JobCard.tsx`), the Feed's post for a job he can put himself forward
-  for or claim (the founder's design of 24 Nov 2026). One card of fixed height: the photo or video
-  fills it (`CardMedia.tsx`) and the rest floats over it. A sheet rests low at one height whatever
-  its words, pulls up for the detail, and a tap on the picture clears it away and brings it back.
-  He swipes sideways, with no navigation buttons, from page one (title, district, summary, the parts
-  with their sizes, no tape) through a slide for each part to a last slide. On a part the resting
-  sheet has its name, sizes (two lines), supply note and the tape; raised it adds the description,
-  what is not included and what to check on arrival. The tape is the only time control: letting go
-  sets his time and, about two thirds of a second later with a tick, the next slide comes; touching
-  the tape again in that pause stops the move, and a plain tap sets nothing. His time goes to
-  `feedGuess` when the card moves on from the part, and is then locked, as on any Feed job. A running
-  total and a dot for each slide ride at the top; a timed part's dot is green, bigger and ticked.
-  The last slide (`Confirm.tsx`) lists his times and total, then his price (his minutes at
+  and where he lands. It is his inbox (the founder, 24 Nov 2026): `HandymanFeed.tsx` shows only the
+  jobs he can price or claim, one to a screen, scroll-snapped, and a job leaves once he has. With
+  none it shows "You are up to date" over the Handy mark. A pull at the top, or a tap on the Feed
+  tab, reads the Feed again, and an alert's link (`/feed?post=<id>`) opens it at that job. The posts
+  of finished jobs timed for the guessing, their reactions and comments, and Handy's tips are parked
+  behind `INBOX_ONLY`: the code that draws them (`Post`) and its tests stay, skipped.
+- **The job card** (`screens/feed/JobCard.tsx`), the Feed's post for a job he can price or claim. One
+  card of fixed height: the photo or video fills it (`CardMedia.tsx`; a job with none says so over a
+  drawn plan, never a blank) and the rest floats over it. A sheet rests low at one height, and a tap
+  on the picture clears it away and brings it back. He swipes sideways, with no navigation buttons:
+  the picture runs across with the next one beside it, the sheet stays put and its words change in
+  place, and one bar pinned to the top of the card fills as he goes. Page one has the title, the
+  district, on a job open for offers what it could pay him across his range and the free slot it
+  fills, and a strip of every picture (one of a part goes to that part); it leans now and again to
+  show the next picture's edge, and does not pull up. Each part has a slide: its name, sizes, supply
+  note and the tape, and pulled up, the description, what is and is not included and what to check
+  on arrival. The tape is the only time control: letting go sets his time and, about two thirds of a
+  second later with a tick, the next slide comes; touching the tape again in that pause stops the
+  move, and a plain tap sets nothing. His time goes to `feedGuess` when the card moves on from the
+  part, and is then locked. The last slide (`Confirm.tsx`) is his quote as Handy hands it over: his
+  name, each part with his time, the materials (opened, he changes them) and what he earns for the
+  time. He does not see or set the customer's price: his times set it (his minutes at
   `picks.suggest.labourPencePerMinute` plus the materials as charged, inside his range; the middle of
-  the range without a suggested rate), his soonest day and a free extra, or on a paid job his pay
-  and the customer's day. Its one button shows only when every part has a time, and sends
-  `feedPutForward` with `partMinutes`, or `feedClaim`; a paper plane leaves, the card says Sent, and
-  the Feed moves down to the next post. Materials are changed from the last slide. A part with
-  several pictures shows them as thumbnails; the dots are also buttons and the arrow keys move
-  between slides, for a keyboard and a screen reader. `FeedPicks.tsx` keeps what follows: where his
-  offer or claim stands, the drop warning, and the materials at cost.
+  the range without a suggested rate), his day is the soonest his diary has and his free extra the
+  first on Handy's list. He slides to send, once every part has a time: `feedPutForward` with
+  `partMinutes`; a paper plane leaves, the card says Sent, and the Feed moves down to the next job. A
+  paid job has his pay and the customer's day on page one and ends on the same card, claimed by
+  sliding (`feedClaim`), with or without times. The slides are also named buttons, kept from the eye,
+  and the arrow keys move between them, for a keyboard and a screen reader. A quote he has sent is
+  under Work; a job he has claimed is dropped from its own page (`FeedPicks.tsx` keeps the drop
+  warning and the materials at cost).
 - **Ben's Feed page** (`/desk/feed`, under More): `DeskFeed.tsx` writes a tip, posts a staged job
   with the time it took and its photos or videos (uploaded as `deskWorkExample`, never added to the
   gallery), and takes any post down after asking once.

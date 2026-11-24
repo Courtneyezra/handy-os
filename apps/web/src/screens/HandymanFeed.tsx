@@ -560,6 +560,36 @@ function Post({ post }: { post: FeedPostView }) {
   );
 }
 
+/**
+ * The Feed is his inbox (the founder, 24 Nov 2026): only jobs he can price or claim, and one leaves
+ * when he has. The posts of finished jobs, timed for the guessing, and Handy's tips are parked until
+ * jobs are flowing; `Post` still draws them when this is false.
+ */
+const INBOX_ONLY = true;
+
+/** A job he can act on, kept on screen while its send plays even once the Feed says it has gone. */
+function OpenJob({ post }: { post: FeedPostView }) {
+  const [held, setHeld] = useState(false);
+  if (!post.picks || !(held || jobToAct(post))) return null;
+  return <JobCard post={post} onHold={setHeld} />;
+}
+
+/** Nothing left to price or claim: he is up to date, and the next job comes to him. */
+function Waiting() {
+  return (
+    <section className="hf-post hf-waiting" aria-label="Waiting for jobs">
+      <div className="hf-radar" aria-hidden="true">
+        <i />
+        <i />
+        <i />
+        <img src={handyMark} alt="" />
+      </div>
+      <h2>You are up to date</h2>
+      <p>New jobs land here. We will message you when one fits.</p>
+    </section>
+  );
+}
+
 export function HandymanFeed() {
   const client = useApiClient();
   const feed = useInfiniteQuery({
@@ -670,7 +700,9 @@ export function HandymanFeed() {
       </Notice>
     );
   const posts = feed.data.pages.flatMap((page) => page.posts);
-  if (!posts.length) return <Empty title="Nothing in the Feed yet">Finished jobs show up here.</Empty>;
+  if (!INBOX_ONLY && !posts.length)
+    return <Empty title="Nothing in the Feed yet">Finished jobs show up here.</Empty>;
+  const waiting = INBOX_ONLY && !hasNextPage && !posts.some((post) => post.picks && jobToAct(post));
   return (
     <div
       className="hf-feed"
@@ -695,9 +727,10 @@ export function HandymanFeed() {
       >
         <img src={handyMark} alt="" />
       </span>
-      {posts.map((post) => (
-        <Post key={post.id} post={post} />
-      ))}
+      {posts.map((post) =>
+        INBOX_ONLY ? <OpenJob key={post.id} post={post} /> : <Post key={post.id} post={post} />,
+      )}
+      {waiting && <Waiting />}
       {hasNextPage && <div ref={more} className="hf-more" />}
     </div>
   );

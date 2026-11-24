@@ -37,7 +37,7 @@ describe('his invitation link', () => {
       at: `/join/${TOKEN}`,
       answers: { ...handyman, [CLAIM]: { businessId: BUSINESS_ID } },
     });
-    expect(await screen.findByText('Nothing in the Feed yet')).toBeInTheDocument();
+    expect(await screen.findByText('You are up to date')).toBeInTheDocument();
     expect(path()).toBe('/feed');
     const [claim, ...rest] = calls;
     expect(claim).toEqual(
@@ -54,7 +54,7 @@ describe('his invitation link', () => {
   it('is claimed after the provider has brought him back to the front page', async () => {
     localStorage.setItem('handy.invitation', TOKEN);
     const { calls } = renderApp({ at: '/', answers: { ...handyman, [CLAIM]: { businessId: BUSINESS_ID } } });
-    expect(await screen.findByText('Nothing in the Feed yet')).toBeInTheDocument();
+    expect(await screen.findByText('You are up to date')).toBeInTheDocument();
     expect(calls[0]!.path).toBe(INVITATION_CLAIM_PATH);
   });
 
@@ -79,7 +79,7 @@ describe('his invitation link', () => {
     expect(pendingInvitation()).toBe(TOKEN);
     answers[CLAIM] = { businessId: BUSINESS_ID };
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByText('Nothing in the Feed yet')).toBeInTheDocument();
+    expect(await screen.findByText('You are up to date')).toBeInTheDocument();
   });
 
   it('is not a join link when the token is not one', () => {

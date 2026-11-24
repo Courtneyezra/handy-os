@@ -24,9 +24,79 @@
     200% 100%;
   animation: hf-shimmer 1.4s linear infinite;
 }
-.fj-media.fj-nomedia {
-  background: radial-gradient(120% 80% at 50% 0%, var(--slate-700), var(--slate-900));
-  animation: none;
+/* No picture: a plan drifting behind three tools, never a blank he would wait on. */
+.fj-media.fj-nomedia,
+.fj-media:has(> .fj-none) {
+  background:
+    linear-gradient(rgb(251 191 36 / 0.07) 1px, transparent 1px) 0 0 / 28px 28px,
+    linear-gradient(90deg, rgb(251 191 36 / 0.07) 1px, transparent 1px) 0 0 / 28px 28px,
+    radial-gradient(120% 80% at 50% 0%, #24364f, var(--slate-900));
+  animation: fj-plan 9s linear infinite;
+}
+@keyframes fj-plan {
+  to {
+    background-position:
+      28px 28px,
+      28px 28px,
+      0 0;
+  }
+}
+.fj-none {
+  position: absolute;
+  inset: 56px 0 auto;
+  height: 44%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 24px;
+  text-align: center;
+  pointer-events: none;
+}
+.fj-none-tools {
+  display: flex;
+  gap: 18px;
+  margin-bottom: 14px;
+  color: var(--amber-400);
+}
+.fj-none-tools svg {
+  width: 44px;
+  height: 44px;
+  animation: fj-bob 2.6s ease-in-out infinite;
+}
+.fj-none-tools svg:nth-child(2) {
+  animation-delay: 0.3s;
+}
+.fj-none-tools svg:nth-child(3) {
+  animation-delay: 0.6s;
+}
+@keyframes fj-bob {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0);
+  }
+  50% {
+    transform: translateY(-10px) rotate(-6deg);
+  }
+}
+.fj-none p {
+  margin: 0;
+  font-size: 17px;
+  line-height: 24px;
+  font-weight: 800;
+}
+.fj-none small {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--slate-300);
+}
+@media (prefers-reduced-motion: reduce) {
+  .fj-media.fj-nomedia,
+  .fj-media:has(> .fj-none),
+  .fj-none-tools svg {
+    animation: none;
+  }
 }
 .fj-media > video,
 .fj-shot img {
@@ -146,87 +216,93 @@
   font-weight: 700;
 }
 
-/* The top: a dot for each slide and his total so far. */
+/* The sections: one bar for each slide across the head of the sheet, filled as he goes, with his
+   total so far. They sit in the place a "Part 1 of 3" line would have been, on every slide. */
 .fj-top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-height: 24px;
+  padding: 0 16px 4px;
+}
+/* The slides by name stay for a screen reader and the keyboard; the eye has the one bar above. */
+.fj-dots {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  list-style: none;
+}
+.fj-progress {
   position: absolute;
   top: 0;
   left: 0;
   right: 0;
-  z-index: 4;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  padding: 6px 12px 22px;
-  background: linear-gradient(to bottom, rgb(15 23 42 / 0.8), rgb(15 23 42 / 0));
+  z-index: 6;
+  height: 4px;
+  background: rgb(255 255 255 / 0.18);
   pointer-events: none;
 }
-.fj-dots {
-  display: flex;
-  justify-content: center;
-  max-width: 100%;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  pointer-events: auto;
+.fj-progress i {
+  display: block;
+  height: 100%;
+  border-radius: 0 999px 999px 0;
+  background: var(--amber-400);
+  transition: width 0.35s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fj-progress i {
+    transition: none;
+  }
 }
 .fj-dots li {
-  flex: 0 1 auto;
-  min-width: 12px;
+  flex: 1;
+  min-width: 0;
 }
+/* A section is a bar; the button round it is tall enough to tap. */
 .fj-dot {
   display: grid;
-  place-items: center;
+  align-items: center;
   width: 100%;
-  min-width: 12px;
   height: 28px;
-  padding: 0 4px;
+  padding: 0;
   border: 0;
   background: none;
   cursor: pointer;
 }
 .fj-dot i {
-  display: grid;
-  place-items: center;
-  width: 8px;
-  height: 8px;
+  display: block;
+  width: 100%;
+  height: 5px;
   border-radius: 999px;
-  background: rgb(255 255 255 / 0.5);
-  box-shadow: 0 0 0 1px rgb(15 23 42 / 0.6);
-  color: var(--slate-900);
-  transition:
-    width 0.18s ease,
-    height 0.18s ease,
-    background 0.18s ease;
+  background: var(--slate-600);
+  transition: background 0.18s ease;
 }
-/* A part he has timed: green, bigger, and ticked. */
+/* A part he has timed: green. */
 .fj-dot.timed i {
-  width: 14px;
-  height: 14px;
   background: #4ade80;
 }
-.fj-dot .fj-tick {
-  width: 10px;
-  height: 10px;
-}
-/* The slide he is on: a bar, not a dot. */
+/* The section he is on: amber, and a little taller. */
 .fj-dot[aria-current] i {
-  width: 22px;
-  background: var(--white);
-}
-.fj-dot.timed[aria-current] i {
-  width: 26px;
-  background: #4ade80;
+  height: 7px;
+  background: var(--amber-400);
 }
 .fj-total {
+  flex: none;
   margin: 0;
-  padding: 3px 12px;
+  padding: 3px 10px;
   border-radius: 999px;
-  background: rgb(15 23 42 / 0.82);
-  font-size: 13px;
+  background: var(--slate-700);
+  font-size: 12px;
   font-weight: 700;
   line-height: 18px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 /* The sheet: rests low, pulls up for the detail, and is cleared away by a tap on the picture. At
@@ -239,7 +315,7 @@
   z-index: 4;
   display: flex;
   flex-direction: column;
-  height: 266px;
+  height: 286px;
   overflow: hidden;
   border-radius: 20px 20px 0 0;
   background: rgb(15 23 42 / 0.93);
@@ -288,6 +364,11 @@
 .fj-sheet > .fj-slide:first-child {
   padding-top: 18px;
 }
+/* While the picture turns, the words of the slide he is leaving fade; the next ones fade in where they were. */
+.fj[data-turning] .fj-slide {
+  opacity: 0;
+  transition: opacity 0.15s ease-out;
+}
 .fj-slide.from-right {
   animation: fj-from-right 0.22s ease-out both;
 }
@@ -331,17 +412,68 @@
   overflow: hidden;
 }
 .fj-title::first-letter,
-.fj-parts span::first-letter,
-.fj-times span::first-letter {
+.fj-parts span::first-letter {
   text-transform: uppercase;
 }
+/* One line, always: a long job is cut with an ellipsis and read in full when the sheet is raised. */
 .fj[data-slide='0'] .fj-title {
   font-size: 19px;
   line-height: 24px;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 1;
 }
 .fj-sheet:is([data-state='up'], [data-state='tall']) .fj-title {
   display: block;
+}
+/* Page one leans towards the next slide now and again, the whole card, far enough to show that
+   slide's edge. It stops once he swipes or pulls the sheet up. */
+.fj-lean {
+  position: absolute;
+  inset: 0;
+}
+.fj-lean[data-nudge]:not([data-drag]) {
+  animation: fj-nudge 6s ease-in-out 1.6s infinite;
+}
+.fj-next.prev {
+  left: auto;
+  right: 100%;
+  box-shadow: 10px 0 24px rgb(0 0 0 / 0.45);
+}
+.fj-next {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 100%;
+  width: 100%;
+  overflow: hidden;
+  pointer-events: none;
+  box-shadow: -10px 0 24px rgb(0 0 0 / 0.45);
+  background:
+    linear-gradient(rgb(251 191 36 / 0.07) 1px, transparent 1px) 0 0 / 28px 28px,
+    linear-gradient(90deg, rgb(251 191 36 / 0.07) 1px, transparent 1px) 0 0 / 28px 28px,
+    radial-gradient(120% 80% at 50% 0%, #24364f, var(--slate-900));
+}
+.fj-next img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+@keyframes fj-nudge {
+  0%,
+  18%,
+  100% {
+    transform: translateX(0);
+  }
+  5%,
+  11% {
+    transform: translateX(-72px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fj-lean[data-nudge] {
+    animation: none;
+  }
 }
 /* The sizes: two lines at rest, the rest of it when raised. */
 .fj-detail {
@@ -374,28 +506,68 @@
 .fj-more {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-top: 8px;
+  gap: 10px;
+  margin-top: 10px;
   font-size: 14px;
   line-height: 20px;
   color: var(--slate-200);
   animation: hf-fade 0.25s ease-out both;
 }
-.fj-more p,
-.fj-more ul {
-  margin: 0;
+/* Each kind of detail is its own block, with a heading and a mark per line, so it is read at a
+   glance: what the work is, what is in, what is out, and what he checks when he gets there. */
+.fj-sec {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 0.05);
 }
-.fj-more ul {
-  padding-left: 18px;
-  list-style: disc;
-}
-.fj-more h3 {
-  margin: 6px 0 0;
+.fj-sec h3 {
+  margin: 0 0 4px;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--slate-300);
+}
+.fj-sec p,
+.fj-sec ul {
+  margin: 0;
+}
+.fj-sec ul {
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.fj-sec li {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 6px;
+}
+.fj-sec li::before {
+  content: '\2022';
+  font-weight: 800;
+  text-align: center;
+  color: var(--slate-400);
+}
+.fj-sec[data-kind='in'] li::before {
+  content: '\2713';
+  color: #4ade80;
+}
+.fj-sec[data-kind='out'] li::before {
+  content: '\00d7';
+  color: var(--slate-400);
+}
+/* What is still unknown stands out: it is the part of the price he is taking on trust. */
+.fj-sec[data-kind='check'] {
+  background: rgb(251 191 36 / 0.1);
+}
+.fj-sec[data-kind='check'] h3 {
+  color: var(--amber-400);
+}
+.fj-sec[data-kind='check'] li::before {
+  content: '?';
+  color: var(--amber-400);
 }
 .fj-handy {
   color: var(--slate-300);
@@ -463,6 +635,98 @@
 .fj-sheet[data-state='up'] .fj-meta span {
   display: block;
 }
+.fj-hook {
+  display: flex;
+  flex-direction: column;
+  margin: 10px 0 0;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--white);
+}
+.fj-hook b {
+  font-size: 24px;
+  line-height: 30px;
+  font-weight: 800;
+  color: #4ade80;
+  letter-spacing: -0.01em;
+}
+.fj-hook span {
+  color: var(--slate-300);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fj-strip {
+  display: flex;
+  gap: 8px;
+  margin: 12px -16px 0;
+  padding: 0 16px 4px;
+  list-style: none;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  touch-action: pan-x;
+}
+.fj-strip[data-fits] {
+  overflow-x: hidden;
+  touch-action: pan-y;
+}
+.fj-strip::-webkit-scrollbar {
+  display: none;
+}
+.fj-strip li {
+  flex: none;
+  width: 104px;
+  scroll-snap-align: start;
+}
+.fj-strip button {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fj-strip :is(img, video) {
+  display: block;
+  width: 104px;
+  height: 78px;
+  border-radius: 12px;
+  border: 2px solid var(--slate-600);
+  object-fit: cover;
+  background: var(--slate-800);
+}
+.fj-strip button[aria-current] :is(img, video) {
+  border-color: var(--amber-400);
+}
+.fj-strip i {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--slate-900);
+  font-size: 10px;
+  line-height: 16px;
+  font-style: normal;
+  font-weight: 700;
+}
+.fj-strip span {
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--slate-300);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
 .fj-parts {
   display: flex;
   flex-direction: column;
@@ -508,11 +772,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* At rest a long list fades out at the foot: the rest of it is in the raised sheet. */
-.fj[data-slide='0'] .fj-sheet[data-state='rest'] .fj-body {
-  -webkit-mask-image: linear-gradient(to bottom, #000 82%, transparent);
-  mask-image: linear-gradient(to bottom, #000 82%, transparent);
-}
 .fj-hint {
   flex: none;
   margin: 6px 0 0;
@@ -523,41 +782,6 @@
   color: var(--amber-400);
 }
 
-/* The last slide: his times, his price or his pay, his day, and the one button. */
-.fj-times {
-  margin: 6px 0 2px;
-  padding: 0;
-  list-style: none;
-}
-.fj-times li {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 5px 0;
-  border-bottom: 1px solid var(--slate-700);
-  font-size: 14px;
-  line-height: 19px;
-}
-.fj-times span {
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--slate-200);
-}
-.fj-times b {
-  flex: none;
-  font-variant-numeric: tabular-nums;
-}
-.fj-times .total {
-  border-bottom: 0;
-  font-size: 16px;
-  font-weight: 800;
-}
-.fj-times .total span {
-  color: var(--white);
-}
 .fj-fix {
   margin: 10px 0 0;
   padding: 12px;
@@ -613,59 +837,10 @@
   line-height: 18px;
   color: var(--slate-300);
 }
-.fj-fold {
-  margin-top: 8px;
-  padding: 0 12px;
-  border: 1px solid var(--slate-600);
-  border-radius: 12px;
-}
-.fj-fold summary {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  font-size: 14px;
-  cursor: pointer;
-}
-.fj-fold summary span {
-  color: var(--slate-300);
-}
-.fj-fold[open] {
-  padding-bottom: 12px;
-}
-.fj-fold .hp-form {
-  padding: 4px 0 8px;
-}
-.fj-fold .hp-bar {
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.fj-fold .hp-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
-}
-.fj-fold .hp-line > span:first-child {
-  flex: 1 1 100%;
-}
-.fj-fold input:not([type='checkbox']) {
-  width: 100%;
-  min-height: 44px;
-  padding: 0 14px;
-  border: 1px solid var(--slate-600);
-  border-radius: 999px;
-  background: var(--slate-900);
-  color: var(--white);
-  font: inherit;
-  /* 16px: iOS zooms the page into anything smaller. */
-  font-size: 16px;
-  user-select: text;
-  -webkit-user-select: text;
-}
-.fj-fold :is(summary, input):focus-visible {
+
+.fj-quote-mat :is(summary, input):focus-visible,
+.fm-own:focus-visible,
+.fj-slideto-thumb:focus-visible {
   outline: 3px solid var(--white);
   outline-offset: 2px;
 }
@@ -680,10 +855,6 @@
   width: 100%;
 }
 
-/* A paid job's page one rests a little higher: his pay, the day and the claim sit under the parts. */
-.fj-paid[data-slide='0'] .fj-sheet[data-state='rest'] {
-  height: 372px;
-}
 .fj-pay {
   flex-wrap: wrap;
 }
@@ -696,16 +867,6 @@
   flex: none;
 }
 
-/* His price, on the same tape as a time, inside the slide's own words. */
-.fj-pricetape {
-  margin: 6px 0 4px;
-}
-.fj-pricetape .hq-tapewrap {
-  margin: 0;
-}
-.fj-pricetape .hq-tape {
-  border-radius: 12px;
-}
 .fj-row .fj-change {
   flex: none;
   min-height: 32px;
@@ -732,46 +893,6 @@
 .fj-body > .fj-hint {
   margin-top: auto;
   padding-top: 10px;
-}
-/* Check and send: what he is sending, one line each. */
-.fj-sum {
-  margin: 10px 0 0;
-  padding: 2px 12px;
-  border: 1px solid var(--slate-600);
-  border-radius: 12px;
-}
-.fj-sum > div {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 9px 0;
-  border-bottom: 1px solid var(--slate-700);
-  font-size: 14px;
-  line-height: 20px;
-}
-.fj-sum > div:last-child {
-  border-bottom: 0;
-}
-.fj-sum dt {
-  flex: none;
-  color: var(--slate-300);
-}
-.fj-sum dd {
-  margin: 0;
-  min-width: 0;
-  text-align: right;
-}
-.fj-sum dd b {
-  font-size: 16px;
-  font-weight: 800;
-}
-.fj-sum dd small {
-  font-size: 13px;
-  color: var(--slate-300);
-}
-.fj-sum .earn b {
-  color: #4ade80;
 }
 
 /* Sent: a paper plane leaves, then the word and a tick. */
@@ -815,13 +936,13 @@
 @keyframes fj-from-right {
   from {
     opacity: 0;
-    transform: translateX(28px);
+    transform: translateY(6px);
   }
 }
 @keyframes fj-from-left {
   from {
     opacity: 0;
-    transform: translateX(-28px);
+    transform: translateY(6px);
   }
 }
 @keyframes fj-pop {
@@ -840,6 +961,528 @@
     opacity: 0;
   }
 }
+/* His quote, as Handy hands it over: the mark, his name, his price. */
+.fj-quote {
+  flex: none;
+  padding: 12px 14px 10px;
+  border-radius: 16px;
+  background: var(--slate-800);
+  border: 1px solid var(--slate-600);
+}
+.fj-quote-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  font-size: 14px;
+  line-height: 20px;
+}
+.fj-quote-brand img {
+  width: 22px;
+  height: 22px;
+}
+.fj-quote-brand b {
+  font-weight: 800;
+}
+.fj-quote-brand span {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--amber-400);
+}
+.fj-quote-brand {
+  margin-bottom: 2px;
+  font-size: 16px;
+}
+.fj-quote-job {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--slate-300);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fj-quote-who {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  min-width: 0;
+}
+.fj-quote-who i {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  background: var(--amber-400);
+  font-size: 17px;
+  font-style: normal;
+  font-weight: 800;
+  color: var(--slate-900);
+}
+.fj-quote-who span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.fj-quote-who b {
+  font-size: 15px;
+  line-height: 20px;
+}
+.fj-quote-who small {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--slate-300);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fj-quote .hp-price {
+  margin-top: 8px;
+}
+.fj-quote-rows {
+  margin: 10px 0 0;
+  border-top: 1px solid var(--slate-600);
+}
+.fj-quote-rows div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--slate-700);
+  font-size: 14px;
+  line-height: 20px;
+}
+.fj-quote-rows div:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.fj-quote-rows dt {
+  flex: none;
+  color: var(--slate-300);
+}
+.fj-quote-rows dd {
+  margin: 0;
+  font-weight: 700;
+  text-align: right;
+}
+
+.fj-quote-lines {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  border-top: 1px solid var(--slate-600);
+}
+.fj-quote-lines li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--slate-700);
+  font-size: 14px;
+  line-height: 20px;
+}
+.fj-quote-lines li::before {
+  content: '';
+  flex: none;
+  align-self: center;
+  width: 7px;
+  height: 7px;
+  margin: 0 -4px 0 5.5px;
+  border-radius: 999px;
+  background: var(--amber-400);
+}
+.fj-quote-lines span {
+  flex: 1;
+  min-width: 0;
+}
+.fj-quote-lines b {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.fj-quote-mat summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--slate-300);
+  list-style: none;
+  cursor: pointer;
+}
+.fj-quote-mat-icon {
+  flex: none;
+  color: var(--amber-400);
+}
+.fj-quote-mat summary::-webkit-details-marker {
+  display: none;
+}
+.fj-quote-mat summary b {
+  margin-left: auto;
+  color: #fff;
+}
+.fj-quote-mat summary svg:last-child {
+  flex: none;
+  color: var(--amber-400);
+  transition: transform 0.15s ease;
+}
+.fj-quote-mat[open] summary svg:last-child {
+  transform: rotate(90deg);
+}
+.fj-quote-sum {
+  position: relative;
+  overflow: hidden;
+  margin: 10px 0 2px;
+  padding: 14px 12px 16px;
+  border-radius: 14px;
+  background:
+    radial-gradient(120% 90% at 50% 0%, rgb(255 255 255 / 0.35), transparent 60%),
+    linear-gradient(160deg, #fcd34d, var(--amber-400) 55%, #f59e0b);
+  box-shadow:
+    0 10px 24px rgb(245 158 11 / 0.28),
+    inset 0 1px 0 rgb(255 255 255 / 0.5);
+  text-align: center;
+  color: var(--slate-900);
+}
+.fj-quote-sum-who {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: var(--slate-900);
+  box-shadow: 0 0 0 2px rgb(255 255 255 / 0.55);
+  font-size: 15px;
+  font-style: normal;
+  font-weight: 800;
+  color: var(--amber-400);
+}
+.fj-quote-sum p {
+  margin: 0;
+}
+.fj-quote-sum-cap {
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+.fj-quote-sum-pay {
+  font-size: 52px;
+  line-height: 56px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.fj-quote-sum-time {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+}
+.fj-quote-sum-time b {
+  font-size: 20px;
+  font-weight: 800;
+}
+.fj-quote-sum-none {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 700;
+}
+
+/* His materials, opened inside the quote. */
+.fm {
+  padding: 2px 0 10px;
+}
+.fm-line + .fm-line {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--slate-600);
+}
+.fm-for {
+  margin: 0 0 6px;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--slate-300);
+}
+.fm-item {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--slate-900);
+}
+.fm-item + .fm-item {
+  margin-top: 6px;
+}
+.fm-name {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+}
+.fm-name small {
+  margin-left: 4px;
+  font-size: 11px;
+  color: var(--amber-400);
+}
+.fm-name b {
+  flex: none;
+}
+.fm-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.fm-step {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  background: var(--slate-700);
+}
+.fm-step button {
+  width: 44px;
+  height: 36px;
+  border: 0;
+  background: none;
+  font-size: 20px;
+  font-weight: 700;
+  color: #fff;
+}
+.fm-step button:disabled {
+  opacity: 0.35;
+}
+.fm-step span {
+  min-width: 18px;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.fm-toggle {
+  position: relative;
+  display: inline-flex;
+}
+.fm-toggle input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+.fm-toggle span {
+  display: grid;
+  place-items: center;
+  height: 36px;
+  padding: 0 10px;
+  white-space: nowrap;
+  border-radius: 999px;
+  border: 1.5px solid var(--slate-600);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--slate-300);
+}
+.fm-toggle input:checked + span {
+  border-color: var(--amber-400);
+  background: rgb(251 191 36 / 0.16);
+  color: var(--amber-400);
+}
+.fm-toggle input:focus-visible + span {
+  outline: 2px solid var(--amber-400);
+  outline-offset: 2px;
+}
+.fm-bin {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 36px;
+  margin-left: auto;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--slate-300);
+}
+.fm-none {
+  margin: 0;
+  font-size: 13px;
+  color: var(--slate-300);
+}
+.fm-add {
+  margin-top: 6px;
+}
+.fm-add summary {
+  display: inline-block;
+  padding: 8px 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--amber-400);
+  list-style: none;
+  cursor: pointer;
+}
+.fm-add summary::-webkit-details-marker {
+  display: none;
+}
+.fm-add[open] summary {
+  color: var(--slate-300);
+}
+.fm-add .hp-form {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+}
+.fm-add .hp-form > * {
+  margin: 0;
+}
+.fm-add .hp-form > label.hp-cap {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.fm-add .hp-form > .hp-cap,
+.fm-add .hp-form > .hp-note,
+.fm-add .hp-form > .hp-chip,
+.fm-add .hp-form > [aria-label='Part name'] {
+  grid-column: 1 / -1;
+}
+.fm-add .hp-form {
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--slate-900);
+  align-items: center;
+}
+.fm-add .hp-form input {
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  padding: 0 12px;
+  border: 1.5px solid var(--slate-600);
+  border-radius: 10px;
+  background: var(--slate-800);
+  font: inherit;
+  font-size: 16px;
+  color: #fff;
+  appearance: none;
+}
+.fm-add .hp-form input::placeholder {
+  color: var(--slate-400, #94a3b8);
+}
+.fm-add .hp-form input:focus {
+  outline: none;
+  border-color: var(--amber-400);
+}
+.fm-add .hp-form .hp-keep {
+  width: auto;
+  min-width: 0;
+  height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--amber-400);
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--slate-900);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.fm-add .hp-form .hp-keep:disabled {
+  background: var(--slate-700);
+  color: var(--slate-300);
+}
+.fm-add .hp-form .hp-chip {
+  justify-self: start;
+  text-align: left;
+}
+.fm-add .hp-form > p.hp-cap {
+  margin-top: 6px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--slate-300);
+}
+.fm-own {
+  grid-column: 1 / -1;
+  justify-self: start;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--amber-400);
+}
+.fm-own[aria-expanded='true'] {
+  color: var(--slate-300);
+}
+.fm-foot {
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--slate-300);
+}
+
+/* Slide to send. */
+.fj-slideto {
+  position: relative;
+  height: 56px;
+  border-radius: 999px;
+  background: rgb(251 191 36 / 0.16);
+  border: 1.5px solid var(--amber-400);
+  touch-action: none;
+  user-select: none;
+}
+.fj-slideto-words {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding-left: 40px;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--amber-400);
+  pointer-events: none;
+}
+.fj-slideto-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 47px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--amber-400);
+  color: var(--slate-900);
+  cursor: grab;
+  touch-action: none;
+  transition: transform 0.18s ease;
+}
+.fj-slideto-thumb:active {
+  transition: none;
+  cursor: grabbing;
+}
+.fj-slideto[data-busy] {
+  opacity: 0.6;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .fj-stage,
   .fj-sheet,

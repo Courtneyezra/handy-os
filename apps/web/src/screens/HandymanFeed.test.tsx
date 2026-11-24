@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
-/** The Feed: a blind time on the tape, the reveal in place, a job of several parts, comments and a tip. */
+/**
+ * The Feed: his inbox of jobs to price or claim, and what it shows when there are none. The posts of
+ * finished jobs timed for the guessing, and Handy's tips, are parked (the founder, 24 Nov 2026): their
+ * tests are skipped below and stand ready for when `INBOX_ONLY` comes off.
+ */
 import type { FeedPostView } from '@handy-os/contracts';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { meAs, minutesAgo, uuid } from '../test/fixtures';
+import { feedPicksClaimable, feedPicksOpen, meAs, minutesAgo, uuid } from '../test/fixtures';
 import { answer, refusal, renderApp, type Call } from '../test/harness';
 
 const person = (firstName: string, you = false) => ({ firstName, photoUrl: null, you });
@@ -84,7 +88,10 @@ describe('the handyman Feed', () => {
       renderApp({
         answers: {
           ...answer('me', meAs('contractor')),
-          ...feedOf(post(1), post(2, { title: 'Hang a door' })),
+          ...feedOf(
+            post(1, { picks: feedPicksOpen() }),
+            post(2, { title: 'Hang a door', picks: feedPicksOpen() }),
+          ),
         },
         at: '/feed',
       });
@@ -95,7 +102,8 @@ describe('the handyman Feed', () => {
     }
   });
 
-  it('keeps the comment and the reactions back until he has set his time, then turns into a post at once', async () => {
+  // Parked with the guessing posts (the founder, 24 Nov 2026).
+  it.skip('keeps the comment and the reactions back until he has set his time, then turns into a post at once', async () => {
     const guess = `/v1/feed/${uuid(1)}/guess`;
     const { calls } = renderApp({
       answers: {
@@ -126,7 +134,8 @@ describe('the handyman Feed', () => {
     expect(within(card).getByRole('button', { name: 'Spot on' })).toHaveTextContent('2');
   });
 
-  it('does not send a time of nothing', async () => {
+  // Parked with the guessing posts (the founder, 24 Nov 2026).
+  it.skip('does not send a time of nothing', async () => {
     const { calls } = renderApp({
       answers: { ...answer('me', meAs('contractor')), ...feedOf(post(1)) },
       at: '/feed',
@@ -136,7 +145,8 @@ describe('the handyman Feed', () => {
     expect(calls.filter((call) => call.method === 'POST')).toHaveLength(0);
   });
 
-  it('reads the Feed again when the server refuses his time', async () => {
+  // Parked with the guessing posts (the founder, 24 Nov 2026).
+  it.skip('reads the Feed again when the server refuses his time', async () => {
     const { calls } = renderApp({
       answers: {
         ...answer('me', meAs('contractor')),
@@ -150,7 +160,8 @@ describe('the handyman Feed', () => {
     await waitFor(() => expect(calls.filter((call) => call.path === '/v1/feed')).toHaveLength(2));
   });
 
-  it('times a job of several lines one at a time, then shows his total against the real time', async () => {
+  // Parked with the guessing posts (the founder, 24 Nov 2026).
+  it.skip('times a job of several lines one at a time, then shows his total against the real time', async () => {
     const parts = (first: number | null, second: number | null) => [
       { part: 0, title: 'Regrout the shower', yourMinutes: first, guesses: [], estimateMinutes: null },
       { part: 1, title: 'Re-seal the bath', yourMinutes: second, guesses: [], estimateMinutes: null },
@@ -214,7 +225,8 @@ describe('the handyman Feed', () => {
     expect(within(card).getByText('it took 3h 20m')).toBeInTheDocument();
   });
 
-  it('opens the comments with what each said, and adds his own', async () => {
+  // Parked with the guessing posts (the founder, 24 Nov 2026).
+  it.skip('opens the comments with what each said, and adds his own', async () => {
     const comments = [
       {
         id: uuid(901),
@@ -252,7 +264,8 @@ describe('the handyman Feed', () => {
     expect(screen.queryByRole('dialog', { name: 'Comments' })).toBeNull();
   });
 
-  it('sets and takes back a reaction', async () => {
+  // Parked with the guessing posts (the founder, 24 Nov 2026).
+  it.skip('sets and takes back a reaction', async () => {
     const react = `/v1/feed/${uuid(1)}/reaction`;
     const { calls } = renderApp({
       answers: {
@@ -276,7 +289,8 @@ describe('the handyman Feed', () => {
     expect(sent(calls, react).map((call) => call.body)).toEqual([{ kind: 'bullseye' }, { kind: null }]);
   });
 
-  it('shows a job timed before it is finished with his time and no real time', async () => {
+  // Parked with the guessing posts (the founder, 24 Nov 2026).
+  it.skip('shows a job timed before it is finished with his time and no real time', async () => {
     const live = revealed(5, 60, { actualMinutes: null });
     renderApp({ answers: { ...answer('me', meAs('contractor')), ...feedOf(live) }, at: '/feed' });
     const card = await screen.findByRole('article', { name: 'Fix a dripping tap' });
@@ -287,7 +301,8 @@ describe('the handyman Feed', () => {
     expect(within(card).getByText('+15 min').parentElement).toHaveTextContent('the others said 45 min');
   });
 
-  it("shows Handy's estimate when nobody else has timed the job yet", async () => {
+  // Parked with the guessing posts (the founder, 24 Nov 2026).
+  it.skip("shows Handy's estimate when nobody else has timed the job yet", async () => {
     const alone = revealed(6, 60, {
       actualMinutes: null,
       totals: [{ ...person('Dev', true), minutes: 60 }],
@@ -306,7 +321,8 @@ describe('the handyman Feed', () => {
     expect(within(card).getByText('+15 min').parentElement).toHaveTextContent('Handy said 45 min');
   });
 
-  it('shows a tip from Handy as words with one reaction and no tape', async () => {
+  // Parked with the guessing posts (the founder, 24 Nov 2026).
+  it.skip('shows a tip from Handy as words with one reaction and no tape', async () => {
     const tip = post(3, {
       kind: 'tip',
       title: 'Old door frames',
@@ -327,7 +343,8 @@ describe('the handyman Feed', () => {
     expect(within(card).queryByRole('button', { name: 'Cowboy' })).toBeNull();
   });
 
-  it('shows a job he did himself already revealed, with nothing to set', async () => {
+  // Parked with the guessing posts (the founder, 24 Nov 2026).
+  it.skip('shows a job he did himself already revealed, with nothing to set', async () => {
     const own = revealed(4, 60, {
       yours: true,
       parts: [
@@ -351,7 +368,7 @@ describe('the handyman Feed', () => {
 
   it('reads the Feed again when he taps its tab while he is on it', async () => {
     const { calls } = renderApp({
-      answers: { ...answer('me', meAs('contractor')), ...feedOf(post(1)) },
+      answers: { ...answer('me', meAs('contractor')), ...feedOf(post(1, { picks: feedPicksOpen() })) },
       at: '/feed',
     });
     await screen.findByRole('article', { name: 'Fix a dripping tap' });
@@ -362,12 +379,50 @@ describe('the handyman Feed', () => {
     await waitFor(() => expect(asked()).toBe(2));
   });
 
+  it('shows only the jobs he can price or claim: a finished job to time and a tip are not there', async () => {
+    renderApp({
+      answers: {
+        ...answer('me', meAs('contractor')),
+        ...feedOf(
+          post(1, { title: 'Hang a door', picks: feedPicksOpen() }),
+          post(2, { title: 'A finished job to time' }),
+          post(3, { kind: 'tip', title: 'A tip from Handy', body: 'Take both cartridge sizes.', parts: [] }),
+          post(4, { title: 'Fit a blind', picks: feedPicksClaimable() }),
+          post(5, {
+            title: 'Somebody else has it',
+            picks: { ...feedPicksOpen(), state: 'taken', action: 'none' },
+          }),
+        ),
+      },
+      at: '/feed',
+    });
+    await screen.findByRole('article', { name: 'Hang a door' });
+    expect(screen.getAllByRole('article').map((card) => card.getAttribute('aria-label'))).toEqual([
+      'Hang a door',
+      'Fit a blind',
+    ]);
+    expect(screen.queryByRole('region', { name: 'Waiting for jobs' })).toBeNull();
+  });
+
+  it('says he is up to date when there is nothing to price or claim, whatever else the Feed holds', async () => {
+    renderApp({
+      answers: { ...answer('me', meAs('contractor')), ...feedOf(post(1), revealed(2, 60)) },
+      at: '/feed',
+    });
+    const waiting = await screen.findByRole('region', { name: 'Waiting for jobs' });
+    expect(waiting).toHaveTextContent('You are up to date');
+    expect(waiting).toHaveTextContent('New jobs land here. We will message you when one fits.');
+    expect(screen.queryByRole('article')).toBeNull();
+    expect(screen.queryByRole('slider')).toBeNull();
+  });
+
   it('is not a screen for the desk', async () => {
     renderApp({ answers: { ...answer('me', meAs('operator')) }, at: '/feed' });
     expect(await screen.findByText('There is nothing at this address')).toBeInTheDocument();
   });
 
-  it('shows a job he timed earlier as a post with one figure, reactions and the talk, and no tape', async () => {
+  // Parked with the guessing posts (the founder, 24 Nov 2026).
+  it.skip('shows a job he timed earlier as a post with one figure, reactions and the talk, and no tape', async () => {
     const many = [30, 45, 45, 60, 60, 75].map((minutes, n) => ({ ...person(`H${n}`), minutes }));
     const timed = revealed(7, 60, {
       totals: [...many, { ...person('Dev', true), minutes: 60 }],

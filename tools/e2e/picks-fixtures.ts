@@ -255,7 +255,13 @@ export async function seedPicksJobs(ctx: PicksContext): Promise<PicksFixtures> {
     const fixture = await seedQuoteFixture(
       db,
       { ...business, propertyId },
-      { handyman: '', customer, lead: false, title: spec.title },
+      {
+        handyman: '',
+        customer,
+        lead: false,
+        // A preview of the job cards alone shows each job under its plain name; the journeys find them by the label.
+        title: process.env.HANDY_E2E_JOBS_ONLY === '1' ? spec.title.replace(/ \(.*\)$/, '') : spec.title,
+      },
     );
     await withBusiness(db, business, async (scope) => {
       await judgeInstantPrice(scope, {
@@ -390,7 +396,12 @@ export async function seedPicksJobs(ctx: PicksContext): Promise<PicksFixtures> {
 
   // The three-part job, older than the rest so every journey's posts stay where they were. Its
   // pictures are the drawn tiles and the free-licence journey media, never a customer's.
-  const pricedJob = await seedFeedJobFixture(db, business, ago(440));
+  // In a preview of the job cards alone it is the newest, so the fullest job is the first one seen.
+  const pricedJob = await seedFeedJobFixture(
+    db,
+    business,
+    ago(process.env.HANDY_E2E_JOBS_ONLY === '1' ? 1 : 440),
+  );
   const hole = await readFile(
     new URL('../../packages/evals/journeys/media/hole-in-wall.png', import.meta.url),
   );

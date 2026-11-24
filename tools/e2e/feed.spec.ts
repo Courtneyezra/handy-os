@@ -1,16 +1,17 @@
 /**
- * The handymen's Feed on an iPhone: he times a job blind on the tape and it reveals in place, he
- * reacts and comments, times a job of several parts one part at a time, and finds a tip useful. Then
- * Ben posts a tip and takes a post down, and the handyman's Feed follows.
+ * The handymen's Feed on an iPhone. It is his inbox (the founder, 24 Nov 2026): only the jobs he can
+ * price or claim are on it, and with none it says he is up to date. The posts of finished jobs timed
+ * for the guessing, and Handy's tips, are parked, so the first test no longer plays them: it shows the
+ * waiting Feed, and Ben still posting a tip and taking a post down from the desk.
  *
  * The second test plays customer picks on the same Feed, as a handyman of its own (picks-fixtures.ts).
- * A job he can price or claim is the job card: the picture fills it, he swipes from page one through a
- * slide for each part, timing each on the tape, then sets his price and day on a slide of their own,
- * and the last slide checks and sends (a paid job goes from its parts straight to the last slide).
- * He puts himself forward on a job open for offers, claims two paid jobs and drops them (from the card
- * and from the job's page), and is told why the customer picked someone else. Everything is the real
- * code on the fixture server; the one step the UI cannot make, the customer's pick, goes through the
- * loopback door `/__e2e/picks/pick`, which calls the real price-page route.
+ * A job he can price or claim is the job card: the picture fills it, page one says what it could pay
+ * him, he swipes through a slide for each part, timing each on the tape, and the last slide is his
+ * quote, sent by sliding (a paid job ends on the same card, claimed by sliding). He sends a quote and
+ * finds it under Work, claims two paid jobs and drops them from their own pages, and a quote the
+ * customer did not pick leaves his list. Everything is the real code on the fixture server; the one
+ * step the UI cannot make, the customer's pick, goes through the loopback door `/__e2e/picks/pick`,
+ * which calls the real price-page route.
  *
  * The posts are invented (feed-fixtures.ts, picks-fixtures.ts). The first test signs in as the preview
  * handyman, whose Feed no other spec plays.
@@ -28,16 +29,9 @@ async function shot(page: Page, info: TestInfo, step: string) {
 }
 const postOf = (page: Page, title: string) => page.getByRole('article', { name: title });
 
-/** Set the tape he is looking at: a quarter of an hour a press from nothing, then let go. */
-async function setTape(page: Page, title: string, part: string, quarters: number) {
-  const slider = postOf(page, title).getByRole('slider', { name: `Time for ${part}` });
-  await expect(slider).toHaveAttribute('aria-valuetext', 'Not set');
-  await slider.focus();
-  for (let press = 0; press < quarters; press += 1) await slider.press('ArrowRight');
-  await slider.press('Enter');
-}
-
-test('a handyman plays the Feed, and Ben posts to it and takes a post down', async ({ page }, info) => {
+test('a handyman with nothing to price is told he is up to date, and Ben posts to the Feed and takes a post down', async ({
+  page,
+}, info) => {
   await signInAs(page, 'handyman', '/');
   // The Feed is where he lands, and the first tab.
   await expect(page).toHaveURL('/feed');
@@ -50,94 +44,20 @@ test('a handyman plays the Feed, and Ben posts to it and takes a post down', asy
     /^\d*Messages/,
     /^\d*Me/,
   ]);
-  await expect(page).toHaveURL('/feed');
 
-  // The newest job, blind: a count of comments, no comment, no reactions, no real time.
-  const tap = postOf(page, 'Fix a dripping kitchen mixer tap');
-  await expect(tap).toBeVisible();
-  await expect(tap.getByLabel('2 comments, shown once you set a time')).toBeVisible();
-  await expect(tap.getByRole('button', { name: 'Spot on' })).toHaveCount(0);
-  await expect(tap.getByRole('status')).toHaveCount(0);
-  // One post fills the screen between the top bar and the tabs.
-  const box = (await tap.boundingBox())!;
+  // Nothing here is his to price or claim: the finished jobs and the tip the fixture holds are parked.
+  const waiting = page.getByRole('region', { name: 'Waiting for jobs' });
+  await expect(waiting).toContainText('You are up to date');
+  await expect(waiting).toContainText('We will message you when one fits.');
+  await expect(page.getByRole('article')).toHaveCount(0);
+  await expect(page.getByRole('slider')).toHaveCount(0);
+  // It fills the screen between the top bar and the tabs, as a job would.
+  const box = (await waiting.boundingBox())!;
   const bar = (await tabs.boundingBox())!;
   expect(Math.abs(box.y + box.height - bar.y)).toBeLessThanOrEqual(1);
-  await shot(page, info, 'feed-01-blind');
+  await shot(page, info, 'feed-01-up-to-date');
 
-  // He drags the tape to an hour and lets go: that is his time, and at once the job is a post.
-  const tape = tap.getByRole('slider');
-  const strip = (await tape.boundingBox())!;
-  const y = strip.y + strip.height / 2;
-  await page.mouse.move(strip.x + 300, y);
-  await page.mouse.down();
-  // Sixteen pixels a quarter of an hour.
-  await page.mouse.move(strip.x + 300 - 64, y, { steps: 8 });
-  await expect(tape).toHaveAttribute('aria-valuetext', '1h');
-  await page.mouse.up();
-  await expect(tap.getByRole('status')).toHaveText('You said 1h. It took 50 min.');
-  // The tape is gone: one figure says how far over he was, with the reactions beside the talk.
-  await expect(tap.getByRole('slider')).toHaveCount(0);
-  await expect(tap.locator('.hf-result')).toHaveText('+10 minit took 50 min');
-  await expect(tap.getByRole('button', { name: 'Spot on' })).toHaveText(/2$/);
-  await shot(page, info, 'feed-02-revealed');
-
-  await tap.getByRole('button', { name: 'Spot on' }).tap();
-  await expect(tap.getByRole('button', { name: 'Spot on' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(tap.getByRole('button', { name: 'Spot on' })).toHaveText(/3$/);
-
-  // The comments, with what each of them said, and his own.
-  await tap.getByRole('button', { name: 'Open comments' }).tap();
-  const sheet = page.getByRole('dialog', { name: 'Comments' });
-  await expect(sheet.getByText('· said 2h')).toBeVisible();
-  await sheet.getByRole('textbox', { name: 'Add a comment' }).fill('Had one like this last week.');
-  await sheet.getByRole('button', { name: 'Post' }).tap();
-  await expect(sheet.getByText('Had one like this last week.')).toBeVisible();
-  await expect(sheet.getByText('· said 1h')).toBeVisible();
-  await shot(page, info, 'feed-03-comments');
-  await sheet.getByRole('button', { name: 'Close comments' }).tap();
-  await expect(tap.getByText('View all 3 comments')).toBeVisible();
-
-  // A job of three parts: each on the same tape in turn, the real time against all of it.
-  const bathroom = postOf(page, 'Bathroom odd jobs');
-  await bathroom.scrollIntoViewIfNeeded();
-  await setTape(
-    page,
-    'Bathroom odd jobs',
-    'Rake out and regrout the tiled shower wall, treating the mould first',
-    8,
-  );
-  await setTape(page, 'Bathroom odd jobs', 'Re-seal the bath', 3);
-  await expect(bathroom.getByRole('status')).toHaveCount(0);
-  // The lines sit in a window of fixed height, so the photos keep their room.
-  await expect(bathroom.getByRole('group', { name: 'Lines' })).toContainText('Hang a bathroom cabinet');
-  expect((await bathroom.locator('.hf-media').boundingBox())!.height).toBeGreaterThan(200);
-  await setTape(page, 'Bathroom odd jobs', 'Hang a bathroom cabinet', 3);
-  await expect(bathroom.getByRole('status')).toHaveText('You said 3h 30m. It took 4h 15m.');
-  // The last line timed, the job is a post: his total against the real time, and no tape.
-  await expect(bathroom.getByRole('slider')).toHaveCount(0);
-  await expect(bathroom.locator('.hf-result')).toHaveText('-45 minit took 4h 15m');
-  await shot(page, info, 'feed-04-parts');
-
-  // A tip from Handy: words and one reaction.
-  const tip = postOf(page, 'Old door frames: check before you quote');
-  await tip.scrollIntoViewIfNeeded();
-  await expect(tip.getByRole('slider')).toHaveCount(0);
-  await tip.getByRole('button', { name: 'Useful' }).tap();
-  await expect(tip.getByRole('button', { name: 'Useful' })).toHaveText(/4$/);
-  await shot(page, info, 'feed-05-tip');
-
-  // A job that is not finished yet: he times it all the same, and there is no real time to show.
-  const door = postOf(page, 'Rehang a sticking bedroom door');
-  await door.scrollIntoViewIfNeeded();
-  await setTape(page, 'Rehang a sticking bedroom door', 'Rehang a sticking bedroom door', 6);
-  await expect(door.getByRole('status')).toHaveText('You said 1h 30m. Not finished yet.');
-
-  // A job he did himself is there already revealed, with nothing to set.
-  const own = postOf(page, 'Put up three floating shelves');
-  await own.scrollIntoViewIfNeeded();
-  await expect(own.getByRole('status')).toHaveText('It took 1h 25m.');
-
-  // Ben posts a tip and takes the shelves down.
+  // Ben posts a tip and takes the shelves down: the desk's Feed is as it was.
   await signInAs(page, 'operator', '/desk');
   await page.getByText('More', { exact: true }).tap();
   await page.getByRole('link', { name: 'Feed', exact: true }).tap();
@@ -152,15 +72,12 @@ test('a handyman plays the Feed, and Ben posts to it and takes a post down', asy
   await shelves.getByRole('button', { name: 'Take down' }).tap();
   await shelves.getByRole('button', { name: 'Take it down' }).tap();
   await expect(shelves).toHaveCount(0);
-  await shot(page, info, 'feed-06-desk');
+  await shot(page, info, 'feed-02-desk');
 
+  // A tip is not a job: the handyman's Feed is still his inbox, and still clear.
   await signInAs(page, 'handyman', '/feed');
-  await expect(postOf(page, 'Silicone: cut the nozzle small')).toBeVisible();
-  await expect(postOf(page, 'Put up three floating shelves')).toHaveCount(0);
-  // What he set before is still set.
-  await expect(postOf(page, 'Fix a dripping kitchen mixer tap').getByRole('status')).toHaveText(
-    'You said 1h. It took 50 min.',
-  );
+  await expect(page.getByRole('region', { name: 'Waiting for jobs' })).toBeVisible();
+  await expect(postOf(page, 'Silicone: cut the nozzle small')).toHaveCount(0);
 });
 
 /** Scroll the Feed until the post's card is on the page (older posts load as he reaches the bottom). */
@@ -189,6 +106,37 @@ async function swipe(page: Page, card: Locator, to: 'on' | 'back') {
   await page.mouse.up();
 }
 
+/** Slide the thumb to the end of its track with one finger: what sends a quote and claims a job. */
+async function slideTo(page: Page, card: Locator, name: 'Slide to send' | 'Slide to claim') {
+  const thumb = card.getByRole('button', { name });
+  const track = (await card.locator('.fj-slideto').boundingBox())!;
+  const at = (await thumb.boundingBox())!;
+  const y = at.y + at.height / 2;
+  await page.mouse.move(at.x + at.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(track.x + track.width - 8, y, { steps: 10 });
+  await page.mouse.up();
+}
+
+/** Read the whole Feed: older posts load as he reaches the bottom. */
+async function readAll(page: Page) {
+  await expect
+    .poll(async () => {
+      if ((await page.locator('.hf-more').count()) === 0) return true;
+      await page.locator('.hf-more').scrollIntoViewIfNeeded();
+      await page.waitForTimeout(150);
+      return false;
+    })
+    .toBe(true);
+}
+
+/** The quotes he has sent, under Work. */
+async function quoted(page: Page) {
+  await page.goto('/work?tab=waiting');
+  await expect(page.getByRole('tablist', { name: 'My work' })).toBeVisible();
+  return page.getByRole('region', { name: 'Quoted' });
+}
+
 /**
  * Time the part he is on, a quarter of an hour a press, and let go. The card ticks and moves on to
  * the next slide by itself.
@@ -203,7 +151,7 @@ async function timePart(card: Locator, slide: number, quarters: number) {
   await expect(card).toHaveAttribute('data-slide', String(slide + 1));
 }
 
-test('a handyman puts himself forward on one job, claims and drops paid ones, and is told why he was not picked', async ({
+test('a handyman sends a quote and finds it under Work, claims and drops paid jobs, and a quote not picked leaves his list', async ({
   page,
   request,
 }, info) => {
@@ -213,14 +161,19 @@ test('a handyman puts himself forward on one job, claims and drops paid ones, an
   await signInAs(page, 'picks', '/feed');
   const tabs = page.getByRole('navigation', { name: 'Your app' });
 
-  // 1. A job open for offers. Page one: the picture fills the card, the job and its parts float over
-  // it, and there is no tape, no price and no button.
+  // 1. A job open for offers. Page one: the picture fills the card, with the job, what it could pay
+  // him and the free slot it fills over it. No tape, no parts list, and nothing to press.
   const open = await reach(page, jobs.open.title);
-  const parts = open.getByRole('list', { name: 'Parts' }).getByRole('listitem');
-  await expect(parts).toHaveCount(2);
+  const pageOne = open.getByRole('group', { name: 'The job' });
+  await expect(pageOne).toContainText(/Around £\d+ to £\d+/);
+  // His soonest free slot, read from his own diary: tomorrow morning on the fixture clock.
+  await expect(pageOne).toContainText('Fills your Thursday morning');
+  await expect(open.getByRole('list', { name: 'Pictures of the job' }).getByRole('button')).not.toHaveCount(
+    0,
+  );
+  await expect(open.getByRole('list', { name: 'Parts' })).toHaveCount(0);
   await expect(open.getByRole('slider')).toHaveCount(0);
-  await expect(open.getByRole('button', { name: 'Send', exact: true })).toHaveCount(0);
-  await expect(open).not.toContainText('£');
+  await expect(open.getByRole('button', { name: /^(Send|Slide to send|Show more detail)$/ })).toHaveCount(0);
   // The card is one height on every slide: the screen between the top bar and the tabs.
   const height = async () => {
     const box = (await open.boundingBox())!;
@@ -231,7 +184,7 @@ test('a handyman puts himself forward on one job, claims and drops paid ones, an
   await page.waitForTimeout(400);
   await shot(page, info, 'picks-01-page-one');
 
-  // A swipe brings the first part: its name and the tape, resting low.
+  // A swipe carries the picture across and brings the first part: its name and the tape, resting low.
   await swipe(page, open, 'on');
   await expect(open).toHaveAttribute('data-slide', '1');
   const sheet = open.getByRole('region', { name: 'Job details' });
@@ -243,6 +196,11 @@ test('a handyman puts himself forward on one job, claims and drops paid ones, an
   await expect(sheet).toBeHidden();
   await open.getByRole('button', { name: 'Bring the details back' }).tap({ position: { x: 190, y: 150 } });
   await expect(sheet).toBeVisible();
+  // Every part pulls up for what else is known about it, and goes back down.
+  await open.getByRole('button', { name: 'Show more detail' }).tap();
+  await expect(sheet).toHaveAttribute('data-state', 'up');
+  await open.getByRole('button', { name: 'Show less' }).tap();
+  await expect(sheet).toHaveAttribute('data-state', 'rest');
   // A plain tap on the tape sets nothing, and the card stays where it is.
   await open.getByRole('slider').tap();
   await page.waitForTimeout(900);
@@ -256,153 +214,115 @@ test('a handyman puts himself forward on one job, claims and drops paid ones, an
   await shot(page, info, 'picks-02-part');
   // He can swipe back to look, and the time he set is locked; forward again and the next part.
   await swipe(page, open, 'back');
+  await expect(open).toHaveAttribute('data-slide', '1');
   await expect(open.getByRole('slider')).toHaveAttribute('aria-disabled', 'true');
   await swipe(page, open, 'on');
   await timePart(open, 2, 6);
   expect(await height()).toBe(tall);
 
-  // His price and day have a slide of their own: his price on the same tape as a time, in Handy's
-  // range, with what he earns beside it; his soonest day; his free extra.
-  const priced = open.getByRole('group', { name: 'Your price and day' });
-  // His soonest free day, read from his own diary: tomorrow morning on the fixture clock.
-  await expect(priced.getByText('Thu 8 Oct, morning')).toBeVisible();
-  await expect(priced).toContainText("Handy's range");
-  await expect(priced).toContainText(/£\d+(\.\d\d)? for you/);
-  // His last time is in, and the price his times suggest has come back with it.
-  await expect(priced.locator('.hp-price')).not.toHaveAttribute('aria-busy', 'true');
-  const priceTape = priced.getByRole('slider', { name: 'Your price' });
-  const start = Number(await priceTape.getAttribute('aria-valuenow'));
-  await expect(priced.locator('.hp-price')).toHaveText(`£${start}`);
-  // Three pounds along the tape, towards whichever end of his range has the room.
-  const down = start - Number(await priceTape.getAttribute('aria-valuemin')) >= 3;
-  await priceTape.focus();
-  for (let press = 0; press < 3; press += 1) await page.keyboard.press(down ? 'ArrowLeft' : 'ArrowRight');
-  await page.keyboard.press('Enter');
-  const mine = start + (down ? -3 : 3);
-  await expect(priced.locator('.hp-price')).toHaveText(`£${mine}`);
-  // The arrows moved his price, not the card, and letting go of this tape does not move it on.
-  await page.waitForTimeout(900);
-  await expect(open).toHaveAttribute('data-slide', '3');
+  // The last slide is his quote: his name on it, each part with his time, and what he earns for the
+  // time. No price to set, no day or free extra to choose, and one control: the slide.
+  const quote = open.getByRole('group', { name: 'Your quote' });
+  await expect(quote).toContainText("Ravi's quote");
+  await expect(quote.locator('.fj-quote-lines li')).toHaveText([/1h$/, /1h 30m$/]);
+  const earns = quote.locator('.fj-quote-sum');
+  // His last time is in, and what his times earn him has come back with it.
+  await expect(earns).not.toHaveAttribute('aria-busy', 'true');
+  await expect(earns).toHaveText(/You earn£\d+(\.\d\d)?for 2½ hours/);
+  const pay = (await earns.locator('.fj-quote-sum-pay').textContent())!;
+  await expect(quote.getByRole('slider')).toHaveCount(0);
+  await expect(quote.getByRole('radio')).toHaveCount(0);
+  await expect(quote).not.toContainText('to the customer');
+  await expect(open).not.toContainText('so far');
   expect(await height()).toBe(tall);
-  // His free extra is one line; the choices open when he asks, and nothing sits behind a button.
-  // His day is his soonest to start with; his other free days open when he asks, and he keeps the first.
-  await priced.getByRole('button', { name: 'Change your day' }).tap();
-  const days = priced.getByRole('radio');
-  expect(await days.count()).toBeGreaterThan(1);
-  await expect(days.first()).toHaveText('Thu 8 Oct, morning');
-  await expect(days.first()).toHaveAttribute('aria-checked', 'true');
-  await shot(page, info, 'picks-03a-choose-day');
-  await days.first().tap();
-  await expect(priced.getByRole('radio')).toHaveCount(0);
-  await priced.getByRole('button', { name: 'Change your free extra' }).tap();
-  const extra = priced.getByRole('radio', { name: 'Bleed the radiators' });
-  await extra.tap();
-  await expect(priced).toContainText('Bleed the radiators');
-  await expect(priced.getByRole('radio')).toHaveCount(0);
-  await shot(page, info, 'picks-03-price-and-day');
-
-  // The last slide is a summary: his times and total, his price and pay, his day, his extra.
-  await swipe(page, open, 'on');
-  await expect(open).toHaveAttribute('data-slide', '4');
-  const confirm = open.getByRole('group', { name: 'Check and send' });
-  await expect(confirm.getByRole('list', { name: 'Your times' })).toContainText('Total2h 30m');
-  await expect(confirm).toContainText(`£${mine} to the customer`);
-  await expect(confirm).toContainText('Thu 8 Oct, morning');
-  await expect(confirm).toContainText('Bleed the radiators');
-  await expect(confirm.getByRole('slider')).toHaveCount(0);
-  expect(await height()).toBe(tall);
-  await shot(page, info, 'picks-04-check-and-send');
-  // One button, and it sends: the word, then the Feed moves down to the next job.
-  await confirm.getByRole('button', { name: 'Send', exact: true }).tap();
-  await expect(open.getByText('Sent', { exact: true })).toBeVisible();
-  await shot(page, info, 'picks-04b-sent');
-  await expect(open).not.toBeInViewport();
-  await open.scrollIntoViewIfNeeded();
-  const inBar = open.getByRole('status', { name: 'Your offer' });
-  await expect(inBar).toContainText('You are in.');
-  await expect(inBar).toContainText(`£${mine}`);
-  await expect(inBar).toContainText('Thu 8 Oct, morning');
-  await expect(inBar).toContainText('free: Bleed the radiators');
-  await expect(inBar).toContainText('Holds until Thu 8 Oct');
-  await shot(page, info, 'picks-05-in');
-
-  // 2. A paid job: the same card. He is shown his pay, never what the customer paid, and the last
-  // slide's one button claims it.
-  const paid = await reach(page, jobs.claimFeed.title);
-  // It is claimed from page one, with no part timed: the first suitable handyman to claim gets it.
-  await expect(paid).toHaveAttribute('data-slide', '0');
-  const claim = paid.getByRole('group', { name: 'The job' });
-  await expect(claim).toContainText('Paid');
-  await expect(claim).toContainText(/£\d+(\.\d\d)? for you/);
-  await expect(claim).toContainText('Fri 9 Oct, morning');
-  await expect(paid).not.toContainText(`£${paidPence.claimFeed / 100}`);
-  await expect(paid.getByRole('button', { name: 'Your price and day' })).toHaveCount(0);
   await page.waitForTimeout(400);
-  await shot(page, info, 'picks-06-claimable');
-  await claim.getByRole('button', { name: 'Claim this job' }).tap();
+  await shot(page, info, 'picks-03-your-quote');
+  // He slides, and it sends: the word, then the Feed moves down to the next job.
+  await slideTo(page, quote, 'Slide to send');
+  await expect(open.getByText('Sent', { exact: true })).toBeVisible();
+  await shot(page, info, 'picks-03b-sent');
+  await expect(open).not.toBeInViewport();
+  // A quote he has sent is no longer in his inbox. It is under Work, waiting for the customer.
+  await expect(postOf(page, jobs.open.title)).toHaveCount(0);
+  const sentQuote = (await quoted(page)).getByRole('listitem').filter({ hasText: jobs.open.title });
+  await expect(sentQuote).toContainText(
+    `${pay.replace(/^(£\d+)$/, '$1.00')} for you · waiting for the customer`,
+  );
+  await expect(sentQuote).toContainText('Thu 8 Oct, morning');
+  await expect(sentQuote).toContainText('Holds until Thu 8 Oct');
+  await shot(page, info, 'picks-04-quoted-under-work');
+
+  // 2. A paid job: the same card. Page one has his pay and her day, never what she paid, and nothing
+  // there claims it: he swipes across its parts to the last slide.
+  await page.goto('/feed');
+  const paid = await reach(page, jobs.claimFeed.title);
+  await expect(paid).toHaveAttribute('data-slide', '0');
+  const first = paid.getByRole('group', { name: 'The job' });
+  await expect(first).toContainText(/£\d+(\.\d\d)? for you/);
+  await expect(first).toContainText('Fri 9 Oct, morning');
+  await expect(first).not.toContainText('Around');
+  await expect(paid).not.toContainText(`£${paidPence.claimFeed / 100}`);
+  await expect(paid.getByRole('button', { name: /Claim this job|Slide to claim/ })).toHaveCount(0);
+  await page.waitForTimeout(400);
+  await shot(page, info, 'picks-05-claimable');
+  // Its parts need no times: three swipes and he is on the claim.
+  for (const slide of ['1', '2', '3']) {
+    await swipe(page, paid, 'on');
+    await expect(paid).toHaveAttribute('data-slide', slide);
+  }
+  const claim = paid.getByRole('group', { name: 'Check and claim' });
+  await expect(claim).toContainText("Ravi's job");
+  await expect(claim.locator('.fj-quote-sum')).toHaveText(/You earn£\d+(\.\d\d)?Fri 9 Oct, morning/);
+  await expect(paid).not.toContainText(`£${paidPence.claimFeed / 100}`);
+  await page.waitForTimeout(400);
+  await shot(page, info, 'picks-06-check-and-claim');
+  await slideTo(page, claim, 'Slide to claim');
   await expect(paid.getByText('Claimed', { exact: true })).toBeVisible();
-  await expect(paid).not.toBeInViewport();
-  await paid.scrollIntoViewIfNeeded();
-  const booked = paid.getByRole('status', { name: 'Booked' });
-  await expect(booked).toContainText('You claimed it');
-  await expect(booked).toContainText('Booked for Fri 9 Oct, morning');
-  // The second paid job too, so there is one to drop from its own page. This one he times first, by
-  // the dots, and claims from the slide after its parts: his pay again, never what she paid.
+  await expect(postOf(page, jobs.claimFeed.title)).toHaveCount(0);
+  // The second paid job he times first, and claims from the same slide: his pay again, never what she paid.
   const second = await reach(page, jobs.claimPage.title);
-  await second.getByRole('button', { name: /^Part 1 of 2/ }).tap();
+  await swipe(page, second, 'on');
   await timePart(second, 1, 3);
   await timePart(second, 2, 5);
   const lastSlide = second.getByRole('group', { name: 'Check and claim' });
-  await expect(lastSlide).toContainText(/£\d+(\.\d\d)? for you/);
+  await expect(lastSlide.locator('.fj-quote-lines li')).toHaveText([/45 min$/, /1h 15m$/]);
+  await expect(lastSlide.locator('.fj-quote-sum')).toHaveText(/You earn£\d+(\.\d\d)?Thu 8 Oct, afternoon/);
   await expect(second).not.toContainText(`£${paidPence.claimPage / 100}`);
-  await lastSlide.getByRole('button', { name: 'Claim this job' }).tap();
-  await second.scrollIntoViewIfNeeded();
-  await expect(second.getByRole('status', { name: 'Booked' })).toContainText(
-    'Booked for Thu 8 Oct, afternoon',
-  );
+  await slideTo(page, lastSlide, 'Slide to claim');
+  await expect(second.getByText('Claimed', { exact: true })).toBeVisible();
+  await expect(postOf(page, jobs.claimPage.title)).toHaveCount(0);
 
-  // 4. Two offers on a job; the customer, on her price page, picks the other handyman for his sooner date.
-  const pending = await reach(page, jobs.notPicked.title);
-  await expect(pending.getByRole('status', { name: 'Your offer' })).toContainText('You are in.');
+  // 3. Two offers on a job: his is under Work until the customer, on her price page, picks the other
+  // handyman for his sooner date. Then it is no longer something he is waiting on.
+  const pending = (await quoted(page)).getByRole('listitem').filter({ hasText: jobs.notPicked.title });
+  await expect(pending).toContainText('waiting for the customer');
   const picked = await request.post('/__e2e/picks/pick', { data: { job: 'notPicked', firstName: 'Dev' } });
   expect(picked.ok()).toBe(true);
   expect(await picked.json()).toMatchObject({
     picked: 'Dev',
     offers: expect.arrayContaining(['Dev', 'Ravi']),
   });
-  await page.reload();
-  const lost = await reach(page, jobs.notPicked.title);
-  const told = lost.getByRole('status').filter({ hasText: 'Not picked' });
-  await expect(told).toContainText('Dev got it');
-  await expect(told).toContainText('Customer chose a sooner date');
-  await shot(page, info, 'picks-07-not-picked');
+  const after = await quoted(page);
+  await expect(after.getByRole('listitem').filter({ hasText: jobs.open.title })).toBeVisible();
+  await expect(after.getByRole('listitem').filter({ hasText: jobs.notPicked.title })).toHaveCount(0);
+  await shot(page, info, 'picks-07-not-picked-leaves-work');
 
-  // 3a. He gives the first paid job back from its card. It starts inside 48 hours, so the sheet warns him.
-  const card = await reach(page, jobs.claimFeed.title);
-  await card.getByRole('button', { name: 'Drop this job' }).tap();
-  const warning = page.getByRole('dialog', { name: 'Drop this job' });
-  await expect(warning).toContainText('cannot claim jobs for a week');
-  await page.waitForTimeout(500);
-  await shot(page, info, 'picks-08-drop');
-  await warning.getByRole('button', { name: 'Drop it' }).tap();
-  await expect(warning).toHaveCount(0);
-  // Barred: the job is back up, but his card says when he can claim again.
-  await expect(card.getByRole('button', { name: 'Claim this job' })).toHaveCount(0);
-  await expect(card.getByRole('status').filter({ hasText: 'claim jobs again' })).toContainText(
-    'You can claim jobs again from Wed 14 Oct',
-  );
-
-  // 3b. The second from the job's own page, with the same warning.
-  await page.goto(`/jobs/${jobs.claimPage.jobId}`);
-  await page.getByRole('button', { name: 'Drop this job' }).tap();
-  await expect(page.getByRole('dialog', { name: 'Drop this job' })).toContainText(
-    'cannot claim jobs for a week',
-  );
-  await page.getByRole('dialog', { name: 'Drop this job' }).getByRole('button', { name: 'Drop it' }).tap();
-  await expect(page.getByRole('button', { name: 'Drop this job' })).toHaveCount(0);
+  // 4. He gives both paid jobs back from their own pages. Each starts inside 48 hours, so the sheet warns him.
+  for (const job of [jobs.claimFeed, jobs.claimPage]) {
+    await page.goto(`/jobs/${job.jobId}`);
+    await page.getByRole('button', { name: 'Drop this job' }).tap();
+    const warning = page.getByRole('dialog', { name: 'Drop this job' });
+    await expect(warning).toContainText('cannot claim jobs for a week');
+    if (job === jobs.claimFeed) {
+      await page.waitForTimeout(500);
+      await shot(page, info, 'picks-08-drop');
+    }
+    await warning.getByRole('button', { name: 'Drop it' }).tap();
+    await expect(page.getByRole('button', { name: 'Drop this job' })).toHaveCount(0);
+  }
+  // Barred for a week: the jobs are back up for others, and neither is in his inbox to claim.
   await signInAs(page, 'picks', '/feed');
-  const back = await reach(page, jobs.claimPage.title);
-  await expect(back.getByRole('status').filter({ hasText: 'claim jobs again' })).toContainText(
-    'You can claim jobs again from Wed 14 Oct',
-  );
+  await readAll(page);
+  await expect(postOf(page, jobs.claimFeed.title)).toHaveCount(0);
+  await expect(postOf(page, jobs.claimPage.title)).toHaveCount(0);
 });

@@ -115,6 +115,10 @@ const sameItems = (a: readonly PicksMaterialItem[], b: readonly PicksMaterialIte
 const atCost = (items: readonly PicksMaterialItem[]) =>
   items.reduce((sum, m) => sum + (m.customerSupplies ? 0 : m.unitCostPence * m.quantity), 0);
 
+/** What the materials cost him as the list stands, his changes included: what he buys, at cost. */
+export const costAsEdited = (lines: readonly MaterialLine[], edits: MaterialEdits) =>
+  lines.reduce((sum, line) => sum + atCost(itemsOf(line, edits)), 0);
+
 /** What the customer pays for materials as the list stands: the price rule, worked over every line. */
 export function chargedFor(lines: readonly MaterialLine[], edits: MaterialEdits, markupBps: number) {
   return lines.reduce(
@@ -192,8 +196,16 @@ export function MaterialsBlock({ materials, paid }: { materials: PicksMaterials;
 }
 
 /** Add a material to a line: search the price list, or name a part with an estimated cost. */
-function AddMaterial({ onAdd }: { onAdd: (item: PicksMaterialItem) => void }) {
+function AddMaterial({
+  onAdd,
+  foldOwn = false,
+}: {
+  onAdd: (item: PicksMaterialItem) => void;
+  /** Keep the fields for a part that is not on the list behind a tap on "Not on the list?". */
+  foldOwn?: boolean;
+}) {
   const client = useApiClient();
+  const [own, setOwn] = useState(!foldOwn);
   const [words, setWords] = useState('');
   const [found, setFound] = useState<{ ref: string; name: string; unit: string; unitCostPence: number }[]>(
     [],
@@ -257,39 +269,49 @@ function AddMaterial({ onAdd }: { onAdd: (item: PicksMaterialItem) => void }) {
         </button>
       ))}
       {searched && found.length === 0 && <p className="hp-note">Nothing on the list for that.</p>}
-      <p className="hp-cap">Not on the list?</p>
-      <input
-        aria-label="Part name"
-        value={name}
-        placeholder="Part name"
-        onChange={(event) => setName(event.target.value)}
-      />
-      <input
-        aria-label="Estimated cost in pounds"
-        inputMode="decimal"
-        value={cost}
-        placeholder="Estimated cost, £"
-        onChange={(event) => setCost(event.target.value)}
-      />
-      <button
-        type="button"
-        className="hp-keep"
-        disabled={!ownOk}
-        onClick={() => {
-          onAdd({
-            ref: null,
-            name: name.trim(),
-            quantity: 1,
-            unitCostPence: costPence,
-            estimate: true,
-            customerSupplies: false,
-          });
-          setName('');
-          setCost('');
-        }}
-      >
-        Add this part
-      </button>
+      {foldOwn ? (
+        <button type="button" className="fm-own" aria-expanded={own} onClick={() => setOwn(!own)}>
+          Not on the list?
+        </button>
+      ) : (
+        <p className="hp-cap">Not on the list?</p>
+      )}
+      {own && (
+        <>
+          <input
+            aria-label="Part name"
+            value={name}
+            placeholder="Part name"
+            onChange={(event) => setName(event.target.value)}
+          />
+          <input
+            aria-label="Estimated cost in pounds"
+            inputMode="decimal"
+            value={cost}
+            placeholder="Estimated cost, £"
+            onChange={(event) => setCost(event.target.value)}
+          />
+          <button
+            type="button"
+            className="hp-keep"
+            disabled={!ownOk}
+            onClick={() => {
+              onAdd({
+                ref: null,
+                name: name.trim(),
+                quantity: 1,
+                unitCostPence: costPence,
+                estimate: true,
+                customerSupplies: false,
+              });
+              setName('');
+              setCost('');
+            }}
+          >
+            Add this part
+          </button>
+        </>
+      )}
     </div>
   );
 }
@@ -299,13 +321,106 @@ export function MaterialsEditor({
   materials,
   edits,
   setEdits,
+  compact = false,
 }: {
   materials: PicksMaterials;
   edits: MaterialEdits;
   setEdits: (next: MaterialEdits) => void;
+  /** Inside his quote on the Feed job card: one tidy row a part, and adding one kept behind a tap. */
+  compact?: boolean;
 }) {
   const change = (line: MaterialLine, next: PicksMaterialItem[]) =>
     setEdits({ ...edits, [line.lineKey]: next });
+  if (compact)
+    return (
+      <section className="fm" aria-label="Your materials">
+        {materials.lines.map((line) => {
+          const items = itemsOf(line, edits);
+          const patch = (i: number, over: Partial<PicksMaterialItem>) =>
+            change(
+              line,
+              items.map((m, j) => (j === i ? { ...m, ...over } : m)),
+            );
+          return (
+            <div key={line.lineKey} className="fm-line" role="group" aria-label={line.description}>
+              {materials.lines.length > 1 && <p className="fm-for">{line.description}</p>}
+              {items.map((item, i) => (
+                <div key={`${item.ref ?? item.name}-${i}`} className="fm-item">
+                  <p className="fm-name">
+                    <span>
+                      {item.name}
+                      {item.estimate && <small> estimate</small>}
+                    </span>
+                    <b>{item.customerSupplies ? 'Customer' : pounds(item.unitCostPence * item.quantity)}</b>
+                  </p>
+                  <div className="fm-tools">
+                    <span className="fm-step">
+                      <button
+                        type="button"
+                        aria-label={`Fewer ${item.name}`}
+                        disabled={item.quantity <= 1}
+                        onClick={() => patch(i, { quantity: item.quantity - 1 })}
+                      >
+                        −
+                      </button>
+                      <span aria-label={`Quantity of ${item.name}`}>{item.quantity}</span>
+                      <button
+                        type="button"
+                        aria-label={`More ${item.name}`}
+                        disabled={item.quantity >= 500}
+                        onClick={() => patch(i, { quantity: item.quantity + 1 })}
+                      >
+                        +
+                      </button>
+                    </span>
+                    <label className="fm-toggle">
+                      <input
+                        type="checkbox"
+                        aria-label={`Customer supplies ${item.name}`}
+                        checked={item.customerSupplies}
+                        onChange={(event) => patch(i, { customerSupplies: event.target.checked })}
+                      />
+                      <span>Customer brings</span>
+                    </label>
+                    <button
+                      type="button"
+                      className="fm-bin"
+                      aria-label={`Remove ${item.name}`}
+                      onClick={() =>
+                        change(
+                          line,
+                          items.filter((_, j) => j !== i),
+                        )
+                      }
+                    >
+                      <svg
+                        width="18"
+                        height="18"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+              ))}
+              {items.length === 0 && <p className="fm-none">Nothing to bring</p>}
+              <details className="fm-add">
+                <summary>+ Add a part</summary>
+                <AddMaterial foldOwn onAdd={(item) => change(line, [...items, item])} />
+              </details>
+            </div>
+          );
+        })}
+        <p className="fm-foot">You buy, we repay from your receipt.</p>
+      </section>
+    );
   return (
     <section aria-label="Your materials">
       <p className="hp-cap">Materials at cost</p>

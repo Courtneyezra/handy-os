@@ -96,12 +96,66 @@ function CardVideo({ url, label }: { url: string; label: string }) {
   );
 }
 
+/**
+ * A job with no picture to show (the founder, 24 Nov 2026): never a blank or a shimmer he would wait
+ * on. Tools drawn on a drifting plan, and a line saying there is nothing to wait for.
+ */
+function NoMedia({ broken }: { broken: boolean }) {
+  return (
+    <div
+      className="fj-none"
+      role="img"
+      aria-label={broken ? 'The picture did not load' : 'No pictures for this job'}
+    >
+      <div className="fj-none-tools" aria-hidden="true">
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3 17.8V21h3.2l6.3-6.3a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.2-.6-.6-2.2 2.4-2.8z" />
+        </svg>
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M3 9h18v8H3zM7 9v3M11 9v4M15 9v3M19 9v4" />
+        </svg>
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M13 5l6 6-2 2-6-6zM12 8l-8.5 8.5a2 2 0 0 0 2.8 2.8L15 11M14 4l3-1 4 4-1 3" />
+        </svg>
+      </div>
+      <p>{broken ? 'The picture did not load' : 'No pictures for this one'}</p>
+    </div>
+  );
+}
+
 export function CardMedia({
   items,
   cleared,
   onTap,
+  show = null,
+  rail = true,
 }: {
   items: readonly Media[];
+  /** The picture to put up, by its document, when something outside the picture chose one. */
+  show?: string | null;
+  /** The thumbnails down the picture's side: off where the sheet has its own strip of them. */
+  rail?: boolean;
   /** The sheet is cleared away: the picture is all there is. */
   cleared: boolean;
   onTap: () => void;
@@ -109,10 +163,20 @@ export function CardMedia({
   const frame = useRef<HTMLDivElement>(null);
   usePinchZoom(frame, '.fj-shot');
   const [at, setAt] = useState(0);
+  useEffect(() => {
+    const found = show ? items.findIndex((entry) => entry.documentId === show) : -1;
+    if (found >= 0) setAt(found);
+  }, [show, items]);
   const item = items[Math.min(at, items.length - 1)];
   const label = (entry: Media, index: number) =>
     `${entry.media === 'video' ? 'Video' : 'Photo'} ${index + 1} of ${items.length}${entry.caption ? `: ${entry.caption}` : ''}`;
-  if (!item) return <div className="fj-media fj-nomedia" ref={frame} />;
+  const [broken, setBroken] = useState<readonly string[]>([]);
+  if (!item)
+    return (
+      <div className="fj-media fj-nomedia" ref={frame}>
+        <NoMedia broken={false} />
+      </div>
+    );
   const index = items.indexOf(item);
   return (
     <div className="fj-media" ref={frame}>
@@ -126,19 +190,21 @@ export function CardMedia({
         aria-label={cleared ? 'Bring the details back' : 'Clear the details away to see the picture'}
         onClick={onTap}
       >
-        {item.media === 'photo' && (
+        {item.media === 'photo' && !broken.includes(item.documentId) && (
           <img
             key={item.documentId}
             src={item.url!}
             alt={label(item, index)}
             decoding="async"
+            onError={() => setBroken((was) => [...was, item.documentId])}
             // A mouse drag is a swipe between slides, not the browser dragging the picture away.
             draggable={false}
           />
         )}
       </button>
+      {broken.includes(item.documentId) && <NoMedia broken />}
       {item.caption && <p className="fj-caption">{item.caption}</p>}
-      {items.length > 1 && (
+      {rail && items.length > 1 && (
         <ul className="fj-thumbs" aria-label="Pictures">
           {items.map((entry, i) => (
             <li key={entry.documentId}>

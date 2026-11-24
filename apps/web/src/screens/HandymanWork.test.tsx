@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { assigned, meAs, sheet } from '../test/fixtures';
+import { assigned, feedPicks, feedPicksOpen, meAs, sheet, uuid } from '../test/fixtures';
 import { answer, refusal, renderApp } from '../test/harness';
 import { ukDayOf } from '../quote/format';
 import { weekDays } from './WeekStrip';
@@ -12,6 +12,7 @@ const ME = answer('me', meAs('contractor', 'Test Handyman'));
 /** Which of the three fixed tabs a group sits under. */
 const TAB_OF: Record<string, string> = {
   'Quotes to check': 'To do',
+  Quoted: 'Waiting',
   'With the customer': 'Waiting',
   'With Handy': 'Waiting',
   'Done · being paid': 'Waiting',
@@ -388,5 +389,66 @@ describe('the handyman’s work', () => {
         .every((link) => link.getAttribute('href')?.endsWith('/quote')),
     ).toBe(true);
     expect(screen.getByText('Nothing needs you.')).toBeInTheDocument();
+  });
+
+  it('keeps the quotes he sent from the Feed under Waiting, with his pay, his day and how long each holds', async () => {
+    const offer = {
+      offerId: uuid(60),
+      pricePence: 20500,
+      payPence: 14350,
+      day: '2026-12-03',
+      slot: 'am' as const,
+      extra: 'Reseal round the shower tray',
+      expiresAt: '2026-11-22T10:00:00.000Z',
+      status: 'standing' as const,
+      outcome: null,
+      wonBy: null,
+      slotHeld: true,
+    };
+    const item = (n: number, title: string, picks: ReturnType<typeof feedPicks>) => ({
+      postId: uuid(n),
+      title,
+      district: 'NG5',
+      picks,
+    });
+    renderApp({
+      at: '/work',
+      answers: {
+        ...ME,
+        ...work(),
+        ...answer('feedMine', {
+          barredUntil: null,
+          items: [
+            item(
+              1,
+              'Tap and shelves',
+              feedPicks({ state: 'put_forward', why: 'already_offered', yourOffer: offer }),
+            ),
+            // Not his to wait on: one the customer gave to someone else, and one he has only been shown.
+            item(
+              2,
+              'Hang a door',
+              feedPicks({ state: 'not_picked', yourOffer: { ...offer, status: 'not_picked' } }),
+            ),
+            item(3, 'Fit a blind', feedPicksOpen()),
+          ],
+        }),
+      },
+    });
+    await screen.findByRole('tablist', { name: 'My work' });
+    openTab(TAB_OF.Quoted!);
+    // His quotes are read beside his work, so the group may come a moment after the tabs.
+    const quoted = await screen.findByRole('region', { name: 'Quoted' });
+    // It counts as something he is waiting on, and is the only thing on his list.
+    expect(screen.getByRole('tab', { name: /^Waiting/ })).toHaveTextContent('Waiting1');
+    expect(screen.queryByText('Nothing waiting on anyone.')).toBeNull();
+    const rows = within(quoted).getAllByRole('listitem');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent('Tap and shelves');
+    expect(rows[0]).toHaveTextContent('NG5 · Thu 3 Dec, morning');
+    expect(rows[0]).toHaveTextContent('£143.50 for you · waiting for the customer');
+    expect(rows[0]).toHaveTextContent('Holds until Sun 22 Nov, 10:00');
+    // His pay only: never the price the customer was quoted.
+    expect(quoted).not.toHaveTextContent('£205');
   });
 });

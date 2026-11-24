@@ -1,60 +1,47 @@
 /**
- * The job card's last slides. On a job open for offers there are two:
+ * The job card's last slide (the founder, 24 Nov 2026).
  *
- *   Your price and day   his price, starting from what his own times suggest and set on the same
- *                        tape as a time (whole pounds, the ends of Handy's range as the tape's ends),
- *                        with what he earns beside it; the materials and the way to change them; his
- *                        soonest day from his diary; his free extra. Letting go of this tape does not
- *                        move the card on: he may set the rest, then swipes.
- *   Check and send       a calm summary: his times and total, his price and what he earns, his day
- *                        and his free extra, and the one button. It is there only once every part
- *                        has his time and his diary has a day; until then the slide says what to do.
+ *   Your quote        on a job open for offers: his quote as Handy hands it over, with his name on it,
+ *                     each part and the time he set, the materials and the way to change them, and
+ *                     what he earns for the time. He does not see or set the customer's price: his
+ *                     times set it. His day is the soonest his diary has and his free extra the first
+ *                     on Handy's list. It is sent by sliding, and only once every part has his time
+ *                     and his diary has a day; until then the slide says what to do.
+ *   Check and claim   on a paid job: the same card with his pay and the customer's booked day (never
+ *                     the price she paid), claimed by sliding. It needs no times.
  *
- * A paid job has no price slide and needs no times: it is claimed from page one, with his pay and
- * the customer's booked day (never the price she paid), and the same claim is on the slide after
- * its parts for a handyman who timed them first.
- *
- * The materials are changed on the price slide, not on a part's: the contract ties a materials line
- * to the quote's line, not to a part's number, and what a change does is move the price.
+ * The materials are changed here, not on a part's slide: the contract ties a materials line to the
+ * quote's line, not to a part's number, and what a change does is move the price.
  */
 import type { FeedOfferRequest, FeedPicksView, FeedPostView } from '@handy-os/contracts';
 import { ownMaterialsDeltaPence } from '@handy-os/domain';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useRoute } from '../../api/hooks';
+import handyMark from '../../assets/handy-mark.png';
 import {
   MaterialsBlock,
   MaterialsEditor,
   OFFER_REFUSALS,
   SLOT_WORDS,
   changedLines,
+  costAsEdited,
   chargedFor,
   dayOf,
   pounds,
   type MaterialEdits,
 } from '../FeedPicks';
-import { Tape, timeWords, type TapeTick } from '../QuoteTape';
 import { hoursWords } from './shared';
 
 type OfferDay = NonNullable<FeedPicksView['soonest']>;
-const sameDay = (a: OfferDay, b: OfferDay) => a.day === b.day && a.slot === b.slot;
-const dayWordsOf = (at: OfferDay) => `${dayOf(at.day)}, ${SLOT_WORDS[at.slot]}`;
+/** The day his offer is for: the soonest his diary has for the job. */
+export const offerDay = (picks: FeedPicksView): OfferDay | null => picks.soonest ?? picks.days?.[0] ?? null;
 
-/** The days his diary has for the job, soonest first. An older API sends the soonest alone. */
-const daysOf = (picks: FeedPicksView): OfferDay[] =>
-  picks.days?.length ? picks.days : picks.soonest ? [picks.soonest] : [];
-
-/** The day his offer is for: the one he chose while his diary still has it, else his soonest. */
-export function offerDay(picks: FeedPicksView, offer: OfferDraft): OfferDay | null {
-  const days = daysOf(picks);
-  return (offer.day && days.find((free) => sameDay(free, offer.day!))) ?? days[0] ?? null;
-}
-
-/** What he has chosen for his offer, kept by the card so a look back at a part does not lose it. */
+/** His changes to the materials and his free extra, kept by the card so a look back at a part does not lose them. */
 export function useOfferDraft(picks: FeedPicksView) {
-  const [chosen, setChosen] = useState<number | null>(null);
   const [edits, setEdits] = useState<MaterialEdits>({});
-  const [extra, setExtra] = useState<string | null>(picks.extras[0] ?? null);
-  const [day, setDay] = useState<OfferDay | null>(null);
-  return { chosen, setChosen, edits, setEdits, extra, setExtra, day, setDay };
+  // The first on Handy's list, until a handyman's own free extra is kept on his profile.
+  const extra = picks.extras[0] ?? null;
+  return { edits, setEdits, extra };
 }
 export type OfferDraft = ReturnType<typeof useOfferDraft>;
 
@@ -77,12 +64,12 @@ export function startingPounds(picks: FeedPicksView, totalMinutes: number): numb
   return Math.min(high, Math.max(low, Math.round(start / 100)));
 }
 
-/** His offer as it stands: the price under the tape, what it pays him, and what his materials changes do. */
+/** His offer as it stands: the price his times suggest, what it pays him, and what his materials changes do. */
 export function offerOf(picks: FeedPicksView, offer: OfferDraft, totalMinutes: number) {
   const { minPence, maxPence } = picks.band;
   const low = Math.ceil(minPence / 100);
   const high = Math.max(low, Math.floor(maxPence / 100));
-  const price = Math.min(high, Math.max(low, offer.chosen ?? startingPounds(picks, totalMinutes)));
+  const price = Math.min(high, Math.max(low, startingPounds(picks, totalMinutes)));
   // Materials as he has them: the range is for Handy's, so his changes move the price by the whole-pound difference.
   const { materials } = picks;
   const changed = changedLines(materials.lines, offer.edits);
@@ -94,188 +81,16 @@ export function offerOf(picks: FeedPicksView, offer: OfferDraft, totalMinutes: n
           chargedFor(materials.lines, {}, markup),
           chargedFor(materials.lines, offer.edits, markup),
         );
-  /** His pay at a price on the tape, worked by the server for each whole pound of the range. */
+  /** His pay at a price, worked by the server for each whole pound of the range. */
   const payAt = (pounds: number): number | null => picks.band.payByPound?.[pounds - low] ?? null;
   return { low, high, price, delta, changed, markup, payAt, pricePence: price * 100 + delta };
-}
-
-/** How far apart two pounds sit on the price tape: the whole range is about one drag of the thumb. */
-const poundPx = (low: number, high: number) => Math.min(14, Math.max(4, 300 / Math.max(1, high - low)));
-
-export function PriceAndDay({
-  post,
-  picks,
-  times,
-  offer,
-  settling,
-}: {
-  post: FeedPostView;
-  picks: FeedPicksView;
-  times: readonly (number | null)[];
-  offer: OfferDraft;
-  /** His last time is still on its way to the server: the price it suggests comes back with it. */
-  settling: boolean;
-}) {
-  const total = times.reduce<number>((sum, minutes) => sum + (minutes ?? 0), 0);
-  const { low, high, price, delta, markup, payAt } = offerOf(picks, offer, total);
-  const { materials } = picks;
-  const days = daysOf(picks);
-  const day = offerDay(picks, offer);
-  /** The price under the pointer while he drags. */
-  const [live, setLive] = useState<number | null>(null);
-  /** The one list of choices that is open: his days, or his free extras. */
-  const [choosing, setChoosing] = useState<'day' | 'extra' | null>(null);
-  const shown = live ?? price;
-  const pay = payAt(shown);
-  const px = poundPx(low, high);
-  const steps = Array.from({ length: high - low + 1 }, (_, index) => low + index);
-  // A label every ten pounds, or every twenty where tens would touch; the ends are always named.
-  const every = px * 10 >= 44 ? 10 : 20;
-  const tickOf = (pounds: number): TapeTick => {
-    const end = pounds === low || pounds === high;
-    const nearEnd = Math.min(pounds - low, high - pounds) * px < 40;
-    return {
-      weight: end || pounds % 10 === 0 ? 'major' : pounds % 5 === 0 ? 'half' : 'minor',
-      label: end || (pounds % every === 0 && !nearEnd) ? `£${pounds}` : '',
-    };
-  };
-
-  return (
-    <div className="fj-body">
-      <h2 className="fj-title">Your price and day</h2>
-      <p className="hp-price" aria-live="polite" aria-busy={settling || undefined}>
-        {pounds(shown * 100 + delta)}
-      </p>
-      <p className="hp-pay" aria-live="polite">
-        to the customer
-        {pay != null && (
-          <>
-            {' '}
-            · <b>{pounds(pay)}</b> for you
-          </>
-        )}
-      </p>
-      <div className="fj-tape fj-pricetape">
-        <Tape
-          name="Your price"
-          value={price}
-          steps={steps}
-          offsetOf={(value) => (Math.min(high, Math.max(low, value)) - low) * px}
-          tickOf={tickOf}
-          wordsOf={(value) => `£${value}`}
-          band={null}
-          usual={null}
-          disabled={false}
-          onLive={setLive}
-          onCommit={(value) => {
-            setLive(null);
-            offer.setChosen(value);
-          }}
-        />
-      </div>
-      <p className="hp-note">
-        Handy&apos;s range: {pounds(low * 100)} to {pounds(high * 100)}
-      </p>
-      {delta !== 0 && (
-        <p className="hp-note" role="status">
-          Materials changed: customer pays {pounds(shown * 100 + delta)}
-        </p>
-      )}
-      {materials.lines.length > 0 && (
-        <details className="fj-fold">
-          <summary>
-            Materials at cost <b>{pounds(materials.costPence)}</b>
-            {markup != null && <span> · change them</span>}
-          </summary>
-          {markup != null ? (
-            <MaterialsEditor materials={materials} edits={offer.edits} setEdits={offer.setEdits} />
-          ) : (
-            <MaterialsBlock materials={materials} paid={false} />
-          )}
-        </details>
-      )}
-      {/* One line for the day he has chosen, his soonest to start with; his other free days open when he asks. */}
-      <p className="fj-row">
-        <span id={`fj-day-${post.id}`}>Your day</span>
-        <b>{day ? dayWordsOf(day) : 'Your diary cannot take this job'}</b>
-        {days.length > 1 && (
-          <button
-            type="button"
-            className="fj-change"
-            aria-label={choosing === 'day' ? 'Done choosing your day' : 'Change your day'}
-            aria-expanded={choosing === 'day'}
-            onClick={() => setChoosing((was) => (was === 'day' ? null : 'day'))}
-          >
-            {choosing === 'day' ? 'Done' : 'Change'}
-          </button>
-        )}
-      </p>
-      {choosing === 'day' && (
-        <div className="hp-chips" role="radiogroup" aria-labelledby={`fj-day-${post.id}`}>
-          {days.map((free) => (
-            <button
-              key={`${free.day}:${free.slot}`}
-              type="button"
-              role="radio"
-              aria-checked={day != null && sameDay(free, day)}
-              className="hp-chip"
-              onClick={() => {
-                offer.setDay(free);
-                setChoosing(null);
-              }}
-            >
-              {dayWordsOf(free)}
-            </button>
-          ))}
-        </div>
-      )}
-      {/* One line for the extra he has chosen; the choices open only when he asks for them. */}
-      <p className="fj-row">
-        <span id={`fj-extra-${post.id}`}>Your free extra</span>
-        <b>{offer.extra ?? 'None to offer'}</b>
-        {picks.extras.length > 1 && (
-          <button
-            type="button"
-            className="fj-change"
-            aria-label={choosing === 'extra' ? 'Done choosing your free extra' : 'Change your free extra'}
-            aria-expanded={choosing === 'extra'}
-            onClick={() => setChoosing((was) => (was === 'extra' ? null : 'extra'))}
-          >
-            {choosing === 'extra' ? 'Done' : 'Change'}
-          </button>
-        )}
-      </p>
-      {choosing === 'extra' && (
-        <div className="hp-chips" role="radiogroup" aria-labelledby={`fj-extra-${post.id}`}>
-          {picks.extras.map((item) => (
-            <button
-              key={item}
-              type="button"
-              role="radio"
-              aria-checked={offer.extra === item}
-              className="hp-chip"
-              onClick={() => {
-                offer.setExtra(item);
-                setChoosing(null);
-              }}
-            >
-              {item}
-            </button>
-          ))}
-        </div>
-      )}
-      <p className="fj-hint">
-        Swipe to check and send <span aria-hidden="true">→</span>
-      </p>
-    </div>
-  );
 }
 
 /** A paid job in his words: his pay and the customer's booked day. Never the price she paid. */
 export function ClaimWords({ picks }: { picks: FeedPicksView }) {
   return (
     <p className="fj-pay">
-      <span className="hp-paid">{picks.urgent ? 'Paid · urgent' : 'Paid'}</span>
+      {picks.urgent && <span className="hp-paid">Urgent</span>}
       <b>{pounds(picks.handyPayPence)}</b> for you
       {picks.day && (
         <span className="fj-payday">
@@ -299,9 +114,7 @@ export function ClaimFoot({
 }) {
   return (
     <div className="fj-foot">
-      <button type="button" className="hp-go" disabled={busy} onClick={onClaim}>
-        Claim this job
-      </button>
+      <SlideTo words="Slide to claim" busy={busy} onDone={onClaim} />
       {refused && (
         <p className="hp-err" role="alert">
           {refused === 'taken' ? 'Somebody was first.' : 'That did not go through.'}
@@ -311,163 +124,358 @@ export function ClaimFoot({
   );
 }
 
-export function Confirm({
+/**
+ * Slide to send: a thumb dragged to the end of its track, in place of a button a thumb can brush by
+ * accident. Enter or Space does the same for a keyboard. It springs back if he lets go short.
+ */
+function SlideTo({ words, busy, onDone }: { words: string; busy: boolean; onDone: () => void }) {
+  const track = useRef<HTMLDivElement>(null);
+  const [x, setX] = useState(0);
+  const at = useRef(0);
+  const drag = useRef<{ id: number; from: number; max: number } | null>(null);
+  const move = (to: number) => {
+    at.current = to;
+    setX(to);
+  };
+  // Refused, or done: the thumb goes home.
+  useEffect(() => {
+    if (!busy) move(0);
+  }, [busy]);
+  const end = () => {
+    const held = drag.current;
+    drag.current = null;
+    if (!held) return;
+    if (at.current >= held.max * 0.9) {
+      move(held.max);
+      onDone();
+    } else move(0);
+  };
+  return (
+    <div className="fj-slideto" ref={track} data-busy={busy || undefined}>
+      <span className="fj-slideto-words" style={{ opacity: Math.max(0, 1 - x / 110) }} aria-hidden="true">
+        {words}
+      </span>
+      <button
+        type="button"
+        className="fj-slideto-thumb"
+        aria-label={words}
+        disabled={busy}
+        style={{ transform: `translateX(${x}px)` }}
+        onPointerDown={(event) => {
+          if (busy) return;
+          event.stopPropagation();
+          const width = track.current?.clientWidth ?? 0;
+          drag.current = {
+            id: event.pointerId,
+            from: event.clientX - at.current,
+            max: Math.max(0, width - 60),
+          };
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }}
+        onPointerMove={(event) => {
+          const held = drag.current;
+          if (!held || held.id !== event.pointerId) return;
+          event.stopPropagation();
+          move(Math.max(0, Math.min(held.max, event.clientX - held.from)));
+        }}
+        onPointerUp={(event) => {
+          event.stopPropagation();
+          end();
+        }}
+        onPointerCancel={end}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter' && event.key !== ' ') return;
+          event.preventDefault();
+          onDone();
+        }}
+      >
+        <svg
+          width="22"
+          height="22"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.6"
+          aria-hidden="true"
+        >
+          <path d="M5 12h14M13 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+    </div>
+  );
+}
+
+/**
+ * The one slide after the parts on a job open for offers (the founder, 24 Nov 2026): his quote as
+ * Handy would hand it over, with his name on it, his price on the tape, and a slide to send. His day
+ * is the soonest his diary has and his free extra is the first on Handy's list: neither is asked for
+ * here. A paid job keeps `Confirm`.
+ */
+/** A time the way he would say it: 150 is "2½ hours", 45 is "45 minutes". */
+function spokenTime(minutes: number): string {
+  if (minutes < 60) return `${minutes} minutes`;
+  const whole = Math.floor(minutes / 60);
+  const part = { 0: '', 15: '¼', 30: '½', 45: '¾' }[minutes % 60];
+  if (part === undefined) return hoursWords(minutes);
+  return `${whole}${part} ${whole === 1 && part === '' ? 'hour' : 'hours'}`;
+}
+
+export function QuoteSlide({
   post,
   picks,
-  action,
   times,
   offer,
   busy,
+  settling,
   refused,
   onSend,
 }: {
   post: FeedPostView;
   picks: FeedPicksView;
-  action: 'offer' | 'claim';
-  /** His time for each part, in the post's order; null where he has set none. */
   times: readonly (number | null)[];
   offer: OfferDraft;
   busy: boolean;
-  /** The API's word for a refusal of what he last sent. */
+  /** His last time is still on its way to the server: the price it suggests comes back with it. */
+  settling: boolean;
   refused: string | null;
-  /** His offer, or null for a claim. */
   onSend: (body: FeedOfferRequest | null) => void;
 }) {
+  const me = useRoute('me');
+  const first = me.data?.displayName.trim().split(/\s+/)[0] ?? null;
   const missing = post.parts.filter((_, index) => times[index] == null);
   const total = times.reduce<number>((sum, minutes) => sum + (minutes ?? 0), 0);
-  const { price, changed, payAt, pricePence } = offerOf(picks, offer, total);
-  const pay = payAt(price);
-  const soonest = offerDay(picks, offer);
-  const partMinutes = times.filter((minutes): minutes is number => minutes != null);
-  const title = action === 'claim' ? 'Check and claim' : 'Check and send';
-
-  const list = (
-    <ul className="fj-times" aria-label="Your times">
-      {post.parts.map((part, index) => (
-        <li key={part.part}>
-          <span>{part.title}</span>
-          <b>{times[index] != null ? timeWords(times[index]) : 'No time yet'}</b>
-        </li>
-      ))}
-      <li className="total">
-        <span>Total</span>
-        <b>{total > 0 ? hoursWords(total) : 'No time yet'}</b>
-      </li>
-    </ul>
-  );
-
-  // A paid job is claimed with or without his times: the first suitable handyman to claim gets it.
-  if (action === 'claim')
-    return (
-      <>
-        <div className="fj-body">
-          <h2 className="fj-title">{title}</h2>
-          {total > 0 && list}
-          <ClaimWords picks={picks} />
-          {picks.materials.lines.length > 0 && (
-            <details className="fj-fold">
-              <summary>
-                Materials at cost <b>{pounds(picks.materials.costPence)}</b>
-              </summary>
-              <MaterialsBlock materials={picks.materials} paid />
-            </details>
-          )}
-        </div>
-        <ClaimFoot busy={busy} refused={refused} onClaim={() => onSend(null)} />
-      </>
-    );
-
-  if (missing.length > 0)
-    return (
-      <div className="fj-body">
-        <h2 className="fj-title">{title}</h2>
-        {list}
-        <p className="fj-fix" role="note">
-          <span aria-hidden="true">←</span>{' '}
-          {missing.length === 1
-            ? `${missing[0]!.title} still needs a time.`
-            : `${missing.length} parts still need a time.`}{' '}
-          Swipe right to go back, set {missing.length === 1 ? 'it' : 'them'} on the tape, and the button to
-          send appears here.
-        </p>
-      </div>
-    );
-
+  const { price, delta, changed, markup, payAt } = offerOf(picks, offer, total);
+  const { materials } = picks;
+  const day = offerDay(picks);
   const extra = offer.extra;
+  const partMinutes = times.filter((minutes): minutes is number => minutes != null);
+  const pay = payAt(price);
+  const ready = missing.length === 0 && day != null && extra != null;
+
   return (
     <>
       <div className="fj-body">
-        <h2 className="fj-title">{title}</h2>
-        {list}
-        <dl className="fj-sum" aria-label="Your offer">
-          <div>
-            <dt>Your price</dt>
-            <dd>
-              <b>{pounds(pricePence)}</b> <small>to the customer</small>
-            </dd>
-          </div>
-          {pay != null && (
-            <div>
-              <dt>You earn</dt>
-              <dd className="earn">
-                <b>{pounds(pay)}</b>
-              </dd>
-            </div>
-          )}
-          <div>
-            <dt>Your day</dt>
-            <dd>
-              <b>{soonest ? dayWordsOf(soonest) : 'No free day'}</b>
-            </dd>
-          </div>
-          {extra != null && (
-            <div>
-              <dt>Free extra</dt>
-              <dd>
-                <b>{extra}</b>
-              </dd>
-            </div>
-          )}
-        </dl>
-        {(!soonest || extra == null) && (
-          <p className="fj-fix" role="note">
-            {!soonest
-              ? 'Your diary has no free day for this job in the next fortnight, so there is nothing to send yet.'
-              : 'There is no free extra to offer just now, so there is nothing to send yet.'}
+        <div className="fj-quote">
+          <p className="fj-quote-brand">
+            <img src={handyMark} alt="" />
+            <b>{first ? `${first}'s quote` : 'Your quote'}</b>
           </p>
+          <p className="fj-quote-job">{post.title}</p>
+          <ol className="fj-quote-lines">
+            {post.parts.map((part, index) => (
+              <li key={part.part}>
+                <span>{part.title}</span>
+                <b>{times[index] != null ? hoursWords(times[index]) : 'No time'}</b>
+              </li>
+            ))}
+          </ol>
+          {materials.lines.length > 0 && (
+            <details className="fj-quote-mat">
+              <summary>
+                <svg
+                  className="fj-quote-mat-icon"
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M21 8l-9-5-9 5v8l9 5 9-5V8z" />
+                  <path d="M3 8l9 5 9-5M12 13v8" />
+                </svg>
+                <span>Materials</span>
+                <b>{pounds(costAsEdited(materials.lines, offer.edits))}</b>
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.6"
+                  aria-hidden="true"
+                >
+                  <path d="M9 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </summary>
+              {markup != null ? (
+                <MaterialsEditor
+                  materials={materials}
+                  edits={offer.edits}
+                  setEdits={offer.setEdits}
+                  compact
+                />
+              ) : (
+                <MaterialsBlock materials={materials} paid={false} />
+              )}
+            </details>
+          )}
+          <div className="fj-quote-sum" aria-live="polite" aria-busy={settling || undefined}>
+            <i className="fj-quote-sum-who" aria-hidden="true">
+              {(first ?? 'H').slice(0, 1).toUpperCase()}
+            </i>
+            {total === 0 ? (
+              <p className="fj-quote-sum-none">No time yet</p>
+            ) : (
+              <>
+                {pay != null && (
+                  <>
+                    <p className="fj-quote-sum-cap">You earn</p>
+                    <p className="fj-quote-sum-pay">{pounds(pay)}</p>
+                  </>
+                )}
+                <p className="fj-quote-sum-time">
+                  {pay != null && 'for '}
+                  <b>{spokenTime(total)}</b>
+                </p>
+              </>
+            )}
+          </div>
+        </div>
+        {missing.length > 0 ? (
+          <p className="fj-fix" role="note">
+            <span aria-hidden="true">←</span>{' '}
+            {missing.length === 1
+              ? `${missing[0]!.title} still needs a time.`
+              : `${missing.length} parts still need a time.`}{' '}
+            Swipe back and set {missing.length === 1 ? 'it' : 'them'} on the tape.
+          </p>
+        ) : (
+          <>
+            {!ready && (
+              <p className="fj-fix" role="note">
+                {!day
+                  ? 'Your diary has no free day for this job in the next fortnight, so there is nothing to send yet.'
+                  : 'There is no free extra to offer just now, so there is nothing to send yet.'}
+              </p>
+            )}
+          </>
         )}
       </div>
-      {soonest && extra != null && (
+      {ready && (
         <div className="fj-foot">
-          <button
-            type="button"
-            className="hp-go"
-            disabled={busy}
-            onClick={() =>
+          <SlideTo
+            words="Slide to send"
+            busy={busy}
+            onDone={() =>
               onSend({
-                pricePence,
-                day: soonest.day,
-                slot: soonest.slot,
+                pricePence: price * 100 + delta,
+                day: day.day,
+                slot: day.slot,
                 extra,
                 // The job is sold as other parts than the post shows: his offer goes as it would with no times.
                 ...(picks.suggest && picks.suggest.parts !== partMinutes.length ? {} : { partMinutes }),
                 ...(changed.length > 0 ? { materials: changed } : {}),
               })
             }
-          >
-            Send
-          </button>
-          {refused ? (
+          />
+          {refused && (
             <p className="hp-err" role="alert">
               {OFFER_REFUSALS[refused] ?? 'That did not go in. Try again.'}
-            </p>
-          ) : (
-            <p className="hp-note">
-              The customer picks from up to three of you. Your offer holds for 24 hours.
             </p>
           )}
         </div>
       )}
+    </>
+  );
+}
+
+/**
+ * The last slide of a paid job (the founder, 24 Nov 2026): the job as Handy hands it over, his pay and
+ * the day she booked, and a slide to claim. No button on page one: he swipes across to get here.
+ */
+export function ClaimSlide({
+  post,
+  picks,
+  times,
+  busy,
+  refused,
+  onClaim,
+}: {
+  post: FeedPostView;
+  picks: FeedPicksView;
+  times: readonly (number | null)[];
+  busy: boolean;
+  refused: string | null;
+  onClaim: () => void;
+}) {
+  const me = useRoute('me');
+  const first = me.data?.displayName.trim().split(/\s+/)[0] ?? null;
+  const { materials } = picks;
+  return (
+    <>
+      <div className="fj-body">
+        <div className="fj-quote" role="group" aria-label="Your job">
+          <p className="fj-quote-brand">
+            <img src={handyMark} alt="" />
+            <b>{first ? `${first}'s job` : 'Your job'}</b>
+            <span>{picks.urgent ? 'Paid · urgent' : 'Paid'}</span>
+          </p>
+          <p className="fj-quote-job">{post.title}</p>
+          <ol className="fj-quote-lines">
+            {post.parts.map((part, index) => (
+              <li key={part.part}>
+                <span>{part.title}</span>
+                {times[index] != null && <b>{hoursWords(times[index])}</b>}
+              </li>
+            ))}
+          </ol>
+          {materials.lines.length > 0 && (
+            <details className="fj-quote-mat">
+              <summary>
+                <svg
+                  className="fj-quote-mat-icon"
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M21 8l-9-5-9 5v8l9 5 9-5V8z" />
+                  <path d="M3 8l9 5 9-5M12 13v8" />
+                </svg>
+                <span>Materials</span>
+                <b>{pounds(materials.costPence)}</b>
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.6"
+                  aria-hidden="true"
+                >
+                  <path d="M9 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </summary>
+              <MaterialsBlock materials={materials} paid />
+            </details>
+          )}
+          <div className="fj-quote-sum">
+            <i className="fj-quote-sum-who" aria-hidden="true">
+              {(first ?? 'H').slice(0, 1).toUpperCase()}
+            </i>
+            <p className="fj-quote-sum-cap">You earn</p>
+            <p className="fj-quote-sum-pay">{pounds(picks.handyPayPence)}</p>
+            {picks.day && (
+              <p className="fj-quote-sum-time">
+                <b>
+                  {dayOf(picks.day)}
+                  {picks.slot ? `, ${SLOT_WORDS[picks.slot]}` : ''}
+                </b>
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
+      <ClaimFoot busy={busy} refused={refused} onClaim={onClaim} />
     </>
   );
 }
