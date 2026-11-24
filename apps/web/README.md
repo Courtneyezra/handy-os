@@ -18,6 +18,27 @@ tracker and the web form:
   comment and a way to add one. A tip is words and one reaction, kept as the bullseye.
   Comments open in a bottom sheet with what each handyman said. A pull at the top, or a tap on the
   Feed tab, reads the Feed again.
+- **The job card** (`screens/feed/JobCard.tsx`), the Feed's post for a job he can put himself forward
+  for or claim (the founder's design of 24 Nov 2026). One card of fixed height: the photo or video
+  fills it (`CardMedia.tsx`) and the rest floats over it. A sheet rests low at one height whatever
+  its words, pulls up for the detail, and a tap on the picture clears it away and brings it back.
+  He swipes sideways, with no navigation buttons, from page one (title, district, summary, the parts
+  with their sizes, no tape) through a slide for each part to a last slide. On a part the resting
+  sheet has its name, sizes (two lines), supply note and the tape; raised it adds the description,
+  what is not included and what to check on arrival. The tape is the only time control: letting go
+  sets his time and, about two thirds of a second later with a tick, the next slide comes; touching
+  the tape again in that pause stops the move, and a plain tap sets nothing. His time goes to
+  `feedGuess` when the card moves on from the part, and is then locked, as on any Feed job. A running
+  total and a dot for each slide ride at the top; a timed part's dot is green, bigger and ticked.
+  The last slide (`Confirm.tsx`) lists his times and total, then his price (his minutes at
+  `picks.suggest.labourPencePerMinute` plus the materials as charged, inside his range; the middle of
+  the range without a suggested rate), his soonest day and a free extra, or on a paid job his pay
+  and the customer's day. Its one button shows only when every part has a time, and sends
+  `feedPutForward` with `partMinutes`, or `feedClaim`; a paper plane leaves, the card says Sent, and
+  the Feed moves down to the next post. Materials are changed from the last slide. A part with
+  several pictures shows them as thumbnails; the dots are also buttons and the arrow keys move
+  between slides, for a keyboard and a screen reader. `FeedPicks.tsx` keeps what follows: where his
+  offer or claim stands, the drop warning, and the materials at cost.
 - **Ben's Feed page** (`/desk/feed`, under More): `DeskFeed.tsx` writes a tip, posts a staged job
   with the time it took and its photos or videos (uploaded as `deskWorkExample`, never added to the
   gallery), and takes any post down after asking once.
