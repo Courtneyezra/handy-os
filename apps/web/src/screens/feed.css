@@ -265,16 +265,22 @@ button.hf-count,
   width: 40px;
   height: 40px;
   margin-bottom: -40px;
+  pointer-events: none;
+  transition:
+    transform 0.2s ease-out,
+    opacity 0.2s ease-out;
+}
+/* The Handy mark itself: it comes down with his finger, and bounces while the Feed is read. */
+.hf-pull b {
+  display: block;
+  width: 40px;
+  height: 40px;
   border-radius: 999px;
   background: var(--slate-800);
   box-shadow:
     0 4px 14px rgb(0 0 0 / 0.5),
     inset 0 0 0 2px var(--slate-600);
-  pointer-events: none;
-  transition:
-    transform 0.2s ease-out,
-    opacity 0.2s ease-out,
-    box-shadow 0.15s;
+  transition: box-shadow 0.15s;
 }
 .hf-pull img {
   display: block;
@@ -283,22 +289,30 @@ button.hf-count,
   margin: 7px;
 }
 /* Far enough: letting go now reads the Feed again. */
-.hf-pull.ready {
+.hf-pull:is(.ready, .busy) b {
   box-shadow:
     0 4px 14px rgb(0 0 0 / 0.5),
     inset 0 0 0 2px var(--amber-400);
 }
-.hf-pull.busy {
-  box-shadow:
-    0 4px 14px rgb(0 0 0 / 0.5),
-    inset 0 0 0 2px var(--amber-400);
+/* Read again because he asked: the mark drops and bounces (the founder's pick, 24 Nov 2026). */
+.hf-pull.busy b {
+  animation: hf-bounce 1s ease-in-out infinite;
 }
-.hf-pull.busy img {
-  animation: hf-turn 0.8s linear infinite;
+@keyframes hf-bounce {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  40% {
+    transform: translateY(26px) scale(1.08, 0.92);
+  }
+  70% {
+    transform: translateY(8px) scale(0.96, 1.04);
+  }
 }
-@keyframes hf-turn {
-  to {
-    transform: rotate(360deg);
+@media (prefers-reduced-motion: reduce) {
+  .hf-pull.busy b {
+    animation: none;
   }
 }
 /* A job he has timed: no tape, a post like any other. It comes in as the tape goes. */

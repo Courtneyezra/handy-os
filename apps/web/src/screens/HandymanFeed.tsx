@@ -35,6 +35,7 @@ import { QuoteTape, timeWords } from './QuoteTape';
 import handyMark from '../assets/handy-mark.png';
 import './quote-review.css';
 import './feed.css';
+import './feed/job-card.css';
 
 /** How near the real time his own must land for the brighter chime: within this share of it. */
 const CLOSE = 0.15;
@@ -632,6 +633,16 @@ export function HandymanFeed() {
   const [pull, setPull] = useState(0);
   const pulling = useRef<{ y: number; on: boolean } | null>(null);
   const { refetch, isRefetching } = feed;
+  // He asked for it, by a pull or a tap on the Feed tab: the Handy mark comes down and bounces until the
+  // Feed is read. A reading the app makes by itself shows nothing: the cards simply become what is true.
+  const [asked, setAsked] = useState(false);
+  useEffect(() => {
+    if (!isRefetching) setAsked(false);
+  }, [isRefetching]);
+  const again = () => {
+    setAsked(true);
+    void refetch();
+  };
   const onTouchStart = (event: React.TouchEvent) => {
     const top = frame.current?.scrollTop ?? 0;
     pulling.current =
@@ -648,7 +659,7 @@ export function HandymanFeed() {
   const onTouchEnd = () => {
     if (pulling.current?.on && pull >= 1) {
       buzz(10);
-      void refetch();
+      again();
     }
     pulling.current = null;
     setPull(0);
@@ -669,23 +680,33 @@ export function HandymanFeed() {
 
   // The Feed tab, tapped while he is here: back to the top, and read again.
   useEffect(() => {
-    const again = () => {
+    const tapped = () => {
       frame.current?.scrollTo?.({ top: 0, behavior: 'smooth' });
+      setAsked(true);
       void refetch();
     };
-    window.addEventListener(FEED_AGAIN, again);
-    return () => window.removeEventListener(FEED_AGAIN, again);
+    window.addEventListener(FEED_AGAIN, tapped);
+    return () => window.removeEventListener(FEED_AGAIN, tapped);
   }, [refetch]);
 
   if (feed.isPending)
     return (
       <div className="hf-feed" ref={frame} style={height == null ? undefined : { height }}>
-        <Skeleton label="Loading the Feed" className="hf-post">
-          <div className="hf-media" />
-          <div className="hf-panel">
-            <Bar w="70%" h={20} mt={12} />
-            <Bar w="45%" h={16} />
-            <Bar h={72} mt={50} />
+        {/* The job card's own shape: the picture edge to edge, and the sheet over its foot. */}
+        <Skeleton label="Loading the Feed" className="hf-post fj">
+          <div className="fj-stage">
+            <div className="fj-media" />
+            <section className="fj-sheet" data-state="rest">
+              <span className="fj-skel-grab" />
+              <div className="fj-slide">
+                <div className="fj-body">
+                  <Bar w="64%" h={24} mt={14} />
+                  <Bar w={52} h={20} r={999} mt={8} />
+                  <Bar w="72%" h={30} mt={14} />
+                  <Bar w="56%" h={16} mt={8} />
+                </div>
+              </div>
+            </section>
           </div>
         </Skeleton>
       </div>
@@ -716,16 +737,21 @@ export function HandymanFeed() {
       onTouchEnd={onTouchEnd}
       onTouchCancel={onTouchEnd}
     >
-      {/* The pull: the Handy hand comes down with his finger and turns while the Feed is read. */}
+      {/* The pull: the Handy mark comes down with his finger, and bounces while the Feed is read (the
+          founder, 24 Nov 2026). */}
       <span
-        className={`hf-pull${isRefetching ? ' busy' : ''}${pull >= 1 ? ' ready' : ''}`}
+        className={`hf-pull${asked && isRefetching ? ' busy' : ''}${pull >= 1 ? ' ready' : ''}`}
         style={{
-          transform: `translate(-50%, ${isRefetching ? 14 : Math.round(pull * 56) - 44}px) rotate(${Math.round(pull * 270)}deg)`,
-          opacity: isRefetching ? 1 : pull,
+          transform: `translate(-50%, ${asked && isRefetching ? 16 : Math.round(pull * 60) - 46}px) scale(${
+            asked && isRefetching ? 1 : 0.7 + pull * 0.3
+          })`,
+          opacity: asked && isRefetching ? 1 : pull,
         }}
         aria-hidden="true"
       >
-        <img src={handyMark} alt="" />
+        <b>
+          <img src={handyMark} alt="" />
+        </b>
       </span>
       {posts.map((post) =>
         INBOX_ONLY ? <OpenJob key={post.id} post={post} /> : <Post key={post.id} post={post} />,

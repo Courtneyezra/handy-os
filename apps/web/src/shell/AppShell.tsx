@@ -12,6 +12,9 @@ import { useNow } from '../lib/clock';
 import { FEED_AGAIN, navFor, type NavItem } from './nav';
 import './desk-dark.css';
 
+/** Away this long, his app opens on the Feed again and not on the page he left. */
+export const REOPEN_ON_FEED_MS = 30 * 60_000;
+
 function NavLinks({ items, location }: { items: NavItem[]; location: string }) {
   return (
     <div className="hs-in">
@@ -127,7 +130,7 @@ export function AppShell({
   onSignOut: () => void;
   children: ReactNode;
 }) {
-  const [location] = useLocation();
+  const [location, navigate] = useLocation();
   const items = navFor(me.capabilities);
   // The desk's own navigation (DeskTabs) is Ben's only one. Founder screens are not the desk's, so
   // the main bar stays there for whoever has no other way back.
@@ -148,6 +151,24 @@ export function AppShell({
       // Storage is refused in some private modes: the splash is then only on his own addresses.
     }
   }, [his]);
+  // His app opens on the Feed (the founder, 24 Nov 2026). A cold start already lands there; an app
+  // brought back after it has been away a while does too, where a phone would otherwise show the page he
+  // left hours ago. A short trip away (a call, the camera, a message) leaves him where he was.
+  useEffect(() => {
+    if (!his) return undefined;
+    let hiddenAt: number | null = null;
+    const seen = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAt = Date.now();
+        return;
+      }
+      const away = hiddenAt == null ? 0 : Date.now() - hiddenAt;
+      hiddenAt = null;
+      if (away >= REOPEN_ON_FEED_MS && window.location.pathname !== '/feed') navigate('/feed');
+    };
+    document.addEventListener('visibilitychange', seen);
+    return () => document.removeEventListener('visibilitychange', seen);
+  }, [his, navigate]);
   if (handyman) {
     // The brand, and nothing else: his diary, his working days and Sign out are on Me.
     return (
