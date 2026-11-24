@@ -169,7 +169,7 @@ describe('the quote agent', () => {
     );
   });
 
-  it('writes the questions that would reopen the gate again as assumptions on every line', () => {
+  it('writes the questions that would reopen the gate again as assumptions on the lines they are about', () => {
     const line = { assumptions: ['One door only'], description: 'Plane bottom of one door' };
     const draft = {
       lines: [line, { ...line, assumptions: [] }],

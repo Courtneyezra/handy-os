@@ -321,3 +321,4 @@ export {
   type PriceBand,
 } from './own-price';
 export { FAST_TRACK_MAX_PREMIUM_BPS, fastTrackPremiumPence } from './fast-track';
+export * from './feed-job';
