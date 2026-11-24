@@ -17,6 +17,7 @@ import {
   FEED_GUESS_MAX_MINUTES,
   FEED_GUESS_MIN_MINUTES,
   type FeedOfferRequest,
+  type FeedPicksView,
   type FeedPostView,
 } from '@handy-os/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -101,6 +102,8 @@ export function JobCard({
   const [live, setLive] = useState(0);
   const [phase, setPhase] = useState<'idle' | 'sending' | 'sent'>('idle');
   const offer = useOfferDraft(picks);
+  /** The job as it stood when he sent: the last slide keeps saying what he sent while the word shows. */
+  const [sentFrom, setSentFrom] = useState<FeedPicksView | null>(null);
 
   const guess = useMutation({
     mutationFn: (body: Draft) => client.post('feedGuess', { postId: post.id }, body),
@@ -477,13 +480,15 @@ export function JobCard({
             ) : (
               <Confirm
                 post={post}
-                picks={picks}
+                picks={phase !== 'idle' && sentFrom ? sentFrom : picks}
                 action={action}
                 times={times}
                 offer={offer}
-                busy={phase !== 'idle'}
+                // His last time is still on its way: the price it suggests comes back with it.
+                busy={phase !== 'idle' || (action === 'offer' && guess.isPending)}
                 refused={refused}
                 onSend={(body) => {
+                  setSentFrom(picks);
                   setPhase('sending');
                   onHold(true);
                   send.mutate(body);

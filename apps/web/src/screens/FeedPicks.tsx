@@ -46,6 +46,7 @@ export const OFFER_REFUSALS: Record<string, string> = {
   not_eligible: 'This job is not one you can take.',
   unknown_material: 'That material is not on the price list.',
   material_needs_cost: 'Give an estimated cost for the part you added.',
+  part_times_mismatch: 'The job has changed since you timed it. Pull down to refresh and send again.',
 };
 
 export const pounds = (pence: number) => `£${(pence / 100).toFixed(pence % 100 ? 2 : 0)}`;

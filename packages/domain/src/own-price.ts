@@ -130,10 +130,14 @@ export const OWN_TIMES_REPLACE_LINE_MINUTES = true;
 export const OWN_TIMES_MOVE_PAY = false;
 export const OWN_TIMES_SIZE_DIARY_HOLD = true;
 
-/** His time for one part, on the tape: quarter hours, from 15 minutes to 10 hours. */
+/**
+ * His time for one part, on the tape: quarter hours, from 15 minutes to the tape's end at 24 hours
+ * (the Feed's `FEED_GUESS_*` in the contracts, which this package cannot import). A time the tape can
+ * show is a time his offer can carry.
+ */
 export const OWN_PART_MINUTES_STEP = 15;
 export const OWN_PART_MINUTES_MIN = 15;
-export const OWN_PART_MINUTES_MAX = 600;
+export const OWN_PART_MINUTES_MAX = 24 * 60;
 
 export type OwnTimesRefusal = 'wrong_length' | 'off_the_tape';
 

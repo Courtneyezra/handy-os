@@ -394,6 +394,9 @@ function picksDoor(options: { fastTrack?: { premiumBps: number }; unsure?: boole
       // A paid job shows him his pay, never the price the customer paid.
       if (picks.state === 'claimable' || picks.state === 'claimed') {
         expect(picks.handyPricePence).toBeNull();
+        // Nor anything it could be worked back from: no range round it, and no suggestion.
+        expect(picks.band).toMatchObject({ minPence: 0, maxPence: 0 });
+        expect(picks.suggest).toBeNull();
         expect(picks.handyPayPence).toBeGreaterThan(0);
       }
     }

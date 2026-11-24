@@ -1338,7 +1338,8 @@ export async function putBackOnFeed(
 export async function feedPicksOf(
   scope: BusinessScope,
   post: { jobId: string | null; postedAt: Date },
-  reader: { partyId: string; plays: boolean },
+  /** `timed`: he has set his own time for every part of the post. Only then is a price suggested. */
+  reader: { partyId: string; plays: boolean; timed?: boolean },
   now: Date,
 ): Promise<FeedPicksView | null> {
   if (!post.jobId) return null;
@@ -1477,23 +1478,27 @@ export async function feedPicksOf(
     slot: claim && claim.status !== 'awaiting_payment' ? claim.slot : null,
     soonest: action === 'offer' ? await soonestDayFor(scope, jobId, reader.partyId, now) : null,
     band: {
-      minPence: guide.lowPence,
-      maxPence: guide.highPence,
+      // On a paid job there is no price of his to offer, and the range is Handy's price give or take:
+      // it would say what the customer paid, so it is not sent.
+      minPence: paid ? 0 : guide.lowPence,
+      maxPence: paid ? 0 : guide.highPence,
       payByPound:
         action === 'offer'
           ? ((await ownPricePayByPound(scope, { jobId, handymanPartyId: reader.partyId }))?.payByPound ??
             null)
           : null,
     },
-    // At cost, whatever the job's state: never what the customer pays for them.
+    // Only once he has timed every part himself: Handy's labour price beside its price per minute is
+    // Handy's time for the job, and that stays hidden until his own is set, as each part's estimate does.
     suggest:
-      action === 'offer'
+      action === 'offer' && reader.timed
         ? {
             labourPencePerMinute: ownLabourPencePerMinute(guide.labour.pence, guide.labour.minutes),
             handyLabourPence: guide.labour.pence,
             parts: guide.labour.parts,
           }
         : null,
+    // At cost, whatever the job's state: never what the customer pays for them.
     materials: {
       lines: guide.materials,
       costPence: guide.materials.reduce((sum, line) => sum + line.costPence, 0),

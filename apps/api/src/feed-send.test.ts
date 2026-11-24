@@ -295,10 +295,15 @@ describe('an offer sent with his own times', () => {
 });
 
 describe('the price his times suggest', () => {
-  it('is on the picks block while he can offer, and gives Handy’s price for Handy’s times', async () => {
+  it('is on the picks block once he has timed the job and can offer, and gives Handy’s price for Handy’s times', async () => {
     const job = await openJob();
     const post = { jobId: job.jobId, postedAt: NOW };
-    const picks = (await at((scope) => feedPicksOf(scope, post, { partyId: dev, plays: true }, NOW)))!;
+    // Before he has timed every part there is nothing to work Handy's time back from.
+    const blind = (await at((scope) => feedPicksOf(scope, post, { partyId: dev, plays: true }, NOW)))!;
+    expect(blind.action).toBe('offer');
+    expect(blind.suggest).toBeNull();
+    const reader = { partyId: dev, plays: true, timed: true };
+    const picks = (await at((scope) => feedPicksOf(scope, post, reader, NOW)))!;
     expect(picks.action).toBe('offer');
     const suggest = picks.suggest!;
     const handyTimes = job.handy.lines.map((l) => l.minutes);
@@ -324,7 +329,9 @@ describe('the price his times suggest', () => {
     expect(suggest.handyLabourPence).toBeLessThan(job.handy.lines.reduce((sum, l) => sum + l.labourPence, 0));
 
     // Nobody who cannot put himself forward is given it: the desk reading, or him once his offer stands.
-    const desk = (await at((scope) => feedPicksOf(scope, post, { partyId: dev, plays: false }, NOW)))!;
+    const desk = (await at((scope) =>
+      feedPicksOf(scope, post, { partyId: dev, plays: false, timed: true }, NOW),
+    ))!;
     expect(desk.suggest).toBeNull();
     await at((scope) =>
       makeOffer(
@@ -341,7 +348,7 @@ describe('the price his times suggest', () => {
         NOW,
       ),
     );
-    const after = (await at((scope) => feedPicksOf(scope, post, { partyId: dev, plays: true }, NOW)))!;
+    const after = (await at((scope) => feedPicksOf(scope, post, reader, NOW)))!;
     expect(after.state).toBe('put_forward');
     expect(after.suggest).toBeNull();
   }, 120_000);

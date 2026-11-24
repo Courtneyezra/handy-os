@@ -26,16 +26,6 @@ import {
 import { timeWords } from '../QuoteTape';
 import { hoursWords } from './shared';
 
-/** The longest time for a part the offer route takes (`FeedOfferRequest.partMinutes`). */
-const PART_MINUTES_MAX = 600;
-
-/** The suggested labour rate, when the API sends one. Read with care: the field is newer than this screen. */
-function suggestedRate(picks: FeedPicksView): number | null {
-  const rate = (picks as { suggest?: { labourPencePerMinute?: unknown } | null }).suggest
-    ?.labourPencePerMinute;
-  return typeof rate === 'number' && Number.isFinite(rate) && rate > 0 ? rate : null;
-}
-
 /** What he has chosen for his offer, kept by the card so a look back at a part does not lose it. */
 export function useOfferDraft(picks: FeedPicksView) {
   const [chosen, setChosen] = useState<number | null>(null);
@@ -46,20 +36,22 @@ export function useOfferDraft(picks: FeedPicksView) {
 export type OfferDraft = ReturnType<typeof useOfferDraft>;
 
 /**
- * The price his offer starts at, in whole pounds: his own time at the suggested rate plus the job's
- * materials as charged, kept inside his range. With no suggested rate, the middle of the range.
+ * The price his offer starts at, in whole pounds, as the contract gives it (`FeedPicksView.suggest`):
+ * Handy's price with its labour swapped for his own time at Handy's labour price per minute, kept
+ * inside his range. So times that add up to Handy's start him on Handy's price. The suggestion comes
+ * with the post once he has timed every part; until it does, and on a job Handy has no time for, the
+ * middle of the range.
  */
 export function startingPounds(picks: FeedPicksView, totalMinutes: number): number {
   const { minPence, maxPence } = picks.band;
   const low = Math.ceil(minPence / 100);
   const high = Math.floor(maxPence / 100);
-  const rate = suggestedRate(picks);
-  const { lines, markupBps } = picks.materials;
+  const rate = picks.suggest?.labourPencePerMinute ?? null;
   const start =
-    rate != null && totalMinutes > 0
-      ? (totalMinutes * rate + (markupBps == null ? 0 : chargedFor(lines, {}, markupBps))) / 100
-      : (minPence + maxPence) / 200;
-  return Math.min(high, Math.max(low, Math.round(start)));
+    picks.suggest && rate != null && picks.handyPricePence != null && totalMinutes > 0
+      ? picks.handyPricePence - picks.suggest.handyLabourPence + Math.round(totalMinutes * rate)
+      : (minPence + maxPence) / 2;
+  return Math.min(high, Math.max(low, Math.round(start / 100)));
 }
 
 export function Confirm({
@@ -91,7 +83,7 @@ export function Confirm({
   const high = Math.floor(maxPence / 100);
   const price = offer.chosen ?? startingPounds(picks, total);
   // His pay at the price under the slider, worked by the server for each whole pound of the range.
-  const pay = picks.band.payByPound?.[price - Math.round(minPence / 100)] ?? null;
+  const pay = picks.band.payByPound?.[price - low] ?? null;
   // Materials as he has them: the range is for Handy's, so his changes move the price by the whole-pound difference.
   const { materials, soonest } = picks;
   const changed = changedLines(materials.lines, offer.edits);
@@ -264,8 +256,8 @@ export function Confirm({
               day: soonest.day,
               slot: soonest.slot,
               extra: offer.extra,
-              // A part timed past the route's limit goes without the times, not with a wrong one.
-              ...(partMinutes.every((minutes) => minutes <= PART_MINUTES_MAX) ? { partMinutes } : {}),
+              // The job is sold as other parts than the post shows: his offer goes as it would with no times.
+              ...(picks.suggest && picks.suggest.parts !== partMinutes.length ? {} : { partMinutes }),
               ...(changed.length > 0 ? { materials: changed } : {}),
             })
           }

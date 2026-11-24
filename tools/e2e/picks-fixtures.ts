@@ -7,6 +7,10 @@
  *   claimFeed   paid at Handy's price and waiting to be claimed, dropped from the Feed card
  *   claimPage   the same, dropped from the job's own page
  *   notPicked   he and a rival have both offered; the customer picks the rival through the real route
+ *   priced      a job of three parts open for offers, with everything a handyman prices it from: each
+ *               part's sizes, description, materials and what is still to check, and captioned
+ *               pictures (`seedFeedJobFixture` in apps/api). No journey acts on it: it is there so
+ *               the job card shows a whole job in the fixture server.
  *
  * Nobody here is real: the handymen and the customer are invented, the photos are the free-licence
  * journey media (packages/evals/journeys/media/README.md). Only the fake payment provider is
@@ -15,7 +19,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { PAYMENT_SIGNATURE_HEADER, type createApp } from '@handy-os/api';
-import { seedFixtureCustomer, seedQuoteFixture } from '@handy-os/api/testing';
+import { seedFeedJobFixture, seedFixtureCustomer, seedQuoteFixture } from '@handy-os/api/testing';
 import {
   API_ROUTES,
   BUSINESS_HEADER,
@@ -40,7 +44,8 @@ type MemoryStore = ReturnType<typeof memoryObjectStore>;
 const BY = systemActor('e2e-picks-fixtures');
 /** Sherwood, NG5: about two miles north of the middle of Nottingham, where both handymen start out. */
 const SHERWOOD = { latitude: 52.9842, longitude: -1.1497 };
-const SKILLS = ['plumbing', 'shelving'];
+/** Plumbing and shelving for the tap-and-shelves jobs; flooring and doors for the three-part job. */
+const SKILLS = ['plumbing', 'shelving', 'flooring', 'door_fitting'];
 const APPROVED_ON = new Date('2026-10-01T09:00:00Z');
 
 /** The login each handyman signs in with: the fixture server's stub provider reads the token as a name. */
@@ -64,6 +69,8 @@ export interface PicksFixtures {
   jobs: { open: PicksJob; claimFeed: PicksJob; claimPage: PicksJob; notPicked: PicksJob };
   /** What each paid job cost the customer, so a journey can check it never shows on his card. */
   paidPence: { claimFeed: number; claimPage: number };
+  /** The three-part job with every field of its post filled, open for offers. */
+  priced: { jobId: string; postId: string; title: string };
 }
 
 /**
@@ -381,5 +388,28 @@ export async function seedPicksJobs(ctx: PicksContext): Promise<PicksFixtures> {
       throw new Error(`${login} could not put himself forward: ${answer.status} ${await answer.text()}`);
   }
 
-  return { jobs: { open, claimFeed, claimPage, notPicked }, paidPence };
+  // The three-part job, older than the rest so every journey's posts stay where they were. Its
+  // pictures are the drawn tiles and the free-licence journey media, never a customer's.
+  const pricedJob = await seedFeedJobFixture(db, business, ago(440));
+  const hole = await readFile(
+    new URL('../../packages/evals/journeys/media/hole-in-wall.png', import.meta.url),
+  );
+  const pictures = {
+    patio: { bytes: syntheticTiles([214, 196, 170], [120, 84, 52]), contentType: 'image/png' },
+    door: { bytes: new Uint8Array(hole), contentType: 'image/png' },
+    hallway: { bytes: tiles, contentType: 'image/png' },
+  };
+  for (const [name, file] of Object.entries(pictures))
+    await ctx.photos.put(
+      `fixtures/${business.businessId}/${pricedJob.jobId}/${name}.jpg`,
+      file.bytes,
+      file.contentType,
+    );
+  const priced = {
+    jobId: pricedJob.jobId,
+    postId: pricedJob.postId,
+    title: (await feedPost(PICKS_LOGINS.me, pricedJob.postId)).title,
+  };
+
+  return { jobs: { open, claimFeed, claimPage, notPicked }, paidPence, priced };
 }

@@ -17,7 +17,14 @@
  */
 import { z } from 'zod';
 import { PAYMENT_OPTIONS } from './money';
-import { DIARY_SLOTS, FLEX_TIERS, JOB_OFFER_OUTCOMES } from './vocabulary';
+import {
+  DIARY_SLOTS,
+  FEED_GUESS_MAX_MINUTES,
+  FEED_GUESS_MIN_MINUTES,
+  FEED_GUESS_STEP_MINUTES,
+  FLEX_TIERS,
+  JOB_OFFER_OUTCOMES,
+} from './vocabulary';
 
 const id = z.uuid();
 const at = z.iso.datetime();
@@ -196,7 +203,7 @@ export const FeedPicksView = z.object({
    * diary has no room.
    */
   soonest: z.object({ day, slot }).nullable(),
-  /** The prices he may offer: inclusive, whole pounds. */
+  /** The prices he may offer: inclusive, whole pounds. Both 0 on a paid job, as `handyPricePence` is null there. */
   band: z.object({
     minPence: pence,
     maxPence: pence,
@@ -208,9 +215,11 @@ export const FeedPicksView = z.object({
     payByPound: z.array(pence).nullable(),
   }),
   /**
-   * What the confirm slide suggests his price from, once he has set his own time for each part. Set
-   * while he can put himself forward (`action` is `offer`), null otherwise: a paid job never shows
-   * him anything a customer price could be worked back from.
+   * What the confirm slide suggests his price from. Set once he has set his own time for every part
+   * of the post (the post is `guessed`) while he can put himself forward (`action` is `offer`), null
+   * otherwise: Handy's time for the job can be worked back from these two figures, so they come with
+   * the reveal and not before, and a paid job never shows him anything a customer price could be
+   * worked back from.
    *
    *   suggested labour  =  his minutes over the parts  x  `labourPencePerMinute`, to the penny
    *   suggested price   =  `handyPricePence` - `handyLabourPence` + suggested labour
@@ -281,11 +290,21 @@ export const FeedOfferRequest = z.strictObject({
   slot,
   extra: z.string().trim().min(1).max(120),
   /**
-   * His own time for each part, in the post's part order, in quarter hours: how he arrived at his
+   * His own time for each part, in the post's part order, as the Feed's tape gives it: how he arrived at his
    * price. Exactly `suggest.parts` of them, or the offer is refused `part_times_mismatch`. Left out,
    * the offer is as it was before he could send times.
    */
-  partMinutes: z.array(z.number().int().min(15).max(600).multipleOf(15)).max(40).optional(),
+  partMinutes: z
+    .array(
+      z
+        .number()
+        .int()
+        .min(FEED_GUESS_MIN_MINUTES)
+        .max(FEED_GUESS_MAX_MINUTES)
+        .multipleOf(FEED_GUESS_STEP_MINUTES),
+    )
+    .max(40)
+    .optional(),
   materials: z
     .array(
       z.strictObject({

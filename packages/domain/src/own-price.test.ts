@@ -25,7 +25,7 @@ describe('what Send sends', () => {
 
 describe('his times for the parts', () => {
   it('stand when there is one for each part, each on the tape', () => {
-    expect(checkOwnPartMinutes([15, 600, 90], 3)).toEqual({ ok: true });
+    expect(checkOwnPartMinutes([15, 1440, 90], 3)).toEqual({ ok: true });
   });
 
   it('are refused when there are too few or too many', () => {
@@ -34,8 +34,8 @@ describe('his times for the parts', () => {
     expect(checkOwnPartMinutes([], 1)).toEqual({ ok: false, reason: 'wrong_length' });
   });
 
-  it('are refused off the tape: under 15 minutes, over 10 hours, or between quarter hours', () => {
-    for (const minutes of [0, 10, 50, 615, 60.5])
+  it('are refused off the tape: under 15 minutes, over 24 hours, or between quarter hours', () => {
+    for (const minutes of [0, 10, 50, 1455, 60.5])
       expect(checkOwnPartMinutes([minutes], 1)).toEqual({ ok: false, reason: 'off_the_tape' });
   });
 });

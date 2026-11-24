@@ -898,7 +898,7 @@ async function viewOf(
         : null,
     picks:
       post.kind === 'job' && reader.plays && post.status === 'live'
-        ? await feedPicksOf(scope, post, reader, new Date())
+        ? await feedPicksOf(scope, post, { ...reader, timed: guessed }, new Date())
         : null,
   };
 }

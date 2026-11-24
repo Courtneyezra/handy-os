@@ -267,6 +267,8 @@ test('a handyman puts himself forward on one job, claims and drops paid ones, an
   await expect(confirm.getByText('Thu 8 Oct, morning')).toBeVisible();
   await expect(confirm).toContainText("Handy's range");
   const priceNow = async () => Number((await confirm.locator('.hp-price').innerText()).replace('£', ''));
+  // His last time is in, and the price his times suggest has come back with it.
+  await expect(confirm.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
   const start = await priceNow();
   await confirm.getByRole('slider', { name: 'Your price' }).focus();
   for (let press = 0; press < 3; press += 1) await page.keyboard.press('ArrowLeft');

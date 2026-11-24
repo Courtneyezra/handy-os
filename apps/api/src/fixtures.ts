@@ -530,6 +530,7 @@ export async function seedFeedJobFixture(
       { jobId, partyId: parties.customer },
     );
 
+    let sent = 0;
     const photo = async (name: string): Promise<string> => {
       const documentId = randomUUID();
       await tx.insert(s.documents).values({
@@ -541,7 +542,8 @@ export async function seedFeedJobFixture(
         retentionClass: 'job_record',
         jobId,
         partyId: parties.customer,
-        createdAt: new Date(now.getTime() + Object.keys(photos).length),
+        // In the order she sent them: the patio first, so page one opens on it.
+        createdAt: new Date(now.getTime() + sent++),
       });
       await record('document.recorded', documentId, { kind: 'customer_photo' }, { jobId });
       return documentId;

@@ -487,19 +487,37 @@ describe('the job card: the last slide, open for offers', () => {
     });
   });
 
-  it('starts his price from his time at the suggested rate plus the materials, inside his range', () => {
-    const picks = feedPicksOpen();
-    const suggest = (labourPencePerMinute: unknown) =>
-      ({ ...picks, suggest: { labourPencePerMinute } }) as FeedPicksView;
-    // 3h 30m at 90p a minute is £189; the washers and sealant at cost plus 100% are £14: £203.
-    expect(startingPounds(suggest(90), 210)).toBe(203);
-    // Kept inside his range at both ends.
-    expect(startingPounds(suggest(90), 600)).toBe(225);
-    expect(startingPounds(suggest(90), 15)).toBe(185);
-    // No rate, or not a number: the middle of the range.
+  it('starts his price from his own time at Handy’s labour price per minute, inside his range', () => {
+    // Handy's price is £205, of which £14 is materials: £191 of labour over Handy's 3h 30m.
+    const suggest = { handyLabourPence: 19100, labourPencePerMinute: 19100 / 210, parts: 2 };
+    const picks = feedPicksOpen({ suggest });
+    // His times add up to Handy's: Handy's price.
     expect(startingPounds(picks, 210)).toBe(205);
-    expect(startingPounds(suggest('90'), 210)).toBe(205);
-    expect(startingPounds({ ...picks, suggest: null } as FeedPicksView, 210)).toBe(205);
+    // Half an hour less: £14 of materials and 3h of labour at £191 for 3h 30m.
+    expect(startingPounds(picks, 180)).toBe(185);
+    expect(startingPounds(picks, 195)).toBe(191);
+    // Kept inside his range at both ends.
+    expect(startingPounds(picks, 600)).toBe(225);
+    expect(startingPounds(picks, 15)).toBe(185);
+    // Not suggested yet (he has not timed every part), or Handy has no time to measure from: the middle.
+    expect(startingPounds(feedPicksOpen(), 210)).toBe(205);
+    expect(startingPounds(feedPicksOpen({ suggest: null }), 180)).toBe(205);
+    expect(startingPounds(feedPicksOpen({ suggest: { ...suggest, labourPencePerMinute: null } }), 180)).toBe(
+      205,
+    );
+  });
+
+  it('sends his offer without times when the job is sold as other parts than the post shows', async () => {
+    const picks = feedPicksOpen({
+      suggest: { handyLabourPence: 19100, labourPencePerMinute: 19100 / 210, parts: 3 },
+    });
+    const { card, calls } = await open(full(picks, [120, 90]), {
+      [`POST ${offerUrl}`]: full(put, [120, 90]),
+    });
+    const slide = await toConfirm(card);
+    await userEvent.click(within(slide).getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(sent(calls, offerUrl)).toHaveLength(1));
+    expect(sent(calls, offerUrl)[0]!.body).not.toHaveProperty('partMinutes');
   });
 
   it('plays the send, says Sent, and moves the Feed down to the next job', async () => {
@@ -537,14 +555,14 @@ describe('the job card: the last slide, open for offers', () => {
     expect(within(slide).getByRole('button', { name: 'Send' })).toBeEnabled();
   });
 
-  it('leaves his times out when a part is longer than the offer route takes', async () => {
+  it('sends every time the tape can show, a part of twelve hours included', async () => {
     const { card, calls } = await open(full(feedPicksOpen(), [720, 90]), {
       [`POST ${offerUrl}`]: full(put, [720, 90]),
     });
     const slide = await toConfirm(card);
     await userEvent.click(within(slide).getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(sent(calls, offerUrl)).toHaveLength(1));
-    expect(sent(calls, offerUrl)[0]!.body).not.toHaveProperty('partMinutes');
+    expect(sent(calls, offerUrl)[0]!.body).toMatchObject({ partMinutes: [720, 90] });
   });
 
   it('cannot send with no day in his diary', async () => {
