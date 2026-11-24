@@ -248,3 +248,15 @@ cancellation-target and later-delivery regression is in [lead-agent tests](src/l
 [durable workflow tests](src/dbos/lead-nudges.test.ts) prove a stop after the first nudge ends the rest.
 
 Masked participant SMS stays on the case and runs only through its relay; desk intake and unread bursts exclude turns with a job and `masked.relay` work, so they create no SMS holding card or reply. Proved by `src/masked-intake.test.ts` (PRD 18).
+
+## A change to quoted work re-prices itself
+
+`src/quote-reprice.ts` is the host's side of the desk's re-price (`DeskDeps.reprice`): whether
+Handy's own price stands to re-price from, the lapsing of offers made on the old work and the Feed
+post's revision when the price changed, and the turn's one receipt on the decision log
+(`quote.reprice_unchanged`, `quote.reprice_updated` or `quote.reprice_repricing`), so a retried turn
+re-prices nothing twice. The intake no longer holds a change the desk will re-price
+(`reviewHandoff`'s `deskReprices`): it holds one only when the customer's own words ask outright for
+a change, a handyman holds the job, or no price of Handy's own stands. Proved end to end by
+`tools/conversations/play.test.ts` (golden conversations 216 and 217, and the failed re-price that
+is held with the `quote_frozen` card).

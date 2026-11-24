@@ -157,7 +157,7 @@ function titleOf(jobTitle: string, parts: readonly FeedPostPart[]): string {
  * booked; before that the lines of its newest quote version, less any the customer declined. A job
  * with neither has nothing to time, and is not posted.
  */
-async function partsOf(scope: BusinessScope, jobId: string): Promise<FeedPostPart[]> {
+async function partsOf(scope: BusinessScope, jobId: string, versionId?: string): Promise<FeedPostPart[]> {
   const part = (title: string, minutes: number | null): FeedPostPart => ({
     title: worded(title),
     ...(minutes && minutes > 0 ? { estimateMinutes: minutes } : {}),
@@ -169,7 +169,13 @@ async function partsOf(scope: BusinessScope, jobId: string): Promise<FeedPostPar
       quotes,
       and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
     )
-    .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, jobId)))
+    .where(
+      and(
+        eq(quotes.businessId, scope.businessId),
+        eq(quotes.jobId, jobId),
+        ...(versionId ? [eq(quoteVersions.id, versionId)] : []),
+      ),
+    )
     .orderBy(desc(quoteVersions.versionNo))
     .limit(1);
   const lines = version
@@ -246,6 +252,57 @@ export async function tidyJobPost(
     payload: { parts: parts.length },
     idempotencyKey: `feed_post.revised:${post.id}:${input.now.toISOString()}`,
     jobId: post.jobId,
+  });
+  return 'revised';
+}
+
+/**
+ * The customer changed the work and its quote was re-priced (the founder, 24 Nov 2026): the job's
+ * live post is brought to the lines the quote now has, title and parts both, so handymen time and
+ * offer on the work as it now is. The one case a post's parts change. A guess already set on a part
+ * stays where it is, by position; nothing prices from a guess. A post that is finished, taken down
+ * or redacted, or that already reads as the quote does, is left alone.
+ */
+export async function reviseJobPost(
+  scope: BusinessScope,
+  input: { jobId: string; versionId: string; by: Actor; now: Date },
+): Promise<'revised' | 'unchanged'> {
+  if (!isUuid(input.jobId) || !isUuid(input.versionId)) return 'unchanged';
+  const [held] = await scope.tx
+    .select({ id: feedPosts.id })
+    .from(feedPosts)
+    .where(and(eq(feedPosts.businessId, scope.businessId), eq(feedPosts.jobId, input.jobId)))
+    .for('update');
+  if (!held) return 'unchanged';
+  const post = await postRow(scope, held.id, { forUpdate: true });
+  if (post.kind !== 'job' || post.status !== 'live' || post.redactedAt || post.actualMinutes != null)
+    return 'unchanged';
+  const [job] = await scope.tx
+    .select({ title: objectives.title })
+    .from(jobs)
+    .innerJoin(
+      objectives,
+      and(eq(objectives.businessId, jobs.businessId), eq(objectives.id, jobs.objectiveId)),
+    )
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
+  const parts = await partsOf(scope, input.jobId, input.versionId);
+  if (!job || !parts.length) return 'unchanged';
+  const title = titleOf(job.title, parts);
+  if (title === post.title && JSON.stringify(parts) === JSON.stringify(post.parts)) return 'unchanged';
+  await scope.tx
+    .update(feedPosts)
+    .set({ title, parts })
+    .where(and(eq(feedPosts.businessId, scope.businessId), eq(feedPosts.id, post.id)));
+  await appendEvent(scope, {
+    type: 'feed_post.revised',
+    actor: input.by,
+    subjectId: post.id,
+    payload: { parts: parts.length },
+    idempotencyKey: `feed_post.revised:${post.id}:${createHash('sha256')
+      .update(JSON.stringify([title, parts]))
+      .digest('hex')
+      .slice(0, 16)}`,
+    jobId: input.jobId,
   });
   return 'revised';
 }

@@ -62,7 +62,16 @@ import {
   type EnquiryLocation,
 } from '@handy-os/desk';
 import { quoteWaitFor, startQuoteWait } from '@handy-os/orchestration';
-import { onSiteMinutes, loadPriceLock, loadQuoteForJob, lastSentQuote, quoteLink } from '@handy-os/quoting';
+import {
+  instantFastTrackPrice,
+  onSiteMinutes,
+  loadPriceLock,
+  loadQuoteForJob,
+  loadQuoteVersion,
+  lastSentQuote,
+  quoteLink,
+  quoteLinkStandingOf,
+} from '@handy-os/quoting';
 import {
   quoteDiary,
   loadJobBooking,
@@ -122,7 +131,25 @@ async function readQuote(
     const job = await loadQuoteForJob(scope, quote.jobId);
     const sent = job ? await lastSentQuote(scope, job.quoteId) : null;
     if (!sent) return null;
-    const version = job?.current?.status === 'approved' ? job.current : sent;
+    // The approved version that stands, whether or not its own link has gone yet: a re-price on
+    // this turn has replaced the one she was sent, and the figures read back are the new version's.
+    // (While the quote is hidden for a person, or being re-priced, read_quote never asks: see
+    // `linkIsUsable` in @handy-os/agents.)
+    const [standing] = await scope.tx
+      .select({ id: schema.quoteVersions.id })
+      .from(schema.quoteVersions)
+      .where(
+        and(
+          eq(schema.quoteVersions.businessId, scope.businessId),
+          eq(schema.quoteVersions.quoteId, quoteId),
+          eq(schema.quoteVersions.status, 'approved'),
+        ),
+      )
+      .limit(1);
+    const version =
+      job?.current?.status === 'approved'
+        ? job.current
+        : ((standing ? await loadQuoteVersion(scope, standing.id) : null) ?? sent);
     // A lapsed price lock is the quote page's "This quote has expired": its refresh button gives a fresh
     // quote once (ruling 274), and after that the business reissues it.
     const lock = await loadPriceLock(scope, version.id, now);
@@ -158,6 +185,9 @@ async function readQuote(
           isNull(schema.assignments.releasedAt),
         ),
       );
+    // Handy's price as the quote page sells it: with the Fixed-price guarantee line where the scope
+    // was unsure, so the desk can say both prices the customer sees (the standard one and the total).
+    const instant = await instantFastTrackPrice(scope, version);
     const booking = await loadJobBooking(scope, quote.jobId);
     const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;
     const diary = assigned
@@ -186,6 +216,15 @@ async function readQuote(
       })),
       totalPence: version.totalPence,
       depositPence: version.depositPence,
+      ...(instant.coverPence
+        ? {
+            fixedPriceCover: {
+              coverPence: instant.coverPence,
+              totalWithCoverPence: instant.totalPence,
+              depositWithCoverPence: instant.depositPence,
+            },
+          }
+        : {}),
       link: link && typeof origin?.value === 'string' ? quoteLink(link.token, origin.value) : null,
       ...(reissued ? { expired: { canRefresh: reissued.kind === null } } : {}),
     };
@@ -438,6 +477,28 @@ export function leadAgentFor(
                   : leadCase.state;
         // Only an accepted job carries a handyman's name into the case (ruling 276).
         const accepted = (await handymenOf(scope, jobId)).accepted;
+        // Where her link stands, as her page would answer her once this turn's reply has gone: the
+        // desk never sends her to a link that will not let her book.
+        // The reply being written answers every message of theirs so far by position, those the
+        // conversation never carried included (a stop since lifted): none counts against the link.
+        const earlier = quote
+          ? await scope.tx
+              .select({ id: schema.turns.id })
+              .from(schema.turns)
+              .where(
+                and(
+                  eq(schema.turns.businessId, scope.businessId),
+                  eq(schema.turns.conversationId, owner.conversationId),
+                  eq(schema.turns.direction, 'inbound'),
+                ),
+              )
+          : [];
+        const link = quote
+          ? await quoteLinkStandingOf(scope, jobId, now(), [
+              ...(leadCase.answering ?? []),
+              ...(leadCase.answering ? earlier.map((turn) => turn.id) : []),
+            ])
+          : null;
         return {
           ...leadCase,
           state,
@@ -447,6 +508,7 @@ export function leadAgentFor(
             ? {
                 ref: quote.quoteId,
                 status: state === 'booked' || state === 'post_job' ? 'accepted' : sent ? 'sent' : 'draft',
+                ...(link && link.standing !== 'none' && sent ? { link: link.standing } : {}),
               }
             : leadCase.quote,
         };

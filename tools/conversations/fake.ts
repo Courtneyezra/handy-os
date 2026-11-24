@@ -45,6 +45,7 @@ import {
   asWritten,
   fillInvitation,
   fillLink,
+  fillTwoPrices,
   jobsIn,
   lineCategoryOf,
   planTurn,
@@ -250,9 +251,10 @@ export function communicationReading(user: string, expect: TurnExpect | null) {
     source = user;
   }
   const kinds = new Set(expect?.checks.map((c) => c.kind) ?? []);
+  // A turn that expects the quote re-priced for a change to its work is read as that change.
   const reading = (kind: string, confidence = 0.99) => ({
     communication: { kind, confidence },
-    scopeAmendment: false,
+    scopeAmendment: kinds.has('quote_stands') || kinds.has('quote_updated'),
   });
   // A stop of the messages themselves, never of a leak or a tap ("I can't stop it").
   const withdraws =
@@ -311,6 +313,19 @@ export function turnReading(user: string) {
     : routerReading();
 }
 
+const COUNT_WORDS = ['two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+
+/**
+ * How many of the job the newest turn of a re-price says there now are ("two toilet seats"): the
+ * one change to quoted work the scripted intake reads. One when it names no number, or is no re-price.
+ */
+function repricedQty(user: string): number {
+  if (!user.includes('The customer already has a quote for this work')) return 1;
+  const newest = /^>> customer: (.*)$/m.exec(user)?.[1] ?? '';
+  const word = COUNT_WORDS.findIndex((w) => new RegExp(`\\b${w}\\b`, 'i').test(newest));
+  return word < 0 ? 1 : word + 2;
+}
+
 /** The lines the job list names, from the intake's "Job type: ..." line: one per job. */
 function intakeLines(user: string) {
   const jobType = /Job type: (.*?)\. Location:/.exec(user)?.[1] ?? '';
@@ -318,11 +333,12 @@ function intakeLines(user: string) {
     .split(';')
     .map((j) => j.trim())
     .filter((j) => j && j !== 'unknown');
+  const qty = repricedQty(user);
   return {
     lines: (jobs.length ? jobs : ['the job described']).map((job) => ({
       title: job[0]!.toUpperCase() + job.slice(1),
       category: lineCategoryOf(job),
-      qty: 1,
+      qty,
       detail: null,
       assumptions: [],
       notIncluded: [],
@@ -331,25 +347,29 @@ function intakeLines(user: string) {
   };
 }
 
-/** The quote agent's draft: a line for each piece of work the intake described, with no open question. */
-function quoteAgentDraft(user: string) {
+/**
+ * The quote agent's draft: a line for each piece of work the intake described, an hour for each of
+ * them ("Quantity: 2." is two hours), with no open question. `unsure` is a scope the agent is not
+ * confident of, which Handy's price is then sold on with its Fixed-price guarantee line.
+ */
+function quoteAgentDraft(user: string, unsure = false) {
   const described = /Work the customer described:\n([\s\S]*?)(?:\n\n|$)/.exec(user)?.[1] ?? '';
   const lines = described
     .split('\n')
     .map((l) => {
       try {
-        return JSON.parse(l) as { lineKey?: string; title: string; category?: string | null };
+        return JSON.parse(l) as DescribedLine;
       } catch {
         return null;
       }
     })
-    .filter((l): l is { lineKey?: string; title: string; category?: string | null } => !!l);
+    .filter((l): l is DescribedLine => !!l);
   const work = lines.length ? lines : [{ lineKey: undefined, title: 'The work described', category: null }];
   return {
     lines: work.map((l) => ({
       line_key: l.lineKey ?? null,
       description: l.title,
-      hours: 1,
+      hours: Number(/Quantity: (\d+)\./.exec(l.detail ?? '')?.[1] ?? 1),
       materials: [],
       confidence: 0.8,
       assumptions: [],
@@ -362,7 +382,20 @@ function quoteAgentDraft(user: string) {
     explanation: 'We will do the work you described.',
     headline: 'Your job, done properly',
     job_top_line: work.map((l) => l.title.toLowerCase()).join(' and '),
+    ...(unsure
+      ? {
+          scope_confident: false,
+          scope_confidence_reason: 'What is behind it cannot be seen from the photos.',
+        }
+      : {}),
   };
+}
+
+interface DescribedLine {
+  lineKey?: string;
+  title: string;
+  category?: string | null;
+  detail?: string | null;
 }
 
 interface Round {
@@ -406,6 +439,8 @@ export function scriptedClient(scenario?: Scenario): {
     readied: boolean;
     requests: { id: string }[];
     link: string | null;
+    /** The sentence read_quote wrote for a quote that shows two prices, for the reply's `[two prices]` slot. */
+    twoPrices?: string | null;
     /** The approved call invitation offer_call handed back, for the reply's `[call]` slot. */
     invitation: string | null;
   } | null = null;
@@ -433,7 +468,8 @@ export function scriptedClient(scenario?: Scenario): {
       };
       // The reply waits for what it carries: the quote's link, or the call offer's approved wording.
       const readsFirst =
-        (plan.tools.some((t) => t.name === 'read_quote') && /\[link\]/i.test(plan.reply ?? '')) ||
+        (plan.tools.some((t) => t.name === 'read_quote') &&
+          /\[link\]|\[two prices\]/i.test(plan.reply ?? '')) ||
         RE_CALL_SLOT.test(plan.reply ?? '') ||
         (plan.reply ?? '').startsWith(AREA_SLOT);
       const tools = [...plan.tools];
@@ -458,7 +494,9 @@ export function scriptedClient(scenario?: Scenario): {
     const quote = round.find((r) => r.name === 'read_quote' && !r.refused);
     if (quote)
       try {
-        state.link = (JSON.parse(quote.result) as { link?: string | null }).link ?? null;
+        const read = JSON.parse(quote.result) as { link?: string | null; twoPricesSentence?: string | null };
+        state.link = read.link ?? null;
+        state.twoPrices = read.twoPricesSentence ?? null;
       } catch {
         state.link = null;
       }
@@ -479,7 +517,10 @@ export function scriptedClient(scenario?: Scenario): {
     const refusedSend = round.find((r) => r.name === 'send_message' && r.refused);
     const sentAlready = round.some((r) => r.name === 'send_message' && !r.refused);
     if (!sentAlready && state.reply) {
-      let next = fillInvitation(fillLink(state.reply, state.link), state.invitation);
+      let next = fillInvitation(
+        fillTwoPrices(fillLink(state.reply, state.link), state.twoPrices ?? null),
+        state.invitation,
+      );
       if (refusedSend)
         next =
           inApprovedWords(state.tried.at(-1) ?? next, refusedSend.refused!, sys) ??
@@ -536,7 +577,9 @@ export function scriptedClient(scenario?: Scenario): {
           : { statements: [], fields: [], flags: [], counts: [], terms: [] };
       if (call.system === CALL_READING_SYSTEM) return callReading(call.user);
       if (call.user.startsWith('Customer:')) return intakeLines(call.user);
-      if (call.system.startsWith(QUOTE_AGENT_SYSTEM)) return quoteAgentDraft(call.user);
+      // A turn that expects the Fixed-price guarantee line on the quote drafts an unsure scope.
+      if (call.system.startsWith(QUOTE_AGENT_SYSTEM))
+        return quoteAgentDraft(call.user, !!expect?.checks.some((c) => c.kind === 'fixed_price_cover'));
       return { category: null };
     },
     composer: () => composerWrites(expect?.sample.join('\n\n') || 'Thanks for your message.'),

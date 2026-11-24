@@ -59,4 +59,6 @@ branches:
     media: []
     expect:
       sample: [No problem at all 🙂, 'Yes, your gutter quote''s still there on the link we sent: [link]']
-      checks: [not_opted_out, has_quote_link, no_price]
+      # The stop she sent by mistake was never carried onto her case: once her yes is answered it must
+      # not keep her quote hidden, so the link she is given is one she can book on (24 Nov 2026).
+      checks: [not_opted_out, has_quote_link, no_price, quote_bookable]

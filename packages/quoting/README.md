@@ -466,6 +466,34 @@ The tier defaults, booking-choice rules, legacy provenance and unsigned assumpti
 [`flex-tiers.json`](flex-tiers.json). The values remain a PRD open question until signed off;
 a business can override them through `quoting.flex_tiers`.
 
+## A change to the work re-prices itself
+
+The founder, 24 Nov 2026: a customer who has her quote and says something that may change the work is
+no longer left with a hidden quote until Ben acts. Where the price that stands is Handy's own
+(`repriceableVersion`: approved by `agent:picks`, on the job's current scope, before she has accepted
+it), the desk asks for a redraft from it with `keepIfUnchanged` (`draftAgentQuote`):
+
+- **The same charge keeps the standing version.** The redraft is written inside a savepoint and read
+  back as stored; when it charges what the standing version charges (`sameCharge`: the same lines in
+  the same order, each with the same time, labour, materials charge and adjustment, the same
+  materials by what, how many, unit cost and who supplies them, and the same total, materials total
+  and deposit) the savepoint is undone. Nothing is superseded, no checkout is closed, no event is
+  written, and her price lock stands. The wording of a line is not a charge.
+- **A different charge replaces it.** The new version supersedes the old as any redraft of Handy's
+  price does, is approved by `agent:picks` and its link queued. Its own price lock starts when she
+  next opens it, as a reissue's does (answer 142): a lock holds one version's price, and the work is
+  no longer what that price was for. The link's message says the quote "has been updated"
+  (`quoteReadyWords`), in the free text only.
+- **A quote a person stands behind is not re-priced underneath him**, nor one on a booked job:
+  `repriceableVersion` is null and the change is held for a person, whose card says the quote is
+  frozen (`QUOTE_FROZEN` in @handy-os/desk).
+
+`quoteLinkStandingOf` answers where a job's quote link stands, as her page would: `open`, `expired`,
+`repricing`, `frozen`, `accepted` or `none`. The desk reads it on every turn so it never sends a
+customer to a link that will not let her book. Proved by `picks.test.ts` ("a re-price after the
+customer changed the work", "Ben's card for a quote frozen by a change held for a person") and the
+golden conversations 216 and 217 (`tools/conversations/play.test.ts`).
+
 ## The service options
 
 Priced service options are available to anyone who chooses them (`SERVICE_OPTIONS` in

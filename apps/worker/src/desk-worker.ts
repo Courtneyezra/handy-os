@@ -72,6 +72,7 @@ import { leadAgentFor } from './lead-agent';
 import { quotingLane } from './quote-draft';
 import { communicationOf, classifyInboundCommunication } from './communication-intake';
 import { amendableJob, reviewCommunicationScope, routeOf, type RouterReplyKind } from './desk-intake';
+import { scopeReprice } from './quote-reprice';
 import { raiseEmergencyCard } from './case-routing';
 import { deskInputGuard, type DeskClaimGuard } from './desk-currentness';
 
@@ -184,6 +185,11 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
           .limit(1);
         return approved || (await lastSentQuote(scope, quote.id)) ? quote.id : null;
       }),
+    reprice: scopeReprice(db, context, {
+      now: deps.now,
+      assertCurrent: deps.assertReviewCurrent ?? deps.assertCurrent,
+      amendable: amendableJob,
+    }),
     reviewCustomerMedia: true,
     finishScopeRead: (file, turn, route) =>
       withBusiness(db, context, async (scope) => {

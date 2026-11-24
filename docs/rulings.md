@@ -454,6 +454,9 @@ no charge within 12 months. Sign-off: any admin for ordinary rows, Ben for anyth
 guarantee, insurance or safety. Lead time: "We're usually able to get to you within a few days,
 depending on the job and where you are." Parts: "We supply, they can request". Insurance: public
 liability current and everyone DBS checked. The business-claim guard: "Widen it".
+Revised 24 Nov 2026 (founder): the desk may state the facts of a customer's own quote, its two prices and its
+Fixed-price guarantee line among them, to the penny and as lines on that quote. What the line gives the customer is
+still said only from an approved entry, and a guarantee in the desk's own words is still refused.
 **141. The delay rule.** Approved, at four working hours of our delay, with manual renewals recording who
 and why. Her line: "Sorry that took a bit longer than it should have, so we've held the price we
 originally quoted you." The 316 existing quotes: "Leave them as they are". The price lock fix goes first.
@@ -1032,6 +1035,11 @@ by design, and only a WhatsApp or SMS enquiry with no reply is a fault.
 Chosen over a second quote beside the first, and over Ben editing in place. The old link stays payable until the new one goes,
 so the customer is never left without a quote, and the revised quote's price lock starts at their next open under answer 142.
 Rejected for a stated reason: a second quote would mean two deposits, and a job file holds one quote today.
+Revised 24 Nov 2026 (founder): where the price that stands is Handy's own (approved by the system under customer picks
+and not yet accepted) and a message is read as a possible change to the work, the desk re-prices it itself at once: the
+same charge keeps the quote open with its price lock, a different one replaces it and the updated quote is sent. Ben
+sends the revision only where a handyman or Ben approved the quote, the customer's own words ask outright for a change
+to the quoted work, or the re-price fails; his card then says the quote is frozen with a customer waiting to book.
 
 **244. A revised quote DOES get a fresh reissue.** His choice, 28 Sep 2026, clarifying answer 153's "one time". So asking for
 more work does not cost a customer their free reissue, and he accepted the consequence as put to him: a revision can be used
@@ -1041,6 +1049,8 @@ to reset the limit.
 as a revision under answer 243; THE DESK NEVER NAMES A FIGURE. Chosen over discounts and haggling (which stay his) and over the
 desk pricing from the catalog - the last would have overturned answers 35 and 186 and cross-cutting 6, and firstmate argued
 against it. Haggling is SUPERSEDED by answer 277: the desk handles it without Ben.
+Revised 24 Nov 2026 (founder): in the cases the note under answer 243 names, a change of scope is priced by the quote
+drafter through the price writer, not by Ben. The desk still never names a figure that is not on the customer's quote.
 
 **246. The desk may send an UNPAID INVOICE BALANCE link, not only the deposit link.** His choice, 28 Sep 2026. The deposit link
 already works; this adds the invoice balance, which the desk can currently see as a figure with no link.

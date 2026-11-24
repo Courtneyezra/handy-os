@@ -61,6 +61,7 @@ import {
   unacceptedHandymanNamed,
   windowOf,
   LEAD_TURN_FAILED_HOLD,
+  messagesOf,
   type CaseFile,
   type CaseFileDeps,
   type HeldKind,
@@ -188,6 +189,12 @@ export interface DeskHooks {
   jobId: string | null;
   /** Call-first is switched on: the call is offered before any photo ask (ruling 266). Absent with no call offer wired. */
   callFirst?: boolean;
+  /**
+   * The customer changed the work on this turn and the desk re-priced the quote before the reply:
+   * the price stands (`unchanged`), there is a new one on its way to them (`updated`), or the new
+   * draft still waits to be approved (`repricing`). The case carries it, so the reply says what is true.
+   */
+  repriced?: 'unchanged' | 'updated' | 'repricing';
   client: ModelClient;
   fileDeps: CaseFileDeps;
   send(input: {
@@ -547,7 +554,30 @@ async function leadTurn(
     jobId: hooks.jobId,
     callFirst: hooks.callFirst,
   });
-  const leadCase = lead.enrich ? await lead.enrich(file, read) : read;
+  // A reply to this turn covers every earlier message of theirs on the case by position
+  // (`coveredByReply` in @handy-os/desk), so none of them counts against the link it will find.
+  if (trigger === 'inbound')
+    read.answering = [
+      ...new Set([
+        ...file.turns
+          .filter((t) => t.direction === 'inbound' && t.partyId === turn.partyId)
+          .flatMap(messagesOf),
+        ...messagesOf(turn),
+      ]),
+    ];
+  const enriched = lead.enrich ? await lead.enrich(file, read) : read;
+  const leadCase: LeadCase =
+    hooks.repriced && enriched.quote
+      ? {
+          ...enriched,
+          quote: {
+            ...enriched.quote,
+            ...(hooks.repriced === 'repricing'
+              ? { link: 'repricing' as const }
+              : { link: 'open' as const, change: hooks.repriced }),
+          },
+        }
+      : enriched;
   if (trigger === 'released') {
     const release = file.releases.find((r) => `released_${r.itemId}` === hooks.runId);
     if (!release?.itemId) throw new Error('the released question is missing');

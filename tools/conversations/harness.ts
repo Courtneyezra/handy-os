@@ -71,7 +71,7 @@ import { JOURNEY_MEDIA_DIR } from '@handy-os/evals';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { createFakeDocumentStore, createFakePaymentProvider, memoryObjectStore } from '@handy-os/money';
 import { assignLead, configuredVroom, setContractorProfile } from '@handy-os/orchestration';
-import { setQuotingSetting } from '@handy-os/quoting';
+import { quoteLinkStandingOf, setQuotingSetting } from '@handy-os/quoting';
 import { setStandingDay } from '@handy-os/scheduling';
 import {
   createWorker,
@@ -933,8 +933,15 @@ async function preparePlay(
       'select count(*)::int as n from case_files where business_id=$1 and party_id=$2 and is_open',
       [b, partyId],
     );
-    const versions = await database.admin<{ id: string; total_pence: number; deposit_pence: number }>(
-      `select v.id, v.total_pence, v.deposit_pence from quote_versions v
+    const versions = await database.admin<{
+      id: string;
+      job_id: string;
+      total_pence: number;
+      deposit_pence: number;
+      cover_pence: number | null;
+    }>(
+      `select v.id, q.job_id, v.total_pence, v.deposit_pence, q.fixed_price_cover_pence as cover_pence
+         from quote_versions v
          join quotes q on q.business_id=v.business_id and q.id=v.quote_id
          join jobs j on j.business_id=q.business_id and j.id=q.job_id
         where v.business_id=$1 and j.customer_party_id=$2
@@ -985,6 +992,14 @@ async function preparePlay(
             where business_id=$1 and type in ('router.decided', 'agent.decided') and subject_id = any($2::uuid[])
               and payload->>'action' = 'communication.classified'`,
           [b, burst],
+        )
+      : [];
+    // A change to the work that re-priced itself on the turn (apps/worker/src/quote-reprice.ts).
+    const repriced = burst.length
+      ? await database.admin<{ action: string }>(
+          `select payload->>'action' as action from events
+            where business_id=$1 and type='agent.decided' and idempotency_key = any($2::text[])`,
+          [b, burst.map((id) => `agent.decided:quote-reprice:${id}`)],
         )
       : [];
     const heldForJob = burst.length
@@ -1059,8 +1074,19 @@ async function preparePlay(
           Number(v.total_pence),
           Number(v.deposit_pence),
           Number(v.total_pence) - Number(v.deposit_pence),
+          // The quote's own Fixed-price guarantee line, and the total the page shows with it.
+          ...(v.cover_pence ? [Number(v.cover_pence), Number(v.total_pence) + Number(v.cover_pence)] : []),
         ]),
       ],
+      repriced: repriced[0]?.action.replace('quote.reprice_', '') ?? null,
+      quoteCover: versions[0]?.cover_pence ? Number(versions[0].cover_pence) : null,
+      quoteLink: versions[0]
+        ? (
+            await withBusiness(database.db, business, (scope) =>
+              quoteLinkStandingOf(scope, versions[0]!.job_id, now()),
+            )
+          ).standing
+        : null,
       booked: !!booking,
       bookedFor: booking
         ? new Date(`${booking.first_day}T12:00:00Z`).toLocaleDateString('en-GB', {

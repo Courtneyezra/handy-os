@@ -433,6 +433,11 @@ below names the test or journey that proves it.
   `update_brief` is acknowledged without recording anything so the model can finish its reply.
   A closing answer after a refused send, with no staged reply or human handoff, gets one reminder
   to stage a compliant reply or flag Ben while tool budget remains.
+  A closing answer's label never fails the turn: the grammar does not hold the model to a listed
+  value (the SDK renders a zod enum into the field's description), and the answer has two fields
+  named `outcome`, so a turn's outcome given in a request's words ("answered") is read as the
+  turn's it implies, any other word as silent, and a request entry with an unlisted outcome is left
+  out. `finish` reports replied whenever a reply is staged. An answer of the wrong shape still fails.
   Proved by [`loop.test.ts`](src/turn/loop.test.ts).
 - **One next step a scoping turn, worked out in code** ([`next-step.ts`](src/turn/next-step.ts)):
   the call when it is due, then the one video ask, then a question still open, then what the gate
@@ -503,6 +508,22 @@ below names the test or journey that proves it.
     approved guarantee entry's verbatim wording cited in the reply (rulings 140, 267). Citing an
     entry does not exempt promises outside that approved wording. A promise declined ("We can't
     promise anything until we've seen it") and "as promised" pass;
+  - the quote's own Fixed-price guarantee line is the one guarantee word that passes uncited, and
+    only as a fact of the case's quote. On a scope the quote agent was unsure of, Handy's price
+    carries that line (`fixedPriceCoverLineOf`, @handy-os/quoting), so the quote page shows two
+    prices: the standard price and the total with the line. `read_quote` then returns
+    `fixedPriceCover` (the line, and the total and deposit with it), a `paymentSentence` of what
+    she pays with the line, and `twoPricesSentence`, written in code from those figures in the
+    page's own labels: the only sentence that may say the two prices or the line's amount, so a
+    wrong figure cannot be said of it. With the line read on the turn, a reply may name it ("the
+    Fixed-price guarantee line on your quote", `guaranteeIn`'s `coverOnQuote`); a figure beside
+    the name outside that sentence is refused (`namesCoverLine`), and so is any other guarantee
+    or promise, the line's name on a quote that carries none, and the name before the quote is
+    read. What the line gives the customer is said only from an approved entry (the seed's
+    `fixed_price_cover` draft, Ben's to check and sign). Proved by
+    [`commitments.test.ts`](src/tools/lead/commitments.test.ts) and
+    [`tools.test.ts`](src/tools/lead/tools.test.ts) ("the two prices of a quote that carries the
+    Fixed-price guarantee line");
   - a price in words or a hint at one: number words with money ("about a hundred quid"), sums of
     hundreds or grand, slang ("under a ton", "a monkey"), and cost hints ("it's usually a cheap
     job", "won't cost much", "won't break the bank"), ruling 277. "One hundred percent", "a couple
@@ -651,6 +672,33 @@ below names the test or journey that proves it.
   N+1 and adversarial suites with the recorded tools, and puts each fixture photo's recorded
   description on the thread as the desk would before the turn; its scripted-model tests
   ([`lead.test.ts`](../../tools/evals/lead.test.ts)) prove the binding and the guards under it. A call transcript is replayed after the first enquiry as its own inbound turn; a transcript-only enquiry runs one extraction turn; the voicemail regression in that test proves the resulting brief is graded rather than skipped.
+
+### A change to quoted work, and the state of the quote link
+
+The founder, 24 Nov 2026, after a customer's quote froze with nobody owning it and the desk sent her
+back to the frozen link.
+
+- **A possible scope change re-prices itself** (`Desk.repriceScopeChange`, `DeskDeps.reprice`). When
+  the router reads a customer's message as a change to the work of a quote she already has, and her
+  own words are not a restricted matter (`restrictedScopeReview`: an outright "remove", "replace",
+  "not X but Y" is still held for a person), the desk runs the quoting lane again before it replies
+  (`QuotingDeps.reprice`): the intake rereads the thread for the work as it now stands, and the host
+  redrafts from Handy's standing price through the one price writer. The price writer keeps the
+  standing version when the charge is the same and replaces it otherwise
+  ([the quoting guide](../quoting/README.md#a-change-to-the-work-re-prices-itself)). Nothing is held
+  and nothing reaches Ben. A re-price that fails, or that the host declines (a quote a handyman
+  approved, a booked job, a message not placed on one job), falls back to the hold, where Ben's card
+  is `quote_frozen`.
+- **The lead is told what became of it** (`LeadQuoteRef.change`, `quoteLinkLines` in
+  [`prompt.ts`](src/turn/prompt.ts)): `unchanged`, it says plainly the price stands and she can book
+  on the same link; `updated`, that it has been re-priced and the updated quote is on its way.
+- **The lead knows where the link stands** (`LeadQuoteRef.link`, read by the host on every turn with
+  the turn being answered left out): `open`, `expired`, `repricing`, `frozen` or `accepted`. While it
+  is `repricing` or `frozen`, `read_quote` returns no link and no figure, and `send_message` refuses
+  a reply that pastes a link, sends her to it or tells her to try it (`hiddenQuoteRefusal`); while a
+  person is checking it also refuses "shortly", "soon" and the like. Proved by
+  [`tools.test.ts`](src/tools/lead/tools.test.ts) ("the state of the customer's quote link") and the
+  golden conversations 216 and 217.
 
 ## Identity: a second factor before money and history (design note, not built)
 

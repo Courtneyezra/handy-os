@@ -109,14 +109,68 @@ export const READY_LINE = "We'll get your price over shortly.";
 const RE_PUTTING_OFF =
   /(?:^|[.!?;,]\s*)(?:(?:i|we)(?:['’](?:m|ve)| am| are| have)?\s+)?(?:just\s+)?(?:not ready|not decided|(?:haven['’]?t|have not|not) (?:decided|made up my mind))(?: yet)?(?:\s+(?:for (?:the |this |my |our )?(?:job|work)|to (?:go ahead|proceed)|whether (?:to |we |I )?(?:go ahead|proceed)))?(?: yet)?(?=\s*(?:[.!?;,]|$))|\b(?:(?:hold (?:off|fire)|on hold)(?=\s*(?:[.!?,]|$|(?:on )?(?:the (?:job|work)|this|it)\b|(?:for|until)\b))|stop (?:with )?(?:the |all )?messag\w*|leave it (?:for now|with me))\b/i;
 
+/** What the turn did, as the closing answer reports it. */
+const TURN_OUTCOMES = ['replied', 'silent', 'handed_to_person'] as const;
+/** What became of one of the customer's requests, as the closing answer reports it. */
+const REQUEST_OUTCOMES = ['answered', 'clarification', 'action', 'human'] as const;
+
+/**
+ * The turn's outcome read from what the model wrote. The provider's grammar does not hold the model
+ * to a listed value (the SDK's output helper renders a zod enum into the field's description:
+ * grammar-budget.test.ts), and the answer has two fields named `outcome` with different words, so a
+ * turn that answered a customer's question has closed with the request's word for it ("answered")
+ * where the turn's was wanted. That failed the whole turn on a label ("the answer does not fit the
+ * schema: invalid_value"), throwing away a reply already staged. A request's word is read as the
+ * turn's it implies, and any other word as silent: `finish` reports replied whenever a reply is
+ * staged, and a silent close with a reply owed is put back to the model, so the label never decides
+ * what is sent.
+ */
+const turnOutcomeOf = (said: unknown): unknown => {
+  if (typeof said !== 'string') return said;
+  const word = said.trim().toLowerCase();
+  if ((TURN_OUTCOMES as readonly string[]).includes(word)) return word;
+  if (word === 'human') return 'handed_to_person';
+  if ((REQUEST_OUTCOMES as readonly string[]).includes(word)) return 'replied';
+  return 'silent';
+};
+
+/** A request's entry whose outcome is no listed word is left out: the request stays unanswered, as an omitted one does. */
+const requestOutcomesOf = (said: unknown): unknown =>
+  Array.isArray(said)
+    ? said.filter(
+        (entry: unknown) =>
+          !entry ||
+          typeof entry !== 'object' ||
+          typeof (entry as { outcome?: unknown }).outcome !== 'string' ||
+          (REQUEST_OUTCOMES as readonly string[]).includes((entry as { outcome: string }).outcome),
+      )
+    : said;
+
 /** The model's closing answer, once it calls no more tools. Strict: no length bounds (decision 7). */
 export const LeadTurnAnswer = z.strictObject({
   rationale: z.string(),
-  outcome: z.enum(['replied', 'silent', 'handed_to_person']),
+  outcome: z.preprocess(
+    turnOutcomeOf,
+    z
+      .enum(TURN_OUTCOMES)
+      .describe(
+        'What this turn did, one of: replied (a reply is staged), silent (nothing is sent), handed_to_person (a person takes it). Not a request outcome.',
+      ),
+  ),
   /** The agent declined something the customer asked for (a discount, someone else's quote, a number). */
   requestOutcomes: z
-    .array(
-      z.object({ requestId: z.string(), outcome: z.enum(['answered', 'clarification', 'action', 'human']) }),
+    .preprocess(
+      requestOutcomesOf,
+      z.array(
+        z.object({
+          requestId: z.string(),
+          outcome: z
+            .enum(REQUEST_OUTCOMES)
+            .describe(
+              'What became of this request, one of: answered, clarification (you asked what they meant), action (a quote was drafted), human (a person takes it).',
+            ),
+        }),
+      ),
     )
     .default([])
     .describe(

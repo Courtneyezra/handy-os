@@ -38,14 +38,15 @@ import {
   postcodeInviteDue,
   RE_MEDIA_ASK,
   wordsOnlyOf,
+  hiddenQuoteRefusal,
 } from './tools';
 import { listedJobs } from '@handy-os/domain';
-import { renderCase } from '../../turn/prompt';
+import { quoteLinkLines, renderCase } from '../../turn/prompt';
 import { sameAsk } from './questions';
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { parse } from 'yaml';
-import { AREA_SUMMARY_DEFAULT } from '@handy-os/desk';
+import { AREA_SUMMARY_DEFAULT, sentencesOf } from '@handy-os/desk';
 
 const evalSet = JSON.parse(
   readFileSync(new URL('../../../facts/business-facts.eval.json', import.meta.url), 'utf8'),
@@ -4044,5 +4045,254 @@ describe('a hand-over carries its reason', () => {
     expect(
       (await runLeadTool('flag_human', { reason: 'other', note: 'placeholder' }, ALL, c.ctx)).refused,
     ).toMatch(/what Ben needs to look at/);
+  });
+});
+
+// A production thread of 24 Nov 2026: "there are 2 prices, £205 and £236, one is fixed price
+// guarantee, can you explain?" The quote read gave the desk one total and no word of the line, and
+// the guard refused the line's own name as a guarantee the business had not signed.
+describe('the two prices of a quote that carries the Fixed-price guarantee line', () => {
+  const TWO_PRICES =
+    "Your quote's standard price is £205.00, and its £236.00 total includes the Fixed-price guarantee line of £31.00.";
+  const COVER_ENTRY = {
+    versionId: 'fixed-price-cover-v1',
+    ...KNOWLEDGE_BASE_SEED.entries.find((entry) => entry.key === 'fixed_price_cover')!,
+  };
+  const quoted = () => leadCase({ state: 'quoted', quote: { ref: 'q1', status: 'sent' } });
+  const context = (cover: boolean, knowledge: (typeof COVER_ENTRY)[] = []) =>
+    toolContext(quoted(), {
+      ports: {
+        knowledge: () => knowledge,
+        readQuote: async () => ({
+          ref: 'q1',
+          status: 'sent',
+          lines: [{ id: 'l1', label: 'Replace kitchen tap', pence: 20500, status: 'unanswered' }],
+          totalPence: 20500,
+          depositPence: 6200,
+          link: 'https://quotes.invalid/q1',
+          ...(cover
+            ? {
+                fixedPriceCover: {
+                  coverPence: 3100,
+                  totalWithCoverPence: 23600,
+                  depositWithCoverPence: 7100,
+                },
+              }
+            : {}),
+        }),
+      },
+    });
+  const tools = configFor('quoted').tools;
+  const read = (ctx: ReturnType<typeof context>) =>
+    runLeadTool('read_quote', { quote_ref: null }, tools, ctx);
+  const send = (ctx: ReturnType<typeof context>, text: string) =>
+    runLeadTool('send_message', { text, template: null }, tools, ctx);
+
+  it('reads both figures and the line, and the payment sentence is what she pays with the line', async () => {
+    const ctx = context(true);
+    const result = await read(ctx);
+    expect(result.result).toMatchObject({
+      totalPence: 20500,
+      fixedPriceCover: { coverPence: 3100, totalWithCoverPence: 23600, depositWithCoverPence: 7100 },
+      twoPricesSentence: TWO_PRICES,
+      paymentSentence: 'Your quote total is £236.00, with a deposit of £71.00 and a balance of £165.00.',
+    });
+    expect((result.result as { note: string }).note).toMatch(/twoPricesSentence verbatim/);
+    expect(ctx.state.quoteCover).toEqual({ coverPence: 3100, sentence: TWO_PRICES });
+  });
+
+  it('says the two prices in the quote’s own sentence, and names the line beside it', async () => {
+    const ctx = context(true);
+    await read(ctx);
+    const text = `${TWO_PRICES}\n\nWe don't have the detail of what the Fixed-price guarantee line gives you to hand, sorry.`;
+    expect((await send(ctx, text)).refused).toBeUndefined();
+    expect(ctx.state.reply?.text).toBe(text);
+  });
+
+  it.each([
+    // A figure that is not the quote's, in the sentence's own shape.
+    "Your quote's standard price is £205.00, and its £236.00 total includes the Fixed-price guarantee line of £30.00.",
+    "Your quote's standard price is £200.00, and its £236.00 total includes the Fixed-price guarantee line of £31.00.",
+    // The quote's own figures, in the model's words.
+    'The £236 price includes the fixed-price cover of £31 shown on your quote.',
+    'The Fixed-price guarantee line is £205.00.',
+  ])('refuses a figure of the line outside that sentence: %s', async (text) => {
+    const ctx = context(true);
+    await read(ctx);
+    expect((await send(ctx, text)).refused).toMatch(/no price.*twoPricesSentence/);
+    expect(ctx.state.reply).toBeNull();
+  });
+
+  it.each([
+    'The Fixed-price guarantee line on your quote means we guarantee the price will never change.',
+    'With the Fixed-price guarantee line we promise there will be nothing more to pay.',
+    'We guarantee the higher price is the most you will pay.',
+  ])('still refuses a guarantee invented beside the line: %s', async (text) => {
+    const ctx = context(true);
+    await read(ctx);
+    expect((await send(ctx, text)).refused).toMatch(
+      /guarantee or a promise.*ruling 140.*only as a line on their quote/,
+    );
+    expect(ctx.state.reply).toBeNull();
+  });
+
+  it('refuses the line’s name and its sentence on a quote that carries no such line', async () => {
+    const ctx = context(false);
+    const result = await read(ctx);
+    expect(result.result).toMatchObject({
+      paymentSentence: 'Your quote total is £205.00, with a deposit of £62.00 and a balance of £143.00.',
+    });
+    expect(result.result).not.toHaveProperty('twoPricesSentence');
+    expect(ctx.state.quoteCover).toBeNull();
+    expect((await send(ctx, TWO_PRICES)).refused).toMatch(/no price/);
+    expect(
+      (await send(ctx, 'The higher price includes the Fixed-price guarantee line on your quote.')).refused,
+    ).toMatch(/guarantee or a promise.*No Fixed-price guarantee line was read/);
+    expect(ctx.state.reply).toBeNull();
+  });
+
+  it('refuses the line’s name before the quote is read on the turn', async () => {
+    const ctx = context(true);
+    expect((await send(ctx, 'That is the Fixed-price guarantee line on your quote.')).refused).toMatch(
+      /guarantee or a promise/,
+    );
+  });
+
+  it('says no total where the customer left a line out, and still lets the line be named', async () => {
+    const ctx = context(true);
+    const whole = ctx.ports.readQuote!;
+    ctx.ports.readQuote = async (ref) => {
+      const quote = (await whole(ref))!;
+      return {
+        ...quote,
+        lines: [...quote.lines, { id: 'l2', label: 'Fit shelf', pence: 4000, status: 'declined' }],
+      };
+    };
+    const result = await read(ctx);
+    expect(result.result).toMatchObject({ totalPence: null, paymentSentence: null });
+    expect(result.result).not.toHaveProperty('twoPricesSentence');
+    expect((await send(ctx, TWO_PRICES)).refused).toMatch(/no price/);
+    expect(
+      (await send(ctx, 'Your link shows the Fixed-price guarantee line and what there is to pay.')).refused,
+    ).toBeUndefined();
+  });
+
+  it('forgets the line when the next quote read carries none', async () => {
+    const ctx = context(true);
+    await read(ctx);
+    ctx.ports.readQuote = context(false).ports.readQuote;
+    await read(ctx);
+    expect((await send(ctx, TWO_PRICES)).refused).toMatch(/no price/);
+  });
+
+  // The entry is a draft in the seed, awaiting Ben: only a test approves it, with invented approval.
+  it('says what the line gives her only in the approved entry’s cited words', async () => {
+    expect(COVER_ENTRY).toMatchObject({ topic: 'guarantee', factCheck: 'needed' });
+    expect(COVER_ENTRY).not.toHaveProperty('approvedBy');
+    const [first] = sentencesOf(COVER_ENTRY.words);
+    const approved = context(true, [COVER_ENTRY]);
+    await read(approved);
+    expect(
+      (await send(approved, `${TWO_PRICES}\n\n${first} [kb:fixed_price_cover]`)).refused,
+    ).toBeUndefined();
+    const draft = context(true);
+    await read(draft);
+    expect((await send(draft, `${first} [kb:fixed_price_cover]`)).refused).toMatch(
+      /not an approved knowledge-base entry/,
+    );
+    // The entry's words uncited are the desk's own claim, with the line on the quote or without.
+    expect((await send(draft, COVER_ENTRY.words)).refused).toBeDefined();
+  });
+});
+
+// The founder, 24 Nov 2026: a customer whose quote had been hidden for a person to check a change
+// was told "the next step is the link" and then to "try the same link again shortly".
+describe('the state of the customer’s quote link', () => {
+  const LINK = 'https://quotes.invalid/q/abc';
+  const quoted = (link: NonNullable<LeadCase['quote']>['link'], change?: 'unchanged' | 'updated') =>
+    leadCase({ state: 'quoted', quote: { ref: 'q1', status: 'sent', link, ...(change ? { change } : {}) } });
+  const context = (link: NonNullable<LeadCase['quote']>['link']) =>
+    toolContext(quoted(link), {
+      ports: {
+        knowledge: () => [],
+        readQuote: async () => ({
+          ref: 'q1',
+          status: 'sent',
+          lines: [{ id: 'l1', label: 'Fit bath panel', pence: 9000, status: 'unanswered' }],
+          totalPence: 9000,
+          depositPence: 2700,
+          link: LINK,
+        }),
+      },
+    });
+  const tools = configFor('quoted').tools;
+  const read = (ctx: ReturnType<typeof context>) =>
+    runLeadTool('read_quote', { quote_ref: null }, tools, ctx);
+  const send = (ctx: ReturnType<typeof context>, text: string) =>
+    runLeadTool('send_message', { text, template: null }, tools, ctx);
+
+  it.each(['repricing', 'frozen'] as const)(
+    'reads no link and no figure while the quote is %s',
+    async (link) => {
+      const ctx = context(link);
+      const result = (await read(ctx)).result as Record<string, unknown>;
+      expect(result).toMatchObject({ ref: 'q1', link: null, linkState: link });
+      expect(result).not.toHaveProperty('totalPence');
+      expect(result).not.toHaveProperty('paymentSentence');
+      expect(ctx.state.quoteLink).toBeNull();
+      expect(ctx.state.quotePence).toEqual([]);
+    },
+  );
+
+  it.each([
+    `The next step is the link, where you accept and pay the deposit: ${LINK}`,
+    'Give it a moment and try the same link again.',
+    'You can book on your link whenever suits.',
+  ])('never sends her to a link that will not let her book: %s', async (text) => {
+    for (const link of ['repricing', 'frozen'] as const) {
+      const sent = await send(context(link), text);
+      expect(sent.refused).toMatch(/will not let them book/);
+    }
+  });
+
+  it('promises no time while a person is checking, and says so plainly instead', async () => {
+    const frozen = context('frozen');
+    expect((await send(frozen, 'We are just checking that and will be back shortly.')).refused).toMatch(
+      /promise no time/,
+    );
+    const plain =
+      "One of us is checking that change before we confirm the price. We'll message you here once it's done.";
+    expect((await send(context('frozen'), plain)).refused).toBeUndefined();
+    // Being re-priced, the new price really is on its way: that may be said.
+    expect(
+      (
+        await send(
+          context('repricing'),
+          "We're re-pricing it for that change and the new price will be sent to you here.",
+        )
+      ).refused,
+    ).toBeUndefined();
+  });
+
+  it('leaves an open link alone', async () => {
+    const ctx = context('open');
+    expect((await read(ctx)).result).toMatchObject({ link: LINK, totalPence: 9000 });
+    expect((await send(ctx, `It's all on your link: ${LINK}`)).refused).toBeUndefined();
+    expect(hiddenQuoteRefusal({ ref: 'q1', status: 'sent' }, `Here it is: ${LINK}`)).toBeNull();
+  });
+
+  it('tells the lead where the link stands and what became of a change made on the turn', () => {
+    expect(quoteLinkLines(quoted('frozen')).join('\n')).toMatch(/A PERSON IS CHECKING[\s\S]*Promise no time/);
+    expect(quoteLinkLines(quoted('repricing')).join('\n')).toMatch(
+      /BEING RE-PRICED[\s\S]*new price will be sent to them here/,
+    );
+    expect(quoteLinkLines(quoted('open', 'unchanged')).join('\n')).toMatch(
+      /price stands exactly as quoted[\s\S]*quote link: open/,
+    );
+    expect(quoteLinkLines(quoted('open', 'updated')).join('\n')).toMatch(/updated quote is on its way here/);
+    expect(renderCase(quoted('frozen'), 'inbound', configFor('quoted'))).toContain(
+      'quote link: A PERSON IS CHECKING',
+    );
+    expect(quoteLinkLines({ quote: null })).toEqual([]);
   });
 });

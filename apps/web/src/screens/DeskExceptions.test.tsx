@@ -1183,6 +1183,38 @@ it('labels the stall watch’s card as a customer waiting with no reply, and say
   ).toBeVisible();
 });
 
+it('labels a quote hidden by a change held for a person as frozen, with a customer waiting to book', async () => {
+  const item: ExceptionItem = {
+    ...held,
+    id: 'held:communication:unresolved_hold:held_00000000-0000-4000-8000-000000000920',
+    reason: 'quote_frozen',
+    urgency: 80,
+    recovery: {
+      sourceId: 'held_00000000-0000-4000-8000-000000000920',
+      failureKind: 'unresolved_hold',
+      nextAction: 'inspect_and_answer',
+      conversationId: '00000000-0000-4000-8000-000000000901',
+      customerPartyId: '00000000-0000-4000-8000-000000000902',
+      request: 'Could you take the old one away as well',
+      originalMessage: 'Could you take the old one away as well',
+      outgoingMessage: null,
+      outgoingStatus: null,
+      reason: null,
+      evidence: [],
+      control: 'desk',
+      contactStopped: false,
+      notification: 'not_recorded',
+      acknowledgement: 'not_recorded',
+    },
+  };
+  renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });
+  expect(await screen.findByText('Quote frozen: customer waiting to book')).toBeVisible();
+  expect(screen.getByText('Could you take the old one away as well')).toBeVisible();
+  expect(
+    screen.getByText(/Her quote is hidden from her page and she cannot pay until this is decided/),
+  ).toBeVisible();
+});
+
 describe('the ops console cards (WP9; PRD section 6 requirement 26)', () => {
   it('shows an escalation with what the router flagged, and offers no answer of its own', async () => {
     const item: ExceptionItem = {
