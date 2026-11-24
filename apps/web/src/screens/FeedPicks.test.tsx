@@ -31,6 +31,45 @@ const post = (picks: FeedPicksView | null, over: Partial<FeedPostView> = {}): Fe
   ...over,
 });
 
+/** One line: two washers at £1.50, a £4 sealant allowance, and a shelf the customer supplies. Mark-up 100%. */
+const materialsOf = (markupBps: number | null): FeedPicksView['materials'] => ({
+  lines: [
+    {
+      lineKey: 'tap',
+      description: 'Fix a dripping tap',
+      costPence: 700,
+      items: [
+        {
+          ref: 'washer',
+          name: 'Tap washer',
+          quantity: 2,
+          unitCostPence: 150,
+          estimate: false,
+          customerSupplies: false,
+        },
+        {
+          ref: null,
+          name: 'Sealant',
+          quantity: 1,
+          unitCostPence: 400,
+          estimate: true,
+          customerSupplies: false,
+        },
+        {
+          ref: 'shelf',
+          name: 'Oak shelf',
+          quantity: 1,
+          unitCostPence: 2000,
+          estimate: false,
+          customerSupplies: true,
+        },
+      ],
+    },
+  ],
+  costPence: 700,
+  markupBps,
+});
+
 const picksOf = (over: Partial<FeedPicksView>): FeedPicksView => ({
   jobId: uuid(50),
   state: 'unavailable',
@@ -54,6 +93,7 @@ const picksOf = (over: Partial<FeedPicksView>): FeedPicksView => ({
   yourOffer: null,
   yourClaim: null,
   barredUntil: null,
+  materials: materialsOf(null),
   ...over,
 });
 const offerOf = (
@@ -72,7 +112,7 @@ const offerOf = (
   slotHeld: true,
   ...over,
 });
-const open = picksOf({ state: 'open', action: 'offer' });
+const open = picksOf({ state: 'open', action: 'offer', materials: materialsOf(10000) });
 const claimable = picksOf({
   state: 'claimable',
   action: 'claim',
@@ -252,5 +292,96 @@ describe('customer picks on the Feed', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: 'Drop it' }));
     await waitFor(() => expect(sent(view.calls, `/v1/feed/${uuid(1)}/drop`)).toHaveLength(1));
+  });
+
+  describe('materials', () => {
+    const offerUrl = `/v1/feed/${uuid(1)}/offer`;
+    const openSheet = async (view: FeedPostView) => {
+      const run = render(view, {
+        [`POST ${offerUrl}`]: post(picksOf({ state: 'put_forward', yourOffer: offerOf({}) })),
+      });
+      await userEvent.click(await screen.findByRole('button', { name: 'Put yourself forward' }));
+      return { run, sheet: screen.getByRole('dialog', { name: 'Your price' }) };
+    };
+
+    it('shows each material at cost, an estimate, and what the customer supplies', async () => {
+      render(post(open));
+      const block = await screen.findByRole('region', { name: 'Materials' });
+      expect(block).toHaveTextContent('2 × Tap washer');
+      expect(block).toHaveTextContent('£3');
+      expect(block).toHaveTextContent('1 × Sealant (estimate)');
+      expect(block).toHaveTextContent('£4');
+      expect(block).toHaveTextContent('Oak shelf');
+      expect(block).toHaveTextContent('Customer supplies');
+      expect(block).toHaveTextContent('Total at cost £7');
+    });
+
+    it('a claimable job shows its materials at cost and no price', async () => {
+      render(post(claimable));
+      const block = await screen.findByRole('region', { name: 'Materials' });
+      expect(block).toHaveTextContent('Total at cost £7');
+      expect(block).toHaveTextContent('You buy these and are repaid at cost from your receipt.');
+      expect(document.body).not.toHaveTextContent('£205');
+    });
+
+    it('a changed quantity sends that line only, and the price moves by the whole-pound difference', async () => {
+      const { run, sheet } = await openSheet(post(open));
+      await userEvent.click(within(sheet).getByRole('button', { name: 'More Tap washer' }));
+      // A third washer at cost plus 100% is £3 more.
+      expect(within(sheet).getByText('Materials changed: customer pays £208')).toBeVisible();
+      await userEvent.click(within(sheet).getByRole('button', { name: 'Put me forward' }));
+      await waitFor(() => expect(sent(run.calls, offerUrl)).toHaveLength(1));
+      const body = sent(run.calls, offerUrl)[0]!.body as Record<string, unknown>;
+      expect(body.pricePence).toBe(20800);
+      expect(body.materials).toEqual([
+        {
+          lineKey: 'tap',
+          items: [
+            { ref: 'washer', quantity: 3, customerSupplies: false },
+            { name: 'Sealant', unitCostPence: 400, quantity: 1, customerSupplies: false },
+            { ref: 'shelf', quantity: 1, customerSupplies: true },
+          ],
+        },
+      ]);
+    });
+
+    it('marking an item customer supplies lowers the price sent', async () => {
+      const { run, sheet } = await openSheet(post(open));
+      await userEvent.click(within(sheet).getByRole('checkbox', { name: 'Customer supplies Tap washer' }));
+      await userEvent.click(within(sheet).getByRole('button', { name: 'Put me forward' }));
+      await waitFor(() => expect(sent(run.calls, offerUrl)).toHaveLength(1));
+      expect((sent(run.calls, offerUrl)[0]!.body as Record<string, unknown>).pricePence).toBe(19900);
+    });
+
+    it('an unchanged offer sends no materials', async () => {
+      const { run, sheet } = await openSheet(post(open));
+      await userEvent.click(within(sheet).getByRole('button', { name: 'Put me forward' }));
+      await waitFor(() => expect(sent(run.calls, offerUrl)).toHaveLength(1));
+      expect(sent(run.calls, offerUrl)[0]!.body).not.toHaveProperty('materials');
+    });
+
+    it('adds a part not on the list as an estimate, and adds a listed item from the search', async () => {
+      const { run, sheet } = await openSheet(post(open));
+      await userEvent.type(within(sheet).getByLabelText('Part name'), 'Silicone gun');
+      await userEvent.type(within(sheet).getByLabelText('Estimated cost in pounds'), '5');
+      await userEvent.click(within(sheet).getByRole('button', { name: 'Add this part' }));
+      expect(within(sheet).getByText('Materials changed: customer pays £215')).toBeVisible();
+      await userEvent.click(within(sheet).getByRole('button', { name: 'Put me forward' }));
+      await waitFor(() => expect(sent(run.calls, offerUrl)).toHaveLength(1));
+      const body = sent(run.calls, offerUrl)[0]!.body as { materials: { items: unknown[] }[] };
+      expect(body.materials[0]!.items.at(-1)).toEqual({
+        name: 'Silicone gun',
+        unitCostPence: 500,
+        quantity: 1,
+        customerSupplies: false,
+      });
+    });
+
+    it('words the two material refusals', async () => {
+      render(post(open), { [`POST ${offerUrl}`]: refusal(422, 'unknown_material') });
+      await userEvent.click(await screen.findByRole('button', { name: 'Put yourself forward' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Put me forward' }));
+      expect(await screen.findByText('That material is not on the price list.')).toBeVisible();
+    });
   });
 });

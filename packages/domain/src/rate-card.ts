@@ -23,6 +23,23 @@ export interface RateCardMaterial {
   unitCostPence: number;
   /** A receipt: what he paid, added in full with no markup. */
   atCost?: boolean;
+  /** The customer supplies it: on the line, with no cost and no charge. */
+  customerSupplies?: boolean;
+}
+
+/** What a line's materials cost the business: unit cost times quantity, leaving out what the customer supplies. */
+export function lineMaterialsCost(materials: readonly RateCardMaterial[]): number {
+  return materials.reduce((sum, m) => sum + (m.customerSupplies ? 0 : m.unitCostPence * m.quantity), 0);
+}
+
+/** What the customer pays for a line's materials: each at the markup, a receipt at cost, their own at nothing. */
+export function lineMaterialsAtMarkup(materials: readonly RateCardMaterial[], markupBps: number): number {
+  return materials.reduce(
+    (sum, m) =>
+      sum +
+      (m.customerSupplies ? 0 : materialAtMarkup(m.unitCostPence, m.quantity, m.atCost ? 0 : markupBps)),
+    0,
+  );
 }
 
 export interface RateCardLineInput {
@@ -64,11 +81,8 @@ export function materialAtMarkup(unitCostPence: number, quantity: number, markup
 export function priceAtRateCard(lines: readonly RateCardLineInput[], rate: RateCard): RateCardPrice {
   const priced: RateCardLinePrice[] = lines.map((line) => {
     const labourPence = labourAtRate(line.minutes, rate.hourlyPence);
-    const materialsCostPence = line.materials.reduce((sum, m) => sum + m.unitCostPence * m.quantity, 0);
-    const materialsPence = line.materials.reduce(
-      (sum, m) => sum + materialAtMarkup(m.unitCostPence, m.quantity, m.atCost ? 0 : rate.materialsMarkupBps),
-      0,
-    );
+    const materialsCostPence = lineMaterialsCost(line.materials);
+    const materialsPence = lineMaterialsAtMarkup(line.materials, rate.materialsMarkupBps);
     return {
       key: line.key,
       labourPence,

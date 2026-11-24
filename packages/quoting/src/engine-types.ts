@@ -116,6 +116,16 @@ export interface PricedMaterial {
   unitCostPence: number;
   /** The receipt photo. Absent or null on a price-list row. */
   receiptDocumentId?: string | null;
+  /** An allowance: an estimate for a part the price list does not hold. No SKU and no receipt. */
+  estimate?: boolean;
+  /** The customer supplies it: it stays on the line and nothing is charged for it. */
+  customerSupplies?: boolean;
+}
+
+/** Where a priced material came from, as its row records it. */
+export function materialSourceOf(material: PricedMaterial): 'price_list' | 'receipt' | 'allowance' {
+  if (material.receiptDocumentId) return 'receipt';
+  return material.skuId ? 'price_list' : 'allowance';
 }
 
 export interface PricedSku {

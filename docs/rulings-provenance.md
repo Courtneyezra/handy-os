@@ -10,7 +10,7 @@ record is kept outside this repository and grows as new answers are given.
 | Source sha256 when copied   | `ee5836933fd21d538245b34058b8e37d76a88bcde63cb6c3c446a84860a84851`          |
 | Copied                      | 6 Oct 2026                                                                  |
 | States of itself            | 287 answers, the highest being 287, as at 14 Nov 2026                       |
-| sha256 of `docs/rulings.md` | `d015104decf490dcb52f0580907684c7a960eb0c2d7bf42d576fca2c50fae385`          |
+| sha256 of `docs/rulings.md` | `92e0f83aa9e08da08c35f4183a1e81b319d7da919bfd42da401918b61d6d8457`          |
 
 ## Is the copy current?
 
@@ -114,6 +114,7 @@ notes forward, and the live record must be given the same revisions.
 | 250    | 24 Nov 2026 | a call is connected, and closes its call cards, only after 20 seconds of talk                                          |
 | 252    | 24 Nov 2026 | the same, for a call the customer asks for                                                                             |
 | 255    | 24 Nov 2026 | low confidence alone raises no card; a complaint, safety or legal matter on a voicemail still does (see below)         |
+| 261    | 24 Nov 2026 | a handyman pricing his own job may add an off-list part at his estimate, or mark an item hers; repaid by receipt       |
 | 271    | 24 Nov 2026 | an out-of-area or not-our-work enquiry with nothing else attached closes by rule; Ben no longer approves it            |
 
 No answer in the record says a low-confidence call goes to Ben: the build raised that card itself

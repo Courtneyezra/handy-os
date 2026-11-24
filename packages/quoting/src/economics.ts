@@ -98,7 +98,10 @@ export async function loadCostAssumptions(scope: BusinessScope): Promise<CostAss
 export interface EconomicsLine extends QuotedLine {
   minutes: number;
   allowanceMinutes?: number;
-  materials: readonly Pick<PricedMaterial, 'quantity' | 'unitCostPence' | 'receiptDocumentId'>[];
+  materials: readonly Pick<
+    PricedMaterial,
+    'quantity' | 'unitCostPence' | 'receiptDocumentId' | 'customerSupplies'
+  >[];
 }
 export interface EconomicsContext {
   contractorVatRegistered?: boolean | null;
@@ -313,7 +316,11 @@ export function contributionBasis(context: EconomicsContext, choice: EconomicsCh
   // Receipt reimbursement is already in contractorPayPence; count only price-list purchases here.
   const materialsPence = choice.costLines.reduce(
     (sum, line) =>
-      sum + line.materials.reduce((n, m) => n + (m.receiptDocumentId ? 0 : m.quantity * m.unitCostPence), 0),
+      sum +
+      line.materials.reduce(
+        (n, m) => n + (m.receiptDocumentId || m.customerSupplies ? 0 : m.quantity * m.unitCostPence),
+        0,
+      ),
     0,
   );
   const receiptMaterialsPence = choice.costLines.reduce(

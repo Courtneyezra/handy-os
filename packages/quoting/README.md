@@ -752,3 +752,24 @@ Edits reuse that basis; route refreshes preserve stored prices; page visits neve
 customer receives only `{label, pence, reason}` adjustment lines. Commercial pricing remains
 default-off. The separate [final contribution floor](#final-contribution-floor) (`hos-profit-floor`)
 owns the contribution check; commercial movement bounds do not replace it.
+
+## Materials in a quote
+
+A material on a quote line is one of three things (`quote_line_materials.source`): a price-list item
+(`price_list`, its cost the list's), a receipt (`receipt`, what was spent), or an allowance
+(`allowance`: a named part the price list does not hold, at an estimated trade cost, charged at the
+mark-up like a listed item and shown to the customer as an estimate). `customer_supplies` is a flag on
+a listed item or an allowance: it stays on the line and nothing is charged for it. A needed part is
+never priced at nothing in silence: an allowance needs a cost, and a part with neither an item nor an
+estimate is written on its line (`unresolved`) and asked as an open question.
+
+The quote agent reads the price list by search (`searchMaterialsCatalogue`) as well as by category.
+A handyman's own price may carry his own materials for the lines he changed (`proposeOwnPrice`,
+`resolveOwnMaterials` in `job-materials.ts`); the price band is on labour only (`priceBand` in
+`@handy-os/domain` leaves the materials in Handy's price where they are, and moves with his change to
+them in whole pounds). `jobMaterialsOf` is what he is shown: materials at cost, never a customer price.
+
+On the day he buys the materials and is repaid at cost by receipt. A receipt within what the quote
+allowed for the line (or the job) is closed as checked by `system:materials` and is in his pay; one
+above it stays on Ben's queue with the amount over, and the amount over is put to the customer as
+extra work of materials alone (a line with no minutes, key `materials-...`) before the work continues.

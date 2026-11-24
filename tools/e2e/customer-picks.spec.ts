@@ -186,7 +186,8 @@ test('a job with no instant price: the guide, prices are coming, then a pick is 
   await page.goto(`/quote/${fixture.customerPage.guide.token}`);
   const price = page.getByRole('region', { name: 'Your price' });
   await expect(price).toContainText('Handy’s guide for this job');
-  await expect(price).toContainText('£184 to £224');
+  // The guide is the handymen's band, on labour only: the materials in the price do not move.
+  await expect(price).toContainText('£185 to £223');
   await expect(price).toContainText('Handymen are pricing your job');
   await expect(price).not.toContainText(/first available/i);
   await expect(page.getByRole('button', { name: /^Book/ })).toHaveCount(0);

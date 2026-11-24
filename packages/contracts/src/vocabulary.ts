@@ -530,7 +530,11 @@ export const ENVELOPE_BREACH_KINDS = ['time_outside_steps', 'no_ai_estimate', 's
 export type EnvelopeBreachKind = (typeof ENVELOPE_BREACH_KINDS)[number];
 
 /** Where a material on a quote line was priced from. */
-export const MATERIAL_SOURCES = ['price_list', 'receipt'] as const;
+/**
+ * Where a material on a quote line came from: the price list, a receipt, or an allowance (an
+ * estimate for a part the price list does not hold, which the handyman confirms when he prices).
+ */
+export const MATERIAL_SOURCES = ['price_list', 'receipt', 'allowance'] as const;
 export type MaterialSource = (typeof MATERIAL_SOURCES)[number];
 
 /**

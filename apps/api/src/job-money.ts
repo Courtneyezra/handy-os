@@ -56,6 +56,7 @@ import {
   payAtRateCard,
   giftPayOf,
   payAtTiers,
+  labourAsPriced,
   payRateCardOf,
   payTiersOf,
   type QuoteVersionView,
@@ -84,8 +85,12 @@ export function payAmounts(
 ) {
   const share = (version?.pricing as { handymanLabourSharePercent?: unknown } | undefined)
     ?.handymanLabourSharePercent;
-  // The lines the customer kept are the job, and his pay (WP7, PRD requirement 20).
-  const kept = version?.lines.filter((line) => line.status !== 'declined') ?? [];
+  // The lines the customer kept are the job, and his pay (WP7, PRD requirement 20), with the labour
+  // as he priced it on his own price: the figure his offer showed him (`payOf`) is the figure paid.
+  const kept = labourAsPriced(
+    version?.pricing,
+    version?.lines.filter((line) => line.status !== 'declined') ?? [],
+  );
   const split = version
     ? payoutLines(pricedLinesOfQuote(kept.map((line) => ({ ...line, adjustmentPence: 0 }))))
     : null;
@@ -143,8 +148,14 @@ export function payAmounts(
       if (!check.resolvedAt || receiptCosts.has(receipt.documentId)) blockers.push('receipt_not_checked');
       continue;
     }
-    if (receipt.material && !receiptCosts.has(receipt.documentId))
-      dayMaterials += receipt.material.quantity * receipt.material.receiptUnitPence;
+    // A receipt partly on the quote (its overspend, once the customer approved it) is counted there;
+    // the day card pays the rest of it.
+    if (receipt.material)
+      dayMaterials += Math.max(
+        0,
+        receipt.material.quantity * receipt.material.receiptUnitPence -
+          (receiptCosts.get(receipt.documentId) ?? 0),
+      );
   }
   for (const documentId of receiptCosts.keys()) {
     if (
