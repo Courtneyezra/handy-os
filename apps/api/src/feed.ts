@@ -6,12 +6,14 @@
  *
  * Proved by the journey `handyman-feed`, played by feed-journey.test.ts.
  */
-import { partyActor, type FeedOfferRequest } from '@handy-os/contracts';
+import { partyActor, type FeedFreeExtraRequest, type FeedOfferRequest } from '@handy-os/contracts';
 import { searchMaterialsCatalogue } from '@handy-os/quoting';
 import {
   claimJob,
   dropClaim,
   feedMine,
+  handymanFreeExtra,
+  setHandymanFreeExtra,
   jobOfPost,
   makeOffer,
   PicksRefusal,
@@ -171,6 +173,24 @@ export function mountFeed(ctx: OpsContext, photos: ObjectStore): void {
     }
     return { partyId: params.partyId!, approved, insuredUntil };
   });
+
+  // The free extra his quotes carry: his Me page reads it, and sets it.
+  opsRead(ctx, 'feedFreeExtra', ({ principal, scope }) =>
+    refused(() => handymanFreeExtra(scope, principal.partyId)),
+  );
+  opsWrite(ctx, 'feedFreeExtraSet', ({ principal, scope, body, now }) =>
+    refused(() =>
+      setHandymanFreeExtra(
+        scope,
+        {
+          partyId: principal.partyId,
+          extra: (body as FeedFreeExtraRequest).extra,
+          by: partyActor(principal.partyId),
+        },
+        now,
+      ),
+    ),
+  );
 
   opsRead(ctx, 'feedMine', ({ principal, scope, now }) =>
     refused(() => feedMine(scope, principal.partyId, now)),

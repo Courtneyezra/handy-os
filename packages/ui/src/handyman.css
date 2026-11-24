@@ -2164,6 +2164,76 @@
   color: var(--slate-300);
 }
 
+/* The free extra his quotes carry, on Me: Handy's list as a radio group, saved on the tap. */
+.hs-extra {
+  background: var(--slate-800);
+  border-radius: 16px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.hs-extra > header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.hs-extra > header b {
+  font-size: 15px;
+}
+.hs-extra > header small {
+  font-size: 12px;
+  color: var(--slate-300);
+}
+.hs-extra [role='radiogroup'] {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.hs-extra [role='radio'] {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1.5px solid var(--slate-600);
+  border-radius: 12px;
+  background: none;
+  color: var(--white);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.hs-extra [role='radio'] i {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 2px solid var(--slate-300);
+}
+.hs-extra [role='radio'][aria-checked='true'] {
+  border-color: var(--amber-400);
+  background: rgb(251 191 36 / 0.12);
+}
+.hs-extra [role='radio'][aria-checked='true'] i {
+  border-color: var(--amber-400);
+  background: radial-gradient(circle, var(--amber-400) 0 45%, transparent 50%);
+}
+.hs-extra [role='radio']:focus-visible {
+  outline: 2px solid var(--amber-400);
+  outline-offset: 2px;
+}
+.hs-extra-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--slate-300);
+}
+.hs-extra-note.bad {
+  color: #fca5a5;
+}
+
 /* My diary on Me: this week and next, each day a cell with a small 8am to 6pm bar. */
 .hs-diary {
   background: var(--slate-800);

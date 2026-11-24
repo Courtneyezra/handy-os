@@ -275,6 +275,21 @@ export const FeedPicksView = z.object({
 });
 export type FeedPicksView = z.infer<typeof FeedPicksView>;
 
+/**
+ * The free extra his quotes carry: Handy's list as it stands, and the line he chose on his Me page.
+ * `chosen` is null until he chooses, and when the line he chose has since left the list: the first
+ * on the list goes with his quote then.
+ */
+export const FeedFreeExtraView = z.object({
+  extras: z.array(z.string()),
+  chosen: z.string().nullable(),
+});
+export type FeedFreeExtraView = z.infer<typeof FeedFreeExtraView>;
+
+/** He chooses his free extra: one line of Handy's list, as the list words it. */
+export const FeedFreeExtraRequest = z.strictObject({ extra: z.string().trim().min(1).max(120) });
+export type FeedFreeExtraRequest = z.infer<typeof FeedFreeExtraRequest>;
+
 /** His offers and claims, newest first: what the Feed's own list of his shows. */
 export const FeedMineView = z.object({
   barredUntil: at.nullable(),

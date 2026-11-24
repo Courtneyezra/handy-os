@@ -181,6 +181,72 @@ export async function setFreeExtras(scope: BusinessScope, extras: unknown, by: A
 
 const sameExtra = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
+/**
+ * The free extra a handyman's quotes carry (the founder, 24 Nov 2026): he chooses it once, on his Me
+ * page, and is not asked with each quote. `extras` is Handy's list with his choice first, so the
+ * first line is the one that goes; `chosen` is null until he chooses, and when the line he chose is
+ * no longer on the list, which reads as not chosen.
+ */
+export async function handymanFreeExtra(
+  scope: BusinessScope,
+  partyId: string,
+): Promise<{ extras: string[]; chosen: string | null }> {
+  const extras = await readFreeExtras(scope);
+  const [profile] = !isUuid(partyId)
+    ? []
+    : await scope.tx
+        .select({ freeExtra: contractorProfiles.freeExtra })
+        .from(contractorProfiles)
+        .where(
+          and(eq(contractorProfiles.businessId, scope.businessId), eq(contractorProfiles.partyId, partyId)),
+        );
+  const stored = profile?.freeExtra;
+  const chosen = stored ? (extras.find((extra) => sameExtra(extra, stored)) ?? null) : null;
+  return { extras: chosen ? [chosen, ...extras.filter((extra) => extra !== chosen)] : extras, chosen };
+}
+
+/**
+ * He chooses his free extra: one line of Handy's list, kept as the list words it. A line that is not
+ * on the list is refused `extra_not_listed`; somebody with no profile is `not_eligible`.
+ */
+export async function setHandymanFreeExtra(
+  scope: BusinessScope,
+  input: { partyId: string; extra: string; by: Actor },
+  now: Date,
+): Promise<{ extras: string[]; chosen: string | null }> {
+  const listed = (await readFreeExtras(scope)).find((extra) => sameExtra(extra, input.extra));
+  if (!listed) throw new PicksRefusal('extra_not_listed');
+  const [profile] = !isUuid(input.partyId)
+    ? []
+    : await scope.tx
+        .select({ id: contractorProfiles.id, freeExtra: contractorProfiles.freeExtra })
+        .from(contractorProfiles)
+        .where(
+          and(
+            eq(contractorProfiles.businessId, scope.businessId),
+            eq(contractorProfiles.partyId, input.partyId),
+          ),
+        );
+  if (!profile) throw new PicksRefusal('not_eligible');
+  // The same line again changes nothing, and records nothing.
+  if (profile.freeExtra !== listed) {
+    await scope.tx
+      .update(contractorProfiles)
+      .set({ freeExtra: listed, updatedBy: input.by, updatedAt: now })
+      .where(and(eq(contractorProfiles.businessId, scope.businessId), eq(contractorProfiles.id, profile.id)));
+    await appendEvent(scope, {
+      type: 'contractor.free_extra_set',
+      actor: input.by,
+      subjectId: profile.id,
+      payload: { partyId: input.partyId, chosen: true },
+      idempotencyKey: `contractor.free_extra_set:${profile.id}:${now.toISOString()}`,
+      occurredAt: now,
+      partyId: input.partyId,
+    });
+  }
+  return handymanFreeExtra(scope, input.partyId);
+}
+
 // ---------------------------------------------------------------- who may
 
 export interface PicksHandyman {
@@ -1376,7 +1442,8 @@ export async function feedPicksOf(
 
   const guide = await guideRangeOf(scope, jobId);
   if (!guide) return null;
-  const extras = await readFreeExtras(scope);
+  // Handy's list with the reader's own choice first: the first line is the one his quote carries.
+  const { extras } = await handymanFreeExtra(scope, reader.partyId);
   const standing = await standingOffers(scope, jobId, now);
   const bar = reader.plays ? await barredUntil(scope, reader.partyId, now) : null;
   const eligible =
