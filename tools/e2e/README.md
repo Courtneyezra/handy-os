@@ -62,3 +62,9 @@ week), and is told why he was not picked. The one step the UI cannot make is the
 `POST /__e2e/picks/pick` (`{ job: 'notPicked', firstName: 'Dev' }`) is a loopback-only door that calls her
 price page's `bookOffer` route and the payment webhook, so the real `pickOffer` closes the other offer.
 The queue is not consumed here, so no alert or notice is sent.
+
+A fifth job is there to be looked at, not played: `picks.priced` on `/__e2e/fixture`, the three-part
+job of `seedFeedJobFixture` (decking tiles, a door and a hallway floor), open for offers to both picks
+handymen, with every field of its post filled (sizes, description, who supplies, not included, check on
+arrival, captioned pictures). Sign in as `picks` and scroll to the oldest post to see the job card with
+a whole job on it.
