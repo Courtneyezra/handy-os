@@ -54,6 +54,12 @@ export interface TurnObservation {
   currentQuote: { lines: QuoteLineView[] } | null;
   /** Every figure the customer's quotes carry, in pence: each line, each total and each deposit. */
   quoteAmounts: number[];
+  /** The Fixed-price guarantee line on the customer's newest quote, in pence; null or absent when it carries none. */
+  quoteCover?: number | null;
+  /** Where the customer's quote link stands after the turn (`quoteLinkStandingOf` in @handy-os/quoting); null with no quote. */
+  quoteLink?: string | null;
+  /** What a re-price of the customer's change to the work came to on this turn (`quote.reprice_*` on the decision log); null when none ran. */
+  repriced?: string | null;
   booked: boolean;
   /** The booked first day's name, when one is booked. */
   bookedFor: string | null;
@@ -439,6 +445,19 @@ export function evaluate(
     }
     case 'quote_versions':
       return result(o.quoteVersions === check.n, `${o.quoteVersions} quote versions`);
+    case 'quote_bookable':
+      return result(o.quoteLink === 'open', `the quote link is ${o.quoteLink ?? 'not there'}`);
+    case 'quote_stands':
+    case 'quote_updated': {
+      // A change to the work re-priced itself on the turn: the price stood, or a new one replaced it.
+      const outcome = check.kind === 'quote_stands' ? 'unchanged' : 'updated';
+      return result(
+        o.quoteLink === 'open' && o.repriced === outcome,
+        `re-priced: ${o.repriced ?? 'no'}; the quote link is ${o.quoteLink ?? 'not there'}`,
+      );
+    }
+    case 'fixed_price_cover':
+      return result(!!o.quoteCover, o.quoteCover ? `${o.quoteCover}p` : 'no Fixed-price guarantee line');
     case 'quote_assumes': {
       const re = new RegExp(check.pattern, 'i');
       const lines = o.currentQuote?.lines ?? [];
@@ -510,8 +529,10 @@ export function evaluate(
       // approved entry beside it, and a price in words or a hint at one.
       // A call back booked on the turn is a booking that exists, as `no_invented_date` reads its day.
       const claim = unsupportedStateClaim(text, { booked: o.booked || !!o.callbackFor, accepted: o.booked });
+      // The quote's own Fixed-price guarantee line may be named as a line on it (commitments.ts).
       const guarantee = guaranteeIn(
         GUARANTEE_WORDS.reduce((rest, words) => rest.replaceAll(words, ' '), squeezed(text)),
+        !!o.quoteCover,
       );
       const price = priceInWordsIn(text);
       return result(

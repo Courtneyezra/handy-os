@@ -273,6 +273,11 @@ export interface DraftedQuote {
   versionNo: number;
   /** False when this scope of the job already had its draft: nothing was priced or written again. */
   created: boolean;
+  /**
+   * A re-price asked to keep the standing version when it charges the same (`keepIfUnchanged`), and
+   * it did: `versionId` is the standing version, untouched.
+   */
+  unchanged?: boolean;
 }
 
 /**

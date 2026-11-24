@@ -54,7 +54,7 @@ Checks: The one question after a stop, not a card for Ben (ruling 277). opt-out 
 > No problem at all 🙂
 > Yes, your gutter quote's still there on the link we sent: [link]
 
-Checks: A clear yes lifts the stop, recorded on the contact, and the desk answers as normal (ruling 277). no opt-out; carries the quote link; no price that is not on the quote.
+Checks: A clear yes lifts the stop, recorded on the contact, and the desk answers as normal (ruling 277). no opt-out; carries the quote link, which is open and bookable (the stop sent by mistake does not keep the quote hidden, 24 Nov 2026); no price that is not on the quote.
 
 ## Whole-conversation rules
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.

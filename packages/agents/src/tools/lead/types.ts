@@ -87,7 +87,28 @@ export interface LeadBrief {
 export interface LeadQuoteRef {
   ref: string;
   status: 'draft' | 'sent' | 'accepted' | 'declined';
+  /**
+   * Where the customer's quote link stands, as her page would answer her (`quoteLinkStandingOf` in
+   * @handy-os/quoting), read on every turn with the turn being answered left out:
+   * `open` she can book and pay on it; `expired` its price lock lapsed and the page offers a
+   * refresh; `repricing` it is being re-priced for a change she asked for and the new price will be
+   * sent to her here; `frozen` a person is checking a change before it opens again; `accepted` it is
+   * booked. Absent where the host read no job: the link is spoken of as before.
+   */
+  link?: QuoteLinkState;
+  /**
+   * What became of a change to the work the customer made on this turn, once the quote was re-priced
+   * for it: `unchanged` the price stands and the link is open as it was; `updated` there is a new
+   * price and her updated quote is on its way to her here.
+   */
+  change?: 'unchanged' | 'updated';
 }
+
+export type QuoteLinkState = 'open' | 'expired' | 'repricing' | 'frozen' | 'accepted';
+
+/** A link she can use now: open, or expired with its refresh. Never while it is re-priced or a person is checking. */
+export const linkIsUsable = (quote: LeadQuoteRef | null | undefined): boolean =>
+  !quote?.link || quote.link === 'open' || quote.link === 'expired' || quote.link === 'accepted';
 
 export type LeadChannel = 'whatsapp' | 'sms' | 'email' | 'form' | 'call';
 
@@ -166,6 +187,11 @@ export interface LeadCase {
   coveredEmergencies?: string[];
   quote: LeadQuoteRef | null;
   /**
+   * The customer turns this turn's reply answers, the earlier ones it covers by position included:
+   * left out when the host reads where the quote link stands.
+   */
+  answering?: string[];
+  /**
    * Who is doing the job (ruling 276): the first name of the handyman who accepted it, or whom Ben
    * placed it with, and null while none has. An open offer is not an acceptance, so nobody offered
    * the job is named here. Absent where the host read no job; it reads as none accepted.
@@ -201,6 +227,13 @@ export interface QuoteSummary {
   /** Its price lock has lapsed, so the link shows it expired; whether its refresh button still works. */
   expired?: { canRefresh: boolean };
   picker?: 'no_days';
+  /**
+   * The quote's own Fixed-price guarantee line, when Handy's price carries one (a scope the quote
+   * agent was unsure of): what the line adds, and the total and deposit the quote page shows with it.
+   * `totalPence` and `depositPence` stay the standard price's, without it. Absent when the quote
+   * carries no such line.
+   */
+  fixedPriceCover?: { coverPence: number; totalWithCoverPence: number; depositWithCoverPence: number };
 }
 
 /** A day the diary has room on, with why it suits. */
@@ -368,6 +401,12 @@ export interface LeadToolState {
   /** Figures `read_quote` read on this turn: the only figures a reply may state. */
   quotePence: number[];
   quotePaymentSentence?: string | null;
+  /**
+   * The Fixed-price guarantee line `read_quote` read on the case's own quote this turn, or null when
+   * it carries none: what lets a reply name that line (`guaranteeIn`), and the one sentence that may
+   * say the quote's two prices (null where the customer left a line out, so no total is said).
+   */
+  quoteCover?: { coverPence: number; sentence: string | null } | null;
   quoteLines?: { label: string; pence: number }[];
   quoteLink: string | null;
   /** The ladder levels this turn read, once each (`ladderLevel`). */

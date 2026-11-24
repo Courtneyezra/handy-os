@@ -1667,7 +1667,51 @@ export interface AgentDraftInput {
    */
   scopeConfident?: boolean | null;
   scopeNote?: string | null;
+  /**
+   * A re-price after the customer changed the work on a quote she already has (the founder,
+   * 24 Nov 2026): when the redraft charges exactly what Handy's standing price charges
+   * (`sameCharge`), nothing is written, the standing version stays open with its price lock, and the
+   * result says `unchanged`. Read only for Handy's own price before acceptance; any other standing
+   * version is redrafted, or refused, as before.
+   */
+  keepIfUnchanged?: boolean;
 }
+
+/**
+ * Whether two versions charge the customer the same: the same number of lines in the same order,
+ * each with the same time, labour, materials charge and adjustment, the same materials (what, how
+ * many, at what cost, and who supplies them), and the same total, materials total and deposit. The
+ * wording of a line is not a charge: a redraft that only says the work differently changes nothing
+ * she pays.
+ */
+export function sameCharge(standing: QuoteVersionView, redraft: QuoteVersionView): boolean {
+  const materialsOf = (line: QuoteLineView) =>
+    line.materials
+      .map((m) =>
+        [materialRefOf(m), m.quantity, m.unitCostPence, m.customerSupplies ? 'customer' : 'handy'].join('|'),
+      )
+      .sort()
+      .join(';');
+  const chargeOf = (line: QuoteLineView) =>
+    [
+      line.minutes,
+      line.allowanceMinutes,
+      line.labourPence,
+      line.materialsPence,
+      line.adjustmentPence,
+      materialsOf(line),
+    ].join('/');
+  return (
+    standing.totalPence === redraft.totalPence &&
+    standing.depositPence === redraft.depositPence &&
+    standing.materialsPence === redraft.materialsPence &&
+    standing.lines.length === redraft.lines.length &&
+    standing.lines.every((line, index) => chargeOf(line) === chargeOf(redraft.lines[index]!))
+  );
+}
+
+/** Thrown inside the redraft's savepoint to undo a redraft that charges what the standing version does. */
+class StandingPriceKept extends Error {}
 
 const confidenceOf = (score: number) => (score >= 0.8 ? 'high' : score >= 0.5 ? 'medium' : 'low');
 
@@ -1939,113 +1983,143 @@ export async function draftAgentQuote(
         factorInputs.commercial.envelopeScaleBps = totals.factorBasis.inputs.commercial.envelopeScaleBps;
     }
     const versionId = randomUUID();
-    for (const version of [live.current, live.held]) {
-      if (!version) continue;
-      await supersede(scope, version, { versionId, actor: QUOTE_AGENT, jobId: input.jobId, at: now });
-    }
-    const versionNo = await nextVersionNo(scope, quote.id);
-    const depositPence = depositFor(
-      totals.finalPricePence,
-      totals.totalMaterialsWithMarginPence,
-      settings.depositPercent,
-    );
-    const priced = new Map(totals.lineItems.map((l) => [l.lineId, l]));
-    await writeVersion(scope, {
-      id: versionId,
-      quoteId: quote.id,
-      jobId: input.jobId,
-      versionNo,
-      status: 'draft',
-      supersedesVersionId: supersedes?.id ?? null,
-      scopeVersion: job.scopeVersion,
-      createdBy: QUOTE_AGENT,
-      at: now,
-      approvedBy: null,
-      envelope: null,
-      engineTotalPence: totals.finalPricePence,
-      totals,
-      depositPence,
-      band: null,
-      pricing: {
-        engine: 'rate_card',
-        priceCard: { version: card.version, ref: `pricecard:v${card.version}` },
-        ...(payBasis.kind === 'rate_card' ? { payRateCard: payBasis.card } : { payTiers: payBasis.tiers }),
-        payRateCardRef: payBasis.ref,
-        adjustments: totals.guardrails.adjustments,
-        ...(totals.priceBuckets ? { priceBuckets: totals.priceBuckets } : {}),
-        factors: totals.factors,
-        factorBasis: totals.factorBasis,
-        lineConfidence: Object.fromEntries(input.lines.map((l) => [l.lineKey, l.confidence])),
-      },
-      messaging: input.headline
-        ? {
-            contextualHeadline: input.headline.contextualHeadline,
-            contextualMessage: '',
-            jobTopLine: input.headline.jobTopLine,
-            proposalSummary: input.explanation,
-            valueBullets: [],
-            whatsappValueLines: [],
-            whatsappClosing: '',
-            layoutTier: getLayoutTier(input.lines.length),
-            bookingModes: [],
-            requiresHumanReview: false,
-          }
-        : null,
-      vatRateBps: await vatRateFor(scope, settings),
-      lines: lines.map(({ line }) => ({
-        priced: priced.get(line.lineKey) as PricedLine,
-        facts: {
-          lineKey: line.lineKey,
-          skuId: null,
-          unitCount: null,
-          selectedTier: null,
-          minutes: line.minutes,
-          // The agent's time is the estimate his steps are measured from.
-          aiMinutes: line.minutes,
-          minutesLow: null,
-          minutesHigh: null,
-          allowanceMinutes: 0,
-          timeSource: 'model',
-          confidence: confidenceOf(line.confidence),
-          checkThis: line.confidence < 0.5 || !!line.reviewNote || !!line.unresolved,
-          checkReason:
-            [
-              line.reviewNote,
-              line.confidence < 0.5 ? 'the draft is unsure of this line' : null,
-              line.unresolved ? 'a material on this line has no price' : null,
-            ]
-              .filter(Boolean)
-              .join('; ') || null,
-          flags: [],
-          assumptions: line.assumptions,
-          notIncluded: line.notIncluded ?? [],
-          scopeSteps: line.scopeSteps ?? [],
-          unresolved: line.unresolved?.trim().slice(0, 300) || null,
-          aiLabourPence: priced.get(line.lineKey)?.guardedPricePence ?? null,
-        },
-      })),
-      idempotencyKey: `quote.agent_draft:${input.attemptKey}`,
-      openQuestions: input.openQuestions,
-      explanation: input.explanation,
-      pricedFor: input.pricedForPartyId ? partyActor(input.pricedForPartyId) : null,
-      flexDays: input.flexDays,
-    });
-    if (typeof input.scopeConfident === 'boolean')
-      await judgeInstantPrice(scope, {
+    const quoteId = quote.id;
+    let versionNo = 0;
+    const write = async (scope: BusinessScope) => {
+      for (const version of [live.current, live.held]) {
+        if (!version) continue;
+        await supersede(scope, version, { versionId, actor: QUOTE_AGENT, jobId: input.jobId, at: now });
+      }
+      versionNo = await nextVersionNo(scope, quoteId);
+      const depositPence = depositFor(
+        totals.finalPricePence,
+        totals.totalMaterialsWithMarginPence,
+        settings.depositPercent,
+      );
+      const priced = new Map(totals.lineItems.map((l) => [l.lineId, l]));
+      await writeVersion(scope, {
+        id: versionId,
         quoteId: quote.id,
         jobId: input.jobId,
+        versionNo,
+        status: 'draft',
+        supersedesVersionId: supersedes?.id ?? null,
         scopeVersion: job.scopeVersion,
-        modelConfident: input.scopeConfident,
-        note: input.scopeNote ?? null,
-        lineConfidences: input.lines.map((line) => line.confidence),
-        openQuestionImpacts: input.openQuestions.map((q) => q.impact),
-        by: QUOTE_AGENT,
-        attemptKey: input.attemptKey,
-        now,
+        createdBy: QUOTE_AGENT,
+        at: now,
+        approvedBy: null,
+        envelope: null,
+        engineTotalPence: totals.finalPricePence,
+        totals,
+        depositPence,
+        band: null,
+        pricing: {
+          engine: 'rate_card',
+          priceCard: { version: card.version, ref: `pricecard:v${card.version}` },
+          ...(payBasis.kind === 'rate_card' ? { payRateCard: payBasis.card } : { payTiers: payBasis.tiers }),
+          payRateCardRef: payBasis.ref,
+          adjustments: totals.guardrails.adjustments,
+          ...(totals.priceBuckets ? { priceBuckets: totals.priceBuckets } : {}),
+          factors: totals.factors,
+          factorBasis: totals.factorBasis,
+          lineConfidence: Object.fromEntries(input.lines.map((l) => [l.lineKey, l.confidence])),
+        },
+        messaging: input.headline
+          ? {
+              contextualHeadline: input.headline.contextualHeadline,
+              contextualMessage: '',
+              jobTopLine: input.headline.jobTopLine,
+              proposalSummary: input.explanation,
+              valueBullets: [],
+              whatsappValueLines: [],
+              whatsappClosing: '',
+              layoutTier: getLayoutTier(input.lines.length),
+              bookingModes: [],
+              requiresHumanReview: false,
+            }
+          : null,
+        vatRateBps: await vatRateFor(scope, settings),
+        lines: lines.map(({ line }) => ({
+          priced: priced.get(line.lineKey) as PricedLine,
+          facts: {
+            lineKey: line.lineKey,
+            skuId: null,
+            unitCount: null,
+            selectedTier: null,
+            minutes: line.minutes,
+            // The agent's time is the estimate his steps are measured from.
+            aiMinutes: line.minutes,
+            minutesLow: null,
+            minutesHigh: null,
+            allowanceMinutes: 0,
+            timeSource: 'model',
+            confidence: confidenceOf(line.confidence),
+            checkThis: line.confidence < 0.5 || !!line.reviewNote || !!line.unresolved,
+            checkReason:
+              [
+                line.reviewNote,
+                line.confidence < 0.5 ? 'the draft is unsure of this line' : null,
+                line.unresolved ? 'a material on this line has no price' : null,
+              ]
+                .filter(Boolean)
+                .join('; ') || null,
+            flags: [],
+            assumptions: line.assumptions,
+            notIncluded: line.notIncluded ?? [],
+            scopeSteps: line.scopeSteps ?? [],
+            unresolved: line.unresolved?.trim().slice(0, 300) || null,
+            aiLabourPence: priced.get(line.lineKey)?.guardedPricePence ?? null,
+          },
+        })),
+        idempotencyKey: `quote.agent_draft:${input.attemptKey}`,
+        openQuestions: input.openQuestions,
+        explanation: input.explanation,
+        pricedFor: input.pricedForPartyId ? partyActor(input.pricedForPartyId) : null,
+        flexDays: input.flexDays,
       });
-    await onDraft?.(scope, { quoteId: quote.id, versionId, versionNo, created: true });
+      if (typeof input.scopeConfident === 'boolean')
+        await judgeInstantPrice(scope, {
+          quoteId: quote.id,
+          jobId: input.jobId,
+          scopeVersion: job.scopeVersion,
+          modelConfident: input.scopeConfident,
+          note: input.scopeNote ?? null,
+          lineConfidences: input.lines.map((line) => line.confidence),
+          openQuestionImpacts: input.openQuestions.map((q) => q.impact),
+          by: QUOTE_AGENT,
+          attemptKey: input.attemptKey,
+          now,
+        });
+    };
+    if (input.keepIfUnchanged && handyPrice && sourceVersion) {
+      // The redraft is written inside a savepoint and read back as stored, so the comparison is of
+      // two stored versions (discount recovery and rounding included). Charging the same, it is
+      // undone whole: no supersession, no closed checkout, no event, and the standing version and its
+      // price lock are exactly as they were.
+      const kept = new StandingPriceKept();
+      try {
+        await scope.tx.transaction(async (tx) => {
+          const inner = { ...scope, tx };
+          await write(inner);
+          const written = await loadQuoteVersion(inner, versionId);
+          if (written && sameCharge(sourceVersion, written)) throw kept;
+        });
+      } catch (error) {
+        if (error !== kept) throw error;
+        const standing: DraftedQuote = {
+          quoteId,
+          versionId: sourceVersion.id,
+          versionNo: sourceVersion.versionNo,
+          created: false,
+          unchanged: true,
+        };
+        await onDraft?.(scope, standing);
+        return standing;
+      }
+    } else await write(scope);
+    await onDraft?.(scope, { quoteId, versionId, versionNo, created: true });
     if (!input.awaitingAnswers) await notifyDraft(scope, input.jobId, versionId);
-    return { quoteId: quote.id, versionId, versionNo, created: true };
+    return { quoteId, versionId, versionNo, created: true };
   });
 }
 
@@ -3500,6 +3574,50 @@ export async function approveForPicks(scope: BusinessScope, versionId: string, n
   });
   // Its lines stay proposed: no handyman stood behind them. Whoever is picked does the job as priced.
   return true;
+}
+
+/**
+ * The version a customer's change to the work would re-price by itself: Handy's own price, approved
+ * by the system (`PICKS_APPROVER`), standing on the job's current scope before she has accepted it.
+ * Nobody stands behind that price, so a redraft may replace it (`draftAgentQuote`). Null for a quote
+ * a handyman or the operator approved, a job already booked, or a job with no approved price: a
+ * person reviews a change to those.
+ */
+export async function repriceableVersion(
+  scope: BusinessScope,
+  jobId: string,
+): Promise<{ versionId: string; supersedesVersionId: string | null } | null> {
+  if (!isUuid(jobId)) return null;
+  const [row] = await scope.tx
+    .select({
+      versionId: quoteVersions.id,
+      supersedesVersionId: quoteVersions.supersedesVersionId,
+      approvedBy: quoteVersions.approvedBy,
+      scopeVersion: quoteVersions.scopeVersion,
+      jobScopeVersion: jobs.scopeVersion,
+      stage: jobs.stage,
+    })
+    .from(quoteVersions)
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    )
+    .innerJoin(jobs, and(eq(jobs.businessId, quotes.businessId), eq(jobs.id, quotes.jobId)))
+    .where(
+      and(
+        eq(quoteVersions.businessId, scope.businessId),
+        eq(quotes.jobId, jobId),
+        eq(quoteVersions.status, 'approved'),
+      ),
+    );
+  if (
+    !row ||
+    row.approvedBy !== PICKS_APPROVER ||
+    row.scopeVersion !== row.jobScopeVersion ||
+    !BEFORE_ACCEPTANCE.includes(row.stage)
+  )
+    return null;
+  return { versionId: row.versionId, supersedesVersionId: row.supersedesVersionId };
 }
 
 // ---------------------------------------------------------------- the operator's decision

@@ -77,6 +77,9 @@ const ESCALATION_WORDS: Record<Escalation, string> = {
   refund: 'a refund asked for',
 };
 
+/** The card for a quote hidden from a customer who is trying to book, until a person decides a change to its work. */
+export const QUOTE_FROZEN_LABEL = 'Quote frozen: customer waiting to book';
+
 /**
  * What an exception is called on its card and its tag. A hand-over that is a complaint or a refund
  * says which (the founder, 24 Nov 2026: a refund is told apart from a complaint); every other card
@@ -451,6 +454,24 @@ function contextOf(item: ExceptionItem, now: Date): Context {
           options: [
             'Top up or fix the model account',
             'Answer the waiting customers by hand; this card clears itself when the desk next answers',
+          ],
+        };
+      if (item.reason === 'quote_frozen')
+        return {
+          happened: (
+            <div className="hs-stack">
+              <p>
+                The customer has a quote and said something that may change the work. Her quote is hidden from
+                her page and she cannot pay until this is decided.
+              </p>
+              {item.recovery && <blockquote>{item.recovery.request}</blockquote>}
+            </div>
+          ),
+          stopped:
+            'Her quote page says it is being updated and checkout is closed. Nothing re-prices it while this card is open.',
+          options: [
+            'Read her message against the quoted work, then answer her or requote the job',
+            'Close this card once it is settled: her quote opens again as it stands',
           ],
         };
       if (item.recovery)
@@ -1141,9 +1162,11 @@ export function ExceptionCard({
   const label =
     item.kind === 'held' && item.recovery?.failureKind === 'customer_waiting'
       ? 'Customer waiting: no reply sent'
-      : item.kind === 'held'
-        ? `${kind.label}: ${wordsOf(item.reason).toLowerCase()}`
-        : exceptionLabel(item);
+      : item.kind === 'held' && item.reason === 'quote_frozen'
+        ? QUOTE_FROZEN_LABEL
+        : item.kind === 'held'
+          ? `${kind.label}: ${wordsOf(item.reason).toLowerCase()}`
+          : exceptionLabel(item);
   const threadId =
     item.conversationId ??
     (item.kind === 'held' ? (item.recovery?.conversationId ?? item.callTask?.conversationId) : undefined);

@@ -23,9 +23,12 @@ import {
 } from '@handy-os/domain';
 import { paymentPlan, pricedLinesOfQuote } from '@handy-os/money';
 import { and, eq } from 'drizzle-orm';
+import { listOpenExceptions, QUOTE_FROZEN, raiseConversationHolds, transitionJobStage } from '@handy-os/desk';
 import {
   adoptOwnPrice,
   approveForPicks,
+  repriceableVersion,
+  sameCharge,
   ownPricePayByPound,
   draftAgentQuote,
   PICKS_APPROVER,
@@ -58,6 +61,7 @@ import {
   setQuotingSetting,
 } from './quote-agent-settings';
 import { loadQuoteVersion } from './quotes';
+import { loadPriceLock, quoteLinkStandingOf, recordQuoteOpened } from './quote-links';
 import { ownPriceOf, payOf } from './pay';
 import { loadPricingSettings } from './settings';
 
@@ -761,5 +765,167 @@ describe('fast-track', () => {
     const range = (await at(business())((scope) => guideRangeOf(scope, unclear)))!;
     expect(fees[1]!.grossPence).toBe(fixedPriceCoverPence(range.handyPricePence, 15));
     await setFastTrack('off');
+  });
+});
+
+describe('a re-price after the customer changed the work (the founder, 24 Nov 2026)', () => {
+  const business = () => seeded.second;
+  const versionsOf = (jobId: string) =>
+    t.admin<{ id: string; status: string; version_no: number }>(
+      `select v.id, v.status, v.version_no from quote_versions v
+         join quotes q on q.business_id = v.business_id and q.id = v.quote_id
+        where q.job_id = $1 order by v.version_no`,
+      [jobId],
+    );
+
+  it('keeps the standing version, its price lock and its events when the redraft charges the same', async () => {
+    const jobId = await newJob(business());
+    const first = await draftAgentQuote(t.db, business(), draftInput(jobId));
+    const standing = (await at(business())((scope) => loadQuoteVersion(scope, first.versionId)))!;
+    expect(await at(business())((scope) => repriceableVersion(scope, jobId))).toMatchObject({
+      versionId: first.versionId,
+    });
+    const lock = await at(business())((scope) => recordQuoteOpened(scope, standing));
+    expect(lock.state).toBe('live');
+    const eventsBefore = await t.admin<{ n: number }>(
+      'select count(*)::int as n from events where job_id = $1',
+      [jobId],
+    );
+
+    // The same work said differently: the wording of a line is not a charge.
+    const input = draftInput(jobId);
+    const again = await draftAgentQuote(t.db, business(), {
+      ...input,
+      lines: input.lines.map((line) => ({ ...line, description: `${line.description} (customer supplies)` })),
+      attemptKey: `${jobId}:redraft:${first.versionId}`,
+      sourceVersionId: first.versionId,
+      keepIfUnchanged: true,
+    });
+
+    expect(again).toMatchObject({ versionId: first.versionId, created: false, unchanged: true });
+    expect(await versionsOf(jobId)).toEqual([
+      expect.objectContaining({ id: first.versionId, status: 'approved' }),
+    ]);
+    expect(await at(business())((scope) => loadPriceLock(scope, first.versionId))).toMatchObject({
+      state: 'live',
+      lockedUntil: lock.lockedUntil,
+    });
+    // Nothing was written: no supersession, no closed checkout, no new event on the job.
+    expect(
+      await t.admin<{ n: number }>('select count(*)::int as n from events where job_id = $1', [jobId]),
+    ).toEqual(eventsBefore);
+    expect(await at(business())((scope) => quoteLinkStandingOf(scope, jobId))).toMatchObject({
+      standing: 'open',
+      versionId: first.versionId,
+    });
+  });
+
+  it('replaces the standing version, approved as Handy’s price is, when the redraft charges differently', async () => {
+    const jobId = await newJob(business());
+    const first = await draftAgentQuote(t.db, business(), draftInput(jobId));
+    const standing = (await at(business())((scope) => loadQuoteVersion(scope, first.versionId)))!;
+    await at(business())((scope) => recordQuoteOpened(scope, standing));
+
+    const input = draftInput(jobId);
+    const again = await draftAgentQuote(t.db, business(), {
+      ...input,
+      lines: input.lines.map((line, index) => (index === 0 ? { ...line, minutes: line.minutes + 60 } : line)),
+      attemptKey: `${jobId}:redraft:${first.versionId}`,
+      sourceVersionId: first.versionId,
+      keepIfUnchanged: true,
+    });
+
+    expect(again).toMatchObject({ created: true });
+    expect(again.unchanged).toBeUndefined();
+    expect(again.versionId).not.toBe(first.versionId);
+    const replaced = (await at(business())((scope) => loadQuoteVersion(scope, again.versionId)))!;
+    expect(replaced).toMatchObject({
+      status: 'approved',
+      approvedBy: PICKS_APPROVER,
+      supersedesVersionId: first.versionId,
+    });
+    expect(replaced.totalPence).toBeGreaterThan(standing.totalPence);
+    expect(sameCharge(standing, replaced)).toBe(false);
+    expect((await versionsOf(jobId)).map((v) => v.status)).toEqual(['superseded', 'approved']);
+    // A price lock holds one version's price: the new version's starts when she next opens it.
+    expect(await at(business())((scope) => loadPriceLock(scope, again.versionId))).toMatchObject({
+      state: 'unopened',
+    });
+    const queued = await t.admin<{ type: string }>(
+      `select type from queue.jobs where business_id = $1 and payload->>'versionId' = $2`,
+      [business().businessId, again.versionId],
+    );
+    expect(queued.map((job) => job.type)).toContain('quote.send_link');
+  });
+
+  it('names no version to re-price once a person stands behind the quote or the job is booked', async () => {
+    const jobId = await newJob(business());
+    await draftAgentQuote(t.db, business(), draftInput(jobId));
+    await at(business())(async (scope) => {
+      for (const to of ['quoted', 'accepted'] as const) {
+        const [job] = await scope.tx
+          .select({ stage: schema.jobs.stage })
+          .from(schema.jobs)
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+        if (job!.stage !== to) await transitionJobStage(scope, { jobId, to, by: TEST, evidence: 'test' });
+      }
+    });
+    expect(await at(business())((scope) => repriceableVersion(scope, jobId))).toBeNull();
+    expect(await at(business())((scope) => quoteLinkStandingOf(scope, jobId))).toMatchObject({
+      standing: 'accepted',
+    });
+    expect(await at(business())((scope) => repriceableVersion(scope, randomUUID()))).toBeNull();
+  });
+});
+
+describe('Ben’s card for a quote frozen by a change held for a person (the founder, 24 Nov 2026)', () => {
+  const business = () => seeded.second;
+  const cardsOf = async (jobId: string) =>
+    (await at(business())(listOpenExceptions))
+      .filter((card) => card.jobId === jobId)
+      .map((card) => ({ reason: card.reason, urgency: card.urgency, kind: card.kind }));
+  const hold = (jobId: string, held: { id: string; reason: string }[], released: typeof held = []) =>
+    at(business())((scope) =>
+      raiseConversationHolds(scope, {
+        jobId,
+        conversationId: business().conversationId,
+        held: held.map((item) => ({ ...item, exception: null, asked: 'words' })),
+        released: released.map((item) => ({ itemId: item.id, reason: item.reason })),
+        by: TEST,
+      }),
+    );
+
+  it('says the quote is frozen with a customer waiting to book, once a job, and clears when the item is released', async () => {
+    const jobId = await newJob(business());
+    await draftAgentQuote(t.db, business(), draftInput(jobId));
+    const first = { id: `held_${randomUUID()}`, reason: `scope_changed:${randomUUID()}: possible amendment` };
+    const second = {
+      id: `held_${randomUUID()}`,
+      reason: `scope_changed:${randomUUID()}: possible amendment`,
+    };
+    const other = { id: `held_${randomUUID()}`, reason: 'to ben, pricing: asks for instalments' };
+
+    await hold(jobId, [first, second, other]);
+    await hold(jobId, [first, second, other]);
+    // One frozen-quote card a job, ranked above an ordinary held message; the other hold keeps its own.
+    expect((await cardsOf(jobId)).sort((a, b) => b.urgency - a.urgency)).toEqual([
+      { reason: QUOTE_FROZEN.reason, urgency: 80, kind: 'held' },
+      { reason: 'communication_unresolved_hold', urgency: 60, kind: 'held' },
+    ]);
+
+    // Released, the quote is open again and the card clears by itself; the item still held takes it up.
+    await hold(jobId, [second, other], [first]);
+    expect((await cardsOf(jobId)).filter((card) => card.reason === QUOTE_FROZEN.reason)).toHaveLength(1);
+    await hold(jobId, [other], [second]);
+    expect((await cardsOf(jobId)).map((card) => card.reason)).toEqual(['communication_unresolved_hold']);
+  });
+
+  it('stays an ordinary held message on a job whose customer has no quote to book', async () => {
+    const jobId = await newJob(business());
+    const item = { id: `held_${randomUUID()}`, reason: `scope_changed:${randomUUID()}: possible amendment` };
+    await hold(jobId, [item]);
+    expect(await cardsOf(jobId)).toEqual([
+      { reason: 'communication_unresolved_hold', urgency: 60, kind: 'held' },
+    ]);
   });
 });

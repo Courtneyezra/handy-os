@@ -815,6 +815,33 @@ export async function lapseOffer(
   return 'lapsed';
 }
 
+/**
+ * The customer changed the work and Handy's price was re-priced for it (the founder, 24 Nov 2026):
+ * every offer still standing on the job was priced for the old work, so it is closed as lapsed, its
+ * held day released and his own price withdrawn, exactly as when its hours run out. The handymen see
+ * the revised post in the Feed and may offer again. Returns how many were closed.
+ */
+export async function lapseOffersOfRepricedJob(
+  scope: BusinessScope,
+  jobId: string,
+  now: Date,
+): Promise<number> {
+  if (!isUuid(jobId)) return 0;
+  await lockJob(scope, jobId);
+  const standing = await scope.tx
+    .select()
+    .from(jobOffers)
+    .where(
+      and(
+        eq(jobOffers.businessId, scope.businessId),
+        eq(jobOffers.jobId, jobId),
+        eq(jobOffers.status, 'standing'),
+      ),
+    );
+  for (const offer of standing) await closeOffer(scope, offer, 'lapsed', null, PICKS, now);
+  return standing.length;
+}
+
 /** Why a handyman lost to the winner, in a word: a sooner date, then a better price, then a better rating. */
 export function whyNotPicked(
   winner: Pick<OfferRow, 'day' | 'slot' | 'pricePence'>,

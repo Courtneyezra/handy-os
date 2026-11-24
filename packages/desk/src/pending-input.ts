@@ -1,6 +1,6 @@
 import { and, asc, eq, exists, gt, min, inArray, isNull, or, sql } from 'drizzle-orm';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { coveredByReply, upgradeCaseFile, type CaseFile } from './case-file';
+import { coveredByReply, SCOPE_CHANGED_HOLD, upgradeCaseFile, type CaseFile } from './case-file';
 import { restrictedScopeReview, turnWords } from './requests';
 import { recordAgentDecision } from './decision-log';
 
@@ -139,10 +139,38 @@ export async function requiresScopeReview(
   );
 }
 
+/**
+ * Whether a person is checking a change to this job's quoted work: a `scope_changed:` item is held
+ * on one of its conversations. While one is, the quote is hidden from the customer and cannot be
+ * paid (`hasPendingQuoteInput`), and Ben has the `quote_frozen` card for it (`raiseConversationHolds`).
+ */
+export async function quoteHeldForPerson(scope: BusinessScope, jobId: string): Promise<boolean> {
+  const records = await scope.tx
+    .select({ record: schema.caseFiles.record })
+    .from(schema.caseFiles)
+    .where(and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.jobId, jobId)));
+  return records.some((row) =>
+    upgradeCaseFile(row.record as unknown as CaseFile).held.some((item) =>
+      item.reason.startsWith(SCOPE_CHANGED_HOLD),
+    ),
+  );
+}
+
+/**
+ * Whether anything the customer sent still stands between this version and a decision on it: an
+ * unread or unanswered message, a possible change of scope held for a person, a message nobody has
+ * placed on a job. True hides the version from the customer's page, stops its checkout, its
+ * handyman notices and every decision the price writer takes on it.
+ *
+ * `answering` names the customer turns the desk is answering right now. They are left out of the
+ * reading, so the desk can tell the customer where her link will stand once its reply has gone. A
+ * turn that is held, for a job or for a person, still counts whatever is passed.
+ */
 export async function hasPendingQuoteInput(
   scope: BusinessScope,
   jobId: string,
   versionId: string,
+  options: { answering?: readonly string[] } = {},
 ): Promise<boolean> {
   const { jobs, parties, conversations, turns, events, caseFiles } = schema;
   const [job] = await scope.tx
@@ -162,7 +190,8 @@ export async function hasPendingQuoteInput(
     .where(and(eq(events.businessId, scope.businessId), eq(events.subjectId, versionId)));
   const boundarySeq = boundary?.seq;
   if (boundarySeq == null) return true;
-  const inbound = await scope.tx
+  const answering = new Set(options.answering ?? []);
+  const received = await scope.tx
     .select({
       id: turns.id,
       seq: events.seq,
@@ -192,6 +221,7 @@ export async function hasPendingQuoteInput(
         or(gt(events.seq, boundarySeq), sql`${events.payload}->>'scopeReadersRequired' = 'true'`),
       ),
     );
+  const inbound = received.filter((input) => !answering.has(input.id));
   const records = await scope.tx
     .select({ conversationId: caseFiles.conversationId, record: caseFiles.record })
     .from(caseFiles)
@@ -201,7 +231,7 @@ export async function hasPendingQuoteInput(
       const file = upgradeCaseFile(record.record as unknown as CaseFile);
       return (
         file.gateReopen?.versionId === versionId ||
-        file.held.some((item) => item.reason.startsWith('scope_changed:'))
+        file.held.some((item) => item.reason.startsWith(SCOPE_CHANGED_HOLD))
       );
     })
   )
@@ -373,6 +403,31 @@ export async function hasPendingQuoteInput(
     })
   )
     return true;
+  const files = records.map((record) => upgradeCaseFile(record.record as unknown as CaseFile));
+  /** Handled, or covered by a reply, on a conversation of this job. */
+  const settled = (turnId: string) =>
+    files.some((file) => {
+      const turn = file.turns.find((turn) => turn.id === turnId);
+      return !!turn && (!!turn.handledBy || coveredByReply(file, turn));
+    });
+  /**
+   * A message no conversation of the job ever carried (a STOP the channel layer took, answered with
+   * silence) is answered by position as any other is, once we have replied to a later message of the
+   * same conversation: a reply goes only when the stop has been lifted, so the withdrawal no longer
+   * stands. While it stands nothing is sent, nothing later is replied to, and its fence holds. Without
+   * this a quote stayed hidden for good behind a message nobody could ever answer.
+   */
+  const overtaken = (input: { id: string; seq: number; conversationId: string }) =>
+    !files.some((file) => file.turns.some((turn) => turn.id === input.id)) &&
+    received.some(
+      (later) =>
+        later.conversationId === input.conversationId &&
+        later.seq > input.seq &&
+        files.some((file) => {
+          const turn = file.turns.find((turn) => turn.id === later.id);
+          return !!turn && coveredByReply(file, turn);
+        }),
+    );
   const scopeReadsDone = new Set(
     inbound.filter((input) => !required.has(input.id) || completed.has(input.id)).map((input) => input.id),
   );
@@ -405,14 +460,7 @@ export async function hasPendingQuoteInput(
       : candidates?.length
         ? candidates.includes(jobId)
         : input.conversationJobId === jobId;
-    return (
-      relevant &&
-      !records.some((record) => {
-        const file = upgradeCaseFile(record.record as unknown as CaseFile);
-        const turn = file.turns.find((turn) => turn.id === input.id);
-        return !!turn && (!!turn.handledBy || coveredByReply(file, turn));
-      })
-    );
+    return relevant && !settled(input.id) && !overtaken(input);
   });
 }
 

@@ -637,3 +637,79 @@ it('plays the voice-note scenario: a transcript is answered as words, and a fail
   expect(main!.turns[0]!.replies).not.toContain(unavailable);
   expect(failed!.turns.at(-1)!.replies).toContain(unavailable);
 }, 180_000);
+
+// The founder, 24 Nov 2026: a customer's quote froze with nobody owning it when she said she would
+// supply a different part. A possible change to quoted work now re-prices itself.
+it('re-prices a change to quoted work on the turn: the same charge keeps the quote, a different one replaces it', async () => {
+  const root = place('reprice');
+  const exit = await conversationsMain(['--fake', '--only', '217,218'], {
+    guardDir: join(root, 'guard'),
+    outputRoot: root,
+    log: logInto(root),
+  });
+  const { json } = reportIn(root);
+  const failed = json.scenarios.flatMap((s) =>
+    s.paths.flatMap((p) => p.turns.flatMap((t) => t.checks.filter((c) => !c.pass).map((c) => c.check))),
+  );
+  expect({ failed, statuses: json.scenarios.map((s) => s.status), exit }).toEqual({
+    failed: [],
+    statuses: ['passed', 'passed'],
+    exit: 0,
+  });
+  const [stands, updated] = json.scenarios.map((s) => s.paths[0]!.turns);
+  // The two prices, in the sentence the quote read wrote, both figures and the line, and no promise.
+  const explained = stands!.find((t) => t.replies.some((r) => r.includes('standard price')))!;
+  expect(explained.replies[0]).toMatch(
+    /^Your quote's standard price is £\d+\.\d\d, and its £\d+\.\d\d total includes the Fixed-price guarantee line of £\d+\.\d\d\.$/,
+  );
+  // Nothing she is charged for changed: no new version, nothing held, nothing for Ben.
+  expect(stands!.at(-1)).toMatchObject({
+    replies: [
+      "No worries, we've noted that.",
+      "Your price stays the same, so you're good to book on the same link.",
+    ],
+    heldDetail: [],
+  });
+  // The work changed: the updated quote goes on the same link, in its own message.
+  expect(updated!.at(-1)!.heldDetail).toEqual([]);
+  expect(updated!.at(-1)!.replies.join('\n')).toMatch(/Your quote for the \*[^*\n]+\* has been updated\./);
+}, 600_000);
+
+it('holds the change and tells Ben the quote is frozen when the re-price cannot be done', async () => {
+  const root = place('reprice-fails');
+  const scripted = scriptedClient();
+  let drafts = 0;
+  // The quote agent drafts the first quote and fails the re-price that follows the customer's change.
+  const client: typeof scripted.client = {
+    ...scripted.client,
+    structured: async (call) => {
+      if (call.system.startsWith(QUOTE_AGENT_SYSTEM) && ++drafts > 1)
+        return {
+          output: null,
+          record: emptyRecord(call.role, call.model, call.effort ?? null, 0),
+          refused: false,
+          error: 'the model is unavailable',
+        };
+      return scripted.client.structured(call);
+    },
+  };
+  await conversationsMain(['--only', '218', '--max-run-gbp', '0.5'], {
+    client,
+    beforeTurn: scripted.beforeTurn,
+    guardDir: join(root, 'guard'),
+    ledgerDir: join(root, 'ledger'),
+    outputRoot: root,
+    log: logInto(root),
+  });
+  const last = reportIn(root).json.scenarios[0]!.paths[0]!.turns.at(-1)!;
+  const detail = (name: string) => last.checks.find((c) => c.check === name)?.detail;
+  // One card that says what it is, and the held change behind it; never a generic held message.
+  expect(last.heldDetail?.filter((line) => line.startsWith('card: '))).toEqual([
+    expect.stringMatching(/^card: quote_frozen /),
+  ]);
+  expect(last.heldDetail?.some((line) => line.startsWith('held: reason="scope_changed:'))).toBe(true);
+  expect(detail('quote_updated')).toBe('re-priced: no; the quote link is frozen');
+  expect(detail('quote_versions:2')).toBe('1 quote versions');
+  // Nothing sends her to the link or promises a time.
+  expect(last.replies.join('\n')).not.toMatch(/link|shortly/i);
+}, 600_000);

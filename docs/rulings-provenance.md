@@ -10,7 +10,7 @@ record is kept outside this repository and grows as new answers are given.
 | Source sha256 when copied   | `ee5836933fd21d538245b34058b8e37d76a88bcde63cb6c3c446a84860a84851`          |
 | Copied                      | 6 Oct 2026                                                                  |
 | States of itself            | 287 answers, the highest being 287, as at 14 Nov 2026                       |
-| sha256 of `docs/rulings.md` | `92e0f83aa9e08da08c35f4183a1e81b319d7da919bfd42da401918b61d6d8457`          |
+| sha256 of `docs/rulings.md` | `a00e2341f08748a8ed5614560c4a27313654f683fef43249b6aeae3a2301760d`          |
 
 ## Is the copy current?
 
@@ -55,11 +55,11 @@ renumbered.
 | 15   | a production thread id and a customer's first name              | customer identifier | `[thread id removed] ([customer name removed])` |
 | 338  | a mobile phone number                                           | phone number        | `[phone number removed]`                        |
 | 357  | a customer's first name, twice (a case study and its task name) | customer identifier | `[customer name removed]`, `[removed]`          |
-| 731  | a customer's first name                                         | customer identifier | `[customer name removed]`                       |
-| 923  | a customer's first name                                         | customer identifier | `[Customer name removed]`                       |
-| 972  | a customer's first name                                         | customer identifier | `[Customer name removed]`                       |
-| 1010 | a quote reference                                               | customer identifier | `[quote reference removed]`                     |
-| 1011 | a customer's postcode                                           | address             | `[postcode removed]`                            |
+| 734  | a customer's first name                                         | customer identifier | `[customer name removed]`                       |
+| 926  | a customer's first name                                         | customer identifier | `[Customer name removed]`                       |
+| 975  | a customer's first name                                         | customer identifier | `[Customer name removed]`                       |
+| 1013 | a quote reference                                               | customer identifier | `[quote reference removed]`                     |
+| 1014 | a customer's postcode                                           | address             | `[postcode removed]`                            |
 
 Left in, on purpose: the first names of the people who run the business and the names of products and
 suppliers. They are not customers, and the answers do not read without them.
@@ -116,6 +116,9 @@ notes forward, and the live record must be given the same revisions.
 | 255    | 24 Nov 2026 | low confidence alone raises no card; a complaint, safety or legal matter on a voicemail still does (see below)         |
 | 261    | 24 Nov 2026 | a handyman pricing his own job may add an off-list part at his estimate, or mark an item hers; repaid by receipt       |
 | 271    | 24 Nov 2026 | an out-of-area or not-our-work enquiry with nothing else attached closes by rule; Ben no longer approves it            |
+| 140    | 24 Nov 2026 | the desk may state a customer's own quote's two prices and its Fixed-price guarantee line as facts of it               |
+| 243    | 24 Nov 2026 | a possible change to the work of Handy's own standing price re-prices itself; Ben's card is the frozen quote           |
+| 245    | 24 Nov 2026 | the quote drafter prices that change of scope through the price writer, not Ben; the desk names no new figure          |
 
 No answer in the record says a low-confidence call goes to Ben: the build raised that card itself
 (the `low_confidence` escalation in `packages/contracts`). Its revision is noted under answer 255, the

@@ -8,7 +8,10 @@ import { instantPriceOf } from './picks';
  * The words go through the one outbound gate, and lead with the people: our handymen are on the
  * tools, so the instant price is there for her not to be kept waiting, and they may add their own
  * prices between jobs (the founder, 23 Nov 2026). The body carries the link and no price, and never
- * a handyman's timing. WhatsApp uses free text while her 24-hour window is open. Once it has shut,
+ * a handyman's timing. WhatsApp uses free text while her 24-hour window is open.
+ * A version that replaces one she was already sent says "has been updated" in place of "is ready"
+ * (a re-price after she changed the work, the founder, 24 Nov 2026), in the free text only: the
+ * approved templates keep their approved words. Once it has shut,
  * the gate sends the proposed quote-ready template (`quote_ready_picks_v1`, for a quote with an
  * instant price) once it is approved and configured; until then, or for a quote without one, the
  * approved `quote_ready_link` template goes; email-only customers receive an email. The link is the quote's own token, the address the customer's
@@ -84,10 +87,13 @@ export function quoteReadyWords(input: {
   instant: boolean;
   link: string;
   callLine: string | null;
+  /** An earlier version of this quote already went to her: this one replaces it, and the words say so. */
+  updated?: boolean;
 }): string {
+  const state = input.updated ? 'has been updated' : 'is ready';
   return [
     `Hi ${input.firstName ?? 'there'} 👋`,
-    input.job ? `Your quote for the *${input.job}* is ready.` : 'Your quote is ready.',
+    input.job ? `Your quote for the *${input.job}* ${state}.` : `Your quote ${state}.`,
     ...(input.instant
       ? [
           "Our handymen are on the tools today, so you're not kept waiting, there's an *instant fixed price* you can book now, done within 7 days.",
@@ -274,6 +280,9 @@ async function tryQuoteLink(
       name: customer?.name ?? '',
       job: jobTopic(objective?.title),
       instant: (await instantPriceOf(scope, input.jobId)).instant,
+      // A version that replaces one she was already sent (a re-price after she changed the work, a
+      // reissue) is told as an update, on the same link.
+      updated: (await lastSentQuote(scope, input.quoteId)) !== null,
       preparedThrough: await customerInputSequence(scope, job.customerPartyId),
     };
   });
@@ -288,6 +297,7 @@ async function tryQuoteLink(
     instant: prepared.instant,
     link,
     callLine: prepared.callLine ? QUOTE_CALL_LINE : null,
+    updated: prepared.updated,
   });
   // Outside her window, with an instant price: the proposed template, once approved and configured.
   const closedWindowTemplate = prepared.instant

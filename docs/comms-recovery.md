@@ -208,6 +208,14 @@ unknown/pending sends and their recovery work for reconciliation, not replay.
 
 ## Currentness consumer inventory
 
+From 24 Nov 2026 a possible scope change that only the router read, on a job whose standing price is
+Handy's own, is not held: the desk re-prices it on its turn (`apps/worker/src/quote-reprice.ts`), and
+holds it only if that fails, when Ben's card is `quote_frozen`. The predicate itself is unchanged for
+every caller; it takes the turns the desk is answering now so the desk can read where the link will
+stand once its reply has gone. A message that no conversation of the job ever carried (a STOP taken by
+the channel layer) stops counting once we have replied to a later message of the same conversation, which
+happens only after the stop is lifted: it used to hide the quote for good, with no card.
+
 `hasPendingQuoteInput` is the shared pending-input predicate. It compares persisted
 inbound event sequence against the version's first event and uses the durable
 Desk's existing `handledBy`/reply coverage as processing receipts. It takes the
