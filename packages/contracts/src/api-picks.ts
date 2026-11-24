@@ -74,6 +74,7 @@ export const PICKS_UNAVAILABLE_WHY = [
  *   outside_band      his price is not inside the band around Handy's, in whole pounds
  *   unknown_material  a material he named is not on the price list, or its line is not on the job
  *   material_needs_cost  a part he added that is not on the price list has no estimated cost
+ *   part_times_mismatch  his times are not one for each part of the job as it is sold now: reload
  *   extra_not_listed  his free extra is not on Handy's list
  *   day_unavailable   his diary cannot take the job that day
  *   closed            the job is not open for offers, or not up to claim
@@ -88,6 +89,7 @@ export const PICKS_HANDYMAN_REFUSALS = [
   'outside_band',
   'unknown_material',
   'material_needs_cost',
+  'part_times_mismatch',
   'extra_not_listed',
   'day_unavailable',
   'closed',
@@ -206,6 +208,35 @@ export const FeedPicksView = z.object({
     payByPound: z.array(pence).nullable(),
   }),
   /**
+   * What the confirm slide suggests his price from, once he has set his own time for each part. Set
+   * while he can put himself forward (`action` is `offer`), null otherwise: a paid job never shows
+   * him anything a customer price could be worked back from.
+   *
+   *   suggested labour  =  his minutes over the parts  x  `labourPencePerMinute`, to the penny
+   *   suggested price   =  `handyPricePence` - `handyLabourPence` + suggested labour
+   *                        + what his changes to the materials add (as the band already moves),
+   *                        then to whole pounds and clamped into `band`
+   *
+   * A handyman whose times add up to Handy's is suggested Handy's price. "To the customer" is the
+   * price he lands on; "for you" is `band.payByPound` at that price, as it is today: his pay moves
+   * with his price, never with his times.
+   */
+  suggest: z
+    .object({
+      /**
+       * Handy's labour price to the customer for each minute of Handy's time on the parts: the
+       * labour in Handy's price (after the minimum charge, any discount and rounding) over Handy's
+       * minutes. Not a whole number; null when Handy has no time on the job to measure from.
+       */
+      labourPencePerMinute: z.number().nonnegative().nullable(),
+      /** The labour in Handy's price: what `band` moves, and what his own times re-suggest. */
+      handyLabourPence: pence,
+      /** How many parts the job is sold as: `partMinutes` on his offer has exactly this many. */
+      parts: count,
+    })
+    .nullable()
+    .optional(),
+  /**
    * The materials the job allows for, at cost. On a job open for offers he may change them with his
    * price; on a paid job they are what he buys and is repaid for by receipt. Never a customer price.
    */
@@ -249,7 +280,11 @@ export const FeedOfferRequest = z.strictObject({
   day,
   slot,
   extra: z.string().trim().min(1).max(120),
-  /** His own time for each part, in the post's part order, in quarter hours: how he arrived at his price. */
+  /**
+   * His own time for each part, in the post's part order, in quarter hours: how he arrived at his
+   * price. Exactly `suggest.parts` of them, or the offer is refused `part_times_mismatch`. Left out,
+   * the offer is as it was before he could send times.
+   */
   partMinutes: z.array(z.number().int().min(15).max(600).multipleOf(15)).max(40).optional(),
   materials: z
     .array(

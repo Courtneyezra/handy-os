@@ -85,7 +85,9 @@ import {
 } from '@handy-os/desk';
 import {
   checkEnvelope,
+  checkOwnPartMinutes,
   checkOwnPrice,
+  OWN_TIMES_REPLACE_LINE_MINUTES,
   ownMaterialsDeltaPence,
   priceBand,
   depositFor,
@@ -145,6 +147,7 @@ import { loadPriceLock } from './quote-links';
 import {
   findEngineDraft,
   loadQuoteVersion,
+  onSiteMinutes,
   type DraftedQuote,
   type QuoteLineView,
   type QuoteVersionView,
@@ -4393,15 +4396,23 @@ async function copyLinesOnto(
     jobId: string;
     /** A line's own materials in place of the ones copied, by line key, with what they cost and are charged at. */
     ownMaterials?: ResolvedOwnMaterials['byLine'];
+    /** A handyman's own time for a line in place of the one copied, by line key (`OWN_TIMES_REPLACE_LINE_MINUTES`). */
+    ownMinutes?: ReadonlyMap<string, number>;
   },
 ): Promise<void> {
   for (const [index, line] of input.lines.entries()) {
     const copied = copiedLine(line);
     const own = input.ownMaterials?.get(line.lineKey);
     const materials = own?.materials ?? copied.materials;
-    const row = own
+    const priced = own
       ? { ...copied.row, materialsCostPence: own.costPence, materialsPence: own.pence }
       : copied.row;
+    const minutes = input.ownMinutes?.get(line.lineKey);
+    // His time is his: the line says so. Handy's estimate stays beside it as the baseline (`aiMinutes`).
+    const row =
+      minutes !== undefined && minutes !== priced.minutes
+        ? { ...priced, minutes, timeSource: 'handyman' as const }
+        : priced;
     const lineId = randomUUID();
     await scope.tx.insert(quoteLines).values({
       ...row,
@@ -5121,7 +5132,8 @@ export type OwnPriceRefusal =
   | 'below_margin'
   | 'unknown_line'
   | 'unknown_material'
-  | 'material_needs_cost';
+  | 'material_needs_cost'
+  | 'part_times_mismatch';
 
 export interface OwnPriceInput {
   jobId: string;
@@ -5134,6 +5146,12 @@ export interface OwnPriceInput {
    * keeps Handy's. The band is on labour only, so it moves with what his changes do to the price.
    */
   materials?: OwnMaterialsLine[];
+  /**
+   * His own time for each part of the job as sold (the lines of Handy's price the customer has not
+   * declined, in their order), in minutes. Left out, the offer is written exactly as it was before he
+   * could send times. His price is checked against the band alone, never against his times.
+   */
+  partMinutes?: readonly number[];
   by: Actor;
 }
 
@@ -5148,6 +5166,11 @@ export type OwnPriceResult =
       /** His pay at his own price: his usual pay basis on the labour as he priced it. */
       payPence: number;
       handyPricePence: number;
+      /**
+       * How long his version says the work is on site: his own times where he sent them, with the
+       * job's setup and cleanup allowance. What his diary holds for the offer.
+       */
+      onSiteMinutes: number;
     }
   | { ok: false; reason: OwnPriceRefusal; band: PriceBand | null };
 
@@ -5221,6 +5244,49 @@ function ownPriceRecord(
     ownPrice: { handyVersionId: base.id, handyPricePence: base.totalPence, lineDeltas },
   };
   return { lines, shares, pricing };
+}
+
+/**
+ * His own time for each part, kept where a handyman's time for a line is already kept: the line's
+ * `minutes` on his own version (written by `copyLinesOnto`), and one calibration row for each line
+ * whose time differs from Handy's estimate (`estimate_adjustments`, as an edit's changed time is). A
+ * line Handy never estimated has nothing to be measured from and gets no row.
+ */
+async function recordOwnTimes(
+  scope: BusinessScope,
+  input: {
+    jobId: string;
+    versionId: string;
+    by: Actor;
+    lines: readonly QuoteLineView[];
+    partMinutes: readonly number[];
+    timeSteps: PricingSettings['timeSteps'];
+  },
+): Promise<void> {
+  for (const [index, line] of input.lines.entries()) {
+    const minutes = input.partMinutes[index]!;
+    if (line.aiMinutes == null || minutes === line.minutes) continue;
+    const id = randomUUID();
+    const stepMinutes = stepMinutesFor(line.aiMinutes, input.timeSteps);
+    const adjustment = {
+      jobId: input.jobId,
+      quoteVersionId: input.versionId,
+      lineKey: line.lineKey,
+      category: line.category,
+      aiMinutes: line.aiMinutes,
+      minutes,
+      stepMinutes,
+    };
+    await scope.tx.insert(estimateAdjustments).values({ id, businessId: scope.businessId, ...adjustment });
+    await appendEvent(scope, {
+      type: 'quote.estimate_adjusted',
+      actor: input.by,
+      subjectId: id,
+      payload: adjustment,
+      idempotencyKey: `quote.estimate_adjusted:${id}`,
+      jobId: input.jobId,
+    });
+  }
 }
 
 /**
@@ -5312,9 +5378,26 @@ export async function proposeOwnPrice(
   const payBasis = await payBasisFor(scope, input.handymanPartyId);
   const record = ownPriceRecord(base, check.deltaPence, payBasis, settings.handymanLabourSharePercent);
   const { lines } = record;
-  const pricing = ownMaterials.size
-    ? { ...record.pricing, ownPrice: { ...(record.pricing.ownPrice as object), materialsDeltaPence } }
-    : record.pricing;
+  // His own times, one for each part as sold. They are recorded, never priced from: the band above
+  // is the only rule on his price.
+  if (input.partMinutes && !checkOwnPartMinutes(input.partMinutes, lines.length).ok)
+    return { ok: false, reason: 'part_times_mismatch', band: check.band };
+  const ownMinutes = new Map(
+    OWN_TIMES_REPLACE_LINE_MINUTES && input.partMinutes
+      ? lines.map((line, i) => [line.lineKey, input.partMinutes![i]!] as const)
+      : [],
+  );
+  const pricing = {
+    ...record.pricing,
+    ownPrice: {
+      ...(record.pricing.ownPrice as object),
+      ...(ownMaterials.size ? { materialsDeltaPence } : {}),
+      // Handy's time on each line, kept beside his: his pay is still reckoned on it (`labourAsPriced`).
+      ...(ownMinutes.size
+        ? { handyMinutes: Object.fromEntries(lines.map((line) => [line.lineKey, line.minutes])) }
+        : {}),
+    },
+  };
   // What each line moves by on the page: his move of its labour, and on the first line whose
   // materials he changed, the pence the whole-pound change of materials leaves over.
   const shares = [...record.shares];
@@ -5424,7 +5507,24 @@ export async function proposeOwnPrice(
     occurredAt: now,
     jobId: base.jobId,
   });
-  await copyLinesOnto(scope, { versionId, lines, shares, by: input.by, jobId: base.jobId, ownMaterials });
+  await copyLinesOnto(scope, {
+    versionId,
+    lines,
+    shares,
+    by: input.by,
+    jobId: base.jobId,
+    ownMaterials,
+    ownMinutes,
+  });
+  if (input.partMinutes)
+    await recordOwnTimes(scope, {
+      jobId: base.jobId,
+      versionId,
+      by: input.by,
+      lines,
+      partMinutes: input.partMinutes,
+      timeSteps: settings.timeSteps,
+    });
   const written = await loadQuoteVersion(scope, versionId);
   return {
     ok: true,
@@ -5435,6 +5535,7 @@ export async function proposeOwnPrice(
     depositPence,
     payPence: payOf(written!, settings.handymanLabourSharePercent),
     handyPricePence: base.totalPence,
+    onSiteMinutes: onSiteMinutes(written!.lines.filter((line) => line.status !== 'declined')),
   };
 }
 

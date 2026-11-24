@@ -95,6 +95,7 @@ import {
   SlotUnavailableError,
   ukDay,
 } from '@handy-os/scheduling';
+import { OWN_TIMES_SIZE_DIARY_HOLD, ownLabourPencePerMinute } from '@handy-os/domain';
 import { and, asc, count, desc, eq, gt, inArray, isNull, ne } from 'drizzle-orm';
 import { assignLead, releaseLead } from './assignments';
 import { distanceMiles } from './distance';
@@ -543,6 +544,8 @@ export interface OfferInput {
   extra: string;
   /** His own materials for the lines he changed; a line left out keeps Handy's. */
   materials?: OwnMaterialsLine[] | undefined;
+  /** His own time for each part of the job as sold, in the post's part order. Left out: the offer as it always was. */
+  partMinutes?: readonly number[] | undefined;
 }
 
 /**
@@ -577,6 +580,7 @@ export async function makeOffer(
       handymanPartyId: input.contractorPartyId,
       pricePence: input.pricePence,
       ...(input.materials?.length ? { materials: input.materials } : {}),
+      ...(input.partMinutes ? { partMinutes: input.partMinutes } : {}),
       by,
     },
     now,
@@ -591,11 +595,15 @@ export async function makeOffer(
     if (priced.reason === 'unknown_line' || priced.reason === 'unknown_material')
       throw new PicksRefusal('unknown_material');
     if (priced.reason === 'material_needs_cost') throw new PicksRefusal('material_needs_cost');
+    if (priced.reason === 'part_times_mismatch') throw new PicksRefusal('part_times_mismatch');
     if (priced.reason === 'already_accepted') throw new PicksRefusal('taken');
     throw new PicksRefusal('closed');
   }
-  const needs = await jobNeeds(scope, input.jobId);
-  const minutes = Math.max(needs.minutes, 1);
+  // His diary holds the job at his own total time when he sent times (`OWN_TIMES_SIZE_DIARY_HOLD`):
+  // his version's time on site, which is his times and the job's setup and cleanup allowance. With
+  // no times it is the job's time, as it always was. A total past a half day is held as whole days.
+  const ownTime = OWN_TIMES_SIZE_DIARY_HOLD && input.partMinutes ? priced.onSiteMinutes : null;
+  const minutes = Math.max(ownTime ?? (await jobNeeds(scope, input.jobId)).minutes, 1);
   const expiresAt = new Date(now.getTime() + JOB_OFFER_HOLD_HOURS * HOUR);
   let held;
   try {
@@ -1478,6 +1486,14 @@ export async function feedPicksOf(
           : null,
     },
     // At cost, whatever the job's state: never what the customer pays for them.
+    suggest:
+      action === 'offer'
+        ? {
+            labourPencePerMinute: ownLabourPencePerMinute(guide.labour.pence, guide.labour.minutes),
+            handyLabourPence: guide.labour.pence,
+            parts: guide.labour.parts,
+          }
+        : null,
     materials: {
       lines: guide.materials,
       costPence: guide.materials.reduce((sum, line) => sum + line.costPence, 0),

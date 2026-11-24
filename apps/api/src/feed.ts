@@ -51,7 +51,9 @@ async function refused<T>(work: () => Promise<T>): Promise<T> {
     // Customer picks: a refusal is a word he is told. Input he got wrong is 422; the job's state, 409.
     if (error instanceof PicksRefusal)
       throw new OpsRefusal(
-        ['outside_band', 'extra_not_listed', 'day_unavailable'].includes(error.refusal) ? 422 : 409,
+        ['outside_band', 'extra_not_listed', 'day_unavailable', 'part_times_mismatch'].includes(error.refusal)
+          ? 422
+          : 409,
         error.refusal,
       );
     throw error;
