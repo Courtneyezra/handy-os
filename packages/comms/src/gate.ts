@@ -46,6 +46,7 @@ import {
   PICKS_JOB_ALERT_TEMPLATE,
   PREFERENCE_CONFIRMATIONS,
   STOP_LINES,
+  exceptionKey,
   isUuid,
   SendLine,
   type LineType,
@@ -75,7 +76,12 @@ import {
   marketingNeedsConsent,
   type PartyIdentifier,
 } from '@handy-os/identity';
-import { raiseCommunicationRecovery, raiseMessageUnsent } from '@handy-os/desk';
+import {
+  clearCallCardsOnPersonReply,
+  raiseCommunicationRecovery,
+  raiseMessageUnsent,
+  resolveException,
+} from '@handy-os/desk';
 import { and, asc, desc, eq, gt, inArray, isNull, isNotNull, lte, or, sql } from 'drizzle-orm';
 import { conversationOf, conversationControl, ensureConversation, type EmailThread } from './conversations';
 import { ProviderSendError, type Providers, type TemplateRef } from './providers/types';
@@ -850,6 +856,9 @@ async function decide(
       at: now,
       idempotencyKey: `human_reply:${message.idempotencyKey}`,
     });
+  // Someone at the desk is writing to them: a call the router sent to Ben first is picked up.
+  if (message.sender === 'desk.human_reply')
+    await clearCallCardsOnPersonReply(scope, { conversationId: opened.conversationId, by: who, at: now });
   const turnId = randomUUID();
   // With more than one live job, or once the conversation's job has ended, that job is not hers to
   // assume: the turn names none.
@@ -1689,9 +1698,16 @@ async function unknownSend(
 /** How long a send of unknown outcome waits for its delivery receipt before it is Ben's. */
 export const DELIVERY_UNKNOWN_WAIT_MS = 30 * 60 * 1000;
 
+/** The source a delivery-unknown recovery card is raised under, and so its key. */
+const deliveryUnknownSource = (turnId: string) => `delivery:${turnId}`;
+/** The key of Ben's card for a send of unknown outcome (`raiseCommunicationRecovery`'s, in @handy-os/desk). */
+export const deliveryUnknownCardKey = (turnId: string) =>
+  `held:communication:delivery_unknown:${deliveryUnknownSource(turnId)}`;
+
 /**
  * A send of unknown outcome whose wait is over: Ben's recovery card, unless a receipt settled it
- * (delivered, or failed and carded as unsent) in the meantime.
+ * (delivered, or failed and carded as unsent) in the meantime. A delivery receipt that arrives after
+ * the card closes it (`noteReport`): the receipt is the answer he was asked to find.
  */
 export async function deliveryUnknownDue(
   scope: BusinessScope,
@@ -1707,7 +1723,7 @@ export async function deliveryUnknownDue(
   await raiseCommunicationRecovery(scope, {
     conversationId: turn.conversationId,
     jobId: turn.jobId,
-    sourceId: `delivery:${turn.id}`,
+    sourceId: deliveryUnknownSource(turn.id),
     failureKind: 'delivery_unknown',
     turnId: turn.id,
     by,
@@ -2191,6 +2207,21 @@ async function noteReport(
         payload: { channel },
         idempotencyKey: `turn.delivered:${turn.id}:${report.deliveryId}`,
         channel,
+      });
+      // A late receipt answers the card Ben was given for this send's unknown outcome: it is closed
+      // with the receipt, in this transaction (the founder's instruction of 23 Nov 2026). No card, no change.
+      await resolveException(scope, {
+        key: deliveryUnknownCardKey(turn.id),
+        resolution: 'cleared',
+        by: systemGate,
+        at: now,
+      });
+      // And the card for this very message reported failed: the provider now says it reached them.
+      await resolveException(scope, {
+        key: exceptionKey.messageUnsent(turn.id),
+        resolution: 'cleared',
+        by: systemGate,
+        at: now,
       });
     } else if (report.status === 'delivered') {
       await appendEvent(scope, {

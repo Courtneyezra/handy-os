@@ -53,6 +53,39 @@ const card = async (name: string) =>
     .find((row) => row.querySelector('b')?.textContent === name)!;
 
 describe('the handymen', () => {
+  it('says in words who is shown no jobs and why, and who can take them', async () => {
+    const approvedAt = '2026-10-01T09:00:00.000Z';
+    const each = (n: number, name: string, over: Partial<DeskHandyman>) =>
+      deskHandyman({ partyId: `00000000-0000-4000-8000-00000000091${n}`, name, ...over });
+    renderApp({
+      at: '/desk/handymen',
+      answers: {
+        ...base,
+        ...answer('deskHandymen', {
+          people: [
+            each(1, 'Avery Example', {}),
+            each(2, 'Blake Example', { approvedAt }),
+            each(3, 'Devon Example', { approvedAt, insuredUntil: '2026-10-05' }),
+            each(4, 'Ellis Example', { approvedAt, insuredUntil: '2026-10-20' }),
+            each(5, 'Frankie Example', { approvedAt, insuredUntil: '2027-11-01' }),
+            each(6, 'Gray Example', { active: false }),
+          ],
+          spareMaskedNumbers: [],
+        }),
+      },
+    });
+    const jobs = async (name: string) => within(await card(name)).queryByLabelText('Jobs');
+    expect(await jobs('Avery Example')).toHaveTextContent('Shown no jobs:Not approvedNo insurance date');
+    expect(await jobs('Blake Example')).toHaveTextContent('Shown no jobs:No insurance date');
+    expect(await jobs('Devon Example')).toHaveTextContent('Shown no jobs:Insurance expired');
+    expect((await jobs('Ellis Example'))!.textContent).toBe('Insurance runs out in 14 days');
+    expect((await jobs('Frankie Example'))!.textContent).toBe('Can take jobs');
+    expect(await card('Frankie Example')).toHaveTextContent('Insurance: until 1 November 2027');
+    expect(await card('Avery Example')).toHaveTextContent('Insurance: No date on record');
+    // A stopped handyman already reads Stopped: nothing more is said about jobs.
+    expect(await jobs('Gray Example')).toBeNull();
+  });
+
   it('shows who can be offered work and what stands between each and being paid', async () => {
     renderApp({ answers: base, at: '/desk/handymen' });
     const verified = await card('Test Handyman');

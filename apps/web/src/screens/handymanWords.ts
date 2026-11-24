@@ -137,3 +137,94 @@ const GAP_WORDS: Readonly<Record<HandymanProfileGap, string>> = {
 
 export const gapWords = (gaps: readonly HandymanProfileGap[]): string =>
   gaps.map((gap) => GAP_WORDS[gap]).join(', ');
+
+/** A day with its year, as Ben reads a date that may be far off: "1 November 2027". */
+export const dateWords = (day: string): string =>
+  new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'UTC',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(new Date(`${day}T00:00:00Z`));
+
+/** The day in the UK, as the API spells one: 2026-10-06. */
+export const ukDay = (now: Date): string =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(now);
+
+/** Insurance with this many days left or fewer is said to be running out. */
+export const INSURANCE_WARNING_DAYS = 30;
+
+/**
+ * Where a handyman stands with being shown jobs, by the rule the picks follow: approved by Ben, and
+ * insured until a day that has not passed. `daysLeft` counts from today in the UK; 0 is the last day.
+ */
+export interface JobsStanding {
+  approved: boolean;
+  insurance: 'none' | 'expired' | 'expiring' | 'current';
+  daysLeft: number | null;
+  /** He is shown jobs today. */
+  shown: boolean;
+}
+
+export function jobsStanding(
+  person: Pick<DeskHandyman, 'approvedAt' | 'insuredUntil'>,
+  now: Date,
+): JobsStanding {
+  const approved = person.approvedAt !== null && Date.parse(person.approvedAt) <= now.getTime();
+  const daysLeft =
+    person.insuredUntil === null
+      ? null
+      : Math.round((Date.parse(person.insuredUntil) - Date.parse(ukDay(now))) / 86_400_000);
+  const insurance =
+    daysLeft === null
+      ? 'none'
+      : daysLeft < 0
+        ? 'expired'
+        : daysLeft <= INSURANCE_WARNING_DAYS
+          ? 'expiring'
+          : 'current';
+  return {
+    approved,
+    insurance,
+    daysLeft,
+    shown: approved && (insurance === 'expiring' || insurance === 'current'),
+  };
+}
+
+const daysLeftWords = (days: number): string =>
+  days === 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`;
+
+/** His standing in a word or two each: what stops him being shown jobs, or that nothing does. */
+export function jobsStandingLabels(standing: JobsStanding): string[] {
+  const labels: string[] = [];
+  if (!standing.approved) labels.push('Not approved');
+  if (standing.insurance === 'none') labels.push('No insurance date');
+  if (standing.insurance === 'expired') labels.push('Insurance expired');
+  if (standing.insurance === 'expiring')
+    labels.push(`Insurance runs out ${daysLeftWords(standing.daysLeft ?? 0)}`);
+  return labels.length ? labels : ['Can take jobs'];
+}
+
+/** What his standing means for him, in a sentence or two: the outcome first. */
+export function jobsStandingWords(
+  person: Pick<DeskHandyman, 'insuredUntil'>,
+  standing: JobsStanding,
+): string {
+  const until = person.insuredUntil ? dateWords(person.insuredUntil) : '';
+  if (!standing.approved)
+    return standing.insurance === 'none'
+      ? 'He is not shown any jobs until he is approved and has an insurance date.'
+      : standing.insurance === 'expired'
+        ? `He is not shown any jobs until he is approved and his insurance is renewed. It ran out on ${until}.`
+        : 'He is not shown any jobs until he is approved.';
+  switch (standing.insurance) {
+    case 'none':
+      return 'He is approved, but he is not shown any jobs until he has an insurance date.';
+    case 'expired':
+      return `He is not shown any jobs: his insurance ran out on ${until}. Give the new date once he has renewed it.`;
+    case 'expiring':
+      return `He is shown jobs for now. His insurance runs out on ${until}, ${daysLeftWords(standing.daysLeft ?? 0)}. After that he is shown none until you give a new date.`;
+    default:
+      return `He is shown jobs that fit his trades and area. Insured until ${until}.`;
+  }
+}

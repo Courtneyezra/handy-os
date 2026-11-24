@@ -2,7 +2,7 @@
  * Ben's 8am brief, read for the desk. The lines are the same words the morning message would carry.
  * This read sends nothing: a message leaves only through the outbound gate.
  */
-import { isWatchItem, type DeskBriefView, type ExceptionKind } from '@handy-os/contracts';
+import { isWatchItem, type DeskBriefView, type ExceptionItem, type ExceptionKind } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { and, arrayContains, eq, gte, inArray, isNull, lt } from 'drizzle-orm';
 import { exceptionsQueue, type ExceptionSource } from './desk';
@@ -39,6 +39,15 @@ const PHRASE: Record<ExceptionKind, [string, string]> = {
   held: ['1 thing held for a person', 'things held for a person'],
 };
 
+/**
+ * What a card is counted as in the brief. A hand-over that is a complaint or a refund is counted as
+ * one, each apart from the other (the founder, 24 Nov 2026), not as a message sent to Ben first.
+ */
+const countedAs = (item: ExceptionItem): ExceptionKind =>
+  item.kind === 'escalation' && (item.reason === 'complaint' || item.reason === 'refund')
+    ? item.reason
+    : item.kind;
+
 const LONG_DATE = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Europe/London',
   weekday: 'long',
@@ -63,14 +72,16 @@ export async function deskBrief(
   const window = briefWindow(now);
   const queue = await exceptionsQueue(scope, now, extras);
   // A watch (a late start) clears itself: the brief lists what needs Ben.
-  const items = queue.items
-    .filter((item) => !isWatchItem({ kind: item.kind, reason: 'reason' in item ? item.reason : null }))
-    .map((item) => ({
-      id: item.id,
-      kind: item.kind,
-      title: item.job?.title ?? 'No job yet',
-      assignee: item.assignee,
-    }));
+  const listed = queue.items.filter(
+    (item) => !isWatchItem({ kind: item.kind, reason: 'reason' in item ? item.reason : null }),
+  );
+  const items = listed.map((item) => ({
+    id: item.id,
+    kind: item.kind,
+    title: item.job?.title ?? 'No job yet',
+    assignee: item.assignee,
+  }));
+  const counted = listed.filter((item) => item.assignee === 'desk').map(countedAs);
   const base = {
     day: window.day,
     needsYou: items.filter((item) => item.assignee === 'desk').length,
@@ -138,7 +149,7 @@ export async function deskBrief(
     available: true,
     overnight,
     today,
-    lines: linesOf({ name, now, needsYou: base.needsYou, items, overnight, today }),
+    lines: linesOf({ name, now, needsYou: base.needsYou, counted, overnight, today }),
   };
 }
 
@@ -146,7 +157,8 @@ function linesOf(input: {
   name: string;
   now: Date;
   needsYou: number;
-  items: DeskBriefView['items'];
+  /** What each card that needs Ben is counted as, in the queue's order. */
+  counted: readonly ExceptionKind[];
   overnight: DeskBriefView['overnight'];
   today: DeskBriefView['today'];
 }): string[] {
@@ -154,10 +166,9 @@ function linesOf(input: {
   const greeting = input.name ? `Morning ${input.name}. ${date}.` : `Morning. ${date}.`;
   const counts = new Map<ExceptionKind, number>();
   const order: ExceptionKind[] = [];
-  for (const item of input.items) {
-    if (item.assignee !== 'desk') continue;
-    if (!counts.has(item.kind)) order.push(item.kind);
-    counts.set(item.kind, (counts.get(item.kind) ?? 0) + 1);
+  for (const kind of input.counted) {
+    if (!counts.has(kind)) order.push(kind);
+    counts.set(kind, (counts.get(kind) ?? 0) + 1);
   }
   const phrases = order.map((kind) => {
     const count = counts.get(kind) ?? 0;

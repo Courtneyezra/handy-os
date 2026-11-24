@@ -508,8 +508,11 @@ export const QUOTE_CLOSING_LINE = "Any questions, or if you'd like more detail o
  *                   the job to. It replaces "We'll get your price over shortly." on that path; a
  *                   quote that sends itself (a matched SKU) keeps the shorter line.
  *   closedLine      the same moment when the promised time does not fit inside working hours: no
- *                   "within the hour", the price follows once the business is open.
- *   noHandymanLine  nobody can be offered the job: it is with Ben, who comes back to the customer.
+ *                   "within the hour" and no morning either (the founder, 24 Nov 2026). Under
+ *                   customer picks the link still goes at once at any hour, and the handymen's
+ *                   own prices may follow the next day, so the line says the price is on its way
+ *                   and promises no time.
+ *   noHandymanLine  the job waits for Ben to place it: it is with him, and he comes back to the customer.
  *   updateLine      the one update when the price has not gone `updateMinutes` after the wait message.
  *
  * `promiseMinutes` is the time `line` promises (its words say "within the hour", so the two change
@@ -518,7 +521,7 @@ export const QUOTE_CLOSING_LINE = "Any questions, or if you'd like more detail o
  * long the customer has waited. Every count is working minutes on the offer clock.
  */
 export const QUOTE_WAIT_LINE = "We'll have your price over within the hour.";
-export const QUOTE_WAIT_CLOSED_LINE = "We'll have your price over in the morning, once we're open.";
+export const QUOTE_WAIT_CLOSED_LINE = 'Your price is on its way.';
 export const QUOTE_WAIT_NO_HANDYMAN_LINE = "We'll come back to you.";
 export const QUOTE_WAIT_UPDATE_LINE = "We're still working on your price. It's nearly there.";
 

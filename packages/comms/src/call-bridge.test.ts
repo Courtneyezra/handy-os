@@ -552,7 +552,36 @@ describe('a handyman calling the customer', () => {
     );
     expect(second).toMatchObject({ duplicate: true, bridgeId: first.bridgeId });
     expect(voice.placed).toHaveLength(before + 1);
-    await miss(first.bridgeId);
+
+    // The call then connects: the customer has been spoken to, so the failed dial's card is closed.
+    await onAssigneeAnswered(
+      t.db,
+      seeded.first,
+      first.bridgeId,
+      { answeredBy: 'human', callSid: null },
+      deps(),
+    );
+    await onCustomerAnswered(
+      t.db,
+      seeded.first,
+      first.bridgeId,
+      { callStatus: 'answered', callSid: 'CAafterfailed', durationSeconds: null },
+      deps(),
+    );
+    const closed = await t.admin<{ resolution: string | null; resolved_by: string | null }>(
+      `select e.resolution, e.resolved_by from exceptions e
+       join bridge_calls b on b.business_id = e.business_id and b.call_id = (e.context->>'callId')::uuid
+       where b.business_id = $1 and b.error = 'dial_failed' and e.kind = 'call_to_reconcile'`,
+      [seeded.first.businessId],
+    );
+    expect(closed).toEqual([{ resolution: 'cleared', resolved_by: 'system:call_bridge' }]);
+    await onCustomerDialEnded(
+      t.db,
+      seeded.first,
+      first.bridgeId,
+      { dialStatus: 'completed', dialCallSid: 'CAafterfailed', durationSeconds: 20 },
+      deps(),
+    );
   });
 
   it('holds one open bridge, and a lost one is closed so the next call can start', async () => {

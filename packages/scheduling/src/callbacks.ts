@@ -1,7 +1,11 @@
-/** Ben's callback diary. Reservations live on the desk's exception rows, with their event. */
+/**
+ * Ben's callback diary. Reservations live on the desk's exception rows, with their event. A booking
+ * is open until the call happens (a connected call with the office closes it, `clearCallCardsOnConnect`)
+ * or is missed (the "call back now" card replaces it); closing it frees its time.
+ */
 import { systemActor } from '@handy-os/contracts';
 import { enqueueJob, schema, type BusinessScope } from '@handy-os/db';
-import { raiseException } from '@handy-os/desk';
+import { closeMissedCallbackBooking, raiseException } from '@handy-os/desk';
 import { and, eq, isNull, or, sql } from 'drizzle-orm';
 import { isWithinClock, nextWorkingSlot, OFFICE_HOURS } from './working-hours';
 
@@ -94,9 +98,11 @@ export async function bookCallback(
         eq(exceptions.businessId, scope.businessId),
         or(
           eq(exceptions.publicKey, key),
+          // A booking a call has since closed no longer holds its time: the same time may be booked again.
           and(
             eq(exceptions.conversationId, conversationId),
             eq(exceptions.reason, 'callback_booked'),
+            isNull(exceptions.resolvedAt),
             sql`${exceptions.context}->'callback'->>'startsAt' = ${slot.startsAt}`,
             sql`${exceptions.context}->'callback'->>'endsAt' = ${slot.endsAt}`,
           ),
@@ -156,7 +162,11 @@ export async function dueCallback(scope: BusinessScope, exceptionId: string, at:
   if (Date.parse(callback.startsAt) > at.getTime()) throw new Error(`callback ${exceptionId} is not due yet`);
   return { id: row.id, jobId: row.jobId, conversationId: row.conversationId, callback };
 }
-/** Ben could not be rung for a due callback: an urgent reminder on his desk, once, unless he has closed it. */
+/**
+ * Ben could not be rung for a due callback: an urgent reminder on his desk, once, unless he has closed
+ * it. The reminder replaces the booking's own card, closed in the same transaction, so a missed
+ * callback is one card on his desk, not two.
+ */
 export async function remindCallback(scope: BusinessScope, exceptionId: string, at: Date) {
   const due = await dueCallback(scope, exceptionId, at);
   if (!due) return;
@@ -171,4 +181,5 @@ export async function remindCallback(scope: BusinessScope, exceptionId: string, 
     by: CALLBACK,
     at,
   });
+  await closeMissedCallbackBooking(scope, { exceptionId: due.id, by: CALLBACK, at });
 }

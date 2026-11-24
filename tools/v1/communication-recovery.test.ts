@@ -805,29 +805,6 @@ it('shared delivery producer preserves unknown evidence and never sends, acknowl
     },
   });
   expect(providers.messaging.sent).toHaveLength(count);
-  if (outbound.outcome !== 'sent' || !outbound.deliveryId) throw new Error('expected accepted send');
-  expect(
-    await deliveryReported(
-      t.db,
-      business,
-      {
-        deliveryId: outbound.deliveryId,
-        status: 'delivered',
-      },
-      { providers, now: () => at },
-    ),
-  ).toMatchObject({ outcome: 'delivered' });
-  const updated = await cards(received.conversationId);
-  expect(updated).toHaveLength(1);
-  expect(updated[0]).toMatchObject({
-    id: visible[0]!.id,
-    recovery: {
-      failureKind: 'delivery_unknown',
-      outgoingStatus: 'delivered',
-      acknowledgement: 'not_recorded',
-      notification: 'not_recorded',
-    },
-  });
   // A later STOP at the same synthetic time cannot replace the original request on the card.
   expect(
     await receiveMessage(
@@ -844,6 +821,7 @@ it('shared delivery producer preserves unknown evidence and never sends, acknowl
     ),
   ).toMatchObject({ outcome: 'recorded' });
   expect((await cards(received.conversationId))[0]).toMatchObject({
+    id: visible[0]!.id,
     recovery: {
       originalMessage: 'Can you repair my tap?',
       contactStopped: true,
@@ -851,14 +829,20 @@ it('shared delivery producer preserves unknown evidence and never sends, acknowl
       acknowledgement: 'not_recorded',
     },
   });
+  // The receipt that says it arrived settles the question, so the card closes itself: Ben is not
+  // asked to reconcile a delivery the provider has since confirmed.
+  if (outbound.outcome !== 'sent' || !outbound.deliveryId) throw new Error('expected accepted send');
   expect(
-    (
-      await request(resolvePath(visible[0]!.id), {
-        resolution: 'cleared',
-        note: 'Simulated operator decision: this message is superseded; no resend authorized.',
-      })
-    ).status,
-  ).toBe(200);
+    await deliveryReported(
+      t.db,
+      business,
+      {
+        deliveryId: outbound.deliveryId,
+        status: 'delivered',
+      },
+      { providers, now: () => at },
+    ),
+  ).toMatchObject({ outcome: 'delivered' });
   expect(
     await withBusiness(t.db, business, (scope) => raiseCommunicationRecovery(scope, input)),
   ).toMatchObject({ recoveryState: 'resolved' });

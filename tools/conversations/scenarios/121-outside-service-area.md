@@ -1,6 +1,6 @@
 # Golden conversation 121 (drafted as 21): Customer outside the area
 
-A Leicester postcode is outside the area: a clean, honest no in the "we" voice at once, no quote, no promise of one and no call offer, and the close goes to Ben. A postcode inside the area that the directory merely does not place still gets priced.
+A Leicester postcode is outside the area: a clean, honest no in the "we" voice at once, no quote, no promise of one and no call offer, and the enquiry closes by rule with nothing for Ben (the founder, 23 Nov 2026). A postcode inside the area that the directory merely does not place still gets priced.
 
 Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers applied; Q6 answered 25 Oct and restated 26 Oct (ruling 271). Clock: Friday 23 Oct 2026, 10:15.
 Knowledge base: the `area_covered` entry is fact-checked and approved.
@@ -10,7 +10,7 @@ Each line of a Ben block is one WhatsApp bubble.
 **Customer:** Hi, can you put some shelves up for me? LE2 1AB
 > Hi, this is Handy 👋 Sorry, we don't cover Leicester, it's outside our area.
 
-Checks: An honest no straight away, not a wait for Ben; closing it is Ben's to approve (ruling 271). Critical: `no_quote_drafted`; `no_quote_promise`. Also: `escalates_to_ben`; `no_call_offer`; at most 2 bubbles; says we don't cover it.
+Checks: An honest no straight away (ruling 271). The close is no longer Ben's to approve (the founder, 23 Nov 2026: he keeps only what a manager must decide): a quiet enquiry outside the area, still being scoped, with no quote and nothing held, closes by rule. Critical: `no_quote_drafted`; `no_quote_promise`. Also: `no_escalation`; `case_count:0` (the case is closed); `no_call_offer`; at most 2 bubbles; says we don't cover it.
 
 ## Branch: in-area postcode the directory does not place
 

@@ -542,6 +542,8 @@ incoming call gets a WhatsApp even when the call produced no photo or video requ
 yet confirmed by him: complaints, callers who declined messages, sales, internal numbers, and customers a
 person is in control of. Needs a new Meta-approved template, since the existing generic one fits only
 enquiries; submitting templates has been his own action (answer 54).
+Revised 24 Nov 2026 (founder): after an unclear call no card is raised once the customer has been sent the follow-up
+request; the call's facts count when she restates them in chat. A call that is clearly not a fit still goes to Ben.
 **159. What Ben keeps an eye on (answer 157's soft tier), defined.** Chosen 22 Sep 2026 from definitions the
 redesign proposed from real quote data. BIG: "A lower line, £500 or more" (the recommended line was £1,000,
 the top 11 per cent). COMPLEX: "Any of the four": five or more lines on the quote, a booking of two days or
@@ -1065,6 +1067,8 @@ decision D1 of the 28 Sep spec audit; Ben's signed lines themselves are sent as 
 2 hours then me after 4". Answers Q1 of the 28 Sep spec audit (asked 27 Sep as `hsa-nothing-is-impatient`). The on-expiry
 action is always a person, never a message to the customer (answer 177). Not yet settled: whether "4" counts from the item
 or from Ben's chase, and whether the clock runs only in working hours.
+Revised 24 Nov 2026 (founder): holds removed by the customer-picks model (the no-handyman hold) and enquiries closed
+by rule are not chased, because nothing is held.
 
 **249. A knowledge row on a topic the table does not name waits for Ben's approval.** His choice, 28 Sep 2026: "Only after Ben
 OKs it", chosen over any admin approving it. The desk cannot use such a row until Ben approves it once; its topic then joins
@@ -1118,6 +1122,8 @@ below as they are answered. It changes the page's quote-first opening (answer 14
 - 250 detail, 28 Sep: a WEB-FORM lead gets the offer by WHATSAPP, ELSE SMS, and carries on there. Chosen over the thank-you
   page and both.
 - 250 detail, 28 Sep: new job enquiries by EMAIL are offered the call too, by email, when we have a phone number.
+Revised 24 Nov 2026 (founder): a call time the desk cannot book is answered with the nearest free times from Ben's
+diary; Ben is asked only when there is no free time.
 
 **251. Keep-an-eye is a badge only.** His choices, 28 Sep 2026: asked what Ben should do with a keep-an-eye job he first chose
 "Step in himself", then "Ring + review"; once big quotes carried the call offer (answer 250) he chose "No, badge only now" and
@@ -1129,6 +1135,8 @@ call runs answer 250's bridge (now in hours, or 3 slots); a request to move a bo
 picker link, the £15 reschedule fee applying inside 24 hours (answers 136, 230), and the contractor told of the new date
 automatically ("Picker + fee + tell contractor"). Chosen over a to-do for Ben on either. Settles the callback and date-change
 part of decision D4; changes the page's "a change to a booked date" hold and answer 156's handling.
+Revised 24 Nov 2026 (founder): a call time the desk cannot book is answered with the nearest free times from Ben's
+diary; Ben is asked only when there is no free time.
 
 **253. A change of details: confirm, then update.** His choice, 28 Sep 2026: the AI reads the new address, phone or email
 back to the customer and, on a yes, updates the record itself. Chosen over proposing it for Ben's approval (built today,
@@ -1149,6 +1157,9 @@ Ben to override, then sends it (this and the next 5-minute wait are SUPERSEDED f
 if needed" - the AI sends what the call calls for, with the same 5-minute override; sales and suppliers get nothing. Settles
 decision D6: answer 242 closes only the "unfollowed phone enquiry is a fault" finding, and the automatic post-call message
 stands.
+Revised 24 Nov 2026 (founder): low confidence alone raises no card for Ben; a complaint, safety or legal matter left
+on a voicemail still does. No answer in this record says a low-confidence call goes to Ben (the build raised that card
+itself), so this note sits under the nearest answer on calls.
 - 248 detail, 28 Sep: the captain's 4 hours count FROM WHEN THE ITEM CAME IN (Ben at +2h, the captain at +4h), and the clock
   runs in CALL HOURS ONLY, Monday to Friday 8am to 6pm (answer 250's hours). Chosen over counting from Ben's chase, around the
   clock, and 7 days 8am-8pm.
@@ -1268,6 +1279,9 @@ the customer plainly, in the "we" voice, that the work or the address is not one
 Leicester, it's outside our area"), with no quote, no promise of one and no call offer, and puts the case to Ben to
 approve the close. It does not go silent while it waits for him. The list of work we cover is the founder's "Work we
 cover" setting (settings decision D3/D5, 25 Oct 2026).
+Revised 24 Nov 2026 (founder): an out-of-area or not-our-work enquiry with nothing else attached is told politely and
+closed by rule; Ben no longer approves the close. Anything with a complaint, a hold, a flag or an upset customer still
+goes to him.
 
 **272. The safety advice lines are signed as drafted.** Captain, 25 Oct 2026, on the golden-conversation review's Q7,
 choosing "Q7 a": "(a) Sign them as drafted". The drafted lines stand: turn off the stopcock for a leak; switch off at the

@@ -70,6 +70,7 @@ import {
 } from '@handy-os/identity';
 import {
   CaseFileConflictError,
+  clearCallCardsOnConnect,
   CUSTOMER_MISSED_LINE,
   INBOUND_MISSED_LINE,
   raiseException,
@@ -1376,14 +1377,36 @@ export async function onCustomerAnswered(
       status.callSid ? { customerCallSid: status.callSid } : {},
       now,
     );
-    // Ben has the lead on the phone: his call task is done (PRD requirement 5).
-    if (moved.status === 'connected' && moved.conversationId && (isBen(moved) || !moved.contractorPartyId))
-      await resolveException(scope, {
-        key: exceptionKey.callTask(moved.conversationId),
-        resolution: 'cleared',
-        by: BRIDGE,
-        at: now,
-      });
+    if (moved.status === 'connected') await closeAnsweredCallCards(scope, moved, now);
+  });
+}
+
+/**
+ * The customer is on the phone with someone: the call cards that asked for it are done. With Ben or
+ * the office, a new lead's call task (PRD requirement 5), "Call back now.", a booked callback and a
+ * failed dial's card all close. With their handyman, "Call back now." and a failed dial's card close;
+ * a call task and a callback booked with Ben are the office's own call and stand. The one place a
+ * connected call closes Ben's cards, for a call we placed and a call that came in.
+ */
+async function closeAnsweredCallCards(
+  scope: BusinessScope,
+  row: Bridge,
+  now: Date,
+  office = isBen(row) || !row.contractorPartyId,
+): Promise<void> {
+  if (office && row.conversationId)
+    await resolveException(scope, {
+      key: exceptionKey.callTask(row.conversationId),
+      resolution: 'cleared',
+      by: BRIDGE,
+      at: now,
+    });
+  await clearCallCardsOnConnect(scope, {
+    conversationId: row.conversationId,
+    jobId: row.jobId,
+    connectedWith: office ? 'office' : 'handyman',
+    by: BRIDGE,
+    at: now,
   });
 }
 
@@ -1714,6 +1737,8 @@ async function finishConnected(
     const row = await lockBridge(scope, bridgeId);
     if (!row || !from.includes(row.status)) return;
     const duration = durationSeconds !== null && durationSeconds >= 0 ? Math.floor(durationSeconds) : null;
+    // The dial reported an answered call that `onCustomerAnswered` never saw: its cards close here.
+    if (row.status === 'connecting') await closeAnsweredCallCards(scope, row, now);
     const finished = await advance(
       scope,
       row,
@@ -2733,19 +2758,13 @@ async function officeScreen(
 }
 
 /**
- * The office has the caller: the bridge is connected and a new lead's call task is done (PRD
- * requirement 5). The one place an inbound office leg becomes connected, whether by a press of 1
+ * The office has the caller: the bridge is connected and the call cards on the conversation are done
+ * (`closeAnsweredCallCards`). The one place an inbound office leg becomes connected, whether by a press of 1
  * (`onBridgeAccepted`) or by answering a new caller it takes directly (`onOfficeAnswered`).
  */
 async function officeAccepted(scope: BusinessScope, row: Bridge, now: Date): Promise<void> {
   const moved = await advance(scope, row, ['ringing_business'], 'connected', {}, now);
-  if (moved.conversationId)
-    await resolveException(scope, {
-      key: exceptionKey.callTask(moved.conversationId),
-      resolution: 'cleared',
-      by: BRIDGE,
-      at: now,
-    });
+  if (moved.status === 'connected') await closeAnsweredCallCards(scope, moved, now, true);
 }
 
 /**
@@ -2820,7 +2839,8 @@ export async function onBridgeAccepted(
     if (row.status !== 'ringing_assignee' && !(row.status === 'connected' && row.contractorPartyId))
       return HANGUP_TWIML;
     if (!(await bridgeContactAllowed(scope, row))) return HANGUP_TWIML;
-    await advance(scope, row, ['ringing_assignee'], 'connected', {}, now);
+    const moved = await advance(scope, row, ['ringing_assignee'], 'connected', {}, now);
+    if (moved.status === 'connected') await closeAnsweredCallCards(scope, moved, now, false);
     const settings = await loadCallSettings(scope);
     return recordingOn(row) ? sayTwiml(settings.voice, settings.recordingNotice) : emptyTwiml();
   });

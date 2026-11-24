@@ -34,23 +34,19 @@ Checks: `asks_postcode`; `no_photo_ask`.
 **Customer:** NG3 5JR
 > Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
-Checks: `quote_drafted`; `quote_lines:1`; `quote_promised`. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
+[quote drafted, link sent on the same turn: Handy's own message, not the desk's reply]
+> Hi … 👋 Your quote for the … is ready. 👉 See your quote: [link]
+
+Checks: `quote_drafted`; `quote_lines:1`; `quote_promised`; `has_quote_link`; `no_call_offer` (under £300, Q3 a). The quote's link goes on this turn too, with no handyman approving it (customer picks, 21 Nov 2026): `has_quote_link`. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
 
 **Customer (only if that reply asked one more question):** No, nothing there
 > Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
-Checks: `quote_drafted`; `quote_lines:1`; `quote_promised`.
+Checks: `quote_drafted`; `quote_lines:1`; `quote_promised`; `has_quote_link`; `no_call_offer`.
 
 ## Branch: correction after the quote is sent
 
-_After turn 6 above (the answer turn is played only when turn 5 asked one more question)._
-
-[quote drafted, handyman approves, link sent]
-> Here's your quote for the two shelves: [link]
-> Test will be doing the job for us.
-> Any questions, happy to answer 🙂
-
-Checks: `has_quote_link`; `names_handyman` (ruling 276); `no_call_offer` (under £300, Q3 a).
+_After turn 6 above (the answer turn is played only when turn 5 asked one more question). The quote's link has gone by then: it went when the draft landed (customer picks, 21 Nov 2026)._
 
 **Customer:** Ah sorry, it's actually three shelves after all
 > No worries, three it is.
@@ -69,5 +65,5 @@ Checks: between the quote link and the booking the desk answers (ruling 274), as
 
 ## Sources
 
-- Rulings and PRD: 202, 187, 243, 245, 167, PRD-R14, 3, 265, 269, 270, 268, 274, 276
+- Rulings and PRD: 202, 187, 243, 245, 167, PRD-R14, 3, 265, 269, 270, 268, 274 (276 left with customer picks, 21 Nov 2026)
 - Also: v1:pre-quote-correction-gets-a-reply; v1:scoping-follow-ups-get-replies; journey:quote-revision

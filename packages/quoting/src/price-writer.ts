@@ -82,7 +82,6 @@ import {
   raiseOutsideGuardrails,
   raiseReceiptToCheck,
   resolveException,
-  resolveAcceptedReviews,
 } from '@handy-os/desk';
 import {
   checkEnvelope,
@@ -3317,7 +3316,6 @@ async function approveOrEditInScope(
       await supersede(scope, held, { versionId: base.id, actor: by, jobId: base.jobId });
     }
     await flagReceiptsOnVersion(scope, base.id, base.jobId, by);
-    await resolveAcceptedReviews(scope, { jobId: base.jobId, by, at: now });
     return {
       quoteId: base.quoteId,
       jobId: base.jobId,
@@ -3419,7 +3417,6 @@ async function approveOrEditInScope(
     }
   }
   if (!extra) await reviewSkuDraft(scope, base, 'edited', by, now);
-  await resolveAcceptedReviews(scope, { jobId: base.jobId, by, at: now });
   return {
     quoteId: base.quoteId,
     jobId: base.jobId,

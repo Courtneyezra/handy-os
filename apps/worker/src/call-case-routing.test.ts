@@ -417,6 +417,79 @@ describe('an inbound call goes through the case router before it is put on a job
     }
   });
 
+  // The founder's instruction of 23 Nov 2026: a card only while the system has no next step of its own.
+  const routerCards = (bridgeId: string) =>
+    t.admin<{ id: string }>(
+      `select e.id from exceptions e join bridge_calls b on b.business_id = e.business_id
+        where b.id = $1 and e.public_key = 'held:router_escalation:' || b.turn_id::text and e.resolved_at is null`,
+      [bridgeId],
+    );
+  const turnOf = async (bridgeId: string) =>
+    (await t.admin<{ turn_id: string }>('select turn_id from bridge_calls where id=$1', [bridgeId]))[0]!
+      .turn_id;
+  const complaintModel = () =>
+    new FakeModelClient({ router: (call) => ({ ...caseReading(call.user), intent: 'complaint' }) });
+
+  it('raises no router card for a complaint on a call the office answered: Ben heard it himself', async () => {
+    const customer = await twoCases();
+    const bridgeId = await rings(
+      customer.phone,
+      '[Customer]: I want to make a complaint about the fence repair.',
+    );
+    const turnId = await turnOf(bridgeId);
+    for (let i = 0; i < 2; i++)
+      expect(
+        await withBusiness(t.db, business, (scope) =>
+          routeCallTurn(scope, turnId, { client: complaintModel() }, async () => 'known_customer', at),
+        ),
+      ).toMatchObject({ kind: 'held' });
+    expect(await decisionOf(bridgeId)).toMatchObject({ escalations: 'complaint' });
+    expect(await routerCards(bridgeId)).toHaveLength(0);
+  });
+
+  it('raises the router card for a complaint left on voicemail, once', async () => {
+    const customer = await twoCases();
+    const bridgeId = await rings(
+      customer.phone,
+      '[Customer]: I want to make a complaint about the fence repair.',
+      undefined,
+      null,
+      true,
+    );
+    const turnId = await turnOf(bridgeId);
+    for (let i = 0; i < 2; i++)
+      expect(
+        await withBusiness(t.db, business, (scope) =>
+          routeCallTurn(scope, turnId, { client: complaintModel() }, async () => 'known_customer', at),
+        ),
+      ).toMatchObject({ kind: 'held' });
+    expect(await routerCards(bridgeId)).toHaveLength(1);
+  });
+
+  it('raises no router card for a call read below the confidence floor: the which-job hold is its one card', async () => {
+    const customer = await twoCases();
+    const bridgeId = await rings(customer.phone, '[Customer]: I am ringing about the job, I think.');
+    const turnId = await turnOf(bridgeId);
+    const unsure = new FakeModelClient({
+      router: (call) => ({ ...caseReading(call.user), confidence: 0.2 }),
+    });
+    for (let i = 0; i < 2; i++)
+      expect(
+        await withBusiness(t.db, business, (scope) =>
+          routeCallTurn(scope, turnId, { client: unsure }, async () => 'known_customer', at),
+        ),
+      ).toMatchObject({
+        kind: 'held',
+        jobIds: expect.arrayContaining([customer.tap.jobId, customer.fence.jobId]),
+      });
+    expect(await decisionOf(bridgeId)).toMatchObject({
+      attachment: 'ambiguous',
+      escalations: 'low_confidence',
+    });
+    expect(await withBusiness(t.db, business, (scope) => whichJobHolds(scope))).not.toHaveLength(0);
+    expect(await routerCards(bridgeId)).toHaveLength(0);
+  });
+
   it.each([
     ['supplier_or_spam', false],
     ['recruitment', false],

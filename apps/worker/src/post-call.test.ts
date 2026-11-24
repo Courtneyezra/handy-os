@@ -28,6 +28,7 @@ import {
   type SeededBusinesses,
 } from '@handy-os/db/testing';
 import { factFor, isReady, listOpenExceptions, openCaseFileOf, takeThread } from '@handy-os/desk';
+import { recordOptOut } from '@handy-os/identity';
 import { assignLead } from '@handy-os/orchestration';
 import { priceTestJob } from '@handy-os/quoting/testing';
 import { greetingName, handleCallTurn, jobPhrase } from './post-call';
@@ -642,7 +643,7 @@ describe('Ben call handoff', () => {
     expect(factFor((await file(call))!.file, 'job_type')).toBeNull();
     expect((await file(call))?.file.stage).not.toBe('scoping');
   });
-  it('holds an uncertain call for Ben after the generic request; a confirmed correction resumes the handoff', async () => {
+  it('raises no card for an uncertain call once the generic request is sent; a confirmed correction resumes the handoff', async () => {
     const call = await inbound();
     await finish(call);
     const model = new FakeModelClient({
@@ -658,12 +659,13 @@ describe('Ben call handoff', () => {
     expect(factFor(unconfirmed, 'location')?.value).toBe(facts.postcode);
     expect(factFor(unconfirmed, 'job_type')?.source).not.toHaveProperty('callConfirmed');
     expect(isReady(unconfirmed)).toBe(false);
+    // The desk carries on in the chat, so Ben has no card (the founder's instruction of 23 Nov 2026).
     const conversationId = (await file(call))?.conversationId;
     expect(
-      (await withBusiness(t.db, seeded.first, listOpenExceptions)).some(
-        (e) => e.reason === 'call_fit_uncertain' && e.conversationId === conversationId,
+      (await withBusiness(t.db, seeded.first, listOpenExceptions)).filter(
+        (e) => e.conversationId === conversationId,
       ),
-    ).toBe(true);
+    ).toEqual([]);
     await withBusiness(t.db, seeded.first, (scope) =>
       confirmBenCallFacts(scope, call.id, facts, actor, now()),
     );
@@ -677,6 +679,36 @@ describe('Ben call handoff', () => {
         (e) => e.key === `call_fit:${call.id}`,
       ),
     ).toEqual([]);
+  });
+
+  it('keeps the card for an uncertain call whose generic request could not be sent', async () => {
+    const call = await inbound();
+    await finish(call);
+    // They have opted out of messages: nothing is sent after the call, so it is on Ben's desk.
+    const [identifier] = await t.admin<{ id: string }>(
+      `select id from party_identifiers where business_id = $1 and party_id = $2 and kind = 'phone_e164'`,
+      [seeded.first.businessId, call.customer_party_id],
+    );
+    await withBusiness(t.db, seeded.first, (scope) =>
+      recordOptOut(scope, {
+        identifierId: identifier!.id,
+        partyId: call.customer_party_id,
+        scope: 'all',
+        by: actor,
+      }),
+    );
+    const model = new FakeModelClient({
+      specialist: () => ({ ...reading, facts: { ...facts, fit: 'uncertain' }, fitEvidence: '' }),
+    });
+    await work(model);
+    expect(model.calls).toHaveLength(1);
+    expect(sent(call)).toEqual([]);
+    const conversationId = (await file(call))?.conversationId;
+    expect(
+      (await withBusiness(t.db, seeded.first, listOpenExceptions))
+        .filter((e) => e.conversationId === conversationId)
+        .map((e) => ({ reason: e.reason, key: e.key })),
+    ).toEqual([{ reason: 'call_fit_uncertain', key: `call_fit:${call.id}` }]);
   });
 
   it('sends nothing after a call that is not a fit', async () => {

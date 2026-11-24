@@ -270,16 +270,27 @@ function NeedCard({
     : undefined;
   const [first, ...older] = stack?.items ?? [];
   const jobId = first?.job?.jobId;
+  // One customer's cards about several jobs or conversations: the card is the customer's, as its row
+  // is, and each card under it says which job it is about.
+  const several =
+    new Set((stack?.items ?? []).map((item) => item.job?.jobId ?? item.conversationId ?? item.id)).size > 1;
+  const aboutOf = (item: ExceptionItem) =>
+    several ? <p className="dv-about">{item.job?.title ?? 'New enquiry'}</p> : null;
   return (
     <Shell
       label="Needs you"
       eyebrow="Needs you"
-      title={first?.job?.title ?? first?.customerName ?? target.title}
-      about={first && first.job && first.customerName !== first.job.title ? first.customerName : undefined}
+      title={(several ? first?.customerName : first?.job?.title) ?? first?.customerName ?? target.title}
+      about={
+        !several && first && first.job && first.customerName !== first.job.title
+          ? first.customerName
+          : undefined
+      }
       onClose={onClose}
     >
       {first ? (
         <section className="dk-decide" aria-label="What needs you">
+          {aboutOf(first)}
           <ExceptionCard
             item={first}
             rank={1}
@@ -290,10 +301,13 @@ function NeedCard({
           />
           {older.length > 0 && (
             <details className="dv-older">
-              <summary>{`${plural(older.length, 'older card')} for this job`}</summary>
+              <summary>{`${plural(older.length, 'older card')} for this ${
+                older.some((item) => item.job?.jobId !== first.job?.jobId) ? 'customer' : 'job'
+              }`}</summary>
               <ol className="hs-stack">
                 {older.map((item) => (
                   <li key={item.id}>
+                    {aboutOf(item)}
                     <ExceptionCard
                       item={item}
                       rank={1}
