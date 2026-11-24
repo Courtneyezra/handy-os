@@ -201,8 +201,18 @@ export interface DeskHooks {
     | { ok: true; turnId: string; channel: ReplyChannel; bubbles: RenderedBubble[] }
     | { ok: false; reason: string }
   >;
-  /** `proposal`: the send a `send_proposed` item holds for Ben to approve. */
-  hold(kind: HeldKind, why: string, onTop?: boolean, proposal?: SendProposal): void;
+  /**
+   * `proposal`: the send a `send_proposed` item holds for Ben to approve. `modelFailure`: the turn
+   * failed at the model, with the HTTP status the provider refused it with (null when it had none),
+   * so the desk decides on the number whether running it again can help.
+   */
+  hold(
+    kind: HeldKind,
+    why: string,
+    onTop?: boolean,
+    proposal?: SendProposal,
+    modelFailure?: { status: number | null },
+  ): void;
   /**
    * Puts the lead's flag on Ben's desk as a card that holds nothing, beside a reply that went (the
    * `lead_flag` reason: "without stopping the conversation"). Resolves false when no card could be
@@ -846,7 +856,13 @@ async function leadTurn(
   record(result, config);
   if (result.exit === 'error') {
     await flush();
-    hooks.hold('lead_turn_failed', `${LEAD_TURN_FAILED_HOLD}(${result.error}); nothing was sent`, true);
+    hooks.hold(
+      'lead_turn_failed',
+      `${LEAD_TURN_FAILED_HOLD}(${result.error}); nothing was sent`,
+      true,
+      undefined,
+      { status: result.errorStatus ?? null },
+    );
     return { result, sent: null, held: true, note: `lead agent: ${result.error}` };
   }
   const first = await apply(result, leadCase);
@@ -928,6 +944,8 @@ async function leadTurn(
           'lead_turn_failed',
           `${LEAD_TURN_FAILED_HOLD}asking the quoter's questions (${again.error}); they were not asked`,
           true,
+          undefined,
+          { status: again.errorStatus ?? null },
         );
         result = { ...result, calls: [...result.calls, ...again.calls] };
         held = true;

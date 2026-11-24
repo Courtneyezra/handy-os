@@ -427,6 +427,13 @@ export interface Missing {
  * (answer 247), and gas and regulated work are answered (answer 254).
  */
 export interface HeldItem {
+  /**
+   * The lead agent's turn failed at the model: the HTTP status the provider refused it with, null
+   * when it had none (a time-out, a dropped connection). The number decides whether the turn is run
+   * again by itself (model-retry.ts `modelFailureIsTransient`), never a reading of the reason's
+   * words. Absent on any other item, and on one held before 24 Nov 2026.
+   */
+  modelFailure?: { status: number | null };
   optOutReview?: {
     sourceTurnIds: string[];
     proposedKind: 'none' | 'call_only' | 'calls_allowed' | 'all_contact' | 'delivery_status' | null;
@@ -519,6 +526,8 @@ export interface HoldItemInput {
   /** The card goes on top of Ben's desk (answer 170). */
   onTop?: boolean;
   proposal?: SendProposal;
+  /** The turn failed at the model (`HeldItem.modelFailure`). */
+  modelFailure?: { status: number | null };
 }
 
 /**
@@ -542,6 +551,12 @@ export interface Flag {
 export interface HoldRelease {
   /** The held item released. Absent on a release recorded before held items, which cleared the single hold. */
   itemId?: string;
+  /**
+   * The customer's turn the released item was held on. Kept on a release by the model-retry rule,
+   * which is counted a turn (model-retry.ts `modelRetriesOf`); absent on any other release, and on
+   * one recorded before 24 Nov 2026, whose turn is read from the flag record instead.
+   */
+  turnId?: string | null;
   approver: ApproverSlot;
   words: string;
   at: string;
@@ -788,6 +803,12 @@ export interface RunFailure {
    * or vision call, and on a run kept before 26 Sep 2026.
    */
   lane?: string;
+  /**
+   * The HTTP status a `provider` failure came back with, where it had one (402 out of credit, 401 a
+   * bad key, 429, a 5xx). Absent on a time-out, on an `output` failure, and on a run kept before
+   * 24 Nov 2026.
+   */
+  status?: number;
 }
 
 /** What a send measured as it went (`§voice`, "Every send records its characters, bubbles and sentences beside its cost"). */
@@ -1816,6 +1837,7 @@ export function holdItem(file: CaseFile, input: HoldItemInput, deps: CaseFileDep
     failures: input.failures ?? [],
     ...(input.onTop ? { onTop: true } : {}),
     ...(input.proposal ? { proposal: input.proposal } : {}),
+    ...(input.modelFailure ? { modelFailure: { status: input.modelFailure.status } } : {}),
   };
   file.held.push(item);
   file.flags.push({

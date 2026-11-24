@@ -559,6 +559,8 @@ describe('what the balance sink is told (ruling 198)', () => {
       },
     }).structured(call());
     expect(out.failure).toBe('provider');
+    // The status rides beside the words, so the desk decides on the number whether a retry can help.
+    expect(out.status).toBe(402);
     await vi.waitFor(() => expect(told).toHaveLength(1));
     expect(told[0]).toMatchObject({ source: 'gateway', dry: true });
   });

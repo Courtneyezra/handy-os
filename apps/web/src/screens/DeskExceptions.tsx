@@ -424,6 +424,35 @@ function contextOf(item: ExceptionItem, now: Date): Context {
             'Prepare an explicit replacement offer if needed',
           ],
         };
+      if (item.reason === 'desk_model_unavailable')
+        return {
+          happened: (
+            <div>
+              <p>
+                The desk cannot answer customers.{' '}
+                {item.deskModel?.status === 402
+                  ? 'The model account is out of credit.'
+                  : item.deskModel?.status === 401 || item.deskModel?.status === 403
+                    ? 'The model account refused its key.'
+                    : "The model provider is refusing the desk's requests."}
+                {item.deskModel && ` (status ${item.deskModel.status})`}
+              </p>
+              {item.deskModel && (
+                <p>
+                  {item.deskModel.conversations === 1
+                    ? '1 conversation is waiting on it.'
+                    : `${item.deskModel.conversations} conversations are waiting on it.`}
+                </p>
+              )}
+            </div>
+          ),
+          stopped:
+            'Each customer has had the holding line once and nothing else. Trying again will not help until the account is fixed.',
+          options: [
+            'Top up or fix the model account',
+            'Answer the waiting customers by hand; this card clears itself when the desk next answers',
+          ],
+        };
       if (item.recovery)
         return {
           happened: (

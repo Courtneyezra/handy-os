@@ -564,6 +564,8 @@ interface HoldOptions {
   onTop?: boolean;
   /** The send a `send_proposed` item holds for a person to approve. */
   proposal?: SendProposal;
+  /** The turn failed at the model: the HTTP status the provider refused it with (`HeldItem.modelFailure`). */
+  modelFailure?: { status: number | null };
 }
 
 type Composed = Awaited<ReturnType<typeof compose>>;
@@ -3925,7 +3927,26 @@ export class Desk implements DeskLike {
     };
     const capped = await this.authorizeLeadReply(file, turn, party, ctx, [], 'released');
     if (capped) return capped;
-    return this.leadTurn(file, turn, party, watch, ctx, [], 'released');
+    const result = await this.leadTurn(file, turn, party, watch, ctx, [], 'released');
+    // A released turn is a customer's turn run again, so what it says of the models is reported as
+    // an inbound turn's is: the run that answers after an outage is what ends the outage's alert.
+    const report = this.deps.modelHealth;
+    if (report) {
+      try {
+        await report({
+          outcome: watch.outcome(),
+          at: this.now(),
+          runId: result.runId,
+          caseId: file.id,
+          decision: result.decision,
+          onTop: result.held.some((i) => i.onTop && i.turnId === turn.id),
+        });
+      } catch (error) {
+        rethrowObsoleteWork(error);
+        this.log(`model health: could not record the released turn (${messageOf(error)})`);
+      }
+    }
+    return result;
   }
 
   /** One customer turn answered by the lead agent: its outcome as the desk reports a run. */
@@ -4224,11 +4245,12 @@ export class Desk implements DeskLike {
                 },
                 ctx,
               ),
-        hold: (kind, why, onTop, proposal) => {
+        hold: (kind, why, onTop, proposal, modelFailure) => {
           const item = this.holdFor(file, kind, why, {
             turn,
             ...(onTop ? { onTop: true } : {}),
             ...(proposal ? { proposal } : {}),
+            ...(modelFailure ? { modelFailure } : {}),
           });
           if (item) {
             if (requests.length === 1) item.requestId = requests[0]!.id;
@@ -4626,6 +4648,7 @@ export class Desk implements DeskLike {
         flag: opts.flag,
         onTop: opts.onTop,
         ...(opts.proposal ? { proposal: opts.proposal } : {}),
+        ...(opts.modelFailure ? { modelFailure: opts.modelFailure } : {}),
       },
       this.fileDeps(),
     );

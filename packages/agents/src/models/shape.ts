@@ -89,6 +89,13 @@ export interface StructuredResult<T> {
    */
   failure?: 'provider' | 'output';
   /**
+   * The HTTP status a provider failure came back with, where it had one: a refusal no retry cures
+   * (402 out of credit, 401 or 403 a bad key, a 4xx naming the request) is told apart from one that
+   * may pass (a time-out, 429, a 5xx) by this number, never by the error's words. Null or absent
+   * when no status came back (a time-out, a network fault).
+   */
+  status?: number | null;
+  /**
    * The model's own output text, exactly as it came back, and only where the reading failed: an
    * answer came back and could not be used, so this is what it said. Null where no answer came back
    * at all, and never set beside an `output` a call site can read.
@@ -170,6 +177,8 @@ export interface AgentStepResult<T> {
   refused: boolean;
   error: string | null;
   failure?: 'provider' | 'output';
+  /** The provider failure's HTTP status, as `StructuredResult.status`. */
+  status?: number | null;
 }
 
 // ---------------------------------------------------------------- search: the web, for a fact the case needs

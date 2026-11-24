@@ -359,6 +359,7 @@ const OPT_OUT_REVIEW: Census<NonNullable<HeldItem['optOutReview']>> = {
 };
 
 export const HELD_ITEM: Census<HeldItem> = {
+  modelFailure: { kind: 'value', why: "the HTTP status the provider refused the turn's model call with" },
   optOutReview: { kind: 'nested', why: 'OPT_OUT_REVIEW' },
   scopeReview: {
     kind: 'minted',
@@ -402,6 +403,7 @@ export const FLAG: Census<Flag> = {
 
 export const HOLD_RELEASE: Census<HoldRelease> = {
   itemId: { kind: 'minted', why: "a held item's id" },
+  turnId: { kind: 'minted', why: 'a turn id' },
   approver: { kind: 'authored', why: 'the approver slot', read: slotIds },
   words: { kind: 'value', why: 'what the approver typed' },
   at: { kind: 'value', why: 'a time' },
@@ -518,6 +520,7 @@ export const RUN_FAILURE: Census<RunFailure> = {
   error: { kind: 'value', why: "the provider's or the client's error, verbatim" },
   kind: { kind: 'authored', why: 'provider or output' },
   lane: { kind: 'authored', why: 'the lane whose call it was' },
+  status: { kind: 'value', why: 'the HTTP status the provider answered with' },
 };
 
 export const SEND_RECORD: Census<SendRecord> = {
