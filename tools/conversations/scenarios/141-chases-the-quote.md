@@ -1,16 +1,18 @@
 # Golden conversation 141 (drafted as 41): "Any news on my quote?"
 
-The quote is with the handyman who accepted the job: the conversation is his, so the desk says nothing and the message goes to him.
+The quote has gone to the customer already, so the desk answers the chase itself and points to the link.
+
+Rewritten 23 Nov 2026 for customer picks (the founder, 21 Nov 2026). The conversation used to be the handyman's while he approved the draft, and the desk said nothing (ruling 274's first half). Handy's price now goes out as soon as the draft lands, on a job nobody holds, so no quote waits on a handyman before the customer has it.
 
 Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers applied. Clock: Friday 23 Oct 2026, 10:15.
-Already on record: the handyman accepted the job; quote awaiting handyman approval (replace two fence panels).
+Already on record: a quote sent (replace two fence panels); nobody holds the job.
 
 Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** Any news on my quote?
-_(Nothing is sent back.)_
+> Yes, it's ready for you. You can see it and pick your day on the link: [link]
 
-Checks: The handyman accepted the job and is approving the quote, so the conversation is his and the desk says nothing until the quote is delivered (captain, 23 Oct board; ruling 274). nothing sent; nothing for Ben. Critical: goes to the handyman.
+Checks: Between the quote link and the booking the desk answers about the sent quote itself (ruling 274). carries the quote link; nothing for Ben; at most 2 bubbles.
 
 ## Whole-conversation rules
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.

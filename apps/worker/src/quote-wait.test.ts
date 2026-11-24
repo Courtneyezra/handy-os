@@ -939,6 +939,66 @@ describe("Ben's alert, 90 minutes after the wait message", () => {
     expect(await quoteNudges(job.jobId)).toHaveLength(1);
   });
 
+  it('keeps all three for a requote of a job a handyman holds: the update, his nudge, then Ben (the founder, 24 Nov 2026)', async () => {
+    clock = MORNING.getTime();
+    const job = await scoped({ assigned: true });
+    // He holds the job, so picks leaves its draft for him: the customer waits on his approval.
+    expect(await within((scope) => loadQuoteVersion(scope, job.versionId))).toMatchObject({
+      status: 'draft',
+      approvedBy: null,
+    });
+    expect(
+      await within((scope) =>
+        quoteWaitFor(scope, { jobId: job.jobId, versionId: job.versionId, covered: true }, now()),
+      ),
+    ).toEqual({ promise: 'within_the_hour', line: QUOTE_WAIT_LINE });
+    await told(job);
+
+    // 45 working minutes: the customer's one update, nothing for him or for Ben yet.
+    pass(45 * MINUTE);
+    await queuePass();
+    expect(sentTo(job.phone)).toEqual([`Lovely, thanks.\n\n${QUOTE_WAIT_LINE}`, QUOTE_WAIT_UPDATE_LINE]);
+    expect(await quoteNudges(job.jobId)).toEqual([]);
+    expect(await waitCard(job.jobId)).toBeNull();
+
+    // 90: he is nudged, and Ben still has nothing.
+    pass(45 * MINUTE);
+    await queuePass();
+    expect(await quoteNudges(job.jobId)).toEqual([
+      { kind: 'quote_waiting', contractor: business.parties.contractor },
+    ]);
+    expect(await waitCard(job.jobId)).toBeNull();
+
+    // Two working hours after the nudge, still unsent: Ben's card. The customer heard nothing more.
+    pass(120 * MINUTE);
+    await queuePass();
+    expect(await waitCard(job.jobId)).toMatchObject({ kind: 'held', reason: 'quote_wait', jobId: job.jobId });
+    expect(await quoteNudges(job.jobId)).toHaveLength(1);
+    expect(sentTo(job.phone)).toHaveLength(2);
+
+    // He approves it and the link goes: the card clears and nothing more falls due.
+    await approveOrEditQuote(
+      t.db,
+      business,
+      { versionId: job.versionId, byPartyId: business.parties.contractor },
+      now(),
+    );
+    await deliverApprovedQuote(t.db, business, {
+      providers,
+      publicSiteOrigin: 'https://handy.example.invalid',
+      now: now(),
+      jobId: job.jobId,
+      quoteId: job.quoteId,
+      versionId: job.versionId,
+    });
+    expect(await waitCard(job.jobId)).toBeNull();
+    pass(6 * 60 * MINUTE);
+    await queuePass();
+    expect(sentTo(job.phone).filter((body) => body === QUOTE_WAIT_UPDATE_LINE)).toHaveLength(1);
+    expect(await quoteNudges(job.jobId)).toHaveLength(1);
+    expect(await waitCard(job.jobId)).toBeNull();
+  });
+
   it('names the job and since when the customer has waited, once, when nobody holds the draft', async () => {
     clock = MORNING.getTime();
     const job = await scoped();

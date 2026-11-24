@@ -39,6 +39,9 @@ import {
   recordSlotBooked,
   recordTimesAgain,
   recordBenMissed,
+  recordSlotsShown,
+  nearLineText,
+  slotsNear,
   slotsInWords,
   type CallOfferDeps,
   type CallSlot,
@@ -900,4 +903,78 @@ it('keeps the named morning and callback date together across the autumn clock c
   expect(morning).toEqual({ ahead: 1, weekday: 1, day: '2026-10-26' });
   const monday = slot('2026-10-26T08:00:00Z', 'Monday morning');
   expect(morningSlot([monday], morning.day)).toEqual(monday);
+});
+
+describe('a stated call time that names no slot they were shown (the founder, 23 Nov 2026)', () => {
+  // Ben's diary on the hour, Tuesday 29 and Wednesday 30 September 2026, BST; Tuesday 2pm is taken.
+  const diary = [
+    slot('2026-09-29T10:00:00.000Z', 'Tuesday 29 September, 11:00am'),
+    slot('2026-09-29T12:00:00.000Z', 'Tuesday 29 September, 1:00pm'),
+    slot('2026-09-29T14:00:00.000Z', 'Tuesday 29 September, 3:00pm'),
+    slot('2026-09-30T08:00:00.000Z', 'Wednesday 30 September, 9:00am'),
+    slot('2026-09-30T13:00:00.000Z', 'Wednesday 30 September, 2:00pm'),
+  ];
+  const labels = (text: string) => slotsNear(text, diary, TUESDAY).slots.map((s) => s.label);
+
+  it('finds the free slot at the very time, on the day they meant', () => {
+    expect(slotsNear('at 3pm please', diary, TUESDAY).exact).toBe(diary[2]);
+    expect(slotsNear('Wednesday at 2pm', diary, TUESDAY).exact).toBe(diary[4]);
+    expect(slotsNear('tomorrow at 9am', diary, TUESDAY).exact).toBe(diary[3]);
+  });
+
+  it('offers the nearest free times when theirs is taken or outside call hours', () => {
+    expect(slotsNear('2pm today', diary, TUESDAY).exact).toBeNull();
+    expect(labels('2pm today')).toEqual(['Tuesday 29 September, 1:00pm', 'Tuesday 29 September, 3:00pm']);
+    expect(labels('ring me at 7pm tonight')).toEqual([
+      'Tuesday 29 September, 1:00pm',
+      'Tuesday 29 September, 3:00pm',
+    ]);
+    expect(labels('2:30pm tomorrow')).toEqual([
+      'Wednesday 30 September, 9:00am',
+      'Wednesday 30 September, 2:00pm',
+    ]);
+  });
+
+  it('never books on a guess: a bare number, a day it had to assume, or two times', () => {
+    // "3" may answer anything, 9am today has gone, and "1 or 3" is a choice of theirs to make.
+    expect(slotsNear('3', diary, TUESDAY).exact).toBeNull();
+    expect(slotsNear('9am', diary, TUESDAY).exact).toBeNull();
+    expect(labels('9am')[0]).toBe('Wednesday 30 September, 9:00am');
+    expect(slotsNear('1pm or 3pm', diary, TUESDAY).exact).toBeNull();
+    // A range or a week we cannot see is not a time: "before 3pm" is not 3pm.
+    expect(slotsNear('before 3pm', diary, TUESDAY).exact).toBeNull();
+    expect(slotsNear('Wednesday next week at 2pm', diary, TUESDAY).exact).toBeNull();
+    expect(slotsNear('3ish', diary, TUESDAY).exact).toBeNull();
+  });
+
+  it('offers the first free times on the day named when the words hold no clock time', () => {
+    expect(labels('sometime Wednesday')).toEqual([
+      'Wednesday 30 September, 9:00am',
+      'Wednesday 30 September, 2:00pm',
+    ]);
+    expect(labels('after the school run')).toEqual([
+      'Tuesday 29 September, 11:00am',
+      'Tuesday 29 September, 1:00pm',
+    ]);
+    expect(slotsNear('sometime Wednesday', diary, TUESDAY).timed).toBe(false);
+    expect(slotsNear('at 3pm', [], TUESDAY)).toEqual({ exact: null, slots: [], timed: true });
+  });
+
+  it('says the times in one line, and records them as a menu the customer saw', () => {
+    expect(nearLineText(diary.slice(1, 3))).toBe(
+      "Sorry, we can't ring you then. We could ring you on Tuesday 29 September about 1pm or 3pm. Which suits?",
+    );
+    expect(nearLineText(diary.slice(3), false)).toBe(
+      'We could ring you on Wednesday 30 September about 9am or 2pm. Which suits?',
+    );
+    const file = fileWith();
+    const offer = recordOffer(file, { at: TUESDAY, turnId: null, nowOffered: true, slots: [] });
+    recordSlotsShown(offer, TUESDAY, diary.slice(1, 3), 'the requested call time is not free', 'turn_1');
+    expect(offer).toMatchObject({ state: 'offered', slotMenuShown: true, nowOffered: false });
+    // A bare time now picks from what they were shown, whatever the day.
+    expect(offerAnswerOf(read('at_time', '3pm'), '3pm', offer, TUESDAY)).toEqual({
+      kind: 'slot',
+      slot: diary[2],
+    });
+  });
 });

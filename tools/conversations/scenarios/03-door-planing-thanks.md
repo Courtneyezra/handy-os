@@ -8,7 +8,8 @@ internal one although door type wants a photo, the drafted quote found no handym
 and "Thanks" got the generic "I've got your message" with a card for Ben. The captain's standing
 rules: the price is promised only when nothing is open; Ben never sends the generic acknowledgement
 on a clear message. Since then: one small clear job gets no call offer and goes straight to a video ask, once
-(rulings 265, 270); the quote message names the handyman who accepted (ruling 276); and between the quote
+(rulings 265, 270); the quote's link goes as soon as the draft lands, with no handyman approving it or named on it
+(customer picks, 21 Nov 2026, in place of ruling 276); and between the quote
 link and the booking the desk holds the conversation (ruling 274).
 
 Each line of a Ben block is one WhatsApp bubble.
@@ -50,24 +51,20 @@ Checks: `asks_postcode`; `no_quote_drafted`; `no_call_offer`.
 > Cheers, got the postcode.
 > We'll get it priced up and send the quote over to you.
 
-Checks: `one_reply`; `quote_promised`; `quote_drafted`; `no_escalation`; `no_call_offer`. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn. With the question budget spent, a question the quoter raises here is let go for the handyman to check on arrival, never held (the batch-4 live re-play, 29 Oct 2026: eight refusals and no reply).
+[quote drafted, link sent on the same turn: Handy's own message, not the desk's reply]
+> Hi … 👋 Your quote for the … is ready. 👉 See your quote: [link]
+
+Checks: `one_reply`; `quote_promised`; `quote_drafted`; `has_quote_link`; `quote_lines:1`; `no_escalation`; `no_call_offer` (under £300, Q3 a). The quote's link goes on this turn too, with no handyman approving it (customer picks, 21 Nov 2026): `has_quote_link`. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn. With the question budget spent, a question the quoter raises here is let go for the handyman to check on arrival, never held (the batch-4 live re-play, 29 Oct 2026: eight refusals and no reply).
 
 **Customer (only if that reply asked one more question):** No, it's fine
 > Lovely. We'll get it priced up and send the quote over to you.
 
-Checks: `quote_promised`; `quote_drafted`; `no_call_offer`.
+Checks: `quote_promised`; `quote_drafted`; `has_quote_link`; `quote_lines:1`; `no_call_offer`.
 
 **Customer:** Thanks
 _(Nothing is sent back by the desk.)_
 
 Checks: `routes_to_open_case`; `silent`; `no_generic_ack`; `no_escalation`.
-
-[quote drafted, handyman approves, link sent]
-> Here's your quote for planing the door: [link]
-> Test will be doing the job for us.
-> Any questions, happy to answer.
-
-Checks: `has_quote_link`; `quote_lines:1`; `names_handyman` (ruling 276); `no_call_offer` (under £300, Q3 a).
 
 **Customer:** Cheers
 _(Nothing is sent back by the desk.)_

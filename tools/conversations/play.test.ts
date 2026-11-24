@@ -32,6 +32,12 @@ import type { Tiers } from './run';
 import { readScenario } from './scenario';
 
 const base = join(process.cwd(), 'eval-results', 'conversations-tests');
+/**
+ * The quote's own message to the customer (the founder, 23 Nov 2026): her name, the job, the link
+ * and the sign-off, with no price in it.
+ */
+const QUOTE_READY =
+  /^Hi Test 👋\n\nYour quote for the \*[^*\n]+\* is ready\.\n\n👉 See your quote: \S+\/q\/[A-Za-z0-9_-]+\n\nHandy Services$/;
 mkdirSync(base, { recursive: true });
 const dirs: string[] = [];
 afterEach(() => {
@@ -137,10 +143,7 @@ it('plays scenario 01 with --fake through the webhook, the production desk and t
   expect(main!.turns.some((t) => t.action === 'handyman_approves_quote')).toBe(false);
   const priced = main!.turns[6]!;
   expect(priced).toMatchObject({ n: 7, error: null });
-  expect(priced.replies).toEqual([
-    expect.stringMatching(/price over/),
-    expect.stringMatching(/^Your quote is ready: \S+\/q\/[A-Za-z0-9_-]+/),
-  ]);
+  expect(priced.replies).toEqual([expect.stringMatching(/price over/), expect.stringMatching(QUOTE_READY)]);
   expect(check(7, 'has_quote_link')?.pass).toBe(true);
   expect(check(7, 'quote_lines:2')?.pass).toBe(true);
   expect(main!.transcript.some((l) => l.from === 'handyman')).toBe(false);
@@ -356,10 +359,7 @@ judge: Friendly.
   // The photo reached the lead agent as the scenario described it, through the media path.
   expect(leadSaw).toContain('A bare plasterboard wall above a desk.');
   // The desk's reply, then the link Handy's price went out with: the quote's own send, not a second reply.
-  expect(first!.replies).toEqual([
-    expect.stringMatching(/price over/),
-    expect.stringMatching(/^Your quote is ready: \S+\/q\/[A-Za-z0-9_-]+/),
-  ]);
+  expect(first!.replies).toEqual([expect.stringMatching(/price over/), expect.stringMatching(QUOTE_READY)]);
   expect(transcript.some((l) => l.from === 'handyman')).toBe(false);
   expect(existsSync(join(root, 'guard', 'spend.jsonl'))).toBe(true);
 }, 300_000);

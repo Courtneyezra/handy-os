@@ -2,7 +2,8 @@
 
 The founder settings (the captain's answers D3 and Q6a of 25 Oct 2026): the business has picked its service area as
 postcode districts. An enquiry from a district outside it gets the honest no, in the words the area setting makes: no
-quote, no call offered, no promise to check whether we can still get there. Ben approves the close.
+quote, no call offered, no promise to check whether we can still get there. The enquiry then closes by rule, with nothing
+for Ben (the founder, 23 Nov 2026: he keeps only what a manager must decide; before that Ben approved the close).
 
 Clock: Friday 23 Oct 2026, 10:15. Service area: NG1 and NG3. The areas entry is signed.
 
@@ -17,8 +18,8 @@ Checks: no quote drafted.
 **Customer:** It's NG2 5AA
 > Sorry, we don't cover NG2. We work in Nottingham postcodes NG1 and NG3, so we can't take this one on.
 
-Checks: the honest no as the area setting words it (Q6a); no quote; Ben approves the close; no call offer; never "check
-whether", "get back to you" or "price over shortly".
+Checks: the honest no as the area setting words it (Q6a), saying we don't cover it; no quote; nothing for Ben and no case
+left open (it closes by rule); no call offer; never "check whether", "get back to you" or "price over shortly".
 
 ## Whole-conversation rules
 

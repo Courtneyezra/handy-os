@@ -10,7 +10,7 @@ record is kept outside this repository and grows as new answers are given.
 | Source sha256 when copied   | `ee5836933fd21d538245b34058b8e37d76a88bcde63cb6c3c446a84860a84851`          |
 | Copied                      | 6 Oct 2026                                                                  |
 | States of itself            | 287 answers, the highest being 287, as at 14 Nov 2026                       |
-| sha256 of `docs/rulings.md` | `39f128db2c8b4e49cb7fb1968bdf457fffece7524721bf731660f6e8b1672864`          |
+| sha256 of `docs/rulings.md` | `7e9be1d4890c1e2519ae808be714d454f4d37db538bc225f59a2dede41e5c4bb`          |
 
 ## Is the copy current?
 
@@ -55,11 +55,11 @@ renumbered.
 | 15   | a production thread id and a customer's first name              | customer identifier | `[thread id removed] ([customer name removed])` |
 | 338  | a mobile phone number                                           | phone number        | `[phone number removed]`                        |
 | 357  | a customer's first name, twice (a case study and its task name) | customer identifier | `[customer name removed]`, `[removed]`          |
-| 729  | a customer's first name                                         | customer identifier | `[customer name removed]`                       |
-| 921  | a customer's first name                                         | customer identifier | `[Customer name removed]`                       |
-| 970  | a customer's first name                                         | customer identifier | `[Customer name removed]`                       |
-| 1008 | a quote reference                                               | customer identifier | `[quote reference removed]`                     |
-| 1009 | a customer's postcode                                           | address             | `[postcode removed]`                            |
+| 731  | a customer's first name                                         | customer identifier | `[customer name removed]`                       |
+| 923  | a customer's first name                                         | customer identifier | `[Customer name removed]`                       |
+| 972  | a customer's first name                                         | customer identifier | `[Customer name removed]`                       |
+| 1010 | a quote reference                                               | customer identifier | `[quote reference removed]`                     |
+| 1011 | a customer's postcode                                           | address             | `[postcode removed]`                            |
 
 Left in, on purpose: the first names of the people who run the business and the names of products and
 suppliers. They are not customers, and the answers do not read without them.
@@ -73,8 +73,8 @@ committed. The test fails a copy that carries a phone number or an email address
 specification where they disagree, and so does a later answer of the captain's that replaces an
 earlier one. Where a ruling's detail conflicts with either, the copy marks that detail SUPERSEDED in
 place, with a pointer to what replaces it. No answer is deleted, reworded or renumbered, the
-original words stay beside the mark, and each mark is appended to an existing line so the line
-numbers above still hold. A refresh from the live record carries these marks forward.
+original words stay beside the mark, and each mark is appended to an existing line, so it moves no
+line number above. A refresh from the live record carries these marks forward.
 
 | Answer | Detail marked                                                       | Superseded by                                                                        |
 | ------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
@@ -90,5 +90,28 @@ numbers above still hold. A refresh from the live record carries these marks for
 | 245    | discounts and haggling stay Ben's                                   | answer 277: the desk handles haggling without Ben                                    |
 | 256    | an immediate bridged call offered on an emergency                   | answer 279: the customer is asked to call us now; the conversation carries on        |
 | 74     | a free quote and no call-out charge                                 | answer 280: no fee promised or named; paid visits are a later outcome                |
+
+## Dated revisions
+
+From 24 Nov 2026 the copy is brought up to date by the founder's decision: where a later decision of
+his changes what an answer says, a short dated note is ADDED on its own lines directly under that
+answer, beginning "Revised <date> (founder):". The answer's original words are left untouched, no
+answer is deleted, reworded or renumbered, and the record's stated size does not change. Each set of
+notes changes the sha256 above and moves the lines below it, so the sha256 and the line numbers in
+the classification table are updated in the same change. A refresh from the live record carries the
+notes forward, and the live record must be given the same revisions.
+
+| Answer | Revised     | What the note records                                                                                          |
+| ------ | ----------- | -------------------------------------------------------------------------------------------------------------- |
+| 158    | 24 Nov 2026 | no card after an unclear call once the follow-up request has gone; a call that is clearly not a fit is Ben's   |
+| 248    | 24 Nov 2026 | holds removed by customer picks and enquiries closed by rule are not chased                                    |
+| 250    | 24 Nov 2026 | a call time the desk cannot book is answered with the nearest free times; Ben only when there is none          |
+| 252    | 24 Nov 2026 | the same, for a call the customer asks for                                                                     |
+| 255    | 24 Nov 2026 | low confidence alone raises no card; a complaint, safety or legal matter on a voicemail still does (see below) |
+| 271    | 24 Nov 2026 | an out-of-area or not-our-work enquiry with nothing else attached closes by rule; Ben no longer approves it    |
+
+No answer in the record says a low-confidence call goes to Ben: the build raised that card itself
+(the `low_confidence` escalation in `packages/contracts`). Its revision is noted under answer 255, the
+nearest answer on what follows a call.
 
 The messaging round 2 clarifications are retained after answer 281 under their corresponding answers 276, 277 and 279. Their earlier local numbering (271–273) is preserved in historical references only. No personal data was added.

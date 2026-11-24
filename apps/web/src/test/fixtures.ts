@@ -42,6 +42,8 @@ export const deskHandyman = (over: Partial<DeskHandyman> & Pick<DeskHandyman, 'p
   identityOnFile: false,
   insuranceOnFile: false,
   insuranceExpiresOn: null,
+  approvedAt: null,
+  insuredUntil: null,
   taxProfileOnFile: false,
   cis: null,
   payoutRecipients: [],

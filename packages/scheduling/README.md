@@ -84,3 +84,10 @@ Existing callback tasks without callback metadata acquire it through `raiseCallT
 call task also clears open `call_back_now` cards for that conversation, so later voicemail routing
 to a new enquiry does not leave both kinds of callback card open. Proved by
 `src/call-task.test.ts` and `apps/worker/src/call-case-routing.test.ts`.
+
+A booked callback (`callback_booked`) is open until the call happens or is missed. A connected call
+with the office closes it (the call bridge, through `clearCallCardsOnConnect` in `@handy-os/desk`);
+a missed one is replaced by the one "Call back now." card (`remindCallback`, and `benMissed` in
+`apps/worker`), closed in the same transaction. Closing it frees its time in the diary, and the same
+time may then be booked again. Proved by `apps/worker/src/call-first.test.ts` and
+`packages/desk/src/call-cards.test.ts`.

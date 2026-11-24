@@ -426,3 +426,125 @@ describe('his page', () => {
     expect(await screen.findByText('There is no such handyman')).toBeInTheDocument();
   });
 });
+
+describe('whether a handyman can take jobs', () => {
+  const APPROVED = '2026-10-01T09:00:00.000Z';
+  const open = (over: Partial<DeskHandyman>, me = meAs('operator')) =>
+    renderApp({
+      at: `/desk/handymen/${CASEY}`,
+      answers: {
+        ...answer('me', me),
+        ...listOf([{ ...casey, ...over }]),
+        ...answer(
+          'deskHandymanVetting',
+          { partyId: CASEY, approved: true, insuredUntil: '2027-11-01' },
+          { partyId: CASEY },
+        ),
+      },
+    });
+  const section = async () => screen.findByRole('form', { name: 'Can Casey Example take jobs' });
+
+  it('says what each state means for him, in words', async () => {
+    const states: Array<[Partial<DeskHandyman>, string[], string]> = [
+      [
+        {},
+        ['Not approved', 'No insurance date'],
+        'He is not shown any jobs until he is approved and has an insurance date.',
+      ],
+      [{ insuredUntil: '2027-11-01' }, ['Not approved'], 'He is not shown any jobs until he is approved.'],
+      [
+        { approvedAt: APPROVED },
+        ['No insurance date'],
+        'He is approved, but he is not shown any jobs until he has an insurance date.',
+      ],
+      [
+        { approvedAt: APPROVED, insuredUntil: '2026-10-05' },
+        ['Insurance expired'],
+        'He is not shown any jobs: his insurance ran out on 5 October 2026. Give the new date once he has renewed it.',
+      ],
+      [
+        { approvedAt: APPROVED, insuredUntil: '2026-10-20' },
+        ['Insurance runs out in 14 days'],
+        'He is shown jobs for now. His insurance runs out on 20 October 2026, in 14 days. After that he is shown none until you give a new date.',
+      ],
+      [
+        { approvedAt: APPROVED, insuredUntil: '2027-11-01' },
+        ['Can take jobs'],
+        'He is shown jobs that fit his trades and area. Insured until 1 November 2027.',
+      ],
+    ];
+    for (const [over, labels, words] of states) {
+      const view = open(over);
+      const form = await section();
+      for (const label of labels) expect(within(form).getByText(label)).toBeInTheDocument();
+      expect(within(form).getByText(words)).toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
+  it('counts the last day of his insurance as covered, and the day after as expired', async () => {
+    const last = open({ approvedAt: APPROVED, insuredUntil: '2026-10-06' });
+    expect(within(await section()).getByText('Insurance runs out today')).toBeInTheDocument();
+    last.unmount();
+    open({ approvedAt: APPROVED, insuredUntil: '2026-10-05' });
+    expect(within(await section()).getByText('Insurance expired')).toBeInTheDocument();
+  });
+
+  it('shows what is held and saves the approval and the date through the vetting route', async () => {
+    const { calls } = open({});
+    const form = await section();
+    const approved = within(form).getByRole('switch', { name: 'Approved' });
+    expect(approved).not.toBeChecked();
+    expect(within(form).getByLabelText('Insured until')).toHaveValue('');
+    await userEvent.click(approved);
+    await userEvent.type(within(form).getByLabelText('Insured until'), '2027-11-01');
+    await userEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    expect(await within(form).findByRole('status')).toHaveTextContent('Saved.');
+    expect(posts(calls)).toEqual([
+      expect.objectContaining({
+        path: `/v1/desk/handymen/${CASEY}/vetting`,
+        body: { approved: true, insuredUntil: '2027-11-01' },
+      }),
+    ]);
+  });
+
+  it('takes the approval back and clears the date with a null', async () => {
+    const { calls } = open({ approvedAt: APPROVED, insuredUntil: '2027-11-01' });
+    const form = await section();
+    expect(within(form).getByRole('switch', { name: 'Approved' })).toBeChecked();
+    expect(within(form).getByLabelText('Insured until')).toHaveValue('2027-11-01');
+    await userEvent.click(within(form).getByRole('switch', { name: 'Approved' }));
+    await userEvent.clear(within(form).getByLabelText('Insured until'));
+    await userEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await within(form).findByRole('status');
+    expect(posts(calls)).toEqual([
+      expect.objectContaining({ body: { approved: false, insuredUntil: null } }),
+    ]);
+  });
+
+  it('is read-only for someone who may see the handymen but not manage them', async () => {
+    const operator = meAs('operator');
+    open(
+      { approvedAt: APPROVED, insuredUntil: '2026-10-05' },
+      { ...operator, capabilities: operator.capabilities.filter((each) => each !== 'handymen.manage') },
+    );
+    const heading = await screen.findByRole('heading', { name: 'Can take jobs' });
+    const region = heading.closest('section')!;
+    expect(region).toHaveTextContent('Insurance expired');
+    expect(region).toHaveTextContent('Approved: Yes');
+    expect(region).toHaveTextContent('Insured until: 5 October 2026');
+    expect(region).toHaveTextContent('Only someone who manages the handymen can change this.');
+    expect(within(region).queryByRole('switch')).not.toBeInTheDocument();
+    expect(within(region).queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+  });
+
+  it('says a stopped handyman is shown no jobs whatever is set', async () => {
+    renderApp({
+      at: `/desk/handymen/${STOPPED}`,
+      answers: base([{ ...stopped, approvedAt: APPROVED, insuredUntil: '2027-11-01' }]),
+    });
+    expect(
+      await screen.findByText('His work is stopped, so he is shown no jobs whatever is set here.'),
+    ).toBeInTheDocument();
+  });
+});

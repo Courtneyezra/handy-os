@@ -16,7 +16,7 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { listOpenExceptions } from '@handy-os/desk';
+import { listOpenExceptions, raiseException } from '@handy-os/desk';
 import { raiseCallTask } from '@handy-os/scheduling';
 import { addIdentifier, createParty } from '@handy-os/identity';
 import {
@@ -617,6 +617,67 @@ describe('a missed inbound call', () => {
       (item) => item.conversationId === call.conversationId,
     );
     expect(open.map((item) => item.reason)).toEqual(['call_back_now']);
+  });
+
+  it('closes "Call back now." and a booked callback once Ben has the customer on the phone', async () => {
+    const phone = `+447700900${serial++}`;
+    const call = await missed(phone);
+    const startsAt = new Date(now.getTime() + 24 * 60 * 60_000);
+    await withBusiness(t.db, business, (scope) =>
+      raiseException(scope, {
+        kind: 'held',
+        reason: 'callback_booked',
+        key: `callback:${call.conversationId}:${startsAt.toISOString()}`,
+        conversationId: call.conversationId,
+        jobId: null,
+        context: {
+          callback: {
+            startsAt: startsAt.toISOString(),
+            endsAt: new Date(startsAt.getTime() + 30 * 60_000).toISOString(),
+          },
+        },
+        by: TEST,
+        at: now,
+      }),
+    );
+    const cards = async () =>
+      (await withBusiness(t.db, business, listOpenExceptions))
+        .filter((item) => item.conversationId === call.conversationId)
+        .map((item) => item.reason)
+        .sort();
+    expect(await cards()).toEqual(['call_back_now', 'callback_booked']);
+    const placed = await placeBenCall(
+      t.db,
+      business,
+      { conversationId: call.conversationId, runId: randomUUID() },
+      deps(),
+    );
+    if (!placed.ok || placed.duplicate) throw new Error(JSON.stringify(placed));
+    await onAssigneeAnswered(
+      t.db,
+      business,
+      placed.bridgeId,
+      { answeredBy: 'human', callSid: await parent(placed.bridgeId) },
+      deps(),
+    );
+    await onBridgeAccepted(t.db, business, placed.bridgeId, '1', deps());
+    // Ben answering is not the call: the cards stand until the customer picks up.
+    expect(await cards()).toEqual(['call_back_now', 'callback_booked']);
+    await onCustomerAnswered(
+      t.db,
+      business,
+      placed.bridgeId,
+      { callStatus: 'in-progress', callSid: `CA${randomUUID().replaceAll('-', '')}`, durationSeconds: null },
+      deps(),
+    );
+    expect(await cards()).toEqual([]);
+    await onCustomerDialEnded(
+      t.db,
+      business,
+      placed.bridgeId,
+      { dialStatus: 'completed', dialCallSid: null, durationSeconds: 30 },
+      deps(),
+    );
   });
 
   it.each([false, true])(

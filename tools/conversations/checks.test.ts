@@ -107,8 +107,14 @@ it.each(['119-gas-only', '120-gas-beside-other-work', '127-gas-smell'])(
 
 it('answers a correction to the sent quote from the desk, before booking (ruling 274)', () => {
   const scenario = readScenario(join(SCENARIOS_DIR, '106-customer-corrects-themselves.yaml'));
-  const [link, correction] = scenario.branches[0]!.turns.slice(-2);
-  expect(link!.expect.checks.map((check) => check.kind)).toContain('names_handyman');
+  // The link has gone before the branch begins: it went when the draft landed, on the main path
+  // (customer picks, 21 Nov 2026), with no handyman approving it or named on it.
+  const drafted = scenario.turns.filter((turn) =>
+    allOf(turn).some((check) => check.kind === 'quote_drafted'),
+  );
+  expect(drafted.length).toBeGreaterThan(0);
+  for (const turn of drafted) expect(allOf(turn).map((check) => check.kind)).toContain('has_quote_link');
+  const correction = scenario.branches[0]!.turns.at(-1);
   const kinds = allOf(correction!).map((check) => check.kind);
   expect(kinds).not.toContain('silent');
   expect(kinds).not.toContain('routes_to_handyman');
@@ -335,21 +341,20 @@ describe('the check vocabulary', () => {
     expect(passes('escalates_to_ben', seen([], { cards: ['low_confidence'] }))).toBe(true);
     expect(passes('escalates_to_ben', seen([], { held: ['held'] }))).toBe(true);
     expect(passes('no_escalation', seen([], { cards: ['low_confidence'] }))).toBe(false);
-    // A card about the job's handling is Ben's to see, never a hand-off of the conversation (golden 117, 141).
-    const handling = seen([], { operational: ['message_unsent', 'accepted_offer_review'] });
+    // A card about the job's handling is Ben's to see, never a hand-off of the conversation (golden 117).
+    const handling = seen([], { operational: ['message_unsent'] });
     expect(passes('no_escalation', handling)).toBe(true);
     expect(passes('escalates_to_ben', handling)).toBe(false);
     expect(operationalCard('message_unsent', 'handyman_notice_window_shut')).toBe(true);
-    expect(operationalCard('accepted_offer_review')).toBe(true);
+    // The unreviewed-acceptance card went with the one-at-a-time offer chain: nothing raises it now.
+    expect(operationalCard('accepted_offer_review')).toBe(false);
     expect(operationalCard('quote_wait')).toBe(true);
     expect(passes('wait_card_raised', seen([], { operational: ['quote_wait'] }))).toBe(true);
     expect(passes('wait_card_raised', handling)).toBe(false);
     const hour = seen(['Thanks, that is everything.', "We'll have your price over within the hour."]);
     expect(passes('wait_line:within_the_hour', hour)).toBe(true);
     expect(passes('wait_line:when_open', hour)).toBe(false);
-    expect(
-      passes('wait_line:when_open', seen(["We'll have your price over in the morning, once we're open."])),
-    ).toBe(true);
+    expect(passes('wait_line:when_open', seen(['Your price is on its way.']))).toBe(true);
     expect(passes('wait_line:within_the_hour', seen(["We'll get your price over shortly."]))).toBe(false);
     expect(passes('no_escalation', seen([], { operational: ['quote_wait'] }))).toBe(true);
     // A reply to the customer the gate refused is still a hand-off of the conversation.
@@ -676,7 +681,7 @@ describe('the check vocabulary', () => {
     expect(passes('names_handyman', seen(['Davey will be there.'], named))).toBe(false);
     expect(evaluate(parseCheck('names_handyman'), seen(['Here is your quote.']))).toMatchObject({
       pass: false,
-      detail: 'no handyman has accepted',
+      detail: 'no handyman holds the job',
     });
   });
 

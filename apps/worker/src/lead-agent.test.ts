@@ -1,4 +1,4 @@
-import { addTestHandyman, addTestJob, TEST_CENTRE } from '@handy-os/orchestration/testing';
+import { addTestJob, TEST_CENTRE } from '@handy-os/orchestration/testing';
 /**
  * The lead agent as the worker runs it, end to end over the embedded database: a lead arrives
  * through the channel layer, the worker's desk hands the turn to the lead agent, its state config is
@@ -1352,18 +1352,12 @@ describe('the captain’s bench transcript (22 Oct 2026): short bubbles, each it
   });
 });
 
-it.each(['missing skill', 'no capacity'])('coverage uses matcher eligibility: %s', async (reason) => {
-  const skill = `coverage-${randomUUID()}`;
+it('coverage is false only while the job waits for Ben to place it: picks sends the price otherwise', async () => {
+  // Nobody has the skill, so no handyman is eligible: Handy's own price still goes (customer picks).
   const jobId = await addTestJob(t.db, business, {
     customerPartyId: business.parties.customer,
-    skills: [skill],
+    skills: [`coverage-${randomUUID()}`],
     location: TEST_CENTRE,
-  });
-  await addTestHandyman(t.db, business, {
-    skills: reason === 'missing skill' ? ['different-skill'] : [skill],
-    days: reason === 'no capacity' ? [] : [1, 2, 3, 4, 5],
-    base: TEST_CENTRE,
-    now: now(),
   });
   const stored = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, business.caseFileId));
   if (!stored) throw new Error('missing case');
@@ -1386,7 +1380,9 @@ it.each(['missing skill', 'no capacity'])('coverage uses matcher eligibility: %s
     humanHoldsThread: false,
   };
   const coverage = leadAgentFor(t.db, business, now).ports(stored.file, c).coverage!;
-  expect(await coverage()).toBe(false);
-  await addTestHandyman(t.db, business, { skills: [skill], base: TEST_CENTRE, now: now() });
   expect(await coverage()).toBe(true);
+  await withBusiness(t.db, business, (scope) =>
+    raiseUnassigned(scope, { jobId, reason: 'nobody_to_offer', by: systemActor('test') }),
+  );
+  expect(await coverage()).toBe(false);
 });

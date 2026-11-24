@@ -34,6 +34,7 @@ import {
   angerMatch,
   closeCaseGateReopen,
   closeFile,
+  isClosed,
   carriedLocation,
   escalationsInHold,
   fullPostcodeIn,
@@ -325,6 +326,7 @@ function applyEffect(
       return false;
     }
     case 'transition': {
+      // A proposal on a quiet case never reaches here: it is closed by rule (`quietToClose`).
       if (effect.autonomy === 'approve') {
         hooks.hold(
           'not_serviceable_proposed',
@@ -380,8 +382,38 @@ function applyEffect(
 }
 
 /**
- * Close the case as work we do not do, the ladder having it at auto: the job moves through the
- * ports and the conversation is closed. A job that does not move is proposed to Ben instead.
+ * Whether closing this case as work we do not do leaves nothing for a person to decide (the
+ * founder's instruction of 23 Nov 2026: closing a quiet case needs no approval). Quiet means all of:
+ *
+ *   - the case is still being scoped in chat: nothing was quoted, booked or paid for;
+ *   - nothing on it is held for Ben (a complaint, a refund, a safety item, any other card of his);
+ *   - the turn itself hands him nothing: no escalation to him, no flag, and no stress or anger in
+ *     the customer's words (ruling 238), which would be raised on a case already closed.
+ *
+ * Anything else stays a proposal on his desk, as before.
+ */
+export function quietToClose(
+  file: CaseFile,
+  leadCase: LeadCase,
+  effects: readonly LeadEffect[],
+  said: string | null,
+): boolean {
+  if (leadCase.state !== 'chat_scoping' || leadCase.quote) return false;
+  if (file.held.length) return false;
+  if (
+    effects.some(
+      (e) =>
+        (e.kind === 'escalate' && e.target === 'ben') || (e.kind === 'flag_human' && e.reason !== 'new_job'),
+    )
+  )
+    return false;
+  return !(said && (stressMatch(said) || angerMatch(said)));
+}
+
+/**
+ * Close the case as work we do not do: the job moves through the ports and the conversation is
+ * closed. `why` says by what rule: the ladder has the move at auto, or the case is quiet
+ * (`quietToClose`). A job that does not move is proposed to Ben instead.
  * Returns whether something was held.
  */
 async function closeNotServiceable(
@@ -389,6 +421,7 @@ async function closeNotServiceable(
   leadCase: LeadCase,
   lead: LeadDeskDeps,
   hooks: DeskHooks,
+  why: string,
 ): Promise<boolean> {
   const move = lead.ports(file, leadCase).transitionStage;
   try {
@@ -401,12 +434,7 @@ async function closeNotServiceable(
     );
     return true;
   }
-  const closed = closeFile(
-    file,
-    'done',
-    { why: 'the lead agent closed work we do not do: the autonomy ladder has it at auto' },
-    hooks.fileDeps,
-  );
+  const closed = closeFile(file, 'done', { why }, hooks.fileDeps);
   if (closed.ok) return false;
   hooks.hold('lead_turn_failed', `the case did not close as not_serviceable: ${closed.reason}`, true);
   return true;
@@ -744,9 +772,25 @@ async function leadTurn(
       }
       if (effect.kind === 'transition' && effect.to === 'ready')
         await lead.ports(file, c).transitionStage?.('scoping');
-      if (effect.kind === 'transition' && effect.to === 'not_serviceable' && effect.autonomy === 'auto') {
-        held = (await closeNotServiceable(file, c, lead, hooks)) || held;
-        continue;
+      if (effect.kind === 'transition' && effect.to === 'not_serviceable') {
+        // Said twice on one turn (an out-of-area postcode, then the move itself), it closes once.
+        if (isClosed(file.stage)) continue;
+        const quiet =
+          effect.autonomy !== 'auto' &&
+          quietToClose(file, c, r.effects, trigger === 'inbound' ? turn.body : null);
+        if (effect.autonomy === 'auto' || quiet) {
+          held =
+            (await closeNotServiceable(
+              file,
+              c,
+              lead,
+              hooks,
+              quiet
+                ? 'the lead agent closed work we do not do: nothing on the case needs a person'
+                : 'the lead agent closed work we do not do: the autonomy ladder has it at auto',
+            )) || held;
+          continue;
+        }
       }
       held = applyEffect(file, effect, c, hooks, !!lead.onReady, factsSince) || held;
     }
@@ -781,14 +825,10 @@ async function leadTurn(
           return null;
         });
         wait = words ? { ...words, versionId: drafted.versionId } : null;
-        if (uncovered) {
-          hooks.hold(
-            'lead_turn_failed',
-            'the ready draft is uncovered: nobody is eligible to be offered this job; come back to the customer',
-            true,
-          );
-          return { held: true, reopened: false, undrafted: true };
-        }
+        // Nothing is held for it (the founder's instruction of 23 Nov 2026): the job is already on
+        // Ben's desk as its own `unassigned` card, the one signal, and the conversation goes on.
+        // The reply promises no time (the host's `no_handyman` line).
+        if (uncovered) return { held, reopened: false, undrafted: true };
       }
       return { held: reopened.held || held, reopened: reopened.reopened, undrafted: reopened.held };
     } catch (error) {
