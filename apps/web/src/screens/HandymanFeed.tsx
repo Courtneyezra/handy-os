@@ -20,6 +20,7 @@ import {
 } from '@handy-os/contracts';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { Link } from 'wouter';
 import { useApiClient } from '../api/hooks';
 import { MediaStrip, type MediaItem } from '../ui/MediaStrip';
 import { Bar, Skeleton } from '../ui/skeleton';
@@ -28,6 +29,7 @@ import { FEED_AGAIN } from '../shell/nav';
 import { chime, tick } from '../ui/tick';
 import { Button } from '@handy-os/ui';
 import { FeedPicksBar } from './FeedPicks';
+import { tradesWords } from './handymanWords';
 import { JobCard, jobToAct } from './feed/JobCard';
 import { usePinchZoom } from './feed/pinch';
 import { buzz, hoursWords, usePostUpdate } from './feed/shared';
@@ -575,18 +577,71 @@ function OpenJob({ post }: { post: FeedPostView }) {
   return <JobCard post={post} onHold={setHeld} />;
 }
 
-/** Nothing left to price or claim: he is up to date, and the next job comes to him. */
-function Waiting() {
+/** What stands between him and the jobs on the Feed he cannot take, read from the posts themselves. */
+export function hiddenFrom(posts: readonly FeedPostView[]) {
+  const hidden = posts.flatMap((post) =>
+    post.picks?.why === 'not_eligible' && post.picks.notEligible ? [post.picks.notEligible] : [],
+  );
+  const setUp = hidden.find((item) => item.reason === 'not_approved' || item.reason === 'not_insured');
+  const byTrade = hidden.filter((item) => item.reason === 'trade');
+  return {
+    setUp: setUp?.reason ?? null,
+    tradeJobs: byTrade.length,
+    trades: [...new Set(byTrade.flatMap((item) => item.trades))],
+    areaJobs: hidden.filter((item) => item.reason === 'area').length,
+  };
+}
+
+/**
+ * Nothing left to price or claim. It says why (the founder, 24 Nov 2026): a handyman Handy has not
+ * approved or has no insurance on record for is told so, never that he is up to date; one who is set
+ * up is told how many jobs want a trade he is not matched on, and asked to open more of them.
+ */
+function Waiting({ posts }: { posts: readonly FeedPostView[] }) {
+  const { setUp, tradeJobs, trades, areaJobs } = hiddenFrom(posts);
+  const jobs = (n: number) => `${n} ${n === 1 ? 'job' : 'jobs'}`;
   return (
-    <section className="hf-post hf-waiting" aria-label="Waiting for jobs">
-      <div className="hf-radar" aria-hidden="true">
+    <section
+      className="hf-post hf-waiting"
+      aria-label={setUp ? 'Not set up for jobs yet' : 'Waiting for jobs'}
+    >
+      <div className={`hf-radar${setUp ? ' still' : ''}`} aria-hidden="true">
         <i />
         <i />
         <i />
         <img src={handyMark} alt="" />
       </div>
-      <h2>You are up to date</h2>
-      <p>New jobs land here. We will message you when one fits.</p>
+      {setUp ? (
+        <>
+          <h2>You cannot take jobs yet</h2>
+          <p>
+            {setUp === 'not_approved'
+              ? 'Handy has not approved your account yet. Jobs show here as soon as it has.'
+              : 'Handy needs your insurance details. Jobs show here as soon as they are on record.'}
+          </p>
+          <Link href="/messages" className="hf-waiting-go">
+            Message Handy
+          </Link>
+        </>
+      ) : (
+        <>
+          <h2>{tradeJobs > 0 ? 'Nothing for your trades right now' : 'You are up to date'}</h2>
+          {tradeJobs > 0 ? (
+            <>
+              <p>
+                <b>{jobs(tradeJobs)}</b> on the Feed {tradeJobs === 1 ? 'needs a trade' : 'need trades'} you
+                are not set up for: {tradesWords(trades)}.
+              </p>
+              <Link href="/messages" className="hf-waiting-go">
+                Ask Handy to add a trade
+              </Link>
+            </>
+          ) : (
+            <p>New jobs land here. We will message you when one fits.</p>
+          )}
+          {areaJobs > 0 && <p className="hf-waiting-note">{jobs(areaJobs)} outside your area.</p>}
+        </>
+      )}
     </section>
   );
 }
@@ -756,7 +811,7 @@ export function HandymanFeed() {
       {posts.map((post) =>
         INBOX_ONLY ? <OpenJob key={post.id} post={post} /> : <Post key={post.id} post={post} />,
       )}
-      {waiting && <Waiting />}
+      {waiting && <Waiting posts={posts} />}
       {hasNextPage && <div ref={more} className="hf-more" />}
     </div>
   );

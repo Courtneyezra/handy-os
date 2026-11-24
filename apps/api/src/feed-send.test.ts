@@ -394,3 +394,59 @@ describe('the free extra he chose on his Me page', () => {
     expect(offer!.extra).toBe(list[2]);
   }, 120_000);
 });
+
+// Found 24 Nov 2026: a handyman nobody had approved was told his Feed was up to date.
+describe('why a job is not his to take', () => {
+  it('says what is in his way: not approved, no insurance on record, then the trades he lacks', async () => {
+    const job = await openJob();
+    const post = { jobId: job.jobId, postedAt: NOW };
+    const base = await at((scope) =>
+      scope.tx
+        .select({ latitude: schema.properties.latitude, longitude: schema.properties.longitude })
+        .from(schema.properties)
+        .where(
+          and(
+            eq(schema.properties.businessId, scope.businessId),
+            eq(schema.properties.id, business.propertyId),
+          ),
+        ),
+    );
+    const sam = await addTestHandyman(t.db, business, {
+      displayName: 'Sam Okoro',
+      skills: ['general'],
+      base:
+        base[0]?.latitude != null && base[0].longitude != null
+          ? { latitude: base[0].latitude, longitude: base[0].longitude }
+          : null,
+      now: NOW,
+    });
+    const reason = async () => {
+      const picks = (await at((scope) => feedPicksOf(scope, post, { partyId: sam, plays: true }, NOW)))!;
+      expect(picks.why).toBe('not_eligible');
+      expect(picks.action).toBe('none');
+      return picks.notEligible;
+    };
+    expect(await reason()).toEqual({ reason: 'not_approved', trades: [] });
+    await at((scope) =>
+      vetHandyman(scope, { partyId: sam, approved: true, insuredUntil: null, by: BY }, NOW),
+    );
+    expect(await reason()).toEqual({ reason: 'not_insured', trades: [] });
+    await at((scope) =>
+      vetHandyman(
+        scope,
+        { partyId: sam, approved: true, insuredUntil: '2027-11-01', by: BY },
+        // A second vetting is a second event: a minute on.
+        new Date(NOW.getTime() + 60_000),
+      ),
+    );
+    const lacking = (await reason())!;
+    expect(lacking.reason).toBe('trade');
+    const needs = await at((scope) => jobNeeds(scope, job.jobId));
+    expect(lacking.trades).toEqual(needs.skills.filter((skill) => skill !== 'general'));
+    expect(lacking.trades.length).toBeGreaterThan(0);
+    // A handyman who may take it is given no reason.
+    const his = (await at((scope) => feedPicksOf(scope, post, { partyId: dev, plays: true }, NOW)))!;
+    expect(his.action).toBe('offer');
+    expect(his.notEligible ?? null).toBeNull();
+  }, 120_000);
+});

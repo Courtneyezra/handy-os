@@ -901,3 +901,35 @@ button.hf-count,
     transform: scale(2.8);
   }
 }
+
+/* The empty Feed's one action, and the still mark of a handyman who is not set up yet. */
+.hf-waiting p b {
+  color: var(--white);
+}
+.hf-waiting-go {
+  margin-top: 14px;
+  display: inline-grid;
+  place-items: center;
+  min-height: 48px;
+  padding: 0 22px;
+  border-radius: 999px;
+  background: var(--amber-400);
+  color: var(--slate-900);
+  font-size: 15px;
+  font-weight: 800;
+  text-decoration: none;
+}
+.hf-waiting-note {
+  margin-top: 8px !important;
+  font-size: 13px !important;
+}
+.hf-radar.still i {
+  animation: none;
+  opacity: 0.2;
+}
+.hf-radar.still i:nth-child(2) {
+  transform: scale(1.9);
+}
+.hf-radar.still i:nth-child(3) {
+  transform: scale(2.8);
+}
