@@ -249,6 +249,8 @@ export const FeedOfferRequest = z.strictObject({
   day,
   slot,
   extra: z.string().trim().min(1).max(120),
+  /** His own time for each part, in the post's part order, in quarter hours: how he arrived at his price. */
+  partMinutes: z.array(z.number().int().min(15).max(600).multipleOf(15)).max(40).optional(),
   materials: z
     .array(
       z.strictObject({

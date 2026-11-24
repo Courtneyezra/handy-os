@@ -55,6 +55,10 @@ export const FeedMedia = z.object({
   media: z.enum(['photo', 'video']),
   /** A short-lived read link, or null while the file is not yet in the durable store. */
   url: z.string().nullable(),
+  /** What the picture shows, in a few words, from the description held on the job. Never a person's name. */
+  caption: z.string().nullable().optional(),
+  /** The part this picture belongs to (its `part` number), or null when it is of the whole job. */
+  part: count.nullable().optional(),
 });
 
 /** One guess on a part, or on the whole post, as the reveal shows it. */
@@ -70,6 +74,21 @@ export const FeedPartView = z.object({
   guesses: z.array(FeedGuessView),
   /** What Handy estimated for this part when it was quoted. Null until revealed, and when there is none. */
   estimateMinutes: minutes.nullable(),
+  /** The part's sizes and counts in one line ("330 x 242 cm, about 99 tiles"). Null when none is known. */
+  detail: z.string().nullable().optional(),
+  /** What the part involves, in a sentence or two, as it was scoped. */
+  description: z.string().nullable().optional(),
+  /** Who brings the materials for this part, and a line to show ("Customer supplies tiles"). */
+  supply: z
+    .object({ by: z.enum(['customer', 'handyman', 'none']), note: z.string() })
+    .nullable()
+    .optional(),
+  /** What the price covers for this part. */
+  included: z.array(z.string()).optional(),
+  /** What it does not cover. */
+  notIncluded: z.array(z.string()).optional(),
+  /** What is still unconfirmed about this part: he checks it when he arrives. */
+  checkOnArrival: z.array(z.string()).optional(),
 });
 
 export const FeedReactionCounts = z.object({ laugh: count, cowboy: count, bullseye: count });
@@ -93,6 +112,8 @@ export const FeedPostView = z.object({
   body: z.string().nullable(),
   /** The job's postcode district (`NG7`), never more. Null on Handy's own posts. */
   district: z.string().nullable(),
+  /** The job in one line under its title ("3 parts, customer supplies tiles and door"). Null on a tip. */
+  summary: z.string().nullable().optional(),
   postedAt: at,
   media: z.array(FeedMedia),
   /** The parts to guess, in the quote's order. Empty on a tip. */
