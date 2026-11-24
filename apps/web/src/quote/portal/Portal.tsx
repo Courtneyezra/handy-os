@@ -47,7 +47,7 @@ export function Portal({
     onChanged();
   };
   return (
-    <section className="ex ex-portal" aria-label="Manage your booking">
+    <section className="ex ex-portal" aria-label="Manage this booking">
       {glance && <Glance view={view} who={who ?? view.handymanName} />}
       {where && <Where view={view} client={client} onSaved={took} />}
       <Photos view={view} client={client} onAdded={took} />
@@ -296,7 +296,7 @@ function Cancel({
   };
   return (
     <section className="pt-card pt-cancel" aria-labelledby="pt-cancel">
-      <h2 id="pt-cancel">Cancel your booking?</h2>
+      <h2 id="pt-cancel">Cancel this booking?</h2>
       <p>{terms.terms}</p>
       {problem && (
         <p className="ex-bar-alert" role="alert">

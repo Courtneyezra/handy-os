@@ -149,7 +149,7 @@ test('customer pays with no address step, then says where we are coming on the b
   await where.scrollIntoViewIfNeeded();
   await shot(page, info, 'portal');
   await page.getByRole('button', { name: 'Cancel booking' }).tap();
-  await expect(page.getByRole('region', { name: 'Cancel your booking?' })).toContainText(
+  await expect(page.getByRole('region', { name: 'Cancel this booking?' })).toContainText(
     /deposit is kept|back to your card/,
   );
   await shot(page, info, 'portal: cancellation terms');
