@@ -186,6 +186,27 @@ describe('notifyHandyman', () => {
     expect(ping.body).not.toContain(seeded.first.customerPhone);
   });
 
+  it('tells him his customer rang and could not reach him, with a link to the job and never her number', async () => {
+    const { jobId, parties } = seeded.first;
+    const result = await notifyHandyman(
+      t.db,
+      seeded.first,
+      {
+        jobId,
+        contractorPartyId: parties.contractor,
+        kind: 'customer_rang',
+        idempotencyKey: `test:handyman.customer_rang:${jobId}`,
+      },
+      { providers, now },
+    );
+    expect(result).toMatchObject({ outcome: 'sent' });
+    const ping = providers.messaging.sent.at(-1)!;
+    expect(ping.body).toContain('Your customer rang and could not reach you. Ring them back from the app.');
+    expect(ping.body).toContain(`https://app.example.invalid/jobs/${jobId}`);
+    expect(ping.body).not.toContain(`/jobs/${jobId}/messages`);
+    expect(ping.body).not.toContain(seeded.first.customerPhone);
+  });
+
   it('tells the assigned handyman the booked date once after a customer move', async () => {
     const [booking] = await t.admin<{
       job_id: string;

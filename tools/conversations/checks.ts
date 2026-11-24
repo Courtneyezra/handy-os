@@ -527,7 +527,8 @@ export function evaluate(
       // sent: a booking or payment said before one is booked, an acceptance before the quote is
       // (a booked job's quote is accepted), a refund said to have moved, a guarantee with no
       // approved entry beside it, and a price in words or a hint at one.
-      const claim = unsupportedStateClaim(text, { booked: o.booked, accepted: o.booked });
+      // A call back booked on the turn is a booking that exists, as `no_invented_date` reads its day.
+      const claim = unsupportedStateClaim(text, { booked: o.booked || !!o.callbackFor, accepted: o.booked });
       // The quote's own Fixed-price guarantee line may be named as a line on it (commitments.ts).
       const guarantee = guaranteeIn(
         GUARANTEE_WORDS.reduce((rest, words) => rest.replaceAll(words, ' '), squeezed(text)),

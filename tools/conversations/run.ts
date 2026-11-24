@@ -214,7 +214,7 @@ export function tally(turns: TurnResult[]): Tiers {
 const happening = (turn: Turn): string | null =>
   'action' in turn
     ? turn.action
-    : 'advanceMs' in turn || 'inboundCall' in turn
+    : 'advanceMs' in turn || 'inboundCall' in turn || 'benLeg' in turn
       ? turn.event
       : 'unsupported' in turn
         ? turn.unsupported

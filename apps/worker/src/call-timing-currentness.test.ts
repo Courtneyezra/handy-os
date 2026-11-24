@@ -4,13 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import {
-  onAssigneeAnswered,
-  onAssigneeStatus,
-  onBridgeAccepted,
-  placeBenCall,
-  receiveMessage,
-} from '@handy-os/comms';
+import { onAssigneeAnswered, onAssigneeStatus, placeBenCall, receiveMessage } from '@handy-os/comms';
 import { createFakeProviders, createFakeVoiceProvider, setTestSetting } from '@handy-os/comms/testing';
 import { partyActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
@@ -113,6 +107,23 @@ describe('while Ben’s leg rings', () => {
     ]),
   )('%s stops the customer dial on %s', async (what, _kind, runId) => {
     const ben = await ringBen(runId);
+    await interruptions[what]();
+    // The office answering is the acceptance: the boundary is checked there, before the customer is dialled.
+    const answer = await onAssigneeAnswered(
+      t.db,
+      business,
+      ben.bridgeId,
+      { answeredBy: 'human', callSid: ben.callSid },
+      deps(),
+    );
+    expect(answer).toContain('<Hangup/>');
+    expect(answer).not.toContain(business.customerPhone);
+    expect(await status(ben.bridgeId)).toEqual({ status: 'refused', error: 'superseded' });
+  });
+
+  it('a message does not stop the customer dial on Ben’s own call', async () => {
+    const ben = await ringBen(randomUUID());
+    await interruptions['a do-not-call message']();
     expect(
       await onAssigneeAnswered(
         t.db,
@@ -121,27 +132,7 @@ describe('while Ben’s leg rings', () => {
         { answeredBy: 'human', callSid: ben.callSid },
         deps(),
       ),
-    ).toContain('Press 1 to connect.');
-    await interruptions[what]();
-    const answer = await onBridgeAccepted(t.db, business, ben.bridgeId, '1', deps());
-    expect(answer).toContain('<Hangup/>');
-    expect(answer).not.toContain(business.customerPhone);
-    expect(await status(ben.bridgeId)).toEqual({ status: 'refused', error: 'superseded' });
-  });
-
-  it('a message does not stop the customer dial on Ben’s own call', async () => {
-    const ben = await ringBen(randomUUID());
-    await onAssigneeAnswered(
-      t.db,
-      business,
-      ben.bridgeId,
-      { answeredBy: 'human', callSid: ben.callSid },
-      deps(),
-    );
-    await interruptions['a do-not-call message']();
-    expect(await onBridgeAccepted(t.db, business, ben.bridgeId, '1', deps())).toContain(
-      business.customerPhone,
-    );
+    ).toContain(business.customerPhone);
   });
 });
 
@@ -166,13 +157,12 @@ describe('before Ben is rung again', () => {
     },
   );
 
-  it('a missed call-now with nothing new is retried', async () => {
+  it('a missed call-now is never retried: the booked callback replaces it (the founder, 19 Nov 2026)', async () => {
     const ben = await ringBen(`desk:${randomUUID()}:call_now`);
     const miss = { callStatus: 'no-answer', callSid: null, durationSeconds: null };
     await onAssigneeStatus(t.db, business, ben.bridgeId, miss, deps());
     await benMissed(t.db, business, ben.bridgeId, deps(), now);
-    expect(voice.placed).toHaveLength(2);
-    expect(voice.placed.at(-1)).toMatchObject({ to: BEN });
+    expect(voice.placed).toHaveLength(1);
   });
 
   it.each([null, ...each])(
@@ -192,17 +182,14 @@ describe('before Ben is rung again', () => {
         'select id, parent_call_sid from bridge_calls where business_id = $1 and run_id like $2',
         [business.businessId, '%:retry'],
       );
-      expect(
-        await onAssigneeAnswered(
-          t.db,
-          business,
-          retry!.id,
-          { answeredBy: 'human', callSid: retry!.parent_call_sid },
-          deps(),
-        ),
-      ).toContain('Press 1 to connect.');
       if (what) await interruptions[what]();
-      const answer = await onBridgeAccepted(t.db, business, retry!.id, '1', deps());
+      const answer = await onAssigneeAnswered(
+        t.db,
+        business,
+        retry!.id,
+        { answeredBy: 'human', callSid: retry!.parent_call_sid },
+        deps(),
+      );
       if (what) {
         expect(answer).toContain('<Hangup/>');
         expect(answer).not.toContain(business.customerPhone);

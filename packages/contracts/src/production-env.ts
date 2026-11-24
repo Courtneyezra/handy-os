@@ -183,6 +183,8 @@ export interface ProductionConfig {
   deepgramApiKey: string;
   openRouterApiKey: string;
   geminiApiKey?: string;
+  /** The Pushover application token the office's call alerts are sent with. Absent, no alert is sent. */
+  pushoverAppToken?: string;
   objectStorage: ObjectStorageConfig;
   prewarmPrompts?: boolean;
   port: number;
@@ -327,6 +329,7 @@ export function loadProductionConfig(env: Env): ProductionConfig {
     deepgramApiKey: value.DEEPGRAM_API_KEY,
     openRouterApiKey: value.OPENROUTER_API_KEY,
     geminiApiKey: env.GEMINI_API_KEY?.trim() || undefined,
+    pushoverAppToken: env.PUSHOVER_APP_TOKEN?.trim() || undefined,
     objectStorage: {
       endpoint: value.OBJECT_STORAGE_ENDPOINT.replace(/\/$/, ''),
       bucket: value.OBJECT_STORAGE_BUCKET,

@@ -20,13 +20,18 @@ import {
   beginInboundCall,
   callFile,
   noteBridgeRecording,
-  onBridgeAccepted,
+  onOfficeAnswered,
   onInboundDialEnded,
   receiveMessage,
   recordCallRecording,
   setConversationControl,
 } from '@handy-os/comms';
-import { createFakeProviders, createFakeTranscriber, setTestSetting } from '@handy-os/comms/testing';
+import {
+  createFakeProviders,
+  createFakeTranscriber,
+  officeRangUnanswered,
+  setTestSetting,
+} from '@handy-os/comms/testing';
 import { APPROVED_TEMPLATES, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
@@ -168,7 +173,7 @@ async function transcribe(callSid: string, words: string) {
 }
 
 async function benTakes(call: Awaited<ReturnType<typeof ring>>, words: string, leg: 'business' = 'business') {
-  await onBridgeAccepted(t.db, business, call.id, '1', deps());
+  await onOfficeAnswered(t.db, business, call.id, deps());
   await onInboundDialEnded(
     t.db,
     business,
@@ -279,19 +284,12 @@ describe('after a customer rings in', () => {
     async (recording) => {
       await setTestSetting(t.db, business, 'call.recording', recording, now());
       const customer = await withCases(['tap repair'], true);
+      // Their handyman takes their calls; this one is the call back after the office rang them.
+      await officeRangUnanswered(t.db, business, customer.phone, now());
       const call = await ring(customer.phone);
-      // The handyman's phone is first; he does not pick up, so Ben's rings and he takes it.
-      await onInboundDialEnded(
-        t.db,
-        business,
-        call.id,
-        'assignee',
-        { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
-        deps(),
-      );
       const words =
         '[Customer]: Hi, it is about the tap repair, what time is he coming tomorrow?\n[Ben]: I will check with him and come back to you.';
-      await onBridgeAccepted(t.db, business, call.id, '1', deps());
+      await onOfficeAnswered(t.db, business, call.id, deps());
       await onInboundDialEnded(
         t.db,
         business,

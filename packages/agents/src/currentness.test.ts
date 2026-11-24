@@ -990,7 +990,9 @@ it.each(['date picker', 'call offer'])(
     expect(result.delivered).toBe(true);
     expect(gate.asked).toHaveLength(1);
     expect(gate.sent[0]!.body).toContain(
-      kind === 'date picker' ? 'Choose a new date' : "OK, we'll give you a ring now.",
+      kind === 'date picker'
+        ? 'Choose a new date'
+        : 'Lovely, just grabbing someone for you, give us a couple of minutes.',
     );
     expect(gate.sent[0]!.body).toContain("We can't listen to voice notes here. Can you type it out for us?");
     expect(gate.sent[0]!.lines.filter((line) => line.kind === 'voice_note_unavailable')).toHaveLength(1);

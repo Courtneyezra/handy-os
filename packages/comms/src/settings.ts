@@ -19,10 +19,9 @@ import { and, eq, isNotNull } from 'drizzle-orm';
 import {
   CALL_SETTING_KEYS,
   INBOUND_HOURS,
-  NEW_CALLER_SCREEN,
   parseInboundHours,
-  parseNewCallerScreen,
   parseOfficeSip,
+  parsePushoverKeys,
 } from './call-settings';
 import { lockMasking } from './masked-sessions';
 import { isSwitchable, senderEntry, senderSwitchKey, type SenderKey } from './sender-registry';
@@ -135,7 +134,9 @@ const WRITABLE_CALL_SETTINGS = {
   businessFallback: CALL_SETTING_KEYS.businessFallback,
   officeSip: CALL_SETTING_KEYS.officeSip,
   inboundHours: CALL_SETTING_KEYS.inboundHours,
-  newCallerScreen: CALL_SETTING_KEYS.newCallerScreen,
+  ringbackMinutes: CALL_SETTING_KEYS.ringbackMinutes,
+  minTalkSeconds: CALL_SETTING_KEYS.minTalkSeconds,
+  alertPushoverKeys: CALL_SETTING_KEYS.alertPushoverKeys,
   poolNumbers: CALL_SETTING_KEYS.poolNumbers,
   recordingNotice: CALL_SETTING_KEYS.recordingNotice,
   callTaskOnNewLead: CALL_SETTING_KEYS.callTaskOnNewLead,
@@ -161,6 +162,12 @@ function words(key: string, value: unknown, max: number): string {
   if (!trimmed || trimmed.length > max)
     throw new CallSettingError(key, `text of 1 to ${max} characters is needed`);
   return trimmed;
+}
+
+function wholeNumber(key: string, value: unknown, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max)
+    throw new CallSettingError(key, `a whole number from ${min} to ${max} is needed`);
+  return value;
 }
 
 function handset(key: string, value: unknown): string {
@@ -224,7 +231,22 @@ export async function setCallSetting(
   let checked: unknown;
   switch (name) {
     case 'recordingNotice':
-      checked = words(key, value, 240);
+      // Empty is the silent default: a call is recorded and nothing is said (the founder, 23 Nov 2026).
+      checked = typeof value === 'string' && !value.trim() ? '' : words(key, value, 240);
+      break;
+    case 'ringbackMinutes':
+      checked = wholeNumber(key, value, 0, 120);
+      break;
+    case 'minTalkSeconds':
+      checked = wholeNumber(key, value, 0, 600);
+      break;
+    case 'alertPushoverKeys':
+      checked = parsePushoverKeys(value);
+      if (!checked)
+        throw new CallSettingError(
+          key,
+          'a list of up to 10 Pushover user keys is needed, each 30 letters and digits',
+        );
       break;
     case 'businessFallback':
     case 'benPhone':
@@ -236,10 +258,6 @@ export async function setCallSetting(
     case 'inboundHours':
       checked = parseInboundHours(value);
       if (!checked) throw new CallSettingError(key, `one of ${INBOUND_HOURS.join(', ')} is needed`);
-      break;
-    case 'newCallerScreen':
-      checked = parseNewCallerScreen(value);
-      if (!checked) throw new CallSettingError(key, `one of ${NEW_CALLER_SCREEN.join(', ')} is needed`);
       break;
     case 'poolNumbers':
       checked = await checkedPool(scope, key, value);

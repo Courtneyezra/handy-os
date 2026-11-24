@@ -48,6 +48,8 @@ interface SettingRule {
   readonly about: string;
   /** A family of keys made from a name: the name is the first group. */
   readonly family?: RegExp;
+  /** A text key whose empty value is meaningful, so `--value ""` is taken and not refused. */
+  readonly blank?: boolean;
   /** The owning package's setter. It checks the value; `name` is the key, or a family's name. */
   readonly write: (scope: BusinessScope, value: unknown, by: Actor, name: string) => Written;
   /** Said before the change when the value given has a consequence worth reading twice. */
@@ -103,11 +105,24 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
     write: call('inboundHours'),
   },
   {
-    key: 'call.new_caller_screen',
-    kind: 'text',
+    key: 'call.ringback_minutes',
+    kind: 'integer',
     about:
-      'how the office takes an inbound call from a caller with no job on record: screen (the whisper and a press of 1) or direct (joined as soon as the office answers); direct is for an office softphone with no voicemail, since an answering voicemail would be joined to the caller',
-    write: call('newCallerScreen'),
+      'minutes after the office rang a customer in which their call back rings the office first, whoever holds their job (10); 0 turns it off',
+    write: call('ringbackMinutes'),
+  },
+  {
+    key: 'call.min_talk_seconds',
+    kind: 'integer',
+    about: "seconds a connected call must last before it closes Ben's call cards (20)",
+    write: call('minTalkSeconds'),
+  },
+  {
+    key: 'call.alert_pushover_keys',
+    kind: 'json',
+    about:
+      'who is sent a push alert about a call: a JSON list of Pushover user keys; an empty list sends none',
+    write: call('alertPushoverKeys'),
   },
   {
     key: 'call.pool_numbers',
@@ -118,7 +133,9 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
   {
     key: 'call.recording_notice',
     kind: 'text',
-    about: 'the sentence both legs hear before a recorded call',
+    about:
+      'a sentence both legs hear before a recorded call; an empty value (--value "") is the default and says nothing',
+    blank: true,
     write: call('recordingNotice'),
   },
   {
@@ -250,10 +267,10 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
   },
 ];
 
-function read(kind: ValueKind, key: string, raw: string): unknown {
+function read(kind: ValueKind, key: string, raw: string, blank = false): unknown {
   const text = raw.trim();
   if (kind === 'text') {
-    if (!text) throw new OperatorRefusal(`--value for ${key} must not be empty`);
+    if (!text && !blank) throw new OperatorRefusal(`--value for ${key} must not be empty`);
     return text;
   }
   if (kind === 'switch') {
@@ -303,7 +320,7 @@ export function settingChange(key: string, raw: string): SettingChange {
   for (const entry of OPERATOR_SETTINGS) {
     const name = entry.family ? entry.family.exec(key)?.[1] : entry.key === key ? key : undefined;
     if (name === undefined) continue;
-    const value = read(entry.kind, key, raw);
+    const value = read(entry.kind, key, raw, entry.blank);
     return {
       key,
       warning: entry.warning?.(value) ?? null,

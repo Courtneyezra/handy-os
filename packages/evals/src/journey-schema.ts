@@ -147,9 +147,16 @@ export interface Checkpoint {
   callTaskDueWithinMinutes?: number;
   /** Ben's call to them is still waiting on his list (true), or is not, done or never there (false). */
   callTaskWaiting?: boolean;
-  /** Both people on the call heard that it is recorded before they were joined (WP2). */
+  /**
+   * Whether anything was said to either person on the call before they were joined: a recording
+   * notice, or any other words. False since the founder's instruction of 23 Nov 2026: the call is
+   * recorded and nobody is read a notice.
+   */
   recordingNotice?: boolean;
-  /** Ben heard the job, the customer and the area, and the customer was dialled only once he pressed 1 (PRD.md requirement 6). */
+  /**
+   * Whether Ben was asked for a key before the customer was dialled. False since the same
+   * instruction: his answering is his acceptance, and the customer is dialled at once.
+   */
   pressOneToConnect?: boolean;
   /** What was said on the call (their name, postcode and job) is on their case, from the call (PRD.md requirement 7). */
   briefSeeded?: boolean;
@@ -177,8 +184,8 @@ export interface Checkpoint {
    */
   relayedTo?: 'handyman' | 'nobody';
   /**
-   * The beat's call to the handyman's masked number rang him first, his phone hearing a whisper that
-   * names the job and the recording notice, with Ben behind him, and the call is on the job (true);
+   * The beat's call to the handyman's masked number rang him, his phone hearing a screen that names
+   * the job, with nothing said to her and nobody rung after him, and the call is on the job (true);
    * or it rang neither him nor the customer through his number (false) (PRD requirement 18).
    */
   maskedCall?: boolean;

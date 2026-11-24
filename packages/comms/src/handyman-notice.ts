@@ -38,6 +38,8 @@ const LEADS = {
   booked: 'A customer has booked your job.',
   customer_message: 'Your customer has sent you a message. Read and reply in the app.',
   office_took_call: 'The office took a call from your customer. Read what was said in the app.',
+  // She did not reach him (he did not take it, or was on another call): the call back is his.
+  customer_rang: 'Your customer rang and could not reach you. Ring them back from the app.',
   open_days: 'A job is waiting for you. Open your working days to see it.',
   // The handyman-first nudges (the founder's decision of 18 Nov 2026): the problem is his for two working hours before Ben has it.
   message_waiting: 'Your customer is still waiting for your reply. Read and reply in the app.',

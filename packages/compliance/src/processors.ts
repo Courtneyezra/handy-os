@@ -181,6 +181,18 @@ export const PROCESSORS: readonly Processor[] = [
     agreement: 'Resend DPA',
   },
   {
+    id: 'pushover',
+    name: 'Pushover',
+    purpose:
+      'Alerts to our office staff about a phone call: that someone is ringing, or rang while the line was busy or their handyman could not answer',
+    data: ['customer names', 'job titles and areas', 'the text of the last message a customer sent'],
+    location: 'United States; UK International Data Transfer Addendum',
+    noTraining: true,
+    status: 'in_use',
+    agreement:
+      'Confirm Pushover’s terms and a data processing agreement cover alerts carrying customer names and message text, with no other use of the content, before PUSHOVER_APP_TOKEN is set in production; until it is set nothing is sent',
+  },
+  {
     id: 'clerk',
     name: 'Clerk',
     purpose: 'Sign-in for staff and handymen',

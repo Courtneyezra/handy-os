@@ -212,15 +212,37 @@ export type Turn =
   | { advanceMs: number; event: string; note: string | null; expect: Expect }
   /** A new caller rings, Ben answers, and the recording is transcribed as `inboundCall` reads. */
   | { inboundCall: string; event: string; note: string | null; expect: Expect }
+  /** Ben's office leg of a call-now, as he (or his voicemail) answers it; see `BEN_LEG`. */
+  | { benLeg: BenLeg; event: string; note: string | null; expect: Expect }
   /** A business-side event the runner cannot play yet: the path stops here, and says so. */
   | { unsupported: string; note: string | null; expect: Expect };
+
+/**
+ * What happens on Ben's office leg of a call-now. His answering is his acceptance (the founder,
+ * 23 Nov 2026): he answers (and the customer, or their voicemail, answers), he answers after the
+ * customer has written again (the leg is superseded), his phone rings out, or his handset's voicemail
+ * takes it. Every Ben leg rung while the event plays (a retry included) goes the same way.
+ */
+export const BEN_LEGS = [
+  'answers',
+  'answers_customer_voicemail',
+  'answers_superseded',
+  'no_answer',
+  'voicemail',
+] as const;
+export type BenLeg = (typeof BEN_LEGS)[number];
 
 const UNITS: Record<string, number> = { minute: 60_000, hour: 3_600_000, day: 86_400_000 };
 
 /** What an `event:` line is, read from its words; null when the runner cannot play it yet. */
 export function readEvent(
   event: string,
-): { action: (typeof ACTIONS)[number] } | { advanceMs: number } | { inboundCall: string } | null {
+):
+  | { action: (typeof ACTIONS)[number] }
+  | { advanceMs: number }
+  | { inboundCall: string }
+  | { benLeg: BenLeg }
+  | null {
   const said: [RegExp, (typeof ACTIONS)[number]][] = [
     [/\bhandyman accepts the offer\b/i, 'handyman_accepts_offer'],
     [/\bhandyman approves\b.*\blink sent\b/i, 'handyman_approves_quote'],
@@ -237,6 +259,15 @@ export function readEvent(
   // The transcript as the recording's transcriber writes it: one `[Customer]:` and one `[Ben]:` line.
   const call = /^inbound call answered by Ben; transcript:\s*(\S[\s\S]*)$/i.exec(event.trim());
   if (call) return { inboundCall: call[1]!.trim() };
+  const leg: [RegExp, BenLeg][] = [
+    [/^Ben answers the call-now leg, but the customer has written since\b/i, 'answers_superseded'],
+    [/^Ben answers the call-now leg, and the customer's voicemail answers\b/i, 'answers_customer_voicemail'],
+    [/^Ben does not answer the call-now leg\b/i, 'no_answer'],
+    [/^Ben answers the call-now leg\b/i, 'answers'],
+    [/^Ben's voicemail answers the call-now leg\b/i, 'voicemail'],
+  ];
+  const benLeg = leg.find(([re]) => re.test(event.trim()))?.[1];
+  if (benLeg) return { benLeg };
   return null;
 }
 

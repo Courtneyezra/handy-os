@@ -10,7 +10,7 @@ record is kept outside this repository and grows as new answers are given.
 | Source sha256 when copied   | `ee5836933fd21d538245b34058b8e37d76a88bcde63cb6c3c446a84860a84851`          |
 | Copied                      | 6 Oct 2026                                                                  |
 | States of itself            | 287 answers, the highest being 287, as at 14 Nov 2026                       |
-| sha256 of `docs/rulings.md` | `4ab1730aefa877719369c30b485e7d4bf334e9f9596fb20836c45e099c44e6d8`          |
+| sha256 of `docs/rulings.md` | `a00e2341f08748a8ed5614560c4a27313654f683fef43249b6aeae3a2301760d`          |
 
 ## Is the copy current?
 
@@ -101,20 +101,36 @@ notes changes the sha256 above and moves the lines below it, so the sha256 and t
 the classification table are updated in the same change. A refresh from the live record carries the
 notes forward, and the live record must be given the same revisions.
 
-| Answer | Revised     | What the note records                                                                                          |
-| ------ | ----------- | -------------------------------------------------------------------------------------------------------------- |
-| 158    | 24 Nov 2026 | no card after an unclear call once the follow-up request has gone; a call that is clearly not a fit is Ben's   |
-| 248    | 24 Nov 2026 | holds removed by customer picks and enquiries closed by rule are not chased                                    |
-| 250    | 24 Nov 2026 | a call time the desk cannot book is answered with the nearest free times; Ben only when there is none          |
-| 252    | 24 Nov 2026 | the same, for a call the customer asks for                                                                     |
-| 255    | 24 Nov 2026 | low confidence alone raises no card; a complaint, safety or legal matter on a voicemail still does (see below) |
-| 271    | 24 Nov 2026 | an out-of-area or not-our-work enquiry with nothing else attached closes by rule; Ben no longer approves it    |
-| 140    | 24 Nov 2026 | the desk may state a customer's own quote's two prices and its Fixed-price guarantee line as facts of it       |
-| 243    | 24 Nov 2026 | a possible change to the work of Handy's own standing price re-prices itself; Ben's card is the frozen quote   |
-| 245    | 24 Nov 2026 | the quote drafter prices that change of scope through the price writer, not Ben; the desk names no new figure  |
+| Answer | Revised     | What the note records                                                                                                  |
+| ------ | ----------- | ---------------------------------------------------------------------------------------------------------------------- |
+| 158    | 24 Nov 2026 | no card after an unclear call once the follow-up request has gone; a call that is clearly not a fit is Ben's           |
+| 248    | 24 Nov 2026 | holds removed by customer picks and enquiries closed by rule are not chased                                            |
+| 250    | 24 Nov 2026 | a call time the desk cannot book is answered with the nearest free times; Ben only when there is none                  |
+| 250    | 24 Nov 2026 | the office hears no whisper and presses no key; a push alert says who is calling; a handyman keeps his press of 1      |
+| 250    | 24 Nov 2026 | bridged calls stay recorded and transcribed; no recording notice is spoken                                             |
+| 250    | 24 Nov 2026 | a call to her handyman rings him alone: a miss is a text for her, a notice for him, a push alert for the office        |
+| 250    | 24 Nov 2026 | a customer ringing within 10 minutes of the office ringing her rings the office first                                  |
+| 250    | 24 Nov 2026 | no second call to an office on a call: busy line, one call-back card, a push alert; busy lapses at 3 minutes or 1 hour |
+| 250    | 24 Nov 2026 | a call is connected, and closes its call cards, only after 20 seconds of talk                                          |
+| 252    | 24 Nov 2026 | the same, for a call the customer asks for                                                                             |
+| 255    | 24 Nov 2026 | low confidence alone raises no card; a complaint, safety or legal matter on a voicemail still does (see below)         |
+| 261    | 24 Nov 2026 | a handyman pricing his own job may add an off-list part at his estimate, or mark an item hers; repaid by receipt       |
+| 271    | 24 Nov 2026 | an out-of-area or not-our-work enquiry with nothing else attached closes by rule; Ben no longer approves it            |
+| 140    | 24 Nov 2026 | the desk may state a customer's own quote's two prices and its Fixed-price guarantee line as facts of it               |
+| 243    | 24 Nov 2026 | a possible change to the work of Handy's own standing price re-prices itself; Ben's card is the frozen quote           |
+| 245    | 24 Nov 2026 | the quote drafter prices that change of scope through the price writer, not Ben; the desk names no new figure          |
 
 No answer in the record says a low-confidence call goes to Ben: the build raised that card itself
 (the `low_confidence` escalation in `packages/contracts`). Its revision is noted under answer 255, the
 nearest answer on what follows a call.
+
+The six call set-up notes of 24 Nov 2026 all sit under answer 250, the answer that holds the bridge's
+details (the whisper, the recording, the business number). Its whisper detail and the one-key accept
+that superseded it for the first release (the table above) are both replaced for the office by the
+first note, and the recorded-call notice of PRD requirement 6 and TECHNICAL-DECISIONS.md decision 11 by
+the second. No answer in the record says what happens when a customer rings her handyman, rings back
+after the office rang her, or rings an office already on a call: the build set those itself, so their
+notes sit under answer 250 as the nearest answer on calls. They are below every line in the
+classification table, so no line number there moved.
 
 The messaging round 2 clarifications are retained after answer 281 under their corresponding answers 276, 277 and 279. Their earlier local numbering (271–273) is preserved in historical references only. No personal data was added.
