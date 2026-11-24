@@ -2048,6 +2048,32 @@
 .hs-days-self {
   flex: 1;
 }
+/* A change that would shut a day with Handy work on it: asked in a sheet fixed above the tab bar. */
+.hs-clash-sheet {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  z-index: 40;
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 16px;
+  border-radius: 18px;
+  border: 1px solid var(--amber-400);
+  box-shadow:
+    0 0 0 100vmax rgb(2 6 23 / 0.6),
+    0 16px 40px rgb(0 0 0 / 0.5);
+}
+.hs-clash-sheet .hs-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.hs-clash-sheet .hs-btn {
+  width: 100%;
+  min-height: 48px;
+  border-radius: 14px;
+}
 /* The way out of his working days, under the calendar. */
 .hs-cal-exit {
   align-self: center;

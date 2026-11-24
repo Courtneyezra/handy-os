@@ -93,7 +93,13 @@ function useDiaryChange(
       })
       .catch((error: unknown) => refused(refusedWords(error)));
   const choice: ReactNode = pending ? (
-    <div className="hs-card hs-stack" role="group" aria-label="Handy work on those days">
+    // On his own screen it is a sheet fixed above the tab bar, so the calendar stays where it is (the
+    // founder, 24 Nov 2026); on the desk it stays a card in the page.
+    <div
+      className={`hs-card hs-stack${keeper === 'self' ? ' hs-clash-sheet' : ''}`}
+      role="group"
+      aria-label="Handy work on those days"
+    >
       <p>
         <b>That shuts a day with Handy work on it.</b>
       </p>
