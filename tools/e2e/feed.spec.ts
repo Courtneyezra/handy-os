@@ -5,7 +5,8 @@
  *
  * The second test plays customer picks on the same Feed, as a handyman of its own (picks-fixtures.ts).
  * A job he can price or claim is the job card: the picture fills it, he swipes from page one through a
- * slide for each part, timing each on the tape, and the last slide sends his price or claims the job.
+ * slide for each part, timing each on the tape, then sets his price and day on a slide of their own,
+ * and the last slide checks and sends (a paid job goes from its parts straight to the last slide).
  * He puts himself forward on a job open for offers, claims two paid jobs and drops them (from the card
  * and from the job's page), and is told why the customer picked someone else. Everything is the real
  * code on the fixture server; the one step the UI cannot make, the customer's pick, goes through the
@@ -260,30 +261,52 @@ test('a handyman puts himself forward on one job, claims and drops paid ones, an
   await timePart(open, 2, 6);
   expect(await height()).toBe(tall);
 
-  // The last slide: his times and total, his price in Handy's range, his soonest day, a free extra.
-  const confirm = open.getByRole('group', { name: 'Confirm' });
-  await expect(confirm.getByRole('list', { name: 'Your times' })).toContainText('Total2h 30m');
+  // His price and day have a slide of their own: his price on the same tape as a time, in Handy's
+  // range, with what he earns beside it; his soonest day; his free extra.
+  const priced = open.getByRole('group', { name: 'Your price and day' });
   // His soonest free day, read from his own diary: tomorrow morning on the fixture clock.
-  await expect(confirm.getByText('Thu 8 Oct, morning')).toBeVisible();
-  await expect(confirm).toContainText("Handy's range");
-  const priceNow = async () => Number((await confirm.locator('.hp-price').innerText()).replace('£', ''));
+  await expect(priced.getByText('Thu 8 Oct, morning')).toBeVisible();
+  await expect(priced).toContainText("Handy's range");
+  await expect(priced).toContainText(/£\d+(\.\d\d)? for you/);
   // His last time is in, and the price his times suggest has come back with it.
-  await expect(confirm.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
-  const start = await priceNow();
-  await confirm.getByRole('slider', { name: 'Your price' }).focus();
-  for (let press = 0; press < 3; press += 1) await page.keyboard.press('ArrowLeft');
-  const mine = start - 3;
-  await expect(confirm.locator('.hp-price')).toHaveText(`£${mine}`);
-  // The arrows moved his price, not the card.
+  await expect(priced.locator('.hp-price')).not.toHaveAttribute('aria-busy', 'true');
+  const priceTape = priced.getByRole('slider', { name: 'Your price' });
+  const start = Number(await priceTape.getAttribute('aria-valuenow'));
+  await expect(priced.locator('.hp-price')).toHaveText(`£${start}`);
+  // Three pounds along the tape, towards whichever end of his range has the room.
+  const down = start - Number(await priceTape.getAttribute('aria-valuemin')) >= 3;
+  await priceTape.focus();
+  for (let press = 0; press < 3; press += 1) await page.keyboard.press(down ? 'ArrowLeft' : 'ArrowRight');
+  await page.keyboard.press('Enter');
+  const mine = start + (down ? -3 : 3);
+  await expect(priced.locator('.hp-price')).toHaveText(`£${mine}`);
+  // The arrows moved his price, not the card, and letting go of this tape does not move it on.
+  await page.waitForTimeout(900);
   await expect(open).toHaveAttribute('data-slide', '3');
-  const extra = confirm.getByRole('radio', { name: 'Bleed the radiators' });
+  expect(await height()).toBe(tall);
+  // His free extra is one line; the choices open when he asks, and nothing sits behind a button.
+  await priced.getByRole('button', { name: 'Change' }).tap();
+  const extra = priced.getByRole('radio', { name: 'Bleed the radiators' });
   await extra.tap();
-  await expect(extra).toHaveAttribute('aria-checked', 'true');
-  await shot(page, info, 'picks-03-confirm');
+  await expect(priced).toContainText('Bleed the radiators');
+  await expect(priced.getByRole('radio')).toHaveCount(0);
+  await shot(page, info, 'picks-03-price-and-day');
+
+  // The last slide is a summary: his times and total, his price and pay, his day, his extra.
+  await swipe(page, open, 'on');
+  await expect(open).toHaveAttribute('data-slide', '4');
+  const confirm = open.getByRole('group', { name: 'Check and send' });
+  await expect(confirm.getByRole('list', { name: 'Your times' })).toContainText('Total2h 30m');
+  await expect(confirm).toContainText(`£${mine} to the customer`);
+  await expect(confirm).toContainText('Thu 8 Oct, morning');
+  await expect(confirm).toContainText('Bleed the radiators');
+  await expect(confirm.getByRole('slider')).toHaveCount(0);
+  expect(await height()).toBe(tall);
+  await shot(page, info, 'picks-04-check-and-send');
   // One button, and it sends: the word, then the Feed moves down to the next job.
   await confirm.getByRole('button', { name: 'Send', exact: true }).tap();
   await expect(open.getByText('Sent', { exact: true })).toBeVisible();
-  await shot(page, info, 'picks-04-sent');
+  await shot(page, info, 'picks-04b-sent');
   await expect(open).not.toBeInViewport();
   await open.scrollIntoViewIfNeeded();
   const inBar = open.getByRole('status', { name: 'Your offer' });
@@ -301,7 +324,7 @@ test('a handyman puts himself forward on one job, claims and drops paid ones, an
   await swipe(page, paid, 'on');
   await timePart(paid, 1, 3);
   await timePart(paid, 2, 5);
-  const claim = paid.getByRole('group', { name: 'Confirm' });
+  const claim = paid.getByRole('group', { name: 'Check and claim' });
   await expect(claim).toContainText('Paid');
   await expect(claim).toContainText(/£\d+(\.\d\d)? for you/);
   await expect(claim).toContainText('Fri 9 Oct, morning');

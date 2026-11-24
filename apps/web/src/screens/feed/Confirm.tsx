@@ -1,13 +1,20 @@
 /**
- * The job card's last slide: his times and their total, then what he sends. On a job open for offers
- * that is his price (starting from his own time at the suggested rate, inside Handy's range), his
- * soonest day and one free extra. On a paid job it is his pay and the customer's day, never the
- * price she paid. There is one button, and only once every part has his time; until then the slide
- * says which way to swipe to give the rest a time.
+ * The job card's last slides. On a job open for offers there are two:
  *
- * The materials PR 289 lets him change are edited here, not on a part's slide: the contract ties a
- * materials line to the quote's line, not to a part's number, and what a change does is move the
- * price, which is on this slide.
+ *   Your price and day   his price, starting from what his own times suggest and set on the same
+ *                        tape as a time (whole pounds, the ends of Handy's range as the tape's ends),
+ *                        with what he earns beside it; the materials and the way to change them; his
+ *                        soonest day from his diary; his free extra. Letting go of this tape does not
+ *                        move the card on: he may set the rest, then swipes.
+ *   Check and send       a calm summary: his times and total, his price and what he earns, his day
+ *                        and his free extra, and the one button. It is there only once every part
+ *                        has his time and his diary has a day; until then the slide says what to do.
+ *
+ * A paid job has no price slide: after the parts comes Check and claim, with his pay and the
+ * customer's booked day, never the price she paid.
+ *
+ * The materials are changed on the price slide, not on a part's: the contract ties a materials line
+ * to the quote's line, not to a part's number, and what a change does is move the price.
  */
 import type { FeedOfferRequest, FeedPicksView, FeedPostView } from '@handy-os/contracts';
 import { ownMaterialsDeltaPence } from '@handy-os/domain';
@@ -23,7 +30,7 @@ import {
   pounds,
   type MaterialEdits,
 } from '../FeedPicks';
-import { timeWords } from '../QuoteTape';
+import { Tape, timeWords, type TapeTick } from '../QuoteTape';
 import { hoursWords } from './shared';
 
 /** What he has chosen for his offer, kept by the card so a look back at a part does not lose it. */
@@ -54,6 +61,171 @@ export function startingPounds(picks: FeedPicksView, totalMinutes: number): numb
   return Math.min(high, Math.max(low, Math.round(start / 100)));
 }
 
+/** His offer as it stands: the price under the tape, what it pays him, and what his materials changes do. */
+export function offerOf(picks: FeedPicksView, offer: OfferDraft, totalMinutes: number) {
+  const { minPence, maxPence } = picks.band;
+  const low = Math.ceil(minPence / 100);
+  const high = Math.max(low, Math.floor(maxPence / 100));
+  const price = Math.min(high, Math.max(low, offer.chosen ?? startingPounds(picks, totalMinutes)));
+  // Materials as he has them: the range is for Handy's, so his changes move the price by the whole-pound difference.
+  const { materials } = picks;
+  const changed = changedLines(materials.lines, offer.edits);
+  const markup = materials.markupBps;
+  const delta =
+    markup == null || changed.length === 0
+      ? 0
+      : ownMaterialsDeltaPence(
+          chargedFor(materials.lines, {}, markup),
+          chargedFor(materials.lines, offer.edits, markup),
+        );
+  /** His pay at a price on the tape, worked by the server for each whole pound of the range. */
+  const payAt = (pounds: number): number | null => picks.band.payByPound?.[pounds - low] ?? null;
+  return { low, high, price, delta, changed, markup, payAt, pricePence: price * 100 + delta };
+}
+
+/** How far apart two pounds sit on the price tape: the whole range is about one drag of the thumb. */
+const poundPx = (low: number, high: number) => Math.min(14, Math.max(4, 300 / Math.max(1, high - low)));
+
+export function PriceAndDay({
+  post,
+  picks,
+  times,
+  offer,
+  settling,
+}: {
+  post: FeedPostView;
+  picks: FeedPicksView;
+  times: readonly (number | null)[];
+  offer: OfferDraft;
+  /** His last time is still on its way to the server: the price it suggests comes back with it. */
+  settling: boolean;
+}) {
+  const total = times.reduce<number>((sum, minutes) => sum + (minutes ?? 0), 0);
+  const { low, high, price, delta, markup, payAt } = offerOf(picks, offer, total);
+  const { materials, soonest } = picks;
+  /** The price under the pointer while he drags. */
+  const [live, setLive] = useState<number | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  const shown = live ?? price;
+  const pay = payAt(shown);
+  const px = poundPx(low, high);
+  const steps = Array.from({ length: high - low + 1 }, (_, index) => low + index);
+  // A label every ten pounds, or every twenty where tens would touch; the ends are always named.
+  const every = px * 10 >= 44 ? 10 : 20;
+  const tickOf = (pounds: number): TapeTick => {
+    const end = pounds === low || pounds === high;
+    const nearEnd = Math.min(pounds - low, high - pounds) * px < 40;
+    return {
+      weight: end || pounds % 10 === 0 ? 'major' : pounds % 5 === 0 ? 'half' : 'minor',
+      label: end || (pounds % every === 0 && !nearEnd) ? `£${pounds}` : '',
+    };
+  };
+
+  return (
+    <div className="fj-body">
+      <h2 className="fj-title">Your price and day</h2>
+      <p className="hp-price" aria-live="polite" aria-busy={settling || undefined}>
+        {pounds(shown * 100 + delta)}
+      </p>
+      <p className="hp-pay" aria-live="polite">
+        to the customer
+        {pay != null && (
+          <>
+            {' '}
+            · <b>{pounds(pay)}</b> for you
+          </>
+        )}
+      </p>
+      <div className="fj-tape fj-pricetape">
+        <Tape
+          name="Your price"
+          value={price}
+          steps={steps}
+          offsetOf={(value) => (Math.min(high, Math.max(low, value)) - low) * px}
+          tickOf={tickOf}
+          wordsOf={(value) => `£${value}`}
+          band={null}
+          usual={null}
+          disabled={false}
+          onLive={setLive}
+          onCommit={(value) => {
+            setLive(null);
+            offer.setChosen(value);
+          }}
+        />
+      </div>
+      <p className="hp-note">
+        Handy&apos;s range: {pounds(low * 100)} to {pounds(high * 100)}
+      </p>
+      {delta !== 0 && (
+        <p className="hp-note" role="status">
+          Materials changed: customer pays {pounds(shown * 100 + delta)}
+        </p>
+      )}
+      {materials.lines.length > 0 && (
+        <details className="fj-fold">
+          <summary>
+            Materials at cost <b>{pounds(materials.costPence)}</b>
+            {markup != null && <span> · change them</span>}
+          </summary>
+          {markup != null ? (
+            <MaterialsEditor materials={materials} edits={offer.edits} setEdits={offer.setEdits} />
+          ) : (
+            <MaterialsBlock materials={materials} paid={false} />
+          )}
+        </details>
+      )}
+      <p className="fj-row">
+        <span>Your day</span>
+        {soonest ? (
+          <b>
+            {dayOf(soonest.day)}, {SLOT_WORDS[soonest.slot]} <small>from your diary</small>
+          </b>
+        ) : (
+          <b>Your diary cannot take this job</b>
+        )}
+      </p>
+      {/* One line for the extra he has chosen; the choices open only when he asks for them. */}
+      <p className="fj-row">
+        <span id={`fj-extra-${post.id}`}>Your free extra</span>
+        <b>{offer.extra ?? 'None to offer'}</b>
+        {picks.extras.length > 1 && (
+          <button
+            type="button"
+            className="fj-change"
+            aria-expanded={choosing}
+            onClick={() => setChoosing((was) => !was)}
+          >
+            {choosing ? 'Done' : 'Change'}
+          </button>
+        )}
+      </p>
+      {choosing && (
+        <div className="hp-chips" role="radiogroup" aria-labelledby={`fj-extra-${post.id}`}>
+          {picks.extras.map((item) => (
+            <button
+              key={item}
+              type="button"
+              role="radio"
+              aria-checked={offer.extra === item}
+              className="hp-chip"
+              onClick={() => {
+                offer.setExtra(item);
+                setChoosing(false);
+              }}
+            >
+              {item}
+            </button>
+          ))}
+        </div>
+      )}
+      <p className="fj-hint">
+        Swipe to check and send <span aria-hidden="true">→</span>
+      </p>
+    </div>
+  );
+}
+
 export function Confirm({
   post,
   picks,
@@ -78,24 +250,11 @@ export function Confirm({
 }) {
   const missing = post.parts.filter((_, index) => times[index] == null);
   const total = times.reduce<number>((sum, minutes) => sum + (minutes ?? 0), 0);
-  const { minPence, maxPence } = picks.band;
-  const low = Math.ceil(minPence / 100);
-  const high = Math.floor(maxPence / 100);
-  const price = offer.chosen ?? startingPounds(picks, total);
-  // His pay at the price under the slider, worked by the server for each whole pound of the range.
-  const pay = picks.band.payByPound?.[price - low] ?? null;
-  // Materials as he has them: the range is for Handy's, so his changes move the price by the whole-pound difference.
+  const { price, changed, payAt, pricePence } = offerOf(picks, offer, total);
+  const pay = payAt(price);
   const { materials, soonest } = picks;
-  const changed = changedLines(materials.lines, offer.edits);
-  const markup = materials.markupBps;
-  const delta =
-    markup == null || changed.length === 0
-      ? 0
-      : ownMaterialsDeltaPence(
-          chargedFor(materials.lines, {}, markup),
-          chargedFor(materials.lines, offer.edits, markup),
-        );
   const partMinutes = times.filter((minutes): minutes is number => minutes != null);
+  const title = action === 'claim' ? 'Check and claim' : 'Check and send';
 
   const list = (
     <ul className="fj-times" aria-label="Your times">
@@ -115,15 +274,15 @@ export function Confirm({
   if (missing.length > 0)
     return (
       <div className="fj-body">
-        <h2 className="fj-title">Check and send</h2>
+        <h2 className="fj-title">{title}</h2>
         {list}
         <p className="fj-fix" role="note">
           <span aria-hidden="true">←</span>{' '}
           {missing.length === 1
             ? `${missing[0]!.title} still needs a time.`
             : `${missing.length} parts still need a time.`}{' '}
-          Swipe right to go back, set {missing.length === 1 ? 'it' : 'them'} on the tape, and the button to
-          send appears here.
+          Swipe right to go back, set {missing.length === 1 ? 'it' : 'them'} on the tape, and the button to{' '}
+          {action === 'claim' ? 'claim' : 'send'} appears here.
         </p>
       </div>
     );
@@ -132,7 +291,7 @@ export function Confirm({
     return (
       <>
         <div className="fj-body">
-          <h2 className="fj-title">Check and claim</h2>
+          <h2 className="fj-title">{title}</h2>
           {list}
           <p className="fj-pay">
             <span className="hp-paid">{picks.urgent ? 'Paid · urgent' : 'Paid'}</span>
@@ -167,113 +326,81 @@ export function Confirm({
       </>
     );
 
+  const extra = offer.extra;
   return (
     <>
       <div className="fj-body">
-        <h2 className="fj-title">Check and send</h2>
+        <h2 className="fj-title">{title}</h2>
         {list}
-        <p className="hp-cap">Your price to the customer</p>
-        <p className="hp-price" aria-live="polite">
-          {pounds(price * 100 + delta)}
-        </p>
-        <p className="hp-pay" aria-live="polite">
-          to the customer
+        <dl className="fj-sum" aria-label="Your offer">
+          <div>
+            <dt>Your price</dt>
+            <dd>
+              <b>{pounds(pricePence)}</b> <small>to the customer</small>
+            </dd>
+          </div>
           {pay != null && (
-            <>
-              {' '}
-              · <b>{pounds(pay)}</b> for you
-            </>
+            <div>
+              <dt>You earn</dt>
+              <dd className="earn">
+                <b>{pounds(pay)}</b>
+              </dd>
+            </div>
           )}
-        </p>
-        <input
-          type="range"
-          aria-label="Your price"
-          min={low}
-          max={high}
-          step={1}
-          value={price}
-          onChange={(event) => offer.setChosen(Number(event.target.value))}
-        />
-        <p className="hp-note">
-          Handy&apos;s range: {pounds(minPence)} to {pounds(maxPence)}
-        </p>
-        {delta !== 0 && (
-          <p className="hp-note" role="status">
-            Materials changed: customer pays {pounds(price * 100 + delta)}
+          <div>
+            <dt>Your day</dt>
+            <dd>
+              <b>{soonest ? `${dayOf(soonest.day)}, ${SLOT_WORDS[soonest.slot]}` : 'No free day'}</b>
+            </dd>
+          </div>
+          {extra != null && (
+            <div>
+              <dt>Free extra</dt>
+              <dd>
+                <b>{extra}</b>
+              </dd>
+            </div>
+          )}
+        </dl>
+        {(!soonest || extra == null) && (
+          <p className="fj-fix" role="note">
+            {!soonest
+              ? 'Your diary has no free day for this job in the next fortnight, so there is nothing to send yet.'
+              : 'There is no free extra to offer just now, so there is nothing to send yet.'}
           </p>
         )}
-        {materials.lines.length > 0 && (
-          <details className="fj-fold">
-            <summary>
-              Materials at cost <b>{pounds(materials.costPence)}</b>
-              {markup != null && <span> · change them</span>}
-            </summary>
-            {markup != null ? (
-              <MaterialsEditor materials={materials} edits={offer.edits} setEdits={offer.setEdits} />
-            ) : (
-              <MaterialsBlock materials={materials} paid={false} />
-            )}
-          </details>
-        )}
-        <p className="fj-row">
-          <span>Your day</span>
-          {soonest ? (
-            <b>
-              {dayOf(soonest.day)}, {SLOT_WORDS[soonest.slot]} <small>from your diary</small>
-            </b>
+      </div>
+      {soonest && extra != null && (
+        <div className="fj-foot">
+          <button
+            type="button"
+            className="hp-go"
+            disabled={busy}
+            onClick={() =>
+              onSend({
+                pricePence,
+                day: soonest.day,
+                slot: soonest.slot,
+                extra,
+                // The job is sold as other parts than the post shows: his offer goes as it would with no times.
+                ...(picks.suggest && picks.suggest.parts !== partMinutes.length ? {} : { partMinutes }),
+                ...(changed.length > 0 ? { materials: changed } : {}),
+              })
+            }
+          >
+            Send
+          </button>
+          {refused ? (
+            <p className="hp-err" role="alert">
+              {OFFER_REFUSALS[refused] ?? 'That did not go in. Try again.'}
+            </p>
           ) : (
-            <b>Your diary cannot take this job</b>
+            <p className="hp-note">
+              The customer picks from up to three of you. Your offer holds for 24 hours.
+            </p>
           )}
-        </p>
-        <p className="hp-cap" id={`fj-extra-${post.id}`}>
-          Your free extra
-        </p>
-        <div className="hp-chips" role="radiogroup" aria-labelledby={`fj-extra-${post.id}`}>
-          {picks.extras.map((item) => (
-            <button
-              key={item}
-              type="button"
-              role="radio"
-              aria-checked={offer.extra === item}
-              className="hp-chip"
-              onClick={() => offer.setExtra(item)}
-            >
-              {item}
-            </button>
-          ))}
         </div>
-      </div>
-      <div className="fj-foot">
-        <button
-          type="button"
-          className="hp-go"
-          disabled={busy || !soonest || offer.extra == null}
-          onClick={() =>
-            soonest &&
-            offer.extra != null &&
-            onSend({
-              pricePence: price * 100 + delta,
-              day: soonest.day,
-              slot: soonest.slot,
-              extra: offer.extra,
-              // The job is sold as other parts than the post shows: his offer goes as it would with no times.
-              ...(picks.suggest && picks.suggest.parts !== partMinutes.length ? {} : { partMinutes }),
-              ...(changed.length > 0 ? { materials: changed } : {}),
-            })
-          }
-        >
-          Send
-        </button>
-        {refused ? (
-          <p className="hp-err" role="alert">
-            {OFFER_REFUSALS[refused] ?? 'That did not go in. Try again.'}
-          </p>
-        ) : (
-          <p className="hp-note">
-            The customer picks from up to three of you. Your offer holds for 24 hours.
-          </p>
-        )}
-      </div>
+      )}
     </>
   );
 }

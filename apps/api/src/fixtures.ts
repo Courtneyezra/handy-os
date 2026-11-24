@@ -428,12 +428,15 @@ export interface FeedJobFixture {
 /** The question the quoter could not settle about the hallway floor, as the fixture's quote holds it. */
 export const FEED_JOB_FLOOR_QUESTION = 'Are the hallway boards solid?';
 
+/** A small thing still open about the decking, so every kind of part has something to check on arrival. */
+export const FEED_JOB_PATIO_QUESTION = 'Do the patio tiles need cutting round the drain?';
+
 /**
  * A job in the Feed with every field of its post filled: decking tiles, a door and a hallway floor,
  * the shape of a job a handyman had to price from a title alone. All of it is invented.
  *
  *   decking   sizes and a description in the scope; the customer supplies the tiles (said by her,
- *             stated by the scope, and on the quote at no charge)
+ *             stated by the scope, and on the quote at no charge); one small question still open
  *   door      sizes only, so the quote's steps describe it; he brings the hinges, the customer
  *             supplies the door; its line wrongly carries the floor's question, as one did in
  *             production, and the post puts it back on the floor
@@ -684,6 +687,7 @@ export async function seedFeedJobFixture(
       openQuestions: [
         { question: FEED_JOB_FLOOR_QUESTION, impact: 'medium', field: 'floor_type' },
         { question: 'Does the door frame need trimming?', impact: 'low', field: null },
+        { question: FEED_JOB_PATIO_QUESTION, impact: 'low', field: null },
       ],
       explanation: 'Three jobs in one visit.',
       flexDays: {},

@@ -16,7 +16,12 @@ import {
 } from '@handy-os/db/testing';
 import { feedPostView, memoryObjectStore, readFeed, setFeedGuess } from '@handy-os/orchestration';
 import { and, eq } from 'drizzle-orm';
-import { FEED_JOB_FLOOR_QUESTION, seedFeedJobFixture, type FeedJobFixture } from './fixtures';
+import {
+  FEED_JOB_FLOOR_QUESTION,
+  FEED_JOB_PATIO_QUESTION,
+  seedFeedJobFixture,
+  type FeedJobFixture,
+} from './fixtures';
 
 const NOW = new Date('2026-11-24T10:00:00Z');
 const TEST = systemActor('test');
@@ -101,7 +106,7 @@ describe("a job's Feed post", () => {
     const post = await seen();
     // The door's quote line carries the floor's question as an assumption, as production had it.
     expect(post.parts.map((part) => part.checkOnArrival)).toEqual([
-      [],
+      [FEED_JOB_PATIO_QUESTION],
       ['Does the door frame need trimming?'],
       [FEED_JOB_FLOOR_QUESTION],
     ]);

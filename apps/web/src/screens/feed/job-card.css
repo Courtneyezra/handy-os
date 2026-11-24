@@ -613,11 +613,6 @@
   line-height: 18px;
   color: var(--slate-300);
 }
-.fj-body input[type='range'] {
-  width: 100%;
-  min-height: 44px;
-  accent-color: var(--amber-400);
-}
 .fj-fold {
   margin-top: 8px;
   padding: 0 12px;
@@ -683,6 +678,84 @@
 }
 .fj-foot .hp-go {
   width: 100%;
+}
+
+/* His price, on the same tape as a time, inside the slide's own words. */
+.fj-pricetape {
+  margin: 6px 0 4px;
+}
+.fj-pricetape .hq-tapewrap {
+  margin: 0;
+}
+.fj-pricetape .hq-tape {
+  border-radius: 12px;
+}
+.fj-row .fj-change {
+  flex: none;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--slate-500);
+  border-radius: 999px;
+  background: none;
+  color: var(--amber-400);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.fj-row:has(.fj-change) {
+  align-items: center;
+}
+.fj-row:has(.fj-change) b {
+  flex: 1;
+  min-width: 0;
+}
+.fj-body .hp-chips {
+  margin-top: 6px;
+}
+.fj-body > .fj-hint {
+  margin-top: auto;
+  padding-top: 10px;
+}
+/* Check and send: what he is sending, one line each. */
+.fj-sum {
+  margin: 10px 0 0;
+  padding: 2px 12px;
+  border: 1px solid var(--slate-600);
+  border-radius: 12px;
+}
+.fj-sum > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--slate-700);
+  font-size: 14px;
+  line-height: 20px;
+}
+.fj-sum > div:last-child {
+  border-bottom: 0;
+}
+.fj-sum dt {
+  flex: none;
+  color: var(--slate-300);
+}
+.fj-sum dd {
+  margin: 0;
+  min-width: 0;
+  text-align: right;
+}
+.fj-sum dd b {
+  font-size: 16px;
+  font-weight: 800;
+}
+.fj-sum dd small {
+  font-size: 13px;
+  color: var(--slate-300);
+}
+.fj-sum .earn b {
+  color: #4ade80;
 }
 
 /* Sent: a paper plane leaves, then the word and a tick. */

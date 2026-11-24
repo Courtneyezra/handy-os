@@ -3,11 +3,14 @@
  *
  * The photo or video fills the card and everything else floats over it. A sheet rests low, pulls up
  * for the detail, and a tap on the picture clears it away and brings it back. He moves sideways, by
- * swipe, between page one (the job and its parts, no tape), one slide for each part, and a last slide
- * that sends. On a part's slide the tape is the only time control: letting go sets his time and,
- * after a short pause with a tick, the next slide comes; touching the tape again in that pause stops
- * the move, and a plain tap sets nothing. Nothing depends on going back: a running total rides at
- * the top and the dots turn green as parts are timed.
+ * swipe, between page one (the job and its parts, no tape), one slide for each part, then on a job
+ * open for offers a slide for his price and day, and a last slide that checks and sends (a paid job
+ * goes from its parts straight to the last slide, which claims). On a part's slide the tape is the
+ * only time control: letting go sets his time and, after a short pause with a tick, the next slide
+ * comes; touching the tape again in that pause stops the move, and a plain tap sets nothing. His
+ * price is set on the same kind of tape, but letting go of that one moves nothing: he swipes on.
+ * Nothing depends on going back: a running total rides at the top and the dots turn green as parts
+ * are timed.
  *
  * His time for a part is his time on the Feed, as it always was: once the card moves on from a part
  * it is set through `feedGuess` and is his for good. Handy's own time for a part stays hidden until
@@ -27,7 +30,7 @@ import { useApiClient } from '../../api/hooks';
 import { tick } from '../../ui/tick';
 import { QuoteTape, timeWords } from '../QuoteTape';
 import { CardMedia, mediaFor } from './CardMedia';
-import { Confirm, useOfferDraft } from './Confirm';
+import { Confirm, PriceAndDay, useOfferDraft } from './Confirm';
 import { buzz, hoursWords, reducedMotion, usePostUpdate } from './shared';
 import './job-card.css';
 
@@ -38,6 +41,13 @@ const SWIPE_PX = 44;
 const PULL_PX = 24;
 /** A drag is sideways or up-and-down once it has gone this far. */
 const SLOP_PX = 10;
+/**
+ * Pixels between two quarter-hour marks on a part's tape: a full day is then 176 pixels from
+ * nothing, one drag of the thumb at phone width, and its mark is on screen before he touches the
+ * tape. The tape always opens at nothing, never near Handy's own time, so where it starts says
+ * nothing about the job.
+ */
+export const PART_QUARTER_PX = 8;
 
 /** What he can do with this job from the Feed: put himself forward, claim it, or neither. */
 export function jobToAct(post: FeedPostView): 'offer' | 'claim' | null {
@@ -83,7 +93,9 @@ export function JobCard({
   // What the card was opened for: it stays that while it sends, when the post itself has moved on.
   const [action] = useState(() => jobToAct(post) ?? 'offer');
   const parts = post.parts;
-  const last = parts.length + 1;
+  /** His price and day have a slide of their own on a job open for offers; a paid job has none. */
+  const priceAt = action === 'offer' ? parts.length + 1 : null;
+  const last = parts.length + (action === 'offer' ? 2 : 1);
 
   const root = useRef<HTMLElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -212,7 +224,8 @@ export function JobCard({
   const names = [
     'The job',
     ...parts.map((line, index) => `Part ${index + 1} of ${parts.length}: ${line.title}`),
-    'Confirm',
+    ...(priceAt != null ? ['Your price and day'] : []),
+    action === 'claim' ? 'Check and claim' : 'Check and send',
   ];
 
   // ---- the gestures: sideways moves between slides, up and down on the sheet raises and lowers it.
@@ -329,10 +342,10 @@ export function JobCard({
         />
         <section
           className="fj-sheet"
-          data-state={sheet === 'clear' ? 'clear' : slide === last ? 'tall' : raised ? 'up' : 'rest'}
+          data-state={sheet === 'clear' ? 'clear' : slide > parts.length ? 'tall' : raised ? 'up' : 'rest'}
           aria-label="Job details"
         >
-          {slide !== last && more && (
+          {slide <= parts.length && more && (
             <button
               type="button"
               className="fj-grip"
@@ -445,6 +458,7 @@ export function JobCard({
                     disabled={locked}
                     locked={locked}
                     max={FEED_GUESS_MAX_MINUTES}
+                    quarterPx={PART_QUARTER_PX}
                     onLive={(minutes) => {
                       if (minutes !== live) {
                         buzz(4);
@@ -477,6 +491,8 @@ export function JobCard({
                     `${timeWords(set)} set for ${part.title}.${pausing ? ' Moving on. Touch the tape to stay.' : ''}`}
                 </p>
               </>
+            ) : slide === priceAt ? (
+              <PriceAndDay post={post} picks={picks} times={times} offer={offer} settling={guess.isPending} />
             ) : (
               <Confirm
                 post={post}
