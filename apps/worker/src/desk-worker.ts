@@ -35,6 +35,7 @@ import {
 } from '@handy-os/comms';
 import {
   approvedKnowledge,
+  clearDeskModelUnavailable,
   isInServiceArea,
   loadCaseFile,
   recordScopeAmendment,
@@ -145,6 +146,13 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
     ...deps.desk,
     ...(deps.now ? { now: deps.now } : {}),
     client,
+    // A turn the models answered ends the business's alert that the desk cannot answer
+    // (@handy-os/desk `raiseDeskModelUnavailable`); it is raised with the held turn's card.
+    modelHealth: async (report) => {
+      await deps.desk?.modelHealth?.(report);
+      if (report.outcome.verdict !== 'ok') return;
+      await withBusiness(db, context, (scope) => clearDeskModelUnavailable(scope, { at: report.at }));
+    },
     scopeReviewLineTitles: (file) =>
       withBusiness(db, context, async (scope) => {
         const stored = await loadCaseFile(scope, file.id);

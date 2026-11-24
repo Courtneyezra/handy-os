@@ -894,6 +894,8 @@ export const HeldException = z.object({
   callWords: z.string().optional(),
   leadFlagNotes: z.array(z.string()).optional(),
   economics: EXCEPTION_CONTEXT.held.shape.economics,
+  /** The desk's models are refusing every call (`desk_model_unavailable`): the refusal's status and how many conversations wait on it. */
+  deskModel: EXCEPTION_CONTEXT.held.shape.deskModel,
   /** The customer's message a `which_job` item holds: read it with `deskHeldTurn`, route it with `deskRouteHeldTurn`. */
   turnId: id.optional(),
   recovery: z

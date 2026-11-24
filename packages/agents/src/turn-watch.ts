@@ -59,6 +59,21 @@ export function failsTheTurn(role: ModelCallRecord['role'], kind: 'provider' | '
   return kind === 'provider' || role === 'router' || role === 'composer' || role === 'lead';
 }
 
+/** A failed call as the run record keeps it, with the HTTP status a provider failure came back with. */
+function failureOf(
+  call: { role: ModelCallRecord['role']; model: string },
+  error: string,
+  res: { failure?: 'provider' | 'output'; status?: number | null },
+): ModelFailure {
+  return {
+    role: call.role,
+    model: call.model,
+    error,
+    kind: res.failure ?? 'output',
+    ...(res.failure === 'provider' && typeof res.status === 'number' ? { status: res.status } : {}),
+  };
+}
+
 /** One failed call on a turn: the failure as recorded, and the record the call itself returned. */
 export interface FailedCall {
   failure: ModelFailure;
@@ -105,7 +120,7 @@ export class TurnModelWatch implements ModelClient {
       // the conversation takes this list (`RunRecord.failures`). What it does to the verdict,
       // and so to the page, is `failsTheTurn`'s alone and is unchanged.
       this.failed.push({
-        failure: { role: call.role, model: call.model, error: res.error, kind: res.failure ?? 'output' },
+        failure: failureOf(call, res.error, res),
         record: res.record,
       });
     } else this.answered++;
@@ -121,7 +136,7 @@ export class TurnModelWatch implements ModelClient {
       Object.assign(res.record, { caseId: context.caseId, turnId: context.turnId, runId: context.runId });
     if (!res.refused && res.error)
       this.failed.push({
-        failure: { role: call.role, model: call.model, error: res.error, kind: res.failure ?? 'output' },
+        failure: failureOf(call, res.error, res),
         record: res.record,
       });
     else this.answered++;

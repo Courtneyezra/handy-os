@@ -12,10 +12,15 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { holdItem, recordRun } from './case-file';
+import { holdItem, recordRun, type HoldRelease } from './case-file';
 import { createCaseFile, loadCaseFile, openEnquiryJob, saveCaseFile } from './database-store';
-import { listOpenExceptions, type OpenException } from './exceptions';
-import { MODEL_RETRY_LIMIT, releaseForModelRetry } from './model-retry';
+import {
+  clearDeskModelUnavailable,
+  listOpenExceptions,
+  resolveException,
+  type OpenException,
+} from './exceptions';
+import { MODEL_RETRY_LIMIT, modelFailureIsTransient, releaseForModelRetry } from './model-retry';
 import { openConversation } from './testing';
 
 const TEST = systemActor('test');
@@ -83,8 +88,8 @@ async function failedTurn(failedRuns: number) {
 
 const queued = (itemId: string) =>
   t.admin<{ payload: unknown; run_at: Date; created_at: Date }>(
-    "select payload, run_at, created_at from queue.jobs where business_id=$1 and type='case.model_retry' and dedupe_key=$2",
-    [seeded.first.businessId, `case.model_retry:${itemId}`],
+    "select payload, run_at, created_at from queue.jobs where business_id=$1 and type='case.model_retry' and payload->>'itemId'=$2",
+    [seeded.first.businessId, itemId],
   );
 
 const cardFor = async (itemId: string) =>
@@ -134,4 +139,200 @@ it('stops retrying once the same turn has failed past the limit, and the card st
   const { itemId } = await failedTurn(MODEL_RETRY_LIMIT + 1);
   expect(await queued(itemId)).toEqual([]);
   expect((await cardFor(itemId))?.context.recovery?.failureKind).toBe('model_failure');
+});
+
+const REASON = "the lead agent's turn failed (the gateway answered 500); nothing was sent";
+
+/** The turn's run fails again: the lead agent's turn loop holds a NEW item, under a new id, on the same turn. */
+async function failsAgain(caseFileId: string, status: number | null = 500): Promise<string> {
+  return inBusiness(async (scope) => {
+    const stored = (await loadCaseFile(scope, caseFileId))!;
+    const held = holdItem(stored.file, {
+      approver: { kind: 'human', id: 'ben' },
+      asked: 'The floorboards in the hall are loose',
+      reason: REASON,
+      missing: { kind: 'tool', name: "the lead agent's turn loop" },
+      turnId: stored.file.turns[0]!.id,
+      modelFailure: { status },
+    });
+    if (!held.ok) throw new Error(held.reason);
+    await saveCaseFile(scope, stored, { by: TEST });
+    return held.value.id;
+  });
+}
+
+const retriesOfCase = (caseFileId: string) =>
+  t.admin<{ payload: { itemId: string }; dedupe_key: string }>(
+    "select payload, dedupe_key from queue.jobs where business_id=$1 and type='case.model_retry' and payload->>'caseFileId'=$2 order by run_at",
+    [seeded.first.businessId, caseFileId],
+  );
+
+const modelCards = async () =>
+  (await inBusiness(listOpenExceptions)).filter((row) => row.reason === 'communication_model_failure');
+const alert = async () =>
+  (await inBusiness(listOpenExceptions)).find(
+    (row): row is OpenException<'held'> => row.kind === 'held' && row.reason === 'desk_model_unavailable',
+  );
+
+/** Every test here shares the one seeded conversation: close the cards an earlier one left on it. */
+async function settle() {
+  await inBusiness(async (scope) => {
+    for (const card of await listOpenExceptions(scope))
+      if (card.reason === 'communication_model_failure' || card.reason === 'desk_model_unavailable')
+        await resolveException(scope, { key: card.key, resolution: 'cleared', keepHold: true, by: TEST });
+  });
+}
+
+// 24 Nov 2026: each failed run held a new item under a new id, and the limit was counted an item.
+it('stops at the limit when every run of the turn fails and holds a new item under a new id', async () => {
+  await settle();
+  const { caseFileId, itemId } = await failedTurn(1);
+  let current = itemId;
+  for (let run = 1; run <= MODEL_RETRY_LIMIT; run++) {
+    expect(await modelCards()).toEqual([]);
+    expect(
+      await inBusiness((scope) =>
+        releaseForModelRetry(scope, { caseFileId, itemId: current, at: new Date() }),
+      ),
+    ).toBe(true);
+    current = await failsAgain(caseFileId);
+  }
+  // Three runs by the rule, one a wait, and the item the third left held queues nothing more.
+  const jobs = await retriesOfCase(caseFileId);
+  expect(jobs).toHaveLength(MODEL_RETRY_LIMIT);
+  expect(jobs.some((job) => job.payload.itemId === current)).toBe(false);
+  expect(new Set(jobs.map((job) => job.dedupe_key)).size).toBe(MODEL_RETRY_LIMIT);
+  // One card for the conversation, for the item still held.
+  const cards = await modelCards();
+  expect(cards).toHaveLength(1);
+  expect(cards[0]!.kind === 'held' && cards[0]!.context.recovery?.itemId).toBe(current);
+  // A person releasing it and the turn failing once more is not a fresh three: the turn is spent.
+  await inBusiness(async (scope) => {
+    const stored = (await loadCaseFile(scope, caseFileId))!;
+    stored.file.held = [];
+    await saveCaseFile(scope, stored, { by: TEST });
+  });
+  const again = await failsAgain(caseFileId);
+  expect((await retriesOfCase(caseFileId)).some((job) => job.payload.itemId === again)).toBe(false);
+  expect(await modelCards()).toHaveLength(1);
+});
+
+it('reads a refusal no retry cures from its status, never its words', () => {
+  for (const status of [null, undefined, 408, 425, 429, 500, 502, 503, 504, 529])
+    expect(modelFailureIsTransient(status)).toBe(true);
+  for (const status of [400, 401, 402, 403, 404, 413, 422])
+    expect(modelFailureIsTransient(status)).toBe(false);
+});
+
+it('queues no retry for a turn refused for want of credit, cards it once and raises the one alert', async () => {
+  await settle();
+  const { caseFileId } = await failedTurn(0);
+  const jobsBefore = (await retriesOfCase(caseFileId)).length;
+  // The item `failedTurn` holds carries no status; this one is the same turn refused with a 402.
+  await inBusiness(async (scope) => {
+    const stored = (await loadCaseFile(scope, caseFileId))!;
+    stored.file.held = [];
+    await saveCaseFile(scope, stored, { by: TEST });
+  });
+  const itemId = await failsAgain(caseFileId, 402);
+  const jobs = await retriesOfCase(caseFileId);
+  expect(jobs).toHaveLength(jobsBefore);
+  expect(jobs.some((job) => job.payload.itemId === itemId)).toBe(false);
+  const raised = await alert();
+  expect(raised).toMatchObject({
+    key: 'desk_model_unavailable',
+    urgency: 100,
+    assignee: 'founder',
+    conversationId: seeded.first.conversationId,
+  });
+  expect(raised!.context.deskModel?.status).toBe(402);
+  expect(raised!.context.deskModel?.conversations).toBe(1);
+  // Nothing of the customer's is on it: a status and a count.
+  expect(Object.keys(raised!.context)).toEqual(['deskModel']);
+  expect(await modelCards()).toHaveLength(1);
+
+  // Refused again, on this conversation or any other: still the one alert.
+  await failsAgain((await failedTurn(0)).caseFileId, 402);
+  const all = (await inBusiness(listOpenExceptions)).filter((row) => row.reason === 'desk_model_unavailable');
+  expect(all).toHaveLength(1);
+  expect(all[0]!.id).toBe(raised!.id);
+
+  // The next turn the models answer ends it; with none open, clearing is a no-op.
+  expect((await inBusiness((scope) => clearDeskModelUnavailable(scope)))?.id).toBe(raised!.id);
+  expect(await alert()).toBeUndefined();
+  expect(await inBusiness((scope) => clearDeskModelUnavailable(scope))).toBeNull();
+});
+
+// The eight conversations of 24 Nov 2026: hundreds of the rule's releases of one turn already on the
+// file, written before a release kept its turn, and one more run queued for the item held now.
+it('runs nothing further for a file that already looped, and drops its surplus releases', async () => {
+  await settle();
+  const { caseFileId, itemId } = await failedTurn(1);
+  const looped = await inBusiness(async (scope) => {
+    const stored = (await loadCaseFile(scope, caseFileId))!;
+    const turn = stored.file.turns[0]!.id;
+    const human: HoldRelease = {
+      itemId: 'held_by_ben',
+      approver: { kind: 'human', id: 'ben' },
+      words: 'Done',
+      at: new Date().toISOString(),
+      reason: 'callback: asked for a call',
+      turnsBefore: 1,
+      asksBefore: {} as HoldRelease['asksBefore'],
+    };
+    stored.file.releases.push(human);
+    for (let n = 0; n < 400; n++) {
+      const id = `held_loop_${n}`;
+      stored.file.flags.push({
+        id: `flag_loop_${n}`,
+        at: new Date().toISOString(),
+        kind: 'held',
+        itemId: id,
+        asked: 'The floorboards in the hall are loose',
+        reason: REASON,
+        missing: { kind: 'tool', name: "the lead agent's turn loop" },
+        turnId: turn,
+      });
+      stored.file.releases.push({
+        itemId: id,
+        approver: { kind: 'rules', id: 'model-retry', then: { kind: 'human', id: 'ben' } },
+        words: 'Run again by itself after the model could not answer',
+        at: new Date().toISOString(),
+        reason: REASON,
+        turnsBefore: 1,
+        asksBefore: {} as HoldRelease['asksBefore'],
+      });
+    }
+    // Written as the old code wrote it: straight to the row, with no projection of the holds.
+    return { turn, record: JSON.stringify(stored.file) };
+  });
+  await t.admin('SET session_replication_role = replica');
+  try {
+    await t.admin('update case_files set record = $1::jsonb where business_id = $2 and id = $3', [
+      looped.record,
+      seeded.first.businessId,
+      caseFileId,
+    ]);
+  } finally {
+    await t.admin('SET session_replication_role = origin');
+  }
+  const jobsBefore = await retriesOfCase(caseFileId);
+
+  // The run already queued for the held item falls due: nothing is released and no model is called.
+  expect(
+    await inBusiness((scope) => releaseForModelRetry(scope, { caseFileId, itemId, at: new Date() })),
+  ).toBe(false);
+  const read = (await inBusiness((scope) => loadCaseFile(scope, caseFileId)))!.file;
+  expect(read.held.map((item) => item.id)).toEqual([itemId]);
+  expect(read.releases.filter((r) => r.approver.kind === 'rules')).toHaveLength(MODEL_RETRY_LIMIT);
+  expect(read.releases.filter((r) => r.approver.kind === 'human').map((r) => r.itemId)).toEqual([
+    'held_by_ben',
+  ]);
+  expect(await retriesOfCase(caseFileId)).toEqual(jobsBefore);
+  expect((await cardFor(itemId))?.context.recovery?.failureKind).toBe('model_failure');
+  // And the queue repeating the job changes nothing.
+  expect(
+    await inBusiness((scope) => releaseForModelRetry(scope, { caseFileId, itemId, at: new Date() })),
+  ).toBe(false);
+  expect(await retriesOfCase(caseFileId)).toEqual(jobsBefore);
 });

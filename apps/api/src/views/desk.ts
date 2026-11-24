@@ -479,6 +479,7 @@ function toItem(
         reason: row.reason,
         ...(row.context.economics ? { economics: row.context.economics } : {}),
         ...(row.context.commercialPullback ? { commercialPullback: row.context.commercialPullback } : {}),
+        ...(row.context.deskModel ? { deskModel: row.context.deskModel } : {}),
         ...(row.context.reviewDueAt ? { reviewDueAt: row.context.reviewDueAt } : {}),
         ...(row.context.callback ? { callback: row.context.callback } : {}),
         ...(row.context.quoteWait ? { quoteWait: { waitingSince: row.context.quoteWait.waitingSince } } : {}),

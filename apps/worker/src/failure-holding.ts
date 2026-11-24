@@ -4,8 +4,11 @@
  *
  * `desk.holding_line`: a turn the model failed (run again by itself at 2, 10 and 30 minutes), or one
  * whose handling ran out of attempts, gets the signed holding line once ("Thanks, we've got your
- * message and we're looking at it now."), through the one gate, and engineering is paged through the
- * process's failure report. No new words: the line is the desk's signed escalation acknowledgement.
+ * message and we're looking at it now."), through the one gate, and the failure is written to the
+ * process's failure report. That report is a line on the process's error log (`reportFailure`): it
+ * reaches a person only where something watches the log, so a desk that cannot answer at all is told
+ * to the business as a card instead (@handy-os/desk `raiseDeskModelUnavailable`). No new words: the
+ * line is the desk's signed escalation acknowledgement.
  *
  * `desk.inbound_recovery_due`: two hours after an exhausted turn (ruling 248's two hours), Ben's
  * recovery card is raised only if the customer has still had no reply but the holding line.
@@ -73,7 +76,7 @@ export async function sendHoldingLine(
   payload: QueueJobPayload<'desk.holding_line'>,
   deps: { providers: Providers; now: () => Date },
 ): Promise<'sent' | 'skipped'> {
-  // Engineering is paged whether or not the line can go: the failure is ours to fix.
+  // The failure is reported whether or not the line can go: it is ours to fix.
   reportFailure(
     { about: 'customer turn failed and is being retried', failure: payload.failure, turnId: payload.turnId },
     new Error(payload.failure),
