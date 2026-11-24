@@ -41,6 +41,7 @@ import { OPS_MONEY_ROUTES } from './api-ops-money';
 import { OPS_THREAD_ROUTES } from './api-ops-threads';
 import { KNOWLEDGE_ROUTES } from './api-knowledge';
 import { DESK_HOME_ROUTES } from './api-desk-home';
+import { DESK_MESSAGES_ROUTES } from './api-desk-messages';
 import { FEED_ROUTES } from './api-feed';
 import { PICKS_DESK_ROUTES, PICKS_QUOTE_PAGE_ROUTES } from './api-picks';
 import {
@@ -3773,6 +3774,8 @@ export const API_ROUTES = {
   ...KNOWLEDGE_ROUTES,
   // Ben's home: the report, then the team board.
   ...DESK_HOME_ROUTES,
+  // Ben's Messages inbox: every current customer conversation.
+  ...DESK_MESSAGES_ROUTES,
   // The handyman Feed, and Ben's posting and taking down.
   ...FEED_ROUTES,
   ...PICKS_DESK_ROUTES,

@@ -480,8 +480,20 @@ side on a desk and stack on a phone:
   amber booked, dark off, grey gone by). "Change days" opens his calendar in place; one with no day
   left this week gets an amber "Set his days".
 
-The bar above is **Today** and one **More** menu holding every other desk page once, with the builder
-tools apart at its foot. `/desk/needs` and `/desk/team` lead to `/desk`. `/desk/activity` is "Live conversations": what the desk did on its own, linked from the top of the overview and from More.
+The bar above is **Today**, **Messages** and one **More** menu holding every other desk page once, with
+the builder tools apart at its foot. `/desk/needs` and `/desk/team` lead to `/desk`. `/desk/activity` is
+"Activity": what the desk did on its own, linked from More.
+
+**Messages** (`/desk/messages`, [DeskMessages.tsx](src/screens/DeskMessages.tsx)) lists every current
+customer conversation, newest activity first: a conversation on an open job, or a new enquiry with no
+job yet, with a message in the last 14 days. A row shows the customer, the job in a few words, the last
+message and who sent it (the customer, Handy AI, the handyman, Ben, or Handy's automatic messages), the
+channel and how long ago. A wait under a minute reads "Just in". A customer who wrote last carries an amber "Waiting" chip with how long, the
+bar counts them, and "Waiting on us" shows only them, longest wait first. A message still sending, or
+one that failed, answers nobody; a call is not a message waiting on a reply. A row opens the thread
+beside the list on a laptop (`/desk/messages/:conversationId`), and in its place on a phone, with the
+existing take over and release under it. It reads `deskMessages` and `deskThread` and sends nothing.
+The top of the overview links to it as "All messages".
 [Screen coverage](src/screens/DeskOverview.test.tsx) exercises each lane; the card's own behaviour is
 covered at its full page ([DeskExceptions.test.tsx](src/screens/DeskExceptions.test.tsx)).
 

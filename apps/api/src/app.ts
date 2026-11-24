@@ -195,6 +195,7 @@ import { deskHandymen } from './views/handymen';
 import { AvailabilityRefused, changeHandymanAvailability, handymanAvailability } from './availability';
 import { mountObjectRoutes } from './object-routes';
 import { deskHome } from './views/home';
+import { deskMessages } from './views/messages';
 import { nudgeHandyman } from './actions/nudge';
 import {
   deskErasurePerson,
@@ -938,6 +939,7 @@ export function createApp(options: AppOptions): Hono<Env> {
   serve('deskCalls', ({ scope }) => readBenCalls(scope));
   serve('deskJobs', ({ scope }) => deskJobs(scope));
   serve('deskHome', ({ scope, now }) => deskHome(scope, now, exceptionSources));
+  serve('deskMessages', ({ scope, now }) => deskMessages(scope, now));
   serve('deskBrief', ({ scope, principal, now }) =>
     deskBrief(scope, now, principal.partyId, exceptionSources),
   );

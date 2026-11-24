@@ -38,6 +38,7 @@ import {
   type ThreadHolds,
 } from '@handy-os/desk';
 import { and, desc, eq, inArray } from 'drizzle-orm';
+import { readSenders } from '../views/senders';
 import { OpsRefusal, opsRead, opsWrite, type OpsContext } from './serve';
 
 const { conversations, jobs, parties, caseFiles } = schema;
@@ -106,6 +107,8 @@ export function mountThreads(ctx: OpsContext, holds: ThreadHolds = threadHolds):
         at: schema.turns.occurredAt,
         direction: schema.turns.direction,
         body: schema.turns.body,
+        channel: schema.turns.channel,
+        approver: schema.turns.approver,
       })
       .from(schema.turns)
       .where(
@@ -114,12 +117,21 @@ export function mountThreads(ctx: OpsContext, holds: ThreadHolds = threadHolds):
           eq(schema.turns.conversationId, state.conversationId),
         ),
       );
+    const senderOf = await readSenders(
+      scope,
+      channelTurns.map((turn) => turn.approver),
+    );
+    // A turn the channel recorded says who sent it and how; one only the case file holds does not.
+    const sent = new Map(channelTurns.map((turn) => [turn.id, { ...senderOf(turn), channel: turn.channel }]));
     const messages = [
       ...new Map(
         [
           ...channelTurns.map((turn) => ({ ...turn, at: turn.at.toISOString() })),
           ...stored.flatMap((file) => file?.file.turns ?? []),
-        ].map((turn) => [turn.id, { id: turn.id, at: turn.at, direction: turn.direction, body: turn.body }]),
+        ].map((turn) => [
+          turn.id,
+          { id: turn.id, at: turn.at, direction: turn.direction, body: turn.body, ...sent.get(turn.id) },
+        ]),
       ).values(),
     ].sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
     const whyCases = [];

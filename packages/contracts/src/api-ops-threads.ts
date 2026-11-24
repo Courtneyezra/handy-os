@@ -12,7 +12,8 @@ import { SetPictureBody } from './customer-picture';
 import { z } from 'zod';
 import type { ApiRoute } from './api';
 import { CustomerContextView, MarkContextBody } from './customer-context';
-import { CONVERSATION_CONTROLS, STOP_LIFT_REASONS } from './vocabulary';
+import { MESSAGE_SENDERS } from './api-desk-messages';
+import { CHANNELS, CONVERSATION_CONTROLS, STOP_LIFT_REASONS } from './vocabulary';
 
 /** Who holds a customer's thread. */
 export const ThreadView = z.object({
@@ -83,6 +84,10 @@ export const ConversationThreadView = ThreadView.extend({
       at: z.iso.datetime(),
       direction: z.enum(['inbound', 'outbound']),
       body: z.string(),
+      /** Who it reads as, and by name for a handyman or staff. Absent on a turn only the case file holds. */
+      from: z.enum(MESSAGE_SENDERS).optional(),
+      fromName: z.string().nullable().optional(),
+      channel: z.enum(CHANNELS).optional(),
     }),
   ),
 });

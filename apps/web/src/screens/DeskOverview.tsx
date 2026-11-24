@@ -592,8 +592,8 @@ export function DeskOverview() {
       <header className="dv-head">
         <h1>Today</h1>
         <span className="hs-mut">{longDateLabel(now)}</span>
-        <Link href="/desk/activity" className="dv-live-link">
-          Live conversations
+        <Link href="/desk/messages" className="dv-live-link">
+          All messages
         </Link>
       </header>
       <BriefStrip />

@@ -8,7 +8,7 @@ import { answer, renderApp } from '../test/harness';
 
 const ME = answer('me', meAs('operator', 'Test Operator'));
 
-describe('live conversations', () => {
+describe('the desk activity', () => {
   it('renders what the desk did on its own at /desk/activity, five at a time', async () => {
     const kinds = ['scoped', 'quote_drafted', 'quote_sent', 'offered', 'booked', 'chased'] as const;
     renderApp({
@@ -41,14 +41,13 @@ describe('live conversations', () => {
     expect(within(section).getAllByRole('listitem')).toHaveLength(6);
   });
 
-  it('is linked from the top of the overview and from More', async () => {
+  it('is linked from More, and the overview links to every message instead', async () => {
     renderApp({
       at: '/desk',
       answers: { ...ME, ...answer('deskExceptions', { items: [] }), ...answer('deskHome', emptyDeskHome()) },
     });
     expect(await screen.findByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
-    const links = screen.getAllByRole('link', { name: 'Live conversations' });
-    expect(links.length).toBe(2);
-    for (const link of links) expect(link).toHaveAttribute('href', '/desk/activity');
+    expect(screen.getByRole('link', { name: 'Activity' })).toHaveAttribute('href', '/desk/activity');
+    expect(screen.getByRole('link', { name: 'All messages' })).toHaveAttribute('href', '/desk/messages');
   });
 });
