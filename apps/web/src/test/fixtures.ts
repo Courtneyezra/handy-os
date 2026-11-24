@@ -5,6 +5,8 @@ import {
   type DeskHandyman,
   type DeskHomeView,
   type ExceptionItem,
+  type FeedPicksView,
+  type FeedPostView,
   type HandymanQuoteView,
   type FounderMonth,
   type FounderView,
@@ -290,3 +292,109 @@ export const quoteShowcase = (over: Partial<QuoteShowcaseView> = {}): QuoteShowc
   hero: null,
   ...over,
 });
+
+/** A job on the Feed, untimed, as a handyman with no part in it sees it: one part, no pictures, no picks. */
+export const feedPost = (n: number, over: Partial<FeedPostView> = {}): FeedPostView => ({
+  id: uuid(n),
+  kind: 'job',
+  status: 'live',
+  title: 'Taps fixed, shelves up',
+  body: null,
+  district: 'NG5',
+  postedAt: minutesAgo(30),
+  media: [],
+  parts: [{ part: 0, title: 'Fix a dripping tap', yourMinutes: null, guesses: [], estimateMinutes: null }],
+  timedBy: 3,
+  yours: false,
+  guessed: false,
+  revealed: false,
+  actualMinutes: null,
+  yourTotalMinutes: null,
+  totals: [],
+  reactions: null,
+  commentCount: 0,
+  latestComment: null,
+  ...over,
+});
+
+/** One line: two washers at £1.50, a £4 sealant allowance, and a shelf the customer supplies. */
+export const feedMaterials = (markupBps: number | null): FeedPicksView['materials'] => ({
+  lines: [
+    {
+      lineKey: 'tap',
+      description: 'Fix a dripping tap',
+      costPence: 700,
+      items: [
+        {
+          ref: 'washer',
+          name: 'Tap washer',
+          quantity: 2,
+          unitCostPence: 150,
+          estimate: false,
+          customerSupplies: false,
+        },
+        {
+          ref: null,
+          name: 'Sealant',
+          quantity: 1,
+          unitCostPence: 400,
+          estimate: true,
+          customerSupplies: false,
+        },
+        {
+          ref: 'shelf',
+          name: 'Oak shelf',
+          quantity: 1,
+          unitCostPence: 2000,
+          estimate: false,
+          customerSupplies: true,
+        },
+      ],
+    },
+  ],
+  costPence: 700,
+  markupBps,
+});
+
+/** The picks block on a job's post: nothing he can do unless a test says so. Handy's price is £205, in a range of £185 to £225. */
+export const feedPicks = (over: Partial<FeedPicksView> = {}): FeedPicksView => ({
+  jobId: uuid(50),
+  state: 'unavailable',
+  action: 'none',
+  why: null,
+  urgent: false,
+  handyPricePence: 20500,
+  handyPayPence: 14350,
+  day: null,
+  slot: null,
+  // Pay climbs by 70p a pound from £100.00 at £185.
+  band: {
+    minPence: 18500,
+    maxPence: 22500,
+    payByPound: Array.from({ length: 41 }, (_, i) => 10000 + i * 70),
+  },
+  extras: ['Reseal round the shower tray', 'Tighten loose door handles', 'Bleed the radiators'],
+  soonest: { day: '2026-12-03', slot: 'am' },
+  offersCloseAt: null,
+  offersStanding: 0,
+  yourOffer: null,
+  yourClaim: null,
+  barredUntil: null,
+  materials: feedMaterials(null),
+  ...over,
+});
+
+/** A job open for offers, with materials he may change (mark-up 100%). */
+export const feedPicksOpen = (over: Partial<FeedPicksView> = {}): FeedPicksView =>
+  feedPicks({ state: 'open', action: 'offer', materials: feedMaterials(10000), ...over });
+
+/** A paid job waiting to be claimed: his pay and the customer's day, never her price. */
+export const feedPicksClaimable = (over: Partial<FeedPicksView> = {}): FeedPicksView =>
+  feedPicks({
+    state: 'claimable',
+    action: 'claim',
+    handyPricePence: null,
+    day: '2026-12-03',
+    slot: 'am',
+    ...over,
+  });

@@ -6,6 +6,9 @@
  * the real time once the job is done, what most of the others said, the reactions and the talk. A
  * job is in the Feed from the moment it has a quote, so one he times before it is finished has no
  * real time yet. A tip from Handy has nothing to time.
+ *
+ * A job he can put himself forward for, or claim, is the job card instead (`feed/JobCard.tsx`): the
+ * same tape and the same times, a slide to a part, with his price or his claim on the last slide.
  */
 import {
   FEED_GUESS_MAX_MINUTES,
@@ -14,15 +17,8 @@ import {
   type FeedPerson,
   type FeedPostView,
   type FeedReaction,
-  type FeedView,
 } from '@handy-os/contracts';
-import {
-  useInfiniteQuery,
-  useMutation,
-  useQuery,
-  useQueryClient,
-  type InfiniteData,
-} from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useApiClient } from '../api/hooks';
 import { MediaStrip, type MediaItem } from '../ui/MediaStrip';
@@ -32,12 +28,13 @@ import { FEED_AGAIN } from '../shell/nav';
 import { chime, tick } from '../ui/tick';
 import { Button } from '@handy-os/ui';
 import { FeedPicksBar } from './FeedPicks';
+import { JobCard, jobToAct } from './feed/JobCard';
+import { usePinchZoom } from './feed/pinch';
+import { buzz, hoursWords, usePostUpdate } from './feed/shared';
 import { QuoteTape, timeWords } from './QuoteTape';
 import handyMark from '../assets/handy-mark.png';
 import './quote-review.css';
 import './feed.css';
-
-type FeedPages = InfiniteData<FeedView, string | null>;
 
 /** How near the real time his own must land for the brighter chime: within this share of it. */
 const CLOSE = 0.15;
@@ -98,112 +95,12 @@ function ReactionGlyph({ icon }: { icon: ReactionIcon }) {
   );
 }
 
-/** A time in hours and minutes, never in days: the real time and his total sit side by side. */
-const hoursWords = (minutes: number): string => {
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  return hours === 0 ? `${rest} min` : rest ? `${hours}h ${rest}m` : `${hours}h`;
-};
-
-/** Put a post the API just answered with into the Feed already on screen. */
-function usePostUpdate() {
-  const queries = useQueryClient();
-  return (post: FeedPostView) =>
-    queries.setQueryData<FeedPages>(['feed'], (held) =>
-      held
-        ? {
-            ...held,
-            pages: held.pages.map((page) => ({
-              ...page,
-              posts: page.posts.map((old) => (old.id === post.id ? post : old)),
-            })),
-          }
-        : held,
-    );
-}
-
 export function Avatar({ person }: { person: FeedPerson }) {
   return (
     <span className={`hf-av${person.you ? ' you' : ''}`} aria-hidden="true">
       {person.photoUrl ? <img src={person.photoUrl} alt="" /> : person.firstName.slice(0, 1).toUpperCase()}
     </span>
   );
-}
-
-/** Pinch a photo to zoom it, up to four times; one finger moves it while zoomed. */
-function usePinchZoom(frame: React.RefObject<HTMLDivElement | null>) {
-  useEffect(() => {
-    const node = frame.current;
-    if (!node) return undefined;
-    type Zoomed = { img: HTMLImageElement; scale: number; x: number; y: number };
-    const held = new WeakMap<HTMLImageElement, Zoomed>();
-    let move:
-      | { on: Zoomed; pinch: true; distance: number; scale: number }
-      | { on: Zoomed; pinch: false; px: number; py: number; x: number; y: number }
-      | null = null;
-    const apart = (touches: TouchList) =>
-      Math.hypot(touches[0]!.clientX - touches[1]!.clientX, touches[0]!.clientY - touches[1]!.clientY);
-    const apply = (z: Zoomed) => {
-      const mx = (z.img.clientWidth * (z.scale - 1)) / 2;
-      const my = (z.img.clientHeight * (z.scale - 1)) / 2;
-      z.x = Math.max(-mx, Math.min(mx, z.x));
-      z.y = Math.max(-my, Math.min(my, z.y));
-      z.img.style.transform = z.scale === 1 ? '' : `translate(${z.x}px,${z.y}px) scale(${z.scale})`;
-      node.classList.toggle('zoomed', z.scale > 1);
-    };
-    const photoAt = (target: EventTarget | null) => {
-      const img = (target as HTMLElement | null)?.closest?.('.hs-media-t')?.querySelector('img');
-      if (!img) return null;
-      const z = held.get(img) ?? { img, scale: 1, x: 0, y: 0 };
-      held.set(img, z);
-      return z;
-    };
-    const start = (event: TouchEvent) => {
-      const on = photoAt(event.target);
-      if (!on) return;
-      if (event.touches.length === 2) {
-        event.preventDefault();
-        move = { on, pinch: true, distance: apart(event.touches), scale: on.scale };
-      } else if (event.touches.length === 1 && on.scale > 1) {
-        const touch = event.touches[0]!;
-        move = { on, pinch: false, px: touch.clientX, py: touch.clientY, x: on.x, y: on.y };
-      }
-    };
-    const during = (event: TouchEvent) => {
-      if (!move) return;
-      const z = move.on;
-      if (move.pinch && event.touches.length === 2) {
-        event.preventDefault();
-        z.scale = Math.max(1, Math.min(4, (move.scale * apart(event.touches)) / move.distance));
-        apply(z);
-      } else if (!move.pinch && event.touches.length === 1) {
-        event.preventDefault();
-        z.x = move.x + event.touches[0]!.clientX - move.px;
-        z.y = move.y + event.touches[0]!.clientY - move.py;
-        apply(z);
-      }
-    };
-    const end = (event: TouchEvent) => {
-      if (!move || event.touches.length > 0) return;
-      if (move.on.scale < 1.08) {
-        move.on.scale = 1;
-        move.on.x = 0;
-        move.on.y = 0;
-        apply(move.on);
-      }
-      move = null;
-    };
-    node.addEventListener('touchstart', start, { passive: false });
-    node.addEventListener('touchmove', during, { passive: false });
-    node.addEventListener('touchend', end);
-    node.addEventListener('touchcancel', end);
-    return () => {
-      node.removeEventListener('touchstart', start);
-      node.removeEventListener('touchmove', during);
-      node.removeEventListener('touchend', end);
-      node.removeEventListener('touchcancel', end);
-    };
-  }, [frame]);
 }
 
 function PostMedia({ post }: { post: FeedPostView }) {
@@ -492,15 +389,6 @@ function Settled({
   );
 }
 
-/** A short buzz where the phone can give one (Android; iOS gives a web page none). */
-const buzz = (ms: number) => {
-  try {
-    navigator.vibrate?.(ms);
-  } catch {
-    // Not allowed here: silence is fine.
-  }
-};
-
 /**
  * The lines of a job of several parts, in a window of fixed height. The line he is timing sits in
  * the middle; when he lets go the next one rises into its place.
@@ -544,6 +432,8 @@ function Post({ post }: { post: FeedPostView }) {
   const queries = useQueryClient();
   const [sheet, setSheet] = useState(false);
   const [live, setLive] = useState(0);
+  /** The job card stays up while it sends and says so, though the post has already moved on. */
+  const [held, setHeld] = useState(false);
   /** A time he has let go on, until the API has it. */
   const [sent, setSent] = useState<{ part: number; minutes: number } | null>(null);
   const guess = useMutation({
@@ -596,6 +486,9 @@ function Post({ post }: { post: FeedPostView }) {
         {comments}
       </article>
     );
+
+  // A job he can price or claim is a card of its own: its parts timed a slide at a time, then sent.
+  if (post.picks && (held || jobToAct(post))) return <JobCard post={post} onHold={setHeld} />;
 
   // Every line has his time (or it is his own job): the tape has done its work. From that moment the
   // job reads like any post.

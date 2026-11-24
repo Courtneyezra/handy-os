@@ -1,0 +1,42 @@
+/** What the Feed's posts and the job card both stand on: a time in his words, the buzz, the post put back. */
+import type { FeedPostView, FeedView } from '@handy-os/contracts';
+import { useQueryClient, type InfiniteData } from '@tanstack/react-query';
+
+type FeedPages = InfiniteData<FeedView, string | null>;
+
+/** A time in hours and minutes, never in days: the real time and his total sit side by side. */
+export const hoursWords = (minutes: number): string => {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return hours === 0 ? `${rest} min` : rest ? `${hours}h ${rest}m` : `${hours}h`;
+};
+
+/** A short buzz where the phone can give one (Android; iOS gives a web page none). */
+export const buzz = (ms: number) => {
+  try {
+    navigator.vibrate?.(ms);
+  } catch {
+    // Not allowed here: silence is fine.
+  }
+};
+
+/** He has asked his phone for less movement. */
+export const reducedMotion = (): boolean =>
+  typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Put a post the API just answered with into the Feed already on screen. */
+export function usePostUpdate() {
+  const queries = useQueryClient();
+  return (post: FeedPostView) =>
+    queries.setQueryData<FeedPages>(['feed'], (held) =>
+      held
+        ? {
+            ...held,
+            pages: held.pages.map((page) => ({
+              ...page,
+              posts: page.posts.map((old) => (old.id === post.id ? post : old)),
+            })),
+          }
+        : held,
+    );
+}
