@@ -1,0 +1,770 @@
+/* The job card: a job he can price or claim, in one card of fixed height. The photo or video fills
+   it; the dots, the running total and the sheet float over it. Slate and amber, like the rest of the
+   handyman's app; the tape is the quote check's own (quote-review.css). */
+.fj {
+  background: var(--slate-900);
+  color: var(--white);
+  /* Up and down on the picture is the Feed's own scroll; sideways is the card's. */
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.fj-stage {
+  position: absolute;
+  inset: 0;
+  transition: transform 0.2s ease-out;
+}
+
+/* The picture, edge to edge. */
+.fj-media {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: linear-gradient(100deg, var(--slate-800) 30%, var(--slate-700) 50%, var(--slate-800) 70%) 0 0 /
+    200% 100%;
+  animation: hf-shimmer 1.4s linear infinite;
+}
+.fj-media.fj-nomedia {
+  background: radial-gradient(120% 80% at 50% 0%, var(--slate-700), var(--slate-900));
+  animation: none;
+}
+.fj-media > video,
+.fj-shot img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.fj-shot img {
+  touch-action: pan-x pan-y;
+  will-change: transform;
+  -webkit-user-drag: none;
+  animation: fj-show 0.22s ease-out both;
+}
+.fj-shot {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.hf-feed .fj-shot:focus-visible {
+  outline-offset: -5px;
+}
+.fj .hs-sound {
+  top: 62px;
+  bottom: auto;
+  right: 12px;
+}
+.fj-play {
+  position: absolute;
+  top: 62px;
+  right: 64px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(15 23 42 / 0.7);
+  color: var(--white);
+  cursor: pointer;
+}
+/* What the picture shows, read when the sheet is cleared away. */
+.fj-caption {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 18px;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgb(15 23 42 / 0.72);
+  font-size: 14px;
+  line-height: 19px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+.fj.cleared .fj-caption {
+  opacity: 1;
+}
+/* A part with several pictures: thumbnails to tap, down the left edge. */
+.fj-thumbs {
+  position: absolute;
+  top: 62px;
+  left: 12px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fj-thumbs button {
+  position: relative;
+  display: block;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 2px solid rgb(255 255 255 / 0.55);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--slate-800);
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+/* The one on show is bigger as well as amber. */
+.fj-thumbs button[aria-current] {
+  border: 3px solid var(--amber-400);
+  transform: scale(1.12);
+}
+.fj-thumbs :is(img, video) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.fj-thumbs span {
+  position: absolute;
+  left: 2px;
+  bottom: 2px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--slate-900);
+  color: var(--white);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+/* The top: a dot for each slide and his total so far. */
+.fj-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 12px 22px;
+  background: linear-gradient(to bottom, rgb(15 23 42 / 0.8), rgb(15 23 42 / 0));
+  pointer-events: none;
+}
+.fj-dots {
+  display: flex;
+  justify-content: center;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  pointer-events: auto;
+}
+.fj-dots li {
+  flex: 0 1 auto;
+  min-width: 12px;
+}
+.fj-dot {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-width: 12px;
+  height: 28px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.fj-dot i {
+  display: grid;
+  place-items: center;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.5);
+  box-shadow: 0 0 0 1px rgb(15 23 42 / 0.6);
+  color: var(--slate-900);
+  transition:
+    width 0.18s ease,
+    height 0.18s ease,
+    background 0.18s ease;
+}
+/* A part he has timed: green, bigger, and ticked. */
+.fj-dot.timed i {
+  width: 14px;
+  height: 14px;
+  background: #4ade80;
+}
+.fj-dot .fj-tick {
+  width: 10px;
+  height: 10px;
+}
+/* The slide he is on: a bar, not a dot. */
+.fj-dot[aria-current] i {
+  width: 22px;
+  background: var(--white);
+}
+.fj-dot.timed[aria-current] i {
+  width: 26px;
+  background: #4ade80;
+}
+.fj-total {
+  margin: 0;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: rgb(15 23 42 / 0.82);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The sheet: rests low, pulls up for the detail, and is cleared away by a tap on the picture. At
+   rest it is one height whatever the words: they are cut to fit, and read in full when raised. */
+.fj-sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  height: 266px;
+  overflow: hidden;
+  border-radius: 20px 20px 0 0;
+  background: rgb(15 23 42 / 0.93);
+  box-shadow: 0 -8px 24px rgb(0 0 0 / 0.35);
+  /* A drag on the sheet raises and lowers it; it never scrolls the Feed. */
+  touch-action: none;
+  transition:
+    height 0.28s ease,
+    transform 0.28s ease,
+    visibility 0.28s;
+}
+.fj-sheet[data-state='up'] {
+  height: 78%;
+}
+.fj-sheet[data-state='tall'] {
+  height: 82%;
+}
+.fj-sheet[data-state='clear'] {
+  transform: translateY(105%);
+  visibility: hidden;
+}
+.fj-grip {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: grab;
+}
+.fj-grip i {
+  width: 40px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--slate-500);
+}
+.fj-slide {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 16px 12px;
+}
+.fj-sheet > .fj-slide:first-child {
+  padding-top: 18px;
+}
+.fj-slide.from-right {
+  animation: fj-from-right 0.22s ease-out both;
+}
+.fj-slide.from-left {
+  animation: fj-from-left 0.22s ease-out both;
+}
+.fj-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow: hidden;
+}
+.fj-sheet:is([data-state='up'], [data-state='tall']) .fj-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: none;
+}
+.fj-body > * {
+  flex: none;
+}
+.fj-kicker {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 15px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--amber-400);
+}
+.fj-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 22px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
+}
+.fj-title::first-letter,
+.fj-parts span::first-letter,
+.fj-times span::first-letter {
+  text-transform: uppercase;
+}
+.fj[data-slide='0'] .fj-title {
+  font-size: 19px;
+  line-height: 24px;
+  -webkit-line-clamp: 2;
+}
+.fj-sheet:is([data-state='up'], [data-state='tall']) .fj-title {
+  display: block;
+}
+/* The sizes: two lines at rest, the rest of it when raised. */
+.fj-detail {
+  margin: 0;
+  font-size: 14px;
+  line-height: 19px;
+  color: var(--slate-200);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.fj-sheet[data-state='up'] .fj-detail {
+  display: block;
+}
+.fj-supply {
+  margin: 2px 0 0;
+  padding-left: 8px;
+  border-left: 3px solid var(--amber-400);
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--slate-200);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fj-sheet[data-state='up'] .fj-supply {
+  white-space: normal;
+}
+.fj-more {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--slate-200);
+  animation: hf-fade 0.25s ease-out both;
+}
+.fj-more p,
+.fj-more ul {
+  margin: 0;
+}
+.fj-more ul {
+  padding-left: 18px;
+  list-style: disc;
+}
+.fj-more h3 {
+  margin: 6px 0 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--slate-300);
+}
+.fj-handy {
+  color: var(--slate-300);
+}
+/* His time, over the tape: what is under the pointer while he drags, then his time with a tick. */
+.fj-time {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 36px;
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.fj-time small {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--slate-300);
+}
+.fj-time .fj-tick {
+  width: 22px;
+  height: 22px;
+  color: #4ade80;
+  animation: fj-pop 0.25s ease-out both;
+}
+.fj-tape {
+  flex: none;
+}
+.fj-tape .hq-tapewrap {
+  margin: 0 -16px;
+}
+.fj-tape .hq-tape.locked {
+  opacity: 1;
+}
+
+/* Page one: the job, where it is, and its parts with their sizes. No tape. */
+.fj-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--slate-300);
+}
+.fj-meta b {
+  flex: none;
+  padding: 0 8px;
+  border: 1px solid var(--slate-500);
+  border-radius: 999px;
+  color: var(--white);
+  font-size: 12px;
+}
+.fj-meta span {
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.fj-sheet[data-state='up'] .fj-meta span {
+  display: block;
+}
+.fj-parts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: part;
+}
+.fj-parts li {
+  display: grid;
+  grid-template-columns: 24px 1fr;
+  align-items: baseline;
+  counter-increment: part;
+}
+.fj-parts li::before {
+  content: counter(part);
+  grid-row: span 2;
+  align-self: start;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 999px;
+  background: var(--slate-700);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+.fj-parts span {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 19px;
+}
+.fj-parts small {
+  grid-column: 2;
+  font-size: 12.5px;
+  line-height: 17px;
+  color: var(--slate-300);
+}
+.fj-sheet[data-state='rest'] .fj-parts :is(span, small) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* At rest a long list fades out at the foot: the rest of it is in the raised sheet. */
+.fj[data-slide='0'] .fj-sheet[data-state='rest'] .fj-body {
+  -webkit-mask-image: linear-gradient(to bottom, #000 82%, transparent);
+  mask-image: linear-gradient(to bottom, #000 82%, transparent);
+}
+.fj-hint {
+  flex: none;
+  margin: 6px 0 0;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+  color: var(--amber-400);
+}
+
+/* The last slide: his times, his price or his pay, his day, and the one button. */
+.fj-times {
+  margin: 6px 0 2px;
+  padding: 0;
+  list-style: none;
+}
+.fj-times li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--slate-700);
+  font-size: 14px;
+  line-height: 19px;
+}
+.fj-times span {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--slate-200);
+}
+.fj-times b {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.fj-times .total {
+  border-bottom: 0;
+  font-size: 16px;
+  font-weight: 800;
+}
+.fj-times .total span {
+  color: var(--white);
+}
+.fj-fix {
+  margin: 10px 0 0;
+  padding: 12px;
+  border: 1px solid var(--amber-400);
+  border-radius: 12px;
+  font-size: 14px;
+  line-height: 20px;
+}
+.fj-fix span {
+  font-weight: 800;
+  color: var(--amber-400);
+}
+.fj-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 8px 0 0;
+  font-size: 14px;
+  line-height: 20px;
+}
+.fj-row span,
+.fj-row small {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--slate-300);
+}
+.fj-row b {
+  text-align: right;
+}
+.fj-pay {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 10px 0 0;
+  font-size: 15px;
+}
+.fj-pay b {
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1.1;
+  color: #4ade80;
+}
+.fj-body .hp-price,
+.fj-body .hp-pay,
+.fj-body .hp-note,
+.fj-foot :is(.hp-note, .hp-err) {
+  margin: 0;
+  text-align: center;
+}
+.fj-foot :is(.hp-note, .hp-err) {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--slate-300);
+}
+.fj-body input[type='range'] {
+  width: 100%;
+  min-height: 44px;
+  accent-color: var(--amber-400);
+}
+.fj-fold {
+  margin-top: 8px;
+  padding: 0 12px;
+  border: 1px solid var(--slate-600);
+  border-radius: 12px;
+}
+.fj-fold summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.fj-fold summary span {
+  color: var(--slate-300);
+}
+.fj-fold[open] {
+  padding-bottom: 12px;
+}
+.fj-fold .hp-form {
+  padding: 4px 0 8px;
+}
+.fj-fold .hp-bar {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.fj-fold .hp-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.fj-fold .hp-line > span:first-child {
+  flex: 1 1 100%;
+}
+.fj-fold input:not([type='checkbox']) {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--slate-600);
+  border-radius: 999px;
+  background: var(--slate-900);
+  color: var(--white);
+  font: inherit;
+  /* 16px: iOS zooms the page into anything smaller. */
+  font-size: 16px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.fj-fold :is(summary, input):focus-visible {
+  outline: 3px solid var(--white);
+  outline-offset: 2px;
+}
+.fj-foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 10px;
+}
+.fj-foot .hp-go {
+  width: 100%;
+}
+
+/* Sent: a paper plane leaves, then the word and a tick. */
+.fj-sent {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  background: rgb(15 23 42 / 0.96);
+  animation: fj-show 0.15s ease-out both;
+}
+.fj-sent > * {
+  grid-area: 1 / 1;
+}
+.fj-plane {
+  color: var(--amber-400);
+  animation: fj-fly 0.75s 0.1s cubic-bezier(0.5, 0, 0.9, 0.4) both;
+}
+.fj-sent p {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 30px;
+  font-weight: 800;
+  /* The word waits for the plane to be gone. */
+  animation: fj-pop 0.3s 0.5s ease-out both;
+}
+.fj-sent .fj-tick {
+  width: 30px;
+  height: 30px;
+  color: #4ade80;
+}
+
+@keyframes fj-show {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fj-from-right {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+@keyframes fj-from-left {
+  from {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+}
+@keyframes fj-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+@keyframes fj-fly {
+  20% {
+    transform: translate(-10px, 10px) scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: translate(180px, -220px) scale(0.5);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fj-stage,
+  .fj-sheet,
+  .fj-dot i,
+  .fj-thumbs button,
+  .fj-caption {
+    transition: none !important;
+  }
+  .fj *,
+  .fj-media {
+    animation: none !important;
+  }
+  /* With no flight to watch, the plane waits while it sends and the word takes its place. */
+  .fj-sent.sent .fj-plane {
+    visibility: hidden;
+  }
+}

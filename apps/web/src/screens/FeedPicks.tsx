@@ -2,24 +2,24 @@
  * What a handyman can do about a job on the Feed under customer picks: put himself forward with his
  * own price inside Handy's range, claim a paid job, see what became of it, or drop a claim.
  *
- * The one bar sits under the tape, in thumb reach above the tabs; the price form and the drop
- * warning open as sheets over the post. Only a handyman eligible for the job has a `picks` on his
- * post, so for everyone else this renders nothing and the post is the timing post it always was.
- * The answers and refusals come from the API; nothing here decides who wins.
+ * A job he can price or claim is the job card's (`feed/JobCard.tsx`): he times its parts, then sends
+ * his price or claims it from the card's last slide. What is here is everything after that: the one
+ * bar that says where his offer or claim stands, the drop warning as a sheet over the post, and the
+ * materials at cost, read and edited, which the card uses too. Only a handyman eligible for the job
+ * has a `picks` on his post, so for everyone else this renders nothing and the post is the timing
+ * post it always was. The answers and refusals come from the API; nothing here decides who wins.
  *
  * Routes and the `picks` block are the contract's (`api-picks.ts`, `feedPutForward`, `feedClaim`,
  * `feedDrop`). A paid job shows his pay, never the job's price (the founder's decision).
  */
 import type {
   FeedOfferMaterial,
-  FeedOfferRequest,
-  FeedPicksView,
   FeedPostView,
   JobOfferOutcome,
   PicksMaterialItem,
   PicksMaterials,
 } from '@handy-os/contracts';
-import { lineMaterialsAtMarkup, ownMaterialsDeltaPence } from '@handy-os/domain';
+import { lineMaterialsAtMarkup } from '@handy-os/domain';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { ApiFailure } from '../api/client';
@@ -36,7 +36,7 @@ export const REASON_WORDS: Record<JobOfferOutcome, string> = {
 };
 
 /** What a refused put-forward says, by the API's code. */
-const OFFER_REFUSALS: Record<string, string> = {
+export const OFFER_REFUSALS: Record<string, string> = {
   offers_full: 'Three offers are in already.',
   already_offered: 'You have already put yourself forward.',
   outside_band: 'Your price is outside Handy’s range.',
@@ -48,7 +48,7 @@ const OFFER_REFUSALS: Record<string, string> = {
   material_needs_cost: 'Give an estimated cost for the part you added.',
 };
 
-const pounds = (pence: number) => `£${(pence / 100).toFixed(pence % 100 ? 2 : 0)}`;
+export const pounds = (pence: number) => `£${(pence / 100).toFixed(pence % 100 ? 2 : 0)}`;
 const DAY = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Europe/London',
   weekday: 'short',
@@ -56,25 +56,16 @@ const DAY = new Intl.DateTimeFormat('en-GB', {
   month: 'short',
 });
 /** A day and the part of it: "Thu 3 Dec, morning". */
-const SLOT_WORDS = { am: 'morning', pm: 'afternoon', full_day: 'all day' } as const;
-const dayOf = (date: string) => DAY.format(new Date(`${date}T12:00:00Z`));
+export const SLOT_WORDS = { am: 'morning', pm: 'afternoon', full_day: 'all day' } as const;
+export const dayOf = (date: string) => DAY.format(new Date(`${date}T12:00:00Z`));
 
-/** The three things he can do, each answered with the post as it now stands. */
-type Action = { action: 'offer'; body: FeedOfferRequest } | { action: 'claim' } | { action: 'drop' };
-
-function usePicksAction(postId: string) {
+/** He gives a claimed job back; the Feed and his own list are read again whatever the answer. */
+function useDrop(postId: string) {
   const client = useApiClient();
   const queries = useQueryClient();
   const run = useMutation({
-    mutationFn: (what: Action) => {
-      const params = { postId };
-      return what.action === 'offer'
-        ? client.post('feedPutForward', params, what.body)
-        : what.action === 'claim'
-          ? client.post('feedClaim', params, {})
-          : client.post('feedDrop', params, {});
-    },
-    // Done, or somebody was first and the job moved on: read what is true now.
+    mutationFn: () => client.post('feedDrop', { postId }, {}),
+    // Done, or the job moved on: read what is true now.
     onSettled: () =>
       Promise.all([
         queries.invalidateQueries({ queryKey: ['feed'] }),
@@ -121,7 +112,7 @@ function Sheet({
 
 type MaterialLine = PicksMaterials['lines'][number];
 /** His edited lists, by line key: only the lines he has touched. */
-type MaterialEdits = Record<string, PicksMaterialItem[]>;
+export type MaterialEdits = Record<string, PicksMaterialItem[]>;
 
 const itemsOf = (line: MaterialLine, edits: MaterialEdits) => edits[line.lineKey] ?? line.items;
 const sameItems = (a: readonly PicksMaterialItem[], b: readonly PicksMaterialItem[]) =>
@@ -130,7 +121,7 @@ const atCost = (items: readonly PicksMaterialItem[]) =>
   items.reduce((sum, m) => sum + (m.customerSupplies ? 0 : m.unitCostPence * m.quantity), 0);
 
 /** What the customer pays for materials as the list stands: the price rule, worked over every line. */
-function chargedFor(lines: readonly MaterialLine[], edits: MaterialEdits, markupBps: number) {
+export function chargedFor(lines: readonly MaterialLine[], edits: MaterialEdits, markupBps: number) {
   return lines.reduce(
     (sum, line) =>
       sum +
@@ -148,7 +139,7 @@ function chargedFor(lines: readonly MaterialLine[], edits: MaterialEdits, markup
 }
 
 /** The lines he changed, each in full, as the API takes them. */
-function changedLines(lines: readonly MaterialLine[], edits: MaterialEdits) {
+export function changedLines(lines: readonly MaterialLine[], edits: MaterialEdits) {
   return lines
     .filter((line) => edits[line.lineKey] && !sameItems(edits[line.lineKey]!, line.items))
     .map((line) => ({
@@ -182,7 +173,7 @@ function MaterialRow({ item }: { item: PicksMaterialItem }) {
 }
 
 /** The job's materials at cost, on every post that has them. Cost only: no charged figure is ever worked here. */
-function MaterialsBlock({ materials, paid }: { materials: PicksMaterials; paid: boolean }) {
+export function MaterialsBlock({ materials, paid }: { materials: PicksMaterials; paid: boolean }) {
   if (materials.lines.length === 0) return null;
   return (
     <section className="hp-bar quiet" aria-label="Materials">
@@ -309,7 +300,7 @@ function AddMaterial({ onAdd }: { onAdd: (item: PicksMaterialItem) => void }) {
 }
 
 /** His materials for the offer: change a quantity, remove one, hand one to the customer, or add one. */
-function MaterialsEditor({
+export function MaterialsEditor({
   materials,
   edits,
   setEdits,
@@ -399,138 +390,6 @@ function MaterialsEditor({
   );
 }
 
-function OfferSheet({
-  post,
-  picks,
-  onClose,
-}: {
-  post: FeedPostView;
-  picks: FeedPicksView;
-  onClose: () => void;
-}) {
-  const { run, refused } = usePicksAction(post.id);
-  const { minPence, maxPence } = picks.band;
-  const low = Math.ceil(minPence / 100);
-  const high = Math.floor(maxPence / 100);
-  const soonest = picks.soonest;
-  // His pay at the price under the slider, worked by the server for each whole pound of the band.
-  const payAt = (whole: number) => picks.band.payByPound?.[whole - Math.round(minPence / 100)] ?? null;
-  const [price, setPrice] = useState(
-    Math.min(high, Math.max(low, Math.round((picks.handyPricePence ?? (minPence + maxPence) / 2) / 100))),
-  );
-  const payNow = payAt(price);
-  // Materials as he has them: the band is for Handy's, so his changes move the price by the whole-pound difference.
-  const { materials } = picks;
-  const [edits, setEdits] = useState<MaterialEdits>({});
-  const changed = changedLines(materials.lines, edits);
-  const markup = materials.markupBps;
-  const delta =
-    markup == null || changed.length === 0
-      ? 0
-      : ownMaterialsDeltaPence(
-          chargedFor(materials.lines, {}, markup),
-          chargedFor(materials.lines, edits, markup),
-        );
-  const [extra, setExtra] = useState<string | null>(picks.extras[0] ?? null);
-  return (
-    <Sheet label="Your price" onClose={onClose}>
-      <div className="hp-form">
-        <p className="hp-cap">Your price to the customer</p>
-        <p className="hp-price" aria-live="polite">
-          {pounds(price * 100 + delta)}
-        </p>
-        <p className="hp-pay" aria-live="polite">
-          to the customer
-          {payNow != null && (
-            <>
-              {' '}
-              · <b>{pounds(payNow)}</b> for you
-            </>
-          )}
-        </p>
-        <input
-          type="range"
-          aria-label="Your price"
-          min={low}
-          max={high}
-          step={1}
-          value={price}
-          onChange={(event) => setPrice(Number(event.target.value))}
-        />
-        <p className="hp-note">
-          Handy&apos;s range: {pounds(minPence)} to {pounds(maxPence)}
-        </p>
-        {delta !== 0 && (
-          <p className="hp-note" role="status">
-            Materials changed: customer pays {pounds(price * 100 + delta)}
-          </p>
-        )}
-        {markup != null && materials.lines.length > 0 && (
-          <MaterialsEditor materials={materials} edits={edits} setEdits={setEdits} />
-        )}
-        <p className="hp-cap">Your soonest date</p>
-        <p className="hp-line">
-          {soonest ? (
-            <>
-              {dayOf(soonest.day)}, {SLOT_WORDS[soonest.slot]} <span>from your diary</span>
-            </>
-          ) : (
-            <span>Your diary cannot take this job</span>
-          )}
-        </p>
-        <p className="hp-cap">Your free extra</p>
-        <div className="hp-chips" role="radiogroup" aria-label="Your free extra">
-          {picks.extras.map((item) => (
-            <button
-              key={item}
-              type="button"
-              role="radio"
-              aria-checked={extra === item}
-              className="hp-chip"
-              onClick={() => setExtra(item)}
-            >
-              {item}
-            </button>
-          ))}
-        </div>
-        <button
-          type="button"
-          className="hp-go"
-          disabled={run.isPending || !soonest || extra == null}
-          onClick={() =>
-            soonest &&
-            extra != null &&
-            run.mutate(
-              {
-                action: 'offer',
-                body: {
-                  pricePence: price * 100 + delta,
-                  day: soonest.day,
-                  slot: soonest.slot,
-                  extra,
-                  ...(changed.length > 0 ? { materials: changed } : {}),
-                },
-              },
-              { onSuccess: onClose },
-            )
-          }
-        >
-          Put me forward
-        </button>
-        {refused ? (
-          <p className="hp-err" role="alert">
-            {OFFER_REFUSALS[refused] ?? 'That did not go in. Try again.'}
-          </p>
-        ) : (
-          <p className="hp-note" role="status">
-            The customer picks from up to three of you. Your offer holds for 24 hours.
-          </p>
-        )}
-      </div>
-    </Sheet>
-  );
-}
-
 function DropSheet({
   postId,
   dropBars = true,
@@ -540,7 +399,7 @@ function DropSheet({
   dropBars?: boolean;
   onClose: () => void;
 }) {
-  const { run, refused } = usePicksAction(postId);
+  const { run, refused } = useDrop(postId);
   return (
     <Sheet label="Drop this job" onClose={onClose}>
       <div className="hp-form">
@@ -553,7 +412,7 @@ function DropSheet({
           type="button"
           className="hp-go danger"
           disabled={run.isPending}
-          onClick={() => run.mutate({ action: 'drop' }, { onSuccess: onClose })}
+          onClick={() => run.mutate(undefined, { onSuccess: onClose })}
         >
           Drop it
         </button>
@@ -572,53 +431,10 @@ function DropSheet({
 
 function PicksBar({ post }: { post: FeedPostView }) {
   const picks = post.picks;
-  const [sheet, setSheet] = useState<'offer' | 'drop' | null>(null);
-  const claim = usePicksAction(post.id);
+  const [sheet, setSheet] = useState<'drop' | null>(null);
   // Not eligible, or nothing to do with picks: the post is the timing post it always was.
   if (!picks || picks.why === 'not_eligible') return null;
   const offer = picks.yourOffer;
-
-  if (picks.action === 'offer')
-    return (
-      <div className="hp-bar" role="group" aria-label="Offer on this job">
-        <p>
-          {picks.handyPricePence != null && (
-            <>
-              Handy&apos;s price <b>{pounds(picks.handyPricePence)}</b> ·{' '}
-            </>
-          )}
-          range <b>{pounds(picks.band.minPence)}</b> to <b>{pounds(picks.band.maxPence)}</b>
-        </p>
-        <button type="button" className="hp-go" onClick={() => setSheet('offer')}>
-          Put yourself forward
-        </button>
-        {sheet === 'offer' && <OfferSheet post={post} picks={picks} onClose={() => setSheet(null)} />}
-      </div>
-    );
-
-  if (picks.action === 'claim' && picks.day)
-    return (
-      <div className="hp-bar" role="group" aria-label="Claim this job">
-        <p>
-          <span className="hp-paid">{picks.urgent ? 'Paid · urgent' : 'Paid'}</span>
-          <b>{pounds(picks.handyPayPence)}</b> for you · {dayOf(picks.day)}
-          {picks.slot ? `, ${SLOT_WORDS[picks.slot]}` : ''}
-        </p>
-        <button
-          type="button"
-          className="hp-go"
-          disabled={claim.run.isPending}
-          onClick={() => claim.run.mutate({ action: 'claim' })}
-        >
-          Claim this job
-        </button>
-        {claim.refused && (
-          <small className="hp-err" role="alert">
-            {claim.refused === 'taken' ? 'Somebody was first.' : 'That did not go through.'}
-          </small>
-        )}
-      </div>
-    );
 
   if (picks.state === 'put_forward' && offer)
     return (
