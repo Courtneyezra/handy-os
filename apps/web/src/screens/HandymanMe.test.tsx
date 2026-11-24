@@ -157,6 +157,8 @@ describe('Me: the free extra his quotes carry', () => {
         ...answer('feedFreeExtraSet', { extras: [LIST[2]!, LIST[0]!, LIST[1]!], chosen: LIST[2]! }),
       },
     });
+    // The card is small until he opens it.
+    await userEvent.click(await screen.findByRole('button', { name: /Free extra/ }));
     const group = await screen.findByRole('radiogroup', { name: 'Free extra' });
     expect(screen.getByText('Added free to every quote you send')).toBeInTheDocument();
     const options = within(group).getAllByRole('radio');
@@ -177,6 +179,8 @@ describe('Me: the free extra his quotes carry', () => {
         ...answer('feedFreeExtra', { extras: [LIST[1]!, LIST[0]!, LIST[2]!], chosen: LIST[1]! }),
       },
     });
+    // The card is small until he opens it.
+    await userEvent.click(await screen.findByRole('button', { name: /Free extra/ }));
     const group = await screen.findByRole('radiogroup', { name: 'Free extra' });
     const his = within(group).getByRole('radio', { name: 'Tighten loose door handles' });
     expect(his).toHaveAttribute('aria-checked', 'true');
@@ -193,6 +197,8 @@ describe('Me: the free extra his quotes carry', () => {
         [`POST ${PATH}`]: refusal(422, 'extra_not_listed'),
       },
     });
+    // The card is small until he opens it.
+    await userEvent.click(await screen.findByRole('button', { name: /Free extra/ }));
     const group = await screen.findByRole('radiogroup', { name: 'Free extra' });
     await userEvent.click(within(group).getByRole('radio', { name: 'Bleed the radiators' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('That did not save. Try again.');
@@ -202,6 +208,6 @@ describe('Me: the free extra his quotes carry', () => {
   it('draws nothing while the list cannot be read', async () => {
     renderApp({ at: '/me', answers: answers() });
     await screen.findByRole('region', { name: 'My diary' });
-    expect(screen.queryByRole('radiogroup', { name: 'Free extra' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Free extra/ })).not.toBeInTheDocument();
   });
 });

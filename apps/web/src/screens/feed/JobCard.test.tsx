@@ -524,11 +524,10 @@ describe('the job card: his quote, the last slide of a job open for offers', () 
     const { card } = await open(full(feedPicksOpen(), [120, null]));
     const slide = await toQuote(card);
     expect(quoteLines(slide)).toEqual(['Tile the floor2h', 'Hang the doorNo time']);
-    expect(within(slide).getByRole('note')).toHaveTextContent(
-      'Hang the door still needs a time. Swipe back and set it on the tape.',
-    );
+    const back = within(slide).getByRole('button', { name: /Hang the door still needs a time/ });
     expect(within(slide).queryByRole('button', { name: 'Slide to send' })).toBeNull();
-    await swipeBack(card);
+    // One tap on it is the way back: it lands on the part with no time.
+    await userEvent.click(back);
     expect(slideOf(card)).toBe(2);
   });
 

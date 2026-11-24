@@ -2048,6 +2048,23 @@
 .hs-days-self {
   flex: 1;
 }
+/* The way out of his working days, under the calendar. */
+.hs-cal-exit {
+  align-self: center;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin-top: 8px;
+  border-radius: 999px;
+  background: var(--slate-800);
+  border: 1px solid var(--slate-600);
+  color: var(--white);
+}
+.hs-cal-exit svg {
+  width: 22px;
+  height: 22px;
+}
 .hs-cal-wrap {
   flex: 1;
   display: flex;
@@ -2165,6 +2182,115 @@
 }
 
 /* The free extra his quotes carry, on Me: Handy's list as a radio group, saved on the tap. */
+/* His pay this week: one wallet card at the top of Me, three figures inside it. */
+.hs-wallet {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--slate-800);
+  color: var(--white);
+  text-decoration: none;
+}
+.hs-wallet-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.hs-wallet-head b {
+  font-size: 15px;
+}
+.hs-wallet-head small {
+  margin-right: auto;
+  font-size: 12px;
+  color: var(--slate-400);
+}
+.hs-wallet-head > svg {
+  width: 22px;
+  height: 22px;
+}
+.hs-wallet-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border-radius: 12px;
+  background: var(--slate-900);
+}
+.hs-wallet-row > span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 10px 12px;
+}
+.hs-wallet-row > span + span {
+  border-left: 1px solid var(--slate-700);
+}
+.hs-wallet-row small {
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--slate-300);
+}
+.hs-wallet-row b {
+  font-size: 19px;
+  line-height: 26px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.hs-wallet-row .has b {
+  color: var(--amber-400);
+}
+/* The free extra: small, naming his choice, and opening out to change it. */
+.hs-extra-head {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 2px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--white);
+  text-align: left;
+  cursor: pointer;
+}
+.hs-extra-head b {
+  font-size: 15px;
+}
+.hs-extra-head small {
+  grid-column: 2;
+  font-size: 13px;
+  color: var(--slate-300);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hs-extra-more {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  display: grid;
+  place-items: center;
+  transition: transform 0.15s ease;
+}
+.hs-extra-more svg {
+  width: 22px;
+  height: 22px;
+}
+.hs-extra-head[aria-expanded='true'] .hs-extra-more {
+  transform: rotate(180deg);
+}
+.hs-extra-about {
+  margin: 0;
+  font-size: 12px;
+  color: var(--slate-300);
+}
 .hs-extra {
   background: var(--slate-800);
   border-radius: 16px;
@@ -2174,9 +2300,23 @@
   gap: 10px;
 }
 .hs-extra > header {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 2px;
+}
+.hs-extra-icon {
+  grid-row: 1 / span 2;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: var(--amber-400);
+}
+.hs-extra-icon svg {
+  width: 26px;
+  height: 26px;
 }
 .hs-extra > header b {
   font-size: 15px;
@@ -2246,7 +2386,22 @@
 .hs-diary > header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 10px;
+}
+.hs-diary > header b {
+  margin-right: auto;
+}
+.hs-diary-more {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -10px -10px -10px -6px;
+  color: var(--white);
+}
+.hs-diary-more svg {
+  width: 22px;
+  height: 22px;
 }
 .hs-diary > header b {
   font-size: 15px;

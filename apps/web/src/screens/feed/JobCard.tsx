@@ -735,6 +735,7 @@ export function JobCard({
                 settling={guess.isPending}
                 refused={refused}
                 onSend={sendNow}
+                onTime={(index) => go(index + 1)}
               />
             ) : (
               <ClaimSlide

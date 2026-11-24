@@ -229,6 +229,7 @@ export function QuoteSlide({
   settling,
   refused,
   onSend,
+  onTime,
 }: {
   post: FeedPostView;
   picks: FeedPicksView;
@@ -239,6 +240,8 @@ export function QuoteSlide({
   settling: boolean;
   refused: string | null;
   onSend: (body: FeedOfferRequest | null) => void;
+  /** Take him to a part's slide, by its place in the post, to set its time. */
+  onTime: (index: number) => void;
 }) {
   const me = useRoute('me');
   const first = me.data?.displayName.trim().split(/\s+/)[0] ?? null;
@@ -336,13 +339,20 @@ export function QuoteSlide({
           </div>
         </div>
         {missing.length > 0 ? (
-          <p className="fj-fix" role="note">
-            <span aria-hidden="true">←</span>{' '}
-            {missing.length === 1
-              ? `${missing[0]!.title} still needs a time.`
-              : `${missing.length} parts still need a time.`}{' '}
-            Swipe back and set {missing.length === 1 ? 'it' : 'them'} on the tape.
-          </p>
+          // One tap takes him to the first part with no time (the founder, 24 Nov 2026), not a line telling him to swipe.
+          <button
+            type="button"
+            className="fj-fix fj-fix-go"
+            onClick={() => onTime(post.parts.indexOf(missing[0]!))}
+          >
+            <span aria-hidden="true">←</span>
+            <b>
+              {missing.length === 1
+                ? `${missing[0]!.title} still needs a time`
+                : `${missing.length} parts still need a time`}
+            </b>
+            <small>{missing.length === post.parts.length ? 'Go to the start' : 'Go and set it'}</small>
+          </button>
         ) : (
           <>
             {!ready && (
