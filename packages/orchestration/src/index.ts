@@ -215,3 +215,14 @@ export {
   workGalleryFiles,
   type WorkGalleryRefusal,
 } from './work-gallery';
+export {
+  arrangeTeam,
+  confirmTeamMember,
+  prepareTeamPhoto,
+  setQuoteVideos,
+  TeamError,
+  teamFiles,
+  teamPhotoRead,
+  teamPhotoStorageKey,
+  type TeamRefusal,
+} from './team';

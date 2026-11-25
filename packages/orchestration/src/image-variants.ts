@@ -1,7 +1,7 @@
 /**
  * Web-sized copies of a photo the business uploaded (`IMAGE_VARIANTS` in @handy-os/contracts).
  *
- * When a gallery example or a handyman's photo is confirmed as stored, the original is read back
+ * When a gallery example, a handyman's photo or a team member's photo is confirmed as stored, the original is read back
  * once, resized to each width its kind takes (never enlarged), encoded as WebP with its metadata
  * stripped (a phone photo's location goes with it), stored beside the original, and recorded on the
  * document row with a `document.variants_made` event. The original is kept as uploaded.
@@ -138,8 +138,8 @@ export function recordedVariants(value: unknown): ImageVariants {
 }
 
 /**
- * Catch up the photos confirmed before variants were made: every live gallery example and
- * profile photo of this business whose bytes are in the store and that has no variants. Answers
+ * Catch up the photos confirmed before variants were made: every live gallery example, profile
+ * photo and team photo of this business whose bytes are in the store and that has no variants. Answers
  * how many were made and how many could not be (a file the encoder cannot read keeps showing its
  * original). Safe to run again: a photo with variants is skipped.
  */
@@ -161,7 +161,7 @@ export async function backfillImageVariants(
     .where(
       and(
         eq(documents.businessId, scope.businessId),
-        inArray(documents.kind, ['work_example', 'profile_photo']),
+        inArray(documents.kind, ['work_example', 'profile_photo', 'team_photo']),
         isNull(documents.erasedAt),
         isNull(documents.imageVariants),
       ),

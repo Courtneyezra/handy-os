@@ -179,12 +179,13 @@ The routes are `deskQuoteShowcase`, `deskQuoteReviews`, `deskWorkExample`, `desk
 
 ## How the quote page's photos load fast
 
-A photo is uploaded at full size (up to 8 MB) and kept as it was. When a gallery photo, the hero
-or a handyman's photo is confirmed, `@handy-os/orchestration` `image-variants.ts` reads it back once
-and stores web-sized WebP copies beside it (`IMAGE_VARIANTS` in `@handy-os/contracts`: 1600 and
-800 pixels wide for the hero, 600 for a gallery tile or a face; never enlarged, turned upright and
-with the metadata dropped), recorded on the document row with a `document.variants_made` event. A
-file the encoder cannot read keeps none, and its confirm still succeeds.
+A photo is uploaded at full size (up to 8 MB) and kept as it was. When a gallery photo, the hero,
+a handyman's photo or a team member's photo is confirmed, `@handy-os/orchestration`
+`image-variants.ts` reads it back once and stores web-sized WebP copies beside it (`IMAGE_VARIANTS`
+in `@handy-os/contracts`: 1600 and 800 pixels wide for the hero, 600 for a gallery tile or a face;
+never enlarged, turned upright and with the metadata dropped), recorded on the document row with a
+`document.variants_made` event. A file the encoder cannot read keeps none, and its confirm still
+succeeds.
 
 The page points at a copy by an address that carries the copy's own sha256,
 `/public/v1/quotes/:token/images/:documentId/:sha256.webp`, so that address names one set of bytes
@@ -196,7 +197,7 @@ link's token. The hero comes with a `heroImageSrcSet` so a phone takes the 800 p
 A photo confirmed before copies existed has none: the page then points at its old address, which
 redirects to the original as before, until `pnpm exec tsx tools/images/backfill-variants.ts
 --business <uuid>` makes them. Proved by `src/quote-page.test.ts` ("shows web-sized copies of its
-photos") and `@handy-os/orchestration` `image-variants.test.ts`.
+photos", and the team strip's test for a team member's face) and `@handy-os/orchestration` `image-variants.test.ts`.
 
 The web app's `index.html` opens the quote before any script has arrived and preloads the hero from
 that answer with the same `srcset` and `sizes` as its `img`, so the hero downloads while the bundle

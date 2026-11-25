@@ -190,4 +190,19 @@ export const PROCESSORS: readonly Processor[] = [
     status: 'in_use',
     agreement: 'Clerk DPA',
   },
+  {
+    id: 'wistia',
+    name: 'Wistia',
+    purpose:
+      'Hosting and playing the videos on the quote page. Only the still image loads until a customer taps play',
+    data: [
+      'for a customer who plays a video: their IP address, browser details and how much they watched',
+      'the people who appear in the videos',
+    ],
+    location: 'United States; UK International Data Transfer Addendum',
+    noTraining: true,
+    status: 'in_use',
+    agreement:
+      'Wistia DPA and transfer terms; confirm the account does not set tracking cookies on the quote page or that the cookie notice covers them; hold the written consent of everyone shown in a video',
+  },
 ];

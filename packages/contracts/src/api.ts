@@ -7,6 +7,11 @@ import {
   BusinessReviewsRequest,
   HeroImageRequest,
   QuoteShowcaseView,
+  QuoteVideo,
+  QuoteVideosRequest,
+  TeamMemberStoredRequest,
+  TeamPhotoUploadRequest,
+  TeamRequest,
   WORK_EXAMPLE_MEDIA,
   WorkExampleStoredRequest,
   WorkExampleUploadRequest,
@@ -1860,8 +1865,33 @@ export const QuotePageView = z.object({
         url: z.url({ protocol: /^https?$/ }),
         media: z.enum(WORK_EXAMPLE_MEDIA),
         caption: z.string().min(1).max(80),
+        /** The business's own work, not an illustration: labelled as its work. Absent for an example. */
+        real: z.literal(true).optional(),
       }),
     )
+    .min(1)
+    .optional(),
+  /**
+   * The people the business shows on the price card (`quoting.team`), in its order: a first name, a
+   * short role, and this link's own address for the photo. Never a rating, a job count or a check
+   * per person. Absent while the business has added none.
+   */
+  team: z
+    .array(
+      z.object({
+        firstName: z.string().min(1).max(24),
+        role: z.string().min(1).max(32),
+        photoUrl: z.url({ protocol: /^https?$/ }),
+      }),
+    )
+    .min(1)
+    .optional(),
+  /**
+   * The business's Wistia videos (`quoting.videos`), shown click to play, each with the poster it
+   * shows before it plays (the business's, else Wistia's swatch). Absent while it has set none.
+   */
+  videos: z
+    .array(QuoteVideo.extend({ posterUrl: z.url({ protocol: /^https$/ }) }))
     .min(1)
     .optional(),
   /**
@@ -2136,6 +2166,11 @@ export const QUOTE_PAGE_ROUTES = {
   pageImage: '/public/v1/quotes/:token/images/:documentId/:sha256.webp',
   /** GET: the page's hero image. Redirects to a short-lived signed read; 404 while none is set. */
   heroImage: '/public/v1/quotes/:token/hero',
+  /**
+   * GET: one team member's photo. Redirects to a short-lived signed read of it; 404 when the photo
+   * is not on the team. The page's `team[].photoUrl` points here.
+   */
+  teamPhoto: '/public/v1/quotes/:token/team/:documentId',
   /** POST: the customer has the page open. The first one starts the price lock. Answers the view. */
   open: '/public/v1/quotes/:token/open',
   /** POST a `QuoteCheckoutRequest`: hold the date and start the payment. Answers `QuoteCheckoutStarted`. */
@@ -3443,6 +3478,38 @@ export const API_ROUTES = {
     method: 'POST',
     anyOf: ['showcase.manage'],
     body: WorkGalleryRequest,
+    response: QuoteShowcaseView,
+  },
+  /** Ask to upload one team member's photo: a signed URL bound to its type, size and sha256. */
+  deskTeamPhoto: {
+    path: '/v1/desk/quote-showcase/team',
+    method: 'POST',
+    anyOf: ['showcase.manage'],
+    body: TeamPhotoUploadRequest,
+    response: WorkExampleUploadView,
+  },
+  /** The photo's bytes are in the store: check them and add the person to the end of the team. */
+  deskTeamMemberStored: {
+    path: '/v1/desk/quote-showcase/team/:documentId/stored',
+    method: 'POST',
+    anyOf: ['showcase.manage'],
+    body: TeamMemberStoredRequest,
+    response: QuoteShowcaseView,
+  },
+  /** The team's order, names and roles as they should now stand: reorder, rename or remove. */
+  deskTeam: {
+    path: '/v1/desk/quote-showcase/team-order',
+    method: 'POST',
+    anyOf: ['showcase.manage'],
+    body: TeamRequest,
+    response: QuoteShowcaseView,
+  },
+  /** The page's Wistia videos as they should now stand; an empty list hides them. */
+  deskQuoteVideos: {
+    path: '/v1/desk/quote-showcase/videos',
+    method: 'POST',
+    anyOf: ['showcase.manage'],
+    body: QuoteVideosRequest,
     response: QuoteShowcaseView,
   },
   /** Ben sends a handyman a new sign-in invitation, withdrawing any he has not accepted. */

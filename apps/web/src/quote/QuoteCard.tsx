@@ -48,6 +48,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNow } from '../lib/clock';
 import { QuoteFailure, type QuoteClient } from './api';
+import { TeamStrip } from './TeamStrip';
 import { CardBrandStrip } from './CardBrands';
 import { CategoryIcon } from './CategoryIcon';
 import { bookingLabel, clockLabel, pounds, SLOT_LABELS } from './format';
@@ -500,6 +501,7 @@ export function QuoteCard({
             Your deposit covers your materials in full, plus a share of the labour.
           </p>
         )}
+      <TeamStrip team={view.team} />
       {lines}
     </div>
   );

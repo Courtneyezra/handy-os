@@ -356,8 +356,7 @@ describe('the job sheet', () => {
     await userEvent.click(finish);
     const completed = calls.find((call) => call.path.endsWith('/complete'));
     expect(completed?.body).toEqual({ nothingToReport: true });
-    // The job page also keeps an empty screen-reader announcement region with role status.
-    expect(screen.getByText('Test Handyman has finished the work.')).toHaveAttribute('role', 'status');
+    expect(await within(day).findByRole('status')).toHaveTextContent('Test Handyman has finished the work.');
 
     await userEvent.click(screen.getByRole('button', { name: 'Running late' }));
     expect(

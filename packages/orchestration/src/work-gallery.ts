@@ -25,10 +25,17 @@ import {
 } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import type { ObjectStore, SignedUpload } from '@handy-os/money';
-import { loadBusinessReviews, loadHeroImage, loadWorkGallery, setQuotingSetting } from '@handy-os/quoting';
+import {
+  loadBusinessReviews,
+  loadHeroImage,
+  loadQuoteVideos,
+  loadWorkGallery,
+  setQuotingSetting,
+} from '@handy-os/quoting';
 import { and, eq, inArray } from 'drizzle-orm';
 import { ensureImageVariants, recordedVariants } from './image-variants';
 import { documentUploaded, signDocumentRead } from './storage';
+import { teamFiles } from './team';
 
 const { documents } = schema;
 const SHA256 = /^[a-f0-9]{64}$/;
@@ -95,12 +102,17 @@ export async function prepareWorkExample(
  */
 export async function confirmWorkExample(
   scope: BusinessScope,
-  input: { documentId: string; caption: string; by: Actor },
+  input: { documentId: string; caption: string; real?: boolean | undefined; by: Actor },
   store: ObjectStore,
 ): Promise<void> {
   const { document, type } = await uploadedExample(scope, input.documentId, input.by, store);
   const { items } = await loadWorkGallery(scope);
-  const example: WorkExample = { documentId: document.id, media: type.media, caption: input.caption.trim() };
+  const example: WorkExample = {
+    documentId: document.id,
+    media: type.media,
+    caption: input.caption.trim(),
+    ...(input.real ? { real: true } : {}),
+  };
   const at = items.findIndex((item) => item.documentId === document.id);
   if (at < 0 && items.length >= WORK_GALLERY_MAX) throw new WorkGalleryError('full');
   const next = at < 0 ? [...items, example] : items.map((item, i) => (i === at ? example : item));
@@ -218,7 +230,10 @@ export async function heroImageRead(scope: BusinessScope, store: ObjectStore): P
  */
 export async function arrangeWorkGallery(
   scope: BusinessScope,
-  input: { items: ReadonlyArray<{ documentId: string; caption: string }>; by: Actor },
+  input: {
+    items: ReadonlyArray<{ documentId: string; caption: string; real?: boolean | undefined }>;
+    by: Actor;
+  },
 ): Promise<void> {
   const { items } = await loadWorkGallery(scope);
   const held = new Map(items.map((item) => [item.documentId, item]));
@@ -227,7 +242,11 @@ export async function arrangeWorkGallery(
     throw new WorkGalleryError('invalid');
   await setGallery(
     scope,
-    input.items.map((item) => ({ ...held.get(item.documentId)!, caption: item.caption.trim() })),
+    // `real` is said again on every arrangement: left out, the item is an example.
+    input.items.map((item) => {
+      const { documentId, media } = held.get(item.documentId)!;
+      return { documentId, media, caption: item.caption.trim(), ...(item.real ? { real: true } : {}) };
+    }),
     input.by,
   );
 }
@@ -302,7 +321,10 @@ export async function workExampleRead(
   return file ? signDocumentRead(store, file) : null;
 }
 
-/** What the desk shows of the quote page's showcase: the reviews, and each example with a read URL. */
+/**
+ * What the desk shows of the quote page's showcase: the reviews, each example and team member with a
+ * read URL, and the videos.
+ */
 export async function quoteShowcase(
   scope: BusinessScope,
   store: ObjectStore | undefined,
@@ -316,9 +338,17 @@ export async function quoteShowcase(
       url: store ? await signDocumentRead(store, { storageKey, durability }) : null,
     })),
   );
+  const team = await Promise.all(
+    (await teamFiles(scope)).map(async ({ storageKey, durability, variants: _variants, ...member }) => ({
+      ...member,
+      url: store ? await signDocumentRead(store, { storageKey, durability }) : null,
+    })),
+  );
   return {
     hero: hero ? { documentId: hero.id, url: store ? await signDocumentRead(store, hero) : null } : null,
     reviews,
     gallery,
+    team,
+    videos: (await loadQuoteVideos(scope)).items,
   };
 }

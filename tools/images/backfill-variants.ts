@@ -1,7 +1,7 @@
 /**
  * Make the web-sized copies (`IMAGE_VARIANTS` in @handy-os/contracts) of the photos one business
- * confirmed before copies were made on confirm: its gallery examples, its hero and its handymen's
- * quote-page photos. Until it runs, the quote page shows those photos' originals, as it did.
+ * confirmed before copies were made on confirm: its gallery examples, its hero, its handymen's
+ * quote-page photos and its team's photos. Until it runs, the quote page shows those photos' originals, as it did.
  *
  *   DATABASE_URL=... FILE_STORE_ENDPOINT=... (the file store's four variables) \
  *     pnpm exec tsx tools/images/backfill-variants.ts --business <uuid>

@@ -51,9 +51,14 @@ import {
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { addValidatedCompletion, addCompletionPhoto, TEST } from '@handy-os/money/testing';
 import {
+  arrangeTeam,
   arrangeWorkGallery,
+  confirmTeamMember,
   confirmWorkExample,
+  prepareTeamPhoto,
   prepareWorkExample,
+  setQuoteVideos,
+  TeamError,
   setBusinessReviews,
   setHeroImage,
   confirmProfilePhoto,
@@ -537,6 +542,167 @@ describe('the quote behind a link', () => {
     expect(
       (await read(view.heroImageUrl!.replace(`/quotes/${token}/`, `/quotes/${other.token}x/`))).status,
     ).toBe(404);
+  });
+
+  it('shows the business’s team on the price card in its order, hidden while empty, and never across businesses', async () => {
+    const photos = memoryObjectStore({ durability: 'stored' });
+    routes = createQuotePageRoutes({
+      db: t.db,
+      payments,
+      documents,
+      photos,
+      paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
+      publicBaseUrl: `${API}/`,
+      webBaseUrl: WEB,
+      now: () => now,
+      onError: (error) => errors.push(error),
+    });
+    const { token } = await quoted();
+    // Nobody on the team: the page carries no strip at all.
+    expect((await page(token)).team).toBeUndefined();
+
+    /** Upload an invented person's photo and add them, as the desk does. */
+    const add = (
+      business: typeof seeded.first,
+      firstName: string,
+      role: string,
+      bytes: Uint8Array = new TextEncoder().encode(`a portrait of ${firstName}`),
+    ) =>
+      withBusiness(t.db, business, async (scope) => {
+        const sha256 = createHash('sha256').update(bytes).digest('hex');
+        const asked = await prepareTeamPhoto(
+          scope,
+          { contentType: 'image/jpeg', byteLength: bytes.byteLength, sha256, by: systemActor('test') },
+          photos,
+        );
+        await photos.receive(asked.url.split('/').at(-1)!, bytes, 'image/jpeg');
+        await confirmTeamMember(
+          scope,
+          { documentId: asked.documentId, firstName, role, by: systemActor('test') },
+          photos,
+        );
+        return asked.documentId;
+      });
+    const ada = await add(seeded.first, 'Ada', 'Carpentry');
+    const bo = await add(seeded.first, 'Bo', 'Plastering');
+    const cy = await add(seeded.first, 'Cy', 'Runs the desk');
+    const photoAddress = (id: string) => `${path('view', token)}/team/${id}`;
+    const shown = await page(token);
+    expect(shown.team).toEqual([
+      { firstName: 'Ada', role: 'Carpentry', photoUrl: `${API}${photoAddress(ada)}` },
+      { firstName: 'Bo', role: 'Plastering', photoUrl: `${API}${photoAddress(bo)}` },
+      { firstName: 'Cy', role: 'Runs the desk', photoUrl: `${API}${photoAddress(cy)}` },
+    ]);
+    // A person carries a name, a role and a photo, and nothing else: no rating, no job count, no check.
+    expect(Object.keys(shown.team![0]!).sort()).toEqual(['firstName', 'photoUrl', 'role']);
+    // The photo is served through the link's own address, never a bucket's.
+    const redirected = await get(photoAddress(bo));
+    expect(redirected.status).toBe(302);
+    const read = new URL(redirected.headers.get('location')!);
+    const granted = await photos.readGranted(read.pathname.split('/').at(-1)!);
+    expect(granted && new TextDecoder().decode(granted.bytes)).toBe('a portrait of Bo');
+    expect((await get(`${path('view', token)}/team/${randomUUID()}`)).status).toBe(404);
+
+    // A face the encoder can read is shown as its small copy, at a cacheable address of its own.
+    const di = await add(seeded.first, 'Di', 'Electrics', await samplePhoto(1200, 1200));
+    const face = (await page(token)).team!.find((member) => member.firstName === 'Di')!;
+    expect(face.photoUrl).toMatch(
+      new RegExp(`^${API}${path('view', token)}/images/${di}/[a-f0-9]{64}\\.webp$`),
+    );
+    const copy = await routes(new Request(face.photoUrl));
+    expect(copy.status).toBe(200);
+    expect(copy.headers.get('content-type')).toBe('image/webp');
+    expect(copy.headers.get('cache-control')).toBe(PAGE_IMAGE_CACHE_CONTROL);
+
+    // Reordered and renamed, the order is the business's; one left out is gone from the card.
+    await withBusiness(t.db, seeded.first, (scope) =>
+      arrangeTeam(scope, {
+        members: [
+          { documentId: cy, firstName: 'Cy', role: 'Office' },
+          { documentId: ada, firstName: 'Ada', role: 'Carpentry' },
+        ],
+        by: systemActor('test'),
+      }),
+    );
+    expect((await page(token)).team?.map((member) => `${member.firstName}:${member.role}`)).toEqual([
+      'Cy:Office',
+      'Ada:Carpentry',
+    ]);
+    expect((await get(photoAddress(bo))).status).toBe(404);
+    // Off the team, the copy of a face is no longer served either.
+    expect((await routes(new Request(face.photoUrl))).status).toBe(404);
+    // A person comes in only by upload: naming one not on the team is refused.
+    await expect(
+      withBusiness(t.db, seeded.first, (scope) =>
+        arrangeTeam(scope, {
+          members: [{ documentId: bo, firstName: 'Bo', role: 'Plastering' }],
+          by: systemActor('test'),
+        }),
+      ),
+    ).rejects.toBeInstanceOf(TeamError);
+
+    // The other business sees none of it: its own link carries no team, its own team cannot name
+    // this business's photo, and this business's photo is not served through its link.
+    const theirs = await seedQuoteFixture(t.db, seeded.second, {
+      handyman: await seedFixtureHandyman(t.db, seeded.second, 'Pat Placeholder', NOW),
+    });
+    expect((await page(theirs.token)).team).toBeUndefined();
+    expect((await get(`${path('view', theirs.token)}/team/${ada}`)).status).toBe(404);
+    await expect(
+      withBusiness(t.db, seeded.second, (scope) =>
+        arrangeTeam(scope, {
+          members: [{ documentId: ada, firstName: 'Ada', role: 'Carpentry' }],
+          by: systemActor('test'),
+        }),
+      ),
+    ).rejects.toBeInstanceOf(TeamError);
+    const dee = await add(seeded.second, 'Dee', 'Tiling');
+    expect((await page(theirs.token)).team?.map((member) => member.firstName)).toEqual(['Dee']);
+    expect((await page(token)).team?.map((member) => member.firstName)).toEqual(['Cy', 'Ada']);
+    expect((await get(`${path('view', token)}/team/${dee}`)).status).toBe(404);
+
+    // Everyone removed: the strip is hidden again.
+    await withBusiness(t.db, seeded.first, (scope) =>
+      arrangeTeam(scope, { members: [], by: systemActor('test') }),
+    );
+    expect((await page(token)).team).toBeUndefined();
+  });
+
+  it('carries the business’s Wistia videos with a poster, Wistia’s swatch where it set none', async () => {
+    const { token } = await quoted();
+    expect((await page(token)).videos).toBeUndefined();
+    const testimonial = {
+      wistiaId: 'tst0video1',
+      aspect: 1.3333333333333333,
+      posterUrl:
+        'https://embed-ssl.wistia.com/deliveries/0000000000000000000000000000poster.jpg?image_crop_resized=1280x720',
+      previewUrl: 'https://embed-ssl.wistia.com/deliveries/000000000000000000000000000000000preview.mp4',
+      caption: 'A customer on their new kitchen',
+    };
+    const floor = { wistiaId: 'flr0video2', aspect: 1, caption: 'A floor brought back to life' };
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setQuoteVideos(scope, [testimonial, floor], systemActor('test')),
+    );
+    expect((await page(token)).videos).toEqual([
+      testimonial,
+      { ...floor, posterUrl: 'https://fast.wistia.com/embed/medias/flr0video2/swatch' },
+    ]);
+    // A poster from anywhere but Wistia, or a media id that is not one, is refused.
+    for (const bad of [
+      { ...floor, posterUrl: 'https://images.example.invalid/still.jpg' },
+      { ...floor, wistiaId: 'not an id' },
+      { ...floor, aspect: 0 },
+    ])
+      await expect(
+        withBusiness(t.db, seeded.first, (scope) => setQuoteVideos(scope, [bad], systemActor('test'))),
+      ).rejects.toThrow();
+    // Cleared, and the other business never carried them.
+    const theirs = await seedQuoteFixture(t.db, seeded.second, {
+      handyman: await seedFixtureHandyman(t.db, seeded.second, 'Pat Placeholder', NOW),
+    });
+    expect((await page(theirs.token)).videos).toBeUndefined();
+    await withBusiness(t.db, seeded.first, (scope) => setQuoteVideos(scope, [], systemActor('test')));
+    expect((await page(token)).videos).toBeUndefined();
   });
 
   it('shows the approved quote to whoever holds the link, and reading it starts no clock', async () => {
