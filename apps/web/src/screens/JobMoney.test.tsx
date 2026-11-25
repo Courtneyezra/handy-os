@@ -42,7 +42,7 @@ it('Ben approves the payout of a fully paid job', async () => {
     ),
   );
   await userEvent.click(await screen.findByRole('button', { name: 'Approve handyman payout' }));
-  expect(await screen.findByRole('status')).toHaveTextContent('Payout approved.');
+  expect(await screen.findByText(/^Payout approved\./)).toHaveAttribute('role', 'status');
   expect(calls.find((call) => call.path.endsWith('/sign-off'))?.body).toEqual({});
 });
 
@@ -97,7 +97,7 @@ it('records the amount, date and reference only after Ben verifies the bank tran
   expect(button).toBeDisabled();
   await userEvent.click(screen.getByRole('checkbox'));
   await userEvent.click(button);
-  expect(await screen.findByRole('status')).toHaveTextContent('Bank transfer recorded.');
+  expect(await screen.findByText('Bank transfer recorded.')).toHaveAttribute('role', 'status');
   expect(calls.find((call) => call.path.endsWith('/manual-payout'))?.body).toEqual({
     reference: 'EXAMPLE-BANK-REF',
     paidOn: '2026-10-06',
