@@ -443,7 +443,7 @@ test('handyman accepts, reviews and sends the same quote through the real API', 
   const offerUrl = page.url();
   await page.getByRole('button', { name: 'Accept job' }).tap();
   await expect(page.getByRole('button', { name: 'Accept job' })).toHaveCount(0);
-  await expect(page.getByRole('status')).toContainText("It's yours");
+  await expect(page.getByRole('status')).toContainText('Job accepted');
   await expect(page.getByRole('status').getByRole('button')).toHaveCount(0);
   await shot(page, info, 'handyman-offer-accepted');
   await expect(page.getByRole('navigation', { name: 'Quote pages' })).toBeVisible();
