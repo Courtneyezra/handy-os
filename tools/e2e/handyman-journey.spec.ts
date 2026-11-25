@@ -88,7 +88,7 @@ test('handyman sets his days, accepts an offer, the customer books Flex, and he 
   await shot(page, info, 'journey-03b-decline-reasons');
   await why.getByRole('button', { name: 'Keep the offer' }).tap();
   await page.getByRole('button', { name: 'Accept job' }).tap();
-  await expect(page.getByRole('status')).toContainText("It's yours");
+  await expect(page.getByRole('status')).toContainText('Job accepted');
   await shot(page, info, 'journey-04-accepted');
 
   // His check of the quote: it goes straight to the customer.
