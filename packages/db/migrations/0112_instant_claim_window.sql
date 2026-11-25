@@ -1,0 +1,5 @@
+ALTER TABLE "job_claims" ALTER COLUMN "day" DROP NOT NULL;--> statement-breakpoint
+ALTER TABLE "job_claims" ALTER COLUMN "slot" DROP NOT NULL;--> statement-breakpoint
+ALTER TABLE "job_claims" ADD COLUMN "window_from" date;--> statement-breakpoint
+ALTER TABLE "job_claims" ADD COLUMN "window_through" date;--> statement-breakpoint
+ALTER TABLE "job_claims" ADD CONSTRAINT "job_claims_when_check" CHECK (("job_claims"."day" is null) = ("job_claims"."slot" is null) and ("job_claims"."window_from" is null) = ("job_claims"."window_through" is null) and ("job_claims"."day" is not null or "job_claims"."window_from" is not null) and ("job_claims"."window_from" is null or "job_claims"."window_from" <= "job_claims"."window_through") and ("job_claims"."status" not in ('claimed', 'dropped') or "job_claims"."day" is not null));

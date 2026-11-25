@@ -23,7 +23,13 @@ import { APPROVED_TEMPLATE_SETTING, PICKS_JOB_ALERT_TEMPLATE, systemActor } from
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 import { sendMessage, type GateDeps, type SendResult } from './gate';
-import { bookingWords, HANDYMAN_NOTICE_TEMPLATE, isSafeHandymanNotice, originOf } from './handyman-notice';
+import {
+  bookingWords,
+  dayWords,
+  HANDYMAN_NOTICE_TEMPLATE,
+  isSafeHandymanNotice,
+  originOf,
+} from './handyman-notice';
 
 const { feedPosts, jobClaims, jobs, objectives, picksAlerts, properties, settings } = schema;
 
@@ -36,9 +42,14 @@ export type PicksAlertResult =
 /** The alert's own line, as he reads it. */
 export function picksAlertLine(
   alert:
-    { kind: 'offers' } | { kind: 'claimable'; day: string; slot: 'am' | 'pm' | 'full_day'; urgent: boolean },
+    | { kind: 'offers' }
+    | { kind: 'claimable'; day: string; slot: 'am' | 'pm' | 'full_day'; urgent: boolean }
+    /** Handy's instant price: no day, done by `by`; claiming books his soonest free slot. */
+    | { kind: 'claimable'; by: string; urgent: boolean },
 ): string {
   if (alert.kind === 'offers') return 'A new job is open for offers. Put yourself forward on the Feed.';
+  if ('by' in alert)
+    return `${alert.urgent ? 'Urgent: a' : 'A'} paid job is up to claim, to be done by ${dayWords(alert.by)}. The first to claim it gets it, on your next free day.`;
   const when = bookingWords([alert.day], alert.slot);
   return alert.urgent
     ? `Urgent: a paid job needs a handyman for ${when}. The first to claim it gets it.`
@@ -107,13 +118,18 @@ export async function sendPicksAlert(
           status: jobClaims.status,
           day: jobClaims.day,
           slot: jobClaims.slot,
+          windowThrough: jobClaims.windowThrough,
           urgent: jobClaims.urgent,
         })
         .from(jobClaims)
         .where(and(eq(jobClaims.businessId, scope.businessId), eq(jobClaims.id, alert.subjectId)));
       // Claimed already, or given up: nothing to tell him.
       if (!claim || claim.status !== 'open') return null;
-      line = picksAlertLine({ kind: 'claimable', day: claim.day, slot: claim.slot, urgent: claim.urgent });
+      line = picksAlertLine(
+        claim.day && claim.slot
+          ? { kind: 'claimable', day: claim.day, slot: claim.slot, urgent: claim.urgent }
+          : { kind: 'claimable', by: claim.windowThrough!, urgent: claim.urgent },
+      );
     } else line = picksAlertLine({ kind: 'offers' });
     const [post] = await scope.tx
       .select({ id: feedPosts.id })

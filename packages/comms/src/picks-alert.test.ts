@@ -91,6 +91,15 @@ describe('picksAlertLine', () => {
       'Urgent: a paid job needs a handyman for Wednesday 25 November, morning. The first to claim it gets it.',
     );
   });
+
+  it("gives Handy's instant price its last day, not a day: claiming books his next free one", () => {
+    expect(picksAlertLine({ kind: 'claimable', by: '2026-12-02', urgent: false })).toBe(
+      'A paid job is up to claim, to be done by Wednesday 2 December. The first to claim it gets it, on your next free day.',
+    );
+    expect(picksAlertLine({ kind: 'claimable', by: '2026-12-02', urgent: true })).toBe(
+      'Urgent: a paid job is up to claim, to be done by Wednesday 2 December. The first to claim it gets it, on your next free day.',
+    );
+  });
 });
 
 describe('sendPicksAlert', () => {

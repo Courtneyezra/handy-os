@@ -901,6 +901,27 @@ describe('the job card: a paid job', () => {
     expect(sent(calls, guessUrl)).toHaveLength(0);
   });
 
+  it('is claimed from a window with no day: it says within 7 days, and that he is booked on his next free day', async () => {
+    const windowed = feedPicksClaimable({
+      day: null,
+      slot: null,
+      window: { from: '2026-12-04', through: '2026-12-10' },
+    });
+    const { card, calls } = await open(full(windowed, [120, 90]), {
+      [`POST ${claimUrl}`]: full(claimed, [120, 90]),
+    });
+    expect(within(card).getByRole('group', { name: 'The job' })).toHaveTextContent(
+      'Within 7 days, by Thu 10 Dec',
+    );
+    const slide = await toClaim(card);
+    const sum = within(slide).getByRole('group', { name: 'Your job' }).querySelector('.fj-quote-sum')!;
+    expect(sum).toHaveTextContent('You earn£143.50Within 7 days, by Thu 10 Dec');
+    expect(sum).toHaveTextContent('You are booked on your next free day in that window.');
+    slideTo(slide, 'Slide to claim');
+    await waitFor(() => expect(sent(calls, claimUrl)).toHaveLength(1));
+    expect(await within(card).findByText('Claimed')).toBeVisible();
+  });
+
   it('a claim somebody else got first says so', async () => {
     const { card } = await open(full(feedPicksClaimable(), [120, 90]), {
       [`POST ${claimUrl}`]: refusal(409, 'taken'),

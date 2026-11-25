@@ -555,16 +555,11 @@ it('plays the V1 manual quote journey under customer picks: Ben prices it, she b
           ).json(),
         );
         expect(picks.instant).not.toBeNull();
-        const earliest = new Date(NOW.getTime() + (beat.daysAhead ?? 0) * 86_400_000)
-          .toISOString()
-          .slice(0, 10);
-        const day = picks.instant!.days.find((d) => d.day >= earliest)!;
-        expect(day).toBeDefined();
         const checkout = await api.fetch(
           new Request(ORIGIN + QUOTE_PAGE_ROUTES.bookInstant.replace(':token', token), {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ day: day.day, slot: day.slots[0], paymentOption: 'deposit_then_balance' }),
+            body: JSON.stringify({ paymentOption: 'deposit_then_balance' }),
           }),
         );
         expect([checkout.status, checkout.status === 200 ? null : await checkout.clone().text()]).toEqual([

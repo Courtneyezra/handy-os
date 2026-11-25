@@ -361,7 +361,7 @@ describe('the V1 journeys', () => {
         'customer-accepts-two-of-three-lines-and-pays-deposit',
         'customer-photo-video-readable',
         'customer-asks-about-a-sent-quote',
-        'customer-picks-flex-and-hold-confirms',
+        'customer-books-handy-ai-into-the-pool',
         'web-form-lead',
         'weekly-payout-run-reconciles-to-ledger',
         'handyman-calls-through-bridge',

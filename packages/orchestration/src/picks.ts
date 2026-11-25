@@ -47,6 +47,7 @@ import {
   CLAIM_DROP_BAR_WITHIN_HOURS,
   exceptionKey,
   greetingFirstName,
+  INSTANT_WINDOW_DAYS,
   isUuid,
   JOB_BEN_OWNS_MINUTES,
   JOB_NO_OFFER_ALERT_MINUTES,
@@ -60,6 +61,7 @@ import {
   type Actor,
   type DiarySlot,
   type FeedPicksView,
+  type InstantWindow,
   type JobOfferOutcome,
   type PicksAlertKind,
   type PicksHandymanRefusal,
@@ -375,6 +377,14 @@ async function liveClaimOf(scope: BusinessScope, jobId: string) {
     );
   return claim ?? null;
 }
+
+/** A claim's window while it has no day; null once it has one. */
+const windowOf = (
+  claim: { day: string | null; windowFrom: string | null; windowThrough: string | null } | null,
+) =>
+  claim && !claim.day && claim.windowFrom && claim.windowThrough
+    ? { from: claim.windowFrom, through: claim.windowThrough }
+    : null;
 
 type OfferRow = typeof jobOffers.$inferSelect;
 
@@ -1089,29 +1099,65 @@ export async function offerDaysFor(
   return open.filter((slot) => days.includes(slot.day));
 }
 
+/** The days a booking at Handy's instant price made now is done within: tomorrow to a week today. */
+export function instantWindow(now: Date): InstantWindow {
+  const today = ukDay(now);
+  return { from: addDays(today, 1), through: addDays(today, INSTANT_WINDOW_DAYS) };
+}
+
 /**
- * The customer pressed book on Handy's price: the claim waits for their payment. Refused when the
- * job sells only named offers, or no eligible handyman could start it then.
+ * The slots one handyman's diary could start a job of these minutes on inside a window, soonest
+ * first, through the one resolver: where a claim of Handy's instant price books him.
+ */
+async function slotsInWindow(
+  scope: BusinessScope,
+  partyId: string,
+  minutes: number,
+  window: InstantWindow,
+  now: Date,
+): Promise<Array<{ day: string; slot: DiarySlot }>> {
+  const from = window.from > ukDay(now) ? window.from : addDays(ukDay(now), 1);
+  if (from > window.through) return [];
+  const days = (Date.parse(window.through) - Date.parse(from)) / DAY + 1;
+  const capacities = await capacityOverDays(scope, { contractorPartyId: partyId, from, days }, now);
+  const slots: DiarySlot[] = minutes > 240 ? ['full_day'] : ['am', 'pm'];
+  const open: Array<{ day: string; slot: DiarySlot }> = [];
+  for (let i = 0; i < capacities.length; i += 1)
+    for (const slot of slots)
+      if (daysFor(capacities.slice(i), slot, minutes)) open.push({ day: capacities[i]!.day, slot });
+  return open;
+}
+
+/**
+ * The customer pressed book on Handy's price: no day is chosen. The claim waits for their payment,
+ * then goes into the pool with the window it is done within; the first eligible handyman to claim it
+ * is booked on his soonest free slot inside it (the founder's decision, 25 Nov 2026). Refused when
+ * the job sells only named offers, or no eligible handyman's diary has room inside the window.
  */
 export async function startInstantBooking(
   scope: BusinessScope,
   /** `minutes`: the on-site time of the lines the customer kept; every line's when not given. */
-  input: { jobId: string; day: string; slot: DiarySlot; by: Actor; minutes?: number },
+  input: { jobId: string; by: Actor; minutes?: number },
   now: Date,
-): Promise<{ claimId: string; minutes: number }> {
+): Promise<{ claimId: string; minutes: number; window: InstantWindow }> {
   const job = await lockJob(scope, input.jobId);
   if (!job || job.closedAt || !isOpenStage(job.stage)) throw new PicksBookRefusal('already_accepted');
   if (await leadOf(scope, input.jobId)) throw new PicksBookRefusal('already_accepted');
   if (!(await instantPriceOf(scope, input.jobId)).instant) throw new PicksBookRefusal('not_instant');
   const minutes = Math.max(input.minutes ?? (await jobNeeds(scope, input.jobId)).minutes, 1);
-  const days = (await picksDiary(scope, input.jobId, minutes, now)).dates;
-  const slot = slotFor(input.slot, minutes);
-  if (!days.some((d) => d.day === input.day && d.slots.includes(slot)))
-    throw new PicksBookRefusal('slot_unavailable');
+  const window = instantWindow(now);
+  let room = false;
+  for (const handyman of await eligibleHandymen(scope, input.jobId, now))
+    if ((await slotsInWindow(scope, handyman.partyId, minutes, window, now)).length) {
+      room = true;
+      break;
+    }
+  if (!room) throw new PicksBookRefusal('slot_unavailable');
   const live = await liveClaimOf(scope, input.jobId);
   if (live && live.status !== 'awaiting_payment') throw new PicksBookRefusal('already_accepted');
   if (live) {
-    if (live.day === input.day && live.slot === slot) return { claimId: live.id, minutes };
+    if (live.minutes === minutes && live.windowFrom === window.from && live.windowThrough === window.through)
+      return { claimId: live.id, minutes, window };
     await setClaim(scope, live, { status: 'cancelled', closedAt: now }, input.by, now);
   }
   const claimId = randomUUID();
@@ -1120,8 +1166,8 @@ export async function startInstantBooking(
     businessId: scope.businessId,
     jobId: input.jobId,
     status: 'awaiting_payment',
-    day: input.day,
-    slot,
+    windowFrom: window.from,
+    windowThrough: window.through,
     minutes,
     createdAt: now,
   });
@@ -1134,7 +1180,7 @@ export async function startInstantBooking(
     occurredAt: now,
     jobId: input.jobId,
   });
-  return { claimId, minutes };
+  return { claimId, minutes, window };
 }
 
 /** The checkout an instant booking's claim is paid by. */
@@ -1254,6 +1300,20 @@ export async function claimJob(
   let bookingId: string;
   // A paid job dropped by the handyman before keeps its place: it passes to him as it stands.
   const standing = await loadJobBooking(scope, input.jobId);
+  // Handy's instant price has no day: he is booked on his soonest free slot inside its window.
+  const place =
+    claim.day && claim.slot
+      ? { day: claim.day, slot: claim.slot }
+      : ((
+          await slotsInWindow(
+            scope,
+            input.contractorPartyId,
+            claim.minutes,
+            { from: claim.windowFrom!, through: claim.windowThrough! },
+            now,
+          )
+        )[0] ?? null);
+  if (!place && standing?.status !== 'confirmed') throw new PicksRefusal('day_unavailable');
   try {
     if (standing?.status === 'confirmed') {
       await transferBooking(
@@ -1268,8 +1328,8 @@ export async function claimJob(
         {
           jobId: input.jobId,
           contractorPartyId: input.contractorPartyId,
-          day: claim.day,
-          slot: claim.slot,
+          day: place!.day,
+          slot: place!.slot,
           minutes: claim.minutes,
           by,
         },
@@ -1290,7 +1350,13 @@ export async function claimJob(
   await setClaim(
     scope,
     claim,
-    { status: 'claimed', contractorPartyId: input.contractorPartyId, claimedAt: now, bookingId },
+    {
+      status: 'claimed',
+      contractorPartyId: input.contractorPartyId,
+      claimedAt: now,
+      bookingId,
+      ...(place && !claim.day ? { day: place.day, slot: place.slot } : {}),
+    },
     by,
     now,
   );
@@ -1326,7 +1392,7 @@ export async function dropClaim(
         .from(bookings)
         .where(and(eq(bookings.businessId, scope.businessId), eq(bookings.id, claim.bookingId)))
     : [];
-  const startsAt = booking?.startsAt ?? new Date(`${claim.day}T08:00:00Z`);
+  const startsAt = booking?.startsAt ?? new Date(`${claim.day!}T08:00:00Z`);
   const bars =
     startsAt.getTime() - now.getTime() <= CLAIM_DROP_BAR_WITHIN_HOURS * HOUR
       ? new Date(now.getTime() + CLAIM_DROP_BAR_DAYS * DAY)
@@ -1347,8 +1413,9 @@ export async function dropClaim(
     scope,
     {
       jobId: input.jobId,
-      day: claim.day,
-      slot: claim.slot,
+      // A claimed job has its day: it is reposted on it.
+      day: claim.day!,
+      slot: claim.slot!,
       minutes: claim.minutes,
       checkoutId: claim.checkoutId,
     },
@@ -1514,10 +1581,10 @@ export async function feedPicksOf(
   const yourClaim =
     claim?.status === 'claimed' && claim.contractorPartyId === reader.partyId
       ? {
-          day: claim.day,
-          slot: claim.slot,
+          day: claim.day!,
+          slot: claim.slot!,
           dropBars:
-            new Date(`${claim.day}T08:00:00Z`).getTime() - now.getTime() <=
+            new Date(`${claim.day!}T08:00:00Z`).getTime() - now.getTime() <=
             CLAIM_DROP_BAR_WITHIN_HOURS * HOUR,
         }
       : null;
@@ -1576,6 +1643,7 @@ export async function feedPicksOf(
     handyPayPence: guide.handyPayPence,
     day: claim && claim.status !== 'awaiting_payment' ? claim.day : null,
     slot: claim && claim.status !== 'awaiting_payment' ? claim.slot : null,
+    window: windowOf(claim && claim.status !== 'awaiting_payment' ? claim : null),
     soonest: days[0] ?? null,
     days,
     band: {
@@ -1787,6 +1855,7 @@ export async function quotePicksView(
       kind: 'instant',
       day: claim.day,
       slot: claim.slot,
+      window: windowOf(claim),
       handyman: holder[0] ? { firstName: greetingFirstName(holder[0].name) ?? 'Your handyman' } : null,
     };
   } else if (lead) {
@@ -1809,6 +1878,7 @@ export async function quotePicksView(
         kind: 'offer',
         day: won.day,
         slot: won.slot,
+        window: null,
         handyman: { firstName: greetingFirstName(won.name) ?? 'Your handyman' },
       };
   }

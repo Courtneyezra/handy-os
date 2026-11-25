@@ -382,7 +382,8 @@ export async function recordServiceAddress(
 ): Promise<{ recorded: true } | { refused: ServiceAddressRefusal }> {
   const mine = and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.jobId));
   const [job] = await scope.tx.select().from(schema.jobs).where(mine).for('update');
-  if (!job || !['enquiry', 'scoping', 'chat_scoping', 'quoted', 'accepted'].includes(job.stage))
+  // Taken after payment too: up to the visit, when a booked job is scheduled.
+  if (!job || !['enquiry', 'scoping', 'chat_scoping', 'quoted', 'accepted', 'scheduled'].includes(job.stage))
     return { refused: 'not_open' };
   const given = input.address.postcode.trim().toUpperCase();
   const postcode = fullPostcodeIn(given);

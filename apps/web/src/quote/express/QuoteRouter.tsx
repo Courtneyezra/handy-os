@@ -9,7 +9,7 @@
  * both arms show the same skeleton.
  */
 import { QUOTE_PAGE_BASELINE, type QuotePageView } from '@handy-os/contracts';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { QuoteClient } from '../api';
 import { QuotePage, type QuotePageProps } from '../QuotePage';
 import { BookedSheet, type PaidFor } from './BookedSheet';
@@ -22,7 +22,7 @@ import {
   type SkeletonReveal,
 } from './Skeleton';
 import { PicksBooked } from '../picks/PicksBooked';
-import { payingThrough, usePicksPage } from '../picks/usePicksPage';
+import { usePicksPage } from '../picks/usePicksPage';
 import { useTrack } from './track';
 import { PAYMENT_POLL_FOR_MS, useQuoteView } from './useQuoteView';
 import type { WalletLoader } from './wallet';
@@ -102,8 +102,6 @@ export function QuoteRouter({
   const picks = usePicksPage(client, onPay);
   // At Handy's price the days on offer are the ones an eligible handyman could start it, not one handyman's diary.
   const instantDays = picks?.view.instant?.days ?? null;
-  const instantOffered = Boolean(picks?.view.instant);
-  const payClient = useMemo(() => payingThrough(client, instantOffered), [client, instantOffered]);
   const track = useTrack(client, view?.quote?.versionId);
   const variation = view?.express?.variation ?? QUOTE_PAGE_BASELINE;
   const express = walletActive || variation.page === 'express';
@@ -188,6 +186,8 @@ export function QuoteRouter({
         paidFor={paidFor}
         waitedTooLong={waitedTooLong}
         onClose={() => setBookedShown(false)}
+        client={client}
+        onChanged={changed}
       />
     ) : null;
   // Handy's price paid for and no handyman holds the day yet: booked, with the first available handyman.
@@ -202,6 +202,8 @@ export function QuoteRouter({
         <PicksBooked
           view={view}
           booked={picks.view.booked}
+          client={client}
+          onChanged={changed}
           checkFirst={Boolean(picks.view.instant?.checkFirst) || (view.quote?.fixedPriceCoverPence ?? 0) > 0}
         />
       </>
@@ -214,6 +216,7 @@ export function QuoteRouter({
           client={client}
           returnedFromPaying={returnedFromPaying}
           onPay={onPay}
+          addressOnSheet={Boolean(booked)}
           {...(express ? {} : live)}
         />
         {booked}
@@ -225,7 +228,7 @@ export function QuoteRouter({
       <ExpressPage
         view={instantDays ? { ...open, dates: instantDays } : open}
         quote={open.quote!}
-        client={payClient}
+        client={client}
         variation={variation}
         onPay={onPay}
         onChanged={changed}

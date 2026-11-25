@@ -14,6 +14,7 @@
  * reviews, and the comparison. The gallery and the reviews are hidden while the business has none.
  */
 import {
+  INSTANT_WINDOW_DAYS,
   QUOTE_CHECKOUT_REFUSALS,
   type QuoteCheckoutRequest,
   type QuotePageVariation,
@@ -73,20 +74,19 @@ import { ExpressBar } from './ExpressBar';
 import './express.css';
 import { GiftCard, giftTiles } from './GiftCard';
 import { presentationFacts, PresentationAnswers, PresentationLead } from './Presentation';
-import { AddressForm } from './AddressForm';
 import { ReviewSheet } from './ReviewSheet';
 import { ChooseHandyman } from '../picks/ChooseHandyman';
 import { PicksBar } from '../picks/PicksBar';
 import { PickReviewSheet } from '../picks/PickReviewSheet';
 import { ProfileHead } from '../picks/ProfileHead';
-import { handyAiWindow, HANDY_AI_WINDOW_DAYS, WeekWindow } from '../picks/WeekWindow';
+import { handyAiWindow, WeekWindow } from '../picks/WeekWindow';
 import { useClock } from '../../lib/clock';
 import { HANDY_AI_NAME, HANDY_AI_TAGLINE } from '../picks/ChooseHandyman';
 import { YourPhotos } from './YourPhotos';
 import robot from '../../assets/robot-handyman.svg';
 import { viewAs, type PicksPage } from '../picks/usePicksPage';
 import type { Track } from './track';
-import { useExpressChoice } from './useExpressChoice';
+import { useExpressChoice, type ExpressChoice } from './useExpressChoice';
 import type { WalletHandlers, WalletKind, WalletLoader, WalletStart } from './wallet';
 import { WalletButton } from './WalletButton';
 import { rowsAtTier, walletLineItems, walletVisitOptions, type VisitOption } from './walletSheet';
@@ -130,7 +130,8 @@ export interface ExpressPageProps {
 }
 
 type WalletSelection = Pick<VisitOption, 'choice' | 'due' | 'rows'> & {
-  request: QuoteCheckoutRequest;
+  /** What the wallet books; null on Handy AI's price, which is booked with no visit chosen. */
+  request: QuoteCheckoutRequest | null;
   when: string;
 };
 
@@ -157,11 +158,6 @@ export function ExpressPage({
   const [chosenDeclines, setDeclined] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
   const [review, setReview] = useState(false);
-  /** The service address on Review and pay: being saved, and saved before the page has read it back. */
-  const [addressBusy, setAddressBusy] = useState(false);
-  const [addressSaved, setAddressSaved] = useState(false);
-  /** The checkout said the address is still needed, whatever the page last read. */
-  const [addressAsked, setAddressAsked] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [walletKind, setWalletKind] = useState<WalletKind | null>(null);
   const [toast, setToast] = useState(false);
@@ -232,7 +228,15 @@ export function ExpressPage({
   const checkFirst = Boolean(picks?.view.instant?.checkFirst);
   const clock = useClock();
   // Handy AI's price is done within a window, not on a day she picks: the bar and the sheet say so.
-  const handyAi = picks?.view.instant && !pick ? handyAiWindow(clock()) : null;
+  const handyAi = picks?.view.instant && !pick && client.bookInstant ? handyAiWindow(clock()) : null;
+  // Handy's price for the jobs she keeps, as the picks routes give it (the booking charges exactly this).
+  const instantPrice = useMemo(() => {
+    if (!picks?.view.instant) return null;
+    if (declined.length === 0)
+      return { totalPence: picks.view.instant.pricePence, depositPence: picks.view.instant.depositPence };
+    const priced = kept.data?.instant;
+    return priced ? { totalPence: priced.totalPence, depositPence: priced.depositPence } : null;
+  }, [picks?.view.instant, declined.length, kept.data]);
   const offer = variation.giftCard === 'shown' && !pick ? view.welcomeGift : undefined;
   const dropGift = useCallback(() => {
     onGiftChange(null);
@@ -242,7 +246,7 @@ export function ExpressPage({
     setPicked([]);
     setProblem(OPTION_GONE);
   }, []);
-  const state = useExpressChoice({
+  const expressState = useExpressChoice({
     view: offer ? view : { ...view, welcomeGift: undefined },
     quote,
     client,
@@ -253,6 +257,46 @@ export function ExpressPage({
     onGiftRefused: dropGift,
     onOptionRefused: dropOptions,
   });
+  // Handy AI's price books no visit: the sheet and the bar show Handy's price for the jobs she keeps, and
+  // none of the tiers, days or the early-start box. Everything else on the state is the choice's own.
+  const jobsKept = quote.lines.filter(
+    (line) => !declined.includes(line.key) && !line.giftListPricePence && !line.serviceOption,
+  ).length;
+  const state: ExpressChoice = handyAi
+    ? {
+        ...expressState,
+        paymentOption: 'deposit_then_balance',
+        due: instantPrice
+          ? {
+              totalPence: instantPrice.totalPence,
+              todayPence: instantPrice.depositPence,
+              balancePence: instantPrice.totalPence - instantPrice.depositPence,
+            }
+          : null,
+        depositPrice: instantPrice
+          ? {
+              totalPence: instantPrice.totalPence,
+              duePence: instantPrice.depositPence,
+              balancePence: instantPrice.totalPence - instantPrice.depositPence,
+            }
+          : null,
+        fullPrice: null,
+        rows: instantPrice
+          ? [
+              {
+                label: `${jobsKept} job${jobsKept === 1 ? '' : 's'}, Handy AI price`,
+                pence: instantPrice.totalPence,
+              },
+            ]
+          : [],
+        adjustments: [],
+        savingPence: 0,
+        earlyStart: false,
+        request: null,
+        ready: instantPrice !== null && !view.checkout,
+        blocker: instantPrice === null ? 'pricing' : null,
+      }
+    : expressState;
   const { choice, due, tiers } = state;
   const giftOption = offer?.options.find((option) => option.id === gift) ?? null;
   const giftLabel = state.activeGift && giftOption ? giftOption.label : null;
@@ -340,16 +384,15 @@ export function ExpressPage({
   };
 
   // ---- paying
+  // Handy AI's booking is exactly this: how it is paid and the jobs she crossed off. No day, tier or box.
+  const instantBody = {
+    paymentOption: 'deposit_then_balance' as const,
+    ...(declined.length > 0 ? { declined: [...declined] } : {}),
+  };
   const refused = (error: unknown, fallback: string) => {
     const code = error instanceof QuoteFailure ? error.code : '';
     if (code === 'gift_unavailable') onGiftChange(null);
     if (code === 'option_unavailable') setPicked([]);
-    if (code === 'service_address_required' && client.serviceAddress) {
-      // The address is the one thing missing: the sheet asks for it again, not to message us.
-      setAddressSaved(false);
-      setAddressAsked(true);
-      setReview(true);
-    }
     setProblem(
       REFUSALS[code] ??
         (['quote_expired', 'already_accepted', 'payment_in_progress'].includes(code) ? null : fallback),
@@ -359,21 +402,24 @@ export function ExpressPage({
     onChanged();
   };
   const pay = useMutation({
-    mutationFn: () => client.checkout(state.request!),
+    mutationFn: () => (handyAi ? client.bookInstant!(instantBody) : client.checkout(state.request!)),
     onSuccess: (started) => onPay(started.payUrl),
     onError: (error) => refused(error, COULD_NOT_START),
   });
   const payByCard = () => {
-    if (!state.request || pay.isPending) return;
+    if (!(handyAi ? state.ready : state.request) || pay.isPending) return;
     setProblem(null);
     pay.mutate();
   };
-  // A job with no full service address on record takes it on Review and pay, before any way to pay.
-  const addressNeeded =
-    Boolean(client.serviceAddress) && !addressSaved && (view.serviceAddress?.needed === true || addressAsked);
-  // Book is the bar's, for everyone: it opens Review and pay, where the ways to pay are.
+  // Book is the bar's, for everyone: it opens Review and pay, where the ways to pay are. Handy AI's
+  // price goes straight there: no day is chosen, and its sheet waits for the price, not the panel.
   const book = () => {
     track({ name: 'book_tapped' });
+    if (handyAi) {
+      setOpen(false);
+      setReview(true);
+      return;
+    }
     if (!state.ready) return open ? undefined : openPanel();
     setOpen(false);
     setReview(true);
@@ -382,7 +428,8 @@ export function ExpressPage({
   // ---- the wallet
   const wallet = view.express?.wallet;
   const walletOffered = Boolean(
-    activeWallet.current || (wallet && loadWallet && client.checkoutWallet && !view.checkout),
+    activeWallet.current ||
+    (wallet && loadWallet && (handyAi ? client.bookInstantWallet : client.checkoutWallet) && !view.checkout),
   );
   // The wallet button stays mounted while a choice is being priced: it keeps the last amount.
   const lastAmount = useRef<number | null>(null);
@@ -416,12 +463,31 @@ export function ExpressPage({
       if (sheetOption.current) {
         const selected = sheetOption.current;
         return {
-          lineItems: walletLineItems(selected.rows, selected.due, selected.request.paymentOption),
+          lineItems: walletLineItems(
+            selected.rows,
+            selected.due,
+            selected.request?.paymentOption ?? 'deposit_then_balance',
+          ),
           ...(walletStart?.visitDays ? { visitDays: sheetOptions.current } : {}),
         };
       }
-      // The wallet never opens before the address is on record.
-      if (addressNeeded) return null;
+      if (handyAi) {
+        if (!state.ready || !due || !walletStart) return null;
+        activeWallet.current = walletStart;
+        onWalletActive(true);
+        setProblem(null);
+        setOpen(false);
+        sheetOption.current = structuredClone({
+          request: null,
+          choice,
+          due,
+          rows: state.rows,
+          when: handyAi.words,
+        });
+        sheetOptions.current = [];
+        paidFor.current = null;
+        return { lineItems: walletLineItems(state.rows, due, 'deposit_then_balance') };
+      }
       if (!state.ready || !due || !state.request || !walletStart) {
         setReview(false);
         openPanel();
@@ -464,7 +530,11 @@ export function ExpressPage({
       track({ name: 'day_changed', source: 'wallet' });
       return {
         amountPence: option.due.todayPence,
-        lineItems: walletLineItems(option.rows, option.due, option.request.paymentOption),
+        lineItems: walletLineItems(
+          option.rows,
+          option.due,
+          option.request?.paymentOption ?? 'deposit_then_balance',
+        ),
       };
     },
     onCancel: () => {
@@ -475,7 +545,9 @@ export function ExpressPage({
       const selected = sheetOption.current;
       if (!selected) return { kind: 'unhandled' };
       try {
-        const started = await client.checkoutWallet!(selected.request);
+        const started = selected.request
+          ? await client.checkoutWallet!(selected.request)
+          : await client.bookInstantWallet!(instantBody);
         // The payment is for what the sheet showed, or it is not confirmed at all.
         if (started.amountPence !== selected.due.todayPence) {
           await client.cancel().catch(() => undefined);
@@ -518,7 +590,7 @@ export function ExpressPage({
     },
   };
   // wallet_shown: the wallet's own button is on Review and pay, ready to pay, once per opening.
-  const walletOnSheet = review && !addressNeeded && walletOffered && walletKind !== null;
+  const walletOnSheet = review && walletOffered && walletKind !== null;
   useEffect(() => {
     if (walletOnSheet && walletKind) track({ name: 'wallet_shown', wallet: walletKind });
   }, [walletOnSheet, walletKind, track]);
@@ -722,7 +794,7 @@ export function ExpressPage({
                         selection={picks.selection}
                         windowOpen={picks.windowOpen}
                         why={quote.explanation}
-                        instantPricePence={due?.totalPence ?? null}
+                        instantPricePence={instantPrice?.totalPence ?? null}
                         media={view.customerMedia}
                         lines={quote.lines.filter(
                           (line) =>
@@ -894,7 +966,7 @@ export function ExpressPage({
                   : null
               }
               problem={shownProblem}
-              dayText={handyAi ? `Within ${HANDY_AI_WINDOW_DAYS} days` : null}
+              dayText={handyAi ? `Within ${INSTANT_WINDOW_DAYS} days` : null}
             />
           )}
           {(review || activeWallet.current) && (
@@ -911,7 +983,7 @@ export function ExpressPage({
                 handyAi
                   ? {
                       top: 'Within',
-                      num: `${HANDY_AI_WINDOW_DAYS}d`,
+                      num: `${INSTANT_WINDOW_DAYS}d`,
                       when: handyAi.words,
                       sub: 'Your handyman confirms the day within 2 hours',
                     }
@@ -934,23 +1006,6 @@ export function ExpressPage({
               onClose={() => {
                 if (!activeWallet.current) setReview(false);
               }}
-              address={
-                addressNeeded ? (
-                  <AddressForm
-                    view={view}
-                    client={client}
-                    onBusy={setAddressBusy}
-                    onSaved={() => {
-                      setAddressSaved(true);
-                      setAddressAsked(false);
-                      setProblem(null);
-                      // The page reads the quote again: the address is on record.
-                      onChanged();
-                    }}
-                  />
-                ) : null
-              }
-              addressBusy={addressBusy}
               wallet={
                 walletOffered && walletStart ? (
                   <WalletButton load={loadWallet!} start={walletStart} handlers={walletHandlers} />

@@ -5,8 +5,7 @@
  * the window. Every day named is within the tier's horizon from the first bookable day.
  *
  * The tiers' values are config owned by the quoting package (WP5); this is the customer's side, the
- * quote page's (WP7). Proved by `flex-choice.test.ts` and the journey
- * `customer-picks-flex-and-hold-confirms` (packages/evals/v1).
+ * quote page's (WP7). Proved by `flex-choice.test.ts`.
  */
 
 /** What the check reads of a tier: its id, its name for the reasons, who picks the day and how far. */

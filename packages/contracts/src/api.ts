@@ -2098,9 +2098,9 @@ export const QuotePageView = z.object({
   /** The preferred handyman could not take the repeat job; booking the displayed replacement is the customer’s choice. */
   repeatHandymanUnavailable: z.boolean().optional(),
   /**
-   * Whether the job still needs its full service address before it can be paid for, and the full
-   * postcode already held for it, to fill in for the customer. Never the street address itself.
-   * Set only on an open quote that can be booked here; absent otherwise.
+   * Whether the job still needs its full service address, and the full postcode already held for
+   * it, to fill in for the customer. Never the street address itself. The address is taken after
+   * payment (the founder's decision, 25 Nov 2026): set only on a paid job not yet visited.
    */
   serviceAddress: z.object({ needed: z.boolean(), postcode: z.string().nullable() }).optional(),
   /**

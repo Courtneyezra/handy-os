@@ -367,6 +367,7 @@ export const feedPicks = (over: Partial<FeedPicksView> = {}): FeedPicksView => (
   handyPayPence: 14350,
   day: null,
   slot: null,
+  window: null,
   // Pay climbs by 70p a pound from £100.00 at £185.
   band: {
     minPence: 18500,

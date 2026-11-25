@@ -259,7 +259,7 @@ test('a handyman sends a quote and finds it under Work, claims and drops paid jo
   await expect(paid).toHaveAttribute('data-slide', '0');
   const first = paid.getByRole('group', { name: 'The job' });
   await expect(first).toContainText(/£\d+(\.\d\d)? for you/);
-  await expect(first).toContainText('Fri 9 Oct, morning');
+  await expect(first).toContainText('Within 7 days, by Wed 14 Oct');
   await expect(first).not.toContainText('Around');
   await expect(paid).not.toContainText(`£${paidPence.claimFeed / 100}`);
   await expect(paid.getByRole('button', { name: /Claim this job|Slide to claim/ })).toHaveCount(0);
@@ -272,7 +272,9 @@ test('a handyman sends a quote and finds it under Work, claims and drops paid jo
   }
   const claim = paid.getByRole('group', { name: 'Check and claim' });
   await expect(claim).toContainText("Ravi's job");
-  await expect(claim.locator('.fj-quote-sum')).toHaveText(/You earn£\d+(\.\d\d)?Fri 9 Oct, morning/);
+  await expect(claim.locator('.fj-quote-sum')).toHaveText(
+    /You earn£\d+(\.\d\d)?Within 7 days, by Wed 14 Oct/,
+  );
   await expect(paid).not.toContainText(`£${paidPence.claimFeed / 100}`);
   await page.waitForTimeout(400);
   await shot(page, info, 'picks-06-check-and-claim');
@@ -286,7 +288,9 @@ test('a handyman sends a quote and finds it under Work, claims and drops paid jo
   await timePart(second, 2, 5);
   const lastSlide = second.getByRole('group', { name: 'Check and claim' });
   await expect(lastSlide.locator('.fj-quote-lines li')).toHaveText([/45 min$/, /1h 15m$/]);
-  await expect(lastSlide.locator('.fj-quote-sum')).toHaveText(/You earn£\d+(\.\d\d)?Thu 8 Oct, afternoon/);
+  await expect(lastSlide.locator('.fj-quote-sum')).toHaveText(
+    /You earn£\d+(\.\d\d)?Within 7 days, by Wed 14 Oct/,
+  );
   await expect(second).not.toContainText(`£${paidPence.claimPage / 100}`);
   await slideTo(page, lastSlide, 'Slide to claim');
   await expect(second.getByText('Claimed', { exact: true })).toBeVisible();

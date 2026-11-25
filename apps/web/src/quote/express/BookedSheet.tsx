@@ -9,9 +9,11 @@
  */
 import type { QuotePageView } from '@handy-os/contracts';
 import { Check, MessageCircle } from 'lucide-react';
+import type { QuoteClient } from '../api';
 import { bookingLabel, pounds, whatsappLink } from '../format';
 import { calendarLink, skinOf } from '../Sections';
 import '../tailwind.css';
+import { AddressAfterPayment } from './AddressAfterPayment';
 import './express.css';
 
 /** What the customer had chosen when they paid: shown until the API confirms the booking itself. */
@@ -24,8 +26,13 @@ export function BookedSheet({
   paidFor,
   waitedTooLong,
   onClose,
+  client,
+  onChanged,
 }: {
   view: QuotePageView;
+  /** The paid job asks for its full address while it has none; absent, it does not. */
+  client?: QuoteClient;
+  onChanged?: () => void;
   paidFor: PaidFor | null;
   /** The payment has not been confirmed within the time the page keeps asking. */
   waitedTooLong: boolean;
@@ -114,6 +121,9 @@ export function BookedSheet({
                 </span>
               </li>
             </ol>
+          )}
+          {booking && client && (
+            <AddressAfterPayment view={view} client={client} onSaved={() => onChanged?.()} />
           )}
           <div className="ex-booked-actions">
             {calendar && (

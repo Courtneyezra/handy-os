@@ -233,6 +233,7 @@ export {
   setFreeExtras,
   choosePicksAlerts,
   startInstantBooking,
+  instantWindow,
   startPicksClocks,
   vetHandyman,
   whyNotPicked,

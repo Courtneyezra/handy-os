@@ -1,4 +1,3 @@
-import { serviceAddressOf } from '@handy-os/desk';
 import { randomUUID } from 'node:crypto';
 import {
   DATE_CHANGE_FEE_PENCE,
@@ -19,7 +18,6 @@ import {
   InvoiceNotOpenError,
   MoneyRuleError,
   NotFoundError,
-  ServiceAddressRequiredError,
   OverpaymentError,
   PaymentMismatchError,
   TotalBelowPaidError,
@@ -78,7 +76,8 @@ export async function issueInvoice(scope: BusinessScope, input: IssueInvoice): P
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)))
     .for('update');
   if (!job) throw new NotFoundError('job', input.jobId);
-  if (!(await serviceAddressOf(scope, input.jobId))) throw new ServiceAddressRequiredError(input.jobId);
+  // The full service address is taken after payment: the visit (`reportProgress`) and the final
+  // invoice (`presentBalance`) need it, not the deposit (the founder's decision, 25 Nov 2026).
   const [live] = await scope.tx
     .select({ id: invoices.id })
     .from(invoices)

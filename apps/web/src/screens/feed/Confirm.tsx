@@ -13,7 +13,12 @@
  * The materials are changed here, not on a part's slide: the contract ties a materials line to the
  * quote's line, not to a part's number, and what a change does is move the price.
  */
-import type { FeedOfferRequest, FeedPicksView, FeedPostView } from '@handy-os/contracts';
+import {
+  INSTANT_WINDOW_DAYS,
+  type FeedOfferRequest,
+  type FeedPicksView,
+  type FeedPostView,
+} from '@handy-os/contracts';
 import { ownMaterialsDeltaPence } from '@handy-os/domain';
 import { useEffect, useRef, useState } from 'react';
 import { useRoute } from '../../api/hooks';
@@ -86,18 +91,23 @@ export function offerOf(picks: FeedPicksView, offer: OfferDraft, totalMinutes: n
   return { low, high, price, delta, changed, markup, payAt, pricePence: price * 100 + delta };
 }
 
+/**
+ * When a paid job is for, in his words: the customer's booked day, or on a job nobody has a day for
+ * yet, the window it is done within (Handy's price books no day; the claim books his soonest free one).
+ */
+export function claimWhen(picks: FeedPicksView): string | null {
+  if (picks.day) return `${dayOf(picks.day)}${picks.slot ? `, ${SLOT_WORDS[picks.slot]}` : ''}`;
+  if (picks.window) return `Within ${INSTANT_WINDOW_DAYS} days, by ${dayOf(picks.window.through)}`;
+  return null;
+}
+
 /** A paid job in his words: his pay and the customer's booked day. Never the price she paid. */
 export function ClaimWords({ picks }: { picks: FeedPicksView }) {
   return (
     <p className="fj-pay">
       {picks.urgent && <span className="hp-paid">Urgent</span>}
       <b>{pounds(picks.handyPayPence)}</b> for you
-      {picks.day && (
-        <span className="fj-payday">
-          {dayOf(picks.day)}
-          {picks.slot ? `, ${SLOT_WORDS[picks.slot]}` : ''}
-        </span>
-      )}
+      {claimWhen(picks) && <span className="fj-payday">{claimWhen(picks)}</span>}
     </p>
   );
 }
@@ -474,13 +484,13 @@ export function ClaimSlide({
             </i>
             <p className="fj-quote-sum-cap">You earn</p>
             <p className="fj-quote-sum-pay">{pounds(picks.handyPayPence)}</p>
-            {picks.day && (
+            {claimWhen(picks) && (
               <p className="fj-quote-sum-time">
-                <b>
-                  {dayOf(picks.day)}
-                  {picks.slot ? `, ${SLOT_WORDS[picks.slot]}` : ''}
-                </b>
+                <b>{claimWhen(picks)}</b>
               </p>
+            )}
+            {!picks.day && picks.window && (
+              <p className="fj-quote-sum-time">You are booked on your next free day in that window.</p>
             )}
           </div>
         </div>

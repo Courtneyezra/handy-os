@@ -1684,7 +1684,8 @@ export function createV1Door(
    * deposit, as the page's instant route and the payment webhook do: the claim waits for the payment,
    * the checkout holds no handyman's day, and once paid the job goes up on the Feed to claim.
    */
-  const bookInstant = async (daysAhead: number): Promise<void> => {
+  // Handy's instant price is booked with no day: it goes into the pool, done within its window.
+  const bookInstant = async (): Promise<void> => {
     const jobId = play.jobId;
     if (!jobId) throw new Error('there is no price to book');
     const reference = randomUUID();
@@ -1714,11 +1715,7 @@ export function createV1Door(
         .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
       const by = partyActor(job!.customerPartyId);
       await recordQuoteOpened(scope, version, now());
-      const { claimId } = await startInstantBooking(
-        scope,
-        { jobId, day: addDays(ukDay(now()), daysAhead), slot: 'am', by },
-        now(),
-      );
+      const { claimId } = await startInstantBooking(scope, { jobId, by }, now());
       const { checkout } = await openCheckout(
         scope,
         {
@@ -1871,7 +1868,7 @@ export function createV1Door(
     switch (beat.do) {
       case 'book':
         if ('with' in beat && beat.with) throw new Error('the door does not book a named offer');
-        await bookInstant(beat.daysAhead ?? 1);
+        await bookInstant();
         return;
       case 'change_date': {
         if (!play.jobId) throw new Error('no booked job');

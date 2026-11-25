@@ -171,7 +171,7 @@ export function jobToAct(post: FeedPostView): 'offer' | 'claim' | null {
   const picks = post.picks;
   if (post.kind === 'tip' || post.parts.length === 0 || !picks || picks.why === 'not_eligible') return null;
   if (picks.action === 'offer') return 'offer';
-  if (picks.action === 'claim' && picks.day) return 'claim';
+  if (picks.action === 'claim' && (picks.day || picks.window)) return 'claim';
   return null;
 }
 

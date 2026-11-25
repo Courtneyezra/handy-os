@@ -1,13 +1,12 @@
 /**
- * Where the job is: the full service address, asked on Review and pay when the API says the job
- * does not have one yet (`serviceAddress.needed`). The customer types the door, the town and the
- * full postcode, the postcode filled in from what we already hold. Saving records it through the
- * API; only then are the ways to pay offered, so the wallet never opens before it is on record and
- * never asks for an address of its own. The page never reads back a street address it holds.
+ * Where the job is: the full service address, asked AFTER payment (the founder's decision of 25 Nov
+ * 2026) when the API says the paid job does not have one yet (`serviceAddress.needed`). The customer
+ * types the door, the town and the full postcode, the postcode filled in from what we already hold.
+ * Saving records it through the API. The page never reads back a street address it holds.
  *
  * The page checks only what a person can fix as they type. Whether the postcode is in the area the
- * quote was priced for is the API's to say. The form's submit button is the sheet's own, in its
- * foot (`ADDRESS_FORM`), so the sheet keeps one yellow button.
+ * quote was priced for is the API's to say. The form's submit button is the caller's own
+ * (`ADDRESS_FORM`).
  */
 import type { QuotePageView, QuoteServiceAddressRequest } from '@handy-os/contracts';
 import { parsePostcode } from '@handy-os/domain';
@@ -41,7 +40,7 @@ export function AddressForm({
   view: QuotePageView;
   client: QuoteClient;
   onBusy: (busy: boolean) => void;
-  /** The address is on record: the ways to pay can be offered. */
+  /** The address is on record. */
   onSaved: () => void;
 }) {
   const ids = useId();
@@ -139,9 +138,9 @@ export function AddressForm({
       aria-labelledby={`${ids}-title`}
       onSubmit={(event) => void save(event)}
     >
-      <h2 id={`${ids}-title`}>Where’s the job?</h2>
+      <h2 id={`${ids}-title`}>Add the address for the visit</h2>
       <p className="ex-address-lead">
-        The full address of the job, so {who ?? 'we'} can find you on the day. Then choose how to pay.
+        {who ?? 'Your handyman'} needs the full address of the job before the visit, to find you on the day.
       </p>
       {field('line1', 'Address line 1', 'address-line1')}
       {field('line2', 'Address line 2', 'address-line2', { optional: true })}

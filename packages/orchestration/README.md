@@ -17,7 +17,13 @@ decision). The `offers` table and its events stay as the record of what happened
   `apps/api/src/picks-journeys.test.ts` (`unclear-job-no-offers`) and `packages/quoting/src/picks.test.ts`.
 - **Eligible** means approved by Ben, insured, every skill and accreditation the job needs, and the
   property inside his radius (`eligibleHandymen`). Proved by the picks journeys.
-- **A paid job is claimed** by the first eligible handyman whose diary takes its day (`claimJob`); he
+- **Handy's instant price has no day** (the founder's decision, 25 Nov 2026): the booking goes into the
+  pool as a claim done within seven days from tomorrow (`startInstantBooking`, `instantWindow`),
+  refused when no eligible handyman's diary has room inside them. A job put back up after a drop
+  keeps its booked day. Proved by `apps/api/src/picks-journeys.test.ts` (`fast-track`) and the
+  journey `customer-books-handy-ai-into-the-pool`.
+- **A paid job is claimed** by the first eligible handyman whose diary takes it (`claimJob`): on its
+  day, or for a booking with only a window, on his soonest free slot inside it; he
   becomes the lead through `assignLead`, which passes him the customer's conversation and the job's
   masked number and tells the customer his name. Unclaimed at 30 minutes, Ben is alerted.
   `instant-booking-claimed`.

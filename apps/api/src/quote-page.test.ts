@@ -747,52 +747,6 @@ describe('the price lock', () => {
     expect((await page(token)).quote?.totalPence).toBe(21_500);
   });
 
-  it('refuses payment without a full service address before asking the provider or keeping a slot', async () => {
-    const { token, jobId } = await quoted();
-    await withBusiness(t.db, seeded.first, async (scope) => {
-      const propertyId = randomUUID();
-      await scope.tx.insert(schema.properties).values({
-        id: propertyId,
-        businessId: scope.businessId,
-        dedupeKey: `test:postcode-only:${jobId}`,
-        postcode: 'NG1 1AA',
-      });
-      await appendEvent(scope, {
-        type: 'property.created',
-        actor: TEST,
-        subjectId: propertyId,
-        payload: {},
-        idempotencyKey: `test:property:${propertyId}`,
-      });
-      await scope.tx
-        .update(schema.jobs)
-        .set({ propertyId })
-        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
-      await appendEvent(scope, {
-        type: 'job.enquiry_projected',
-        actor: TEST,
-        subjectId: jobId,
-        payload: { scopeVersion: 1 },
-        idempotencyKey: `test:postcode-only:${jobId}`,
-        jobId,
-      });
-    });
-    const refused = await post(path('checkout', token), DEPOSIT);
-    expect([refused.status, await refused.json()]).toEqual([409, { error: 'service_address_required' }]);
-    expect(
-      await t.admin(`select 1 from checkouts where business_id=$1 and job_id=$2`, [
-        seeded.first.businessId,
-        jobId,
-      ]),
-    ).toEqual([]);
-    expect(
-      await t.admin(`select 1 from bookings where business_id=$1 and job_id=$2`, [
-        seeded.first.businessId,
-        jobId,
-      ]),
-    ).toEqual([]);
-  });
-
   /** The job's property holds only its postcode, as an enquiry that never gave the door leaves it. */
   async function postcodeOnly(jobId: string, postcode = 'NG1 1AA') {
     await withBusiness(t.db, seeded.first, async (scope) => {
@@ -826,11 +780,24 @@ describe('the price lock', () => {
   }
   const ADDRESS = { line1: '7 Fiction Row', line2: 'Flat 2', town: 'Nottingham', postcode: 'ng1 1aa' };
 
-  it('takes the service address on the page, records it on the property with its event, then lets them pay', async () => {
+  /** Pay the deposit for a quote: the provider settles it and the webhook lands. */
+  async function paid(token: string) {
+    const started = await checkout(token, DEPOSIT);
+    payments.settlePayment(referenceOf(started.payUrl), minutesOn(1));
+    expect((await webhook(referenceOf(started.payUrl))).status).toBe(200);
+  }
+
+  it('takes payment without the full address, then takes the address on the paid page, recorded with its event', async () => {
     const { token, jobId } = await quoted();
     await postcodeOnly(jobId);
-    // The page says the address is needed and offers the postcode it holds, never a street.
-    expect((await page(token, 'open')).serviceAddress).toEqual({ needed: true, postcode: 'NG1 1AA' });
+    // Before paying nothing asks for it (the founder's decision, 25 Nov 2026): she pays first.
+    expect((await page(token, 'open')).serviceAddress).toBeUndefined();
+    await paid(token);
+    // Paid, the page says the address is needed and offers the postcode it holds, never a street.
+    expect(await page(token)).toMatchObject({
+      state: 'accepted',
+      serviceAddress: { needed: true, postcode: 'NG1 1AA' },
+    });
 
     const saved = await post(path('serviceAddress', token), ADDRESS);
     expect(saved.status).toBe(200);
@@ -870,12 +837,9 @@ describe('the price lock', () => {
         [seeded.first.businessId, jobId],
       ),
     ).toHaveLength(1);
-
-    const started = await checkout(token, DEPOSIT);
-    expect(started.payUrl).toBeTruthy();
   });
 
-  it('refuses an address that is not a full postcode, outside the quote, or on a closed quote', async () => {
+  it('refuses an address that is not a full postcode, outside the quote, or on a lapsed unpaid quote', async () => {
     const { token, jobId } = await quoted();
     await postcodeOnly(jobId);
     await page(token, 'open');
@@ -892,7 +856,13 @@ describe('the price lock', () => {
     expect([outside.status, await outside.json()]).toEqual([409, { error: 'address_outside_quote' }]);
     // A different door in the same area is still the area the quote was priced for.
     expect((await post(path('serviceAddress', token), { ...ADDRESS, postcode: 'NG1 5DT' })).status).toBe(200);
-    expect((await page(token)).serviceAddress).toEqual({ needed: false, postcode: 'NG1 5DT' });
+    expect(
+      await t.admin(
+        `select p.postcode from jobs j join properties p on p.business_id = j.business_id and p.id = j.property_id
+         where j.business_id = $1 and j.id = $2`,
+        [seeded.first.businessId, jobId],
+      ),
+    ).toEqual([{ postcode: 'NG1 5DT' }]);
     // Once one is on record, another is the desk's to change, not the page's.
     const other = await post(path('serviceAddress', token), { ...ADDRESS, line1: '9 Other Row' });
     expect([other.status, await other.json()]).toEqual([409, { error: 'address_on_record' }]);
@@ -903,7 +873,7 @@ describe('the price lock', () => {
       ),
     ).toHaveLength(1);
 
-    // A lapsed price, and a quote already paid for, take no address.
+    // A lapsed price takes no address before payment; a paid job takes it whatever its price lock.
     const lapsed = await quoted();
     await postcodeOnly(lapsed.jobId);
     await page(lapsed.token, 'open');
@@ -912,12 +882,13 @@ describe('the price lock', () => {
     expect([expired.status, await expired.json()]).toEqual([409, { error: 'quote_expired' }]);
     now = NOW;
 
-    const paid = await quoted();
-    const started = await checkout(paid.token, DEPOSIT);
-    payments.settlePayment(referenceOf(started.payUrl), minutesOn(1));
-    expect((await webhook(referenceOf(started.payUrl))).status).toBe(200);
-    const closed = await post(path('serviceAddress', paid.token), ADDRESS);
-    expect([closed.status, await closed.json()]).toEqual([409, { error: 'already_accepted' }]);
+    const after = await quoted();
+    await postcodeOnly(after.jobId);
+    await paid(after.token);
+    now = hoursOn(49);
+    expect((await post(path('serviceAddress', after.token), ADDRESS)).status).toBe(200);
+    expect((await page(after.token)).serviceAddress).toEqual({ needed: false, postcode: 'NG1 1AA' });
+    now = NOW;
     expect((await post(path('serviceAddress', 'nonsense-token'), ADDRESS)).status).toBe(404);
   });
 

@@ -18,7 +18,7 @@ import { CommercialScopeError, isInstantFeeLine } from '@handy-os/quoting';
  * confirms it. Whether the days keep to the tier is `checkFlexChoice` (@handy-os/domain). Nothing
  * here prices anything: what a choice costs is what `QuoteChoices.charge` says, and the deposit is
  * the money package's rule over those lines. Proved by `quote-choice.test.ts` and the journeys
- * `customer-accepts-two-of-three-lines-and-pays-deposit` and `customer-picks-flex-and-hold-confirms`
+ * `customer-accepts-two-of-three-lines-and-pays-deposit` and `customer-books-handy-ai-into-the-pool`
  * (packages/evals/v1).
  */
 import type {

@@ -4,24 +4,30 @@
  * (done within seven days, her handyman confirming the day within two hours), and what happens
  * next. It names no day until a handyman has taken the job: the promise is the window, not a date.
  */
-import type { QuotePageView } from '@handy-os/contracts';
+import { INSTANT_WINDOW_DAYS, type QuotePageView } from '@handy-os/contracts';
 import { Check, MessageCircle } from 'lucide-react';
 import robot from '../../assets/robot-handyman.svg';
-import { bookingLabel, pounds, whatsappLink } from '../format';
+import type { QuoteClient } from '../api';
+import { AddressAfterPayment } from '../express/AddressAfterPayment';
+import { bookingLabel, dayLabel, pounds, whatsappLink } from '../format';
 import '../tailwind.css';
 import '../express/express.css';
 import { HANDY_AI_NAME } from './ChooseHandyman';
 import type { PicksModel } from './model';
 import { PricedMark } from './PricedMark';
-import { HANDY_AI_WINDOW_DAYS } from './WeekWindow';
 
 export function PicksBooked({
   view,
   booked,
   checkFirst = false,
+  client,
+  onChanged,
 }: {
   view: QuotePageView;
   booked: NonNullable<PicksModel['booked']>;
+  /** The paid page asks for the job's full address while it has none; absent, it does not. */
+  client?: QuoteClient;
+  onChanged?: () => void;
   /** Booked on an unsure scope: the team checks her photos before her handyman is confirmed. */
   checkFirst?: boolean;
 }) {
@@ -29,7 +35,9 @@ export function PicksBooked({
   const paid = view.booking?.paidPence ?? 0;
   const left = view.booking?.balancePence ?? 0;
   const first = view.customerFirstName;
-  const day = handyman ? bookingLabel([booked.day], booked.slot) : null;
+  // Claimed: his day. Not yet: done by the last day of the window.
+  const day = booked.day && booked.slot ? bookingLabel([booked.day], booked.slot) : null;
+  const doneBy = !day && booked.window ? `Done by ${dayLabel(booked.window.through)}` : null;
   return (
     <div className="cq-tw">
       <section className="ex ex-booked" aria-labelledby="pk-booked-title">
@@ -60,7 +68,7 @@ export function PicksBooked({
                   </>
                 )}
               </b>
-              <span>{day ?? `Done within ${HANDY_AI_WINDOW_DAYS} days`}</span>
+              <span>{day ?? doneBy ?? `Done within ${INSTANT_WINDOW_DAYS} days`}</span>
             </span>
           </div>
           <ol className="ex-steps" aria-label="What happens next">
@@ -100,11 +108,12 @@ export function PicksBooked({
             <li>
               <span className="ex-step-mark" aria-hidden="true" />
               <span>
-                <b>Done within {HANDY_AI_WINDOW_DAYS} days</b>
+                <b>{doneBy ?? `Done within ${INSTANT_WINDOW_DAYS} days`}</b>
                 <span>If we can’t make it, we rebook free.</span>
               </span>
             </li>
           </ol>
+          {client && <AddressAfterPayment view={view} client={client} onSaved={() => onChanged?.()} />}
           {view.business.whatsapp && (
             <div className="ex-booked-actions">
               <a

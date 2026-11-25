@@ -2918,8 +2918,15 @@ export const jobClaims = pgTable(
     businessId: businessId(),
     jobId: uuid('job_id').notNull(),
     status: text('status', { enum: JOB_CLAIM_STATUSES }).notNull(),
-    day: date('day').notNull(),
-    slot: text('slot', { enum: DIARY_SLOTS }).notNull(),
+    /**
+     * The day and part of the day it is done on: set when it is claimed, and on a paid job put back up
+     * on its booked day. Null on an instant booking up to claim: it is done within the window below.
+     */
+    day: date('day'),
+    slot: text('slot', { enum: DIARY_SLOTS }),
+    /** The days an instant booking is done within (tomorrow to a week today, when paid for). */
+    windowFrom: date('window_from'),
+    windowThrough: date('window_through'),
     /** The work's minutes, as the customer booked it. */
     minutes: integer('minutes').notNull(),
     /** The checkout that pays for it; null on a repost after a drop. */
@@ -2957,6 +2964,10 @@ export const jobClaims = pgTable(
     check(
       'job_claims_holder_check',
       sql`(${t.contractorPartyId} is null) = (${t.claimedAt} is null) and (${t.contractorPartyId} is null) = (${t.bookingId} is null) and (${t.status} not in ('claimed', 'dropped') or ${t.contractorPartyId} is not null)`,
+    ),
+    check(
+      'job_claims_when_check',
+      sql`(${t.day} is null) = (${t.slot} is null) and (${t.windowFrom} is null) = (${t.windowThrough} is null) and (${t.day} is not null or ${t.windowFrom} is not null) and (${t.windowFrom} is null or ${t.windowFrom} <= ${t.windowThrough}) and (${t.status} not in ('claimed', 'dropped') or ${t.day} is not null)`,
     ),
     check(
       'job_claims_dropped_check',

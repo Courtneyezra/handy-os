@@ -1,7 +1,8 @@
 /**
  * The WP7 journeys through the real quote routes, under customer picks: Handy's price is bookable
- * now, the customer keeps some of the quote's lines and picks a date tier, the booking waits for her
- * deposit as a claim, and the handyman who does it claims it from the Feed. The quote is drafted as
+ * now with no day, the customer keeps some of the quote's lines, the booking waits for her deposit
+ * as a claim in the pool, and the handyman who claims it from the Feed is booked on his soonest free
+ * slot within the week. The quote is drafted as
  * the quote agent drafts it, and the line answers and tiers are WP5's own records.
  */
 import { afterAll, beforeAll, expect, it } from 'vitest';
@@ -40,7 +41,7 @@ import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
 const API = 'https://api.handy.example.invalid';
 const NOW = new Date('2026-10-06T10:00:00Z');
 const SECRET = 'wp7_test_only_webhook_secret';
-const IDS = ['customer-accepts-two-of-three-lines-and-pays-deposit', 'customer-picks-flex-and-hold-confirms'];
+const IDS = ['customer-accepts-two-of-three-lines-and-pays-deposit', 'customer-books-handy-ai-into-the-pool'];
 
 /** What this door reads back. Any other checkpoint is refused, so a journey cannot pass on what nobody looked at. */
 const OBSERVED = new Set([
@@ -67,7 +68,7 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(() => t.close());
 
-it('plays the WP7 journeys under customer picks: lines kept, a date tier, the claim held and the deposit', async () => {
+it('plays the WP7 journeys under customer picks: lines kept, the pool, the claim held and the deposit', async () => {
   const loaded = loadV1Journeys();
   expect(loaded.problems).toEqual([]);
   const journeys = loaded.journeys.filter((journey) => journey.fixture === 'quote-choice');
@@ -277,30 +278,13 @@ it('plays the WP7 journeys under customer picks: lines kept, a date tier, the cl
               if (!line) throw new Error(`no line matching ${pattern}`);
               return line.key;
             });
-            const tier = beat.tier ? quote.dateTiers.find((option) => option.tier === beat.tier) : undefined;
-            if (beat.tier && !tier) throw new Error(`the page offers no ${beat.tier} tier`);
-            let request: Record<string, unknown> = { paymentOption: 'deposit_then_balance', declined };
-            if (!tier || tier.chooser === 'exact_date') {
-              const earliest = addDays(ukDay(NOW), beat.daysAhead ?? 0);
-              // No tier named is Pick a Day: its own days, which begin past Priority's reach.
-              const pickADay = quote.dateTiers.find((option) => option.tier === 'pick_a_day');
-              const choice = (tier?.days ?? pickADay?.days ?? offered.dates).find(
-                (day) => day.day >= earliest,
-              )!;
-              request = {
-                ...request,
-                day: choice.day,
-                slot: choice.slots[0],
-                ...(tier ? { tier: tier.tier } : {}),
-              };
-            } else if (tier.chooser === 'up_to_dates') {
-              request = {
-                ...request,
-                tier: tier.tier,
-                days: tier.days.slice(0, beat.offerDays ?? 1).map((d) => d.day),
-              };
-            } else request = { ...request, tier: tier.tier };
-            // Handy's price, booked as the first available handyman, with her lines and her tier.
+            // Handy's price has no day or tier: it goes into the pool, done within its window, at
+            // Handy's price for the lines she keeps.
+            const request = {
+              paymentOption: 'deposit_then_balance',
+              ...(declined.length ? { declined } : {}),
+            };
+            // Handy's price, booked as the first available handyman, with her lines.
             const response = await routes(
               new Request(`${API}${path('bookInstant')}`, {
                 method: 'POST',

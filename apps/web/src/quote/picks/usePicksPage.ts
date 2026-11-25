@@ -4,7 +4,7 @@
  */
 import { useClock } from '../../lib/clock';
 import { useMutation } from '@tanstack/react-query';
-import type { QuoteCheckoutRequest, QuotePageView } from '@handy-os/contracts';
+import type { QuotePageView } from '@handy-os/contracts';
 import { useEffect, useState } from 'react';
 import { QuoteFailure, type QuoteClient } from '../api';
 import type { PickOffer, PicksModel } from './model';
@@ -92,31 +92,5 @@ export function viewAs(view: QuotePageView, offer: PickOffer | null): QuotePageV
       intro: null,
       trades: [],
     },
-  };
-}
-
-/**
- * The client the Express page pays through. With Handy's price on offer (instant mode) the booking
- * goes to the picks route for it, on the day chosen; otherwise the page's own checkout stands.
- */
-export function payingThrough(client: QuoteClient, instantOffered: boolean): QuoteClient {
-  if (!instantOffered || !client.bookInstant) return client;
-  // Her kept lines and her tier or day are charged, as on the old checkout.
-  const instant = (request: QuoteCheckoutRequest) => {
-    const { day, slot, tier, days, declined, startWithinCancellationPeriod, paymentOption } = request;
-    if (!tier && !(day && slot)) throw new QuoteFailure(422, 'slot_unavailable');
-    return {
-      paymentOption,
-      ...(tier ? { tier, ...(days ? { days } : {}) } : { day, slot }),
-      ...(declined?.length ? { declined } : {}),
-      ...(startWithinCancellationPeriod ? { startWithinCancellationPeriod } : {}),
-    };
-  };
-  return {
-    ...client,
-    checkout: (request) => client.bookInstant!(instant(request)),
-    ...(client.bookInstantWallet
-      ? { checkoutWallet: (request: QuoteCheckoutRequest) => client.bookInstantWallet!(instant(request)) }
-      : {}),
   };
 }

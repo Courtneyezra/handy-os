@@ -82,7 +82,7 @@ test('Handy’s price booked at once as the first available handyman', async ({ 
   await price.getByRole('heading', { name: 'How would you like it done?' }).scrollIntoViewIfNeeded();
   await shot(page, info, 'picks-01-instant-no-offers-yet');
 
-  // The existing deposit and date flow, unchanged.
+  // Book goes straight to Review and pay: no date to pick, and the price is Handy's own.
   await bookBar(page).getByRole('button', { name: /^Book/ }).tap();
   const review = page.getByRole('dialog', { name: 'Review and pay' });
   await expect(review).toBeVisible();
@@ -90,7 +90,7 @@ test('Handy’s price booked at once as the first available handyman', async ({ 
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
   const booked = page.getByRole('region', { name: /^You’re booked/ });
   await expect(booked).toContainText('Handy AI');
-  await expect(booked).toContainText('Done within 7 days');
+  await expect(booked).toContainText('Done by Wed 14 Oct');
   await expect(booked).toContainText('Your handyman confirms the day');
   await shot(page, info, 'picks-01b-instant-booked');
 });

@@ -762,13 +762,7 @@ function picksDoor(options: { fastTrack?: { premiumBps: number }; unsure?: boole
         // Ruth booked Handy's price for Wednesday morning, 40 hours away, and Dev claimed it.
         await runQueue();
         await publicPost(quotePath('open'));
-        await pay(
-          await publicPost(quotePath('bookInstant'), {
-            day: '2026-11-25',
-            slot: 'am',
-            paymentOption: 'deposit_then_balance',
-          }),
-        );
+        await pay(await publicPost(quotePath('bookInstant'), { paymentOption: 'deposit_then_balance' }));
         await runQueue();
         const claimed = await call('feedClaim', 'Dev', { postId: await postId() }, {});
         expect(claimed.status).toBe(200);
@@ -804,14 +798,8 @@ function picksDoor(options: { fastTrack?: { premiumBps: number }; unsure?: boole
               }),
             );
           } else {
-            const day = ukDay(new Date(Date.now() + (beat.daysAhead ?? 1) * DAY));
-            await pay(
-              await publicPost(quotePath('bookInstant'), {
-                day,
-                slot: 'am',
-                paymentOption: 'deposit_then_balance',
-              }),
-            );
+            // Handy's price has no day: it goes into the pool, done within its window.
+            await pay(await publicPost(quotePath('bookInstant'), { paymentOption: 'deposit_then_balance' }));
           }
           break;
         }
@@ -940,8 +928,6 @@ describe('fast-track', () => {
     expect(choice.totalPence).toBe(jobsPence + premium);
 
     const started = await publicPost(quotePath('bookInstant'), {
-      day: '2026-11-25',
-      slot: 'am',
       paymentOption: 'deposit_then_balance',
     });
     expect(started.status).toBe(200);
@@ -954,8 +940,19 @@ describe('fast-track', () => {
     ]);
     expect(checkout!.lines.reduce((sum, line) => sum + line.grossPence, 0)).toBe(view.instant!.totalPence);
     expect(checkout!.due).toBe(view.instant!.depositPence);
+    // No day is chosen: the booking waits in the pool for her payment, done within a week of tomorrow.
+    const window = { from: '2026-11-24', through: '2026-11-30' };
+    expect(
+      await t.admin(
+        `select status, day, slot, window_from::text as "from", window_through::text as "through"
+           from job_claims where business_id = $1 and job_id = $2`,
+        [business.businessId, jobId],
+      ),
+    ).toEqual([{ status: 'awaiting_payment', day: null, slot: null, ...window }]);
     await pay(started);
     await runQueue();
+    const picked = QuotePicksView.parse(await (await app.request(`${API}${quotePath('picks')}`)).json());
+    expect(picked.booked).toMatchObject({ kind: 'instant', day: null, slot: null, window, handyman: null });
 
     // The invoice shows the premium as its own line; his labour, and so his pay, is the base price's.
     const [invoice] = await t.admin<{ lines: PricedLine[] }>(
@@ -972,9 +969,20 @@ describe('fast-track', () => {
 
     // The paid job on the Feed: his pay at the base price, never the price she paid.
     const { post } = await feedPost('Dev');
-    expect(post?.picks).toMatchObject({ state: 'claimable', handyPricePence: null });
+    expect(post?.picks).toMatchObject({ state: 'claimable', handyPricePence: null, day: null, window });
     expect(post!.picks!.handyPayPence).toBe(range.handyPayPence);
     expect((await claim('Dev')).status).toBe(200);
+    // His claim books his soonest free slot inside the window, and the customer's page shows the day.
+    const [booked] = await t.admin<{ day: string; first: string }>(
+      `select c.day::text as day, b.first_day::text as first from job_claims c
+         join bookings b on b.business_id = c.business_id and b.id = c.booking_id
+        where c.business_id = $1 and c.job_id = $2 and c.status = 'claimed'`,
+      [business.businessId, jobId],
+    );
+    expect(booked!.day).toBe(booked!.first);
+    expect(booked!.day >= window.from && booked!.day <= window.through).toBe(true);
+    const after = QuotePicksView.parse(await (await app.request(`${API}${quotePath('picks')}`)).json());
+    expect(after.booked).toMatchObject({ kind: 'instant', day: booked!.day, window: null });
   }, 300_000);
 });
 
@@ -1016,8 +1024,6 @@ describe('check first', () => {
     expect(choice.fixedPriceCoverPence).toBe(cover);
 
     const started = await publicPost(quotePath('bookInstant'), {
-      day: '2026-11-25',
-      slot: 'am',
       paymentOption: 'deposit_then_balance',
     });
     expect(started.status).toBe(200);

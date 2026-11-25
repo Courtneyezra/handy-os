@@ -12,14 +12,13 @@
  * The section decides nothing: the offers, their order's inputs, every price and every day are what
  * the API answered. It reports which card was tapped.
  */
-import type { QuotePageView } from '@handy-os/contracts';
+import { INSTANT_WINDOW_DAYS, type QuotePageView } from '@handy-os/contracts';
 import { Check, ChevronDown, Clock3, Lock, RotateCcw, ScanSearch, ShieldCheck, Zap } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import robot from '../../assets/robot-handyman.svg';
 import { pounds } from '../format';
 import { longDay, shortDay } from '../express/choice';
 import '../express/express.css';
-import { HANDY_AI_WINDOW_DAYS } from './WeekWindow';
 import { PricedMark } from './PricedMark';
 import { Reviewing } from './Reviewing';
 import { useHoldPlace } from './useHoldPlace';
@@ -140,7 +139,7 @@ export function ChooseHandyman({
           <li>
             <Card
               on={selected === null}
-              name={`${HANDY_AI_NAME} priced, done within ${HANDY_AI_WINDOW_DAYS} days`}
+              name={`${HANDY_AI_NAME} priced, done within ${INSTANT_WINDOW_DAYS} days`}
               title={HANDY_AI_NAME}
               priced
               pricePence={instantPricePence ?? picks.instant.pricePence}

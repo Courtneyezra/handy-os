@@ -22,7 +22,6 @@ import {
   FEED_GUESS_MAX_MINUTES,
   FEED_GUESS_MIN_MINUTES,
   FEED_GUESS_STEP_MINUTES,
-  FLEX_TIERS,
   JOB_OFFER_OUTCOMES,
 } from './vocabulary';
 
@@ -30,6 +29,13 @@ const id = z.uuid();
 const at = z.iso.datetime();
 const day = z.iso.date();
 const slot = z.enum(DIARY_SLOTS);
+
+/** How many days Handy's instant price promises the job is done within: tomorrow to a week today. */
+export const INSTANT_WINDOW_DAYS = 7;
+
+/** The days a booking at Handy's instant price is done within, from tomorrow. */
+export const InstantWindow = z.object({ from: day, through: day });
+export type InstantWindow = z.infer<typeof InstantWindow>;
 const pence = z.number().int().nonnegative();
 const count = z.number().int().nonnegative();
 
@@ -194,9 +200,14 @@ export const FeedPicksView = z.object({
   handyPricePence: pence.nullable(),
   /** His pay at Handy's price (the usual pay share): what a paid job pays him if he claims it. */
   handyPayPence: pence,
-  /** The customer's booked day on a job to claim, or that he holds; null while it is open for offers. */
+  /**
+   * The day of a job he holds, or of a paid job put back up on its booked day; null while it is open
+   * for offers, and on a paid job to claim that is done within a window (`window`).
+   */
   day: day.nullable(),
   slot: slot.nullable(),
+  /** A paid job to claim with no day yet: claiming books his soonest free slot inside it. */
+  window: InstantWindow.nullable(),
   /**
    * His soonest free day for this job in his own diary over the next fortnight, through the one
    * resolver: the offer form's starting day. Null unless he can put himself forward, or when his
@@ -424,8 +435,11 @@ export const QuotePicksView = z.object({
   booked: z
     .object({
       kind: z.enum(['instant', 'offer']),
-      day,
-      slot,
+      /** Null on an instant booking nobody has claimed yet: it is done within `window`. */
+      day: day.nullable(),
+      slot: slot.nullable(),
+      /** The window an instant booking is done within; null once a day is booked, and on an offer. */
+      window: InstantWindow.nullable(),
       /** Null on an instant booking nobody has claimed yet. */
       handyman: z.object({ firstName: z.string() }).nullable(),
     })
@@ -434,26 +448,16 @@ export const QuotePicksView = z.object({
 export type QuotePicksView = z.infer<typeof QuotePicksView>;
 
 /**
- * Book Handy's price as the first available handyman. The customer's quote page abilities stay: the
- * lines she declines (`declined`, by line key) are not charged or done, and a date tier she picks
- * (`tier`, with `days` for one that offers up to some days) is priced and taken as on any checkout.
- * A day and a part of the day, or a tier.
+ * Book Handy's price as the first available handyman. No day is chosen: the paid job goes into the
+ * pool (`job_claims`) with the window `instantWindow` gives, and the first eligible handyman to claim
+ * it is booked on his soonest free slot inside it (the founder's decision, 25 Nov 2026). The lines she
+ * declines (`declined`, by line key) are not charged or done.
  */
-export const QuoteBookInstantRequest = z
-  .strictObject({
-    day: day.optional(),
-    slot: slot.optional(),
-    paymentOption: z.enum(PAYMENT_OPTIONS),
-    tier: z.enum(FLEX_TIERS).optional(),
-    days: z.array(day).min(1).max(14).optional(),
-    declined: z.array(z.string().min(1).max(80)).max(50).optional(),
-    /** The customer ticked the early-start request: Priority is booked only with it. */
-    startWithinCancellationPeriod: z.literal(true).optional(),
-    wallet: z.literal(true).optional(),
-  })
-  .refine((request) => request.tier !== undefined || (request.day && request.slot), {
-    message: 'a date and a part of the day, or a tier',
-  });
+export const QuoteBookInstantRequest = z.strictObject({
+  paymentOption: z.enum(PAYMENT_OPTIONS),
+  declined: z.array(z.string().min(1).max(80)).max(50).optional(),
+  wallet: z.literal(true).optional(),
+});
 export type QuoteBookInstantRequest = z.infer<typeof QuoteBookInstantRequest>;
 
 /**

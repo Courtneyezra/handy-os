@@ -20,6 +20,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNow } from '../lib/clock';
 import { QuoteFailure, type QuoteClient } from './api';
+import { AddressAfterPayment } from './express/AddressAfterPayment';
 import { useQuoteView } from './express/useQuoteView';
 import { AgreedPrice, QuoteCard } from './QuoteCard';
 import { QuoteIntro, type INTRO_PACE } from './QuoteIntro';
@@ -62,6 +63,8 @@ export interface QuotePageProps {
   introPace?: typeof INTRO_PACE;
   /** A return visit to the link: the price seal is calm, as the old page showed a returning customer. */
   returning?: boolean;
+  /** The booked screen over this page already asks for the paid job's address: not twice. */
+  addressOnSheet?: boolean;
 }
 
 export function QuotePage({
@@ -74,6 +77,7 @@ export function QuotePage({
   onGiftChange,
   introPace,
   returning = false,
+  addressOnSheet = false,
 }: QuotePageProps) {
   const [pickedOptions, setPickedOptions] = useState<ServiceOption[]>([]);
   const [chosenDeclines, setDeclined] = useState<string[]>([]);
@@ -210,7 +214,13 @@ export function QuotePage({
               </Quiet>
             </Panel>
           ) : view.state === 'accepted' ? (
-            <Accepted view={view} quote={view.quote} client={client} onChanged={() => void page.refetch()} />
+            <Accepted
+              view={view}
+              quote={view.quote}
+              client={client}
+              onChanged={() => void page.refetch()}
+              askAddress={!addressOnSheet}
+            />
           ) : (
             <Expired view={view} quote={view.quote} client={client} onChanged={() => void page.refetch()} />
           )}
@@ -382,11 +392,13 @@ function Accepted({
   quote,
   client,
   onChanged,
+  askAddress,
 }: {
   view: QuotePageView;
   quote: Quote;
   client: QuoteClient;
   onChanged: () => void;
+  askAddress: boolean;
 }) {
   const booking = view.booking;
   const dated = Boolean(booking && booking.slot && booking.days.length > 0);
@@ -398,9 +410,11 @@ function Accepted({
         <JobDone view={view} quote={quote} booking={booking} client={client} onChanged={onChanged} />
       </Panel>
     );
+  const address = askAddress ? <AddressAfterPayment view={view} client={client} onSaved={onChanged} /> : null;
   if (!dated || !booking?.slot)
     return (
       <Panel>
+        {address}
         <section aria-label="Your booking" className="hs-stack">
           <h2>We have your payment</h2>
           <p>
@@ -426,6 +440,7 @@ function Accepted({
     <>
       <PaidHero view={view} booking={booking} />
       <Panel>
+        {address}
         {extra}
         <Tracker view={view} quote={quote} booking={{ ...booking, slot: booking.slot }} client={client} />
         {view.dateChangeFeePence !== undefined && (

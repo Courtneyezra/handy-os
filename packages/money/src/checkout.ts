@@ -17,7 +17,7 @@
  * payment at the provider. Money received after the close books nothing: it is held on the ledger,
  * unallocated, for a person to decide on a refund.
  */
-import { hasPendingQuoteInput, serviceAddressOf } from '@handy-os/desk';
+import { hasPendingQuoteInput } from '@handy-os/desk';
 import { randomUUID } from 'node:crypto';
 import {
   PAYMENT_OPTIONS,
@@ -38,7 +38,6 @@ import {
   InvoiceExistsError,
   MoneyRuleError,
   NotFoundError,
-  ServiceAddressRequiredError,
   PaymentInProgressError,
   PaymentMismatchError,
 } from './errors';
@@ -178,7 +177,8 @@ export async function openCheckout(
     throw new MoneyRuleError('a checkout is opened only while its price is held');
 
   await assertCheckoutCustomer(scope, input.jobId);
-  if (!(await serviceAddressOf(scope, input.jobId))) throw new ServiceAddressRequiredError(input.jobId);
+  // The full service address is taken after payment: the visit (`reportProgress`) and the final
+  // invoice (`presentBalance`) need it, not the deposit (the founder's decision, 25 Nov 2026).
   if (await liveInvoiceOf(scope, input.jobId)) throw new InvoiceExistsError(input.jobId);
 
   const terms = input.terms ?? (await loadPaymentTerms(scope));

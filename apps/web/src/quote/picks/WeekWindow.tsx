@@ -3,11 +3,9 @@
  * days inside one outline, the window the job is done in. No single day is picked out. Dates only;
  * nothing here books or prices anything.
  */
+import { INSTANT_WINDOW_DAYS } from '@handy-os/contracts';
 import { useClock } from '../../lib/clock';
 import './picks.css';
-
-/** How many days Handy AI's price promises the job is done within. */
-export const HANDY_AI_WINDOW_DAYS = 7;
 
 const DAY_MS = 86_400_000;
 const isoOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
@@ -26,7 +24,7 @@ const HEADS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 export function handyAiWindow(now: Date): { first: number; last: number; words: string } {
   const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
   const first = today + DAY_MS;
-  const last = today + HANDY_AI_WINDOW_DAYS * DAY_MS;
+  const last = today + INSTANT_WINDOW_DAYS * DAY_MS;
   return { first, last, words: `${SHORT.format(new Date(first))} to ${LONG.format(new Date(last))}` };
 }
 
@@ -38,9 +36,9 @@ export function WeekWindow() {
   const days: number[] = [];
   for (let at = start; at <= end; at += DAY_MS) days.push(at);
   return (
-    <section className="pk-window" aria-label={`Done within ${HANDY_AI_WINDOW_DAYS} days`}>
+    <section className="pk-window" aria-label={`Done within ${INSTANT_WINDOW_DAYS} days`}>
       <p className="pk-window-head">
-        <b>Done within {HANDY_AI_WINDOW_DAYS} days</b>
+        <b>Done within {INSTANT_WINDOW_DAYS} days</b>
         <span>by {LONG.format(new Date(last))}</span>
       </p>
       <p className="pk-window-month" aria-hidden="true">

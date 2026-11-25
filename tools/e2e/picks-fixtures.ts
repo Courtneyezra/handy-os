@@ -321,14 +321,15 @@ export async function seedPicksJobs(ctx: PicksContext): Promise<PicksFixtures> {
     return { jobId: fixture.jobId, postId, title: spec.title, token: fixture.token };
   }
 
-  /** The customer books Handy's price on a day and pays: the job goes up to claim. Answers what she paid. */
-  async function bookInstant(job: PicksJob, day: string, slot: 'am' | 'pm'): Promise<number> {
+  /**
+   * The customer books Handy's price and pays: no day is chosen, and the job goes up to claim with a
+   * seven-day window. Answers what she paid.
+   */
+  async function bookInstant(job: PicksJob): Promise<number> {
     await publicCall(quotePath(job.token, 'open'), {});
     const view = QuotePicksView.parse(await (await publicCall(quotePath(job.token, 'picks'))).json());
     await pay(
       await publicCall(quotePath(job.token, 'bookInstant'), {
-        day,
-        slot,
         paymentOption: 'deposit_then_balance',
       }),
     );
@@ -364,12 +365,13 @@ export async function seedPicksJobs(ctx: PicksContext): Promise<PicksFixtures> {
     postedMinutesAgo: 430,
   });
 
-  // The customers of the two paid jobs book Handy's price, each within 48 hours of the fixture clock
-  // (Wednesday 7 October, 10:00): dropping either bars him. The days differ from the one his offer
-  // form starts on (Thursday morning), so a claim never meets his held offer.
+  // The customers of the two paid jobs book Handy's price with no day: each goes up to claim with the
+  // window from tomorrow to Wednesday 14 October (the fixture clock is Wednesday 7 October, 10:00), and
+  // a claim books him on his soonest free slot inside it, which is within 48 hours of the clock, so
+  // dropping either bars him.
   const paidPence = {
-    claimFeed: await bookInstant(claimFeed, '2026-10-09', 'am'),
-    claimPage: await bookInstant(claimPage, '2026-10-08', 'pm'),
+    claimFeed: await bookInstant(claimFeed),
+    claimPage: await bookInstant(claimPage),
   };
 
   // Both handymen put themselves forward on the last job, the rival for the sooner date, through the
