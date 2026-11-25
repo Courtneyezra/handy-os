@@ -1,6 +1,6 @@
 /**
  * Web-sized copies of a photo the business uploaded: a gallery example, the quote page's hero, a
- * handyman's quote-page photo. The original is kept as it was uploaded (up to 8 MB); a page shows
+ * handyman's quote-page photo, a team member's photo. The original is kept as it was uploaded (up to 8 MB); a page shows
  * one of these instead, so a phone downloads tens of kilobytes rather than megabytes.
  *
  * Each variant is a WebP no wider than its `width` (a smaller original is never enlarged), made
@@ -11,7 +11,10 @@
  */
 import { z } from 'zod';
 
-/** The sizes made, by name. The hero takes `w1600` and `w800`; a gallery tile or a face, `w600`. */
+/**
+ * The sizes made, by name. The hero takes `w1600` and `w800`; a gallery tile, a handyman's face or
+ * a team member's face, `w600`.
+ */
 export const IMAGE_VARIANTS = {
   w1600: { width: 1600, quality: 72 },
   w800: { width: 800, quality: 72 },
@@ -22,13 +25,14 @@ export const IMAGE_VARIANT_NAMES = Object.keys(IMAGE_VARIANTS) as ImageVariantNa
 
 /** The hero's sizes, largest first: the page's `srcset`. */
 export const HERO_IMAGE_VARIANTS: readonly ImageVariantName[] = ['w1600', 'w800'];
-/** A gallery tile's or a handyman's face's one size. */
+/** A gallery tile's, a handyman's face's or a team member's face's one size. */
 export const THUMB_IMAGE_VARIANT: ImageVariantName = 'w600';
 
 /** Which sizes a document kind gets. A work example may become the hero, so it gets them all. */
 export const IMAGE_VARIANTS_BY_KIND: Readonly<Partial<Record<string, readonly ImageVariantName[]>>> = {
   work_example: ['w1600', 'w800', 'w600'],
   profile_photo: ['w600'],
+  team_photo: ['w600'],
 };
 
 /** A variant's content type. */

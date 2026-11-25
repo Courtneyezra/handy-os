@@ -562,9 +562,13 @@ describe('the quote behind a link', () => {
     expect((await page(token)).team).toBeUndefined();
 
     /** Upload an invented person's photo and add them, as the desk does. */
-    const add = (business: typeof seeded.first, firstName: string, role: string) =>
+    const add = (
+      business: typeof seeded.first,
+      firstName: string,
+      role: string,
+      bytes: Uint8Array = new TextEncoder().encode(`a portrait of ${firstName}`),
+    ) =>
       withBusiness(t.db, business, async (scope) => {
-        const bytes = new TextEncoder().encode(`a portrait of ${firstName}`);
         const sha256 = createHash('sha256').update(bytes).digest('hex');
         const asked = await prepareTeamPhoto(
           scope,
@@ -599,6 +603,17 @@ describe('the quote behind a link', () => {
     expect(granted && new TextDecoder().decode(granted.bytes)).toBe('a portrait of Bo');
     expect((await get(`${path('view', token)}/team/${randomUUID()}`)).status).toBe(404);
 
+    // A face the encoder can read is shown as its small copy, at a cacheable address of its own.
+    const di = await add(seeded.first, 'Di', 'Electrics', await samplePhoto(1200, 1200));
+    const face = (await page(token)).team!.find((member) => member.firstName === 'Di')!;
+    expect(face.photoUrl).toMatch(
+      new RegExp(`^${API}${path('view', token)}/images/${di}/[a-f0-9]{64}\\.webp$`),
+    );
+    const copy = await routes(new Request(face.photoUrl));
+    expect(copy.status).toBe(200);
+    expect(copy.headers.get('content-type')).toBe('image/webp');
+    expect(copy.headers.get('cache-control')).toBe(PAGE_IMAGE_CACHE_CONTROL);
+
     // Reordered and renamed, the order is the business's; one left out is gone from the card.
     await withBusiness(t.db, seeded.first, (scope) =>
       arrangeTeam(scope, {
@@ -614,6 +629,8 @@ describe('the quote behind a link', () => {
       'Ada:Carpentry',
     ]);
     expect((await get(photoAddress(bo))).status).toBe(404);
+    // Off the team, the copy of a face is no longer served either.
+    expect((await routes(new Request(face.photoUrl))).status).toBe(404);
     // A person comes in only by upload: naming one not on the team is refused.
     await expect(
       withBusiness(t.db, seeded.first, (scope) =>

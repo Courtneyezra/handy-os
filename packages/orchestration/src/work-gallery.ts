@@ -339,7 +339,7 @@ export async function quoteShowcase(
     })),
   );
   const team = await Promise.all(
-    (await teamFiles(scope)).map(async ({ storageKey, durability, ...member }) => ({
+    (await teamFiles(scope)).map(async ({ storageKey, durability, variants: _variants, ...member }) => ({
       ...member,
       url: store ? await signDocumentRead(store, { storageKey, durability }) : null,
     })),

@@ -686,7 +686,9 @@ async function showcaseOnPage(
           team: team.map((member) => ({
             firstName: member.firstName,
             role: member.role,
-            photoUrl: `${apiBase}${QUOTE_PAGE_ROUTES.teamPhoto.replace(':token', token).replace(':documentId', member.documentId)}`,
+            photoUrl:
+              variantUrl(apiBase, token, member.documentId, member.variants, THUMB_IMAGE_VARIANT) ??
+              `${apiBase}${QUOTE_PAGE_ROUTES.teamPhoto.replace(':token', token).replace(':documentId', member.documentId)}`,
           })),
         }
       : {}),
@@ -772,8 +774,9 @@ function heroSrcSet(
 
 /**
  * The stored key of one web-sized copy the page may show, found by its own hash: the hero's, a
- * gallery photo's or the handyman's face's. Null when the photo is not on this page or the hash is
- * not one of its copies (a stale address after the business changed the photo).
+ * gallery photo's, the handyman's face's or a team member's face's. Null when the photo is not on
+ * this page or the hash is not one of its copies (a stale address after the business changed the
+ * photo).
  */
 async function pageImageKey(
   scope: BusinessScope,
@@ -788,6 +791,8 @@ async function pageImageKey(
     if (file.media === 'photo')
       candidates.push({ id: file.documentId, storageKey: file.storageKey, variants: file.variants });
   if (standing.handyman?.photo) candidates.push(standing.handyman.photo);
+  for (const member of await teamFiles(scope))
+    candidates.push({ id: member.documentId, storageKey: member.storageKey, variants: member.variants });
   for (const file of candidates) {
     if (file.id !== documentId) continue;
     const variant = file.variants.find((candidate) => candidate.sha256 === sha256);

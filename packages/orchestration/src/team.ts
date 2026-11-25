@@ -21,6 +21,7 @@ import {
   TEAM_PHOTO_MAX_BYTES,
   TEAM_PHOTO_TYPES,
   type Actor,
+  type ImageVariants,
   type QuoteVideo,
   type TeamMember,
 } from '@handy-os/contracts';
@@ -28,6 +29,7 @@ import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import type { ObjectStore, SignedUpload } from '@handy-os/money';
 import { loadTeam, setQuotingSetting } from '@handy-os/quoting';
 import { and, eq, inArray } from 'drizzle-orm';
+import { ensureImageVariants, recordedVariants } from './image-variants';
 import { documentUploaded, signDocumentRead } from './storage';
 
 const { documents } = schema;
@@ -130,6 +132,8 @@ export async function confirmTeamMember(
       idempotencyKey: `document.stored:${document.id}`,
     });
   }
+  // A face on the price card is a small square: make its web-sized copy once, here.
+  await ensureImageVariants(scope, { ...document, partyId: null }, store, input.by);
   const { members } = await loadTeam(scope);
   const member: TeamMember = {
     documentId: document.id,
@@ -178,7 +182,7 @@ async function setTeam(scope: BusinessScope, members: TeamMember[], by: Actor): 
  */
 export async function teamFiles(
   scope: BusinessScope,
-): Promise<Array<TeamMember & { storageKey: string; durability: string }>> {
+): Promise<Array<TeamMember & { storageKey: string; durability: string; variants: ImageVariants }>> {
   const { members } = await loadTeam(scope);
   if (!members.length) return [];
   const rows = await scope.tx
@@ -187,6 +191,7 @@ export async function teamFiles(
       kind: documents.kind,
       storageKey: documents.storageKey,
       durability: documents.durability,
+      imageVariants: documents.imageVariants,
       erasedAt: documents.erasedAt,
     })
     .from(documents)
@@ -204,7 +209,16 @@ export async function teamFiles(
   );
   return members.flatMap((member) => {
     const file = files.get(member.documentId);
-    return file ? [{ ...member, storageKey: file.storageKey, durability: file.durability }] : [];
+    return file
+      ? [
+          {
+            ...member,
+            storageKey: file.storageKey,
+            durability: file.durability,
+            variants: recordedVariants(file.imageVariants),
+          },
+        ]
+      : [];
   });
 }
 
