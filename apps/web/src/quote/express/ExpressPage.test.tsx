@@ -214,6 +214,80 @@ describe('the business’s example work', () => {
     expect(gallery).not.toHaveTextContent('Alex');
   });
 
+  it('labels an item the business marked as its own work as ours, and the rest as examples', async () => {
+    show(
+      expressView({
+        workGallery: [
+          { url: 'https://api.example.invalid/w/1', media: 'video', caption: 'A floor laid', real: true },
+          { url: 'https://api.example.invalid/w/2', media: 'photo', caption: 'A retiled splashback' },
+        ],
+      }),
+    );
+    await ready();
+    const gallery = screen.getByRole('heading', { name: 'The kind of work we do' }).closest('section')!;
+    expect(within(gallery).getAllByText('Our work')).toHaveLength(1);
+    expect(within(gallery).getAllByText('Example')).toHaveLength(1);
+    expect(within(gallery).getByLabelText('Our work: A floor laid')).toBeInTheDocument();
+    expect(gallery).toHaveTextContent('Items marked “Our work” are from jobs we have done.');
+    expect(gallery).not.toHaveTextContent('They are illustrations, not photos');
+  });
+
+  it('shows the team on the price card in the business’s order, with no claim per person, and hides it while empty', async () => {
+    show();
+    await ready();
+    expect(screen.queryByTestId('team-strip')).not.toBeInTheDocument();
+    cleanup();
+    show(
+      expressView({
+        team: [
+          { firstName: 'Ada', role: 'Carpentry', photoUrl: 'https://api.example.invalid/t/1' },
+          { firstName: 'Bo', role: 'Plastering', photoUrl: 'https://api.example.invalid/t/2' },
+          { firstName: 'Cy', role: 'Runs the desk', photoUrl: 'https://api.example.invalid/t/3' },
+        ],
+      }),
+    );
+    await ready();
+    const card = screen.getByRole('region', { name: 'Your price' });
+    const strip = within(card).getByTestId('team-strip');
+    const people = within(strip).getAllByRole('listitem');
+    expect(people.map((person) => person.textContent)).toEqual([
+      'AdaCarpentry',
+      'BoPlastering',
+      'CyRuns the desk',
+    ]);
+    expect(people[1]!.querySelector('img')).toHaveAttribute('src', 'https://api.example.invalid/t/2');
+    expect(strip).not.toHaveTextContent(/★|jobs|DBS|rated/i);
+  });
+
+  it('puts the first video beside the reviews and the rest with the gallery, each click to play', async () => {
+    show(
+      expressView({
+        videos: [
+          {
+            wistiaId: 'aaaaaaaaa1',
+            aspect: 1.5,
+            posterUrl: 'https://fast.wistia.com/embed/medias/aaaaaaaaa1/swatch',
+            caption: 'A customer on their kitchen',
+          },
+          {
+            wistiaId: 'bbbbbbbbb2',
+            aspect: 1,
+            posterUrl: 'https://fast.wistia.com/embed/medias/bbbbbbbbb2/swatch',
+            caption: 'A floor brought back',
+          },
+        ],
+      }),
+    );
+    await ready();
+    const proof = screen.getByRole('heading', { name: 'See us at work' }).closest('section')!;
+    expect(
+      within(proof).getByRole('button', { name: 'Play video: A customer on their kitchen' }),
+    ).toBeVisible();
+    const gallery = screen.getByRole('heading', { name: 'The kind of work we do' }).closest('section')!;
+    expect(within(gallery).getByRole('button', { name: 'Play video: A floor brought back' })).toBeVisible();
+    expect(document.querySelector('script[src*="wistia"]')).toBeNull();
+  });
+
   it('sets the business’s hero image behind the greeting, uncaptioned, and keeps the plain hero without one', async () => {
     show();
     await ready();

@@ -659,6 +659,13 @@
       "when": 1794820997473,
       "tag": "0093_romantic_scrambler",
       "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1795573521354,
+      "tag": "0094_team_photo_kind",
+      "breakpoints": true
     }
   ]
 }

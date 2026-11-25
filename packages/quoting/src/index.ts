@@ -324,6 +324,8 @@ export {
   loadBusinessReviews,
   loadWorkGallery,
   loadHeroImage,
+  loadTeam,
+  loadQuoteVideos,
   QuotePageConfigSchema,
   QuotingSettingError,
   QUOTING_SETTING_KEYS,

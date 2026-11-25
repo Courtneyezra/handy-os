@@ -1,0 +1,37 @@
+/**
+ * The team on the price card: a row of small round photos, each with a first name and a short role,
+ * as the business curates them (`quoting.team`). Never a rating, a job count or a check per person:
+ * what the page claims of the business comes from its settings, and is said once, elsewhere. Hidden
+ * while the business has added nobody.
+ */
+import type { QuotePageView } from '@handy-os/contracts';
+
+export function TeamStrip({ team }: { team: QuotePageView['team'] }) {
+  if (!team?.length) return null;
+  return (
+    <section className="mt-4 border-t border-white/10 pt-4" aria-labelledby="team-heading">
+      <h3 id="team-heading" className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+        Meet the team
+      </h3>
+      <ul className="mt-2.5 flex flex-wrap justify-center gap-x-3 gap-y-3" data-testid="team-strip">
+        {team.map((member) => (
+          <li key={member.photoUrl} className="flex w-[4.5rem] flex-col items-center text-center">
+            <img
+              src={member.photoUrl}
+              alt=""
+              width={48}
+              height={48}
+              className="h-12 w-12 rounded-full object-cover bg-slate-700 ring-2 ring-white/20"
+              loading="lazy"
+              decoding="async"
+            />
+            <span className="mt-1.5 text-[12.5px] font-semibold leading-tight text-white">
+              {member.firstName}
+            </span>
+            <span className="text-[10.5px] leading-tight text-slate-400">{member.role}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
