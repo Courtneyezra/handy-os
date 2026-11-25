@@ -744,37 +744,12 @@ const RE_WHOSE_PLACE =
   /\bown (?:home|house|place|property)\b|\brent(?:ed|ing)? out\b|\byou (?:rent|let|manage)\b/i;
 
 /**
- * The customer's own words saying whose place the job is at, whatever the extraction pass made of
- * them: their home ("my house", "I've moved into a new house", "we live in"), one they let or rent
- * ("my tenant", "I rent it out", "my landlord"), one they manage, or their business's premises.
- */
-const RE_SAID_WHOSE_PLACE = new RegExp(
-  [
-    '\\b(?:my|our) (?:own |new |old |little )?(?:home|house|flat(?![- ]?pack)|bungalow|apartment|cottage|place|property)\\b',
-    "\\b(?:i|we)(?:['’]ve| have)? (?:just |recently |only just )?moved in(?:to)?\\b",
-    '\\b(?:i|we) live\\b',
-    '\\bmy (?:tenants?|landlord|letting agent|rental)\\b',
-    '\\b(?:i|we) rent\\b',
-    '\\b(?:rent(?:ed|ing)?|let(?:ting)?) (?:it |them |this |that )?out\\b',
-    "\\b(?:i|we)(?:['’]m| am|['’]re| are) (?:renting|a tenant|the tenant|the landlord|a landlord)\\b",
-    '\\b(?:i|we) manage\\b',
-    '\\b(?:my|our) (?:office|shop|salon|cafe|restaurant|premises)\\b',
-  ].join('|'),
-  'i',
-);
-
-/**
- * The postcode ask may still invite whose place it is: nothing on the case says (the extraction
- * pass's reading, `whosePlaceSaid`), no message of theirs says it in so many words, and no earlier
+ * The postcode ask may still invite whose place it is: nothing on the case says it (the one rule,
+ * `whosePlaceSaid` in @handy-os/desk, over what the extraction pass read this turn), and no earlier
  * reply of ours invited it (once in a conversation, never chased).
  */
 export const postcodeInviteDue = (c: Pick<LeadCase, 'whosePlaceSaid' | 'thread'>): boolean =>
-  !c.whosePlaceSaid &&
-  !c.thread.some(
-    (m) =>
-      (m.from === 'agent' && RE_WHOSE_PLACE.test(m.text)) ||
-      (m.from === 'customer' && RE_SAID_WHOSE_PLACE.test(m.text)),
-  );
+  !c.whosePlaceSaid && !c.thread.some((m) => m.from === 'agent' && RE_WHOSE_PLACE.test(m.text));
 
 /**
  * The gate's missing fields with what the brief already holds for each: a field recorded too unsure

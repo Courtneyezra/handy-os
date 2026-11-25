@@ -651,9 +651,10 @@ export const contractorProfiles = pgTable(
     rating: doublePrecision('rating'),
     /**
      * His quote skin (ruling 45): the photo and the short introduction the customer's quote page
-     * shows for him once he has accepted the job. Each null until the business sets it.
+     * shows for him once he has accepted the job. Each null until the business sets it. The photo is
+     * a `profile_photo` document in the one object store; whoever shows it signs a read URL.
      */
-    photoUrl: text('photo_url'),
+    photoDocumentId: uuid('photo_document_id'),
     intro: text('intro'),
     /**
      * His masked number (PRD requirement 18): one of the business's pool numbers, E.164, that his
@@ -681,7 +682,11 @@ export const contractorProfiles = pgTable(
       sql`${t.rating} is null or (${t.rating} >= 1 and ${t.rating} <= 5)`,
     ),
     check('contractor_profiles_base_check', sql`(${t.baseLatitude} is null) = (${t.baseLongitude} is null)`),
-    check('contractor_profiles_photo_check', sql`${t.photoUrl} is null or ${t.photoUrl} ~ '^https?://'`),
+    within(
+      'contractor_profiles_photo_fk',
+      [t.businessId, t.photoDocumentId],
+      [documents.businessId, documents.id],
+    ),
     check(
       'contractor_profiles_intro_check',
       sql`${t.intro} is null or char_length(${t.intro}) between 1 and 400`,

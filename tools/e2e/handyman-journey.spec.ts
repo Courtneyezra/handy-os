@@ -69,13 +69,15 @@ test('handyman sets his days, accepts an offer, the customer books Flex, and he 
     .tap();
   const offer = page.getByRole('region', { name: 'New job offer' });
   await expect(offer).toBeVisible();
-  await expect(
-    page.getByRole('list', { name: 'Suggested days' }).getByRole('listitem').first(),
-  ).toBeVisible();
-  // The glance card: one time figure and his pay an hour, the best day as a chip, and Accept docked,
-  // all on the first screen.
-  await expect(offer.getByText(/on site · £\d+\/hr/)).toBeInViewport();
-  await expect(offer.getByRole('list', { name: 'When and where' }).getByText(/^Best day: /)).toBeInViewport();
+  // The fixed offer screen: his pay as the heading, the three tiles (day, time, where) and Accept
+  // docked, all in the viewport together, with no page scroll.
+  await expect(offer.getByRole('heading', { level: 1 })).toBeInViewport();
+  const tiles = offer.getByRole('list', { name: 'When and where' });
+  await expect(tiles.getByRole('listitem')).toHaveCount(3);
+  await expect(tiles).toBeInViewport();
+  await expect(tiles.getByText('Best for route')).toBeInViewport();
+  await expect(tiles.getByText('on site')).toBeInViewport();
+  await expect(offer).not.toContainText('/hr');
   await expect(page.getByRole('button', { name: 'Accept job' })).toBeInViewport();
   await shot(page, info, 'journey-03-offer');
   // Decline asks why, optionally; he changes his mind and keeps the offer.

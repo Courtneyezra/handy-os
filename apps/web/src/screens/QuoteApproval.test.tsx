@@ -164,6 +164,32 @@ describe('checking a quote', () => {
     expect(screen.getByRole('region', { name: 'Not included' })).toHaveTextContent('A new tap');
   });
 
+  it('shows each line’s steps, as the customer will read them, beside its assumptions on the quote document', async () => {
+    const quote = handymanQuote(JOB);
+    const steps = [
+      'Isolate water: turn off the supply at the valve under the sink',
+      'Fit new cartridge: swap the worn cartridge for a new one',
+      'Test and tidy: check for drips and clear away',
+    ];
+    renderApp({
+      at: `/jobs/${JOB}/quote`,
+      answers: {
+        ...ME,
+        ...answer(
+          'handymanQuote',
+          { ...quote, lines: quote.lines.map((line) => ({ ...line, steps })) },
+          { jobId: JOB },
+        ),
+      },
+    });
+    await linePage();
+    await review();
+    const line = screen.getByRole('list', { name: 'Your quote' });
+    expect(within(line).getByText('What we’ll do')).toBeInTheDocument();
+    for (const step of steps) expect(within(line).getByText(step)).toBeInTheDocument();
+    expect(within(line).getByText('Assumptions')).toBeInTheDocument();
+  });
+
   it('does not show scope notes when none were returned', async () => {
     const quote = handymanQuote(JOB);
     renderApp({
@@ -185,6 +211,7 @@ describe('checking a quote', () => {
     expect(screen.queryByRole('region', { name: 'Assumptions' })).not.toBeInTheDocument();
     await review();
     expect(screen.queryByRole('region', { name: 'Not included' })).not.toBeInTheDocument();
+    expect(screen.queryByText('What we’ll do')).not.toBeInTheDocument();
   });
 
   it('keeps the confirmed send outcome when sending refreshes the version', async () => {

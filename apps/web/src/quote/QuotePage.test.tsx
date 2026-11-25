@@ -303,73 +303,50 @@ describe('the customer’s quote', () => {
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
 
-  it('leads a quote priced without photos with what it assumes, and opens the chat to send them', async () => {
-    const lines = OPEN.quote!.lines.map((line, index) =>
-      index === 0 ? { ...line, assumptions: ['The isolation valve works', 'A standard mixer tap'] } : line,
-    );
+  it('shows what will be done on a job, each step’s lead in bold, above what the price assumes', async () => {
+    const steps = [
+      'Isolate water: turn off the supply at the valve under the sink',
+      'Fit new cartridge: swap the worn cartridge for a new one',
+      'Test and tidy: check for drips and clear away',
+    ];
     renderQuote([
-      view({
+      QuotePageView.parse({
+        ...OPEN,
         quote: {
           ...OPEN.quote!,
-          lines,
-          withoutMedia: true,
-          mediaSince: false,
-          addPhotos: { channel: 'whatsapp', address: '+447700900123' },
+          lines: OPEN.quote!.lines.map((line, index) =>
+            index === 0 ? { ...line, steps, assumptions: ['The isolation valve works'] } : line,
+          ),
         },
       }),
     ]);
-    const assumes = await screen.findByRole('region', { name: 'This price assumes' });
-    expect(
-      within(assumes)
-        .getAllByRole('listitem')
-        .map((item) => item.textContent),
-    ).toEqual(['The isolation valve works', 'A standard mixer tap']);
-    expect(assumes).toHaveTextContent(
-      'If it turns out different on the day, any change is agreed with you before any extra work.',
-    );
-    expect(within(assumes).getByRole('link', { name: 'Add photos to confirm your price' })).toHaveAttribute(
-      'href',
-      'https://wa.me/447700900123?text=Here%20are%20my%20photos%20for%20fix%20the%20tap%20and%20put%20up%20shelves',
-    );
-    // It sits in the price column, above the jobs.
-    expect(screen.getByRole('region', { name: 'Your price' })).toContainElement(assumes);
+    const price = await screen.findByRole('region', { name: 'Your price' });
+    const list = within(price).getByRole('list', { name: 'What we’ll do' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(3);
+    expect(within(list).getByText('Isolate water:').tagName).toBe('STRONG');
+    expect(list).toHaveTextContent('turn off the supply at the valve under the sink');
+    // "What we'll do" comes before "Priced assuming" on the row.
+    const text = price.textContent!;
+    expect(text.indexOf('What we’ll do')).toBeLessThan(text.indexOf('Priced assuming'));
+    // A job with no steps shows no empty list.
+    expect(within(price).getAllByRole('list', { name: 'What we’ll do' })).toHaveLength(1);
   });
 
-  it('sends an email-only customer to the inbox, says thanks once photos have come, and is absent with photos', async () => {
-    const priced = (over: Partial<NonNullable<View['quote']>>) =>
-      view({ quote: { ...OPEN.quote!, withoutMedia: true, ...over } });
+  it('heads the page with the handyman who holds the job, or the business before anyone does', async () => {
     renderQuote([
-      priced({ mediaSince: false, addPhotos: { channel: 'email', address: 'hello@handy.example.invalid' } }),
+      view({ skin: { name: 'Diary', photoUrl: 'https://api.example.invalid/photo', intro: null } }),
     ]);
-    const assumes = await screen.findByRole('region', { name: 'This price assumes' });
-    expect(assumes).toHaveTextContent('The job is as you described it to us.');
-    expect(within(assumes).getByRole('link', { name: 'Add photos to confirm your price' })).toHaveAttribute(
-      'href',
-      'mailto:hello@handy.example.invalid?subject=Photos%20for%20fix%20the%20tap%20and%20put%20up%20shelves',
+    const header = await screen.findByRole('banner');
+    await waitFor(() => expect(header).toHaveTextContent('Diary'));
+    expect(header).toHaveTextContent('Your handyman from');
+    expect(within(header).getByRole('img', { name: 'Diary' })).toHaveAttribute(
+      'src',
+      'https://api.example.invalid/photo',
     );
-    expect(assumes).toHaveTextContent('Email them to hello@handy.example.invalid.');
     cleanup();
-
-    renderQuote([priced({ mediaSince: true, addPhotos: { channel: 'whatsapp', address: '+447700900123' } })]);
-    const after = await screen.findByRole('region', { name: 'This price assumes' });
-    expect(within(after).getByRole('status')).toHaveTextContent('Thanks, we have your photos.');
-    expect(within(after).queryByRole('link')).not.toBeInTheDocument();
-    cleanup();
-
-    renderQuote([view({ quote: { ...OPEN.quote!, withoutMedia: false } })]);
-    await screen.findByRole('region', { name: 'Your price' });
-    expect(screen.queryByRole('region', { name: 'This price assumes' })).not.toBeInTheDocument();
-  });
-
-  it('offers description or a call when no photo-capable channel is available', async () => {
-    renderQuote([
-      view({ quote: { ...OPEN.quote!, withoutMedia: true, mediaSince: false, addPhotos: null } }),
-    ]);
-    const assumes = await screen.findByRole('region', { name: 'This price assumes' });
-    expect(assumes).toHaveTextContent('Call us or reply to describe it.');
-    expect(assumes).toHaveTextContent('The job is as you described it to us.');
-    expect(assumes).toHaveTextContent('any change is agreed with you before any extra work.');
-    expect(within(assumes).queryByRole('link')).not.toBeInTheDocument();
+    renderQuote([view({ skin: null })]);
+    const plain = await screen.findByRole('banner');
+    await waitFor(() => expect(plain).not.toHaveTextContent('Your handyman'));
   });
 
   it('explains that a full service address is needed when checkout refuses it', async () => {
@@ -865,6 +842,67 @@ describe('the customer’s quote', () => {
     expect(details).toHaveTextContent('Public liability: £2,000,000');
   });
 
+  it('says the guarantee and the cover in the same words wherever they appear', async () => {
+    const trust = {
+      insured: '£2M public liability',
+      insurance: {
+        insurer: 'AXA',
+        validFrom: '2026-01-01',
+        validUntil: '2026-12-31',
+        limits: ['Public liability: £2,000,000'],
+      },
+    };
+    renderQuote([view({ trust })]);
+    const details = await screen.findByRole('region', { name: 'Insurance details' });
+    expect(details).toHaveTextContent('£2M public liability, underwritten by AXA');
+    expect(screen.getByText('You’re covered').parentElement).toHaveTextContent(
+      '£2M public liability, underwritten by AXA.',
+    );
+    expect(screen.getByRole('region', { name: 'Your price' })).toHaveTextContent(
+      '£2M public liability · underwritten by AXA',
+    );
+    expect(screen.getAllByText('12-month workmanship guarantee').length).toBeGreaterThanOrEqual(2);
+    expect(document.body.textContent).not.toMatch(/30[- ]day/i);
+  });
+
+  it('shows his trades, never a rating or a check he has not passed', async () => {
+    renderQuote([
+      view({ skin: { name: 'Sam', photoUrl: null, intro: null, trades: ['plumbing', 'shelving'] } }),
+    ]);
+    const handyman = await screen.findByRole('region', { name: 'Meet your handyman' });
+    expect(within(handyman).getByRole('list', { name: 'Sam’s trades' })).toHaveTextContent('Plumbing');
+    expect(handyman).toHaveTextContent('Shelving');
+    expect(handyman).not.toHaveTextContent(/DBS|rated|reviews|jobs done/i);
+  });
+
+  it('shows the business’s Google reviews only once it has set them', async () => {
+    renderQuote([view()]);
+    await screen.findByRole('region', { name: 'Your price' });
+    expect(screen.queryByRole('heading', { name: 'What our customers say' })).not.toBeInTheDocument();
+    cleanup();
+
+    renderQuote([
+      view({
+        reviews: {
+          source: 'google',
+          rating: 4.8,
+          count: 37,
+          url: 'https://maps.example.invalid/handy',
+          reviews: [{ author: 'Jo P.', stars: 5, text: 'Left it tidy.', on: '2026-10-02' }],
+        },
+      }),
+    ]);
+    const reviews = (await screen.findByRole('heading', { name: 'What our customers say' })).closest(
+      'section',
+    )!;
+    expect(reviews).toHaveTextContent('4.8 out of 5 from 37 Google reviews of');
+    expect(reviews).toHaveTextContent('Jo P., on Google');
+    expect(within(reviews).getByRole('link', { name: 'Read all our reviews on Google' })).toHaveAttribute(
+      'href',
+      'https://maps.example.invalid/handy',
+    );
+  });
+
   it('tracks a booked job, and says so when the date has passed without him setting off', async () => {
     const { unmount } = render(
       <Holder>
@@ -1054,13 +1092,13 @@ describe('the customer’s quote', () => {
         <QuotePage client={answering(view({ trust }))} />
       </Holder>,
     );
-    // The old profile's badges are the business's own words; its rating is the business's, not his.
+    // The business's claims are never pinned on him: no vetting line, cover or rating on his profile.
     const handyman = await screen.findByRole('region', { name: 'Meet your handyman' });
-    expect(handyman).toHaveTextContent('Identity checked');
-    expect(handyman).toHaveTextContent('Insured for the work');
+    expect(handyman).not.toHaveTextContent('Identity checked');
+    expect(handyman).not.toHaveTextContent('Insured for the work');
     expect(screen.getByRole('region', { name: 'Your price' })).toHaveTextContent('Insured for the work');
-    expect(screen.getByRole('heading', { name: 'Trusted by your area homeowners' })).toBeInTheDocument();
-    expect(screen.getByText('Customers say the work is careful')).toBeInTheDocument();
+    // The reviews section is the business's Google reviews only: a free-text summary does not show it.
+    expect(screen.queryByRole('heading', { name: 'What our customers say' })).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain('rated 4.9');
     unmount();
 

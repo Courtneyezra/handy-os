@@ -29,11 +29,10 @@ export interface ContractorProfile {
   /** The business's rating of his work, 1 to 5; null or absent while nobody has rated him. */
   rating?: number | null;
   /**
-   * His quote skin: the photo (an http or https address) and the short introduction the customer's
-   * quote page shows for him. Null clears one; absent keeps what is held, so a caller setting his
-   * skills never wipes them.
+   * His quote skin's introduction: what the customer's quote page says about him. Null clears it;
+   * absent keeps what is held, so a caller setting his skills never wipes it. His photo is set apart
+   * (`confirmProfilePhoto`), because its bytes go to the object store.
    */
-  photoUrl?: string | null;
   intro?: string | null;
   by: Actor;
 }
@@ -56,8 +55,6 @@ export async function setContractorProfile(
   const base = input.base ?? null;
   if (base && !(Math.abs(base.latitude) <= 90 && Math.abs(base.longitude) <= 180))
     throw new TypeError('a base is a latitude from -90 to 90 and a longitude from -180 to 180');
-  if (input.photoUrl != null && !/^https?:\/\/\S+$/.test(input.photoUrl))
-    throw new TypeError('a photo is an http or https address');
   const intro = input.intro === undefined ? undefined : input.intro?.trim() || null;
   if (intro && intro.length > MAX_INTRO_LENGTH)
     throw new TypeError(`an introduction is at most ${MAX_INTRO_LENGTH} characters`);
@@ -70,7 +67,6 @@ export async function setContractorProfile(
     radiusMiles: input.radiusMiles,
     rating,
     ...(input.basePostcode !== undefined ? { basePostcode: input.basePostcode?.trim() || null } : {}),
-    ...(input.photoUrl !== undefined ? { photoUrl: input.photoUrl } : {}),
     ...(intro !== undefined ? { intro } : {}),
     updatedBy: input.by,
     updatedAt: now,

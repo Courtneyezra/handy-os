@@ -15,6 +15,7 @@ import {
   type OfferCard,
   type OfferPackView,
   type OfferTrail,
+  type QuoteShowcaseView,
   type Role,
   type UnassignedReason,
 } from '@handy-os/contracts';
@@ -46,6 +47,9 @@ export const deskHandyman = (over: Partial<DeskHandyman> & Pick<DeskHandyman, 'p
   cis: null,
   payoutRecipients: [],
   maskedNumber: null,
+  photoUrl: null,
+  intro: null,
+  profileGaps: [],
   ...over,
 });
 
@@ -303,3 +307,11 @@ export function emptyDeskHome(over: Partial<DeskHomeView> = {}): DeskHomeView {
     ...over,
   };
 }
+
+/** The quote page's showcase as the desk keeps it: nothing on file unless a test says so. */
+export const quoteShowcase = (over: Partial<QuoteShowcaseView> = {}): QuoteShowcaseView => ({
+  reviews: null,
+  gallery: [],
+  hero: null,
+  ...over,
+});

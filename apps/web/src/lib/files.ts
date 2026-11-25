@@ -30,3 +30,45 @@ export async function uploadJobFile(
   await client.put(granted.uploadUrl, file, granted.headers);
   return client.post('jobFileStored', { jobId, documentId: granted.documentId }, {});
 }
+
+/**
+ * Upload a handyman's quote-page photo as Ben: the same three steps as a job file, on the handyman's
+ * own routes. The caller reads the handymen again once it is stored.
+ */
+export async function uploadHandymanPhoto(client: ApiClient, partyId: string, file: File) {
+  const granted = await client.post(
+    'deskHandymanPhoto',
+    { partyId },
+    { contentType: file.type.toLowerCase(), byteLength: file.size, sha256: await sha256Hex(file) },
+  );
+  await client.put(granted.uploadUrl, file, granted.headers);
+  return client.post('deskHandymanPhotoStored', { partyId, documentId: granted.documentId }, {});
+}
+
+/**
+ * Upload one example of the business's work for the quote page's gallery: the same three steps, on
+ * the showcase's routes. The caption is confirmed with the stored bytes; the gallery comes back.
+ */
+export async function uploadWorkExample(client: ApiClient, file: File, caption: string) {
+  const granted = await client.post(
+    'deskWorkExample',
+    {},
+    { contentType: file.type.toLowerCase(), byteLength: file.size, sha256: await sha256Hex(file) },
+  );
+  await client.put(granted.uploadUrl, file, granted.headers);
+  return client.post('deskWorkExampleStored', { documentId: granted.documentId }, { caption });
+}
+
+/**
+ * Upload the quote page's hero photo: asked for like a gallery example, but confirmed as the hero
+ * instead of added to the gallery. The showcase comes back.
+ */
+export async function uploadHeroImage(client: ApiClient, file: File) {
+  const granted = await client.post(
+    'deskWorkExample',
+    {},
+    { contentType: file.type.toLowerCase(), byteLength: file.size, sha256: await sha256Hex(file) },
+  );
+  await client.put(granted.uploadUrl, file, granted.headers);
+  return client.post('deskHeroImage', {}, { documentId: granted.documentId });
+}

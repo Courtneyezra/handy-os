@@ -13,11 +13,12 @@ import {
   type HandymanInvitationView,
   type HandymanInviteChannel,
 } from '@handy-os/contracts';
-import { Button, Chip } from '@handy-os/ui';
+import { Avatar, Button, Chip } from '@handy-os/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useLocation } from 'wouter';
-import { refusalOf, usePost, useRoute } from '../api/hooks';
+import { refusalOf, useApiClient, usePost, useRoute } from '../api/hooks';
+import { uploadHandymanPhoto } from '../lib/files';
 import { Muted, PageTitle, Section } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { MaskedNumberForm, phoneWords } from './DeskHandymen';
@@ -53,6 +54,7 @@ interface Values {
   markup: string;
   latitude: string;
   longitude: string;
+  intro: string;
 }
 
 const pounds = (pence: number) => (pence % 100 === 0 ? String(pence / 100) : (pence / 100).toFixed(2));
@@ -71,14 +73,21 @@ function valuesOf(person: DeskHandyman | null): Values {
     markup: person?.rates ? String(person.rates.materialsMarkupBps / 100) : '',
     latitude: person?.basePoint ? String(person.basePoint.latitude) : '',
     longitude: person?.basePoint ? String(person.basePoint.longitude) : '',
+    intro: person?.intro ?? '',
   };
 }
+
+const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 const MONEY = /^\d+(\.\d{1,2})?$/;
 const NUMBER = /^-?\d+(\.\d+)?$/;
 
 /** The details as the API takes them, or what is wrong with them. */
-function detailsOf(values: Values, needsPoint: boolean): HandymanDetails | string {
+function detailsOf(
+  values: Values,
+  needsPoint: boolean,
+  person: DeskHandyman | null,
+): HandymanDetails | string {
   if (!values.name.trim()) return 'Give his name.';
   if (!values.mobile.trim()) return 'Give his mobile number.';
   if (!values.skills.length) return 'Tick at least one trade.';
@@ -109,6 +118,10 @@ function detailsOf(values: Values, needsPoint: boolean): HandymanDetails | strin
       return 'Give his base as a latitude and a longitude, from a map.';
     basePoint = { latitude, longitude };
   }
+  const intro = values.intro.trim();
+  if (intro.length > 400) return 'His introduction is at most 400 characters.';
+  // Sent only when it changed: absent keeps what is held.
+  const introChanged = person !== null && intro !== (person.intro ?? '');
   return {
     name: values.name.trim(),
     mobile: values.mobile.trim(),
@@ -118,7 +131,100 @@ function detailsOf(values: Values, needsPoint: boolean): HandymanDetails | strin
     ...(basePoint ? { basePoint } : {}),
     radiusMiles: radius,
     rates,
+    ...(introChanged ? { intro: intro || null } : {}),
   };
+}
+
+/** His photo and introduction as the customer's quote page shows them. Photo uploads on its own. */
+function QuotePageFields({
+  person,
+  intro,
+  onIntro,
+}: {
+  person: DeskHandyman;
+  intro: string;
+  onIntro: (value: string) => void;
+}) {
+  const client = useApiClient();
+  const queries = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<string | null>(null);
+  const first = person.name.trim().split(/\s+/)[0] ?? person.name;
+  const initial = first.slice(0, 1).toUpperCase();
+
+  const choose = (file: File | undefined) => {
+    if (!file) return;
+    if (!PHOTO_TYPES.includes(file.type.toLowerCase())) return setSaid('Choose a JPEG, PNG or WebP photo.');
+    if (file.size > 8 * 1024 * 1024) return setSaid('That photo is over 8 MB. Choose a smaller one.');
+    setBusy(true);
+    setSaid(null);
+    void uploadHandymanPhoto(client, person.partyId, file)
+      .then(() => queries.invalidateQueries({ queryKey: ['deskHandymen'] }))
+      .then(() => setSaid('His photo is saved.'))
+      .catch(() => setSaid('The photo was not saved. Try again.'))
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <fieldset className="hs-stack">
+      <legend>Quote page</legend>
+      <Muted>What the customer sees of him on their quote.</Muted>
+      <div className="hs-row">
+        {person.photoUrl ? (
+          <img
+            src={person.photoUrl}
+            alt={`Photo of ${person.name}`}
+            width={64}
+            height={64}
+            style={{ borderRadius: '50%', objectFit: 'cover', flex: 'none' }}
+          />
+        ) : (
+          <Avatar initials={initial} size={64} />
+        )}
+        <label className="hs-stack">
+          {person.photoUrl ? 'Replace photo' : 'Choose photo'}
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            disabled={busy}
+            onChange={(event) => {
+              choose(event.target.files?.[0]);
+              event.target.value = '';
+            }}
+          />
+        </label>
+      </div>
+      {said && <p role="status">{said}</p>}
+      <label className="hs-stack">
+        Introduction
+        <textarea
+          className="hs-field"
+          rows={4}
+          maxLength={400}
+          value={intro}
+          onChange={(event) => onIntro(event.target.value)}
+        />
+      </label>
+      <Muted>Two or three sentences the customer reads on their quote. {intro.length} of 400.</Muted>
+      <div className="hs-card hs-stack" aria-label="How the customer sees him">
+        <div className="hs-row">
+          {person.photoUrl ? (
+            <img
+              src={person.photoUrl}
+              alt=""
+              width={40}
+              height={40}
+              style={{ borderRadius: '50%', objectFit: 'cover', flex: 'none' }}
+            />
+          ) : (
+            <Avatar initials={initial} size={40} />
+          )}
+          <b>{first}</b>
+        </div>
+        <p className="hs-tiny">{intro.trim() || 'No introduction yet.'}</p>
+      </div>
+    </fieldset>
+  );
 }
 
 type Invite = HandymanInviteChannel | 'none';
@@ -146,7 +252,7 @@ function HandymanForm({
     setValues((held) => ({ ...held, [field]: event.target.value }));
 
   const submit = () => {
-    const details = detailsOf(values, needsPoint);
+    const details = detailsOf(values, needsPoint, person);
     if (typeof details === 'string') return setSaid(details);
     setSaid(null);
     void onSave(details, invite === 'none' ? null : invite)
@@ -293,6 +399,13 @@ function HandymanForm({
         </>
       ) : (
         <Muted>His quotes are priced at the business&apos;s rates.</Muted>
+      )}
+      {person && (
+        <QuotePageFields
+          person={person}
+          intro={values.intro}
+          onIntro={(value) => setValues((held) => ({ ...held, intro: value }))}
+        />
       )}
       {withInvite && (
         <fieldset className="hs-stack">

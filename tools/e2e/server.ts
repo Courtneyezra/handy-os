@@ -19,7 +19,7 @@ import {
 import { sendMessage } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { systemActor } from '@handy-os/contracts';
-import { queueSchema, schema, withBusiness } from '@handy-os/db';
+import { appendEvent, queueSchema, schema, withBusiness } from '@handy-os/db';
 import { createTestDatabase, seedTestBusinesses } from '@handy-os/db/testing';
 import { and, eq, inArray } from 'drizzle-orm';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
@@ -29,8 +29,20 @@ import {
   createFakeDocumentStore,
   createFakePaymentProvider,
   memoryObjectStore,
+  setMoneySetting,
 } from '@handy-os/money';
 import { refreshQuoteFlex } from '@handy-os/worker';
+import {
+  confirmProfilePhoto,
+  confirmWorkExample,
+  prepareProfilePhoto,
+  prepareWorkExample,
+  setBusinessReviews,
+  setContractorProfile,
+  setHeroImage,
+} from '@handy-os/orchestration';
+import { createHash, randomUUID } from 'node:crypto';
+import { syntheticPortrait, syntheticTiles } from './portrait';
 
 // Distinct instants for diary writes, including repeated saves in one browser journey.
 // Commands that read Date directly (including extra-work diary checks) share the fixture clock.
@@ -58,6 +70,13 @@ const choice = await seedQuoteFixture(database.db, business, {
     explanation:
       'Three small jobs in one visit: the dripping tap, three shelves and the sticking back door. Approve the ones you want done now.',
     now: now(),
+    // The tap line's "What we'll do", as the quote agent drafts it. The engine-drafted quotes have none.
+    steps: [
+      'Protect the area: dust sheet down under the sink before any work starts',
+      'Isolate water: turn off the supply at the valve under the sink',
+      'Fit new cartridge: swap the worn cartridge for a new one',
+      'Test and tidy: check for drips and clear away',
+    ],
   },
 });
 await offerFlexDays(
@@ -110,6 +129,42 @@ const refundQuote = await seedQuoteFixture(database.db, business, {
   handyman: refundHandyman,
   title: 'Repair the synthetic cupboard',
 });
+// A quote whose job holds only its postcode, as an enquiry that never gave the door leaves it:
+// the customer gives the full address on the page before paying.
+const addressHandyman = await seedFixtureHandyman(database.db, business, 'Door Example', now());
+const addressQuote = await seedQuoteFixture(database.db, business, {
+  handyman: addressHandyman,
+  title: 'Hang the synthetic mirror',
+});
+await withBusiness(database.db, business, async (scope) => {
+  const by = systemActor('e2e-fixtures');
+  const propertyId = randomUUID();
+  await scope.tx.insert(schema.properties).values({
+    id: propertyId,
+    businessId: scope.businessId,
+    dedupeKey: `enquiry:${addressQuote.jobId}:e2e`,
+    postcode: 'NG1 1AA',
+  });
+  await appendEvent(scope, {
+    type: 'property.created',
+    actor: by,
+    subjectId: propertyId,
+    payload: {},
+    idempotencyKey: `e2e:property:${propertyId}`,
+  });
+  await scope.tx
+    .update(schema.jobs)
+    .set({ propertyId })
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, addressQuote.jobId)));
+  await appendEvent(scope, {
+    type: 'job.enquiry_projected',
+    actor: by,
+    subjectId: addressQuote.jobId,
+    payload: { scopeVersion: 1 },
+    idempotencyKey: `e2e:postcode-only:${addressQuote.jobId}`,
+    jobId: addressQuote.jobId,
+  });
+});
 await seedLadderPromotion(database.db, business);
 // One handyman's job from the offer to the paid balance, on a job the real matcher offers him.
 const journey = await seedHandymanJourney(database.db, business, now());
@@ -156,6 +211,113 @@ const payments = {
 };
 const providers = createFakeProviders();
 const photos = memoryObjectStore();
+// Two handymen wear a full quote-page skin, so the customer's page shows a face and an introduction.
+// The faces are drawn (portrait.ts), never a photograph of anyone.
+for (const [partyId, intro, ground, figure] of [
+  [
+    availabilityHandyman,
+    'I have fixed taps, shelves and sticking doors round Nottingham for twelve years. Tidy, on time, and I leave it as I found it.',
+    [217, 231, 245],
+    [51, 65, 85],
+  ],
+  [
+    chooser,
+    'Carpentry and general repairs. I will tell you straight what a job needs, and nothing it does not.',
+    [254, 243, 199],
+    [120, 53, 15],
+  ],
+] as const) {
+  const png = syntheticPortrait(ground, figure);
+  await withBusiness(database.db, business, async (scope) => {
+    const by = systemActor('e2e-fixtures');
+    await setContractorProfile(
+      scope,
+      { partyId, skills: ['plumbing_minor', 'silicone_sealant'], radiusMiles: 10, intro, by },
+      now(),
+    );
+    const asked = await prepareProfilePhoto(
+      scope,
+      {
+        partyId,
+        contentType: 'image/png',
+        byteLength: png.byteLength,
+        sha256: createHash('sha256').update(png).digest('hex'),
+        by,
+      },
+      photos,
+    );
+    await photos.receive(asked.url.split('/').at(-1)!, png, 'image/png');
+    await confirmProfilePhoto(scope, { partyId, documentId: asked.documentId, by }, photos, now());
+  });
+}
+// What the quote page shows of the business: its cover, a fixture Google review, and two drawn
+// gallery examples. All of it is fixture data for the preview, never a real review or photo.
+await withBusiness(database.db, business, async (scope) => {
+  const by = systemActor('e2e-fixtures');
+  await setMoneySetting(scope, 'invoice.insured', '£2M public liability', by);
+  await setMoneySetting(
+    scope,
+    'insurance.policy',
+    {
+      insurer: 'AXA',
+      validFrom: '2026-01-01',
+      validUntil: '2027-12-31',
+      limits: ['Public liability: £2,000,000'],
+    },
+    by,
+  );
+  await setBusinessReviews(
+    scope,
+    {
+      source: 'google',
+      rating: 4.9,
+      count: 12,
+      url: 'https://maps.example.invalid/handy-fixture',
+      checkedOn: '2026-11-01',
+      reviews: [
+        {
+          author: 'Fixture Reviewer',
+          stars: 5,
+          text: 'A fixture review for the preview. Real reviews are copied from Google by the business.',
+          on: '2026-10-20',
+        },
+      ],
+    },
+    by,
+  );
+  for (const [caption, grout, tile] of [
+    ['A retiled splashback', [226, 232, 240], [14, 116, 144]],
+    ['A refitted bathroom floor', [71, 85, 105], [203, 213, 225]],
+  ] as const) {
+    const png = syntheticTiles(grout, tile);
+    const asked = await prepareWorkExample(
+      scope,
+      {
+        contentType: 'image/png',
+        byteLength: png.byteLength,
+        sha256: createHash('sha256').update(png).digest('hex'),
+        by,
+      },
+      photos,
+    );
+    await photos.receive(asked.url.split('/').at(-1)!, png, 'image/png');
+    await confirmWorkExample(scope, { documentId: asked.documentId, caption, by }, photos);
+  }
+  // A drawn hero pattern behind the greeting: decoration, never a photograph.
+  const hero = syntheticTiles([30, 41, 59], [100, 116, 139], 20);
+  const askedHero = await prepareWorkExample(
+    scope,
+    {
+      contentType: 'image/png',
+      byteLength: hero.byteLength,
+      sha256: createHash('sha256').update(hero).digest('hex'),
+      by,
+    },
+    photos,
+  );
+  await photos.receive(askedHero.url.split('/').at(-1)!, hero, 'image/png');
+  await setHeroImage(scope, { documentId: askedHero.documentId, by }, photos);
+});
 await seedQuoteReviewFixtures(database.db, business, {
   draftJobId: draft.jobId,
   photos,
@@ -218,6 +380,7 @@ const server = serve({
       return Response.json({
         businessId: business.businessId,
         refundQuote,
+        addressQuote,
         inboxJobId: business.jobId,
         availabilityQuote,
         quote,

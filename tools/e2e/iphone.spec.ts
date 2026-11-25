@@ -25,6 +25,7 @@ interface Fixture {
   scoping: { takeover: string; marked: string };
   erasable: { partyId: string; jobId: string };
   welcome: { token: string; jobId: string };
+  addressQuote: { token: string; jobId: string };
 }
 async function shot(page: Page, info: TestInfo, step: string) {
   await info.attach(step, { body: await page.screenshot({ fullPage: false }), contentType: 'image/png' });
@@ -75,29 +76,34 @@ test('customer can read date choices and booking protection before paying', asyn
   await expect(protection.locator('p').last()).toHaveCSS('color', 'rgb(148, 163, 184)');
 });
 
-test('customer sees what a quote priced without photos assumes, and how to send them', async ({
+test('customer gives the service address on Review and pay, then pays, without messaging us', async ({
   page,
   request,
 }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
-  await page.goto(`/quote/${fixture.quote.token}`);
-  // The fixture's customer has sent no photo or video of the job.
-  const assumes = page.getByRole('region', { name: 'This price assumes' });
-  await expect(assumes).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Your price' })).toContainText('This price assumes');
-  await expect(assumes).toContainText('any change is agreed with you before any extra work');
-  const add = assumes.getByRole('link', { name: 'Add photos to confirm your price' });
-  await expect(add).toHaveAttribute('href', /^https:\/\/wa\.me\/\d+\?text=Here%20are%20my%20photos%20for%20/);
-  // Its own room on the narrow screen: wider than a thumb, inside the card.
-  const box = (await add.boundingBox())!;
-  expect(box.height).toBeGreaterThanOrEqual(44);
-  expect(box.x).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
-  await assumes.scrollIntoViewIfNeeded();
-  await shot(page, info, 'quote-priced-without-photos');
+  await page.goto(`/quote/${fixture.addressQuote.token}`);
+  await bookBar(page).getByRole('button', { name: /^Book/ }).tap();
+  // Review and pay, for everyone; the address is asked on it, before any way to pay.
+  const review = page.getByRole('dialog', { name: 'Review and pay' });
+  await expect(review).toBeVisible();
+  const form = review.getByRole('form', { name: 'Where’s the job?' });
+  await expect(review.getByRole('button', { name: /by card$/ })).toHaveCount(0);
+  // The postcode we hold is filled in; the door is hers to give.
+  await expect(form.getByLabel('Postcode')).toHaveValue('NG1 1AA');
+  await expect(form.getByLabel('Address line 1')).toHaveValue('');
+  await review.getByRole('button', { name: 'Save address' }).tap();
+  await expect(form.getByText('Enter the first line of the address.')).toBeVisible();
+  await form.getByLabel('Address line 1').fill('7 Fiction Row');
+  await form.getByLabel('Town or city').fill('Nottingham');
+  await shot(page, info, 'service address');
+  await review.getByRole('button', { name: 'Save address' }).tap();
+  await expect(form).toHaveCount(0);
+  await expect(page.getByText(/message us with the full service address/i)).toHaveCount(0);
+  await review.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
+  await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
+  await expect(page.getByRole('dialog', { name: /^You’re booked/ })).toBeVisible();
 });
 
-// Each test writes to jobs no other test touches, so any one can run alone; the file runs in order on one worker.
 test('customer and handyman: quote, deposit, visit, extra work, photos, receipt, balance and repeat', async ({
   page,
   request,

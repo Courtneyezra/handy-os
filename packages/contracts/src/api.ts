@@ -3,6 +3,17 @@ import { CustomerTimeframe } from './customer-timeframe';
 import { PRESENTATION_PROOF, QuotePagePresentation, standardQuotePresentation } from './customer-picture';
 import { QuotePageVariation } from './quote-express';
 import {
+  BusinessReviews,
+  BusinessReviewsRequest,
+  HeroImageRequest,
+  QuoteShowcaseView,
+  WORK_EXAMPLE_MEDIA,
+  WorkExampleStoredRequest,
+  WorkExampleUploadRequest,
+  WorkExampleUploadView,
+  WorkGalleryRequest,
+} from './quote-showcase';
+import {
   ANOMALY_CHECKS,
   EXCEPTION_ASSIGNEES,
   EXCEPTION_KINDS,
@@ -33,11 +44,15 @@ import { DESK_HOME_ROUTES } from './api-desk-home';
 import {
   AddHandymanRequest,
   HANDYMAN_LOGIN_STATES,
+  HANDYMAN_PROFILE_GAPS,
   HandymanActiveRequest,
   HandymanActiveView,
   HandymanDetails,
   HandymanInvitationView,
   HandymanInviteRequest,
+  HandymanPhotoUploadRequest,
+  HandymanPhotoUploadView,
+  HandymanPhotoView,
   HandymanRates,
   HandymanSavedView,
 } from './api-handymen';
@@ -1021,6 +1036,12 @@ export const DeskHandyman = z.object({
    * until Ben gives him one, and then none of his jobs is masked.
    */
   maskedNumber: z.string().nullable(),
+  /** A signed URL for his quote-page photo; null when he has none. */
+  photoUrl: z.string().nullable(),
+  /** His quote-page introduction; null when he has none. */
+  intro: z.string().nullable(),
+  /** What his profile still lacks (`HANDYMAN_PROFILE_GAPS`), in that order; empty when complete. */
+  profileGaps: z.array(z.enum(HANDYMAN_PROFILE_GAPS)),
 });
 export type DeskHandyman = z.infer<typeof DeskHandyman>;
 
@@ -1503,6 +1524,11 @@ export const QuotePageLine = z.object({
   notIncluded: z.array(z.string()),
   /** The line's job category, for its icon. Absent from a page served before it was carried. */
   category: z.enum(JOB_CATEGORIES).optional(),
+  /**
+   * What will be done, in three or four steps ("Protect floors: dust sheets down before any work
+   * starts"), as the approved version records it ("What we'll do"). Absent or empty when none was drafted.
+   */
+  steps: z.array(z.string()).optional(),
   /** What the price assumes, as the approved version records it ("Priced assuming"). */
   assumptions: z.array(z.string()).optional(),
   /**
@@ -1661,6 +1687,11 @@ export const QuotePageView = z.object({
       name: z.string().min(1),
       photoUrl: z.url({ protocol: /^https?$/ }).nullable(),
       intro: z.string().min(1).max(400).nullable(),
+      /**
+       * The trades he takes on, as the business recorded them on his profile (`HANDYMAN_SKILLS`
+       * keys). Absent from a page served before it was carried.
+       */
+      trades: z.array(z.string().min(1)).optional(),
     })
     .nullable()
     .optional(),
@@ -1708,22 +1739,6 @@ export const QuotePageView = z.object({
       payInFull: z.object({ duePence: pence, discountPence: pence }),
       /** How long the work is expected to take on site. */
       estimatedMinutes: z.number().int().nonnegative(),
-      /**
-       * True when this version was priced with no photo or video from the customer: the page leads
-       * with what the price assumes and asks for photos to confirm it. Absent from a page served
-       * before it was carried.
-       */
-      withoutMedia: z.boolean().optional(),
-      /** Set with `withoutMedia`: true once the customer has sent a photo or video since. */
-      mediaSince: z.boolean().optional(),
-      /**
-       * Set with `withoutMedia`: a media-capable destination selected by the API.
-       * Null when no photo-capable route is configured for this customer.
-       */
-      addPhotos: z
-        .object({ channel: z.enum(['whatsapp', 'email']), address: z.string().min(1) })
-        .nullable()
-        .optional(),
     })
     .nullable(),
   /** When the price stops being held. Null until the customer has opened the quote: the clock runs from then. */
@@ -1819,6 +1834,31 @@ export const QuotePageView = z.object({
    */
   proof: z.partialRecord(z.enum(PRESENTATION_PROOF), z.string().min(1).max(200)).optional(),
   /**
+   * The business's own Google rating and reviews, as the business copied them from its Google
+   * profile (`quoting.reviews`). Never one handyman's. Absent while the business has set none.
+   */
+  reviews: BusinessReviews.omit({ checkedOn: true }).optional(),
+  /**
+   * The photo the business set behind the page's greeting, as this link's own address for it.
+   * Decoration only: never this customer's job or the handyman's work. Absent while none is set.
+   */
+  heroImageUrl: z.url({ protocol: /^https?$/ }).optional(),
+  /**
+   * Examples of the kind of work the business does, curated by the business (`quoting.work_gallery`).
+   * They are illustrations: the page labels them as examples and never ties one to the handyman.
+   * Each `url` is this link's own address for the file. Absent while the gallery is empty.
+   */
+  workGallery: z
+    .array(
+      z.object({
+        url: z.url({ protocol: /^https?$/ }),
+        media: z.enum(WORK_EXAMPLE_MEDIA),
+        caption: z.string().min(1).max(80),
+      }),
+    )
+    .min(1)
+    .optional(),
+  /**
    * How the Express page is set out for this link (docs/handover/quote-express): the variant of
    * each A/B test it is shown, and the device wallet when the payment provider offers one. None of
    * it is a price. Absent from a page served before it was carried: the page is then the baseline,
@@ -1849,6 +1889,12 @@ export const QuotePageView = z.object({
   bookAgainPath: z.string().min(1).optional(),
   /** The preferred handyman could not take the repeat job; booking the displayed replacement is the customer’s choice. */
   repeatHandymanUnavailable: z.boolean().optional(),
+  /**
+   * Whether the job still needs its full service address before it can be paid for, and the full
+   * postcode already held for it, to fill in for the customer. Never the street address itself.
+   * Set only on an open quote that can be booked here; absent otherwise.
+   */
+  serviceAddress: z.object({ needed: z.boolean(), postcode: z.string().nullable() }).optional(),
   /**
    * The welcome gift on offer (the old app's welcome offer): one small job, done free on the same
    * visit, for a customer this business has not had a paid job from. Absent when the business has
@@ -2065,6 +2111,18 @@ export const QUOTE_PAGE_ROUTES = {
   completion: '/public/v1/quotes/:token/completion',
   /** GET: the quote as it stands. Reads only. */
   view: '/public/v1/quotes/:token',
+  /**
+   * GET: the photo of the handyman who holds the job, the page's skin. Redirects to a short-lived
+   * signed read of it; 404 when he has none. The page's `skin.photoUrl` points here.
+   */
+  handymanPhoto: '/public/v1/quotes/:token/handyman-photo',
+  /**
+   * GET: one example from the business's work gallery. Redirects to a short-lived signed read of it;
+   * 404 when it is not in the gallery. The page's `workGallery[].url` points here.
+   */
+  workExample: '/public/v1/quotes/:token/work/:documentId',
+  /** GET: the page's hero image. Redirects to a short-lived signed read; 404 while none is set. */
+  heroImage: '/public/v1/quotes/:token/hero',
   /** POST: the customer has the page open. The first one starts the price lock. Answers the view. */
   open: '/public/v1/quotes/:token/open',
   /** POST a `QuoteCheckoutRequest`: hold the date and start the payment. Answers `QuoteCheckoutStarted`. */
@@ -2087,7 +2145,44 @@ export const QUOTE_PAGE_ROUTES = {
   messageUs: '/public/v1/quotes/:token/message-us',
   /** POST a `QuotePageInteraction`: something the customer did on the page, kept for the A/B tests. Answers `{ ok: true }`. */
   interaction: '/public/v1/quotes/:token/interactions',
+  /**
+   * POST a `QuoteServiceAddressRequest`: the customer gives the job's full service address before
+   * paying, on an open quote. Answers the view; refused with a `QuoteServiceAddressRefusal`.
+   */
+  serviceAddress: '/public/v1/quotes/:token/address',
 } as const;
+
+/** A full UK postcode, written as a person might: outward code, an optional space, inward code. */
+const FULL_UK_POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i;
+
+/** The job's full service address, as the customer types it on the quote page. */
+export const QuoteServiceAddressRequest = z.strictObject({
+  line1: z.string().trim().min(1).max(120),
+  line2: z.string().trim().max(120).optional(),
+  town: z.string().trim().min(1).max(80),
+  postcode: z.string().trim().max(10).regex(FULL_UK_POSTCODE),
+});
+export type QuoteServiceAddressRequest = z.infer<typeof QuoteServiceAddressRequest>;
+
+/**
+ * Why the quote page did not record a service address.
+ *
+ *   invalid           the address is not a line, a town and a full UK postcode
+ *   address_outside_quote  the postcode is in a different area from the one the quote was priced for
+ *   address_on_record a different full address is already on record: the customer messages us
+ *   quote_expired     the price is no longer held: refresh the quote first
+ *   quote_changed     there is no quote to book on this link just now
+ *   already_accepted  it is already paid for
+ */
+export const QUOTE_SERVICE_ADDRESS_REFUSALS = [
+  'invalid',
+  'address_outside_quote',
+  'address_on_record',
+  'quote_expired',
+  'quote_changed',
+  'already_accepted',
+] as const;
+export type QuoteServiceAddressRefusal = (typeof QUOTE_SERVICE_ADDRESS_REFUSALS)[number];
 
 /** Where a quote link points: the address that is sent, with the link preview in its head. */
 export const quoteLinkPath = (token: string): string => `/q/${encodeURIComponent(token)}`;
@@ -2439,6 +2534,8 @@ export const HandymanQuoteLine = z.object({
   /** Scope notes already stored on the priced quote line. */
   assumptions: z.array(z.string()).optional(),
   notIncluded: z.array(z.string()).optional(),
+  /** What will be done, step by step, as the draft words it for the customer. Empty when none was drafted. */
+  steps: z.array(z.string()).optional(),
   minutes: minutes,
   aiMinutes: minutes.nullable(),
   /** Server step defining the envelope width, not the UI tap size. Null without an estimate. */
@@ -2559,6 +2656,8 @@ export const QuoteLineEdit = z.strictObject({
     .optional(),
   assumptions: editWords(240, 12).optional(),
   notIncluded: editWords(120, 8).optional(),
+  /** What will be done, step by step, as the customer reads it. Wording only: never a price. */
+  steps: editWords(120, 6).optional(),
   add: z
     .union([
       z.strictObject({
@@ -3264,6 +3363,74 @@ export const API_ROUTES = {
     anyOf: ['handymen.manage'],
     body: HandymanDetails,
     response: HandymanSavedView,
+  },
+  /**
+   * Ben asks to upload a handyman's quote-page photo: a signed URL bound to the declared type, size
+   * and sha256. The bytes go there, never through the API.
+   */
+  deskHandymanPhoto: {
+    path: '/v1/desk/handymen/:partyId/photo',
+    method: 'POST',
+    anyOf: ['handymen.manage'],
+    body: HandymanPhotoUploadRequest,
+    response: HandymanPhotoUploadView,
+  },
+  /** The photo's bytes are in the store: check them and make it his quote-page photo. */
+  deskHandymanPhotoStored: {
+    path: '/v1/desk/handymen/:partyId/photo/:documentId/stored',
+    method: 'POST',
+    anyOf: ['handymen.manage'],
+    body: z.strictObject({}),
+    response: HandymanPhotoView,
+  },
+  /** What the quote page shows the business as: its Google reviews and its gallery of example work. */
+  deskQuoteShowcase: {
+    path: '/v1/desk/quote-showcase',
+    anyOf: ['showcase.manage'],
+    response: QuoteShowcaseView,
+  },
+  /** Set the business's Google rating and reviews as copied from Google, or clear them. */
+  deskQuoteReviews: {
+    path: '/v1/desk/quote-showcase/reviews',
+    method: 'POST',
+    anyOf: ['showcase.manage'],
+    body: BusinessReviewsRequest,
+    response: QuoteShowcaseView,
+  },
+  /** Ask to upload one example of the business's work: a signed URL bound to its type, size and sha256. */
+  deskWorkExample: {
+    path: '/v1/desk/quote-showcase/work',
+    method: 'POST',
+    anyOf: ['showcase.manage'],
+    body: WorkExampleUploadRequest,
+    response: WorkExampleUploadView,
+  },
+  /** The example's bytes are in the store: check them and add it to the end of the gallery. */
+  deskWorkExampleStored: {
+    path: '/v1/desk/quote-showcase/work/:documentId/stored',
+    method: 'POST',
+    anyOf: ['showcase.manage'],
+    body: WorkExampleStoredRequest,
+    response: QuoteShowcaseView,
+  },
+  /**
+   * Set the page's hero image to a photo uploaded through `deskWorkExample` (its bytes checked, never
+   * added to the gallery), or clear it with null.
+   */
+  deskHeroImage: {
+    path: '/v1/desk/quote-showcase/hero',
+    method: 'POST',
+    anyOf: ['showcase.manage'],
+    body: HeroImageRequest,
+    response: QuoteShowcaseView,
+  },
+  /** The gallery's order and captions as they should now stand: reorder, recaption or remove. */
+  deskWorkGallery: {
+    path: '/v1/desk/quote-showcase/gallery',
+    method: 'POST',
+    anyOf: ['showcase.manage'],
+    body: WorkGalleryRequest,
+    response: QuoteShowcaseView,
   },
   /** Ben sends a handyman a new sign-in invitation, withdrawing any he has not accepted. */
   deskInviteHandyman: {

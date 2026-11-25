@@ -96,6 +96,15 @@ export {
 } from './job-move';
 export { normaliseSkill, setContractorProfile, type ContractorProfile } from './profiles';
 export {
+  confirmProfilePhoto,
+  prepareProfilePhoto,
+  profilePhotoStorageKey,
+  profilePhotoUrls,
+  PROFILE_PHOTO_MAX_BYTES,
+  ProfilePhotoError,
+  type ProfilePhotoRefusal,
+} from './profile-photo';
+export {
   benCallSummary,
   offerPack,
   offerRefusal,
@@ -183,3 +192,18 @@ export {
   type QuoteWaitUpdateResult,
   type QuoteWaitWords,
 } from './quote-wait';
+export {
+  arrangeWorkGallery,
+  confirmWorkExample,
+  hasHeroImage,
+  heroImageRead,
+  setHeroImage,
+  prepareWorkExample,
+  quoteShowcase,
+  setBusinessReviews,
+  WorkGalleryError,
+  workExampleRead,
+  workExampleStorageKey,
+  workGalleryFiles,
+  type WorkGalleryRefusal,
+} from './work-gallery';
