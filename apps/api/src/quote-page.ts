@@ -90,6 +90,7 @@ import {
   type PricedLine,
   type QuotePageLine,
   type WelcomeGiftGrant,
+  wistiaSwatchUrl,
 } from '@handy-os/contracts';
 import { customerInputSequence, sendMessage } from '@handy-os/comms';
 import { pageImageCache } from './page-image-cache';
@@ -121,6 +122,8 @@ import {
   workExampleRead,
   workGalleryFiles,
   heroImageFile,
+  teamFiles,
+  teamPhotoRead,
   heroImageRead,
   recordedVariants,
   hasAcceptedExtraWork,
@@ -175,6 +178,7 @@ import {
   QuoteNotLapsedError,
   quotePageVariationFor,
   loadBusinessReviews,
+  loadQuoteVideos,
   recordQuoteOpened,
   recordQuotePageInteraction,
   reissueQuote,
@@ -667,12 +671,33 @@ async function showcaseOnPage(
   scope: BusinessScope,
   token: string,
   apiBase: string,
-): Promise<Pick<QuotePageView, 'reviews' | 'workGallery' | 'heroImageUrl' | 'heroImageSrcSet'>> {
+): Promise<
+  Pick<QuotePageView, 'reviews' | 'workGallery' | 'heroImageUrl' | 'heroImageSrcSet' | 'team' | 'videos'>
+> {
   const reviews = await loadBusinessReviews(scope);
   const files = await workGalleryFiles(scope);
   const hero = await heroImageFile(scope);
   const heroSizes = hero ? heroSrcSet(apiBase, token, hero) : null;
+  const team = await teamFiles(scope);
+  const videos = (await loadQuoteVideos(scope)).items;
   return {
+    ...(team.length
+      ? {
+          team: team.map((member) => ({
+            firstName: member.firstName,
+            role: member.role,
+            photoUrl: `${apiBase}${QUOTE_PAGE_ROUTES.teamPhoto.replace(':token', token).replace(':documentId', member.documentId)}`,
+          })),
+        }
+      : {}),
+    ...(videos.length
+      ? {
+          videos: videos.map((video) => ({
+            ...video,
+            posterUrl: video.posterUrl ?? wistiaSwatchUrl(video.wistiaId),
+          })),
+        }
+      : {}),
     ...(hero
       ? heroSizes
         ? { heroImageUrl: heroSizes.src, heroImageSrcSet: heroSizes.srcSet }
@@ -698,6 +723,7 @@ async function showcaseOnPage(
               `${apiBase}${QUOTE_PAGE_ROUTES.workExample.replace(':token', token).replace(':documentId', file.documentId)}`,
             media: file.media,
             caption: file.caption,
+            ...(file.real ? { real: true as const } : {}),
           })),
         }
       : {}),
@@ -1379,6 +1405,9 @@ const ROUTES = {
       .replace(':documentId', '([0-9a-fA-F-]{36})')
       .replace(':sha256', '([a-f0-9]{64})')
       .replace('.webp', '\\.webp')}$`,
+  ),
+  teamPhoto: new RegExp(
+    `^${QUOTE_PAGE_ROUTES.teamPhoto.replace(':token', '([A-Za-z0-9_-]+)').replace(':documentId', '([0-9a-fA-F-]{36})')}$`,
   ),
   open: pattern(QUOTE_PAGE_ROUTES.open),
   checkout: pattern(QUOTE_PAGE_ROUTES.checkout),
@@ -2488,6 +2517,29 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     });
   }
 
+  /** A team member's photo: a redirect to a short-lived signed read, as a gallery example is served. */
+  async function teamPhoto(token: string, documentId: string): Promise<Response> {
+    const store = deps.photos;
+    const signed = store
+      ? await inBusinessOf(token, async (scope) =>
+          (await standingOf(scope, token)) ? teamPhotoRead(scope, documentId, store) : null,
+        )
+      : null;
+    if (!signed)
+      return new Response('Not found', {
+        status: 404,
+        headers: { 'content-type': 'text/plain; charset=utf-8', ...cors },
+      });
+    return new Response(null, {
+      status: 302,
+      headers: {
+        location: new URL(signed, `${apiBase}/`).href,
+        'cache-control': 'private, max-age=60',
+        ...cors,
+      },
+    });
+  }
+
   async function previewImage(token: string): Promise<Response> {
     const found = await previewOf(token);
     if (!found)
@@ -2596,6 +2648,12 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
         name = 'quotes/work-example';
         return await workExample(work[1]!, work[2]!.toLowerCase());
+      }
+      const member = ROUTES.teamPhoto.exec(pathname);
+      if (member) {
+        if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
+        name = 'quotes/team-photo';
+        return await teamPhoto(member[1]!, member[2]!.toLowerCase());
       }
       if ((token = tokenOf(ROUTES.invoicePdf))) {
         if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });

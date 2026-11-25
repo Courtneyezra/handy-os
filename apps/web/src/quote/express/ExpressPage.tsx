@@ -41,6 +41,7 @@ import {
   Waiting,
 } from '../QuoteCard';
 import { CardBrandStrip } from '../CardBrands';
+import { TeamStrip } from '../TeamStrip';
 import { Explanation } from '../QuotePage';
 import {
   BuyCheap,
@@ -598,6 +599,7 @@ export function ExpressPage({
                           Your deposit covers your materials in full, plus a share of the labour.
                         </p>
                       )}
+                    <TeamStrip team={view.team} />
                     <Lines
                       quote={quote}
                       declined={declined}
