@@ -90,7 +90,8 @@ import {
   seedQuoteFixture,
   type QuoteFixture,
 } from './quote-fixtures';
-import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
+import { samplePhoto } from '@handy-os/orchestration/testing';
+import { createQuotePageRoutes, PAGE_IMAGE_CACHE_CONTROL, PAYMENT_SIGNATURE_HEADER } from './quote-page';
 import { PREVIEW_HEIGHT, PREVIEW_WIDTH } from './quote-preview';
 import { exceptionsQueue } from './views/desk';
 import { resolveDeskException } from './actions/exceptions';
@@ -428,6 +429,114 @@ describe('the quote behind a link', () => {
     expect(cleared.reviews).toBeUndefined();
     expect(cleared.workGallery).toBeUndefined();
     expect((await get(address)).status).toBe(404);
+  });
+
+  it('shows web-sized copies of its photos from addresses a browser keeps, the original only for an old upload', async () => {
+    const photos = memoryObjectStore({ durability: 'stored' });
+    routes = createQuotePageRoutes({
+      db: t.db,
+      payments,
+      documents,
+      photos,
+      paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
+      publicBaseUrl: `${API}/`,
+      webBaseUrl: WEB,
+      now: () => now,
+      onError: (error) => errors.push(error),
+    });
+    const { token, handyman } = await quoted();
+    const by = systemActor('test');
+    const upload = async (bytes: Uint8Array) =>
+      withBusiness(t.db, seeded.first, async (scope) => {
+        const sha256 = createHash('sha256').update(bytes).digest('hex');
+        const asked = await prepareWorkExample(
+          scope,
+          { contentType: 'image/jpeg', byteLength: bytes.byteLength, sha256, by },
+          photos,
+        );
+        await photos.receive(asked.url.split('/').at(-1)!, bytes, 'image/jpeg');
+        await confirmWorkExample(scope, { documentId: asked.documentId, caption: 'A new fence', by }, photos);
+        return asked.documentId;
+      });
+    // A photo as a phone takes it: far larger than any screen it is shown on.
+    const original = await samplePhoto(2400, 1600);
+    const heroId = await upload(original);
+    // An upload from before copies were made: its bytes are no photo the encoder can read, so it
+    // keeps none, and the page shows its original through the address it always had.
+    const oldId = await upload(new TextEncoder().encode('an old upload'));
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await setHeroImage(scope, { documentId: heroId, by }, photos);
+      await setContractorProfile(
+        scope,
+        { partyId: handyman, skills: ['shelving'], radiusMiles: 10, by },
+        minutesOn(1),
+      );
+      const face = await samplePhoto(1200, 1200);
+      const sha256 = createHash('sha256').update(face).digest('hex');
+      const asked = await prepareProfilePhoto(
+        scope,
+        { partyId: handyman, contentType: 'image/jpeg', byteLength: face.byteLength, sha256, by },
+        photos,
+      );
+      await photos.receive(asked.url.split('/').at(-1)!, face, 'image/jpeg');
+      await confirmProfilePhoto(scope, { partyId: handyman, documentId: asked.documentId, by }, photos);
+    });
+
+    const view = await page(token);
+    const images = `${API}${path('view', token)}/images`;
+    const copy = /\/images\/([0-9a-f-]{36})\/([a-f0-9]{64})\.webp$/;
+    // The hero: its largest copy, and both by width for the browser to choose from.
+    expect(view.heroImageUrl).toMatch(new RegExp(`^${images}/${heroId}/[a-f0-9]{64}\\.webp$`));
+    const srcSet = view.heroImageSrcSet!.split(', ').map((entry) => entry.split(' '));
+    expect(srcSet.map(([, width]) => width)).toEqual(['800w', '1600w']);
+    expect(srcSet[1]![0]).toBe(view.heroImageUrl);
+    // A gallery photo with copies, its small one; the old upload, its original's address.
+    expect(view.workGallery).toEqual([
+      {
+        url: expect.stringMatching(new RegExp(`^${images}/${heroId}/`)),
+        media: 'photo',
+        caption: 'A new fence',
+      },
+      { url: `${API}${path('view', token)}/work/${oldId}`, media: 'photo', caption: 'A new fence' },
+    ]);
+    expect(view.skin?.photoUrl).toMatch(copy);
+    expect((await get(path('view', token) + `/work/${oldId}`)).status).toBe(302);
+
+    // Each copy is a WebP no wider than its size, a small part of the original's bytes.
+    const read = async (url: string, headers: Record<string, string> = {}) =>
+      routes(new Request(url, { headers }));
+    const hero = await read(view.heroImageUrl!);
+    expect(hero.status).toBe(200);
+    expect(hero.headers.get('content-type')).toBe('image/webp');
+    expect(hero.headers.get('cache-control')).toBe(PAGE_IMAGE_CACHE_CONTROL);
+    const sha = copy.exec(view.heroImageUrl!)![2]!;
+    expect(hero.headers.get('etag')).toBe(`"${sha}"`);
+    const heroBytes = new Uint8Array(await hero.arrayBuffer());
+    expect(createHash('sha256').update(heroBytes).digest('hex')).toBe(sha);
+    expect(heroBytes.byteLength).toBeLessThan(original.byteLength / 2);
+    expect(Buffer.from(heroBytes.subarray(8, 12)).toString('latin1')).toBe('WEBP');
+    const small = await read(srcSet[0]![0]!);
+    expect((await small.arrayBuffer()).byteLength).toBeLessThan(heroBytes.byteLength);
+    for (const url of [view.workGallery![0]!.url, view.skin!.photoUrl!])
+      expect((await read(url)).headers.get('cache-control')).toBe(PAGE_IMAGE_CACHE_CONTROL);
+
+    // A browser that asks again with the hash it holds is told it is still right, with no body.
+    const again = await read(view.heroImageUrl!, { 'if-none-match': `"${sha}"` });
+    expect(again.status).toBe(304);
+    expect(again.headers.get('etag')).toBe(`"${sha}"`);
+    expect(again.headers.get('cache-control')).toBe(PAGE_IMAGE_CACHE_CONTROL);
+    expect(await again.text()).toBe('');
+
+    // A hash that is not one of the photo's copies, a photo not on the page, another link's token:
+    // nothing is served.
+    const [, , heroSha] = copy.exec(view.heroImageUrl!)!;
+    expect((await read(`${images}/${heroId}/${'0'.repeat(64)}.webp`)).status).toBe(404);
+    expect((await read(`${images}/${randomUUID()}/${heroSha}.webp`)).status).toBe(404);
+    expect((await read(`${images}/${oldId}/${heroSha}.webp`)).status).toBe(404);
+    const other = await quoted();
+    expect(
+      (await read(view.heroImageUrl!.replace(`/quotes/${token}/`, `/quotes/${other.token}x/`))).status,
+    ).toBe(404);
   });
 
   it('shows the approved quote to whoever holds the link, and reading it starts no clock', async () => {

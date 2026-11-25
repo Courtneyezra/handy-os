@@ -25,7 +25,13 @@
  * default. Proved by the V1 journey `retention-ages-out-recordings-and-media` and retention.test.ts.
  */
 import { appendEvent } from '@handy-os/db';
-import { systemActor, type Actor, type DocumentKind } from '@handy-os/contracts';
+import {
+  IMAGE_VARIANTS_BY_KIND,
+  imageVariantStorageKey,
+  systemActor,
+  type Actor,
+  type DocumentKind,
+} from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { and, asc, eq, inArray, isNull, lt, ne, notInArray, sql } from 'drizzle-orm';
 import { KEPT_DOCUMENT_KINDS, type FileEraser } from './erasure';
@@ -188,6 +194,9 @@ export async function sweepRetention(
         .for('update');
       if (current && !current.erasedAt) {
         await deps.files.delete(current.storageKey);
+        // A photo's web-sized copies go with it; an absent one is not an error.
+        for (const name of IMAGE_VARIANTS_BY_KIND[current.kind] ?? [])
+          await deps.files.delete(imageVariantStorageKey(current.storageKey, name));
         if (current.kind === 'customer_photo' || current.kind === 'customer_video')
           await deps.files.delete(`${scope.businessId}/customer-media/${current.id}`);
         if (await markDocumentErased(scope, file.id, how)) documentCount += 1;

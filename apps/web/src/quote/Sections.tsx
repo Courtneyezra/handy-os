@@ -92,7 +92,7 @@ export function Face({
   return (
     <div className={`rounded-full overflow-hidden border-2 border-[#7DB00E] ${className}`}>
       {photoUrl ? (
-        <img src={photoUrl} alt={name} className="w-full h-full object-cover" />
+        <img src={photoUrl} alt={name} className="w-full h-full object-cover" decoding="async" />
       ) : (
         <span
           className="w-full h-full flex items-center justify-center bg-[#1D2D3D] text-white font-extrabold"
@@ -177,6 +177,14 @@ export function StickyHeader({
  * its hero (`heroImageUrl`), darkened so the words stay readable: decoration, never this customer's
  * job or the handyman's work, so it carries no caption. With none set the slot stays dark.
  */
+/** The hero fills the width of the screen: the `sizes` its `srcset` is chosen by, and its preload's. */
+export const HERO_IMAGE_SIZES = '100vw';
+/**
+ * `fetchpriority="high"`, spelt as the DOM spells it: React 18 does not know the camel-cased prop
+ * and warns, but passes a lower-cased attribute through.
+ */
+const HIGH_PRIORITY = { fetchpriority: 'high' } as Record<string, string>;
+
 export function ValueHero({ view, children }: { view: QuotePageView; children?: ReactNode }) {
   const skin = skinOf(view);
   const headline = view.quote?.headline ?? view.jobTitle;
@@ -185,9 +193,16 @@ export function ValueHero({ view, children }: { view: QuotePageView; children?: 
       <div className="absolute inset-0 z-0 select-none" aria-hidden="true">
         {view.heroImageUrl && (
           <>
+            {/*
+              The first thing the page shows, so it is asked for first: its web-sized copies by
+              width, matching the preload the boot script in index.html adds, so it is one download.
+            */}
             <img
               src={view.heroImageUrl}
+              {...(view.heroImageSrcSet ? { srcSet: view.heroImageSrcSet, sizes: HERO_IMAGE_SIZES } : {})}
               alt=""
+              {...HIGH_PRIORITY}
+              decoding="async"
               className="absolute inset-0 w-full h-full object-cover"
               data-testid="hero-image"
             />
@@ -347,6 +362,8 @@ export function MeetHandyman({
                 src={skin.photoUrl}
                 alt={`${skin.name}, your handyman`}
                 className="w-full h-full object-cover"
+                loading="lazy"
+                decoding="async"
               />
             ) : (
               <span
@@ -641,6 +658,7 @@ export function WorkGallery({ view }: { view: QuotePageView }) {
                       alt={`Example: ${item.caption}`}
                       className="w-full h-full object-cover"
                       loading="lazy"
+                      decoding="async"
                     />
                   )}
                   <span className="absolute top-2 left-2 rounded-full bg-slate-900/75 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">

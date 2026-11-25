@@ -212,3 +212,23 @@ export async function addTestJob(db: Database, business: BusinessContext, job: T
     return jobId;
   });
 }
+
+/**
+ * For tests only: an invented photo as JPEG bytes, a smooth gradient of the given size with
+ * enough texture that it compresses like a real one. Nobody and nowhere is in it.
+ */
+export async function samplePhoto(width: number, height: number): Promise<Uint8Array> {
+  const { default: sharp } = await import('sharp');
+  const pixels = Buffer.alloc(width * height * 3);
+  for (let y = 0; y < height; y += 1)
+    for (let x = 0; x < width; x += 1) {
+      const at = (y * width + x) * 3;
+      pixels[at] = (x * 255) / width;
+      pixels[at + 1] = (y * 255) / height;
+      pixels[at + 2] = ((x ^ y) & 0xff) / 2;
+    }
+  const jpeg = await sharp(pixels, { raw: { width, height, channels: 3 } })
+    .jpeg({ quality: 92 })
+    .toBuffer();
+  return new Uint8Array(jpeg);
+}

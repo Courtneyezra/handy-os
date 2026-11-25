@@ -13,6 +13,7 @@ import { isUuid, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import type { ObjectStore, SignedUpload } from '@handy-os/money';
 import { and, eq } from 'drizzle-orm';
+import { ensureImageVariants } from './image-variants';
 import { documentUploaded, signDocumentRead } from './storage';
 
 const { contractorProfiles, documents } = schema;
@@ -140,6 +141,8 @@ export async function confirmProfilePhoto(
     });
     durability = 'stored';
   }
+  // His face on the quote page is a small square: make its web-sized copy once, here.
+  await ensureImageVariants(scope, document, store, input.by);
 
   await scope.tx
     .update(contractorProfiles)

@@ -1844,6 +1844,12 @@ export const QuotePageView = z.object({
    */
   heroImageUrl: z.url({ protocol: /^https?$/ }).optional(),
   /**
+   * The hero's web-sized copies as an `img` `srcset` ("<url> 800w, <url> 1600w"), each an address
+   * that names one set of bytes for ever. Absent while the hero has none (a photo set before they
+   * were made): the page then shows `heroImageUrl` alone, which is the original.
+   */
+  heroImageSrcSet: z.string().min(1).max(2000).optional(),
+  /**
    * Examples of the kind of work the business does, curated by the business (`quoting.work_gallery`).
    * They are illustrations: the page labels them as examples and never ties one to the handyman.
    * Each `url` is this link's own address for the file. Absent while the gallery is empty.
@@ -2121,6 +2127,13 @@ export const QUOTE_PAGE_ROUTES = {
    * 404 when it is not in the gallery. The page's `workGallery[].url` points here.
    */
   workExample: '/public/v1/quotes/:token/work/:documentId',
+  /**
+   * GET: one web-sized copy (WebP) of a photo the page shows: its hero, a gallery example or the
+   * handyman's face. `:sha256` is the copy's own hash, so the address names one set of bytes for
+   * ever: answered with the bytes, cacheable for a year and immutable, with that hash as its ETag.
+   * 404 when the photo is not on this page or the copy is not one of its own.
+   */
+  pageImage: '/public/v1/quotes/:token/images/:documentId/:sha256.webp',
   /** GET: the page's hero image. Redirects to a short-lived signed read; 404 while none is set. */
   heroImage: '/public/v1/quotes/:token/hero',
   /** POST: the customer has the page open. The first one starts the price lock. Answers the view. */

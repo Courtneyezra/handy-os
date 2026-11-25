@@ -34,6 +34,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import {
   type CustomerTimeframe,
+  type ImageVariants,
   ACTOR_PATTERN,
   ASSIGNMENT_ROLES,
   BOOKING_MOVE_KINDS,
@@ -1009,6 +1010,12 @@ export const documents = pgTable(
     taskId: uuid('task_id'),
     /** Who it came from. */
     partyId: uuid('party_id'),
+    /**
+     * The web-sized copies of a photo made when it was confirmed (`ImageVariants` in
+     * @handy-os/contracts), each stored beside the original. Null while none were made: a page then
+     * shows the original.
+     */
+    imageVariants: jsonb('image_variants').$type<ImageVariants>(),
     /** Set when the stored file was deleted, under erasure or retention. The row stays as the record. */
     erasedAt: at('erased_at'),
     createdAt: createdAt(),

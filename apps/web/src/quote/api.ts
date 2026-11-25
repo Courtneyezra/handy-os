@@ -84,6 +84,30 @@ interface Shape<T> {
 /** An answer the page does not read. */
 const ANY_ANSWER: Shape<unknown> = { safeParse: (value) => ({ success: true, data: value }) };
 
+/**
+ * The open the boot script in index.html started before any of the app's scripts arrived, so the
+ * hero's address was known (and its download begun) while the bundle was still loading. Taken
+ * once, by the client for that same token and API, and never again: a later open asks afresh.
+ */
+interface EarlyOpen {
+  token: string;
+  base: string;
+  response: Promise<Response>;
+}
+declare global {
+  interface Window {
+    __handyQuoteOpen?: EarlyOpen;
+  }
+}
+
+export function takeEarlyOpen(token: string, baseUrl: string): Promise<Response> | undefined {
+  if (typeof window === 'undefined') return undefined;
+  const early = window.__handyQuoteOpen;
+  if (!early || early.token !== token || early.base !== baseUrl) return undefined;
+  delete window.__handyQuoteOpen;
+  return early.response;
+}
+
 export function createQuoteClient({
   token,
   baseUrl = '',
@@ -93,14 +117,19 @@ export function createQuoteClient({
     route: keyof typeof QUOTE_PAGE_ROUTES,
     answer: Shape<T>,
     init: RequestInit = {},
+    sent?: Promise<Response>,
   ): Promise<T> => {
     const path = QUOTE_PAGE_ROUTES[route].replace(':token', encodeURIComponent(token));
     let response: Response;
     try {
-      response = await request(`${baseUrl}${path}`, {
-        ...init,
-        headers: { accept: 'application/json', ...(init.body ? { 'content-type': 'application/json' } : {}) },
-      });
+      response = await (sent ??
+        request(`${baseUrl}${path}`, {
+          ...init,
+          headers: {
+            accept: 'application/json',
+            ...(init.body ? { 'content-type': 'application/json' } : {}),
+          },
+        }));
     } catch {
       throw new QuoteFailure(0, 'unreachable');
     }
@@ -123,7 +152,7 @@ export function createQuoteClient({
       ask('holdDateChange', DateChangeHold, { method: 'POST', body: JSON.stringify(body) }),
     confirmDateChange: (body) =>
       ask('confirmDateChange', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
-    open: () => ask('open', QuotePageView, { method: 'POST' }),
+    open: () => ask('open', QuotePageView, { method: 'POST' }, takeEarlyOpen(token, baseUrl)),
     view: () => ask('view', QuotePageView),
     checkout: (body) => ask('checkout', QuoteCheckoutStarted, { method: 'POST', body: JSON.stringify(body) }),
     refresh: () => ask('refresh', QuotePageView, { method: 'POST' }),

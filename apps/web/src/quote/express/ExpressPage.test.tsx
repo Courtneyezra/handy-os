@@ -224,6 +224,22 @@ describe('the business’s example work', () => {
     const hero = screen.getByTestId('hero-image');
     expect(hero).toHaveAttribute('src', 'https://api.example.invalid/hero');
     expect(hero).toHaveAttribute('alt', '');
+    // It is the first thing seen, so it is asked for first; an old upload has no copies to choose from.
+    expect(hero).toHaveAttribute('fetchpriority', 'high');
+    expect(hero).toHaveAttribute('decoding', 'async');
+    expect(hero).not.toHaveAttribute('loading');
+    expect(hero).not.toHaveAttribute('srcset');
+  });
+
+  it('lets the browser choose the hero’s copy by the width of the screen', async () => {
+    const srcSet =
+      'https://api.example.invalid/h-800.webp 800w, https://api.example.invalid/h-1600.webp 1600w';
+    show(expressView({ heroImageUrl: 'https://api.example.invalid/h-1600.webp', heroImageSrcSet: srcSet }));
+    await ready();
+    const hero = screen.getByTestId('hero-image');
+    expect(hero).toHaveAttribute('srcset', srcSet);
+    // The same sizes the boot script in index.html preloads it with, so the two are one download.
+    expect(hero).toHaveAttribute('sizes', '100vw');
   });
 });
 

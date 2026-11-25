@@ -193,9 +193,17 @@ export {
   type QuoteWaitWords,
 } from './quote-wait';
 export {
+  backfillImageVariants,
+  ensureImageVariants,
+  makeImageVariants,
+  recordedVariants,
+  type MadeVariant,
+} from './image-variants';
+export {
   arrangeWorkGallery,
   confirmWorkExample,
   hasHeroImage,
+  heroImageFile,
   heroImageRead,
   setHeroImage,
   prepareWorkExample,
