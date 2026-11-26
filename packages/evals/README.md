@@ -389,6 +389,18 @@ the command, accounting and retained-results contract.
 
 All phase 1 journeys run with scripted model responses, fake channel, voice,
 payment and object providers, and an embedded database. Signed scoping expectations were visibly revised for roadmap step 7 on 9 October 2026; the manifest records that decision and the changed files.
+The `complaint` and `price-haggle` journeys, signed and V1, were revised by the founder on 26 Nov
+2026 (the manifest's revision says why). `complaint`: a complaint about work done goes to the
+handyman who did the job (`complaintWithHandyman`: her words on that job's thread and his notice,
+which carries a link and not her words), Ben is told (`benNotified: complaint_with_handyman`, a card
+that holds nothing), and the reply says the handyman has it and will be in touch. The worker's door
+seeds her finished job, done by the seeded handyman, and his own reply from his app. `price-haggle`:
+the desk names a saving only if her page shows it; the V1 play sends Handy AI's price page and checks
+paying in full is named and Flex and Relax never are. A handyman's own quote with Flex and Relax
+selected is the signed journey's second stage; the worker's door cannot seed one on the desk's side,
+so the V1 play does not cover it, and the lead's page sentences (`packages/agents/src/tools/lead/quote-page.ts`)
+are where Flex and Relax are offered only from his selected tiers.
+
 The worker tests cover the offer chain, quote guardrails, complaints, haggling, masked handyman
 messages and calls on his own number, form intake and both call directions. The API tests cover the existing book-and-pay
 routes, diary exceptions, progress with licensed photos, accepted extra work, the balance and

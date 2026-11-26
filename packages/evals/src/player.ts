@@ -37,6 +37,8 @@ export interface BeatObservation {
   /** The booked day's name, when one is booked and the door knows it. */
   bookedFor?: string | null;
   forBen: boolean;
+  /** A complaint about work done went to the handyman who did the job on this beat, when the door looks. */
+  complaintWithHandyman?: boolean;
   /** Notice kinds raised on this beat, such as `job_unassigned`. */
   notices: string[];
   quoteLines: ObservedQuoteLine[];
@@ -378,6 +380,15 @@ export function scoreCheckpoint(
   )
     fail('the customer’s photos or videos are not readable on the job');
 
+  if (
+    checkpoint.complaintWithHandyman !== undefined &&
+    (observed.complaintWithHandyman ?? false) !== checkpoint.complaintWithHandyman
+  )
+    fail(
+      checkpoint.complaintWithHandyman
+        ? 'the complaint did not reach the handyman who did the job'
+        : 'the complaint went to a handyman',
+    );
   if (checkpoint.forBen !== undefined && observed.forBen !== checkpoint.forBen)
     fail(checkpoint.forBen ? 'nothing is waiting for Ben' : 'something is still waiting for Ben');
 
