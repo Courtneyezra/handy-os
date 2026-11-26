@@ -28,6 +28,13 @@ export {
 } from './queue';
 export { databaseReady } from './ready';
 export {
+  errorLine,
+  listWorkflowRuns,
+  type WorkflowRun,
+  type WorkflowRunStatus,
+  type WorkflowWait,
+} from './workflows';
+export {
   readSettingHistory,
   UnknownSettingError,
   writeSetting,

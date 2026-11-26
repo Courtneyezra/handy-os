@@ -37,6 +37,7 @@ import { OpsReview } from './screens/OpsReview';
 import { Gallery } from './screens/Gallery';
 import { DeskManualQuote } from './screens/DeskManualQuote';
 import { DeskDeadLetters } from './screens/DeskDeadLetters';
+import { DeskWorkflowRuns } from './screens/DeskWorkflowRuns';
 import { DeskPayouts } from './screens/DeskPayouts';
 import { DeskJobs } from './screens/DeskJobs';
 import { HandymanFeed } from './screens/HandymanFeed';
@@ -409,6 +410,11 @@ function ScreenRoutes({
       <Route path="/desk/queue">
         <Gate me={me} route="deskDeadLetters">
           <DeskDeadLetters />
+        </Gate>
+      </Route>
+      <Route path="/desk/flows">
+        <Gate me={me} route="deskWorkflowRuns">
+          <DeskWorkflowRuns />
         </Gate>
       </Route>
       <Route path="/desk/jobs">

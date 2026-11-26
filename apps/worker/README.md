@@ -30,6 +30,21 @@ What stays on `queue.jobs` (decision 3): stateless jobs and clocks. A job that f
 attempts (`queueMaxAttempts` in @handy-os/contracts) is dead and on the console's dead-letter list,
 `GET /v1/desk/queue/dead`, proved by `src/queue.test.ts` and `apps/api/src/dead-letters.test.ts`.
 
+The workflows themselves are on the console's running-flows view, `GET /v1/desk/queue/flows`
+(`/desk/flows` in the web app): each in-flight workflow of the business (PENDING, ENQUEUED or
+DELAYED), and each that finished in error (ERROR or MAX_RECOVERY_ATTEMPTS_EXCEEDED) in the last 72
+hours, with its step, its wait and deadline, its times, recoveries and errors. It is read only. The
+`dbos` tables have no business column and sit outside row-level security, so `handy_app` has no
+privilege on them; the one way in is the database function `handy_workflow_runs`
+(`packages/db/migrations/0112_workflow_runs.sql`, read by `listWorkflowRuns` in `@handy-os/db`),
+which answers only the workflows whose id names the business of the transaction. That is why every
+workflow id here is `<name>:<businessId>:<caseId>[:...]`: a workflow with any other id is shown to
+nobody. It answers ids, state, step names and a wait's deadline, never a workflow's inputs or output
+or a message. A wait is read from the steps DBOS records: `DBOS.recv` with a deadline records its
+timer (a `DBOS.sleep` row holding the deadline) before it waits and its own row only when it wakes.
+Proved on a private real PostgreSQL with real DBOS rows by `apps/api/src/workflow-runs.test.ts`,
+including that another business's flows never appear.
+
 Model calls belong inside steps (decision 4).
 
 ### The lead agent's nudge schedule (WP3)

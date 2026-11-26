@@ -175,6 +175,7 @@ import { deskBrief } from './views/brief';
 import { deskCustomer, deskJobCustomer } from './views/customer';
 import { handymanStats } from './views/handyman-stats';
 import { deadLetters } from './views/dead-letters';
+import { workflowRuns } from './views/workflow-runs';
 import { founderView } from './views/founder';
 import {
   founderSetting,
@@ -785,6 +786,7 @@ export function createApp(options: AppOptions): Hono<Env> {
     }
   }
   serve('deskDeadLetters', ({ scope }) => deadLetters(scope));
+  serve('deskWorkflowRuns', ({ scope, now }) => workflowRuns(scope, now));
   serve('deskJobMoney', async ({ scope, params, now }) => {
     if (!isUuid(params.jobId)) return null;
     try {
