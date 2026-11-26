@@ -2332,6 +2332,10 @@ const escalate: LeadToolDef<{
     if (args.reason === 'quote_clarification' && ctx.leadCase.quote === null)
       return refuse('there is no quote to clarify');
     // A complaint the desk put on Ben's desk already: the reply answers it warmly, nothing goes again.
+    if (ctx.leadCase.complaintWithHandyman && args.reason === 'complaint')
+      return refuse(
+        'this complaint is with the handyman who did the job already, and Ben has been told: answer it warmly in your own words (sorry it has not been right, the handyman who did the job has it and will be in touch), promise no time or outcome, and hand nothing over again',
+      );
     if (ctx.leadCase.complaintCarded && args.reason === 'complaint')
       return refuse(
         "this complaint is on Ben's desk already: answer it warmly in your own words (sorry it has not been right, we are looking into it properly), promise no time or outcome, and hand nothing over again",

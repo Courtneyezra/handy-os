@@ -120,6 +120,7 @@ export {
   whichJobHolds,
   type RouteHeldTurnResult,
 } from './live-jobs';
+export { handymanWhoDidTheWork, passComplaintToHandyman, type ComplaintHandover } from './complaint-handover';
 export {
   conversationControl,
   conversationOf,

@@ -209,6 +209,8 @@ export interface DeskHooks {
    * lead answers it warmly in its own words and does not hand it over again.
    */
   complaintCarded?: boolean;
+  /** The complaint went to the handyman who did the job, not Ben (the founder, 26 Nov 2026). */
+  complaintWithHandyman?: { firstName: string | null };
   client: ModelClient;
   fileDeps: CaseFileDeps;
   send(input: {
@@ -642,7 +644,11 @@ async function leadTurn(
         }
       : enriched;
   const leadCase: LeadCase = hooks.complaintCarded
-    ? { ...repricedCase, complaintCarded: true }
+    ? {
+        ...repricedCase,
+        complaintCarded: true,
+        ...(hooks.complaintWithHandyman ? { complaintWithHandyman: hooks.complaintWithHandyman } : {}),
+      }
     : repricedCase;
   if (trigger === 'released') {
     const release = file.releases.find((r) => `released_${r.itemId}` === hooks.runId);

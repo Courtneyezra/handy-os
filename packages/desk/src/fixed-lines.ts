@@ -273,9 +273,25 @@ export interface FixedLine {
     | CallOfferLineKind
     | 'handyman_preset'
     | 'safety'
-    | 'emergency';
+    | 'emergency'
+    | 'complaint_with_handyman';
   text: string;
   kbId: string | null;
+}
+
+/**
+ * The reply to a complaint about work done when the warm composed one did not go (the founder, 26 Nov
+ * 2026): sorry, and it is with the handyman who did the job, named by his first name when she knows
+ * it from his acceptance (ruling 276). It promises no time, no refund, no redo and no price.
+ */
+export function complaintWithHandymanLine(firstName: string | null): FixedLine {
+  return {
+    kind: 'complaint_with_handyman',
+    text: firstName
+      ? `We're sorry it hasn't been right. We've passed this to ${firstName}, who did the job and will be in touch.`
+      : "We're sorry it hasn't been right. We've passed this to the handyman who did the job, who will be in touch.",
+    kbId: null,
+  };
 }
 
 /**

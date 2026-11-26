@@ -221,11 +221,15 @@ function voiceFacts(c: LeadCase, trigger: LeadTrigger): string[] {
     return last ? namesAddressed(last.text) : [];
   })();
   return [
-    ...(c.complaintCarded
+    ...(c.complaintCarded && c.complaintWithHandyman
       ? [
-          'complaint: their latest message is a complaint and it is on Ben\'s desk already. Reply warmly in your own words: sorry it has not been right, and we are looking into it properly. Ask nothing about the job, promise no time or outcome, never the cold "We\'re looking at it" alone, and do not escalate it again',
+          `complaint: their latest message is a complaint about work done, and it has been passed to ${c.complaintWithHandyman.firstName ? `${c.complaintWithHandyman.firstName}, the handyman who did the job` : 'the handyman who did the job'}, who will deal with it. Reply warmly in your own words: sorry it has not been right, and that ${c.complaintWithHandyman.firstName ? `${c.complaintWithHandyman.firstName}, who did the job,` : 'the handyman who did the job'} has it and will be in touch. Ask nothing about the job, promise no time, refund, redo, discount or price, and do not escalate it`,
         ]
-      : []),
+      : c.complaintCarded
+        ? [
+            'complaint: their latest message is a complaint and it is on Ben\'s desk already. Reply warmly in your own words: sorry it has not been right, and we are looking into it properly. Ask nothing about the job, promise no time or outcome, never the cold "We\'re looking at it" alone, and do not escalate it again',
+          ]
+        : []),
     ...(named.length
       ? [
           `first name: your last reply called them ${named.join(' and ')}, so leave their name out of this reply`,

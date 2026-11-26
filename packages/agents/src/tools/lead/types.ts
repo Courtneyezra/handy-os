@@ -211,6 +211,12 @@ export interface LeadCase {
    * 26 Nov 2026): the reply answers it warmly and nothing hands it over again.
    */
   complaintCarded?: boolean;
+  /**
+   * The complaint is about work a handyman did, and went to him rather than Ben's desk (the founder,
+   * 26 Nov 2026): the reply says the handyman who did the job has it and will be in touch, by his
+   * first name when she knows it from his acceptance (ruling 276).
+   */
+  complaintWithHandyman?: { firstName: string | null };
 }
 
 /** What starts a turn: a customer's message, a nudge falling due with no reply, or Ben marking the case scoped. */

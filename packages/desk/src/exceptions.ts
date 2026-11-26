@@ -1050,6 +1050,27 @@ export const raiseBookingCancelled = (
   });
 
 /**
+ * A complaint about work done belongs with the handyman who did the job (the founder, 26 Nov 2026):
+ * he is told and deals with it, and Ben is told on a card that holds nothing and asks no judgement of
+ * him (`held`, reason `complaint_with_handyman`). One card per complaint message; her words stay on
+ * the turn, which is on the job's thread.
+ */
+export const raiseComplaintWithHandyman = (
+  scope: BusinessScope,
+  input: { turnId: string; conversationId: string | null; jobId: string; by: Actor; at?: Date },
+) =>
+  raiseException(scope, {
+    conversationId: input.conversationId,
+    jobId: input.jobId,
+    kind: 'held',
+    reason: 'complaint_with_handyman',
+    context: {},
+    key: exceptionKey.complaintWithHandyman(input.turnId),
+    by: input.by,
+    at: input.at,
+  });
+
+/**
  * Customer picks, Handy AI always bookable (22 Nov 2026): a job sold at once on a scope the quote
  * agent was unsure of has been paid for. Ben checks it against her photos before a handyman goes, and
  * sends a revised quote if it is bigger (`held`, reason `check_first`). One per job.

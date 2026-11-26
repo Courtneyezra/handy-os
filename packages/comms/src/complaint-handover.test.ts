@@ -1,0 +1,189 @@
+/**
+ * A complaint about work done goes to the handyman who did the job (the founder, 26 Nov 2026).
+ *
+ * Fakes only: the embedded database, invented people and Ofcom drama numbers. Nothing here reaches a
+ * network or a model.
+ */
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { systemActor } from '@handy-os/contracts';
+import { appendEvent, queueSchema, schema, withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusinesses,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { listOpenExceptions, openEnquiryJob } from '@handy-os/desk';
+import { and, eq } from 'drizzle-orm';
+import { passComplaintToHandyman } from './complaint-handover';
+import { readHandymanThread } from './handyman-thread';
+import { receiveMessage } from './inbound';
+
+const TEST = systemActor('test');
+const BY = systemActor('desk-complaint');
+
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+const at = new Date();
+
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+});
+afterAll(() => t.close());
+
+const business = () => seeded.first;
+let serial = 600;
+
+/** A customer's complaint as it arrives, and a job of hers in the stage given, held by the seeded handyman or nobody. */
+async function complaintOn(stage: 'done' | 'scheduled' | null, held = true) {
+  const phone = `+447700900${serial++}`;
+  const arrived = await receiveMessage(
+    t.db,
+    business(),
+    {
+      channel: 'whatsapp',
+      from: `whatsapp:${phone}`,
+      to: `whatsapp:${business().businessPhone}`,
+      body: 'The sealant you did round my bath is already peeling, not happy.',
+      providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+    },
+    { now: () => at },
+  );
+  if (arrived.outcome !== 'recorded') throw new Error(`the message was ${arrived.outcome}`);
+  const jobId = stage
+    ? await withBusiness(t.db, business(), async (scope) => {
+        const { jobId: opened } = await openEnquiryJob(scope, { customerPartyId: arrived.partyId, by: TEST });
+        if (held) {
+          const assignmentId = randomUUID();
+          await scope.tx.insert(schema.assignments).values({
+            id: assignmentId,
+            businessId: scope.businessId,
+            jobId: opened,
+            contractorPartyId: business().parties.contractor,
+            role: 'lead',
+          });
+          await appendEvent(scope, {
+            type: 'assignment.made',
+            actor: TEST,
+            subjectId: assignmentId,
+            payload: { jobId: opened, contractorPartyId: business().parties.contractor, role: 'lead' },
+            idempotencyKey: `test:assignment:${assignmentId}`,
+            jobId: opened,
+          });
+        }
+        await scope.tx
+          .update(schema.jobs)
+          .set({ stage })
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, opened)));
+        await appendEvent(scope, {
+          type: 'job.stage_changed',
+          actor: TEST,
+          subjectId: opened,
+          payload: { from: 'enquiry', to: stage },
+          idempotencyKey: `test:stage:${opened}`,
+          jobId: opened,
+        });
+        return opened;
+      })
+    : null;
+  const pass = () =>
+    withBusiness(t.db, business(), (scope) =>
+      passComplaintToHandyman(scope, {
+        customerPartyId: arrived.partyId,
+        turnIds: [arrived.turnId],
+        conversationId: arrived.conversationId,
+        by: BY,
+        now: at,
+      }),
+    );
+  return { arrived, jobId, pass };
+}
+
+describe('a complaint about work done goes to the handyman who did the job', () => {
+  it('puts her words on his finished job, tells him, and tells Ben on a card that holds nothing', async () => {
+    const { arrived, jobId, pass } = await complaintOn('done');
+    const passed = await pass();
+    expect(passed).toEqual({
+      jobId,
+      contractorPartyId: business().parties.contractor,
+      firstName: 'Test',
+    });
+
+    // Her words are on the job's thread in his app, as she wrote them.
+    const thread = await withBusiness(t.db, business(), (scope) =>
+      readHandymanThread(scope, {
+        jobId: jobId!,
+        partyId: business().parties.contractor,
+        desk: false,
+        now: at,
+      }),
+    );
+    expect(thread?.messages.map((m) => [m.from, m.body])).toContainEqual([
+      'customer',
+      'The sealant you did round my bath is already peeling, not happy.',
+    ]);
+    expect(thread?.events.map((e) => e.label)).toContain('Customer not happy with the work: over to you');
+
+    await withBusiness(t.db, business(), async (scope) => {
+      // The handover is on the record with ids only: her words stay in the turn's row.
+      const [event] = await scope.tx
+        .select()
+        .from(schema.events)
+        .where(
+          and(
+            eq(schema.events.businessId, scope.businessId),
+            eq(schema.events.type, 'turn.complaint_passed'),
+            eq(schema.events.subjectId, arrived.turnId),
+          ),
+        );
+      expect(event?.payload).toEqual({ jobId, contractorPartyId: business().parties.contractor });
+      expect(JSON.stringify(event?.payload)).not.toMatch(/sealant/i);
+
+      // He is told, with a link to the job's messages and never her words.
+      const notices = await scope.tx
+        .select({ payload: queueSchema.queueJobs.payload })
+        .from(queueSchema.queueJobs)
+        .where(
+          and(
+            eq(queueSchema.queueJobs.businessId, scope.businessId),
+            eq(queueSchema.queueJobs.type, 'handyman.notify'),
+          ),
+        );
+      expect(notices.map((n) => n.payload)).toContainEqual({
+        jobId,
+        contractorPartyId: business().parties.contractor,
+        kind: 'complaint',
+        subjectId: arrived.turnId,
+      });
+
+      // Ben is told, and nothing of it is a judgement waiting on him.
+      const cards = (await listOpenExceptions(scope)).filter((card) => card.jobId === jobId);
+      expect(cards.map((card) => [card.kind, card.reason])).toEqual([['held', 'complaint_with_handyman']]);
+    });
+
+    // Passed again, nothing more is raised or queued.
+    await pass();
+    const cards = await withBusiness(t.db, business(), (scope) => listOpenExceptions(scope));
+    expect(cards.filter((card) => card.jobId === jobId)).toHaveLength(1);
+  });
+
+  it('passes nothing when no handyman did a job of hers, so the complaint stays Ben’s', async () => {
+    for (const [stage, held] of [
+      [null, false],
+      ['done', false],
+      ['scheduled', true],
+    ] as const) {
+      const { arrived, pass } = await complaintOn(stage, held);
+      expect(await pass()).toBeNull();
+      const [turn] = await withBusiness(t.db, business(), (scope) =>
+        scope.tx
+          .select({ jobId: schema.turns.jobId })
+          .from(schema.turns)
+          .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, arrived.turnId))),
+      );
+      expect(turn?.jobId ?? null).toBeNull();
+    }
+  });
+});

@@ -24,6 +24,7 @@ import {
   readHeldTurn,
   routeHeldTurn,
   attributeTurnToJob,
+  passComplaintToHandyman,
   recordClassifiedOptOut,
   sendMessage,
   senderIdentityFor,
@@ -297,6 +298,21 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
           by: systemActor('desk-price-review'),
           at: deps.now?.(),
         });
+      }),
+    // A complaint about work done is the handyman's who did the job, and Ben is told (the founder, 26 Nov 2026).
+    complaintToHandyman: (file, turn) =>
+      withBusiness(db, context, async (scope) => {
+        await deps.assertCurrent?.(scope);
+        const stored = await loadCaseFile(scope, file.id);
+        if (!stored) return null;
+        const passed = await passComplaintToHandyman(scope, {
+          customerPartyId: stored.partyId,
+          turnIds: turn.burst?.length ? turn.burst : [turn.id],
+          conversationId: stored.conversationId,
+          by: systemActor('desk-complaint'),
+          now: deps.now?.() ?? new Date(),
+        });
+        return passed ? { firstName: passed.firstName } : null;
       }),
     scoping: {
       ...deps.desk?.scoping,

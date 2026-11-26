@@ -7,6 +7,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_FIXED_LINES,
+  complaintWithHandymanLine,
   JOB_LIST_SUBJECT,
   holdItem,
   releaseItem,
@@ -1729,6 +1730,85 @@ describe('the lead agent on the desk', () => {
     expect(result.delivered).toBe(true);
     expect(door.gate.sent.at(-1)!.body).toBe(DEFAULT_FIXED_LINES.complaint);
     expect(first.file.held.some((item) => item.reason.startsWith('router_escalation: complaint'))).toBe(true);
+  });
+
+  // The founder, 26 Nov 2026: a complaint about work done belongs with the handyman who did the job.
+  it('passes a complaint about the work to the handyman who did it, holds nothing for Ben, and says so warmly', async () => {
+    const passed: string[] = [];
+    const warm =
+      "We're so sorry it hasn't been right. We've passed this to Dave, who did the job and will be in touch.";
+    const { door } = leadDoor(
+      [
+        { tools: [{ name: 'send_message', input: { text: 'Hi, how can we help?', template: null } }] },
+        final(),
+        { tools: [{ name: 'send_message', input: { text: warm, template: null } }] },
+        final(),
+      ],
+      {},
+      () => false,
+      {
+        complaintToHandyman: async (_file, turn) => {
+          passed.push(turn.id);
+          return { firstName: 'Dave' };
+        },
+      },
+    );
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
+    const incoming = {
+      ...first.turn,
+      id: 'complaint-to-handyman',
+      body: 'The sealant you did round the bath is already peeling',
+    };
+    appendTurn(first.file, incoming);
+    const result = await door.desk.handleTurn(first.file, incoming, { escalation: ['complaint'] });
+    expect(passed).toEqual(['complaint-to-handyman']);
+    expect(result.delivered).toBe(true);
+    expect(door.gate.sent.at(-1)!.body).toBe(warm);
+    // Nothing waits on Ben: the handyman has it, and Ben's card holds nothing.
+    expect(first.file.held.some((item) => item.reason.startsWith('router_escalation'))).toBe(false);
+  });
+
+  it('falls back to the with-the-handyman line, naming him, when the warm reply does not go', async () => {
+    const { door } = leadDoor([], {}, () => false, {
+      complaintToHandyman: async () => ({ firstName: 'Dave' }),
+    });
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
+    const incoming = { ...first.turn, id: 'complaint-handyman-fallback', body: 'Your man damaged my wall' };
+    appendTurn(first.file, incoming);
+    const result = await door.desk.handleTurn(first.file, incoming, { escalation: ['complaint'] });
+    expect(result.delivered).toBe(true);
+    expect(door.gate.sent.at(-1)!.body).toBe(complaintWithHandymanLine('Dave').text);
+    expect(door.gate.sent.at(-1)!.body).not.toMatch(/refund|no charge|redo|£/i);
+    expect(first.file.held.some((item) => item.reason.startsWith('router_escalation'))).toBe(false);
+  });
+
+  it('keeps a complaint on Ben’s desk when no handyman did a job of hers, or it is about us', async () => {
+    const asked: string[] = [];
+    const { door } = leadDoor([], {}, () => false, {
+      complaintToHandyman: async (_file, turn) => {
+        asked.push(turn.id);
+        return turn.id === 'no-handyman' ? null : { firstName: 'Dave' };
+      },
+    });
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
+    const unclaimed = { ...first.turn, id: 'no-handyman', body: 'Your man damaged my wall' };
+    appendTurn(first.file, unclaimed);
+    await door.desk.handleTurn(first.file, unclaimed, { escalation: ['complaint'] });
+    expect(door.gate.sent.at(-1)!.body).toBe(DEFAULT_FIXED_LINES.complaint);
+    expect(first.file.held.some((item) => item.reason.startsWith('router_escalation: complaint'))).toBe(true);
+    // A complaint about our replies is Ben's, whoever did the work: the handyman is never asked.
+    const second = await door.message({ from: '+447700900123', text: 'Hello' });
+    const aboutUs = {
+      ...second.turn,
+      id: 'about-us',
+      body: "I'm not happy, nobody has replied to me for three days",
+    };
+    appendTurn(second.file, aboutUs);
+    await door.desk.handleTurn(second.file, aboutUs, { escalation: ['complaint'] });
+    expect(asked).toEqual(['no-handyman']);
+    expect(second.file.held.some((item) => item.reason.startsWith('router_escalation: complaint'))).toBe(
+      true,
+    );
   });
 
   it('answers a low-confidence first enquiry with clarification and a marker, not a card (the founder’s decision of 18 Nov 2026)', async () => {

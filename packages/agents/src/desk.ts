@@ -106,6 +106,7 @@ import {
   everAsked,
   pendingAsks,
   fixedLine,
+  complaintWithHandymanLine,
   flagRefusedReply,
   holdItem,
   isCallOfferLine,
@@ -179,6 +180,7 @@ import {
   safetyLine,
   SAFETY_LINES,
   statedComplaintMatch,
+  serviceComplaintMatch,
   saidSinceLastQuestion,
   scopingQuestionCount,
   setStage,
@@ -434,6 +436,12 @@ export interface DeskDeps extends CaseFileDeps {
   quoteOf?: (file: CaseFile) => Promise<string | null>;
   /** Persist the price exception before telling the customer Ben has it. */
   recordPriceReview?: (file: CaseFile, item: HeldItem) => Promise<void>;
+  /**
+   * A complaint about work done goes to the handyman who did the job (the founder, 26 Nov 2026): her
+   * message is put on his job's thread, he is told, and Ben is told on a card that holds nothing,
+   * all before the reply says so. Null when no handyman did a job of hers: the complaint is Ben's.
+   */
+  complaintToHandyman?: (file: CaseFile, turn: Turn) => Promise<{ firstName: string | null } | null>;
   /** Ruling 252: the booked job's picker, read from Scheduling. No move happens in chat. */
   dateChange?: (
     file: CaseFile,
@@ -592,6 +600,11 @@ interface RunContext {
    * rather than the cold fixed line (the founder, 26 Nov 2026).
    */
   complaintCarded?: boolean;
+  /**
+   * The complaint went to the handyman who did the job, not Ben's desk: the lead says so, by his
+   * first name when she knows it from his acceptance (ruling 276).
+   */
+  complaintWithHandyman?: { firstName: string | null };
   /** The questions the case router's model read in the message (`TurnOptions.questions`). */
   questions?: readonly string[];
   /** The customer's reply about a call as read this turn, once for each way a call stood (`Desk.callReply`). */
@@ -1879,11 +1892,19 @@ export class Desk implements DeskLike {
       !refundMatch(turn.body) &&
       (!owned || owned === 'anger');
     if (warmComplaint) {
-      this.holdFor(file, 'router_escalation', `router_escalation: ${ctx.escalation.join(', ')}`, {
-        turn,
-        onTop: true,
-        exception: 'complaint',
-      });
+      // A complaint about the work goes to the handyman who did the job, and Ben is told; one about
+      // us, or with no handyman on a job of hers, is Ben's (the founder, 26 Nov 2026).
+      const withHandyman =
+        !serviceComplaintMatch(turn.body) && this.deps.complaintToHandyman
+          ? await this.deps.complaintToHandyman(file, turn)
+          : null;
+      if (withHandyman) ctx.complaintWithHandyman = withHandyman;
+      else
+        this.holdFor(file, 'router_escalation', `router_escalation: ${ctx.escalation.join(', ')}`, {
+          turn,
+          onTop: true,
+          exception: 'complaint',
+        });
       ctx.complaintCarded = true;
       ctx.escalation = [];
     }
@@ -2233,7 +2254,16 @@ export class Desk implements DeskLike {
       // customer is never left with nothing.
       const led =
         ctx.complaintCarded && !lead.delivered
-          ? await this.offerLineAlone(file, party, turn, ctx, await this.line('complaint'), lead)
+          ? await this.offerLineAlone(
+              file,
+              party,
+              turn,
+              ctx,
+              ctx.complaintWithHandyman
+                ? complaintWithHandymanLine(ctx.complaintWithHandyman.firstName)
+                : await this.line('complaint'),
+              lead,
+            )
           : lead;
       // A price pressed for while the job still has no category after we have asked about it:
       // scoping is not converging (PRD R12), so Ben has it whatever the lead made of the turn, and
@@ -4453,6 +4483,7 @@ export class Desk implements DeskLike {
         jobId: ctx.jobId ?? file.contactJobId ?? null,
         ...(ctx.repriced ? { repriced: ctx.repriced } : {}),
         ...(ctx.complaintCarded ? { complaintCarded: true } : {}),
+        ...(ctx.complaintWithHandyman ? { complaintWithHandyman: ctx.complaintWithHandyman } : {}),
         ...(this.deps.callOffer ? { callFirst: !!(await this.callOfferSwitch()).deps } : {}),
         client,
         fileDeps: this.fileDeps(),
