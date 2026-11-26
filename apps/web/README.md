@@ -392,6 +392,15 @@ last error and payload identifiers. It offers no retry action. The
 [screen regression](src/screens/DeskDeadLetters.test.tsx) covers the list and empty state;
 [the worker guide](../worker/README.md#durable-workflows-dbos-transact) owns the exhaustion policy.
 
+**Running flows** (`/desk/flows`), beside Stuck work in the builder tools, lists the business's
+durable workflows (DBOS) in flight, latest change first: the workflow (`case.lifecycle`,
+`lead.nudges`), the job or case it belongs to, its status, the step it is on, what it waits on
+(a message in `DBOS.recv`, or a `DBOS.sleep` timer) and until when, when it started and last
+changed, recoveries, step errors and its last error in one line. Flows that finished in error in
+the last 72 hours are listed too. It reads `GET /v1/desk/queue/flows` and changes nothing. The
+[screen regression](src/screens/DeskWorkflowRuns.test.tsx) covers the list and empty state;
+[the worker guide](../worker/README.md#durable-workflows-dbos-transact) owns how the view is read.
+
 ## The customer's quote page
 
 A quote link opens the Express page (`src/quote/express/`), built to

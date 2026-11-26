@@ -457,6 +457,47 @@ export type DeadLetterItem = z.infer<typeof DeadLetterItem>;
 export const DeadLetterView = z.object({ jobs: z.array(DeadLetterItem) });
 export type DeadLetterView = z.infer<typeof DeadLetterView>;
 
+/**
+ * The console's running flows: the durable workflows (DBOS, TECHNICAL-DECISIONS.md 2) of this
+ * business in flight, with those that finished in error inside the window. Ids, state, step names
+ * and deadlines; never a workflow's inputs or output, and an error is one line.
+ */
+export const WORKFLOW_RUN_STATUSES = [
+  'PENDING',
+  'ENQUEUED',
+  'DELAYED',
+  'ERROR',
+  'MAX_RECOVERY_ATTEMPTS_EXCEEDED',
+] as const;
+export const WorkflowRunItem = z.object({
+  workflowId: z.string(),
+  /** The registered workflow, e.g. `case.lifecycle` or `lead.nudges`. */
+  name: z.string(),
+  /** What the case id names: a job (`case.lifecycle`), a case file (`lead.nudges`), or unknown. */
+  caseKind: z.enum(['job', 'case_file']).nullable(),
+  caseId: z.string(),
+  status: z.enum(WORKFLOW_RUN_STATUSES),
+  /** The step it is on: the wait it is in, else the last step it recorded. */
+  step: z.string().nullable(),
+  stepsRecorded: count,
+  /** A message (`DBOS.recv`) or a timer (`DBOS.sleep`), and its deadline. */
+  waiting: z.object({ on: z.enum(['message', 'sleep']), until: at }).nullable(),
+  startedAt: at,
+  updatedAt: at,
+  finishedAt: at.nullable(),
+  /** Times started: more than 1 is a flow recovered after a worker stopped. */
+  attempts: count,
+  stepErrors: count,
+  lastError: z.string().nullable(),
+});
+export type WorkflowRunItem = z.infer<typeof WorkflowRunItem>;
+export const WorkflowRunsView = z.object({
+  /** How far back a flow finished in error is still listed. */
+  windowHours: z.number().int().positive(),
+  flows: z.array(WorkflowRunItem),
+});
+export type WorkflowRunsView = z.infer<typeof WorkflowRunsView>;
+
 export const ManualPayoutRequest = z.object({
   reference: z.string().trim().min(1).max(200),
   paidOn: z.iso.date(),
@@ -3527,6 +3568,8 @@ export const API_ROUTES = {
   deskPayouts: { path: '/v1/desk/payouts', anyOf: ['desk.view_all'], response: DeskPayoutsView },
   /** The queued work the worker gave up on, newest first. */
   deskDeadLetters: { path: '/v1/desk/queue/dead', anyOf: ['desk.view_all'], response: DeadLetterView },
+  /** The durable workflows in flight, and those finished in error recently, latest change first. */
+  deskWorkflowRuns: { path: '/v1/desk/queue/flows', anyOf: ['desk.view_all'], response: WorkflowRunsView },
   deskJobMoney: {
     path: '/v1/desk/jobs/:jobId/money',
     anyOf: ['desk.view_all'],

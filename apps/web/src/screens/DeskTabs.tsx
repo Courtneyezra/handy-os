@@ -39,6 +39,7 @@ const BUILDER: readonly Item[] = [
   { href: '/desk/metrics', label: 'Metrics', route: 'opsMetrics' },
   { href: '/desk/quality', label: 'Receipts to check', route: 'deskExceptions' },
   { href: '/desk/queue', label: 'Stuck work', route: 'deskDeadLetters' },
+  { href: '/desk/flows', label: 'Running flows', route: 'deskWorkflowRuns' },
   { href: '/founder/scoreboard', label: 'Scoreboard', route: 'founderEvals' },
 ];
 
