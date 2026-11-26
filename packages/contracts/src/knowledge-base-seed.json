@@ -149,6 +149,15 @@
       "factCheck": "needed"
     },
     {
+      "key": "qualifications",
+      "topic": "services",
+      "question": "Are your handymen qualified?",
+      "words": "Every handyman we send is ID-checked, insured and backed by our 12-month guarantee, and everyone we send is DBS checked.",
+      "source": "The quote page's own words: apps/web/src/quote/picks/ChooseHandyman.tsx (VETTED_WORDS: 'Every handyman is ID-checked, insured and backed by Handy's guarantee') and apps/web/src/quote/Protection.tsx (the 12-month guarantee); ruling 140 (everyone DBS checked). Added 26 Nov 2026 after customers asked 'are your guys fully qualified?' and the desk had no entry.",
+      "factCheck": "needed",
+      "factCheckNote": "No ruling says the handymen hold trade qualifications or certificates, so the words claim none: only the page's vetting (ID-checked, insured, the guarantee) and ruling 140's DBS check. Ben to confirm each still holds for every handyman before approving."
+    },
+    {
       "key": "tidy_up",
       "topic": "other",
       "question": "Do you tidy up afterwards?",

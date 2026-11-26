@@ -43,6 +43,7 @@ import {
   HANDYMAN_INVITATION_TEMPLATE,
   PRICE_ARRIVED_TEMPLATE,
   QUOTE_READY_TEMPLATE,
+  VIDEO_REQUEST_JOB_TEMPLATE,
   PICKS_JOB_ALERT_TEMPLATE,
   PREFERENCE_CONFIRMATIONS,
   STOP_LINES,
@@ -584,7 +585,9 @@ async function decide(
     (message.sender === 'system.call_bridge' && message.postCallFollowup === true) ||
     message.template?.id === 'post_call_followup_v1' ||
     (message.sender === 'system.call_bridge' &&
-      ['1_contact_generic', 'video_request'].includes(message.template?.id ?? ''));
+      ['1_contact_generic', 'video_request', VIDEO_REQUEST_JOB_TEMPLATE].includes(
+        message.template?.id ?? '',
+      ));
   const purpose = approved?.category === 'marketing' ? 'marketing' : entry.purpose;
   if (!(await approverMaySend(scope, entry, who, message.toPartyId, message.jobId)))
     return refuse('not_permitted', `${who} may not send as ${message.sender}`, { purpose });

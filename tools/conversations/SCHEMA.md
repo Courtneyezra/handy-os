@@ -77,7 +77,9 @@ branches: # optional alternative paths from a named turn
   Ben) or `handyman`. The voice checks (`global_checks`) and the judge do not apply to it.
 - Silence is `sample: []` with the `silent` check.
 - `[link]` in a sample is the customer's quote link, and `[two prices]` the sentence `read_quote` writes
-  for a quote that shows two prices; the scripted desk fills both from what it read.
+  for a quote that shows two prices; `[page:<key>]` is one of the sentences it writes from the customer's
+  own quote page (`dates`, `guarantee`, `fixedPrice`, `payInFull`, `cover`); the scripted desk fills
+  each from what it read.
 - `expect.one_question_first: true` allows a question in place of the quote: when the reply asks
   a question, quote checks (`has_quote_link`, `quote_promised`, `quote_drafted`, `quote_lines`, `quote_versions`, `quote_assumes`,
   `rate_card_priced`, `excluded_line`, `wait_line`)

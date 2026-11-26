@@ -1,5 +1,5 @@
 {
-  "version": 9,
+  "version": 10,
   "status": "draft",
   "note": "DRAFT for Ben to confirm (PRD.md section 11): every field and threshold is the WP4 starting assumption. odd_jobs holds several small jobs for one visit and everyday work no other category names. Version 4 scopes each listed job against its own kind of work; 5 asks the details of a listed job no kind matches; 6 adds the bib tap and other and not_known on every listed field; 7 adds each job's hidden price detail, asked once and never holding the quote; 8 assumes a solid wall above a window for curtain poles, tracks and blinds instead of asking. A change bumps version and runs the gate suite.",
   "question_budget": 5,
@@ -511,7 +511,7 @@
           "min_confidence": 0.7,
           "optional": true,
           "ask_match": "\\bisolat\\w*|\\bvalves?\\b|\\bstop ?(?:tap|cock)\\b|turn (?:the )?water off",
-          "when_job": "\\b(?:toilets?(?! seats?)|flush\\w*|cisterns?|sinks?|basins?|radiators?|valves?|washing machines?|dishwashers?|leak\\w*|pipes?|plumb\\w*|showers?|baths?)\\b"
+          "when_job": "\\b(?:toilets?(?! seats?)|flush\\w*|cisterns?|sinks?|basins?|radiators?|valves?|washing machines?|dishwashers?|leak\\w*|pipes?|plumb\\w*|showers?(?!\\s*(?:screens?|doors?|curtains?|rails?))|baths?(?!\\s*(?:panels?|sides?|surrounds?|screens?|boxing|frames?)))\\b"
         },
         {
           "key": "power_supply",

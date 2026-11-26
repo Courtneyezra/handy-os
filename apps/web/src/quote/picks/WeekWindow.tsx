@@ -3,11 +3,12 @@
  * days inside one outline, the window the job is done in. No single day is picked out. Dates only;
  * nothing here books or prices anything.
  */
+import { HANDY_AI_WINDOW_DAYS } from '@handy-os/contracts';
 import { useClock } from '../../lib/clock';
 import './picks.css';
 
-/** How many days Handy AI's price promises the job is done within. */
-export const HANDY_AI_WINDOW_DAYS = 7;
+/** How many days Handy AI's price promises the job is done within: the one the desk names too. */
+export { HANDY_AI_WINDOW_DAYS };
 
 const DAY_MS = 86_400_000;
 const isoOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);

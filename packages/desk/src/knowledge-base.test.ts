@@ -20,6 +20,7 @@ import {
   approveKnowledgeEntry,
   approvedKnowledge,
   createKnowledgeEntry,
+  knowledgeGapTopic,
   recordKnowledgeGap,
   KNOWLEDGE_GAP_SOURCE,
   editKnowledgeEntry,
@@ -84,17 +85,45 @@ describe('the knowledge base store', () => {
     });
   });
 
-  it("puts a customer's unanswered question on the knowledge-gaps list once, as a draft for Ben to write (ruling 277)", async () => {
-    const question = 'Do you do bank holidays?';
-    expect(await inFirst((scope) => recordKnowledgeGap(scope, { question }, BEN))).toEqual({ added: true });
+  it("puts a customer's unanswered question on the knowledge-gaps list once, keyed on its topic (ruling 277; the founder, 26 Nov 2026)", async () => {
+    const question = 'Are your handymen qualified?';
+    await inFirst((scope) => recordKnowledgeGap(scope, { question: 'are your guys fully qualified??' }, BEN));
     expect(
-      await inFirst((scope) => recordKnowledgeGap(scope, { question: ' do you do BANK holidays? ' }, BEN)),
+      await inFirst((scope) =>
+        recordKnowledgeGap(scope, { question: 'Are they CERTIFIED or just blokes?' }, BEN),
+      ),
     ).toEqual({ added: false });
     const gaps = (await inFirst(listKnowledgeBase)).filter((e) => e.question === question);
     expect(gaps).toHaveLength(1);
-    expect(gaps[0]).toMatchObject({ status: 'draft', source: KNOWLEDGE_GAP_SOURCE, approved: null });
-    expect(gaps[0]!.draft).toMatchObject({ words: '' });
+    expect(gaps[0]).toMatchObject({ status: 'draft', approved: null });
     expect((await inFirst(approvedKnowledge)).map((e) => e.question)).not.toContain(question);
+  });
+
+  it.each(['DE23 8QL', 'getting new vinyl put in', 'the panel should arrive Thursday'])(
+    "never keys a gap on a postcode or the job's details: %s",
+    async (words) => {
+      const before = (await inFirst(listKnowledgeBase)).length;
+      expect(
+        await inFirst((scope) => recordKnowledgeGap(scope, { question: words, note: words }, BEN)),
+      ).toEqual({ added: false });
+      expect(await inFirst(listKnowledgeBase)).toHaveLength(before);
+    },
+  );
+
+  it("reads the topic from the agent's note when the customer's words carry none", () => {
+    expect(
+      knowledgeGapTopic({ question: 'and Derby?', note: 'customer asks whether we cover Derby' }),
+    ).toEqual({
+      topic: 'coverage',
+      question: 'Which areas do you cover?',
+    });
+    expect(knowledgeGapTopic({ question: 'do you cover Derby?' })).toEqual({
+      topic: 'coverage',
+      question: 'Which areas do you cover?',
+    });
+    expect(knowledgeGapTopic({ question: 'ok', note: 'asked about our guarantee on work' })).toMatchObject({
+      topic: 'guarantee',
+    });
   });
 
   it('keeps the approved words in front of the agents while an edit waits as a new draft', async () => {

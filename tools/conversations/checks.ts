@@ -6,12 +6,15 @@ import {
   askParts,
   guaranteeIn,
   plainAcknowledgement,
+  pageSentenceList,
   priceInWordsIn,
+  quotePageSentences,
   unsupportedStateClaim,
 } from '@handy-os/agents';
 import {
   CONTEXT_SIGNAL_KINDS,
   KNOWLEDGE_BASE_SEED,
+  QUOTE_GUARANTEE_MONTHS,
   QUOTE_WAIT_CLOSED_LINE,
   QUOTE_WAIT_LINE,
 } from '@handy-os/contracts';
@@ -189,9 +192,39 @@ const squeezed = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase(
  * beside them a guarantee is Ben's signed words, not the desk's promise (`send_message` lets one
  * through only with that entry cited, and the citation never reaches the customer).
  */
-const GUARANTEE_WORDS = KNOWLEDGE_BASE_SEED.entries
-  .filter((entry) => entry.topic === 'guarantee')
-  .map((entry) => squeezed(entry.words));
+// The approved words that may say a guarantee: the seed's entries that name one, and the sentences
+// read_quote writes from the customer's own page (its guarantee, its fixed price, the cover line).
+const GUARANTEE_WORDS = [
+  ...KNOWLEDGE_BASE_SEED.entries
+    .filter((entry) => entry.topic === 'guarantee' || /\bguarantee/i.test(entry.words))
+    .map((entry) => entry.words),
+  ...pageSentenceList(
+    quotePageSentences(
+      {
+        kind: 'instant',
+        windowDays: null,
+        dateOptions: [],
+        checkFirst: true,
+        payInFullPercent: null,
+        guaranteeMonths: QUOTE_GUARANTEE_MONTHS,
+      },
+      { cover: true },
+    ),
+  ),
+  ...pageSentenceList(
+    quotePageSentences(
+      {
+        kind: 'full',
+        windowDays: null,
+        dateOptions: [],
+        checkFirst: false,
+        payInFullPercent: null,
+        guaranteeMonths: QUOTE_GUARANTEE_MONTHS,
+      },
+      { cover: false },
+    ),
+  ),
+].map(squeezed);
 
 /** The signed journeys' own grading of one expectation (`scoreCheckpoint` in @handy-os/evals). */
 function journeyCheck(field: Partial<Checkpoint>, o: TurnObservation): string[] {

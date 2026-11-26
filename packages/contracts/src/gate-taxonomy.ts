@@ -65,6 +65,10 @@ const pattern = z.string().refine(
  * 5 Nov 2026: "curtains pole windows are mainly solid brick as they are on exterior walls so the
  * question wasnt needed"). The quote states the assumption, and the wall is asked about only when
  * the customer's words fit `ask_when_said` (plasterboard, a partition, a stud wall).
+ *
+ * Since version 10 a small job's water valve is asked only of work on the water: a bath panel, a bath
+ * side or a shower screen is carpentry or fitting, not plumbing (the founder, 26 Nov 2026: a bath
+ * panel job was asked whether the bath's water supply had a working isolation valve).
  */
 const GateField = z
   .strictObject({

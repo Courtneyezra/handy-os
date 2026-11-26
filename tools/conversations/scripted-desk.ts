@@ -611,7 +611,7 @@ export function planTurn(e: TurnExpect, view: CaseView): Plan {
         : bubble,
     )
     .join('\n\n');
-  if (/£|\[link\]|\[two prices\]/i.test(sample) && view.quote !== 'none' && view.quote !== 'draft')
+  if (/£|\[link\]|\[two prices\]|\[page:/i.test(sample) && view.quote !== 'none' && view.quote !== 'draft')
     tools.push({ name: 'read_quote', input: { quote_ref: null } });
   let readied = false;
   // A hand-over records nothing (a complaint, a legal question), unless the quote is due beside it.
@@ -764,6 +764,15 @@ export const RE_TWO_PRICES_SLOT = /\[two prices\]/gi;
 
 export const fillTwoPrices = (reply: string, sentence: string | null) =>
   sentence ? reply.replace(RE_TWO_PRICES_SLOT, sentence) : reply;
+
+/**
+ * `[page:<key>]` in a sample: one of the sentences read_quote wrote from the customer's own quote page
+ * (`pageSentences`: dates, guarantee, fixedPrice, payInFull, cover).
+ */
+export const RE_PAGE_SLOT = /\[page:(\w+)\]/gi;
+
+export const fillPage = (reply: string, sentences: Record<string, string> | null) =>
+  sentences ? reply.replace(RE_PAGE_SLOT, (slot, key: string) => sentences[key] ?? slot) : reply;
 
 export const fillLink = (reply: string, link: string | null) =>
   link ? reply.replace(RE_LINK_SLOT, link) : reply;

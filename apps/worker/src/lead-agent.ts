@@ -19,12 +19,15 @@ import {
   type LeadGateRecord,
   type LeadPorts,
   type ProductLinkReader,
+  type QuotePageFacts,
   type QuoteSummary,
 } from '@handy-os/agents';
 import {
   exceptionKey,
   GATE_TAXONOMY,
+  HANDY_AI_WINDOW_DAYS,
   KNOWLEDGE_BASE_SEED,
+  QUOTE_GUARANTEE_MONTHS,
   outOfAreaWords,
   systemActor,
   type LeadState,
@@ -61,8 +64,10 @@ import {
   transitionJobStage,
   type EnquiryLocation,
 } from '@handy-os/desk';
-import { quoteWaitFor, startQuoteWait } from '@handy-os/orchestration';
+import { quotePicksView, quoteWaitFor, startQuoteWait } from '@handy-os/orchestration';
 import {
+  flexOptionsOf,
+  quotePaymentTerms,
   instantFastTrackPrice,
   onSiteMinutes,
   loadPriceLock,
@@ -71,6 +76,7 @@ import {
   lastSentQuote,
   quoteLink,
   quoteLinkStandingOf,
+  type QuoteVersionView,
 } from '@handy-os/quoting';
 import {
   quoteDiary,
@@ -188,6 +194,7 @@ async function readQuote(
     // Handy's price as the quote page sells it: with the Fixed-price guarantee line where the scope
     // was unsure, so the desk can say both prices the customer sees (the standard one and the total).
     const instant = await instantFastTrackPrice(scope, version);
+    const page = await quotePageFacts(scope, quote.jobId, version, now);
     const booking = await loadJobBooking(scope, quote.jobId);
     const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;
     const diary = assigned
@@ -227,8 +234,49 @@ async function readQuote(
         : {}),
       link: link && typeof origin?.value === 'string' ? quoteLink(link.token, origin.value) : null,
       ...(reissued ? { expired: { canRefresh: reissued.kind === null } } : {}),
+      page,
     };
   });
+}
+
+/**
+ * What the customer's own quote page shows, read from what decides it (the founder, 26 Nov 2026): Handy
+ * AI's instant price within its window, Handy's guide and the handymen's prices, or the quote page with
+ * its own dates and the date tiers this version offers; the pay-in-full saving its payment terms give;
+ * the page's guarantee. Customer picks' page (`quotePicksView`) stands until a person approved the price
+ * or a handyman holds the job, when the page is the ordinary quote page.
+ */
+async function quotePageFacts(
+  scope: BusinessScope,
+  jobId: string,
+  version: QuoteVersionView,
+  now: Date,
+): Promise<QuotePageFacts> {
+  const picks = await quotePicksView(scope, jobId, now);
+  const terms = await quotePaymentTerms(scope, version.pricing);
+  const payInFullPercent =
+    terms.payInFullDiscountBps > 0 ? Math.round(terms.payInFullDiscountBps / 100) : null;
+  if (picks && !picks.held)
+    return {
+      kind: picks.mode === 'instant' ? 'instant' : 'guide',
+      windowDays: picks.mode === 'instant' ? HANDY_AI_WINDOW_DAYS : null,
+      dateOptions: [],
+      checkFirst: Boolean(picks.instant?.checkFirst),
+      payInFullPercent,
+      guaranteeMonths: QUOTE_GUARANTEE_MONTHS,
+    };
+  // The tiers the page offers (apps/api's `tiersOnPage`): Priority only with a day in its reach.
+  const tiers = (flexOptionsOf(version.flexOptions)?.tiers ?? []).filter(
+    (tier) => !tier.premium || tier.days.length > 0,
+  );
+  return {
+    kind: 'full',
+    windowDays: null,
+    dateOptions: tiers.map((tier) => tier.tier),
+    checkFirst: false,
+    payInFullPercent,
+    guaranteeMonths: QUOTE_GUARANTEE_MONTHS,
+  };
 }
 
 /**
@@ -590,9 +638,9 @@ export function leadAgentFor(
             autonomyLevel(scope, action, await caseSegment(scope, file.id)),
           ),
         knowledge: () => withBusiness(db, context, approvedKnowledge),
-        knowledgeGap: ({ question }) =>
+        knowledgeGap: ({ question, note }) =>
           withBusiness(db, context, (scope) =>
-            recordKnowledgeGap(scope, { question }, systemActor('lead'), now()).then(() => undefined),
+            recordKnowledgeGap(scope, { question, note }, systemActor('lead'), now()).then(() => undefined),
           ),
         readProductLink: readLink,
         readQuote: (ref) => readQuote(db, context, ref, now()),
