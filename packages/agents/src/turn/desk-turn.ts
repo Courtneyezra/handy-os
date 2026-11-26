@@ -75,7 +75,14 @@ import {
 import { RE_QUOTE_PROMISE } from '../tools/lead/questions';
 import { isCallInvitation, questionAfterPostcode } from '../tools/lead/tools';
 import type { ModelClient } from '../models/shape';
-import type { LeadCase, LeadEffect, LeadPorts, LeadTrigger, QuoteWaitLine } from '../tools/lead/types';
+import type {
+  LeadCase,
+  LeadEffect,
+  LeadPorts,
+  LeadTrigger,
+  QuoteDelivery,
+  QuoteWaitLine,
+} from '../tools/lead/types';
 import { gateBriefOf, leadCaseOf, recordLeadBrief } from './desk-case';
 import { runLeadTurn, type LeadDecision, type LeadTurnResult } from './loop';
 import { confirmSameAddress } from '../scoping-tools';
@@ -191,10 +198,12 @@ export interface DeskHooks {
   callFirst?: boolean;
   /**
    * The customer changed the work on this turn and the desk re-priced the quote before the reply:
-   * the price stands (`unchanged`), there is a new one on its way to them (`updated`), or the new
-   * draft still waits to be approved (`repricing`). The case carries it, so the reply says what is true.
+   * the price stands (`unchanged`), there is a new one, sent as this turn's reply (`updated`), or the
+   * new draft still waits to be approved (`repricing`). `confirm`: she asked about a change and the
+   * desk re-prices only on her yes, so the reply asks her once. The case carries it, so the reply
+   * says what is true.
    */
-  repriced?: 'unchanged' | 'updated' | 'repricing';
+  repriced?: 'unchanged' | 'updated' | 'repricing' | 'confirm';
   client: ModelClient;
   fileDeps: CaseFileDeps;
   send(input: {
@@ -509,6 +518,53 @@ const flagBeside = (effect: LeadEffect): effect is Extract<LeadEffect, { kind: '
     effect.reason === 'fact_not_approved');
 
 /**
+ * The quote went as the turn's reply (`LeadPorts.deliverQuote`): nothing else is sent, and the
+ * state's nudges start from it as from any reply to the customer's turn.
+ */
+async function quoteWentAsReply(
+  file: CaseFile,
+  turn: Turn,
+  party: Party,
+  lead: LeadDeskDeps,
+  hooks: DeskHooks,
+  trigger: LeadTrigger,
+  result: LeadTurnResult,
+  held: boolean,
+  delivery: QuoteDelivery,
+): Promise<LeadDeskOutcome> {
+  const note = 'lead agent: the quote went as the reply';
+  if (!delivery.sent) return { result, sent: null, held, note: `${note}; it had gone already` };
+  const channel: ReplyChannel =
+    delivery.sent.channel === 'sms' || delivery.sent.channel === 'email' ? delivery.sent.channel : 'whatsapp';
+  const window = windowOf(party, channel, hooks.now);
+  if (trigger === 'inbound') {
+    const current = leadCaseOf(file, turn, party, {
+      now: hooks.now,
+      jobId: hooks.jobId,
+      callFirst: hooks.callFirst,
+    });
+    const next = await lead.config((lead.enrich ? await lead.enrich(file, current) : current).state);
+    if (next?.nudges.length)
+      await lead.nudges
+        ?.sent(file, { turnId: delivery.sent.turnId, sentAt: hooks.now.toISOString(), nudges: next.nudges })
+        .catch((error: unknown) =>
+          hooks.log(`lead agent: the nudge schedule did not start (${messageOf(error)})`),
+        );
+  }
+  return {
+    result,
+    sent: {
+      turnId: delivery.sent.turnId,
+      channel,
+      bubbles: [{ text: delivery.sent.body, gapMs: 0 }],
+      window,
+    },
+    held,
+    note,
+  };
+}
+
+/**
  * The lead's turn, with its flags settled once the reply's fate is known: beside a reply that went, a
  * flag is a card on Ben's desk that holds nothing, so the conversation carries on (the `lead_flag`
  * reason; ruling 254's "notify Ben, no hold" for gas beside other work, golden 120); with no reply
@@ -574,7 +630,9 @@ async function leadTurn(
             ...enriched.quote,
             ...(hooks.repriced === 'repricing'
               ? { link: 'repricing' as const }
-              : { link: 'open' as const, change: hooks.repriced }),
+              : hooks.repriced === 'confirm'
+                ? { change: 'confirm' as const }
+                : { link: 'open' as const, change: hooks.repriced }),
           },
         }
       : enriched;
@@ -989,6 +1047,30 @@ async function leadTurn(
     }
   }
   await flush();
+  // The quote goes on this turn: the case moved to ready and Handy's price was approved, or her
+  // confirmed change re-priced it. The quote message, composed to the framework, is the turn's one
+  // reply (the founder, 26 Nov 2026: the quote went, then "Your price is on its way" in the same
+  // second). What the lead wrote rides into it only as an answer to her question, its promises of
+  // the quote taken out. A quote that could not go now falls back to the reply as written, and its
+  // queued send tries again.
+  const readied = result.effects.some((e) => e.kind === 'transition' && e.to === 'ready');
+  const deliver =
+    (readied && !undrafted && !uncovered) || hooks.repriced === 'updated'
+      ? lead.ports(file, leadCase).deliverQuote
+      : undefined;
+  if (deliver) {
+    const staged =
+      result.reply && !result.reply.template && result.replyAutonomy !== 'approve'
+        ? withoutQuotePromise(result.reply.text).trim()
+        : '';
+    const delivery = await deliver({ answer: staged || null }).catch((error: unknown) => {
+      rethrowObsoleteWork(error);
+      hooks.log(`lead agent: the quote was not sent as the reply (${messageOf(error)})`);
+      return null;
+    });
+    if (delivery?.outcome === 'sent')
+      return quoteWentAsReply(file, turn, party, lead, hooks, trigger, result, held, delivery);
+  }
   if (!result.reply) {
     const refused = result.toolCalls.findLast((c) => c.name === 'send_message' && c.refused);
     if (refused) {

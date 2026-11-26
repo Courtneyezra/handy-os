@@ -466,7 +466,25 @@ The tier defaults, booking-choice rules, legacy provenance and unsigned assumpti
 [`flex-tiers.json`](flex-tiers.json). The values remain a PRD open question until signed off;
 a business can override them through `quoting.flex_tiers`.
 
+## The quote message
+
+The founder, 26 Nov 2026: the WhatsApp words that take a customer her quote are composed by the desk's
+model to a framework, not fixed. `deliverQuoteNow` and `deliverApprovedQuote` take a `compose`
+(`quoteMessageComposer` in @handy-os/agents), and every delivery passes one: the lead's own turn when
+the quote goes on it (the message is that turn's reply), the queued `quote.send_link`, and the
+handyman's or Ben's approval through the API. Where the composer fails, its words are refused after
+its retries, it drops the link, or none is wired, the short fixed message goes (`quoteFallbackWords`:
+the greeting, the link and the sign-off). Outside her window the approved templates go as before, and
+the email keeps the fixed words (`quoteReadyWords`). Handy's price approved under picks still queues its
+send at once; the turn that made it and the queue share the version's key at the gate, so one message
+goes whichever is first. Proved by `price-writer.test.ts` ("sends the composer's words", "sends the
+short fixed message") and golden conversation 219.
+
 ## A change to the work re-prices itself
+
+Since 26 Nov 2026 the desk confirms a change before it re-prices: it answers her, asks once whether to
+update her quote, and re-prices only on her yes ([the agents guide](../agents/README.md)). A change that
+moves nothing is told as standing and never frozen.
 
 The founder, 24 Nov 2026: a customer who has her quote and says something that may change the work is
 no longer left with a hidden quote until Ben acts. Where the price that stands is Handy's own
@@ -482,8 +500,8 @@ it), the desk asks for a redraft from it with `keepIfUnchanged` (`draftAgentQuot
 - **A different charge replaces it.** The new version supersedes the old as any redraft of Handy's
   price does, is approved by `agent:picks` and its link queued. Its own price lock starts when she
   next opens it, as a reissue's does (answer 142): a lock holds one version's price, and the work is
-  no longer what that price was for. The link's message says the quote "has been updated"
-  (`quoteReadyWords`), in the free text only.
+  no longer what that price was for. Its message tells it as an update (`QuoteMessageFacts.updated`,
+  see [the quote message](#the-quote-message)).
 - **A quote a person stands behind is not re-priced underneath him**, nor one on a booked job:
   `repriceableVersion` is null and the change is held for a person, whose card says the quote is
   frozen (`QUOTE_FROZEN` in @handy-os/desk).

@@ -105,6 +105,12 @@ export {
 } from './model';
 export {
   deliverApprovedQuote,
+  deliverQuoteNow,
+  quoteFallbackWords,
+  unsentApprovedVersion,
+  type DeliveredQuote,
+  type QuoteMessageComposer,
+  type QuoteMessageFacts,
   retryApprovedQuoteLink,
   QUOTE_LINK_RETRY_DELAY_MS,
   type QuoteLinkOutcome,

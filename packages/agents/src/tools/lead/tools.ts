@@ -62,6 +62,7 @@ import {
   unsupportedStateClaim,
 } from './commitments';
 import {
+  RE_QUOTE_COMING,
   RE_QUOTE_PROMISE,
   RE_REMINDER,
   letGoQuestionsOf,
@@ -1325,6 +1326,29 @@ export function hiddenQuoteRefusal(quote: LeadQuoteRef | null | undefined, text:
   return null;
 }
 
+const RE_REQUOTE_DONE =
+  /\b(?:we'?ve|we have|it'?s been|it has been|has been|have been|is now)\s+(?:re-?priced|updated|changed)\b|\b(?:here'?s|here is) (?:your|the) (?:updated|new) (?:quote|price)\b/i;
+
+/**
+ * Why a reply may not go once her quote has gone to her, or while a change waits for her yes, or
+ * null (the founder, 26 Nov 2026). Once a version has been sent, it is never "coming", "on its way"
+ * or "within the hour": the customer had the quote, then a message saying it was coming. And a change
+ * she has not yet said yes to is not re-priced, so the reply never says it has been.
+ */
+export function quoteGoneRefusal(quote: LeadQuoteRef | null | undefined, text: string): string | null {
+  if (!quote) return null;
+  // While it is being re-priced, the new price really is to come, and may be said so.
+  if (
+    (quote.status === 'sent' || quote.status === 'accepted') &&
+    quote.link !== 'repricing' &&
+    RE_QUOTE_COMING.test(text)
+  )
+    return 'their quote has already been sent to them: never say it is coming, on its way, following or due within the hour. Answer what they asked; if they want the link again, read it with read_quote';
+  if (quote.change === 'confirm' && RE_REQUOTE_DONE.test(text))
+    return 'nothing has been re-priced: their quote changes only once they say yes. Answer their question and ask once, in one line, whether to update their quote (for example "Just the floor then? Shall we update your quote?"), or say their quote stands as it is where the change moves nothing';
+  return null;
+}
+
 const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
   name: 'send_message',
   description:
@@ -1368,6 +1392,8 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse('the window is open: write the reply in your own words, not a template');
     const hidden = hiddenQuoteRefusal(c.quote, args.text);
     if (hidden) return refuse(hidden);
+    const gone = quoteGoneRefusal(c.quote, args.text);
+    if (gone) return refuse(gone);
     // A business fact cites the approved entry it came from; the citation never reaches the customer.
     const known = await knowledgeFor(ctx);
     const cites = citationsIn(args.text);

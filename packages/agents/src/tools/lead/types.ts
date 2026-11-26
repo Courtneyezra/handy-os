@@ -99,9 +99,11 @@ export interface LeadQuoteRef {
   /**
    * What became of a change to the work the customer made on this turn, once the quote was re-priced
    * for it: `unchanged` the price stands and the link is open as it was; `updated` there is a new
-   * price and her updated quote is on its way to her here.
+   * price and her updated quote goes to her as this turn's reply. `confirm`: she asked about a
+   * change and nothing is re-priced until she says yes (the founder, 26 Nov 2026): the reply answers
+   * her and asks once whether to update her quote, or says it stands where the change moves nothing.
    */
-  change?: 'unchanged' | 'updated';
+  change?: 'unchanged' | 'updated' | 'confirm';
 }
 
 export type QuoteLinkState = 'open' | 'expired' | 'repricing' | 'frozen' | 'accepted';
@@ -261,6 +263,12 @@ export interface QuoteWaitLine {
   line: string;
 }
 
+/** What became of sending the quote as the turn's reply (`LeadPorts.deliverQuote`). */
+export interface QuoteDelivery {
+  outcome: 'sent' | 'not_sendable' | 'refused' | 'retry' | 'exhausted';
+  sent: { turnId: string; channel: string; body: string } | null;
+}
+
 /** The services the tools read through. A port left unset refuses its tool with the reason. */
 export interface LeadPorts {
   /** Desk validates the existing extraction before any writer round. No extra inference. */
@@ -281,6 +289,15 @@ export interface LeadPorts {
    * false). Null when there is nothing to wait for: the quote sends itself, and the reply stands.
    */
   quoteWait?(input: { versionId: string; covered: boolean }): Promise<QuoteWaitLine | null>;
+  /**
+   * Sends the job's approved quote whose link has not gone, now, as this turn's reply (the founder,
+   * 26 Nov 2026: the quote message is the lead's own reply on the turn it goes, composed to the
+   * framework, and nothing else is sent beside it). `answer` is what the lead had written on the
+   * turn, its promises of the quote taken out. Null when no approved quote waits to go (a draft a
+   * handyman has to price): the turn's reply goes as written. `sent` carries the outbound turn when
+   * this call sent it; an outcome of `sent` with no `sent` means it had gone already.
+   */
+  deliverQuote?(input: { answer: string | null }): Promise<QuoteDelivery | null>;
   /**
    * A postcode the brief has just recorded inside the service area: where the postcode directory
    * does not place it, nobody can be offered the job, so Ben has the directory-gap card now rather

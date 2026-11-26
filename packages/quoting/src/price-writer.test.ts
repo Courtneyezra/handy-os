@@ -30,6 +30,8 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { IntakeLine } from './estimator';
 import {
   deliverApprovedQuote,
+  deliverQuoteNow,
+  type QuoteMessageFacts,
   quoteLink,
   lastSentQuote,
   quoteReadyWords,
@@ -1772,7 +1774,8 @@ describe('sending the approved quote', () => {
     expect(wire).not.toHaveProperty('template');
   });
 
-  it('leads with the people and the instant price inside her window, and names the job, with no price', async () => {
+  /** An instant version approved and sent inside her window, its words written by `compose`. */
+  const sendInstant = async (compose?: (facts: QuoteMessageFacts) => Promise<string>) => {
     const { jobId, quoteId, versionId: draftId } = await draftedJob();
     await withBusiness(t.db, seeded.first, (scope) =>
       overrideInstantPrice(scope, { jobId, instant: true, by: TEST }),
@@ -1782,20 +1785,48 @@ describe('sending the approved quote', () => {
       byPartyId: seeded.first.parties.contractor,
     });
     const providers = createFakeProviders('instant-quote-');
-    await deliverApprovedQuote(t.db, seeded.first, {
+    const facts: QuoteMessageFacts[] = [];
+    const delivered = await deliverQuoteNow(t.db, seeded.first, {
       providers,
       jobId,
       quoteId,
       versionId,
       publicSiteOrigin: 'https://quotes.example.invalid',
       now: new Date(),
+      ...(compose
+        ? {
+            compose: (f: QuoteMessageFacts) => {
+              facts.push(f);
+              return compose(f);
+            },
+          }
+        : {}),
     });
     const wire = providers.messaging.sent[0] as { body: string; template?: unknown };
+    return { wire, facts, delivered };
+  };
+
+  it("sends the composer's words inside her window, from the facts with no price (the founder, 26 Nov 2026)", async () => {
+    const { wire, facts, delivered } = await sendInstant(
+      async (f) =>
+        `Hi ${f.firstName} 👋\n\nComposed words.\n\n👉 See your quote: ${f.link}\n\nHandy Services`,
+    );
+    expect(facts[0]).toMatchObject({ job: 'tap and shelves', instant: true, updated: false, callLine: null });
     expect(wire.template).toBeUndefined();
     expect(wire.body).toMatch(
-      /^Hi \S+ 👋\n\nYour quote for the \*tap and shelves\* is ready\.\n\nOur handymen are on the tools today, so you're not kept waiting, there's an \*instant fixed price\* you can book now, done within 7 days\.\n\nThey'll also look at your photos between jobs and may send their own prices\. We'll message you when they do\.\n\n👉 See your quote: https:\/\/quotes\.example\.invalid\/q\/\S+\n\n(.+\n\n)?Handy Services$/,
+      /^Hi \S+ 👋\n\nComposed words\.\n\n👉 See your quote: https:\/\/quotes\.example\.invalid\/q\/\S+\n\nHandy Services$/,
     );
-    expect(wire.body).not.toMatch(/£/);
+    expect(delivered).toMatchObject({ outcome: 'sent', sent: { body: wire.body } });
+  });
+
+  it('sends the short fixed message when the composer fails, is not wired, or drops the link', async () => {
+    const short =
+      /^Hi \S+ 👋\n\n👉 See your quote: https:\/\/quotes\.example\.invalid\/q\/\S+\n\nHandy Services$/;
+    expect((await sendInstant(() => Promise.reject(new Error('402')))).wire.body).toMatch(short);
+    expect((await sendInstant()).wire.body).toMatch(short);
+    expect((await sendInstant(async () => 'Hi 👋 your quote is ready. Handy Services')).wire.body).toMatch(
+      short,
+    );
   });
 
   describe('outside her WhatsApp window', () => {

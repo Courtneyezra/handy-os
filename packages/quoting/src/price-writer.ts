@@ -2554,7 +2554,9 @@ async function notifyDraft(scope: BusinessScope, jobId: string, versionId: strin
 
 /**
  * Customer picks: approve Handy's draft as the system and queue its price link (the quote-link
- * sender, through the one gate). Nothing happens to a version that is not a standing draft.
+ * sender, through the one gate). Nothing happens to a version that is not a standing draft. A desk
+ * turn that made the price sends it as its own reply at once (`deliverQuoteNow`, the founder, 26 Nov
+ * 2026); the queued send shares its key at the gate, so whichever goes first is the one message.
  */
 export async function sendHandyPrice(scope: BusinessScope, versionId: string, now = new Date()) {
   if (!(await approveForPicks(scope, versionId, now))) return false;
