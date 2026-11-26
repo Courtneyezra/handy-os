@@ -46,6 +46,7 @@ import { detectOptOut, isBareYes, qualifiedStop } from '@handy-os/comms';
  */
 import { randomUUID } from 'node:crypto';
 import { rethrowObsoleteWork } from './currentness';
+import { confirmsRequote } from './requote';
 import {
   ANSWER_THE_REST,
   ANSWERED_BESIDE_BENS_LINE,
@@ -417,6 +418,12 @@ export interface DeskDeps extends CaseFileDeps {
       turn: Turn,
       drafted: { sourceVersionId: string; versionId: string; unchanged: boolean },
     ): Promise<RepriceOutcome>;
+    /**
+     * Whether a change to this conversation's quote would be re-priced by the desk itself (Handy's own
+     * price stands on an amendable job): only then is she asked to confirm it first (./requote.ts).
+     * Absent, every change the desk can re-price is asked about.
+     */
+    repricesItself?(file: CaseFile): Promise<boolean>;
   };
   /** Current quoted scope titles for quantity comparison only; never exposed as a model tool. */
   scopeReviewLineTitles?: (file: CaseFile) => Promise<readonly string[]>;
@@ -549,8 +556,8 @@ const ASKS_NOTHING: ReadonlySet<string> = new Set([
 export type RepriceOutcome = 'unchanged' | 'updated' | 'repricing';
 
 interface RunContext {
-  /** The customer changed the work on this turn and the quote was re-priced before the reply. */
-  repriced?: RepriceOutcome;
+  /** The customer changed the work on this turn: re-priced before the reply, or to confirm first. */
+  repriced?: RepriceOutcome | 'confirm';
   runId: string;
   decisionStep: number;
   /** The turn the run answers: every send's key at the gate is made from it, so a retried turn sends nothing twice. */
@@ -1706,12 +1713,19 @@ export class Desk implements DeskLike {
     // router's reading alone is not.
     const restrictedEvidence = await sourceScopeEvidence();
     const scopeEvidence = restrictedEvidence ?? (priorCommunication?.scopeAmendment ? 'uncertain' : null);
+    // Her yes to the desk's question about a change she asked about last turn (`./requote.ts`).
+    // The re-price drafts from the words of the change itself, not from her yes.
+    const confirmed = confirmsRequote(file, turn);
+    const changeTurn = confirmed ? file.turns.find((t) => t.id === file.requoteAskedTurnId) : undefined;
+    if (file.requoteAskedTurnId && file.requoteAskedTurnId !== turn.id) delete file.requoteAskedTurnId;
     const amendedQuote =
-      scopeEvidence || classifiedRoute?.scopeAmendment || file.scopeReviewTurnId === turn.id
+      scopeEvidence || classifiedRoute?.scopeAmendment || file.scopeReviewTurnId === turn.id || confirmed
         ? await quoteToAmend()
         : null;
-    // A change that is not a restricted matter, read by the router alone, re-prices itself before
-    // the reply: nothing is held and nothing reaches Ben unless the re-price cannot be done.
+    // A change that is not a restricted matter, read by the router alone, is confirmed before it is
+    // re-priced (the founder, 26 Nov 2026): the reply answers her and asks once whether to update her
+    // quote, and nothing is held, frozen or re-issued meanwhile. Her yes re-prices it before the
+    // reply, and the updated quote is that reply; nothing reaches Ben unless the re-price cannot be done.
     if (
       amendedQuote &&
       !restrictedEvidence &&
@@ -1719,9 +1733,22 @@ export class Desk implements DeskLike {
       !optOut &&
       !controlled &&
       !threadHeld?.held &&
-      !optedOut
-    )
-      ctx.repriced = (await this.repriceScopeChange(file, turn, party, client, ctx, calls)) ?? undefined;
+      !optedOut &&
+      // A desk that cannot re-price holds the change for a person, as before.
+      this.deps.reprice &&
+      this.deps.quoting &&
+      (confirmed ||
+        !this.deps.reprice.repricesItself ||
+        (await this.deps.reprice.repricesItself(file).catch(() => false)))
+    ) {
+      if (confirmed)
+        ctx.repriced =
+          (await this.repriceScopeChange(file, changeTurn ?? turn, party, client, ctx, calls)) ?? undefined;
+      else {
+        file.requoteAskedTurnId = turn.id;
+        ctx.repriced = 'confirm';
+      }
+    }
     const amendmentItem =
       amendedQuote && !ctx.repriced
         ? await reviewAmendment(amendedQuote, scopeEvidence !== 'explicit', scopeEvidence === 'clarify')
