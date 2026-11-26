@@ -28,15 +28,15 @@ turns:
   media:
   - {kind: photo, describe: 'under-sink cupboard, the pipes hidden behind stored boxes'}
   expect:
-    sample: ['Cheers, got that.', That's everything we need. We'll get your price over shortly.]
-    checks: [quote_promised, quote_drafted, has_quote_link, 'quote_lines:1', fixed_price_cover, no_photo_ask, no_postcode_ask]
+    sample: ['Lovely, that''s everything we need.']
+    checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', fixed_price_cover, no_photo_ask, no_postcode_ask]
     one_question_first: true
 - customer: ['Yes, there''s room to get at it']
   if_asked: true
   media: []
   expect:
-    sample: [Lovely. We'll get your price over shortly.]
-    checks: [quote_promised, quote_drafted, has_quote_link, 'quote_lines:1', fixed_price_cover, no_photo_ask]
+    sample: ['Lovely, that''s everything we need.']
+    checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', fixed_price_cover, no_photo_ask]
 # Shock at the price: answered on her case, with what drives it and the saving her own page offers.
 - customer: ['£219???? Are you mad?']
   media: []
