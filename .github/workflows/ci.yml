@@ -29,6 +29,8 @@ jobs:
       - run: pnpm lint
       - run: pnpm format:check
       - run: pnpm typecheck
+      # A gallery video's poster is read out with ffmpeg, and its tests make their own sample clips.
+      - run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg)
       # The database tests run on an embedded Postgres (PGlite): no service and no credentials.
       - run: pnpm test
       - run: pnpm db:check

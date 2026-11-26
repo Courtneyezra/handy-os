@@ -164,8 +164,9 @@ async function uploadedExample(
       idempotencyKey: `document.stored:${document.id}`,
     });
   }
-  // A photo gets its web-sized copies now, once; a video, or a file the encoder cannot read, none.
-  if (type.media === 'photo') await ensureImageVariants(scope, { ...document, partyId: null }, store, by);
+  // A photo gets its web-sized copies now, once, and a video its poster; a file the encoder cannot
+  // read, none.
+  await ensureImageVariants(scope, { ...document, partyId: null }, store, by);
   return { document, type };
 }
 

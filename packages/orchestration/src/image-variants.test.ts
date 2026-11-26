@@ -1,12 +1,17 @@
 /**
  * The web-sized copies of a photo: made when it is confirmed, stored beside the original and
  * recorded on its row with an event; never made of a file the encoder cannot read; caught up for a
- * photo confirmed before they existed.
+ * photo confirmed before they existed. A gallery video's poster is made and recorded the same way.
  */
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import sharp from 'sharp';
-import { IMAGE_VARIANTS_BY_KIND, imageVariantStorageKey, systemActor } from '@handy-os/contracts';
+import {
+  IMAGE_VARIANTS_BY_KIND,
+  imageVariantStorageKey,
+  systemActor,
+  VIDEO_POSTER_VARIANT,
+} from '@handy-os/contracts';
 import { schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -17,7 +22,7 @@ import {
 import { memoryObjectStore } from '@handy-os/money';
 import { and, eq } from 'drizzle-orm';
 import { backfillImageVariants, makeImageVariants, recordedVariants } from './image-variants';
-import { samplePhoto } from './testing';
+import { samplePhoto, sampleVideo } from './testing';
 import { confirmWorkExample, prepareWorkExample } from './work-gallery';
 
 let t: TestDatabase;
@@ -179,5 +184,72 @@ describe('on confirm, and caught up later', () => {
     expect(
       await withBusiness(t.db, seeded.second, (scope) => backfillImageVariants(scope, store, by)),
     ).toEqual({ made: 0, skipped: 0 });
+  });
+});
+
+describe('a gallery video’s poster', () => {
+  it('makes its first frame into one WebP copy on confirm, recorded with an event like a photo’s', async () => {
+    const bytes = await sampleVideo(360, 640, 1);
+    // ffmpeg is installed wherever the checks run (CI's runner and the deployment image).
+    expect(bytes, 'ffmpeg must be installed to make a sample clip').not.toBeNull();
+    const store = memoryObjectStore({ durability: 'stored' });
+    const documentId = await withBusiness(t.db, seeded.first, async (scope) => {
+      const asked = await prepareWorkExample(
+        scope,
+        { contentType: 'video/mp4', byteLength: bytes!.byteLength, sha256: sha(bytes!), by },
+        store,
+      );
+      await store.receive(asked.url.split('/').at(-1)!, bytes!, 'video/mp4');
+      await confirmWorkExample(
+        scope,
+        { documentId: asked.documentId, caption: 'A floor going down', real: true, by },
+        store,
+      );
+      return asked.documentId;
+    });
+    const { row, events } = await withBusiness(t.db, seeded.first, async (scope) => {
+      const [row] = await scope.tx
+        .select()
+        .from(schema.documents)
+        .where(and(eq(schema.documents.businessId, scope.businessId), eq(schema.documents.id, documentId)));
+      const events = await scope.tx
+        .select({ type: schema.events.type, payload: schema.events.payload })
+        .from(schema.events)
+        .where(and(eq(schema.events.businessId, scope.businessId), eq(schema.events.subjectId, documentId)));
+      return { row: row!, events };
+    });
+    const variants = recordedVariants(row.imageVariants);
+    expect(variants.map(({ name, width, height }) => ({ name, width, height }))).toEqual([
+      { name: VIDEO_POSTER_VARIANT, width: 360, height: 640 },
+    ]);
+    const poster = await store.get(imageVariantStorageKey(row.storageKey, VIDEO_POSTER_VARIANT));
+    expect(poster?.contentType).toBe('image/webp');
+    expect((await sharp(poster!.bytes).metadata()).format).toBe('webp');
+    expect(sha(poster!.bytes)).toBe(variants[0]!.sha256);
+    expect(events).toContainEqual({ type: 'document.variants_made', payload: { variants: ['w600'] } });
+    // The clip itself is kept as it was uploaded.
+    expect(sha((await store.get(row.storageKey))!.bytes)).toBe(sha(bytes!));
+  });
+
+  it('makes no poster of a file ffmpeg cannot read, and still confirms it', async () => {
+    const store = memoryObjectStore({ durability: 'stored' });
+    const bytes = new TextEncoder().encode('a clip ffmpeg cannot read');
+    const variants = await withBusiness(t.db, seeded.first, async (scope) => {
+      const asked = await prepareWorkExample(
+        scope,
+        { contentType: 'video/mp4', byteLength: bytes.byteLength, sha256: sha(bytes), by },
+        store,
+      );
+      await store.receive(asked.url.split('/').at(-1)!, bytes, 'video/mp4');
+      await confirmWorkExample(scope, { documentId: asked.documentId, caption: 'A wall', by }, store);
+      const [row] = await scope.tx
+        .select({ imageVariants: schema.documents.imageVariants })
+        .from(schema.documents)
+        .where(
+          and(eq(schema.documents.businessId, scope.businessId), eq(schema.documents.id, asked.documentId)),
+        );
+      return row!.imageVariants;
+    });
+    expect(variants).toBeNull();
   });
 });

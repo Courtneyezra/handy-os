@@ -6,8 +6,11 @@
  * stripped (a phone photo's location goes with it), stored beside the original, and recorded on the
  * document row with a `document.variants_made` event. The original is kept as uploaded.
  *
+ * A gallery video gets one copy, its poster: the first frame (`video-poster.ts`) made into the
+ * `VIDEO_POSTER_VARIANT` size, stored and recorded exactly as a photo's copy is.
+ *
  * Making them never refuses a confirm: a file the encoder cannot read keeps no variants, and the
- * page shows the original as it did before. A document confirmed before variants existed is caught
+ * page shows the original as it did before (a video, a dark card). A document confirmed before variants existed is caught
  * up by `backfillImageVariants`.
  */
 import { createHash } from 'node:crypto';
@@ -20,16 +23,22 @@ import {
   type Actor,
   type ImageVariant,
   type ImageVariantName,
+  VIDEO_POSTER_VARIANT,
+  WORK_EXAMPLE_TYPES,
 } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import type { ObjectStore } from '@handy-os/money';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import sharp from 'sharp';
 import { documentUploaded } from './storage';
+import { videoFirstFrame } from './video-poster';
 
 const { documents } = schema;
 
 const PHOTO_TYPE = /^image\/(jpeg|png|webp)$/;
+/** A gallery video's types: those the gallery takes as video. */
+const isVideoType = (contentType: string): boolean =>
+  Object.hasOwn(WORK_EXAMPLE_TYPES, contentType) && WORK_EXAMPLE_TYPES[contentType]!.media === 'video';
 /** Refuse to decode anything with more pixels than this: a decompression bomb, not a photo. */
 const MAX_INPUT_PIXELS = 80_000_000;
 
@@ -90,8 +99,14 @@ export async function ensureImageVariants(
   store: ObjectStore,
   by: Actor,
 ): Promise<ImageVariants | null> {
-  const names = IMAGE_VARIANTS_BY_KIND[document.kind];
-  if (!names?.length) return null;
+  const kindNames = IMAGE_VARIANTS_BY_KIND[document.kind];
+  if (!kindNames?.length) return null;
+  // Read the type before the bytes: a video example takes only its poster.
+  const head = await store.head(document.storageKey);
+  if (!head) return null;
+  const video = document.kind === 'work_example' && isVideoType(head.contentType);
+  if (!video && !PHOTO_TYPE.test(head.contentType)) return null;
+  const names: readonly ImageVariantName[] = video ? [VIDEO_POSTER_VARIANT] : kindNames;
   const [row] = await scope.tx
     .select({ imageVariants: documents.imageVariants })
     .from(documents)
@@ -100,12 +115,11 @@ export async function ensureImageVariants(
   if (held?.success && names.every((name) => held.data.some((variant) => variant.name === name)))
     return held.data;
 
-  // A video example takes no variants: read its type before its bytes.
-  const head = await store.head(document.storageKey);
-  if (!head || !PHOTO_TYPE.test(head.contentType)) return null;
   const original = await store.get(document.storageKey);
-  if (!original || !PHOTO_TYPE.test(original.contentType)) return null;
-  const made = await makeImageVariants(original.bytes, names);
+  if (!original || original.contentType !== head.contentType) return null;
+  const still = video ? await videoFirstFrame(original.bytes) : original.bytes;
+  if (!still) return null;
+  const made = await makeImageVariants(still, names);
   if (!made) return null;
   for (const variant of made)
     await store.put(
@@ -123,7 +137,8 @@ export async function ensureImageVariants(
     actor: by,
     subjectId: document.id,
     payload: { variants: variants.map((variant) => variant.name) },
-    // The same bytes make the same variants, so a retried make is the same change.
+    // The same bytes make the same variants, so a retried make is the same change. A video's
+    // poster is a copy like any other, so it is recorded as one.
     idempotencyKey: `document.variants_made:${document.id}:${variants.map((v) => v.sha256).join(':')}`,
     ...(document.partyId ? { partyId: document.partyId } : {}),
   });
@@ -138,8 +153,8 @@ export function recordedVariants(value: unknown): ImageVariants {
 }
 
 /**
- * Catch up the photos confirmed before variants were made: every live gallery example, profile
- * photo and team photo of this business whose bytes are in the store and that has no variants. Answers
+ * Catch up the photos confirmed before variants were made, and the gallery videos confirmed before
+ * posters were: every live gallery example, profile photo and team photo of this business whose bytes are in the store and that has no variants. Answers
  * how many were made and how many could not be (a file the encoder cannot read keeps showing its
  * original). Safe to run again: a photo with variants is skipped.
  */

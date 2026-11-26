@@ -29,6 +29,7 @@ import {
 import type { ReactNode } from 'react';
 import { PrivacyLink } from '../privacy/PrivacyLink';
 import { tradeWords } from '../screens/handymanWords';
+import { isReel } from './Reels';
 import { WistiaVideo } from './WistiaVideo';
 import { bookingLabel, durationLabel, pounds, whatsappLink } from './format';
 
@@ -643,11 +644,12 @@ function galleryNote(items: NonNullable<QuotePageView['workGallery']>): string |
 /**
  * "The kind of work we do": the business's curated photos and short videos, and its videos after
  * the first. An item is an illustration, labelled "Example", unless the business marked it as its
- * own work, labelled "Our work". Neither is tied to the handyman on this quote. Hidden while the
- * business has added none.
+ * own work, labelled "Our work". Neither is tied to the handyman on this quote. A video of its own
+ * work is a reel (`Reels`), not a tile here. Hidden while the business has added none.
  */
 export function WorkGallery({ view }: { view: QuotePageView }) {
-  const items = view.workGallery ?? [];
+  // The business's own clips are its reels, shown in their own row above: never again as tiles.
+  const items = (view.workGallery ?? []).filter((item) => !isReel(item));
   const videos = view.videos?.slice(1) ?? [];
   if (!items.length && !videos.length) return null;
   const note = galleryNote(items);

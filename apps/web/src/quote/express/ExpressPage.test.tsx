@@ -218,7 +218,7 @@ describe('the business’s example work', () => {
     show(
       expressView({
         workGallery: [
-          { url: 'https://api.example.invalid/w/1', media: 'video', caption: 'A floor laid', real: true },
+          { url: 'https://api.example.invalid/w/1', media: 'photo', caption: 'A floor laid', real: true },
           { url: 'https://api.example.invalid/w/2', media: 'photo', caption: 'A retiled splashback' },
         ],
       }),
@@ -227,9 +227,36 @@ describe('the business’s example work', () => {
     const gallery = screen.getByRole('heading', { name: 'The kind of work we do' }).closest('section')!;
     expect(within(gallery).getAllByText('Our work')).toHaveLength(1);
     expect(within(gallery).getAllByText('Example')).toHaveLength(1);
-    expect(within(gallery).getByLabelText('Our work: A floor laid')).toBeInTheDocument();
+    expect(within(gallery).getByRole('img', { name: 'Our work: A floor laid' })).toBeInTheDocument();
     expect(gallery).toHaveTextContent('Items marked “Our work” are from jobs we have done.');
     expect(gallery).not.toHaveTextContent('They are illustrations, not photos');
+    // No video of our own work: no reels.
+    expect(screen.queryByRole('heading', { name: 'See us at work' })).not.toBeInTheDocument();
+  });
+
+  it('shows a video of the business’s own work as a reel in its own row, not as a gallery tile', async () => {
+    show(
+      expressView({
+        workGallery: [
+          {
+            url: 'https://api.example.invalid/w/1',
+            media: 'video',
+            caption: 'A floor laid',
+            real: true,
+            posterUrl: 'https://api.example.invalid/i/1.webp',
+          },
+          { url: 'https://api.example.invalid/w/2', media: 'photo', caption: 'A retiled splashback' },
+        ],
+      }),
+    );
+    await ready();
+    const reels = screen.getByRole('heading', { name: 'See us at work' }).closest('section')!;
+    const reel = within(reels).getByLabelText('Our work: A floor laid');
+    expect(reel.tagName).toBe('VIDEO');
+    expect(reel).toHaveAttribute('poster', 'https://api.example.invalid/i/1.webp');
+    const gallery = screen.getByRole('heading', { name: 'The kind of work we do' }).closest('section')!;
+    expect(within(gallery).queryByText('A floor laid')).not.toBeInTheDocument();
+    expect(within(gallery).getAllByText('Example')).toHaveLength(1);
   });
 
   it('shows the team on the price card in the business’s order, with no claim per person, and hides it while empty', async () => {
