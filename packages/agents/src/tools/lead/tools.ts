@@ -1288,6 +1288,55 @@ const businessFacts: LeadToolDef<{ topic: (typeof FACT_TOPICS)[number] }> = {
 };
 
 /**
+ * The line `check_area` gives for a covered place or postcode: the business's own words from its area
+ * setting, said as written ("Yes, we cover Derby.", "Yes, we cover Mickleover, in our Derby area.").
+ */
+export function areaCoveredLine(area: string, matched: string): string {
+  return matched.toLowerCase() === area.toLowerCase()
+    ? `Yes, we cover ${area}.`
+    : `Yes, we cover ${matched}, in our ${area} area.`;
+}
+
+/**
+ * Whether the business covers a place or a postcode the customer named (the founder, 26 Nov 2026):
+ * the service area's one coverage check, the same one the postcode gate asks. A covered answer and
+ * the honest no for a postcode outside the area are lines to say as written; a place not on the list
+ * is neither, and the postcode settles it.
+ */
+const checkArea: LeadToolDef<{ place: string }> = {
+  name: 'check_area',
+  description:
+    'Whether we cover a place or postcode the customer names (a full postcode, an outward code such as DE23, or a town, village or neighbourhood). Call it whenever they ask if we cover somewhere or say where they are, and say the line it returns as written.',
+  input: z.strictObject({ place: z.string().min(1).max(80) }),
+  async run(args, ctx) {
+    if (!ctx.ports.checkArea) return refuse('the area check is not available on this desk');
+    const found = await ctx.ports.checkArea(args.place);
+    if (found.status === 'covered' && found.area && found.matched) {
+      const line = areaCoveredLine(found.area, found.matched.value);
+      ctx.state.areaLines = [...(ctx.state.areaLines ?? []), line];
+      return ok({
+        status: 'covered',
+        area: found.area,
+        line,
+        note: 'say the line as written, then carry on with the job: whether we cover it is settled, so never say we lack that detail and flag nothing',
+      });
+    }
+    if (found.status === 'not_covered' && found.outOfAreaLine) {
+      ctx.state.areaLines = [...(ctx.state.areaLines ?? []), found.outOfAreaLine];
+      return ok({
+        status: 'not_covered',
+        line: found.outOfAreaLine,
+        note: 'say the line as written: no call, no promise to check, no quote. When it is the postcode of the job, record it with update_brief as well',
+      });
+    }
+    return ok({
+      status: 'unknown',
+      note: "not a place on our list, so it may or may not be in our area: never say we cover it, that we don't, or that we lack that detail, and flag nothing. Say the postcode will tell us, and carry on with the job; the postcode is still asked last, and it settles it",
+    });
+  },
+};
+
+/**
  * A new web form enquiry nothing has answered yet, whose lead can be reached on WhatsApp with the
  * window shut: the one case the contextual acknowledgement template is for.
  */
@@ -1467,6 +1516,8 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     const approvedWords = [
       ...cited.map((key) => known.find((entry) => entry.key === key)!.words),
       ...(outOfArea ? [outOfArea] : []),
+      // check_area's lines are the area setting's words too.
+      ...(ctx.state.areaLines ?? []),
     ]
       .filter(Boolean)
       .sort((a, b) => b.length - a.length);
@@ -2227,6 +2278,7 @@ export const LEAD_TOOL_DEFS: Readonly<Record<LeadTool, LeadToolDef<never>>> = {
   update_brief: updateBrief,
   offer_call: offerCall,
   business_facts: businessFacts,
+  check_area: checkArea,
   send_message: sendMessage,
   transition,
   read_quote: readQuote,

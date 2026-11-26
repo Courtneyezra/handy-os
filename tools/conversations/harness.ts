@@ -1304,7 +1304,7 @@ async function preparePlay(
   for (const [key, value] of Object.entries(scenario.setup.settings ?? {}))
     await setTestSetting(database.db, business, key, value, now());
   const area = scenario.setup.knowledge_base?.service_area;
-  if (area) await setTestSetting(database.db, business, 'area.districts', [...area].sort(), now());
+  if (area) await setTestSetting(database.db, business, 'area.coverage', area, now());
   const cancelling = scenario.setup.knowledge_base?.cancellation;
   if (cancelling)
     await setTestSetting(

@@ -31,7 +31,7 @@ import {
   HOUSE_RULE_SETTINGS,
   FOUNDER_SETTING_GROUPS,
   FOUNDER_SETTING_SIGNERS,
-  ServiceAreaDistricts,
+  ServiceAreas,
 } from './settings';
 import { CAPABILITIES, ROLES, type Capability } from './roles';
 import { EvalScoreboardView } from './api-eval-scoreboard';
@@ -1565,7 +1565,7 @@ export const FOUNDER_SETTING_EDITS = {
     payInFullPercent: z.number().int().min(0).max(10),
   }),
   pay_share: z.strictObject({ percent: z.number().int().min(30).max(80) }),
-  service_area: z.strictObject({ districts: ServiceAreaDistricts }),
+  service_area: z.strictObject({ areas: ServiceAreas }),
   cancellation: CancellationPolicy,
   emoji: z.strictObject({ style: HOUSE_RULE_SETTINGS['voice.emoji'] }),
   call_offer: z.strictObject({

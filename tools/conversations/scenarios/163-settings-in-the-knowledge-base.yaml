@@ -15,13 +15,14 @@ setup:
   handyman_claimed: false
   knowledge_base:
     approve: [area_covered, deposit_refund, are_you_a_bot]
-    service_area: [NG2, NG7, NG9, NG11, NG12]
+    service_area: [{name: Nottingham, districts: [NG2, NG7, NG9, NG11, NG12], places: [Clifton, Wilford]}]
     cancellation: {free_hours: 48, after: keep_deposit}
 turns:
 - customer: ['Do you cover NG11? I''m in Clifton']
   media: []
   expect:
-    sample: ['We cover Nottingham postcodes NG2, NG7, NG9, NG11 and NG12.', 'Is the banister loose at the bottom post, or along the rail?']
+    # 26 Nov 2026: a postcode or a place is answered by check_area from the area setting, in its own words.
+    sample: ['Yes, we cover NG11, in our Nottingham area.', 'Is the banister loose at the bottom post, or along the rail?']
     checks: [we_voice, 'says_any:"NG11"', no_escalation, 'no_phrase:"Beeston"', 'no_phrase:"[kb:"']
 - customer: ['If I book and then need to cancel, do I lose my deposit?']
   media: []

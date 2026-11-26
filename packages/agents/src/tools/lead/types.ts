@@ -21,6 +21,7 @@ import type {
   HouseRules,
 } from '@handy-os/contracts';
 import type { ApprovedKnowledge, HandymanRoster } from '@handy-os/desk';
+import type { Coverage } from '@handy-os/domain';
 import type { z } from 'zod';
 import type { ProductLinkRead } from '../../product-links';
 
@@ -255,6 +256,11 @@ export interface FactAnswer {
   answer: string;
 }
 
+/** What the coverage check found, and the line it gives for a postcode outside the area. */
+export interface AreaCheck extends Coverage {
+  outOfAreaLine: string | null;
+}
+
 /** The wait line a ready case's reply carries, and the promise its words make. */
 export interface QuoteWaitLine {
   promise: 'within_the_hour' | 'when_open' | 'no_handyman';
@@ -270,6 +276,12 @@ export interface LeadPorts {
   }): Promise<PresentationDirectives> | PresentationDirectives;
 
   serviceArea?(postcode: string): Promise<boolean>;
+  /**
+   * The service area's one coverage check (@handy-os/desk `checkServiceArea`): whether a full postcode,
+   * an outward code or a place name is covered, in which area, and, for a postcode outside it, the
+   * honest line (`outOfAreaWords`).
+   */
+  checkArea?(place: string): Promise<AreaCheck>;
   /** The honest line for a postcode outside the service area (`outOfAreaWords`); null when it is inside or no area is set. */
   outOfAreaLine?(postcode: string): Promise<string | null>;
   /** Whether the matcher finds an eligible handyman for the drafted job. */
@@ -420,6 +432,8 @@ export interface LeadToolState {
    * (Q6a): the reply says it as written, with no call offer, no promise to check and no quote.
    */
   outOfAreaLine?: string;
+  /** The lines `check_area` gave on this turn: the business's own words from its area setting. */
+  areaLines?: string[];
   /** Set when this turn's move to ready found nobody the job could be offered to at its postcode. */
   uncovered?: boolean;
 }

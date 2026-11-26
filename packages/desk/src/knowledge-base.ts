@@ -15,7 +15,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import {
-  areaWords,
+  areaSummaryWords,
   cancellationWords,
   DATE_CHANGE_FEE_PENCE,
   DATE_CHANGE_FREE_HOURS,
@@ -38,7 +38,7 @@ import { REISSUE_UPLIFT_BPS } from '@handy-os/domain';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, asc, desc, eq, ne } from 'drizzle-orm';
 import { OFFICE_HOURS } from './uk-clock';
-import { readCancellationPolicy, readServiceArea } from './business-policy';
+import { readCancellationPolicy, readServiceAreas } from './business-policy';
 
 const { knowledgeBaseEntries: entries, knowledgeBaseVersions: versions } = schema;
 
@@ -159,10 +159,6 @@ export async function knowledgeEntry(scope: BusinessScope, entryId: string): Pro
   return (await listKnowledgeBase(scope)).find((entry) => entry.id === entryId) ?? null;
 }
 
-/** The area we cover until the business sets its districts (the old website's copy; ruling 267's seed). */
-export const AREA_SUMMARY_DEFAULT =
-  'Nottingham, Derby and the surrounding areas, within about 20 miles, including Beeston, West Bridgford, Arnold, Carlton, Hucknall, Allestree and Mickleover';
-
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const clock = (hour: number) => (hour === 12 ? '12pm' : hour > 12 ? `${hour - 12}pm` : `${hour}am`);
 const pounds = (pence: number) => `£${pence % 100 ? (pence / 100).toFixed(2) : pence / 100}`;
@@ -193,10 +189,9 @@ async function insuranceCover(scope: BusinessScope, now: Date): Promise<string |
   return `${policy.data.limits.join(' and ')}, underwritten by ${policy.data.insurer}`;
 }
 
-/** The area in words: the business's districts once it has set them, the website's copy until then. */
+/** The area in words, from the same areas the coverage check reads (Nottingham and Derby until set). */
 async function areaSummary(scope: BusinessScope): Promise<string> {
-  const districts = await readServiceArea(scope);
-  return districts ? areaWords(districts) : AREA_SUMMARY_DEFAULT;
+  return areaSummaryWords(await readServiceAreas(scope));
 }
 
 /** Each token's value now (`KB_TOKENS`); null where it has none yet. */

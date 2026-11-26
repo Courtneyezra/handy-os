@@ -39,7 +39,8 @@ import {
   recordKnowledgeGap,
   isInServiceArea,
   readHouseRules,
-  readServiceArea,
+  checkServiceArea,
+  readServiceAreas,
   autonomyLevel,
   loadKnowledgeBaseSeed,
   isAgentTurn,
@@ -519,9 +520,19 @@ export function leadAgentFor(
         serviceArea: (postcode) => withBusiness(db, context, (scope) => isInServiceArea(scope, postcode)),
         outOfAreaLine: (postcode) =>
           withBusiness(db, context, async (scope) => {
-            const districts = await readServiceArea(scope);
-            if (districts === null || (await isInServiceArea(scope, postcode))) return null;
-            return outOfAreaWords(districtOf(postcode), districts);
+            if (await isInServiceArea(scope, postcode)) return null;
+            return outOfAreaWords(districtOf(postcode), await readServiceAreas(scope));
+          }),
+        checkArea: (place) =>
+          withBusiness(db, context, async (scope) => {
+            const found = await checkServiceArea(scope, place);
+            return {
+              ...found,
+              outOfAreaLine:
+                found.status === 'not_covered' && found.matched
+                  ? outOfAreaWords(found.matched.value, await readServiceAreas(scope))
+                  : null,
+            };
           }),
         // An in-area postcode the directory does not place: nobody can be offered the job, so Ben has
         // the card the offer chain would raise at quoting (nobody to offer) when the postcode lands,

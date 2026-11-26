@@ -6,7 +6,6 @@
  */
 import {
   POSTCODE_DISTRICT_PATTERN,
-  POSTCODE_DISTRICT_POINTS,
   type FounderSettingEdit,
   type FounderSettingEditId,
   type FounderSettingPreview,
@@ -100,9 +99,13 @@ function initialForm(id: FounderSettingEditId, edit: unknown): Form {
   } else if (id === 'pay_share') {
     fields.share = String((edit as FounderSettingEdit<'pay_share'>).percent);
   } else if (id === 'service_area') {
-    const chosen = (edit as FounderSettingEdit<'service_area'>).districts;
-    for (const district of chosen) if (district in POSTCODE_DISTRICT_POINTS) flags[`d:${district}`] = true;
-    fields.extra = chosen.filter((d) => !(d in POSTCODE_DISTRICT_POINTS)).join(', ');
+    const areas = (edit as FounderSettingEdit<'service_area'>).areas;
+    areas.forEach((area, i) => {
+      fields[`a${i}.name`] = area.name;
+      fields[`a${i}.districts`] = area.districts.join(', ');
+      fields[`a${i}.places`] = area.places.join(', ');
+    });
+    fields.areas = areas.map((_, i) => String(i)).join(',');
   } else if (id === 'cancellation') {
     const e = edit as FounderSettingEdit<'cancellation'>;
     fields.freeHours = String(e.freeHours);
@@ -185,16 +188,18 @@ function valueOf(id: FounderSettingEditId, edit: unknown, { fields, flags }: For
     return all({ percent: share }, [share]);
   }
   if (id === 'service_area') {
-    const typed = fields
-      .extra!.split(/[\s,]+/)
-      .map((d) => d.trim().toUpperCase())
-      .filter(Boolean);
-    if (typed.some((d) => !POSTCODE_DISTRICT_PATTERN.test(d))) return null;
-    const picked = Object.keys(flags)
-      .filter((k) => k.startsWith('d:') && k.slice(2) in POSTCODE_DISTRICT_POINTS && flags[k])
-      .map((k) => k.slice(2));
-    const districts = [...new Set([...picked, ...typed])].sort();
-    return districts.length ? { districts } : null;
+    const areas = areaRows(fields).map((row) => ({
+      name: fields[`${row}.name`]!.trim(),
+      districts: districtsOf(fields[`${row}.districts`]!),
+      places: [
+        ...new Set(
+          fields[`${row}.places`]!.split(/[,\n]+/)
+            .map((p) => p.trim().replace(/\s+/g, ' '))
+            .filter(Boolean),
+        ),
+      ],
+    }));
+    return areas.length && areas.every((area) => area.name && area.districts?.length) ? { areas } : null;
   }
   if (id === 'cancellation') {
     const hours = toWhole(fields.freeHours!);
@@ -212,64 +217,94 @@ function valueOf(id: FounderSettingEditId, edit: unknown, { fields, flags }: For
   return all({ pence: limit }, [limit]);
 }
 
-/** The districts to pick from, as dots placed by their approximate middles: a map, not a list. */
-function AreaMap({
-  chosen,
-  toggle,
+/** The areas the form holds, by their row keys ("a0", "a1"), in order. */
+const areaRows = (fields: Record<string, string>) =>
+  (fields.areas ?? '')
+    .split(',')
+    .filter(Boolean)
+    .map((i) => `a${i}`);
+
+/**
+ * Districts as typed: separated by commas or spaces, a run as "DE21-DE24" or "DE21 to DE24". Null
+ * when one is not a district, or a run is not one district's letters counting up.
+ */
+function districtsOf(text: string): string[] | null {
+  const out: string[] = [];
+  const tokens = text
+    .toUpperCase()
+    .replace(/\s*(?:\bTO\b|-)\s*/g, '-')
+    .split(/[\s,;]+|\bAND\b/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+  for (const token of tokens) {
+    const run = /^([A-Z]{1,2})(\d{1,2})-([A-Z]{1,2})(\d{1,2})$/.exec(token);
+    if (run) {
+      const [, from, start, to, end] = run;
+      if (from !== to || Number(end) < Number(start)) return null;
+      for (let n = Number(start); n <= Number(end); n += 1) out.push(`${from}${n}`);
+    } else if (POSTCODE_DISTRICT_PATTERN.test(token)) out.push(token);
+    else return null;
+  }
+  return [...new Set(out)];
+}
+
+/** One area of the service area: its name, its postcode districts and the places in it. */
+function AreaFields({
+  row,
+  form,
+  field,
+  remove,
 }: {
-  chosen: (district: string) => boolean;
-  toggle: (district: string) => void;
+  row: string;
+  form: Form;
+  field: (name: string) => (text: string) => void;
+  remove: (() => void) | null;
 }) {
-  const points = Object.entries(POSTCODE_DISTRICT_POINTS);
-  const lats = points.map(([, p]) => p.latitude);
-  const lons = points.map(([, p]) => p.longitude);
-  const [minLat, maxLat, minLon, maxLon] = [
-    Math.min(...lats),
-    Math.max(...lats),
-    Math.min(...lons),
-    Math.max(...lons),
-  ];
-  const x = (lon: number) => 20 + ((lon - minLon) / (maxLon - minLon)) * 360;
-  const y = (lat: number) => 20 + ((maxLat - lat) / (maxLat - minLat)) * 200;
+  const name = form.fields[`${row}.name`] ?? '';
+  const districts = form.fields[`${row}.districts`] ?? '';
+  const badDistricts = districts.trim() !== '' && districtsOf(districts) === null;
   return (
-    <svg
-      viewBox="0 0 400 240"
-      role="group"
-      aria-label="Postcode districts on the map"
-      style={{ width: '100%', maxWidth: 520 }}
-    >
-      {points.map(([district, p]) => {
-        const on = chosen(district);
-        return (
-          <g
-            key={district}
-            role="checkbox"
-            aria-checked={on}
-            aria-label={district}
-            tabIndex={0}
-            style={{ cursor: 'pointer' }}
-            onClick={() => toggle(district)}
-            onKeyDown={(e) => {
-              if (e.key === ' ' || e.key === 'Enter') {
-                e.preventDefault();
-                toggle(district);
-              }
-            }}
-          >
-            <circle
-              cx={x(p.longitude)}
-              cy={y(p.latitude)}
-              r={13}
-              fill={on ? 'var(--amber-500, #f59e0b)' : 'var(--slate-100, #f1f5f9)'}
-              stroke="var(--slate-500, #64748b)"
-            />
-            <text x={x(p.longitude)} y={y(p.latitude) + 3} fontSize={8} textAnchor="middle">
-              {district}
-            </text>
-          </g>
-        );
-      })}
-    </svg>
+    <fieldset className="hs-stack" aria-label={name ? `Area ${name}` : 'New area'}>
+      <legend>{name || 'New area'}</legend>
+      <Field label="Area name, as customers say it">
+        <input
+          className="hs-field"
+          value={name}
+          maxLength={60}
+          onChange={(e) => field(`${row}.name`)(e.target.value)}
+        />
+      </Field>
+      <Field label="Postcode districts (commas between, a run as DE21-DE24)">
+        <textarea
+          className="hs-field"
+          rows={2}
+          value={districts}
+          aria-invalid={badDistricts}
+          autoCapitalize="characters"
+          onChange={(e) => field(`${row}.districts`)(e.target.value)}
+        />
+      </Field>
+      {badDistricts ? (
+        <p className="hs-tiny" role="alert">
+          A district is an outward code such as NG7 or DE23.
+        </p>
+      ) : null}
+      <Field label="Towns, villages and neighbourhoods (commas between)">
+        <textarea
+          className="hs-field"
+          rows={3}
+          value={form.fields[`${row}.places`] ?? ''}
+          onChange={(e) => field(`${row}.places`)(e.target.value)}
+        />
+      </Field>
+      {remove ? (
+        <div className="hs-row">
+          <Button type="button" variant="ghost" block={false} onClick={remove}>
+            Remove {name || 'this area'}
+          </Button>
+        </div>
+      ) : null}
+    </fieldset>
   );
 }
 
@@ -418,28 +453,62 @@ function Fields({
         onChange={field('share')}
       />
     );
-  if (id === 'service_area')
+  if (id === 'service_area') {
+    const rows = areaRows(form.fields);
+    const next = Math.max(-1, ...rows.map((row) => Number(row.slice(1)))) + 1;
     return (
       <>
-        <p className="hs-tiny">Tap the districts we work in.</p>
-        <AreaMap
-          chosen={(district) => form.flags[`d:${district}`] ?? false}
-          toggle={(district) =>
-            set((f) => ({
-              ...f,
-              flags: { ...f.flags, [`d:${district}`]: !(f.flags[`d:${district}`] ?? false) },
-            }))
-          }
-        />
-        <Field label="Other districts, not on the map (separated by commas)">
-          <input
-            className="hs-field"
-            value={form.fields.extra!}
-            onChange={(e) => field('extra')(e.target.value)}
+        <p className="hs-tiny">
+          Each area holds its postcode districts and the places in it, so the desk can answer a postcode or a
+          place name.
+        </p>
+        {rows.map((row) => (
+          <AreaFields
+            key={row}
+            row={row}
+            form={form}
+            field={field}
+            remove={
+              rows.length > 1
+                ? () =>
+                    set((f) => ({
+                      ...f,
+                      fields: {
+                        ...f.fields,
+                        areas: areaRows(f.fields)
+                          .filter((r) => r !== row)
+                          .map((r) => r.slice(1))
+                          .join(','),
+                      },
+                    }))
+                : null
+            }
           />
-        </Field>
+        ))}
+        <div className="hs-row">
+          <Button
+            type="button"
+            variant="ghost"
+            block={false}
+            onClick={() =>
+              set((f) => ({
+                ...f,
+                fields: {
+                  ...f.fields,
+                  [`a${next}.name`]: '',
+                  [`a${next}.districts`]: '',
+                  [`a${next}.places`]: '',
+                  areas: [...areaRows(f.fields).map((r) => r.slice(1)), String(next)].join(','),
+                },
+              }))
+            }
+          >
+            Add an area
+          </Button>
+        </div>
       </>
     );
+  }
   if (id === 'cancellation')
     return (
       <>
@@ -610,7 +679,13 @@ export function FounderSettingEditor({
       }}
     >
       <Fields id={id} edit={edit} form={form} set={set} />
-      {value === null ? <p className="hs-tiny">Every amount must be a number.</p> : null}
+      {value === null ? (
+        <p className="hs-tiny">
+          {id === 'service_area'
+            ? 'Every area needs a name and at least one postcode district.'
+            : 'Every amount must be a number.'}
+        </p>
+      ) : null}
       <div className="hs-row">
         <Button type="submit" variant="slate" block={false} disabled={value === null || preview.isPending}>
           Preview the change

@@ -317,7 +317,7 @@ below names the test or journey that proves it.
   [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), [`step.test.ts`](src/models/step.test.ts) and,
   over the database, [`apps/worker/src/lead-agent.test.ts`](../../apps/worker/src/lead-agent.test.ts).
 - **The tools and their guards, in code.** `update_brief`, `offer_call`,
-  `business_facts`, `send_message`, `transition`, `read_quote`, `read_case_notes`,
+  `business_facts`, `check_area`, `send_message`, `transition`, `read_quote`, `read_case_notes`,
   `record_response`, `propose_slots`, `flag_human`, `escalate`; no price tool and no media tool:
   the desk describes each photo or video before the turn and the thread carries the description
   beside its message. Each refuses with a
@@ -396,7 +396,14 @@ below names the test or journey that proves it.
   `every_new_job` for any described job, or `on_request`, where `offer_call` is refused unless the
   customer asked. `calls.offer_threshold_pence` is the "likely over about £300" in the call rule and
   the quote total from which the quote message offers a call (`calls.quote_call_line`, the captain's
-  answer D4). An address outside the service area gets the honest line the area setting makes
+  answer D4). Whether we cover a place or a postcode is `check_area`'s (the founder, 26 Nov 2026):
+  the service area's one coverage check (`checkServiceArea` in @handy-os/desk, the same one the
+  postcode gate asks), mounted in `chat_scoping` and `ready`. A covered place gives the line "Yes,
+  we cover Derby." (`areaCoveredLine`), a postcode outside the area the honest line below; either
+  is the area setting's own words, so `send_message` takes it as written beside approved entries.
+  A place no area lists is unknown: the reply says neither yes nor no, and the postcode settles it.
+  Proved by [`tools.test.ts`](src/tools/lead/tools.test.ts) and golden conversation 221.
+  An address outside the service area gets the honest line the area setting makes
   (`outOfAreaWords`, Q6a): once `update_brief` or `transition` finds the postcode outside it, the
   reply must say that line as written, optionally preceded by a short thanks, with nothing else,
   and `offer_call` is refused. Both detection sites and final brief extraction use
@@ -757,7 +764,7 @@ judges the match.
 | `read_quote`                      | exists          | stays `contact_identity`: it repeats what was sent to that number, and states no payment status |
 
 `verify_contact` itself needs `contact_identity`. Every other lead tool (`update_brief`,
-`business_facts`, `offer_call`, `propose_slots`, `send_message`, `transition`, `record_response`,
+`business_facts`, `check_area`, `offer_call`, `propose_slots`, `send_message`, `transition`, `record_response`,
 `flag_human`, `escalate`) reads nothing back from the record and needs neither. If `read_quote` is
 ever given payment status (paid or unpaid), that part moves behind `contact_verified` with it.
 

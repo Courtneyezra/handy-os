@@ -514,6 +514,8 @@ const RE_LINK_SLOT = /\[link\]/i;
 
 /** A sample that tells the customer their address is not one we cover. */
 const RE_TURNS_ADDRESS_AWAY = /\bwe don'?t cover\b|\boutside (?:our|the) area\b/i;
+/** check_area's line for a covered place or postcode, as a sample says it: "Yes, we cover Derby." */
+const RE_AREA_COVERED_LINE = /\bYes, we cover ([^,.]+?)(?:, in our [^.]+? area)?\./g;
 /** A reply that waits for the out-of-area line update_brief hands back, the sample after it if none. */
 export const AREA_SLOT = '[area]';
 
@@ -649,6 +651,9 @@ export function planTurn(e: TurnExpect, view: CaseView): Plan {
     } else if (settle.length)
       tools.push({ name: 'update_brief', input: { category: null, fields: [], settled_questions: settle } });
   }
+  // A place or postcode the sample says we cover is checked first, and the reply says check_area's line.
+  for (const match of sample.matchAll(RE_AREA_COVERED_LINE))
+    tools.push({ name: 'check_area', input: { place: match[1]! } });
   const when = invitationIn(e.sample);
   let reply = sample.trim() ? sample : 'Lovely, thanks.';
   // A call now is offered only in working hours; outside them the sample's invitation is left out.

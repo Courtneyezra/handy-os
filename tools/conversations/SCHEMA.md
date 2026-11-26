@@ -149,8 +149,9 @@ nothing open).
     their [seeded state](../../packages/desk/README.md#the-knowledge-base).
     `insurance_policy: {insurer, valid_from, valid_until, limits}` sets the insurance policy setting
     the insurance entry's `{insurance_cover}` is filled from.
-    `service_area: [districts]` sets the service area (`area.districts`) the area entry's
-    `{area_summary}` is filled from, and `cancellation: {free_hours, after, kept_pence}` the
+    `service_area: [{name, districts, places}]` sets the service area (`area.coverage`): the
+    areas `check_area` and the postcode gate answer from, and the area entry's `{area_summary}` is
+    filled from (Nottingham and Derby, `DEFAULT_SERVICE_AREAS`, when it is left out), and `cancellation: {free_hours, after, kept_pence}` the
     cancellation terms (`policy.cancellation`) `{cancellation_terms}` is filled from.
   - `settings: {<key>: <value>}`: house rules (`HOUSE_RULE_SETTINGS` in `packages/contracts`) set for
     the business before the first turn, each held to its own shape: `voice.emoji` (`friendly` or

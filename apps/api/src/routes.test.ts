@@ -26,7 +26,7 @@ import {
   raisePaidVersionReplaced,
   raiseRefund,
   setRefundLimit,
-  setServiceArea,
+  setServiceAreas,
   resolveException,
 } from '@handy-os/desk';
 import {
@@ -3618,14 +3618,18 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     expect((await settingOf('cancellation')).edit).toEqual(cancellation);
 
     // A change asked for over a value the setting no longer holds goes stale, not live.
-    await ask_('service_area', { districts: ['NG1', 'NG2'] });
+    await ask_('service_area', { areas: [{ name: 'Nottingham', districts: ['NG1', 'NG2'], places: [] }] });
     const area = (await waitingFor('service_area', 'operator'))!;
     await withBusiness(t.db, business, (scope) =>
-      setServiceArea(scope, ['NG5'], { by: systemActor('test') }),
+      setServiceAreas(scope, [{ name: 'Arnold', districts: ['NG5'], places: [] }], {
+        by: systemActor('test'),
+      }),
     );
     expect((await decide(area.id, 'approve', 'operator')).status).toBe(409);
     expect(await waitingFor('service_area', 'operator')).toBeUndefined();
-    expect((await settingOf('service_area')).edit).toEqual({ districts: ['NG5'] });
+    expect((await settingOf('service_area')).edit).toEqual({
+      areas: [{ name: 'Arnold', districts: ['NG5'], places: [] }],
+    });
 
     // The pay share needs a second staff signer: Ben may not, another admin may.
     const share = (await settingOf('pay_share')).edit as { percent: number };

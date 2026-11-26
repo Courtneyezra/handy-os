@@ -1,4 +1,4 @@
-import { jobFieldKey } from '@handy-os/domain';
+import { coverageOf, jobFieldKey } from '@handy-os/domain';
 /**
  * The lead agent's tools: each guard refuses in code with a reason the agent receives, and a
  * refused call has no effect (WORK-PACKAGES.md WP3; PRD.md section 7, rules 1, 2, 5, 6 and 7).
@@ -12,7 +12,12 @@ import {
 } from '@handy-os/contracts';
 import { briefInputSchema, leadToolDefinitions, runLeadTool } from './index';
 import { categoryFields } from './brief-schema';
-import { KNOWLEDGE_BASE_SEED } from '@handy-os/contracts';
+import {
+  areaSummaryWords,
+  DEFAULT_SERVICE_AREAS,
+  KNOWLEDGE_BASE_SEED,
+  outOfAreaWords,
+} from '@handy-os/contracts';
 import { approvedFacts, citationsIn, FACT_TOPICS, knowledgeBlock, withoutCitations } from './business-facts';
 import { configFor, leadCase, thread, toolContext } from './test-case';
 import type { LeadCase } from './types';
@@ -46,7 +51,7 @@ import { sameAsk } from './questions';
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { parse } from 'yaml';
-import { AREA_SUMMARY_DEFAULT, sentencesOf } from '@handy-os/desk';
+import { sentencesOf } from '@handy-os/desk';
 
 const evalSet = JSON.parse(
   readFileSync(new URL('../../../facts/business-facts.eval.json', import.meta.url), 'utf8'),
@@ -1828,7 +1833,7 @@ describe('a business claim in a reply', () => {
         versionId: entry.key,
         words: entry.words
           .replace('{insurance_cover}', `${policy.limits.join(' and ')}, underwritten by ${policy.insurer}`)
-          .replace('{area_summary}', AREA_SUMMARY_DEFAULT),
+          .replace('{area_summary}', areaSummaryWords(DEFAULT_SERVICE_AREAS)),
       }));
     for (const [turn, key] of [
       [0, 'insurance'],
@@ -4294,5 +4299,85 @@ describe('the state of the customer’s quote link', () => {
       'quote link: A PERSON IS CHECKING',
     );
     expect(quoteLinkLines({ quote: null })).toEqual([]);
+  });
+});
+
+describe('check_area: the service area’s one coverage check (the founder, 26 Nov 2026)', () => {
+  const ports = {
+    knowledge: () => [],
+    checkArea: async (place: string) => {
+      const found = coverageOf(DEFAULT_SERVICE_AREAS, place);
+      return {
+        ...found,
+        outOfAreaLine:
+          found.status === 'not_covered' && found.matched
+            ? outOfAreaWords(found.matched.value, DEFAULT_SERVICE_AREAS)
+            : null,
+      };
+    },
+  };
+  const asking = (question: string) =>
+    leadCase({
+      thread: thread(
+        ['customer', 'I need two shelves putting up, I have the shelves, 80cm each'],
+        ['agent', 'Hi, this is Handy 👋 We can put those up for you. Is the wall plasterboard or brick?'],
+        ['customer', question],
+      ),
+    });
+
+  it('is mounted while a job is scoped and while its quote is drafted', () => {
+    expect(configFor('chat_scoping').tools).toContain('check_area');
+    expect(configFor('ready').tools).toContain('check_area');
+  });
+
+  it('answers a place, a full postcode and an outward code with the line to say as written', async () => {
+    const cases: [string, string, string][] = [
+      ['Derby', 'Derby', 'Yes, we cover Derby.'],
+      ['derby ', 'Derby', 'Yes, we cover Derby.'],
+      ['Mickleover', 'Derby', 'Yes, we cover Mickleover, in our Derby area.'],
+      ['DE23 8QL', 'Derby', 'Yes, we cover DE23, in our Derby area.'],
+      ['de23', 'Derby', 'Yes, we cover DE23, in our Derby area.'],
+      ['NG8 1EE', 'Nottingham', 'Yes, we cover NG8, in our Nottingham area.'],
+    ];
+    for (const [place, area, line] of cases) {
+      const ctx = toolContext(asking(`Do you cover ${place}?`), { ports });
+      const run = await runLeadTool('check_area', { place }, ALL, ctx);
+      expect(run.result, place).toMatchObject({ status: 'covered', area, line });
+      expect(ctx.effects).toEqual([]);
+    }
+  });
+
+  it('lets the reply say the covered line, which is refused without the check', async () => {
+    const reply = { text: 'Yes, we cover Derby.\n\nIs the wall plasterboard or brick?', template: null };
+    const unchecked = toolContext(asking('Do you cover Derby?'), { ports });
+    expect((await runLeadTool('send_message', reply, ALL, unchecked)).refused).toMatch(
+      /claim about the business/,
+    );
+    const checked = toolContext(asking('Do you cover Derby?'), { ports });
+    await runLeadTool('check_area', { place: 'Derby' }, ALL, checked);
+    expect((await runLeadTool('send_message', reply, ALL, checked)).refused).toBeUndefined();
+  });
+
+  it('gives the honest no for a postcode outside the area, and knows nothing of a place it does not list', async () => {
+    const ctx = toolContext(asking('Do you cover LN1 1AA?'), { ports });
+    expect((await runLeadTool('check_area', { place: 'LN1 1AA' }, ALL, ctx)).result).toMatchObject({
+      status: 'not_covered',
+      line: outOfAreaWords('LN1', DEFAULT_SERVICE_AREAS),
+    });
+    expect(ctx.state.areaLines).toEqual([outOfAreaWords('LN1', DEFAULT_SERVICE_AREAS)]);
+    const lincoln = (await runLeadTool('check_area', { place: 'Lincoln' }, ALL, ctx)).result as {
+      status: string;
+      line?: string;
+      note: string;
+    };
+    expect(lincoln.status).toBe('unknown');
+    expect(lincoln.line).toBeUndefined();
+    expect(lincoln.note).toMatch(/never say we cover it/);
+    expect(lincoln.note).toMatch(/postcode/);
+  });
+
+  it('is refused where the desk has no area check', async () => {
+    const ctx = toolContext(asking('Do you cover Derby?'));
+    expect((await runLeadTool('check_area', { place: 'Derby' }, ALL, ctx)).refused).toMatch(/not available/);
   });
 });

@@ -7,7 +7,7 @@
  */
 import type { ModelClient } from '@handy-os/agents';
 import type { JourneyInspection } from '../inspection';
-import { POSTCODE_DISTRICT_POINTS } from '@handy-os/contracts';
+import { DEFAULT_SERVICE_AREAS } from '@handy-os/contracts';
 import { evaluate, plainAcknowledgementTurn, type TurnObservation } from '../checks';
 import { openPlay, type Play, type TranscriptLine } from '../harness';
 import { parseCheck, ScenarioFile, type Turn } from '../scenario';
@@ -133,8 +133,8 @@ export function scenarioOf(p: Persona) {
       ...(Object.keys(p.pages).length ? { pages: p.pages } : {}),
       knowledge_base: {
         approve: ['insurance', 'free_quote', 'area_covered'],
-        // The districts the founder's map offers: an out-of-area customer (Leicester) is outside them.
-        service_area: Object.keys(POSTCODE_DISTRICT_POINTS),
+        // The starting areas, Nottingham and Derby: an out-of-area customer (Leicester) is outside them.
+        service_area: DEFAULT_SERVICE_AREAS,
         insurance_policy: {
           insurer: 'AXA',
           valid_from: '2026-01-01',
