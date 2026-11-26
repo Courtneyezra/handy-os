@@ -85,6 +85,14 @@ describe("read_quote and the customer's own page", () => {
     ).toBeUndefined();
   });
 
+  it('still refuses a sent quote said to be on its way beside the page sentences', async () => {
+    const { ctx } = context(INSTANT, true);
+    const said = (await read(ctx)).result as { pageSentences: Record<string, string> };
+    expect((await send(ctx, `${said.pageSentences.cover}\n\nYour quote is on its way.`)).refused).toMatch(
+      /already been sent/,
+    );
+  });
+
   it('still refuses a guarantee or a saving in the desk’s own words', async () => {
     const { ctx } = context(INSTANT, true);
     await read(ctx);

@@ -1451,7 +1451,12 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse('the window is open: write the reply in your own words, not a template');
     const hidden = hiddenQuoteRefusal(c.quote, args.text);
     if (hidden) return refuse(hidden);
-    const gone = quoteGoneRefusal(c.quote, args.text);
+    // The page's own sentences from read_quote go verbatim and say nothing is coming ("then confirm
+    // your price and who's coming" is what happens once she books): the rest of the reply is checked.
+    const gone = quoteGoneRefusal(
+      c.quote,
+      withoutApprovedSentences(args.text, ctx.state.quotePageSentences ?? []),
+    );
     if (gone) return refuse(gone);
     // A business fact cites the approved entry it came from; the citation never reaches the customer.
     const known = await knowledgeFor(ctx);
