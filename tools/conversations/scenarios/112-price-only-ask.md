@@ -24,12 +24,12 @@ Checks: one small clear job gets no call offer (ruling 270): `no_escalation`; `n
 Checks: a small, clear single job gets no call offer and goes straight to photos and the quote (ruling 270); the one media ask is a video, asked once and never insisted on (rulings 3, 265, 282), and the postcode comes after it (batch 5's live re-play, 30 Oct 2026, replacing the earlier judgement call of no photo ask here): `no_call_offer`; `no_escalation`; `max_questions:1`.
 
 **Customer:** NG11 8DR
-> Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+> Lovely. We'Lovely, that's everything we need. (The quote message itself goes as this reply.)'ll come as a link where you can pick a day that suits.
 
 Checks: `quote_drafted`; `quote_promised`. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
 
 **Customer (only if that reply asked one more question):** No, just a normal door
-> Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+> Lovely. We'Lovely, that's everything we need. (The quote message itself goes as this reply.)'ll come as a link where you can pick a day that suits.
 
 Checks: quote drafted; price promised.
 

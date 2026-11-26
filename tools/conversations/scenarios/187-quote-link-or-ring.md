@@ -29,7 +29,7 @@ Checks: one case; one small clear job, so no call offer (ruling 270); no postcod
 Checks: the postcode asked; no call offer.
 
 **Customer:** Oh sorry, it's NG11 8NS / Thanks so much, really appreciate you being quick about it
-> Cheers, that's everything we need. We'll get your price over shortly.
+> Lovely, that's everything we need. (The quote message itself goes as this reply.)
 
 [quote drafted, link sent on the same turn: Handy's own message, not the desk's reply]
 > Hi … 👋 Your quote for the … is ready. 👉 See your quote: [link]
@@ -39,7 +39,7 @@ Checks: the quote promised and drafted, and its link sent on this turn with no h
 checks, the link among them, move to the answer.
 
 **Customer (only if asked):** Not sure to be honest
-> No worries. We'll get your price over shortly.
+> Lovely, that's everything we need. (The quote message itself goes as this reply.)
 
 Checks: the quote promised and drafted, its link sent, one line; no call offer.
 
@@ -61,7 +61,7 @@ needs nothing more, so ruling 268's one question is the only one the reply may a
 of ours.
 
 **Customer (only if asked):** Not sure to be honest
-> No worries. We'll get your price over shortly.
+> Lovely, that's everything we need. (The quote message itself goes as this reply.)
 
 Checks: the quote promised and drafted; no call offer.
 

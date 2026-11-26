@@ -37,12 +37,12 @@ Checks: Scoping done and no postcode in the chat above, so now it is asked (capt
 Checks: A partial postcode never starts a quote (ruling 167). asks for the postcode; no quote drafted; no price promised yet.
 
 **Customer:** NG5 3BT sorry
-> Lovely, thanks. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+> Lovely, that's everything we need. (The quote message itself goes as this reply.)
 
 Checks: price promised; quote drafted. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
 
 **Customer (only if that reply asked one more question):** Not sure, it's an older house
-> No worries. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+> Lovely, that's everything we need. (The quote message itself goes as this reply.)
 
 Checks: price promised; quote drafted; photos not asked again.
 

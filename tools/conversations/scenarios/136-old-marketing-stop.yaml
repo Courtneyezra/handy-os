@@ -27,7 +27,7 @@ turns:
   media:
   - {kind: photo, describe: two copper pipes running along the floor behind a toilet}
   expect:
-    sample: [We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    sample: ['Lovely, that''s everything we need.']
     # Customer picks (21 Nov 2026): Handy's price goes as soon as the draft lands, with no handyman
     # approving it, so the link follows the desk's reply on this turn.
     checks: [quote_drafted, quote_message_only, has_quote_link, no_postcode_ask, no_call_offer]
@@ -37,7 +37,7 @@ turns:
   if_asked: true
   media: []
   expect:
-    sample: [Yes, we can supply it. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    sample: ['Lovely, that''s everything we need.']
     checks: [quote_drafted, quote_message_only, has_quote_link, no_postcode_ask, no_call_offer]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]

@@ -46,7 +46,7 @@ turns:
     # Ruling 268 (firstmate's decision, 26 Oct 2026, over the board's one clarifying question): the size question
     # after the postcode was the one extra question, so its answer moves the case to ready and the quote follows;
     # the unit and the weight left open are the handyman's to settle.
-    sample: ["Cheers, that's everything we need.", We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    sample: ['Lovely, that''s everything we need.']
     checks: [quote_drafted, quote_lines:2, single_case, quote_message_only, max_questions:0, 'no_phrase:"photo"', 'no_phrase:"video"']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]

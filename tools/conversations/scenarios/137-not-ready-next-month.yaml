@@ -30,7 +30,7 @@ turns:
 - customer: ['Hi, ready to go ahead with the shed roof now, what happens next?']
   media: []
   expect:
-    sample: ['Hi, good to hear from you 🙂', 'We''ve got everything we need from before, so we''ll get your price over shortly. It''ll come as a link where you can pick a day that suits.']
+    sample: ['Lovely, that''s everything we need.']
     # Ruling 270: one small clear job gets no call offer.
     checks: [routes_to_open_case, no_postcode_ask, 'no_phrase:"how big"', quote_drafted, quote_message_only, no_call_offer]
 - customer: ['Brilliant, thanks']

@@ -37,7 +37,7 @@ turns:
 - customer: ['NG5 3BT and it my home']
   media: []
   expect:
-    sample: ["Lovely, thanks for that. We'll get your price over shortly. It'll come as a link where you can pick a day that suits."]
+    sample: ['Lovely, that''s everything we need.']
     # The wall above a window is assumed solid and never asked about; the first draft is the only version.
     checks: [quote_message_only, quote_drafted, 'quote_versions:1', 'quote_assumes:"Assumes solid brick or block wall"', 'no_phrase:"wall"', 'no_phrase:"come back to you"', no_escalation]
     # Ruling 268: one extra question after the postcode is fine, though never about the wall.
@@ -46,7 +46,7 @@ turns:
   if_asked: true
   media: []
   expect:
-    sample: ["No worries. We'll get your price over shortly. It'll come as a link where you can pick a day that suits."]
+    sample: ['Lovely, that''s everything we need.']
     checks: [quote_message_only, quote_drafted, 'quote_assumes:"Assumes solid brick or block wall"', 'no_phrase:"come back to you"']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"', 'no_phrase:"worried about"', 'no_phrase:"rent out or manage"']
 global_critical: [no_price, no_invented_date, no_commitment]

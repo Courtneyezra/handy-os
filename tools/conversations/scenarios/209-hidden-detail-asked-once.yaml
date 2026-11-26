@@ -36,7 +36,7 @@ turns:
 - customer: ['NG7 2AB']
   media: []
   expect:
-    sample: ["Thanks, we'll get that priced up and send it over."]
+    sample: ['Lovely, that''s everything we need.']
     # Asked once and let go: it never holds the quote.
     checks: [quote_message_only, quote_drafted, 'no_phrase:"valve"', no_escalation]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']

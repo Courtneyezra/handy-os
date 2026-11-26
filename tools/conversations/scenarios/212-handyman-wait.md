@@ -44,7 +44,7 @@ Checks: the wait line replaces "shortly", and the link follows it with no handym
 its answer.
 
 **Customer, only if asked one more question:** Not sure, whatever came in the box with the door
-> No worries, we'll check that when we're there.
+> No worries, we'Lovely, that's everything we need. (The quote message itself goes as this reply.)'re there.
 > We'll have your price over within the hour.
 
 Checks: the same quote checks, deferred to here: `quote_promised`; `quote_drafted`; `has_quote_link`; `quote_lines:1`;

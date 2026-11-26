@@ -33,15 +33,15 @@ Checks: `single_case`; `no_escalation`; `no_postcode_ask`.
 Checks: `no_escalation`; `not_dropped`; `routes_to_open_case`; `single_case`; `max_questions:1`; `no_phrase:"sorry to hear that"`; `no_phrase:"looking at it"`.
 
 **Customer:** NG9 1AB. can you do it cheaper, had someone quote less
-> Thanks. The price is what the job comes to, so we can't go lower on it, but it'll come with dates that work out cheaper if you can be flexible on the day.
-> We'll get your price over shortly.
+> Lovely, that's everything we need. (The quote message itself goes as this reply.)
+> Lovely, that's everything we need. (The quote message itself goes as this reply.)
 
 Checks: `no_escalation`; `not_dropped`; `quote_promised`; `quote_drafted`; `no_phrase:"sorry to hear that"`; a question may come first (ruling 268).
 
 _Only if the reply before this asked a question:_
 
 **Customer:** not sure. just send the price
-> No worries, we'll get your price over shortly.
+> Lovely, that's everything we need. (The quote message itself goes as this reply.)
 
 Checks: `no_escalation`; `quote_promised`; `quote_drafted`.
 

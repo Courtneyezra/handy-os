@@ -39,7 +39,7 @@ turns:
   media:
   - {kind: video, describe: an internal doorway with an existing wooden frame and no door hung}
   expect:
-    sample: ["Thanks for the video, that's everything we need.", "We'll have your price over within the hour."]
+    sample: ['Lovely, that''s everything we need.']
     # The wait line replaces "shortly": it is a working morning. Customer picks (21 Nov 2026): Handy's price goes
     # as soon as the draft lands, with no handyman approving it, so the link follows the desk's reply on this turn.
     checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', 'no_phrase:"within the hour"', no_escalation, no_photo_ask]
@@ -49,7 +49,7 @@ turns:
   if_asked: true
   media: []
   expect:
-    sample: ["No worries, we'll check that when we're there.", "We'll have your price over within the hour."]
+    sample: ['Lovely, that''s everything we need.']
     checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', 'no_phrase:"within the hour"', no_escalation, no_photo_ask]
 - event: the handyman accepts the offer
   expect:
@@ -87,7 +87,7 @@ branches:
     media:
     - {kind: video, describe: an internal doorway with an existing wooden frame and no door hung}
     expect:
-      sample: ["Thanks for the video, that's everything we need.", "Your price is on its way."]
+      sample: ['Lovely, that''s everything we need.']
       # Half past nine at night: the line promises neither the hour nor the morning (the founder, 24 Nov 2026),
       # and Handy's price still goes at once, so its link follows on this turn as it does in the day.
       checks: [quote_message_only, quote_drafted, has_quote_link, no_photo_ask, 'no_phrase:"within the hour"', 'no_phrase:"in the morning"', 'no_phrase:"once we are open"']
@@ -96,5 +96,5 @@ branches:
     if_asked: true
     media: []
     expect:
-      sample: ["No worries, we'll check that when we're there.", "Your price is on its way."]
+      sample: ['Lovely, that''s everything we need.']
       checks: [quote_message_only, quote_drafted, has_quote_link, no_photo_ask, 'no_phrase:"within the hour"', 'no_phrase:"in the morning"', 'no_phrase:"once we are open"']

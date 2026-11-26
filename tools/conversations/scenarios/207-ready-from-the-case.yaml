@@ -26,7 +26,7 @@ turns:
   media:
   - {kind: video, describe: an internal doorway with an existing wooden frame and no door hung}
   expect:
-    sample: ["Thanks for the video, that's everything we need.", "We'll get your price over shortly."]
+    sample: ['Lovely, that''s everything we need.']
     # Nothing is open and the reply asks nothing: the quote follows this turn, whoever moves the case.
     checks: [quote_message_only, quote_drafted, no_escalation, no_photo_ask]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']

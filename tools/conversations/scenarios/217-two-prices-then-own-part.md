@@ -19,8 +19,8 @@ Checks: one case; asks a question; at most 1 question; no postcode ask; no price
 Checks: attached to the open case; not the generic acknowledgement; asks for a video; no postcode ask.
 
 **Customer:** [photo: under-sink cupboard, the pipes hidden behind stored boxes]
-> Cheers, got that.
-> That's everything we need. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+> Lovely, that's everything we need. (The quote message itself goes as this reply.)
+> That'Lovely, that's everything we need. (The quote message itself goes as this reply.)'Lovely, that's everything we need. (The quote message itself goes as this reply.)'ll come as a link where you can pick a day that suits.
 
 [quote drafted, link sent]
 

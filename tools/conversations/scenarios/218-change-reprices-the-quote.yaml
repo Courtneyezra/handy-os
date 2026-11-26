@@ -25,14 +25,14 @@ turns:
   media:
   - {kind: photo, describe: 'under-sink cupboard, two isolation valves on the tap pipes'}
   expect:
-    sample: ['Cheers, we can see isolation valves on both pipes there.', That's everything we need. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    sample: ['Lovely, that''s everything we need.']
     checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', 'quote_versions:1', no_photo_ask, no_postcode_ask]
     one_question_first: true
 - customer: ['Yes, there''s room to get at it']
   if_asked: true
   media: []
   expect:
-    sample: [Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    sample: ['Lovely, that''s everything we need.']
     checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', 'quote_versions:1', no_photo_ask]
 # The work is now twice what was priced. Since 26 Nov 2026 the desk confirms first (the founder):
 # nothing is re-priced, held or frozen until she says yes.

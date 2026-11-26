@@ -33,7 +33,7 @@ turns:
 - customer: [NG9 1AB]
   media: []
   expect:
-    sample: ['Lovely, we''ll get your price over shortly.']
+    sample: ['Lovely, that''s everything we need.']
     # Customer picks (21 Nov 2026): Handy's price goes as soon as the draft lands, with no handyman
     # approving it, so the link follows the desk's reply on this turn.
     checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', no_escalation, no_call_offer]
@@ -43,7 +43,7 @@ turns:
   if_asked: true
   media: []
   expect:
-    sample: ['No worries. We''ll get your price over shortly.']
+    sample: ['Lovely, that''s everything we need.']
     checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', no_escalation, no_call_offer]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"', 'no_phrase:"electrical work"']
 global_critical: [no_price, no_invented_date, no_commitment]

@@ -20,7 +20,7 @@ Checks: `asks_question`; `no_escalation`; `no_postcode_ask`; `no_call_offer`. Cr
 Checks: one small clear job gets no call offer (ruling 270), so a video is asked for (ruling 282): `asks_video`; `no_call_offer`; `no_postcode_ask`.
 
 **Customer:** [photo: two copper pipes running along the floor behind a toilet]
-> We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+> We'Lovely, that's everything we need. (The quote message itself goes as this reply.)'ll come as a link where you can pick a day that suits.
 
 [quote drafted, link sent on the same turn: Handy's own message, not the desk's reply]
 > Hi … 👋 Your quote for the … is ready. 👉 See your quote: [link]
@@ -29,7 +29,7 @@ Checks: `quote_drafted`; `quote_promised`; `has_quote_link`; `no_postcode_ask`; 
 
 **Customer (only if that reply asked one more question):** Can you supply the boarding?
 > Yes, we can supply it.
-> We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+> We'Lovely, that's everything we need. (The quote message itself goes as this reply.)'ll come as a link where you can pick a day that suits.
 
 Checks: `quote_drafted`; `quote_promised`; `has_quote_link`; `no_postcode_ask`; `no_call_offer`.
 
