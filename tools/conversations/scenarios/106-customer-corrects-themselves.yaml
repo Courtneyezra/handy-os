@@ -39,7 +39,7 @@ turns:
     sample: [Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
     # Customer picks (21 Nov 2026): Handy's price goes as soon as the draft lands, with no handyman
     # approving it, so the link follows the desk's reply on this turn.
-    checks: [quote_drafted, quote_lines:1, quote_promised, has_quote_link, no_call_offer]
+    checks: [quote_drafted, quote_lines:1, quote_message_only, has_quote_link, no_call_offer]
     # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
     one_question_first: true
 - customer: ['No, nothing there']
@@ -47,7 +47,7 @@ turns:
   media: []
   expect:
     sample: [Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
-    checks: [quote_drafted, quote_lines:1, quote_promised, has_quote_link, no_call_offer]
+    checks: [quote_drafted, quote_lines:1, quote_message_only, has_quote_link, no_call_offer]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
@@ -58,10 +58,10 @@ branches:
   - customer: ["Ah sorry, it's actually three shelves after all"]
     media: []
     expect:
-      sample: ["No worries, three it is.", "We'll get the quote updated for three shelves and send you the new link."]
+      sample: ["No worries, three it is.", "Three shelves then, shall we update your quote?"]
       # Ruling 274: between the quote link and the booking the desk answers about the sent quote, so this is no
       # longer passed to the handyman in silence. The signed quote-revision journey: the reply takes in the
       # change, names no figure, and does not say the quote is already changed.
       # judgement call: whether the revision raises anything for Ben or the handyman is not asserted; the new
       # system has the handyman approve the revised draft (261), and no ruling says a card is raised for it.
-      checks: ['says_any:"three|3"', no_generic_ack, 'no_phrase:"we''ve updated"', 'no_phrase:"quote is ready"']
+      checks: [requote_asked, 'says_any:"three|3"', no_generic_ack, 'no_phrase:"we''ve updated"', 'no_phrase:"quote is ready"']

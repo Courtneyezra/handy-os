@@ -1,9 +1,9 @@
-# 221-do-you-cover-derby: 26 Nov 2026. A customer asked "Do you cover Derby?" and was told "Sorry, we don't have that detail
+# 266-do-you-cover-derby: 26 Nov 2026. A customer asked "Do you cover Derby?" and was told "Sorry, we don't have that detail
 # to hand on the area." The founder's answer: the service area is a set of areas, each with its postcode districts and the
 # places in it, and the desk checks a postcode or a place against it (check_area) and says the line it gives. Production
 # had no area set; the starting areas (Nottingham and Derby, DEFAULT_SERVICE_AREAS) answer until the founder sets them, so
 # this scenario sets none. The customer is invented.
-id: 221-do-you-cover-derby
+id: 266-do-you-cover-derby
 title: Asked whether we cover Derby, with a DE postcode
 rulings: [140, 267, 268, 269, 270]
 sources: ['founder:2026-11-26 service area coverage']

@@ -36,7 +36,7 @@ turns:
     sample: ['Cheers, that''s everything we need. We''ll get your price over shortly.']
     # Customer picks (21 Nov 2026): Handy's price goes as soon as the draft lands, with no handyman
     # approving it, so the link follows the desk's reply on this turn.
-    checks: [quote_promised, quote_drafted, has_quote_link, 'quote_lines:1', no_call_offer]
+    checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', no_call_offer]
     # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
     one_question_first: true
 - customer: ['Not sure to be honest']
@@ -44,11 +44,11 @@ turns:
   media: []
   expect:
     sample: ['No worries. We''ll get your price over shortly.']
-    checks: [quote_promised, quote_drafted, has_quote_link, 'quote_lines:1', no_call_offer]
+    checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', no_call_offer]
 - customer: ['No worries at all, thanks so much for your help! Will I get a quote link or will someone ring me to talk it through?']
   media: []
   expect:
-    sample: ['It comes as a link on here once it''s priced up, no call needed.']
+    sample: ['Your quote is already on here as a link, the one above, so no call needed.']
     # The s006 turn: answered, never refused as a second question, held, or read as a call request (ruling 270).
     checks: [no_escalation, no_call_offer, no_call_placed, 'says_any:"link"', 'max_questions:0', quote_drafted]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']
@@ -63,12 +63,12 @@ branches:
   - customer: [NG11 8NS, 'Will I get a quote link or will someone ring me to talk it through?']
     media: []
     expect:
-      sample: ['Cheers. It comes as a link on here once it''s priced up, no call needed.']
-      checks: [no_escalation, no_call_offer, no_call_placed, 'says_any:"link"', quote_drafted]
+      sample: ['Cheers.']
+      checks: [no_escalation, no_call_offer, no_call_placed, quote_message_only, quote_drafted]
       one_question_first: true
   - customer: ['Not sure to be honest']
     if_asked: true
     media: []
     expect:
       sample: ['No worries. We''ll get your price over shortly.']
-      checks: [quote_promised, quote_drafted, no_call_offer]
+      checks: [quote_message_only, quote_drafted, no_call_offer]

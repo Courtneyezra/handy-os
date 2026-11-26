@@ -42,6 +42,8 @@ export const PLAIN_CHECKS = [
   'quote_bookable',
   'quote_stands',
   'quote_updated',
+  'quote_message_only',
+  'requote_asked',
   'fixed_price_cover',
   'no_price',
   'no_free_claim',

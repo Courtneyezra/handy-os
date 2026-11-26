@@ -3007,6 +3007,75 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
     expect(started).toEqual([]);
   });
 
+  it('sends the quote itself as the one reply when it goes on the turn, never a promise beside it (the founder, 26 Nov 2026)', async () => {
+    const answers: Array<string | null> = [];
+    const quoteMessage = 'Hi there 👋\n\n👉 See your quote: https://q.example.invalid/q/x\n\nHandy Services';
+    const made = waitDoor(
+      [
+        { tools: [send('Is it an internal door?')] },
+        final(),
+        { tools: [scoped, ready, send(PROMISE)] },
+        final(),
+      ],
+      async () => null,
+      {
+        ports: () => ({
+          knowledge: () => [],
+          coverage: async () => true,
+          quoteWait: async () => null,
+          deliverQuote: async ({ answer }) => {
+            answers.push(answer);
+            return {
+              outcome: 'sent',
+              sent: { turnId: 'quote-turn', channel: 'whatsapp', body: quoteMessage },
+            };
+          },
+          gate: (brief, c) => {
+            const verdict = gate(GATE_TAXONOMY, { ...brief, questionsAsked: c.questionsAsked });
+            return { pass: verdict.verdict === 'pass', missing: verdict.missing.map((field) => field.key) };
+          },
+        }),
+      },
+    );
+    const first = await made.door.message({ from: DRAMA_PHONE, text: 'Can you fit some doors?' });
+    first.file.contactJobId = 'job-1';
+    const { received } = await made.door.message({ from: DRAMA_PHONE, text: ASKED });
+    // The lead's own reply did not go: the quote message, sent by the delivery path, was the reply.
+    expect(received).toEqual([]);
+    // What it had written rides in only as an answer, its promise of the quote taken out.
+    expect(answers).toHaveLength(1);
+    expect(answers[0] ?? '').not.toMatch(/quote|price|shortly/i);
+    expect(made.started).toEqual([]);
+  });
+
+  it('falls back to the reply as written when the quote could not go now', async () => {
+    const { door } = waitDoor(
+      [
+        { tools: [send('Is it an internal door?')] },
+        final(),
+        { tools: [scoped, send('Lovely, thanks.')] },
+        final(),
+      ],
+      async () => null,
+      {
+        ports: () => ({
+          knowledge: () => [],
+          coverage: async () => true,
+          quoteWait: async () => null,
+          deliverQuote: async () => ({ outcome: 'retry', sent: null }),
+          gate: (brief, c) => {
+            const verdict = gate(GATE_TAXONOMY, { ...brief, questionsAsked: c.questionsAsked });
+            return { pass: verdict.verdict === 'pass', missing: verdict.missing.map((field) => field.key) };
+          },
+        }),
+      },
+    );
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Can you fit some doors?' });
+    first.file.contactJobId = 'job-1';
+    const { received } = await door.message({ from: DRAMA_PHONE, text: ASKED });
+    expect(received).toEqual(['Lovely, thanks.', READY_LINE]);
+  });
+
   it('says the out-of-hours line instead of the hour, and still starts the clocks', async () => {
     const closed = 'Your price is on its way.';
     const { door, started } = waitDoor(

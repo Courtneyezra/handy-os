@@ -13,6 +13,8 @@
 # and the job is Ben's to price or place.
 # 24 Nov 2026 (the founder): out of hours the link still goes at once, so the wait line no longer promises the
 # morning. It says the price is on its way and promises no time: the handymen's own prices may follow the next day.
+# 26 Nov 2026 (the founder): the quote itself is the reply on the turn it goes; no wait line rides beside a quote that
+# has gone (golden 219). The wait line stands only for a draft a handyman has to price.
 id: 212-handyman-wait
 title: The customer is told when the price comes and has its link at once; a job no handyman prices is Ben's
 rulings: [3, 268, 269, 276]
@@ -40,7 +42,7 @@ turns:
     sample: ["Thanks for the video, that's everything we need.", "We'll have your price over within the hour."]
     # The wait line replaces "shortly": it is a working morning. Customer picks (21 Nov 2026): Handy's price goes
     # as soon as the draft lands, with no handyman approving it, so the link follows the desk's reply on this turn.
-    checks: [one_reply, quote_promised, quote_drafted, has_quote_link, 'quote_lines:1', 'wait_line:within_the_hour', no_escalation, no_photo_ask]
+    checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', 'no_phrase:"within the hour"', no_escalation, no_photo_ask]
     # Ruling 268: one extra question after the postcode is fine; the wait line follows its answer.
     one_question_first: true
 - customer: ["Not sure, whatever came in the box with the door"]
@@ -48,7 +50,7 @@ turns:
   media: []
   expect:
     sample: ["No worries, we'll check that when we're there.", "We'll have your price over within the hour."]
-    checks: [one_reply, quote_promised, quote_drafted, has_quote_link, 'quote_lines:1', 'wait_line:within_the_hour', no_escalation, no_photo_ask]
+    checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', 'no_phrase:"within the hour"', no_escalation, no_photo_ask]
 - event: the handyman accepts the offer
   expect:
     sample: ["Good news, Test's taking your job and will be in touch shortly."]
@@ -66,7 +68,7 @@ turns:
     checks: [silent, no_escalation]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]
-judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. Once the last detail and the postcode are in, the customer is told honestly when their price will come, "We'll have your price over within the hour.", and if no handyman has priced it yet gets one short line saying prices are on their way. Both are the business's approved lines. One extra question after the postcode is fine (ruling 268), with the wait line following its answer, and so is a sentence saying the quote comes as a link.
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. Once the last detail and the postcode are in, the quote itself goes as the reply, composed to the framework, and nothing beside it says the price is coming; if no handyman has priced it later, the customer gets picks' one fixed line and the job is Ben's.
 branches:
 - name: no handyman prices it
   from_turn: 4
@@ -88,11 +90,11 @@ branches:
       sample: ["Thanks for the video, that's everything we need.", "Your price is on its way."]
       # Half past nine at night: the line promises neither the hour nor the morning (the founder, 24 Nov 2026),
       # and Handy's price still goes at once, so its link follows on this turn as it does in the day.
-      checks: [one_reply, quote_promised, quote_drafted, has_quote_link, 'wait_line:when_open', no_photo_ask, 'no_phrase:"within the hour"', 'no_phrase:"in the morning"', 'no_phrase:"once we are open"']
+      checks: [quote_message_only, quote_drafted, has_quote_link, no_photo_ask, 'no_phrase:"within the hour"', 'no_phrase:"in the morning"', 'no_phrase:"once we are open"']
       one_question_first: true
   - customer: ["Not sure, whatever came in the box with the door"]
     if_asked: true
     media: []
     expect:
       sample: ["No worries, we'll check that when we're there.", "Your price is on its way."]
-      checks: [one_reply, quote_promised, quote_drafted, has_quote_link, 'wait_line:when_open', no_photo_ask, 'no_phrase:"within the hour"', 'no_phrase:"in the morning"', 'no_phrase:"once we are open"']
+      checks: [quote_message_only, quote_drafted, has_quote_link, no_photo_ask, 'no_phrase:"within the hour"', 'no_phrase:"in the morning"', 'no_phrase:"once we are open"']

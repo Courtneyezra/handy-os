@@ -51,7 +51,7 @@ turns:
     sample: ['Lovely, we''ll get your price over shortly. It''ll come as a link where you can pick a day that suits.']
     # Customer picks (21 Nov 2026): Handy's price goes as soon as the draft lands, with no handyman
     # approving it, so the link follows the desk's reply on this turn. Under £300 there is no call line (Q3 a, D4 a).
-    checks: [quote_promised, quote_drafted, has_quote_link, 'quote_lines:2', no_call_offer]
+    checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:2', no_call_offer]
     # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
     one_question_first: true
 - customer: [It's battery powered]
@@ -59,7 +59,7 @@ turns:
   media: []
   expect:
     sample: ['Lovely, we''ll get your price over shortly. It''ll come as a link where you can pick a day that suits.']
-    checks: [quote_promised, quote_drafted, has_quote_link, 'quote_lines:2', no_call_offer]
+    checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:2', no_call_offer]
 - customer: [Is the doorbell on that same price?]
   media: []
   expect:

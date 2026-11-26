@@ -1139,6 +1139,8 @@ export function createV1Door(
     ),
     // As the production worker runs it: each burst is put on a case first, SMS and email included (the founder's decision of 18 Nov 2026).
     ...PRODUCTION_DESK_FLAGS,
+    // The signed journeys send the link at a beat of their own (`DeskWorkerDeps.quoteAsReply`).
+    quoteAsReply: false,
   };
   const worker: Worker = createWorker({
     db,
@@ -2167,7 +2169,13 @@ export function createV1Door(
             deps,
           );
           // Play the empty call turn first: the ready transcript must wake it after this skip.
-          await workDeskQueue(db, business, { providers, now, desk: { client }, leadAgent: true });
+          await workDeskQueue(db, business, {
+            providers,
+            now,
+            desk: { client },
+            leadAgent: true,
+            quoteAsReply: false,
+          });
           await recordCallRecording(db, business, {
             providerCallId: callSid,
             recordingId: `RE${randomUUID().replaceAll('-', '')}`,
@@ -2181,6 +2189,7 @@ export function createV1Door(
             now,
             desk: { client },
             leadAgent: true,
+            quoteAsReply: false,
           });
           if (pass.turns.some((turn) => turn.outcome.outcome === 'failed'))
             throw new Error('call handoff failed');

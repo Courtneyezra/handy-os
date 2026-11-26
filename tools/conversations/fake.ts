@@ -25,6 +25,7 @@ import {
   COMMUNICATION_SYSTEM,
   EXTRACTION_SYSTEM,
   QUOTE_AGENT_SYSTEM,
+  QUOTE_MESSAGE_SYSTEM,
   emptyRecord,
   tracedModelClient,
   jobWords,
@@ -255,7 +256,7 @@ export function communicationReading(user: string, expect: TurnExpect | null) {
   // A turn that expects the quote re-priced for a change to its work is read as that change.
   const reading = (kind: string, confidence = 0.99) => ({
     communication: { kind, confidence },
-    scopeAmendment: kinds.has('quote_stands') || kinds.has('quote_updated'),
+    scopeAmendment: kinds.has('quote_stands') || kinds.has('quote_updated') || kinds.has('requote_asked'),
   });
   // A stop of the messages themselves, never of a leak or a tap ("I can't stop it").
   const withdraws =
@@ -418,6 +419,37 @@ function lastRound(messages: AgentMessage[]): Round[] {
       result: r.content,
     };
   });
+}
+
+/** What the quote message composer is handed (`QUOTE_MESSAGE_SYSTEM` in @handy-os/agents). */
+export interface IdealQuoteFacts {
+  firstName: string | null;
+  job: string | null;
+  instant: boolean;
+  updated: boolean;
+  link: string;
+  callLine: string | null;
+  answer: string | null;
+}
+
+/** The quote message an ideal composer writes to the framework: the fake desk's, so a fake run proves the path. */
+export function idealQuoteMessage(f: IdealQuoteFacts): string {
+  const state = f.updated ? 'has been updated, on the same link' : 'is ready';
+  return [
+    `Hi ${f.firstName ?? 'there'} 👋`,
+    // What the desk had answered on the turn rides in, as the framework keeps an answer to her question.
+    ...(f.answer ? [f.answer.replace(/\s*\n\s*/g, ' ')] : []),
+    f.job ? `Your quote for the *${f.job}* ${state}.` : `Your quote ${state}.`,
+    ...(f.instant
+      ? [
+          "Our handymen are on the tools, so you're not kept waiting: there's an *instant fixed price* you can book now, done within 7 days.",
+          "They'll also look at your photos between jobs and may send their own prices. We'll message you when they do.",
+        ]
+      : []),
+    `👉 See your quote: ${f.link}`,
+    ...(f.callLine ? [f.callLine] : []),
+    'Handy Services',
+  ].join('\n\n');
 }
 
 /**
@@ -593,7 +625,10 @@ export function scriptedClient(scenario?: Scenario): {
         return quoteAgentDraft(call.user, !!expect?.checks.some((c) => c.kind === 'fixed_price_cover'));
       return { category: null };
     },
-    composer: () => composerWrites(expect?.sample.join('\n\n') || 'Thanks for your message.'),
+    composer: (call) =>
+      call.system === QUOTE_MESSAGE_SYSTEM
+        ? { message: idealQuoteMessage(JSON.parse(call.user) as IdealQuoteFacts) }
+        : composerWrites(expect?.sample.join('\n\n') || 'Thanks for your message.'),
   });
   const client = metered(fake, async (call) => {
     // Quoting's public fake answers the pricing engine's own requests, parsed with the requested schema.

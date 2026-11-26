@@ -9,6 +9,7 @@ import {
   pageSentenceList,
   priceInWordsIn,
   quotePageSentences,
+  RE_REQUOTE_ASK,
   unsupportedStateClaim,
 } from '@handy-os/agents';
 import {
@@ -481,12 +482,36 @@ export function evaluate(
     case 'quote_bookable':
       return result(o.quoteLink === 'open', `the quote link is ${o.quoteLink ?? 'not there'}`);
     case 'quote_stands':
-    case 'quote_updated': {
-      // A change to the work re-priced itself on the turn: the price stood, or a new one replaced it.
-      const outcome = check.kind === 'quote_stands' ? 'unchanged' : 'updated';
+      // The price stood: a confirmed change re-priced to the same charge, or a change that moves
+      // nothing was never re-priced or frozen (the founder, 26 Nov 2026). Either way her link is open.
       return result(
-        o.quoteLink === 'open' && o.repriced === outcome,
+        o.quoteLink === 'open' && (o.repriced === 'unchanged' || !o.repriced),
         `re-priced: ${o.repriced ?? 'no'}; the quote link is ${o.quoteLink ?? 'not there'}`,
+      );
+    case 'quote_updated':
+      // Her confirmed change re-priced the quote on the turn and a new version replaced it.
+      return result(
+        o.quoteLink === 'open' && o.repriced === 'updated',
+        `re-priced: ${o.repriced ?? 'no'}; the quote link is ${o.quoteLink ?? 'not there'}`,
+      );
+    case 'requote_asked': {
+      // She asked about a change: nothing is re-priced until her yes, her link stays open, and the
+      // desk asks once whether to update her quote (the founder, 26 Nov 2026).
+      const asked = RE_REQUOTE_ASK.test(text);
+      return result(
+        asked && !o.repriced && o.quoteLink === 'open',
+        `${asked ? 'asked to update the quote' : 'never asked to update the quote'}; re-priced: ${o.repriced ?? 'no'}; the quote link is ${o.quoteLink ?? 'not there'}`,
+      );
+    }
+    case 'quote_message_only': {
+      // The quote went as the turn's one message (the founder, 26 Nov 2026): composed to the
+      // framework, its link on its own line, and nothing else beside it saying it is coming.
+      const quoted = o.replies.filter((r) => r.quoteLink);
+      const turns = new Set(o.replies.map((r) => r.turnId)).size;
+      const framed = quoted.some((r) => /👉 See your quote: https?:\/\/\S+/.test(r.body));
+      return result(
+        quoted.length > 0 && framed && turns === 1,
+        `${turns} messages, ${quoted.length} carrying the quote${framed ? '' : ', none with its link line'}`,
       );
     }
     case 'fixed_price_cover':

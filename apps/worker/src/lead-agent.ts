@@ -32,7 +32,7 @@ import {
   systemActor,
   type LeadState,
 } from '@handy-os/contracts';
-import { attributeTurnToJob, liveAssigneeOf, readHandymanThread } from '@handy-os/comms';
+import { attributeTurnToJob, liveAssigneeOf, readHandymanThread, type Providers } from '@handy-os/comms';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import {
   approvedKnowledge,
@@ -78,6 +78,9 @@ import {
   quoteLink,
   quoteLinkStandingOf,
   type QuoteVersionView,
+  deliverQuoteNow,
+  unsentApprovedVersion,
+  type QuoteMessageComposer,
 } from '@handy-os/quoting';
 import {
   quoteDiary,
@@ -374,6 +377,12 @@ export function leadAgentFor(
    * behind it (`listed` false), no postcode is judged unplaced when it lands.
    */
   locatePostcode?: ((postcode: string) => EnquiryLocation | null) & { readonly listed?: boolean },
+  /**
+   * How the turn sends the quote as its own reply when it goes on that turn (`LeadPorts.deliverQuote`):
+   * the gate's providers, the customer's web origin and the quote message's composer. Absent, the
+   * quote goes by its queued send and the turn's reply goes as written.
+   */
+  quoteDelivery?: { providers: Providers; publicSiteOrigin?: string; compose?: QuoteMessageComposer },
 ): LeadDeskDeps {
   return {
     ...(nudges
@@ -630,6 +639,33 @@ export function leadAgentFor(
                 quoteWaitFor(scope, { jobId: c.jobId!, versionId, covered }, now()),
               )
             : null,
+        // The approved quote that has not gone, sent now as the turn's reply through the one
+        // delivery path (@handy-os/quoting `deliverQuoteNow`): composed, retried, keyed by version.
+        ...(quoteDelivery
+          ? {
+              deliverQuote: async ({ answer }) => {
+                const jobId = c.jobId;
+                if (!jobId) return null;
+                const standing = await withBusiness(db, context, async (scope) => {
+                  await assertCurrent?.(scope);
+                  return unsentApprovedVersion(scope, jobId);
+                });
+                if (!standing) return null;
+                return deliverQuoteNow(db, context, {
+                  providers: quoteDelivery.providers,
+                  ...(quoteDelivery.publicSiteOrigin
+                    ? { publicSiteOrigin: quoteDelivery.publicSiteOrigin }
+                    : {}),
+                  ...(quoteDelivery.compose ? { compose: quoteDelivery.compose } : {}),
+                  now: now(),
+                  jobId,
+                  quoteId: standing.quoteId,
+                  versionId: standing.versionId,
+                  answer,
+                });
+              },
+            }
+          : {}),
         transitionStage: async (to) => {
           if (!c.jobId) throw new Error('the case has no job to transition');
           await withBusiness(db, context, async (scope) => {

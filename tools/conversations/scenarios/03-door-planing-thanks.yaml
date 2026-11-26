@@ -58,7 +58,7 @@ turns:
     # is let go for the handyman to check on arrival, and the quote follows.
     # Customer picks (21 Nov 2026): Handy's price goes as soon as the draft lands, with no handyman
     # approving it, so the link follows the desk's reply on this turn.
-    checks: [one_reply, quote_promised, quote_drafted, has_quote_link, 'quote_lines:1', no_escalation, no_call_offer]
+    checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', no_escalation, no_call_offer]
     # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
     one_question_first: true
 - customer: ['No, it''s fine']
@@ -66,7 +66,7 @@ turns:
   media: []
   expect:
     sample: [Lovely. We'll get it priced up and send the quote over to you.]
-    checks: [quote_promised, quote_drafted, has_quote_link, 'quote_lines:1', no_call_offer]
+    checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', no_call_offer]
 - customer: [Thanks]
   media: []
   expect:

@@ -4294,7 +4294,9 @@ describe('the state of the customer’s quote link', () => {
     expect(quoteLinkLines(quoted('open', 'unchanged')).join('\n')).toMatch(
       /price stands exactly as quoted[\s\S]*quote link: open/,
     );
-    expect(quoteLinkLines(quoted('open', 'updated')).join('\n')).toMatch(/updated quote is on its way here/);
+    expect(quoteLinkLines(quoted('open', 'updated')).join('\n')).toMatch(
+      /goes to them as your reply on this turn[\s\S]*Never say the updated quote is coming/,
+    );
     expect(renderCase(quoted('frozen'), 'inbound', configFor('quoted'))).toContain(
       'quote link: A PERSON IS CHECKING',
     );

@@ -59,6 +59,7 @@ import { sendProposedReply, type GateDeps } from '@handy-os/comms';
 import {
   decideHeldQuote,
   deliverApprovedQuote,
+  type QuoteMessageComposer,
   loadQuoteVersion,
   QuoteEditRejectedError,
   QuoteVersionNotFoundError,
@@ -133,7 +134,7 @@ export async function resolveDeskException(
   now: Date,
   note?: string,
   notices?: ExtraWorkNotices | null,
-  delivery?: (GateDeps & { publicSiteOrigin?: string }) | null,
+  delivery?: (GateDeps & { publicSiteOrigin?: string; compose?: QuoteMessageComposer }) | null,
   amountPence?: number,
   payments?: PaymentProvider | null,
   refundReason?: RefundReason,
@@ -272,6 +273,7 @@ export async function resolveDeskException(
             quoteId: decided.quoteId,
             versionId: decided.versionId,
             jobId: decided.jobId,
+            ...(delivery.compose ? { compose: delivery.compose } : {}),
           });
       }
     } catch (error) {

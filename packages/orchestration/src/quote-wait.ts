@@ -3,8 +3,9 @@
  * handyman has to price the job.
  *
  * Under customer picks (21 Nov 2026) Handy's price on a job nobody holds is approved by the system at
- * once (`agent:picks`) and its link goes within minutes; a requote of a job a handyman holds waits for
- * him. Until the link has gone, the customer is told once, honestly, in the desk's own reply:
+ * once (`agent:picks`) and the desk's turn sends it as its own reply, so nothing waits and no line is
+ * said (the founder, 26 Nov 2026). A requote of a job a handyman holds waits for him: while no
+ * version of the quote has gone to her, the customer is told once, honestly, in the desk's own reply:
  *
  *   within_the_hour  working hours, with somebody to offer the job to, and the promised time still
  *                    inside working hours: "We'll have your price over within the hour."
@@ -69,7 +70,7 @@ import {
 } from '@handy-os/db';
 import { caseFileOfJob, firstNameOf, openException, raiseException } from '@handy-os/desk';
 import { optOutsOfParty } from '@handy-os/identity';
-import { loadQuoteVersion, PICKS_APPROVER, quoteLinkWasSent } from '@handy-os/quoting';
+import { lastSentQuote, loadQuoteVersion, PICKS_APPROVER, quoteLinkWasSent } from '@handy-os/quoting';
 import { addWorkingMinutes, isWithinClock, workingMillisBetween } from '@handy-os/scheduling';
 import { and, eq, gte, inArray, isNull } from 'drizzle-orm';
 import { DEFAULT_OFFER_CLOCK } from './settings';
@@ -140,13 +141,17 @@ export async function quoteWaitFor(
   if (!input.covered) return { promise: 'no_handyman', line: wait.noHandymanLine };
   const version = await loadQuoteVersion(scope, input.versionId);
   // A draft waits on the handyman who holds the job. Handy's own price, approved by the system for
-  // customer picks, is on its way until its link has gone: the same promise holds.
+  // customer picks, is still to go until its link has: where the desk's turn sends it as its own
+  // reply (the founder, 26 Nov 2026), this line never goes beside it (`deliverQuote` in
+  // @handy-os/agents' desk turn); it is said only when that send could not be made on the turn. No
+  // line is said once any version of the quote has gone to her.
   if (!version || version.jobId !== input.jobId) return null;
   const onItsWay =
     version.status === 'approved' &&
     version.approvedBy === PICKS_APPROVER &&
     !(await quoteLinkWasSent(scope, version.id));
   if (version.status !== 'draft' && !onItsWay) return null;
+  if (await lastSentQuote(scope, version.quoteId)) return null;
   const [job] = await scope.tx
     .select({ stage: jobs.stage, closedAt: jobs.closedAt })
     .from(jobs)
