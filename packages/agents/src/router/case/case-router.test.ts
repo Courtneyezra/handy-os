@@ -1746,6 +1746,19 @@ describe("the model's judgements, with the word lists adding only", () => {
     ).toMatchObject({ angerAtUs: false });
   });
 
+  // The live golden 220 (26 Nov 2026): the model named her quoted case by its bare id, "4bb8...", and
+  // a name that matched no listed case opened a second case for her extra tap beside the quoted one.
+  it('reads a case named by its bare id as the listed case', async () => {
+    const quoted = { openCases: [open('case:4bb8c0c7', 'fit kitchen tap', 'quoted', 1)] };
+    const text =
+      'What if I get you to do the one in the utility room as well, so two taps, how much would that be?';
+    for (const named of ['4bb8c0c7', 'CASE:4BB8C0C7', 'case:4bb8c0c7'])
+      expect(
+        await routeWith(text, { intent: 'new_enquiry', case_id: named, confidence: 0.8 }, quoted),
+        named,
+      ).toMatchObject({ caseId: 'case:4bb8c0c7', attachment: 'by_content' });
+  });
+
   // The founder's review of 26 Nov 2026: "£219???? Are you mad?" was read as a complaint, the complaint
   // line went and the thread was held. Price shock and haggling are the desk's to answer (ruling 277).
   describe('a customer shocked at their price', () => {

@@ -22,6 +22,7 @@ const seen = (replies: string[], more: Partial<TurnObservation> = {}): TurnObser
   })),
   openCases: 1,
   quoteVersions: 0,
+  quoteVersionsSent: 0,
   currentQuote: null,
   quoteAmounts: [],
   booked: false,
@@ -314,7 +315,8 @@ describe('the check vocabulary', () => {
       ],
     };
     const o = seen(["Here's your quote: https://quotes.example.invalid/q/Abc_12"], {
-      quoteVersions: 1,
+      quoteVersions: 2,
+      quoteVersionsSent: 1,
       currentQuote: quote,
       routerAttachments: ['only_open'],
     });

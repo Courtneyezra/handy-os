@@ -154,6 +154,20 @@ export function caseRouterUser(input: CaseRouterInput): string {
     .join('\n');
 }
 
+/**
+ * The case a reading names, as it is listed. The model sometimes names a case by its bare id, without
+ * the `case:` it was shown (the live golden 220, 26 Nov 2026: "4bb8c0c7-..." for "case:4bb8c0c7-..."),
+ * and a name that matches no listed case is read as a new job: her extra tap opened a second case
+ * beside her quoted one. A bare id, or one in other capitals, is the listed case it names.
+ */
+export function listedRef(caseId: string | null, openCases: readonly Pick<OpenCase, 'ref'>[]): string | null {
+  const named = caseId?.trim();
+  if (!named) return caseId;
+  if (openCases.some((c) => c.ref === named)) return named;
+  const bare = named.replace(/^case:\s*/i, '').toLowerCase();
+  return openCases.find((c) => c.ref.replace(/^case:/, '').toLowerCase() === bare)?.ref ?? named;
+}
+
 export interface ReadResult {
   reading: CaseReading | null;
   call: ModelCallRecord;
@@ -188,6 +202,7 @@ export async function readCase(input: CaseRouterInput, client: ModelClient): Pro
   const reading = res.output
     ? {
         ...res.output,
+        case_id: listedRef(res.output.case_id, input.openCases),
         confidence: Math.min(
           1,
           Math.max(0, Number.isFinite(res.output.confidence) ? res.output.confidence : 0),

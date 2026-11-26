@@ -54,6 +54,11 @@ export interface TurnObservation {
   replies: Reply[];
   openCases: number;
   quoteVersions: number;
+  /**
+   * The versions that went to the customer: approved, by a person or by customer picks. A draft the
+   * quoter's questions sent back to scoping, superseded by its redraft before it went, is not one.
+   */
+  quoteVersionsSent: number;
   /** The newest version of the customer's quote, when there is one. */
   currentQuote: { lines: QuoteLineView[] } | null;
   /** Every figure the customer's quotes carry, in pence: each line, each total and each deposit. */
@@ -472,7 +477,10 @@ export function evaluate(
       return result(n === check.n, o.currentQuote ? `${n} lines` : 'no quote');
     }
     case 'quote_versions':
-      return result(o.quoteVersions === check.n, `${o.quoteVersions} quote versions`);
+      return result(
+        o.quoteVersionsSent === check.n,
+        `${o.quoteVersionsSent} quote versions sent (${o.quoteVersions} written)`,
+      );
     case 'quote_bookable':
       return result(o.quoteLink === 'open', `the quote link is ${o.quoteLink ?? 'not there'}`);
     case 'quote_stands':

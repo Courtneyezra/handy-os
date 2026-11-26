@@ -94,8 +94,15 @@ describe("read_quote and the customer's own page", () => {
   it('says what the Fixed-price guarantee line is for only in the approved entry’s words (ruling 140)', async () => {
     const entry = COVER_ENTRY.words.split('. ').slice(0, 2).join('. ') + '.';
     const { ctx: approved } = context(INSTANT, true, undefined, [COVER_ENTRY]);
-    const read2 = (await read(approved)).result as { twoPricesSentence: string; note: string };
-    expect(read2.note).toMatch(/approved knowledge-base entry/);
+    const read2 = (await read(approved)).result as {
+      twoPricesSentence: string;
+      coverSentence: string;
+      note: string;
+    };
+    // The entry's first sentence, cited, is what read_quote hands over to say what the line is for
+    // (the live golden 261 of 26 Nov 2026 squeezed the entry under the bubble limits into its own words).
+    expect(read2.coverSentence).toBe(`${COVER_ENTRY.words.split('. ')[0]}. [kb:fixed_price_cover]`);
+    expect(read2.note).toMatch(/twoPricesSentence, then coverSentence, each word for word/);
     expect(
       (await send(approved, `${read2.twoPricesSentence}\n\n${entry} [kb:fixed_price_cover]`)).refused,
     ).toBeUndefined();

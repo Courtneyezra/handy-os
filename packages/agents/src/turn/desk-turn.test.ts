@@ -1406,6 +1406,92 @@ describe('the lead agent on the desk', () => {
     expect(recorded).toEqual(['gate.pass', 'gate.reopen', 'gate.pass']);
   });
 
+  // The live goldens 219 to 221 (26 Nov 2026): the first pass asked for the video of the pipes, the
+  // draft asked whether the valves work, and the second pass replaced the video ask with that question.
+  it("keeps the video ask when the quoter's question reopens the gate; the video is how it is answered", async () => {
+    const video =
+      'Lovely, thanks.\n\nIf you can send a quick video of the tap, and the pipes under the sink with the cupboard cleared, talking us through it, we can price it without a visit.';
+    const onReady = vi.fn<NonNullable<LeadDeskDeps['onReady']>>().mockResolvedValueOnce({
+      versionId: 'version-1',
+      openQuestions: [
+        { question: 'Is there an isolation valve under the sink?', impact: 'high', field: 'isolation_valve' },
+      ],
+      awaitingAnswers: true,
+    });
+    const { door } = leadDoor(
+      [
+        {
+          tools: [
+            {
+              name: 'update_brief',
+              input: {
+                category: 'tap_replacement',
+                fields: [
+                  { key: 'job_type', value: 'replace kitchen tap', confidence: 0.9, evidence_message: 1 },
+                  { key: 'postcode', value: 'NG9 2AB', confidence: 0.95, evidence_message: 1 },
+                ],
+              },
+            },
+            {
+              name: 'send_message',
+              input: { text: 'Lovely. Is it a mixer, same type as the old one?', template: null },
+            },
+          ],
+        },
+        final(),
+        {
+          tools: [
+            {
+              name: 'update_brief',
+              input: {
+                category: 'tap_replacement',
+                fields: [
+                  { key: 'tap_type', value: 'mixer', confidence: 0.9, evidence_message: 3 },
+                  { key: 'under_sink_access', value: 'yes', confidence: 0.9, evidence_message: 3 },
+                ],
+                settled_questions: ['q2.1'],
+              },
+            },
+            { name: 'transition', input: { to_stage: 'ready' } },
+            {
+              name: 'send_message',
+              input: { text: `${video}\n\nWe'll get your price over shortly.`, template: null },
+            },
+          ],
+        },
+        final(),
+        // A second pass would ask the valve question instead; it must not run.
+        {
+          tools: [
+            {
+              name: 'send_message',
+              input: { text: 'Is there an isolation valve under the sink?', template: null },
+            },
+          ],
+        },
+        final(),
+      ],
+      {
+        onReady,
+        ports: () => ({
+          knowledge: () => [],
+          gate: (brief, c) => {
+            const result = gate(GATE_TAXONOMY, gateBriefOf({ ...c, brief }));
+            return { pass: result.verdict === 'pass', missing: result.missing.map((f) => f.key) };
+          },
+        }),
+      },
+    );
+    await door.message({ from: DRAMA_PHONE, text: 'Please swap my kitchen tap, NG9 2AB.' });
+    const asked = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Yes same type, a mixer. Plenty of room under the sink.',
+    });
+    expect(asked.received).toEqual(video.split('\n\n'));
+    expect(asked.file.stage).toBe('scoping');
+    expect(asked.file.gateReopen?.versionId).toBe('version-1');
+  });
+
   it.each([0.69, null])(
     'keeps an incomplete or low-confidence tap brief in scoping (%s)',
     async (confidence) => {

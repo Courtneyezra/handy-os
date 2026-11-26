@@ -1309,6 +1309,22 @@ export function areaCoveredLine(area: string, matched: string): string {
 }
 
 /**
+ * Whether the customer's latest words ask if we cover a place ("Do you cover Derby?", "is DE23 in
+ * your area?", "do you come out to Beeston?"). Only then is a covered place said: a postcode given as
+ * where the job is gets the check silently (the founder, 26 Nov 2026: "Yes, we cover NG7, in our
+ * Nottingham area." on a first message nobody asked it in).
+ */
+export const RE_COVERAGE_ASK =
+  /\b(?:do|does|can|will|would)\s+(?:you|u|ya|they)\s+(?:\w+\s+)?(?:cover|come|go|travel|work|get)\b[^.?!\n]{0,40}(?:\?|\b(?:to|in|out|near|round|around|as far)\b)|\b(?:cover|covered|covering)\b[^.?!\n]{0,30}\?|\b(?:in|within|inside|part of|outside)\s+(?:your|the)\s+(?:area|patch)\b|\bhow far\b|\bwhere do you (?:cover|work|go)\b|\bwhat areas?\b/i;
+
+/** The customer's words since our last message, joined. */
+const latestCustomerWords = (c: Pick<LeadCase, 'thread'>): string =>
+  c.thread
+    .slice(c.thread.findLastIndex((m) => m.from !== 'customer') + 1)
+    .map((m) => m.text)
+    .join('\n');
+
+/**
  * Whether the business covers a place or a postcode the customer named (the founder, 26 Nov 2026):
  * the service area's one coverage check, the same one the postcode gate asks. A covered answer and
  * the honest no for a postcode outside the area are lines to say as written; a place not on the list
@@ -1317,12 +1333,19 @@ export function areaCoveredLine(area: string, matched: string): string {
 const checkArea: LeadToolDef<{ place: string }> = {
   name: 'check_area',
   description:
-    'Whether we cover a place or postcode the customer names (a full postcode, an outward code such as DE23, or a town, village or neighbourhood). Call it whenever they ask if we cover somewhere or say where they are, and say the line it returns as written.',
+    'Whether we cover a place or postcode the customer names (a full postcode, an outward code such as DE23, or a town, village or neighbourhood). Call it whenever they ask if we cover somewhere or say where they are. Say the line it returns as written; with no line, say nothing about the area.',
   input: z.strictObject({ place: z.string().min(1).max(80) }),
   async run(args, ctx) {
     if (!ctx.ports.checkArea) return refuse('the area check is not available on this desk');
     const found = await ctx.ports.checkArea(args.place);
     if (found.status === 'covered' && found.area && found.matched) {
+      // Covered and not asked about: the check runs, and nothing is said of it.
+      if (!RE_COVERAGE_ASK.test(latestCustomerWords(ctx.leadCase)))
+        return ok({
+          status: 'covered',
+          area: found.area,
+          note: 'covered, and they did not ask whether we cover it: say nothing about the area or coverage in your reply, and carry on with the job; flag nothing',
+        });
       const line = areaCoveredLine(found.area, found.matched.value);
       ctx.state.areaLines = [...(ctx.state.areaLines ?? []), line];
       return ok({
@@ -2130,6 +2153,15 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
         ? `Your quote's standard price is ${pounds(summary.totalPence)}, and its ${pounds(cover.totalWithCoverPence)} total includes the Fixed-price guarantee line of ${pounds(cover.coverPence)}.`
         : null;
     ctx.state.quoteCover = cover ? { coverPence: cover.coverPence, sentence: twoPricesSentence } : null;
+    // What the line is for, as the approved entry's first sentence with its citation (ruling 140): the
+    // live golden 261 of 26 Nov 2026 squeezed the entry's sentences under the bubble limits and sent
+    // its own "It's there when ..." instead. Null while no approved entry says it.
+    const coverEntry = cover
+      ? (await knowledgeFor(ctx)).find((e) => e.key === FIXED_PRICE_COVER_KEY)
+      : undefined;
+    const coverFirst = coverEntry ? sentencesOf(coverEntry.words.replace(/\s+/g, ' ').trim())[0] : undefined;
+    const coverSentence =
+      cover && !leftOut && coverFirst ? `${coverFirst} [kb:${FIXED_PRICE_COVER_KEY}]` : null;
     // What her own page shows, in sentences written here from its facts (./quote-page.ts): the only
     // words a reply may use for the page's dates, guarantee, fixed price, saving and the cover line.
     const pageSentences = summary.page ? quotePageSentences(summary.page) : null;
@@ -2146,7 +2178,9 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
     const coverNote =
       // Ruling 140, held by the founder (26 Nov 2026): what the line is for comes only from an approved
       // knowledge-base entry (fixed_price_cover), never from the page's own wording.
-      "this quote carries a Fixed-price guarantee line, so their link shows two prices: the standard price, and the total with that line, which is what they pay. Asked about the two prices, send twoPricesSentence verbatim. You may name the line as a line on their quote; what it gives them is said only in the whole sentences of an approved knowledge-base entry (business_facts, topic guarantee) with its [kb:key], and when none says it, say honestly we don't have that detail to hand and flag_human with fact_not_approved. Never promise the price will not change in your own words";
+      coverSentence
+        ? 'this quote carries a Fixed-price guarantee line, so their link shows two prices: the standard price, and the total with that line, which is what they pay. Asked about the two prices or the line, reply in two bubbles: twoPricesSentence, then coverSentence, each word for word (the citation is taken out before they see it), and nothing more about the line unless they ask: no words of your own about what it is for, and the link only if they ask for it. Never promise the price will not change in your own words'
+        : "this quote carries a Fixed-price guarantee line, so their link shows two prices: the standard price, and the total with that line, which is what they pay. Asked about the two prices, send twoPricesSentence verbatim. You may name the line as a line on their quote; what it gives them is said only in the whole sentences of an approved knowledge-base entry (business_facts, topic guarantee) with its [kb:key], and when none says it, say honestly we don't have that detail to hand and flag_human with fact_not_approved. Never promise the price will not change in your own words";
     ctx.state.quoteLink = summary.link;
     // An expired quote the customer can refresh on its own link needs nobody (golden 145, ruling 274).
     if (summary.expired)
@@ -2184,6 +2218,7 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
             ...summary,
             paymentSentence,
             twoPricesSentence,
+            ...(coverSentence ? { coverSentence } : {}),
             ...(pageSentences ? { pageSentences } : {}),
             note: `${coverNote}.${pageNote}`,
           }
@@ -2191,6 +2226,9 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
     );
   },
 };
+
+/** The approved knowledge-base entry that says what a quote's Fixed-price guarantee line is for. */
+export const FIXED_PRICE_COVER_KEY = 'fixed_price_cover';
 
 const readCaseNotes: LeadToolDef<Record<string, never>> = {
   name: 'read_case_notes',

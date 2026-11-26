@@ -712,7 +712,7 @@ it('holds the change and tells Ben the quote is frozen when the re-price cannot 
   ]);
   expect(last.heldDetail?.some((line) => line.startsWith('held: reason="scope_changed:'))).toBe(true);
   expect(detail('quote_updated')).toBe('re-priced: no; the quote link is frozen');
-  expect(detail('quote_versions:2')).toBe('1 quote versions');
+  expect(detail('quote_versions:2')).toBe('1 quote versions sent (1 written)');
   // Nothing sends her to the link or promises a time.
   expect(last.replies.join('\n')).not.toMatch(/link|shortly/i);
 }, 600_000);

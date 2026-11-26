@@ -42,6 +42,7 @@ import {
   POSTCODE_ASK_INVITING,
   postcodeInviteDue,
   RE_MEDIA_ASK,
+  RE_COVERAGE_ASK,
   wordsOnlyOf,
   hiddenQuoteRefusal,
 } from './tools';
@@ -4347,6 +4348,27 @@ describe('check_area: the service area’s one coverage check (the founder, 26 N
       expect(run.result, place).toMatchObject({ status: 'covered', area, line });
       expect(ctx.effects).toEqual([]);
     }
+  });
+
+  // The founder, 26 Nov 2026: "Yes, we cover NG7, in our Nottingham area." went on a first message that
+  // only gave the postcode as where the job is. The check runs; the line is said only when asked.
+  it('runs silently for a covered postcode they did not ask about', async () => {
+    const given = leadCase({
+      thread: thread([
+        'customer',
+        "Hi, could I get a quote to fit a new kitchen tap please? I've bought it. NG7 2QP",
+      ]),
+    });
+    const ctx = toolContext(given, { ports });
+    const run = await runLeadTool('check_area', { place: 'NG7 2QP' }, ALL, ctx);
+    expect(run.result).toMatchObject({ status: 'covered', area: 'Nottingham' });
+    expect((run.result as { line?: string }).line).toBeUndefined();
+    expect((run.result as { note: string }).note).toMatch(/say nothing about the area/);
+    expect(ctx.state.areaLines ?? []).toEqual([]);
+    for (const asked of ['Do you cover NG7?', 'Is NG7 2QP in your area?', 'do you come out to NG7?'])
+      expect(RE_COVERAGE_ASK.test(asked), asked).toBe(true);
+    for (const said of ['NG7 2QP', 'Need a cover plate fitting. NG7 2QP', "I'm in NG7, can you fit a tap?"])
+      expect(RE_COVERAGE_ASK.test(said), said).toBe(false);
   });
 
   it('lets the reply say the covered line, which is refused without the check', async () => {

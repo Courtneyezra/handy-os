@@ -1073,6 +1073,7 @@ async function preparePlay(
         replies,
         openCases: 0,
         quoteVersions: 0,
+        quoteVersionsSent: 0,
         currentQuote: null,
         quoteAmounts: [],
         booked: false,
@@ -1104,8 +1105,10 @@ async function preparePlay(
       total_pence: number;
       deposit_pence: number;
       cover_pence: number | null;
+      sent: boolean;
     }>(
-      `select v.id, q.job_id, v.total_pence, v.deposit_pence, q.fixed_price_cover_pence as cover_pence
+      `select v.id, q.job_id, v.total_pence, v.deposit_pence, q.fixed_price_cover_pence as cover_pence,
+              v.approved_at is not null as sent
          from quote_versions v
          join quotes q on q.business_id=v.business_id and q.id=v.quote_id
          join jobs j on j.business_id=q.business_id and j.id=q.job_id
@@ -1227,6 +1230,7 @@ async function preparePlay(
       replies,
       openCases: cases?.n ?? 0,
       quoteVersions: versions.length,
+      quoteVersionsSent: versions.filter((v) => v.sent).length,
       currentQuote: versions[0]
         ? {
             lines: current.map((l) => ({

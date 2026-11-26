@@ -32,6 +32,7 @@ import { gate, reopenGate, type GateFieldRule, type GateResult as GateVerdict } 
 import {
   RE_AFFIRMS,
   angerMatch,
+  appendTurn,
   closeCaseGateReopen,
   closeFile,
   isClosed,
@@ -72,8 +73,9 @@ import {
   type Turn,
   type WindowState,
 } from '@handy-os/desk';
+import { DESK_APPROVER } from '../gate';
 import { RE_QUOTE_PROMISE } from '../tools/lead/questions';
-import { isCallInvitation, questionAfterPostcode } from '../tools/lead/tools';
+import { RE_MEDIA_ASK, isCallInvitation, questionAfterPostcode } from '../tools/lead/tools';
 import type { ModelClient } from '../models/shape';
 import type {
   LeadCase,
@@ -292,7 +294,12 @@ export function withoutQuotePromise(text: string): string {
     .split(/\n\s*\n/)
     .map((bubble) =>
       sentencesOf(bubble)
-        .filter((sentence) => !RE_DRAFT_WORDS.test(sentence))
+        // A video ask that says why ("so we can price it without a visit") promises no quote.
+        .filter(
+          (sentence) =>
+            !RE_DRAFT_WORDS.test(sentence) ||
+            (RE_MEDIA_ASK.test(sentence) && !RE_QUOTE_PROMISE.test(sentence)),
+        )
         .join(' '),
     )
     .filter(Boolean)
@@ -540,10 +547,36 @@ async function quoteWentAsReply(
   delivery: QuoteDelivery,
 ): Promise<LeadDeskOutcome> {
   const note = 'lead agent: the quote went as the reply';
-  if (!delivery.sent) return { result, sent: null, held, note: `${note}; it had gone already` };
+  const sent = delivery.sent;
+  if (!sent) return { result, sent: null, held, note: `${note}; it had gone already` };
   const channel: ReplyChannel =
-    delivery.sent.channel === 'sms' || delivery.sent.channel === 'email' ? delivery.sent.channel : 'whatsapp';
+    sent.channel === 'sms' || sent.channel === 'email' ? sent.channel : 'whatsapp';
   const window = windowOf(party, channel, hooks.now);
+  // The quote message is what we said on this turn, so the conversation keeps it like any reply: the
+  // case router's latest words, the lead's thread and the desk's last words all read it (the live
+  // golden 220 of 26 Nov 2026 routed her next message against a thread that ended on our question).
+  if (!file.turns.some((t) => t.id === sent.turnId)) {
+    const last = file.turns[file.turns.length - 1];
+    const at = new Date(Math.max(hooks.now.getTime(), last ? Date.parse(last.at) + 1 : 0)).toISOString();
+    const kept = appendTurn(
+      file,
+      {
+        id: sent.turnId,
+        at,
+        channel,
+        direction: 'outbound',
+        partyId: party.personId,
+        kind: 'text',
+        body: sent.body,
+        media: [],
+        runId: hooks.runId,
+        approver: DESK_APPROVER,
+      },
+      hooks.fileDeps,
+    );
+    if (!kept.ok)
+      hooks.log(`lead agent: the quote message was not kept on the conversation (${kept.reason})`);
+  }
   if (trigger === 'inbound') {
     const current = leadCaseOf(file, turn, party, {
       now: hooks.now,
@@ -553,7 +586,7 @@ async function quoteWentAsReply(
     const next = await lead.config((lead.enrich ? await lead.enrich(file, current) : current).state);
     if (next?.nudges.length)
       await lead.nudges
-        ?.sent(file, { turnId: delivery.sent.turnId, sentAt: hooks.now.toISOString(), nudges: next.nudges })
+        ?.sent(file, { turnId: sent.turnId, sentAt: hooks.now.toISOString(), nudges: next.nudges })
         .catch((error: unknown) =>
           hooks.log(`lead agent: the nudge schedule did not start (${messageOf(error)})`),
         );
@@ -561,9 +594,9 @@ async function quoteWentAsReply(
   return {
     result,
     sent: {
-      turnId: delivery.sent.turnId,
+      turnId: sent.turnId,
       channel,
-      bubbles: [{ text: delivery.sent.body, gapMs: 0 }],
+      bubbles: [{ text: sent.body, gapMs: 0 }],
       window,
     },
     held,
@@ -1012,7 +1045,14 @@ async function leadTurn(
     hooks.hold('lead_escalation', `to ben, ${feeling}: the customer's words carry ${feeling} (ruling 238)`);
     held = true;
   }
-  if (first.reopened) {
+  // The first pass asked for a video or a photo: that is how the quoter's question gets its answer
+  // (the live goldens 219 to 221 of 26 Nov 2026 asked for the video of the pipes, the draft asked
+  // whether the valves work, and the second pass replaced the video ask with that question). The
+  // video ask goes, without the promise, and the reopened field is asked on a later turn only if
+  // what they send does not show it.
+  const mediaAsked = !!result.reply && !result.reply.template && RE_MEDIA_ASK.test(result.reply.text);
+  if (first.reopened && mediaAsked) undrafted = true;
+  if (first.reopened && !mediaAsked) {
     // The reply that pass staged said the quote would follow; the case is scoping again, so the
     // agent runs once more on it and asks the quoter's questions instead. Nothing has been sent.
     // Should that pass not run, the first pass's reply still goes, without the promise.

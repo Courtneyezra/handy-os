@@ -132,6 +132,7 @@ function harnessReplies(body: string, afterTurn = () => {}) {
           replies: [{ body, template: null, lines: [], channel: 'whatsapp', turnId: 'reply' }],
           openCases: 1,
           quoteVersions: 0,
+          quoteVersionsSent: 0,
           currentQuote: null,
           quoteAmounts: [],
           booked: false,
