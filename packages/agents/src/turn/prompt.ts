@@ -16,6 +16,7 @@ import {
   evidenceAskSpent,
   letGoQuestions,
   mediaAsksIn,
+  mediaAnswersReopen,
   questionAfterPostcode,
   scopedFromDescription,
   scopingStillNeeded,
@@ -342,13 +343,21 @@ export function renderCase(
         )
         .join('\n') || '- none'
     }`,
-    ...(c.brief.reopened?.fields.length
+    ...(c.brief.reopened?.fields.length && mediaAnswersReopen(c)
       ? [
-          `The quoter's questions reopened the gate: the handyman cannot stand behind the quote until the customer answers these, and nothing else in the brief is in doubt. Ask only these, in plain words, and nothing the brief already holds; record each answer with update_brief under its key; once every one is answered, move the case on with transition to ready:\n${c.brief.reopened.fields
+          // The live goldens 219 to 221 (26 Nov 2026): the video ask went in place of the quoter's
+          // question, the photo came, and the lead asked the question anyway, so the quote went a turn late.
+          `The quoter's questions reopened the gate, and they have now sent the photo or video we asked for in place of asking: it is their answer. Record what it shows for each of these with update_brief under its key; one it cannot show (whether something works, what is behind a panel) is recorded as "${NOT_KNOWN}" at confidence 0.9 from the customer's latest message, for the handyman to check on arrival. Ask nothing, then move the case on with transition to ready:\n${c.brief.reopened.fields
             .map((field) => `- ${field.key}: ${field.label}; evidence ${field.evidence}`)
             .join('\n')}`,
         ]
-      : []),
+      : c.brief.reopened?.fields.length
+        ? [
+            `The quoter's questions reopened the gate: the handyman cannot stand behind the quote until the customer answers these, and nothing else in the brief is in doubt. Ask only these, in plain words, and nothing the brief already holds; record each answer with update_brief under its key; once every one is answered, move the case on with transition to ready:\n${c.brief.reopened.fields
+              .map((field) => `- ${field.key}: ${field.label}; evidence ${field.evidence}`)
+              .join('\n')}`,
+          ]
+        : []),
     ...listedJobsBlock(c),
     `Field vocabulary (taxonomy version ${GATE_TAXONOMY.version}). Choose the matching category if not set; use these exact keys with update_brief:\n${GATE_TAXONOMY.categories
       .filter((entry) => !category || entry.id === category.id)

@@ -43,6 +43,8 @@ import {
   postcodeInviteDue,
   RE_MEDIA_ASK,
   RE_COVERAGE_ASK,
+  mediaAnswersReopen,
+  reopenUnaskable,
   wordsOnlyOf,
   hiddenQuoteRefusal,
 } from './tools';
@@ -3147,6 +3149,43 @@ describe('a spent question budget', () => {
     expect(
       (await runLeadTool('update_brief', notKnown('open_question_q1'), ALL, ctx)).refused,
     ).toBeUndefined();
+  });
+
+  // The live goldens 219 to 221 (26 Nov 2026): the video ask went in place of the quoter's question
+  // about the valves; once the photo came the question was asked anyway and the quote went a turn late.
+  it('lets a reopened field go as not known once the photo we asked for in its place has come', async () => {
+    const messages = thread(
+      ['customer', 'Please swap my kitchen tap, NG9 2AB'],
+      [
+        'agent',
+        'If you can send a quick video of the pipes under the sink, talking us through it, we can price it without a visit.',
+      ],
+      ['customer', ''],
+    );
+    messages[2]!.media = [
+      { id: 'm1', kind: 'image', description: 'two isolation valves on the pipes' },
+    ] as never;
+    const c = shelves({
+      thread: messages,
+      brief: {
+        ...shelves().brief,
+        reopened: {
+          fields: [
+            {
+              key: 'isolation_valve',
+              label: 'Whether the valve works',
+              evidence: 'answer',
+              minConfidence: 0.7,
+            },
+          ],
+          atRevision: 1,
+          atMessage: 2,
+        },
+      },
+    });
+    expect(mediaAnswersReopen(c)).toBe(true);
+    expect(reopenUnaskable(toolContext(c))).toBe(true);
+    expect(mediaAnswersReopen({ ...c, thread: messages.slice(0, 2) })).toBe(false);
   });
 
   // The batch-4 live re-play, 29 Oct 2026, golden 03 door planing, turn 6: the quoter reopened the

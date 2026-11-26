@@ -647,7 +647,24 @@ export function caseQuestionBudget(
 export function reopenUnaskable(ctx: Pick<LeadToolContext, 'leadCase' | 'config'>): boolean {
   return (
     ctx.leadCase.questionsAsked >= caseQuestionBudget(ctx.leadCase, ctx.config) ||
-    !!questionAfterPostcode(ctx.leadCase)?.answered
+    !!questionAfterPostcode(ctx.leadCase)?.answered ||
+    mediaAnswersReopen(ctx.leadCase)
+  );
+}
+
+/**
+ * The reopened gate's answer is the photo or video we asked for in place of the quoter's question
+ * (`desk-turn.ts`): our last message asked for one and their latest messages carry it. What it does
+ * not show is let go as not known for the handyman to check, never asked after it (the live goldens
+ * 219 to 221 of 26 Nov 2026 asked whether the valves work once the photo came, and the quote went a turn late).
+ */
+export function mediaAnswersReopen(c: Pick<LeadCase, 'thread' | 'brief'>): boolean {
+  if (!c.brief.reopened?.fields.length) return false;
+  const ours = c.thread.findLastIndex((m) => m.from !== 'customer');
+  return (
+    ours >= 0 &&
+    RE_MEDIA_ASK.test(c.thread[ours]!.text) &&
+    c.thread.slice(ours + 1).some((m) => m.media.length > 0)
   );
 }
 
