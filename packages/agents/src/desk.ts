@@ -274,7 +274,7 @@ import { SAME_ADDRESS_ASKED, mediaDeclined, mediaReceived, workBesideRegulated }
 import { toolCallsLine } from './tools/connection';
 import { emptyKb, type KbReader } from './tools/knowledge';
 import { TurnModelWatch, type TurnModelOutcome } from './turn-watch';
-import { plainAcknowledgement, safetyEmergencyIn } from './router/case/belts';
+import { plainAcknowledgement, priceShock, safetyEmergencyIn } from './router/case/belts';
 import { coveredByCall, emergencyIn, type Emergency } from './emergency';
 import { readCallReply, type CallReplyRead } from './call-reply';
 import { threadFor } from './router/prompt';
@@ -580,6 +580,11 @@ interface RunContext {
   danger?: SafetyEmergencyKind | null;
   /** The case router read anger aimed at us, its model or its words (`TurnOptions.angerAtUs`). */
   angerAtUs?: boolean;
+  /**
+   * A complaint already on Ben's desk for this turn, which the lead answers in its own warm words
+   * rather than the cold fixed line (the founder, 26 Nov 2026).
+   */
+  complaintCarded?: boolean;
   /** The questions the case router's model read in the message (`TurnOptions.questions`). */
   questions?: readonly string[];
   /** The customer's reply about a call as read this turn, once for each way a call stood (`Desk.callReply`). */
@@ -1784,8 +1789,10 @@ export class Desk implements DeskLike {
     // The danger now in the words, else the one the router read (batch 5: its model's judgement, with
     // the belts beside it adding only); the emergency turn above has already answered a fresh one.
     const dangerNow = safetyEmergencyIn(turn.body)?.kind ?? ctx.danger ?? null;
+    // Shock at a price is the desk's to answer (ruling 277; the founder, 26 Nov 2026), whatever its words.
+    const shocked = !!priceShock(turn.body);
     const owned =
-      ctx.angerAtUs || angerAtUsMatch(turn.body)
+      !shocked && (ctx.angerAtUs || angerAtUsMatch(turn.body))
         ? 'anger'
         : classifiedRoute?.exceptions.find((reason) => ['abuse', 'minor', 'identity'].includes(reason));
 
@@ -1832,7 +1839,28 @@ export class Desk implements DeskLike {
     const gasSafety =
       gasOnly && !file.turns.some((t) => t.direction === 'outbound' && !!gasLine && t.body.includes(gasLine));
 
-    if (ctx.escalation.length || owned) {
+    // A complaint (anger at us among it) is put on Ben's desk and answered warmly in the lead's own
+    // words, never the cold fixed line alone (the founder, 26 Nov 2026: "We're sorry to hear that.
+    // We're looking at it." went, the thread was held and "What do you mean looking at it??" got
+    // nothing). A refund, a safety emergency, abuse, a minor or an identity doubt keep Ben's line.
+    const warmComplaint =
+      !!this.deps.lead &&
+      !ctx.pickerOnly &&
+      !dangerNow &&
+      ctx.escalation.length > 0 &&
+      ctx.escalation.every((reason) => reason === 'complaint') &&
+      !refundMatch(turn.body) &&
+      (!owned || owned === 'anger');
+    if (warmComplaint) {
+      this.holdFor(file, 'router_escalation', `router_escalation: ${ctx.escalation.join(', ')}`, {
+        turn,
+        onTop: true,
+        exception: 'complaint',
+      });
+      ctx.complaintCarded = true;
+      ctx.escalation = [];
+    }
+    if (ctx.escalation.length || (owned && !warmComplaint)) {
       const why = ctx.escalation.join(', ') || owned!;
       // Keep later messages on Ben's open item. His complaint, refund or owned-exception line is
       // sent once while it is open; the suppression below must also apply under anger or distress.
@@ -1935,7 +1963,10 @@ export class Desk implements DeskLike {
         'hold',
       );
 
+    // With the lead agent, a haggle is its to answer from her own quote page (read_quote's
+    // pageSentences: the founder, 26 Nov 2026), never a fixed line naming dates her page may not show.
     const discountAsk =
+      !this.deps.lead &&
       (classifiedRoute?.asks.length
         ? classifiedRoute.turnKind === 'question' &&
           classifiedRoute.asks.every((ask) => ask.priceNegotiation === true)
@@ -1997,7 +2028,7 @@ export class Desk implements DeskLike {
           party.personId,
           runId,
           calls,
-          'the price holds; cheaper Flex and Relax dates are on the quote',
+          'the price holds; the saving on her quote page is named',
         ),
       );
     }
@@ -2170,7 +2201,13 @@ export class Desk implements DeskLike {
         calls.push(
           ...(await describeOnTurn(file, turn, party, { ...this.deps.scoping, now: this.now })).calls,
         );
-      const led = await this.leadTurn(file, turn, party, client, ctx, calls);
+      const lead = await this.leadTurn(file, turn, party, client, ctx, calls);
+      // A complaint on Ben's desk whose warm reply did not go: his complaint line goes alone, so the
+      // customer is never left with nothing.
+      const led =
+        ctx.complaintCarded && !lead.delivered
+          ? await this.offerLineAlone(file, party, turn, ctx, await this.line('complaint'), lead)
+          : lead;
       // A price pressed for while the job still has no category after we have asked about it:
       // scoping is not converging (PRD R12), so Ben has it whatever the lead made of the turn, and
       // the lead's reply stands (golden conversation 111; ruling 273).
@@ -4388,6 +4425,7 @@ export class Desk implements DeskLike {
         runId: ctx.runId,
         jobId: ctx.jobId ?? file.contactJobId ?? null,
         ...(ctx.repriced ? { repriced: ctx.repriced } : {}),
+        ...(ctx.complaintCarded ? { complaintCarded: true } : {}),
         ...(this.deps.callOffer ? { callFirst: !!(await this.callOfferSwitch()).deps } : {}),
         client,
         fileDeps: this.fileDeps(),

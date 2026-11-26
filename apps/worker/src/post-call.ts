@@ -21,11 +21,14 @@ import {
   conversationControl,
   customerWhatsappWindowOpen,
   liveJobsOf,
+  resolveApprovedTemplate,
   sendMessage,
   type Providers,
 } from '@handy-os/comms';
 import {
   APPROVED_TEMPLATES,
+  PROPOSED_TEMPLATES,
+  VIDEO_REQUEST_JOB_TEMPLATE,
   greetingFirstName,
   knownName,
   systemActor,
@@ -120,6 +123,21 @@ export function jobPhrase(job: string): string {
   return `your ${words}`;
 }
 
+/**
+ * The job as a short title for the video ask that carries it ("TV mounting", "bath panel"): the
+ * call's scoped job without "my" or "the", or null when the call did not name one.
+ */
+export function jobTitle(job: string): string | null {
+  const words = job
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:my|your|our|the|a|an)\s+/i, '')
+    .replace(/[.!?]+$/, '');
+  if (!words || words === 'Unknown' || words.split(' ').length > 6) return null;
+  // "Leaking tap" reads as "leaking tap"; an initialism ("TV mounting") keeps its capitals.
+  return /^[A-Z][a-z]/.test(words) ? words.charAt(0).toLowerCase() + words.slice(1) : words;
+}
+
 /** Only Ben's affirmative media request can justify copy saying it was discussed. */
 function followupPurpose(transcript: string): string {
   const requests = transcript
@@ -147,6 +165,10 @@ function followupPurpose(transcript: string): string {
 function followupWords(purpose: string, name: string, job: string): string {
   const first = greetingName(name);
   const hi = first ? `Hi ${first}, ` : 'Hi, ';
+  // A call that named the job: the ask carries it and says why (the founder, 26 Nov 2026).
+  const title = jobTitle(job);
+  if (purpose === VIDEO_REQUEST_JOB_TEMPLATE && title)
+    return `${hi}thanks for calling. To price your *${title}* without a visit, could you send us a quick video of it? Show us the area and talk us through what needs doing.`;
   if (purpose === '1_contact_generic')
     return `${hi}good to speak just now. As we said, could you send us a quick video of ${jobPhrase(job)}? It helps us see exactly what's needed to price it.`;
   if (purpose === 'post_call_followup_v1')
@@ -434,7 +456,7 @@ export async function handleCallTurn(
       context,
       async (scope) => !!(await optOutBarring(scope, held.partyId, 'service_reply')),
     );
-    const templatePurpose =
+    const basePurpose =
       prepared.voicemail || generic ? 'video_request' : followupPurpose(prepared.transcript);
     const first = greetingName(facts.name);
     // Inside the customer's WhatsApp window the follow-up is Ben's own words; with it shut, the
@@ -442,12 +464,33 @@ export async function handleCallTurn(
     const freeform = await withBusiness(db, context, (scope) =>
       customerWhatsappWindowOpen(scope, held.partyId, deps.now()),
     );
+    // The generic video ask after a call that named the job carries it (the founder, 26 Nov 2026):
+    // in our own words inside the window, and outside it only once Meta has approved the template
+    // and the business configured it; until then the approved `video_request` goes as before.
+    const title = basePurpose === 'video_request' && !regulatedMatch(facts.job) ? jobTitle(facts.job) : null;
+    const variant =
+      title &&
+      (freeform ||
+        (await withBusiness(db, context, async (scope) => {
+          const resolved = await resolveApprovedTemplate(
+            scope,
+            { id: VIDEO_REQUEST_JOB_TEMPLATE, variables: { '1': first, '2': title } },
+            held.partyId,
+          );
+          return resolved?.template?.variables?.['2'] === title;
+        })));
+    const templatePurpose = variant ? VIDEO_REQUEST_JOB_TEMPLATE : basePurpose;
     const body = freeform
       ? followupWords(templatePurpose, facts.name, facts.job)
-      : APPROVED_TEMPLATES[templatePurpose]!.body.replace('{{1}}', first || 'there').replace(
-          '{{2}}',
-          jobPhrase(facts.job),
-        );
+      : variant
+        ? PROPOSED_TEMPLATES[VIDEO_REQUEST_JOB_TEMPLATE]!.body.replace('{{1}}', first || 'there').replace(
+            '{{2}}',
+            title!,
+          )
+        : APPROVED_TEMPLATES[templatePurpose]!.body.replace('{{1}}', first || 'there').replace(
+            '{{2}}',
+            jobPhrase(facts.job),
+          );
     const sent =
       control.control === 'human' || humanFollowedUp || missedFollowUp || stopped
         ? null
@@ -465,7 +508,7 @@ export async function handleCallTurn(
                 : {
                     template: {
                       id: templatePurpose,
-                      variables: { '1': first, '2': jobPhrase(facts.job) },
+                      variables: { '1': first, '2': variant ? title! : jobPhrase(facts.job) },
                     },
                   }),
               idempotencyKey: runId,
@@ -530,7 +573,7 @@ export async function handleCallTurn(
         if (!landed.ok) throw new Error(landed.reason);
         if (!askedUnanswered(held.file, 'media')) ask(held.file, 'media', { now: deps.now });
         const send = held.file.sends.find((s) => s.turnId === sent.turnId);
-        if (send && !freeform) send.templateId = APPROVED_TEMPLATES[templatePurpose]!.id;
+        if (send && !freeform) send.templateId = APPROVED_TEMPLATES[templatePurpose]?.id ?? templatePurpose;
       }
       if (missedFollowUp && !askedUnanswered(held.file, 'media')) ask(held.file, 'media', { now: deps.now });
       // Not clear: the generic request went and the desk carries on in the chat, with no card for

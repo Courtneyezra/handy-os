@@ -90,6 +90,16 @@ import type {
   ToolRun,
 } from './types';
 import { linkIsUsable } from './types';
+import { pageSentenceList, quotePageSentences } from './quote-page';
+import { nameAgain, ownToAnswer, unsureOfVideo } from './own-to-answer';
+
+/** What the lead is told when it would hand Ben what is its own to answer (the founder, 26 Nov 2026). */
+const OWN_TO_ANSWER: Record<'price_shock' | 'ai_question', string> = {
+  price_shock:
+    "shock at a price, or haggling, is ours to answer, never a complaint and never Ben's (ruling 277): read_quote, say plainly what drives the price from the quote's own lines, and give the saving their page offers in pageSentences; hand nothing over",
+  ai_question:
+    "a question about whether they are talking to AI is ours to answer, honestly and warmly: we're Handy AI, Handy's assistant, a real person here sees every message and can step in, and offer a ring with offer_call if the case lets you; hand nothing over",
+};
 
 /**
  * What the case's own quote includes or covers: "the quote covers both jobs", "the tap is included".
@@ -1531,6 +1541,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
           ...approvedWords,
           ...(approvedPaymentSentence ? [approvedPaymentSentence] : []),
           ...(approvedCoverSentence ? [approvedCoverSentence] : []),
+          ...(ctx.state.quotePageSentences ?? []),
         ]),
       )
       .join(' ');
@@ -1573,7 +1584,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     const worded = safety ? null : priceInWordsIn(checked);
     if (worded)
       return refuse(
-        `"${worded}" gives a price in words or hints at what the job will cost: never give, estimate or discount a price, in figures, words or hints. Say we'll get it priced up once we have what we need, or, on a sent quote, that the price is on their quote; when they haggle, hold the price with no figure and say the Flex and Relax dates on their quote come in cheaper when they can be flexible on the day`,
+        `"${worded}" gives a price in words or hints at what the job will cost: never give, estimate or discount a price, in figures, words or hints. Say we'll get it priced up once we have what we need, or, on a sent quote, that the price is on their quote; when they haggle, hold the price with no figure and say only what read_quote's pageSentences give (the pay-in-full saving, and the cheaper dates where their page has them)`,
       );
     // On a sent quote the day is picked on its link, never offered (ruling 12; golden conversation 143):
     // the diary read tells the agent whether a day is free, not one to name.
@@ -1728,7 +1739,13 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         'the photo was asked for and reminded once: never ask for it again; carry on from what they told you',
       );
-    if (media && mediaAsks === 1 && (!evidenceAskSpent(c) || scopingStillNeeded(c).length))
+    // A customer unsure what to film has it explained once more (the founder, 26 Nov 2026).
+    if (
+      media &&
+      mediaAsks === 1 &&
+      !unsureOfVideo(c) &&
+      (!evidenceAskSpent(c) || scopingStillNeeded(c).length)
+    )
       return refuse(
         'remind them about the photo at most once, on its own, once scoping needs nothing else and no photo came',
       );
@@ -1886,6 +1903,12 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       );
     }
     // The business's "we" (ruling 269), checked last so a reply hears its other faults first.
+    // Their first name now and then, never in two replies in a row (the founder, 26 Nov 2026).
+    const again = safety ? null : nameAgain(c, text);
+    if (again)
+      return refuse(
+        `"${again}": your last reply called them by their name; leave it out of this one (now and then, never two replies in a row)`,
+      );
     const singular = safety ? null : firstPersonSingular(text);
     if (singular)
       return refuse(
@@ -2009,13 +2032,14 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
 const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
   name: 'read_quote',
   description:
-    "Read the case's own quote: its lines, each with the customer's own answer on it (accepted, declined or unanswered), and link, plus paymentSentence, the only sentence you may send with total, deposit, balance or split amounts. A line price may be stated only for its matching line on this quote. Quote paymentSentence verbatim without editing it. Other deposit, balance or split wording needs a whole sentence of a cited approved entry. When the quote carries a Fixed-price guarantee line it also returns twoPricesSentence, the only sentence that may say its two prices (the standard price and the total with that line): asked why there are two prices, send it verbatim, name the line only as a line on their quote, and say what it gives them only from an approved knowledge-base entry. Only once the contact is proven, and only this case's quote.",
+    "Read the case's own quote: its lines, each with the customer's own answer on it (accepted, declined or unanswered), and link, plus paymentSentence, the only sentence you may send with total, deposit, balance or split amounts. A line price may be stated only for its matching line on this quote. Quote paymentSentence verbatim without editing it. Other deposit, balance or split wording needs a whole sentence of a cited approved entry. When the quote carries a Fixed-price guarantee line it also returns twoPricesSentence, the only sentence that may say its two prices (the standard price and the total with that line): asked why there are two prices, send it verbatim, name the line only as a line on their quote. It returns page, what their quote page shows (instant, guide or full, its date options, the pay-in-full saving), and pageSentences, the page's own sentences about its dates, guarantee, fixed price, pay-in-full saving and the Fixed-price guarantee line: say what their page offers only in those sentences, verbatim, and never name an option the page does not show. Only once the contact is proven, and only this case's quote.",
   input: z.strictObject({ quote_ref: z.string().nullable() }),
   precondition: 'contact_identity',
   async run(args, ctx) {
     ctx.state.quotePaymentSentence = null;
     ctx.state.quoteCover = null;
     ctx.state.quoteLines = [];
+    ctx.state.quotePageSentences = [];
     const quote = ctx.leadCase.quote;
     if (!quote) return refuse('this case has no quote');
     if (args.quote_ref && args.quote_ref !== quote.ref)
@@ -2075,8 +2099,23 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
         ? `Your quote's standard price is ${pounds(summary.totalPence)}, and its ${pounds(cover.totalWithCoverPence)} total includes the Fixed-price guarantee line of ${pounds(cover.coverPence)}.`
         : null;
     ctx.state.quoteCover = cover ? { coverPence: cover.coverPence, sentence: twoPricesSentence } : null;
+    // What her own page shows, in sentences written here from its facts (./quote-page.ts): the only
+    // words a reply may use for the page's dates, guarantee, fixed price, saving and the cover line.
+    const pageSentences = summary.page
+      ? quotePageSentences(summary.page, { cover: Boolean(cover) && !leftOut })
+      : null;
+    ctx.state.quotePageSentences = pageSentences ? pageSentenceList(pageSentences) : [];
+    const pageNote = summary.page
+      ? summary.page.kind === 'instant'
+        ? " Their page is Handy AI's instant price: done within the window in pageSentences.dates, with no day of their own to pick and no Flex or Relax dates; the only saving on it is paying in full (pageSentences.payInFull)."
+        : summary.page.kind === 'guide'
+          ? " Their page is Handy's guide and the handymen's own prices: name no date option and no saving."
+          : summary.page.dateOptions.some((t) => t === 'flex' || t === 'relax')
+            ? ' Their page offers the date options named in pageSentences.dates and nothing else.'
+            : ' Their page has its own dates and no Flex or Relax option: never name either.'
+      : ' What their page offers was not read: name no date option and no saving.';
     const coverNote =
-      "this quote carries a Fixed-price guarantee line, so their link shows two prices: the standard price, and the total with that line, which is what they pay. Asked about the two prices, send twoPricesSentence verbatim. You may name the line as a line on their quote; what it gives them is said only in the whole sentences of an approved knowledge-base entry (business_facts, topic guarantee) with its [kb:key], and when none says it, say honestly we don't have that detail to hand and flag_human with fact_not_approved. Never promise the price will not change in your own words";
+      'this quote carries a Fixed-price guarantee line, so their link shows two prices: the standard price, and the total with that line, which is what they pay. Asked about the two prices, send twoPricesSentence verbatim, then pageSentences.cover verbatim for what the line is for. Never promise the price will not change in your own words';
     ctx.state.quoteLink = summary.link;
     // An expired quote the customer can refresh on its own link needs nobody (golden 145, ruling 274).
     if (summary.expired)
@@ -2084,6 +2123,7 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
         ...summary,
         paymentSentence,
         ...(cover ? { twoPricesSentence } : {}),
+        ...(pageSentences ? { pageSentences } : {}),
         picker: undefined,
         note: summary.expired.canRefresh
           ? 'the quote has expired: the link shows a button that gives them a fresh quote, which they can then book; tell them to tap it and send the link; this needs nothing from Ben'
@@ -2094,6 +2134,7 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
         ...summary,
         paymentSentence,
         ...(cover ? { twoPricesSentence } : {}),
+        ...(pageSentences ? { pageSentences } : {}),
         note: "the day picker on their quote link has no free day showing: if they ask when, say plainly we haven't got a day showing on the link for them yet and that we're on it, and name no day, date or time frame (not even a usual lead time); Ben is told and finds them one",
       });
     if (leftOut)
@@ -2103,12 +2144,19 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
         depositPence: null,
         fixedPriceCover: undefined,
         paymentSentence,
-        note: 'the customer left out the lines marked declined, so there is no total, deposit or balance to state here: say which lines they kept and which they left out, a line price only for its own line, and that their link shows what there is to pay',
+        ...(pageSentences ? { pageSentences } : {}),
+        note: `the customer left out the lines marked declined, so there is no total, deposit or balance to state here: say which lines they kept and which they left out, a line price only for its own line, and that their link shows what there is to pay.${pageNote}`,
       });
     return ok(
       cover
-        ? { ...summary, paymentSentence, twoPricesSentence, note: coverNote }
-        : { ...summary, paymentSentence },
+        ? {
+            ...summary,
+            paymentSentence,
+            twoPricesSentence,
+            ...(pageSentences ? { pageSentences } : {}),
+            note: `${coverNote}.${pageNote}`,
+          }
+        : { ...summary, paymentSentence, ...(pageSentences ? { pageSentences } : {}), note: pageNote.trim() },
     );
   },
 };
@@ -2202,6 +2250,9 @@ const flagHuman: LeadToolDef<{ reason: FlagReason; note: string }> = {
     const note = args.note.trim().slice(0, 300);
     // A placeholder ("noop", "n/a") is no flag at all: it would put an empty card on Ben's desk.
     if (saysNothing(note)) return refuse('say in a few words what Ben needs to look at, or flag nothing');
+    const own = args.reason === 'fact_not_approved' ? null : ownToAnswer(ctx.leadCase);
+    if (own && (args.reason === 'other' || args.reason === 'question_for_ben'))
+      return refuse(OWN_TO_ANSWER[own]);
     // A note of our own next step is the reply's job, not Ben's (sweep s038: "Postcode not yet given; ask on next turn").
     if ((args.reason === 'other' || args.reason === 'question_for_ben') && RE_OWN_NEXT_STEP.test(note))
       return refuse(
@@ -2249,6 +2300,14 @@ const escalate: LeadToolDef<{
       return refuse('only a question about the quote goes to the handyman; everything else is Ben’s');
     if (args.reason === 'quote_clarification' && ctx.leadCase.quote === null)
       return refuse('there is no quote to clarify');
+    // A complaint the desk put on Ben's desk already: the reply answers it warmly, nothing goes again.
+    if (ctx.leadCase.complaintCarded && args.reason === 'complaint')
+      return refuse(
+        "this complaint is on Ben's desk already: answer it warmly in your own words (sorry it has not been right, we are looking into it properly), promise no time or outcome, and hand nothing over again",
+      );
+    const own = ownToAnswer(ctx.leadCase);
+    if (own && ['complaint', 'pricing', 'identity', 'other'].includes(args.reason))
+      return refuse(OWN_TO_ANSWER[own]);
     if (!ctx.ports.escalate) return refuse('escalation dispatch is not configured');
     const note = args.note.trim().slice(0, 300);
     // A hand-over carries its reason: an empty or placeholder note holds a thread for a person who

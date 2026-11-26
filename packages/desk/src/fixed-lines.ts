@@ -111,10 +111,11 @@ export const DEFAULT_FIXED_LINES: Record<FixedLineKind, string> = {
   // and the words do not say which (WP1's still-ambiguous rule). A fixed line, so no model writes it.
   which_job: 'Which job is this about?',
   // A discount ask (answer 277, the captain: discount haggling "doesnt need to go to ben"): the
-  // price holds, no figure and no discount is ever offered, and the cheaper dates on the quote are
-  // named. A fixed line, so no model can soften it into a deal.
+  // price holds, no figure and no discount is ever offered. A fixed line, so no model can soften it
+  // into a deal. It names no Flex or Relax dates, which an instant page does not show (the founder,
+  // 26 Nov 2026); where the lead agent runs it answers the haggle itself from her own page instead.
   discount:
-    "We can't change the price, sorry. If you're flexible on the day, the Flex and Relax dates on your quote come in cheaper.",
+    "We can't change the price, sorry. Any saving on offer, like paying in full, is on your quote link.",
   // The answer to a greeting and nothing else (the composer's own rule, `composer.ts`). The case
   // router sends it as the whole reply to a first contact that says only hello, so no model
   // writes it and no case is opened for a turn with nothing in it.

@@ -62,6 +62,7 @@ import {
   plainAcknowledgement,
   ownCaseContinuation,
   pressingForPrice,
+  priceShock,
   unquotedCase,
   isolatedElectricalFollowup,
   scopingContinuation,
@@ -216,6 +217,35 @@ function pressedForPrice(input: CaseRouterInput, reading: CaseReading, belts: Ca
   return pressingForPrice(input.text) ? unquotedCase(input.openCases) : null;
 }
 
+/**
+ * Shock at a price, or haggling over it, is the desk's to answer (ruling 277; the founder, 26 Nov
+ * 2026): "£219???? Are you mad?" was read as a complaint, Ben's complaint line went and the thread
+ * was held. The model's reading of a complaint, or of anger at us, is lowered to the case's own
+ * business at its stage when every clause of the words is shock at the price or a haggle
+ * (`priceShock`) and the sender has a case it is about: the one the reading named, or their only
+ * unfinished one. Like `pressedForPrice`, it lowers nothing the words themselves carry: a stated
+ * complaint, a refund, stress, legal or safety words, a doubt about who we are, or danger in the
+ * reading each leave the reading as the model made it. Returns the case, or null.
+ */
+function shockedAtPrice(input: CaseRouterInput, reading: CaseReading, belts: CaseBelts): OpenCase | null {
+  if (reading.intent !== 'complaint' && !reading.anger_at_us) return null;
+  if (input.contact.kind !== 'customer' && input.contact.kind !== 'unknown') return null;
+  if (belts.complaint || belts.legal || belts.safety || belts.urgency || reading.danger !== 'none')
+    return null;
+  if (
+    complaintStated(input.text) ||
+    refundMatch(input.text) ||
+    stressMatch(input.text) ||
+    trustDoubtMatch(input.text) ||
+    !priceShock(input.text)
+  )
+    return null;
+  const named = input.openCases.find((c) => c.ref === reading.case_id);
+  if (named) return named;
+  const live = unfinishedCases(input.openCases);
+  return live.length === 1 ? live[0]! : null;
+}
+
 export async function routeCase(
   input: CaseRouterInput,
   client: ModelClient,
@@ -279,10 +309,18 @@ async function readRoute(
   const { reading: modelReading, call, error } = await readCase(input, client);
   const found = caseBelts(input.text);
   const pressed = modelReading ? pressedForPrice(input, modelReading, found) : null;
+  const shocked = modelReading && !pressed ? shockedAtPrice(input, modelReading, found) : null;
   const reading: CaseReading | null =
     modelReading && pressed
       ? { ...modelReading, intent: 'new_enquiry', case_id: pressed.ref, anger_at_us: false }
-      : modelReading;
+      : modelReading && shocked
+        ? {
+            ...modelReading,
+            intent: STAGE_INTENT[shocked.stage] ?? 'new_enquiry',
+            case_id: shocked.ref,
+            anger_at_us: false,
+          }
+        : modelReading;
   const read: RouterIntent = reading?.intent ?? 'unclear';
   const floor = options.lowConfidence ?? DEFAULT_ROUTER_LOW_CONFIDENCE;
   const belts =
@@ -305,7 +343,8 @@ async function readRoute(
   // The model's judgements of a customer's message, with the word lists beside them adding only.
   const modelDanger = customer && reading && reading.danger !== 'none' ? reading.danger : null;
   const danger = customer ? (safetyEmergencyIn(input.text)?.kind ?? modelDanger) : null;
-  const angerAtUs = customer && (!!reading?.anger_at_us || !!angerAtUsMatch(input.text));
+  // Shock at a price is no anger at us, whatever its words ("you're having a laugh"): the desk answers it.
+  const angerAtUs = customer && !shocked && (!!reading?.anger_at_us || !!angerAtUsMatch(input.text));
   const questions = (reading?.questions ?? []).map((q) => q.trim()).filter(Boolean);
   const urgentUnsaid =
     reading?.urgency === 'urgent' &&

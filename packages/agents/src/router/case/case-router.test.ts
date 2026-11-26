@@ -1746,6 +1746,35 @@ describe("the model's judgements, with the word lists adding only", () => {
     ).toMatchObject({ angerAtUs: false });
   });
 
+  // The founder's review of 26 Nov 2026: "£219???? Are you mad?" was read as a complaint, the complaint
+  // line went and the thread was held. Price shock and haggling are the desk's to answer (ruling 277).
+  describe('a customer shocked at their price', () => {
+    const quoted = { openCases: [open('case:tap', 'kitchen tap', 'quoted', 1)] };
+
+    it.each([
+      '£219???? Are you mad?',
+      "£219 for a TV bracket? You're having a laugh",
+      "that's way too much",
+      'Seriously? Can you do it any cheaper?',
+    ])('is answered on their quote, not held for Ben: %s', async (text) => {
+      expect(await routeWith(text, { intent: 'complaint', anger_at_us: true }, quoted)).toMatchObject({
+        intent: 'quote_followup',
+        caseId: 'case:tap',
+        escalations: [],
+        angerAtUs: false,
+      });
+    });
+
+    it.each([
+      '£219 and your man never turned up',
+      'Are you mad? He damaged my wall',
+      '£219? I want my money back',
+    ])('still sends a complaint beside it to Ben: %s', async (text) => {
+      const r = await routeWith(text, { intent: 'complaint', anger_at_us: true }, quoted);
+      expect(r.escalations).toContain('complaint');
+    });
+  });
+
   // The sweeps of 31 Oct and 5 Nov 2026 (s012, a haggler on a cracked socket): "so is it a price or
   // not? i've been waiting ages" was read as a complaint. Ben's line went ("We're sorry to hear that.
   // We're looking at it."), the thread was held, and the customer's next messages went unanswered.

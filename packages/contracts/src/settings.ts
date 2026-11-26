@@ -623,6 +623,19 @@ export const QUOTE_CALL_LINE =
 export const QUOTE_CLOSING_LINE = "Any questions, or if you'd like more detail on anything, happy to answer.";
 
 /**
+ * How many days Handy AI's instant price promises the job is done within: the window the customer's
+ * quote page draws (apps/web/src/quote/picks/WeekWindow.tsx) and the one the desk names (the founder,
+ * 26 Nov 2026: the desk talked of Flex and Relax dates on a page that shows only this window).
+ */
+export const HANDY_AI_WINDOW_DAYS = 7;
+
+/**
+ * The months the quote page's guarantee runs for (apps/web/src/quote/Protection.tsx: "put it right at
+ * no charge within 12 months of the job"; ruling 140's guarantee row), so the desk says the same.
+ */
+export const QUOTE_GUARANTEE_MONTHS = 12;
+
+/**
  * THE QUOTE WAIT: what a customer is told once their job is scoped and a handyman has to price it,
  * and what follows when the price is slow. Fixed lines, never model-written, each a setting read
  * over its default here (`quoteWaitFrom`; the reader and the setter are @handy-os/orchestration's).

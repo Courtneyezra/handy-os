@@ -199,6 +199,8 @@ export const QUOTE_READY_TEMPLATE = 'quote_ready_picks_v1';
 
 /** The proposed utility copy of a handyman's price arriving, for a shut window (`PROPOSED_TEMPLATES`). */
 export const PRICE_ARRIVED_TEMPLATE = 'handyman_price_arrived_v1';
+/** The video ask after a call that named the job, carrying it (`PROPOSED_TEMPLATES`). */
+export const VIDEO_REQUEST_JOB_TEMPLATE = 'video_request_job_v1';
 
 /**
  * A button on a template: a URL button whose address ends in one of the template's numbered
@@ -228,6 +230,7 @@ export interface TemplateUrlButton {
  *   quote_wait_update_v1     the one update to a customer still waiting for a handyman's price
  *   quote_ready_picks_v1     the customer's quote is ready: the instant price, and handymen's own prices may follow
  *   handyman_price_arrived_v1 a named handyman has sent his own price for the customer's job
+ *   video_request_job_v1     the video ask after a call that named the job, carrying it
  *
  * Each is sent only while the customer's WhatsApp window is shut: inside it, the same meaning goes
  * as free text (the call bridge: the captain, 23 Oct 2026; the photo ask: the handyman's quick reply).
@@ -334,6 +337,18 @@ export const PROPOSED_TEMPLATES: Readonly<
     category: 'utility',
     variables: { '1': 'name', '2': 'handyman', '3': 'link' },
     buttons: [{ type: 'url', text: 'Compare prices', url: '{origin}/q/{{3}}' }],
+  },
+  /**
+   * The video ask after a call that named the job (the founder, 26 Nov 2026: the generic
+   * `video_request`, "could you send us a quick video of the job?", went after calls where the
+   * customer had described it). {{1}} her first name, {{2}} the call's scoped job as a short title
+   * ("TV mounting"). Needs Meta's approval: not submitted. Until it is approved and configured, the
+   * call bridge sends `video_request` as before.
+   */
+  [VIDEO_REQUEST_JOB_TEMPLATE]: {
+    body: 'Hi {{1}}, thanks for calling. To price your *{{2}}* without a visit, could you send us a quick video of it? Show us the area and talk us through what needs doing.',
+    category: 'utility',
+    variables: { '1': 'name', '2': 'job' },
   },
   ben_missed_you_v2: {
     body: "Hi {{1}}, it's Ben from Handy Services. I tried to give you a ring just now about {{2}}. Reply here with a time that suits for a call, or send me a few photos or a quick video of the job and I'll get it priced up.",

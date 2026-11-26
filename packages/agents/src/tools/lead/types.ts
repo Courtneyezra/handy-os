@@ -204,6 +204,11 @@ export interface LeadCase {
   humanHoldsThread: boolean;
   /** Ben marked the case scoped: the gate passes on what the brief holds (PRD.md requirement 12). */
   benMarkedScoped?: boolean;
+  /**
+   * The customer's latest message is a complaint the desk has already put on Ben's desk (the founder,
+   * 26 Nov 2026): the reply answers it warmly and nothing hands it over again.
+   */
+  complaintCarded?: boolean;
 }
 
 /** What starts a turn: a customer's message, a nudge falling due with no reply, or Ben marking the case scoped. */
@@ -235,6 +240,30 @@ export interface QuoteSummary {
    * carries no such line.
    */
   fixedPriceCover?: { coverPence: number; totalWithCoverPence: number; depositWithCoverPence: number };
+  /**
+   * What the customer's own quote page shows, read from what decides it (the founder, 26 Nov 2026:
+   * the desk said things the page does not show, Flex and Relax dates on an instant page among them).
+   * Absent where the host does not read it; the desk then names no page option at all.
+   */
+  page?: QuotePageFacts;
+}
+
+/**
+ * The quote page as the customer sees it. `instant`: Handy AI's price, booked now and done within the
+ * window (`windowDays`), no day of her own to pick. `guide`: Handy's guide range and the handymen's
+ * own prices to pick from. `full`: the quote page with its own dates, and the date options it offers
+ * (`dateOptions`, the tiers in `FLEX_TIERS`: Flex and Relax only where the quote carries them).
+ */
+export interface QuotePageFacts {
+  kind: 'instant' | 'guide' | 'full';
+  windowDays: number | null;
+  dateOptions: readonly ('pick_a_day' | 'flex' | 'relax' | 'priority')[];
+  /** Handy AI's price on a scope the quote agent was unsure of: confirmed after a photo check. */
+  checkFirst: boolean;
+  /** What paying in full takes off, as a whole percent; null where the page offers no saving. */
+  payInFullPercent: number | null;
+  /** The months the page's guarantee runs for (`Protection.tsx`). */
+  guaranteeMonths: number;
 }
 
 /** A day the diary has room on, with why it suits. */
@@ -419,6 +448,12 @@ export interface LeadToolState {
    * say the quote's two prices (null where the customer left a line out, so no total is said).
    */
   quoteCover?: { coverPence: number; sentence: string | null } | null;
+  /**
+   * The sentences `read_quote` wrote from what the customer's own quote page shows (`pageSentences`),
+   * each of which a reply may say verbatim: the page's dates, its guarantee, its fixed price, the
+   * pay-in-full saving and what the Fixed-price guarantee line gives. Empty until read this turn.
+   */
+  quotePageSentences?: string[];
   quoteLines?: { label: string; pence: number }[];
   quoteLink: string | null;
   /** The ladder levels this turn read, once each (`ladderLevel`). */

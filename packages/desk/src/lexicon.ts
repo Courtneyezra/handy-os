@@ -417,7 +417,7 @@ const RE_TERMS_NOT_DISCOUNT =
 /**
  * Asking us to bring the price down and nothing about terms: "can you do it for £350?", "any
  * discount?", "that's a bit steep". The desk answers it itself, holding the price and naming the
- * cheaper Flex and Relax dates on the quote, and Ben need not see it (answer 277).
+ * saving her quote page offers, and Ben need not see it (answer 277).
  */
 export function asksForDiscount(text: string): boolean {
   return haggles(text) && !RE_TERMS_NOT_DISCOUNT.test(text) && !RE_PAYMENT_TERMS.test(text);

@@ -46,6 +46,7 @@ import {
   fillInvitation,
   fillLink,
   fillTwoPrices,
+  fillPage,
   jobsIn,
   lineCategoryOf,
   planTurn,
@@ -441,6 +442,8 @@ export function scriptedClient(scenario?: Scenario): {
     link: string | null;
     /** The sentence read_quote wrote for a quote that shows two prices, for the reply's `[two prices]` slot. */
     twoPrices?: string | null;
+    /** The sentences read_quote wrote from the customer's quote page, for the reply's `[page:<key>]` slots. */
+    page?: Record<string, string> | null;
     /** The approved call invitation offer_call handed back, for the reply's `[call]` slot. */
     invitation: string | null;
   } | null = null;
@@ -469,7 +472,7 @@ export function scriptedClient(scenario?: Scenario): {
       // The reply waits for what it carries: the quote's link, or the call offer's approved wording.
       const readsFirst =
         (plan.tools.some((t) => t.name === 'read_quote') &&
-          /\[link\]|\[two prices\]/i.test(plan.reply ?? '')) ||
+          /\[link\]|\[two prices\]|\[page:/i.test(plan.reply ?? '')) ||
         RE_CALL_SLOT.test(plan.reply ?? '') ||
         (plan.reply ?? '').startsWith(AREA_SLOT);
       const tools = [...plan.tools];
@@ -494,9 +497,14 @@ export function scriptedClient(scenario?: Scenario): {
     const quote = round.find((r) => r.name === 'read_quote' && !r.refused);
     if (quote)
       try {
-        const read = JSON.parse(quote.result) as { link?: string | null; twoPricesSentence?: string | null };
+        const read = JSON.parse(quote.result) as {
+          link?: string | null;
+          twoPricesSentence?: string | null;
+          pageSentences?: Record<string, string>;
+        };
         state.link = read.link ?? null;
         state.twoPrices = read.twoPricesSentence ?? null;
+        state.page = read.pageSentences ?? null;
       } catch {
         state.link = null;
       }
@@ -518,7 +526,10 @@ export function scriptedClient(scenario?: Scenario): {
     const sentAlready = round.some((r) => r.name === 'send_message' && !r.refused);
     if (!sentAlready && state.reply) {
       let next = fillInvitation(
-        fillTwoPrices(fillLink(state.reply, state.link), state.twoPrices ?? null),
+        fillPage(
+          fillTwoPrices(fillLink(state.reply, state.link), state.twoPrices ?? null),
+          state.page ?? null,
+        ),
         state.invitation,
       );
       if (refusedSend)

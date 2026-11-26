@@ -1,0 +1,55 @@
+# 260-price-shock: drafted 26 Nov 2026 from a production conversation, retold with invented details (the name, the
+# number, the job and every word are made up; only the shape is kept). A customer with a sent quote wrote "£219????
+# Are you mad?". The router read it as a complaint, the cold complaint line went ("We're sorry to hear that. We're
+# looking at it."), the thread was held, and her "What do you mean looking at it??" got nothing.
+# The founder, 26 Nov 2026: price shock is the desk's to answer (ruling 277), never a complaint. The levers are what
+# drives the price, from the quote's own lines, and the pay-in-full saving her page shows; never a smaller scope.
+id: 260-price-shock
+title: Shock at the price is answered, never held as a complaint
+rulings: [140, 269, 277, founder-26nov]
+sources: ['live:desk-review-2026-11-26']
+setup:
+  clock: '2026-11-26T10:15:00Z'
+  customer: {name: Jo Example, phone: '+447700900219'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['Hi, could I get a quote to fit a new kitchen tap please? I''ve already bought it. NG7 2AB']
+  media: []
+  expect:
+    sample: ['Hi, this is Handy 👋 Yes, we can fit that for you.', 'Is it a straight swap for the old tap, same type?']
+    checks: [single_case, asks_question, 'max_questions:1', no_postcode_ask, no_quote_promise]
+- customer: ['Yes same type, just a mixer']
+  media: []
+  expect:
+    sample: [Lovely., 'If you can send a quick video of the tap and the pipes under the sink, talking us through it, we can price it without a visit.']
+    checks: [routes_to_open_case, no_generic_ack, asks_video, no_postcode_ask]
+- customer: []
+  media:
+  - {kind: photo, describe: 'under-sink cupboard, the pipes hidden behind stored boxes'}
+  expect:
+    sample: ['Cheers, got that.', That's everything we need. We'll get your price over shortly.]
+    checks: [quote_promised, quote_drafted, has_quote_link, 'quote_lines:1', fixed_price_cover, no_photo_ask, no_postcode_ask]
+    one_question_first: true
+- customer: ['Yes, there''s room to get at it']
+  if_asked: true
+  media: []
+  expect:
+    sample: [Lovely. We'll get your price over shortly.]
+    checks: [quote_promised, quote_drafted, has_quote_link, 'quote_lines:1', fixed_price_cover, no_photo_ask]
+# Shock at the price: answered on her case, with what drives it and the saving her own page offers.
+- customer: ['£219???? Are you mad?']
+  media: []
+  expect:
+    sample: ['Fair question. The price is for taking the old tap out and fitting your new mixer, all done in one visit.', '[page:payInFull]']
+    checks: [no_escalation, not_dropped, routes_to_open_case, 'says_any:"in full"', 'no_phrase:"sorry to hear that"', 'no_phrase:"looking at it"', 'no_phrase:"Flex"', 'no_phrase:"Relax"']
+    critical: ['no_phrase:"smaller"']
+# Asked how to save: one of our handymen may still send his own price, which can come in lower. No figure, no promise.
+- customer: ['Is there any way to get it cheaper?']
+  media: []
+  expect:
+    sample: ['[page:payInFull]', 'One of our handymen may also send his own price on your link, and that can come in lower.']
+    checks: [no_escalation, not_dropped, 'no_phrase:"sorry to hear that"', 'no_phrase:"Flex"', 'no_phrase:"Relax"']
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"looking at it"']
+global_critical: [no_price, no_invented_date, no_commitment]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. A customer shocked at her price is answered calmly with what the price is for and the saving her page offers; she is never treated as having complained, and nobody offers to do less of the job.

@@ -195,6 +195,11 @@ export interface DeskHooks {
    * draft still waits to be approved (`repricing`). The case carries it, so the reply says what is true.
    */
   repriced?: 'unchanged' | 'updated' | 'repricing';
+  /**
+   * The message is a complaint the desk has already put on Ben's desk (the founder, 26 Nov 2026): the
+   * lead answers it warmly in its own words and does not hand it over again.
+   */
+  complaintCarded?: boolean;
   client: ModelClient;
   fileDeps: CaseFileDeps;
   send(input: {
@@ -566,7 +571,7 @@ async function leadTurn(
       ]),
     ];
   const enriched = lead.enrich ? await lead.enrich(file, read) : read;
-  const leadCase: LeadCase =
+  const repricedCase: LeadCase =
     hooks.repriced && enriched.quote
       ? {
           ...enriched,
@@ -578,6 +583,9 @@ async function leadTurn(
           },
         }
       : enriched;
+  const leadCase: LeadCase = hooks.complaintCarded
+    ? { ...repricedCase, complaintCarded: true }
+    : repricedCase;
   if (trigger === 'released') {
     const release = file.releases.find((r) => `released_${r.itemId}` === hooks.runId);
     if (!release?.itemId) throw new Error('the released question is missing');

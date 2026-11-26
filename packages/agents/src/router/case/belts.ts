@@ -7,7 +7,7 @@
  * recall line, EVALS.md section 5).
  *
  * The separate lowering rules, `ordinaryFenceDamage`, `contentFreeGreeting`, `scopingContinuation`,
- * `acknowledgementContinuation` and `pressingForPrice`, are documented in the package README's "The
+ * `acknowledgementContinuation`, `pressingForPrice` and `priceShock`, are documented in the package README's "The
  * case router (WP1)" section.
  *
  * The desk's own lexicon (complaint, refund, gas and asbestos) is read first; the patterns here add
@@ -15,6 +15,7 @@
  */
 import {
   RE_COMPLAINT,
+  haggles,
   statedComplaintMatch,
   RE_REFUND,
   regulatedMatch,
@@ -413,6 +414,50 @@ export function pressingForPrice(text: string): string | null {
     }
   }
   return pressed;
+}
+
+/**
+ * Shock at a price, or pushing back on it: "£219???? Are you mad?", "that's way too much for a TV
+ * bracket", "you're having a laugh", "can you do it cheaper?". The founder, 26 Nov 2026: price shock
+ * is the desk's to answer (ruling 277), never a complaint; it was read as one, Ben's complaint line
+ * went ("We're sorry to hear that. We're looking at it."), the thread was held, and the customer's
+ * "What do you mean looking at it??" got nothing. Every clause of the message must be shock at the
+ * price, a haggle, a figure, or a word of filler, and the message must be about the price: one clause
+ * about anything else (a no-show, the work, a refund) and it is null, and the reading stands.
+ */
+const RE_PRICE_CONTEXT =
+  /£\s?\d|\b\d+\s?(?:quid|pounds?)\b|\b(?:price|priced|pricing|quote|quoted|cost|costs|charge|charging|expensive|dear|steep|pricey|extortionate|rip[- ]?off|daylight robbery|cheaper|cheap|discount|money|how much|too much|that much)\b/i;
+const PRICE_SHOCK = [
+  // A figure on its own, or a figure for the work: "£219", "£219 for a bracket".
+  /^(?:£\s?\d[\d,.]*|\d[\d,.]*\s?(?:quid|pounds?))(?:\s+(?:for|just for|to)\b.{0,40})?$/i,
+  /\b(?:are|r) (?:you|u|they) (?:\w+ )?(?:mad|serious|joking|kidding|having a laugh|avin a laugh|insane|crazy|nuts|for real|taking the (?:piss|mick|mickey))\b/i,
+  /\b(?:you(?:['’]re| are)|ur|u r) (?:\w+ )?(?:having a laugh|joking|kidding|mad|crazy|taking the (?:piss|mick|mickey))\b/i,
+  /\b(?:too|so|way too|far too|bit|a bit|very|well|really) (?:expensive|much|dear|steep|pricey|high)\b/i,
+  /\b(?:extortionate|rip[- ]?off|daylight robbery|ridiculous|outrageous|crazy|insane|mental|a joke|piss[- ]?take|over the top|over ?priced)\b/i,
+  /^(?:how much|that much|seriously|really|wow|what|wtf|blimey|bloody hell|jeez|god|omg|for (?:that|this|a|an|the|one|two|just)\b.{0,40}|all that for\b.{0,40}|just for\b.{0,40})$/i,
+  /\b(?:i|we) (?:can'?t|cannot|won'?t) (?:afford|pay) (?:that|this|it)\b|\bnot paying (?:that|this)\b|\bwasn'?t expecting (?:that|it to be)\b/i,
+];
+
+/** The words of a message that only show shock at the price or push back on it, or null. */
+export function priceShock(text: string): string | null {
+  if (!RE_PRICE_CONTEXT.test(text)) return null;
+  const clauses = text
+    .split(/[!?;\n]+|(?<!\d)[.,]|[.,](?!\d)|\b(?:and|but)\b/i)
+    .map((clause) => clause.trim())
+    .filter(Boolean);
+  let shock: string | null = null;
+  for (const clause of clauses) {
+    const match = PRICE_SHOCK.map((pattern) => pattern.exec(clause)).find(Boolean);
+    if (match) shock ??= match[0];
+    else if (haggles(clause)) shock ??= clause;
+    else if (
+      !/^(?:(?:hi|hello|hey|thanks|cheers|please|ok|okay|come on|mate|honestly|seriously|tbh|lol|lmao|haha|ha|sorry|erm|um|right|no way|nope|no)[,\s]*)+$/i.test(
+        clause,
+      )
+    )
+      return null;
+  }
+  return shock;
 }
 
 /**
