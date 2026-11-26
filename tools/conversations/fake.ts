@@ -432,13 +432,29 @@ export interface IdealQuoteFacts {
   answer: string | null;
 }
 
+/**
+ * A sentence of the desk's words on the turn that answers nothing (`QUOTE_MESSAGE_SYSTEM`, step 1): a
+ * thanks, "that's everything we need", a word on its own. The framework drops it from the quote message.
+ */
+const RE_NO_ANSWER =
+  /^(?:(?:lovely|great|perfect|brilliant|super|ok|okay|right|thanks|thank you|cheers|no worries)\b[\s,!]*)*(?:(?:that'?s|that is|we'?ve got|we have) (?:everything|all) we need\b[^.?!]*|thanks\b[^.?!]*|that helps\b[^.?!]*)?[.!]?$/i;
+
+/** What the framework keeps of the desk's words on the turn: only what answers her, or null. */
+const keptAnswer = (answer: string | null): string | null =>
+  sentencesOf((answer ?? '').replace(/\s*\n\s*/g, ' '))
+    .map((sentence) => sentence.trim())
+    .filter((sentence) => sentence && !RE_NO_ANSWER.test(sentence))
+    .join(' ') || null;
+
 /** The quote message an ideal composer writes to the framework: the fake desk's, so a fake run proves the path. */
 export function idealQuoteMessage(f: IdealQuoteFacts): string {
   const state = f.updated ? 'has been updated, on the same link' : 'is ready';
+  const answer = keptAnswer(f.answer);
   return [
     `Hi ${f.firstName ?? 'there'} 👋`,
-    // What the desk had answered on the turn rides in, as the framework keeps an answer to her question.
-    ...(f.answer ? [f.answer.replace(/\s*\n\s*/g, ' ')] : []),
+    // What the desk had answered on the turn rides in, as the framework keeps an answer to her
+    // question; a thanks or "that's everything we need" is dropped.
+    ...(answer ? [answer] : []),
     f.job ? `Your quote for the *${f.job}* ${state}.` : `Your quote ${state}.`,
     ...(f.instant
       ? [
