@@ -38,7 +38,7 @@ turns:
   media: []
   expect:
     sample: ["Thanks, we'll get that priced up and send it over."]
-    checks: [one_reply, quote_promised, quote_drafted, no_escalation]
+    checks: [quote_message_only, quote_drafted, no_escalation]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. The video is asked for once, before reminding them of a question; then the hidden detail, the postcode on its own, and the quote.

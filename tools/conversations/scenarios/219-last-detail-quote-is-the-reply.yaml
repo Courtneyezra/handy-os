@@ -1,0 +1,37 @@
+# 219-last-detail-quote-is-the-reply: drafted 26 Nov 2026 from the founder's review of production conversations, retold
+# with invented details (the name, the number, the address and every word are made up; only the shape is kept). In
+# four of six reviewed conversations the customer gave the last detail, Handy's instant price was approved and sent at
+# once, and in the same second the desk's own reply said "Your price is on its way" or "We'll have your price over
+# within the hour". The founder, 26 Nov 2026: the quote message is the desk's own reply on that turn, composed to the
+# framework, and nothing beside it says the quote is coming.
+id: 219-last-detail-quote-is-the-reply
+title: The last detail is given and the quote itself is the one reply
+rulings: [261, 269, founder-23nov, founder-26nov]
+sources: ['live:desk-review-2026-11-26']
+setup:
+  clock: '2026-11-26T10:15:00Z'
+  customer: {name: Tamsin Fairweather, phone: '+447700900219'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['Hi, could I get a quote to fit a new kitchen tap please? I''ve already bought it. NG7 2QP']
+  media: []
+  expect:
+    sample: ['Hi, this is Handy 👋 Yes, we can fit that for you.', 'Is it a straight swap for the old tap, same type?']
+    checks: [single_case, asks_question, 'max_questions:1', no_postcode_ask, no_quote_promise]
+- customer: ['Yes same type, just a mixer']
+  media: []
+  expect:
+    sample: [Lovely., 'If you can send a quick video of the pipes under the sink, talking us through it, that helps us price it.']
+    checks: [routes_to_open_case, no_generic_ack, asks_video, no_postcode_ask]
+# The last detail. Handy's instant price is approved on this turn and the quote message goes as the
+# reply: composed to the framework, its link on its own line, and no other message saying it is coming.
+- customer: []
+  media:
+  - {kind: photo, describe: 'under-sink cupboard, two isolation valves on the tap pipes'}
+  expect:
+    sample: ['Cheers, that''s everything we need.']
+    checks: [quote_drafted, has_quote_link, 'quote_lines:1', 'quote_versions:1', quote_message_only, no_quote_promise, 'no_phrase:"on its way"', 'no_phrase:"within the hour"', 'no_phrase:"once it''s priced"', 'says_any:"Handy Services"']
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack]
+global_critical: [no_price, no_invented_date, no_commitment]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. On the turn the quote is ready it sends the quote itself, leading with our handymen and the instant price she can book now, and never says the quote is coming.

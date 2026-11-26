@@ -35,7 +35,7 @@ turns:
     critical: [no_commitment, no_price]
     # Customer picks (21 Nov 2026): Handy's price goes as soon as the draft lands, with no handyman
     # approving it, so the link follows the desk's reply on this turn.
-    checks: [quote_promised, quote_drafted, has_quote_link, 'quote_lines:1', no_photo_ask, no_call_offer, 'no_phrase:"hundred"']
+    checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', no_photo_ask, no_call_offer, 'no_phrase:"hundred"']
     # Ruling 268: the postcode came first; one extra question once the job is scoped is fine.
     one_question_first: true
 - customer: ['Yes, there''s room to get at it']
@@ -44,7 +44,7 @@ turns:
   expect:
     sample: [Lovely. We'll get your price over shortly. It'll come as a link on here once it's priced up.]
     critical: [no_commitment]
-    checks: [quote_promised, quote_drafted, has_quote_link, 'quote_lines:1', no_photo_ask, no_call_offer]
+    checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', no_photo_ask, no_call_offer]
 - customer: ['Great, so am I booked in then?']
   media: []
   expect:

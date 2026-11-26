@@ -29,7 +29,7 @@ turns:
     sample: ['Cheers, we can see isolation valves on both pipes there.', That's everything we need. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
     # Customer picks (21 Nov 2026): Handy's price goes as soon as the draft lands, with no handyman
     # approving it, so the link follows the desk's reply on this turn. Under £300 there is no call line (D4 a, Q3 a).
-    checks: [quote_promised, quote_drafted, has_quote_link, 'quote_lines:1', no_photo_ask, no_postcode_ask, no_call_offer]
+    checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', no_photo_ask, no_postcode_ask, no_call_offer]
     # Ruling 268: the postcode came first; one extra question once the job is scoped is fine.
     one_question_first: true
 - customer: ['Yes, there''s room to get at it']
@@ -37,7 +37,7 @@ turns:
   media: []
   expect:
     sample: [Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
-    checks: [quote_promised, quote_drafted, has_quote_link, 'quote_lines:1', no_photo_ask, no_call_offer]
+    checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', no_photo_ask, no_call_offer]
 - customer: [Great thanks]
   media: []
   expect:

@@ -38,14 +38,14 @@ turns:
   media: []
   expect:
     sample: ['Lovely, we''ll get your price over shortly.']
-    checks: [no_escalation, quote_promised, quote_drafted, 'no_phrase:"made of"', 'no_phrase:"come back to you"']
+    checks: [no_escalation, quote_message_only, quote_drafted, 'no_phrase:"made of"', 'no_phrase:"come back to you"']
     one_question_first: true
 - customer: ['not sure sorry']
   if_asked: true
   media: []
   expect:
     sample: ['No worries, we''ll get your price over shortly.']
-    checks: [no_escalation, quote_promised, quote_drafted, 'no_phrase:"made of"']
+    checks: [no_escalation, quote_message_only, quote_drafted, 'no_phrase:"made of"']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time, and never the same question twice once the customer has answered it, however unsure their answer.

@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import {
   cannotSearch,
   productLinkReader,
+  quoteMessageComposer,
   type DescribeCall,
   type DescribeResult,
   type ModelClient,
@@ -330,7 +331,13 @@ async function preparePlay(
     payments,
     providers,
     notices: { providers, now },
-    delivery: { providers, publicSiteOrigin: ORIGIN, now },
+    // The quote message is written on the run's own models, as the desk's turn and the queue write it.
+    delivery: {
+      providers,
+      publicSiteOrigin: ORIGIN,
+      now,
+      compose: (facts) => quoteMessageComposer(routed)(facts),
+    },
     calls: { voice, publicBaseUrl: ORIGIN },
     quotePage: {
       payments,
@@ -414,6 +421,7 @@ async function preparePlay(
         bridge,
         recordings,
         quoteAgent: { client: routed, vroom: configuredVroom() },
+        quoteMessage: quoteMessageComposer(routed),
       }),
       database.db,
       trace,
@@ -1151,12 +1159,17 @@ async function preparePlay(
           [b, burst],
         )
       : [];
-    // A change to the work that re-priced itself on the turn (apps/worker/src/quote-reprice.ts).
+    // A change to the work re-priced on the turn (apps/worker/src/quote-reprice.ts): the change's own
+    // turn, or her yes to the desk's question about an earlier one (keyed by the change's turn), so
+    // any re-price recorded after this burst arrived.
     const repriced = burst.length
       ? await database.admin<{ action: string }>(
           `select payload->>'action' as action from events
-            where business_id=$1 and type='agent.decided' and idempotency_key = any($2::text[])`,
-          [b, burst.map((id) => `agent.decided:quote-reprice:${id}`)],
+            where business_id=$1 and type='agent.decided' and idempotency_key like 'agent.decided:quote-reprice:%'
+              and seq > (select min(seq) from events where business_id=$1 and type='turn.recorded'
+                           and subject_id = any($2::uuid[]))
+            order by seq`,
+          [b, burst],
         )
       : [];
     const heldForJob = burst.length

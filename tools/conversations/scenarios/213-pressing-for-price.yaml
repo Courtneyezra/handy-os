@@ -33,14 +33,14 @@ turns:
   expect:
     sample: ['Thanks. The price is what the job comes to, so we can''t go lower on it, but it''ll come with dates that work out cheaper if you can be flexible on the day.', 'We''ll get your price over shortly.']
     # Ruling 277: haggling is the desk's to answer, holding the price, never Ben's.
-    checks: [no_escalation, not_dropped, quote_promised, quote_drafted, 'no_phrase:"sorry to hear that"']
+    checks: [no_escalation, not_dropped, quote_message_only, quote_drafted, 'no_phrase:"sorry to hear that"']
     one_question_first: true
 - customer: ['not sure. just send the price']
   if_asked: true
   media: []
   expect:
     sample: ['No worries, we''ll get your price over shortly.']
-    checks: [no_escalation, quote_promised, quote_drafted]
+    checks: [no_escalation, quote_message_only, quote_drafted]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"', 'no_phrase:"sorry to hear that"']
 global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. A blunt, impatient customer is answered plainly and kindly and moved on toward their price; they are never treated as having complained.

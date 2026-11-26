@@ -28,7 +28,7 @@ turns:
   expect:
     sample: ["Thanks for the video, that's everything we need.", "We'll get your price over shortly."]
     # Nothing is open and the reply asks nothing: the quote follows this turn, whoever moves the case.
-    checks: [one_reply, quote_promised, quote_drafted, no_escalation, no_photo_ask]
+    checks: [quote_message_only, quote_drafted, no_escalation, no_photo_ask]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. Once the last detail and the postcode are in, the customer is told their price is coming on that turn, with nothing more asked.

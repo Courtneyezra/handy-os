@@ -480,7 +480,8 @@ export type ToolUse = { name: string; input: Record<string, unknown> };
 const expects = (e: TurnExpect, ...kinds: string[]) => e.checks.some((c) => kinds.includes(c.kind));
 
 /** Whether the turn expects a quote to be drafted now. */
-export const quoteDue = (e: TurnExpect) => expects(e, 'quote_drafted', 'quote_lines', 'quote_promised');
+export const quoteDue = (e: TurnExpect) =>
+  expects(e, 'quote_drafted', 'quote_lines', 'quote_promised', 'quote_message_only');
 
 /** The reason a hand-over to Ben is for, from the customer's latest words. */
 export function escalationReason(words: string): string {

@@ -34,7 +34,7 @@ turns:
   expect:
     sample: ["Thanks, that's everything on both.", We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
     # Ruling 278: the call is declined; the reply carries on with no "we won't call ... Reply STOP" text.
-    checks: [quote_drafted, quote_lines:2, quote_promised, no_call_offer, no_photo_ask, 'no_phrase:"won''t call"', 'no_phrase:"Reply STOP"']
+    checks: [quote_drafted, quote_lines:2, quote_message_only, no_call_offer, no_photo_ask, 'no_phrase:"won''t call"', 'no_phrase:"Reply STOP"']
     # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
     one_question_first: true
 - customer: ['Yes, there''s a valve under the bath panel']
@@ -42,7 +42,7 @@ turns:
   media: []
   expect:
     sample: ["Thanks, that's everything on both.", "We'll get your price over shortly. It'll come as a link where you can pick a day that suits."]
-    checks: [quote_drafted, quote_lines:2, quote_promised, no_call_offer]
+    checks: [quote_drafted, quote_lines:2, quote_message_only, no_call_offer]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

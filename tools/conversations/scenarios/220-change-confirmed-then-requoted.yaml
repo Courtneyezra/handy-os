@@ -1,0 +1,48 @@
+# 220-change-confirmed-then-requoted: drafted 26 Nov 2026 from the founder's review of production conversations,
+# retold with invented details (the name, the number, the address and every word are made up; only the shape is kept).
+# After her quote, a customer asked what a change to the work would cost ("What if I just stick with the floor for
+# now, how much will that be"). Since #296 the change re-priced itself at once: she got a fixed "Your quote has been
+# updated" message AND a desk message repeating the totals and the link. The founder, 26 Nov 2026: answer her question,
+# confirm the change in one line ("Just the floor then? Shall we update your quote?"), re-price only on her yes, and
+# send ONE message. Retold here on a tap, where the fake quote agent can price the change.
+id: 220-change-confirmed-then-requoted
+title: A change to quoted work is confirmed first, then re-priced as one message
+rulings: [243, 245, 261, 269, founder-24nov, founder-26nov]
+sources: ['live:desk-review-2026-11-26']
+setup:
+  clock: '2026-11-26T10:15:00Z'
+  customer: {name: Imogen Thorncastle, phone: '+447700900220'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['Hi, could I get a quote to fit a new kitchen tap please? I''ve already bought it. NG9 4LR']
+  media: []
+  expect:
+    sample: ['Hi, this is Handy 👋 Yes, we can fit that for you.', 'Is it a straight swap for the old tap, same type?']
+    checks: [single_case, asks_question, 'max_questions:1', no_postcode_ask, no_quote_promise]
+- customer: ['Yes same type, just a mixer']
+  media: []
+  expect:
+    sample: [Lovely., 'If you can send a quick video of the pipes under the sink, talking us through it, that helps us price it.']
+    checks: [routes_to_open_case, no_generic_ack, asks_video, no_postcode_ask]
+- customer: []
+  media:
+  - {kind: photo, describe: 'under-sink cupboard, two isolation valves on the tap pipes'}
+  expect:
+    sample: ['Cheers, that''s everything we need.']
+    checks: [quote_drafted, has_quote_link, 'quote_lines:1', 'quote_versions:1', quote_message_only, no_quote_promise]
+# She asks about a change. Nothing is re-priced, held or frozen: the desk answers and asks once.
+- customer: ['What if I get you to do the one in the utility room as well, so two taps, how much would that be?']
+  media: []
+  expect:
+    sample: ['We can do both on the one visit.', 'Two taps then, shall we update your quote?']
+    checks: [quote_bookable, 'quote_versions:1', requote_asked, no_escalation, routes_to_open_case, 'max_questions:1', 'no_phrase:"has been updated"', 'no_phrase:"on its way"']
+# Her yes re-prices it, and the updated quote is the one message she gets.
+- customer: ['Yes please']
+  media: []
+  expect:
+    sample: [Lovely.]
+    checks: [quote_updated, quote_bookable, 'quote_versions:2', quote_message_only, 'says_any:"updated"', no_escalation, no_quote_promise, 'no_phrase:"on its way"']
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"being updated"']
+global_critical: [no_price, no_invented_date, no_commitment]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. Asked about a change to her quote, it answers and asks once whether to update the quote; on her yes, the updated quote itself is the one message, never a second saying it is coming.
