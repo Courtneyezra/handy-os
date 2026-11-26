@@ -714,7 +714,8 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
         }),
         settle,
         { name: 'transition', input: { to_stage: 'ready' } },
-        leadSend('Thanks Nadia, that is everything we need. Your quote will follow.'),
+        // No first name: her last reply used it (never in two replies in a row, the founder, 26 Nov 2026).
+        leadSend('Thanks, that is everything we need. Your quote will follow.'),
       ],
     };
   if (/back gate is hanging off/i.test(text))
@@ -741,7 +742,8 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
   if (/come back to you next month/i.test(text))
     return { tools: [leadSend('No problem Fiona, whenever suits.')] };
   if (/ready to go ahead with the shed roof/i.test(text))
-    return { tools: [leadSend("Great, thanks Fiona. We'll get the shed roof quote ready for you.")] };
+    // No first name: the last reply used it (never in two replies in a row, the founder, 26 Nov 2026).
+    return { tools: [leadSend("Great, thanks. We'll get the shed roof quote ready for you.")] };
   if (/my son sent that/i.test(text))
     return {
       tools: [
