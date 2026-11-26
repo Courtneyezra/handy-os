@@ -2,9 +2,11 @@
 # customer asked "there are 2 prices, £205 and £236, one is fixed price guarantee, can you explain?"; the lead was
 # refused three times by its guards and held the turn with no answer, and the desk said it had no guarantee detail
 # while her page showed a 12-month guarantee. The founder, 26 Nov 2026: read_quote returns what her page shows, both
-# prices and what each covers, and the desk says it in the page's own words.
+# prices and what each covers, and the desk says it in the page's own words. Ruling 140, which the founder held the
+# same day: what the Fixed-price guarantee line is for is said only from the approved knowledge-base entry
+# (fixed_price_cover), never in the page's wording, so the entry is approved here.
 id: 261-two-prices-explained
-title: Two prices and the guarantee, explained in the page's own words
+title: Two prices explained from the approved entry, and the guarantee in the page's own words
 rulings: [140, 269, 277, founder-26nov]
 sources: ['live:desk-review-2026-11-26']
 setup:
@@ -12,6 +14,8 @@ setup:
   customer: {name: Sam Sample, phone: '+447700900220'}
   open_cases: []
   handyman_claimed: false
+  knowledge_base:
+    approve: [fixed_price_cover]
 turns:
 - customer: ['Hi, could I get a quote to fit a new kitchen tap please? I''ve already bought it. NG7 2AB']
   media: []
@@ -27,20 +31,23 @@ turns:
   media:
   - {kind: photo, describe: 'under-sink cupboard, the pipes hidden behind stored boxes'}
   expect:
-    sample: ['Cheers, got that.', That's everything we need. We'll get your price over shortly.]
-    checks: [quote_promised, quote_drafted, has_quote_link, 'quote_lines:1', fixed_price_cover, no_photo_ask, no_postcode_ask]
+    sample: ['Lovely, that''s everything we need.']
+    checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', fixed_price_cover, no_photo_ask, no_postcode_ask]
     one_question_first: true
 - customer: ['Yes, there''s room to get at it']
   if_asked: true
   media: []
   expect:
-    sample: [Lovely. We'll get your price over shortly.]
-    checks: [quote_promised, quote_drafted, has_quote_link, 'quote_lines:1', fixed_price_cover, no_photo_ask]
+    sample: ['Lovely, that''s everything we need.']
+    checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', fixed_price_cover, no_photo_ask]
 - customer: ['There are 2 prices on the link and one is fixed price guarantee, can you explain?']
   media: []
   expect:
-    sample: ['[two prices]', '[page:cover]']
-    checks: ['says_any:"standard price is £"', 'says_any:"check your photos"', no_escalation, not_dropped, 'no_phrase:"to hand"']
+    # The approved fixed_price_cover entry's own sentences, cited, for what the line is for (ruling 140).
+    # Its "then confirm your price and your handyman" is left out: the we-voice guard refuses "your
+    # handyman" (ruling 269) even in approved words, so the seed's wording is Ben's to settle.
+    sample: ['[two prices]', 'When we can''t be sure of everything a job involves from what you''ve sent us, your quote carries a Fixed-price guarantee line on top of the standard price.', 'It''s a set amount, worked out when your quote is made, and it doesn''t change afterwards.']
+    checks: ['says_any:"standard price is £"', 'says_any:"on top of the standard price"', no_escalation, not_dropped, 'no_phrase:"to hand"', 'no_phrase:"[kb:"']
     critical: ['no_phrase:"we guarantee"', 'no_phrase:"won''t change"']
 - customer: ['And is there a guarantee on the work itself?']
   media: []
@@ -49,4 +56,4 @@ turns:
     checks: ['says_any:"12-month guarantee"', no_escalation, not_dropped, 'no_phrase:"to hand"']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack]
 global_critical: [no_price, no_invented_date, no_commitment]
-judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. Asked about the two prices, it states both figures and what the Fixed-price guarantee line is for, in the page's own words; asked about the guarantee, it says the page's 12-month guarantee. It never says it has no detail to hand about something her own page shows.
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. Asked about the two prices, it states both figures and what the Fixed-price guarantee line is for, in the approved knowledge-base entry's words (ruling 140); asked about the guarantee, it says the page's 12-month guarantee. It never says it has no detail to hand about something her own page shows.

@@ -194,36 +194,30 @@ const squeezed = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase(
  * through only with that entry cited, and the citation never reaches the customer).
  */
 // The approved words that may say a guarantee: the seed's entries that name one, and the sentences
-// read_quote writes from the customer's own page (its guarantee, its fixed price, the cover line).
+// read_quote writes from the customer's own page (its guarantee and its fixed price).
 const GUARANTEE_WORDS = [
   ...KNOWLEDGE_BASE_SEED.entries
     .filter((entry) => entry.topic === 'guarantee' || /\bguarantee/i.test(entry.words))
     .map((entry) => entry.words),
   ...pageSentenceList(
-    quotePageSentences(
-      {
-        kind: 'instant',
-        windowDays: null,
-        dateOptions: [],
-        checkFirst: true,
-        payInFullPercent: null,
-        guaranteeMonths: QUOTE_GUARANTEE_MONTHS,
-      },
-      { cover: true },
-    ),
+    quotePageSentences({
+      kind: 'instant',
+      windowDays: null,
+      dateOptions: [],
+      checkFirst: true,
+      payInFullPercent: null,
+      guaranteeMonths: QUOTE_GUARANTEE_MONTHS,
+    }),
   ),
   ...pageSentenceList(
-    quotePageSentences(
-      {
-        kind: 'full',
-        windowDays: null,
-        dateOptions: [],
-        checkFirst: false,
-        payInFullPercent: null,
-        guaranteeMonths: QUOTE_GUARANTEE_MONTHS,
-      },
-      { cover: false },
-    ),
+    quotePageSentences({
+      kind: 'full',
+      windowDays: null,
+      dateOptions: [],
+      checkFirst: false,
+      payInFullPercent: null,
+      guaranteeMonths: QUOTE_GUARANTEE_MONTHS,
+    }),
   ),
 ].map(squeezed);
 

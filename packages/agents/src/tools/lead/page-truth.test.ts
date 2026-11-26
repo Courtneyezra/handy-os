@@ -8,6 +8,7 @@ import { runLeadTool } from './index';
 import { configFor, leadCase, thread, toolContext } from './test-case';
 import type { QuotePageFacts, QuoteSummary } from './types';
 import { renderCase } from '../../turn/prompt';
+import { KNOWLEDGE_BASE_SEED } from '@handy-os/contracts';
 
 const summary = (page: QuotePageFacts, cover = false): QuoteSummary => ({
   ref: 'q1',
@@ -34,11 +35,22 @@ const INSTANT: QuotePageFacts = {
 const quoted = (lines: Parameters<typeof thread> = [['customer', 'ok']]) =>
   leadCase({ state: 'quoted', quote: { ref: 'q1', status: 'sent' }, thread: thread(...lines) });
 
-const context = (page: QuotePageFacts, cover = false, lines?: Parameters<typeof thread>) => {
+/** The fixed_price_cover entry as Ben approved it: the only words for what the line is for (ruling 140). */
+const COVER_ENTRY = {
+  versionId: 'fixed-price-cover-v1',
+  ...KNOWLEDGE_BASE_SEED.entries.find((entry) => entry.key === 'fixed_price_cover')!,
+};
+
+const context = (
+  page: QuotePageFacts,
+  cover = false,
+  lines?: Parameters<typeof thread>,
+  knowledge: (typeof COVER_ENTRY)[] = [],
+) => {
   const dispatched: string[] = [];
   const ctx = toolContext(quoted(lines), {
     ports: {
-      knowledge: () => [],
+      knowledge: () => knowledge,
       readQuote: async () => summary(page, cover),
       escalate: async ({ note }) => {
         dispatched.push(note);
@@ -66,29 +78,47 @@ describe("read_quote and the customer's own page", () => {
     expect(result.page.kind).toBe('instant');
     expect(result.pageSentences.dates).toMatch(/done within 7 days/);
     expect(result.pageSentences.payInFull).toBe('Paying in full on your link takes 3% off.');
-    expect(result.pageSentences.cover).toMatch(/check your photos/);
+    // Ruling 140: what the Fixed-price guarantee line is for is never the page's to say.
+    expect(result.pageSentences.cover).toBeUndefined();
+    expect(Object.values(result.pageSentences).join(' ')).not.toMatch(/Fixed-price guarantee line/);
     expect(result.note).toMatch(/no Flex or Relax/);
   });
 
-  it("lets the page's guarantee, saving and cover sentences through verbatim", async () => {
+  it("lets the page's guarantee and saving sentences through verbatim", async () => {
     const { ctx } = context(INSTANT, true);
     const said = (await read(ctx)).result as { pageSentences: Record<string, string> };
     const text = `${said.pageSentences.guarantee}\n\n${said.pageSentences.payInFull}`;
     expect((await send(ctx, text)).refused).toBeUndefined();
-    const { ctx: again } = context(INSTANT, true);
-    const read2 = (await read(again)).result as {
-      twoPricesSentence: string;
-      pageSentences: Record<string, string>;
-    };
+  });
+
+  it('says what the Fixed-price guarantee line is for only in the approved entry’s words (ruling 140)', async () => {
+    const entry = COVER_ENTRY.words.split('. ').slice(0, 2).join('. ') + '.';
+    const { ctx: approved } = context(INSTANT, true, undefined, [COVER_ENTRY]);
+    const read2 = (await read(approved)).result as { twoPricesSentence: string; note: string };
+    expect(read2.note).toMatch(/approved knowledge-base entry/);
     expect(
-      (await send(again, `${read2.twoPricesSentence}\n\n${read2.pageSentences.cover}`)).refused,
+      (await send(approved, `${read2.twoPricesSentence}\n\n${entry} [kb:fixed_price_cover]`)).refused,
     ).toBeUndefined();
+    expect(approved.state.reply?.text).not.toMatch(/\[kb:/);
+    // With no approved entry the lead is told to say honestly it has no detail and flag it, and a
+    // promise of what the line gives is refused.
+    const { ctx: none } = context(INSTANT, true);
+    const read3 = (await read(none)).result as { twoPricesSentence: string; note: string };
+    expect(read3.note).toMatch(/fact_not_approved/);
+    expect(
+      (
+        await send(
+          none,
+          `${read3.twoPricesSentence}\n\nThe Fixed-price guarantee line means we guarantee your price won't change.`,
+        )
+      ).refused,
+    ).toMatch(/ruling 140/);
   });
 
   it('still refuses a sent quote said to be on its way beside the page sentences', async () => {
     const { ctx } = context(INSTANT, true);
     const said = (await read(ctx)).result as { pageSentences: Record<string, string> };
-    expect((await send(ctx, `${said.pageSentences.cover}\n\nYour quote is on its way.`)).refused).toMatch(
+    expect((await send(ctx, `${said.pageSentences.guarantee}\n\nYour quote is on its way.`)).refused).toMatch(
       /already been sent/,
     );
   });

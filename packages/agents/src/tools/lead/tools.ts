@@ -2063,7 +2063,7 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
 const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
   name: 'read_quote',
   description:
-    "Read the case's own quote: its lines, each with the customer's own answer on it (accepted, declined or unanswered), and link, plus paymentSentence, the only sentence you may send with total, deposit, balance or split amounts. A line price may be stated only for its matching line on this quote. Quote paymentSentence verbatim without editing it. Other deposit, balance or split wording needs a whole sentence of a cited approved entry. When the quote carries a Fixed-price guarantee line it also returns twoPricesSentence, the only sentence that may say its two prices (the standard price and the total with that line): asked why there are two prices, send it verbatim, name the line only as a line on their quote. It returns page, what their quote page shows (instant, guide or full, its date options, the pay-in-full saving), and pageSentences, the page's own sentences about its dates, guarantee, fixed price, pay-in-full saving and the Fixed-price guarantee line: say what their page offers only in those sentences, verbatim, and never name an option the page does not show. Only once the contact is proven, and only this case's quote.",
+    "Read the case's own quote: its lines, each with the customer's own answer on it (accepted, declined or unanswered), and link, plus paymentSentence, the only sentence you may send with total, deposit, balance or split amounts. A line price may be stated only for its matching line on this quote. Quote paymentSentence verbatim without editing it. Other deposit, balance or split wording needs a whole sentence of a cited approved entry. When the quote carries a Fixed-price guarantee line it also returns twoPricesSentence, the only sentence that may say its two prices (the standard price and the total with that line): asked why there are two prices, send it verbatim, name the line only as a line on their quote, and say what it gives them only in the whole sentences of an approved knowledge-base entry with its [kb:key] (ruling 140). It returns page, what their quote page shows (instant, guide or full, its date options, the pay-in-full saving), and pageSentences, the page's own sentences about its dates, guarantee, fixed price, and pay-in-full saving: say what their page offers only in those sentences, verbatim, and never name an option the page does not show. Only once the contact is proven, and only this case's quote.",
   input: z.strictObject({ quote_ref: z.string().nullable() }),
   precondition: 'contact_identity',
   async run(args, ctx) {
@@ -2132,9 +2132,7 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
     ctx.state.quoteCover = cover ? { coverPence: cover.coverPence, sentence: twoPricesSentence } : null;
     // What her own page shows, in sentences written here from its facts (./quote-page.ts): the only
     // words a reply may use for the page's dates, guarantee, fixed price, saving and the cover line.
-    const pageSentences = summary.page
-      ? quotePageSentences(summary.page, { cover: Boolean(cover) && !leftOut })
-      : null;
+    const pageSentences = summary.page ? quotePageSentences(summary.page) : null;
     ctx.state.quotePageSentences = pageSentences ? pageSentenceList(pageSentences) : [];
     const pageNote = summary.page
       ? summary.page.kind === 'instant'
@@ -2146,7 +2144,9 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
             : ' Their page has its own dates and no Flex or Relax option: never name either.'
       : ' What their page offers was not read: name no date option and no saving.';
     const coverNote =
-      'this quote carries a Fixed-price guarantee line, so their link shows two prices: the standard price, and the total with that line, which is what they pay. Asked about the two prices, send twoPricesSentence verbatim, then pageSentences.cover verbatim for what the line is for. Never promise the price will not change in your own words';
+      // Ruling 140, held by the founder (26 Nov 2026): what the line is for comes only from an approved
+      // knowledge-base entry (fixed_price_cover), never from the page's own wording.
+      "this quote carries a Fixed-price guarantee line, so their link shows two prices: the standard price, and the total with that line, which is what they pay. Asked about the two prices, send twoPricesSentence verbatim. You may name the line as a line on their quote; what it gives them is said only in the whole sentences of an approved knowledge-base entry (business_facts, topic guarantee) with its [kb:key], and when none says it, say honestly we don't have that detail to hand and flag_human with fact_not_approved. Never promise the price will not change in your own words";
     ctx.state.quoteLink = summary.link;
     // An expired quote the customer can refresh on its own link needs nobody (golden 145, ruling 274).
     if (summary.expired)
