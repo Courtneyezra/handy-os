@@ -88,10 +88,13 @@ export function Face({
   name,
   photoUrl,
   className,
+  initial = null,
 }: {
   name: string;
   photoUrl: string | null;
   className: string;
+  /** The letter shown with no photo, in place of the name's first. */
+  initial?: string | null;
 }) {
   return (
     <div className={`rounded-full overflow-hidden border-2 border-[#7DB00E] ${className}`}>
@@ -102,7 +105,7 @@ export function Face({
           className="w-full h-full flex items-center justify-center bg-[#1D2D3D] text-white font-extrabold"
           aria-hidden="true"
         >
-          {name.charAt(0).toUpperCase()}
+          {initial ?? name.charAt(0).toUpperCase()}
         </span>
       )}
     </div>
@@ -121,6 +124,7 @@ export function StickyHeader({
   outline = false,
   tagline = null,
   priced = false,
+  initial = null,
 }: {
   business?: QuotePageView['business'];
   skin?: QuotePageView['skin'];
@@ -128,6 +132,8 @@ export function StickyHeader({
   tagline?: string | null;
   /** Handy AI's gold "priced" mark after the name. */
   priced?: boolean;
+  /** The letter in the face with no photo, in place of the name's first. */
+  initial?: string | null;
   /** The Express page keeps its one filled button for Book: "Message us" is drawn in outline there. */
   outline?: boolean;
 }) {
@@ -138,7 +144,12 @@ export function StickyHeader({
       <div className="max-w-2xl md:max-w-3xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="relative shrink-0">
-            <Face name={name} photoUrl={skin?.photoUrl ?? null} className="w-9 h-9 text-sm" />
+            <Face
+              name={name}
+              photoUrl={skin?.photoUrl ?? null}
+              initial={initial}
+              className="w-9 h-9 text-sm"
+            />
             <span
               className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#7DB00E] ring-2 ring-[#0f172a]"
               aria-hidden="true"
@@ -190,7 +201,16 @@ export function StickyHeader({
  * its hero (`heroImageUrl`), darkened so the words stay readable: decoration, never this customer's
  * job or the handyman's work, so it carries no caption. With none set the slot stays dark.
  */
-export function ValueHero({ view, children }: { view: QuotePageView; children?: ReactNode }) {
+export function ValueHero({
+  view,
+  greeting = null,
+  children,
+}: {
+  view: QuotePageView;
+  /** The line under her name in place of the job's headline: "your price is ready". */
+  greeting?: string | null;
+  children?: ReactNode;
+}) {
   const skin = skinOf(view);
   const headline = view.quote?.headline ?? view.jobTitle;
   const photo = view.heroImageUrl ?? null;
@@ -242,9 +262,13 @@ export function ValueHero({ view, children }: { view: QuotePageView; children?: 
         <h1 className="text-5xl md:text-7xl lg:text-8xl font-extrabold tracking-tight mb-4 drop-shadow-sm text-white leading-tight">
           {view.customerFirstName ? `Hi ${view.customerFirstName},` : 'Hi there,'}
         </h1>
-        <p className="text-2xl lg:text-3xl font-bold text-white/90 italic mb-3 drop-shadow-sm">
-          "{headline}"
-        </p>
+        {greeting ? (
+          <p className="text-2xl lg:text-3xl font-bold text-white/90 mb-3 drop-shadow-sm">{greeting}</p>
+        ) : (
+          <p className="text-2xl lg:text-3xl font-bold text-white/90 italic mb-3 drop-shadow-sm">
+            "{headline}"
+          </p>
+        )}
         {view.reviews ? (
           // The business's own Google rating, as it copied it, in place of the quote's message line:
           // plain, no bubble.

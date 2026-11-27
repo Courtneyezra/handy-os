@@ -982,3 +982,262 @@ html:has(.pk-box) {
   font-size: 12px;
   color: var(--slate-300);
 }
+
+/* ---- One default price (the founder's decision of 27 Nov 2026): her price, selected for her, and
+   the handymen's prices as a calm bonus under it. */
+.pk-single {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pk-default {
+  padding: 14px 14px 12px;
+}
+.pk-default-cap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--quote-yellow);
+}
+.pk-default-tick {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid color-mix(in srgb, var(--white) 30%, transparent);
+}
+.pk-default[data-on='true'] .pk-default-tick {
+  border-color: var(--quote-yellow);
+  background: var(--quote-yellow);
+  color: var(--ex-ink);
+}
+.pk-default[data-on='false'] .pk-default-cap {
+  color: var(--slate-300);
+}
+.pk-default-head {
+  margin-top: 6px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.pk-default-title {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.pk-default-price {
+  font-size: 26px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+.pk-default-fixed {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--quote-green);
+}
+.pk-default-fixed b {
+  color: var(--white);
+}
+.pk-promise {
+  margin: 10px 0 0;
+  padding: 9px 10px;
+  display: flex;
+  gap: 8px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--white) 5%, transparent);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--slate-200);
+}
+.pk-promise svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--quote-green);
+}
+.pk-byline {
+  margin: 8px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--slate-400);
+}
+.pk-byline img {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+}
+
+/* While no handyman has priced: one quiet line, nothing moving. */
+.pk-may,
+.pk-held {
+  margin: 0;
+  padding: 0 2px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--slate-400);
+}
+.pk-held {
+  margin-top: 10px;
+}
+
+/* The panel: the same shape with one handyman's price or three. */
+.pk-also {
+  padding: 10px;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--white) 4%, transparent);
+  border: 1px solid color-mix(in srgb, var(--white) 10%, transparent);
+}
+.pk-also-cap {
+  margin: 0 2px 8px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--slate-400);
+}
+.pk-also-slot {
+  min-height: 92px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.pk-also-none {
+  margin: 0;
+  padding: 0 2px;
+  font-size: 13px;
+  color: var(--slate-300);
+}
+.pk-line .pk-vs {
+  font-weight: 600;
+  color: var(--slate-300);
+}
+.pk-line-name {
+  margin: 0;
+}
+.pk-line .pk-name {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.pk-line .pk-new {
+  margin-left: 0;
+}
+.pk-instead {
+  margin-top: 8px;
+  width: 100%;
+  min-height: 36px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid color-mix(in srgb, var(--quote-yellow) 70%, transparent);
+  background: none;
+  color: var(--quote-yellow);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.pk-fold {
+  box-sizing: border-box;
+  margin: 8px 0 0;
+  width: 100%;
+  /* A fixed height, so the panel is the same with one price or three. */
+  height: 32px;
+  line-height: 1;
+  padding: 0 4px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: none;
+  color: var(--slate-300);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.pk-fold > span {
+  white-space: nowrap;
+}
+.pk-fold .pk-new {
+  margin-left: 0;
+}
+.pk-fold-all {
+  margin-left: auto;
+  font-weight: 700;
+  color: var(--quote-green);
+}
+
+/* "Every price for your job": a bottom sheet over the page. */
+.pk-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: color-mix(in srgb, var(--slate-900) 70%, transparent);
+  animation: ex-fade 0.25s ease-out both;
+}
+.pk-sheet-body {
+  width: 100%;
+  max-width: 480px;
+  max-height: 88vh;
+  overflow-y: auto;
+  padding: 6px 16px calc(16px + env(safe-area-inset-bottom));
+  border-radius: 22px 22px 0 0;
+  background: var(--ex-ink);
+  color: var(--white);
+  text-align: left;
+  animation: ex-sheet 0.35s cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+.pk-sheet-head {
+  padding: 10px 0 12px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.pk-sheet-head h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 800;
+}
+.pk-sheet-head p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--slate-400);
+}
+.pk-sheet-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pk-sheet-done {
+  margin-top: 14px;
+  width: 100%;
+  min-height: 46px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid color-mix(in srgb, var(--white) 30%, transparent);
+  background: none;
+  color: var(--white);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pk-sheet,
+  .pk-sheet-body {
+    animation: none;
+  }
+}

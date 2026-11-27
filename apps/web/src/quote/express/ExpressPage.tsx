@@ -82,9 +82,9 @@ import { PickReviewSheet } from '../picks/PickReviewSheet';
 import { ProfileHead } from '../picks/ProfileHead';
 import { handyAiWindow, HANDY_AI_WINDOW_DAYS, WeekWindow } from '../picks/WeekWindow';
 import { useClock } from '../../lib/clock';
-import { HANDY_AI_NAME, HANDY_AI_TAGLINE } from '../picks/ChooseHandyman';
+import { EveryPriceSheet } from '../picks/EveryPriceSheet';
+import { HANDY_HEADER, PRICE_READY, YourPrice } from '../picks/YourPrice';
 import { YourPhotos } from './YourPhotos';
-import robot from '../../assets/robot-handyman.svg';
 import { viewAs, type PicksPage } from '../picks/usePicksPage';
 import type { Track } from './track';
 import { useExpressChoice } from './useExpressChoice';
@@ -161,6 +161,8 @@ export function ExpressPage({
 }: ExpressPageProps) {
   const [picked, setPicked] = useState<ServiceOption[]>([]);
   const [pickReview, setPickReview] = useState(false);
+  /** "Every price for your job", opened from the folded line under her price. */
+  const [allPrices, setAllPrices] = useState(false);
   const [chosenDeclines, setDeclined] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
   const [review, setReview] = useState(false);
@@ -235,6 +237,8 @@ export function ExpressPage({
   // Ben has kept this job to the guide, or it is not judged yet: no Handy AI price to book, only the
   // handymen's. The same page, in its range state.
   const rangeOnly = Boolean(picks && !picks.view.instant);
+  // Her price selected under customer picks: its card is the one place the price is said.
+  const defaultShown = Boolean(picks?.view.instant && !pick && !view.checkout);
   const guide = picks?.view.guide ?? null;
   // Handy AI on an unsure scope, selected: its price is fixed once her photos are checked.
   const checkFirst = Boolean(picks?.view.instant?.checkFirst);
@@ -262,6 +266,8 @@ export function ExpressPage({
     onOptionRefused: dropOptions,
   });
   const { choice, due, tiers } = state;
+  // Her price for the jobs she keeps, as the page priced it: crossing one off moves it.
+  const instantPrice = due?.totalPence ?? picks?.view.instant?.pricePence ?? 0;
   const giftOption = offer?.options.find((option) => option.id === gift) ?? null;
   const giftLabel = state.activeGift && giftOption ? giftOption.label : null;
   const heldUntil = heldUntilWords(view.priceLockedUntil);
@@ -571,19 +577,19 @@ export function ExpressPage({
     <MotionConfig reducedMotion="user">
       <div className="cq-tw">
         <div className="ex min-h-screen bg-slate-50 font-sans relative text-slate-900">
-          {/* The instant price selected: Handy AI, the robot, is who she is dealing with until a handyman claims it. */}
+          {/* The instant price selected: her quote is Handy's, a plain "H", until she picks a handyman. Handy AI is only its byline. */}
           {picks?.view.instant && !pick ? (
             <StickyHeader
               business={view.business}
-              skin={{ name: HANDY_AI_NAME, photoUrl: robot, intro: null, trades: [] }}
-              tagline={HANDY_AI_TAGLINE}
-              priced
+              skin={{ name: HANDY_HEADER.name, photoUrl: null, intro: null, trades: [] }}
+              tagline={HANDY_HEADER.tagline}
+              initial={HANDY_HEADER.initial}
               outline
             />
           ) : (
             <StickyHeader business={view.business} skin={shown.skin ?? null} outline />
           )}
-          <ValueHero view={shown}>
+          <ValueHero view={shown} greeting={picks?.view.instant ? PRICE_READY : null}>
             {quote.explanation && !picks?.view.instant && <Explanation text={quote.explanation} />}
           </ValueHero>
           <div className="relative z-30 -mt-20 mb-4 px-4">
@@ -606,7 +612,7 @@ export function ExpressPage({
                             : 'Your quote'}
                       </div>
                     )}
-                    {rangeOnly && !pick ? (
+                    {defaultShown ? null : rangeOnly && !pick ? (
                       // No Handy AI price on this job (Ben keeps it to the guide): the range, and the
                       // handymen's prices below are the only things to book.
                       <>
@@ -630,7 +636,7 @@ export function ExpressPage({
                     )}
                     {/* The insurer's cover, straight under the price. */}
                     <CoverBadge trust={view.trust} />
-                    {!(rangeOnly && !pick) && (
+                    {!(rangeOnly && !pick) && !defaultShown && (
                       <div className="text-xs mt-1 leading-snug">
                         <span className="font-bold text-white">
                           {checkFirst && !pick ? 'Fixed once checked' : 'All-in fixed price.'}
@@ -741,19 +747,32 @@ export function ExpressPage({
                       </div>
                     )}
 
-                    {picks && !view.checkout && (
-                      <ChooseHandyman
-                        picks={picksShown ?? picks.view}
+                    {picks && picksShown?.instant && !view.checkout && (
+                      // A price to book now: hers, chosen for her, and the handymen's as a calm bonus.
+                      <YourPrice
+                        picks={{ ...picksShown, instant: picksShown.instant }}
                         selection={picks.selection}
+                        jobTitle={view.jobTitle}
+                        pricePence={instantPrice}
+                        todayPence={state.paymentOption === 'pay_in_full' ? null : (due?.todayPence ?? null)}
                         fresh={fresh}
-                        windowOpen={picks.windowOpen}
                         why={quote.explanation}
-                        instantPricePence={due?.totalPence ?? null}
-                        media={view.customerMedia}
+                        heldUntil={heldUntil}
+                        onSeeAll={() => setAllPrices(true)}
                         lines={quote.lines.filter(
                           (line) =>
                             !declined.includes(line.key) && !line.giftListPricePence && !line.serviceOption,
                         )}
+                      />
+                    )}
+                    {picks && picksShown && !picksShown.instant && !view.checkout && (
+                      // Nothing to book until a handyman prices: Handy's guide and the handymen's lobby.
+                      <ChooseHandyman
+                        picks={picksShown}
+                        selection={picks.selection}
+                        fresh={fresh}
+                        windowOpen={picks.windowOpen}
+                        media={view.customerMedia}
                       />
                     )}
 
@@ -870,6 +889,15 @@ export function ExpressPage({
               link to the privacy notice can be scrolled clear of them. */}
           <div className="h-48 bg-slate-50" aria-hidden="true" />
 
+          {allPrices && picks && picksShown?.instant && !view.checkout && (
+            <EveryPriceSheet
+              picks={picksShown}
+              selection={picks.selection}
+              pricePence={instantPrice}
+              fresh={fresh}
+              onClose={() => setAllPrices(false)}
+            />
+          )}
           {pick && picks?.day && !view.checkout && !pickReview && (
             <PicksBar
               offer={pick}
@@ -929,7 +957,12 @@ export function ExpressPage({
               profile={
                 picks?.view.instant ? (
                   <>
-                    <ProfileHead picture={robot} initial="H" title={HANDY_AI_NAME} sub={HANDY_AI_TAGLINE} />
+                    <ProfileHead
+                      picture={null}
+                      initial={HANDY_HEADER.initial}
+                      title={HANDY_HEADER.name}
+                      sub={HANDY_HEADER.tagline}
+                    />
                     <WeekWindow />
                   </>
                 ) : null

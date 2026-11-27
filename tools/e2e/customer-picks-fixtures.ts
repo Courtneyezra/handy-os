@@ -1,6 +1,6 @@
 /**
  * Customer picks, seeded through the real code: four quote links on one cast of invented handymen
- * (Dev rated, Joel new, Nina too far to be eligible), the job's instant-price verdict, its Feed post
+ * (Dev and Tariq rated, Joel new, Nina too far to be eligible), the job's instant-price verdict, its Feed post
  * and picks' clocks. `arrive` is the handymen putting themselves forward: `makeOffer`, as the Feed's
  * offer route calls it, so the price band, the free-extras list, the held day and the standing offer
  * are the real ones. Nothing is stood in for: the customer's page reads the API's own picks route.
@@ -35,7 +35,11 @@ export type CustomerPicksName = 'instant' | 'fastTrack' | 'offers' | 'guide' | '
 export interface CustomerPicksFixtures {
   tokens: Record<CustomerPicksName, string>;
   jobs: Record<CustomerPicksName, string>;
-  /** The offers arrive on this job: Joel's and Dev's, each putting himself forward. */
+  /**
+   * The offers arrive on this job: Joel's and Dev's, each putting himself forward. On `offers` they
+   * come one at a time, a call each, Dev's first, then Joel's, then Tariq's: the quote page's one,
+   * two and three prices.
+   */
   arrive: (name: CustomerPicksName) => Promise<void>;
   /** The cast's parties by first name, so the server can give one a drawn face. */
   cast: Record<string, string>;
@@ -50,6 +54,7 @@ export async function seedCustomerPicksFixtures(
   for (const member of [
     { name: 'Dev Patel', rating: 4.9, far: false, north: 0.026 },
     { name: 'Joel Mensah', rating: null, far: false, north: 0.064 },
+    { name: 'Tariq Shah', rating: 4.7, far: false, north: 0.045 },
     { name: 'Nina Ford', rating: 4.6, far: true, north: 0 },
   ]) {
     const partyId = await addTestHandyman(db, business, {
@@ -140,13 +145,22 @@ export async function seedCustomerPicksFixtures(
     { who: 'Joel', percent: 1.03, daysAhead: 6, extra: 'Bleed the radiators' },
     { who: 'Dev', percent: 0.95, daysAhead: 7, extra: 'Reseal round the shower tray' },
   ];
+  /** On `offers`, one a call: the cheapest first, then a dearer one, then one between. */
+  const oneByOne = [
+    offers[1]!,
+    offers[0]!,
+    { who: 'Tariq', percent: 0.98, daysAhead: 9, extra: 'Tighten loose door handles' },
+  ];
+  const arrived = new Map<CustomerPicksName, number>();
   return {
     cast: Object.fromEntries(cast),
     tokens,
     jobs: Object.fromEntries(jobs) as Record<CustomerPicksName, string>,
     arrive: async (name) => {
       const jobId = jobs.get(name)!;
-      for (const offer of offers) {
+      const count = arrived.get(name) ?? 0;
+      arrived.set(name, count + 1);
+      for (const offer of name === 'offers' ? oneByOne.slice(count, count + 1) : offers) {
         await withBusiness(db, business, async (scope) => {
           const [version] = await scope.tx
             .select({ total: schema.quoteVersions.totalPence })
