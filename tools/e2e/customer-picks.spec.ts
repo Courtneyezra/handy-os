@@ -91,7 +91,9 @@ test('her price booked at once, done within 7 days', async ({ page, request }, i
     /All-in fixed price\. Just £\d+ to reserve today\./,
   );
   await expect(yourPrice(page)).toContainText('No visit needed · done within 7 days');
-  await expect(page.getByText('by Handy AI · done by our handymen')).toBeVisible();
+  // Handy AI's card where the welcome gift sat, and no gift beside her price.
+  await expect(yourPrice(page)).toContainText('Priced your job · done by our vetted handymen');
+  await expect(page.getByText('One extra job, free')).toHaveCount(0);
   await page.getByTestId('quote-total').scrollIntoViewIfNeeded();
   await shot(page, info, 'picks-01-instant-no-offers-yet');
 

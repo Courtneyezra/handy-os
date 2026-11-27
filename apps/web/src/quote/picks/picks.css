@@ -1020,26 +1020,14 @@ html:has(.pk-box) {
   border-radius: 50%;
 }
 
-/* What her price promises, centred under the page's price, with no box of its own. */
-.pk-details {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-}
-.pk-details .pk-trust {
-  margin-top: 0;
-  align-items: center;
-}
-.pk-details .pk-trust li {
-  justify-content: center;
-}
-.pk-details .pk-promise {
+/* Handy AI's card, where the welcome gift sat under the centred price. */
+.pk-ai-card {
+  margin-top: 16px;
+  padding: 14px;
   text-align: left;
 }
-.pk-details .pk-why {
-  align-self: stretch;
-  text-align: left;
+.pk-ai-card .pk-sub {
+  white-space: normal;
 }
 .pk-back {
   margin-top: 8px;

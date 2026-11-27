@@ -19,7 +19,14 @@ import { EVERY_PRICE_SUB, EVERY_PRICE_TITLE } from './EveryPriceSheet';
 import { DEV, JOEL, picksView, TARIQ, withPicks } from './fixtures';
 import type { PickOffer } from './model';
 import { versusWords } from './parts';
-import { ALSO_TITLE, BACK_TO_YOURS, BYLINE, NONE_BETTER, PRICE_READY, PROMISE_WORDS } from './YourPrice';
+import {
+  ALSO_TITLE,
+  BACK_TO_YOURS,
+  HANDY_AI_SUB,
+  NONE_BETTER,
+  PRICE_READY,
+  PROMISE_WORDS,
+} from './YourPrice';
 import type { QuotePicksView } from '@handy-os/contracts';
 import type { SkeletonReveal } from '../express/Skeleton';
 import { arrivedWords } from './freshOffers';
@@ -112,7 +119,7 @@ const CHEAP_TARIQ = priced(TARIQ, 16_000); // £20 less, Fri 16
 const SOON_JOEL = priced(JOEL, 16_300); // £17 less, Tue 13
 
 describe('her price, chosen for her', () => {
-  it('opens on her one price, centred with its cover, its promises under it, and the handymen at work', async () => {
+  it('opens on her one price, centred, Handy AI’s card where the gift was, and the handymen at work', async () => {
     show(picksView());
     const box = await findYourPrice();
     // The page's own centred price, as before: the figure, the insurer's cover and the deposit.
@@ -120,11 +127,13 @@ describe('her price, chosen for her', () => {
     expect(box).toHaveTextContent('No visit needed · done within 7 days');
     expect(box).toHaveTextContent('A vetted local handyman, confirmed within 2 hours');
     expect(box).toHaveTextContent(PROMISE_WORDS);
-    // Handy AI is its small byline only, never a card of its own.
-    expect(box).toHaveTextContent(BYLINE);
-    expect(box.closest('.pk-card')).toBeNull();
+    // Handy AI's card: who priced it, not a choice of its own; the centred price is hers.
+    expect(box).toHaveAccessibleName('Handy AI');
+    expect(box).toHaveTextContent(HANDY_AI_SUB);
     expect(screen.queryByRole('button', { name: /^Handy AI/ })).not.toBeInTheDocument();
-    expect(document.querySelector('.pk-priced')).toBeNull();
+    // It takes the welcome gift's place: no gift is offered beside her price.
+    expect(screen.queryByText('One extra job, free')).not.toBeInTheDocument();
+    expect(section().querySelector('.pk-ai-card')).toBe(box);
     // Until a handyman prices: the handymen at work on her job, with no clock.
     const lobby = screen.getByRole('status', { name: REVIEW_TITLE });
     expect(within(lobby).getByText(REVIEW_NOTE)).toBeInTheDocument();
@@ -285,8 +294,13 @@ describe('the handymen’s prices, as a bonus', () => {
     await findYourPrice();
     const total = () => within(section()).getByTestId('quote-total');
     const before = details()!.textContent;
-    const first = () => document.querySelector('.pk-single')!.firstElementChild;
-    expect(first()).toBe(details());
+    // The card sits above the handymen's prices, and stays there.
+    const above = () =>
+      Boolean(
+        details()!.compareDocumentPosition(document.querySelector('.pk-single')!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+    expect(above()).toBe(true);
     client.fake.view = picksView({ offers: [CHEAP_DEV, CHEAP_TARIQ, SOON_JOEL] });
     await act(() => queries.invalidateQueries({ queryKey: ['quote-picks'] }));
     await findAlso();
@@ -294,7 +308,7 @@ describe('the handymen’s prices, as a bonus', () => {
     expect(screen.queryByRole('status', { name: REVIEW_TITLE })).not.toBeInTheDocument();
     expect(total()).toHaveTextContent('£180');
     expect(details()!.textContent).toBe(before);
-    expect(first()).toBe(details());
+    expect(above()).toBe(true);
     expectHers();
     expect(
       within(screen.getByRole('region', { name: 'Book and pay' })).getByRole('button', { name: /^Book/ }),

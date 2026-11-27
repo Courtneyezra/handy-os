@@ -20,8 +20,9 @@ import { pounds } from '../format';
 import { longDay } from '../express/choice';
 import '../express/express.css';
 import { bestAlternative, foldWords } from './alternative';
-import { REVIEW_NOTE, REVIEW_TITLE } from './ChooseHandyman';
+import { HANDY_AI_NAME, REVIEW_NOTE, REVIEW_TITLE } from './ChooseHandyman';
 import type { PickOffer, PicksModel } from './model';
+import { PricedMark } from './PricedMark';
 import { DayChips, Extra, HowWePriced, starsOf, versusWords, type WhyLine } from './parts';
 import { Reviewing } from './Reviewing';
 import { useHoldPlace } from './useHoldPlace';
@@ -68,6 +69,57 @@ const TRUST_CHECK_FIRST: Trust[] = [
 ];
 
 /** Her default as the alternatives are measured against it: its price for the jobs she keeps, and its soonest day. */
+/** Under Handy AI's name on its card. */
+export const HANDY_AI_SUB = 'Priced your job · done by our vetted handymen';
+
+/**
+ * Handy AI's card, where the welcome gift used to sit under the centred price: who priced it, what
+ * the price promises, and "How we priced this". Shown while her price is the one she has. It
+ * is not a choice: the centred price above is hers, and Book books it.
+ */
+export function HandyAiCard({
+  instant,
+  why = null,
+  lines = [],
+}: {
+  instant: NonNullable<PicksModel['instant']>;
+  why?: string | null;
+  lines?: readonly WhyLine[];
+}) {
+  return (
+    <section className="pk-card pk-ai-card" aria-label={HANDY_AI_NAME} data-testid="your-price-details">
+      <div className="pk-head">
+        <span className="pk-face" aria-hidden="true">
+          <img src={robot} alt="" />
+        </span>
+        <div className="pk-who">
+          <p className="pk-name">
+            {HANDY_AI_NAME}
+            <PricedMark />
+          </p>
+          <p className="pk-sub">{HANDY_AI_SUB}</p>
+        </div>
+      </div>
+      <ul className="pk-trust">
+        {(instant.checkFirst ? TRUST_CHECK_FIRST : TRUST).map(({ icon, text }) => {
+          const Icon = TRUST_ICONS[icon];
+          return (
+            <li key={text} data-icon={icon}>
+              <Icon size={14} strokeWidth={2.4} aria-hidden="true" />
+              {text}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="pk-promise">
+        <ShieldCheck size={16} strokeWidth={2.2} aria-hidden="true" />
+        <span>{PROMISE_WORDS}</span>
+      </p>
+      <HowWePriced why={why} lines={lines} fastTrack={instant.fastTrack} />
+    </section>
+  );
+}
+
 export const defaultOf = (picks: PicksModel, pricePence: number) => ({
   pricePence,
   day: picks.instant?.days[0]?.day ?? null,
@@ -77,8 +129,6 @@ export function YourPrice({
   picks,
   selection,
   pricePence,
-  why = null,
-  lines = [],
   media = [],
   fresh,
   onSeeAll,
@@ -87,15 +137,13 @@ export function YourPrice({
   selection: PickSelection;
   /** Her price for the jobs she keeps, as the page priced it. */
   pricePence: number;
-  why?: string | null;
-  lines?: readonly WhyLine[];
   /** Her own photos and videos of the job: the lobby's frames show them while it waits. */
   media?: NonNullable<QuotePageView['customerMedia']>;
   fresh?: ReadonlySet<string>;
   /** Open every price for her job. */
   onSeeAll: () => void;
 }) {
-  const { instant, offers } = picks;
+  const { offers } = picks;
   const selected = selection.offer;
   const base = defaultOf(picks, pricePence);
   // The one shown inline: the handyman she picked, or the one who beats her price most.
@@ -106,32 +154,6 @@ export function YourPrice({
   useHoldPlace(panel, true);
   return (
     <section className="pk pk-single" aria-label="Your price and the handymen’s">
-      {/* What her price promises, under it: only while it is the one she has. */}
-      {selected === null && (
-        <div className="pk-details" data-testid="your-price-details">
-          <ul className="pk-trust">
-            {(instant.checkFirst ? TRUST_CHECK_FIRST : TRUST).map(({ icon, text }) => {
-              const Icon = TRUST_ICONS[icon];
-              return (
-                <li key={text} data-icon={icon}>
-                  <Icon size={14} strokeWidth={2.4} aria-hidden="true" />
-                  {text}
-                </li>
-              );
-            })}
-          </ul>
-          <p className="pk-promise">
-            <ShieldCheck size={16} strokeWidth={2.2} aria-hidden="true" />
-            <span>{PROMISE_WORDS}</span>
-          </p>
-          <p className="pk-byline">
-            <img src={robot} alt="" aria-hidden="true" />
-            {BYLINE}
-          </p>
-          <HowWePriced why={why} lines={lines} fastTrack={instant.fastTrack} />
-        </div>
-      )}
-
       <div ref={panel}>
         {offers.length === 0 ? (
           // Until the first price: the handymen at work on her job, with no clock.

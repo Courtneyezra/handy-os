@@ -83,7 +83,7 @@ import { ProfileHead } from '../picks/ProfileHead';
 import { handyAiWindow, HANDY_AI_WINDOW_DAYS, WeekWindow } from '../picks/WeekWindow';
 import { useClock } from '../../lib/clock';
 import { EveryPriceSheet } from '../picks/EveryPriceSheet';
-import { HANDY_HEADER, PRICE_READY, YourPrice } from '../picks/YourPrice';
+import { HANDY_HEADER, HandyAiCard, PRICE_READY, YourPrice } from '../picks/YourPrice';
 import { YourPhotos } from './YourPhotos';
 import { Reels } from '../Reels';
 import { TeamStrip } from '../TeamStrip';
@@ -245,7 +245,10 @@ export function ExpressPage({
   const clock = useClock();
   // Handy AI's price is done within a window, not on a day she picks: the bar and the sheet say so.
   const handyAi = picks?.view.instant && !pick ? handyAiWindow(clock()) : null;
-  const offer = variation.giftCard === 'shown' && !pick ? view.welcomeGift : undefined;
+  // Under customer picks with an instant price, Handy AI's card takes the gift card's place: no
+  // welcome gift is offered there.
+  const offer =
+    variation.giftCard === 'shown' && !pick && !picks?.view.instant ? view.welcomeGift : undefined;
   const dropGift = useCallback(() => {
     onGiftChange(null);
     setProblem(GIFT_GONE);
@@ -673,6 +676,16 @@ export function ExpressPage({
                     )}
                     {facts?.oneVisit && !picks && <span className="ex-pill">All done in one visit</span>}
 
+                    {picks?.view.instant && !pick && !view.checkout && (
+                      <HandyAiCard
+                        instant={picks.view.instant}
+                        why={quote.explanation}
+                        lines={quote.lines.filter(
+                          (line) =>
+                            !declined.includes(line.key) && !line.giftListPricePence && !line.serviceOption,
+                        )}
+                      />
+                    )}
                     {offer && (
                       <GiftCard
                         offer={offer}
@@ -754,13 +767,8 @@ export function ExpressPage({
                         selection={picks.selection}
                         pricePence={instantPrice}
                         fresh={fresh}
-                        why={quote.explanation}
                         media={view.customerMedia}
                         onSeeAll={() => setAllPrices(true)}
-                        lines={quote.lines.filter(
-                          (line) =>
-                            !declined.includes(line.key) && !line.giftListPricePence && !line.serviceOption,
-                        )}
                       />
                     )}
                     {picks && picksShown && !picksShown.instant && !view.checkout && (
