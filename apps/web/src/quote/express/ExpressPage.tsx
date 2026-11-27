@@ -85,6 +85,8 @@ import { useClock } from '../../lib/clock';
 import { EveryPriceSheet } from '../picks/EveryPriceSheet';
 import { HANDY_HEADER, PRICE_READY, YourPrice } from '../picks/YourPrice';
 import { YourPhotos } from './YourPhotos';
+import { Reels } from '../Reels';
+import { TeamStrip } from '../TeamStrip';
 import { viewAs, type PicksPage } from '../picks/usePicksPage';
 import type { Track } from './track';
 import { useExpressChoice } from './useExpressChoice';
@@ -793,6 +795,7 @@ export function ExpressPage({
                           Your deposit covers your materials in full, plus a share of the labour.
                         </p>
                       )}
+                    <TeamStrip team={view.team} />
                     <Lines
                       afterTotal={
                         // The ways to pay, as acceptance marks only, under the total: never a button.
@@ -875,6 +878,7 @@ export function ExpressPage({
             view={shown}
             minutes={quote.estimatedMinutes + (giftOption && state.activeGift ? giftOption.minutes : 0)}
           />
+          <Reels view={view} />
           <WorkGallery view={view} />
           <BuyCheap />
           <Guarantee

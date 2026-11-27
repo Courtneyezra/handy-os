@@ -29,6 +29,8 @@ import {
 import type { ReactNode } from 'react';
 import { PrivacyLink } from '../privacy/PrivacyLink';
 import { PricedMark } from './picks/PricedMark';
+import { isReel } from './Reels';
+import { WistiaVideo } from './WistiaVideo';
 import { tradeWords } from '../screens/handymanWords';
 import { bookingLabel, durationLabel, pounds, whatsappLink } from './format';
 
@@ -653,36 +655,47 @@ function Stars({ rating, className }: { rating: number; className: string }) {
 
 /**
  * The business's own Google rating and a few of its Google reviews, as the business copied them
- * from its Google profile, with the link to read the rest there. Never one handyman's. Hidden while
- * the business has set none.
+ * from its Google profile, with the link to read the rest there. Never one handyman's. Beside them,
+ * the business's first video (`quoting.videos`), click to play, as the old page set its testimonial.
+ * Hidden while the business has set neither.
  */
 export function SocialProof({ view }: { view: QuotePageView }) {
   const reviews = view.reviews;
-  if (!reviews) return null;
-  const rating = reviews.rating.toFixed(1);
+  const video = view.videos?.[0];
+  if (!reviews && !video) return null;
   return (
     <SectionWrapper className="bg-white text-slate-900 py-16 lg:py-24" aria-labelledby="proof-heading">
       <div className="max-w-2xl md:max-w-5xl w-full">
-        <div className="text-center">
-          <h2
-            id="proof-heading"
-            className="text-4xl md:text-5xl font-bold text-[#1D2D3D] tracking-tight leading-[1.08] mb-4"
-          >
-            What our customers say
-          </h2>
-          <a
-            href={reviews.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 text-[15px] font-semibold text-slate-700"
-          >
-            <Stars rating={reviews.rating} className="w-5 h-5" />
-            <span>
-              {rating} out of 5 from {reviews.count} Google reviews of {view.business.name}
-            </span>
-          </a>
+        <div className={video ? 'grid gap-8 md:grid-cols-2 md:items-center' : ''}>
+          <div className="text-center">
+            <h2
+              id="proof-heading"
+              className="text-4xl md:text-5xl font-bold text-[#1D2D3D] tracking-tight leading-[1.08] mb-4"
+            >
+              {reviews ? 'What our customers say' : 'See us at work'}
+            </h2>
+            {reviews && (
+              <a
+                href={reviews.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 text-[15px] font-semibold text-slate-700"
+              >
+                <Stars rating={reviews.rating} className="w-5 h-5" />
+                <span>
+                  {reviews.rating.toFixed(1)} out of 5 from {reviews.count} Google reviews of{' '}
+                  {view.business.name}
+                </span>
+              </a>
+            )}
+          </div>
+          {video && (
+            <div className="mx-auto w-full max-w-md">
+              <WistiaVideo video={video} />
+            </div>
+          )}
         </div>
-        {reviews.reviews.length > 0 && (
+        {reviews && reviews.reviews.length > 0 && (
           <ul className="mt-8 grid gap-3 md:grid-cols-2 lg:grid-cols-3 text-left">
             {reviews.reviews.map((review) => (
               <li
@@ -702,29 +715,45 @@ export function SocialProof({ view }: { view: QuotePageView }) {
             ))}
           </ul>
         )}
-        <p className="mt-6 text-center text-[14px]">
-          <a
-            href={reviews.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="font-semibold text-[#3f6b00] underline"
-          >
-            Read all our reviews on Google
-          </a>
-        </p>
+        {reviews && (
+          <p className="mt-6 text-center text-[14px]">
+            <a
+              href={reviews.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-[#3f6b00] underline"
+            >
+              Read all our reviews on Google
+            </a>
+          </p>
+        )}
       </div>
     </SectionWrapper>
   );
 }
 
+/** What the gallery says of its items: examples, the business's own work, or some of each. */
+function galleryNote(items: NonNullable<QuotePageView['workGallery']>): string | null {
+  const real = items.filter((item) => item.real).length;
+  if (!items.length) return null;
+  if (real === 0)
+    return 'Example images of the work we take on. They are illustrations, not photos of your handyman’s jobs.';
+  if (real === items.length) return 'Photos and films from jobs we have done.';
+  return 'Items marked “Our work” are from jobs we have done. Items marked “Example” are illustrations of the work we take on.';
+}
+
 /**
- * "The kind of work we do": the business's curated examples, photos and short videos. They are
- * illustrations of the kind of work, labelled as examples, and never tied to the handyman or called
- * his jobs. Hidden while the business has added none.
+ * "The kind of work we do": the business's curated photos and short videos, and its videos after
+ * the first. An item is an illustration, labelled "Example", unless the business marked it as its
+ * own work, labelled "Our work". Neither is tied to the handyman on this quote. A video of its own
+ * work is a reel (`Reels`), not a tile here. Hidden while the business has added none.
  */
 export function WorkGallery({ view }: { view: QuotePageView }) {
-  const items = view.workGallery;
-  if (!items?.length) return null;
+  // The business's own clips are its reels, shown in their own row above: never again as tiles.
+  const items = (view.workGallery ?? []).filter((item) => !isReel(item));
+  const videos = view.videos?.slice(1) ?? [];
+  if (!items.length && !videos.length) return null;
+  const note = galleryNote(items);
   return (
     <SectionWrapper className="bg-slate-50 py-14 lg:py-20" aria-labelledby="gallery-heading">
       <div className="max-w-2xl md:max-w-5xl w-full">
@@ -734,44 +763,57 @@ export function WorkGallery({ view }: { view: QuotePageView }) {
         >
           The kind of work we do
         </h2>
-        <p className="mt-3 text-[14px] text-slate-500 max-w-md mx-auto">
-          Example images of the work we take on. They are illustrations, not photos of your handyman’s jobs.
-        </p>
-        <ul className="mt-6 grid grid-cols-2 md:grid-cols-3 gap-3 text-left">
-          {items.map((item) => (
-            <li key={item.url} className="rounded-2xl overflow-hidden bg-white ring-1 ring-slate-200">
-              <figure>
-                <div className="relative aspect-square bg-slate-200">
-                  {item.media === 'video' ? (
-                    <video
-                      src={item.url}
-                      className="w-full h-full object-cover"
-                      muted
-                      playsInline
-                      loop
-                      controls
-                      preload="metadata"
-                      aria-label={`Example: ${item.caption}`}
-                    />
-                  ) : (
-                    <img
-                      src={item.url}
-                      alt={`Example: ${item.caption}`}
-                      className="w-full h-full object-cover"
-                      loading="lazy"
-                    />
-                  )}
-                  <span className="absolute top-2 left-2 rounded-full bg-slate-900/75 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
-                    Example
-                  </span>
-                </div>
-                <figcaption className="px-3 py-2 text-[12.5px] font-medium text-slate-700 leading-snug">
-                  {item.caption}
-                </figcaption>
-              </figure>
-            </li>
-          ))}
-        </ul>
+        {videos.length > 0 && (
+          <div className="mt-6 grid gap-6 md:grid-cols-2">
+            {videos.map((video) => (
+              <div key={video.wistiaId} className="mx-auto w-full max-w-md">
+                <WistiaVideo video={video} />
+              </div>
+            ))}
+          </div>
+        )}
+        {note && <p className="mt-3 text-[14px] text-slate-500 max-w-md mx-auto">{note}</p>}
+        {items.length > 0 && (
+          <ul className="mt-6 grid grid-cols-2 md:grid-cols-3 gap-3 text-left">
+            {items.map((item) => {
+              const label = item.real ? 'Our work' : 'Example';
+              return (
+                <li key={item.url} className="rounded-2xl overflow-hidden bg-white ring-1 ring-slate-200">
+                  <figure>
+                    <div className="relative aspect-square bg-slate-200">
+                      {item.media === 'video' ? (
+                        <video
+                          src={item.url}
+                          className="w-full h-full object-cover"
+                          muted
+                          playsInline
+                          loop
+                          controls
+                          preload="metadata"
+                          aria-label={`${label}: ${item.caption}`}
+                        />
+                      ) : (
+                        <img
+                          src={item.url}
+                          alt={`${label}: ${item.caption}`}
+                          className="w-full h-full object-cover"
+                          loading="lazy"
+                          decoding="async"
+                        />
+                      )}
+                      <span className="absolute top-2 left-2 rounded-full bg-slate-900/75 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+                        {label}
+                      </span>
+                    </div>
+                    <figcaption className="px-3 py-2 text-[12.5px] font-medium text-slate-700 leading-snug">
+                      {item.caption}
+                    </figcaption>
+                  </figure>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </div>
     </SectionWrapper>
   );

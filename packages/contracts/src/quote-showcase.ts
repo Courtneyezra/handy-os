@@ -139,3 +139,35 @@ export type QuoteShowcaseView = z.infer<typeof QuoteShowcaseView>;
 /** Set the reviews, or clear them (null) so the page hides the section. */
 export const BusinessReviewsRequest = z.strictObject({ reviews: BusinessReviews.nullable() });
 export type BusinessReviewsRequest = z.infer<typeof BusinessReviewsRequest>;
+
+// ---------------------------------------------------------------- the videos
+
+/** The most videos the page carries. */
+export const QUOTE_VIDEOS_MAX = 4;
+
+/** Wistia's own hosts: a poster or a preview clip is served from one of these, never anywhere else. */
+export const WISTIA_HOSTS = /^([a-z0-9-]+\.)*wistia\.(com|net)$/;
+
+const wistiaUrl = z
+  .url({ protocol: /^https$/ })
+  .refine((value) => WISTIA_HOSTS.test(new URL(value).hostname), 'An address on Wistia.');
+
+/** A Wistia media id, as it appears in the video's Wistia address ("abc123defg"). */
+export const WistiaMediaId = z.string().regex(/^[a-z0-9]{10}$/, 'A Wistia media id: ten letters and digits.');
+
+/**
+ * One video on the quote page (`quoting.videos`): which Wistia media, the shape of its frame, what
+ * shows before it plays, and what it is. Shown click to play: the poster, or the muted preview clip
+ * once near the screen, with a play button; the player loads only on tap.
+ */
+export const QuoteVideo = z.strictObject({
+  wistiaId: WistiaMediaId,
+  /** Width over height (16:9 is 1.7777...): the frame is this shape before anything loads. */
+  aspect: z.number().min(0.25).max(4),
+  /** The still shown before it plays. Wistia's own swatch of the media while unset. */
+  posterUrl: wistiaUrl.optional(),
+  /** A short muted clip that loops in place of the poster once the video is near the screen. */
+  previewUrl: wistiaUrl.optional(),
+  caption: z.string().trim().min(1).max(80),
+});
+export type QuoteVideo = z.infer<typeof QuoteVideo>;

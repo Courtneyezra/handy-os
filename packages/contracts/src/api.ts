@@ -12,6 +12,7 @@ import {
   WorkExampleUploadRequest,
   WorkExampleUploadView,
   WorkGalleryRequest,
+  QuoteVideo,
 } from './quote-showcase';
 import {
   ANOMALY_CHECKS,
@@ -2048,8 +2049,38 @@ export const QuotePageView = z.object({
         url: z.url({ protocol: /^https?$/ }),
         media: z.enum(WORK_EXAMPLE_MEDIA),
         caption: z.string().min(1).max(80),
+        /** The business's own work, not an illustration: labelled as its work. Absent for an example. */
+        real: z.literal(true).optional(),
+        /**
+         * A video's first frame as a web-sized still, at this link's cacheable image address. Absent
+         * for a photo, and for a video whose poster has not been made: the page then paints a dark card.
+         */
+        posterUrl: z.url({ protocol: /^https?$/ }).optional(),
       }),
     )
+    .min(1)
+    .optional(),
+  /**
+   * The people the business shows on the price card (`quoting.team`), in its order: a first name, a
+   * short role, and this link's own address for the photo. Never a rating, a job count or a check
+   * per person. Absent while the business has added none.
+   */
+  team: z
+    .array(
+      z.object({
+        firstName: z.string().min(1).max(24),
+        role: z.string().min(1).max(32),
+        photoUrl: z.url({ protocol: /^https?$/ }),
+      }),
+    )
+    .min(1)
+    .optional(),
+  /**
+   * The business's Wistia videos (`quoting.videos`), shown click to play, each with the poster it
+   * shows before it plays (the business's, else Wistia's swatch). Absent while it has set none.
+   */
+  videos: z
+    .array(QuoteVideo.extend({ posterUrl: z.url({ protocol: /^https$/ }) }))
     .min(1)
     .optional(),
   /**
