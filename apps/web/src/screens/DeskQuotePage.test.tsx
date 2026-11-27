@@ -46,6 +46,28 @@ describe('the desk quote page', () => {
     expect(screen.getByRole('link', { name: 'Quote page' })).toHaveAttribute('href', '/desk/quote-page');
   });
 
+  it('says which items show as reels: a video marked as our own work, and it changes as it is ticked', async () => {
+    at(full);
+    const rows = within(await screen.findByRole('list', { name: 'Examples' })).getAllByRole('listitem');
+    expect(within(rows[0]!).getByText('Gallery tile, example')).toBeInTheDocument();
+    expect(within(rows[1]!).getByText('Gallery tile, example')).toBeInTheDocument();
+    await userEvent.click(within(rows[1]!).getByLabelText('Our own work 2'));
+    expect(within(rows[1]!).getByText('Shows as a reel')).toBeInTheDocument();
+    // A photo of our own work stays a tile.
+    await userEvent.click(within(rows[0]!).getByLabelText('Our own work 1'));
+    expect(within(rows[0]!).getByText('Gallery tile, our work')).toBeInTheDocument();
+
+    // Picking a video to upload as our own work says it will be a reel.
+    const form = screen.getByRole('form', { name: 'Add an example' });
+    await userEvent.upload(
+      within(form).getByLabelText('Photo or video'),
+      new File(['x'], 'floor.mp4', { type: 'video/mp4' }),
+    );
+    expect(within(form).queryByRole('note')).toBeNull();
+    await userEvent.click(within(form).getByLabelText('Our own work, not an illustration'));
+    expect(within(form).getByRole('note')).toHaveTextContent('This video will show as a reel');
+  });
+
   it('says plainly when nothing is kept, pre-filling nothing', async () => {
     at(quoteShowcase());
     const form = await screen.findByRole('form', { name: 'Google reviews' });

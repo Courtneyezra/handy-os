@@ -232,3 +232,39 @@ export async function samplePhoto(width: number, height: number): Promise<Uint8A
     .toBuffer();
   return new Uint8Array(jpeg);
 }
+
+/**
+ * For tests only: an invented portrait clip as MP4 bytes, a few seconds of ffmpeg's own test
+ * pattern at a phone's 9:16 shape, with no sound. Nobody and nowhere is in it. Null on a machine
+ * without ffmpeg.
+ */
+export async function sampleVideo(
+  width = 360,
+  height = 640,
+  seconds = 2,
+  pattern: 'testsrc2' | 'smptebars' | 'rgbtestsrc' = 'testsrc2',
+): Promise<Uint8Array | null> {
+  const { execFile } = await import('node:child_process');
+  const { mkdtemp, readFile, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = await mkdtemp(join(tmpdir(), 'handy-sample-video-'));
+  const out = join(dir, 'clip.mp4');
+  try {
+    const made = await new Promise<boolean>((resolve) =>
+      execFile(
+        process.env['FFMPEG_PATH'] || 'ffmpeg',
+        [
+          ...['-hide_banner', '-loglevel', 'error', '-nostdin', '-f', 'lavfi'],
+          ...['-i', `${pattern}=size=${width}x${height}:rate=24:duration=${seconds}`],
+          ...['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'veryfast', '-movflags', '+faststart'],
+          out,
+        ],
+        (error) => resolve(!error),
+      ),
+    );
+    return made ? new Uint8Array(await readFile(out)) : null;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}

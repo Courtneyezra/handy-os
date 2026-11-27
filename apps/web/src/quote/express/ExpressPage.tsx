@@ -42,6 +42,7 @@ import {
 } from '../QuoteCard';
 import { CardBrandStrip } from '../CardBrands';
 import { TeamStrip } from '../TeamStrip';
+import { Reels } from '../Reels';
 import { Explanation } from '../QuotePage';
 import {
   BuyCheap,
@@ -672,6 +673,7 @@ export function ExpressPage({
             view={view}
             minutes={quote.estimatedMinutes + (giftOption && state.activeGift ? giftOption.minutes : 0)}
           />
+          <Reels view={view} />
           <WorkGallery view={view} />
           <BuyCheap />
           <Guarantee businessName={view.business.name} trust={view.trust} />

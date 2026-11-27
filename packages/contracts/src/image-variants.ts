@@ -28,6 +28,13 @@ export const HERO_IMAGE_VARIANTS: readonly ImageVariantName[] = ['w1600', 'w800'
 /** A gallery tile's, a handyman's face's or a team member's face's one size. */
 export const THUMB_IMAGE_VARIANT: ImageVariantName = 'w600';
 
+/**
+ * A gallery video's poster: its first frame, made once when the video is confirmed as stored, and
+ * recorded as this one copy of the video's document. A reel card is about the width of a gallery
+ * tile, so the poster is the tile's size.
+ */
+export const VIDEO_POSTER_VARIANT: ImageVariantName = THUMB_IMAGE_VARIANT;
+
 /** Which sizes a document kind gets. A work example may become the hero, so it gets them all. */
 export const IMAGE_VARIANTS_BY_KIND: Readonly<Partial<Record<string, readonly ImageVariantName[]>>> = {
   work_example: ['w1600', 'w800', 'w600'],

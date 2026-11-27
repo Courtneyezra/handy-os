@@ -54,6 +54,7 @@ import {
   IMAGE_VARIANT_CONTENT_TYPE,
   imageVariantStorageKey,
   THUMB_IMAGE_VARIANT,
+  VIDEO_POSTER_VARIANT,
   type ImageVariantName,
   type ImageVariants,
   bookAgainMessage,
@@ -726,10 +727,22 @@ async function showcaseOnPage(
             media: file.media,
             caption: file.caption,
             ...(file.real ? { real: true as const } : {}),
+            ...posterOnPage(apiBase, token, file),
           })),
         }
       : {}),
   };
+}
+
+/** A gallery video's poster address, while it has one. A photo has none: it is its own still. */
+function posterOnPage(
+  apiBase: string,
+  token: string,
+  file: { documentId: string; media: string; variants: ImageVariants },
+): { posterUrl?: string } {
+  if (file.media !== 'video') return {};
+  const posterUrl = variantUrl(apiBase, token, file.documentId, file.variants, VIDEO_POSTER_VARIANT);
+  return posterUrl ? { posterUrl } : {};
 }
 
 /** The page's address for one of a photo's web-sized copies, or null when it has none of that name. */
@@ -774,7 +787,7 @@ function heroSrcSet(
 
 /**
  * The stored key of one web-sized copy the page may show, found by its own hash: the hero's, a
- * gallery photo's, the handyman's face's or a team member's face's. Null when the photo is not on
+ * gallery photo's, a gallery video's poster, the handyman's face's or a team member's face's. Null when the photo is not on
  * this page or the hash is not one of its copies (a stale address after the business changed the
  * photo).
  */
@@ -787,9 +800,9 @@ async function pageImageKey(
   const candidates: Array<{ id: string; storageKey: string; variants: ImageVariants }> = [];
   const hero = await heroImageFile(scope);
   if (hero) candidates.push(hero);
+  // A gallery video's one copy is its poster, served here as a photo's copies are.
   for (const file of await workGalleryFiles(scope))
-    if (file.media === 'photo')
-      candidates.push({ id: file.documentId, storageKey: file.storageKey, variants: file.variants });
+    candidates.push({ id: file.documentId, storageKey: file.storageKey, variants: file.variants });
   if (standing.handyman?.photo) candidates.push(standing.handyman.photo);
   for (const member of await teamFiles(scope))
     candidates.push({ id: member.documentId, storageKey: member.storageKey, variants: member.variants });

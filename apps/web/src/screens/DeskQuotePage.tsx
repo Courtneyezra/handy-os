@@ -18,7 +18,7 @@ import {
   WORK_GALLERY_MAX,
   type QuoteShowcaseView,
 } from '@handy-os/contracts';
-import { Button } from '@handy-os/ui';
+import { Button, Chip } from '@handy-os/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { refusalOf, useApiClient, useRoute } from '../api/hooks';
@@ -259,9 +259,22 @@ interface GalleryRow {
   url: string | null;
 }
 
+/** A video of the business's own work shows on the quote page as a reel, not as a gallery tile. */
+const showsAsReel = (row: { media: 'photo' | 'video'; real?: boolean | undefined }): boolean =>
+  row.media === 'video' && !!row.real;
+
+/** Where a gallery row shows on the quote page, in the desk's words. */
+function Placement({ row }: { row: GalleryRow }) {
+  if (showsAsReel(row)) return <Chip tone="g">Shows as a reel</Chip>;
+  return <Chip tone="s">{row.real ? 'Gallery tile, our work' : 'Gallery tile, example'}</Chip>;
+}
+
 function Thumb({ row }: { row: GalleryRow }) {
   if (!row.url) return <span className="hs-tiny hs-mut">No preview</span>;
-  const style = { width: 72, height: 72, objectFit: 'cover', borderRadius: 8, flex: 'none' } as const;
+  // A reel is previewed in its own portrait shape, as the customer sees it.
+  const style = showsAsReel(row)
+    ? ({ width: 54, height: 96, objectFit: 'cover', borderRadius: 8, flex: 'none' } as const)
+    : ({ width: 72, height: 72, objectFit: 'cover', borderRadius: 8, flex: 'none' } as const);
   return row.media === 'video' ? (
     <video src={row.url} muted playsInline preload="metadata" style={style} aria-label="Video preview" />
   ) : (
@@ -358,6 +371,11 @@ function GalleryEditor({
         own work&rdquo; for a photo or film of a job we really did: it is labelled as our work instead. Never
         a customer&apos;s photo, and never tied to the handyman on a quote.
       </Muted>
+      <Muted>
+        A video ticked &ldquo;Our own work&rdquo; shows as a reel: a portrait clip in its own row on the quote
+        page, playing on its own with the sound off until the customer taps it. Upload reels as upright phone
+        clips (9:16) of 20 to 30 seconds, at 720p. A video left as an example stays a gallery tile.
+      </Muted>
       <form
         className="hs-stack"
         aria-label="Add an example"
@@ -390,6 +408,11 @@ function GalleryEditor({
           <input type="checkbox" checked={real} onChange={(event) => setReal(event.target.checked)} />
           Our own work, not an illustration
         </label>
+        {real && file && WORK_EXAMPLE_TYPES[file.type.toLowerCase()]?.media === 'video' && (
+          <p className="hs-tiny" role="note">
+            This video will show as a reel on the quote page.
+          </p>
+        )}
         <Button variant="dark" type="submit" disabled={busy || rows.length >= WORK_GALLERY_MAX}>
           Upload example
         </Button>
@@ -400,6 +423,7 @@ function GalleryEditor({
         <ul className="hs-stack" aria-label="Examples">
           {rows.map((row, index) => (
             <li key={row.documentId} className="hs-card hs-stack" aria-label={`Example ${index + 1}`}>
+              <Placement row={row} />
               <div className="hs-row">
                 <Thumb row={row} />
                 <label className="hs-stack" style={{ flex: 1 }}>

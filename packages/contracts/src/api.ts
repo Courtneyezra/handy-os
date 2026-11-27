@@ -1867,6 +1867,11 @@ export const QuotePageView = z.object({
         caption: z.string().min(1).max(80),
         /** The business's own work, not an illustration: labelled as its work. Absent for an example. */
         real: z.literal(true).optional(),
+        /**
+         * A video's first frame as a web-sized still, at this link's cacheable image address. Absent
+         * for a photo, and for a video whose poster has not been made: the page then paints a dark card.
+         */
+        posterUrl: z.url({ protocol: /^https?$/ }).optional(),
       }),
     )
     .min(1)

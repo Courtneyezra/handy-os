@@ -95,7 +95,7 @@ import {
   seedQuoteFixture,
   type QuoteFixture,
 } from './quote-fixtures';
-import { samplePhoto } from '@handy-os/orchestration/testing';
+import { samplePhoto, sampleVideo } from '@handy-os/orchestration/testing';
 import { createQuotePageRoutes, PAGE_IMAGE_CACHE_CONTROL, PAYMENT_SIGNATURE_HEADER } from './quote-page';
 import { PREVIEW_HEIGHT, PREVIEW_WIDTH } from './quote-preview';
 import { exceptionsQueue } from './views/desk';
@@ -542,6 +542,60 @@ describe('the quote behind a link', () => {
     expect(
       (await read(view.heroImageUrl!.replace(`/quotes/${token}/`, `/quotes/${other.token}x/`))).status,
     ).toBe(404);
+  });
+
+  it('gives a gallery video its poster at the page’s cacheable image address', async () => {
+    const photos = memoryObjectStore({ durability: 'stored' });
+    routes = createQuotePageRoutes({
+      db: t.db,
+      payments,
+      documents,
+      photos,
+      paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
+      publicBaseUrl: `${API}/`,
+      webBaseUrl: WEB,
+      now: () => now,
+      onError: (error) => errors.push(error),
+    });
+    const { token } = await quoted();
+    const by = systemActor('test');
+    const clip = await sampleVideo(360, 640, 1);
+    expect(clip, 'ffmpeg must be installed to make a sample clip').not.toBeNull();
+    const upload = async (bytes: Uint8Array, caption: string) =>
+      withBusiness(t.db, seeded.first, async (scope) => {
+        const sha256 = createHash('sha256').update(bytes).digest('hex');
+        const asked = await prepareWorkExample(
+          scope,
+          { contentType: 'video/mp4', byteLength: bytes.byteLength, sha256, by },
+          photos,
+        );
+        await photos.receive(asked.url.split('/').at(-1)!, bytes, 'video/mp4');
+        await confirmWorkExample(scope, { documentId: asked.documentId, caption, real: true, by }, photos);
+        return asked.documentId;
+      });
+    const reelId = await upload(clip!, 'Laying a new floor');
+    // A clip ffmpeg cannot read keeps no poster: the page paints a dark card for it.
+    const darkId = await upload(new TextEncoder().encode('not a clip'), 'Plastering a ceiling');
+
+    const view = await page(token);
+    const base = `${API}${path('view', token)}`;
+    expect(view.workGallery).toEqual([
+      {
+        url: `${base}/work/${reelId}`,
+        media: 'video',
+        caption: 'Laying a new floor',
+        real: true,
+        posterUrl: expect.stringMatching(new RegExp(`^${base}/images/${reelId}/[a-f0-9]{64}\\.webp$`)),
+      },
+      { url: `${base}/work/${darkId}`, media: 'video', caption: 'Plastering a ceiling', real: true },
+    ]);
+    const poster = await routes(new Request(view.workGallery![0]!.posterUrl!));
+    expect(poster.status).toBe(200);
+    expect(poster.headers.get('content-type')).toBe('image/webp');
+    expect(poster.headers.get('cache-control')).toBe(PAGE_IMAGE_CACHE_CONTROL);
+    expect(Buffer.from(new Uint8Array(await poster.arrayBuffer()).subarray(8, 12)).toString('latin1')).toBe(
+      'WEBP',
+    );
   });
 
   it('shows the business’s team on the price card in its order, hidden while empty, and never across businesses', async () => {
