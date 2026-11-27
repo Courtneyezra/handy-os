@@ -69,6 +69,8 @@ const TRUST_CHECK_FIRST: Trust[] = [
 ];
 
 /** Her default as the alternatives are measured against it: its price for the jobs she keeps, and its soonest day. */
+/** On Handy AI's card: its price can be booked now, with no wait for anyone. */
+export const READY_TO_BOOK = 'Ready to book';
 /** Under Handy AI's name on its card. */
 export const HANDY_AI_SUB = 'Priced your job · done by our vetted handymen';
 
@@ -88,6 +90,10 @@ export function HandyAiCard({
 }) {
   return (
     <section className="pk-card pk-ai-card" aria-label={HANDY_AI_NAME} data-testid="your-price-details">
+      <p className="pk-ready">
+        <Check size={12} strokeWidth={3} aria-hidden="true" />
+        {READY_TO_BOOK}
+      </p>
       <div className="pk-head">
         <span className="pk-face" aria-hidden="true">
           <img src={robot} alt="" />
