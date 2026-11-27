@@ -5,9 +5,10 @@ import { instantPriceOf } from './picks';
 /**
  * Send the customer the link to a quote that has been approved.
  *
- * The words go through the one outbound gate, and lead with the people: our handymen are on the
- * tools, so the instant price is there for her not to be kept waiting, and they may add their own
- * prices between jobs (the founder, 23 Nov 2026). The body carries the link and no price, and never
+ * The words go through the one outbound gate. With an instant price they say what she expected
+ * from a handyman, a fixed price she can book now, and what she is spared, a visit; then that our
+ * handymen may add their own price between jobs (the founder, 23 Nov 2026; one default price, the
+ * comparison a bonus, 27 Nov 2026). The body carries the link and no price, and never
  * a handyman's timing. WhatsApp uses free text while her 24-hour window is open.
  * A version that replaces one she was already sent says "has been updated" in place of "is ready"
  * (a re-price after she changed the work, the founder, 24 Nov 2026), in the free text only: the
@@ -77,8 +78,8 @@ export const quoteLink = (token: string, origin: string): string => {
 };
 
 /**
- * The quote-ready message as the customer reads it on WhatsApp. With an instant price, the people
- * lead and the instant price follows as a courtesy; without one (a guide range, or a quote a
+ * The quote-ready message as the customer reads it on WhatsApp. With an instant price, her fixed
+ * price ready to book with no visit, then the handymen's own prices as a possible bonus; without one (a guide range, or a quote a
  * handyman priced), only the quote and its link. Never a price, never a handyman's timing.
  */
 export function quoteReadyWords(input: {
@@ -96,8 +97,8 @@ export function quoteReadyWords(input: {
     input.job ? `Your quote for the *${input.job}* ${state}.` : `Your quote ${state}.`,
     ...(input.instant
       ? [
-          "Our handymen are on the tools today, so you're not kept waiting, there's an *instant fixed price* you can book now, done within 7 days.",
-          "They'll also look at your photos between jobs and may send their own prices. We'll message you when they do.",
+          "It's a *fixed price* you can book now, done within 7 days. No visit needed.",
+          "Our handymen may also look at your photos between jobs and send their own price. We'll message you if they do.",
         ]
       : []),
     `👉 See your quote: ${input.link}`,

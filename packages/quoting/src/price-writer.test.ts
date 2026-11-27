@@ -1793,7 +1793,7 @@ describe('sending the approved quote', () => {
     const wire = providers.messaging.sent[0] as { body: string; template?: unknown };
     expect(wire.template).toBeUndefined();
     expect(wire.body).toMatch(
-      /^Hi \S+ 👋\n\nYour quote for the \*tap and shelves\* is ready\.\n\nOur handymen are on the tools today, so you're not kept waiting, there's an \*instant fixed price\* you can book now, done within 7 days\.\n\nThey'll also look at your photos between jobs and may send their own prices\. We'll message you when they do\.\n\n👉 See your quote: https:\/\/quotes\.example\.invalid\/q\/\S+\n\n(.+\n\n)?Handy Services$/,
+      /^Hi \S+ 👋\n\nYour quote for the \*tap and shelves\* is ready\.\n\nIt's a \*fixed price\* you can book now, done within 7 days\. No visit needed\.\n\nOur handymen may also look at your photos between jobs and send their own price\. We'll message you if they do\.\n\n👉 See your quote: https:\/\/quotes\.example\.invalid\/q\/\S+\n\n(.+\n\n)?Handy Services$/,
     );
     expect(wire.body).not.toMatch(/£/);
   });
@@ -1847,7 +1847,7 @@ describe('sending the approved quote', () => {
         variables: { '1': expect.any(String), '2': 'tap and shelves', '3': token },
       });
       expect(wire.body).toMatch(
-        /^Hi \S+, your quote for tap and shelves is ready\. It has an instant fixed price you can book now, and our handymen may add their own prices between jobs\.$/,
+        /^Hi \S+, your quote for tap and shelves is ready\. It's a fixed price you can book now, with no visit needed\. Our handymen may also send their own price, and we'll message you if they do\.$/,
       );
       await approve({});
     });
@@ -2248,8 +2248,8 @@ describe('quoteReadyWords', () => {
       [
         'Hi Priya 👋',
         'Your quote for the *kitchen tap* is ready.',
-        "Our handymen are on the tools today, so you're not kept waiting, there's an *instant fixed price* you can book now, done within 7 days.",
-        "They'll also look at your photos between jobs and may send their own prices. We'll message you when they do.",
+        "It's a *fixed price* you can book now, done within 7 days. No visit needed.",
+        "Our handymen may also look at your photos between jobs and send their own price. We'll message you if they do.",
         `👉 See your quote: ${link}`,
         'Handy Services',
       ].join('\n\n'),

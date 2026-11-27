@@ -318,7 +318,7 @@ export const PROPOSED_TEMPLATES: Readonly<
    * not submitted.
    */
   [QUOTE_READY_TEMPLATE]: {
-    body: 'Hi {{1}}, your quote for {{2}} is ready. It has an instant fixed price you can book now, and our handymen may add their own prices between jobs.',
+    body: "Hi {{1}}, your quote for {{2}} is ready. It's a fixed price you can book now, with no visit needed. Our handymen may also send their own price, and we'll message you if they do.",
     category: 'utility',
     variables: { '1': 'name', '2': 'job', '3': 'link' },
     buttons: [{ type: 'url', text: 'See your quote', url: '{origin}/q/{{3}}' }],
