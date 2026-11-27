@@ -20,6 +20,7 @@ import {
   FEED_GUESS_MAX_MINUTES,
   FEED_GUESS_MIN_MINUTES,
   type FeedOfferRequest,
+  type FeedPassReason,
   type FeedPicksView,
   type FeedPostView,
 } from '@handy-os/contracts';
@@ -31,7 +32,15 @@ import { tick } from '../../ui/tick';
 import { QuoteTape, timeWords } from '../QuoteTape';
 import { CardMedia, mediaFor } from './CardMedia';
 import { ClaimSlide, ClaimWords, QuoteSlide, useOfferDraft } from './Confirm';
-import { buzz, hoursWords, reducedMotion, usePostUpdate } from './shared';
+import {
+  buzz,
+  hasLearned,
+  hoursWords,
+  markLearned,
+  reducedMotion,
+  usePostUpdate,
+  type Gesture,
+} from './shared';
 import './job-card.css';
 
 const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'long', timeZone: 'UTC' });
@@ -170,12 +179,24 @@ export const PART_QUARTER_PX = 8;
 export function jobToAct(post: FeedPostView): 'offer' | 'claim' | null {
   const picks = post.picks;
   if (post.kind === 'tip' || post.parts.length === 0 || !picks || picks.why === 'not_eligible') return null;
+  // He said "Not for me": it is off his Feed.
+  if (post.passed) return null;
   if (picks.action === 'offer') return 'offer';
   if (picks.action === 'claim' && picks.day) return 'claim';
   return null;
 }
 
 type Sheet = 'rest' | 'up' | 'clear';
+
+/** Why he passed, in his words on the card: one tap each, and none is needed. */
+const PASS_REASONS: ReadonlyArray<[FeedPassReason, string]> = [
+  ['too_far', 'Too far'],
+  ['too_small', 'Too small'],
+  ['not_my_trade', 'Not my kind of job'],
+  ['no_time', 'No time that week'],
+];
+/** After "Not for me", how long the card waits for a reason or Undo before the Feed moves on. */
+const PASS_WAIT_MS = 6000;
 type Draft = { part: number; minutes: number };
 
 const Tick = () => (
@@ -221,6 +242,14 @@ export function JobCard({
   const slideAt = useRef(0);
   const [from, setFrom] = useState<'left' | 'right' | null>(null);
   const [sheet, setSheet] = useState<Sheet>('rest');
+  const sheetEl = useRef<HTMLElement>(null);
+  /** The gestures he has already done once: their hints no longer play. */
+  const [knows, setKnows] = useState(() => ({ swipe: hasLearned('swipe'), raise: hasLearned('raise') }));
+  const learn = (gesture: Gesture) => {
+    if (knows[gesture]) return;
+    markLearned(gesture);
+    setKnows((was) => ({ ...was, [gesture]: true }));
+  };
   /** The picture he chose from page one's strip. */
   const [pick, setPick] = useState<string | null>(null);
   /** Times the card has moved on from, until the API's answer has them. */
@@ -236,6 +265,29 @@ export function JobCard({
   const offer = useOfferDraft(picks);
   /** The job as it stood when he sent: the last slide keeps saying what he sent while the word shows. */
   const [sentFrom, setSentFrom] = useState<FeedPicksView | null>(null);
+  /** "Not for me": asked (the reasons and Undo show), then gone (the Feed moves on). */
+  const [passing, setPassing] = useState<'idle' | 'asked' | 'gone'>('idle');
+  const pass = useMutation({
+    mutationFn: (body: { passed: boolean; reason: FeedPassReason | null }) =>
+      client.post('feedPass', { postId: post.id }, body),
+    onSuccess: update,
+    // The Feed and the tab's count read again, whatever came of it.
+    onSettled: () => void queries.invalidateQueries({ queryKey: ['feed'] }),
+  });
+  const passOn = () => {
+    onHold(true);
+    setPassing('asked');
+    pass.mutate({ passed: true, reason: null });
+  };
+  const undoPass = () => {
+    setPassing('idle');
+    // Held until the job is his again, or it would drop off the Feed for a moment and the Feed jump.
+    pass.mutate({ passed: false, reason: null }, { onSettled: () => onHold(false) });
+  };
+  const passBecause = (reason: FeedPassReason) => {
+    pass.mutate({ passed: true, reason });
+    setPassing('gone');
+  };
 
   const guess = useMutation({
     mutationFn: (body: Draft) => client.post('feedGuess', { postId: post.id }, body),
@@ -298,6 +350,7 @@ export function JobCard({
   const go = (to: number) => {
     const next = Math.max(0, Math.min(last, to));
     if (next === slideAt.current) return;
+    learn('swipe');
     keep();
     setFrom(next > slideAt.current ? 'right' : 'left');
     slideAt.current = next;
@@ -341,6 +394,22 @@ export function JobCard({
       clearTimeout(done);
     };
   }, [phase, onHold]);
+
+  // Passed: with a reason, or once he has had a moment for one, the Feed moves down to the next job and
+  // this card goes.
+  useEffect(() => {
+    if (passing === 'idle') return undefined;
+    if (passing === 'asked') {
+      const wait = setTimeout(() => setPassing('gone'), PASS_WAIT_MS);
+      return () => clearTimeout(wait);
+    }
+    const still = reducedMotion();
+    const next = root.current?.nextElementSibling;
+    if (next instanceof HTMLElement && next.matches('[data-post]'))
+      next.scrollIntoView?.({ block: 'start', behavior: still ? 'auto' : 'smooth' });
+    const done = setTimeout(() => onHold(false), still ? 300 : 700);
+    return () => clearTimeout(done);
+  }, [passing, onHold]);
 
   const timeOf = (part: FeedPostView['parts'][number]) =>
     part.yourMinutes ?? local[part.part] ?? (draft?.part === part.part ? draft.minutes : null);
@@ -403,7 +472,11 @@ export function JobCard({
     if (phase !== 'idle' || (event.pointerType === 'mouse' && event.button !== 0)) return;
     const target = event.target as HTMLElement;
     // The tape and the price are dragged sideways themselves.
-    if (target.closest('.hq-tapewrap, .fj-slideto, .fj-strip:not([data-fits]), input, textarea, select'))
+    if (
+      target.closest(
+        '.hq-tapewrap, .fj-slideto, .fj-strip:not([data-fits]), .fj-pass, .fj-passed, input, textarea, select',
+      )
+    )
       return;
     const body = target.closest('.fj-body');
     gesture.current = {
@@ -467,16 +540,44 @@ export function JobCard({
   const locked = saved != null;
   const set = part ? timeOf(part) : null;
   // Every part's slide pulls up for the rest of what is known about it; page one and the last slide do not
-  // (the founder, 24 Nov 2026).
+  // (the founder, 24 Nov 2026). Not what to check on arrival: the founder took that off the card, 27 Nov 2026.
   const more = part != null;
-  const bare =
-    part != null &&
-    !part.description &&
-    !part.included?.length &&
-    !part.notIncluded?.length &&
-    !part.checkOnArrival?.length;
+  const bare = part != null && !part.description && !part.included?.length && !part.notIncluded?.length;
   const raised = sheet === 'up' && more;
   const supply = part?.supply && part.supply.note.trim() ? part.supply : null;
+
+  // Once raised, he knows the sheet comes up.
+  useEffect(() => {
+    if (raised) learn('raise');
+    // learn reads knows, which raised changing is the only reason to look at again.
+  }, [raised]);
+  // Until he has pulled a sheet up once, a part's sheet lifts a little as it arrives, and once more if he
+  // stays, to show it comes up. Twice per part at most, never a loop.
+  const hintRaise = more && sheet === 'rest' && !knows.raise && phase === 'idle';
+  useEffect(() => {
+    const node = sheetEl.current;
+    if (!hintRaise || !node || typeof node.animate !== 'function' || reducedMotion()) return undefined;
+    let playing: Animation | null = null;
+    const lift = () => {
+      playing = node.animate(
+        [
+          { transform: 'translateY(0)' },
+          { transform: 'translateY(-16px)', offset: 0.3 },
+          { transform: 'translateY(0)', offset: 0.55 },
+          { transform: 'translateY(-6px)', offset: 0.75 },
+          { transform: 'translateY(0)' },
+        ],
+        { duration: 900, easing: 'ease-out' },
+      );
+    };
+    const first = window.setTimeout(lift, 900);
+    const again = window.setTimeout(lift, 5500);
+    return () => {
+      clearTimeout(first);
+      clearTimeout(again);
+      playing?.cancel();
+    };
+  }, [hintRaise, slide]);
 
   return (
     <article
@@ -495,7 +596,11 @@ export function JobCard({
       <div className="fj-stage" ref={stage}>
         {/* The picture moves between slides, and the pictures either side come with it. The sheet below
             stays where it is and its words change in place (the founder, 24 Nov 2026). */}
-        <div className="fj-lean" ref={lean} data-nudge={slide === 0 && sheet === 'rest' ? '' : undefined}>
+        <div
+          className="fj-lean"
+          ref={lean}
+          data-nudge={slide === 0 && sheet === 'rest' && !knows.swipe ? '' : undefined}
+        >
           <CardMedia
             key={slide}
             items={mediaFor(post.media, part ? part.part : null)}
@@ -514,6 +619,7 @@ export function JobCard({
           {slide < last && <Ghost side="next" at={slide + 1} post={post} last={last} />}
         </div>
         <section
+          ref={sheetEl}
           className="fj-sheet"
           data-state={sheet === 'clear' ? 'clear' : slide > parts.length ? 'tall' : raised ? 'up' : 'rest'}
           aria-label="Job details"
@@ -565,10 +671,10 @@ export function JobCard({
               <>
                 <div className="fj-body">
                   <h2 className="fj-title">{post.title}</h2>
-                  {(post.district || (raised && post.summary)) && (
+                  {/* No postcode district: page one is what the job is, what he earns and when. */}
+                  {raised && post.summary && (
                     <p className="fj-meta">
-                      {post.district && <b>{post.district}</b>}
-                      {raised && post.summary && <span>{post.summary}</span>}
+                      <span>{post.summary}</span>
                     </p>
                   )}
                   {!raised && action === 'offer' && <Hook picks={picks} />}
@@ -643,16 +749,6 @@ export function JobCard({
                           <h3>Not included</h3>
                           <ul>
                             {part.notIncluded.map((line) => (
-                              <li key={line}>{line}</li>
-                            ))}
-                          </ul>
-                        </section>
-                      )}
-                      {part.checkOnArrival && part.checkOnArrival.length > 0 && (
-                        <section className="fj-sec" data-kind="check">
-                          <h3>Check on arrival</h3>
-                          <ul>
-                            {part.checkOnArrival.map((line) => (
                               <li key={line}>{line}</li>
                             ))}
                           </ul>
@@ -750,6 +846,46 @@ export function JobCard({
           </div>
         </section>
       </div>
+
+      {/* "Not for me", top right on every slide, away from the tape (the founder, 27 Nov 2026). */}
+      {phase === 'idle' && passing === 'idle' && (
+        <button type="button" className="fj-pass" aria-label="Not for me" onClick={passOn}>
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            aria-hidden="true"
+          >
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>
+      )}
+      {passing !== 'idle' && (
+        <div className="fj-passed" role="status">
+          <p className="fj-passed-title">Off your Feed</p>
+          <p className="fj-passed-ask">Why? It helps us send you better jobs.</p>
+          <div className="fj-passed-reasons" role="group" aria-label="Why it is not for you">
+            {PASS_REASONS.map(([reason, words]) => (
+              <button
+                key={reason}
+                type="button"
+                disabled={passing === 'gone'}
+                aria-pressed={pass.variables?.reason === reason}
+                onClick={() => passBecause(reason)}
+              >
+                {words}
+              </button>
+            ))}
+          </div>
+          <button type="button" className="fj-passed-undo" disabled={passing === 'gone'} onClick={undoPass}>
+            Undo
+          </button>
+        </div>
+      )}
 
       {/* How far through he is: one bar that fills, pinned to the card so it stays put while the
           slides move under it (the founder, 24 Nov 2026). */}

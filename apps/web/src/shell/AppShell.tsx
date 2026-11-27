@@ -4,9 +4,10 @@
  */
 import { routeOpenTo, type MeView } from '@handy-os/contracts';
 import { Body, Button, HandymanTabs, OutlineIcon, Screen, TopBar } from '@handy-os/ui';
+import { useQuery } from '@tanstack/react-query';
 import { useEffect, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
-import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
+import { LIVE_REFRESH_MS, useApiClient, useRoute } from '../api/hooks';
 import handyMark from '../assets/handy-mark.png';
 import { useNow } from '../lib/clock';
 import { FEED_AGAIN, navFor, type NavItem } from './nav';
@@ -45,6 +46,16 @@ function HandymanNavigation({ items, location }: { items: NavItem[]; location: s
     enabled: enabled && items.some((item) => item.route === 'handymanInbox'),
     refetchInterval: LIVE_REFRESH_MS,
   });
+  // The jobs he can quote or claim, counted across the whole Feed by the server. One post is read for
+  // it; the key sits under the Feed's own, so the Feed reading itself again reads this again too.
+  const client = useApiClient();
+  const openJobs = useQuery({
+    queryKey: ['feed', 'count'],
+    queryFn: () => client.get('feed', undefined, { limit: '1' }),
+    enabled: enabled && items.some((item) => item.href === '/feed'),
+    refetchInterval: LIVE_REFRESH_MS,
+  });
+  const feedCount = openJobs.data && !openJobs.isError ? openJobs.data.toAct : undefined;
   const now = useNow(1_000);
   const workCount =
     work.data && !work.isError
@@ -59,7 +70,14 @@ function HandymanNavigation({ items, location }: { items: NavItem[]; location: s
   return (
     <HandymanTabs>
       {items.map((item) => {
-        const count = item.href === '/work' ? workCount : item.href === '/messages' ? replyCount : undefined;
+        const count =
+          item.href === '/work'
+            ? workCount
+            : item.href === '/messages'
+              ? replyCount
+              : item.href === '/feed'
+                ? feedCount
+                : undefined;
         const current =
           location === item.href ||
           (item.href === '/work' && location.startsWith('/jobs') && !inThread) ||
@@ -107,7 +125,9 @@ function HandymanNavigation({ items, location }: { items: NavItem[]; location: s
               {!!count && (
                 <span
                   className="hs-handyman-tab-badge"
-                  aria-label={`${count} ${item.href === '/work' ? 'need you' : 'need a reply'}`}
+                  aria-label={`${count} ${
+                    item.href === '/work' ? 'need you' : item.href === '/feed' ? 'open jobs' : 'need a reply'
+                  }`}
                 >
                   {count}
                 </span>

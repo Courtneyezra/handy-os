@@ -133,12 +133,12 @@ const quoteLines = (slide: HTMLElement) =>
 afterEach(() => vi.restoreAllMocks());
 
 describe('the job card: page one', () => {
-  it('shows the job, its district, what it could pay him and its pictures, and no tape or parts list', async () => {
+  it('shows the job, what it could pay him and its pictures, and no district, tape or parts list', async () => {
     const { card } = await open(full(feedPicksOpen()));
     expect(slideOf(card)).toBe(0);
     const page = within(card).getByRole('group', { name: 'The job' });
     expect(within(page).getByRole('heading', { name: 'Bathroom floor and door' })).toBeVisible();
-    expect(page).toHaveTextContent('NG5');
+    expect(page).not.toHaveTextContent('NG5');
     // What it could pay him across the prices he may offer, and the free slot it fills.
     expect(page).toHaveTextContent('Around £100 to £128');
     expect(page).toHaveTextContent('Fills your Thursday morning');
@@ -249,8 +249,9 @@ describe('the job card: a part', () => {
     expect(slide).toHaveTextContent('Adhesive and grout');
     expect(within(slide).getByRole('heading', { name: 'Not included' })).toBeVisible();
     expect(slide).toHaveTextContent('Levelling the floor');
-    expect(within(slide).getByRole('heading', { name: 'Check on arrival' })).toBeVisible();
-    expect(slide).toHaveTextContent('Whether the boards are sound');
+    // What to check on arrival is not on the card.
+    expect(within(slide).queryByRole('heading', { name: 'Check on arrival' })).toBeNull();
+    expect(slide).not.toHaveTextContent('Whether the boards are sound');
     expect(slide).not.toHaveTextContent('Nothing more has been recorded');
     // The tape is still there, and still the only time control.
     expect(within(slide).getByRole('slider')).toBeVisible();
@@ -529,6 +530,15 @@ describe('the job card: his quote, the last slide of a job open for offers', () 
     // One tap on it is the way back: it lands on the part with no time.
     await userEvent.click(back);
     expect(slideOf(card)).toBe(2);
+  });
+
+  it('takes him back to a part when he taps its line', async () => {
+    const { card } = await open(full(feedPicksOpen(), [120, 90]));
+    const slide = await toQuote(card);
+    await userEvent.click(
+      within(slide).getByRole('button', { name: /^Tile the floor: 2h\. Go to this part$/ }),
+    );
+    expect(slideOf(card)).toBe(1);
   });
 
   it('is his quote as Handy hands it over: his name, each part and its time, and what he earns for the time', async () => {
@@ -943,5 +953,43 @@ describe('the job card: who gets it', () => {
         .map((dot) => dot.getAttribute('aria-label')),
     ).toEqual(['The job', 'Part 1 of 1: Fix a dripping tap, no time yet', 'Your quote']);
     expect(card).not.toHaveTextContent('Swipe to time the job');
+  });
+});
+
+// "Not for me" (the founder, 27 Nov 2026): a cross on the picture, a reason if he likes, and Undo.
+describe('the job card: not for me', () => {
+  const passUrl = `/v1/feed/${uuid(1)}/pass`;
+  const passed = (reason: 'too_far' | null) => ({ ...full(feedPicksOpen()), passed: { reason } });
+
+  it('passes on the job with one tap, then takes the reason he taps, and the Feed moves on', async () => {
+    const { card, calls, feedNow } = await open(full(feedPicksOpen()), {
+      ...answer('feedPass', passed(null), { postId: uuid(1) }),
+    });
+    await userEvent.click(within(card).getByRole('button', { name: 'Not for me' }));
+    expect(within(card).getByRole('status')).toHaveTextContent('Off your Feed');
+    expect(sent(calls, passUrl).map((call) => call.body)).toEqual([{ passed: true, reason: null }]);
+    feedNow();
+    await userEvent.click(within(card).getByRole('button', { name: 'Too far' }));
+    expect(sent(calls, passUrl).map((call) => call.body)).toEqual([
+      { passed: true, reason: null },
+      { passed: true, reason: 'too_far' },
+    ]);
+    await waitFor(() =>
+      expect(screen.queryByRole('article', { name: card.getAttribute('aria-label')! })).toBeNull(),
+    );
+  });
+
+  it('Undo puts the job back on his Feed, and the card stays', async () => {
+    const { card, calls } = await open(full(feedPicksOpen()), {
+      ...answer('feedPass', passed(null), { postId: uuid(1) }),
+    });
+    await userEvent.click(within(card).getByRole('button', { name: 'Not for me' }));
+    await userEvent.click(within(card).getByRole('button', { name: 'Undo' }));
+    expect(sent(calls, passUrl).map((call) => call.body)).toEqual([
+      { passed: true, reason: null },
+      { passed: false, reason: null },
+    ]);
+    expect(within(card).queryByText('Off your Feed')).toBeNull();
+    expect(within(card).getByRole('button', { name: 'Not for me' })).toBeVisible();
   });
 });

@@ -97,9 +97,9 @@ describe('a handyman', () => {
   it('sends his credential and names his business with every request', async () => {
     const { calls } = renderApp({ answers, at: '/work' });
     await screen.findByRole('heading', { name: 'My work' });
-    // His work, and with it the quotes he has sent from the Feed.
+    // His work, and with it the quotes he has sent from the Feed; the Feed tab's count of open jobs.
     expect(calls.map((call) => call.path).sort()).toEqual(
-      ['/v1/feed/mine', '/v1/handyman/messages', '/v1/handyman/work', '/v1/me'].sort(),
+      ['/v1/feed/mine', '/v1/feed?limit=1', '/v1/handyman/messages', '/v1/handyman/work', '/v1/me'].sort(),
     );
     for (const call of calls)
       expect(call.headers).toMatchObject({

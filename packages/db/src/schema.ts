@@ -60,6 +60,7 @@ import {
   ERASURE_VERIFICATIONS,
   FEED_POST_KINDS,
   FEED_POST_STATUSES,
+  FEED_PASS_REASONS,
   FEED_REACTIONS,
   FEED_TAKE_DOWN_REASONS,
   E164_PATTERN,
@@ -2491,6 +2492,31 @@ export const feedReactions = pgTable(
     within('feed_reactions_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
     unique('feed_reactions_one_key').on(t.businessId, t.postId, t.partyId),
     oneOf('feed_reactions_kind_check', t.kind, FEED_REACTIONS),
+  ],
+);
+
+/**
+ * A handyman's "Not for me" on a job's post: the job leaves his Feed and its count. One row per
+ * handyman per post; Undo sets `passed` false again (nothing is deleted), and the reason he may give
+ * after is set on the same row.
+ */
+export const feedPasses = pgTable(
+  'feed_passes',
+  {
+    id: id(),
+    businessId: businessId(),
+    postId: uuid('post_id').notNull(),
+    partyId: uuid('party_id').notNull(),
+    passed: boolean('passed').notNull().default(true),
+    reason: text('reason', { enum: FEED_PASS_REASONS }),
+    changedAt: at('changed_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('feed_passes_post_fk', [t.businessId, t.postId], [feedPosts.businessId, feedPosts.id]),
+    within('feed_passes_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    unique('feed_passes_one_key').on(t.businessId, t.postId, t.partyId),
+    oneOf('feed_passes_reason_check', t.reason, FEED_PASS_REASONS),
   ],
 );
 

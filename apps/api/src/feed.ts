@@ -6,7 +6,12 @@
  *
  * Proved by the journey `handyman-feed`, played by feed-journey.test.ts.
  */
-import { partyActor, type FeedFreeExtraRequest, type FeedOfferRequest } from '@handy-os/contracts';
+import {
+  partyActor,
+  type FeedFreeExtraRequest,
+  type FeedOfferRequest,
+  type FeedPassRequest,
+} from '@handy-os/contracts';
 import { searchMaterialsCatalogue } from '@handy-os/quoting';
 import {
   claimJob,
@@ -24,6 +29,7 @@ import {
   listFeedComments,
   postForHandy,
   readFeed,
+  setFeedPass,
   setFeedGuess,
   setFeedReaction,
   takeDownFeedPost,
@@ -100,6 +106,14 @@ export function mountFeed(ctx: OpsContext, photos: ObjectStore): void {
     refused(async () => {
       const { kind } = body as { kind: 'laugh' | 'cowboy' | 'bullseye' | null };
       await setFeedReaction(scope, { postId: params.postId!, reader: readerOf(principal), kind, now });
+      return feedPostView(scope, params.postId!, readerOf(principal), files(requestUrl));
+    }),
+  );
+
+  opsWrite(ctx, 'feedPass', ({ principal, scope, params, body, now, requestUrl }) =>
+    refused(async () => {
+      const { passed, reason } = body as FeedPassRequest;
+      await setFeedPass(scope, { postId: params.postId!, reader: readerOf(principal), passed, reason, now });
       return feedPostView(scope, params.postId!, readerOf(principal), files(requestUrl));
     }),
   );

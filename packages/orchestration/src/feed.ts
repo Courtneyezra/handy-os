@@ -35,6 +35,7 @@ import {
   type Actor,
   type DeskFeedPostRequest,
   type FeedCommentView,
+  type FeedPassReason,
   type FeedPostView,
   type FeedReaction,
   type FeedView,
@@ -55,6 +56,7 @@ const {
   events,
   feedComments,
   feedGuesses,
+  feedPasses,
   feedPosts,
   feedReactions,
   jobs,
@@ -727,6 +729,74 @@ export async function setFeedReaction(
   });
 }
 
+/**
+ * "Not for me": he passes on a job's post, says why (optional, one tap after), or takes it back. A
+ * passed job is off his Feed and out of its count. One row per handyman per post; nothing is deleted.
+ */
+export async function setFeedPass(
+  scope: BusinessScope,
+  input: { postId: string; reader: FeedReader; passed: boolean; reason: FeedPassReason | null; now: Date },
+): Promise<void> {
+  const post = await livePost(scope, input.postId);
+  if (post.kind !== 'job' || !input.reader.plays) throw new FeedError('invalid');
+  // A reason is only ever for a pass: Undo clears it.
+  const reason = input.passed ? input.reason : null;
+  const partyId = input.reader.partyId;
+  const [held] = await scope.tx
+    .select({ id: feedPasses.id, passed: feedPasses.passed, reason: feedPasses.reason })
+    .from(feedPasses)
+    .where(
+      and(
+        eq(feedPasses.businessId, scope.businessId),
+        eq(feedPasses.postId, post.id),
+        eq(feedPasses.partyId, partyId),
+      ),
+    )
+    .for('update');
+  if (!held && !input.passed) return;
+  // A reason given once stays when the pass is sent again without one.
+  const next = held && input.passed && reason == null && held.passed ? held.reason : reason;
+  if (held && held.passed === input.passed && (held.reason ?? null) === next) return;
+  const passId = held?.id ?? randomUUID();
+  if (held)
+    await scope.tx
+      .update(feedPasses)
+      .set({ passed: input.passed, reason: next, changedAt: input.now })
+      .where(and(eq(feedPasses.businessId, scope.businessId), eq(feedPasses.id, held.id)));
+  else
+    await scope.tx.insert(feedPasses).values({
+      id: passId,
+      businessId: scope.businessId,
+      postId: post.id,
+      partyId,
+      passed: true,
+      reason: next,
+      changedAt: input.now,
+    });
+  await appendEvent(scope, {
+    type: 'feed_pass.set',
+    actor: partyActor(partyId),
+    subjectId: passId,
+    payload: { postId: post.id, passed: input.passed, reason: next },
+    idempotencyKey: `feed_pass.set:${passId}:${input.now.toISOString()}:${input.passed}:${next ?? 'none'}`,
+  });
+}
+
+/** The posts he has passed on, and why: read for his Feed and its count. */
+async function passesOf(scope: BusinessScope, partyId: string): Promise<Map<string, FeedPassReason | null>> {
+  const rows = await scope.tx
+    .select({ postId: feedPasses.postId, reason: feedPasses.reason })
+    .from(feedPasses)
+    .where(
+      and(
+        eq(feedPasses.businessId, scope.businessId),
+        eq(feedPasses.partyId, partyId),
+        eq(feedPasses.passed, true),
+      ),
+    );
+  return new Map(rows.map((row) => [row.postId, row.reason ?? null]));
+}
+
 /** Add a comment, once the post is revealed to him. */
 export async function addFeedComment(
   scope: BusinessScope,
@@ -957,7 +1027,28 @@ async function viewOf(
       post.kind === 'job' && reader.plays && post.status === 'live'
         ? await feedPicksOf(scope, post, { ...reader, timed: guessed }, new Date())
         : null,
+    passed: post.kind === 'job' && reader.plays ? await passOf(scope, post.id, reader.partyId) : null,
   };
+}
+
+/** His "Not for me" on this post, if he has said it. */
+async function passOf(
+  scope: BusinessScope,
+  postId: string,
+  partyId: string,
+): Promise<{ reason: FeedPassReason | null } | null> {
+  const [row] = await scope.tx
+    .select({ reason: feedPasses.reason })
+    .from(feedPasses)
+    .where(
+      and(
+        eq(feedPasses.businessId, scope.businessId),
+        eq(feedPasses.postId, postId),
+        eq(feedPasses.partyId, partyId),
+        eq(feedPasses.passed, true),
+      ),
+    );
+  return row ? { reason: row.reason ?? null } : null;
 }
 
 /** A handyman's total, once he has a time on every part. */
@@ -1003,7 +1094,43 @@ export async function readFeed(
   const shown = rows.slice(0, limit);
   const posts = [];
   for (const post of shown) posts.push(await viewOf(scope, post, reader, files));
-  return { posts, next: rows.length > limit ? cursorOf(shown.at(-1)!) : null };
+  const next = rows.length > limit ? cursorOf(shown.at(-1)!) : null;
+  return before || !reader.plays ? { posts, next } : { posts, next, toAct: await jobsToAct(scope, reader) };
+}
+
+/**
+ * How many live job posts he can quote or claim now: the count the Feed keeps pinned at its top. The
+ * same rule the card uses to show itself (`jobToAct` in the web app): an offer he may make, or a paid
+ * job with its day that he may claim. Only jobs still open are read.
+ */
+async function jobsToAct(scope: BusinessScope, reader: FeedReader): Promise<number> {
+  const open = await scope.tx
+    .select({
+      id: feedPosts.id,
+      jobId: feedPosts.jobId,
+      postedAt: feedPosts.postedAt,
+      parts: feedPosts.parts,
+    })
+    .from(feedPosts)
+    .innerJoin(jobs, and(eq(jobs.businessId, feedPosts.businessId), eq(jobs.id, feedPosts.jobId)))
+    .where(
+      and(
+        eq(feedPosts.businessId, scope.businessId),
+        eq(feedPosts.status, 'live'),
+        eq(feedPosts.kind, 'job'),
+        isNull(jobs.closedAt),
+      ),
+    );
+  const now = new Date();
+  const passed = await passesOf(scope, reader.partyId);
+  let total = 0;
+  for (const post of open) {
+    if (!post.parts.length || passed.has(post.id)) continue;
+    const picks = await feedPicksOf(scope, post, reader, now);
+    if (!picks || picks.why === 'not_eligible') continue;
+    if (picks.action === 'offer' || (picks.action === 'claim' && picks.day)) total += 1;
+  }
+  return total;
 }
 
 /** The post's comments, oldest first, once it is revealed to him. */

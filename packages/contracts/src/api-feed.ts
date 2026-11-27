@@ -23,6 +23,7 @@ import {
   FEED_GUESS_STEP_MINUTES,
   FEED_POST_KINDS,
   FEED_POST_STATUSES,
+  FEED_PASS_REASONS,
   FEED_REACTIONS,
 } from './vocabulary';
 import {
@@ -146,6 +147,11 @@ export const FeedPostView = z.object({
   latestComment: FeedCommentView.nullable(),
   /** Customer picks: what he can do with the job (claim, put himself forward) and where his offer stands. */
   picks: FeedPicksView.nullable().optional(),
+  /** He said "Not for me" to this job, and why if he said: it is off his Feed. Null when he has not. */
+  passed: z
+    .object({ reason: z.enum(FEED_PASS_REASONS).nullable() })
+    .nullable()
+    .optional(),
 });
 export type FeedPostView = z.infer<typeof FeedPostView>;
 
@@ -153,10 +159,21 @@ export const FeedView = z.object({
   posts: z.array(FeedPostView),
   /** Pass as `?before=` for the next page, or null at the end. */
   next: z.string().nullable(),
+  /**
+   * How many jobs on the whole Feed he can quote or claim now, on every page, not just this one. On
+   * the first page only (absent on the next pages), and only for a handyman who plays.
+   */
+  toAct: count.optional(),
 });
 export type FeedView = z.infer<typeof FeedView>;
 
 export const FeedGuessRequest = z.strictObject({ part: count, minutes: FeedMinutes });
+/** "Not for me" (`passed` true, with or without a reason), a reason after it, or Undo (`passed` false). */
+export const FeedPassRequest = z.strictObject({
+  passed: z.boolean(),
+  reason: z.enum(FEED_PASS_REASONS).nullable().default(null),
+});
+export type FeedPassRequest = z.infer<typeof FeedPassRequest>;
 export const FeedReactRequest = z.strictObject({ kind: z.enum(FEED_REACTIONS).nullable() });
 export const FeedCommentRequest = z.strictObject({ body: z.string().trim().min(1).max(500) });
 export const FeedCommentsView = z.object({ comments: z.array(FeedCommentView) });
@@ -204,6 +221,14 @@ export const FEED_ROUTES = {
     method: 'POST',
     anyOf: ['feed.take_part'],
     body: FeedReactRequest,
+    response: FeedPostView,
+  },
+  /** "Not for me" on a job's post, a reason after it, or Undo. The job leaves his Feed and its count. */
+  feedPass: {
+    path: '/v1/feed/:postId/pass',
+    method: 'POST',
+    anyOf: ['feed.take_part'],
+    body: FeedPassRequest,
     response: FeedPostView,
   },
   /** The post's comments, oldest first. Only once the post is revealed to him. */

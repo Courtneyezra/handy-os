@@ -265,10 +265,18 @@ export function QuoteSlide({
           </p>
           <p className="fj-quote-job">{post.title}</p>
           <ol className="fj-quote-lines">
+            {/* A line takes him back to its part, to see it again or change its time. */}
             {post.parts.map((part, index) => (
               <li key={part.part}>
-                <span>{part.title}</span>
-                <b>{times[index] != null ? hoursWords(times[index]) : 'No time'}</b>
+                <button
+                  type="button"
+                  className="fj-quote-line"
+                  aria-label={`${part.title}: ${times[index] != null ? hoursWords(times[index]) : 'no time'}. Go to this part`}
+                  onClick={() => onTime(index)}
+                >
+                  <span>{part.title}</span>
+                  <b>{times[index] != null ? hoursWords(times[index]) : 'No time'}</b>
+                </button>
               </li>
             ))}
           </ol>

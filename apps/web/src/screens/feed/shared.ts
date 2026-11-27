@@ -24,6 +24,27 @@ export const buzz = (ms: number) => {
 export const reducedMotion = (): boolean =>
   typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+/**
+ * A gesture the card hints at (a swipe to the next slide, a pull up on the sheet) until he has done it
+ * once on this phone; after that the hint never plays again.
+ */
+export type Gesture = 'swipe' | 'raise';
+const LEARNED = (gesture: Gesture) => `handy.feed.learned.${gesture}`;
+export const hasLearned = (gesture: Gesture): boolean => {
+  try {
+    return localStorage.getItem(LEARNED(gesture)) === '1';
+  } catch {
+    return false;
+  }
+};
+export const markLearned = (gesture: Gesture): void => {
+  try {
+    localStorage.setItem(LEARNED(gesture), '1');
+  } catch {
+    // Not allowed here: the hint simply plays again next time.
+  }
+};
+
 /** Put a post the API just answered with into the Feed already on screen. */
 export function usePostUpdate() {
   const queries = useQueryClient();

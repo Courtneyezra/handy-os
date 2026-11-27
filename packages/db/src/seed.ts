@@ -743,6 +743,16 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       kind: 'bullseye',
     });
     await record('feed_reaction.set', feedReactionId, { postId: feedPostId, kind: 'bullseye' });
+    const feedPassId = randomUUID();
+    await tx.insert(s.feedPasses).values({
+      id: feedPassId,
+      businessId,
+      postId: feedPostId,
+      partyId: parties.contractor,
+      passed: true,
+      reason: 'too_far',
+    });
+    await record('feed_pass.set', feedPassId, { postId: feedPostId, passed: true, reason: 'too_far' });
     const feedCommentId = randomUUID();
     await tx.insert(s.feedComments).values({
       id: feedCommentId,
