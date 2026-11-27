@@ -22,7 +22,6 @@ import '../express/express.css';
 import { bestAlternative, foldWords } from './alternative';
 import { HANDY_AI_NAME, REVIEW_NOTE, REVIEW_TITLE } from './ChooseHandyman';
 import type { PickOffer, PicksModel } from './model';
-import { PricedMark } from './PricedMark';
 import { DayChips, Extra, HowWePriced, starsOf, versusWords, type WhyLine } from './parts';
 import { Reviewing } from './Reviewing';
 import { useHoldPlace } from './useHoldPlace';
@@ -90,10 +89,6 @@ export function HandyAiCard({
 }) {
   return (
     <section className="pk-card pk-ai-card" aria-label={HANDY_AI_NAME} data-testid="your-price-details">
-      <p className="pk-ready">
-        <Check size={12} strokeWidth={3} aria-hidden="true" />
-        {READY_TO_BOOK}
-      </p>
       <div className="pk-head">
         <span className="pk-face" aria-hidden="true">
           <img src={robot} alt="" />
@@ -101,7 +96,10 @@ export function HandyAiCard({
         <div className="pk-who">
           <p className="pk-name">
             {HANDY_AI_NAME}
-            <PricedMark />
+            <span className="pk-ready">
+              <Check size={10} strokeWidth={3.2} aria-hidden="true" />
+              {READY_TO_BOOK}
+            </span>
           </p>
           <p className="pk-sub">{HANDY_AI_SUB}</p>
         </div>

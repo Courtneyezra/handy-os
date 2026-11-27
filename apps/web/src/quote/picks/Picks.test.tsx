@@ -130,7 +130,9 @@ describe('her price, chosen for her', () => {
     // Handy AI's card: who priced it, not a choice of its own; the centred price is hers.
     expect(box).toHaveAccessibleName('Handy AI');
     expect(box).toHaveTextContent(HANDY_AI_SUB);
-    expect(box).toHaveTextContent('Ready to book');
+    // Marked ready to book after its name, in place of the "priced" mark.
+    expect(box).toHaveTextContent(/^Handy AI\s*Ready to book/);
+    expect(box.querySelector('.pk-priced')).toBeNull();
     expect(screen.queryByRole('button', { name: /^Handy AI/ })).not.toBeInTheDocument();
     // It takes the welcome gift's place: no gift is offered beside her price.
     expect(screen.queryByText('One extra job, free')).not.toBeInTheDocument();
