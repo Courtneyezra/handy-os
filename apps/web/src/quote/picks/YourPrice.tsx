@@ -114,11 +114,12 @@ export function HandyAiCard({
             </li>
           );
         })}
+        {/* The promise, as one more line of the list: no box of its own. */}
+        <li data-icon="promise">
+          <ShieldCheck size={14} strokeWidth={2.4} aria-hidden="true" />
+          {PROMISE_WORDS}
+        </li>
       </ul>
-      <p className="pk-promise">
-        <ShieldCheck size={16} strokeWidth={2.2} aria-hidden="true" />
-        <span>{PROMISE_WORDS}</span>
-      </p>
       <HowWePriced why={why} lines={lines} fastTrack={instant.fastTrack} />
     </section>
   );

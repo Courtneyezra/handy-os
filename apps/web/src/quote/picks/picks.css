@@ -445,6 +445,8 @@
 }
 .pk-trust svg {
   flex: none;
+  align-self: flex-start;
+  margin-top: 1px;
   color: var(--quote-green);
 }
 .pk-trust li[data-icon='instant'] {
@@ -990,22 +992,6 @@ html:has(.pk-box) {
   flex-direction: column;
   gap: 12px;
 }
-.pk-promise {
-  margin: 10px 0 0;
-  padding: 9px 10px;
-  display: flex;
-  gap: 8px;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--white) 5%, transparent);
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: var(--slate-200);
-}
-.pk-promise svg {
-  flex: none;
-  margin-top: 1px;
-  color: var(--quote-green);
-}
 .pk-byline {
   margin: 8px 0 0;
   display: flex;
@@ -1028,6 +1014,10 @@ html:has(.pk-box) {
 }
 .pk-ai-card .pk-sub {
   white-space: normal;
+}
+.pk-ai-card .pk-trust li[data-icon='promise'] {
+  color: var(--slate-300);
+  line-height: 1.4;
 }
 /* Handy AI's price can be booked now: a small green pill after its name, where "priced" was, with
    the same shine as that mark. */
