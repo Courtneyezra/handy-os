@@ -96,7 +96,7 @@ export function HandyAiCard({
           <p className="pk-name">
             {HANDY_AI_NAME}
             <span className="pk-ready">
-              <Check size={10} strokeWidth={3.2} aria-hidden="true" />
+              <Check size={11} strokeWidth={3.2} aria-hidden="true" />
               {READY_TO_BOOK}
             </span>
           </p>

@@ -1022,12 +1022,14 @@ html:has(.pk-box) {
 /* Handy AI's price can be booked now: a small green pill after its name, where "priced" was, with
    the same shine as that mark. */
 .pk-ready {
+  position: relative;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 3px 7px 3px 6px;
+  gap: 4px;
+  padding: 4px 9px 4px 8px;
   border-radius: 999px;
-  font-size: 9.5px;
+  font-size: 10.5px;
   font-weight: 800;
   line-height: 1;
   letter-spacing: 0.12em;
@@ -1038,6 +1040,36 @@ html:has(.pk-box) {
   box-shadow:
     0 0 0 1px color-mix(in srgb, #ecfccb 40%, transparent) inset,
     0 2px 8px color-mix(in srgb, var(--quote-green) 35%, transparent);
+}
+/* A band of light that sweeps across it now and then. */
+.pk-ready::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    105deg,
+    transparent 30%,
+    color-mix(in srgb, #ffffff 70%, transparent) 50%,
+    transparent 70%
+  );
+  transform: translateX(-120%);
+  animation: pk-ready-shimmer 2.8s ease-in-out 0.6s infinite;
+  pointer-events: none;
+}
+@keyframes pk-ready-shimmer {
+  0% {
+    transform: translateX(-120%);
+  }
+  45%,
+  100% {
+    transform: translateX(120%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pk-ready::after {
+    animation: none;
+    display: none;
+  }
 }
 .pk-back {
   margin-top: 8px;
