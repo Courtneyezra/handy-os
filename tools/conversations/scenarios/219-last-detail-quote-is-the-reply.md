@@ -23,8 +23,8 @@ Checks: attached to the open case; not the generic acknowledgement; asks for a v
 **Customer:** [photo: under-sink cupboard, two isolation valves on the tap pipes]
 > Hi Tamsin 👋
 > Your quote for the *kitchen tap* is ready.
-> Our handymen are on the tools, so you're not kept waiting: there's an *instant fixed price* you can book now, done within 7 days.
-> They'll also look at your photos between jobs and may send their own prices. We'll message you when they do.
+> It's a *fixed price* you can book now, done within 7 days. No visit needed.
+> Our handymen may also look at your photos between jobs and send their own price. We'll message you if they do.
 > 👉 See your quote: [link]
 > Handy Services
 

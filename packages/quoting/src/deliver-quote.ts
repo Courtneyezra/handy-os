@@ -13,9 +13,8 @@ import { instantPriceOf } from './picks';
  * model fails, its words are refused after its retries, or no composer is wired, a short fixed
  * message goes instead (`quoteFallbackWords`: the greeting, the link and the sign-off), never a hold.
  *
- * The words lead with the people: our handymen are on the tools, so the instant price is there for
- * her not to be kept waiting, and they may add their own prices between jobs (the founder, 23 Nov
- * 2026). The body carries the link and no price, and never a handyman's timing. A version that
+ * The words lead with a fixed price she can book now, with no visit needed, then that our handymen
+ * may also send their own price (the founder, 27 Nov 2026). The body carries the link and no price, and never a handyman's timing. A version that
  * replaces one she was already sent is told as an update (a re-price after she changed the work).
  * Once her 24-hour window has shut, the gate sends the proposed quote-ready template
  * (`quote_ready_picks_v1`, for a quote with an instant price) once it is approved and configured;
@@ -143,8 +142,8 @@ export function quoteReadyWords(input: {
     input.job ? `Your quote for the *${input.job}* ${state}.` : `Your quote ${state}.`,
     ...(input.instant
       ? [
-          "Our handymen are on the tools today, so you're not kept waiting, there's an *instant fixed price* you can book now, done within 7 days.",
-          "They'll also look at your photos between jobs and may send their own prices. We'll message you when they do.",
+          "It's a *fixed price* you can book now, done within 7 days. No visit needed.",
+          "Our handymen may also look at your photos between jobs and send their own price. We'll message you if they do.",
         ]
       : []),
     `👉 See your quote: ${input.link}`,

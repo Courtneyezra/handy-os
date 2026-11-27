@@ -8,10 +8,10 @@
  * with the reasons, at most `QUOTE_MESSAGE_ATTEMPTS` times in all):
  *
  * - greet her by first name (👋);
- * - people first: our handymen are on the tools, so the instant price lets her book now, done within
- *   7 days (only when the version carries an instant price);
- * - the handymen may look at her photos between jobs and send their own prices, and we will message
- *   her when they do (with an instant price);
+ * - lead with a fixed price she can book now, done within 7 days, no visit needed (only when the
+ *   version carries an instant price);
+ * - our handymen may also look at her photos between jobs and send their own price, and we will
+ *   message her if they do (with an instant price);
  * - the link exactly as given, on its own line: "👉 See your quote: <link>";
  * - the call line, word for word, only where the house rules say so (D4);
  * - *bold* allowed, light emojis (👋 👉 ⭐ and no other), signed "Handy Services";
@@ -82,8 +82,8 @@ export function quoteMessageProblems(text: string, facts: QuoteMessageFacts): st
     if (!body.includes(facts.callLine)) problems.push(`end with the call line exactly: "${facts.callLine}"`);
   } else if (RE_CALL.test(prose)) problems.push('do not mention a call, a ring or the phone');
   if (facts.instant) {
-    if (!/\bhandym[ae]n\b/i.test(prose)) problems.push('lead with the people: our handymen are on the tools');
-    if (!/\bbook\b/i.test(prose)) problems.push('say the instant price lets them book now');
+    if (!/\bhandym[ae]n\b/i.test(prose)) problems.push('say that our handymen may also send their own price');
+    if (!/\bbook\b/i.test(prose)) problems.push('say the fixed price can be booked now');
   } else if (/\binstant\b|\b7 days\b/i.test(prose))
     problems.push('this quote has no instant price: say nothing of one or of 7 days');
   if (facts.updated && !/\bupdated?\b/i.test(prose)) problems.push('say their quote has been updated');
@@ -99,7 +99,7 @@ export const QUOTE_MESSAGE_SYSTEM = `You write the WhatsApp message that takes a
 Write it to this framework, in plain warm British English, as the business ("we"), with a blank line between short lines:
 1. Greet them by first name with a wave: "Hi <first name> 👋" ("Hi there 👋" when no name is given). When "answer" is given, it is what we had already written to them on this turn: if it answers a question they asked, keep that answer in one short line after the greeting, in its own words; drop anything else in it (a thanks, "that's everything we need", any word about the quote coming).
 2. Say their quote for the job is ready (when "updated" is true: their quote has been updated, on the same link). You may put the job in *bold*.
-3. Only when "instant" is true, people first: our handymen are on the tools, so they are not kept waiting: there is an *instant fixed price* they can book now, done within 7 days. Then: our handymen will also look at their photos between jobs and may send their own prices, and we will message them when they do.
+3. Only when "instant" is true: lead with a *fixed price* they can book now, done within 7 days, no visit needed. Then: our handymen may also look at their photos between jobs and send their own price, and we will message them if they do. Do not call the price "instant".
 4. The link, on its own line, exactly as: "👉 See your quote: <link>". Copy the link character for character.
 5. Only when "callLine" is given: that line, word for word, after the link.
 6. Sign off with "Handy Services" on its own last line.
