@@ -576,6 +576,53 @@ export function ExpressPage({
     : null;
   const shownProblem = problem ?? priceProblem;
 
+  // Her jobs, each with its price and a way to cross it off, then the total: under the price under
+  // customer picks, lower down on the plain page.
+  const jobLines = (
+    <Lines
+      afterTotal={
+        // The ways to pay, as acceptance marks only, under the total: never a button.
+        <div className="ex-marks">
+          <CardBrandStrip flat />
+        </div>
+      }
+      // A job is crossed while the quote can still change: never once checkout has begun.
+      quote={view.checkout ? { ...quote, answerable: false } : quote}
+      declined={declined}
+      keptPrices={state.linePrices}
+      onCross={(key) => {
+        setDeclined(declined.includes(key) ? declined.filter((k) => k !== key) : [...declined, key]);
+        setProblem(null);
+      }}
+      gift={
+        giftOption && offer
+          ? {
+              option: giftOption,
+              paused: state.giftPaused,
+              minQuotePence: offer.minQuotePence,
+            }
+          : null
+      }
+      onRemoveGift={undefined}
+      giftStillYours={null}
+      options={
+        // Charged on top of the jobs (fast-track, the fixed-price guarantee): shown above
+        // the total so the list adds up to it.
+        !pick && state.rows.some(isFeeRow) ? (
+          <ul className="ex-fee-rows" aria-label="Also in your price">
+            {state.rows.filter(isFeeRow).map((row) => (
+              <li key={row.label}>
+                <span>{row.label}</span>
+                <span>{pounds(row.pence)}</span>
+              </li>
+            ))}
+          </ul>
+        ) : null
+      }
+      totalPence={due ? due.totalPence : null}
+    />
+  );
+
   return (
     <MotionConfig reducedMotion="user">
       <div className="cq-tw">
@@ -676,6 +723,8 @@ export function ExpressPage({
                     )}
                     {facts?.oneVisit && !picks && <span className="ex-pill">All done in one visit</span>}
 
+                    {/* Under customer picks, what her price covers comes straight under it, before Handy AI's card. */}
+                    {picks?.view.instant && jobLines}
                     {picks?.view.instant && !pick && !view.checkout && (
                       <HandyAiCard
                         instant={picks.view.instant}
@@ -800,50 +849,7 @@ export function ExpressPage({
                         </p>
                       )}
                     <TeamStrip team={view.team} />
-                    <Lines
-                      afterTotal={
-                        // The ways to pay, as acceptance marks only, under the total: never a button.
-                        <div className="ex-marks">
-                          <CardBrandStrip flat />
-                        </div>
-                      }
-                      // A job is crossed while the quote can still change: never once checkout has begun.
-                      quote={view.checkout ? { ...quote, answerable: false } : quote}
-                      declined={declined}
-                      keptPrices={state.linePrices}
-                      onCross={(key) => {
-                        setDeclined(
-                          declined.includes(key) ? declined.filter((k) => k !== key) : [...declined, key],
-                        );
-                        setProblem(null);
-                      }}
-                      gift={
-                        giftOption && offer
-                          ? {
-                              option: giftOption,
-                              paused: state.giftPaused,
-                              minQuotePence: offer.minQuotePence,
-                            }
-                          : null
-                      }
-                      onRemoveGift={undefined}
-                      giftStillYours={null}
-                      options={
-                        // Charged on top of the jobs (fast-track, the fixed-price guarantee): shown above
-                        // the total so the list adds up to it.
-                        !pick && state.rows.some(isFeeRow) ? (
-                          <ul className="ex-fee-rows" aria-label="Also in your price">
-                            {state.rows.filter(isFeeRow).map((row) => (
-                              <li key={row.label}>
-                                <span>{row.label}</span>
-                                <span>{pounds(row.pence)}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        ) : null
-                      }
-                      totalPence={due ? due.totalPence : null}
-                    />
+                    {!picks?.view.instant && jobLines}
                     <YourPhotos media={view.customerMedia} />
                     <p className="ex-fixed">
                       <ShieldCheck size={16} strokeWidth={2.2} aria-hidden="true" />

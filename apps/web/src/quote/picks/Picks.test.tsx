@@ -149,6 +149,15 @@ describe('her price, chosen for her', () => {
     expect(screen.getByRole('button', { name: /^Book/ })).toBeInTheDocument();
   });
 
+  it('lists her jobs and the total straight under the price, before Handy AI’s card', async () => {
+    show(picksView());
+    const box = await findYourPrice();
+    const job = within(section()).getAllByText('Fix the dripping kitchen tap')[0]!;
+    const total = within(section()).getByText('Total');
+    for (const el of [job, total])
+      expect(el.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('greets her by name, and says her price is ready', async () => {
     show(picksView());
     await findYourPrice();
