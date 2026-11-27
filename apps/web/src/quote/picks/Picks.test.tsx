@@ -19,7 +19,7 @@ import { EVERY_PRICE_SUB, EVERY_PRICE_TITLE } from './EveryPriceSheet';
 import { DEV, JOEL, picksView, TARIQ, withPicks } from './fixtures';
 import type { PickOffer } from './model';
 import { versusWords } from './parts';
-import { ALSO_TITLE, BYLINE, MAY_ALSO_WORDS, NONE_BETTER, PRICE_READY, PROMISE_WORDS } from './YourPrice';
+import { ALSO_TITLE, BACK_TO_YOURS, BYLINE, NONE_BETTER, PRICE_READY, PROMISE_WORDS } from './YourPrice';
 import type { QuotePicksView } from '@handy-os/contracts';
 import type { SkeletonReveal } from '../express/Skeleton';
 import { arrivedWords } from './freshOffers';
@@ -68,14 +68,17 @@ function show(start: QuotePicksView, page = expressView(), options: ShowOptions 
 afterEach(() => cleanup());
 
 const section = () => screen.getByRole('region', { name: 'Your price' });
-/** Her price's card: the one choice made for her. */
-const yourPrice = () => screen.getByRole('button', { name: /^Your price,/ });
-/** Her price's card, once the page has priced the jobs she keeps (its deposit is said). */
+/** What her price promises, under the centred price: shown only while her price is the one she has. */
+const details = () => screen.queryByTestId('your-price-details');
+/** Her price is the one she has: its promises show, and the bar books it. */
+const expectHers = () => expect(details()).toBeInTheDocument();
+const expectNotHers = () => expect(details()).not.toBeInTheDocument();
+/** Back to her price from the handyman she picked. */
+const backToHers = () => fireEvent.click(screen.getByRole('button', { name: BACK_TO_YOURS }));
+/** Her price, centred, once the page has priced the jobs she keeps; returns what it promises. */
 const findYourPrice = async () => {
-  const mine = await screen.findByRole('button', { name: /^Your price,/ });
-  await waitFor(() => expect(mine).toHaveTextContent(/to book today|Fixed once checked/));
-  await waitFor(() => expect(mine).toHaveAccessibleName(/^Your price, £180/));
-  return mine;
+  await waitFor(() => expect(within(section()).getByTestId('quote-total')).toHaveTextContent('£180'));
+  return screen.findByTestId('your-price-details');
 };
 /** The panel of the handymen's prices, once her price is priced. */
 const findAlso = async () => {
@@ -109,32 +112,28 @@ const CHEAP_TARIQ = priced(TARIQ, 16_000); // £20 less, Fri 16
 const SOON_JOEL = priced(JOEL, 16_300); // £17 less, Tue 13
 
 describe('her price, chosen for her', () => {
-  it('opens on one price, selected, alone while no handyman has priced, with no lobby', async () => {
+  it('opens on her one price, centred with its cover, its promises under it, and the handymen at work', async () => {
     show(picksView());
-    const mine = await findYourPrice();
-    expect(mine).toHaveAttribute('aria-pressed', 'true');
-    const box = card(mine);
-    expect(box).toHaveTextContent('Your price');
-    expect(box).toHaveTextContent('Fix the tap and put up shelves');
-    await waitFor(() => expect(box).toHaveTextContent(/Fixed price\. Just £\d+ to book today\./));
+    const box = await findYourPrice();
+    // The page's own centred price, as before: the figure, the insurer's cover and the deposit.
+    expect(section()).toHaveTextContent(/All-in fixed price\. Just £\d+ to reserve today\./);
     expect(box).toHaveTextContent('No visit needed · done within 7 days');
     expect(box).toHaveTextContent('A vetted local handyman, confirmed within 2 hours');
     expect(box).toHaveTextContent(PROMISE_WORDS);
-    // Handy AI is its small byline only.
+    // Handy AI is its small byline only, never a card of its own.
     expect(box).toHaveTextContent(BYLINE);
-    // The price is said once: on the card, not again above it.
-    expect(within(section()).queryByTestId('quote-total')).not.toBeInTheDocument();
-    expect(section()).not.toHaveTextContent('All-in fixed price.');
-    expect(box.querySelector('.pk-priced')).toBeNull();
-    // Nothing else to choose, and no lobby: one quiet line.
+    expect(box.closest('.pk-card')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Handy AI/ })).not.toBeInTheDocument();
+    expect(document.querySelector('.pk-priced')).toBeNull();
+    // Until a handyman prices: the handymen at work on her job, with no clock.
+    const lobby = screen.getByRole('status', { name: REVIEW_TITLE });
+    expect(within(lobby).getByText(REVIEW_NOTE)).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: ALSO_TITLE })).not.toBeInTheDocument();
-    expect(screen.getByText(MAY_ALSO_WORDS)).toBeInTheDocument();
-    expect(screen.queryByRole('status', { name: REVIEW_TITLE })).not.toBeInTheDocument();
     expect(screen.queryByText('How would you like it done?')).not.toBeInTheDocument();
     expect(
       within(screen.getByRole('region', { name: 'Your price and the handymen’s' })).queryByRole('timer'),
     ).not.toBeInTheDocument();
-    expect(screen.getByText(/^Book now, or take your time\. Your price is held till Thu \d\d:\d\d\.$/));
+    expect(lobby.textContent).not.toMatch(/\d+:\d\d|minutes?\b|seconds?\b/);
     expect(screen.getByRole('button', { name: /^Book/ })).toBeInTheDocument();
   });
 
@@ -145,7 +144,7 @@ describe('her price, chosen for her', () => {
     expect(screen.getByText(PRICE_READY)).toBeInTheDocument();
   });
 
-  it('opens how we priced it from her card, with no figures', async () => {
+  it('opens how we priced it from under her price, with no figures', async () => {
     show(picksView());
     const toggle = await screen.findByRole('button', { name: 'How we priced this' });
     expect(screen.queryByRole('button', { name: 'Why this price?' })).not.toBeInTheDocument();
@@ -160,7 +159,7 @@ describe('her price, chosen for her', () => {
     const body = why.querySelector('.pk-why-body')!;
     expect(body.textContent!.replace('£2M', '')).not.toMatch(/£\d|Labour/);
     // Opening the reasons does not change the pick.
-    expect(yourPrice()).toHaveAttribute('aria-pressed', 'true');
+    expectHers();
   });
 });
 
@@ -179,7 +178,7 @@ describe('the handymen’s prices, as a bonus', () => {
       within(also()).getByRole('button', { name: /^1 more handyman priced it\s*See all$/ }),
     ).toBeVisible();
     // Her price stays selected.
-    expect(yourPrice()).toHaveAttribute('aria-pressed', 'true');
+    expectHers();
   });
 
   it('never shows inline a price dearer and later than hers', async () => {
@@ -261,7 +260,7 @@ describe('the handymen’s prices, as a bonus', () => {
     await findAlso();
     const header = () => document.querySelector('header')!;
     fireEvent.click(instead('Dev'));
-    expect(yourPrice()).toHaveAttribute('aria-pressed', 'false');
+    expectNotHers();
     expect(within(section()).getByTestId('quote-total')).toHaveTextContent('£170');
     expect(section()).toHaveTextContent('Just £51 to reserve today.');
     const row = card(within(also()).getByRole('list', { name: 'Dev’s days' }));
@@ -273,30 +272,30 @@ describe('the handymen’s prices, as a bonus', () => {
     expect(within(bar).getByRole('button', { name: 'Book Dev' })).toBeInTheDocument();
     expect(header()).toHaveTextContent('Dev');
     expect(screen.getByRole('heading', { name: /Dev does your job/ })).toBeInTheDocument();
-    // Back to her price, from its card.
-    fireEvent.click(yourPrice());
-    expect(yourPrice()).toHaveAttribute('aria-pressed', 'true');
+    // Back to her price, from his line.
+    backToHers();
+    expectHers();
     expect(instead('Dev')).toBeInTheDocument();
-    // Her price is said once, on its card: the hero's figure gives way to it.
-    await waitFor(() => expect(yourPrice()).toHaveAccessibleName(/^Your price, £180/));
-    expect(within(section()).queryByTestId('quote-total')).not.toBeInTheDocument();
+    await waitFor(() => expect(within(section()).getByTestId('quote-total')).toHaveTextContent('£180'));
     expect(client.fake.offerBookings).toEqual([]);
   });
 
   it('keeps her price where it is, selected and unchanged, as prices arrive live', async () => {
     const { client, queries } = show(picksView());
     await findYourPrice();
-    await waitFor(() => expect(card(yourPrice())).toHaveTextContent(/Just £\d+ to book today/));
-    const before = card(yourPrice()).textContent;
+    const total = () => within(section()).getByTestId('quote-total');
+    const before = details()!.textContent;
     const first = () => document.querySelector('.pk-single')!.firstElementChild;
-    expect(first()).toBe(card(yourPrice()));
+    expect(first()).toBe(details());
     client.fake.view = picksView({ offers: [CHEAP_DEV, CHEAP_TARIQ, SOON_JOEL] });
     await act(() => queries.invalidateQueries({ queryKey: ['quote-picks'] }));
     await findAlso();
-    expect(screen.queryByText(MAY_ALSO_WORDS)).not.toBeInTheDocument();
-    expect(card(yourPrice()).textContent).toBe(before);
-    expect(first()).toBe(card(yourPrice()));
-    expect(yourPrice()).toHaveAttribute('aria-pressed', 'true');
+    // The lobby gives way to the panel; her price and its promises stay as they were, first.
+    expect(screen.queryByRole('status', { name: REVIEW_TITLE })).not.toBeInTheDocument();
+    expect(total()).toHaveTextContent('£180');
+    expect(details()!.textContent).toBe(before);
+    expect(first()).toBe(details());
+    expectHers();
     expect(
       within(screen.getByRole('region', { name: 'Book and pay' })).getByRole('button', { name: /^Book/ }),
     ).toBeInTheDocument();
@@ -402,8 +401,7 @@ describe('fast-track', () => {
 
   it('keeps her one price and its promises, the premium never its own figure', async () => {
     show(fast([DEV]));
-    const mine = card(await findYourPrice());
-    expect(mine).toHaveTextContent('Fixed price.');
+    const mine = await findYourPrice();
     expect(mine).toHaveTextContent('A vetted local handyman, confirmed within 2 hours');
     expect(mine).not.toHaveTextContent('£20 ');
     expect(screen.queryByText(/Fast-track/)).not.toBeInTheDocument();
@@ -430,7 +428,7 @@ describe('a quote a person approved', () => {
     await screen.findByRole('heading', { name: 'Hi Priya,' });
     await waitFor(() => expect(screen.getByRole('button', { name: /^Book/ })).toBeInTheDocument());
     expect(screen.queryByText('How would you like it done?')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Your price,/ })).not.toBeInTheDocument();
+    expect(details()).not.toBeInTheDocument();
     expect(screen.queryByText(PRICE_READY)).not.toBeInTheDocument();
     expect(screen.queryByText(/Handy’s guide for this job/)).not.toBeInTheDocument();
   });
@@ -450,7 +448,7 @@ describe('who the page is from', () => {
     fireEvent.click(instead('Dev'));
     expect(header()).toHaveTextContent('Dev');
     expect(screen.getByText(/Checked by/i)).toBeInTheDocument();
-    fireEvent.click(yourPrice());
+    backToHers();
     expect(header()).not.toHaveTextContent('Dev');
     expect(header()).toHaveTextContent('Your quote from Handy');
   });
@@ -511,7 +509,7 @@ describe('the lines she keeps', () => {
     fireEvent.click(instead('Dev'));
     await cross();
     // She had picked Dev: with him off, the page is back on her price.
-    await waitFor(() => expect(yourPrice()).toHaveAttribute('aria-pressed', 'true'));
+    await waitFor(() => expectHers());
     fireEvent.click(await within(also()).findByRole('button', { name: /See all$/ }));
     const dev = within(sheet()).getByRole('button', { name: /^Dev.*price is for all your jobs/ });
     expect(dev).toHaveAttribute('aria-disabled', 'true');
@@ -547,13 +545,12 @@ describe('an unsure scope', () => {
         guide: { lowPence: 18_000, highPence: 22_000 },
       }),
     );
-    const mine = card(await findYourPrice());
-    expect(mine).toHaveTextContent('Fixed once checked.');
+    const mine = await findYourPrice();
     expect(mine).toHaveTextContent('Price confirmed after a photo check');
     expect(mine).toHaveTextContent('Fixed price once confirmed');
     expect(mine).not.toHaveTextContent('No visit needed');
     // The deposit follows it once the quote is priced.
-    await waitFor(() => expect(mine).toHaveTextContent(/Fixed once checked\. Just £\d+ to book today\./));
+    await waitFor(() => expect(section()).toHaveTextContent(/Fixed once checked · £\d+ to reserve today/));
     await waitFor(() => expect(screen.getByRole('button', { name: /^Book/ })).toBeEnabled());
   });
 });
@@ -567,7 +564,7 @@ describe('no instant price', () => {
     expect(screen.getByText('Handy’s guide for this job')).toBeInTheDocument();
     expect(screen.queryByText(/first available/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Book/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Your price,/ })).not.toBeInTheDocument();
+    expect(details()).not.toBeInTheDocument();
     expect(screen.queryByText(PRICE_READY)).not.toBeInTheDocument();
     expect(screen.getAllByText('Fix the dripping kitchen tap').length).toBeGreaterThan(0);
     // One page: Handy AI shows its guide, not a price to book.

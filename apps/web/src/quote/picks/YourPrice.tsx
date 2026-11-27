@@ -1,17 +1,18 @@
 /**
- * The customer-picks section with an instant price: one price chosen for her, and the handymen's
- * own prices as a calm, optional bonus (the founder's decision of 27 Nov 2026). She thinks she
- * contacted a handyman; the page does not ask her to understand a marketplace on first contact.
+ * The customer-picks section with an instant price, under the page's centred price: her price is
+ * the one the page leads with (the founder's decision of 27 Nov 2026), and the handymen's own
+ * prices are a calm, optional bonus. She thinks she contacted a handyman; the page does not ask her
+ * to understand a marketplace on first contact.
  *
- * - Her price, selected by default: the job, the price, what it takes to book, two trust lines and
- *   the promise. Handy AI appears only as its small byline and inside "How we priced this".
- * - While no handyman has priced: one quiet line that they may, and that we will message her.
+ * - Under the centred price, while it is hers: two trust lines, the promise, Handy AI as a small
+ *   byline only, and "How we priced this". Set on the price card itself, with no box of their own.
+ * - While no handyman has priced: the handymen at work on her job, as before.
  * - Once they have: one panel of a fixed shape. At most one offer inline, the one that beats her
- *   price most (`bestAlternative`), and the rest folded into one line that opens every price. Her
- *   price never changes or moves as offers arrive.
+ *   price most (`bestAlternative`), and the rest folded into one line that opens every price.
  *
  * The section decides nothing: every price and day is the API's. It reports what was tapped.
  */
+import type { QuotePageView } from '@handy-os/contracts';
 import { Check, Clock3, Lock, RotateCcw, ScanSearch, ShieldCheck, Zap } from 'lucide-react';
 import { useRef } from 'react';
 import robot from '../../assets/robot-handyman.svg';
@@ -19,8 +20,10 @@ import { pounds } from '../format';
 import { longDay } from '../express/choice';
 import '../express/express.css';
 import { bestAlternative, foldWords } from './alternative';
+import { REVIEW_NOTE, REVIEW_TITLE } from './ChooseHandyman';
 import type { PickOffer, PicksModel } from './model';
 import { DayChips, Extra, HowWePriced, starsOf, versusWords, type WhyLine } from './parts';
+import { Reviewing } from './Reviewing';
 import { useHoldPlace } from './useHoldPlace';
 import type { PickSelection } from './usePicks';
 import { HANDY_AI_WINDOW_DAYS } from './WeekWindow';
@@ -30,23 +33,19 @@ import './picks.css';
 export const HANDY_HEADER = { name: 'Your quote from Handy', tagline: 'Vetted local handymen', initial: 'H' };
 /** Under her name in the hero. */
 export const PRICE_READY = 'your price is ready';
-/** The card's label. */
+/** Her price, as the sheet of every price names it. */
 export const YOUR_PRICE = 'Your price';
 /** Who priced it, said small: Handy AI is the machinery, not the face. */
 export const BYLINE = 'by Handy AI · done by our handymen';
 /** What fixed means, said as part of the promise, with the check on arrival. */
 export const PROMISE_WORDS =
   'Fixed if the job is as your photos show. Your handyman checks on arrival; anything different, he tells you first and you can say no.';
-/** While no handyman has priced: no animation, no clock, one quiet line. */
-export const MAY_ALSO_WORDS =
-  'Our handymen may also send their own price between jobs. We’ll message you if they do.';
 /** Over the one handyman's price shown inline. */
 export const ALSO_TITLE = 'Also priced by a local handyman';
 /** In the slot when every handyman's price is dearer and later than hers. */
 export const NONE_BETTER = 'None beats your price so far.';
-/** "Book now, or take your time. Your price is held till Thu 11:00." */
-export const heldWords = (heldUntil: string) =>
-  `Book now, or take your time. Your price is held till ${heldUntil}.`;
+/** On the inline line once she has picked him: back to her own price. */
+export const BACK_TO_YOURS = 'Back to your price';
 
 const TRUST_ICONS = {
   instant: Zap,
@@ -77,33 +76,27 @@ export const defaultOf = (picks: PicksModel, pricePence: number) => ({
 export function YourPrice({
   picks,
   selection,
-  jobTitle,
   pricePence,
-  todayPence,
   why = null,
   lines = [],
+  media = [],
   fresh,
-  heldUntil,
   onSeeAll,
 }: {
   picks: PicksModel & { instant: NonNullable<PicksModel['instant']> };
   selection: PickSelection;
-  jobTitle: string;
   /** Her price for the jobs she keeps, as the page priced it. */
   pricePence: number;
-  /** What she pays today to book it; null when she is paying in full. */
-  todayPence: number | null;
   why?: string | null;
   lines?: readonly WhyLine[];
+  /** Her own photos and videos of the job: the lobby's frames show them while it waits. */
+  media?: NonNullable<QuotePageView['customerMedia']>;
   fresh?: ReadonlySet<string>;
-  /** When her price stops being held, as she reads it ("Thu 11:00"); null when it is not. */
-  heldUntil: string | null;
   /** Open every price for her job. */
   onSeeAll: () => void;
 }) {
   const { instant, offers } = picks;
   const selected = selection.offer;
-  const on = selected === null;
   const base = defaultOf(picks, pricePence);
   // The one shown inline: the handyman she picked, or the one who beats her price most.
   const inline = selected ?? bestAlternative(offers, base);
@@ -113,28 +106,9 @@ export function YourPrice({
   useHoldPlace(panel, true);
   return (
     <section className="pk pk-single" aria-label="Your price and the handymen’s">
-      <div className="pk-card pk-default" data-on={on}>
-        <button
-          type="button"
-          className="pk-pick"
-          aria-pressed={on}
-          aria-label={`${YOUR_PRICE}, ${pounds(pricePence)}, done within ${HANDY_AI_WINDOW_DAYS} days`}
-          onClick={() => selection.select(null)}
-        >
-          <span className="pk-default-cap">
-            <span className="pk-default-tick" aria-hidden="true">
-              {on && <Check size={11} strokeWidth={3.5} />}
-            </span>
-            {YOUR_PRICE}
-          </span>
-          <span className="pk-default-head">
-            <span className="pk-default-title">{jobTitle}</span>
-            <span className="pk-default-price">{pounds(pricePence)}</span>
-          </span>
-          <span className="pk-default-fixed">
-            <b>{instant.checkFirst ? 'Fixed once checked.' : 'Fixed price.'}</b>
-            {todayPence !== null && <> Just {pounds(todayPence)} to book today.</>}
-          </span>
+      {/* What her price promises, under it: only while it is the one she has. */}
+      {selected === null && (
+        <div className="pk-details" data-testid="your-price-details">
           <ul className="pk-trust">
             {(instant.checkFirst ? TRUST_CHECK_FIRST : TRUST).map(({ icon, text }) => {
               const Icon = TRUST_ICONS[icon];
@@ -146,21 +120,24 @@ export function YourPrice({
               );
             })}
           </ul>
-        </button>
-        <p className="pk-promise">
-          <ShieldCheck size={16} strokeWidth={2.2} aria-hidden="true" />
-          <span>{PROMISE_WORDS}</span>
-        </p>
-        <p className="pk-byline">
-          <img src={robot} alt="" aria-hidden="true" />
-          {BYLINE}
-        </p>
-        <HowWePriced why={why} lines={lines} fastTrack={instant.fastTrack} />
-      </div>
+          <p className="pk-promise">
+            <ShieldCheck size={16} strokeWidth={2.2} aria-hidden="true" />
+            <span>{PROMISE_WORDS}</span>
+          </p>
+          <p className="pk-byline">
+            <img src={robot} alt="" aria-hidden="true" />
+            {BYLINE}
+          </p>
+          <HowWePriced why={why} lines={lines} fastTrack={instant.fastTrack} />
+        </div>
+      )}
 
       <div ref={panel}>
         {offers.length === 0 ? (
-          <p className="pk-may">{MAY_ALSO_WORDS}</p>
+          // Until the first price: the handymen at work on her job, with no clock.
+          <div className="pk-also">
+            <Reviewing title={REVIEW_TITLE} note={REVIEW_NOTE} media={media} />
+          </div>
         ) : (
           <section className="pk-also" aria-labelledby="pk-also-title">
             <h3 id="pk-also-title" className="pk-also-cap">
@@ -192,7 +169,6 @@ export function YourPrice({
             )}
           </section>
         )}
-        {heldUntil && <p className="pk-held">{heldWords(heldUntil)}</p>}
       </div>
     </section>
   );
@@ -201,7 +177,7 @@ export function YourPrice({
 /**
  * One handyman's price on one line: his face, name and stars, his price, and how it compares with
  * hers. Inline it offers "Book {name} instead"; in the sheet the whole line picks him. Picked, it
- * opens his days and his free extra.
+ * opens his days and his free extra, and inline a way back to her own price.
  */
 export function OfferLine({
   offer,
@@ -271,6 +247,11 @@ export function OfferLine({
             onPick={(picked) => selection.select(offer.id, picked)}
           />
           <Extra extra={offer.freeExtra} />
+          {inline && (
+            <button type="button" className="pk-back" onClick={() => selection.select(null)}>
+              {BACK_TO_YOURS}
+            </button>
+          )}
         </>
       ) : (
         inline && (

@@ -239,8 +239,6 @@ export function ExpressPage({
   // Ben has kept this job to the guide, or it is not judged yet: no Handy AI price to book, only the
   // handymen's. The same page, in its range state.
   const rangeOnly = Boolean(picks && !picks.view.instant);
-  // Her price selected under customer picks: its card is the one place the price is said.
-  const defaultShown = Boolean(picks?.view.instant && !pick && !view.checkout);
   const guide = picks?.view.guide ?? null;
   // Handy AI on an unsure scope, selected: its price is fixed once her photos are checked.
   const checkFirst = Boolean(picks?.view.instant?.checkFirst);
@@ -614,7 +612,7 @@ export function ExpressPage({
                             : 'Your quote'}
                       </div>
                     )}
-                    {defaultShown ? null : rangeOnly && !pick ? (
+                    {rangeOnly && !pick ? (
                       // No Handy AI price on this job (Ben keeps it to the guide): the range, and the
                       // handymen's prices below are the only things to book.
                       <>
@@ -638,7 +636,7 @@ export function ExpressPage({
                     )}
                     {/* The insurer's cover, straight under the price. */}
                     <CoverBadge trust={view.trust} />
-                    {!(rangeOnly && !pick) && !defaultShown && (
+                    {!(rangeOnly && !pick) && (
                       <div className="text-xs mt-1 leading-snug">
                         <span className="font-bold text-white">
                           {checkFirst && !pick ? 'Fixed once checked' : 'All-in fixed price.'}
@@ -754,12 +752,10 @@ export function ExpressPage({
                       <YourPrice
                         picks={{ ...picksShown, instant: picksShown.instant }}
                         selection={picks.selection}
-                        jobTitle={view.jobTitle}
                         pricePence={instantPrice}
-                        todayPence={state.paymentOption === 'pay_in_full' ? null : (due?.todayPence ?? null)}
                         fresh={fresh}
                         why={quote.explanation}
-                        heldUntil={heldUntil}
+                        media={view.customerMedia}
                         onSeeAll={() => setAllPrices(true)}
                         lines={quote.lines.filter(
                           (line) =>

@@ -38,28 +38,33 @@ const fixtureClock = (page: Page) => page.clock.setFixedTime(new Date('2026-10-0
 const bookBar = (page: Page) => page.getByRole('region', { name: 'Book and pay' });
 const handymen = (page: Page) => page.getByRole('list', { name: 'Handymen' });
 
-const yourPrice = (page: Page) => page.getByRole('button', { name: /^Your price,/ });
+/** What her price promises, centred under it: shown while her price is the one she has. */
+const yourPrice = (page: Page) => page.getByTestId('your-price-details');
 const also = (page: Page) => page.getByRole('region', { name: 'Also priced by a local handyman' });
-const quiet = 'Our handymen may also send their own price between jobs. We’ll message you if they do.';
+const lobby = (page: Page) => page.getByRole('status', { name: 'Handymen are pricing your job' });
+const words = 'Our handymen send their prices between jobs, usually the same day.';
 
 // First, before any other test books `instant` or brings it prices.
-test('with no handyman’s price yet: her one price, one quiet line, no lobby, and her own photos', async ({
+test('with no handyman’s price yet: her one price, the handymen at work with no clock, and her own photos', async ({
   page,
   request,
 }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;
   // An hour past the fifteen minutes: nothing about the page depends on the window.
   await page.clock.setFixedTime(new Date('2026-10-07T11:00:30Z'));
-  for (const [name, token] of [
-    ['picks-07-no-offers', fixture.customerPage.instant.token],
-    ['picks-08-no-offers-her-photos', fixture.customerPage.unsure.token],
+  for (const [name, token, own] of [
+    ['picks-07-no-offers', fixture.customerPage.instant.token, 0],
+    ['picks-08-no-offers-her-photos', fixture.customerPage.unsure.token, 3],
   ] as const) {
     await page.goto(`/quote/${token}`);
-    await expect(yourPrice(page)).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByText(quiet)).toBeVisible();
-    await expect(page.getByRole('status', { name: 'Handymen are pricing your job' })).toHaveCount(0);
+    await expect(yourPrice(page)).toBeVisible();
+    await expect(lobby(page)).toContainText(words);
+    await expect(lobby(page).locator('.pk-review-frame img, .pk-review-frame video')).toHaveCount(own);
+    await expect(
+      page.getByRole('region', { name: 'Your price and the handymen’s' }).getByRole('timer'),
+    ).toHaveCount(0);
     await expect(also(page)).toHaveCount(0);
-    await yourPrice(page).scrollIntoViewIfNeeded();
+    await centre(lobby(page));
     await shot(page, info, name);
   }
   // Her photos under the job list: a tap opens one full size.
@@ -82,11 +87,12 @@ test('her price booked at once, done within 7 days', async ({ page, request }, i
   await expect(header).toContainText('Your quote from Handy');
   await expect(header).toContainText('Vetted local handymen');
   await expect(header).not.toContainText('Handy AI');
-  await expect(yourPrice(page)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('region', { name: 'Your price', exact: true })).toContainText(
+    /All-in fixed price\. Just £\d+ to reserve today\./,
+  );
   await expect(yourPrice(page)).toContainText('No visit needed · done within 7 days');
   await expect(page.getByText('by Handy AI · done by our handymen')).toBeVisible();
-  await expect(page.getByText(/^Book now, or take your time\. Your price is held till /)).toBeVisible();
-  await yourPrice(page).scrollIntoViewIfNeeded();
+  await page.getByTestId('quote-total').scrollIntoViewIfNeeded();
   await shot(page, info, 'picks-01-instant-no-offers-yet');
 
   // The existing deposit and date flow, unchanged.
@@ -111,7 +117,7 @@ test('the same job sold fast-track: one price, and the handymen’s as a bonus u
   await expect(yourPrice(page)).toBeVisible();
   expect(await request.post('/__e2e/customer-picks/fastTrack/arrive').then((r) => r.text())).toContain('ok');
   await expect(also(page)).toBeVisible({ timeout: 15_000 });
-  await expect(yourPrice(page)).toHaveAttribute('aria-pressed', 'true');
+  await expect(yourPrice(page)).toBeVisible();
   await also(page).scrollIntoViewIfNeeded();
   await shot(page, info, 'picks-01c-fast-track-and-offers');
 });
@@ -125,10 +131,10 @@ test('handymen’s prices arrive one by one beside her price, and booking one bo
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto(`/quote/${fixture.customerPage.offers.token}`);
   const price = page.getByRole('region', { name: 'Your price', exact: true });
-  await expect(yourPrice(page)).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByText(quiet)).toBeVisible();
+  await expect(yourPrice(page)).toBeVisible();
+  await expect(lobby(page)).toBeVisible();
   const before = await yourPrice(page).textContent();
-  await centre(page.getByText(quiet));
+  await centre(lobby(page));
   await shot(page, info, 'picks-11-no-offers');
 
   const arrive = () => request.post('/__e2e/customer-picks/offers/arrive').then((r) => r.text());
@@ -156,7 +162,7 @@ test('handymen’s prices arrive one by one beside her price, and booking one bo
   await expect(also(page).locator('.pk-line')).toHaveCount(1);
   expect((await also(page).boundingBox())!.height).toBe(oneHigh);
   expect(await yourPrice(page).textContent()).toBe(before);
-  await expect(yourPrice(page)).toHaveAttribute('aria-pressed', 'true');
+  await expect(lobby(page)).toHaveCount(0);
   await centre(also(page));
   await shot(page, info, 'picks-13-three-offers');
 

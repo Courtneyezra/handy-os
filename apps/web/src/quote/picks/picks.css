@@ -990,62 +990,6 @@ html:has(.pk-box) {
   flex-direction: column;
   gap: 12px;
 }
-.pk-default {
-  padding: 14px 14px 12px;
-}
-.pk-default-cap {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--quote-yellow);
-}
-.pk-default-tick {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1.5px solid color-mix(in srgb, var(--white) 30%, transparent);
-}
-.pk-default[data-on='true'] .pk-default-tick {
-  border-color: var(--quote-yellow);
-  background: var(--quote-yellow);
-  color: var(--ex-ink);
-}
-.pk-default[data-on='false'] .pk-default-cap {
-  color: var(--slate-300);
-}
-.pk-default-head {
-  margin-top: 6px;
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
-.pk-default-title {
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1.3;
-}
-.pk-default-price {
-  font-size: 26px;
-  font-weight: 900;
-  font-variant-numeric: tabular-nums;
-}
-.pk-default-fixed {
-  display: block;
-  margin-top: 2px;
-  font-size: 13px;
-  color: var(--quote-green);
-}
-.pk-default-fixed b {
-  color: var(--white);
-}
 .pk-promise {
   margin: 10px 0 0;
   padding: 9px 10px;
@@ -1076,17 +1020,37 @@ html:has(.pk-box) {
   border-radius: 50%;
 }
 
-/* While no handyman has priced: one quiet line, nothing moving. */
-.pk-may,
-.pk-held {
-  margin: 0;
-  padding: 0 2px;
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: var(--slate-400);
+/* What her price promises, centred under the page's price, with no box of its own. */
+.pk-details {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
 }
-.pk-held {
-  margin-top: 10px;
+.pk-details .pk-trust {
+  margin-top: 0;
+  align-items: center;
+}
+.pk-details .pk-trust li {
+  justify-content: center;
+}
+.pk-details .pk-promise {
+  text-align: left;
+}
+.pk-details .pk-why {
+  align-self: stretch;
+  text-align: left;
+}
+.pk-back {
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--quote-green);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 /* The panel: the same shape with one handyman's price or three. */
