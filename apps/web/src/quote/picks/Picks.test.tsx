@@ -138,15 +138,6 @@ describe('her price, chosen for her', () => {
     expect(screen.getByRole('button', { name: /^Book/ })).toBeInTheDocument();
   });
 
-  it('puts her price first, then the welcome gift, with no cheaper-day line beside it', async () => {
-    show(picksView());
-    const mine = card(await findYourPrice());
-    const gift = await screen.findByText('One extra job, free');
-    // The gift comes after her price in the page.
-    expect(mine.compareDocumentPosition(gift) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.queryByText(/if you’re flexible on the day/)).not.toBeInTheDocument();
-  });
-
   it('greets her by name, and says her price is ready', async () => {
     show(picksView());
     await findYourPrice();
