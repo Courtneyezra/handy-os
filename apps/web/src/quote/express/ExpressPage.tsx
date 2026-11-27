@@ -575,6 +575,27 @@ export function ExpressPage({
     : null;
   const shownProblem = problem ?? priceProblem;
 
+  // The welcome gift: above the day strip on the plain page, and under her price under customer picks.
+  const giftCard = offer ? (
+    <GiftCard
+      offer={offer}
+      picked={giftOption && giftTiles(offer).includes(giftOption) ? giftOption.id : null}
+      paused={state.giftPaused}
+      handymanName={who}
+      heldUntil={heldUntil}
+      onPick={(id) => {
+        setProblem(null);
+        onGiftChange(id);
+        track({ name: 'gift_changed', id });
+      }}
+      onDecline={() => {
+        onGiftChange(null);
+        track({ name: 'gift_removed' });
+      }}
+      onRestore={() => onGiftChange(giftTiles(offer)[0]!.id)}
+    />
+  ) : null;
+
   return (
     <MotionConfig reducedMotion="user">
       <div className="cq-tw">
@@ -670,30 +691,13 @@ export function ExpressPage({
                       </p>
                     )}
                     {!rangeOnly && <PriceAdjustments adjustments={state.adjustments} />}
-                    {!pick && !rangeOnly && due && cheapest < due.totalPence && (
+                    {/* Under customer picks her one price stands alone: no cheaper day is held out beside it. */}
+                    {!pick && !rangeOnly && !picks?.view.instant && due && cheapest < due.totalPence && (
                       <p className="ex-flexhint">From {pounds(cheapest)} if you’re flexible on the day</p>
                     )}
                     {facts?.oneVisit && !picks && <span className="ex-pill">All done in one visit</span>}
 
-                    {offer && (
-                      <GiftCard
-                        offer={offer}
-                        picked={giftOption && giftTiles(offer).includes(giftOption) ? giftOption.id : null}
-                        paused={state.giftPaused}
-                        handymanName={who}
-                        heldUntil={heldUntil}
-                        onPick={(id) => {
-                          setProblem(null);
-                          onGiftChange(id);
-                          track({ name: 'gift_changed', id });
-                        }}
-                        onDecline={() => {
-                          onGiftChange(null);
-                          track({ name: 'gift_removed' });
-                        }}
-                        onRestore={() => onGiftChange(giftTiles(offer)[0]!.id)}
-                      />
-                    )}
+                    {!picks?.view.instant && giftCard}
 
                     {!view.checkout &&
                       !view.datesRefreshing &&
@@ -767,6 +771,8 @@ export function ExpressPage({
                         )}
                       />
                     )}
+                    {/* Her price first, then the welcome gift that rides on it. */}
+                    {picks?.view.instant && giftCard}
                     {picks && picksShown && !picksShown.instant && !view.checkout && (
                       // Nothing to book until a handyman prices: Handy's guide and the handymen's lobby.
                       <ChooseHandyman
