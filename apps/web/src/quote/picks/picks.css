@@ -1029,22 +1029,25 @@ html:has(.pk-box) {
 .pk-ai-card .pk-sub {
   white-space: normal;
 }
-/* Handy AI's price can be booked now: a small green pill after its name, where "priced" was. */
+/* Handy AI's price can be booked now: a small green pill after its name, where "priced" was, with
+   the same shine as that mark. */
 .pk-ready {
   display: inline-flex;
   align-items: center;
   gap: 3px;
   padding: 3px 7px 3px 6px;
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--quote-green) 18%, transparent);
-  border: 1px solid color-mix(in srgb, var(--quote-green) 55%, transparent);
-  color: var(--quote-green);
+  border-radius: 999px;
   font-size: 9.5px;
   font-weight: 800;
   line-height: 1;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   white-space: nowrap;
+  color: #0f2400;
+  background: linear-gradient(135deg, #ecfccb 0%, var(--quote-green) 45%, #4d7c0f 100%);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, #ecfccb 40%, transparent) inset,
+    0 2px 8px color-mix(in srgb, var(--quote-green) 35%, transparent);
 }
 .pk-back {
   margin-top: 8px;
