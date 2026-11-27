@@ -149,26 +149,32 @@ describe('loading', () => {
     expect(api.interactions.filter((i) => i.name === 'quote_opened')).toHaveLength(1);
   });
 
-  const REVEAL = { tickMs: 80, lobbyMs: 200, minMs: 400 };
-  const HELD = { tickMs: 60_000, lobbyMs: 60_000, minMs: 60_000 };
+  const REVEAL = { readMs: 80, aiMs: 160, teamMs: 240, minMs: 400 };
+  const HELD = { readMs: 60_000, aiMs: 60_000, teamMs: 60_000, minMs: 60_000 };
 
-  it('plays a staged reveal on the first open, held past a quick load: ready, then the handymen, then the quote', async () => {
+  it('plays the opening on the first open, held past a quick load: her job read, Handy AI priced, then the quote', async () => {
     const { api } = show(EXPRESS_VIEW, { firstVisit: true, reveal: REVEAL });
     const skeleton = () => document.querySelector('.ex-skeleton');
+    const team = () => document.querySelector('.ex-team');
     expect(skeleton()).toHaveAttribute('data-stage', '0');
-    expect(skeleton()).toHaveTextContent('Pricing your job');
-    expect(skeleton()).not.toHaveTextContent('More prices coming');
-    // The quote has loaded, but the skeleton stays up until its reveal is played.
+    expect(skeleton()).toHaveTextContent('Reading your job');
+    expect(team()).toBeEmptyDOMElement();
+    // The quote has loaded, but the skeleton stays up until its opening is played.
     await waitFor(() => expect(api.opens).toBe(1));
     expect(skeleton()).not.toBeNull();
     await waitFor(() => expect(skeleton()).toHaveAttribute('data-stage', '1'));
-    expect(skeleton()).toHaveTextContent('Ready to book now');
-    expect(skeleton()).not.toHaveTextContent('More prices coming');
+    expect(skeleton()).toHaveTextContent('Handy AI pricing the work');
+    expect(team()).toBeEmptyDOMElement();
+    // Handy AI's step ticks and its robot lands, with its priced mark.
     await waitFor(() => expect(skeleton()).toHaveAttribute('data-stage', '2'));
-    expect(skeleton()).toHaveTextContent('More prices coming');
+    expect(skeleton()).toHaveTextContent('Handy AI priced the work');
+    expect(team()).toHaveTextContent(/Handy AI\s*priced/);
+    // With no picks on this link, no handyman is named or promised.
+    await waitFor(() => expect(skeleton()).toHaveAttribute('data-stage', '3'));
+    expect(document.querySelector('.ex-open')).not.toHaveTextContent(/handym/i);
     await ready();
     expect(skeleton()).toBeNull();
-    // The skeleton's time is reported once the quote shows: at least the reveal.
+    // The skeleton's time is reported once the quote shows: at least the opening.
     await waitFor(() => expect(api.interactions.map((i) => i.name)).toContain('skeleton_ms'));
     const shown = api.interactions.find((i) => i.name === 'skeleton_ms') as { ms: number };
     expect(shown.ms).toBeGreaterThanOrEqual(REVEAL.minMs - 20);
@@ -180,8 +186,9 @@ describe('loading', () => {
     expect(document.querySelector('.ex-skeleton')).toBeNull();
     cleanup();
     show(EXPRESS_VIEW, { firstVisit: false, reveal: HELD });
-    // Not a first open: the skeleton shows its last stage at once and leaves with the load.
-    expect(document.querySelector('.ex-skeleton')).toHaveAttribute('data-stage', '2');
+    // Not a first open: no opening, plain bones that leave with the load.
+    expect(document.querySelector('.ex-skeleton')).toHaveAttribute('data-stage', '3');
+    expect(document.querySelector('.ex-open')).toBeNull();
     await ready();
     expect(document.querySelector('.ex-skeleton')).toBeNull();
   });

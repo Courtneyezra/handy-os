@@ -13,7 +13,7 @@ import {
   type ServiceOption,
   type ServiceOptionOffer,
 } from '@handy-os/contracts';
-import { Check, ChevronRight, Clock, Gift, Zap } from 'lucide-react';
+import { Check, ChevronRight, Clock, Gift, UserCheck, Zap } from 'lucide-react';
 import { useEffect } from 'react';
 import { pounds, SLOT_LABELS } from '../format';
 import type { QuoteClient } from '../api';
@@ -54,6 +54,8 @@ export interface ExpressBarProps {
   onBook: () => void;
   busy: boolean;
   toast: string | null;
+  /** What the toast is about: the welcome gift (the default), or a handyman's new price. */
+  toastIcon?: 'gift' | 'price';
   nudge: string | null;
   problem: string | null;
   /** In place of the chosen day and Change: Handy AI's window, which she does not pick from. */
@@ -87,7 +89,11 @@ export function ExpressBar(props: ExpressBarProps) {
         {!open && props.toast && (
           <div className="ex-toast" role="status">
             <span className="ex-toast-icon" aria-hidden="true">
-              <Gift size={15} strokeWidth={2.4} />
+              {props.toastIcon === 'price' ? (
+                <UserCheck size={15} strokeWidth={2.4} />
+              ) : (
+                <Gift size={15} strokeWidth={2.4} />
+              )}
             </span>
             <span>{props.toast}</span>
           </div>

@@ -352,6 +352,44 @@
   color: var(--quote-yellow);
   white-space: nowrap;
 }
+/* A price new to her since she last looked: tagged, and lit as it arrives, the light fading. */
+.pk-new {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--quote-yellow);
+  color: var(--navy);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  vertical-align: 1px;
+}
+.pk-card[data-new='true'] {
+  animation:
+    pk-arrive 520ms cubic-bezier(0.23, 1, 0.32, 1) both,
+    pk-arrive-glow 2.4s ease-out both;
+}
+@keyframes pk-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes pk-arrive-glow {
+  from {
+    background-color: color-mix(in srgb, var(--quote-yellow) 16%, transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pk-card[data-new='true'] {
+    animation: none;
+  }
+}
 /* His days directly under his name line: one row of small chips, scrolled sideways, never wrapped. */
 .pk-days {
   position: relative;

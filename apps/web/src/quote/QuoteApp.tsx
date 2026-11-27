@@ -31,6 +31,8 @@ export interface QuoteAppProps {
 
 const seenKey = (token: string) => `handy.quote.seen.${token}`;
 const giftKey = (token: string) => `handy.quote.gift.${token}`;
+/** The handymen's prices she has seen on this link: their offer ids only, never a name or a price. */
+const offersKey = (token: string) => `handy.quote.offers.${token}`;
 
 /** Storage that may be missing or refuse: a private window, or blocked site data. The page works without it. */
 function stored(key: string): string | null {
@@ -46,6 +48,17 @@ function store(key: string, value: string | null): void {
     else window.localStorage.setItem(key, value);
   } catch {
     // Nothing to keep it in: the page carries on without it.
+  }
+}
+
+/** The kept offer ids, or null when none are kept or what is kept is not a list of them. */
+function offerIds(kept: string | null): string[] | null {
+  if (kept === null) return null;
+  try {
+    const ids: unknown = JSON.parse(kept);
+    return Array.isArray(ids) && ids.every((id) => typeof id === 'string') ? ids : null;
+  } catch {
+    return null;
   }
 }
 
@@ -70,6 +83,8 @@ export function QuoteApp({
     [token],
   );
   const seen = useCallback(() => store(seenKey(token), '1'), [token]);
+  const [seenOffers] = useState<string[] | null>(() => offerIds(stored(offersKey(token))));
+  const offersSeen = useCallback((ids: string[]) => store(offersKey(token), JSON.stringify(ids)), [token]);
   const introDone = useCallback(
     (picked: string | null) => {
       seen();
@@ -90,6 +105,8 @@ export function QuoteApp({
         onPay={pay}
         firstVisit={firstVisit}
         onSeen={seen}
+        seenOffers={seenOffers}
+        onOffersSeen={offersSeen}
         storedGift={gift}
         onGiftChange={changeGift}
         loadWallet={loadWallet}

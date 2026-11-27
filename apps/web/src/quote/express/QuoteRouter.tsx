@@ -20,9 +20,11 @@ import {
   SKELETON_REVEAL,
   SKELETON_REVEAL_STILL,
   type SkeletonReveal,
+  type SkeletonTeam,
 } from './Skeleton';
 import { PicksBooked } from '../picks/PicksBooked';
 import { payingThrough, usePicksPage } from '../picks/usePicksPage';
+import { usePicks } from '../picks/usePicks';
 import { useTrack } from './track';
 import { PAYMENT_POLL_FOR_MS, useQuoteView } from './useQuoteView';
 import type { WalletLoader } from './wallet';
@@ -34,6 +36,10 @@ export interface QuoteRouterProps {
   /** A first visit to this link on this browser. */
   firstVisit: boolean;
   onSeen: () => void;
+  /** The handymen's prices seen on this link when she last left, or null when none are kept. */
+  seenOffers?: readonly string[] | null;
+  /** Keep the handymen's prices she has now seen. */
+  onOffersSeen?: (ids: string[]) => void;
   /** The welcome gift kept with the link: an id, `none` once declined, or null when never chosen. */
   storedGift: string | null;
   onGiftChange: (gift: string | null) => void;
@@ -64,6 +70,8 @@ export function QuoteRouter({
   onPay,
   firstVisit,
   onSeen,
+  seenOffers = null,
+  onOffersSeen,
   storedGift,
   onGiftChange,
   loadWallet,
@@ -100,6 +108,20 @@ export function QuoteRouter({
   const page = useQuoteView(client, paidAt);
   const view = page.data;
   const picks = usePicksPage(client, onPay);
+  // Who has priced the job, for the opening: unknown while the offers are read, none without picks.
+  const picksRead = usePicks(client);
+  const team: SkeletonTeam = picksRead.isPending
+    ? undefined
+    : picksRead.data
+      ? {
+          instant: Boolean(picksRead.data.instant),
+          offers: picksRead.data.offers.map((o) => ({
+            id: o.id,
+            firstName: o.firstName,
+            photoUrl: o.photoUrl,
+          })),
+        }
+      : null;
   // At Handy's price the days on offer are the ones an eligible handyman could start it, not one handyman's diary.
   const instantDays = picks?.view.instant?.days ?? null;
   const instantOffered = Boolean(picks?.view.instant);
@@ -170,7 +192,7 @@ export function QuoteRouter({
           : null;
   const failureNotice = failureMessage ? <p role="alert">{failureMessage}</p> : null;
 
-  if (page.isPending || !revealed) return <ExpressSkeleton reveal={staged} />;
+  if (page.isPending || !revealed) return <ExpressSkeleton reveal={staged} team={team} />;
   // An error, and every state but an open quote, is the live page's: those were not redesigned.
   const currentOpen = view?.state === 'open' && view.quote ? view : null;
   if (currentOpen) lastOpen.current = currentOpen;
@@ -238,6 +260,8 @@ export function QuoteRouter({
         onWalletActive={walletActivity}
         onWalletFailed={walletFailed}
         picks={picks}
+        seenOffers={seenOffers}
+        {...(onOffersSeen ? { onOffersSeen } : {})}
         {...(pace ? { pace } : {})}
       />
       {booked}

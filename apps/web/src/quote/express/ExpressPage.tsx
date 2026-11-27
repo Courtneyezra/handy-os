@@ -76,6 +76,7 @@ import { presentationFacts, PresentationAnswers, PresentationLead } from './Pres
 import { AddressForm } from './AddressForm';
 import { ReviewSheet } from './ReviewSheet';
 import { ChooseHandyman } from '../picks/ChooseHandyman';
+import { arrivedWords, useFreshOffers } from '../picks/freshOffers';
 import { PicksBar } from '../picks/PicksBar';
 import { PickReviewSheet } from '../picks/PickReviewSheet';
 import { ProfileHead } from '../picks/ProfileHead';
@@ -127,6 +128,10 @@ export interface ExpressPageProps {
   pace?: typeof EXPRESS_PACE;
   /** The customer-picks model: named offers under Handy's price. Absent where the API has none. */
   picks?: PicksPage | null;
+  /** The handymen's prices seen on this link when she last left, or null when none are kept. */
+  seenOffers?: readonly string[] | null;
+  /** Keep the handymen's prices she has now seen. */
+  onOffersSeen?: (ids: string[]) => void;
 }
 
 type WalletSelection = Pick<VisitOption, 'choice' | 'due' | 'rows'> & {
@@ -151,6 +156,8 @@ export function ExpressPage({
   onWalletFailed,
   pace = EXPRESS_PACE,
   picks = null,
+  seenOffers = null,
+  onOffersSeen,
 }: ExpressPageProps) {
   const [picked, setPicked] = useState<ServiceOption[]>([]);
   const [pickReview, setPickReview] = useState(false);
@@ -165,6 +172,7 @@ export function ExpressPage({
   const [problem, setProblem] = useState<string | null>(null);
   const [walletKind, setWalletKind] = useState<WalletKind | null>(null);
   const [toast, setToast] = useState(false);
+  const [arrivedToast, setArrivedToast] = useState<string | null>(null);
   const [nudge, setNudge] = useState(false);
   const activeWallet = useRef<WalletStart | null>(null);
   const sheetOption = useRef<WalletSelection | null>(null);
@@ -289,6 +297,23 @@ export function ExpressPage({
     const hide = setTimeout(() => setToast(false), pace.toastForMs);
     return () => clearTimeout(hide);
   }, [toast, pace.toastForMs]);
+  // A return visit: the handymen's prices that came while she was away are marked new, and said once.
+  const { fresh, away } = useFreshOffers(picks?.view.offers ?? null, seenOffers, onOffersSeen);
+  const arrived = arrivedWords(away);
+  const toldArrived = useRef(false);
+  useEffect(() => {
+    if (!arrived || toldArrived.current) return;
+    const show = setTimeout(() => {
+      toldArrived.current = true;
+      setArrivedToast(arrived);
+    }, pace.toastAfterMs);
+    return () => clearTimeout(show);
+  }, [arrived, pace.toastAfterMs]);
+  useEffect(() => {
+    if (!arrivedToast) return;
+    const hide = setTimeout(() => setArrivedToast(null), pace.toastForMs);
+    return () => clearTimeout(hide);
+  }, [arrivedToast, pace.toastForMs]);
   // The nudge: after a while without paying or opening the options, or on reaching the bottom.
   const engaged = open || review || Boolean(view.checkout);
   const showNudge = useCallback(() => {
@@ -720,6 +745,7 @@ export function ExpressPage({
                       <ChooseHandyman
                         picks={picksShown ?? picks.view}
                         selection={picks.selection}
+                        fresh={fresh}
                         windowOpen={picks.windowOpen}
                         why={quote.explanation}
                         instantPricePence={due?.totalPence ?? null}
@@ -884,7 +910,8 @@ export function ExpressPage({
               onPayOption={payOption}
               onBook={book}
               busy={pay.isPending}
-              toast={toast && giftLabel ? `Welcome gift added: ${giftLabel}, free` : null}
+              toast={toast && giftLabel ? `Welcome gift added: ${giftLabel}, free` : arrivedToast}
+              toastIcon={toast && giftLabel ? 'gift' : 'price'}
               nudge={
                 // Customer picks shows no "price held" pill on the bar: the price card already says it is locked.
                 !picks && nudge && heldUntil

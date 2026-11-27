@@ -12,14 +12,24 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ClockProvider } from '../../lib/clock';
 import { expressView, fakeApi } from '../express/fixtures';
 import { QuoteRouter } from '../express/QuoteRouter';
-import { comingWords, REVIEW_NOTE, versusWords } from './ChooseHandyman';
+import { comingWords, REVIEW_NOTE, REVIEW_TITLE, VETTED_WORDS, versusWords } from './ChooseHandyman';
 import { DEV, JOEL, picksView, TARIQ, withPicks } from './fixtures';
 import type { QuotePicksView } from '@handy-os/contracts';
+import type { SkeletonReveal } from '../express/Skeleton';
+import { arrivedWords } from './freshOffers';
 
 const NOW = new Date('2026-10-06T10:00:00.000Z');
 const SLOW = { toastAfterMs: 60_000, toastForMs: 60_000, nudgeAfterMs: 600_000 };
 
-function show(start: QuotePicksView, page = expressView()) {
+interface ShowOptions {
+  firstVisit?: boolean;
+  reveal?: SkeletonReveal | null;
+  seenOffers?: string[] | null;
+  pace?: typeof SLOW;
+}
+
+function show(start: QuotePicksView, page = expressView(), options: ShowOptions = {}) {
+  const kept: string[][] = [];
   const api = fakeApi(page);
   const client = withPicks(api.client, start);
   const paid: string[] = [];
@@ -33,17 +43,20 @@ function show(start: QuotePicksView, page = expressView()) {
           client={client}
           returnedFromPaying={false}
           onPay={(url) => paid.push(url)}
-          firstVisit={false}
+          firstVisit={options.firstVisit ?? false}
           onSeen={() => undefined}
+          seenOffers={options.seenOffers ?? null}
+          onOffersSeen={(ids) => kept.push(ids)}
           storedGift={null}
           onGiftChange={() => undefined}
           live={{ intro: false, gift: null }}
-          pace={SLOW}
+          pace={options.pace ?? SLOW}
+          reveal={options.reveal ?? null}
         />
       </ClockProvider>
     </QueryClientProvider>,
   );
-  return { client, paid, queries };
+  return { client, paid, queries, kept };
 }
 
 afterEach(() => cleanup());
@@ -507,5 +520,98 @@ describe('no instant price', () => {
     expect(within(section()).getByTestId('quote-total')).toHaveTextContent('£210');
     expect(section()).toHaveTextContent('Handy’s guide for this job: £180 to £220');
     expect(screen.getByRole('button', { name: 'Book Joel' })).toBeInTheDocument();
+  });
+});
+
+describe('the opening on a first visit', () => {
+  const REVEAL = { readMs: 40, aiMs: 80, teamMs: 120, minMs: 60_000 };
+  const opening = () => document.querySelector('.ex-open')!;
+  const stage = () => document.querySelector('.ex-skeleton')!.getAttribute('data-stage');
+
+  it('lands Handy AI, then the handymen who sent their own prices, face by face, and names nobody before', async () => {
+    show(picksView({ offers: [DEV, JOEL] }), expressView(), { firstVisit: true, reveal: REVEAL });
+    expect(opening()).not.toHaveTextContent(/Dev|Joel/);
+    await waitFor(() => expect(stage()).toBe('2'));
+    expect(opening()).toHaveTextContent('Handy AI priced the work');
+    expect(opening()).not.toHaveTextContent(/Dev|Joel/);
+    await waitFor(() => expect(stage()).toBe('3'));
+    expect(opening()).toHaveTextContent('2 handymen sent their own prices');
+    const faces = [...opening().querySelectorAll('.ex-member b')].map((b) => b.textContent);
+    // In the order the quote page shows them, soonest first, with Handy AI first.
+    expect(faces).toEqual(['Handy AI', 'Joel', 'Dev']);
+    expect(opening()).toHaveTextContent(VETTED_WORDS);
+  });
+
+  it('names the one handyman who priced', async () => {
+    show(picksView({ offers: [DEV] }), expressView(), { firstVisit: true, reveal: REVEAL });
+    await waitFor(() => expect(stage()).toBe('3'));
+    expect(opening()).toHaveTextContent('Dev sent his own price');
+  });
+
+  it('with nobody yet, keeps two seats pricing and offers Handy AI’s price now', async () => {
+    show(picksView(), expressView(), { firstVisit: true, reveal: REVEAL });
+    await waitFor(() => expect(stage()).toBe('3'));
+    expect(opening()).toHaveTextContent(REVIEW_TITLE);
+    expect(opening().querySelectorAll('.ex-member-seat')).toHaveLength(2);
+    expect(opening()).toHaveTextContent('Book Handy AI’s price now, or wait for a handyman’s own.');
+  });
+
+  it('with only Handy AI’s guide, says so, and promises no time', async () => {
+    show(
+      picksView({ mode: 'guide', instant: null, guide: { lowPence: 18_500, highPence: 22_500 } }),
+      expressView(),
+      {
+        firstVisit: true,
+        reveal: REVEAL,
+      },
+    );
+    await waitFor(() => expect(stage()).toBe('3'));
+    expect(opening()).toHaveTextContent('Handy AI set a guide price');
+    expect(opening()).toHaveTextContent(REVIEW_NOTE);
+    expect(opening()).not.toHaveTextContent('Book Handy AI');
+  });
+});
+
+/** An offer's id: the fixtures' offers are loosely typed. */
+const idOf = (offer: unknown) => (offer as { offerId: string }).offerId;
+
+describe('prices that came while she was away', () => {
+  const FAST = { toastAfterMs: 10, toastForMs: 60_000, nudgeAfterMs: 600_000 };
+  const row = (name: RegExp) => card(name).closest('.pk-card')!;
+
+  it('tags each one Just in, never New, says so once, and keeps what she has now seen', async () => {
+    const { kept } = show(picksView({ offers: [DEV, JOEL] }), expressView(), {
+      seenOffers: [idOf(DEV)],
+      pace: FAST,
+    });
+    await screen.findByText('Joel');
+    expect(row(/^Joel/)).toHaveTextContent('Just in');
+    expect(row(/^Joel/)).toHaveAttribute('data-new', 'true');
+    expect(row(/^Dev/)).not.toHaveTextContent('Just in');
+    expect(
+      await within(screen.getByRole('region', { name: 'Book and pay' })).findByText(
+        'Joel sent his price since you last looked',
+      ),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(kept.at(-1)).toEqual([idOf(JOEL), idOf(DEV)]));
+  });
+
+  it('marks nothing on a first visit, and tags a price that arrives while she looks, without a toast', async () => {
+    const { client, queries } = show(picksView({ offers: [DEV] }), expressView(), { pace: FAST });
+    await screen.findByText('Dev');
+    expect(screen.queryByText('Just in')).not.toBeInTheDocument();
+    client.fake.view = picksView({ offers: [DEV, JOEL] });
+    await act(() => queries.invalidateQueries({ queryKey: ['quote-picks'] }));
+    await screen.findByText('Joel');
+    expect(row(/^Joel/)).toHaveTextContent('Just in');
+    expect(row(/^Dev/)).not.toHaveTextContent('Just in');
+    expect(screen.queryByText(/since you last looked/)).not.toBeInTheDocument();
+  });
+
+  it('words the toast for one, two or more', () => {
+    expect(arrivedWords([])).toBeNull();
+    expect(arrivedWords(['Sam'])).toBe('Sam sent his price since you last looked');
+    expect(arrivedWords(['Sam', 'Dev'])).toBe('Sam and Dev sent their prices since you last looked');
+    expect(arrivedWords(['Sam', 'Dev', 'Joel'])).toBe('3 handymen sent their prices since you last looked');
   });
 });

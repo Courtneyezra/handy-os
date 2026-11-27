@@ -88,6 +88,7 @@ export function ChooseHandyman({
   lines = [],
   instantPricePence = null,
   media = [],
+  fresh,
 }: {
   picks: PicksModel;
   selection: PickSelection;
@@ -104,6 +105,8 @@ export function ChooseHandyman({
   instantPricePence?: number | null;
   /** Her own photos and videos of the job: the lobby's frames show them while it waits. */
   media?: NonNullable<QuotePageView['customerMedia']>;
+  /** The handymen's prices new to her since she last looked, or arriving while she looks: tagged "Just in", so it is never taken for "New to Handy". */
+  fresh?: ReadonlySet<string>;
 }) {
   const offers = picks.offers;
   const fastTrack = picks.instant?.fastTrack ?? false;
@@ -189,6 +192,7 @@ export function ChooseHandyman({
                     initial={offer.firstName.charAt(0).toUpperCase()}
                     onTap={() => selection.select(offer.id, on ? day : undefined)}
                     off={offer.unbookable ? `${offer.firstName}’s price is for all your jobs` : null}
+                    isNew={fresh?.has(offer.id) ?? false}
                   >
                     <DayChips
                       who={offer.firstName}
@@ -320,7 +324,10 @@ function HandymanRow({
   onTap,
   children,
   off = null,
+  isNew = false,
 }: {
+  /** His price is new to her: tagged, and lit as it arrives. */
+  isNew?: boolean;
   /** Why he cannot be picked as things stand, said on his row in place of his free extra; null when he can. */
   off?: string | null;
   on: boolean;
@@ -337,7 +344,13 @@ function HandymanRow({
   children: ReactNode;
 }) {
   return (
-    <div className="pk-card" data-on={on} data-compact={true} data-off={off ? 'true' : undefined}>
+    <div
+      className="pk-card"
+      data-on={on}
+      data-compact={true}
+      data-off={off ? 'true' : undefined}
+      data-new={isNew ? 'true' : undefined}
+    >
       <div className="pk-head">
         <span className="pk-face" aria-hidden="true">
           {picture ? <img src={picture} alt="" /> : initial}
@@ -356,6 +369,7 @@ function HandymanRow({
             <span className="pk-name">
               {firstName}
               <span className="pk-stars">★ {stars}</span>
+              {isNew && <span className="pk-new">Just in</span>}
             </span>
           </button>
           {children}
