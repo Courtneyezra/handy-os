@@ -265,7 +265,8 @@ describe('production deploy stack', () => {
         if (item.op !== 'RUN') continue;
         for (const command of shellCommands(item.args)) {
           const [program, ...args] = command.argv;
-          if (program === 'corepack' || program === 'groupadd' || program === 'useradd') continue;
+          // System setup the image does as root (users, the OS packages such as ffmpeg) is not the bundle's to replay.
+          if (['corepack', 'groupadd', 'useradd', 'apt-get', 'rm'].includes(program!)) continue;
           const output = execFileSync(program!, args, { cwd: app, encoding: 'utf8', stdio: 'pipe' });
           if (command.appendTo) appendFileSync(atApp(command.appendTo), output);
           if (isPnpmInstall(command)) installed = true;
