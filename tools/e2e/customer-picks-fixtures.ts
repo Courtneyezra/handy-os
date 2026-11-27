@@ -9,6 +9,9 @@
  * fast-track is turned on for its verdict and off again, so the two can be compared side by side in
  * the preview, `instant` as before and `fastTrack` with the premium.
  *
+ * `noDays` is an instant job only Sam can do (it needs a gas fitter), and Sam keeps no working days:
+ * no eligible handyman's diary can take it, so Handy's price has no day to be booked on.
+ *
  * `unsure` carries her own photos and a video (`addCustomerMedia`): the repository's free-licence
  * journey media and the drawn test-pattern video, never a customer's. The others carry none, so the
  * lobby shows both its drawn frames and her real ones.
@@ -30,8 +33,10 @@ const BY = systemActor('e2e-picks');
 const BEESTON = { latitude: 52.9254, longitude: -1.2155 };
 const LONDON = { latitude: 51.5072, longitude: -0.1276 };
 const SKILLS = ['plumbing', 'shelving'];
+/** The skill only Sam has: the `noDays` job needs it. */
+const GAS = 'gas_fitting';
 
-export type CustomerPicksName = 'instant' | 'fastTrack' | 'offers' | 'guide' | 'unsure';
+export type CustomerPicksName = 'instant' | 'fastTrack' | 'offers' | 'guide' | 'unsure' | 'noDays';
 export interface CustomerPicksFixtures {
   tokens: Record<CustomerPicksName, string>;
   jobs: Record<CustomerPicksName, string>;
@@ -91,6 +96,20 @@ export async function seedCustomerPicksFixtures(
     });
   });
 
+  // Sam is the one gas fitter, and keeps no working days: his diary has no day for anything.
+  const sam = await addTestHandyman(db, business, {
+    skills: [GAS],
+    base: BEESTON,
+    radiusMiles: 10,
+    days: [],
+    now: now(),
+    displayName: 'Sam Okafor',
+  });
+  cast.set('Sam', sam);
+  await withBusiness(db, business, (scope) =>
+    vetHandyman(scope, { partyId: sam, approved: true, insuredUntil: '2027-11-01', by: BY }, now()),
+  );
+
   const jobs = new Map<CustomerPicksName, string>();
   const tokens = {} as Record<CustomerPicksName, string>;
   for (const [name, confident] of [
@@ -100,6 +119,7 @@ export async function seedCustomerPicksFixtures(
     ['guide', false],
     // The agent unsure of the scope, Ben silent: Handy AI still sold, at the top of the guide, checked first.
     ['unsure', false],
+    ['noDays', true],
   ] as const) {
     // Nobody holds the job: the system approves Handy's price, as it does for a job sent under picks.
     const fixture = await seedQuoteFixture(db, business, {
@@ -109,6 +129,29 @@ export async function seedCustomerPicksFixtures(
     });
     jobs.set(name, fixture.jobId);
     tokens[name] = fixture.token;
+    // The job names its skill: only a gas fitter can do it, and the only one has no days.
+    if (name === 'noDays')
+      await withBusiness(db, business, async (scope) => {
+        const taskId = randomUUID();
+        await scope.tx.insert(schema.tasks).values({
+          id: taskId,
+          businessId: scope.businessId,
+          jobId: fixture.jobId,
+          title: 'Gas work',
+          requiredSkills: [GAS],
+          requiredAccreditations: [],
+          capability: 'human',
+          estimatedMinutes: 90,
+        });
+        await appendEvent(scope, {
+          type: 'task.created',
+          actor: BY,
+          subjectId: taskId,
+          payload: { jobId: fixture.jobId },
+          idempotencyKey: `e2e-picks:task.created:${taskId}`,
+          jobId: fixture.jobId,
+        });
+      });
     await withBusiness(db, business, async (scope) => {
       // Fast-track on for this one job's verdict only: its premium is fixed on the job when it is sold.
       if (name === 'fastTrack')
@@ -161,7 +204,7 @@ export async function seedCustomerPicksFixtures(
             .where(and(eq(schema.quotes.businessId, scope.businessId), eq(schema.quotes.jobId, jobId)));
           const price = Math.round((version!.total * offer.percent) / 100) * 100;
           // Each job takes its own days: a handyman's diary holds one job to a day.
-          const later = { instant: 0, guide: 2, fastTrack: 4, unsure: 6, offers: 8 }[name];
+          const later = { instant: 0, guide: 2, fastTrack: 4, unsure: 6, offers: 8, noDays: 10 }[name];
           const day = ukDay(new Date(now().getTime() + (offer.daysAhead + later) * 86_400_000));
           await makeOffer(
             scope,

@@ -255,12 +255,13 @@ export function priceOf(view: View, request: QuoteChoicePriceRequest): QuoteChoi
     };
   };
   const dateTiers = quote.dateTiers.map(at);
-  const chosen = dateTiers.find((t) => t.tier === (request.tier ?? 'pick_a_day'))!;
+  // A quote with no date tiers is priced at its own total, on its own dates.
+  const chosen = dateTiers.find((t) => t.tier === (request.tier ?? 'pick_a_day')) ?? null;
   const band =
-    request.day && chosen.tier === 'pick_a_day'
+    request.day && chosen?.tier === 'pick_a_day'
       ? (chosen.days.find((d) => d.day === request.day)?.band?.pence ?? 0)
       : 0;
-  const totalPence = chosen.totalPence + band;
+  const totalPence = (chosen ? chosen.totalPence : quote.totalPence - dropped + added) + band;
   const duePence = Math.round((totalPence * 0.3) / 100) * 100;
   return {
     dates: view.dates,
@@ -271,8 +272,8 @@ export function priceOf(view: View, request: QuoteChoicePriceRequest): QuoteChoi
     })),
     payInFull: { duePence: totalPence - 500, discountPence: 500 },
     totalPence,
-    discountPence: chosen.discountPence,
-    ...(chosen.premiumPence ? { premiumPence: chosen.premiumPence } : {}),
+    discountPence: chosen?.discountPence ?? 0,
+    ...(chosen?.premiumPence ? { premiumPence: chosen.premiumPence } : {}),
     ...(band ? { routeBandPence: band } : {}),
     vatPence: 0,
     deposit: { duePence, balancePence: totalPence - duePence },

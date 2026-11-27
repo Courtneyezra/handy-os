@@ -19,7 +19,7 @@ import robot from '../../assets/robot-handyman.svg';
 import { pounds } from '../format';
 import { longDay, shortDay } from '../express/choice';
 import '../express/express.css';
-import { HANDY_AI_WINDOW_DAYS } from './WeekWindow';
+import { HANDY_AI_WINDOW_DAYS, type HandyAiWindow } from './WeekWindow';
 import { PricedMark } from './PricedMark';
 import { Reviewing } from './Reviewing';
 import { useHoldPlace } from './useHoldPlace';
@@ -87,6 +87,7 @@ export function ChooseHandyman({
   why = null,
   lines = [],
   instantPricePence = null,
+  instantWindow,
   media = [],
 }: {
   picks: PicksModel;
@@ -102,10 +103,27 @@ export function ChooseHandyman({
   lines?: readonly WhyLine[];
   /** Handy AI's price for the jobs she is keeping, as the page priced it: crossing one off moves it. */
   instantPricePence?: number | null;
+  /**
+   * The days Handy AI's price would be booked on, as the API offers them (`handyAiWindow`): its
+   * promise is worded from them. Null when no day is offered; absent where the page does not say.
+   */
+  instantWindow?: HandyAiWindow | null;
   /** Her own photos and videos of the job: the lobby's frames show them while it waits. */
   media?: NonNullable<QuotePageView['customerMedia']>;
 }) {
   const offers = picks.offers;
+  // Handy AI's promise, only as far as the offered days keep it.
+  const within = instantWindow === undefined || instantWindow?.withinPromise === true;
+  const when = within
+    ? `done within ${HANDY_AI_WINDOW_DAYS} days`
+    : instantWindow
+      ? `earliest start ${instantWindow.firstWords}`
+      : null;
+  const promise = !when
+    ? 'No dates online yet: message us to book'
+    : within
+      ? `Book and ${when}`
+      : `Book now, ${when}`;
   const fastTrack = picks.instant?.fastTrack ?? false;
   const { offer: selected, day: selectedDay } = selection;
   const waiting = offers.length === 0;
@@ -140,7 +158,7 @@ export function ChooseHandyman({
           <li>
             <Card
               on={selected === null}
-              name={`${HANDY_AI_NAME} priced, done within ${HANDY_AI_WINDOW_DAYS} days`}
+              name={`${HANDY_AI_NAME} priced, ${when ?? 'no dates online yet'}`}
               title={HANDY_AI_NAME}
               priced
               pricePence={instantPricePence ?? picks.instant.pricePence}
@@ -149,13 +167,13 @@ export function ChooseHandyman({
                 picks.instant.checkFirst
                   ? // An unsure scope: the top of the guide, and her photos checked before anyone goes.
                     [
-                      { icon: 'instant', text: 'Book and done within 7 days' },
+                      { icon: 'instant', text: promise },
                       { icon: 'check', text: 'Price confirmed after a photo check' },
                       { icon: 'fixed', text: 'Fixed price once confirmed' },
                       { icon: 'rebook', text: 'If we can’t make it, we rebook free' },
                     ]
                   : [
-                      { icon: 'instant', text: 'Book and done within 7 days' },
+                      { icon: 'instant', text: promise },
                       { icon: 'confirmed', text: 'Handyman confirmed within 2 hours' },
                       { icon: 'fixed', text: 'Fixed price · won’t change on the day' },
                       { icon: 'rebook', text: 'If we can’t make it, we rebook free' },

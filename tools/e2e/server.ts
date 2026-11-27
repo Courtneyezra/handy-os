@@ -516,6 +516,8 @@ const server = serve({
           offers: { token: customerPage.tokens.offers },
           guide: { token: customerPage.tokens.guide },
           unsure: { token: customerPage.tokens.unsure },
+          // Handy's price, and no eligible handyman's diary has a day for it.
+          noDays: { token: customerPage.tokens.noDays },
         },
       });
     // Test-only door for what the UI cannot do: the customer, on her price page, picks one of the

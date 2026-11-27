@@ -1,16 +1,17 @@
 /**
- * Handy AI's promise on its booking sheet, drawn: a calendar of the weeks ahead with the next seven
- * days inside one outline, the window the job is done in. No single day is picked out. Dates only;
- * nothing here books or prices anything.
+ * Handy AI's promise on its booking sheet, drawn: a calendar of the weeks ahead with the days its
+ * booking carries outlined. No single day is picked out. The days are the API's, read through the
+ * one availability resolver (the page's `dates` and date tiers): never the phone's clock, so the
+ * page never promises a day the checkout would refuse. Dates only; nothing here books or prices.
  */
 import { HANDY_AI_WINDOW_DAYS } from '@handy-os/contracts';
-import { useClock } from '../../lib/clock';
 import './picks.css';
 
 /** How many days Handy AI's price promises the job is done within: the one the desk names too. */
 export { HANDY_AI_WINDOW_DAYS };
 
 const DAY_MS = 86_400_000;
+const msOf = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
 const isoOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const NUM = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric' });
 const LONG = new Intl.DateTimeFormat('en-GB', {
@@ -22,26 +23,69 @@ const LONG = new Intl.DateTimeFormat('en-GB', {
 const SHORT = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric' });
 const MONTH = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', month: 'long' });
 const HEADS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+const UK_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' });
 
-/** The window Handy AI's price promises, as dates: tomorrow to a week today. */
-export function handyAiWindow(now: Date): { first: number; last: number; words: string } {
-  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  const first = today + DAY_MS;
-  const last = today + HANDY_AI_WINDOW_DAYS * DAY_MS;
-  return { first, last, words: `${SHORT.format(new Date(first))} to ${LONG.format(new Date(last))}` };
+export interface HandyAiWindow {
+  /** The days the booking carries, `YYYY-MM-DD`, soonest first: every one the checkout accepts. */
+  days: string[];
+  first: string;
+  last: string;
+  /** Every day is inside the promise: tomorrow to a week today. */
+  withinPromise: boolean;
+  /** The first day in words: "Wed 21 Oct". */
+  firstWords: string;
+  /** The window in a few words: "Wed 7 to Tue 13 Oct". */
+  words: string;
+  /** The window on the bar, in place of a day: "Within 7 days", or the first day when it is later. */
+  short: string;
+  /** The window as the sheet heads it. */
+  heading: string;
 }
 
-export function WeekWindow() {
-  const { first, last } = handyAiWindow(useClock()());
-  // Whole weeks, Monday first, from the week of tomorrow to the week of the window's last day.
+/**
+ * The window Handy AI's price is booked in: exactly the days its booking carries (`days`, each one a
+ * day the API offered and the checkout accepts), so the sheet outlines no day it would refuse. It
+ * promises seven days only when every one of them is inside tomorrow to a week today; otherwise it
+ * names the first day. Null when there is no day: nothing can be booked online.
+ */
+export function handyAiWindow(days: readonly string[], now: Date): HandyAiWindow | null {
+  const sorted = [...new Set(days)].sort();
+  const first = sorted[0];
+  const last = sorted[sorted.length - 1];
+  if (!first || !last) return null;
+  const promise = isoOf(msOf(UK_DAY.format(now)) + HANDY_AI_WINDOW_DAYS * DAY_MS);
+  const withinPromise = last <= promise;
+  const firstWords = LONG.format(new Date(msOf(first)));
+  return {
+    days: sorted,
+    first,
+    last,
+    withinPromise,
+    firstWords,
+    words:
+      first === last
+        ? firstWords
+        : `${SHORT.format(new Date(msOf(first)))} to ${LONG.format(new Date(msOf(last)))}`,
+    short: withinPromise
+      ? `Within ${HANDY_AI_WINDOW_DAYS} days`
+      : `From ${SHORT.format(new Date(msOf(first)))}`,
+    heading: withinPromise ? `Done within ${HANDY_AI_WINDOW_DAYS} days` : `Earliest start ${firstWords}`,
+  };
+}
+
+export function WeekWindow({ window }: { window: HandyAiWindow }) {
+  const first = msOf(window.first);
+  const last = msOf(window.last);
+  const offered = new Set(window.days);
+  // Whole weeks, Monday first, from the week of the first day to the week of the last.
   const start = first - ((new Date(first).getUTCDay() + 6) % 7) * DAY_MS;
   const end = last + (6 - ((new Date(last).getUTCDay() + 6) % 7)) * DAY_MS;
   const days: number[] = [];
   for (let at = start; at <= end; at += DAY_MS) days.push(at);
   return (
-    <section className="pk-window" aria-label={`Done within ${HANDY_AI_WINDOW_DAYS} days`}>
+    <section className="pk-window" aria-label={window.heading}>
       <p className="pk-window-head">
-        <b>Done within {HANDY_AI_WINDOW_DAYS} days</b>
+        <b>{window.heading}</b>
         <span>by {LONG.format(new Date(last))}</span>
       </p>
       <p className="pk-window-month" aria-hidden="true">
@@ -58,14 +102,14 @@ export function WeekWindow() {
         ))}
         {days.map((at) => {
           const iso = isoOf(at);
-          const inside = at >= first && at <= last;
-          // One outline round the run, open at the line break so the two rows read as one.
+          const inside = offered.has(iso);
+          // Each run of offered days is one outline, open at its first day and closed at its last.
           return (
             <li
               key={iso}
               data-in={inside ? 'true' : undefined}
-              data-open={inside && at === first ? 'true' : undefined}
-              data-close={inside && at === last ? 'true' : undefined}
+              data-open={inside && !offered.has(isoOf(at - DAY_MS)) ? 'true' : undefined}
+              data-close={inside && !offered.has(isoOf(at + DAY_MS)) ? 'true' : undefined}
               aria-label={`${LONG.format(new Date(at))}${inside ? ', in the window' : ''}`}
             >
               {NUM.format(new Date(at))}

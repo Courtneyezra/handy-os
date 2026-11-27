@@ -714,6 +714,15 @@
     inset 0 -2px 0 var(--edge),
     inset -2px 0 0 var(--edge);
 }
+/* A day on its own, with no offered day either side: closed all round. */
+.pk-window-grid li[data-open='true'][data-close='true'] {
+  border-radius: 12px;
+  box-shadow:
+    inset 0 2px 0 var(--edge),
+    inset 0 -2px 0 var(--edge),
+    inset 2px 0 0 var(--edge),
+    inset -2px 0 0 var(--edge);
+}
 
 /* Handy AI's "priced" mark: a small gold pill with a sparkle, after the name on one line. */
 .pk-priced {
