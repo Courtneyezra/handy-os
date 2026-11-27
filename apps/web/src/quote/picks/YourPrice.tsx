@@ -37,9 +37,8 @@ export const PRICE_READY = 'your price is ready';
 export const YOUR_PRICE = 'Your price';
 /** Who priced it, said small: Handy AI is the machinery, not the face. */
 export const BYLINE = 'by Handy AI · done by our handymen';
-/** What fixed means, said as part of the promise, with the check on arrival. */
-export const PROMISE_WORDS =
-  'Fixed if the job is as your photos show. Your handyman checks on arrival; anything different, he tells you first and you can say no.';
+/** What fixed means, in one short line. */
+export const PROMISE_WORDS = 'Fixed if the job matches your photos. Anything different, you’re told first.';
 /** Over the one handyman's price shown inline. */
 export const ALSO_TITLE = 'Also priced by a local handyman';
 /** In the slot when every handyman's price is dearer and later than hers. */
