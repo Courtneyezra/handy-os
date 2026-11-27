@@ -41,6 +41,7 @@ import {
 import { GIFT_DECLINED, QuoteRouter } from './QuoteRouter';
 import type { SkeletonReveal } from './Skeleton';
 import { insuredWords } from '../Protection';
+import { DEV, JOEL, picksView, withPicks } from '../picks/fixtures';
 
 const NOW = new Date('2026-10-06T10:00:00.000Z');
 const FAST = { toastAfterMs: 5, toastForMs: 150, nudgeAfterMs: 40 };
@@ -149,29 +150,53 @@ describe('loading', () => {
     expect(api.interactions.filter((i) => i.name === 'quote_opened')).toHaveLength(1);
   });
 
-  const REVEAL = { readMs: 80, aiMs: 160, teamMs: 240, minMs: 400 };
-  const HELD = { readMs: 60_000, aiMs: 60_000, teamMs: 60_000, minMs: 60_000 };
+  const REVEAL = { photosMs: 80, ratesMs: 160, readyMs: 240, minMs: 400 };
+  const HELD = { photosMs: 60_000, ratesMs: 60_000, readyMs: 60_000, minMs: 60_000 };
+  const skeleton = () => document.querySelector('.ex-skeleton');
+  const opening = () => document.querySelector('.ex-open');
+  /** Each step's words as they read now, main line and sub-line. */
+  const steps = () =>
+    [...document.querySelectorAll('.ex-open-steps li')].map((li) => [
+      li.getAttribute('data-state'),
+      li.querySelector('b')!.textContent,
+      li.querySelector('small')?.textContent ?? null,
+    ]);
 
-  it('plays the opening on the first open, held past a quick load: her job read, Handy AI priced, then the quote', async () => {
+  it('plays the opening on the first open, held past a quick load: her photos, local rates, her price, then the quote', async () => {
     const { api } = show(EXPRESS_VIEW, { firstVisit: true, reveal: REVEAL });
-    const skeleton = () => document.querySelector('.ex-skeleton');
-    const team = () => document.querySelector('.ex-team');
     expect(skeleton()).toHaveAttribute('data-stage', '0');
-    expect(skeleton()).toHaveTextContent('Reading your job');
-    expect(team()).toBeEmptyDOMElement();
+    expect(steps()).toEqual([
+      ['on', 'Looking at your photos', null],
+      ['wait', 'Pricing at local rates', null],
+      ['wait', 'Getting your price ready', null],
+    ]);
+    // The price card waits for her price before it settles.
+    expect(document.querySelector('.ex-skeleton-frame')).toHaveAttribute('data-settled', 'false');
     // The quote has loaded, but the skeleton stays up until its opening is played.
     await waitFor(() => expect(api.opens).toBe(1));
     expect(skeleton()).not.toBeNull();
     await waitFor(() => expect(skeleton()).toHaveAttribute('data-stage', '1'));
-    expect(skeleton()).toHaveTextContent('Handy AI pricing the work');
-    expect(team()).toBeEmptyDOMElement();
-    // Handy AI's step ticks and its robot lands, with its priced mark.
+    expect(steps()).toEqual([
+      ['done', 'Looked at your photos', 'no visit needed'],
+      ['on', 'Pricing at local rates', null],
+      ['wait', 'Getting your price ready', null],
+    ]);
     await waitFor(() => expect(skeleton()).toHaveAttribute('data-stage', '2'));
-    expect(skeleton()).toHaveTextContent('Handy AI priced the work');
-    expect(team()).toHaveTextContent(/Handy AI\s*priced/);
-    // With no picks on this link, no handyman is named or promised.
+    expect(steps()).toEqual([
+      ['done', 'Looked at your photos', 'no visit needed'],
+      ['done', 'Priced at local rates', 'fixed, no surprises'],
+      ['on', 'Getting your price ready', null],
+    ]);
     await waitFor(() => expect(skeleton()).toHaveAttribute('data-stage', '3'));
-    expect(document.querySelector('.ex-open')).not.toHaveTextContent(/handym/i);
+    expect(steps()).toEqual([
+      ['done', 'Looked at your photos', 'no visit needed'],
+      ['done', 'Priced at local rates', 'fixed, no surprises'],
+      ['done', 'Your price is ready', null],
+    ]);
+    expect(document.querySelector('.ex-skeleton-frame')).toHaveAttribute('data-settled', 'true');
+    // Still one status on the screen: the pill.
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+    expect(screen.getByRole('status')).toHaveTextContent('Opening your quote');
     await ready();
     expect(skeleton()).toBeNull();
     // The skeleton's time is reported once the quote shows: at least the opening.
@@ -180,17 +205,43 @@ describe('loading', () => {
     expect(shown.ms).toBeGreaterThanOrEqual(REVEAL.minMs - 20);
   });
 
+  it('opens as Handy, with a plain H, and never names Handy AI, a handyman or a comparison', async () => {
+    // Handymen have sent their own prices on this link: the loading screen still names none of them.
+    const api = fakeApi(EXPRESS_VIEW);
+    const client = withPicks(api.client, picksView({ offers: [DEV, JOEL] }));
+    show(EXPRESS_VIEW, { firstVisit: true, reveal: REVEAL, api: { ...api, client } });
+    const header = () => skeleton()!.querySelector('header')!;
+    expect(header()).toHaveTextContent('Your quote from Handy');
+    expect(header()).toHaveTextContent('Vetted local handymen');
+    expect(header().querySelector('img')).toBeNull();
+    expect(header().querySelector('[aria-hidden="true"]')).toHaveTextContent(/^H$/);
+    const named = /Handy AI|Dev|Joel|handym(a|e)n|own price|compare|robot/i;
+    expect(opening()).not.toHaveTextContent(named);
+    expect(skeleton()!.querySelectorAll('img')).toHaveLength(0);
+    await waitFor(() => expect(skeleton()).toHaveAttribute('data-stage', '3'));
+    expect(opening()).not.toHaveTextContent(named);
+    // Outside the header's tagline, nothing on the loading screen says handyman or Handy AI.
+    const words = skeleton()!.textContent!.replace('Vetted local handymen', '');
+    expect(words).not.toMatch(named);
+    expect(skeleton()!.querySelectorAll('img')).toHaveLength(0);
+    expect(skeleton()!.querySelector('.pk-priced')).toBeNull();
+    await ready();
+  });
+
   it('never holds a return from paying, or a link opened before, for the reveal', async () => {
     show(EXPRESS_VIEW, { firstVisit: true, returned: true, reveal: HELD });
     await screen.findByRole('heading', { name: 'Hi Priya,' });
-    expect(document.querySelector('.ex-skeleton')).toBeNull();
+    expect(skeleton()).toBeNull();
     cleanup();
     show(EXPRESS_VIEW, { firstVisit: false, reveal: HELD });
-    // Not a first open: no opening, plain bones that leave with the load.
-    expect(document.querySelector('.ex-skeleton')).toHaveAttribute('data-stage', '3');
-    expect(document.querySelector('.ex-open')).toBeNull();
+    // Not a first open: no steps, plain bones that leave with the load.
+    expect(skeleton()).toHaveAttribute('data-stage', '3');
+    expect(skeleton()).toHaveAttribute('data-staged', 'false');
+    expect(opening()).toBeNull();
+    expect(document.querySelectorAll('.ex-skeleton-frame .ex-bone').length).toBeGreaterThan(0);
+    expect(skeleton()).not.toHaveTextContent(/photos|local rates|price is ready/);
     await ready();
-    expect(document.querySelector('.ex-skeleton')).toBeNull();
+    expect(skeleton()).toBeNull();
   });
 });
 

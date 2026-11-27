@@ -411,6 +411,16 @@ test('first-time customer: loading, the welcome gift, one tap to book, then the 
   await page.goto(`/quote/${fixture.welcome.token}`);
   await expect(page.getByRole('status')).toContainText('Opening your quote');
   await expect(page.locator('.ex-skeleton')).toHaveAttribute('aria-busy', 'true');
+  // A first visit: three steps about her own price tick, and nobody else is named.
+  const opening = page.locator('.ex-open');
+  await expect(opening).toContainText('Looking at your photos');
+  await expect(opening).toContainText('Your price is ready');
+  await expect(opening).toContainText('no visit needed');
+  await expect(opening).toContainText('fixed, no surprises');
+  await expect(opening).not.toContainText(/Handy AI|handym/i);
+  await expect(page.locator('.ex-skeleton header')).toContainText('Your quote from Handy');
+  await expect(page.locator('.ex-skeleton img')).toHaveCount(0);
+  await expect(page.getByRole('status')).toHaveCount(1);
   await shot(page, info, 'welcome-01-loading');
   release();
 

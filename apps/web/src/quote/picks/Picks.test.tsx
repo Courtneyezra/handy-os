@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ClockProvider } from '../../lib/clock';
 import { expressView, fakeApi } from '../express/fixtures';
 import { QuoteRouter } from '../express/QuoteRouter';
-import { comingWords, REVIEW_NOTE, REVIEW_TITLE, VETTED_WORDS, versusWords } from './ChooseHandyman';
+import { comingWords, REVIEW_NOTE, versusWords } from './ChooseHandyman';
 import { DEV, JOEL, picksView, TARIQ, withPicks } from './fixtures';
 import type { QuotePicksView } from '@handy-os/contracts';
 import type { SkeletonReveal } from '../express/Skeleton';
@@ -520,55 +520,6 @@ describe('no instant price', () => {
     expect(within(section()).getByTestId('quote-total')).toHaveTextContent('£210');
     expect(section()).toHaveTextContent('Handy’s guide for this job: £180 to £220');
     expect(screen.getByRole('button', { name: 'Book Joel' })).toBeInTheDocument();
-  });
-});
-
-describe('the opening on a first visit', () => {
-  const REVEAL = { readMs: 40, aiMs: 80, teamMs: 120, minMs: 60_000 };
-  const opening = () => document.querySelector('.ex-open')!;
-  const stage = () => document.querySelector('.ex-skeleton')!.getAttribute('data-stage');
-
-  it('lands Handy AI, then the handymen who sent their own prices, face by face, and names nobody before', async () => {
-    show(picksView({ offers: [DEV, JOEL] }), expressView(), { firstVisit: true, reveal: REVEAL });
-    expect(opening()).not.toHaveTextContent(/Dev|Joel/);
-    await waitFor(() => expect(stage()).toBe('2'));
-    expect(opening()).toHaveTextContent('Handy AI priced the work');
-    expect(opening()).not.toHaveTextContent(/Dev|Joel/);
-    await waitFor(() => expect(stage()).toBe('3'));
-    expect(opening()).toHaveTextContent('2 handymen sent their own prices');
-    const faces = [...opening().querySelectorAll('.ex-member b')].map((b) => b.textContent);
-    // In the order the quote page shows them, soonest first, with Handy AI first.
-    expect(faces).toEqual(['Handy AI', 'Joel', 'Dev']);
-    expect(opening()).toHaveTextContent(VETTED_WORDS);
-  });
-
-  it('names the one handyman who priced', async () => {
-    show(picksView({ offers: [DEV] }), expressView(), { firstVisit: true, reveal: REVEAL });
-    await waitFor(() => expect(stage()).toBe('3'));
-    expect(opening()).toHaveTextContent('Dev sent his own price');
-  });
-
-  it('with nobody yet, keeps two seats pricing and offers Handy AI’s price now', async () => {
-    show(picksView(), expressView(), { firstVisit: true, reveal: REVEAL });
-    await waitFor(() => expect(stage()).toBe('3'));
-    expect(opening()).toHaveTextContent(REVIEW_TITLE);
-    expect(opening().querySelectorAll('.ex-member-seat')).toHaveLength(2);
-    expect(opening()).toHaveTextContent('Book Handy AI’s price now, or wait for a handyman’s own.');
-  });
-
-  it('with only Handy AI’s guide, says so, and promises no time', async () => {
-    show(
-      picksView({ mode: 'guide', instant: null, guide: { lowPence: 18_500, highPence: 22_500 } }),
-      expressView(),
-      {
-        firstVisit: true,
-        reveal: REVEAL,
-      },
-    );
-    await waitFor(() => expect(stage()).toBe('3'));
-    expect(opening()).toHaveTextContent('Handy AI set a guide price');
-    expect(opening()).toHaveTextContent(REVIEW_NOTE);
-    expect(opening()).not.toHaveTextContent('Book Handy AI');
   });
 });
 

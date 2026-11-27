@@ -121,6 +121,7 @@ export function StickyHeader({
   outline = false,
   tagline = null,
   priced = false,
+  initial = null,
 }: {
   business?: QuotePageView['business'];
   skin?: QuotePageView['skin'];
@@ -128,6 +129,8 @@ export function StickyHeader({
   tagline?: string | null;
   /** Handy AI's gold "priced" mark after the name. */
   priced?: boolean;
+  /** The letter the avatar shows in place of the name's own initial, where there is no photo. */
+  initial?: string | null;
   /** The Express page keeps its one filled button for Book: "Message us" is drawn in outline there. */
   outline?: boolean;
 }) {
@@ -138,7 +141,11 @@ export function StickyHeader({
       <div className="max-w-2xl md:max-w-3xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="relative shrink-0">
-            <Face name={name} photoUrl={skin?.photoUrl ?? null} className="w-9 h-9 text-sm" />
+            <Face
+              name={skin?.photoUrl ? name : (initial ?? name)}
+              photoUrl={skin?.photoUrl ?? null}
+              className="w-9 h-9 text-sm"
+            />
             <span
               className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#7DB00E] ring-2 ring-[#0f172a]"
               aria-hidden="true"

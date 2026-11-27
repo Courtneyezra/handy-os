@@ -49,6 +49,9 @@
   color: var(--white);
   text-align: center;
 }
+.ex-skeleton header {
+  text-align: left;
+}
 .ex-skeleton-head {
   padding: 56px 24px 0;
 }
@@ -78,13 +81,17 @@
   background: var(--ex-green);
   animation: ex-pulse 1.2s ease-in-out infinite;
 }
-.ex-skeleton-card {
+.ex-skeleton-frame {
   max-width: 358px;
   margin: 28px auto 0;
-  padding: 20px;
+  padding: 5px;
   border-radius: 24px;
-  background: var(--ex-wash);
-  border: 1px solid var(--ex-line);
+  background: color-mix(in srgb, var(--amber-400) 55%, transparent);
+}
+.ex-skeleton-card {
+  padding: 20px;
+  border-radius: 19px;
+  background: var(--slate-800);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -110,13 +117,13 @@
   background: var(--ex-wash);
 }
 
-/* The opening on a first visit: three steps tick, then who priced the job, face by face. */
+/* The opening on a first visit: three steps about her price tick, then the price card settles. */
 .ex-open {
   max-width: 358px;
   margin: 22px auto 0;
   padding: 0 24px;
 }
-.ex-steps {
+.ex-open-steps {
   list-style: none;
   margin: 0 auto;
   padding: 0;
@@ -128,10 +135,8 @@
 }
 .ex-step {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
-  font-size: 13px;
-  font-weight: 600;
   color: var(--slate-500);
   opacity: 0.4;
   transform: translateY(6px);
@@ -140,8 +145,7 @@
     transform 450ms cubic-bezier(0.23, 1, 0.32, 1),
     color 300ms;
 }
-.ex-step[data-state='on'],
-.ex-step[data-state='live'] {
+.ex-step[data-state='on'] {
   opacity: 1;
   transform: none;
   color: var(--white);
@@ -149,7 +153,25 @@
 .ex-step[data-state='done'] {
   opacity: 1;
   transform: none;
-  color: var(--slate-300);
+  color: var(--slate-200);
+}
+.ex-step-words {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 3px;
+}
+.ex-step-words b {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.ex-step-words small {
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--slate-400);
+  animation: ex-fade 300ms ease-out both;
 }
 .ex-step-dot {
   flex: none;
@@ -166,98 +188,26 @@
   color: var(--ex-green-pale);
   animation: ex-pulse 1.2s ease-in-out infinite;
 }
-.ex-step[data-state='live'] .ex-step-dot {
-  border: 2px solid var(--quote-green);
-  color: var(--ex-green-pale);
-}
 .ex-step[data-state='done'] .ex-step-dot {
   border-color: var(--quote-green);
   background: var(--quote-green);
   color: var(--ex-ink);
   animation: ex-pop 350ms ease-out both;
 }
-.ex-team {
-  margin-top: 18px;
-  min-height: 92px;
-  display: flex;
-  justify-content: center;
-  align-items: flex-start;
-  gap: 12px;
-}
-.ex-member {
-  width: 60px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  animation: ex-join 500ms cubic-bezier(0.23, 1, 0.32, 1) both;
-}
-.ex-member b {
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1.1;
-  white-space: nowrap;
-}
-.ex-member small {
-  font-size: 10px;
-  color: var(--slate-400);
-  line-height: 1.1;
-}
-.ex-member .pk-priced {
-  margin-left: 0;
-}
-.ex-member-face {
-  width: 48px;
-  height: 48px;
-  border-radius: var(--radius-pill);
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 17px;
-  font-weight: 800;
-  background: var(--slate-700);
-  border: 2px solid color-mix(in srgb, var(--white) 25%, transparent);
-}
-.ex-member-face img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.ex-member-ai .ex-member-face {
-  width: 54px;
-  height: 54px;
-  border-color: var(--quote-yellow);
-}
-.ex-member-his {
-  border-color: var(--quote-green);
-}
-.ex-member-seat {
-  background: transparent;
-  border: 1.5px dashed color-mix(in srgb, var(--white) 25%, transparent);
-  color: var(--slate-500);
-}
-.ex-team-note {
-  margin: 6px auto 0;
-  max-width: 260px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--slate-300);
-  text-wrap: balance;
-  animation: ex-fade 400ms 200ms ease-out both;
-}
-@keyframes ex-join {
-  from {
-    opacity: 0;
-    transform: scale(0.5) translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
 .ex-skeleton[data-staged='true'] .ex-skeleton-head {
   padding-top: 36px;
+}
+/* On a first visit the price card waits, dimmed, until her price is ready, then settles. */
+.ex-skeleton[data-staged='true'] .ex-skeleton-frame {
+  opacity: 0.45;
+  transform: translateY(10px);
+  transition:
+    opacity 500ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 500ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.ex-skeleton[data-staged='true'] .ex-skeleton-frame[data-settled='true'] {
+  opacity: 1;
+  transform: none;
 }
 
 /* ---------------------------------------------------------------- price card additions */
@@ -1898,8 +1848,8 @@
   .ex-skeleton-dot,
   .ex-step,
   .ex-step-dot,
-  .ex-member,
-  .ex-team-note,
+  .ex-step-words small,
+  .ex-skeleton-frame,
   .ex-gift-sweep,
   .ex-toast,
   .ex-nudge,
@@ -1915,7 +1865,8 @@
   .ex-gift-sweep {
     display: none;
   }
-  .ex-step {
+  .ex-step,
+  .ex-skeleton[data-staged='true'] .ex-skeleton-frame {
     transform: none;
   }
   .ex-bar,
