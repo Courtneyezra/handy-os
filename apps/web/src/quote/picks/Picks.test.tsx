@@ -125,7 +125,7 @@ describe('her price, chosen for her', () => {
     // The page's own centred price, as before: the figure, the insurer's cover and the deposit.
     expect(section()).toHaveTextContent(/All-in fixed price\. Just £\d+ to reserve today\./);
     expect(box).toHaveTextContent('No visit needed · done within 7 days');
-    expect(box).toHaveTextContent('A vetted local handyman, confirmed within 2 hours');
+    expect(box).toHaveTextContent('Vetted handyman, confirmed in 2 hours');
     expect(box).toHaveTextContent(PROMISE_WORDS);
     // Handy AI's card: who priced it, not a choice of its own; the centred price is hers.
     expect(box).toHaveAccessibleName('Handy AI');
@@ -419,7 +419,7 @@ describe('fast-track', () => {
   it('keeps her one price and its promises, the premium never its own figure', async () => {
     show(fast([DEV]));
     const mine = await findYourPrice();
-    expect(mine).toHaveTextContent('A vetted local handyman, confirmed within 2 hours');
+    expect(mine).toHaveTextContent('Vetted handyman, confirmed in 2 hours');
     expect(mine).not.toHaveTextContent('£20 ');
     expect(screen.queryByText(/Fast-track/)).not.toBeInTheDocument();
   });

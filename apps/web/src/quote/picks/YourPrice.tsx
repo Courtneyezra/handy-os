@@ -56,7 +56,7 @@ const TRUST_ICONS = {
 type Trust = { icon: keyof typeof TRUST_ICONS; text: string };
 const TRUST: Trust[] = [
   { icon: 'instant', text: `No visit needed · done within ${HANDY_AI_WINDOW_DAYS} days` },
-  { icon: 'confirmed', text: 'A vetted local handyman, confirmed within 2 hours' },
+  { icon: 'confirmed', text: 'Vetted handyman, confirmed in 2 hours' },
 ];
 /** An unsure scope: the top of the guide, and her photos checked before anyone goes. */
 const TRUST_CHECK_FIRST: Trust[] = [
