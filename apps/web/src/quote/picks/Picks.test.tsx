@@ -158,6 +158,52 @@ describe('her price, chosen for her', () => {
       expect(el.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it('drops the cheaper-day line, sets the team above the reels, and names the testimonial and the cover', async () => {
+    show(
+      picksView(),
+      expressView({
+        trust: {
+          insured: '£2M public liability',
+          insurance: {
+            insurer: 'AXA',
+            validFrom: '2026-01-01',
+            validUntil: '2027-12-31',
+            limits: ['Public liability: £2,000,000'],
+          },
+        },
+        team: [{ firstName: 'Sam', role: 'Plumbing', photoUrl: 'https://api.example.invalid/team/sam' }],
+        workGallery: [
+          {
+            url: 'https://api.example.invalid/work/clip',
+            media: 'video',
+            caption: 'Tap washer swapped',
+            real: true,
+          },
+        ],
+        videos: [
+          {
+            wistiaId: 'abcde12345',
+            aspect: 16 / 9,
+            caption: 'A customer on her new bathroom',
+            posterUrl: 'https://fast.wistia.com/embed/medias/abcde12345/swatch',
+          },
+        ],
+      }),
+    );
+    await findYourPrice();
+    expect(screen.queryByText(/if you’re flexible on the day/)).not.toBeInTheDocument();
+    // Meet the team is its own section, out of the price card, straight above the reels.
+    const team = screen.getByRole('heading', { name: 'Meet the team' });
+    expect(within(section()).queryByRole('heading', { name: 'Meet the team' })).not.toBeInTheDocument();
+    const reels = screen.getByRole('heading', { name: 'See us at work' });
+    expect(team.compareDocumentPosition(reels) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The testimonial video's section says what it is.
+    expect(screen.getByRole('heading', { name: 'What our customers say about us' })).toBeInTheDocument();
+    // "You're covered" wears the insurer's own mark.
+    const covered = screen.getByText('You’re covered').parentElement!;
+    expect(within(covered).getByRole('img', { name: 'AXA' })).toBeInTheDocument();
+  });
+
   it('greets her by name, and says her price is ready', async () => {
     show(picksView());
     await findYourPrice();

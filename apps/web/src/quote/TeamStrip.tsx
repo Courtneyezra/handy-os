@@ -35,3 +35,42 @@ export function TeamStrip({ team }: { team: QuotePageView['team'] }) {
     </section>
   );
 }
+
+/**
+ * "Meet the team" as a section of its own, straight above the reels: the same people, larger, on
+ * the page's light ground. Hidden while the business has added nobody.
+ */
+export function TeamSection({ team }: { team: QuotePageView['team'] }) {
+  if (!team?.length) return null;
+  return (
+    <section className="bg-white pt-14 pb-2 lg:pt-20" aria-labelledby="team-heading">
+      <div className="mx-auto w-full max-w-2xl px-6 md:max-w-5xl">
+        <h2
+          id="team-heading"
+          className="text-center text-3xl md:text-4xl font-extrabold text-slate-900 leading-[1.1] tracking-tight"
+        >
+          Meet the team
+        </h2>
+        <ul className="mt-6 flex flex-wrap justify-center gap-x-5 gap-y-5" data-testid="team-strip">
+          {team.map((member) => (
+            <li key={member.photoUrl} className="flex w-20 flex-col items-center text-center">
+              <img
+                src={member.photoUrl}
+                alt=""
+                width={72}
+                height={72}
+                className="h-[72px] w-[72px] rounded-full object-cover bg-slate-200 ring-2 ring-[#7DB00E]/60"
+                loading="lazy"
+                decoding="async"
+              />
+              <span className="mt-2 text-[14px] font-bold leading-tight text-slate-900">
+                {member.firstName}
+              </span>
+              <span className="text-[12px] leading-tight text-slate-500">{member.role}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}

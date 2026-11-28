@@ -86,7 +86,7 @@ import { EveryPriceSheet } from '../picks/EveryPriceSheet';
 import { HANDY_HEADER, HandyAiCard, PRICE_READY, YourPrice } from '../picks/YourPrice';
 import { YourPhotos } from './YourPhotos';
 import { Reels } from '../Reels';
-import { TeamStrip } from '../TeamStrip';
+import { TeamSection } from '../TeamStrip';
 import { viewAs, type PicksPage } from '../picks/usePicksPage';
 import type { Track } from './track';
 import { useExpressChoice } from './useExpressChoice';
@@ -718,7 +718,8 @@ export function ExpressPage({
                       </p>
                     )}
                     {!rangeOnly && <PriceAdjustments adjustments={state.adjustments} />}
-                    {!pick && !rangeOnly && due && cheapest < due.totalPence && (
+                    {/* Under customer picks her one price stands alone: no cheaper day is held out beside it. */}
+                    {!pick && !rangeOnly && !picks?.view.instant && due && cheapest < due.totalPence && (
                       <p className="ex-flexhint">From {pounds(cheapest)} if you’re flexible on the day</p>
                     )}
                     {facts?.oneVisit && !picks && <span className="ex-pill">All done in one visit</span>}
@@ -848,7 +849,6 @@ export function ExpressPage({
                           Your deposit covers your materials in full, plus a share of the labour.
                         </p>
                       )}
-                    <TeamStrip team={view.team} />
                     {!picks?.view.instant && jobLines}
                     <YourPhotos media={view.customerMedia} />
                     <p className="ex-fixed">
@@ -888,6 +888,7 @@ export function ExpressPage({
             view={shown}
             minutes={quote.estimatedMinutes + (giftOption && state.activeGift ? giftOption.minutes : 0)}
           />
+          <TeamSection team={view.team} />
           <Reels view={view} />
           <WorkGallery view={view} />
           <BuyCheap />

@@ -29,6 +29,7 @@ import {
 import type { ReactNode } from 'react';
 import { PrivacyLink } from '../privacy/PrivacyLink';
 import { PricedMark } from './picks/PricedMark';
+import { AxaMark } from './QuoteCard';
 import { isReel } from './Reels';
 import { WistiaVideo } from './WistiaVideo';
 import { tradeWords } from '../screens/handymanWords';
@@ -318,7 +319,10 @@ export function ValueHero({
   );
 }
 
-type Accountability = { icon: LucideIcon; title: string; sub: string };
+type Accountability = { icon: LucideIcon; title: string; sub: string; axa?: boolean };
+
+/** The business's cover is with AXA: its mark stands in for the shield. */
+const isAxa = (trust: QuotePageView['trust']) => /^axa$/i.test(trust?.insurance?.insurer ?? '');
 
 /**
  * "A cheap handyman is a gamble.": the old price-objection section, straight after the price. Each
@@ -333,7 +337,9 @@ export function WhyNotCheaper({ view }: { view: QuotePageView }) {
       title: 'We come back free',
       sub: 'Not right? Tell us within 12 months and we put it right at no charge.',
     },
-    ...(cover ? [{ icon: ShieldCheck, title: 'You’re covered', sub: `${cover}.` }] : []),
+    ...(cover
+      ? [{ icon: ShieldCheck, title: 'You’re covered', sub: `${cover}.`, axa: isAxa(view.trust) }]
+      : []),
     {
       icon: Wallet,
       title: 'You pay the rest when it’s done',
@@ -361,9 +367,15 @@ export function WhyNotCheaper({ view }: { view: QuotePageView }) {
                 key={item.title}
                 className="rounded-2xl border-2 border-[#7DB00E]/60 bg-white p-5 text-center shadow-lg shadow-[#7DB00E]/10"
               >
-                <div className="w-12 h-12 rounded-full bg-[#7DB00E]/10 text-[#5a8a00] flex items-center justify-center mx-auto mb-3">
-                  <Icon className="w-6 h-6" strokeWidth={2.4} aria-hidden="true" />
-                </div>
+                {item.axa ? (
+                  <div className="w-12 h-12 flex items-center justify-center mx-auto mb-3">
+                    <AxaMark className="h-11 w-11" />
+                  </div>
+                ) : (
+                  <div className="w-12 h-12 rounded-full bg-[#7DB00E]/10 text-[#5a8a00] flex items-center justify-center mx-auto mb-3">
+                    <Icon className="w-6 h-6" strokeWidth={2.4} aria-hidden="true" />
+                  </div>
+                )}
                 <div className="font-bold text-slate-900 text-[16px]">{item.title}</div>
                 <div className="text-slate-600 text-[13.5px] mt-1.5 leading-snug">{item.sub}</div>
               </div>
@@ -562,42 +574,37 @@ export function Guarantee({
               data-testid="guarantee-image"
             />
           )}
-          <div className="rounded-2xl bg-white/[0.06] ring-1 ring-white/10 p-5">
+          <div className="rounded-2xl bg-white/[0.06] ring-1 ring-white/10 p-4">
             <p className="flex items-center gap-2 font-bold text-white">
               <RotateCcw className="w-5 h-5 text-[#7DB00E]" aria-hidden="true" />
               {GUARANTEE_WORDS}
             </p>
-            <p className="mt-1.5 text-slate-300 text-[15px] leading-relaxed">
-              If the work is not right, tell {businessName} within 12 months of the job. We review it and put
-              it right at no charge, and any fix or return visit is recorded against your job. Your legal
-              rights still apply.
+            <p className="mt-1 text-slate-300 text-[14px]">
+              Not right within 12 months? {businessName} fixes it free.
             </p>
           </div>
           {cover && (
             <section
-              className="rounded-2xl bg-white/[0.06] ring-1 ring-white/10 p-5"
+              className="rounded-2xl bg-white/[0.06] ring-1 ring-white/10 p-4"
               aria-label="Insurance details"
             >
               <p className="flex items-center gap-2 font-bold text-white">
-                <ShieldCheck className="w-5 h-5 text-[#7DB00E]" aria-hidden="true" />
+                {isAxa(trust) ? (
+                  <AxaMark className="h-5 w-5" />
+                ) : (
+                  <ShieldCheck className="w-5 h-5 text-[#7DB00E]" aria-hidden="true" />
+                )}
                 {cover}
               </p>
               {policy && (
-                <>
-                  <p className="mt-1.5 text-slate-300 text-[14px]">
-                    Policy period: {policyDate(policy.validFrom)} to {policyDate(policy.validUntil)}
-                  </p>
-                  <ul className="mt-1 space-y-0.5">
-                    {policy.limits.map((limit) => (
-                      <li key={limit} className="text-slate-300 text-[14px]">
-                        {limit}
-                      </li>
-                    ))}
-                  </ul>
-                </>
+                <p className="mt-1 text-slate-300 text-[13px]">
+                  {policyDate(policy.validFrom)} to {policyDate(policy.validUntil)} ·{' '}
+                  {policy.limits.join(' · ')}
+                </p>
               )}
             </section>
           )}
+          <p className="text-slate-400 text-[12px] text-center">Your legal rights still apply.</p>
         </div>
       </motion.div>
     </SectionWrapper>
@@ -672,7 +679,7 @@ export function SocialProof({ view }: { view: QuotePageView }) {
               id="proof-heading"
               className="text-4xl md:text-5xl font-bold text-[#1D2D3D] tracking-tight leading-[1.08] mb-4"
             >
-              {reviews ? 'What our customers say' : 'See us at work'}
+              {video ? 'What our customers say about us' : 'What our customers say'}
             </h2>
             {reviews && (
               <a

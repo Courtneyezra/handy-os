@@ -819,9 +819,14 @@ export const CHIPS = [
  * what the business has set: its insured line, and its insurer when it has entered current proof.
  */
 /** The insurer's mark, drawn small for the cover bubble: AXA's blue square, white letters, red stroke. */
-function AxaMark() {
+export function AxaMark({ className = 'h-6 w-6' }: { className?: string }) {
   return (
-    <svg viewBox="0 0 40 40" className="h-6 w-6 flex-shrink-0 rounded-[3px]" role="img" aria-label="AXA">
+    <svg
+      viewBox="0 0 40 40"
+      className={`${className} flex-shrink-0 rounded-[3px]`}
+      role="img"
+      aria-label="AXA"
+    >
       <rect width="40" height="40" fill="#00008F" />
       <path d="M27 8 L33 8 L15 34 L12 34 Z" fill="#FF1721" />
       <text
