@@ -134,7 +134,8 @@ describe('which items are reels', () => {
     expect(cards).toHaveLength(3);
     expect(cards[0]).toHaveClass('aspect-[9/16]');
     expect(within(cards[0]!).getByText('Clip 1')).toBeInTheDocument();
-    expect(within(cards[0]!).getByText('Our work')).toBeInTheDocument();
+    // No "Our work" tag on the card: the section says whose work it is.
+    expect(within(cards[0]!).queryByText('Our work')).not.toBeInTheDocument();
     // A card paints its poster before the clip loads; one with no poster is a dark card.
     expect(videos()[0]).toHaveAttribute('poster', reel(1).posterUrl);
     expect(videos()[1]).not.toHaveAttribute('poster');

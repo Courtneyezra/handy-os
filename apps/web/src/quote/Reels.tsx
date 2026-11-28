@@ -143,9 +143,6 @@ function ReelCard({
           onPlay={() => setPlaying(true)}
           onPause={() => setPlaying(false)}
         />
-        <span className="absolute top-2.5 left-2.5 rounded-full bg-slate-900/75 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
-          Our work
-        </span>
         {reduced && (
           <button
             type="button"
