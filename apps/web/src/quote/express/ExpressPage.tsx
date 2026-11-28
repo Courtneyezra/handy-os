@@ -883,22 +883,25 @@ export function ExpressPage({
               </QuoteTimer>
             </div>
           </div>
+          {/* One story, light and navy in turn so no two light sections meet: why not cheaper, the
+              people (his band and the team's run together), their work, what customers say, the
+              kind of work, the guarantee, the comparison, and the closing line. */}
           <WhyNotCheaper view={view} />
           <MeetHandyman
             view={shown}
             minutes={quote.estimatedMinutes + (giftOption && state.activeGift ? giftOption.minutes : 0)}
           />
-          <TeamSection team={view.team} />
+          <TeamSection team={view.team} dark />
           <Reels view={view} />
+          <SocialProof view={view} dark />
           <WorkGallery view={view} />
-          <BuyCheap />
           <Guarantee
             businessName={view.business.name}
             trust={view.trust}
             imageUrl={view.skin?.scenes?.guarantee}
           />
-          <SocialProof view={view} />
           <Compare />
+          <BuyCheap dark />
           <Footer business={view.business} />
           {/* Room under the footer for the sticky bar and the chip above it, so the footer and its
               link to the privacy notice can be scrolled clear of them. */}

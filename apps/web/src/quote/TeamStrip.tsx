@@ -38,16 +38,19 @@ export function TeamStrip({ team }: { team: QuotePageView['team'] }) {
 
 /**
  * "Meet the team" as a section of its own, straight above the reels: the same people, larger, on
- * the page's light ground. Hidden while the business has added nobody.
+ * the page's light ground, or its navy band. Hidden while the business has added nobody.
  */
-export function TeamSection({ team }: { team: QuotePageView['team'] }) {
+export function TeamSection({ team, dark = false }: { team: QuotePageView['team']; dark?: boolean }) {
   if (!team?.length) return null;
   return (
-    <section className="bg-white pt-14 pb-2 lg:pt-20" aria-labelledby="team-heading">
+    <section
+      className={dark ? 'bg-[#1D2D3D] py-14 lg:py-20' : 'bg-white pt-14 pb-2 lg:pt-20'}
+      aria-labelledby="team-heading"
+    >
       <div className="mx-auto w-full max-w-2xl px-6 md:max-w-5xl">
         <h2
           id="team-heading"
-          className="text-center text-3xl md:text-4xl font-extrabold text-slate-900 leading-[1.1] tracking-tight"
+          className={`text-center text-3xl md:text-4xl font-extrabold leading-[1.1] tracking-tight ${dark ? 'text-white' : 'text-slate-900'}`}
         >
           Meet the team
         </h2>

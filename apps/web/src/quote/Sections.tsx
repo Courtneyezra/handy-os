@@ -493,19 +493,21 @@ export function MeetHandyman({
 }
 
 /** "Buy cheap, buy twice.": the old quiet editorial beat, without its placeholder testimonial. */
-export function BuyCheap() {
+export function BuyCheap({ dark = false }: { dark?: boolean } = {}) {
   return (
-    <SectionWrapper className="bg-white" aria-labelledby="buy-twice-heading">
+    <SectionWrapper className={dark ? 'bg-[#1D2D3D]' : 'bg-white'} aria-labelledby="buy-twice-heading">
       <div className="max-w-2xl md:max-w-3xl mx-auto w-full py-8 md:py-14">
         <h2
           id="buy-twice-heading"
-          className="text-3xl md:text-4xl lg:text-5xl font-extrabold text-slate-900 leading-[1.1] tracking-tight"
+          className={`text-3xl md:text-4xl lg:text-5xl font-extrabold leading-[1.1] tracking-tight ${dark ? 'text-white' : 'text-slate-900'}`}
         >
           Buy cheap, buy twice.
         </h2>
-        <p className="text-slate-500 mt-5 text-base md:text-lg max-w-xl mx-auto leading-relaxed">
+        <p
+          className={`mt-5 text-base md:text-lg max-w-xl mx-auto leading-relaxed ${dark ? 'text-slate-300' : 'text-slate-500'}`}
+        >
           The wrong handyman turns a small job into a big bill. We do it once,{' '}
-          <span className="text-slate-900 font-semibold">properly.</span>
+          <span className={`font-semibold ${dark ? 'text-white' : 'text-slate-900'}`}>properly.</span>
         </p>
       </div>
     </SectionWrapper>
@@ -666,18 +668,21 @@ function Stars({ rating, className }: { rating: number; className: string }) {
  * the business's first video (`quoting.videos`), click to play, as the old page set its testimonial.
  * Hidden while the business has set neither.
  */
-export function SocialProof({ view }: { view: QuotePageView }) {
+export function SocialProof({ view, dark = false }: { view: QuotePageView; dark?: boolean }) {
   const reviews = view.reviews;
   const video = view.videos?.[0];
   if (!reviews && !video) return null;
   return (
-    <SectionWrapper className="bg-white text-slate-900 py-16 lg:py-24" aria-labelledby="proof-heading">
+    <SectionWrapper
+      className={`py-16 lg:py-24 ${dark ? 'bg-[#1D2D3D] text-white [&_figcaption]:text-slate-300' : 'bg-white text-slate-900'}`}
+      aria-labelledby="proof-heading"
+    >
       <div className="max-w-2xl md:max-w-5xl w-full">
         <div className={video ? 'grid gap-8 md:grid-cols-2 md:items-center' : ''}>
           <div className="text-center">
             <h2
               id="proof-heading"
-              className="text-4xl md:text-5xl font-bold text-[#1D2D3D] tracking-tight leading-[1.08] mb-4"
+              className={`text-4xl md:text-5xl font-bold tracking-tight leading-[1.08] mb-4 ${dark ? 'text-white' : 'text-[#1D2D3D]'}`}
             >
               {video ? 'What our customers say about us' : 'What our customers say'}
             </h2>
@@ -686,7 +691,7 @@ export function SocialProof({ view }: { view: QuotePageView }) {
                 href={reviews.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 text-[15px] font-semibold text-slate-700"
+                className={`inline-flex items-center gap-2 text-[15px] font-semibold ${dark ? 'text-slate-200' : 'text-slate-700'}`}
               >
                 <Stars rating={reviews.rating} className="w-5 h-5" />
                 <span>
@@ -707,17 +712,23 @@ export function SocialProof({ view }: { view: QuotePageView }) {
             {reviews.reviews.map((review) => (
               <li
                 key={`${review.author}:${review.on}`}
-                className="rounded-2xl border border-slate-200 bg-slate-50 p-5"
+                className={`rounded-2xl p-5 ${dark ? 'bg-white/[0.06] ring-1 ring-white/10' : 'border border-slate-200 bg-slate-50'}`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <Stars rating={review.stars} className="w-4 h-4" />
                   <span className="sr-only">{review.stars} out of 5</span>
-                  <span className="text-[12px] text-slate-500">
+                  <span className={`text-[12px] ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
                     {REVIEW_DAY.format(new Date(`${review.on}T12:00:00Z`))}
                   </span>
                 </div>
-                <p className="mt-2 text-[14.5px] leading-relaxed text-slate-700">{review.text}</p>
-                <p className="mt-2 text-[13px] font-semibold text-slate-900">{review.author}, on Google</p>
+                <p
+                  className={`mt-2 text-[14.5px] leading-relaxed ${dark ? 'text-slate-200' : 'text-slate-700'}`}
+                >
+                  {review.text}
+                </p>
+                <p className={`mt-2 text-[13px] font-semibold ${dark ? 'text-white' : 'text-slate-900'}`}>
+                  {review.author}, on Google
+                </p>
               </li>
             ))}
           </ul>
@@ -728,7 +739,7 @@ export function SocialProof({ view }: { view: QuotePageView }) {
               href={reviews.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="font-semibold text-[#3f6b00] underline"
+              className={`font-semibold underline ${dark ? 'text-[#a3d04a]' : 'text-[#3f6b00]'}`}
             >
               Read all our reviews on Google
             </a>

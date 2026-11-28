@@ -199,6 +199,18 @@ describe('her price, chosen for her', () => {
     expect(team.compareDocumentPosition(reels) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The testimonial video's section says what it is.
     expect(screen.getByRole('heading', { name: 'What our customers say about us' })).toBeInTheDocument();
+    // The sections in their order, light and navy in turn.
+    const order = [
+      /A cheap handyman is a gamble/,
+      'Meet the team',
+      'See us at work',
+      'What our customers say about us',
+      /Not right\?/,
+      /Everything a handyman/,
+      'Buy cheap, buy twice.',
+    ].map((name) => screen.getByRole('heading', { name }));
+    for (const [i, heading] of order.slice(1).entries())
+      expect(order[i]!.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // "You're covered" wears the insurer's own mark.
     const covered = screen.getByText('You’re covered').parentElement!;
     expect(within(covered).getByRole('img', { name: 'AXA' })).toBeInTheDocument();
