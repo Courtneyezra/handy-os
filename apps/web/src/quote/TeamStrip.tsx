@@ -38,7 +38,8 @@ export function TeamStrip({ team }: { team: QuotePageView['team'] }) {
 
 /**
  * "Meet the team" as a section of its own, straight above the reels: the same people, larger, on
- * the page's light ground, or its navy band. Hidden while the business has added nobody.
+ * the page's light ground, or its navy band, each with a first name and no role under it. Hidden
+ * while the business has added nobody.
  */
 export function TeamSection({ team, dark = false }: { team: QuotePageView['team']; dark?: boolean }) {
   if (!team?.length) return null;
@@ -66,10 +67,11 @@ export function TeamSection({ team, dark = false }: { team: QuotePageView['team'
                 loading="lazy"
                 decoding="async"
               />
-              <span className="mt-2 text-[14px] font-bold leading-tight text-slate-900">
+              <span
+                className={`mt-2 text-[14px] font-bold leading-tight ${dark ? 'text-white' : 'text-slate-900'}`}
+              >
                 {member.firstName}
               </span>
-              <span className="text-[12px] leading-tight text-slate-500">{member.role}</span>
             </li>
           ))}
         </ul>

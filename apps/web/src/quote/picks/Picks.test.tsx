@@ -194,6 +194,9 @@ describe('her price, chosen for her', () => {
     expect(screen.queryByText(/if you’re flexible on the day/)).not.toBeInTheDocument();
     // Meet the team is its own section, out of the price card, straight above the reels.
     const team = screen.getByRole('heading', { name: 'Meet the team' });
+    // A first name under each face, and no role.
+    expect(team.closest('section')).toHaveTextContent('Sam');
+    expect(team.closest('section')).not.toHaveTextContent('Plumbing');
     expect(within(section()).queryByRole('heading', { name: 'Meet the team' })).not.toBeInTheDocument();
     const reels = screen.getByRole('heading', { name: 'See us at work' });
     expect(team.compareDocumentPosition(reels) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

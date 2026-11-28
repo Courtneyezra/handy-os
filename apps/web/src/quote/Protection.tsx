@@ -1,6 +1,6 @@
 /**
- * What booking through the business means, as three promises she can take in at a glance: a fixed
- * price, the 12-month guarantee, and the business's insurance. The full words (one Handy record,
+ * What booking through the business means, as three promises she can take in at a glance, a title
+ * each with no line under it: a fixed price, the 12-month guarantee, and the business's insurance. The full words (one Handy record,
  * the review-and-fix promise, revised quotes, her legal rights) stay one tap away under "Read more".
  *
  * The insurance claim is the business's own: its insured line and, when it has entered current
@@ -44,17 +44,10 @@ export function Protection({ businessName, trust }: { businessName: string; trus
         aria-label="Your booking includes"
         className={`grid gap-2 ${insured ? 'grid-cols-3' : 'grid-cols-2'}`}
       >
-        <Pledge icon={<BadgePoundSterling />} title="Fixed price">
-          Fixed price, agreed before we start
-        </Pledge>
-        <Pledge icon={<Wrench />} title="12-month guarantee">
-          Not right? We fix it free for 12 months
-        </Pledge>
-        {insured && (
-          <Pledge icon={<ShieldCheck />} title="Insured">
-            {insured}
-          </Pledge>
-        )}
+        {/* A title each, no line under it: the full words are under "Read more". */}
+        <Pledge icon={<BadgePoundSterling />} title="Fixed price" />
+        <Pledge icon={<Wrench />} title="12-month guarantee" />
+        {insured && <Pledge icon={<ShieldCheck />} title="Insured" />}
       </ul>
       <button
         type="button"
@@ -79,7 +72,7 @@ export function Protection({ businessName, trust }: { businessName: string; trus
   );
 }
 
-function Pledge({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
+function Pledge({ icon, title }: { icon: ReactNode; title: string }) {
   return (
     <li className="flex flex-col items-center text-center gap-1">
       <span
@@ -89,7 +82,6 @@ function Pledge({ icon, title, children }: { icon: ReactNode; title: string; chi
         {icon}
       </span>
       <span className="text-[11.5px] font-bold leading-tight text-white">{title}</span>
-      <span className="text-[10.5px] leading-snug text-slate-300">{children}</span>
     </li>
   );
 }

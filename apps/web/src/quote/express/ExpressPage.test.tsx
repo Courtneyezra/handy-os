@@ -2003,9 +2003,9 @@ describe('the job detail and what booking means', () => {
     expect(protection).toHaveTextContent('What booking through Handy Services means');
     const promises = within(protection).getAllByRole('listitem');
     expect(promises.map((item) => item.textContent)).toEqual([
-      'Fixed priceFixed price, agreed before we start',
-      '12-month guaranteeNot right? We fix it free for 12 months',
-      'Insured£5M insured, underwritten by Example Mutual',
+      'Fixed price',
+      '12-month guarantee',
+      'Insured',
     ]);
     expect(protection.querySelectorAll('svg.lucide')).toHaveLength(4); // three icons and the fold's chevron
     // The full words stay one tap away.
