@@ -750,28 +750,17 @@ export function SocialProof({ view, dark = false }: { view: QuotePageView; dark?
   );
 }
 
-/** What the gallery says of its items: examples, the business's own work, or some of each. */
-function galleryNote(items: NonNullable<QuotePageView['workGallery']>): string | null {
-  const real = items.filter((item) => item.real).length;
-  if (!items.length) return null;
-  if (real === 0)
-    return 'Example images of the work we take on. They are illustrations, not photos of your handyman’s jobs.';
-  if (real === items.length) return 'Photos and films from jobs we have done.';
-  return 'Items marked “Our work” are from jobs we have done. Items marked “Example” are illustrations of the work we take on.';
-}
-
 /**
  * "The kind of work we do": the business's curated photos and short videos, and its videos after
- * the first. An item is an illustration, labelled "Example", unless the business marked it as its
- * own work, labelled "Our work". Neither is tied to the handyman on this quote. A video of its own
- * work is a reel (`Reels`), not a tile here. Hidden while the business has added none.
+ * the first, each tile its caption alone, with no "Example" or "Our work" tag. None is tied to the
+ * handyman on this quote. A video of its own work is a reel (`Reels`), not a tile here. Hidden while
+ * the business has added none.
  */
 export function WorkGallery({ view }: { view: QuotePageView }) {
   // The business's own clips are its reels, shown in their own row above: never again as tiles.
   const items = (view.workGallery ?? []).filter((item) => !isReel(item));
   const videos = view.videos?.slice(1) ?? [];
   if (!items.length && !videos.length) return null;
-  const note = galleryNote(items);
   return (
     <SectionWrapper className="bg-slate-50 py-14 lg:py-20" aria-labelledby="gallery-heading">
       <div className="max-w-2xl md:max-w-5xl w-full">
@@ -790,11 +779,9 @@ export function WorkGallery({ view }: { view: QuotePageView }) {
             ))}
           </div>
         )}
-        {note && <p className="mt-3 text-[14px] text-slate-500 max-w-md mx-auto">{note}</p>}
         {items.length > 0 && (
           <ul className="mt-6 grid grid-cols-2 md:grid-cols-3 gap-3 text-left">
             {items.map((item) => {
-              const label = item.real ? 'Our work' : 'Example';
               return (
                 <li key={item.url} className="rounded-2xl overflow-hidden bg-white ring-1 ring-slate-200">
                   <figure>
@@ -808,20 +795,17 @@ export function WorkGallery({ view }: { view: QuotePageView }) {
                           loop
                           controls
                           preload="metadata"
-                          aria-label={`${label}: ${item.caption}`}
+                          aria-label={item.caption}
                         />
                       ) : (
                         <img
                           src={item.url}
-                          alt={`${label}: ${item.caption}`}
+                          alt={item.caption}
                           className="w-full h-full object-cover"
                           loading="lazy"
                           decoding="async"
                         />
                       )}
-                      <span className="absolute top-2 left-2 rounded-full bg-slate-900/75 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
-                        {label}
-                      </span>
                     </div>
                     <figcaption className="px-3 py-2 text-[12.5px] font-medium text-slate-700 leading-snug">
                       {item.caption}

@@ -300,9 +300,9 @@ describe('the business’s example work', () => {
     );
     await ready();
     const gallery = screen.getByRole('heading', { name: 'The kind of work we do' }).closest('section')!;
-    expect(gallery).toHaveTextContent('They are illustrations, not photos of your handyman’s jobs.');
-    expect(within(gallery).getByRole('img', { name: 'Example: A retiled splashback' })).toBeInTheDocument();
-    expect(within(gallery).getAllByText('Example')).toHaveLength(2);
+    // Each item by its caption alone: no "Example" tag and no note about them.
+    expect(within(gallery).getByRole('img', { name: 'A retiled splashback' })).toBeInTheDocument();
+    expect(gallery).not.toHaveTextContent(/Example|illustrations/);
     expect(gallery).not.toHaveTextContent('Alex');
   });
 
