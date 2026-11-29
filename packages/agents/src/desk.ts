@@ -3,7 +3,7 @@ import { runawayIn } from './turn/runaway';
 import { gateBriefOf, leadCaseOf } from './turn/desk-case';
 import { gate as taxonomyGate } from '@handy-os/domain';
 import { GATE_TAXONOMY, UNSURE_STOP_QUESTION } from '@handy-os/contracts';
-import { communicationBlocks, communicationThreshold } from './router/communication';
+import { communicationBlocks, communicationThreshold, withPreferenceEvidence } from './router/communication';
 import { detectOptOut, isBareYes, qualifiedStop } from '@handy-os/comms';
 /**
  * The desk: one pipeline per customer turn, with one exit.
@@ -1410,9 +1410,20 @@ export class Desk implements DeskLike {
         rethrowObsoleteWork(error);
       }
       if (classifiedRoute) registerRequests(file, turn, classifiedRoute.asks);
-      const verdict = priorCommunication?.verdict ?? classifiedRoute?.communication;
-      let preferenceCurrent = true;
       const threshold = priorCommunication?.threshold ?? this.deps.communicationThreshold ?? 0.9;
+      // A no-calls or calls-again preference needs words about being contacted: the customer's own,
+      // or a reply to our last message when it asked about calling.
+      const at = file.turns.findIndex((t) => t.id === turn.id);
+      const lastOutbound =
+        (at < 0 ? file.turns : file.turns.slice(0, at)).findLast((t) => t.direction === 'outbound')?.body ??
+        null;
+      const verdict = withPreferenceEvidence(
+        priorCommunication?.verdict ?? classifiedRoute?.communication ?? null,
+        turn.body,
+        lastOutbound,
+        threshold,
+      );
+      let preferenceCurrent = true;
       // A stop put off or made conditional is never a sure one, however sure the model (ruling 277).
       const unsureStop =
         verdict?.kind === 'all_contact' &&

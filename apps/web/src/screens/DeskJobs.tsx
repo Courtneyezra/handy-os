@@ -8,6 +8,7 @@ import { useNow } from '../lib/clock';
 import { plural, STAGE_LABELS, timeLabel } from '../lib/format';
 import { CardLink, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
+import { CustomerPhone } from './CustomerPhone';
 import { DeskTabs } from './DeskTabs';
 import { EraseCustomer } from './EraseCustomer';
 import { jobHref } from './HandymanWork';
@@ -59,6 +60,7 @@ export function DeskJobs({
                 </div>
                 <JobFacts job={job} />
               </CardLink>
+              {job.customerPhone && <CustomerPhone phone={job.customerPhone} />}
               {canTakeThread && <ThreadControl jobId={job.jobId} compact />}
               {canBuildQuote && ['enquiry', 'scoping'].includes(job.stage) && (
                 <Link className="hs-tap" href={`/desk/jobs/${job.jobId}/manual-quote`}>

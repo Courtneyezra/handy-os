@@ -68,6 +68,12 @@ export const CAPABILITIES = [
   'jobs.view_assigned',
   /** Approve or edit a draft quote inside the guardrails. */
   'quotes.approve_within_guardrails',
+  /**
+   * See a customer's own phone number on the desk, to ring them back from any phone when the
+   * business number's call fails. Staff only: a handyman always reaches a customer through the
+   * business number and never sees theirs.
+   */
+  'customers.see_contact',
   /** Message or call the customer of an assigned job, through the business number. */
   'customers.contact_assigned',
   /** Report progress on an assigned job: on my way, arrived, scope change, complete, photos. */
@@ -92,6 +98,7 @@ const STAFF: readonly Capability[] = [
   'threads.hold',
   'data.erase',
   'contacts.lift_stop',
+  'customers.see_contact',
   'knowledge.edit',
   'knowledge.approve',
   'diaries.manage',
@@ -109,6 +116,7 @@ export const ROLE_CAPABILITIES: Readonly<Record<Role, readonly Capability[]>> = 
     'threads.hold',
     'data.erase',
     'contacts.lift_stop',
+    'customers.see_contact',
     'knowledge.edit',
     'knowledge.approve',
     'knowledge.approve_reserved',

@@ -1029,7 +1029,7 @@ export function createApp(options: AppOptions): Hono<Env> {
     }
   });
   serve('deskCalls', ({ scope }) => readBenCalls(scope));
-  serve('deskJobs', ({ scope }) => deskJobs(scope));
+  serve('deskJobs', ({ scope, principal }) => deskJobs(scope, principal));
   serve('deskHome', ({ scope, now }) => deskHome(scope, now, exceptionSources));
   serve('deskBrief', ({ scope, principal, now }) =>
     deskBrief(scope, now, principal.partyId, exceptionSources),

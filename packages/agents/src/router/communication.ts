@@ -81,6 +81,33 @@ export function communicationBlocks(
   return true;
 }
 
+/** Words in the desk's own message that asked about calling, which a bare reply can answer. */
+const RE_VOICE = /\b(?:call\w*|ring|ringing|phon\w*)\b/i;
+
+/**
+ * A channel preference (no calls, or calls allowed again) is taken only from words about being
+ * contacted: the customer's own words, or a reply to the desk's own last message when that message
+ * asked about calling. Anything else is not a preference, however sure the reading. A production
+ * thread (19 Nov 2026) asked whether TV cables should be hidden or left visible; the one-line answer
+ * that they could stay visible was read as a sure no-calls preference, recorded against the
+ * customer's consent, and confirmed with the stop line. The reading sees only the customer's own
+ * messages, so it never saw the question being answered. Only a sure reading is changed here: an
+ * unsure one records nothing and is put to Ben or let go by `communicationBlocks` as before.
+ */
+export function withPreferenceEvidence(
+  verdict: CommunicationVerdict | null,
+  source: string,
+  lastOutbound: string | null,
+  threshold: number,
+): CommunicationVerdict | null {
+  if (!verdict || (verdict.kind !== 'call_only' && verdict.kind !== 'calls_allowed')) return verdict;
+  // An unsure reading changes nothing on its own: `communicationBlocks` decides whether Ben sees it.
+  if (!(verdict.confidence >= threshold)) return verdict;
+  if (mayWithdrawContact(source) || RE_CONTACT_CHANNEL.test(source)) return verdict;
+  if (lastOutbound && RE_VOICE.test(lastOutbound)) return verdict;
+  return { kind: 'none', confidence: verdict.confidence };
+}
+
 export function communicationThreshold(value = 0.9): number {
   if (!Number.isFinite(value) || value <= 0 || value > 1)
     throw new TypeError('communicationThreshold must be greater than zero and at most one');

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Actor, Channel, PartyKind, PartySource } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Address } from './addresses';
 
 const { parties, partyIdentifiers } = schema;
@@ -76,6 +76,39 @@ export async function addressesOfParty(scope: BusinessScope, partyId: string): P
       asc(partyIdentifiers.id),
     );
   return rows.filter((r): r is PartyIdentifier => r.kind === 'phone_e164' || r.kind === 'email');
+}
+
+/**
+ * The best phone number to reach each of these parties on, by the same order as `addressesOfParty`:
+ * proven most recently first, then the primary, then the oldest. An erased number is never returned;
+ * a party with no number is absent from the map.
+ */
+export async function phonesOfParties(
+  scope: BusinessScope,
+  partyIds: readonly string[],
+): Promise<Map<string, string>> {
+  const ids = [...new Set(partyIds)];
+  const phones = new Map<string, string>();
+  if (!ids.length) return phones;
+  const rows = await scope.tx
+    .select({ partyId: partyIdentifiers.partyId, value: partyIdentifiers.value })
+    .from(partyIdentifiers)
+    .where(
+      and(
+        eq(partyIdentifiers.businessId, scope.businessId),
+        inArray(partyIdentifiers.partyId, ids),
+        eq(partyIdentifiers.kind, 'phone_e164'),
+        isNull(partyIdentifiers.erasedAt),
+      ),
+    )
+    .orderBy(
+      sql`${partyIdentifiers.provenAt} desc nulls last`,
+      desc(partyIdentifiers.isPrimary),
+      asc(partyIdentifiers.createdAt),
+      asc(partyIdentifiers.id),
+    );
+  for (const row of rows) if (!phones.has(row.partyId)) phones.set(row.partyId, row.value);
+  return phones;
 }
 
 export interface NewParty {

@@ -5,6 +5,7 @@ import {
   classifyCommunication,
   communicationBlocks,
   communicationSchema,
+  withPreferenceEvidence,
   type CommunicationVerdict,
   type ModelClient,
 } from '@handy-os/agents';
@@ -184,7 +185,8 @@ async function classifySingleCommunication(
       .limit(1);
     const stopChecked =
       !!ours && (ours.status === 'sent' || ours.status === 'delivered') && isUnsureStopReply(ours.body);
-    return { row, partyId: from.partyId, contact, turns, jobIds, cases, stopChecked };
+    const lastOutbound = ours?.body ?? null;
+    return { row, partyId: from.partyId, contact, turns, jobIds, cases, stopChecked, lastOutbound };
   });
   if (!input) return false;
   if (input.prior) return input.prior.blocked;
@@ -209,7 +211,7 @@ async function classifySingleCommunication(
   // The messages before this one, so a preference stated there is context, never read again as new.
   const at = input.turns.findIndex((t) => t.id === turnId);
   const earlier = input.turns.slice(0, at === -1 ? input.turns.length : at);
-  const read = exact
+  const reading = exact
     ? {
         verdict: { kind: 'all_contact', confidence: 1 } as CommunicationVerdict,
         scopeAmendment: false,
@@ -226,6 +228,17 @@ async function classifySingleCommunication(
           turnWords(input.row),
           earlier.map((t) => turnWords(t)).join('\n'),
         );
+  // A no-calls or calls-again preference needs words about being contacted, the customer's own or
+  // a reply to our question about calling; a sure reading of anything else is no preference.
+  const read = {
+    ...reading,
+    verdict: withPreferenceEvidence(
+      reading.verdict,
+      turnWords(input.row),
+      input.lastOutbound,
+      deps.threshold,
+    ),
+  };
   // A stop put off or made conditional is never a sure one: it is asked about once (ruling 277).
   const qualified = !exact && read.verdict?.kind === 'all_contact' && qualifiedStop(turnWords(input.row));
   const confident = read.verdict && read.verdict.confidence >= deps.threshold && !qualified;

@@ -1,6 +1,6 @@
 /** The intent-first router: structured output, the lanes from the registry, the fallback when the model fails, the belts under it, and the route kept on the conversation. */
 import { describe, expect, it } from 'vitest';
-import { communicationBlocks } from './communication';
+import { communicationBlocks, withPreferenceEvidence } from './communication';
 import {
   BUBBLE_CEILING,
   BUBBLE_MAX_CHARS,
@@ -2075,5 +2075,30 @@ describe('when an opt-out classification holds the conversation for a person', (
       false,
     );
     expect(communicationBlocks(unsure('call_only'), 0.9, 'Would text be better than calls?')).toBe(true);
+  });
+});
+
+describe('withPreferenceEvidence', () => {
+  const sure = { kind: 'call_only' as const, confidence: 0.99 };
+  it('drops a sure no-calls reading of words that are not about being contacted', () => {
+    expect(
+      withPreferenceEvidence(sure, 'Visible is fine', 'Hidden in the wall, or left visible?', 0.9),
+    ).toEqual({ kind: 'none', confidence: 0.99 });
+    expect(
+      withPreferenceEvidence({ kind: 'calls_allowed', confidence: 0.97 }, 'Yes that works', null, 0.9),
+    ).toEqual({ kind: 'none', confidence: 0.97 });
+  });
+  it('keeps one in the customer’s own words about contact', () => {
+    expect(withPreferenceEvidence(sure, 'Text is easier for me', null, 0.9)).toBe(sure);
+    expect(withPreferenceEvidence(sure, "Please don't ring me", null, 0.9)).toBe(sure);
+  });
+  it('keeps one answering our own question about calling', () => {
+    expect(withPreferenceEvidence(sure, 'No thanks', 'Shall we give you a ring tomorrow?', 0.9)).toBe(sure);
+  });
+  it('leaves unsure readings and other kinds alone', () => {
+    const unsure = { kind: 'calls_allowed' as const, confidence: 0.4 };
+    expect(withPreferenceEvidence(unsure, '', null, 0.9)).toBe(unsure);
+    const stop = { kind: 'all_contact' as const, confidence: 0.99 };
+    expect(withPreferenceEvidence(stop, 'Visible is fine', null, 0.9)).toBe(stop);
   });
 });
