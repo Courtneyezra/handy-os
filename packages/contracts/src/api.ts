@@ -630,6 +630,11 @@ export const JobSheet = z.object({
       }),
       accessNotes: z.string().nullable(),
       parkingNotes: z.string().nullable(),
+      /**
+       * The customer's own number, in E.164. Only on the desk's sheet, for staff who may see it
+       * (`customers.see_contact`), and only when one is on file. Never on a handyman's.
+       */
+      customerPhone: z.string().optional(),
     })
     .nullable(),
   lead: z.object({ partyId: id, name: z.string(), assignedAt: at }).nullable(),
@@ -1002,6 +1007,11 @@ export const DeskJobCard = JobCard.extend({
   customerPartyId: id,
   /** The handyman who holds the job; null while nobody does. */
   leadName: z.string().nullable(),
+  /**
+   * The customer's own number, in E.164, for staff who may see it (`customers.see_contact`).
+   * Absent for anyone else, and when no number is on file.
+   */
+  customerPhone: z.string().optional(),
 });
 export type DeskJobCard = z.infer<typeof DeskJobCard>;
 

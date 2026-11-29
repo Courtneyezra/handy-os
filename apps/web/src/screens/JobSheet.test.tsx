@@ -190,6 +190,24 @@ describe('the job sheet', () => {
     expect(section('For Ben')).toBeInTheDocument();
   });
 
+  it('gives the desk the customer’s own number, to ring from any phone or copy', async () => {
+    const base = sheet({ viewer: 'desk', lead: null });
+    open('operator', { ...base, visit: { ...base.visit!, customerPhone: '+447700900123' } });
+    const visit = await screen.findByRole('region', { name: 'The visit' });
+    expect(within(visit).getByRole('link', { name: /^Ring the customer on / })).toHaveAttribute(
+      'href',
+      'tel:+447700900123',
+    );
+    expect(within(visit).getByRole('button', { name: 'Copy' })).toBeInTheDocument();
+  });
+
+  it('shows no number of the customer’s own when the sheet carries none, as a handyman’s never does', async () => {
+    open('contractor');
+    const visit = await screen.findByRole('region', { name: 'The visit' });
+    expect(within(visit).queryByRole('link', { name: /^Ring the customer on / })).not.toBeInTheDocument();
+    expect(visit.querySelector('a[href^="tel:"]')).toBeNull();
+  });
+
   it('lets the desk open a complaint and ask for a refund', async () => {
     const { calls } = renderApp({
       at,

@@ -61,6 +61,7 @@ describe('roles and permissions as data', () => {
     expect(granted('operator').sort()).toEqual([
       'approvals.decide',
       'contacts.lift_stop',
+      'customers.see_contact',
       'data.erase',
       'desk.reply',
       'desk.view_all',
@@ -98,6 +99,7 @@ describe('roles and permissions as data', () => {
       'handymen.manage',
       'showcase.manage',
       'feed.manage',
+      'customers.see_contact',
     ];
     for (const capability of office) expect(can(principal('contractor'), capability), capability).toBe(false);
     expect(granted('contractor')).toEqual(

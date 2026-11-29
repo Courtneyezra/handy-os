@@ -44,7 +44,13 @@ it('counts active work only while retaining finished jobs in the desk list', asy
         });
       });
       expect((await queue()).runningFine).toBe(active - 1);
-      const listed = await withBusiness(t.db, first, deskJobs);
+      const listed = await withBusiness(t.db, first, (scope) =>
+        deskJobs(scope, {
+          businessId: first.businessId,
+          partyId: first.parties.operator,
+          roles: ['operator'],
+        }),
+      );
       expect(listed.jobs.some((job) => job.jobId === id)).toBe(true);
       previous = 'done';
     }

@@ -142,9 +142,34 @@ describe('the handymen and what the weekly run needs to pay them', () => {
   });
 
   it('names the customer each desk job is for, so an erasure can be carried out for them', async () => {
-    const view = DeskJobsView.parse(await first(deskJobs));
+    const view = DeskJobsView.parse(
+      await first((scope) =>
+        deskJobs(scope, {
+          businessId: seeded.first.businessId,
+          partyId: seeded.first.parties.operator,
+          roles: ['operator'],
+        }),
+      ),
+    );
     expect(view.jobs.length).toBeGreaterThan(0);
     for (const job of view.jobs) expect(job.customerPartyId).toBe(seeded.first.parties.customer);
+  });
+
+  it("leaves the customer's own number off every card for a viewer without customers.see_contact", async () => {
+    // The route already refuses anyone without desk.view_all; the view itself still asks `can`, so a
+    // role that may list jobs but not see contact details would get the list without the numbers.
+    const view = DeskJobsView.parse(
+      await first((scope) =>
+        deskJobs(scope, {
+          businessId: seeded.first.businessId,
+          partyId: seeded.first.parties.contractor,
+          roles: ['contractor'],
+        }),
+      ),
+    );
+    expect(view.jobs.length).toBeGreaterThan(0);
+    for (const job of view.jobs) expect(job.customerPhone).toBeUndefined();
+    expect(JSON.stringify(view)).not.toContain(seeded.first.customerPhone);
   });
 });
 
