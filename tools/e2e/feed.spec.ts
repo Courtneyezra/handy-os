@@ -215,10 +215,12 @@ test('a handyman sends a quote and finds it under Work, claims and drops paid jo
   await expect(open).toContainText('1h so far');
   await page.waitForTimeout(400);
   await shot(page, info, 'picks-02-part');
-  // He can swipe back to look, and the time he set is locked; forward again and the next part.
+  // He can swipe back to look: the time he set is there, and still his to change until he sends (the
+  // founder, 27 Nov 2026); forward again and the next part.
   await swipe(page, open, 'back');
   await expect(open).toHaveAttribute('data-slide', '1');
-  await expect(open.getByRole('slider')).toHaveAttribute('aria-disabled', 'true');
+  await expect(open.getByRole('slider')).toHaveAttribute('aria-valuetext', '1h');
+  await expect(open.getByRole('slider')).not.toHaveAttribute('aria-disabled', 'true');
   await swipe(page, open, 'on');
   await timePart(open, 2, 6);
   expect(await height()).toBe(tall);

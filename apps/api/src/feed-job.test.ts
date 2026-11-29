@@ -317,6 +317,13 @@ describe('a handyman passing on a job', () => {
 // Handy's times stay hidden until then. Once sent, a time stays as it was set.
 describe('his times on a job he is quoting', () => {
   it('change until he sends, keep Handy back meanwhile, and lock once his quote is sent', async () => {
+    // A job of its own: the tests above revise the shared job's scope, and a quote on a changed scope
+    // takes no offer.
+    const fixture = await seedFeedJobFixture(t.db, business, NOW);
+    const seen = (reader: Parameters<typeof feedPostView>[2]) =>
+      withBusiness(t.db, business, async (scope) =>
+        FeedPostView.parse(await feedPostView(scope, fixture.postId, reader, files)),
+      );
     const needs = await withBusiness(t.db, business, (scope) => jobNeeds(scope, fixture.jobId));
     const [place] = await withBusiness(t.db, business, (scope) =>
       scope.tx
@@ -374,10 +381,10 @@ describe('his times on a job he is quoting', () => {
         {
           jobId: fixture.jobId,
           contractorPartyId: sam,
-          pricePence: view.picks!.handyPricePence ?? view.picks!.guide!.highPence,
+          pricePence: view.picks!.handyPricePence ?? view.picks!.band.maxPence,
           day: addDays(ukDay(new Date()), 3),
           slot: 'am',
-          extra: view.picks!.freeExtras?.[0] ?? 'Bleed the radiators',
+          extra: view.picks!.extras[0] ?? 'Bleed the radiators',
           partMinutes: [150, 120, 120],
         },
         new Date(),
