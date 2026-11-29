@@ -207,7 +207,10 @@ export const FEED_ROUTES = {
     query: ['before', 'limit'],
     response: FeedView,
   },
-  /** Set his time for one part. Locked once set: the same time again is accepted, another is a 409. */
+  /**
+   * Set his time for one part. On a job he is still quoting or claiming he may change it until he
+   * sends; otherwise it is locked once set: the same time again is accepted, another is a 409.
+   */
   feedGuess: {
     path: '/v1/feed/:postId/guess',
     method: 'POST',

@@ -16,12 +16,18 @@ import {
 } from '@handy-os/db/testing';
 import {
   FeedError,
+  feedPicksOf,
   feedPostView,
+  jobNeeds,
+  makeOffer,
+  vetHandyman,
   memoryObjectStore,
   readFeed,
   setFeedGuess,
   setFeedPass,
 } from '@handy-os/orchestration';
+import { addTestHandyman } from '@handy-os/orchestration/testing';
+import { addDays, ukDay } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import {
   FEED_JOB_FLOOR_QUESTION,
@@ -304,5 +310,82 @@ describe('a handyman passing on a job', () => {
       ),
     ).rejects.toBeInstanceOf(FeedError);
     expect((await seen({ partyId: business.parties.operator, plays: false })).passed ?? null).toBeNull();
+  });
+});
+
+// The founder, 27 Nov 2026: on a job he is quoting, his times are his to change until he sends, and
+// Handy's times stay hidden until then. Once sent, a time stays as it was set.
+describe('his times on a job he is quoting', () => {
+  it('change until he sends, keep Handy back meanwhile, and lock once his quote is sent', async () => {
+    const needs = await withBusiness(t.db, business, (scope) => jobNeeds(scope, fixture.jobId));
+    const [place] = await withBusiness(t.db, business, (scope) =>
+      scope.tx
+        .select({ latitude: schema.properties.latitude, longitude: schema.properties.longitude })
+        .from(schema.properties)
+        .innerJoin(
+          schema.jobs,
+          and(
+            eq(schema.jobs.businessId, schema.properties.businessId),
+            eq(schema.jobs.propertyId, schema.properties.id),
+          ),
+        )
+        .where(and(eq(schema.jobs.businessId, business.businessId), eq(schema.jobs.id, fixture.jobId))),
+    );
+    const sam = await addTestHandyman(t.db, business, {
+      displayName: 'Sam Example',
+      skills: [...needs.skills, 'general'],
+      base:
+        place?.latitude != null && place.longitude != null
+          ? { latitude: place.latitude, longitude: place.longitude }
+          : null,
+      radiusMiles: 25,
+      days: [0, 1, 2, 3, 4, 5, 6],
+      now: NOW,
+    });
+    await withBusiness(t.db, business, (scope) =>
+      vetHandyman(
+        scope,
+        { partyId: sam, approved: true, insuredUntil: '2027-11-01', by: TEST },
+        new Date(NOW.getTime() - 86_400_000),
+      ),
+    );
+    const reader = { partyId: sam, plays: true };
+    const picks = await withBusiness(t.db, business, (scope) =>
+      feedPicksOf(scope, { jobId: fixture.jobId, postedAt: NOW }, reader, new Date()),
+    );
+    expect(picks?.action).toBe('offer');
+
+    const time = (part: number, minutes: number) =>
+      withBusiness(t.db, business, (scope) =>
+        setFeedGuess(scope, { postId: fixture.postId, partyId: sam, part, minutes }),
+      );
+    for (const part of [0, 1, 2]) await time(part, 120);
+    // Every part timed, and still Handy's times are not his to see.
+    let view = await seen(reader);
+    expect(view.parts.map((part) => part.estimateMinutes ?? null)).toEqual([null, null, null]);
+    // He changes his mind on a part.
+    await time(0, 150);
+    view = await seen(reader);
+    expect(view.parts.map((part) => part.yourMinutes)).toEqual([150, 120, 120]);
+
+    await withBusiness(t.db, business, (scope) =>
+      makeOffer(
+        scope,
+        {
+          jobId: fixture.jobId,
+          contractorPartyId: sam,
+          pricePence: view.picks!.handyPricePence ?? view.picks!.guide!.highPence,
+          day: addDays(ukDay(new Date()), 3),
+          slot: 'am',
+          extra: view.picks!.freeExtras?.[0] ?? 'Bleed the radiators',
+          partMinutes: [150, 120, 120],
+        },
+        new Date(),
+      ),
+    );
+    // Sent: Handy's times are his to see, and his own are set.
+    view = await seen(reader);
+    expect(view.parts.map((part) => part.estimateMinutes)).toEqual([180, 120, 240]);
+    await expect(time(0, 90)).rejects.toMatchObject({ refusal: 'locked' });
   });
 });

@@ -12,8 +12,9 @@
  * in by the operator program (`importPastJob`). Ben takes any post down; a customer's
  * erasure takes theirs down (@handy-os/compliance, `erasure.ts`).
  *
- * A guess is one per handyman per part, locked once set, and kept for estimates later: nothing
- * prices from it. Once he has a time on every part the post is revealed to him: the real time
+ * A guess is one per handyman per part, locked once set, and kept for estimates later. On a job he
+ * is still quoting or claiming, his time is the price's and his to change until he sends, and
+ * Handy's times stay hidden until then. Once he has a time on every part the post is revealed to him: the real time
  * against the total of his parts, everyone's guesses, reactions (one of three per handyman, only
  * now) and comments (only now). The handyman who did the job cannot guess it and sees it revealed.
  * There are no points.
@@ -36,6 +37,7 @@ import {
   type DeskFeedPostRequest,
   type FeedCommentView,
   type FeedPassReason,
+  type FeedPicksView,
   type FeedPostView,
   type FeedReaction,
   type FeedView,
@@ -642,6 +644,10 @@ async function yourParts(
   return new Map(rows.map((row) => [row.part, row.minutes]));
 }
 
+/** The job is his to quote or claim now: he has not sent, and it is still open to him. */
+const quoting = (picks: FeedPicksView | null): boolean =>
+  picks != null && (picks.action === 'offer' || picks.action === 'claim');
+
 /** Whether the post is revealed to him: his own job, a tip, or a time on every part. */
 async function revealedTo(scope: BusinessScope, post: PostRow, reader: FeedReader): Promise<boolean> {
   if (!reader.plays || post.parts.length === 0 || post.doneByPartyId === reader.partyId) return true;
@@ -660,7 +666,35 @@ export async function setFeedGuess(
   const held = (await yourParts(scope, post.id, input.partyId)).get(input.part);
   if (held !== undefined) {
     if (held === input.minutes) return;
-    throw new FeedError('locked');
+    // A job he is still quoting or claiming: his time is his to change until he sends (the founder,
+    // 27 Nov 2026). Once sent, or on a finished job's guessing, it stays as it was set.
+    const picks =
+      post.kind === 'job'
+        ? await feedPicksOf(scope, post, { partyId: input.partyId, plays: true }, new Date())
+        : null;
+    if (!quoting(picks)) throw new FeedError('locked');
+    const [row] = await scope.tx
+      .update(feedGuesses)
+      .set({ minutes: input.minutes })
+      .where(
+        and(
+          eq(feedGuesses.businessId, scope.businessId),
+          eq(feedGuesses.postId, post.id),
+          eq(feedGuesses.part, input.part),
+          eq(feedGuesses.partyId, input.partyId),
+        ),
+      )
+      .returning({ id: feedGuesses.id });
+    if (!row) throw new FeedError('locked');
+    await appendEvent(scope, {
+      type: 'feed_guess.set',
+      actor: partyActor(input.partyId),
+      subjectId: row.id,
+      payload: { postId: post.id, part: input.part, minutes: input.minutes },
+      // A change of time is its own event; a retry of the same change returned above.
+      idempotencyKey: `feed_guess.set:${post.id}:${input.part}:${input.partyId}:${randomUUID()}`,
+    });
+    return;
   }
   const guessId = randomUUID();
   const inserted = await scope.tx
@@ -949,7 +983,13 @@ async function viewOf(
   );
   const partCount = post.parts.length;
   const guessed = !reader.plays || yours || mine.size >= partCount;
-  const revealed = guessed;
+  const picks =
+    post.kind === 'job' && reader.plays && post.status === 'live'
+      ? await feedPicksOf(scope, post, { ...reader, timed: guessed }, new Date())
+      : null;
+  // While the job is still his to quote or claim, his times are his to change, so Handy's times stay
+  // hidden until he has sent (the founder, 27 Nov 2026). A finished job's guessing is as it was.
+  const revealed = guessed && !quoting(picks);
   // Who has a time on every part, and their total.
   const byParty = new Map<string, Map<number, number>>();
   for (const g of guesses) {
@@ -1023,10 +1063,7 @@ async function viewOf(
             at: latest.createdAt.toISOString(),
           }
         : null,
-    picks:
-      post.kind === 'job' && reader.plays && post.status === 'live'
-        ? await feedPicksOf(scope, post, { ...reader, timed: guessed }, new Date())
-        : null,
+    picks,
     passed: post.kind === 'job' && reader.plays ? await passOf(scope, post.id, reader.partyId) : null,
   };
 }

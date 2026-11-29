@@ -411,8 +411,10 @@ export function JobCard({
     return () => clearTimeout(done);
   }, [passing, onHold]);
 
+  // The newest of his times for a part: the one he has just let go on, then the one the card moved on
+  // from, then the server's.
   const timeOf = (part: FeedPostView['parts'][number]) =>
-    part.yourMinutes ?? local[part.part] ?? (draft?.part === part.part ? draft.minutes : null);
+    (draft?.part === part.part ? draft.minutes : null) ?? local[part.part] ?? part.yourMinutes ?? null;
   const times = parts.map(timeOf);
   const total = times.reduce<number>((sum, minutes) => sum + (minutes ?? 0), 0);
 
@@ -536,8 +538,10 @@ export function JobCard({
   };
 
   // ---- a part's slide
-  const saved = part ? (part.yourMinutes ?? local[part.part] ?? null) : null;
-  const locked = saved != null;
+  const saved = part ? (local[part.part] ?? part.yourMinutes ?? null) : null;
+  // His times are his to change until he sends (the founder, 27 Nov 2026); once sent, or on a job no
+  // longer his to quote, a time stays as it was set.
+  const locked = saved != null && !(phase === 'idle' && jobToAct(post));
   const set = part ? timeOf(part) : null;
   // Every part's slide pulls up for the rest of what is known about it; page one and the last slide do not
   // (the founder, 24 Nov 2026). Not what to check on arrival: the founder took that off the card, 27 Nov 2026.
@@ -754,7 +758,7 @@ export function JobCard({
                           </ul>
                         </section>
                       )}
-                      {/* Handy's own time, only once his is set for good. */}
+                      {/* Handy's own time, only once his is set for good: the server keeps it back until he sends. */}
                       {locked && part.estimateMinutes != null && (
                         <p className="fj-handy">Handy said {timeWords(part.estimateMinutes).toLowerCase()}</p>
                       )}
@@ -808,9 +812,11 @@ export function JobCard({
                       holdDraft({ part: part.part, minutes });
                       stopPause();
                       setPausing(true);
+                      // Every other part already timed: he came back to change this one, so his quote is next.
+                      const rest = times.every((time, index) => index === slide - 1 || time != null);
                       pause.current = setTimeout(() => {
                         pause.current = null;
-                        go(slideAt.current + 1);
+                        go(rest ? last : slideAt.current + 1);
                       }, ADVANCE_MS);
                     }}
                   />

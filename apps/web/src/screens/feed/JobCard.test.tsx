@@ -259,7 +259,7 @@ describe('the job card: a part', () => {
     expect(sheetOf(card)).toBe('rest');
   });
 
-  it("keeps Handy's own time for a part back until his is set", async () => {
+  it("never shows Handy's own time while he is still quoting: his times are his to change", async () => {
     const view = full(feedPicksOpen(), [120, null]);
     view.parts[0]!.estimateMinutes = 180;
     view.parts[1]!.estimateMinutes = 60;
@@ -267,7 +267,7 @@ describe('the job card: a part', () => {
     const { card } = await open(view);
     await swipeOn(card);
     await userEvent.click(within(card).getByRole('button', { name: 'Show more detail' }));
-    expect(card).toHaveTextContent('Handy said 3h');
+    expect(card).not.toHaveTextContent('Handy said');
     // Raised on one part, it stays raised on the next.
     await swipeOn(card);
     expect(sheetOf(card)).toBe('up');
@@ -494,12 +494,19 @@ describe('the job card: the tape', () => {
     expect(sent(calls, guessUrl)[0]!.body).toEqual({ part: 0, minutes: 60 });
   });
 
-  it('a time he has set is his for good: the tape is locked when he goes back', async () => {
-    const { card } = await open(full(feedPicksOpen(), [120, null]));
+  it('a time he has set is his to change until he sends, and a change goes back to his quote', async () => {
+    const { card, calls } = await open(full(feedPicksOpen(), [120, 90]), {
+      ...answer('feedGuess', full(feedPicksOpen(), [150, 90]), { postId: uuid(1) }),
+    });
     await swipeOn(card);
     const tape = within(card).getByRole('slider', { name: 'Time for Tile the floor' });
     expect(tape).toHaveAttribute('aria-valuetext', '2h');
-    expect(tape).toHaveAttribute('aria-disabled', 'true');
+    expect(tape).not.toHaveAttribute('aria-disabled', 'true');
+    dragTape(card, 2);
+    expect(card.querySelector('.fj-time')).toHaveTextContent('2h 30m');
+    // Every other part already has a time: after the pause, his quote, not the next part.
+    await waitFor(() => expect(slideOf(card)).toBe(3), { timeout: ADVANCE_MS + 1000 });
+    expect(sent(calls, guessUrl).map((call) => call.body)).toEqual([{ part: 0, minutes: 150 }]);
   });
 
   it('reads the Feed again when the server refuses his time', async () => {
