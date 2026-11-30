@@ -167,6 +167,8 @@ export interface DoorMessage {
   role?: Role;
   media?: TurnMedia[];
   at?: string;
+  /** The questions the case router's model read in the message, as the worker hands them to the desk. */
+  questions?: string[];
 }
 
 export interface DoorAnswer {
@@ -298,7 +300,11 @@ export class StubDoor {
       turn = file.turns[0]!;
     }
     const before = this.gate.sent.length;
-    const result = await this.desk.handleTurn(file, turn);
+    const result = await this.desk.handleTurn(
+      file,
+      turn,
+      input.questions?.length ? { questions: input.questions } : {},
+    );
     this.store.put(file);
     return {
       file,

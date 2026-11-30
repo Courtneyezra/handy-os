@@ -191,7 +191,8 @@ tracker and the web form:
 - **The desk's exceptions** (`/desk`): the one ranked queue of what needs a person, each item carrying
   what happened, why it stopped and what can be done, and the actions that close it (resolve, assign a
   handyman, offer it round again, take it to the founder or back), each sent to the API.
-  A `lead_flag` card shows the lead's note for that turn, when available, and leaves the
+  A `lead_flag` card shows the note for that turn, when available (the lead's, or the desk's naming
+  a question the quote, sent in its approved words, left unanswered), and leaves the
   conversation running; Ben reads it and marks it done after dealing with it. The API projects
   the note from the erasable case file, never from exception context or the event record.
   For communication failure cards and their disposition requirements, see the
