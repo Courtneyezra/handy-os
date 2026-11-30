@@ -1020,7 +1020,12 @@ interface Action {
   label: string;
   key: 'resolveException' | 'reassignException';
   body:
-    | { resolution: ExceptionResolution | 'confirm_opt_out' | 'decline_opt_out'; reply?: true }
+    | {
+        resolution: ExceptionResolution | 'confirm_opt_out' | 'decline_opt_out';
+        reply?: true;
+        /** The held price he was shown: a version replaced since is refused. */
+        versionId?: string;
+      }
     | { to: 'desk' }
     | { reoffer: true }
     | Record<string, never>;
