@@ -5,25 +5,28 @@
  * while the business has added nobody.
  */
 import type { QuotePageView } from '@handy-os/contracts';
+import { teamLayout } from './team-layout';
 
 export function TeamStrip({ team }: { team: QuotePageView['team'] }) {
   if (!team?.length) return null;
-  // More than four split into two near-equal rows, and columns narrow on a small phone, so that
-  // nobody wraps onto a row alone.
-  const columns = team.length <= 4 ? team.length : Math.ceil(team.length / 2);
-  const width = `min(4.5rem, calc((100% - ${(columns - 1) * 0.25}rem) / ${columns}))`;
+  const { columns, columnRem, places } = teamLayout(team);
   return (
     <section className="mt-4 border-t border-white/10 pt-4" aria-labelledby="team-heading">
       <h3 id="team-heading" className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
         Meet the team
       </h3>
+      {/* Each person spans two half-columns, so a shorter row sits centred under a longer one. */}
       <ul
-        className="mx-auto mt-2.5 flex flex-wrap justify-center gap-x-1 gap-y-3"
-        style={{ maxWidth: `${columns * 4.75 - 0.25}rem` }}
+        className="mt-2.5 grid justify-center gap-y-3"
+        style={{ gridTemplateColumns: `repeat(${columns * 2}, minmax(0, ${columnRem / 2}rem))` }}
         data-testid="team-strip"
       >
-        {team.map((member) => (
-          <li key={member.photoUrl} className="flex flex-col items-center text-center" style={{ width }}>
+        {team.map((member, index) => (
+          <li
+            key={member.photoUrl}
+            className="flex min-w-0 flex-col items-center px-0.5 text-center"
+            style={{ gridRow: places[index]!.row, gridColumn: `${places[index]!.start} / span 2` }}
+          >
             <img
               src={member.photoUrl}
               alt=""
