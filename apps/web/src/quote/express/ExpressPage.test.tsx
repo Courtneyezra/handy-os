@@ -369,12 +369,31 @@ describe('the welcome gift card', () => {
   });
 
   it('welcomes a first visit once, then nudges after a while without booking', async () => {
-    const { api } = show(EXPRESS_VIEW, { firstVisit: true, pace: FAST });
-    await ready();
-    expect(await screen.findByText('Welcome gift added: Reseal your bath, free')).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByText(/Welcome gift added/)).toBeNull());
-    expect(await screen.findByText('Your free job is saved · price held till Thu 09:14')).toBeInTheDocument();
-    expect(api.interactions.filter((i) => i.name === 'nudge_shown')).toHaveLength(1);
+    // On a real clock, a loaded runner can still be drawing the quote when a short toast has come and
+    // gone. SLOW's beats are a minute or more apart, far beyond the real time this test can take, so
+    // each one happens only when the test moves the fake clock past it.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { api } = show(EXPRESS_VIEW, { firstVisit: true, pace: SLOW });
+      // The price with the gift on it: the gift is active, so the welcome's timer is running.
+      await ready(pounds(FLEX_WITH_GIFT.deposit.duePence));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(SLOW.toastAfterMs);
+      });
+      expect(screen.getByText('Welcome gift added: Reseal your bath, free')).toBeInTheDocument();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(SLOW.toastForMs);
+      });
+      expect(screen.queryByText(/Welcome gift added/)).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(SLOW.nudgeAfterMs);
+      });
+      expect(screen.getByText('Your free job is saved · price held till Thu 09:14')).toBeInTheDocument();
+      expect(api.interactions.filter((i) => i.name === 'nudge_shown')).toHaveLength(1);
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
   });
 
   it('does not welcome a return visit', async () => {
