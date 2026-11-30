@@ -311,6 +311,7 @@ export async function requeueRefusedQuoteLink(
     .where(
       and(
         eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.subjectTable, 'turns'),
         eq(schema.events.subjectId, input.turnId),
         eq(schema.events.type, 'turn.send_failed'),
       ),

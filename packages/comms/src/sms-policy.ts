@@ -328,7 +328,12 @@ export async function notOnWhatsApp(
       ),
     )
     .where(
-      and(eq(schema.events.businessId, scope.businessId), eq(schema.turns.partyIdentifierId, identifierId)),
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        // The events index runs business, subject table, subject: without this the whole record is read.
+        eq(schema.events.subjectTable, 'turns'),
+        eq(schema.turns.partyIdentifierId, identifierId),
+      ),
     )
     .orderBy(desc(schema.events.seq));
   const positive = rows.find((row) => {
