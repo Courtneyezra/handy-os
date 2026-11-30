@@ -148,6 +148,20 @@ const file = (call: Awaited<ReturnType<typeof inbound>>) =>
   withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, call.customer_party_id));
 const sent = (call: Awaited<ReturnType<typeof inbound>>) =>
   providers.messaging.sent.filter((s) => s.to === call.phone);
+async function optOut(call: Awaited<ReturnType<typeof inbound>>) {
+  const [identifier] = await t.admin<{ id: string }>(
+    `select id from party_identifiers where business_id = $1 and party_id = $2 and kind = 'phone_e164'`,
+    [seeded.first.businessId, call.customer_party_id],
+  );
+  await withBusiness(t.db, seeded.first, (scope) =>
+    recordOptOut(scope, {
+      identifierId: identifier!.id,
+      partyId: call.customer_party_id,
+      scope: 'all',
+      by: actor,
+    }),
+  );
+}
 
 describe('Ben call handoff', () => {
   it('extracts voicemail facts and continues scoping without Ben confirming fit', async () => {
@@ -742,18 +756,7 @@ describe('Ben call handoff', () => {
     const call = await inbound();
     await finish(call);
     // They have opted out of messages: nothing is sent after the call, so it is on Ben's desk.
-    const [identifier] = await t.admin<{ id: string }>(
-      `select id from party_identifiers where business_id = $1 and party_id = $2 and kind = 'phone_e164'`,
-      [seeded.first.businessId, call.customer_party_id],
-    );
-    await withBusiness(t.db, seeded.first, (scope) =>
-      recordOptOut(scope, {
-        identifierId: identifier!.id,
-        partyId: call.customer_party_id,
-        scope: 'all',
-        by: actor,
-      }),
-    );
+    await optOut(call);
     const model = new FakeModelClient({
       specialist: () => ({ ...reading, facts: { ...facts, fit: 'uncertain' }, fitEvidence: '' }),
     });
@@ -1157,18 +1160,13 @@ describe('an answered call whose words never arrive, and the reminders after the
   });
 
   it.each([
-    ['a clear call', 'clear', 1],
-    ['a call that is not a fit, which sends nothing', 'not_fit', 0],
-  ] as const)('starts the reminder schedule for each follow-up that goes: %s', async (_, fit, jobs) => {
+    ['a clear call', false, 1],
+    ['a clear call from someone who has opted out, which sends nothing', true, 0],
+  ] as const)('starts the reminder schedule for each follow-up that goes: %s', async (_, stopped, jobs) => {
     const call = await inbound();
     await finish(call);
-    await workAt(
-      at,
-      new FakeModelClient({
-        specialist: () =>
-          fit === 'clear' ? reading : { ...reading, facts: { ...facts, fit }, fitEvidence: '' },
-      }),
-    );
+    if (stopped) await optOut(call);
+    await workAt(at, client());
     expect(sent(call)).toHaveLength(jobs);
     expect(await nudgeJobs((await file(call))!.file.id)).toHaveLength(jobs);
   });
@@ -1239,24 +1237,6 @@ describe('an answered call whose words never arrive, and the reminders after the
         template: { id: APPROVED_TEMPLATES.video_request!.id },
       });
     expect(model.calls).toEqual([]);
-  });
-
-  it('reminds nobody who has written back', async () => {
-    const { call, nudge } = await asked();
-    await receiveMessage(
-      t.db,
-      seeded.first,
-      {
-        channel: 'sms',
-        from: call.phone,
-        to: seeded.first.businessPhone,
-        body: 'I will send the video tonight.',
-        providerMessageId: randomUUID(),
-      },
-      { now: () => after(60 * 60_000) },
-    );
-    expect(await nudge(1)).toBe('skipped');
-    expect(sent(call)).toHaveLength(1);
   });
 
   // Intent: Ben has a card for a call only when the system has no next step of its own (the

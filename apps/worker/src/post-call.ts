@@ -28,7 +28,6 @@ import {
   storedCallFile,
   conversationControl,
   customerWhatsappWindowOpen,
-  hasNewerInbound,
   liveJobsOf,
   resolveApprovedTemplate,
   sendMessage,
@@ -219,19 +218,6 @@ export async function handleCallTurn(
         // are still coming: only time tells the two apart.
         const until = new Date((bridge.endedAt ?? bridge.occurredAt).getTime() + TRANSCRIPT_WAIT_MS);
         if (bridge.recording && deps.now() < until) return { outcome: 'waiting' as const, until };
-        // What the caller has sent or rung since is answered as itself. The gate would refuse this
-        // request after it, and leave Ben a card with nothing for him to do.
-        const [recorded] = await scope.tx
-          .select({ seq: schema.events.seq })
-          .from(schema.events)
-          .where(
-            and(
-              eq(schema.events.businessId, scope.businessId),
-              eq(schema.events.subjectId, turnId),
-              eq(schema.events.type, 'turn.recorded'),
-            ),
-          );
-        if (recorded && (await hasNewerInbound(scope, bridge.conversationId, recorded.seq))) return nothing;
         // With nothing said, several open cases cannot be told apart, and a new one must not be made.
         if (
           !existing &&
