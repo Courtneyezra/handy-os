@@ -279,14 +279,34 @@ export interface ArrivedFrom {
 }
 
 /**
+ * Hold an address nobody holds yet until this transaction ends. Without it, two turns arriving at
+ * once from a new sender (two photos sent together) both find no party, and the second breaks the
+ * one-holder rule on the address and is lost. Taken only on a miss. A known sender's turns already
+ * queue on their party's row (`ensureConversation`), and the call bridge locks that row before it
+ * gets here: were a known address held too, a call holding the row and a message holding the
+ * address would each wait for the other.
+ */
+async function holdNewAddress(scope: BusinessScope, address: Address): Promise<void> {
+  const key = `party-address:${scope.businessId}:${address.kind}:${address.value}`;
+  await scope.tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
+}
+
+/**
  * The party a turn arrived from, by the address it arrived on: the one who holds it, or a new party
- * holding it. Either way the address is now proven on that channel.
+ * holding it. Either way the address is now proven on that channel. Turns arriving at once from an
+ * address nobody held all find the one party the first of them made.
  */
 export async function partyArrivedFrom(
   scope: BusinessScope,
   from: ArrivedFrom,
 ): Promise<PartyIdentifier & { created: boolean }> {
-  const held = await findPartyByAddress(scope, from.address);
+  let held = await findPartyByAddress(scope, from.address);
+  if (!held) {
+    await holdNewAddress(scope, from.address);
+    // Each statement reads what is committed when it starts, so after the wait this sees the party
+    // a turn that held the address first committed.
+    held = await findPartyByAddress(scope, from.address);
+  }
   if (held) {
     await proveIdentifier(scope, { identifier: held, channel: from.channel, at: from.at, by: from.by });
     return { ...held, provenOn: held.provenOn ?? from.channel, created: false };
