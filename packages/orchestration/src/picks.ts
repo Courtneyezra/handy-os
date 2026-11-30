@@ -92,6 +92,9 @@ import {
   adoptOfferHold,
   capacityOverDays,
   daysFor,
+  distanceMiles,
+  eligibleForJob,
+  jobNeeds,
   quoteDiary,
   holdOfferSlot,
   holdSlot,
@@ -102,7 +105,6 @@ import {
   releaseBooking,
   SlotUnavailableError,
   ukDay,
-  eligibleForJob,
 } from '@handy-os/scheduling';
 import {
   customerWindow,
