@@ -1797,7 +1797,7 @@ it('shows a price to check with why it waits, and sends the price on screen', as
   expect(await screen.findByText('Price to check before it goes')).toBeVisible();
   expect(
     screen.getByText(
-      'The customer would pay £612.00. It is checked because it is at or over the price check line, someone needs to see it first.',
+      'The customer would pay £612.00. Why it is checked: at or over the price check line, someone needs to see it first.',
     ),
   ).toBeVisible();
   expect(screen.getByText('Rehang the kitchen door: 3h 40m, £306.00')).toBeVisible();
