@@ -35,6 +35,7 @@ import {
   StaleQuoteVersionError,
   type QuoteVersionView,
 } from '@handy-os/quoting';
+import { vettedHandymen } from '@handy-os/scheduling';
 import { and, asc, eq, isNull, lte } from 'drizzle-orm';
 import { liveLead } from './assignments';
 import { lapseOffersOfRepricedJob, openSentJobForOffers } from './picks';
@@ -58,6 +59,7 @@ export interface UnsentQuoteStanding {
 export async function readUnsentQuote(
   scope: BusinessScope,
   versionId: string,
+  now: Date,
 ): Promise<UnsentQuoteStanding | null> {
   const version = await loadQuoteVersion(scope, versionId);
   if (!version || (version.status !== 'draft' && version.status !== 'approved')) return null;
@@ -85,6 +87,9 @@ export async function readUnsentQuote(
     // Found before any send: the refusal would be final for this version.
     const addresses = await addressesOfParty(scope, job.customerPartyId);
     if (!addresses.some(({ kind }) => kind === 'phone_e164' || kind === 'email')) return 'no_address';
+    // Her page would offer a booking that nobody can take. A job a handyman holds has its handyman.
+    if (!(await liveLead(scope, version.jobId)) && !(await vettedHandymen(scope, now)).length)
+      return 'nobody_vetted';
     return version.status === 'approved' ? 'not_gone' : 'ready';
   };
   return { version, state: await state() };
@@ -117,7 +122,7 @@ export async function watchUnsentQuotes(
       const held = (card.context as { unsentQuote?: { versionId: string; chosenBy?: string } }).unsentQuote;
       if (!held) continue;
       carded.add(held.versionId);
-      if (await readUnsentQuote(scope, held.versionId)) continue;
+      if (await readUnsentQuote(scope, held.versionId, now)) continue;
       const sent = await quoteLinkWasSent(scope, held.versionId);
       const by: Actor = sent && held.chosenBy ? partyActor(held.chosenBy) : UNSENT_QUOTES;
       await resolveException(scope, { key: card.key, resolution: sent ? 'sent' : 'cleared', by, at: now });
@@ -181,7 +186,7 @@ export async function approveUnsentQuote(
     const principal = await loadPrincipal(scope, input.byPartyId);
     if (!principal || !can(principal, 'approvals.decide'))
       throw new PermissionDeniedError(input.byPartyId, 'approvals.decide');
-    const found = await readUnsentQuote(scope, input.versionId);
+    const found = await readUnsentQuote(scope, input.versionId, now);
     if (!found) return { outcome: 'refused', reason: 'gone' } as const;
     const { version, state } = found;
     if (state !== 'ready' && state !== 'not_gone') return { outcome: 'refused', reason: state } as const;

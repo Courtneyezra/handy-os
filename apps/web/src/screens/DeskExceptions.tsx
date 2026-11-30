@@ -780,6 +780,7 @@ function unsentQuoteContext(quote: UnsentQuote | undefined): Context {
     not_gone: 'It is approved, and its link has not reached the customer.',
     undeliverable: 'The message could not be delivered and will not be tried again, so it cannot be sent.',
     no_address: 'There is no phone number or email address for the customer, so it cannot be sent yet.',
+    nobody_vetted: 'No handyman is approved and insured, so nobody could be booked. It cannot be sent yet.',
     sent_back: 'The handyman sent it back to be redrafted, so it cannot be sent as it is.',
     work_changed: 'The work changed after it was priced, so it cannot be sent as it is.',
     job_ended: 'The job is finished or closed, so it cannot be sent.',

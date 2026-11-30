@@ -141,8 +141,9 @@ Ben's two choices, through the exceptions resolve route:
   Where no approved price is left, open offers on it lapse and the cards waiting for that price close.
 
 A quote the handyman sent back, one priced before the work changed, one on a finished or closed job
-and one for a customer with no phone number or email address cannot be sent. Proved by
-`apps/api/src/unsent-quotes.test.ts`.
+and one for a customer with no phone number or email address cannot be sent. Nor can one on a job
+nobody holds while no handyman is vetted ([nobody to take it](#customer-picks-and-what-proves-each)): Send returns once one
+is. Proved by `apps/api/src/unsent-quotes.test.ts`.
 
 ## Suggested days (WP5)
 

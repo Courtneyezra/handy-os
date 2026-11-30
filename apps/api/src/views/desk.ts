@@ -123,7 +123,7 @@ async function conversationCustomers(
 }
 
 /** Open rows of the exceptions table, as the cards Ben's screen reads. */
-export const storedExceptions: ExceptionSource = async (scope) => {
+export const storedExceptions: ExceptionSource = async (scope, now) => {
   const open = await listOpenExceptions(scope);
   const leadFlags = open.filter((row) => row.kind === 'held' && row.reason === 'lead_flag');
   const flagConversations = leadFlags.flatMap((row) => (row.conversationId ? [row.conversationId] : []));
@@ -255,7 +255,7 @@ export const storedExceptions: ExceptionSource = async (scope) => {
   >();
   for (const row of open) {
     if (row.kind !== 'held' || !row.context.unsentQuote) continue;
-    const standing = await readUnsentQuote(scope, row.context.unsentQuote.versionId);
+    const standing = await readUnsentQuote(scope, row.context.unsentQuote.versionId, now);
     if (!standing) continue;
     const [lead] = await scope.tx
       .select({ name: parties.displayName })

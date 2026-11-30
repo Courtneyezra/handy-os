@@ -16,7 +16,7 @@ import {
 } from '@handy-os/db/testing';
 import { openException, raiseException } from '@handy-os/desk';
 import { addIdentifier } from '@handy-os/identity';
-import { watchUnsentQuotes } from '@handy-os/orchestration';
+import { vetHandyman, watchUnsentQuotes } from '@handy-os/orchestration';
 import { draftAgentQuote, instantPriceOf, retryApprovedQuoteLink } from '@handy-os/quoting';
 import { and, eq } from 'drizzle-orm';
 import { resolveDeskException } from './actions/exceptions';
@@ -279,6 +279,32 @@ describe('a quote left in draft', () => {
     await givePhone(job.customer, '+447700900816');
     await decide(card!.id, 'sent');
     expect(sentTo('+447700900816')).toHaveLength(1);
+  });
+
+  // The rule a new price already obeys: no customer is sent a page nobody can be booked from.
+  it('cannot be sent while no handyman is approved and insured, and can once one is', async () => {
+    const phone = '+447700900821';
+    const job = await stuckDraft('Ola Fixture', phone);
+    await watch();
+    const [card] = await cardsFor(job.jobId);
+    const vet = (approved: boolean, hoursBefore: number) =>
+      at((scope) =>
+        vetHandyman(
+          scope,
+          { partyId: business.parties.contractor, approved, insuredUntil: '2027-10-01', by: BY },
+          new Date(NOW.getTime() - hoursBefore * HOUR),
+        ),
+      );
+
+    await vet(false, 2);
+    expect((await cardsFor(job.jobId))[0]?.unsentQuote?.state).toBe('nobody_vetted');
+    await expect(decide(card!.id, 'sent')).rejects.toMatchObject({ status: 400 });
+    expect((await versionRow(job.versionId)).status).toBe('draft');
+    expect(sentTo(phone)).toEqual([]);
+
+    await vet(true, 1);
+    await decide(card!.id, 'sent');
+    expect(sentTo(phone)).toHaveLength(1);
   });
 
   it('stays on Ben’s queue until its link has reached the customer', async () => {
