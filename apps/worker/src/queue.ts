@@ -20,7 +20,13 @@
  * The queue is read here across businesses, as the role that owns the table; each claimed job is
  * then handed to its handler with its business, and the handler does its work inside `withBusiness`.
  */
-import { QUEUE_REGISTRY, isQueueJobType, type QueueJobPayload, type QueueJobType } from '@handy-os/contracts';
+import {
+  QUEUE_REGISTRY,
+  isQueueJobType,
+  publicMessage,
+  type QueueJobPayload,
+  type QueueJobType,
+} from '@handy-os/contracts';
 import {
   APP_ROLE,
   queueSchema,
@@ -105,8 +111,7 @@ export const defaultRetryDelayMs = (attempt: number): number =>
 /** A guard on one run, never a limit real work meets: a handler that requeues itself for now forever. */
 const MAX_BATCHES_PER_RUN = 1_000;
 
-const errorText = (error: unknown): string =>
-  (error instanceof Error ? `${error.name}: ${error.message}` : String(error)).slice(0, 2_000);
+const errorText = (error: unknown): string => publicMessage(error).slice(0, 2_000);
 
 type Row = typeof queueJobs.$inferSelect;
 type DeadHandler = (work: QueueWork, scope: BusinessScope, at: Date) => Promise<unknown>;

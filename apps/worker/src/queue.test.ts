@@ -5,9 +5,11 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { keepInboundForRetry, retryInboundReceipt } from '@handy-os/comms';
 import { enqueueJob, listDeadLetters, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
+  refuseInserts,
   seedTestBusinesses,
   type SeededBusiness,
   type SeededBusinesses,
@@ -329,6 +331,55 @@ describe('work that fails', () => {
     // Dead is the end: it is not picked up again.
     clock.set(after(24 * 60 * MINUTE));
     expect(await w.runDue()).toEqual({ done: 0, retried: 0, dead: 0 });
+  });
+
+  // The live proof of "never lose a message" found a kept message's words on its dead retry row,
+  // which neither erasure nor retention reaches.
+  it('stores and reports a failed query without the values it carried', async () => {
+    await drain();
+    const words = 'Water is coming through the kitchen ceiling.';
+    const message = {
+      channel: 'whatsapp' as const,
+      from: '+447700900871',
+      to: seeded.first.businessPhone,
+      body: words,
+      providerMessageId: 'SMqueueerrortext',
+    };
+    await keepInboundForRetry(t.db, seeded.first, message, new Error('the database was away'), {
+      now: () => T0,
+    });
+    const dead: DeadJob[] = [];
+    const { handlers } = recording({
+      'inbound.message.retry': (work, now) =>
+        retryInboundReceipt(t.db, { businessId: work.businessId }, work.payload.receiptId, {
+          now: () => now,
+        }),
+    });
+    const clock = testClock();
+    const w = worker({
+      handlers,
+      clock: clock.read,
+      retryDelayMs: () => MINUTE,
+      onDead: (j) => dead.push(j),
+    });
+    const stored: Awaited<ReturnType<typeof stateOf>>[] = [];
+    const lift = await refuseInserts(t, 'turns', `new.body = '${words}'`);
+    try {
+      for (let minute = 1; minute <= 5; minute++) {
+        clock.set(after(minute * MINUTE));
+        await w.runDue();
+        stored.push(await stateOf(`inbound.message.retry:whatsapp:${message.providerMessageId}`));
+      }
+    } finally {
+      await lift();
+    }
+
+    expect(stored.map((row) => row.status)).toEqual(['pending', 'pending', 'pending', 'pending', 'dead']);
+    for (const text of [...stored.map((row) => row.last_error), ...dead.map((job) => job.error)]) {
+      expect(text).toContain('Failed query: insert into "turns"');
+      expect(text).not.toContain(words);
+    }
+    expect(dead).toHaveLength(1);
   });
 
   it('work the vocabulary does not know is dead at once: it could never succeed', async () => {
