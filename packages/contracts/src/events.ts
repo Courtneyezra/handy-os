@@ -36,6 +36,8 @@ import {
   JOB_STAGES,
   TIME_CHANGE_REASONS,
   PROGRESS_STEPS,
+  QUOTE_FOLLOW_UP_LINES,
+  QUOTE_FOLLOW_UP_STEPS,
   QUOTE_LINE_STATUSES,
   SERVICE_OPTIONS,
   LOGIN_PROVIDERS,
@@ -1823,6 +1825,22 @@ export const EVENT_REGISTRY = {
     subject: 'quote_price_locks',
     version: 1,
     payload: z.strictObject({ quoteVersionId: id, lockedUntil: z.iso.datetime() }),
+  },
+  /**
+   * A follow-up to a quote link went (`turnId` is the subject): which one, and which words, so the
+   * replies and bookings after each can be read. Never the words themselves.
+   */
+  'quote.followed_up': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({
+      jobId: id,
+      quoteVersionId: id,
+      anchorTurnId: id,
+      step: z.enum(QUOTE_FOLLOW_UP_STEPS),
+      line: z.enum(QUOTE_FOLLOW_UP_LINES),
+      channel: z.enum(CHANNELS),
+    }),
   },
   'booking.held': {
     subject: 'bookings',

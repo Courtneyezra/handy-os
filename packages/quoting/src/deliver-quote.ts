@@ -64,6 +64,7 @@ import {
   slotKey,
   SMS_SLOT_MAX,
   customerInputSequence,
+  sendResultOf,
   type Providers,
   type SendResult,
 } from '@handy-os/comms';
@@ -78,6 +79,7 @@ import {
   type Database,
 } from '@handy-os/db';
 import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
+import { queueQuoteFollowUps } from './follow-up-queue';
 import { createQuoteLink } from './quote-links';
 
 const { jobs } = schema;
@@ -96,6 +98,27 @@ export const quoteLink = (token: string, origin: string): string => {
     throw new TypeError('A quote link needs a public site origin');
   return `${url.origin}${quoteLinkPath(token)}`;
 };
+
+/**
+ * The origin the customer's pages are served from: the process's configured one, else the business's
+ * `app.public_origin`. Null when neither is a public HTTP(S) origin.
+ */
+export async function publicSiteOriginOf(scope: BusinessScope, configured?: string): Promise<string | null> {
+  const [setting] = await scope.tx
+    .select({ value: schema.settings.value })
+    .from(schema.settings)
+    .where(
+      and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, 'app.public_origin')),
+    );
+  const origin = configured ?? (typeof setting?.value === 'string' ? setting.value : undefined);
+  if (!origin) return null;
+  try {
+    quoteLink('validation', origin);
+  } catch {
+    return null;
+  }
+  return origin;
+}
 
 /** What the quote-ready message is written from: never a price, never a handyman's timing. */
 export interface QuoteMessageFacts {
@@ -359,6 +382,8 @@ export async function deliverQuoteNow(
   }
   const delivered: { sent: DeliveredQuote | null } = { sent: null };
   const outcome = await deliverQuoteLink(db, context, input, 1, delivered).catch(() => 'retry' as const);
+  // The link has gone whatever happens here: the queued retry above puts them on the clock again.
+  if (outcome === 'sent') await queueFollowUpsFromLink(db, context, input).catch(() => null);
   return { outcome, sent: outcome === 'sent' ? delivered.sent : null };
 }
 
@@ -416,7 +441,29 @@ export async function retryApprovedQuoteLink(
   context: BusinessContext,
   input: DeliverQuoteInput,
 ): Promise<QuoteLinkOutcome> {
-  return deliverQuoteLink(db, context, input, QUOTE_LINK_SLOTS);
+  const outcome = await deliverQuoteLink(db, context, input, QUOTE_LINK_SLOTS);
+  if (outcome === 'sent') await queueFollowUpsFromLink(db, context, input);
+  return outcome;
+}
+
+/** The follow-ups of a link that has gone, timed from the message that carried it. */
+async function queueFollowUpsFromLink(
+  db: Database,
+  context: BusinessContext,
+  input: DeliverQuoteInput,
+): Promise<void> {
+  await withBusiness(db, context, async (scope) => {
+    for (const key of quoteLinkSendKeys(input.versionId)) {
+      const result = await sendResultOf(scope, key);
+      if (result?.outcome !== 'sent') continue;
+      await queueQuoteFollowUps(
+        scope,
+        { jobId: input.jobId, versionId: input.versionId, anchorTurnId: result.turnId },
+        input.now ?? new Date(),
+      );
+      return;
+    }
+  });
 }
 
 export type QuoteLinkOutcome = 'sent' | 'not_sendable' | 'refused' | 'retry' | 'exhausted';
@@ -484,20 +531,9 @@ async function tryQuoteLink(
       !(await assessSkuAutoSend(scope, version, false)).eligible
     )
       return null;
-    const [setting] = await scope.tx
-      .select({ value: schema.settings.value })
-      .from(schema.settings)
-      .where(
-        and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, 'app.public_origin')),
-      );
-    const origin = input.publicSiteOrigin ?? (typeof setting?.value === 'string' ? setting.value : undefined);
+    // Validated before creating a durable quote token.
+    const origin = await publicSiteOriginOf(scope, input.publicSiteOrigin);
     if (!origin) return null;
-    // Validate before creating a durable quote token.
-    try {
-      quoteLink('validation', origin);
-    } catch {
-      return null;
-    }
     const [customer] = await scope.tx
       .select({ name: schema.parties.displayName })
       .from(schema.parties)
@@ -695,6 +731,39 @@ async function tryQuoteLink(
     if (error instanceof StaleQuoteScopeError) return 'not_sendable';
     throw error;
   }
+}
+
+/**
+ * The desk answered the customer (`anchorTurnId`) while their quote link was out: the follow-ups are
+ * timed again from that answer. Nothing where the job has no approved version whose link has gone.
+ */
+export async function requeueQuoteFollowUps(
+  scope: BusinessScope,
+  input: { jobId: string; anchorTurnId: string },
+  now: Date,
+): Promise<void> {
+  const [standing] = await scope.tx
+    .select({ id: schema.quoteVersions.id })
+    .from(schema.quoteVersions)
+    .innerJoin(
+      schema.quotes,
+      and(
+        eq(schema.quotes.businessId, schema.quoteVersions.businessId),
+        eq(schema.quotes.id, schema.quoteVersions.quoteId),
+      ),
+    )
+    .where(
+      and(
+        eq(schema.quoteVersions.businessId, scope.businessId),
+        eq(schema.quotes.jobId, input.jobId),
+        eq(schema.quoteVersions.status, 'approved'),
+        isNotNull(schema.quoteVersions.approvedBy),
+      ),
+    )
+    .orderBy(desc(schema.quoteVersions.versionNo))
+    .limit(1);
+  if (!standing || !(await quoteLinkWasSent(scope, standing.id))) return;
+  await queueQuoteFollowUps(scope, { ...input, versionId: standing.id }, now);
 }
 
 /** Delivery truth for the current quote version, read through the outbound gate's own record. */

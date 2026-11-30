@@ -157,6 +157,11 @@ export interface LeadDeskDeps {
     wait: { jobId: string; versionId: string; turnId: string; sentAt: string },
   ): Promise<void>;
   /**
+   * A reply to the customer's turn on a job has gone (`turnId`): where their quote link is out, the
+   * host times its follow-ups again from this answer. Absent, nothing follows it.
+   */
+  quoteAnswered?(file: CaseFile, answer: { jobId: string; turnId: string }): Promise<void>;
+  /**
    * The nudge schedule (WP3: DBOS sleeps with cancellation on reply). `sent` starts the state's
    * schedule after a reply to a customer's turn; `replied` cancels the schedule a customer's new
    * turn answers. Absent, nothing nudges.
@@ -1650,6 +1655,11 @@ async function leadTurn(
     if (outbound) outbound.nudgeFromTurnId = hooks.nudge.fromTurnId;
   }
   recordReplyWent(file, party, hooks, result, sent);
+  if (trigger === 'inbound' && hooks.jobId)
+    await lead.quoteAnswered?.(file, { jobId: hooks.jobId, turnId: sent.turnId }).catch((error: unknown) => {
+      rethrowObsoleteWork(error);
+      hooks.log(`lead agent: the quote's follow-ups were not timed again (${messageOf(error)})`);
+    });
   // A reply to the customer's turn waits on them, so the state's nudges start; a nudge starts none.
   const current = leadCaseOf(file, turn, party, {
     now: hooks.now,

@@ -149,6 +149,7 @@ export {
   smsBody,
   WHATSAPP_WINDOW_MS,
   customerWhatsappWindowOpen,
+  customerWhatsappWindowEnds,
   whatsappFailureOf,
   WINDOW_SHUT_CODES,
   type DeliveryOutcome,

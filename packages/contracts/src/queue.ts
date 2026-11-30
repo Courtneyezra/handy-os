@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { CALL_ALERT_KINDS, PICKS_ALERT_KINDS, PICKS_CUSTOMER_NOTICE_KINDS } from './vocabulary';
+import {
+  CALL_ALERT_KINDS,
+  PICKS_ALERT_KINDS,
+  PICKS_CUSTOMER_NOTICE_KINDS,
+  QUOTE_FOLLOW_UP_STEPS,
+} from './vocabulary';
 
 /**
  * The work the queue can carry: closed, like the event vocabulary.
@@ -245,6 +250,21 @@ export const QUEUE_REGISTRY = {
    * does nothing once the link has gone, the version no longer stands, or the gate refused it.
    */
   'quote.send_link': { payload: z.strictObject({ jobId: id, quoteId: id, versionId: id }) },
+  /**
+   * One follow-up to a customer who has a quote link and has not booked. `anchorTurnId` is the
+   * message it is timed from: the quote link, or the desk's latest answer to them since. The handler
+   * repeats every check when it runs, queues itself again for a later time, or sends nothing.
+   * `deferred` marks that its one 30-minute wait, for a customer busy with us, has been used.
+   */
+  'quote.follow_up': {
+    payload: z.strictObject({
+      jobId: id,
+      versionId: id,
+      anchorTurnId: id,
+      step: z.enum(QUOTE_FOLLOW_UP_STEPS),
+      deferred: z.literal(true).optional(),
+    }),
+  },
   /**
    * The customer's "you're booked" message, sent until it has gone. Queued with the booking; after a
    * payment on the quote page it falls due a little later than the first try made there, and does

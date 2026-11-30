@@ -80,7 +80,11 @@ const OFF_BASES: ReadonlySet<string> = new Set([
   'nothing',
 ]);
 /** The senders of a customer follow-up the desk sends by itself. */
-const CHASE_SENDERS: ReadonlySet<string> = new Set(['system.lead_followup', 'system.greeting_followup']);
+const CHASE_SENDERS: ReadonlySet<string> = new Set([
+  'system.lead_followup',
+  'system.greeting_followup',
+  'system.quote_followup',
+]);
 const DONE_TYPES = [
   'casefile.marked_scoped',
   'quote.version_drafted',
