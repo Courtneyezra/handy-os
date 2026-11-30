@@ -17,12 +17,12 @@ Capacity and route planning use each handyman's hours, split by `dayHalves` in
 `src/slot-times.ts`, rather than requiring those hours to cover fixed standard slots.
 That function owns the split rules; each half holds at most four hours of work. A normal
 08:00–17:00 day can therefore sell Morning, Afternoon or Full day. Existing bookings and live
-payment holds reduce the relevant half's capacity. Proved by `src/capacity.test.ts`; route-window
+holds reduce the relevant half's capacity. Proved by `src/capacity.test.ts`; route-window
 coverage is in `packages/orchestration/src/suggest-slots.test.ts`.
 
 The resolver also returns `availableMinutes` before bookings and `bookedMinutes`, retaining the
-denominator on fully booked days. `capacityOverDays` accepts `bookedOnly: true` to exclude temporary
-checkout holds from that measurement; ordinary availability still includes live holds.
+denominator on fully booked days. `capacityOverDays` accepts `bookedOnly: true` to exclude holds
+from that measurement; ordinary availability still includes live holds.
 The pricing use of these measurements belongs to the
 [quoting guide](../quoting/README.md#confirmed-commercial-pricing-off-by-default).
 

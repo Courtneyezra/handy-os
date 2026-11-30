@@ -271,7 +271,7 @@ tracker and the web form:
   the jobs before saving. **Keep the Handy job** saves the diary change with the work still in place;
   **Ask Ben to move it** also raises a date clash. **Change nothing** cancels the change.
   The panel shows who confirmed the week, flags an old confirmation and previews
-  the next two weeks after bookings and payment holds. On **My working days** (`/days`), the
+  the next two weeks after bookings and holds. On **My working days** (`/days`), the
   handyman uses this same panel and vouches in his own name. The [scheduling guide](../../packages/scheduling/README.md#working-days-and-capacity)
   owns how those hours become customer slots.
   **Record HMRC verification** records HMRC’s answer after verification outside Handy;

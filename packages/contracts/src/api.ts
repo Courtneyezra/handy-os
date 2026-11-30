@@ -1327,8 +1327,8 @@ export const HandymanAvailabilityView = z.object({
       startTime: timeOfDay,
       minutes: z.number().int().positive(),
       /**
-       * `confirmed` is booked. `held` is held while a customer pays. `to_claim` is held for a paid job
-       * no handyman has claimed: not this handyman's work yet.
+       * `confirmed` is booked. `to_claim` is held for a paid job no handyman has claimed: not this
+       * handyman's work yet. `held` is any other live hold (`BOOKING_STATUSES`).
        */
       status: z.enum(['held', 'confirmed', 'to_claim']),
     }),
@@ -1386,7 +1386,7 @@ export const AvailabilityClash = z.object({
   title: z.string(),
   day: z.iso.date(),
   slot: z.enum(DIARY_SLOTS),
-  /** `held`: for a customer who is paying, or for a paid job nobody has claimed. `confirmed` is booked. */
+  /** `held`: not booked, and kept until its hold runs out (`BOOKING_STATUSES`). `confirmed` is booked. */
   status: z.enum(['held', 'confirmed']),
 });
 export type AvailabilityClash = z.infer<typeof AvailabilityClash>;

@@ -792,7 +792,7 @@ Where the engine came from, and what changed on the way: `docs/pricing-provenanc
 `enabled: false`; the invented `quote-verified-portfolio-initial` eval fixture explicitly enables the
 initial profile. Enabling needs an explicit `startedAt`. The original launch tariff and old replay
 bases retain their arithmetic when the switch is off. The tier-capacity hook keeps its original
-14-day horizon starting today and includes active checkout holds; only the commercial demand factor
+14-day horizon starting today and includes live holds; only the commercial demand factor
 uses booked-only utilisation starting tomorrow.
 
 Only `confirmCommercialFact` can project bundle/portfolio eligibility. It checks the staff member's
@@ -807,7 +807,7 @@ bundle discount uses the same limit. These are alternative eligibility reasons f
 ceiling of 5%/£20. When both apply, the larger enabled discount is used once (bundle wins a tie).
 
 Demand uses the resolver's confirmed booked minutes divided by its published available minutes
-for the next 14 complete UK dates, including fully booked days. Temporary checkout holds are excluded.
+for the next 14 complete UK dates, including fully booked days. Holds are excluded.
 No vouched capacity, inconsistent counts or stale measurements mean no demand premium. Initial busy
 pricing is +5% at 85% utilisation, capped at £20. Stretch steps to +10% at 90% and +15% at 95%, capped
 at £45. Baseline labour is after deterministic card/category/time-block rules, before commercial

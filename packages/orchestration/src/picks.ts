@@ -307,8 +307,9 @@ export async function eligibleHandymen(
 
 /** Whether a job still looking for a handyman has none who may offer for it or claim it. */
 export async function nobodyEligible(scope: BusinessScope, jobId: string, now: Date): Promise<boolean> {
-  // Not `lockJob`: a desk turn asks this holding the customer's row, and FOR UPDATE on the job would
-  // let a send settling on it, waiting on that row, close a deadlock (see `approveForPicks`).
+  // A plain read, not `lockJob`: nothing on the job is changed here, and a desk turn asks this holding
+  // the customer's row, so waiting for a job lock could deadlock with a writer that holds the job and
+  // waits for that row.
   const [job] = await scope.tx
     .select({ stage: jobs.stage, closedAt: jobs.closedAt })
     .from(jobs)
