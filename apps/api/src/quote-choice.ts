@@ -70,7 +70,6 @@ import {
   LinesFixedError,
   TierUnavailableError,
   type ChargedChoice,
-  type DateTierRule,
   type LineAnswers,
   type QuoteChoices,
 } from './quote-choices';
