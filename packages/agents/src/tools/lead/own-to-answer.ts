@@ -6,11 +6,14 @@
  * - A question about whether they are talking to AI is ours: introduced as Handy AI, honestly and
  *   warmly, with a ring on offer, never escalated ("Didn't realise I was talking with an AI generated
  *   response provider" went to Ben as a concern, with a stiff reply).
+ * - A question about who or what priced their quote is an AI question too, answered with the fixed
+ *   sentence for who approved the price (the founder, 30 Nov 2026: "say AI only when asked").
  * - The customer's first name now and then, never in two replies in a row (it was in 6 of 8).
  *
  * Pure: words in, a reason or null out.
  */
 import { asksIfRealPerson, complaintMatch, refundMatch, statedComplaintMatch } from '@handy-os/desk';
+import type { QuotePricedBy } from '@handy-os/quoting';
 import { priceShock } from '../../router/case/belts';
 import type { LeadCase, LeadMessage } from './types';
 
@@ -19,13 +22,93 @@ const RE_AI_WORD =
 const RE_AI_TALK =
   /\b(?:talk\w*|speak\w*|chat\w*|messag\w*|text\w*|realis\w*|realiz\w*|repl(?:y|ies)|respon\w*|generated|is (?:this|it|that)|are (?:you|these)|am i|was i|thought)\b/i;
 
-/** The customer asks, or remarks, whether they are talking to AI or a person; null when not. */
-export function aboutAi(text: string): boolean {
-  return asksIfRealPerson(text) || (RE_AI_WORD.test(text) && RE_AI_TALK.test(text));
+// The pieces of a question about who or what priced a quote. Each pattern asks about pricing already
+// done: a wish for a person ("can a real person price this?") must still reach Ben, so none matches it.
+const PRICE = String.raw`(?:price|prices|pricing|quote|quotes|quotation|estimate|figure)`;
+const PRICED = String.raw`(?:priced|quoted|worked(?: (?:this|that|it|(?:the|my|your) ${PRICE}))? out|calculated)`;
+const MACHINE = String.raw`(?:ai|a\.i\.?|artificial intelligence|computer|machine|system|software|algorithm|bot|robot|chat ?gpt)`;
+const PERSON = String.raw`(?:(?:real|actual|live) (?:person|human|people)|person|human(?: being)?)`;
+const BY = String.raw`(?:by|from|using) (?:(?:an?|the|some) )?(?:${MACHINE}|${PERSON})`;
+const HOW_AUTOMATIC = String.raw`(?:automated|automatic|(?:ai|computer)[- ]generated)`;
+
+const RE_WHO_PRICED = [
+  // "Who worked out this price?", "who priced it?"
+  String.raw`\bwho(?:'s| has| have)? (?:(?:actually|even) )?(?:priced|quoted) (?:this|that|it|me\b|my|the|our)`,
+  String.raw`\bwho(?:'s| has| have)? (?:(?:actually|even) )?(?:works|worked|came|calculated|decided|set|did|does|made|wrote|put) (?:(?:out|up|with|together) )*(?:(?:this|that|the|my|your|our) )?${PRICE}\b`,
+  // "Is the price from AI?", "Was my quote done by AI?", "my quote was done by a computer, wasn't it?"
+  String.raw`\b(?:is|was|were|are|has|have) (?:(?:this|that|the|my|your|these) )?${PRICE}\b[^.?!]{0,30}\b${BY}\b`,
+  String.raw`\b${PRICE}s? (?:is|was|were|are|has been) [^.?!]{0,20}?\b${BY}\b`,
+  // "Was this priced by a person?"
+  String.raw`\b(?:is|was|were|are|has|have|did)\b[^.?!]{0,25}\b${PRICED}\b[^.?!]{0,15}\b${BY}\b`,
+  // "Did a person price this or a computer?", "Was it AI that priced it?"
+  String.raw`\b(?:did|has|have|was it|is it) (?:(?:an?|the|some) )?(?:${MACHINE}|${PERSON}) (?:(?:that|who|which) )?(?:(?:actually|even) )?(?:price|priced|quote|quoted|work(?:ed)?(?: (?:this|that|it|(?:the|my|your) ${PRICE}))? out|calculated?)\b`,
+  String.raw`\b(?:you|handy) (?:(?:just|actually) )?(?:use|used|uses|using) (?:(?:an?|the|some) )?${MACHINE}\b[^.?!]{0,25}\b(?:pric\w*|quot\w*|work\w* (?:this|that|it|(?:the|my|your) ${PRICE}) out)`,
+  // "Is this price automated?", "Is this an automated quote?", "Is that quote AI generated?"
+  String.raw`\b${PRICE} (?:(?:is|was|are|were|been|just|actually|all) )*(?:${HOW_AUTOMATIC}|(?:priced|quoted|generated|worked out|calculated|produced|done|made) automatically|automatically (?:priced|quoted|generated|worked out|calculated|produced|done|made))\b`,
+  String.raw`\b(?:is|was) (?:this|that|it|my|the|your) (?:an? )?(?:${HOW_AUTOMATIC}|ai|computer|bot|robot) ${PRICE}\b`,
+  String.raw`\b(?:is|was) (?:this|that|the|my|your) ${PRICE} (?:(?:just|actually) )?(?:an? )?(?:ai|a computer|a bot|a robot)\b`,
+  // "Did a real person look at my photos?"
+  String.raw`\b(?:did|has|have|was it|is it) (?:an? )?${PERSON} (?:(?:that|who) )?(?:(?:actually|even|ever) )?(?:look(?:ed)? at|see|seen|saw|check(?:ed)?|review(?:ed)?|view(?:ed)?)\b[^.?!]{0,20}\b(?:photos?|videos?|pictures?|pics?|job|${PRICE})\b`,
+].map((source) => new RegExp(source, 'i'));
+
+/** "Person or computer", either way round; about the price only when the sentence says so. */
+const RE_PERSON_OR_MACHINE = new RegExp(
+  String.raw`\b(?:${PERSON}\b[^.?!]{0,30}\bor\b[^.?!]{0,15}\b(?:${MACHINE}|automated|automatic)|(?:${MACHINE}|automated|automatic)\b[^.?!]{0,30}\bor\b[^.?!]{0,15}\b${PERSON})\b`,
+  'i',
+);
+const RE_PRICE_TALK = /\b(?:pric\w*|quot\w*|estimate)\b/i;
+
+/**
+ * The customer asks who or what priced their quote, or whether a person looked at what they sent. A
+ * sentence with "yet" in it is chasing a quote that is due, not asking about one.
+ */
+export function asksWhoPriced(text: string): boolean {
+  return text
+    .replace(/’/g, "'")
+    .split(/(?<=[.?!])\s+|\n+/)
+    .some((sentence) => {
+      const s = sentence.replace(/\s+/g, ' ');
+      return (
+        !/\byet\b/i.test(s) &&
+        (RE_WHO_PRICED.some((re) => re.test(s)) || (RE_PERSON_OR_MACHINE.test(s) && RE_PRICE_TALK.test(s)))
+      );
+    });
 }
+
+/** The customer asks, or remarks, about AI: whether they are talking to it, or it priced their job. */
+export function aboutAi(text: string): boolean {
+  return asksIfRealPerson(text) || asksWhoPriced(text) || (RE_AI_WORD.test(text) && RE_AI_TALK.test(text));
+}
+
+/**
+ * What a reply to who priced a quote says, word for word, by who `quotePricedBy` reads from the
+ * version the link shows.
+ */
+export const WHO_PRICED_SENTENCE: Readonly<Record<QuotePricedBy, string>> = {
+  system:
+    "Your price was worked out by Handy AI, Handy's assistant, from the job itself: the kind of job and the time and materials it needs.",
+  own_price: "That one is our handyman's own price for the job.",
+  person: 'Handy AI worked it out from the job, and we checked and approved it.',
+};
 
 const latestCustomer = (c: Pick<LeadCase, 'thread'>): string =>
   c.thread.findLast((m) => m.from === 'customer')?.text ?? '';
+
+const somethingWrong = (text: string): boolean =>
+  Boolean(statedComplaintMatch(text) || complaintMatch(text) || refundMatch(text));
+
+/**
+ * Their messages since our last one ask who or what priced the quote, with nothing of ours gone wrong
+ * in them: the whole burst, since one reply answers all of it.
+ */
+export function whoPricedAsked(c: Pick<LeadCase, 'thread'>): boolean {
+  const from = c.thread.findLastIndex((m) => m.from !== 'customer') + 1;
+  const text = c.thread
+    .slice(from)
+    .map((m) => m.text)
+    .join('\n');
+  return asksWhoPriced(text) && !somethingWrong(text);
+}
 
 /**
  * Why the customer's latest message is ours to answer and not Ben's, or null: shock at the price or a
@@ -33,7 +116,7 @@ const latestCustomer = (c: Pick<LeadCase, 'thread'>): string =>
  */
 export function ownToAnswer(c: Pick<LeadCase, 'thread'>): 'price_shock' | 'ai_question' | null {
   const text = latestCustomer(c);
-  if (!text || statedComplaintMatch(text) || complaintMatch(text) || refundMatch(text)) return null;
+  if (!text || somethingWrong(text)) return null;
   if (priceShock(text)) return 'price_shock';
   if (aboutAi(text)) return 'ai_question';
   return null;

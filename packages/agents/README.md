@@ -641,6 +641,18 @@ below names the test or journey that proves it.
   N+1 fixture `n1-quote-question-reads-quote` through the binding
   ([`lead.test.ts`](../../tools/evals/lead.test.ts)) and the guards in
   [`tools.test.ts`](src/tools/lead/tools.test.ts). The `customer-asks-about-a-sent-quote` journey in `apps/worker/src/v1-journeys.test.ts` proves the production intake and both outbound ownership checks let the lead answer on a sent quote, while booked work remains with its handyman.
+- **Who priced it.** Asked who or what priced their quote (`asksWhoPriced` in
+  [`own-to-answer.ts`](src/tools/lead/own-to-answer.ts)), the reply carries a fixed sentence
+  chosen by who approved the version their link shows (`quotePricedBy`, @handy-os/quoting):
+  Handy's price approved by the system, a handyman's own price, or a price a handyman or Ben
+  approved. `read_quote` returns it as `pricedBySentence` only on a turn that asks, and
+  `send_message` refuses a reply without it, word for word; `flag_human` and `escalate` refuse to
+  hand the question over. A price written by hand, imported, or changed from a handyman's own has no
+  true sentence: the field is null, the lead says it has no detail to hand and flags
+  `fact_not_approved`. Both readers match known sentence shapes, so a question worded some other
+  way relies on the instructions. Proved by [`who-priced.test.ts`](src/tools/lead/who-priced.test.ts),
+  [`own-to-answer.test.ts`](src/tools/lead/own-to-answer.test.ts) and, over the database,
+  [`lead-agent-who-priced.test.ts`](../../apps/worker/src/lead-agent-who-priced.test.ts).
 - **Scoping vocabulary.** The model-facing case lists the category's required keys, evidence types
   and confidence thresholds from `GATE_TAXONOMY`; an unclassified or legacy category receives the
   taxonomy so the agent can choose a category. The provider-facing `update_brief` schema is the one

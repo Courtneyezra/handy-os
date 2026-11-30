@@ -1076,6 +1076,11 @@ including its variables, retain their punctuation.
   handyman themselves, it goes to Ben silently for repricing instead; an approved desk draft
   does not count as their own offer. Payment terms, including instalments, payment plans and
   deposits, still go to Ben.
+- Asked who or what priced a quote they have been sent, the customer gets one fixed sentence chosen
+  by who approved its price: it names Handy AI for a price the system or a person approved from the
+  job, and says a handyman's own price is theirs. Where no sentence would be true, the desk says it
+  does not have that detail to hand (the founder, 30 Nov 2026: "say AI only when asked"; the
+  [lead-agent guide](packages/agents/README.md) owns the cases).
 - Business questions use only approved knowledge-base words. When no approved answer exists, the
   desk says it does not have that detail to hand, promises no later reply, and offers a quick call
   only if one is still due under the call policy below. Scoping continues without a hold; the

@@ -52,7 +52,7 @@ import { paymentPlan, pricedLinesOfQuote, sumPence } from '@handy-os/money';
 import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
 import { quotePaymentTerms } from './economics';
 import { jobMaterialsOf, materialsMarkupBpsOf, type JobMaterialsLine } from './job-materials';
-import { payOf } from './pay';
+import { ownPriceOf, payOf } from './pay';
 import { PICKS_APPROVER } from './price-writer';
 import {
   loadFastTrackConfig,
@@ -453,6 +453,26 @@ export const isInstantFeeLine = (line: Pick<PricedLine, 'category'>): boolean =>
 /** Whether the version is Handy's own price as customer picks sells it: approved by nobody but the system. */
 const isHandysOwnPrice = (version: Pick<QuoteVersionView, 'approvedBy'>): boolean =>
   version.approvedBy === null || version.approvedBy === PICKS_APPROVER;
+
+/** Who a customer who asks is told priced a version. */
+export type QuotePricedBy = 'system' | 'own_price' | 'person';
+
+/**
+ * Who the customer may be told priced a version: the system alone, the handyman as their own price, or
+ * a handyman or the operator who approved it. Null where none of those is true to say: a price the
+ * operator wrote by hand (the system records that approval itself, so its approver cannot tell), one
+ * brought from the old app, or a handyman's own price that somebody else changed.
+ */
+export function quotePricedBy(
+  version: Pick<QuoteVersionView, 'approvedBy' | 'pricedFor' | 'pricing'>,
+): QuotePricedBy | null {
+  const { approvedBy, pricedFor, pricing } = version;
+  if (!approvedBy) return null;
+  if (ownPriceOf(pricing)) return approvedBy === pricedFor ? 'own_price' : null;
+  const marks = pricing as { manualPreviewKey?: unknown; imported?: unknown } | null;
+  if (marks?.manualPreviewKey || marks?.imported) return null;
+  return approvedBy.startsWith('party:') ? 'person' : 'system';
+}
 
 /** The work's VAT rate: the highest of its lines. */
 const workRate = (work: readonly PricedLine[]): Pick<PricedLine, 'vatRate' | 'vatRateBps'> => {

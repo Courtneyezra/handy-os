@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { thread } from './test-case';
-import { aboutAi, nameAgain, namesAddressed, ownToAnswer, unsureOfVideo } from './own-to-answer';
+import {
+  aboutAi,
+  asksWhoPriced,
+  nameAgain,
+  namesAddressed,
+  ownToAnswer,
+  unsureOfVideo,
+} from './own-to-answer';
 import { priceShock } from '../../router/case/belts';
 
 // The founder's review of production conversations, 26 Nov 2026.
@@ -43,6 +50,54 @@ describe('a question about AI', () => {
       expect(aboutAi(text)).toBe(false);
     },
   );
+});
+
+// The approved plan for who priced a quote, 30 Nov 2026: the founder, "say AI only when asked".
+describe('a question about who priced the quote', () => {
+  it.each([
+    'Is this price automated?',
+    'Was my quote done by AI?',
+    'Did a person price this or a computer?',
+    'Who worked out this price?',
+    'Is the price from AI?',
+    'did a real person look at my photos?',
+    'Hi. Who’s actually priced this?',
+    'was this priced by a computer',
+    'Is that quote AI generated?',
+    'Do you use AI to price these?',
+    'Is the quote from a real person or a bot?',
+  ])('is ours to answer: %s', (text) => {
+    expect(asksWhoPriced(text)).toBe(true);
+    expect(ownToAnswer({ thread: thread(['customer', text]) })).toBe('ai_question');
+  });
+
+  it.each([
+    'How much is the price?',
+    'Is the price fixed?',
+    'Does the price include materials?',
+    'Can you do it cheaper?',
+    'Who is coming to do the job?',
+    'Who does the work for that price?',
+    'Is the price for an automatic gate?',
+    'I use a computer for work, can you quote for a desk?',
+    'Who do I pay?',
+    'Has anyone looked at my photos yet?',
+    'Has someone priced this yet?',
+    'Can a real person price this?',
+    'Can I get a quote from a real person?',
+    'I want a person to look at my photos',
+    'Have you had a quote from someone else?',
+    'Is that price per person?',
+    'Will the quote be sent automatically?',
+    'Can you fit a robot vacuum dock? What would the price be?',
+  ])('is not read into an ordinary one: %s', (text) => {
+    expect(asksWhoPriced(text)).toBe(false);
+  });
+
+  it('is not the desk’s own beside something of ours gone wrong', () => {
+    const text = 'Your man damaged my wall. Who priced this?';
+    expect(ownToAnswer({ thread: thread(['customer', text]) })).toBeNull();
+  });
 });
 
 describe("the customer's first name", () => {
