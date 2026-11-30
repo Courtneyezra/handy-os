@@ -157,7 +157,12 @@ function Address({ visit }: { visit: NonNullable<Sheet['visit']> }) {
         <p>
           <b>{visit.customerName}</b>
         </p>
-        {visit.customerPhone && <CustomerPhone phone={visit.customerPhone} />}
+        {visit.customerPhone && (
+          // The name's paragraph margin spaces the number from above only.
+          <div style={{ paddingBlockEnd: 'var(--space-gap)' }}>
+            <CustomerPhone phone={visit.customerPhone} />
+          </div>
+        )}
         {lines.length ? (
           <address style={{ fontStyle: 'normal' }}>
             {lines.map((line, index) => (
