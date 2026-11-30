@@ -1075,7 +1075,7 @@ describe('nobody to take it', () => {
             new Date(),
           );
         });
-      // Ben's call: he sends Dev, who does not fit on paper.
+      // Ben's call: he sends Dev, even where Dev does not fit the job on paper.
       expect((await assign('Dev')).status).toBe(200);
       await runQueue();
       expect((await held()).versions).toEqual([{ status: 'approved' }]);
