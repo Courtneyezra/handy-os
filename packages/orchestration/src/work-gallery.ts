@@ -19,14 +19,23 @@ import {
   WORK_GALLERY_MAX,
   type Actor,
   type BusinessReviews,
+  type ImageVariants,
   type QuoteShowcaseView,
   type WorkExample,
 } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import type { ObjectStore, SignedUpload } from '@handy-os/money';
-import { loadBusinessReviews, loadHeroImage, loadWorkGallery, setQuotingSetting } from '@handy-os/quoting';
+import {
+  loadBusinessReviews,
+  loadHeroImage,
+  loadQuoteVideos,
+  loadWorkGallery,
+  setQuotingSetting,
+} from '@handy-os/quoting';
 import { and, eq, inArray } from 'drizzle-orm';
+import { ensureImageVariants, recordedVariants } from './image-variants';
 import { documentUploaded, signDocumentRead } from './storage';
+import { teamFiles } from './team';
 
 const { documents } = schema;
 const SHA256 = /^[a-f0-9]{64}$/;
@@ -93,12 +102,17 @@ export async function prepareWorkExample(
  */
 export async function confirmWorkExample(
   scope: BusinessScope,
-  input: { documentId: string; caption: string; by: Actor },
+  input: { documentId: string; caption: string; real?: boolean | undefined; by: Actor },
   store: ObjectStore,
 ): Promise<void> {
   const { document, type } = await uploadedExample(scope, input.documentId, input.by, store);
   const { items } = await loadWorkGallery(scope);
-  const example: WorkExample = { documentId: document.id, media: type.media, caption: input.caption.trim() };
+  const example: WorkExample = {
+    documentId: document.id,
+    media: type.media,
+    caption: input.caption.trim(),
+    ...(input.real ? { real: true } : {}),
+  };
   const at = items.findIndex((item) => item.documentId === document.id);
   if (at < 0 && items.length >= WORK_GALLERY_MAX) throw new WorkGalleryError('full');
   const next = at < 0 ? [...items, example] : items.map((item, i) => (i === at ? example : item));
@@ -160,6 +174,9 @@ async function uploadedExample(
       idempotencyKey: `document.stored:${document.id}`,
     });
   }
+  // A photo gets its web-sized copies now, once, and a video its poster; a file the encoder cannot
+  // read, none.
+  await ensureImageVariants(scope, { ...document, partyId: null }, store, by);
   return { document, type };
 }
 
@@ -182,9 +199,9 @@ export async function setHeroImage(
 }
 
 /** The hero image's stored file, or null while none is set or its file was erased. */
-async function heroFile(
+export async function heroImageFile(
   scope: BusinessScope,
-): Promise<{ id: string; storageKey: string; durability: string } | null> {
+): Promise<{ id: string; storageKey: string; durability: string; variants: ImageVariants } | null> {
   const documentId = await loadHeroImage(scope);
   if (!documentId) return null;
   const [row] = await scope.tx
@@ -193,20 +210,28 @@ async function heroFile(
       kind: documents.kind,
       storageKey: documents.storageKey,
       durability: documents.durability,
+      imageVariants: documents.imageVariants,
       erasedAt: documents.erasedAt,
     })
     .from(documents)
     .where(and(eq(documents.businessId, scope.businessId), eq(documents.id, documentId)));
-  return row && row.kind === 'work_example' && !row.erasedAt ? row : null;
+  return row && row.kind === 'work_example' && !row.erasedAt
+    ? {
+        id: row.id,
+        storageKey: row.storageKey,
+        durability: row.durability,
+        variants: recordedVariants(row.imageVariants),
+      }
+    : null;
 }
 
 /** Whether the business has a hero image to show. */
 export const hasHeroImage = async (scope: BusinessScope): Promise<boolean> =>
-  (await heroFile(scope)) !== null;
+  (await heroImageFile(scope)) !== null;
 
 /** A short-lived read of the hero image, or null while none is set. */
 export async function heroImageRead(scope: BusinessScope, store: ObjectStore): Promise<string | null> {
-  const file = await heroFile(scope);
+  const file = await heroImageFile(scope);
   return file ? signDocumentRead(store, file) : null;
 }
 
@@ -216,7 +241,10 @@ export async function heroImageRead(scope: BusinessScope, store: ObjectStore): P
  */
 export async function arrangeWorkGallery(
   scope: BusinessScope,
-  input: { items: ReadonlyArray<{ documentId: string; caption: string }>; by: Actor },
+  input: {
+    items: ReadonlyArray<{ documentId: string; caption: string; real?: boolean | undefined }>;
+    by: Actor;
+  },
 ): Promise<void> {
   const { items } = await loadWorkGallery(scope);
   const held = new Map(items.map((item) => [item.documentId, item]));
@@ -225,7 +253,11 @@ export async function arrangeWorkGallery(
     throw new WorkGalleryError('invalid');
   await setGallery(
     scope,
-    input.items.map((item) => ({ ...held.get(item.documentId)!, caption: item.caption.trim() })),
+    // `real` is said again on every arrangement: left out, the item is an example.
+    input.items.map((item) => {
+      const { documentId, media } = held.get(item.documentId)!;
+      return { documentId, media, caption: item.caption.trim(), ...(item.real ? { real: true } : {}) };
+    }),
     input.by,
   );
 }
@@ -249,7 +281,7 @@ export async function setBusinessReviews(
  */
 export async function workGalleryFiles(
   scope: BusinessScope,
-): Promise<Array<WorkExample & { storageKey: string; durability: string }>> {
+): Promise<Array<WorkExample & { storageKey: string; durability: string; variants: ImageVariants }>> {
   const { items } = await loadWorkGallery(scope);
   if (!items.length) return [];
   const rows = await scope.tx
@@ -258,6 +290,7 @@ export async function workGalleryFiles(
       kind: documents.kind,
       storageKey: documents.storageKey,
       durability: documents.durability,
+      imageVariants: documents.imageVariants,
       erasedAt: documents.erasedAt,
     })
     .from(documents)
@@ -275,7 +308,16 @@ export async function workGalleryFiles(
   );
   return items.flatMap((item) => {
     const file = files.get(item.documentId);
-    return file ? [{ ...item, storageKey: file.storageKey, durability: file.durability }] : [];
+    return file
+      ? [
+          {
+            ...item,
+            storageKey: file.storageKey,
+            durability: file.durability,
+            variants: recordedVariants(file.imageVariants),
+          },
+        ]
+      : [];
   });
 }
 
@@ -290,17 +332,26 @@ export async function workExampleRead(
   return file ? signDocumentRead(store, file) : null;
 }
 
-/** What the desk shows of the quote page's showcase: the reviews, and each example with a read URL. */
+/**
+ * What the desk shows of the quote page's showcase: the reviews, each example and team member with a
+ * read URL, and the videos.
+ */
 export async function quoteShowcase(
   scope: BusinessScope,
   store: ObjectStore | undefined,
 ): Promise<QuoteShowcaseView> {
   const reviews = await loadBusinessReviews(scope);
-  const hero = await heroFile(scope);
+  const hero = await heroImageFile(scope);
   const files = await workGalleryFiles(scope);
   const gallery = await Promise.all(
-    files.map(async ({ storageKey, durability, ...item }) => ({
+    files.map(async ({ storageKey, durability, variants: _variants, ...item }) => ({
       ...item,
+      url: store ? await signDocumentRead(store, { storageKey, durability }) : null,
+    })),
+  );
+  const team = await Promise.all(
+    (await teamFiles(scope)).map(async ({ storageKey, durability, variants: _variants, ...member }) => ({
+      ...member,
       url: store ? await signDocumentRead(store, { storageKey, durability }) : null,
     })),
   );
@@ -308,5 +359,7 @@ export async function quoteShowcase(
     hero: hero ? { documentId: hero.id, url: store ? await signDocumentRead(store, hero) : null } : null,
     reviews,
     gallery,
+    team,
+    videos: (await loadQuoteVideos(scope)).items,
   };
 }

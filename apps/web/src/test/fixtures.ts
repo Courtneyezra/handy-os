@@ -290,6 +290,8 @@ export const quoteShowcase = (over: Partial<QuoteShowcaseView> = {}): QuoteShowc
   reviews: null,
   gallery: [],
   hero: null,
+  team: [],
+  videos: [],
   ...over,
 });
 

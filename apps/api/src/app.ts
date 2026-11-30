@@ -82,8 +82,13 @@ import {
   isMemoryObjectStore,
   objectStoreFromEnv,
   ProfilePhotoError,
+  arrangeTeam,
   arrangeWorkGallery,
+  confirmTeamMember,
   confirmWorkExample,
+  prepareTeamPhoto,
+  setQuoteVideos,
+  TeamError,
   prepareWorkExample,
   quoteShowcase,
   setBusinessReviews,
@@ -710,6 +715,10 @@ export function createApp(options: AppOptions): Hono<Env> {
         ...item,
         url: item.url ? absoluteObjectUrl(requestUrl, item.url) : null,
       })),
+      team: view.team.map((member) => ({
+        ...member,
+        url: member.url ? absoluteObjectUrl(requestUrl, member.url) : null,
+      })),
     });
     serve('deskQuoteShowcase', async ({ scope, requestUrl }) =>
       showcaseUrls(await quoteShowcase(scope, photos), requestUrl),
@@ -738,13 +747,10 @@ export function createApp(options: AppOptions): Hono<Env> {
         _requestUrl: string,
         params: Record<string, string>,
       ) => {
+        const stored = API_ROUTES.deskWorkExampleStored.body.parse(body);
         await confirmWorkExample(
           scope,
-          {
-            documentId: params.documentId ?? '',
-            caption: API_ROUTES.deskWorkExampleStored.body.parse(body).caption,
-            by,
-          },
+          { documentId: params.documentId ?? '', caption: stored.caption, real: stored.real, by },
           photos,
         );
         return null;
@@ -759,6 +765,37 @@ export function createApp(options: AppOptions): Hono<Env> {
       },
       deskWorkGallery: async (scope: BusinessScope, by: Actor, body: unknown) => {
         await arrangeWorkGallery(scope, { items: API_ROUTES.deskWorkGallery.body.parse(body).items, by });
+        return null;
+      },
+      deskTeamPhoto: async (scope: BusinessScope, by: Actor, body: unknown, requestUrl: string) => {
+        const asked = await prepareTeamPhoto(
+          scope,
+          { ...API_ROUTES.deskTeamPhoto.body.parse(body), by },
+          photos,
+        );
+        return {
+          documentId: asked.documentId,
+          uploadUrl: absoluteObjectUrl(requestUrl, asked.url),
+          headers: asked.headers,
+        };
+      },
+      deskTeamMemberStored: async (
+        scope: BusinessScope,
+        by: Actor,
+        body: unknown,
+        _requestUrl: string,
+        params: Record<string, string>,
+      ) => {
+        const named = API_ROUTES.deskTeamMemberStored.body.parse(body);
+        await confirmTeamMember(scope, { documentId: params.documentId ?? '', ...named, by }, photos);
+        return null;
+      },
+      deskTeam: async (scope: BusinessScope, by: Actor, body: unknown) => {
+        await arrangeTeam(scope, { members: API_ROUTES.deskTeam.body.parse(body).members, by });
+        return null;
+      },
+      deskQuoteVideos: async (scope: BusinessScope, by: Actor, body: unknown) => {
+        await setQuoteVideos(scope, API_ROUTES.deskQuoteVideos.body.parse(body).items, by);
         return null;
       },
     } as const;
@@ -782,6 +819,14 @@ export function createApp(options: AppOptions): Hono<Env> {
           });
           return c.json(route.response.parse(answer));
         } catch (error) {
+          if (error instanceof TeamError)
+            return error.refusal === 'not_found'
+              ? refuse(404, 'not_found')
+              : error.refusal === 'not_uploaded'
+                ? refuse(409, 'not_uploaded')
+                : error.refusal === 'full'
+                  ? refuse(409, 'team_full')
+                  : refuse(400, 'invalid');
           if (error instanceof WorkGalleryError)
             return error.refusal === 'not_found'
               ? refuse(404, 'not_found')

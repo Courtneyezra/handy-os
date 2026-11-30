@@ -46,6 +46,28 @@ describe('the desk quote page', () => {
     expect(screen.getByRole('link', { name: 'Quote page' })).toHaveAttribute('href', '/desk/quote-page');
   });
 
+  it('says which items show as reels: a video marked as our own work, and it changes as it is ticked', async () => {
+    at(full);
+    const rows = within(await screen.findByRole('list', { name: 'Examples' })).getAllByRole('listitem');
+    expect(within(rows[0]!).getByText('Gallery tile, example')).toBeInTheDocument();
+    expect(within(rows[1]!).getByText('Gallery tile, example')).toBeInTheDocument();
+    await userEvent.click(within(rows[1]!).getByLabelText('Our own work 2'));
+    expect(within(rows[1]!).getByText('Shows as a reel')).toBeInTheDocument();
+    // A photo of our own work stays a tile.
+    await userEvent.click(within(rows[0]!).getByLabelText('Our own work 1'));
+    expect(within(rows[0]!).getByText('Gallery tile, our work')).toBeInTheDocument();
+
+    // Picking a video to upload as our own work says it will be a reel.
+    const form = screen.getByRole('form', { name: 'Add an example' });
+    await userEvent.upload(
+      within(form).getByLabelText('Photo or video'),
+      new File(['x'], 'floor.mp4', { type: 'video/mp4' }),
+    );
+    expect(within(form).queryByRole('note')).toBeNull();
+    await userEvent.click(within(form).getByLabelText('Our own work, not an illustration'));
+    expect(within(form).getByRole('note')).toHaveTextContent('This video will show as a reel');
+  });
+
   it('says plainly when nothing is kept, pre-filling nothing', async () => {
     at(quoteShowcase());
     const form = await screen.findByRole('form', { name: 'Google reviews' });
@@ -221,5 +243,102 @@ describe('the desk quote page', () => {
       body: { documentId: null },
     });
     expect(screen.getByText(/No hero image/)).toBeInTheDocument();
+  });
+
+  it('uploads a team member in three steps: ask, send the photo, then name them', async () => {
+    const D = '00000000-0000-4000-8000-000000000a04';
+    const added = quoteShowcase({
+      team: [{ documentId: D, firstName: 'Ada', role: 'Carpentry', url: 'https://files.example.invalid/d' }],
+    });
+    const { calls } = at(quoteShowcase(), {
+      ...answer('deskTeamPhoto', {
+        documentId: D,
+        uploadUrl: 'https://files.example.invalid/put',
+        headers: { 'content-type': 'image/jpeg' },
+      }),
+      ...answer('deskTeamMemberStored', added, { documentId: D }),
+    });
+    expect(await screen.findByText('No one on the team yet')).toBeInTheDocument();
+    const form = screen.getByRole('form', { name: 'Add a team member' });
+    await userEvent.upload(
+      within(form).getByLabelText('Photo'),
+      new File([new Uint8Array([1, 2, 3])], 'ada.jpg', { type: 'image/jpeg' }),
+    );
+    await userEvent.type(within(form).getByLabelText('First name'), 'Ada');
+    await userEvent.type(within(form).getByLabelText('Role'), 'Carpentry');
+    await userEvent.click(within(form).getByRole('button', { name: 'Add to the team' }));
+    expect(await screen.findByText('Ada is added to the team.')).toBeInTheDocument();
+    expect(posts(calls).map((call) => `${call.method} ${call.path}`)).toEqual([
+      'POST /v1/desk/quote-showcase/team',
+      'PUT https://files.example.invalid/put',
+      `POST /v1/desk/quote-showcase/team/${D}/stored`,
+    ]);
+    expect(posts(calls)[2]!.body).toEqual({ firstName: 'Ada', role: 'Carpentry' });
+  });
+
+  it('reorders, renames and removes the team, then saves the order once', async () => {
+    const team: QuoteShowcaseView['team'] = [
+      { documentId: A, firstName: 'Ada', role: 'Carpentry', url: 'https://files.example.invalid/a' },
+      { documentId: B, firstName: 'Bo', role: 'Plastering', url: null },
+      { documentId: C, firstName: 'Cy', role: 'Runs the desk', url: 'https://files.example.invalid/c' },
+    ];
+    const { calls } = at(quoteShowcase({ team }), answer('deskTeam', quoteShowcase({ team: [] })));
+    await screen.findByRole('list', { name: 'Team' });
+    await userEvent.click(screen.getByRole('button', { name: 'Remove person 2' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Move person 2 up' }));
+    const role = screen.getByLabelText('Role 1');
+    await userEvent.clear(role);
+    await userEvent.type(role, 'Office');
+    await userEvent.click(screen.getByRole('button', { name: 'Save team' }));
+    expect(await screen.findByText('The team is saved.')).toBeInTheDocument();
+    expect(posts(calls)).toHaveLength(1);
+    expect(posts(calls)[0]).toMatchObject({
+      path: '/v1/desk/quote-showcase/team-order',
+      body: {
+        members: [
+          { documentId: C, firstName: 'Cy', role: 'Office' },
+          { documentId: A, firstName: 'Ada', role: 'Carpentry' },
+        ],
+      },
+    });
+  });
+
+  it('refuses a full name before asking, since the card shows first names only', async () => {
+    const { calls } = at(quoteShowcase());
+    const form = await screen.findByRole('form', { name: 'Add a team member' });
+    await userEvent.upload(
+      within(form).getByLabelText('Photo'),
+      new File([new Uint8Array([1])], 'a.jpg', { type: 'image/jpeg' }),
+    );
+    await userEvent.type(within(form).getByLabelText('First name'), 'Ada Example');
+    await userEvent.type(within(form).getByLabelText('Role'), 'Carpentry');
+    await userEvent.click(within(form).getByRole('button', { name: 'Add to the team' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Give a first name only');
+    expect(posts(calls)).toEqual([]);
+  });
+
+  it('saves the videos as entered, and refuses one that is not on Wistia before asking', async () => {
+    const { calls } = at(quoteShowcase(), answer('deskQuoteVideos', quoteShowcase()));
+    const form = await screen.findByRole('form', { name: 'Videos' });
+    await userEvent.click(within(form).getByRole('button', { name: 'Add a video' }));
+    await userEvent.type(within(form).getByLabelText('Wistia media id 1'), 'flr0video2');
+    const aspect = within(form).getByLabelText('Width over height 1');
+    await userEvent.clear(aspect);
+    await userEvent.type(aspect, '1');
+    await userEvent.type(within(form).getByLabelText('Video caption 1'), 'A floor brought back');
+    await userEvent.type(
+      within(form).getByLabelText('Poster address 1 (optional)'),
+      'https://images.example.invalid/a.jpg',
+    );
+    await userEvent.click(within(form).getByRole('button', { name: 'Save videos' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('an https address on Wistia');
+    expect(posts(calls)).toEqual([]);
+    await userEvent.clear(within(form).getByLabelText('Poster address 1 (optional)'));
+    await userEvent.click(within(form).getByRole('button', { name: 'Save videos' }));
+    expect(await screen.findByText('The quote page no longer shows videos.')).toBeInTheDocument();
+    expect(posts(calls)[0]).toMatchObject({
+      path: '/v1/desk/quote-showcase/videos',
+      body: { items: [{ wistiaId: 'flr0video2', aspect: 1, caption: 'A floor brought back' }] },
+    });
   });
 });

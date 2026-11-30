@@ -42,6 +42,8 @@ import {
   Waiting,
 } from '../QuoteCard';
 import { CardBrandStrip } from '../CardBrands';
+import { TeamStrip } from '../TeamStrip';
+import { Reels } from '../Reels';
 import { Explanation } from '../QuotePage';
 import {
   BuyCheap,
@@ -836,6 +838,7 @@ export function ExpressPage({
                           Your deposit covers your materials in full, plus a share of the labour.
                         </p>
                       )}
+                    <TeamStrip team={view.team} />
                     <Lines
                       afterTotal={
                         // The ways to pay, as acceptance marks only, under the total: never a button.
@@ -924,6 +927,7 @@ export function ExpressPage({
             view={shown}
             minutes={quote.estimatedMinutes + (giftOption && state.activeGift ? giftOption.minutes : 0)}
           />
+          <Reels view={view} />
           <WorkGallery view={view} />
           <BuyCheap />
           <Guarantee
