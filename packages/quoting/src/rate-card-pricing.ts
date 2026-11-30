@@ -84,9 +84,11 @@ export const LEGACY_RATE_CARD_FACTORS: RateCardFactors = {
   inputs: NO_FACTOR_INPUTS,
 };
 
-/** The TV mounting minimum a card prices at: its own, else the market's, as a line is priced. */
-export const tvMountMinimumPence = (card: PriceCard): number =>
-  card.categoryMinimumPence.tv_mounting ?? CATEGORY_RATES.tv_mounting.min;
+/** One lookup, so the minimum the founder sees is the one a line is priced at. */
+const categoryMinimumOf = (card: PriceCard, category: JobCategory): number =>
+  card.categoryMinimumPence[category] ?? CATEGORY_RATES[category].min;
+
+export const tvMountMinimumPence = (card: PriceCard): number => categoryMinimumOf(card, 'tv_mounting');
 
 export function priceLinesAtPriceCard(
   lines: readonly RateCardLine[],
@@ -105,8 +107,7 @@ export function priceLinesAtPriceCard(
       ...(m.receiptDocumentId ? { atCost: true } : {}),
       ...(m.customerSupplies ? { customerSupplies: true } : {}),
     })),
-    categoryMinimumPence:
-      card.categoryMinimumPence[line.category] ?? CATEGORY_RATES[line.category]?.min ?? null,
+    categoryMinimumPence: categoryMinimumOf(card, line.category),
   }));
   const price = priceWithFactors(input, card, factors.config, factors.inputs);
   const cardVersion = `card:v${card.version}:${settingsVersionOf(card)}`;
