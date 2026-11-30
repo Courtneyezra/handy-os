@@ -221,6 +221,7 @@ export {
   instantBookingPaid,
   offerIsNews,
   instantDays,
+  instantPageStart,
   picksDiary,
   jobOfPost,
   lapseOffer,

@@ -1,8 +1,10 @@
 /**
- * Which days belong to which date tier, read by the quote page when it offers days and by the worker
- * when it suggests them, so a day the route suggests is always one the page can show.
+ * Which days belong to which date tier, read by the quote page when it offers days, by the worker
+ * when it suggests them, so a day the route suggests is always one the page can show, and by the
+ * desk when it says what the page offers.
  */
-import type { FlexTierRule } from '@handy-os/domain';
+import type { DiarySlot, QuoteDateTier } from '@handy-os/contracts';
+import type { FlexTierRule, RouteBand } from '@handy-os/domain';
 import { addDays, isEnglandBankHoliday, weekdayOf } from '@handy-os/scheduling';
 
 /** Whether a day is a working day of the business's week: Monday to Friday, not a bank holiday. */
@@ -32,4 +34,44 @@ export function priorityReachEnds(
   let weekNext = horizon;
   while (!isWorkingDay(weekNext)) weekNext = addDays(weekNext, 1);
   return nextWorkingDay <= weekNext ? nextWorkingDay : horizon;
+}
+
+/** A tier's rule as far as it decides the days on offer: its reach, chooser and the route's days. */
+export type TierDaysRule = Pick<FlexTierRule, 'premium' | 'horizonDays' | 'chooser' | 'routeBands'> & {
+  /** The days the route suggests, best first; on a tier with route bands, each day's band and how it reads. */
+  days: ReadonlyArray<{ date: string; routeReason: string; band?: RouteBand & { label: string } }>;
+};
+
+/**
+ * The days a tier offers on the page: the diary's days within the tier's reach, each with the
+ * route's reason where the route suggested it. Pick a Day and Priority offer every such day; Flex
+ * only the days the route suggested, best first; Relax the route's days, for the customer to see the
+ * window. Past `priorityEnds`, the days the customer picks for any tier but Priority begin.
+ */
+export function tierDays(
+  rule: TierDaysRule,
+  dates: readonly { day: string; slots: DiarySlot[] }[],
+  firstDay: string,
+  priorityEnds: string | null = null,
+): QuoteDateTier['days'] {
+  const lastDay = rule.premium && priorityEnds ? priorityEnds : addDays(firstDay, rule.horizonDays - 1);
+  const reserved = (day: string) =>
+    !rule.premium && rule.chooser !== 'business_picks' && priorityEnds !== null && day <= priorityEnds;
+  const inReach = dates.filter((date) => date.day >= firstDay && date.day <= lastDay && !reserved(date.day));
+  const reasons = new Map(rule.days.map((d) => [d.date, d.routeReason]));
+  if (rule.chooser === 'exact_date' && rule.routeBands) {
+    // Pick a Day's route bands: a day is offered only with the band the version holds for it.
+    const bands = new Map(rule.days.flatMap((d) => (d.band ? [[d.date, d.band] as const] : [])));
+    return inReach.flatMap((date) => {
+      const band = bands.get(date.day);
+      return band ? [{ ...date, reason: reasons.get(date.day) ?? null, band }] : [];
+    });
+  }
+  if (rule.chooser === 'exact_date')
+    return inReach.map((date) => ({ ...date, reason: reasons.get(date.day) ?? null }));
+  const diary = new Map(inReach.map((date) => [date.day, date.slots]));
+  return rule.days.flatMap((suggested) => {
+    const slots = diary.get(suggested.date);
+    return slots ? [{ day: suggested.date, slots, reason: suggested.routeReason }] : [];
+  });
 }

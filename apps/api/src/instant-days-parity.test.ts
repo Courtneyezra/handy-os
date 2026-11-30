@@ -2,8 +2,12 @@
  * Handy's price (customer picks) is booked only on a day the page offered, and every day the page
  * offered can be booked: the page's dates and the instant checkout's accepted days are one set, both
  * read through the one resolver. On 25 Nov 2026 a customer was shown a week of days the diary did not
- * have, chose how to pay, and could book none of them (no checkout was ever opened). Invented people,
- * Ofcom drama-range numbers and fixture data only.
+ * have, chose how to pay, and could book none of them (no checkout was ever opened).
+ *
+ * The desk says when the page's job can start from `instantPageStart`, and the page promises seven
+ * days only while its first day is inside them (30 Nov 2026): so the day the desk names is the first
+ * the page offers, or none when the page has none. Invented people, Ofcom drama-range numbers and
+ * fixture data only.
  */
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
@@ -19,10 +23,10 @@ import {
 import { createStubAuthProvider } from '@handy-os/identity';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
-import { vetHandyman } from '@handy-os/orchestration';
+import { instantPageStart, vetHandyman } from '@handy-os/orchestration';
 import { addTestHandyman } from '@handy-os/orchestration/testing';
-import { judgeInstantPrice } from '@handy-os/quoting';
-import { addDays, ukDay } from '@handy-os/scheduling';
+import { judgeInstantPrice, loadQuoteForJob } from '@handy-os/quoting';
+import { addDays, setTypedDay, ukDay } from '@handy-os/scheduling';
 import { createApp } from './app';
 import { seedQuoteFixture } from './quote-fixtures';
 
@@ -90,7 +94,7 @@ const api = () =>
   });
 
 /** An approved, insured handyman in Beeston with these skills, working these weekdays. */
-async function handyman(name: string, skills: string[], days: number[]): Promise<void> {
+async function handyman(name: string, skills: string[], days: number[]): Promise<string> {
   const partyId = await addTestHandyman(t.db, seeded.first, {
     skills,
     base: BEESTON,
@@ -102,11 +106,24 @@ async function handyman(name: string, skills: string[], days: number[]): Promise
   await withBusiness(t.db, seeded.first, (scope) =>
     vetHandyman(scope, { partyId, approved: true, insuredUntil: '2027-11-01', by: BY }, NOW),
   );
+  return partyId;
 }
 
-/** A quote nobody holds, sold at Handy's price; `skill` names the trade its one task needs. */
-async function instantQuote(title: string, skill?: string): Promise<string> {
-  const fixture = await seedQuoteFixture(t.db, seeded.first, { handyman: '', lead: false, title });
+/** Each quote's job, by its link's token. */
+const tokens = new Map<string, string>();
+
+/**
+ * A quote nobody holds, sold at Handy's price; `skill` names the trade its one task needs. `tiers`
+ * drafts it as the quote agent does, with the date tiers from config (Priority among them) and no
+ * route day suggested, since nobody holds the job.
+ */
+async function instantQuote(title: string, skill?: string, tiers = false): Promise<string> {
+  const fixture = await seedQuoteFixture(t.db, seeded.first, {
+    handyman: '',
+    lead: false,
+    title,
+    ...(tiers ? { choice: { explanation: 'Three small jobs in one visit.', now: NOW } } : {}),
+  });
   await withBusiness(t.db, seeded.first, async (scope) => {
     if (skill) {
       const taskId = randomUUID();
@@ -135,13 +152,14 @@ async function instantQuote(title: string, skill?: string): Promise<string> {
       scopeVersion: 1,
       modelConfident: true,
       note: null,
-      lineConfidences: [0.95, 0.95],
+      lineConfidences: tiers ? [0.95, 0.95, 0.95] : [0.95, 0.95],
       openQuestionImpacts: [],
       by: BY,
       attemptKey: `instant-days:${fixture.jobId}`,
       now: NOW,
     });
   });
+  tokens.set(fixture.token, fixture.jobId);
   return fixture.token;
 }
 
@@ -197,5 +215,72 @@ describe('Handy’s price on the quote page', () => {
     expect(accepted).toEqual([]);
     expect(refusals).toEqual(['409 slot_unavailable']);
     expect(await checkouts()).toBe(before);
+  });
+});
+
+/** The page as it opens on her link. */
+async function pageOf(token: string) {
+  const route = ORIGIN + QUOTE_PAGE_ROUTES.view.replace(':token', token);
+  return QuotePageView.parse(await (await api().fetch(new Request(route))).json());
+}
+
+/** When the desk says the page's job can start, read from the version the link stands on. */
+async function deskStart(token: string) {
+  const jobId = tokens.get(token)!;
+  return withBusiness(t.db, seeded.first, async (scope) => {
+    const version = (await loadQuoteForJob(scope, jobId))!.current!;
+    return instantPageStart(scope, jobId, version, NOW);
+  });
+}
+
+/** The days the page's calendar offers: Flex's and Pick a Day's where it has date tiers, else its dates. */
+const calendarOf = (page: QuotePageView): string[] => {
+  const tiers = page.quote?.dateTiers ?? [];
+  const days = tiers.length
+    ? tiers.filter((tier) => tier.tier === 'flex' || tier.tier === 'pick_a_day').flatMap((tier) => tier.days)
+    : page.dates;
+  return days.map((date) => date.day).sort();
+};
+
+describe('what the desk says of the page’s first day', () => {
+  it('is the page’s first day, inside the seven days the page then promises', async () => {
+    await handyman('Ola Weekday', ['tiling'], [1, 2, 3, 4, 5]);
+    const token = await instantQuote('Tiling job', 'tiling');
+    const page = await pageOf(token);
+    expect(calendarOf(page)[0]).toBe('2026-10-08');
+    expect(await deskStart(token)).toEqual({ day: '2026-10-08', withinWindow: true });
+  });
+
+  it('is the page’s first day past the week, where the page names that day instead', async () => {
+    // Kofi keeps no standing week and works one day, twelve days out: the page's only day.
+    const partyId = await handyman('Kofi Later', ['roofing'], []);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setTypedDay(
+        scope,
+        { partyId, day: '2026-10-19', isAvailable: true, startTime: '09:00', endTime: '17:00', by: BY },
+        NOW,
+      ),
+    );
+    const token = await instantQuote('Roofing job', 'roofing');
+    expect(calendarOf(await pageOf(token))).toEqual(['2026-10-19']);
+    expect(await deskStart(token)).toEqual({ day: '2026-10-19', withinWindow: false });
+  });
+
+  it('is none where the page offers no day', async () => {
+    await handyman('Ade Noday', ['plastering'], []);
+    const token = await instantQuote('Plastering job', 'plastering');
+    expect(calendarOf(await pageOf(token))).toEqual([]);
+    expect(await deskStart(token)).toBeNull();
+  });
+
+  it('skips the days Priority keeps, which the page’s calendar does not offer', async () => {
+    // Priority's reach is tomorrow and the day after (Thursday 8 and Friday 9 October): Pick a Day's
+    // days, the calendar's, begin on the Monday after them.
+    await handyman('Bea Weekday', ['glazing'], [1, 2, 3, 4, 5]);
+    const token = await instantQuote('Glazing job', 'glazing', true);
+    const page = await pageOf(token);
+    expect(page.dates[0]?.day).toBe('2026-10-08');
+    expect(calendarOf(page)[0]).toBe('2026-10-12');
+    expect(await deskStart(token)).toEqual({ day: '2026-10-12', withinWindow: true });
   });
 });

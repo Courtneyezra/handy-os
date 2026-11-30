@@ -257,14 +257,19 @@ export interface QuoteSummary {
 }
 
 /**
- * The quote page as the customer sees it. `instant`: Handy AI's price, booked now and done within the
- * window (`windowDays`), no day of her own to pick. `guide`: Handy's guide range and the handymen's
- * own prices to pick from. `full`: the quote page with its own dates, and the date options it offers
- * (`dateOptions`, the tiers in `FLEX_TIERS`: Flex and Relax only where the quote carries them).
+ * The quote page as the customer sees it. `instant`: Handy AI's price, booked now with no day of her
+ * own to pick: done within the window (`windowDays`) while the first day it offers (`firstDay`) is
+ * inside it, otherwise from that day, and with no day at all, none to book online. `guide`: Handy's
+ * guide range and the handymen's own prices to pick from. `full`: the quote page with its own dates,
+ * and the date options it offers (`dateOptions`, the tiers in `FLEX_TIERS`: Flex and Relax only
+ * where the quote carries them).
  */
 export interface QuotePageFacts {
   kind: 'instant' | 'guide' | 'full';
+  /** The days the instant page promises the job is done within; null where it makes no such promise. */
   windowDays: number | null;
+  /** The first day the instant page offers to book, `YYYY-MM-DD`; null where it offers none, and on other pages. */
+  firstDay: string | null;
   dateOptions: readonly ('pick_a_day' | 'flex' | 'relax' | 'priority')[];
   /** Handy AI's price on a scope the quote agent was unsure of: confirmed after a photo check. */
   checkFirst: boolean;
