@@ -3113,6 +3113,27 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
   };
   const HOUR = "We'll have your price over within the hour.";
 
+  // The founder's follow-up cadence (30 Nov 2026): they are timed again from the desk's answer.
+  it('tells the host which reply answered a customer on a job, so its quote follow-ups run from it', async () => {
+    const answered: Array<{ jobId: string; turnId: string }> = [];
+    const { door } = leadDoor(
+      [
+        { tools: [send('Is it an internal door?')] },
+        final(),
+        { tools: [send('Lovely, thanks. Is the old frame staying?')] },
+        final(),
+      ],
+      { quoteAnswered: async (_file, answer) => void answered.push(answer) },
+    );
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Can you fit some doors?' });
+    expect(answered).toEqual([]);
+    first.file.contactJobId = 'job-1';
+    const { received, file } = await door.message({ from: DRAMA_PHONE, text: 'Yes, an internal one.' });
+    expect(received).toEqual(['Lovely, thanks. Is the old frame staying?']);
+    const reply = file.turns.findLast((turn) => turn.direction === 'outbound')!;
+    expect(answered).toEqual([{ jobId: 'job-1', turnId: reply.id }]);
+  });
+
   it('tells the customer the price comes within the hour when a handyman has to price it', async () => {
     const { door, started, asked } = waitDoor(
       [

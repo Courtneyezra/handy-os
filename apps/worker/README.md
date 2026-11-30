@@ -62,6 +62,41 @@ each once; a reply stops the rest; a duplicate start runs once; a worker restart
 resumes it and sends the next nudge exactly once; a stop for an unknown schedule does nothing; and
 the working-hours count across a weekend and the October clock change.
 
+## Follow-ups to a quote nobody has booked
+
+The founder, 30 Nov 2026: two follow-ups inside WhatsApp's 24 hours, then a day-3 reminder. They are
+`quote.follow_up` jobs on `queue.jobs`, queued by @handy-os/quoting when a quote link is recorded as
+sent, by any delivery. When the desk answers a message from a customer on the job, they are queued
+again from that answer (`LeadDeskDeps.quoteAnswered`). The quoted stage has no nudge.
+
+| Follow-up | When, in UK time                                                                                                     | Sender and form                                  |
+| --------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| First     | 2 hours after the quote or the answer, or 1 hour after their last step on the quote page if that is later            | `system.quote_followup`, fixed words             |
+| Second    | 9 AM the next day, at least 4 hours after the first; earlier when WhatsApp's window would shut first                 | `system.quote_followup`, fixed words             |
+| Day 3     | 10 AM on the third calendar day, counting the day of the quote or answer as the first; skipped if it misses that day | `system.lead_followup`, `quote_reminder_day3_v1` |
+
+- The first two go between 8 AM and 8 PM on any day. On WhatsApp they go only while the window has at
+  least 30 minutes left, never as a template. A link or answer that went by email is followed up by
+  email, with no day-3 reminder. Nothing goes by SMS.
+- The first one's words follow the quote page: never opened, opened, or stopped at Book or payment.
+  The words are in `quoteFollowUpWords` (@handy-os/desk); they carry no figure, day or name.
+- Day 3 is a marketing template. It sends only once its approved ContentSid is configured in
+  `comms.approved_templates`; until then nothing goes. A lapsed price hold stops the first two, not
+  the reminder, which promises no price.
+- Every check is made as the job runs. Nothing goes once the customer has written since, paid, said
+  stop (to everything or to marketing) or said they are not ready; once the job has closed or a newer
+  quote stands; while Ben or the job's handyman holds the thread; or over a held message.
+- A follow-up waits 30 minutes, once, when the customer was on the quote page in the last 30 minutes
+  or was sent anything in the last hour. One of the first two more than 12 hours late is dropped.
+- At most one of each goes for a quote version, however often they are queued again, and no first
+  after the second. Each records `quote.followed_up` with ids and which line went, never the words.
+- A quote sent before this was released is followed up only once the desk answers a later message on
+  its job.
+
+[`quote-follow-up.ts`](src/quote-follow-up.ts) owns the checks and the send, the times are in
+@handy-os/quoting's `follow-up-times.ts`, and [`quote-follow-up.test.ts`](src/quote-follow-up.test.ts)
+proves them.
+
 ## The case router at the intake (WP1)
 
 `src/case-routing.ts`, called by `src/desk-intake.ts` for each inbound turn the queue hands over
