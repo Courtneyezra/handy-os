@@ -5,6 +5,7 @@ import type { QuotePageFacts } from './types';
 const page = (over: Partial<QuotePageFacts> = {}): QuotePageFacts => ({
   kind: 'instant',
   windowDays: 7,
+  firstDay: '2026-10-08',
   dateOptions: [],
   checkFirst: false,
   payInFullPercent: 3,
@@ -25,12 +26,27 @@ describe("what the customer's quote page shows, as the desk may say it", () => {
     expect(said.payInFull).toBe('Paying in full on your link takes 3% off.');
   });
 
+  // The instant page promises seven days only while its first day is inside them; otherwise it names
+  // that day ("Book now, earliest start Wed 14 Oct"), and with none says there are no dates online
+  // (30 Nov 2026). The desk says what the page says.
+  it("names the instant page's first day where it is past the week, and no day where it has none", () => {
+    const later = quotePageSentences(page({ windowDays: null, firstDay: '2026-10-14' })).dates;
+    expect(later).toBe(
+      'Book it on your link: the earliest start is Wed 14 Oct, and we confirm the day with you.',
+    );
+    const none = quotePageSentences(page({ windowDays: null, firstDay: null })).dates;
+    expect(none).toBe('Your link has no dates to show online just now, so we will find you one here.');
+    expect(`${later} ${none}`).not.toMatch(/within 7 days/);
+  });
+
   it('names the Flex and Relax dates only where the full page offers them', () => {
-    expect(quotePageSentences(page({ kind: 'full', windowDays: null })).dates).toBe(
+    expect(quotePageSentences(page({ kind: 'full', windowDays: null, firstDay: null })).dates).toBe(
       'On your link you pick your day from the dates showing.',
     );
     expect(
-      quotePageSentences(page({ kind: 'full', windowDays: null, dateOptions: ['pick_a_day', 'flex'] })).dates,
+      quotePageSentences(
+        page({ kind: 'full', windowDays: null, firstDay: null, dateOptions: ['pick_a_day', 'flex'] }),
+      ).dates,
     ).toBe("On your link you pick your day, and Flex (a few days when we're nearby) comes in cheaper.");
   });
 
@@ -48,7 +64,9 @@ describe("what the customer's quote page shows, as the desk may say it", () => {
   });
 
   it('offers no saving on the guide page, or where paying in full takes nothing off', () => {
-    expect(quotePageSentences(page({ kind: 'guide', windowDays: null })).payInFull).toBeUndefined();
+    expect(
+      quotePageSentences(page({ kind: 'guide', windowDays: null, firstDay: null })).payInFull,
+    ).toBeUndefined();
     expect(quotePageSentences(page({ payInFullPercent: null })).payInFull).toBeUndefined();
   });
 });

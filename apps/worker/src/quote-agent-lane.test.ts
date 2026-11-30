@@ -1,6 +1,6 @@
 /**
  * The days the quote agent's diary tool stores for a tier are days the quote page will show: a tier
- * the page keeps out of Priority's reach (`tierDays` in apps/api/src/quote-choice.ts) is suggested
+ * the page keeps out of Priority's reach (`tierDays` in packages/quoting/src/date-tiers.ts) is suggested
  * days only after it. Invented handyman and job; the drive is the local estimate.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

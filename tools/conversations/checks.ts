@@ -208,6 +208,7 @@ const GUARANTEE_WORDS = [
     quotePageSentences({
       kind: 'instant',
       windowDays: null,
+      firstDay: null,
       dateOptions: [],
       checkFirst: true,
       payInFullPercent: null,
@@ -218,6 +219,7 @@ const GUARANTEE_WORDS = [
     quotePageSentences({
       kind: 'full',
       windowDays: null,
+      firstDay: null,
       dateOptions: [],
       checkFirst: false,
       payInFullPercent: null,
