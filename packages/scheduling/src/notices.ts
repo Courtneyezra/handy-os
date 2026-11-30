@@ -20,11 +20,11 @@ import {
 } from '@handy-os/comms';
 import {
   BOOKING_CONFIRMATION_TEMPLATE,
-  BOOKING_REMINDER_TEMPLATE,
   greetingFirstName,
   PROPOSED_TEMPLATES,
   systemActor,
   type Actor,
+  type BOOKING_REMINDER_TEMPLATE,
   type SendRefusal,
 } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
