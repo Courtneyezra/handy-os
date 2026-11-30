@@ -93,6 +93,8 @@ export interface PartyChannel {
    * than one we can reach them on. Null: never. On WhatsApp it is also the 24-hour window clock.
    */
   lastInboundAt: string | null;
+  /** WhatsApp has refused this channel's number, as last read when a web form arrived (`formReach`). */
+  notOnWhatsApp?: boolean;
   /** WhatsApp only: the sender the customer last wrote to, so the reply goes back the same way. Null: not yet known, Twilio is assumed. */
   transport?: WhatsAppTransport | null;
   /** Email only: the thread the customer wrote on, so the reply stays on it (channels/email-adapter.ts). */

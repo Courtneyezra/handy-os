@@ -4,6 +4,7 @@ import {
   HANDYMAN_INVITATION_TEMPLATE,
   HANDYMAN_MISSED_CALL_TEMPLATE,
   PROPOSED_TEMPLATES,
+  QUOTE_READY_SMS_BODY,
   VIDEO_REQUEST_JOB_TEMPLATE,
   PREFERENCE_CONFIRMATIONS,
   STOP_LINES,
@@ -26,12 +27,15 @@ import { DEFAULT_CUSTOMER_MISSED_TEXT, DEFAULT_MISSED_CALL_TEXT } from './call-s
 import type { SenderKey } from './sender-registry';
 import { senderIdentityFor } from './sender-identities';
 
+/** The most characters one filled slot of approved copy may take. */
+export const SMS_SLOT_MAX = 120;
+
 /** Whether `body` is `template` with each `{{n}}` slot filled by some short value. */
 function renderedFrom(template: string, body: string): boolean {
   const pattern = template
     .split(/\{\{\d+\}\}/)
     .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-    .join('[^\\n]{1,120}');
+    .join(`[^\\n]{1,${SMS_SLOT_MAX}}`);
   return new RegExp(`^${pattern}$`).test(body);
 }
 
@@ -71,6 +75,17 @@ export const APPROVED_SMS_TEMPLATES = {
     /^.+ has found extra work: .+, £[\d,.]+(?:, and the other work has been updated)?; new job total £[\d,.]+\. It waits for you to accept it before he starts\. Accept or decline it here: https?:\/\/\S+$/,
   ),
   extra_work_approved: fixedSms('system.notification', /^.+ will do the extra work \(.+\)\.$/),
+  /**
+   * The customer's quote link as a text: the quote-ready templates' own words, each with the link in
+   * them. The gate also asks a reason to text (a refused number, or one that has texted us).
+   */
+  quote_ready: {
+    sender: 'system.quote',
+    matches: (body: string) =>
+      [APPROVED_TEMPLATES.quote_ready_link!.body, QUOTE_READY_SMS_BODY].some((words) =>
+        renderedFrom(words, body),
+      ),
+  },
   booking_changed: fixedSms('system.notification', /^Your booking with .+ is now .+\.$/),
   extra_work_declined: fixedSms(
     'system.notification',
@@ -287,6 +302,11 @@ export function systemSms(sender: SenderKey): boolean {
   return Object.values(APPROVED_SMS_TEMPLATES).some((template) => template.sender === sender);
 }
 
+/**
+ * Whether WhatsApp has refused this number as not its recipient, with nothing since to show it can
+ * be reached there: no WhatsApp from it and none delivered to it. With `rejectedTurnId`, whether
+ * that turn's refusal still stands.
+ */
 export async function notOnWhatsApp(
   scope: BusinessScope,
   identifierId: string,
@@ -315,15 +335,18 @@ export async function notOnWhatsApp(
     const payload = row.payload as Record<string, unknown>;
     return (
       (row.type === 'turn.recorded' && payload.direction === 'inbound' && payload.channel === 'whatsapp') ||
-      (row.type === 'turn.delivered' && payload.channel === 'whatsapp')
+      // A late receipt, after the refusal was recorded, is a delivery all the same.
+      ((row.type === 'turn.delivered' || row.type === 'turn.delivery_receipt_reconciled') &&
+        payload.channel === 'whatsapp')
     );
   });
+  // A refusal that fell back to SMS at once is recorded on the send that went, not as a failure.
   const rejected = rejectedTurnId
     ? [rejectedTurnId]
     : rows
         .filter(
           (row) =>
-            row.type === 'turn.send_failed' &&
+            (row.type === 'turn.send_failed' || row.type === 'turn.sent') &&
             (row.payload as Record<string, unknown>).whatsappFailure === 'not_on_whatsapp',
         )
         .map((row) => row.subjectId);

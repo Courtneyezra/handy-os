@@ -39,6 +39,7 @@ import {
   REPAIR_LINES,
   TEST,
 } from '@handy-os/money/testing';
+import { recordImportedQuote } from '@handy-os/quoting';
 import { createChannelRoutes, MAX_WEBHOOK_BYTES, type ChannelSecrets } from './webhooks';
 
 const BASE = 'https://api.handy.example.invalid';
@@ -421,6 +422,61 @@ describe('the Twilio status webhooks', () => {
       ErrorCode: '30003',
     });
     expect(await listed()).toMatchObject({ invoiceId, reason: 'undelivered' });
+  });
+
+  /** Intent: a quote link WhatsApp refuses after accepting it still goes to the customer, by another way. */
+  it('a quote link WhatsApp refuses later is queued to be sent again, once however often it is reported', async () => {
+    const business = seeded.first;
+    // A customer of this test's own: the refusal is remembered against her number.
+    const phone = mobile();
+    await twilio('messages', whatsappFields(phone));
+    const [her] = await t.admin<{ party_id: string }>(
+      `select party_id from party_identifiers where value = $1`,
+      [phone],
+    );
+    const customer = her!.party_id;
+    const { jobId, versionId } = await withBusiness(t.db, business, async (scope) => {
+      const job = await newJob(scope, { ...business, parties: { ...business.parties, customer } });
+      const quote = await recordImportedQuote(scope, {
+        jobId: job,
+        sourceKey: `test:link:${job}`,
+        standing: 'approved',
+        approvedByPartyId: business.parties.contractor,
+        agreedLabourSharePercent: 60,
+        lines: [
+          { description: 'Tap repair', category: 'other', minutes: 60, labourPence: 6000, materialsPence: 0 },
+        ],
+        depositPence: 0,
+        by: TEST,
+      });
+      return { jobId: job, versionId: quote.versionId };
+    });
+    const sent = await sendMessage(
+      t.db,
+      business,
+      {
+        preparedThrough: await withBusiness(t.db, business, (scope) =>
+          customerInputSequence(scope, customer),
+        ),
+        sender: 'system.quote',
+        approver: systemActor('quote'),
+        toPartyId: customer,
+        channel: 'whatsapp',
+        body: 'Your quote: https://quotes.example.invalid/q/test-token',
+        idempotencyKey: `quote.link:${versionId}`,
+        jobId,
+      },
+      { providers, now: () => NOW },
+    );
+    if (sent.outcome !== 'sent') throw new Error(`the link did not go: ${sent.outcome}`);
+    const report = { MessageSid: sent.deliveryId!, MessageStatus: 'undelivered', ErrorCode: '63024' };
+    expect((await twilio('message-status', report)).status).toBe(204);
+    expect((await twilio('message-status', report)).status).toBe(204);
+    const queued = await t.admin<{ payload: unknown }>(
+      `select payload from queue.jobs where type = 'quote.send_link' and payload->>'versionId' = $1`,
+      [versionId],
+    );
+    expect(queued.map((row) => row.payload)).toEqual([expect.objectContaining({ jobId, versionId })]);
   });
 
   it('a call’s statuses and its recording are recorded, signed; unsigned they are refused', async () => {

@@ -66,6 +66,25 @@ describe('formReach: how a web form lead is first reached', () => {
     expect(formReachOf([])).toBe('ben');
   });
 
+  /** Intent: once WhatsApp refuses a number the system stops trying WhatsApp there, and their email stands in. */
+  it('reaches a lead whose mobile WhatsApp has refused by email, where they left one and no other mobile', () => {
+    const left = ['+447700900942', 'sam@example.invalid'];
+    expect(formReachOf(left, ['+447700900942'])).toBe('email');
+    expect(formReachOf([...left, '+447700900943'], ['+447700900942'])).toBe('whatsapp');
+    // With no email the reply is still prepared for the number: the gate records it unsent, for Ben.
+    expect(formReachOf(['+447700900942'], ['+447700900942'])).toBe('whatsapp');
+    const { party } = fixture();
+    const refused: Party = {
+      ...party,
+      channels: [
+        { kind: 'form', address: '+447700900942', lastInboundAt: null, notOnWhatsApp: true },
+        { kind: 'email', address: 'sam@example.invalid', lastInboundAt: null },
+      ],
+    };
+    expect(formReach(refused)).toBe('email');
+    expect(leadReplyChannel('form', refused)).toBe('email');
+  });
+
   it("replies to a form by email only where that is the lead's reach; a text or an email is answered where it came", () => {
     const { party } = fixture();
     const landlineAndEmail: Party = {

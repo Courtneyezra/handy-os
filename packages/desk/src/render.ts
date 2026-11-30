@@ -107,16 +107,24 @@ export type FormReach = 'whatsapp' | 'email' | 'ben';
 /** Under +44 only +447 is a mobile; outside the UK the prefix does not say (identity's `isUkNonMobile`). */
 const ukNonMobile = (e164: string) => e164.startsWith('+44') && !e164.startsWith('+447');
 
-/** `FormReach` from the addresses a form lead left: E.164 numbers and email addresses. */
-export function formReachOf(addresses: readonly string[]): FormReach {
-  if (addresses.some((a) => a.startsWith('+') && !ukNonMobile(a))) return 'whatsapp';
+/**
+ * `FormReach` from the addresses a form lead left: E.164 numbers and email addresses. A number in
+ * `notOnWhatsApp` was refused by WhatsApp, so an email address stands in for it. With none it stays
+ * `whatsapp`: the gate asks no provider and gives Ben the unsent-message card.
+ */
+export function formReachOf(addresses: readonly string[], notOnWhatsApp: readonly string[] = []): FormReach {
+  const mobiles = addresses.filter((a) => a.startsWith('+') && !ukNonMobile(a));
+  if (mobiles.some((a) => !notOnWhatsApp.includes(a))) return 'whatsapp';
   if (addresses.some((a) => a.includes('@'))) return 'email';
-  return 'ben';
+  return mobiles.length ? 'whatsapp' : 'ben';
 }
 
 /** `FormReach` for a party on the conversation, from every address its channels carry. */
-export function formReach(party: Party): FormReach {
-  return formReachOf(party.channels.map((c) => c.address));
+export function formReach(party: Pick<Party, 'channels'>): FormReach {
+  return formReachOf(
+    party.channels.map((c) => c.address),
+    party.channels.filter((c) => c.notOnWhatsApp).map((c) => c.address),
+  );
 }
 
 /**
@@ -124,7 +132,7 @@ export function formReach(party: Party): FormReach {
  * form cannot carry a reply: it opens on WhatsApp, or by email for a lead with no mobile
  * (`formReach`). Anything else (a call's follow-up) is WhatsApp.
  */
-export function leadReplyChannel(wroteOn: Turn['channel'], party: Party): ReplyChannel {
+export function leadReplyChannel(wroteOn: Turn['channel'], party: Pick<Party, 'channels'>): ReplyChannel {
   if (wroteOn === 'sms' || wroteOn === 'email') return wroteOn;
   return wroteOn === 'form' && formReach(party) === 'email' ? 'email' : 'whatsapp';
 }

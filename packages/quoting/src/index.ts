@@ -116,6 +116,7 @@ export {
   type QuoteLinkOutcome,
   quoteLinkWasSent,
   quoteLinksWereSent,
+  requeueRefusedQuoteLink,
   lastSentQuote,
   quoteLink,
   type DeliverQuoteInput,
