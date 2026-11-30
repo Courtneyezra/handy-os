@@ -8,7 +8,7 @@
  * with a fake provider: no keys and no network.
  */
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutStarted,
@@ -76,13 +76,12 @@ const post = async (address: string, body: unknown, headers: Record<string, stri
   return (await response.json()) as unknown;
 };
 
-const send = async (quote: QuoteFixture, now = new Date()) =>
+const send = async (quote: QuoteFixture) =>
   expect(
     await deliverApprovedQuote(t.db, seeded.first, {
       ...quote,
       providers,
       publicSiteOrigin: 'https://handy.example.invalid',
-      now,
     }),
   ).toBe(true);
 
@@ -111,19 +110,22 @@ async function webhook(reference: string) {
   });
 }
 
-/** The seeded customer writes in about a job. */
-async function writes(channel: 'whatsapp' | 'sms', quote: QuoteFixture) {
+/**
+ * A new customer's first message. Each has their own number: a message from someone with several
+ * live jobs, or one arriving after a draft, would hold that draft for review.
+ */
+let callers = 0;
+async function writes(channel: 'whatsapp' | 'sms') {
+  callers += 1;
   const arrived = await receiveMessage(t.db, seeded.first, {
     channel,
-    from: seeded.first.customerPhone,
+    from: `+447700900${800 + callers}`,
     to: seeded.first.businessPhone,
     body: 'Could you price this for me?',
     providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
   });
   if (arrived.outcome !== 'recorded') throw new Error(`not recorded: ${arrived.outcome}`);
-  await withBusiness(t.db, seeded.first, (scope) =>
-    attributeTurnToJob(scope, { turnId: arrived.turnId, jobId: quote.jobId, by: systemActor('test') }),
-  );
+  return arrived;
 }
 
 describe('the founder’s funnel', () => {
@@ -140,13 +142,18 @@ describe('the founder’s funnel', () => {
       options: { stage?: JobStage; handyman?: string; wrote?: 'whatsapp' | 'sms' } = {},
     ) => {
       const { wrote, handyman = sam, stage } = options;
+      const message = wrote ? await writes(wrote) : null;
       const quote = await seedQuoteFixture(t.db, seeded.first, {
         handyman,
         title,
         approve: false,
         ...(stage ? { stage } : {}),
+        ...(message ? { customer: message.partyId } : {}),
       });
-      if (wrote) await writes(wrote, quote);
+      if (message)
+        await withBusiness(t.db, seeded.first, (scope) =>
+          attributeTurnToJob(scope, { turnId: message.turnId, jobId: quote.jobId, by: systemActor('test') }),
+        );
       await approveOrEditQuote(t.db, seeded.first, { versionId: quote.versionId, byPartyId: handyman });
       ours.add(quote.jobId);
       return quote;
@@ -192,7 +199,13 @@ describe('the founder’s funnel', () => {
     await page(tappedLater, 'book_tapped');
     // Sent only after the week had ended, and nothing had moved it past enquiry.
     const sentLater = await job('Oil the hinge', { stage: 'enquiry' });
-    await send(sentLater, new Date(Date.now() + WEEK));
+    // A send is dated by the database's clock, which reads this process's, so the process moves on.
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + WEEK });
+    try {
+      await send(sentLater);
+    } finally {
+      vi.useRealTimers();
+    }
 
     const { week } = await withBusiness(t.db, seeded.first, (scope) =>
       founderView(scope, new Date(Date.now() + WEEK)),
