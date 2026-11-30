@@ -122,6 +122,7 @@ export {
   type JobNotice,
 } from './notices';
 export { addDays, isDay, UK_TIMEZONE, ukDateWords, ukDay, ukParts, weekdayOf, type UkParts } from './uk-time';
+export { vettedHandymen, type VettedHandyman } from './vetting';
 export {
   addWorkingMinutes,
   CONTACT_HOURS,

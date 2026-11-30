@@ -65,7 +65,7 @@ import {
   transitionJobStage,
   type EnquiryLocation,
 } from '@handy-os/desk';
-import { quotePicksView, quoteWaitFor, startQuoteWait } from '@handy-os/orchestration';
+import { nobodyEligible, quotePicksView, quoteWaitFor, startQuoteWait } from '@handy-os/orchestration';
 import {
   flexOptionsOf,
   quotePaymentTerms,
@@ -591,13 +591,16 @@ export function leadAgentFor(
                   : null,
             };
           }),
-        // An in-area postcode the directory does not place: nobody can be offered the job, so Ben has
-        // the card the offer chain would raise at quoting (nobody to offer) when the postcode lands,
-        // once a job. The chain's card has the same key, so it stays one card (golden 121's branch).
+        // Nobody can be offered the job, because the directory does not place its in-area postcode or
+        // because no handyman is eligible for it: Ben has his `nobody_to_offer` card as the postcode
+        // lands, once a job (golden 121's branch).
         postcodeLanded: async (postcode) => {
           const jobId = c.jobId;
-          if (!jobId || !locatePostcode || locatePostcode.listed === false) return;
-          if (locatePostcode(fullPostcodeIn(postcode) ?? '')) return;
+          if (!jobId) return;
+          const unplaced =
+            !!locatePostcode &&
+            locatePostcode.listed !== false &&
+            !locatePostcode(fullPostcodeIn(postcode) ?? '');
           await withBusiness(db, context, async (scope) => {
             await assertCurrent?.(scope);
             if (!(await isInServiceArea(scope, postcode))) return;
@@ -612,6 +615,7 @@ export function leadAgentFor(
               )
               .limit(1);
             if (raised) return;
+            if (!unplaced && !(await nobodyEligible(scope, jobId, now()))) return;
             await raiseUnassigned(scope, {
               jobId,
               reason: 'nobody_to_offer',
@@ -622,8 +626,9 @@ export function leadAgentFor(
         },
         // Under customer picks Handy's own price goes out whoever is free to do the job, and picks
         // raises its own cards if nobody offers or claims it. The one draft that waits is a job
-        // Ben has to place first (`nobody_to_offer`, above): he has that card already, so the reply
-        // promises no time and nothing more is held for him.
+        // Ben has to place first (`nobody_to_offer`: raised above, or by the price writer when no
+        // handyman is vetted): he has that card already, so the reply promises no time and nothing
+        // more is held for him.
         coverage: async () =>
           !!c.jobId &&
           (

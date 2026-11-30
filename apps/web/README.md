@@ -273,7 +273,8 @@ tracker and the web form:
   reference replaces the active one for that bank. **Monthly CIS return** (`/desk/cis-return`), linked
   from Owed money, shows a selected tax month’s figures and downloads CSV; it files nothing with HMRC.
   The 8am brief (`/desk/brief`) is that morning's
-  lines; before 8am it has not opened, and it sends nothing. For the opening-invoice controls above
+  lines; before 8am it has not opened, and it sends nothing. Its last line says that no handyman can
+  take work, or whose insurance runs out within 30 days, when either is so. For the opening-invoice controls above
   the queue, see [the cutover collection guide](../../docs/cutover.md#opening-invoice-payment-links).
 - **Quote page** (`/desk/quote-page`, `showcase.manage`) keeps what the customer's quote page shows of the business: its Google rating and up to six reviews copied from its profile, and a gallery of up to twelve example photos and videos with captions, order and removal. The page hides each while it is empty.
 - **Erasure** (`/desk/erasure`), available with `data.erase`, finds a person by exact phone or email,

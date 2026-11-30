@@ -738,6 +738,8 @@ export const JOB_UNCLAIMED_ALERT_MINUTES = 30;
 export const CLAIM_DROP_BAR_WITHIN_HOURS = 48;
 /** How long that bar lasts. */
 export const CLAIM_DROP_BAR_DAYS = 7;
+/** Insurance with this many days left or fewer is said to be running out; 0 days left is the last day. */
+export const INSURANCE_WARNING_DAYS = 30;
 
 /**
  * A paid job at Handy's price on the Feed, to claim (customer picks):

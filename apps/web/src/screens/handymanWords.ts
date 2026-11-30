@@ -1,10 +1,11 @@
 /** A handyman's record as Ben reads it: his trades, his base, his sign-in. */
-import type {
-  DeskHandyman,
-  HandymanInviteChannel,
-  HandymanProfileGap,
-  HandymanQuoteView,
-  VisitReason,
+import {
+  INSURANCE_WARNING_DAYS,
+  type DeskHandyman,
+  type HandymanInviteChannel,
+  type HandymanProfileGap,
+  type HandymanQuoteView,
+  type VisitReason,
 } from '@handy-os/contracts';
 
 /** The trades Handy matches on (`HANDYMAN_SKILLS`), in Ben's words. */
@@ -150,9 +151,6 @@ export const dateWords = (day: string): string =>
 /** The day in the UK, as the API spells one: 2026-10-06. */
 export const ukDay = (now: Date): string =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(now);
-
-/** Insurance with this many days left or fewer is said to be running out. */
-export const INSURANCE_WARNING_DAYS = 30;
 
 /**
  * Where a handyman stands with being shown jobs, by the rule the picks follow: approved by Ben, and

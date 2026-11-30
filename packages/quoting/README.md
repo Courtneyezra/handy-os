@@ -267,9 +267,12 @@ Customer picks (21 Nov 2026): a scoped draft on a job nobody holds is approved b
 same transaction (`approveForPicks`, approver `agent:picks`, recorded as `pricing.picksSend`, which the
 database's `quote_versions_approver_check` requires) and its price link is queued (`quote.send_link`),
 except for an agent draft [awaiting customer answers](#the-quote-agents-draft-wp5). A held draft
-(outside the envelope) waits for Ben. A draft on a job a handyman already holds (a requote of his
-booked job) is sent to him to approve instead. Proved by `src/picks.test.ts` and
-`apps/api/src/picks-journeys.test.ts`.
+(outside the envelope) waits for Ben. So does any draft while the job's `nobody_to_offer` card is
+open; the price writer raises that card when no handyman is vetted (`vettedHandymen` in
+`@handy-os/scheduling`), so no customer is sent a page nobody can be booked from, and Ben assigning a
+handyman from it sends the draft. A draft on a job a handyman already holds (a requote of his booked
+job) is sent to him to approve instead. Proved by `src/picks.test.ts` and
+`apps/api/src/picks-journeys.test.ts` (nobody vetted).
 
 On approval, by the handyman, Ben or the [catalogue gate](../../docs/sku-auto-send.md), `deliverApprovedQuote` attempts to send the
 quote link through the outbound gate. A failed or blocked send leaves the approval intact.

@@ -81,6 +81,7 @@ import {
   raiseException,
   raiseOutsideGuardrails,
   raiseReceiptToCheck,
+  raiseUnassigned,
   resolveException,
 } from '@handy-os/desk';
 import {
@@ -115,7 +116,7 @@ import {
   pricedLinesOfQuote,
   type PaymentTerms,
 } from '@handy-os/money';
-import { dayCapacity, dayFits, SLOT_CAPACITY_MIN } from '@handy-os/scheduling';
+import { dayCapacity, dayFits, SLOT_CAPACITY_MIN, vettedHandymen } from '@handy-os/scheduling';
 import { and, eq, inArray, isNull, max } from 'drizzle-orm';
 import { z } from 'zod';
 import { reprice, SkuResolutionError, UnknownMaterialError } from './engine';
@@ -2118,7 +2119,7 @@ export async function draftAgentQuote(
       }
     } else await write(scope);
     await onDraft?.(scope, { quoteId, versionId, versionNo, created: true });
-    if (!input.awaitingAnswers) await notifyDraft(scope, input.jobId, versionId);
+    if (!input.awaitingAnswers) await notifyDraft(scope, input.jobId, versionId, now);
     return { quoteId, versionId, versionNo, created: true };
   });
 }
@@ -2532,8 +2533,9 @@ export async function startManualQuote(
 
 /**
  * A draft has landed. On a job nobody holds (customer picks), Handy's price goes out now: the system
- * approves it and its link is queued through the quote-link sender and the one gate. On a job a
- * handyman already holds (a requote of his booked job), he is asked to approve it.
+ * approves it and its link is queued through the quote-link sender and the one gate. It waits for Ben
+ * instead while his `nobody_to_offer` card is open, which this raises when no handyman is vetted. On
+ * a job a handyman already holds (a requote of his booked job), he is asked to approve it.
  */
 async function notifyDraft(scope: BusinessScope, jobId: string, versionId: string, now = new Date()) {
   const leadId = await liveLeadPartyId(scope, jobId);
@@ -2545,10 +2547,14 @@ async function notifyDraft(scope: BusinessScope, jobId: string, versionId: strin
     });
     return;
   }
-  // An in-area postcode nobody can place is Ben's to place first (`nobody_to_offer`): the draft waits
-  // for him, and goes when he places the job (`sendHandyPrice`).
+  // The draft goes when Ben places the job (`sendHandyPrice`).
   const card = await openException(scope, exceptionKey.unassigned(jobId));
   if (card?.reason === 'nobody_to_offer') return;
+  // Her page would offer a booking that nobody can take.
+  if (!(await vettedHandymen(scope, now)).length) {
+    await raiseUnassigned(scope, { jobId, reason: 'nobody_to_offer', by: PRICING_ENGINE, at: now });
+    return;
+  }
   await sendHandyPrice(scope, versionId, now);
 }
 
