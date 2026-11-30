@@ -15,19 +15,17 @@
 import type { QuotePageView } from '@handy-os/contracts';
 import { Check, ChevronDown, Clock3, Lock, RotateCcw, ScanSearch, ShieldCheck, Zap } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import robot from '../../assets/robot-handyman.svg';
 import { pounds } from '../format';
 import { longDay, shortDay } from '../express/choice';
 import '../express/express.css';
 import { HANDY_AI_WINDOW_DAYS, type HandyAiWindow } from './WeekWindow';
-import { PricedMark } from './PricedMark';
 import { Reviewing } from './Reviewing';
 import { useHoldPlace } from './useHoldPlace';
 import './picks.css';
 import type { PicksModel } from './model';
 import type { PickSelection } from './usePicks';
 
-/** The icons of Handy AI price's promises. */
+/** The icons of the instant price's promises. */
 const TRUST_ICONS = {
   instant: Zap,
   confirmed: Clock3,
@@ -39,8 +37,21 @@ const TRUST_ICONS = {
 /** The most named offers a job shows. */
 const JOB_OFFER_CAP_SHOWN = 3;
 
-/** Who the instant price is from, on its card, its sheet and the page's header alike. */
-export const HANDY_AI_NAME = 'Handy AI';
+/**
+ * Handy's own price is named for the business and says nothing of what or who worked it out: AI is
+ * named only to a customer who asks (the founder's choice of 30 Nov 2026).
+ */
+export const HANDY_PRICE_NAME = 'Handy’s fixed price';
+/** An unsure scope's price is fixed only once her photos are checked, so its name does not say fixed. */
+export const HANDY_PRICE_CHECK_NAME = 'Handy’s price';
+export const handyPriceName = (checkFirst: boolean) =>
+  checkFirst ? HANDY_PRICE_CHECK_NAME : HANDY_PRICE_NAME;
+/** The range the handymen price within, on a job with no price of Handy's own to book. */
+export const HANDY_GUIDE_NAME = 'Handy’s guide';
+export const HANDY_PRICE_TAGLINE = 'Vetted local handymen';
+/** The privacy notice's own words on how a price is worked out. */
+export const HOW_PRICED_WORDS =
+  'Our systems work out your price automatically from the work itself: the kind of job and the time and materials it needs.';
 /** What the lobby says while no handyman has priced yet. */
 export const REVIEW_TITLE = 'Handymen are pricing your job';
 /**
@@ -48,7 +59,6 @@ export const REVIEW_TITLE = 'Handymen are pricing your job';
  * tools, so no countdown or timing promise is ever shown (the founder's decision of 23 Nov 2026).
  */
 export const REVIEW_NOTE = 'Our handymen send their prices between jobs, usually the same day.';
-export const HANDY_AI_TAGLINE = 'Completed by Handymen';
 /** The heading over the handymen's prices: they may come in lower or higher, sooner or later. */
 export const LOBBY_TITLE = 'Prices from the Handy team';
 /** Where a customer need not wait: the page and the message both bring her each price. */
@@ -101,10 +111,10 @@ export function ChooseHandyman({
   why?: string | null;
   /** The jobs the customer is keeping, as the price is built from them. */
   lines?: readonly WhyLine[];
-  /** Handy AI's price for the jobs she is keeping, as the page priced it: crossing one off moves it. */
+  /** The instant price for the jobs she is keeping, as the page priced it: crossing one off moves it. */
   instantPricePence?: number | null;
   /**
-   * The days Handy AI's price would be booked on, as the API offers them (`handyAiWindow`): its
+   * The days the instant price would be booked on, as the API offers them (`handyAiWindow`): its
    * promise is worded from them. Null when no day is offered; absent where the page does not say.
    */
   instantWindow?: HandyAiWindow | null;
@@ -112,7 +122,7 @@ export function ChooseHandyman({
   media?: NonNullable<QuotePageView['customerMedia']>;
 }) {
   const offers = picks.offers;
-  // Handy AI's promise, only as far as the offered days keep it.
+  // The instant price's promise, only as far as the offered days keep it.
   const within = instantWindow === undefined || instantWindow?.withinPromise === true;
   const when = within
     ? `done within ${HANDY_AI_WINDOW_DAYS} days`
@@ -136,18 +146,18 @@ export function ChooseHandyman({
       </h2>
       <ul className="pk-list" aria-label="Handymen">
         {!picks.instant && picks.guide && (
-          // No Handy AI price on this job: its guide, which the handymen price within. Not bookable.
+          // No instant price on this job: its guide, which the handymen price within. Not bookable.
           <li>
-            <div className="pk-card pk-ai-guide" role="note" aria-label={`${HANDY_AI_NAME} guide`}>
+            <div className="pk-card pk-ai-guide" role="note" aria-label={HANDY_GUIDE_NAME}>
               <div className="pk-head">
                 <span className="pk-face" aria-hidden="true">
-                  <img src={robot} alt="" />
+                  H
                 </span>
                 <div className="pk-who">
-                  <p className="pk-name">{HANDY_AI_NAME}</p>
+                  <p className="pk-name">{HANDY_GUIDE_NAME}</p>
                   <p className="pk-sub">
-                    Guide {pounds(picks.guide.lowPence)} to {pounds(picks.guide.highPence)}. Our handymen
-                    price within it.
+                    {pounds(picks.guide.lowPence)} to {pounds(picks.guide.highPence)}. Our handymen price
+                    within it.
                   </p>
                 </div>
               </div>
@@ -158,11 +168,10 @@ export function ChooseHandyman({
           <li>
             <Card
               on={selected === null}
-              name={`${HANDY_AI_NAME} priced, ${when ?? 'no dates online yet'}`}
-              title={HANDY_AI_NAME}
-              priced
+              name={`${handyPriceName(picks.instant.checkFirst)}, ${when ?? 'no dates online yet'}`}
+              title={handyPriceName(picks.instant.checkFirst)}
               pricePence={instantPricePence ?? picks.instant.pricePence}
-              sub={HANDY_AI_TAGLINE}
+              sub={HANDY_PRICE_TAGLINE}
               trust={
                 picks.instant.checkFirst
                   ? // An unsure scope: the top of the guide, and her photos checked before anyone goes.
@@ -175,11 +184,11 @@ export function ChooseHandyman({
                   : [
                       { icon: 'instant', text: promise },
                       { icon: 'confirmed', text: 'Handyman confirmed within 2 hours' },
-                      { icon: 'fixed', text: 'Fixed price · won’t change on the day' },
+                      { icon: 'fixed', text: 'Won’t change on the day' },
                       { icon: 'rebook', text: 'If we can’t make it, we rebook free' },
                     ]
               }
-              picture={robot}
+              picture={null}
               initial="H"
               onTap={() => selection.select(null)}
             >
@@ -248,7 +257,6 @@ function Card({
   on,
   name,
   title,
-  priced = false,
   pricePence,
   sub,
   extra,
@@ -264,8 +272,6 @@ function Card({
   /** What a screen reader calls the card, beginning with who. */
   name: string;
   title: string;
-  /** Handy AI's gold "priced" mark after the title. */
-  priced?: boolean;
   pricePence: number;
   sub: ReactNode;
   extra?: string;
@@ -273,11 +279,11 @@ function Card({
   dateLine?: string;
   /** His price and day against the instant price's: "£30 less · 10 days later". */
   versus?: string;
-  /** Short promises with an icon each, in place of the line under the name: Handy AI price's. */
+  /** Short promises with an icon each, in place of the line under the name: the instant price's. */
   trust?: { icon: keyof typeof TRUST_ICONS; text: string }[];
-  /** What sits inside the card under the choice itself: Handy AI price's reasons. */
+  /** What sits inside the card under the choice itself: the instant price's reasons. */
   children?: ReactNode;
-  /** His photo, or the robot for Handy's instant price; his initial when he has none. */
+  /** His photo; null for the instant price and a handyman with none, who show the initial. */
   picture: string | null;
   initial: string;
   onTap: () => void;
@@ -291,10 +297,7 @@ function Card({
             <span className="pk-tick">{on && <Check size={11} strokeWidth={3.5} />}</span>
           </span>
           <div className="pk-who">
-            <p className="pk-name">
-              {title}
-              {priced && <PricedMark />}
-            </p>
+            <p className="pk-name">{title}</p>
             {dateLine && <p className="pk-day">{dateLine}</p>}
             {sub && <p className="pk-sub">{sub}</p>}
             {versus && <p className="pk-vs">{versus}</p>}
@@ -444,7 +447,7 @@ export interface WhyLine {
   assumptions?: string[];
 }
 
-/** The promises every Handy AI price carries. */
+/** The promises every instant price carries. */
 export const AI_PRICE_PROMISES = [
   'Fixed price: it will not change on the day',
   'Fix-it-free if anything is not right',
@@ -452,8 +455,8 @@ export const AI_PRICE_PROMISES = [
 ];
 
 /**
- * Why a customer can trust Handy AI's price, opened from its card: what we understood of their job,
- * what is included and what is guaranteed. All of it is the quote's own words; no figure, rate or
+ * Why a customer can trust the instant price, opened from its card: what we understood of their job,
+ * what is included, what is guaranteed and that it is worked out automatically. No figure, rate or
  * split of the price is shown, so nothing of how Handy prices is given away.
  */
 function WhyThisPrice({
@@ -518,6 +521,10 @@ function WhyThisPrice({
                 <li key={promise}>{promise}</li>
               ))}
             </ul>
+          </section>
+          <section aria-labelledby="pk-why-how">
+            <h3 id="pk-why-how">How your price is worked out</h3>
+            <p>{HOW_PRICED_WORDS}</p>
           </section>
         </div>
       )}

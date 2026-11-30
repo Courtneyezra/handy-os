@@ -28,7 +28,6 @@ import {
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { PrivacyLink } from '../privacy/PrivacyLink';
-import { PricedMark } from './picks/PricedMark';
 import { tradeWords } from '../screens/handymanWords';
 import { bookingLabel, durationLabel, pounds, whatsappLink } from './format';
 
@@ -109,6 +108,26 @@ export function Face({
   );
 }
 
+const HEADER = 'sticky top-0 z-50 w-full bg-[#0f172a]/95 backdrop-blur-md border-b border-white/10 shadow-lg';
+const HEADER_ROW = 'max-w-2xl md:max-w-3xl mx-auto px-4 h-14 flex items-center justify-between gap-3';
+
+/**
+ * The header while the quote loads: grey shapes the size of the face and name, since whose header it
+ * is comes with the quote. Its height is `StickyHeader`'s, so nothing jumps when that arrives.
+ */
+export function HeaderPlaceholder() {
+  return (
+    <header className={HEADER} aria-hidden="true">
+      <div className={HEADER_ROW}>
+        <div className="flex items-center gap-2.5">
+          <span className="ex-bone w-9 h-9" style={{ borderRadius: '50%' }} />
+          <span className="ex-bone w-[120px] h-3" />
+        </div>
+      </div>
+    </header>
+  );
+}
+
 /**
  * The old sticky contact header: a face, a name and the WhatsApp action, pinned to the top of every
  * screen. Once a handyman holds the job it wears his skin (ruling 45): his photo and first name, as
@@ -119,23 +138,17 @@ export function StickyHeader({
   business,
   skin = null,
   outline = false,
-  tagline = null,
-  priced = false,
 }: {
   business?: QuotePageView['business'];
   skin?: QuotePageView['skin'];
-  /** The line under the name in place of "Your handyman from ...": Handy AI's own. */
-  tagline?: string | null;
-  /** Handy AI's gold "priced" mark after the name. */
-  priced?: boolean;
   /** The Express page keeps its one filled button for Book: "Message us" is drawn in outline there. */
   outline?: boolean;
 }) {
   const businessName = business?.name ?? 'Your quote';
   const name = skin?.name ?? businessName;
   return (
-    <header className="sticky top-0 z-50 w-full bg-[#0f172a]/95 backdrop-blur-md border-b border-white/10 shadow-lg">
-      <div className="max-w-2xl md:max-w-3xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
+    <header className={HEADER}>
+      <div className={HEADER_ROW}>
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="relative shrink-0">
             <Face name={name} photoUrl={skin?.photoUrl ?? null} className="w-9 h-9 text-sm" />
@@ -145,13 +158,10 @@ export function StickyHeader({
             />
           </div>
           <div className="min-w-0 leading-tight">
-            <p className="text-white text-sm font-bold leading-none truncate">
-              {name}
-              {priced && <PricedMark />}
-            </p>
+            <p className="text-white text-sm font-bold leading-none truncate">{name}</p>
             {skin ? (
               <p className="text-[11px] text-slate-400 leading-none mt-1 truncate">
-                {tagline ?? `Your handyman from ${businessName}`}
+                Your handyman from {businessName}
               </p>
             ) : (
               business?.whatsapp && (

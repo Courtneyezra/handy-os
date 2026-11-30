@@ -1,5 +1,5 @@
 /**
- * Handy AI's promise on its booking sheet, drawn: a calendar of the weeks ahead with the days its
+ * The instant price's promise on its booking sheet, drawn: a calendar of the weeks ahead with the days its
  * booking carries outlined. No single day is picked out. The days are the API's, read through the
  * one availability resolver (the page's `dates` and date tiers): never the phone's clock, so the
  * page never promises a day the checkout would refuse. Dates only; nothing here books or prices.
@@ -7,7 +7,7 @@
 import { HANDY_AI_WINDOW_DAYS } from '@handy-os/contracts';
 import './picks.css';
 
-/** How many days Handy AI's price promises the job is done within: the one the desk names too. */
+/** How many days the instant price promises the job is done within: the one the desk names too. */
 export { HANDY_AI_WINDOW_DAYS };
 
 const DAY_MS = 86_400_000;
@@ -43,7 +43,7 @@ export interface HandyAiWindow {
 }
 
 /**
- * The window Handy AI's price is booked in: exactly the days its booking carries (`days`, each one a
+ * The window the instant price is booked in: exactly the days its booking carries (`days`, each one a
  * day the API offered and the checkout accepts), so the sheet outlines no day it would refuse. It
  * promises seven days only when every one of them is inside tomorrow to a week today; otherwise it
  * names the first day. Null when there is no day: nothing can be booked online.

@@ -83,9 +83,8 @@ import { PickReviewSheet } from '../picks/PickReviewSheet';
 import { ProfileHead } from '../picks/ProfileHead';
 import { handyAiWindow, HANDY_AI_WINDOW_DAYS, WeekWindow } from '../picks/WeekWindow';
 import { useClock } from '../../lib/clock';
-import { HANDY_AI_NAME, HANDY_AI_TAGLINE } from '../picks/ChooseHandyman';
+import { HANDY_PRICE_TAGLINE, handyPriceName } from '../picks/ChooseHandyman';
 import { YourPhotos } from './YourPhotos';
-import robot from '../../assets/robot-handyman.svg';
 import { viewAs, type PicksPage } from '../picks/usePicksPage';
 import { trackFailure, useTrackedFailure, type Track } from './track';
 import { useExpressChoice } from './useExpressChoice';
@@ -223,17 +222,17 @@ export function ExpressPage({
   );
   const rawPick = picks?.selection.offer ?? null;
   const pick = rawPick ? pricedOffer(rawPick) : null;
-  // The handyman she had picked can no longer be booked for the jobs she keeps: back to Handy AI (or to
-  // no choice, on a job with no Handy AI price), and his greyed row says why.
+  // The handyman she had picked can no longer be booked for the jobs she keeps: back to the instant price (or to
+  // no choice, on a job with no instant price), and his greyed row says why.
   const pickedOff = Boolean(pick?.unbookable);
   useEffect(() => {
     if (pickedOff) picks?.selection.select(null);
   }, [pickedOff, picks?.selection]);
-  // Ben has kept this job to the guide, or it is not judged yet: no Handy AI price to book, only the
+  // Ben has kept this job to the guide, or it is not judged yet: no instant price to book, only the
   // handymen's. The same page, in its range state.
   const rangeOnly = Boolean(picks && !picks.view.instant);
   const guide = picks?.view.guide ?? null;
-  // Handy AI on an unsure scope, selected: its price is fixed once her photos are checked.
+  // The instant price on an unsure scope, selected: its price is fixed once her photos are checked.
   const checkFirst = Boolean(picks?.view.instant?.checkFirst);
   const clock = useClock();
   const offer = variation.giftCard === 'shown' && !pick ? view.welcomeGift : undefined;
@@ -260,7 +259,7 @@ export function ExpressPage({
   // Every day the first available handyman can come, as the API offers them: the strip shows the
   // first few. Each is a day the checkout accepts.
   const bookable = state.calendar.filter((cell) => cell.nearby || cell.standard);
-  // Handy AI's price is done within a window, not on a day she picks: the bar and the sheet say so.
+  // The instant price is done within a window, not on a day she picks: the bar and the sheet say so.
   // The window is the days its booking carries (the choice, from the API's days), never the clock's
   // next seven; with nothing chosen yet the card words its promise from the first day on offer.
   // Relax carries no day (the business picks one in its window), so it is worded from the first day.
@@ -628,18 +627,7 @@ export function ExpressPage({
     <MotionConfig reducedMotion="user">
       <div className="cq-tw">
         <div className="ex min-h-screen bg-slate-50 font-sans relative text-slate-900">
-          {/* The instant price selected: Handy AI, the robot, is who she is dealing with until a handyman claims it. */}
-          {picks?.view.instant && !pick ? (
-            <StickyHeader
-              business={view.business}
-              skin={{ name: HANDY_AI_NAME, photoUrl: robot, intro: null, trades: [] }}
-              tagline={HANDY_AI_TAGLINE}
-              priced
-              outline
-            />
-          ) : (
-            <StickyHeader business={view.business} skin={shown.skin ?? null} outline />
-          )}
+          <StickyHeader business={view.business} skin={shown.skin ?? null} outline />
           <ValueHero view={shown}>
             {quote.explanation && !picks?.view.instant && <Explanation text={quote.explanation} />}
           </ValueHero>
@@ -664,7 +652,7 @@ export function ExpressPage({
                       </div>
                     )}
                     {rangeOnly && !pick ? (
-                      // No Handy AI price on this job (Ben keeps it to the guide): the range, and the
+                      // No instant price on this job (Ben keeps it to the guide): the range, and the
                       // handymen's prices below are the only things to book.
                       <>
                         <div className="text-slate-400 text-sm mb-1">Handy&rsquo;s guide for this job</div>
@@ -1009,7 +997,12 @@ export function ExpressPage({
               profile={
                 picks?.view.instant ? (
                   <>
-                    <ProfileHead picture={robot} initial="H" title={HANDY_AI_NAME} sub={HANDY_AI_TAGLINE} />
+                    <ProfileHead
+                      picture={null}
+                      initial="H"
+                      title={handyPriceName(checkFirst)}
+                      sub={HANDY_PRICE_TAGLINE}
+                    />
                     {handyAi && <WeekWindow window={handyAi} />}
                   </>
                 ) : null

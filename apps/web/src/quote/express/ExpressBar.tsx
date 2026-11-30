@@ -56,7 +56,7 @@ export interface ExpressBarProps {
   toast: string | null;
   nudge: string | null;
   problem: string | null;
-  /** In place of the chosen day and Change: Handy AI's window, which she does not pick from. */
+  /** In place of the chosen day and Change: the instant price's window, which she does not pick from. */
   dayText?: string | null;
   /**
    * No day is on offer: Book would lead nowhere, so the button is a message to the business instead

@@ -120,7 +120,7 @@ export async function seedCustomerPicksFixtures(
     ['fastTrack', true],
     ['offers', true],
     ['guide', false],
-    // The agent unsure of the scope, Ben silent: Handy AI still sold, at the top of the guide, checked first.
+    // The agent unsure of the scope, Ben silent: Handy's price still sold, at the top of the guide, checked first.
     ['unsure', false],
     ['noDays', true],
   ] as const) {
@@ -204,7 +204,7 @@ export async function seedCustomerPicksFixtures(
       });
       if (name === 'fastTrack')
         await setQuotingSetting(scope, 'quoting.fast_track', { mode: 'off', premiumBps: 1000 }, BY);
-      // Handy AI is always bookable since 22 Nov 2026 (an unsure scope is sold at once, checked first),
+      // Handy's price is always bookable since 22 Nov 2026 (an unsure scope is sold at once, checked first),
       // so a range-only quote is now Ben keeping the job to the guide range.
       if (name === 'guide')
         await overrideInstantPrice(scope, { jobId: fixture.jobId, instant: false, by: BY }, now());

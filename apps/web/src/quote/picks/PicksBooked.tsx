@@ -1,6 +1,6 @@
 /**
- * The page once Handy AI's price is paid for and no handyman holds the job yet, in the same dark
- * booked screen as a named handyman's: the tick, what she paid, Handy AI's robot and its promise
+ * The page once the instant price is paid for and no handyman holds the job yet, in the same dark
+ * booked screen as a named handyman's: the tick, what she paid, Handy's name and its promise
  * (her handyman confirming the day within two hours), and what happens next. The promise is worded
  * from the day booked, as the quote page worded it before she paid (`handyAiWindow`): done within
  * seven days only while that day is inside them, otherwise its earliest start. It names no visit
@@ -8,14 +8,12 @@
  */
 import type { QuotePageView } from '@handy-os/contracts';
 import { Check, MessageCircle } from 'lucide-react';
-import robot from '../../assets/robot-handyman.svg';
 import { useClock } from '../../lib/clock';
 import { bookingLabel, pounds, whatsappLink } from '../format';
 import '../tailwind.css';
 import '../express/express.css';
-import { HANDY_AI_NAME } from './ChooseHandyman';
+import { handyPriceName } from './ChooseHandyman';
 import type { PicksModel } from './model';
-import { PricedMark } from './PricedMark';
 import { handyAiWindow } from './WeekWindow';
 
 export function PicksBooked({
@@ -52,19 +50,10 @@ export function PicksBooked({
           </p>
           <div className="ex-booked-who">
             <span className="ex-avatar" aria-hidden="true">
-              {handyman ? handyman.charAt(0).toUpperCase() : <img src={robot} alt="" />}
+              {handyman ? handyman.charAt(0).toUpperCase() : 'H'}
             </span>
             <span className="ex-booked-words">
-              <b>
-                {handyman ? (
-                  `${handyman} is doing your job`
-                ) : (
-                  <>
-                    {HANDY_AI_NAME}
-                    <PricedMark />
-                  </>
-                )}
-              </b>
+              <b>{handyman ? `${handyman} is doing your job` : handyPriceName(checkFirst)}</b>
               <span>{day ?? promise}</span>
             </span>
           </div>
