@@ -34,7 +34,7 @@ import {
   proposeExtraWork,
   pendingExtraWork,
 } from '@handy-os/orchestration';
-import { addTestJob } from '@handy-os/orchestration/testing';
+import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import {
   approveOrEditQuote,
   decideQuoteLines,
@@ -117,6 +117,15 @@ function request(
 }
 
 it('previews without writes, rejects selling prices and stale inputs, and retries a send once', async () => {
+  // Ben has vetted a general handyman near the job, so the price he sends has someone to go to.
+  const general = await addTestHandyman(t.db, seeded.first, { skills: ['general'], days: [], now: NOW });
+  await withBusiness(t.db, seeded.first, (scope) =>
+    vetHandyman(
+      scope,
+      { partyId: general, approved: true, insuredUntil: '2027-11-01', by: systemActor('test') },
+      NOW,
+    ),
+  );
   const jobId = await newJob();
   const api = app();
   const before = await t.admin<{ count: number }>('select count(*)::int as count from events');
