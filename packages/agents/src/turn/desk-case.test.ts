@@ -334,7 +334,7 @@ it('requires both same-category TVs through recording, extraction, read-back and
       .refused,
   ).toBeUndefined();
   const complete = persist();
-  expect(complete.fields[jobFieldKey('wall_type', 'mount tv')]?.value).toBe('brick');
+  expect(complete.fields[jobFieldKey('wall_type', 'mount tv')]?.value).toBe('solid wall');
   expect(complete.fields[jobFieldKey('wall_type', 'mount tv', 2)]?.value).toBe('plasterboard');
   expect(gate(GATE_TAXONOMY, { ...complete, questionsAsked: 0 }).verdict).toBe('pass');
   expect(

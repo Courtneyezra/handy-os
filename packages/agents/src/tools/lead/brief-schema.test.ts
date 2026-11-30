@@ -25,7 +25,7 @@ describe('stable brief provider vocabulary', () => {
       ],
     });
     expect((await runLeadTool('update_brief', input, mounted, ctx)).refused).toBeUndefined();
-    expect(c.brief.fields[jobFieldKey('wall_type', 'fit shelves')]?.value).toBe('brick');
+    expect(c.brief.fields[jobFieldKey('wall_type', 'fit shelves')]?.value).toBe('solid wall');
     expect(c.brief.fields[jobFieldKey('wall_type', 'fit curtain pole')]).toBeUndefined();
     const update = schema.parse({
       ...input,

@@ -50,6 +50,7 @@ export function briefFieldKind(key: string, values?: readonly string[]): BriefFi
       'customer_supplies_poles',
       'customer_supplies_doors',
       'existing_frames',
+      'base_ready',
     ].includes(key)
   )
     return 'boolean';
@@ -70,6 +71,8 @@ export interface BriefFieldRule {
   key: string;
   label: string;
   values?: string[];
+  /** Answers that stand for one of `values` (`listedValue` in @handy-os/domain). */
+  valueAliases?: Readonly<Record<string, string>>;
 }
 
 export function categoryFields(category: string | null, jobType: unknown = null): BriefFieldRule[] {

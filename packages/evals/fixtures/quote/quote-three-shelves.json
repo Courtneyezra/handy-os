@@ -9,7 +9,7 @@
     "category": "shelving",
     "job_type": "fit shelves",
     "shelf_count": 3,
-    "wall_type": "brick",
+    "wall_type": "solid wall",
     "customer_supplies_shelves": true
   },
   "media_analysis": [],

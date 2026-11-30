@@ -7,7 +7,7 @@ Drafted 26 Nov 2026 from a production conversation, retold with invented details
 
 **Customer:** Hi, can you put my 55 inch TV on the wall? I have the bracket
 > Hi, this is Handy 👋 Yes, we can do that for you.
-> Is the wall brick, or plasterboard?
+> Is the wall solid, or plasterboard?
 
 **Customer:** Brick I think
 > Lovely.

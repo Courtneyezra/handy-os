@@ -168,6 +168,36 @@ describe('the next step', () => {
     });
   });
 
+  // The founder's quote review of 28 Nov 2026 ("call not needed for such a simple job") and ruling
+  // 270: with the question budget spent, a call is offered only where one helps.
+  it.each([
+    ['one small job', 'replace kitchen tap', 'I will send it later', 'let_go_ready'],
+    ['several jobs', 'replace kitchen tap; fit shelves', 'I will send it later', 'offer_call'],
+    ['a customer struggling to explain', 'replace kitchen tap', 'It’s hard to explain', 'offer_call'],
+  ])('with the question budget spent, %s: %s', (_case, jobs, said, expected) => {
+    const c = tap(
+      {
+        callFirst: true,
+        questionsAsked: 99,
+        thread: thread(
+          ['customer', 'Please replace my kitchen tap'],
+          [
+            'agent',
+            'If you can send a quick video of the tap, talking us through it, that helps us price it.',
+          ],
+          ['customer', said],
+        ),
+      },
+      {
+        job_type: { value: jobs, confidence: 0.95, evidence: 1 },
+        postcode: { value: 'NG9 2AB', confidence: 0.95, evidence: 1 },
+      },
+    );
+    if (jobs.includes(';')) c.brief.category = 'odd_jobs';
+    delete c.brief.fields.under_sink_access;
+    expect(kind(c)).toBe(expected);
+  });
+
   // The sweep of 5 Nov 2026 (s015, a sagging gate; s013 in that day's baseline): the question budget
   // was spent before the postcode was asked. The step was the postcode or ready, the budget refused
   // the ask, ready was refused for want of a postcode, and the turn failed with no quote.

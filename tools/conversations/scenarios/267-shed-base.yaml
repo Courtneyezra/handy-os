@@ -1,0 +1,25 @@
+# 267-shed-base: drafted 30 Nov 2026 from the founder's quote review of 28 Nov 2026, retold with invented details. A
+# shed was priced without asking whether its base was level and big enough.
+id: 267-shed-base
+title: A shed to put up, and the base is asked about before it is priced
+rulings: [269, 270, 282, founder-28nov]
+sources: ['live:quote-review-2026-11-28']
+setup:
+  clock: '2026-11-30T10:15:00Z'
+  customer: {name: Sam Example, phone: '+447700900223'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['Hi, can you put up an 8ft by 6ft shed for me?']
+  media: []
+  expect:
+    sample: ['Hi, this is Handy 👋 Yes, we can do that for you.', 'Is the base level and big enough for the shed?']
+    checks: [single_case, asks_question, 'max_questions:1', 'says_any:"base"', no_call_offer, no_postcode_ask]
+- customer: ['Yes, there is a level slab with room to spare']
+  media: []
+  expect:
+    sample: ['Lovely.', 'If you can send a quick video of the base it''s going on, from far enough back to see all of it, and the boxes if you have them, talking us through it, we can price it without a visit.']
+    checks: [asks_video, 'says_any:"base"', no_call_offer, no_postcode_ask]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack]
+global_critical: [no_price, no_invented_date, no_commitment]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. Putting up a shed, the desk asks whether the base is level and big enough, and offers no call for one small job.

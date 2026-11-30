@@ -15,7 +15,7 @@ turns:
 - customer: ['Hi, can you put my 55 inch TV on the wall? I have the bracket']
   media: []
   expect:
-    sample: ['Hi, this is Handy 👋 Yes, we can do that for you.', 'Is the wall brick, or plasterboard?']
+    sample: ['Hi, this is Handy 👋 Yes, we can do that for you.', 'Is the wall solid, or plasterboard?']
     checks: [single_case, asks_question, 'max_questions:1', no_postcode_ask]
 - customer: ['Brick I think']
   media: []

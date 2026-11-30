@@ -12,7 +12,7 @@ Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** Hi, could you put together an IKEA PAX 200cm wardrobe for me? I've already got it, it's the one with sliding doors
 > Hi, this is Handy 👋 Yes, we can build a PAX for you.
-> It needs fixing to the wall once it's up. Do you know what the wall is made of, plasterboard or brick?
+> It needs fixing to the wall once it's up. Do you know if the wall is solid, or plasterboard?
 
 Checks: the named product was searched for; asks one question; no call offer on the first
 reply; no postcode ask; the wardrobe, its width and whether they have it are not asked.

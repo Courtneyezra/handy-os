@@ -175,6 +175,9 @@ export {
   type TransitionStage,
 } from './transition';
 export {
+  listedValue,
+  newBuildSaid,
+  tradeDetailsAsked,
   categoryRule,
   gate,
   gateFieldSlug,
@@ -204,6 +207,7 @@ export {
   type GateReopenResult,
   type GateResult,
   type GateRules,
+  type TradeDetailRule,
   type ListedJob,
   type QuoterOpenQuestion,
 } from './gate';

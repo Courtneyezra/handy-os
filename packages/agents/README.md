@@ -149,6 +149,15 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   [`desk-case.test.ts`](src/turn/desk-case.test.ts),
   [`quote-agent.test.ts`](src/quoting/quote-agent.test.ts) and the worker's
   [`quote-agent-journeys.test.ts`](../../apps/worker/src/quote-agent-journeys.test.ts).
+- **The customer is asked only what they can judge** (taxonomy version 11). A TV or shelf wall is
+  solid or plasterboard. When the customer, Ben or the brief says the home is a new build
+  (`newBuildOf`, [`new-build.ts`](src/tools/lead/new-build.ts)), the wall is assumed plasterboard,
+  written on the quote and never asked. A board's profile or thickness and what lies under a floor
+  are never sent as questions: `send_message` refuses one unless the category's own field asks it,
+  and the quote agent's draft states an assumption on the owning line and keeps the question for
+  the handyman. Proved by [`new-build.test.ts`](src/tools/lead/new-build.test.ts),
+  [`tools.test.ts`](src/tools/lead/tools.test.ts) and
+  [`quote-agent.test.ts`](src/quoting/quote-agent.test.ts).
 - **A photo never holds up the quote.** The lead agent asks once for a short video with the
   customer talking through the job, saying it helps us price it. A photo is requested only where
   video adds nothing: a model label, serial plate or single measurement (ruling 282). Never ask in
@@ -342,7 +351,9 @@ below names the test or journey that proves it.
   confirm on arrival and settles it without asking again. `update_brief` accepts settlement
   for both open questions and reminded questions with a later reply. An explicit inability to answer
   after an earlier question permits `not known` immediately, citing the latest customer message.
-  Once the question budget is spent, offer a call only if still eligible; otherwise record missing
+  Once the question budget is spent, offer a call only if still eligible and one helps (ruling
+  270: the next step sees several jobs, or a customer who says it is hard to explain; a job hard to
+  judge or likely large is the lead's to read); otherwise record missing
   details as `not known` for arrival checks and move to ready, rather than handing to Ben. Reopened
   fields also accept this answer. The budget is for questions about the job and never holds back the
   postcode, which ready needs: with it spent and no postcode yet, other open job questions are
@@ -465,6 +476,13 @@ below names the test or journey that proves it.
   once a job is done flagged as `new_job`, a complaint acknowledged and escalated to Ben. Held in the
   stable system prompt (`src/turn/prompt.ts`) and the state blocks, and graded by the N+1 and
   adversarial suites.
+- **How we price is the knowledge base's to say.** A reply that says it (by the job or the hour,
+  a fixed price, what a price is worked out from: `pricingTermsIn` in
+  [`commitments.ts`](src/tools/lead/commitments.ts)) is refused unless the words are the cited
+  `pricing` entry's or the quote page's own sentences. With no approved entry the reply says "We
+  don't have that detail to hand." and flags `fact_not_approved`. The check reads known sentence
+  shapes, so a statement worded some other way relies on the instructions. Proved by
+  [`tools.test.ts`](src/tools/lead/tools.test.ts).
 - **The knowledge base** (ruling 267). Every approved entry of the store Ben edits on his desk
   ([store and editing guide](../desk/README.md#the-knowledge-base)) goes into the instructions,
   between the stable prompt and the state's block (`knowledgeBlock`), read once a turn through the
@@ -479,8 +497,8 @@ below names the test or journey that proves it.
   Fixed safety lines and narrowly matched refusals of excluded work have their own exceptions.
   Citation markers are removed before anything is staged. The citation rides in the text because the lead's request is at the provider's compiled-grammar
   limit, so no tool schema grows. A cited reply goes at the ladder's `business_facts` level too,
-  and at `never` it is refused. `business_facts` answers its unchanged topics from the same
-  entries; with no approved services entry it gives `SERVICES_SCOPE`. The decision log records the
+  and at `never` it is refused. `business_facts` answers its topics, `pricing` among them, from the
+  same entries; with no approved services entry it gives `SERVICES_SCOPE`. The decision log records the
   cited keys (`kb`). The quote agent is handed the approved entries as a reference block of its own
   instructions, with nothing to cite. Proved by [`tools.test.ts`](src/tools/lead/tools.test.ts),
   [`ladder.test.ts`](src/turn/ladder.test.ts) and, over the database,

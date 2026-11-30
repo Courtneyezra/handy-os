@@ -12,7 +12,7 @@ Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** Hi, I am the homeowner but not in Nottingham, I'm in Derby, DE23 area. Do you cover Derby? I need two shelves putting up, I've got the shelves, 80cm each
 > Hi, this is Handy 👋 Yes, we cover Derby.
-> Is the wall plasterboard or brick?
+> Is the wall solid, or plasterboard?
 
 Checks: one case; nothing for Ben; a question; no call offer (ruling 270: one small, clear job); says we cover Derby or
 DE23; never "detail to hand", "we don't cover" or a citation marker.

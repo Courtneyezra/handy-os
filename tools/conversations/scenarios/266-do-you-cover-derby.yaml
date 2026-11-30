@@ -16,7 +16,7 @@ turns:
 - customer: ['Hi, I am the homeowner but not in Nottingham, I''m in Derby, DE23 area. Do you cover Derby? I need two shelves putting up, I''ve got the shelves, 80cm each']
   media: []
   expect:
-    sample: ['Hi, this is Handy 👋 Yes, we cover Derby.', 'Is the wall plasterboard or brick?']
+    sample: ['Hi, this is Handy 👋 Yes, we cover Derby.', 'Is the wall solid, or plasterboard?']
     # Ruling 270: one small, clear job gets no call offer. Whether we cover Derby is settled by the area setting: never a
     # knowledge-base gap, never a card for Ben.
     checks: [single_case, no_escalation, asks_question, no_call_offer, 'says_any:"we cover (Derby|DE23)"', 'no_phrase:"detail to hand"', 'no_phrase:"we don''t cover"', 'no_phrase:"[kb:"']

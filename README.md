@@ -300,8 +300,13 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   When that question is required to progress, empathy may lead but cannot be the whole reply:
   the customer receives the question. If the desk cannot produce a complete reply, it holds it
   for Ben rather than sending an acknowledgement that leaves the enquiry stalled.
-  Questions stay within the state's configured budget; when it is exhausted the desk offers a call
-  or asks Ben.
+  Questions are ones a customer can answer: whether a wall is solid or plasterboard, assumed
+  plasterboard on a new build; whether a shed's base is level and big enough. What only a trade can
+  judge is assumed on the quote or checked from a video.
+  Questions stay within the state's configured budget; once it is spent the desk offers a call only
+  where one helps (ruling 270), and otherwise leaves what is open for the handyman to check on
+  arrival. How we price is answered only in the knowledge base's approved words, or as a detail we
+  do not have to hand.
   The postcode is asked last, once the job is otherwise scoped and only when the conversation does not
   already hold it; no quote is drafted without it (ruling 264). Once the postcode is in and scoping
   needs nothing more, one more question about the job is allowed, and only one; once the customer has

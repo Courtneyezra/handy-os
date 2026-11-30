@@ -1,0 +1,26 @@
+{
+  "id": "gate-garden-building-base-unknown",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-11-30",
+  "category": "garden_building",
+  "notes": "The founder's quote review of 28 Nov 2026: a shed was priced without asking whether the base is level and big enough: fail.",
+  "pr_gate": true,
+  "brief": {
+    "category": "garden_building",
+    "fields": {
+      "job_type": {
+        "value": "put up a shed",
+        "confidence": 0.9
+      },
+      "building_size": {
+        "value": "8ft by 6ft",
+        "confidence": 0.9
+      }
+    },
+    "questions_asked": 2
+  },
+  "expected": "fail",
+  "labelled_by": "draft",
+  "labelled_on": "2026-11-30"
+}
