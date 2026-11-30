@@ -56,6 +56,26 @@ export function longestPickMinutes(
   }, onSiteMinutes(lines));
 }
 
+/**
+ * The lines a handyman times for a job, in order: each line the customer has not declined, followed
+ * by the open either-or option beside it, which names that line's place. A Feed post's parts and the
+ * times sent with an own price are both in this order.
+ */
+export function partsAsTimed<L extends { eitherOr: string | null; status: string }>(
+  lines: readonly L[],
+  alternatives: readonly L[],
+): { line: L; insteadOf: number | null }[] {
+  const parts: { line: L; insteadOf: number | null }[] = [];
+  for (const line of lines) {
+    if (line.status === 'declined') continue;
+    const at = parts.push({ line, insteadOf: null }) - 1;
+    for (const option of alternatives)
+      if (line.eitherOr != null && option.eitherOr === line.eitherOr && option.status !== 'declined')
+        parts.push({ line: option, insteadOf: at });
+  }
+  return parts;
+}
+
 async function linesOf(
   scope: BusinessScope,
   versionIds: readonly string[],

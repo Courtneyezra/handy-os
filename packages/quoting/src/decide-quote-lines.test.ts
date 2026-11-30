@@ -26,6 +26,7 @@ import {
   QuoteEditRejectedError,
   QuoteLinesFixedError,
   reissueQuote,
+  sendQuoteBack,
   setQuoteFlexDays,
   StaleQuoteVersionError,
   type AgentDraftLine,
@@ -448,6 +449,61 @@ describe('an either-or pair', () => {
     );
     expect(keysOf(after.alternatives)).toEqual(['replace']);
     expect(charged(after)).toEqual(charged(alone));
+  });
+
+  // The captain's choice on review of this change: "Let the handyman time and approve the option like
+  // any line, repriced and floor-checked with it".
+  it('takes the handyman’s time on the option, and charges for it when the customer keeps it', async () => {
+    const draft = await drafted({}, ['tap'], [refit, option]);
+    const edit = { lines: [{ lineKey: 'replace', minutes: 240 }] };
+    const edited = await approveOrEditQuote(t.db, business, {
+      versionId: draft.versionId,
+      byPartyId: business.parties.contractor,
+      edit,
+    });
+    const after = await load(edited.versionId);
+    expect(after.alternatives.map((l) => [l.lineKey, l.minutes])).toEqual([['replace', 240]]);
+    // The counted quote is the one it was.
+    expect(charged(after)).toEqual(charged(await load((await quoted(refit)).versionId)));
+    const adjusted = await t.admin<{ line_key: string; ai_minutes: number; minutes: number }>(
+      `select line_key, ai_minutes, minutes from estimate_adjustments where business_id = $1 and job_id = $2`,
+      [business.businessId, draft.jobId],
+    );
+    expect(adjusted).toEqual([{ line_key: 'replace', ai_minutes: 210, minutes: 240 }]);
+
+    const alone = await load(
+      (
+        await approveOrEditQuote(t.db, business, {
+          versionId: (await drafted({}, ['tap'], [{ ...replace }])).versionId,
+          byPartyId: business.parties.contractor,
+          edit,
+        })
+      ).versionId,
+    );
+    await decide(edited.versionId, ['refit']);
+    expect(charged(await load(edited.versionId))).toEqual(charged(alone));
+  });
+
+  it('holds the quote for Ben when the handyman passes him the option, and takes a note on it', async () => {
+    const draft = await drafted({}, ['tap'], [refit, option]);
+    const held = await approveOrEditQuote(t.db, business, {
+      versionId: draft.versionId,
+      byPartyId: business.parties.contractor,
+      sentToOperator: ['replace'],
+    });
+    expect(held.status).toBe('held');
+    expect((await load(held.versionId)).envelopeBreaches).toEqual([
+      { kind: 'sent_to_operator', lineKey: 'replace' },
+    ]);
+    const other = await drafted({}, ['tap'], [refit, option]);
+    await sendQuoteBack(t.db, business, {
+      versionId: other.versionId,
+      byPartyId: business.parties.contractor,
+      reason: 'wrong_fix',
+      lineKey: 'replace',
+      note: 'The boards can be refitted.',
+    });
+    expect((await load(other.versionId)).clarification).toContain('Replace the damaged floorboards');
   });
 
   it('is reissued with each choice five per cent up, rounded up to the pound', async () => {

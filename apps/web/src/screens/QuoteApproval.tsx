@@ -130,15 +130,23 @@ const savedReviewSchema = z.object({
   active: z.number().int().nonnegative().optional(),
 });
 
+/** Every line he times: each either-or option follows the line it would replace. */
+const everyLine = (view: HandymanQuoteView): HandymanQuoteLine[] =>
+  view.lines.flatMap((line) => [
+    line,
+    ...(view.alternatives ?? []).filter((option) => option.insteadOfLineKey === line.lineKey),
+  ]);
+
 function readReview(key: string, view: HandymanQuoteView) {
   if (!view.editable) return null;
+  const asked = everyLine(view);
   try {
     const parsed = savedReviewSchema.parse(JSON.parse(localStorage.getItem(key) ?? 'null'));
     // What the draft says about each line is the view's, never the saved copy's.
     const saved = {
       ...parsed,
       drafts: parsed.drafts.map((line) => {
-        const base = view.lines.find((item) => item.lineKey === line.lineKey);
+        const base = asked.find((item) => item.lineKey === line.lineKey);
         return {
           ...line,
           confidence: base?.confidence ?? null,
@@ -148,9 +156,9 @@ function readReview(key: string, view: HandymanQuoteView) {
     };
     const keys = saved.drafts.map((line) => line.lineKey);
     if (
-      keys.length !== view.lines.length ||
+      keys.length !== asked.length ||
       new Set(keys).size !== keys.length ||
-      view.lines.some((line) => !keys.includes(line.lineKey)) ||
+      asked.some((line) => !keys.includes(line.lineKey)) ||
       (saved.active ?? 0) >= Math.max(1, saved.drafts.length)
     )
       return null;
@@ -498,7 +506,7 @@ function sameMaterials(left: readonly DraftMaterial[], right: readonly DraftMate
 function decisionBody(view: HandymanQuoteView, drafts: readonly DraftLine[]): Record<string, unknown> {
   const reasons: { lineKey: string; reason: TimeChangeReason }[] = [];
   const lines = drafts.flatMap((line) => {
-    const base = view.lines.find((item) => item.lineKey === line.lineKey);
+    const base = everyLine(view).find((item) => item.lineKey === line.lineKey);
     // An allowance is the quote's own: the server keeps it through an edit, so it is neither compared nor sent.
     const baseMaterials: DraftMaterial[] = (base?.materials ?? [])
       .filter((material) => material.estimate !== true)
@@ -870,7 +878,7 @@ function PersistedQuoteCheck({
   const [forVersion, setForVersion] = useState(view.versionId);
   const [forEditable, setForEditable] = useState(view.editable);
   const [saved] = useState(() => readReview(storageKey, view));
-  const [drafts, setDrafts] = useState<DraftLine[]>(() => saved?.drafts ?? view.lines.map(toDraft));
+  const [drafts, setDrafts] = useState<DraftLine[]>(() => saved?.drafts ?? everyLine(view).map(toDraft));
   const firstWaiting = (lines: readonly DraftLine[]) => Math.max(0, lines.findIndex(waiting));
   const [active, setActive] = useState(() => saved?.active ?? firstWaiting(saved?.drafts ?? []));
   const [previewed, setPreviewed] = useState<{
@@ -898,7 +906,7 @@ function PersistedQuoteCheck({
 
   if (view.editable !== forEditable || (view.versionId !== forVersion && !decide.isPending && !decide.data)) {
     const restored = readReview(storageKey, view);
-    const next = restored?.drafts ?? view.lines.map(toDraft);
+    const next = restored?.drafts ?? everyLine(view).map(toDraft);
     setForVersion(view.versionId);
     setForEditable(view.editable);
     setPreviewed(null);
@@ -1089,6 +1097,11 @@ function PersistedQuoteCheck({
       </div>
     );
 
+  /** The line's description, saying so when it is the either-or option for the line above it. */
+  const nameOf = (line: DraftLine) =>
+    view.alternatives?.some((option) => option.lineKey === line.lineKey)
+      ? `Or: ${line.description}`
+      : line.description;
   const detailsLine = drafts.find((line) => line.lineKey === detailsFor);
   const askingLine = drafts.find((line) => line.lineKey === asking);
   const title = sheet.data?.job.title;
@@ -1105,7 +1118,7 @@ function PersistedQuoteCheck({
       <div className="hq-media">
         <QuotePhotos
           photos={photos}
-          category={view.lines.find((item) => item.lineKey === current?.lineKey)?.category}
+          category={everyLine(view).find((item) => item.lineKey === current?.lineKey)?.category}
           fromDescription={noMedia && view.editable}
         />
         <header className="hq-top">
@@ -1171,12 +1184,16 @@ function PersistedQuoteCheck({
             </Button>
           </section>
         )}
-        {view.alternatives?.map((option) => (
-          <p key={option.insteadOfLineKey} className="hq-banner">
-            <b>Either-or: the customer keeps one.</b> They are offered “{option.description}” in place of “
-            {view.lines.find((line) => line.lineKey === option.insteadOfLineKey)?.description}”.
-          </p>
-        ))}
+        {view.alternatives?.map((option) => {
+          const counted = view.lines.find((line) => line.lineKey === option.insteadOfLineKey)?.description;
+          return (
+            <p key={option.insteadOfLineKey} className="hq-banner">
+              <b>Either-or: the customer keeps one.</b>{' '}
+              {`“${option.description}” is offered in place of “${counted}”.`}
+              {view.editable && ` Time both. What you earn counts “${counted}”.`}
+            </p>
+          );
+        })}
         {!view.editable && (
           <p className="hq-banner">
             {view.linkSent === false
@@ -1225,12 +1242,12 @@ function PersistedQuoteCheck({
                 <button
                   type="button"
                   aria-current={index === active ? 'true' : undefined}
-                  aria-label={`${line.description}: ${
+                  aria-label={`${nameOf(line)}: ${
                     isForBen(line) ? 'goes to Ben' : minutes > 0 ? timeWords(minutes) : 'not set yet'
                   }`}
                   onClick={() => select(index)}
                 >
-                  <span className="hq-line-name">{line.description}</span>
+                  <span className="hq-line-name">{nameOf(line)}</span>
                   {revealed && (
                     <span className={justSet === line.lineKey ? 'hq-reveal' : undefined}>
                       <TimeRail
@@ -1246,7 +1263,7 @@ function PersistedQuoteCheck({
                 <button
                   type="button"
                   className="hq-basket"
-                  aria-label={`Details and materials for ${line.description}${
+                  aria-label={`Details and materials for ${nameOf(line)}${
                     line.materials.length ? `: ${line.materials.length} materials` : ''
                   }`}
                   onClick={() => {
@@ -1270,7 +1287,7 @@ function PersistedQuoteCheck({
             </p>
           ) : (
             <QuoteTape
-              label={current.description}
+              label={nameOf(current)}
               minutes={shownMinutes(current)}
               band={
                 isSet(current) && current.allowedLowMinutes != null && current.allowedHighMinutes != null
@@ -1321,7 +1338,7 @@ function PersistedQuoteCheck({
               <h3 className="hq-ey">Tick to confirm</h3>
               {drafts.map((line) => (
                 <fieldset key={line.lineKey}>
-                  <legend>{line.description}</legend>
+                  <legend>{nameOf(line)}</legend>
                   {confirmKeys(line).map((key, index) => (
                     <label key={key}>
                       <input

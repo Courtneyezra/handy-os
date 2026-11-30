@@ -60,6 +60,7 @@ import { jobPay } from './job-money';
 import { tiersOnPage } from './quote-choice';
 import { recordedQuoteChoices } from './quote-choices';
 import { offerFlexDays, seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from './quote-fixtures';
+import { quoteForHandyman } from './views/quotes';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
 
 const API = 'https://api.handy.example.invalid';
@@ -966,6 +967,24 @@ describe('Priority', () => {
 // The founder's choice for a customer who asks for a price two ways: the quote shows both as
 // either-or lines and the customer keeps one.
 describe('an either-or pair on the quote page', () => {
+  // The captain's choice on review: the handyman times and approves the option like any line.
+  it('gives the handyman the option as a line he can time', async () => {
+    const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+    const fixture = await seedQuoteFixture(t.db, business, {
+      handyman,
+      threeLines: true,
+      choice: { explanation: 'A tap, shelves and a door, one of two ways.', now: NOW, doorOption: true },
+      approve: false,
+    });
+    const view = (await withBusiness(t.db, business, (scope) =>
+      quoteForHandyman(scope, handyman, fixture.jobId),
+    ))!;
+    expect(view.lines.map((line) => line.lineKey)).toEqual(['line_1', 'line_2', 'line_3']);
+    expect(
+      view.alternatives?.map((line) => [line.lineKey, line.insteadOfLineKey, line.minutes, line.aiMinutes]),
+    ).toEqual([['line_4', 'line_3', 60, 60]]);
+  });
+
   it('shows both, prices and charges the one kept, and records the answer', async () => {
     const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
     const fixture = await seedQuoteFixture(t.db, business, {
@@ -981,7 +1000,7 @@ describe('an either-or pair on the quote page', () => {
       ['line_3', { group: 'line_3', counted: true }],
       ['line_4', { group: 'line_3', counted: false }],
     ]);
-    const [tap, shelves, eased, rehung] = lines.map((line) => line.pricePence);
+    const [tap, shelves, eased] = lines.map((line) => line.pricePence);
     expect(view.quote!.totalPence).toBe(tap! + shelves! + eased!);
 
     const other = await price(fixture.token, { declined: ['line_3'] });

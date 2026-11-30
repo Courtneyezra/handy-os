@@ -153,6 +153,38 @@ describe('checking a quote', () => {
     expect(decision(calls)).toEqual({ versionId: quote.versionId });
   });
 
+  // The captain's choice on review of the either-or lines: "Let the handyman time and approve the
+  // option like any line, repriced and floor-checked with it".
+  it('has him time the either-or option under its line before he sends, and sends its time', async () => {
+    const quote = handymanQuote(JOB);
+    const option = {
+      ...quote.lines[0]!,
+      lineKey: 'line_9',
+      description: 'Replace the whole tap',
+      insteadOfLineKey: quote.lines[0]!.lineKey,
+    };
+    const { calls } = renderApp({
+      at: `/jobs/${JOB}/quote`,
+      answers: {
+        ...ME,
+        ...answer('handymanQuote', { ...quote, alternatives: [option] }, { jobId: JOB }),
+        ...PREVIEW(),
+        ...APPROVED,
+      },
+    });
+    await setTime(TAP, 3);
+    expect(screen.queryByRole('button', { name: 'Send quote' })).not.toBeInTheDocument();
+    await setTime('Or: Replace the whole tap', 6);
+    const dialog = await openSend();
+    await userEvent.click(within(dialog).getByRole('button', { name: /^Send to/ }));
+    await waitFor(() =>
+      expect(decision(calls)).toEqual({
+        versionId: quote.versionId,
+        lines: [{ lineKey: 'line_9', minutes: 90 }],
+      }),
+    );
+  });
+
   it('sends only the lines whose time or materials changed, with his pay from the engine', async () => {
     const quote = twoLines();
     const { calls } = renderApp({

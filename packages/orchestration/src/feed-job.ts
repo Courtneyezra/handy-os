@@ -66,7 +66,7 @@ export interface JobPostRead {
   jobId: string | null;
   customerPartyId: string | null;
   redactedAt: Date | null;
-  parts: ReadonlyArray<{ title: string }>;
+  parts: ReadonlyArray<{ title: string; insteadOf?: number }>;
   media: ReadonlyArray<{ documentId: string }>;
 }
 
@@ -214,7 +214,10 @@ export async function jobPostWords(scope: BusinessScope, post: JobPostRead): Pro
             and(
               eq(quoteLines.businessId, scope.businessId),
               eq(quoteLines.quoteVersionId, version.id),
-              eq(quoteLines.spare, false),
+              // An either-or option is a part's words only on a post that has it as a part.
+              ...(post.parts.some((part) => part.insteadOf !== undefined)
+                ? []
+                : [eq(quoteLines.spare, false)]),
             ),
           )
           .orderBy(asc(quoteLines.position), asc(quoteLines.id))
@@ -295,11 +298,14 @@ export async function jobPostWords(scope: BusinessScope, post: JobPostRead): Pro
   }
 
   const held = await caseWordsOf(scope, jobId);
+  /** Which parts are the job as sold: an either-or option is not one more of it. */
+  const asSold = post.parts.map((part) => part.insteadOf === undefined);
   const said = titles.map((): string[] => []);
   for (const material of held.supplies) {
     const owners = ownersByWords(material, about);
     // What she supplies for no part in particular is said on a part only when there is just the one.
-    for (const index of owners.length ? owners : titles.length === 1 ? [0] : []) said[index]!.push(material);
+    for (const index of owners.length ? owners : asSold.filter(Boolean).length === 1 ? [0] : [])
+      said[index]!.push(material);
   }
 
   const supplies = titles.map((_, index) =>
@@ -347,5 +353,5 @@ export async function jobPostWords(scope: BusinessScope, post: JobPostRead): Pro
       part: owners.length === 1 ? owners[0]! : null,
     });
   }
-  return { summary: feedSummary(supplies), parts, media };
+  return { summary: feedSummary(supplies.filter((_, at) => asSold[at])), parts, media };
 }

@@ -2884,10 +2884,10 @@ export const HandymanQuoteView = z.object({
   maxSteps: z.number().int().nonnegative(),
   lines: z.array(HandymanQuoteLine),
   /**
-   * The either-or options the customer is offered, each in place of one line above, by description.
-   * Handy prices them: they are not edited here. Absent when the quote has none.
+   * The either-or options the customer is offered, each in place of one line above. He times and
+   * approves each like a line; `payPence` leaves them out. Absent when the quote has none.
    */
-  alternatives: z.array(z.object({ insteadOfLineKey: z.string(), description: z.string() })).optional(),
+  alternatives: z.array(HandymanQuoteLine.extend({ insteadOfLineKey: z.string() })).optional(),
   /** What the draft could not settle, each with how much it could move the quote (PRD requirement 13). */
   openQuestions: z
     .array(z.object({ question: z.string(), impact: z.enum(OPEN_QUESTION_IMPACTS) }))

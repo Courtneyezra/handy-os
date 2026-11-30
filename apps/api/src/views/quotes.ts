@@ -23,6 +23,7 @@ import {
   payOf,
   quoteLinkWasSent,
   type HandymanRatesReader,
+  type QuoteLineView,
   loadPricingSettings,
   loadQuoteForJob,
   loadQuoteVersion,
@@ -142,23 +143,34 @@ export async function quoteForHandyman(
   const redraft = draft ? redraftOf(current.diff) : null;
   if (redraft && current.supersedesVersionId) {
     const previous = await loadQuoteVersion(scope, current.supersedesVersionId);
+    const wordsOf = (line: QuoteLineView) =>
+      JSON.stringify([line.assumptions, line.notIncluded, line.scopeSteps ?? []]);
     for (const line of current.lines) {
       const before = previous?.lines.find((old) => old.lineKey === line.lineKey);
-      if (
-        before &&
-        (JSON.stringify(before.assumptions) !== JSON.stringify(line.assumptions) ||
-          JSON.stringify(before.notIncluded) !== JSON.stringify(line.notIncluded) ||
-          JSON.stringify(before.scopeSteps ?? []) !== JSON.stringify(line.scopeSteps ?? []))
-      )
-        redraft.lineKeys.add(line.lineKey);
+      if (before && wordsOf(before) !== wordsOf(line)) redraft.lineKeys.add(line.lineKey);
+    }
+    // The stored diff covers the counted lines only, so an option is compared whole.
+    const whole = (line: QuoteLineView) =>
+      JSON.stringify([
+        line.description,
+        line.minutes,
+        line.materials.map((material) => [material.name, material.quantity]),
+        wordsOf(line),
+      ]);
+    for (const option of current.alternatives) {
+      const before = previous?.alternatives.find((old) => old.lineKey === option.lineKey);
+      if (!before || whole(before) !== whole(option)) redraft.lineKeys.add(option.lineKey);
     }
   }
   const openQuestions = draft ? openQuestionsOf(current.openQuestions) : [];
-  const alternatives = current.alternatives
+  // Once the customer has answered a line, an edit leaves the options behind (the price writer), so a
+  // draft stops showing them.
+  const answered = current.lines.some((line) => line.status === 'accepted' || line.status === 'declined');
+  const options = (draft && answered ? [] : current.alternatives)
     .filter((option) => option.status !== 'declined')
     .flatMap((option) => {
       const counted = current.lines.find((line) => line.eitherOr === option.eitherOr);
-      return counted ? [{ insteadOfLineKey: counted.lineKey, description: option.description }] : [];
+      return counted ? [{ insteadOfLineKey: counted.lineKey, option }] : [];
     });
   const presentation = await presentationOfVersion(scope, current);
   const [job] = await scope.tx
@@ -174,6 +186,48 @@ export async function quoteForHandyman(
         handymanPartyId: partyId,
       })
     : null;
+  const lineView = (line: QuoteLineView) => {
+    const step = line.aiMinutes == null ? null : stepMinutesFor(line.aiMinutes, settings.timeSteps);
+    const allowed =
+      step == null || line.aiMinutes == null
+        ? []
+        : allowedMinutes(line.aiMinutes, step, settings.handymanMaxSteps);
+    return {
+      lineKey: line.lineKey,
+      description: line.description,
+      category: line.category,
+      assumptions: Array.isArray(line.assumptions)
+        ? line.assumptions.filter((word): word is string => typeof word === 'string')
+        : [],
+      notIncluded: Array.isArray(line.notIncluded)
+        ? line.notIncluded.filter((word): word is string => typeof word === 'string')
+        : [],
+      steps: Array.isArray(line.scopeSteps)
+        ? line.scopeSteps.filter((word): word is string => typeof word === 'string')
+        : [],
+      minutes: line.minutes,
+      aiMinutes: line.aiMinutes,
+      stepMinutes: step,
+      allowedLowMinutes: allowed[0] ?? null,
+      allowedHighMinutes: allowed.at(-1) ?? null,
+      materials: line.materials.map((material) => ({
+        skuCode: material.skuCode,
+        name: material.name,
+        quantity: material.quantity,
+        receipt: material.receiptDocumentId != null,
+        ...(material.receiptDocumentId && material.unitCostPence > 0
+          ? { receiptDocumentId: material.receiptDocumentId, receiptUnitPence: material.unitCostPence }
+          : {}),
+        ...(material.receiptDocumentId && pricePhotos.has(material.receiptDocumentId)
+          ? { pricePhoto: true as const }
+          : {}),
+        ...(material.estimate ? { estimate: true as const } : {}),
+        ...(material.customerSupplies ? { customerSupplies: true as const } : {}),
+      })),
+      confidence: line.confidence ?? null,
+      ...(redraft ? { changedInRedraft: redraft.lineKeys.has(line.lineKey) } : {}),
+    };
+  };
   return {
     jobId,
     quoteId: quote.quoteId,
@@ -189,52 +243,18 @@ export async function quoteForHandyman(
     withoutMedia: (await mediaAtQuote(scope, jobId, null)).withoutMedia,
     maxSteps: settings.handymanMaxSteps,
     ...(openQuestions.length ? { openQuestions } : {}),
-    ...(alternatives.length ? { alternatives } : {}),
+    ...(options.length
+      ? {
+          alternatives: options.map(({ insteadOfLineKey, option }) => ({
+            insteadOfLineKey,
+            ...lineView(option),
+          })),
+        }
+      : {}),
     ...(draft && current.clarification != null ? { sentBack: true } : {}),
     ...(draft && (await openException(scope, exceptionKey.visitNeeded(jobId))) ? { visitFlagged: true } : {}),
     ...(redraft ? { redraftOf: { versionNo: redraft.versionNo } } : {}),
-    lines: current.lines.map((line) => {
-      const step = line.aiMinutes == null ? null : stepMinutesFor(line.aiMinutes, settings.timeSteps);
-      const allowed =
-        step == null || line.aiMinutes == null
-          ? []
-          : allowedMinutes(line.aiMinutes, step, settings.handymanMaxSteps);
-      return {
-        lineKey: line.lineKey,
-        description: line.description,
-        category: line.category,
-        assumptions: Array.isArray(line.assumptions)
-          ? line.assumptions.filter((word): word is string => typeof word === 'string')
-          : [],
-        notIncluded: Array.isArray(line.notIncluded)
-          ? line.notIncluded.filter((word): word is string => typeof word === 'string')
-          : [],
-        steps: Array.isArray(line.scopeSteps)
-          ? line.scopeSteps.filter((word): word is string => typeof word === 'string')
-          : [],
-        minutes: line.minutes,
-        aiMinutes: line.aiMinutes,
-        stepMinutes: step,
-        allowedLowMinutes: allowed[0] ?? null,
-        allowedHighMinutes: allowed.at(-1) ?? null,
-        materials: line.materials.map((material) => ({
-          skuCode: material.skuCode,
-          name: material.name,
-          quantity: material.quantity,
-          receipt: material.receiptDocumentId != null,
-          ...(material.receiptDocumentId && material.unitCostPence > 0
-            ? { receiptDocumentId: material.receiptDocumentId, receiptUnitPence: material.unitCostPence }
-            : {}),
-          ...(material.receiptDocumentId && pricePhotos.has(material.receiptDocumentId)
-            ? { pricePhoto: true as const }
-            : {}),
-          ...(material.estimate ? { estimate: true as const } : {}),
-          ...(material.customerSupplies ? { customerSupplies: true as const } : {}),
-        })),
-        confidence: line.confidence ?? null,
-        ...(redraft ? { changedInRedraft: redraft.lineKeys.has(line.lineKey) } : {}),
-      };
-    }),
+    lines: current.lines.map(lineView),
     catalogue,
     rates: {
       source: rates.source,

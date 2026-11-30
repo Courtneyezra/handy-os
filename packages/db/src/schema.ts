@@ -2448,6 +2448,11 @@ export interface FeedPostPart {
   title: string;
   /** What Handy estimated for this part when it was quoted, in minutes: shown beside the handymen's times. */
   estimateMinutes?: number;
+  /**
+   * Set on an either-or option: the place of the part it would replace. It is timed like any part and
+   * left out of every total, since one of the two is done.
+   */
+  insteadOf?: number;
 }
 
 /** One photo or video on a post: a document of the one object store. */

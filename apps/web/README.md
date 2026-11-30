@@ -28,7 +28,8 @@ tracker and the web form:
   name, each part with his time, the materials (opened, he changes them) and what he earns for the
   time. He does not see or set the customer's price: his times set it (his minutes at
   `picks.suggest.labourPencePerMinute` plus the materials as charged, inside his range; the middle of
-  the range without a suggested rate), his day is the soonest his diary has and his free extra the
+  the range without a suggested rate), an either-or option is a part of its own, named "Or: …", timed
+  like the rest and added to no total, his day is the soonest his diary has and his free extra the
   first on Handy's list. He slides to send, once every part has a time: `feedPutForward` with
   `partMinutes`; a paper plane leaves, the card says Sent, and the Feed moves down to the next job. A
   paid job has his pay and the customer's day on page one and ends on the same card, claimed by
@@ -96,7 +97,9 @@ tracker and the web form:
   itself where it states none, before that button is active; the ticks are not saved. Animations
   are short and stop when the device asks for reduced motion. The edit limits and read-only rates
   are owned by [the quoting guide](../../packages/quoting/README.md#the-handymans-envelope). Proved
-  by `QuoteApproval.test.tsx` and the iPhone journeys.
+  by `QuoteApproval.test.tsx` and the iPhone journeys. An either-or option is a line under the one it
+  would replace, named "Or: …", which he times, ticks and passes to Ben like any other; a note says
+  which of the two his pay counts.
   On quote check, returned receipt costs appear wherever materials
   are shown; catalogue costs are unavailable. **Not on the list? Add it with a price photo** takes the
   material, how many, a photo of the shelf price or the web page (uploaded as `price_photo`, before

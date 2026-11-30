@@ -30,7 +30,7 @@ import { Button } from '@handy-os/ui';
 import { FeedPicksBar } from './FeedPicks';
 import { JobCard, jobToAct } from './feed/JobCard';
 import { usePinchZoom } from './feed/pinch';
-import { buzz, hoursWords, usePostUpdate } from './feed/shared';
+import { buzz, hoursWords, partName, soldMinutes, usePostUpdate } from './feed/shared';
 import { QuoteTape, timeWords } from './QuoteTape';
 import handyMark from '../assets/handy-mark.png';
 import './quote-review.css';
@@ -300,9 +300,7 @@ function Settled({
 }) {
   const others = post.totals.filter((person) => !person.you).map((person) => person.minutes);
   const estimates = post.parts.map((part) => part.estimateMinutes);
-  const handy = estimates.every((minutes) => minutes != null)
-    ? estimates.reduce<number>((sum, minutes) => sum + (minutes ?? 0), 0)
-    : null;
+  const handy = estimates.every((minutes) => minutes != null) ? soldMinutes(post.parts, estimates) : null;
   // One figure: how far over or under he was. Against the real time once there is one; until
   // then against the middle of what the others said, or Handy's own estimate.
   const middle = middleOf(others);
@@ -418,7 +416,7 @@ function Lines({
           className={`hf-line${index === shown ? ' active' : ''}`}
           aria-current={index === shown ? 'true' : undefined}
         >
-          <span>{line.title}</span>
+          <span>{partName(line)}</span>
           <b>{times[index] != null ? timeWords(times[index]!) : ''}</b>
         </p>
       ))}
@@ -531,7 +529,7 @@ function Post({ post }: { post: FeedPostView }) {
           {!multi && (set ?? live) > 0 && timeWords(set ?? live)}
         </div>
         <QuoteTape
-          label={part.title}
+          label={partName(part)}
           minutes={set ?? 0}
           band={null}
           usual={null}

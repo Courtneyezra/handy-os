@@ -432,8 +432,16 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
   `alternatives`; the pay and diary reads take `lines`.
   - `decideQuoteLines` takes the pair's pick from the declines: declining the counted line alone
     keeps the other, whose row is then counted, and records `quote.version_option_kept`; declining
-    both is refused. Every pick is priced from the version's basis and held to the contribution
-    floor when the draft is written; one that fails keeps the draft from being offered.
+    both is refused.
+  - Every pick is priced from the version's basis and held to the contribution floor. A pick below it
+    raises an alert for Ben but does not itself hold the draft for him. The handyman's approval is
+    refused, and so is Ben's of a held version with such a pick, so it needs an edit that makes the
+    pick pass, or a redraft. Under customer picks the draft goes out as priced, as one with a counted
+    price below the floor does.
+  - The handyman times and approves an option like any line: it is in his view, his edit reprices and
+    floor-checks it, and its changed time, its missing estimate or his passing it to Ben count as a
+    line's do. No total and none of the pay he is shown adds it. On the Feed it is a part after the
+    line it would replace, so an own price carries a time for it.
   - A price edit keeps the pair. Extra work, and an edit once the customer has answered, leave the
     option not kept behind. An own price moves the option by the same share as its partner's labour.
   - A quote with a pair takes no commercial pricing experiment (`either_or`).

@@ -154,12 +154,14 @@ import {
   type Editor,
   type LineFacts,
   type PlannedLine,
+  type QuoteEdit,
 } from './quote-edit';
 import { loadPriceLock } from './quote-links';
 import {
   findEngineDraft,
   loadQuoteVersion,
   longestPickMinutes,
+  partsAsTimed,
   type DraftedQuote,
   type QuoteLineView,
   type QuoteVersionView,
@@ -2413,7 +2415,9 @@ export async function sendQuoteBack(
       : await withBusiness(db, context, async (scope) => {
           const version = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
           if (!version) throw new QuoteVersionNotFoundError(input.versionId);
-          const found = version.lines.find((item) => item.lineKey === input.lineKey);
+          const found = [...version.lines, ...version.alternatives].find(
+            (item) => item.lineKey === input.lineKey,
+          );
           if (!found) throw new QuoteEditRejectedError([`Line ${input.lineKey} is not on this quote.`]);
           return found.description;
         });
@@ -2450,7 +2454,10 @@ export async function flagVisitNeeded(
     if (version.status !== 'draft') throw new StaleQuoteVersionError(version.id, version.status, 'the draft');
     if (version.clarification != null)
       throw new QuoteEditRejectedError(['This draft is waiting for a redraft.']);
-    if (input.lineKey !== undefined && !version.lines.some((line) => line.lineKey === input.lineKey))
+    if (
+      input.lineKey !== undefined &&
+      ![...version.lines, ...version.alternatives].some((line) => line.lineKey === input.lineKey)
+    )
       throw new QuoteEditRejectedError([`Line ${input.lineKey} is not on this quote.`]);
     const key = exceptionKey.visitNeeded(version.jobId);
     await raiseException(scope, {
@@ -2982,6 +2989,8 @@ interface PricedEdit {
   pricedFor: Actor | null;
   preservedLines: QuoteLineView[];
   alternatives: AlternativeToWrite[];
+  /** The plan's lines and the open either-or options: every line a time is set on. */
+  timedLines: PlannedLine[];
 }
 
 /**
@@ -3032,14 +3041,21 @@ async function priceEdit(
   const { settings } = await loadPricingSettings(scope);
 
   const baseLines = baseLinesOf(base);
-  const checked = validateQuoteEdit(
-    input.edit,
-    baseLines.map((l) => l.lineKey),
-  );
-  if (!checked.ok) throw new QuoteEditRejectedError(checked.errors);
   const preservedLines = base.lines.filter(
     (line) => line.status === 'accepted' || line.status === 'declined',
   );
+  // An open either-or option is timed and checked like any line. Extra work, and an edit once the
+  // customer has answered, leave it behind, so it is no longer there to change.
+  const extra = input.kind === 'extra_work';
+  const openOptions = preservedLines.length || extra ? [] : openOptionsBeside(base, base.lines);
+  const optionLines = baseLinesOf({ ...base, lines: openOptions.map(({ option }) => option) });
+  const optionKeys = new Set(optionLines.map((line) => line.lineKey));
+  const checked = validateQuoteEdit(
+    input.edit,
+    baseLines.map((l) => l.lineKey),
+    [...optionKeys],
+  );
+  if (!checked.ok) throw new QuoteEditRejectedError(checked.errors);
   if (
     checked.edit.lines.some(
       (edit) =>
@@ -3080,7 +3096,7 @@ async function priceEdit(
   }
   // The handyman checking his quote changes times and materials only (PRD requirement 17).
   if (editor === 'handyman' && input.kind !== 'extra_work') {
-    const limits = handymanEditLimits(checked.edit, baseLines);
+    const limits = handymanEditLimits(checked.edit, [...baseLines, ...optionLines]);
     if (limits.length) throw new QuoteEditRejectedError(limits);
   }
   const record = PricingRecord.parse(base.pricing);
@@ -3117,26 +3133,39 @@ async function priceEdit(
   }
   const batchDiscountPercent = record.batchDiscountPercent ?? base.batchDiscountPercent;
   const receipts = await receiptIds(scope, base.jobId);
-  const plan = await planEdit(baseLines, checked.edit, {
-    skuLookup: await loadSkuLookup(scope),
-    editor,
-    scheduledDate: record.scheduledDate,
-    hasReceipt: (documentId) => receipts.has(documentId),
-  }).catch((error: unknown) => {
-    // A material or a service that is not on the price list, or a receipt that is not on the job, is the edit's fault.
-    if (
-      error instanceof UnknownMaterialError ||
-      error instanceof SkuResolutionError ||
-      error instanceof UnknownReceiptError
-    )
-      throw new QuoteEditRejectedError([error.message]);
-    throw error;
-  });
+  const skuLookup = await loadSkuLookup(scope);
+  const planned = (lines: readonly BaseLine[], edits: QuoteEdit['lines']) =>
+    planEdit(
+      lines,
+      { lines: edits },
+      {
+        skuLookup,
+        editor,
+        scheduledDate: record.scheduledDate,
+        hasReceipt: (documentId) => receipts.has(documentId),
+      },
+    ).catch((error: unknown) => {
+      // A material or a service that is not on the price list, or a receipt that is not on the job, is the edit's fault.
+      if (
+        error instanceof UnknownMaterialError ||
+        error instanceof SkuResolutionError ||
+        error instanceof UnknownReceiptError
+      )
+        throw new QuoteEditRejectedError([error.message]);
+      throw error;
+    });
+  const plan = await planned(
+    baseLines,
+    checked.edit.lines.filter((line) => !optionKeys.has(line.lineKey)),
+  );
+  const optionPlan = await planned(
+    optionLines,
+    checked.edit.lines.filter((line) => optionKeys.has(line.lineKey)),
+  );
 
-  if (reassigned || heldApproval) plan.changed = true;
+  if (optionPlan.changed || reassigned || heldApproval) plan.changed = true;
 
   // Extra work found on site needs the line that was found. Approving the quote as it stands is the other path.
-  const extra = input.kind === 'extra_work';
   if (extra && !plan.changed) throw new QuoteEditRejectedError(['Extra work needs the line that was found.']);
   // A new on-site line has no AI estimate. It is measured from the minutes he stepped, so the time
   // band holds it by construction. An existing line keeps the estimate it was priced from.
@@ -3288,29 +3317,17 @@ async function priceEdit(
       kept.reduce((sum, line) => sum + line.materialsPence, 0);
   }
   // An open either-or option goes on being offered beside the line it would replace, priced under the
-  // same inputs; one whose line was removed goes with it.
-  const open =
-    preservedLines.length || extra
-      ? []
-      : base.alternatives.flatMap((option) => {
-          const partner = base.lines.find((line) => line.eitherOr === option.eitherOr);
-          return partner && plan.lines.some((line) => line.facts.lineKey === partner.lineKey)
-            ? [{ option, insteadOf: partner.lineKey }]
-            : [];
-        });
+  // same inputs; it goes when it, or that line, is removed.
+  const open = openOptions.flatMap(({ option, at }) => {
+    const timed = optionPlan.lines.find((line) => line.facts.lineKey === option.lineKey);
+    const insteadOf = base.lines[at]!.lineKey;
+    return timed && plan.lines.some((line) => line.facts.lineKey === insteadOf)
+      ? [{ option, timed, insteadOf }]
+      : [];
+  });
   const alternatives: AlternativeToWrite[] = [];
   if (open.length && 'factorBasis' in totals && record.factorBasis) {
     const factored = totals as RateCardTotals;
-    const unchanged = await planEdit(
-      baseLinesOf({ ...base, lines: open.map(({ option }) => option) }),
-      { lines: [] },
-      {
-        skuLookup: await loadSkuLookup(scope),
-        editor,
-        scheduledDate: record.scheduledDate,
-        hasReceipt: () => true,
-      },
-    );
     const asRateLine = ({ reprice: line }: PlannedLine) => ({
       lineId: line.lineId,
       description: line.description,
@@ -3318,16 +3335,15 @@ async function priceEdit(
       minutes: line.timeEstimateMinutes,
       materials: line.materials,
     });
-    for (const { option, insteadOf } of open) {
-      const planned = unchanged.lines.find((line) => line.facts.lineKey === option.lineKey)!;
+    for (const { option, timed, insteadOf } of open) {
       const withOption = priceLinesAtPriceCard(
-        pricingLines.map((line) => asRateLine(line.facts.lineKey === insteadOf ? planned : line)),
+        pricingLines.map((line) => asRateLine(line.facts.lineKey === insteadOf ? timed : line)),
         record.factorBasis.card,
         { config: record.factorBasis.config, inputs: record.factorBasis.inputs },
       );
       alternatives.push({
         priced: withOption.lineItems.find((line) => line.lineId === option.lineKey)!,
-        facts: planned.facts,
+        facts: timed.facts,
         insteadOf,
         eitherOr: option.eitherOr!,
       });
@@ -3343,6 +3359,8 @@ async function priceEdit(
       };
     }
   }
+  // Every line he times, the options he is shown among them.
+  const timedLines = [...plan.lines, ...open.map(({ timed }) => timed)];
   const economicsVatRate = await vatRateFor(scope, settings);
   const previewLines: EconomicsLine[] = totals.lineItems
     .filter((line) => !preservedLines.some((old) => old.lineKey === line.lineId && old.status === 'declined'))
@@ -3400,10 +3418,10 @@ async function priceEdit(
       ),
     );
   const sent = new Set(editor === 'handyman' ? (input.sentToOperator ?? []) : []);
-  const unknown = [...sent].filter((key) => !plan.lines.some((l) => l.facts.lineKey === key));
+  const unknown = [...sent].filter((key) => !timedLines.some((l) => l.facts.lineKey === key));
   if (unknown.length) throw new QuoteEditRejectedError(['A line sent to Ben is not on this quote.']);
   const envelope = checkEnvelope({
-    lines: plan.lines.map((l) => ({
+    lines: timedLines.map((l) => ({
       lineKey: l.facts.lineKey,
       aiMinutes: l.facts.aiMinutes,
       minutes: l.facts.minutes,
@@ -3415,10 +3433,11 @@ async function priceEdit(
     editor,
     by,
     settings,
-    baseLines,
+    baseLines: [...baseLines, ...optionLines],
     record,
     batchDiscountPercent,
     plan,
+    timedLines,
     totals,
     envelope,
     preservedLines,
@@ -3619,6 +3638,7 @@ async function approveOrEditInScope(
     record,
     batchDiscountPercent,
     plan,
+    timedLines,
     totals,
     envelope,
     pricedFor,
@@ -3804,13 +3824,13 @@ async function approveOrEditInScope(
     actor: by,
     settings,
     base: baseLines,
-    lines: plan.lines,
+    lines: timedLines,
     reasons: editor === 'handyman' ? input.timeReasons : undefined,
   });
   if (written === 'held') {
     const breach = envelope.breaches[0];
     if (breach) {
-      const line = plan.lines.find((item) => item.facts.lineKey === breach.lineKey);
+      const line = timedLines.find((item) => item.facts.lineKey === breach.lineKey);
       await raiseOutsideGuardrails(scope, {
         jobId: base.jobId,
         versionId,
@@ -6374,13 +6394,17 @@ export async function proposeOwnPrice(
   const payBasis = await payBasisFor(scope, input.handymanPartyId);
   const record = ownPriceRecord(base, check.deltaPence, payBasis, settings.handymanLabourSharePercent);
   const { lines } = record;
-  // His own times, one for each part as sold. They are recorded, never priced from: the band above
-  // is the only rule on his price.
-  if (input.partMinutes && !checkOwnPartMinutes(input.partMinutes, lines.length).ok)
+  // His own times, one for each part: the lines as sold and the options beside them. They are
+  // recorded, never priced from: the band above is the only rule on his price.
+  const parts = partsAsTimed(
+    lines,
+    record.options.map(({ option }) => option),
+  ).map(({ line }) => line);
+  if (input.partMinutes && !checkOwnPartMinutes(input.partMinutes, parts.length).ok)
     return { ok: false, reason: 'part_times_mismatch', band: check.band };
   const ownMinutes = new Map(
     OWN_TIMES_REPLACE_LINE_MINUTES && input.partMinutes
-      ? lines.map((line, i) => [line.lineKey, input.partMinutes![i]!] as const)
+      ? parts.map((line, i) => [line.lineKey, input.partMinutes![i]!] as const)
       : [],
   );
   const pricing = {
@@ -6390,7 +6414,7 @@ export async function proposeOwnPrice(
       ...(ownMaterials.size ? { materialsDeltaPence } : {}),
       // Handy's time on each line, kept beside his: his pay is still reckoned on it (`labourAsPriced`).
       ...(ownMinutes.size
-        ? { handyMinutes: Object.fromEntries(lines.map((line) => [line.lineKey, line.minutes])) }
+        ? { handyMinutes: Object.fromEntries(parts.map((line) => [line.lineKey, line.minutes])) }
         : {}),
     },
   };
@@ -6523,7 +6547,7 @@ export async function proposeOwnPrice(
       jobId: base.jobId,
       versionId,
       by: input.by,
-      lines,
+      lines: parts,
       partMinutes: input.partMinutes,
       timeSteps: settings.timeSteps,
     });

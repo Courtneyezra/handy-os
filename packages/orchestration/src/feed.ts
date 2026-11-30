@@ -42,6 +42,7 @@ import {
 } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { postcodeDistrict } from '@handy-os/domain';
+import { partsAsTimed } from '@handy-os/quoting';
 import type { ObjectStore } from '@handy-os/money';
 import { and, asc, count, desc, eq, inArray, isNull, lt, or } from 'drizzle-orm';
 import { jobPostWords, type JobPostWords } from './feed-job';
@@ -154,15 +155,17 @@ const worded = (text: string): string => {
 function titleOf(jobTitle: string, parts: readonly FeedPostPart[]): string {
   const own = jobTitle.trim();
   const named = own !== '' && own.toLowerCase() !== UNTITLED.toLowerCase();
-  if (named && (parts.length <= 1 || own.length <= FEED_TITLE_LINE)) return worded(own);
+  const sold = parts.filter((part) => part.insteadOf === undefined).length;
+  if (named && (sold <= 1 || own.length <= FEED_TITLE_LINE)) return worded(own);
   const first = parts[0]!.title;
-  return parts.length > 1 ? `${first.slice(0, FEED_TITLE_LINE)} +${parts.length - 1} more` : first;
+  return sold > 1 ? `${first.slice(0, FEED_TITLE_LINE)} +${sold - 1} more` : first;
 }
 
 /**
  * The parts to time, each with Handy's own estimate when there is one: the job's tasks once it is
- * booked; before that the lines of its newest quote version, less any the customer declined. A job
- * with neither has nothing to time, and is not posted.
+ * booked; before that the lines of its newest quote version, less any the customer declined, each
+ * followed by the either-or option beside it. A job with neither has nothing to time, and is not
+ * posted.
  */
 async function partsOf(scope: BusinessScope, jobId: string, versionId?: string): Promise<FeedPostPart[]> {
   const part = (title: string, minutes: number | null): FeedPostPart => ({
@@ -192,18 +195,15 @@ async function partsOf(scope: BusinessScope, jobId: string, versionId?: string):
           status: quoteLines.status,
           minutes: quoteLines.minutes,
           aiMinutes: quoteLines.aiMinutes,
+          eitherOr: quoteLines.eitherOr,
+          spare: quoteLines.spare,
         })
         .from(quoteLines)
-        .where(
-          and(
-            eq(quoteLines.businessId, scope.businessId),
-            eq(quoteLines.quoteVersionId, version.id),
-            eq(quoteLines.spare, false),
-          ),
-        )
+        .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.quoteVersionId, version.id)))
         .orderBy(asc(quoteLines.position), asc(quoteLines.id))
     : [];
-  const sold = lines.filter((line) => line.status !== 'declined' && line.title.trim());
+  const titled = lines.filter((line) => line.title.trim());
+  const sold = titled.filter((line) => !line.spare && line.status !== 'declined');
   const booked = await scope.tx
     .select({ title: tasks.title, minutes: tasks.estimatedMinutes })
     .from(tasks)
@@ -214,7 +214,13 @@ async function partsOf(scope: BusinessScope, jobId: string, versionId?: string):
       // A task carries no estimate of its own until it is verified: its quote line's stands in.
       part(task.title, task.minutes ?? (booked.length === sold.length ? estimateOf(sold[index]!) : null)),
     );
-  return sold.map((line) => part(line.title, estimateOf(line)));
+  return partsAsTimed(
+    sold,
+    titled.filter((line) => line.spare),
+  ).map(({ line, insteadOf }) => ({
+    ...part(line.title, estimateOf(line)),
+    ...(insteadOf === null ? {} : { insteadOf }),
+  }));
 }
 
 /** Handy's estimate for a quote line: the one it made itself, before anyone changed it. */
@@ -251,6 +257,7 @@ export async function tidyJobPost(
     ...((held.estimateMinutes ?? (same ? now[index]!.estimateMinutes : undefined))
       ? { estimateMinutes: held.estimateMinutes ?? now[index]!.estimateMinutes }
       : {}),
+    ...(held.insteadOf === undefined ? {} : { insteadOf: held.insteadOf }),
   }));
   const title = titleOf(job.title, same ? now : parts);
   if (title === post.title && JSON.stringify(parts) === JSON.stringify(post.parts)) return 'unchanged';
@@ -904,8 +911,7 @@ async function viewOf(
   const counts = { laugh: 0, cowboy: 0, bullseye: 0 };
   for (const r of reactions) if (r.kind) counts[r.kind] += 1;
   const latest = comments[0];
-  const yourTotal =
-    partCount > 0 && mine.size >= partCount ? [...mine.values()].reduce((a, b) => a + b, 0) : null;
+  const yourTotal = totalOf(mine, post.parts);
   // What the job knows about each part, read from the job as it stands now (./feed-job).
   const told = post.status === 'live' ? await jobPostWords(scope, post) : null;
 
@@ -922,6 +928,7 @@ async function viewOf(
     parts: post.parts.map((part, index) => ({
       part: index,
       title: part.title,
+      ...(part.insteadOf === undefined ? {} : { insteadOf: part.insteadOf }),
       ...told?.parts[index],
       estimateMinutes: revealed ? (part.estimateMinutes ?? null) : null,
       yourMinutes: mine.get(index) ?? null,
@@ -940,7 +947,7 @@ async function viewOf(
     totals: revealed
       ? complete.map(([partyId, parts]) => ({
           ...people.person(partyId),
-          minutes: [...parts.values()].reduce((a, b) => a + b, 0),
+          minutes: totalOf(parts, post.parts)!,
         }))
       : [],
     reactions: revealed
@@ -955,7 +962,7 @@ async function viewOf(
         ? {
             id: latest.id,
             by: people.person(latest.partyId),
-            saidMinutes: totalOf(byParty.get(latest.partyId), partCount),
+            saidMinutes: totalOf(byParty.get(latest.partyId), post.parts),
             body: latest.body,
             at: latest.createdAt.toISOString(),
           }
@@ -967,9 +974,14 @@ async function viewOf(
   };
 }
 
-/** A handyman's total, once he has a time on every part. */
-const totalOf = (parts: Map<number, number> | undefined, partCount: number): number | null =>
-  parts && partCount > 0 && parts.size >= partCount ? [...parts.values()].reduce((a, b) => a + b, 0) : null;
+/**
+ * A handyman's total, once he has a time on every part. An either-or option is left out of it: one of
+ * the pair is done.
+ */
+const totalOf = (times: Map<number, number> | undefined, parts: readonly FeedPostPart[]): number | null =>
+  times && parts.length > 0 && times.size >= parts.length
+    ? parts.reduce((sum, part, at) => (part.insteadOf === undefined ? sum + (times.get(at) ?? 0) : sum), 0)
+    : null;
 
 const cursorOf = (post: Pick<PostRow, 'postedAt' | 'id'>) => `${post.postedAt.toISOString()}_${post.id}`;
 
@@ -1051,7 +1063,7 @@ export async function listFeedComments(
   return rows.map((row) => ({
     id: row.id,
     by: people.person(row.partyId),
-    saidMinutes: totalOf(byParty.get(row.partyId), post.parts.length),
+    saidMinutes: totalOf(byParty.get(row.partyId), post.parts),
     body: row.body,
     at: row.createdAt.toISOString(),
   }));

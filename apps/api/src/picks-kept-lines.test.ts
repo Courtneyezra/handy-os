@@ -2,7 +2,7 @@
  * Customer picks keeps the customer's quote page abilities: a named offer is on the lines she keeps.
  * Her checkout on his price charges only those lines, at his price, and her declined line is recorded
  * as declined, exactly as on any checkout. Of an either-or pair, Handy's price and his offer are on
- * the option she keeps. Invented people; the fake payment provider; no model.
+ * the option she keeps, and he times both. Invented people; the fake payment provider; no model.
  */
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createFakeProviders } from '@handy-os/comms/testing';
@@ -15,8 +15,16 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
-import { makeOffer, setContractorProfile, vetHandyman } from '@handy-os/orchestration';
-import { judgeInstantPrice, loadQuoteForJob } from '@handy-os/quoting';
+import {
+  makeOffer,
+  memoryObjectStore,
+  postJobToFeed,
+  readFeed,
+  setContractorProfile,
+  setFeedGuess,
+  vetHandyman,
+} from '@handy-os/orchestration';
+import { judgeInstantPrice, listOwnPrices, loadQuoteForJob, loadQuoteVersion } from '@handy-os/quoting';
 import { addDays, ukDay } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
@@ -65,11 +73,8 @@ async function vettedSam(): Promise<string> {
   return sam;
 }
 
-/**
- * The fixture's quote as customer picks sells it, with Sam's offer 5% over Handy's price, whole
- * pounds, on a day his diary has free.
- */
-async function offered(sam: string, quote: Partial<Parameters<typeof seedQuoteFixture>[2]> = {}) {
+/** The fixture's quote as customer picks sells it: Handy's price, open to offers. */
+async function onSale(sam: string, quote: Partial<Parameters<typeof seedQuoteFixture>[2]> = {}) {
   const fixture = await seedQuoteFixture(t.db, business, { handyman: sam, lead: false, ...quote });
   await withBusiness(t.db, business, (scope) =>
     judgeInstantPrice(scope, {
@@ -88,6 +93,12 @@ async function offered(sam: string, quote: Partial<Parameters<typeof seedQuoteFi
   const handy = (await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, fixture.jobId)))!
     .current!;
   const pricePence = Math.round((handy.totalPence * 1.05) / 100) * 100;
+  return { fixture, handy, pricePence };
+}
+
+/** Sam's offer on it, 5% over Handy's price, whole pounds, on a day his diary has free. */
+async function offered(sam: string, quote: Partial<Parameters<typeof seedQuoteFixture>[2]> = {}) {
+  const { fixture, handy, pricePence } = await onSale(sam, quote);
   await withBusiness(t.db, business, (scope) =>
     makeOffer(
       scope,
@@ -185,4 +196,59 @@ it('prices Handy’s price and his offer on the either-or option she picks, and 
     ['line_4', 'accepted'],
   ]);
   expect(picked.totalPence).toBe(charged);
+}, 120_000);
+
+// The captain's choice on review: the handyman times the either-or option like any line.
+it('has him time the either-or option on the Feed and with his offer, adding it to no total', async () => {
+  const sam = await vettedSam();
+  const { fixture, pricePence } = await onSale(sam, {
+    threeLines: true,
+    choice: { explanation: 'A tap, shelves and a door, one of two ways.', now: NOW, doorOption: true },
+  });
+  await withBusiness(t.db, business, (scope) => postJobToFeed(scope, fixture.jobId, NOW));
+  const [row] = await t.admin<{ id: string }>(
+    `select id from feed_posts where business_id = $1 and job_id = $2`,
+    [business.businessId, fixture.jobId],
+  );
+  const postId = row!.id;
+  await withBusiness(t.db, business, async (scope) => {
+    for (const [part, minutes] of [60, 90, 45, 120].entries())
+      await setFeedGuess(scope, { postId, partyId: sam, part, minutes });
+  });
+  const feed = await withBusiness(t.db, business, (scope) =>
+    readFeed(scope, { partyId: sam, plays: true }, { limit: 20 }, { store: memoryObjectStore() }),
+  );
+  const post = feed.posts.find((item) => item.id === postId)!;
+  expect(post.parts.map((part) => [part.title, part.insteadOf])).toEqual([
+    ['Fix the dripping kitchen tap', undefined],
+    ['Put up three shelves', undefined],
+    ['Ease the sticking back door', undefined],
+    ['Rehang the back door on new hinges', 2],
+  ]);
+  expect(post.yourTotalMinutes).toBe(195);
+  expect(post.picks!.suggest!.parts).toBe(4);
+
+  const offer = (partMinutes: number[]) =>
+    withBusiness(t.db, business, (scope) =>
+      makeOffer(
+        scope,
+        {
+          jobId: fixture.jobId,
+          contractorPartyId: sam,
+          pricePence,
+          day: addDays(ukDay(NOW), 3),
+          slot: 'am',
+          extra: 'Bleed the radiators',
+          partMinutes,
+        },
+        NOW,
+      ),
+    );
+  // A time for the job as sold alone no longer covers its parts.
+  await expect(offer([75, 90, 45])).rejects.toMatchObject({ refusal: 'part_times_mismatch' });
+  await offer([75, 90, 45, 120]);
+  const [own] = await withBusiness(t.db, business, (scope) => listOwnPrices(scope, fixture.jobId));
+  const his = (await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, own!.versionId)))!;
+  expect(his.lines.map((line) => line.minutes)).toEqual([75, 90, 45]);
+  expect(his.alternatives.map((line) => line.minutes)).toEqual([120]);
 }, 120_000);

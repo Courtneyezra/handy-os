@@ -75,6 +75,10 @@ export const FeedGuessView = FeedPerson.extend({ minutes });
 export const FeedPartView = z.object({
   part: count,
   title: z.string(),
+  /**
+   * Set on an either-or option: the `part` it would replace. He times it too, and no total adds it.
+   */
+  insteadOf: count.optional(),
   /** His own time for this part, once set. Locked. */
   yourMinutes: minutes.nullable(),
   /** Everyone's times for this part, his included. Empty until the post is revealed to him. */
