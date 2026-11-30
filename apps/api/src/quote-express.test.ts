@@ -43,7 +43,7 @@ import {
 } from '@handy-os/quoting';
 import { and, asc, eq } from 'drizzle-orm';
 import { seedFixtureCustomer, seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
-import { recordedQuoteChoices } from './quote-choice';
+import { recordedQuoteChoices } from './quote-choices';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
 
 const API = 'https://api.handy.example.invalid';
