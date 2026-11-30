@@ -25,6 +25,7 @@ import {
   memoryObjectStore,
   postJobToFeed,
   readFeed,
+  reviseJobPost,
   setContractorProfile,
   setFeedGuess,
   tidyJobPost,
@@ -420,9 +421,15 @@ it('names the option she keeps where the post and his list of offers are titled 
   });
   const { postId, seenBy } = await posted(fixture.jobId);
   expect((await seenBy(sam)).title).toBe('Ease the sticking back door');
-  // Putting the post right keeps what the pick is read by.
+  // The post already reads as the quote does, so neither pass over it writes it again, and what the
+  // pick is read by is kept.
   await expect(
     withBusiness(t.db, business, (scope) => tidyJobPost(scope, { postId, by: BY, now: NOW })),
+  ).resolves.toBe('unchanged');
+  await expect(
+    withBusiness(t.db, business, (scope) =>
+      reviseJobPost(scope, { jobId: fixture.jobId, versionId: fixture.versionId, by: BY, now: NOW }),
+    ),
   ).resolves.toBe('unchanged');
 
   await book(['line_3']);

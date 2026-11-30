@@ -13,6 +13,9 @@
  * in by the operator program (`importPastJob`). Ben takes any post down; a customer's
  * erasure takes theirs down (@handy-os/compliance, `erasure.ts`).
  *
+ * An either-or option is a part of its own, left out of every total; once the customer keeps one of
+ * the pair the post shows that one alone (./feed-kept).
+ *
  * A guess is one per handyman per part, locked once set, and kept for estimates later: nothing
  * prices from it. Once he has a time on every part the post is revealed to him: the real time
  * against the total of his parts, everyone's guesses, reactions (one of three per handyman, only
@@ -28,6 +31,7 @@
  * apps/api/src/feed-journey.test.ts.
  */
 import { createHash, randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import {
   greetingFirstName,
   isUuid,
@@ -46,7 +50,7 @@ import { partsAsTimed } from '@handy-os/quoting';
 import type { ObjectStore } from '@handy-os/money';
 import { and, asc, count, desc, eq, inArray, isNull, lt, or } from 'drizzle-orm';
 import { jobPostWords, type JobPostWords } from './feed-job';
-import { shownPost, titleOf, UNTITLED, worded, type ShownPart } from './feed-kept';
+import { shownPost, titleOf, worded, type ShownPart } from './feed-kept';
 import { feedPicksOf } from './picks';
 import { profilePhotoUrls } from './profile-photo';
 import { signDocumentRead } from './storage';
@@ -240,7 +244,8 @@ export async function tidyJobPost(
     ...(held.lineKey === undefined ? {} : { lineKey: held.lineKey }),
   }));
   const title = titleOf(job.title, same ? now : parts);
-  if (title === post.title && JSON.stringify(parts) === JSON.stringify(post.parts)) return 'unchanged';
+  // By value: the database returns a part's keys in its own order.
+  if (title === post.title && isDeepStrictEqual(parts, post.parts)) return 'unchanged';
   await scope.tx
     .update(feedPosts)
     .set({ title, parts })
@@ -288,7 +293,7 @@ export async function reviseJobPost(
   const parts = await partsOf(scope, input.jobId, input.versionId);
   if (!job || !parts.length) return 'unchanged';
   const title = titleOf(job.title, parts);
-  if (title === post.title && JSON.stringify(parts) === JSON.stringify(post.parts)) return 'unchanged';
+  if (title === post.title && isDeepStrictEqual(parts, post.parts)) return 'unchanged';
   await scope.tx
     .update(feedPosts)
     .set({ title, parts })
