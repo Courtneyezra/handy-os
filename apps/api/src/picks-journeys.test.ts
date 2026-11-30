@@ -196,8 +196,6 @@ type PicksDoor = JourneyDoor & {
     /** Ben, at the desk. */
     desk: (key: ApiRouteKey, params: Record<string, string>, body: unknown) => Promise<Response>;
     handymanId: (first: string) => string;
-    /** The words of every message sent to her so far. */
-    toHer: () => string[];
     /** A handyman's own diary, as their screen reads it. */
     ownDiary: (first: string) => Promise<HandymanAvailabilityView>;
     feedPost: (as: string) => Promise<{ post: FeedPostView | null }>;
@@ -804,7 +802,6 @@ function picksDoor(
       },
       desk: async (key, params, body) => call(key, 'operator', params, body),
       handymanId: (first) => handymen.get(first)!,
-      toHer: () => toHer(),
       ownDiary: async (first) => {
         const answer = await call('handymanAvailability', first, { partyId: handymen.get(first)! });
         return (await answer.json()) as HandymanAvailabilityView;
