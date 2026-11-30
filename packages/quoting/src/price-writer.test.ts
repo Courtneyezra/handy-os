@@ -2313,7 +2313,10 @@ describe('sending the approved quote where WhatsApp cannot take it', () => {
     expect(await quote.unsent()).toHaveLength(1);
   });
 
-  /** Intent: she gets the link once; a try whose outcome nobody knows is never repeated another way. */
+  /**
+   * Intent: she gets the link once; a try whose outcome nobody knows is never repeated another way.
+   * Once a later version replaces it, its queued retry finishes instead of running out its attempts.
+   */
   it('does not text the link while an earlier try may still reach her', async () => {
     const her = await customerWho('whatsapp');
     const quote = await approvedFor(her.partyId);
@@ -2339,6 +2342,12 @@ describe('sending the approved quote where WhatsApp cannot take it', () => {
       { providers: quote.providers },
     );
     expect(await quote.retry()).toBe('retry');
+    await approveOrEditQuote(t.db, business(), {
+      versionId: quote.versionId,
+      byPartyId: business().parties.operator,
+      edit: { lines: [{ lineKey: 'line_1', minutes: 90 }] },
+    });
+    expect(await quote.retry()).toBe('not_sendable');
     expect(quote.wires()).toEqual([]);
     expect(quote.providers.email.sent).toEqual([]);
   });

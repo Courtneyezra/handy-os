@@ -390,11 +390,6 @@ async function tryQuoteLink(
   delivered?: { sent: DeliveredQuote | null },
 ): Promise<QuoteLinkOutcome> {
   if (await withBusiness(db, context, (scope) => quoteLinkWasSent(scope, input.versionId))) return 'sent';
-  // A try still with its provider may yet reach her: another, on a channel under its own key, waits.
-  const tries = await withBusiness(db, context, (scope) =>
-    sendStatusesByKey(scope, quoteLinkSendKeys(input.versionId)),
-  );
-  if ([...tries.values()].some((status) => status === 'pending' || status === 'unknown')) return 'retry';
   const prepared = await withBusiness(db, context, async (scope) => {
     const [job] = await scope.tx
       .select({ customerPartyId: jobs.customerPartyId })
@@ -481,6 +476,12 @@ async function tryQuoteLink(
     };
   });
   if (!prepared) return 'not_sendable';
+  // A try still with its provider may yet reach her: another, on a channel under its own key, waits.
+  // Asked only of a version that can still be sent, so the retry of one that cannot finishes.
+  const tries = await withBusiness(db, context, (scope) =>
+    sendStatusesByKey(scope, quoteLinkSendKeys(input.versionId)),
+  );
+  if ([...tries.values()].some((status) => status === 'pending' || status === 'unknown')) return 'retry';
 
   // The offer of a call rides after the link where the house rules say so (D4).
   const link = quoteLink(prepared.token, prepared.origin);

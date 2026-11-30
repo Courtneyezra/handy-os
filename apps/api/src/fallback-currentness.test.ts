@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { sendBalanceNotices } from '@handy-os/money';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
-import { notifyHandyman, sendMessage, setConversationControl } from '@handy-os/comms';
+import { notifyHandyman, retireSenderIdentity, sendMessage, setConversationControl } from '@handy-os/comms';
 import { createFakeProviders, signTwilio } from '@handy-os/comms/testing';
 import { partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
@@ -294,10 +294,18 @@ it.each(['quote', 'agent', 'approval'] as const)('new input alone bars delayed %
   expect(providers.messaging.sent).toEqual([outgoing]);
 });
 
+/**
+ * Intent: words nothing else may carry stay on the failed message for Ben. The quote link now has
+ * approved SMS words and the desk's words may go by email, so the business here has neither route.
+ */
 it.each(['quote', 'agent', 'approval'] as const)(
-  'unchanged %s without an approved SMS template preserves failed words for Ben',
+  'unchanged %s that no text or email may carry preserves failed words for Ben',
   async (kind) => {
     const { business, providers, outgoing, report, replay } = await fixture(kind);
+    await withBusiness(t.db, business, async (scope) => {
+      for (const channel of ['sms', 'email'] as const)
+        await retireSenderIdentity(scope, { channel, by: partyActor(business.parties.operator) });
+    });
     const history = await t.admin('select * from quote_versions where quote_id=$1', [business.quoteId]);
     const records = [];
     for (let attempt = 0; attempt < 2; attempt++) {
