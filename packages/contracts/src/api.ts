@@ -1960,8 +1960,9 @@ export const QuotePageView = z.object({
        */
       answerable: z.boolean(),
       /**
-       * The either-or options the customer declined for the other of their pair. Their lines are gone
-       * from `lines`, and a later choice still names them among its `declined`.
+       * The first offered line of each either-or pair the customer has answered with the other one.
+       * It is gone from `lines`, and a later choice still names it among its `declined`. A second
+       * line passed over is never listed: a choice that names neither already keeps the first.
        */
       declinedOptions: z.array(lineKey).optional(),
       versionId: z.string().uuid().optional(),

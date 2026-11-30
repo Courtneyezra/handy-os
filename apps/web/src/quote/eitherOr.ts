@@ -32,8 +32,9 @@ export function visitLines(lines: readonly QuotePageLine[], declined: readonly s
 }
 
 /**
- * What a choice sends as `declined`: the lines answered as declined, the options already passed over
- * for the other of their pair, and, while the quote can be answered, the lines left out on the page.
+ * What a choice sends as `declined`: the lines answered as declined, the first offered line of each
+ * pair already answered with the other one, and, while the quote can be answered, the lines left out
+ * on the page.
  */
 export function declinedKeys(quote: QuoteOnPage, chosen: readonly string[]): string[] {
   const named = quote.lines.filter(
