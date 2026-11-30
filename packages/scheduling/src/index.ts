@@ -127,12 +127,7 @@ export {
 export { addDays, isDay, UK_TIMEZONE, ukDateWords, ukDay, ukParts, weekdayOf, type UkParts } from './uk-time';
 export { distanceMiles, type LatLng } from './distance';
 export { JobNotFoundError, jobNeeds, normaliseSkill, type JobNeeds } from './job-needs';
-export {
-  eligibleForJob,
-  vettedHandymen,
-  type EligibleHandyman,
-  type VettedHandyman,
-} from './vetting';
+export { eligibleForJob, vettedHandymen, type EligibleHandyman, type VettedHandyman } from './vetting';
 export {
   addWorkingMinutes,
   CONTACT_HOURS,
