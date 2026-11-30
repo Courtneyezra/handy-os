@@ -339,6 +339,9 @@ export async function barredUntil(scope: BusinessScope, partyId: string, now: Da
 
 async function lockJob(scope: BusinessScope, jobId: string) {
   if (!isUuid(jobId)) throw new PicksRefusal('closed');
+  // FOR UPDATE would also refuse the share lock an event naming the job takes on it, and moving a job
+  // to another handyman reaches here holding the customer's row: a send settling on the job, waiting
+  // on that row, would close a deadlock.
   const [job] = await scope.tx
     .select({
       id: jobs.id,
@@ -348,7 +351,7 @@ async function lockJob(scope: BusinessScope, jobId: string) {
     })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
-    .for('update');
+    .for('no key update');
   return job ?? null;
 }
 

@@ -17,8 +17,9 @@ import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os
 import { seedTestBusinesses, type TestDatabase, type SeededBusiness } from '@handy-os/db/testing';
 import { transitionJobStage } from '@handy-os/desk';
 import { addIdentifier, createParty, loadPrincipal } from '@handy-os/identity';
-import { assignByOperator, assignLead, releaseLead } from '@handy-os/orchestration';
+import { assignByOperator, assignLead, moveBookedJob, releaseLead } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
+import { confirmBooking, holdSlot } from '@handy-os/scheduling';
 import { handleInboundTurn } from '@handy-os/worker';
 import { realPostgres } from './postgres';
 
@@ -372,6 +373,72 @@ it('placing a paid unclaimed job books its day without deadlocking against a sen
       .where(and(eq(schema.bookings.businessId, scope.businessId), eq(schema.bookings.jobId, f.jobId))),
   );
   expect(booked).toEqual([{ contractor: f.next, status: 'confirmed' }]);
+});
+
+/**
+ * The same order on a booked job Ben moves to another handyman: releasing the lead holds the customer's
+ * row, and putting the job back on the Feed must not ask for a job lock a settling send's share lock
+ * refuses.
+ */
+it('moving a booked job to another handyman never deadlocks against a send settling on it', async () => {
+  const f = await fixture();
+  await inside(f.answer);
+  const sent = await sendHandymanMessage(
+    t.db,
+    business,
+    {
+      jobId: f.jobId,
+      contractorPartyId: f.handyman,
+      text: 'I can help with your tap.',
+      idempotencyKey: 'settle-move',
+    },
+    { providers: createFakeProviders(randomUUID()), now: () => NOW },
+  );
+  if (sent.outcome !== 'sent') throw new Error('No send to settle');
+  await inside(async (scope) => {
+    const by = partyActor(f.handyman);
+    const { bookingId } = await holdSlot(
+      scope,
+      { jobId: f.jobId, contractorPartyId: f.handyman, day: '2026-10-12', slot: 'am', minutes: 60, by },
+      NOW,
+    );
+    await confirmBooking(scope, { bookingId, by }, NOW);
+    await transitionJobStage(scope, {
+      jobId: f.jobId,
+      to: 'scheduled',
+      by: BY,
+      evidence: `booking:${bookingId}`,
+    });
+  });
+  const held = latch(),
+    release = latch();
+  const moving = inside(async (scope) => {
+    await lockContact(scope, f);
+    held.release();
+    await release.promise;
+    const by = (await loadPrincipal(scope, business.parties.operator))!;
+    return moveBookedJob(scope, { jobId: f.jobId, to: 'handyman', reason: 'desk', by }, NOW);
+  });
+  await held.promise;
+  const settling = inside((scope) =>
+    appendEvent(scope, {
+      type: 'turn.sent',
+      actor: partyActor(f.handyman),
+      subjectId: sent.turnId,
+      payload: { channel: 'whatsapp', providerCodes: [] },
+      idempotencyKey: `turn.sent:${sent.turnId}:settling-behind-move`,
+      channel: 'whatsapp',
+      jobId: f.jobId,
+      partyId: f.customer,
+    }),
+  );
+  try {
+    await contended();
+  } finally {
+    release.release();
+  }
+  expect(await moving).toMatchObject({ to: 'handyman', claimId: expect.any(String) });
+  await settling;
 });
 
 it('transfer wins over stale AI delivery and concurrent delivery callbacks settle only once', async () => {
