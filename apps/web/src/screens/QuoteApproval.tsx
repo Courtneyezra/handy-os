@@ -1396,6 +1396,12 @@ function PersistedQuoteCheck({
       )}
       {moreOpen && (
         <Sheet title="More" onClose={() => setMoreOpen(false)}>
+          {view.status === 'revision' && (
+            <p className="hs-tiny">
+              The customer asked for this change, so you can't send it back or ask to see it first. They can
+              still book the version you approved.
+            </p>
+          )}
           <Button
             variant="ghost"
             disabled={locked || view.status === 'revision'}
