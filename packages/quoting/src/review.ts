@@ -9,7 +9,7 @@ import { schema, type BusinessScope } from '@handy-os/db';
 import { caseFileOfJob, type CaseFile } from '@handy-os/desk';
 import { reviewReasons, type ReviewReason } from '@handy-os/domain';
 import { SLOT_CAPACITY_MIN } from '@handy-os/scheduling';
-import { and, eq, inArray, or } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { instantFastTrackPrice } from './picks';
 import { loadReviewLinePence } from './quote-agent-settings';
 import { onSiteMinutes, type QuoteVersionView } from './quotes';
@@ -34,29 +34,49 @@ export const awaitsRelease = (version: { status: string; pricing: unknown }): bo
   return version.status === 'draft' && !!review && !review.releasedAt;
 };
 
-/** Why this version's price is checked before it goes, read from the job as it stands now. */
-export async function quoteReviewReasons(
-  scope: BusinessScope,
-  version: QuoteVersionView,
-): Promise<ReviewReason[]> {
-  const [job] = await scope.tx
-    .select({ scope: jobs.scope })
-    .from(jobs)
-    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, version.jobId)));
-  const asked = (job?.scope as { lines?: unknown } | undefined)?.lines;
-  const conversation = await caseFileOfJob(scope, version.jobId);
+/** What a version is judged on, beside what it carries itself. */
+interface ReviewFacts {
+  pricePence: number;
+  moneyLinePence: number;
+  /** The job's scope, whose lines are the separate jobs asked for. */
+  jobScope: unknown;
+  /** The turns of the job's newest conversation. */
+  turns: CaseFile['turns'];
+}
+
+function judge(version: QuoteVersionView, { jobScope, turns, ...price }: ReviewFacts): ReviewReason[] {
+  const asked = (jobScope as { lines?: unknown } | null | undefined)?.lines;
   const lines = version.lines.filter((line) => line.status !== 'declined');
   return reviewReasons({
-    pricePence: (await instantFastTrackPrice(scope, version)).totalPence,
-    moneyLinePence: await loadReviewLinePence(scope),
+    ...price,
     lines,
     onSiteMinutes: onSiteMinutes(lines),
     dayMinutes: SLOT_CAPACITY_MIN.full_day,
     surveyNeeded: (version.pricing as { surveyNeeded?: unknown }).surveyNeeded === true,
     separateJobs: Array.isArray(asked) ? asked.length : 0,
-    customerWords: (conversation?.file.turns ?? [])
-      .filter((turn) => turn.direction === 'inbound')
-      .map((turn) => turn.body),
+    customerWords: turns.filter((turn) => turn.direction === 'inbound').map((turn) => turn.body),
+  });
+}
+
+/**
+ * Why this version's price is checked before it goes, read from the job as it stands now. Never the
+ * operator's own manual price: they set it, so it is bookable at once.
+ */
+export async function quoteReviewReasons(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+): Promise<ReviewReason[]> {
+  if ((version.pricing as { manualPreviewKey?: unknown }).manualPreviewKey) return [];
+  const [job] = await scope.tx
+    .select({ scope: jobs.scope })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, version.jobId)));
+  const conversation = await caseFileOfJob(scope, version.jobId);
+  return judge(version, {
+    pricePence: (await instantFastTrackPrice(scope, version)).totalPence,
+    moneyLinePence: await loadReviewLinePence(scope),
+    jobScope: job?.scope,
+    turns: conversation?.file.turns ?? [],
   });
 }
 
@@ -114,37 +134,67 @@ export async function keepAnEyeOf(
 ): Promise<Map<string, KeepAnEyeReason[]>> {
   const out = new Map<string, KeepAnEyeReason[]>();
   if (!asked.length) return out;
-  const conversations = await scope.tx
-    .select({ jobId: caseFiles.jobId, partyId: caseFiles.partyId, record: caseFiles.record })
+  // Read for all the jobs together: the desk asks about its whole list at once.
+  const jobIds = asked.map((job) => job.jobId);
+  const moneyLinePence = await loadReviewLinePence(scope);
+  const scopes = new Map(
+    (
+      await scope.tx
+        .select({ id: jobs.id, scope: jobs.scope })
+        .from(jobs)
+        .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.id, jobIds)))
+    ).map((job) => [job.id, job.scope]),
+  );
+  // Erasure strips a record, so no part of one is certain to be there.
+  const onJobs = await scope.tx
+    .select({
+      jobId: caseFiles.jobId,
+      place: sql<string | null>`${caseFiles.record} #>> '{context,reading,property,value}'`,
+      turns: sql<CaseFile['turns'] | null>`${caseFiles.record} -> 'turns'`,
+    })
+    .from(caseFiles)
+    .where(and(eq(caseFiles.businessId, scope.businessId), inArray(caseFiles.jobId, jobIds)))
+    // Newest first, as `caseFileOfJob` picks a job's conversation.
+    .orderBy(desc(caseFiles.isOpen), desc(caseFiles.openedAt), desc(caseFiles.createdAt));
+  const turnsOf = new Map<string, CaseFile['turns']>();
+  const businessPlaces = new Set<string>();
+  for (const conversation of onJobs) {
+    const jobId = conversation.jobId!;
+    if (!turnsOf.has(jobId)) turnsOf.set(jobId, conversation.turns ?? []);
+    if (conversation.place && BUSINESS_PROPERTIES.has(conversation.place)) businessPlaces.add(jobId);
+  }
+  const ofCustomers = await scope.tx
+    .select({
+      partyId: caseFiles.partyId,
+      parties: sql<CaseFile['parties'] | null>`${caseFiles.record} -> 'parties'`,
+    })
     .from(caseFiles)
     .where(
       and(
         eq(caseFiles.businessId, scope.businessId),
-        or(
-          inArray(
-            caseFiles.jobId,
-            asked.map((job) => job.jobId),
-          ),
-          inArray(
-            caseFiles.partyId,
-            asked.map((job) => job.customerPartyId),
-          ),
+        inArray(
+          caseFiles.partyId,
+          asked.map((job) => job.customerPartyId),
         ),
       ),
     );
-  const businessPlaces = new Set<string>();
-  const companies = new Set<string>();
-  for (const conversation of conversations) {
-    const file = conversation.record as unknown as Pick<CaseFile, 'context' | 'parties'>;
-    const place = file.context?.reading?.property.value;
-    if (conversation.jobId && place && BUSINESS_PROPERTIES.has(place)) businessPlaces.add(conversation.jobId);
-    // Erasure strips a record, so neither block is certain to be there.
-    if (file.parties?.some((party) => party.companyName?.trim())) companies.add(conversation.partyId);
-  }
+  const companies = new Set(
+    ofCustomers
+      .filter((conversation) => conversation.parties?.some((party) => party.companyName?.trim()))
+      .map((conversation) => conversation.partyId),
+  );
   for (const { jobId, customerPartyId } of asked) {
     const version = versions.get(jobId);
+    // A held price keeps the verdict it was held on. Any other is judged on its own total: one that
+    // the booking fees took over the line was held.
     const priced = version
-      ? (reviewOf(version.pricing)?.reasons ?? (await quoteReviewReasons(scope, version)))
+      ? (reviewOf(version.pricing)?.reasons ??
+        judge(version, {
+          pricePence: version.totalPence,
+          moneyLinePence,
+          jobScope: scopes.get(jobId),
+          turns: turnsOf.get(jobId) ?? [],
+        }))
       : [];
     const reasons: KeepAnEyeReason[] = [];
     if (priced.includes('over_money_line')) reasons.push('big');

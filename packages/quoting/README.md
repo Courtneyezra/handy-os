@@ -309,6 +309,8 @@ booking the price now, and the founder changes it on **Settings**.
   draft and holds that one, even under the money line, so he reads its price before he sends it.
 - A redraft replaces a held price and closes its card. Closing the card by hand sends nothing.
 - A re-issue of a lapsed price already approved is not checked again.
+- Ben's own manual price (`startManualQuote`) is not checked: he set it, so it is bookable at once.
+  It still carries the badge where it qualifies.
 - `keepAnEyeOf` reads which open jobs carry Ben's keep-an-eye badge: **big** (the money line),
   **complex** (any other reason) or **commercial** (a managing agent or business premises as the desk
   reads the job's place, or a company the customer has named). Commercial alone holds nothing and

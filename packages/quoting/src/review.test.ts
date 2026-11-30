@@ -21,9 +21,11 @@ import {
   approveForPicks,
   draftAgentQuote,
   PICKS_APPROVER,
+  previewManualQuote,
   QuoteEditRejectedError,
   releaseHeldPrice,
   reviseHeldPrice,
+  startManualQuote,
   type AgentDraftInput,
 } from './price-writer';
 import { setQuotingSetting } from './quote-agent-settings';
@@ -359,6 +361,40 @@ describe('the operator decides a held price', () => {
     await release(changed.versionId);
     expect(await linksQueued(jobId)).toEqual([changed.versionId]);
   });
+});
+
+describe('the operator’s own manual price', () => {
+  it.each([
+    ['floor work with no size', {}, 'Lay laminate flooring in the hall', 'flooring'],
+    ['five separate jobs', { asked: 5 }, 'Put up shelves', 'shelving'],
+  ] as const)(
+    'is bookable at once and badged from the job as it stands: %s',
+    async (_name, job, title, category) => {
+      const customer = await newCustomer();
+      const jobId = await newJob({ ...job, customer });
+      await converse(jobId, customer, 'Can you help in our hall?');
+      const edit = { lines: [{ lineKey: 'work', add: { title, category, minutes: 440 } }] };
+      const preview = await previewManualQuote(t.db, business, { jobId, byPartyId: ben(), edit });
+      expect(preview.totalPence).toBeGreaterThanOrEqual(50_000);
+      const { versionId } = await startManualQuote(t.db, business, {
+        jobId,
+        byPartyId: ben(),
+        edit,
+        previewKey: preview.previewKey,
+      });
+      expect(await versionOf(versionId)).toMatchObject({ status: 'approved', approvedBy: PICKS_APPROVER });
+      expect(await linksQueued(jobId)).toEqual([versionId]);
+      expect(await reviewCards(jobId)).toEqual([]);
+      const badges = await inBusiness(async (scope) =>
+        keepAnEyeOf(
+          scope,
+          [{ jobId, customerPartyId: customer }],
+          await loadCurrentQuoteVersions(scope, [jobId]),
+        ),
+      );
+      expect(badges.get(jobId)).toEqual(['big', 'complex']);
+    },
+  );
 });
 
 describe('the keep-an-eye badge', () => {
