@@ -7,15 +7,18 @@
  * on a card that holds nothing (`held`, reason `complaint_with_handyman`). The handover is on the
  * record as `turn.complaint_passed`, whose payload carries ids only: her words stay in the turn's row.
  *
- * The job is her most recent finished one that a handyman held. With none (a Handy AI booking no
- * handyman has claimed yet, or no job done at all) nothing is passed and the caller puts the
- * complaint on Ben's desk as before. A complaint about us rather than the work is the caller's to
- * tell apart; this only finds who did the job.
+ * The job is her most recent finished one that a handyman held: signed off by him and waiting on
+ * her (`verifying`), done, or closed once he was paid. With none (a Handy AI booking no handyman has
+ * claimed yet, or no job done at all) nothing is passed and the caller puts the complaint on Ben's
+ * desk as before. Nor is it passed while a later job of hers that a handyman holds is booked or
+ * under way: the complaint may be about that one (a no-show, damage on the day), and no words tell
+ * which, so Ben has it. A complaint about us rather than the work is the caller's to tell apart; this
+ * only finds who did the job.
  *
  * Runs in the caller's `withBusiness`: the turn's move, its events, the card and the queued notice
  * commit together or not at all. The same complaint passed again changes nothing.
  */
-import { greetingFirstName, type Actor } from '@handy-os/contracts';
+import { greetingFirstName, type Actor, type JobStage } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { raiseComplaintWithHandyman } from '@handy-os/desk';
 import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm';
@@ -31,7 +34,15 @@ export interface ComplaintHandover {
   firstName: string | null;
 }
 
-/** Her most recent finished job a handyman held, with him; null when there is none. */
+/** A held job whose work he has finished. */
+const FINISHED: readonly JobStage[] = ['verifying', 'done', 'closed'];
+/** A held job booked or under way, which a complaint may be about instead. */
+const UNDER_WAY: readonly JobStage[] = ['accepted', 'scheduled', 'in_progress'];
+
+/**
+ * Her most recent finished job a handyman held, with him; null when there is none, or when a later
+ * job a handyman holds is still booked or under way.
+ */
 export async function handymanWhoDidTheWork(
   scope: BusinessScope,
   customerPartyId: string,
@@ -39,6 +50,7 @@ export async function handymanWhoDidTheWork(
   const [row] = await scope.tx
     .select({
       jobId: jobs.id,
+      stage: jobs.stage,
       contractorPartyId: assignments.contractorPartyId,
       name: parties.displayName,
     })
@@ -60,12 +72,13 @@ export async function handymanWhoDidTheWork(
       and(
         eq(jobs.businessId, scope.businessId),
         eq(jobs.customerPartyId, customerPartyId),
-        eq(jobs.stage, 'done'),
+        inArray(jobs.stage, [...FINISHED, ...UNDER_WAY]),
       ),
     )
     .orderBy(desc(jobs.createdAt), desc(jobs.id))
     .limit(1);
-  return row ?? null;
+  if (!row || !FINISHED.includes(row.stage)) return null;
+  return { jobId: row.jobId, contractorPartyId: row.contractorPartyId, name: row.name };
 }
 
 /**

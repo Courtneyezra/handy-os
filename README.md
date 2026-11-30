@@ -345,7 +345,8 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   see the [emergency call rules](#notification-and-message-tone).
   Complaint about work done: it goes to the handyman who did the job, who is told and deals with it,
   Ben is told on a card that holds nothing, and she is told warmly that he has it and will be in touch.
-  With no handyman on a job of hers, or a complaint about us, Ben has it. Any other question is still
+  With no handyman on a finished job of hers, a later job of hers booked or under way with a
+  handyman, or a complaint about us, Ben has it. Any other question is still
   answered (`complaint`, ruling 247; the founder, 26 Nov 2026).
 - **Rules.** 82 and 93 (at most three bubbles, about 160 characters, one or two sentences), 92, 257,
   34, 247, 250, 256, 258, 259. Journeys: `quote-to-booking`, `web-form-lead`, `call-first`,
@@ -1059,7 +1060,7 @@ including its variables, retain their punctuation.
   ("two shelves not three") is ordinary scoping input and gets a reply; an unsent draft reopens
   scoping for the corrected work. An approved but unsent quote still goes to Ben for amendment review.
   The [quote writer contract](packages/quoting/README.md#the-rules) owns the version rules.
-- A complaint about work done goes to the handyman who did the job: her message is put on that job's thread in his app, he is told with a link and not her words, and Ben is told on a card that holds nothing. The desk replies warmly in its own words that the handyman who did the job (by his first name, ruling 276) has it and will be in touch. With no handyman on a job of hers, or a complaint about us such as slow replies, Ben has it and the reply says we are looking into it. No time, refund, redo or price is promised in the desk's words, and the rest of the conversation continues (ruling 247; the founder, 26 Nov 2026).
+- A complaint about work done goes to the handyman who did the job: her message is put on that job's thread in his app, he is told with a link and not her words, and Ben is told on a card that holds nothing. The desk replies warmly in its own words that the handyman who did the job (by his first name, ruling 276) has it and will be in touch. Finished work is a job he signed off, done or paid for. With no handyman on a finished job of hers, a later job of hers booked or under way with a handyman (the complaint may be about that one), or a complaint about us such as slow replies, Ben has it and the reply says we are looking into it. No time, refund, redo or price is promised in the desk's words, and the rest of the conversation continues (ruling 247; the founder, 26 Nov 2026).
 - A discount ask gets a polite reply holding the price, naming only a saving her own quote page
   shows, with no invented figure or discount and no hold for Ben (ruling 277). The multi-quote page
   (Handy AI's price and handymen's prices) has no Flex or Relax, so its saving is paying in full;

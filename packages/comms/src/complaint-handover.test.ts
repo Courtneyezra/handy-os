@@ -6,7 +6,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { systemActor } from '@handy-os/contracts';
+import { systemActor, type JobStage } from '@handy-os/contracts';
 import { appendEvent, queueSchema, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -36,8 +36,46 @@ afterAll(() => t.close());
 const business = () => seeded.first;
 let serial = 600;
 
+/** A job of hers in the stage given, held by the seeded handyman or nobody. */
+async function jobOf(customerPartyId: string, stage: JobStage, held: boolean) {
+  return withBusiness(t.db, business(), async (scope) => {
+    const { jobId: opened } = await openEnquiryJob(scope, { customerPartyId, by: TEST });
+    if (held) {
+      const assignmentId = randomUUID();
+      await scope.tx.insert(schema.assignments).values({
+        id: assignmentId,
+        businessId: scope.businessId,
+        jobId: opened,
+        contractorPartyId: business().parties.contractor,
+        role: 'lead',
+      });
+      await appendEvent(scope, {
+        type: 'assignment.made',
+        actor: TEST,
+        subjectId: assignmentId,
+        payload: { jobId: opened, contractorPartyId: business().parties.contractor, role: 'lead' },
+        idempotencyKey: `test:assignment:${assignmentId}`,
+        jobId: opened,
+      });
+    }
+    await scope.tx
+      .update(schema.jobs)
+      .set({ stage })
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, opened)));
+    await appendEvent(scope, {
+      type: 'job.stage_changed',
+      actor: TEST,
+      subjectId: opened,
+      payload: { from: 'enquiry', to: stage },
+      idempotencyKey: `test:stage:${opened}`,
+      jobId: opened,
+    });
+    return opened;
+  });
+}
+
 /** A customer's complaint as it arrives, and a job of hers in the stage given, held by the seeded handyman or nobody. */
-async function complaintOn(stage: 'done' | 'scheduled' | null, held = true) {
+async function complaintOn(stage: JobStage | null, held = true) {
   const phone = `+447700900${serial++}`;
   const arrived = await receiveMessage(
     t.db,
@@ -52,42 +90,7 @@ async function complaintOn(stage: 'done' | 'scheduled' | null, held = true) {
     { now: () => at },
   );
   if (arrived.outcome !== 'recorded') throw new Error(`the message was ${arrived.outcome}`);
-  const jobId = stage
-    ? await withBusiness(t.db, business(), async (scope) => {
-        const { jobId: opened } = await openEnquiryJob(scope, { customerPartyId: arrived.partyId, by: TEST });
-        if (held) {
-          const assignmentId = randomUUID();
-          await scope.tx.insert(schema.assignments).values({
-            id: assignmentId,
-            businessId: scope.businessId,
-            jobId: opened,
-            contractorPartyId: business().parties.contractor,
-            role: 'lead',
-          });
-          await appendEvent(scope, {
-            type: 'assignment.made',
-            actor: TEST,
-            subjectId: assignmentId,
-            payload: { jobId: opened, contractorPartyId: business().parties.contractor, role: 'lead' },
-            idempotencyKey: `test:assignment:${assignmentId}`,
-            jobId: opened,
-          });
-        }
-        await scope.tx
-          .update(schema.jobs)
-          .set({ stage })
-          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, opened)));
-        await appendEvent(scope, {
-          type: 'job.stage_changed',
-          actor: TEST,
-          subjectId: opened,
-          payload: { from: 'enquiry', to: stage },
-          idempotencyKey: `test:stage:${opened}`,
-          jobId: opened,
-        });
-        return opened;
-      })
-    : null;
+  const jobId = stage ? await jobOf(arrived.partyId, stage, held) : null;
   const pass = () =>
     withBusiness(t.db, business(), (scope) =>
       passComplaintToHandyman(scope, {
@@ -185,5 +188,27 @@ describe('a complaint about work done goes to the handyman who did the job', () 
       );
       expect(turn?.jobId ?? null).toBeNull();
     }
+  });
+
+  it('passes a complaint on work he has signed off, or been paid for', async () => {
+    for (const stage of ['verifying', 'closed'] as const) {
+      const { jobId, pass } = await complaintOn(stage);
+      expect(await pass()).toMatchObject({ jobId, contractorPartyId: business().parties.contractor });
+    }
+  });
+
+  // A later job a handyman holds is booked: her complaint may be about that one (a no-show, damage on
+  // the day), so her words are not put on the earlier job's thread for its handyman.
+  it('passes nothing while a later job of hers is booked with a handyman', async () => {
+    const { arrived, pass } = await complaintOn('done');
+    await jobOf(arrived.partyId, 'scheduled', true);
+    expect(await pass()).toBeNull();
+    const [turn] = await withBusiness(t.db, business(), (scope) =>
+      scope.tx
+        .select({ jobId: schema.turns.jobId })
+        .from(schema.turns)
+        .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, arrived.turnId))),
+    );
+    expect(turn?.jobId ?? null).toBeNull();
   });
 });

@@ -439,7 +439,8 @@ export interface DeskDeps extends CaseFileDeps {
   /**
    * A complaint about work done goes to the handyman who did the job (the founder, 26 Nov 2026): her
    * message is put on his job's thread, he is told, and Ben is told on a card that holds nothing,
-   * all before the reply says so. Null when no handyman did a job of hers: the complaint is Ben's.
+   * all before the reply says so. Null when no handyman did a job of hers, or a later job of hers is
+   * booked or under way with one (`handymanWhoDidTheWork` in @handy-os/comms): the complaint is Ben's.
    */
   complaintToHandyman?: (file: CaseFile, turn: Turn) => Promise<{ firstName: string | null } | null>;
   /** Ruling 252: the booked job's picker, read from Scheduling. No move happens in chat. */
