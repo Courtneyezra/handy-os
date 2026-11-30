@@ -159,7 +159,6 @@ import { loadPriceLock } from './quote-links';
 import {
   findEngineDraft,
   loadQuoteVersion,
-  onSiteMinutes,
   longestPickMinutes,
   type DraftedQuote,
   type QuoteLineView,
@@ -5525,44 +5524,15 @@ export async function reissueQuote(
       linePence: line.linePence + share,
     });
     const reissueLines = work.map((line, i) => moved(line, shares[i]!));
-    // The rule's step on the price with each either-or option in its pair's place, so keeping it
-    // costs what reissuing that price would have.
-    const options = openOptionsBeside(base, work).map(({ option, at }) => {
-      const lapsed = base.totalPence - work[at]!.linePence + option.linePence;
-      const kept = totalPence - reissueLines[at]!.linePence;
-      return { option, share: reissuedTotalPence(lapsed, kind) - kept - option.linePence };
-    });
-    const reissued = {
-      ...base,
-      totalPence,
-      lines: reissueLines,
-      alternatives: options.map(({ option, share }) => moved(option, share)),
-    };
-    await checkStoredEconomics(scope, reissued, null, totalPence !== base.totalPence);
-    const needsAutoCheck = base.approvedBy === agentActor('sku-auto-send');
-    const versionId = randomUUID();
-    const versionNo = await nextVersionNo(scope, base.quoteId);
-    await supersede(scope, base, { versionId, actor: input.by, jobId: base.jobId, at: now });
-    const { held } = await liveVersions(scope, base.quoteId);
-    // An edit waiting for the operator was measured against the price that lapsed.
-    if (held) await supersede(scope, held, { versionId, actor: input.by, jobId: base.jobId });
-
-    const tiers = flexConfigForPricing(await loadFlexConfig(scope), base.pricing);
-    const flexOptions = base.flexOptions
-      ? flexOptionsFor(
-          tiers.config,
-          { finalPricePence: totalPence, totalMaterialsWithMarginPence: base.materialsPence },
-          settings.depositPercent,
-          await fittingFlexDays(
-            scope,
-            flexDaysOf(base.flexOptions) ?? {},
-            base.pricedFor,
-            longestPickMinutes(work, base.alternatives),
-            now,
-          ),
-          flexDiscountBasisOf(base.flexOptions),
-        )
-      : null;
+    // The rule's step on the price of each either-or pick as it lapsed, so keeping that option costs
+    // what reissuing that price would have. The pick's other lines carry their own shares already,
+    // so the option's share is what is left of the step.
+    const options: Array<{ option: QuoteLineView; share: number }> = [];
+    for (const { option, at } of openOptionsBeside(base, work)) {
+      const lapsed = (await quoteAsPicked(scope, base, [work[at]!.lineKey]))!.totalPence;
+      const others = totalPence - base.totalPence - shares[at]!;
+      options.push({ option, share: reissuedTotalPence(lapsed, kind) - lapsed - others });
+    }
     let pricing = base.pricing as Record<string, unknown>;
     const basis = PricingRecord.parse(pricing).factorBasis as PriceFactorBasis | undefined;
     const uplift = (lineKey: string, amountPence: number) => ({
@@ -5599,6 +5569,39 @@ export async function reissueQuote(
             : []),
         ],
       });
+    const reissued = {
+      ...base,
+      totalPence,
+      lines: reissueLines,
+      alternatives: options.map(({ option, share }) => moved(option, share)),
+      // Each either-or pick is checked by replaying the new version's own record.
+      ...(options.length ? { pricing, depositPence } : {}),
+    };
+    await checkStoredEconomics(scope, reissued, null, totalPence !== base.totalPence);
+    const needsAutoCheck = base.approvedBy === agentActor('sku-auto-send');
+    const versionId = randomUUID();
+    const versionNo = await nextVersionNo(scope, base.quoteId);
+    await supersede(scope, base, { versionId, actor: input.by, jobId: base.jobId, at: now });
+    const { held } = await liveVersions(scope, base.quoteId);
+    // An edit waiting for the operator was measured against the price that lapsed.
+    if (held) await supersede(scope, held, { versionId, actor: input.by, jobId: base.jobId });
+
+    const tiers = flexConfigForPricing(await loadFlexConfig(scope), base.pricing);
+    const flexOptions = base.flexOptions
+      ? flexOptionsFor(
+          tiers.config,
+          { finalPricePence: totalPence, totalMaterialsWithMarginPence: base.materialsPence },
+          settings.depositPercent,
+          await fittingFlexDays(
+            scope,
+            flexDaysOf(base.flexOptions) ?? {},
+            base.pricedFor,
+            longestPickMinutes(work, base.alternatives),
+            now,
+          ),
+          flexDiscountBasisOf(base.flexOptions),
+        )
+      : null;
     const reissueEconomics = await checkStoredEconomics(
       scope,
       reissued,

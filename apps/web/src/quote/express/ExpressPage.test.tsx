@@ -1013,6 +1013,30 @@ describe('the sticky bar and Change', () => {
     expect(api.checkouts[0]).toMatchObject({ declined: ['door'] });
   });
 
+  // The same choice, once it is on the record: booking again must keep the option she picked.
+  it('names the option she passed over when she books her recorded pick again', async () => {
+    const [tap, shelves, door] = NO_GIFT.quote!.lines;
+    const { user, api } = show(
+      expressView({
+        welcomeGift: undefined,
+        quote: {
+          ...NO_GIFT.quote!,
+          answerable: false,
+          declinedOptions: ['door'],
+          lines: [
+            { ...tap!, answer: 'accepted' },
+            { ...shelves!, answer: 'accepted' },
+            { ...door!, key: 'rehang', description: 'Rehang the back door', answer: 'accepted' },
+          ],
+        },
+      }),
+    );
+    await ready();
+    await user.click(bookButton());
+    await user.click(screen.getByRole('button', { name: /by card/ }));
+    expect(api.checkouts[0]).toMatchObject({ declined: ['door'] });
+  });
+
   it('shows no crosses once checkout has begun', async () => {
     show(
       expressView({

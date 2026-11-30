@@ -162,7 +162,8 @@ export function QuoteCard({
   // The welcome gift stays on the visit while the jobs kept come to its floor; below it, it waits.
   const offer = view.welcomeGift;
   const giftOption = offer?.options.find((option) => option.id === gift) ?? null;
-  const keptPence = visitLines(quote.lines, declined).reduce((sum, line) => sum + line.pricePence, 0);
+  const onVisit = visitLines(quote.lines, declined);
+  const keptPence = onVisit.reduce((sum, line) => sum + line.pricePence, 0);
   const giftPaused = Boolean(giftOption && offer && keptPence < offer.minQuotePence);
   const activeGift = giftOption && !giftPaused ? giftOption.id : null;
 
@@ -178,6 +179,8 @@ export function QuoteCard({
   // Every line kept is the price the page already has; a line left out, or an option added, is the
   // API's to price. A gift's minutes change the days the diary can take, so its days are the API's too.
   const partial = quote.answerable && declined.length > 0;
+  // An either-or option not picked is no job put off to another visit.
+  const putOff = quote.lines.some((line) => !line.eitherOr && declined.includes(line.key));
   const repriced = partial || adding.length > 0 || (activeGift !== null && Boolean(client.price));
   const choiceKey = [
     'quote-price',
@@ -513,12 +516,11 @@ export function QuoteCard({
           </span>
         ))}
       </div>
-      {paymentOption === 'deposit_then_balance' &&
-        quote.lines.some((line) => (line.materialsPence ?? 0) > 0) && (
-          <p className="mt-2 text-[11px] text-center leading-snug text-slate-400">
-            Your deposit covers your materials in full, plus a share of the labour.
-          </p>
-        )}
+      {paymentOption === 'deposit_then_balance' && onVisit.some((line) => (line.materialsPence ?? 0) > 0) && (
+        <p className="mt-2 text-[11px] text-center leading-snug text-slate-400">
+          Your deposit covers your materials in full, plus a share of the labour.
+        </p>
+      )}
       <TeamStrip team={view.team} />
       {lines}
     </div>
@@ -700,7 +702,7 @@ export function QuoteCard({
                         <div className="flex items-center justify-between gap-2 mb-3">
                           <div>
                             <p className="text-xs uppercase tracking-wide text-slate-400">
-                              {declined.length ? 'This visit' : 'Total'}
+                              {putOff ? 'This visit' : 'Total'}
                             </p>
                             <p className="text-lg font-bold text-white">{pounds(due.totalPence)}</p>
                           </div>

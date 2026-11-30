@@ -1959,6 +1959,11 @@ export const QuotePageView = z.object({
        * recorded yet. Once answered, each line's `answer` says how.
        */
       answerable: z.boolean(),
+      /**
+       * The either-or options the customer declined for the other of their pair. Their lines are gone
+       * from `lines`, and a later choice still names them among its `declined`.
+       */
+      declinedOptions: z.array(lineKey).optional(),
       versionId: z.string().uuid().optional(),
       /**
        * The date tiers on offer, Pick a Day first (PRD requirement 21). Empty where the quote offers

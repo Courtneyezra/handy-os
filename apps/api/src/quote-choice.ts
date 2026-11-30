@@ -155,11 +155,19 @@ const wordsIn = (value: unknown): string[] =>
 const declinedIn = (answers: LineAnswers): string[] =>
   [...answers].filter(([, answer]) => answer === 'declined').map(([key]) => key);
 
+/** The first offered option of each either-or pair the customer has answered with the other one. */
+export const declinedOptions = (version: QuoteVersionView): string[] =>
+  version.alternatives
+    .filter((option) => option.status === 'declined' && option.lineKey === option.eitherOr)
+    .map((option) => option.lineKey);
+
 /**
  * The quote as picked for a set of declines, and the keys of the lines kept on it: leaving out the
  * counted option of an either-or pair keeps the other. Refused when a key is not a line of the quote,
  * when both options of a pair or nothing at all would be kept, or when the lines are answered already
- * and differently. With no answers recorded, every line may still be answered.
+ * and differently, which includes not naming a first offered option the customer declined: a page
+ * still offering it must not be charged for the other. With no answers recorded, every line may still
+ * be answered.
  */
 export async function pickedFor(
   scope: BusinessScope,
@@ -170,7 +178,10 @@ export async function pickedFor(
   const keys = new Set([...version.lines, ...version.alternatives].map((line) => line.lineKey));
   const wanted = [...new Set(declined)];
   if (wanted.some((key) => !keys.has(key))) throw new ChoiceRefused('lines_fixed');
-  if ([...answers].some(([key, answer]) => wanted.includes(key) !== (answer === 'declined')))
+  if (
+    [...answers].some(([key, answer]) => wanted.includes(key) !== (answer === 'declined')) ||
+    declinedOptions(version).some((key) => !wanted.includes(key))
+  )
     throw new ChoiceRefused('lines_fixed');
   const picked = await quoteAsPicked(scope, version, wanted);
   if (!picked) throw new ChoiceRefused('lines_fixed');

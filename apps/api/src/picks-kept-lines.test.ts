@@ -147,7 +147,7 @@ async function offered(sam: string, quote: Partial<Parameters<typeof seedQuoteFi
 }
 
 it('charges a named offer on the lines she keeps, at his price, and records her declined line', async () => {
-  const { handy, pricePence, book } = await offered(await vettedSam());
+  const { fixture, handy, pricePence, book } = await offered(await vettedSam());
 
   // She keeps the tap and declines the shelves.
   const shelves = handy.lines.find((line) => /shel/i.test(line.description))!;

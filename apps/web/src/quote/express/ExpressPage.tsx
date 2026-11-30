@@ -27,7 +27,7 @@ import { MessageCircle, ShieldCheck } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { QuoteFailure, type QuoteClient } from '../api';
 import { clockLabel, pounds, whatsappLink } from '../format';
-import { keepOption, visitLines } from '../eitherOr';
+import { declinedKeys, keepOption, visitLines } from '../eitherOr';
 import {
   CHIPS,
   COULD_NOT_PRICE,
@@ -179,13 +179,7 @@ export function ExpressPage({
   /** What the customer had chosen when the wallet took the payment. */
   const paidFor = useRef<PaidFor | null>(null);
 
-  const declined = quote.lines
-    .filter(
-      (line) =>
-        line.answer === 'declined' ||
-        (quote.answerable && line.answer === null && chosenDeclines.includes(line.key)),
-    )
-    .map((line) => line.key);
+  const declined = declinedKeys(quote, chosenDeclines);
   // The gift card is one arm of an A/B test: in the other, no gift is offered and none is booked.
   // A named handyman selected: his price, his diary and his own booking replace Handy's, and the
   // welcome gift (which rides on Handy's checkout) is not offered with it.

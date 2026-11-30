@@ -425,7 +425,7 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
   rate and minimum described above. Proved by `src/decide-quote-lines.test.ts` and the journey
   `customer-accepts-two-of-three-lines-and-pays-deposit` (`packages/evals/v1`).
 - **An either-or pair counts one line.** A draft line may name the line it stands in place of
-  (`insteadOf`); one that names no line, an option, an optional line or a line already paired is
+  (`insteadOf`); one that names no line, an option or a line already paired is
   refused (`QuoteEditRejectedError`). Both rows share `quote_lines.either_or`, and the one not
   counted is `spare`: it is in no total, deposit, pay or task, and the database allows one counted
   row per pair. The version's views list counted lines in `lines` and the others in
@@ -437,7 +437,8 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
   - A price edit keeps the pair. Extra work, and an edit once the customer has answered, leave the
     option not kept behind. An own price moves the option by the same share as its partner's labour.
   - A quote with a pair takes no commercial pricing experiment (`either_or`).
-  - Offered days fit the longer pick (`longestPickMinutes`).
+  - Offered days fit the longer pick (`longestPickMinutes`). A reissue takes its step on each pick's
+    own price, so the pick kept is the lapsed price of that pick, stepped.
   - Proved by `src/decide-quote-lines.test.ts`.
 - **A new version says what changed.** Every version that supersedes another stores a `diff` against
   it, line by line (`diffQuoteVersions` in `@handy-os/domain`): lines added, removed and changed,

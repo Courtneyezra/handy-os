@@ -6,7 +6,9 @@
  * quote's own prices stand until the customer changes something. The API reads the same declines the
  * same way, so what the page shows is what a choice charges.
  */
-import type { QuotePageLine } from '@handy-os/contracts';
+import type { QuotePageLine, QuotePageView } from '@handy-os/contracts';
+
+type QuoteOnPage = NonNullable<QuotePageView['quote']>;
 
 /** The counted line of the pair a line belongs to. */
 const countedOf = (lines: readonly QuotePageLine[], line: QuotePageLine) =>
@@ -27,6 +29,18 @@ export function leftOut(lines: readonly QuotePageLine[], declined: readonly stri
 export function visitLines(lines: readonly QuotePageLine[], declined: readonly string[]): QuotePageLine[] {
   const out = leftOut(lines, declined);
   return lines.filter((line) => !out.has(line.key));
+}
+
+/**
+ * What a choice sends as `declined`: the lines answered as declined, the options already passed over
+ * for the other of their pair, and, while the quote can be answered, the lines left out on the page.
+ */
+export function declinedKeys(quote: QuoteOnPage, chosen: readonly string[]): string[] {
+  const named = quote.lines.filter(
+    (line) =>
+      line.answer === 'declined' || (quote.answerable && line.answer === null && chosen.includes(line.key)),
+  );
+  return [...(quote.declinedOptions ?? []), ...named.map((line) => line.key)];
 }
 
 /** The declines once the customer keeps this option of a pair. */

@@ -20,7 +20,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNow } from '../lib/clock';
 import { QuoteFailure, type QuoteClient } from './api';
-import { visitLines } from './eitherOr';
+import { declinedKeys, visitLines } from './eitherOr';
 import type { Track } from './express/track';
 import { useQuoteView } from './express/useQuoteView';
 import { AgreedPrice, QuoteCard } from './QuoteCard';
@@ -134,14 +134,7 @@ export function QuotePage({
     );
 
   const view = page.data;
-  const declined =
-    view.quote?.lines
-      .filter(
-        (line) =>
-          line.answer === 'declined' ||
-          (view.quote?.answerable && line.answer === null && chosenDeclines.includes(line.key)),
-      )
-      .map((line) => line.key) ?? [];
+  const declined = view.quote ? declinedKeys(view.quote, chosenDeclines) : [];
   const giftOption = view.welcomeGift?.options.find((option) => option.id === gift);
   const keptPence = visitLines(view.quote?.lines ?? [], declined).reduce(
     (sum, line) => sum + line.pricePence,

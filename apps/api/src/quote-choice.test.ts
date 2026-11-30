@@ -984,21 +984,25 @@ describe('an either-or pair on the quote page', () => {
     const [tap, shelves, eased, rehung] = lines.map((line) => line.pricePence);
     expect(view.quote!.totalPence).toBe(tap! + shelves! + eased!);
 
-    // Under four hours either way, so the other lines keep their prices.
     const other = await price(fixture.token, { declined: ['line_3'] });
-    expect(other.totalPence).toBe(tap! + shelves! + rehung!);
+    expect(other.lines!.map((line) => line.key)).toEqual(['line_1', 'line_2', 'line_4']);
+    // The total is the prices on the lines she keeps. The whole-pound rounding can move between them,
+    // so it is not the sum of the prices shown before she changed her pick.
+    expect(other.totalPence).toBe(other.lines!.reduce((sum, line) => sum + line.pricePence, 0));
+    expect(other.totalPence).toBeGreaterThan(view.quote!.totalPence);
     expect(other.deposit.duePence).toBeGreaterThan(view.quote!.deposit.duePence);
     const both = await post(routes, path('price', fixture.token), { declined: ['line_3', 'line_4'] });
     expect([both.status, await both.json()]).toEqual([409, { error: 'lines_fixed' }]);
 
     const day = other.dateTiers!.find((tier) => tier.tier === 'pick_a_day')!.days[0]!;
-    const started = await post(routes, path('checkout', fixture.token), {
+    const choice = {
       paymentOption: 'deposit_then_balance',
       tier: 'pick_a_day',
       day: day.day,
       slot: day.slots[0],
       declined: ['line_3'],
-    });
+    };
+    const started = await post(routes, path('checkout', fixture.token), choice);
     expect(started.status).toBe(200);
     const { payUrl } = QuoteCheckoutStarted.parse(await started.json());
     const [checkout] = await t.admin<{ amount_pence: number }>(
@@ -1006,6 +1010,14 @@ describe('an either-or pair on the quote page', () => {
       [business.businessId, fixture.jobId],
     );
     expect(checkout!.amount_pence).toBe(other.deposit.duePence);
+
+    // Her pick is on the record. A tab still offering the first option names neither as declined, and
+    // is refused rather than charged for the other one. The page as it now reads pays the same payment.
+    expect((await page(fixture.token)).quote!.declinedOptions).toEqual(['line_3']);
+    const stale = await post(routes, path('checkout', fixture.token), { ...choice, declined: [] });
+    expect([stale.status, await stale.json()]).toEqual([409, { error: 'lines_fixed' }]);
+    const again = await post(routes, path('checkout', fixture.token), choice);
+    expect(QuoteCheckoutStarted.parse(await again.json()).payUrl).toBe(payUrl);
     await pay(payUrl);
 
     const after = (await page(fixture.token)).quote!;

@@ -281,6 +281,40 @@ describe('the quote page with lines to answer and date tiers', () => {
     expect(asked.paid).toEqual(['https://pay.example.invalid/abc']);
   });
 
+  // The founder's choice for a customer who asks for a price two ways: the quote shows both as
+  // either-or lines and the customer keeps one.
+  it('follows the option of a pair she keeps: its materials, and no job saved for later', async () => {
+    const user = userEvent.setup();
+    const [tap, shelves, door] = CHOOSING.quote!.lines;
+    const rehang = {
+      ...door!,
+      key: 'rehang',
+      description: 'Rehang the back door on new hinges',
+      pricePence: 8_200,
+      includesMaterials: true,
+      materialsPence: 1_400,
+      materials: [{ name: 'Butt hinges', quantity: 3 }],
+      eitherOr: { group: 'line_3', counted: false },
+    };
+    renderPage({
+      ...CHOOSING,
+      quote: {
+        ...CHOOSING.quote!,
+        lines: [tap!, shelves!, { ...door!, eitherOr: { group: 'line_3', counted: true } }, rehang],
+      },
+    });
+    const materialsNote = () => screen.queryByText(/Your deposit covers your materials in full/);
+    const rehung = await screen.findByRole('radio', { name: 'Keep Rehang the back door on new hinges' });
+    expect(materialsNote()).not.toBeInTheDocument();
+
+    await user.click(rehung);
+    expect(materialsNote()).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Fri 9 Oct/ }));
+    expect(await screen.findByRole('button', { name: /Hold my dates/ })).toBeInTheDocument();
+    expect(screen.getAllByText('Total').length).toBeGreaterThan(0);
+    expect(screen.queryByText('This visit')).not.toBeInTheDocument();
+  });
+
   it('books Priority at its premium only with the express request to start in the cancellation period', async () => {
     const user = userEvent.setup();
     const quote = CHOOSING.quote!;

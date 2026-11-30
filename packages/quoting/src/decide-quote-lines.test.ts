@@ -403,9 +403,12 @@ describe('an either-or pair', () => {
       [business.businessId, jobId],
     );
     expect(kept.map((event) => event.payload.toTotalPence)).toEqual([alone.totalPence]);
-    // The same answer again writes nothing; going back to the other is refused.
+    // The same answer again writes nothing, and naming no line leaves it standing; going back to the
+    // other is refused.
     await decide(versionId, ['refit']);
-    await expect(decide(versionId, [])).rejects.toBeInstanceOf(QuoteLinesFixedError);
+    await decide(versionId, []);
+    await expect(decide(versionId, ['replace'])).rejects.toBeInstanceOf(QuoteLinesFixedError);
+    expect(charged(await load(versionId))).toEqual(charged(alone));
   });
 
   it('leaves the quote as it was when the counted one is kept', async () => {

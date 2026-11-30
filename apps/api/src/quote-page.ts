@@ -268,6 +268,7 @@ import {
   ChoiceRefused,
   chargeChoice,
   chargedDue,
+  declinedOptions,
   optionEconomicsLines,
   pickedFor,
   linesOnPage,
@@ -620,8 +621,10 @@ async function quoteOnPage(
   const words = (value: unknown): string | null =>
     typeof value === 'string' && value.trim() ? value.trim() : null;
   const kept = version.lines.filter((line) => accepted.includes(line.lineKey));
+  const passedOver = declinedOptions(version);
   return {
     versionId: version.id,
+    ...(passedOver.length ? { declinedOptions: passedOver } : {}),
     adjustments: adjustmentsOnPage(version, accepted),
     presentation: await presentationOfVersion(scope, version),
     explanation: words(choices.explanationOf(version)),
