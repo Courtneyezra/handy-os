@@ -1,19 +1,22 @@
 /**
  * The page once Handy AI's price is paid for and no handyman holds the job yet, in the same dark
  * booked screen as a named handyman's: the tick, what she paid, Handy AI's robot and its promise
- * (done within seven days, her handyman confirming the day within two hours), and what happens
- * next. It names no day until a handyman has taken the job: the promise is the window, not a date.
+ * (her handyman confirming the day within two hours), and what happens next. The promise is worded
+ * from the day booked, as the quote page worded it before she paid (`handyAiWindow`): done within
+ * seven days only while that day is inside them, otherwise its earliest start. It names no visit
+ * until a handyman has taken the job.
  */
 import type { QuotePageView } from '@handy-os/contracts';
 import { Check, MessageCircle } from 'lucide-react';
 import robot from '../../assets/robot-handyman.svg';
+import { useClock } from '../../lib/clock';
 import { bookingLabel, pounds, whatsappLink } from '../format';
 import '../tailwind.css';
 import '../express/express.css';
 import { HANDY_AI_NAME } from './ChooseHandyman';
 import type { PicksModel } from './model';
 import { PricedMark } from './PricedMark';
-import { HANDY_AI_WINDOW_DAYS } from './WeekWindow';
+import { handyAiWindow } from './WeekWindow';
 
 export function PicksBooked({
   view,
@@ -30,6 +33,8 @@ export function PicksBooked({
   const left = view.booking?.balancePence ?? 0;
   const first = view.customerFirstName;
   const day = handyman ? bookingLabel([booked.day], booked.slot) : null;
+  // `booked` always carries its day, so there is always a window.
+  const promise = handyAiWindow([booked.day], useClock()())!.heading;
   return (
     <div className="cq-tw">
       <section className="ex ex-booked" aria-labelledby="pk-booked-title">
@@ -60,7 +65,7 @@ export function PicksBooked({
                   </>
                 )}
               </b>
-              <span>{day ?? `Done within ${HANDY_AI_WINDOW_DAYS} days`}</span>
+              <span>{day ?? promise}</span>
             </span>
           </div>
           <ol className="ex-steps" aria-label="What happens next">
@@ -100,7 +105,7 @@ export function PicksBooked({
             <li>
               <span className="ex-step-mark" aria-hidden="true" />
               <span>
-                <b>Done within {HANDY_AI_WINDOW_DAYS} days</b>
+                <b>{promise}</b>
                 <span>If we can’t make it, we rebook free.</span>
               </span>
             </li>
