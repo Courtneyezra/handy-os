@@ -1,7 +1,10 @@
 /**
- * THE STALL WATCH: a customer with an open case is never left with nothing.
+ * THE STALL WATCH: a customer with an open case, or whose first message was read as not from a
+ * customer, is never left with nothing.
  *
- * Inbound customer turns on open cases are checked after `CUSTOMER_WAITING_MS` (@handy-os/desk).
+ * Inbound customer turns on open cases, and messages from someone with no open case that the router
+ * read as not from a customer (the intake's `router_unattached`: it sends nothing and raises no card
+ * of its own), are checked after `CUSTOMER_WAITING_MS` (@handy-os/desk).
  * A turn routed to the handyman who holds the job is his first (the founder's decision of 18 Nov 2026): he was told of it
  * when it was routed, he is nudged again after `HANDYMAN_WAITING_MS`, and it is a stall only two
  * working hours after he was told (`HANDYMAN_FIRST_MINUTES`, ruling 248), counted within offer hours.
@@ -231,7 +234,8 @@ async function unanswered(scope: BusinessScope, now: Date): Promise<Waiting[]> {
 
 /**
  * The latest of one conversation's unanswered turns that is a stall, with the intake's last word on
- * it; null when every one is carded, deliberately silent, or not a customer's on an open case.
+ * it; null when every one is carded or deliberately silent, the sender is not a customer by role, or
+ * they have no open case and the router read none of the turns as not from a customer.
  */
 async function latestStalled(
   scope: BusinessScope,
@@ -243,7 +247,6 @@ async function latestStalled(
   if (NOT_A_CUSTOMER_ROLES.has(await roleOf(scope, partyId))) return null;
   const files = await openCaseFilesOf(scope, partyId, true);
   const caseOpen = files.length > 0 || (await liveJobsOf(scope, partyId)).length > 0;
-  if (!caseOpen) return null;
   if ((await optOutsOfParty(scope, partyId)).some((optOut) => optOut.scope === 'all')) return null;
   const [conversation] = await scope.tx
     .select({ control: conversations.control })
@@ -273,6 +276,9 @@ async function latestStalled(
         ? (handledBy && settlementsByRun.get(handledBy)) || settled
         : settled;
     if (reason && NO_REPLY_ALLOWED.has(reason)) continue;
+    // With nothing open, the model's word that they are no customer is all that stands between a
+    // real first enquiry and silence, so a person checks it. The pre-filter's stops settle otherwise.
+    if (!caseOpen && reason !== 'router_unattached') continue;
     if (await carded(scope, turn, visible)) continue;
     if (reason === 'routed') {
       if (!isWithinClock(now, DEFAULT_OFFER_CLOCK)) continue;

@@ -55,7 +55,9 @@ conversation remains under human control throughout recovery.
 
 The worker's stall watch (`apps/worker/src/customer-waiting.ts`) runs every 20 seconds on a
 clock independent of the inbound desk pass. On an open case or live job, an unanswered customer
-turn becomes eligible after two minutes. Handyman-routed turns instead get 30 minutes counted
+turn becomes eligible after two minutes. So does a message from someone with neither that the
+intake settled `router_unattached`: the case router read it as not from a customer, so nothing was
+sent and no other card raised. Handyman-routed turns instead get 30 minutes counted
 within the existing handyman offer hours (08:00–20:00 UK time); their cards are raised only within
 those hours, with reason `with_the_handyman`.
 
@@ -65,7 +67,9 @@ in `NO_REPLY_ALLOWED`, an all-contact opt-out, and messages already visible to B
 held for job selection are excluded. A thanks, an ok or a thumbs-up the desk read and chose not
 to answer is one of those outcomes: its turn settled as `none` and the decision log holds
 `turn.acknowledgement` for it, so no card is raised, and a stall card already open for such a turn
-is cleared by the watch. Calls and non-customer senders are outside this watch.
+is cleared by the watch. Calls, senders on record as staff, a handyman or a supplier, and messages
+the pre-filter stopped are outside this watch. With no open case or live job, so is any turn not
+settled `router_unattached`.
 
 There is no age cutoff: after an outage, still-unanswered turns remain eligible. The watch raises
 one **Customer waiting: no reply sent** recovery card for the latest stalled turn per conversation,

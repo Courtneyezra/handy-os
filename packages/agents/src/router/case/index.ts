@@ -310,7 +310,7 @@ async function readRoute(
   const found = caseBelts(input.text);
   const pressed = modelReading ? pressedForPrice(input, modelReading, found) : null;
   const shocked = modelReading && !pressed ? shockedAtPrice(input, modelReading, found) : null;
-  const reading: CaseReading | null =
+  const lowered: CaseReading | null =
     modelReading && pressed
       ? { ...modelReading, intent: 'new_enquiry', case_id: pressed.ref, anger_at_us: false }
       : modelReading && shocked
@@ -321,6 +321,14 @@ async function readRoute(
             anger_at_us: false,
           }
         : modelReading;
+  const wordlessFirstMedia =
+    input.channel === 'whatsapp' && !input.openCases.length && input.mediaCount > 0 && !input.text.trim();
+  // The model sees no picture, only that there is one and no words, so nothing it reads there shows
+  // the sender is not a customer, and taking its word would leave the message unanswered.
+  const reading: CaseReading | null =
+    lowered && wordlessFirstMedia && NO_CASE_INTENTS.has(lowered.intent)
+      ? { ...lowered, intent: 'unclear' }
+      : lowered;
   const read: RouterIntent = reading?.intent ?? 'unclear';
   const floor = options.lowConfidence ?? DEFAULT_ROUTER_LOW_CONFIDENCE;
   const belts =
@@ -454,14 +462,7 @@ async function readRoute(
   const continuing = carried ?? (unsure ? (input.openCases[0] ?? null) : null);
   // A photo or video with no words, from someone with no open case: a first enquiry shown rather than
   // told (golden conversation 109), which the desk looks at and asks about, never Ben's to read first.
-  const shown =
-    customer &&
-    input.channel === 'whatsapp' &&
-    !input.openCases.length &&
-    input.mediaCount > 0 &&
-    !input.text.trim() &&
-    !forBen &&
-    urgency === 'none';
+  const shown = customer && wordlessFirstMedia && !forBen && urgency === 'none';
   // Only the low-reading belt above carried it: what the routing record notes for Ben.
   const unsureOnly = unsure && !carried && !greeting && !acknowledgement && !shown;
   // A belt decided it in code: the intent or the urgency stands on the words, whatever the confidence.

@@ -1055,6 +1055,43 @@ describe('routeCase', () => {
     },
   );
 
+  // The fix asked for on 30 Nov 2026: a real customer's first message must not be read as not a
+  // customer's. The router sees no picture, only that there is one and no words.
+  it.each(['supplier_or_spam', 'handyman_ops', 'recruitment'] as const)(
+    'a first photo with no words is a new enquiry for the desk, however sure the reading of %s',
+    async (intent) => {
+      const client = new FakeModelClient({ router: () => reading({ intent, confidence: 0.95 }) });
+      const stranger = { mediaCount: 1, contact: { known: false, kind: 'customer' as const } };
+      expect(await routeCase(input('', stranger), client)).toMatchObject({
+        intent: 'new_enquiry',
+        caseId: null,
+        attachment: 'new',
+        toHuman: false,
+        escalations: [],
+      });
+    },
+  );
+
+  it('a non-customer reading stands for a photo with words or on another channel, and the pre-filter still stops a known contact', async () => {
+    const client = new FakeModelClient({
+      router: () => reading({ intent: 'supplier_or_spam', confidence: 0.95 }),
+    });
+    for (const sent of [
+      input('We supply trade stock, see our range', { mediaCount: 1 }),
+      input('', { mediaCount: 1, channel: 'form' }),
+      input(''),
+    ])
+      expect(await routeCase(sent, client)).toMatchObject({
+        intent: 'supplier_or_spam',
+        attachment: 'none',
+      });
+    for (const kind of ['supplier', 'handyman', 'staff'] as const)
+      expect(
+        await routeCase(input('', { mediaCount: 1, contact: { known: true, kind } }), client),
+        kind,
+      ).toMatchObject({ attachment: 'none', prefiltered: expect.anything(), call: null });
+  });
+
   it('a photo with no words from someone with no open case is a new enquiry for the desk, however unsure the reading', async () => {
     const client = new FakeModelClient({ router: () => reading({ intent: 'unclear', confidence: 0.2 }) });
     expect(await routeCase(input('', { mediaCount: 1 }), client)).toMatchObject({
