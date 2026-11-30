@@ -554,7 +554,8 @@ A desk turn whose run never settled it before its lease ran out counts one faile
 is claimed again (`event_outbox.claim_started_at`, set as the pass starts the turn). At the fifth
 the turn is given up without being run again, with failure code `LeaseExpiredError`, and reaches the
 holding line and Ben's card like any other exhausted turn. A row claimed and never started is not
-counted. The column is additive and nullable, so its migration precedes the workers that set it.
+counted. Apply the column's migration before starting the workers that set it: a worker that starts
+first fails its desk-queue claims until the column exists, which delays messages and loses none.
 
 The additive `event_outbox.claim_token` migration must precede patched workers. It is nullable, so
 existing outbox rows and old producers remain readable. Stop and drain **all** old consumers before

@@ -670,7 +670,8 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
       if (provider === 'resend') return await resendInboundEmail(businessId, request);
       return await formEnquiry(businessId, request);
     } catch (error) {
-      // Nothing was recorded: every handler is one transaction. A 500 lets the provider try again.
+      // Nothing was recorded: every handler is one transaction. A 500 lets a provider that delivers
+      // again do so. Twilio does not for a message, which is why a failed intake is kept instead.
       deps.onError?.(error, `${provider}/${route}`);
       return json(500, { error: 'internal error' });
     }
