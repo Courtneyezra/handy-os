@@ -333,8 +333,8 @@ describe('work that fails', () => {
     expect(await w.runDue()).toEqual({ done: 0, retried: 0, dead: 0 });
   });
 
-  // The live proof of "never lose a message" found a kept message's words on its dead retry row,
-  // which neither erasure nor retention reaches.
+  // A bug fix: neither erasure nor retention reaches a queue row, so the error stored on one must not
+  // carry a failed query's values, which can be a person's words.
   it('stores and reports a failed query without the values it carried', async () => {
     await drain();
     const words = 'Water is coming through the kitchen ceiling.';
