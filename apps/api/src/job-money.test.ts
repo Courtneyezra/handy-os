@@ -252,7 +252,7 @@ it('batches accumulated work with currentness locks and retains mutation locks a
         idempotencyKey: `test:newer:${id}`,
       });
     }
-    expect((await deskJobs(scope)).jobs.some((job) => job.jobId === first.jobId)).toBe(false);
+    expect((await deskJobs(scope, principal)).jobs.some((job) => job.jobId === first.jobId)).toBe(false);
     const queue = await deskPayouts(scope, now);
     expect(queue.jobs.find((job) => job.jobId === first.jobId)?.money.owedPence).toBe(5000);
   });

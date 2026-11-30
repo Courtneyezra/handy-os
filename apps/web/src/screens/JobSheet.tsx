@@ -25,6 +25,7 @@ import {
 import { MediaStrip } from '../ui/MediaStrip';
 import { Muted, Section } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
+import { CustomerPhone } from './CustomerPhone';
 import { CallButton } from './CallButton';
 import { JobDay } from './JobDay';
 import { JobEventTimeline } from './JobEventTimeline';
@@ -156,6 +157,7 @@ function Address({ visit }: { visit: NonNullable<Sheet['visit']> }) {
         <p>
           <b>{visit.customerName}</b>
         </p>
+        {visit.customerPhone && <CustomerPhone phone={visit.customerPhone} />}
         {lines.length ? (
           <address style={{ fontStyle: 'normal' }}>
             {lines.map((line, index) => (
