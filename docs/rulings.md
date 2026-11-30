@@ -1238,6 +1238,8 @@ the price list, with his own estimate of what it costs, and mark an item as the 
 shown to the customer as an estimate; he buys it and is repaid at cost by his receipt, and anything above what
 the quote allowed is put to the customer before the work continues. Nobody types a customer price: that still holds.
 
+Revised 30 Nov 2026 (captain): under customer picks, Handy's own price goes to the customer with no person checking it first. The system approves it as `agent:picks`, and approval mode does not hold it. The captain chose no check over checking unsure scopes or prices above £300 first.
+
 **262. The assigned handyman may message the customer through the business number (supersedes 101 for the new
 system).** Captain, 5 Oct 2026: free messages through the business number, recorded on the job, with the desk's full
 safety checks applied to them; quick preset replies stay.
@@ -1474,3 +1476,5 @@ control." Confirmed 14 Nov 2026, when asked how to square this with answer 261: 
 handyman changes a line's time by any amount and the quote is approved in his name; the pricing engine still sets the
 price, never a typed price (261 unchanged in that). Ben decides only a line the handyman sends to him, or a line
 nothing estimated. The final contribution floor still holds a new quote that would not pay its way.
+
+Revised 30 Nov 2026 (captain): this ruling covers a handyman's own quote. Under customer picks Handy's price is approved by the system and goes with no person checking it first (see 261, revised 30 Nov 2026).

@@ -113,7 +113,7 @@ export default defineRailway((ctx) => {
   };
 
   const api = service('api', {
-    source: github('Courtneyezra/handy-os', { branch: 'main' }),
+    source: github('Courtneyezra/handy-os', { branch: 'main', checkSuites: true }),
     build: RUN.api.build,
     deploy: {
       ...placed,
@@ -128,7 +128,7 @@ export default defineRailway((ctx) => {
   });
 
   const worker = service('worker', {
-    source: github('Courtneyezra/handy-os', { branch: 'main' }),
+    source: github('Courtneyezra/handy-os', { branch: 'main', checkSuites: true }),
     build: RUN.worker.build,
     deploy: {
       ...placed,
@@ -144,7 +144,7 @@ export default defineRailway((ctx) => {
 
   // The only public service, on the domain Railway generated for it. It is given no provider secret.
   const web = service('web', {
-    source: github('Courtneyezra/handy-os', { branch: 'main' }),
+    source: github('Courtneyezra/handy-os', { branch: 'main', checkSuites: true }),
     build: RUN.web.build,
     deploy: { ...placed, ...RUN.web.deploy },
     env: {
