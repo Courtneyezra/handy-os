@@ -1,5 +1,6 @@
 /**
- * A job's place in a handyman's diary: held for a customer while they pay, then booked.
+ * A job's place in a handyman's diary: held, then booked. A hold keeps it for a customer while they
+ * pay and, on a job paid at Handy's price that nobody has claimed, until a handyman has the job.
  *
  * Every write here goes through the one resolver first: a place is given only where `capacityOverDays`
  * says the day can take the work, and what is given comes off what the resolver offers the next
@@ -78,7 +79,7 @@ export interface WorkOnClosingDay {
   /** The first of its days the change would shut. */
   day: string;
   slot: SlotType;
-  /** Held while a customer pays, or confirmed. */
+  /** `held`: for a customer who is paying, or for a paid job nobody has claimed. */
   status: 'held' | 'confirmed';
 }
 

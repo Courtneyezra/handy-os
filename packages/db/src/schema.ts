@@ -1972,8 +1972,9 @@ export const quotePriceLocks = pgTable(
 
 /**
  * A place in a handyman's diary for a job: the days it takes and the part of each day. `held` keeps
- * it for a customer while they pay, until `hold_expires_at`; `confirmed` is booked. The one resolver
- * (packages/scheduling) takes both off what his days can offer.
+ * it until `hold_expires_at`, for a customer while they pay or for a paid job nobody has claimed;
+ * `confirmed` is booked. The one resolver (packages/scheduling) takes both off what his days can
+ * offer.
  */
 export const bookings = pgTable(
   'bookings',

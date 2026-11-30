@@ -1386,7 +1386,7 @@ export const AvailabilityClash = z.object({
   title: z.string(),
   day: z.iso.date(),
   slot: z.enum(DIARY_SLOTS),
-  /** Held while a customer pays, or booked. */
+  /** `held`: for a customer who is paying, or for a paid job nobody has claimed. `confirmed` is booked. */
   status: z.enum(['held', 'confirmed']),
 });
 export type AvailabilityClash = z.infer<typeof AvailabilityClash>;

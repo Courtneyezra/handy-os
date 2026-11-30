@@ -642,8 +642,9 @@ export const DIARY_SLOTS = ['am', 'pm', 'full_day'] as const;
 export type DiarySlot = (typeof DIARY_SLOTS)[number];
 
 /**
- * Where a place in a handyman's diary stands. `held` is kept for a customer while they pay and
- * lapses by itself; `confirmed` is booked; `released` was given up, and says why.
+ * Where a place in a handyman's diary stands. `held` is kept until a time and then lapses by itself:
+ * for a customer while they pay, or for a paid job nobody has claimed. `confirmed` is booked;
+ * `released` was given up, and says why.
  */
 export const BOOKING_STATUSES = ['held', 'confirmed', 'released'] as const;
 export type BookingStatus = (typeof BOOKING_STATUSES)[number];
