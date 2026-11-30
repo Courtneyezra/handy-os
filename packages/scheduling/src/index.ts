@@ -12,8 +12,11 @@
  * a proposed slot beside the original, then confirms through `confirmDateChange` (rulings 136, 230,
  * 252). The late fee and the queued handyman notice commit with the move. A cutover booking
  * (`recordImportedBooking`) is written straight in as confirmed, and a cutover standing day
- * (`importStandingDay`) is stored without a vouch until someone gives one. Customer notices use
- * `sendJobNotice` (SMS).
+ * (`importStandingDay`) is stored without a vouch until someone gives one.
+ *
+ * The customer's dated messages are here too: a booking queues its confirmation as it is made, and
+ * the reminder the evening before each booked day runs from the queue. Both go on WhatsApp, or by
+ * SMS until their template is configured; other job notices use `sendJobNotice` (SMS).
  *
  * Who may take a job is read here too (`eligibleForJob`): the handymen Ben has vetted, narrowed by
  * what the job needs (`jobNeeds`), so customer picks and the price writer judge a job alike.
@@ -117,6 +120,7 @@ export {
   type TypedDay,
 } from './standing-availability';
 export {
+  arrivalWords,
   BOOKING_CONFIRMATION_RETRY_DELAY_MS,
   JOB_NOTICE_CHANNEL,
   retryBookingConfirmation,
@@ -124,6 +128,13 @@ export {
   sendJobNotice,
   type JobNotice,
 } from './notices';
+export {
+  BOOKING_REMINDER_UK_TIME,
+  runBookingReminders,
+  scheduleBookingReminders,
+  sendBookingReminder,
+  type ReminderRunOutcome,
+} from './reminders';
 export { addDays, isDay, UK_TIMEZONE, ukDateWords, ukDay, ukParts, weekdayOf, type UkParts } from './uk-time';
 export { distanceMiles, type LatLng } from './distance';
 export { JobNotFoundError, jobNeeds, normaliseSkill, type JobNeeds } from './job-needs';

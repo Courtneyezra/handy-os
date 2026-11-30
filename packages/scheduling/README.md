@@ -64,6 +64,25 @@ before Handy's price goes to a customer, holding the draft on Ben's `nobody_to_o
 empty. Proved by `packages/orchestration/src/picks-vetting.test.ts` and
 `apps/api/src/picks-journeys.test.ts` (nobody vetted, nobody fits).
 
+## The customer's dated messages (`src/notices.ts`, `src/reminders.ts`)
+
+`confirmBooking` queues the customer's confirmation (`booking.confirm_notice`) as it books, so
+every way of booking a visit tells her the handyman's first name, the first booked day and the
+arrival window of the slot she chose. The window is the one the quote page sold her
+(`arrivalWords`), even where his own hours make his half of the day start earlier. A handyman's
+claim that books her day sends that one message and no separate notice of his name. A booking
+imported at the cutover gets no confirmation, and a change of date sends no new one.
+
+`booking.reminder_run` is due at 6pm UK the day before the day it names. It queues one
+`booking.reminder` for each booking confirmed for that day, imported ones included, and queues the
+following day's run; the worker queues the first when it starts. A booking not confirmed, moved off
+the day, waiting to be moved, or on a job reported done or ended gets none, read again as it sends.
+Each booked day of a longer job has its own reminder, and none goes on any day but the one before.
+
+Proved by `apps/worker/src/booking-messages.test.ts`; the one message at a claim by
+`apps/api/src/picks-journeys.test.ts`.
+The channel rule and the templates are in the [deployment guide](../../docs/deploy.md#what-is-ready-and-what-is-not).
+
 ## Ben's call to a new lead (`src/call-task.ts`)
 
 Intake eligibility belongs to the [worker guide](../../apps/worker/README.md#the-call-first-flow-wp2).

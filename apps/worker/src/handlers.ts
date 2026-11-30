@@ -47,7 +47,7 @@ import {
   lapseOffer,
   startPicksClocks,
 } from '@handy-os/orchestration';
-import { retryBookingConfirmation } from '@handy-os/scheduling';
+import { retryBookingConfirmation, runBookingReminders, sendBookingReminder } from '@handy-os/scheduling';
 import { inboundRecoveryDue, sendHoldingLine } from './failure-holding';
 import { startApprovedReplyNudges } from './lead-agent';
 import { releaseForModelRetry } from '@handy-os/desk';
@@ -225,6 +225,19 @@ export function queueHandlers({
       );
       if (outcome === 'retry' || outcome === 'exhausted')
         throw new Error(`the booking confirmation has not gone (${outcome})`);
+      return outcome;
+    },
+    'booking.reminder_run': (work, now) =>
+      runBookingReminders(db, { businessId: work.businessId }, work.payload.day, now),
+    'booking.reminder': async (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the booking reminder's transport is not configured");
+      const outcome = await sendBookingReminder(db, { businessId: work.businessId }, work.payload, {
+        ...gate,
+        now: () => now,
+      });
+      if (outcome === 'retry' || outcome === 'exhausted')
+        throw new Error(`the booking reminder has not gone (${outcome})`);
       return outcome;
     },
     // The quote wait's two clocks (`startQuoteWait`): each reads where the wait has got to and does
