@@ -119,7 +119,7 @@ function WeekPanel({
         onToggle={() => onToggle('enquiries')}
       />
       <Trace
-        noun={week.quoteToBooking.jobs.length === 1 ? 'booked job' : 'booked jobs'}
+        noun={`${week.quoteToBooking.jobs.length === 1 ? 'job' : 'jobs'} booked from a sent quote`}
         jobs={week.quoteToBooking.jobs}
         open={open === 'booked'}
         onToggle={() => onToggle('booked')}

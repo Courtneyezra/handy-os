@@ -118,6 +118,8 @@ describe('the founder’s week', () => {
     ];
     expect(drawn(week)).toEqual(steps);
     expect(week).toHaveTextContent('Biggest drop: 1 from Opened to Book tapped.');
+    // The Booked step can hold a job no quote link reached, so this list names the narrower count.
+    expect(screen.getByRole('button', { name: 'Show the 1 job booked from a sent quote' })).toBeVisible();
     const whatsapp = within(screen.getByRole('region', { name: 'By channel' })).getByRole('group', {
       name: 'WhatsApp',
     });
