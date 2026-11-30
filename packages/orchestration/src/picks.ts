@@ -131,6 +131,7 @@ import {
 } from '@handy-os/domain';
 import { and, asc, count, desc, eq, gt, inArray, isNull, ne } from 'drizzle-orm';
 import { assignLead, bookPaidDay, releaseLead } from './assignments';
+import { shownPost } from './feed-kept';
 import type { ObjectStore } from '@handy-os/money';
 import { profilePhotoUrls } from './profile-photo';
 
@@ -2077,7 +2078,10 @@ export async function feedMine(
   const items = [];
   for (const post of posts) {
     const picks = await feedPicksOf(scope, post, { partyId, plays: true }, now);
-    if (picks) items.push({ postId: post.id, title: post.title, district: post.district, picks });
+    if (picks) {
+      const { title } = await shownPost(scope, post);
+      items.push({ postId: post.id, title, district: post.district, picks });
+    }
   }
   const bar = await barredUntil(scope, partyId, now);
   return { barredUntil: bar ? bar.toISOString() : null, items };

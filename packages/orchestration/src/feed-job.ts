@@ -66,7 +66,7 @@ export interface JobPostRead {
   jobId: string | null;
   customerPartyId: string | null;
   redactedAt: Date | null;
-  parts: ReadonlyArray<{ title: string; insteadOf?: number }>;
+  parts: ReadonlyArray<{ title: string; insteadOf?: number; lineKey?: string }>;
   media: ReadonlyArray<{ documentId: string }>;
 }
 
@@ -214,10 +214,9 @@ export async function jobPostWords(scope: BusinessScope, post: JobPostRead): Pro
             and(
               eq(quoteLines.businessId, scope.businessId),
               eq(quoteLines.quoteVersionId, version.id),
-              // An either-or option is a part's words only on a post that has it as a part.
-              ...(post.parts.some((part) => part.insteadOf !== undefined)
-                ? []
-                : [eq(quoteLines.spare, false)]),
+              // An either-or option is a part's words only on a post made with its pair: open, or the
+              // one kept once she has picked it.
+              ...(post.parts.some((part) => part.lineKey !== undefined) ? [] : [eq(quoteLines.spare, false)]),
             ),
           )
           .orderBy(asc(quoteLines.position), asc(quoteLines.id))

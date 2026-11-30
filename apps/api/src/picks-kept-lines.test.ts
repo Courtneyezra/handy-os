@@ -2,12 +2,14 @@
  * Customer picks keeps the customer's quote page abilities: a named offer is on the lines she keeps.
  * Her checkout on his price charges only those lines, at his price, and her declined line is recorded
  * as declined, exactly as on any checkout. Of an either-or pair, Handy's price and his offer are on
- * the option she keeps, and he times both. Invented people; the fake payment provider; no model.
+ * the option she keeps, and he times both; once she keeps one, the Feed shows and counts that one.
+ * Invented people; the fake payment provider; no model.
  */
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { QUOTE_PAGE_ROUTES, QuoteCheckoutStarted, QuotePicksView, systemActor } from '@handy-os/contracts';
-import { schema, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -16,12 +18,16 @@ import {
 } from '@handy-os/db/testing';
 import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
 import {
+  addFeedComment,
+  feedMine,
+  listFeedComments,
   makeOffer,
   memoryObjectStore,
   postJobToFeed,
   readFeed,
   setContractorProfile,
   setFeedGuess,
+  tidyJobPost,
   vetHandyman,
 } from '@handy-os/orchestration';
 import { judgeInstantPrice, listOwnPrices, loadQuoteForJob, loadQuoteVersion } from '@handy-os/quoting';
@@ -42,8 +48,8 @@ beforeAll(async () => {
 afterAll(() => t.close());
 
 /** A vetted handyman near the property, whose skills cover the fixtures' work. */
-async function vettedSam(): Promise<string> {
-  const sam = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+async function vetted(name: string): Promise<string> {
+  const handyman = await seedFixtureHandyman(t.db, business, name, NOW);
   await withBusiness(t.db, business, async (scope) => {
     const [property] = await scope.tx
       .select({ latitude: schema.properties.latitude, longitude: schema.properties.longitude })
@@ -57,7 +63,7 @@ async function vettedSam(): Promise<string> {
     await setContractorProfile(
       scope,
       {
-        partyId: sam,
+        partyId: handyman,
         skills: ['plumbing', 'shelving', 'plumbing_minor', 'silicone_sealant', 'door_fitting', 'general'],
         radiusMiles: 10,
         base:
@@ -68,10 +74,12 @@ async function vettedSam(): Promise<string> {
       },
       new Date(NOW.getTime() + 60_000),
     );
-    await vetHandyman(scope, { partyId: sam, approved: true, insuredUntil: '2027-11-01', by: BY }, NOW);
+    await vetHandyman(scope, { partyId: handyman, approved: true, insuredUntil: '2027-11-01', by: BY }, NOW);
   });
-  return sam;
+  return handyman;
 }
+
+const vettedSam = () => vetted('Sam Sample');
 
 /** The fixture's quote as customer picks sells it: Handy's price, open to offers. */
 async function onSale(sam: string, quote: Partial<Parameters<typeof seedQuoteFixture>[2]> = {}) {
@@ -251,4 +259,179 @@ it('has him time the either-or option on the Feed and with his offer, adding it 
   const his = (await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, own!.versionId)))!;
   expect(his.lines.map((line) => line.minutes)).toEqual([75, 90, 45]);
   expect(his.alternatives.map((line) => line.minutes)).toEqual([120]);
+}, 120_000);
+
+/** The job's post, made now, and one handyman's view of it. */
+async function posted(jobId: string) {
+  await withBusiness(t.db, business, (scope) => postJobToFeed(scope, jobId, NOW));
+  const [row] = await t.admin<{ id: string }>(
+    `select id from feed_posts where business_id = $1 and job_id = $2`,
+    [business.businessId, jobId],
+  );
+  const postId = row!.id;
+  const time = (partyId: string, times: ReadonlyArray<readonly [part: number, minutes: number]>) =>
+    withBusiness(t.db, business, async (scope) => {
+      for (const [part, minutes] of times) await setFeedGuess(scope, { postId, partyId, part, minutes });
+    });
+  const seenBy = async (partyId: string) =>
+    (
+      await withBusiness(t.db, business, (scope) =>
+        readFeed(scope, { partyId, plays: true }, { limit: 20 }, { store: memoryObjectStore() }),
+      )
+    ).posts.find((item) => item.id === postId)!;
+  return { postId, time, seenBy };
+}
+
+/** A photo she sent, with the desk's description of it, as the Feed reads one. */
+async function photoOf(jobId: string, description: string): Promise<string> {
+  const documentId = randomUUID();
+  const conversationId = randomUUID();
+  const caseFileId = randomUUID();
+  const partyId = business.parties.customer;
+  await withBusiness(t.db, business, async (scope) => {
+    const { businessId } = scope;
+    const record = (
+      type: 'document.recorded' | 'conversation.opened' | 'casefile.opened',
+      subjectId: string,
+      payload: Record<string, unknown>,
+    ) =>
+      appendEvent(scope, {
+        type,
+        actor: BY,
+        subjectId,
+        payload: payload as never,
+        idempotencyKey: `kept-lines:${type}:${subjectId}`,
+        jobId,
+      });
+    await scope.tx.insert(schema.documents).values({
+      id: documentId,
+      businessId,
+      kind: 'customer_photo',
+      storageKey: `fixtures/${businessId}/${jobId}/door.jpg`,
+      durability: 'local_only',
+      retentionClass: 'job_record',
+      jobId,
+      partyId,
+    });
+    await record('document.recorded', documentId, { kind: 'customer_photo' });
+    await scope.tx.insert(schema.conversations).values({ id: conversationId, businessId, partyId, jobId });
+    await record('conversation.opened', conversationId, { partyId });
+    await scope.tx.insert(schema.caseFiles).values({
+      id: caseFileId,
+      businessId,
+      conversationId,
+      partyId,
+      jobId,
+      stage: 'scoping',
+      openedAt: NOW,
+      record: {
+        facts: [
+          {
+            key: 'media_image',
+            value: description,
+            source: { kind: 'media_description', mediaId: documentId },
+          },
+        ],
+      },
+    });
+    await record('casefile.opened', caseFileId, { conversationId, partyId });
+  });
+  return documentId;
+}
+
+// The founder's choice on the Feed: once she keeps one of the two, the post shows and counts that one.
+it('shows and counts on the Feed only the option she keeps, for every handyman who timed it', async () => {
+  const sam = await vettedSam();
+  const jo = await vetted('Jo Sample');
+  const { fixture, pricePence, book } = await offered(sam, {
+    threeLines: true,
+    choice: { explanation: 'A tap, shelves and a door, one of two ways.', now: NOW, doorOption: true },
+  });
+  // Jo's price comes after Sam's, still offers both, and is the one she does not take.
+  await withBusiness(t.db, business, (scope) =>
+    makeOffer(
+      scope,
+      {
+        jobId: fixture.jobId,
+        contractorPartyId: jo,
+        pricePence,
+        day: addDays(ukDay(NOW), 3),
+        slot: 'am',
+        extra: 'Bleed the radiators',
+      },
+      NOW,
+    ),
+  );
+  const photo = await photoOf(fixture.jobId, 'a back door hanging on rusted hinges');
+  const { postId, time, seenBy } = await posted(fixture.jobId);
+  await time(sam, [
+    [0, 60],
+    [1, 90],
+    [2, 45],
+    [3, 120],
+  ]);
+  // Jo has timed the tap, the shelves and the new hinges, not the easing.
+  await time(jo, [
+    [0, 30],
+    [1, 30],
+    [3, 100],
+  ]);
+  await withBusiness(t.db, business, (scope) =>
+    addFeedComment(scope, {
+      postId,
+      reader: { partyId: sam, plays: true },
+      body: 'Hinges look tired.',
+      now: NOW,
+    }),
+  );
+  const before = await seenBy(jo);
+  expect([before.revealed, before.timedBy, before.parts.length]).toEqual([false, 1, 4]);
+
+  // She keeps the new hinges: the easing is passed over.
+  await book(['line_3']);
+
+  const post = await seenBy(sam);
+  expect(post.parts.map((part) => [part.part, part.title, part.insteadOf, part.yourMinutes])).toEqual([
+    [0, 'Fix the dripping kitchen tap', undefined, 60],
+    [1, 'Put up three shelves', undefined, 90],
+    [3, 'Rehang the back door on new hinges', undefined, 120],
+  ]);
+  expect(post.parts[2]!.guesses.map((guess) => guess.minutes)).toEqual([120, 100]);
+  expect(post.yourTotalMinutes).toBe(270);
+  expect(post.totals.map((total) => total.minutes)).toEqual([270, 160]);
+  expect(post.latestComment!.saidMinutes).toBe(270);
+  expect(post.media.map((item) => [item.documentId, item.part])).toEqual([[photo, 3]]);
+  // The hinges are on the kept way's own quote line.
+  expect(post.parts[2]!.supply?.note).toMatch(/^You bring .*hinge/i);
+  const comments = await withBusiness(t.db, business, (scope) =>
+    listFeedComments(scope, postId, { partyId: sam, plays: true }, { store: memoryObjectStore() }),
+  );
+  expect(comments.map((comment) => comment.saidMinutes)).toEqual([270]);
+  // He is not asked for a time on the way she passed over.
+  const jos = await seenBy(jo);
+  expect([jos.guessed, jos.revealed, jos.timedBy, jos.yourTotalMinutes]).toEqual([true, true, 2, 160]);
+}, 120_000);
+
+it('names the option she keeps where the post and his list of offers are titled from it', async () => {
+  const sam = await vettedSam();
+  const { fixture, book } = await offered(sam, {
+    title: 'New enquiry',
+    choice: { explanation: 'A door, one of two ways.', now: NOW, doorOption: true, doorOnly: true },
+  });
+  const { postId, seenBy } = await posted(fixture.jobId);
+  expect((await seenBy(sam)).title).toBe('Ease the sticking back door');
+  // Putting the post right keeps what the pick is read by.
+  await expect(
+    withBusiness(t.db, business, (scope) => tidyJobPost(scope, { postId, by: BY, now: NOW })),
+  ).resolves.toBe('unchanged');
+
+  await book(['line_3']);
+
+  const post = await seenBy(sam);
+  expect(post.title).toBe('Rehang the back door on new hinges');
+  expect(post.parts.map((part) => [part.part, part.title, part.insteadOf])).toEqual([
+    [1, 'Rehang the back door on new hinges', undefined],
+  ]);
+  const mine = await withBusiness(t.db, business, (scope) => feedMine(scope, sam, NOW));
+  expect(mine.items.find((item) => item.postId === postId)?.title).toBe('Rehang the back door on new hinges');
 }, 120_000);

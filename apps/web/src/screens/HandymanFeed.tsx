@@ -502,8 +502,9 @@ function Post({ post }: { post: FeedPostView }) {
   const multi = post.parts.length > 1;
   const next = post.parts.find((part) => part.yourMinutes == null && sent?.part !== part.part);
   // The line he is on: the one just let go of while it is sent, else the first without his time.
-  const shown = sent?.part ?? next?.part ?? post.parts.length - 1;
-  const part = post.parts[shown]!;
+  // Found by number: the post leaves out the option the customer passed over.
+  const sending = post.parts.find((line) => line.part === sent?.part);
+  const part = sending ?? next ?? post.parts.at(-1)!;
   const set = part.yourMinutes ?? (sent?.part === part.part ? sent.minutes : null);
   const locked = set != null;
   const shownTime = set ?? (live > 0 ? live : null);
@@ -517,9 +518,9 @@ function Post({ post }: { post: FeedPostView }) {
         {multi && (
           <Lines
             parts={post.parts}
-            shown={shown}
+            shown={post.parts.indexOf(part)}
             times={post.parts.map((line) =>
-              line.part === shown
+              line === part
                 ? shownTime
                 : (line.yourMinutes ?? (sent?.part === line.part ? sent.minutes : null)),
             )}

@@ -74,6 +74,13 @@ would replace (`reviseJobPost`, `feed_post.revised`):
 the one case a post's parts change. A guess already set stays where it is, by position. A re-price
 that charges the same touches neither.
 
+### Once the customer keeps one of an either-or pair
+
+The post shows and counts the one kept (`shownPost` in `feed-kept.ts`): the other is not sent, the
+kept one is named plainly, totals and a title made from the parts follow it, and only the parts
+shown need a time. The stored parts do not change; the pick is read from the quote's lines each time.
+Proved by `apps/api/src/picks-kept-lines.test.ts`.
+
 ## Matching, and what proves each
 
 ## The rules, and what proves each

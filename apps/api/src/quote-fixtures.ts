@@ -154,6 +154,8 @@ export async function seedQuoteFixture(
       steps?: string[];
       /** A second way of doing the door, either-or with the third line: the customer keeps one. */
       doorOption?: boolean;
+      /** The back door alone, without the tap and the shelves. */
+      doorOnly?: boolean;
     };
   },
 ): Promise<QuoteFixture> {
@@ -217,7 +219,7 @@ export async function seedQuoteFixture(
           jobId,
           pricedForPartyId: options.handyman,
           lines: [
-            ...CHOICE_LINES.map((line) =>
+            ...CHOICE_LINES.slice(options.choice.doorOnly ? 2 : 0).map((line) =>
               line.lineKey !== 'line_1'
                 ? line
                 : {

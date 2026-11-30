@@ -29,7 +29,8 @@ tracker and the web form:
   time. He does not see or set the customer's price: his times set it (his minutes at
   `picks.suggest.labourPencePerMinute` plus the materials as charged, inside his range; the middle of
   the range without a suggested rate), an either-or option is a part of its own, named "Or: …", timed
-  like the rest and added to no total, his day is the soonest his diary has and his free extra the
+  like the rest and added to no total until the customer keeps one of the pair (the post then carries
+  only that one), his day is the soonest his diary has and his free extra the
   first on Handy's list. He slides to send, once every part has a time: `feedPutForward` with
   `partMinutes`; a paper plane leaves, the card says Sent, and the Feed moves down to the next job. A
   paid job has his pay and the customer's day on page one and ends on the same card, claimed by

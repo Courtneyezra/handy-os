@@ -2453,6 +2453,8 @@ export interface FeedPostPart {
    * left out of every total, since one of the two is done.
    */
   insteadOf?: number;
+  /** On both parts of an either-or pair: the quote line it was made from, read to follow the customer's pick. */
+  lineKey?: string;
 }
 
 /** One photo or video on a post: a document of the one object store. */
