@@ -39,6 +39,12 @@ test('the lobby promises no time, stays after the window, and shows her own phot
 }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;
   await page.setViewportSize({ width: 375, height: 812 });
+  // The lobby is motion by design, and the page's entrances run under it. On CI's WebKit, with the
+  // page clock held, they run at a few frames a second for tens of seconds, so the page under the
+  // lobby never holds still long enough to scroll to or tap. This test proves the words, the absent
+  // clock and her photos, not the motion, so it reads the page as a customer who asked for reduced
+  // motion does. The motion itself: "Express respects reduced motion" (iphone.spec.ts).
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   // An hour past the fifteen minutes: the lobby stands while nobody has priced.
   await page.clock.setFixedTime(new Date('2026-10-07T11:00:30Z'));
   const words = 'Our handymen send their prices between jobs, usually the same day.';

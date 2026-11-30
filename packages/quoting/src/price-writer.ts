@@ -3533,11 +3533,14 @@ export const PICKS_APPROVER = agentActor('picks');
 export async function approveForPicks(scope: BusinessScope, versionId: string, now = new Date()) {
   const version = await loadQuoteVersion(scope, versionId);
   if (!version) return false;
+  // The job lock every contact path takes (`lockJobRow`, `lockContact`). FOR UPDATE would also refuse
+  // the share lock an event naming the job takes on it, and Ben placing a job reaches here holding
+  // the customer's row: a send settling on the job, waiting on that row, would close a deadlock.
   await scope.tx
     .select({ id: jobs.id })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, version.jobId)))
-    .for('update');
+    .for('no key update');
   const current = await loadQuoteVersion(scope, versionId);
   if (!current) return false;
   if (current.status === 'approved') return current.approvedBy === PICKS_APPROVER;
