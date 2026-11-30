@@ -92,6 +92,20 @@ describe('a place name against the areas', () => {
     expect(check('Radcliffe-on-Trent')).toMatchObject({ status: 'covered', area: 'Nottingham' });
   });
 
+  // A road beside a listed place was read as an uncovered district, and check_area's honest no
+  // ("Sorry, we don't cover A52") would have turned away a customer in Beeston.
+  it('reads a road number beside a place as a road, and an unlisted district beside one as unsettled', () => {
+    expect(check('Beeston, just off the A52')).toEqual({
+      status: 'covered',
+      area: 'Nottingham',
+      matched: { kind: 'place', value: 'Beeston' },
+    });
+    expect(check('Mickleover, by the A38')).toMatchObject({ status: 'covered', area: 'Derby' });
+    expect(check('Long Eaton near the M1')).toEqual({ status: 'unknown', area: null, matched: null });
+    expect(check('Derby DE55')).toMatchObject({ status: 'unknown' });
+    expect(check('the DE55 area')).toMatchObject({ status: 'not_covered', matched: { value: 'DE55' } });
+  });
+
   it('finds a listed place among a few words, the most particular first', () => {
     expect(check('Mickleover, Derby')).toMatchObject({ area: 'Derby', matched: { value: 'Mickleover' } });
     expect(check('near Beeston')).toMatchObject({ area: 'Nottingham', matched: { value: 'Beeston' } });

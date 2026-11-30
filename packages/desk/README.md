@@ -348,7 +348,8 @@ reads. `checkServiceArea` in `business-policy.ts` is the one coverage check: a f
 outward code or a place name is matched by `coverageOf` in `packages/domain` (case, spacing and
 hyphens aside; a slip forgiven only in a long name and only where one place is that close) and
 comes back covered with its area, not covered (a district no area lists) or unknown (a place no
-area lists: the postcode settles it). `isInServiceArea`, the postcode gate, is that check, and the
+area lists, or an unlisted district named beside a listed place: the postcode settles it). A road
+number among the words ("Beeston, off the A52") is never read as a district. `isInServiceArea`, the postcode gate, is that check, and the
 lead's `check_area` tool asks it too. `setServiceAreas` refuses a district or a place in two areas
 (`serviceAreaProblems`). Recording an out-of-area postcode
 in the Lead brief proposes a not-serviceable close for Ben's approval and hands the agent the honest

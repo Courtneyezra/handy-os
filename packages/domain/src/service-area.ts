@@ -13,7 +13,8 @@
  *   only when it is one slip in a long name (two in a very long one) and exactly one place is that
  *   close: "Mickelover" is Mickleover, but a short name is never guessed at, so "Denby" is not Derby.
  *   Anything else is unknown: a place not on the list may be inside the area or far outside it, and
- *   the postcode settles it.
+ *   the postcode settles it. So is an unlisted district named beside a listed place ("Derby DE55"),
+ *   where the words disagree; and a road number ("Beeston, off the A52") is no district at all.
  *
  * Pure: no IO and no imports. The areas' shape is checked by `ServiceAreas` in @handy-os/contracts.
  */
@@ -37,6 +38,17 @@ export interface Coverage {
 const RE_FULL_POSTCODE = /\b([A-Z]{1,2}[0-9][0-9A-Z]?)\s*([0-9][A-Z]{2})\b/;
 const RE_OUTWARD = /^[A-Z]{1,2}[0-9][0-9A-Z]?$/;
 const RE_OUTWARD_IN_TEXT = /\b([A-Z]{1,2}[0-9][0-9A-Z]?)\b/g;
+
+/**
+ * The UK's one-letter postcode areas (Birmingham, East London, Glasgow, Liverpool, Manchester, North
+ * London, Sheffield, West London): every other area has two letters. So "A52" or "A6" among a
+ * customer's words is a road, never a district.
+ */
+const ONE_LETTER_AREAS = new Set(['B', 'E', 'G', 'L', 'M', 'N', 'S', 'W']);
+const mayBeDistrict = (token: string): boolean => {
+  const letters = /^[A-Z]+/.exec(token)![0];
+  return letters.length === 2 || ONE_LETTER_AREAS.has(letters);
+};
 
 /** A place name as it is compared: lower case, letters and digits only ("West-Bridgford" is westbridgford). */
 export const placeKey = (name: string): string =>
@@ -129,16 +141,10 @@ export function coverageOf(areas: readonly ServiceAreaShape[], query: string): C
   const exact = names.find((n) => n.key === key);
   if (exact) return covered(exact.area, 'place', exact.place);
 
-  // An outward code among words ("the DE23 area"): a district says more than a town's name.
-  for (const match of upper.matchAll(RE_OUTWARD_IN_TEXT)) {
-    const district = match[1]!;
-    if (/[0-9]/.test(district) && areas.some((a) => a.districts.includes(district)))
-      return byDistrict(areas, district);
-  }
-  for (const match of upper.matchAll(RE_OUTWARD_IN_TEXT)) {
-    const district = match[1]!;
-    if (/^[A-Z]{1,2}[0-9]/.test(district)) return byDistrict(areas, district);
-  }
+  // A listed outward code among words ("the DE23 area"): a district says more than a town's name.
+  const tokens = [...upper.matchAll(RE_OUTWARD_IN_TEXT)].map((match) => match[1]!);
+  const listed = tokens.find((district) => areas.some((a) => a.districts.includes(district)));
+  if (listed) return byDistrict(areas, listed);
 
   // A listed place among a few words ("Mickleover, Derby", "near Beeston"): the longest one named.
   const words = text
@@ -151,7 +157,12 @@ export function coverageOf(areas: readonly ServiceAreaShape[], query: string): C
   const inside = names
     .filter((n) => phrases.has(n.key))
     .sort((a, b) => b.key.length - a.key.length || (a.place === a.area ? 1 : -1))[0];
-  if (inside) return covered(inside.area, 'place', inside.place);
+  // An unlisted outward code among words is a no only where no listed place is named beside it: with
+  // one ("Long Eaton near the M1", "Derby DE55") the words disagree and the postcode settles it. A
+  // road number such as A52 is never a district at all (`mayBeDistrict`).
+  const unlisted = tokens.find(mayBeDistrict);
+  if (inside) return unlisted ? unknown : covered(inside.area, 'place', inside.place);
+  if (unlisted) return byDistrict(areas, unlisted);
 
   // One slip in a long name, when exactly one place is that close.
   const slips = slipsFor(key.length);
