@@ -51,6 +51,7 @@ import {
   onOfficeAnswered,
   onCustomerAnswered,
   onCustomerMachine,
+  onOfficeMachine,
   onCustomerDialEnded,
   onInboundDialEnded,
   parseMailbox,
@@ -65,6 +66,7 @@ import {
   type CallTranscriber,
   type InboundMedia,
   type Providers,
+  type VoiceProvider,
 } from '@handy-os/comms';
 import {
   FormEnquiryRequest,
@@ -107,6 +109,8 @@ export interface ChannelRouteDeps {
   transcriber?: CallTranscriber;
   /** Whether a call leg may dial a number. Absent, any number may. */
   dialAllowed?: (phone: string) => boolean;
+  /** What hangs up the office's voicemail when it answers. Absent, the greeting plays on while the text goes. */
+  voice?: VoiceProvider;
   /** Told of a failure behind a route. It is given the route and the error, never a body. */
   onError?: (error: unknown, route: string) => void;
   /**
@@ -241,6 +245,7 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
       providers: deps.providersFor(businessId),
       ...(deps.transcriber ? { transcriber: deps.transcriber } : {}),
       ...(deps.dialAllowed ? { dialAllowed: deps.dialAllowed } : {}),
+      ...(deps.voice ? { voice: deps.voice } : {}),
     };
   }
 
@@ -325,13 +330,14 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
       return empty();
     }
     if (route === 'amd') {
-      await onCustomerMachine(
-        deps.db,
-        context,
-        bridgeId,
-        { answeredBy: field(fields, 'AnsweredBy') || null, callSid: field(fields, 'CallSid') || null },
-        callDeps,
-      );
+      // One address for both: the customer's leg of a call placed, and the office's of one coming in.
+      // Each reads only its own direction.
+      const answer = {
+        answeredBy: field(fields, 'AnsweredBy') || null,
+        callSid: field(fields, 'CallSid') || null,
+      };
+      await onCustomerMachine(deps.db, context, bridgeId, answer, callDeps);
+      await onOfficeMachine(deps.db, context, bridgeId, answer, callDeps);
       return empty();
     }
     if (route === 'dialled') {
@@ -482,7 +488,11 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
     if (!providerCallId || !recordingId)
       return json(400, { error: 'a recording without a CallSid or a RecordingSid' });
     if (field(fields, 'RecordingStatus').toLowerCase() !== 'completed') return empty();
-    const result = await recordCallRecording(deps.db, context, { providerCallId, recordingId });
+    const result = await recordCallRecording(deps.db, context, {
+      providerCallId,
+      recordingId,
+      source: field(fields, 'RecordingSource') || null,
+    });
     // A recording for a call we have no record of: said plainly, so it shows in the provider's log.
     if (result.outcome === 'refused') return json(409, { error: result.reason });
     const bridge = bridgeDeps(businessId);

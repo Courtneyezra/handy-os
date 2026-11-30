@@ -26,13 +26,17 @@ import {
   onBridgeAccepted,
   onBridgeWhisper,
   onCustomerDialEnded,
+  OFFICE_MACHINE,
+  noteBridgeRecording,
   onInboundDialEnded,
   onOfficeAnswered,
+  onOfficeMachine,
   type BridgeDeps,
 } from './call-bridge';
 import { OFFICE_BUSY_LINE } from './call-twiml';
-import { receiveMessage } from './inbound';
+import { receiveMessage, recordCallRecording } from './inbound';
 import { createFakeProviders, type FakeProviders } from './providers/fakes';
+import { createFakeTranscriber, createFakeVoiceProvider } from './providers/voice-fakes';
 import { setTestSetting } from './test-settings';
 
 const BASE = 'https://api.handy.example.invalid';
@@ -343,6 +347,206 @@ describe('the office on an inbound call', () => {
     expect(sentTo(phone).map((m) => m.body)).toContain(
       'Sorry we missed your call, when suits for a call back? Or send us some photos or a quick video here.',
     );
+  });
+});
+
+/**
+ * The fault (the ask: a call answered by Ben's voicemail is spotted and treated as missed): the
+ * office presses no key, so its handset's voicemail answering read as the office taking the call, and
+ * the caller was neither texted nor put on Ben's call-back list.
+ */
+describe('the office handset’s voicemail answering', () => {
+  const MISSED = `HX${'a'.repeat(32)}`;
+  const configure = (templates: object) =>
+    setTestSetting(t.db, business, 'comms.approved_templates', templates, now);
+  // A caller who has never written has a shut WhatsApp window: a miss reaches them as the template.
+  beforeAll(() => configure({ missed_call_utility_v2: { approved: true, id: MISSED } }));
+  afterAll(() => configure({}));
+  const leg = () => `CA${randomUUID().replaceAll('-', '')}`;
+  const reading = (
+    bridgeId: string,
+    answeredBy: string | null,
+    callSid: string,
+    voice?: ReturnType<typeof createFakeVoiceProvider>,
+  ) =>
+    onOfficeMachine(
+      t.db,
+      business,
+      bridgeId,
+      { answeredBy, callSid },
+      { ...deps(), ...(voice ? { voice } : {}) },
+    );
+  const row = async (bridgeId: string) =>
+    (
+      await t.admin<{ status: string; error: string | null; turn_id: string | null }>(
+        'select status, error, turn_id from bridge_calls where id = $1',
+        [bridgeId],
+      )
+    )[0]!;
+
+  it('is listened for on a handset’s leg, and not on a softphone’s', async () => {
+    now = OPEN;
+    const handset = await ring(mobile());
+    expect(handset.twiml).toContain(
+      `machineDetection="Enable" amdStatusCallback="${BASE}/webhooks/twilio/${business.businessId}/bridge/${handset.bridge.id}/amd"`,
+    );
+    await onInboundDialEnded(t.db, business, handset.bridge.id, 'business', ended('no-answer'), deps());
+
+    const SIP = 'sip:office@handy-test.sip.twilio.com';
+    await setTestSetting(t.db, business, 'call.office_sip', SIP, now);
+    try {
+      const softphone = await ring(mobile());
+      expect(softphone.twiml).toContain(`>${SIP}</Sip>`);
+      expect(softphone.twiml).not.toMatch(/machineDetection|amdStatusCallback/);
+      await onInboundDialEnded(t.db, business, softphone.bridge.id, 'business', ended('no-answer'), deps());
+    } finally {
+      await setTestSetting(t.db, business, 'call.office_sip', '', now);
+    }
+  });
+
+  it.each(['machine_start', 'fax'])(
+    'makes the call a miss on a %s reading: the greeting is hung up and the caller gets what a miss gets',
+    async (answeredBy) => {
+      now = OPEN;
+      const from = mobile();
+      const call = await ring(from);
+      await onOfficeAnswered(t.db, business, call.bridge.id, deps());
+      const voice = createFakeVoiceProvider();
+      const greeting = leg();
+      await reading(call.bridge.id, answeredBy, greeting, voice);
+      expect(await row(call.bridge.id)).toMatchObject({ status: 'missed', error: OFFICE_MACHINE });
+      expect(voice.ended).toEqual([greeting]);
+      expect((await openCards(call.bridge.conversation_id)).map((c) => c.reason)).toEqual(['call_back_now']);
+      // The text waits for the dial's end, which the hang-up brings.
+      expect(sentTo(from)).toEqual([]);
+      const after = await onInboundDialEnded(
+        t.db,
+        business,
+        call.bridge.id,
+        'business',
+        { ...ended('completed', 4), callStatus: 'in-progress' },
+        deps(),
+      );
+      expect(said(after)).toContain('Sorry we missed you.');
+      expect(after).toContain('<Record ');
+      expect(sentTo(from)).toMatchObject([{ template: { id: MISSED } }]);
+      expect(await row(call.bridge.id)).toMatchObject({ status: 'missed' });
+    },
+  );
+
+  it.each(['human', 'unknown', null])('leaves the call joined on a %s reading', async (answeredBy) => {
+    now = OPEN;
+    const call = await ring(mobile());
+    await onOfficeAnswered(t.db, business, call.bridge.id, deps());
+    const voice = createFakeVoiceProvider();
+    await reading(call.bridge.id, answeredBy, leg(), voice);
+    expect(await status(call.bridge.id)).toBe('connected');
+    expect(voice.ended).toEqual([]);
+    await onInboundDialEnded(t.db, business, call.bridge.id, 'business', ended('completed'), deps());
+    expect(await status(call.bridge.id)).toBe('completed');
+  });
+
+  it('joins nobody when the reading arrives before the greeting’s leg asks to be joined', async () => {
+    now = OPEN;
+    const call = await ring(mobile());
+    await reading(call.bridge.id, 'machine_start', leg(), createFakeVoiceProvider());
+    expect(await onOfficeAnswered(t.db, business, call.bridge.id, deps())).toContain('<Hangup/>');
+    expect(await status(call.bridge.id)).toBe('missed');
+  });
+
+  it('texts the caller at once when the greeting cannot be hung up', async () => {
+    now = OPEN;
+    const refusedFrom = mobile();
+    const refused = await ring(refusedFrom);
+    await onOfficeAnswered(t.db, business, refused.bridge.id, deps());
+    const voice = createFakeVoiceProvider();
+    voice.failNext();
+    await expect(reading(refused.bridge.id, 'machine_start', leg(), voice)).rejects.toThrow(
+      'refused to end the call',
+    );
+    expect(sentTo(refusedFrom)).toHaveLength(1);
+    await onInboundDialEnded(t.db, business, refused.bridge.id, 'business', ended('completed'), deps());
+    expect(sentTo(refusedFrom)).toHaveLength(1);
+
+    const unwiredFrom = mobile();
+    const unwired = await ring(unwiredFrom);
+    await onOfficeAnswered(t.db, business, unwired.bridge.id, deps());
+    await reading(unwired.bridge.id, 'machine_start', leg());
+    expect(await status(unwired.bridge.id)).toBe('missed');
+    expect(sentTo(unwiredFrom)).toHaveLength(1);
+  });
+
+  it('reads the message the caller left, never the greeting', async () => {
+    now = OPEN;
+    const call = await ring(mobile());
+    await onOfficeAnswered(t.db, business, call.bridge.id, deps());
+    await reading(call.bridge.id, 'machine_start', leg(), createFakeVoiceProvider());
+    await onInboundDialEnded(
+      t.db,
+      business,
+      call.bridge.id,
+      'business',
+      { ...ended('completed', 4), callStatus: 'in-progress' },
+      deps(),
+    );
+    const report = (source: string) =>
+      recordCallRecording(t.db, business, {
+        providerCallId: call.callSid,
+        recordingId: `RE${randomUUID().replaceAll('-', '')}`,
+        source,
+      });
+    const greeting = await report('DialVerb');
+    expect(greeting.outcome).toBe('recording_set_aside');
+    const transcriber = createFakeTranscriber('[Customer]: My kitchen tap is leaking.');
+    await noteBridgeRecording(t.db, business, call.callSid, { ...deps(), transcriber });
+    expect(transcriber.calls).toEqual([]);
+
+    const left = await report('RecordVerb');
+    if (left.outcome !== 'recording_attached') throw new Error(`the message was ${left.outcome}`);
+    await noteBridgeRecording(t.db, business, call.callSid, { ...deps(), transcriber });
+    expect(transcriber.calls.map((c) => c.recordingDocumentId)).toEqual([left.documentId]);
+    const [turn] = await t.admin<{ body: string }>('select body from turns where id = $1', [
+      (await row(call.bridge.id)).turn_id,
+    ]);
+    expect(turn?.body).toBe('[Customer]: My kitchen tap is leaking.');
+    // The greeting is still on record against the caller, so retention and erasure reach it.
+    const kept = await t.admin<{ id: string }>(
+      `select id from documents where kind = 'call_recording' and party_id = $1`,
+      [call.bridge.customer_party_id],
+    );
+    expect(kept).toHaveLength(2);
+  });
+
+  it('keeps an answered call’s recording when no voicemail was read', async () => {
+    now = OPEN;
+    const call = await ring(mobile());
+    await talk(call.bridge.id, 60);
+    expect(
+      await recordCallRecording(t.db, business, {
+        providerCallId: call.callSid,
+        recordingId: `RE${randomUUID().replaceAll('-', '')}`,
+        source: 'DialVerb',
+      }),
+    ).toMatchObject({ outcome: 'recording_attached' });
+  });
+
+  it('changes nothing for a call already over, or one ringing a handyman', async () => {
+    now = OPEN;
+    const over = await ring(mobile());
+    await talk(over.bridge.id, 60);
+    const voice = createFakeVoiceProvider();
+    await reading(over.bridge.id, 'machine_start', leg(), voice);
+    expect(await status(over.bridge.id)).toBe('completed');
+
+    // The seeded customer's job is a handyman's, so their call rings him.
+    pass(60 * 60);
+    const his = await ring(business.customerPhone);
+    expect(his.bridge.status).toBe('ringing_assignee');
+    expect(his.twiml).not.toMatch(/machineDetection|amdStatusCallback/);
+    await reading(his.bridge.id, 'machine_start', leg(), voice);
+    expect(await status(his.bridge.id)).toBe('ringing_assignee');
+    expect(voice.ended).toEqual([]);
+    await onInboundDialEnded(t.db, business, his.bridge.id, 'assignee', ended('no-answer'), deps());
   });
 });
 

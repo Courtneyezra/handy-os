@@ -20,6 +20,7 @@ export {
   onOfficeAnswered,
   onCustomerAnswered,
   onCustomerMachine,
+  onOfficeMachine,
   onCustomerDialEnded,
   onInboundDialEnded,
   placeAssignedCall,

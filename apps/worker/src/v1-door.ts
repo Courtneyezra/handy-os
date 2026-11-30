@@ -135,6 +135,7 @@ import {
   loadJobBooking,
 } from '@handy-os/scheduling';
 import { deskFor, workDeskQueue, PRODUCTION_DESK_FLAGS, type DeskWorkerDeps } from './desk-worker';
+import type { LeadNudges } from './dbos/lead-nudges';
 import { leadScopedTurn } from './lead-agent';
 import { queueHandlers } from './handlers';
 import { postcodeLocations } from './postcode-locations';
@@ -1198,6 +1199,14 @@ export function createV1Door(
       comms: { providers },
       payments: createFakePaymentProvider(),
       bridge,
+      // The plays run no reminder clock: a schedule a follow-up asks for starts and never falls due.
+      leadNudges: () => ({
+        start: async () => ({}) as Awaited<ReturnType<LeadNudges['start']>>,
+        cancel: async () => {},
+        handle: () => {
+          throw new Error('the plays keep no reminder schedule');
+        },
+      }),
     }),
     clock: now,
   });

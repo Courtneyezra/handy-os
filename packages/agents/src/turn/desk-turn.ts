@@ -24,6 +24,8 @@ import {
   APPROVED_TEMPLATES,
   GATE_TAXONOMY,
   QUOTE_WAIT_NO_HANDYMAN_LINE,
+  greetingFirstName,
+  launchAutonomy,
   type Escalation,
   type LeadState,
   type StateConfigEntry,
@@ -75,7 +77,7 @@ import {
 } from '@handy-os/desk';
 import { DESK_APPROVER } from '../gate';
 import { RE_QUOTE_PROMISE } from '../tools/lead/questions';
-import { RE_MEDIA_ASK, isCallInvitation, questionAfterPostcode } from '../tools/lead/tools';
+import { RE_MEDIA_ASK, isCallInvitation, mediaAsksIn, questionAfterPostcode } from '../tools/lead/tools';
 import type { ModelClient } from '../models/shape';
 import type {
   LeadCase,
@@ -260,6 +262,96 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 
 /** Escalations a person reads first: put on top of the desk. */
 const ON_TOP = new Set(['complaint', 'safety', 'legal', 'abuse', 'minor']);
+
+/**
+ * A reminder of the request that followed a call, due while the window is shut. A call opens no
+ * window, so no words of the agent's own can go and none of its templates says this truthfully: the
+ * approved video request goes as it is, with no model call, under the ladder's level for a nudge.
+ * It goes once: a photo or video is asked for and reminded once, as in the agent's own messages.
+ */
+async function postCallReminder(
+  file: CaseFile,
+  turn: Turn,
+  party: Party,
+  leadCase: LeadCase,
+  lead: LeadDeskDeps,
+  hooks: DeskHooks,
+  nudge: NonNullable<DeskHooks['nudge']>,
+  configVersion: number,
+): Promise<LeadDeskOutcome> {
+  const ref = { turnId: null, runId: hooks.runId, jobId: hooks.jobId, configVersion };
+  if (mediaAsksIn(leadCase.thread) > 1) {
+    await lead.recordDecisions(file, ref, [
+      {
+        action: 'turn.nudge_ineligible',
+        tool: null,
+        arguments: {},
+        autonomy: 'auto',
+        rationale: 'the video request has been reminded once already',
+        step: 1,
+      },
+    ]);
+    return {
+      result: null,
+      sent: null,
+      held: false,
+      note: 'the video request has been reminded once already',
+    };
+  }
+  const autonomy = (await lead.ports(file, leadCase).autonomy?.('nudge')) ?? launchAutonomy('nudge');
+  await lead.recordDecisions(file, ref, [
+    {
+      action: 'turn.post_call_reminder',
+      tool: null,
+      arguments: { nudge: nudge.nudge },
+      autonomy,
+      rationale: 'nothing has come back since the request after the call, and the window is shut',
+      step: 1,
+    },
+  ]);
+  if (autonomy === 'never')
+    return { result: null, sent: null, held: false, note: 'the autonomy ladder has nudge at never' };
+  const channel: ReplyChannel = leadReplyChannel(turn.channel, party);
+  const window = windowOf(party, channel, hooks.now);
+  const template = { id: 'video_request', variables: { '1': greetingFirstName(party.name) ?? 'there' } };
+  const body = filled(template.id, template.variables);
+  const bubbles: RenderedBubble[] = [{ text: body, gapMs: 0 }];
+  const key = `${nudge.fromTurnId}:lead:nudge:${nudge.nudge}`;
+  if (autonomy === 'approve') {
+    hooks.hold(
+      'send_proposed',
+      `send_proposed: the autonomy ladder has this nudge at approve, so Ben approves it before it goes (${key})`,
+      false,
+      {
+        channel,
+        body,
+        template,
+        runId: hooks.runId,
+        key,
+        unansweredSince: nudge.fromTurnId,
+        nudge: nudge.nudge,
+      },
+    );
+    return { result: null, sent: null, held: true, note: 'the reminder waits for Ben to approve it' };
+  }
+  const sent = await hooks.send({
+    channel,
+    window,
+    template,
+    bubbles,
+    key,
+    unansweredSince: nudge.fromTurnId,
+  });
+  if (!sent.ok) {
+    if (sent.reason === 'outside working hours')
+      return { result: null, sent: null, held: false, note: sent.reason };
+    hooks.hold('send_refused', `the reminder after the call was not sent: ${sent.reason}`);
+    return { result: null, sent: null, held: true, note: `the reminder was refused (${sent.reason})` };
+  }
+  const outbound = file.turns.find((t) => t.id === sent.turnId);
+  if (outbound) outbound.nudgeFromTurnId = nudge.fromTurnId;
+  return { result: null, sent: { ...sent, window }, held: false, note: 'reminder after a call sent' };
+}
 
 /** A template's words with its variables filled, as the record keeps them. */
 function filled(templateId: string, variables: Record<string, string>): string {
@@ -873,6 +965,13 @@ async function leadTurn(
     );
     return { result: null, sent: null, held: false, note: 'the current state has no matching nudge' };
   }
+  if (
+    hooks.nudge &&
+    !leadCase.window.open &&
+    leadCase.state === 'chat_scoping' &&
+    turn.runId?.startsWith('post-call:')
+  )
+    return postCallReminder(file, turn, party, leadCase, lead, hooks, hooks.nudge, config.version);
   const turnRef = {
     turnId: trigger === 'inbound' ? turn.id : null,
     runId: hooks.runId,

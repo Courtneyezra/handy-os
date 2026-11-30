@@ -1157,14 +1157,20 @@ including its variables, retain their punctuation.
   in Ben's transcript selects `post_call_followup_v1`; a video request selects `1_contact_generic`
   and takes precedence if both are requested. Without evidence of either request, including
   Ben-confirmed facts without a transcript, `video_request` asks for evidence without claiming
-  it was discussed. Inside the customer's 24-hour WhatsApp window (their own last WhatsApp
-  message under a day old; a phone call does not open it) the acknowledgement, and each
-  missed-call message, speaks for the business as "we" with the same meaning; the approved
+  it was discussed. An answered inbound call with no transcript (recording off, or none 15 minutes
+  after it ended) gets that `video_request` too, while its case is still being scoped, only one
+  case could be the one they rang about and the caller has not written or rung since. A follow-up
+  that goes is reminded as a written ask is;
+  with the window shut, the reminder is the approved `video_request`, sent once. Inside the
+  customer's 24-hour WhatsApp window (their own last WhatsApp message under a day old; a phone
+  call does not open it) the acknowledgement, and each missed-call message, speaks for the business as "we" with the same meaning; the approved
   template only when the window is shut (the captain, 23 Oct 2026).
   These acknowledgements have no SMS fallback, including delivery failures.
   Only a human Ben follow-up after the call suppresses that acknowledgement; automated replies
   do not. Missing or failed transcripts, uncertain or unsuitable work, and blocked follow-up
-  remain visible in Ben's exceptions queue. An eligible uncertain inbound call still gets a generic
+  remain visible in Ben's exceptions queue. A voicemail that answers the office handset on an
+  inbound call makes it a missed call: the greeting is hung up and is not read as the caller's
+  message. An eligible uncertain inbound call still gets a generic
   media request; its evidenced facts remain available to the customer's next chat reply while
   Ben's fit confirmation waits (see the [worker guide](apps/worker/README.md)).
   Ben's confirmed facts can resume the handoff without

@@ -7,6 +7,8 @@
  *   - a missed call's line and the voicemail's follow-up are not both sent;
  *   - a voicemail is not a person spoken to, so the call may still be offered in chat;
  *   - a caller who said stop is sent nothing after the call;
+ *   - a call the office handset's voicemail answered is followed up as a miss;
+ *   - a call with no words, from a caller with two open cases, sends nothing and opens no third.
  *   - a reply while Ben's fit card is open reaches the lead with what the call evidenced.
  *
  * Everyone is invented, on Ofcom's drama numbers.
@@ -21,6 +23,7 @@ import {
   callFile,
   noteBridgeRecording,
   onOfficeAnswered,
+  onOfficeMachine,
   onInboundDialEnded,
   receiveMessage,
   recordCallRecording,
@@ -29,6 +32,7 @@ import {
 import {
   createFakeProviders,
   createFakeTranscriber,
+  createFakeVoiceProvider,
   officeRangUnanswered,
   setTestSetting,
 } from '@handy-os/comms/testing';
@@ -452,6 +456,78 @@ describe('after a customer rings in', () => {
     expect((await cards(call.conversationId)).map((c) => c.reason)).not.toContain(
       'post_call_follow_up_waiting',
     );
+  });
+
+  // Intent: a call Ben's voicemail answers is treated as missed (30 Nov 2026). It read as a call he
+  // took, so the caller was told it was good to speak.
+  it('follows a call the office handset’s voicemail answered as a miss, never as a conversation', async () => {
+    const phone = mobile();
+    await writes(phone, 'Hi, can you fix a leaking kitchen tap?');
+    tick(10_000);
+    await work();
+    const before = sentTo(phone).length;
+    tick(5 * 60_000);
+    const call = await ring(phone);
+    await onOfficeAnswered(t.db, business, call.id, deps());
+    await onOfficeMachine(
+      t.db,
+      business,
+      call.id,
+      { answeredBy: 'machine_start', callSid: `CA${randomUUID().replaceAll('-', '')}` },
+      { ...deps(), voice: createFakeVoiceProvider() },
+    );
+    await onInboundDialEnded(
+      t.db,
+      business,
+      call.id,
+      'business',
+      { dialStatus: 'completed', dialCallSid: null, durationSeconds: 4, callStatus: 'in-progress' },
+      deps(),
+    );
+    // The dial's recording is the greeting; the provider reports it like any other.
+    await recordCallRecording(t.db, business, {
+      providerCallId: call.callSid,
+      recordingId: `RE${randomUUID().replaceAll('-', '')}`,
+      source: 'DialVerb',
+    });
+    await noteBridgeRecording(t.db, business, call.callSid, {
+      ...deps(),
+      transcriber: createFakeTranscriber('[Customer]: Hello, I cannot get to the phone right now.'),
+    });
+    tick(30 * 60_000);
+    await work();
+    expect(
+      sentTo(phone)
+        .slice(before)
+        .map((m) => m.body),
+    ).toEqual([
+      'Sorry we missed your call, when suits for a call back? Or send us some photos or a quick video here.',
+    ]);
+    expect((await cards(call.conversationId)).map((c) => c.reason)).toContain('call_back_now');
+  });
+
+  it('sends nothing and opens no case after a wordless call from a caller with two open cases', async () => {
+    const customer = await withCases(['tap repair', 'fence repair'], false);
+    const call = await ring(customer.phone);
+    await onOfficeAnswered(t.db, business, call.id, deps());
+    await onInboundDialEnded(
+      t.db,
+      business,
+      call.id,
+      'business',
+      { dialStatus: 'completed', dialCallSid: null, durationSeconds: 60 },
+      deps(),
+    );
+    const open = () =>
+      t.admin(`select id from case_files where business_id = $1 and conversation_id = $2`, [
+        business.businessId,
+        customer.conversationId,
+      ]);
+    const before = (await open()).length;
+    tick(30 * 60_000);
+    await work();
+    expect(sentTo(customer.phone)).toEqual([]);
+    expect(await open()).toHaveLength(before);
   });
 
   // G2 of the post-call read (29 Oct 2026): most calls read as unclear, and the customer replies to

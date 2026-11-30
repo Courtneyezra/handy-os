@@ -48,5 +48,7 @@ export function stagingVoice(voice: VoiceProvider, allow: StagingAllowlist): Voi
       if (!phone(request.to)) throw refused();
       return voice.placeCall(request);
     },
+    // A leg being ended was one this process dialled, so its number has passed the list already.
+    endCall: (sid) => voice.endCall(sid),
   };
 }
