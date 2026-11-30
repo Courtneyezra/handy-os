@@ -819,9 +819,9 @@ export interface ExtraTask {
  * Book a held place: the customer has paid. A hold that has not run out is simply booked, with a
  * task for each line of the quote they kept (`declinedLineKeys` are the lines they declined), and
  * the answer names any of its days the diary has shut since (`closedDays`; captain, 25 Oct 2026: it
- * still books, and Ben moves it). Booking it queues the customer's confirmation. One that has run out is booked if the diary can still take the
+ * still books, and Ben moves it). One that has run out is booked if the diary can still take the
  * work there; if somebody else has the day by now it is given up, and the answer says the job has
- * no date.
+ * no date. Booking it queues the customer's confirmation.
  */
 export async function confirmBooking(
   scope: BusinessScope,

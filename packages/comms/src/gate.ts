@@ -398,8 +398,8 @@ type Decision = { go: true; plan: Plan } | { go: false; result: SendResult };
 /**
  * The approved copy a sender may fall back to when the WhatsApp session is shut: a notice to a
  * handyman, his sign-in invitation, the customer's quote-ready message, a handyman's price
- * arriving, and a booking's confirmation and day-before reminder. Proposed copy goes only once approved and configured. Any other sender's free text is
- * refused once it has shut.
+ * arriving, and a booking's confirmation and day-before reminder. Proposed copy goes only once
+ * approved and configured. Any other sender's free text is refused once it has shut.
  */
 const CLOSED_WINDOW_TEMPLATES: Partial<Record<SenderKey, readonly string[]>> = {
   'system.handyman_notice': ['handy_handyman_notice', PICKS_JOB_ALERT_TEMPLATE],
