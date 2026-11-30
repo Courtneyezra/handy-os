@@ -126,6 +126,7 @@ async function failedTurn(phone: string, confidentRouter: boolean, failure: Fail
     );
   return {
     ...desk,
+    arrived,
     alerts,
     retryJobs,
     held,
