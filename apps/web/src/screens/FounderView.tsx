@@ -65,6 +65,9 @@ function Trace({
   );
 }
 
+const funnelRows = (steps: FounderWeek['funnel']) =>
+  steps.map((step) => ({ label: step.label, value: step.count }));
+
 function rateNote(now: FounderWeek['quoteToBooking'], before: FounderWeek['quoteToBooking']): string {
   if (now.rate === null) return 'not available';
   const of = `${now.numerator} of ${now.denominator}`;
@@ -124,7 +127,7 @@ function WeekPanel({
       {week.enquiries.count > 0 ? (
         <section aria-label="Where enquiries went" className="hs-card hs-stack">
           <b>Where enquiries went</b>
-          <Funnel rows={week.funnel.map((row) => ({ label: row.label, value: row.count }))} />
+          <Funnel rows={funnelRows(week.funnel)} />
           {week.largestDrop && (
             <p className="hs-tiny hs-mut">
               Biggest drop: {week.largestDrop.count} from {week.largestDrop.from} to {week.largestDrop.to}.
@@ -143,21 +146,21 @@ function WeekPanel({
       {week.channels.length > 0 && (
         <section aria-label="By channel" className="hs-card hs-stack">
           <b>By channel</b>
-          <KeyValue
-            rows={week.channels.map((row) => [
-              CHANNEL_LABEL[row.channel],
-              `${row.enquiries} · ${row.booked} booked`,
-            ])}
-          />
-          {week.channels.map((row) => (
-            <Trace
-              key={row.channel}
-              noun={`${CHANNEL_LABEL[row.channel]} enquiries`}
-              jobs={row.jobs}
-              open={open === row.channel}
-              onToggle={() => onToggle(row.channel)}
-            />
-          ))}
+          {week.channels.map((row) => {
+            const name = CHANNEL_LABEL[row.channel];
+            return (
+              <div key={row.channel} role="group" aria-label={name} className="hs-stack">
+                <span>{name}</span>
+                <Funnel rows={funnelRows(row.funnel)} />
+                <Trace
+                  noun={`${name} enquiries`}
+                  jobs={row.funnel[0]?.jobs ?? []}
+                  open={open === row.channel}
+                  onToggle={() => onToggle(row.channel)}
+                />
+              </div>
+            );
+          })}
         </section>
       )}
       <section aria-label="Handymen" className="hs-card hs-stack">

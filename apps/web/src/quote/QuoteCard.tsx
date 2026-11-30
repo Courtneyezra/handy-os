@@ -365,6 +365,7 @@ export function QuoteCard({
 
   const startPayment = () => {
     if (!ready) return;
+    track?.({ name: 'book_tapped' });
     track?.({ name: 'pay_tapped', method: 'card' });
     setProblem(null);
     pay.mutate({
@@ -758,12 +759,13 @@ export function QuoteCard({
           depositPence={deposit}
           balancePence={balance}
           onChange={() => dateSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-          onAction={() =>
+          onAction={() => {
+            track?.({ name: 'book_tapped' });
             (ready ? bookSectionRef : dateSectionRef).current?.scrollIntoView({
               behavior: 'smooth',
               block: ready ? 'start' : 'center',
-            })
-          }
+            });
+          }}
         />
       )}
     </QuoteTimer>
