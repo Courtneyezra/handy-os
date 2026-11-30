@@ -343,8 +343,10 @@ describe('GET /v1/me', () => {
       'diaries.manage',
       'handymen.manage',
       'showcase.manage',
+      'customers.see_contact',
       'feed.manage',
     ]);
+    expect(handyman.capabilities).not.toContain('customers.see_contact');
   });
 });
 
@@ -488,11 +490,14 @@ describe('GET /v1/jobs/:jobId', () => {
     const desk = await read('jobSheet', { as: 'operator', jobId: fixtures.first.jobs.grout });
     expect(desk.visit).toMatchObject({
       customerName: 'Test Customer',
+      customerPhone: seeded.first.customerPhone,
       address: { line1: '3 Example Road', postcode: 'NG3 1AA' },
       accessNotes: 'Side gate is unlocked.',
     });
 
     const booked = await read('jobSheet', { as: 'handyman', jobId: fixtures.first.jobs.worktop });
+    // Booked, he has the door, but never the customer's own number: he rings through the Handy number.
+    expect(JSON.stringify(booked)).not.toContain(seeded.first.customerPhone);
     expect(booked.viewer).toBe('assigned');
     expect(booked.job.stage).toBe('scheduled');
     expect(booked.visit).toEqual({
@@ -1546,6 +1551,9 @@ describe('GET /v1/desk/jobs', () => {
     ]);
     const second = await read('deskJobs', { as: 'operator', in: seeded.second });
     expect(second.jobs).toHaveLength(8);
+    // The customer's own number is on every card, for the desk to ring back from any phone.
+    expect(seededJob?.customerPhone).toBe(seeded.first.customerPhone);
+    expect(second.jobs.every((job) => job.customerPhone === seeded.second.customerPhone)).toBe(true);
     expect(second.jobs.map((job) => job.jobId).filter((id) => jobs.some((job) => job.jobId === id))).toEqual(
       [],
     );
