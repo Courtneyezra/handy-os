@@ -456,6 +456,37 @@ describe('Handy’s price is booked only on days the booking accepts', () => {
   });
 });
 
+describe('once Handy’s price is paid, the booked page words its promise from the day booked', () => {
+  // The quote page promised "earliest start Wed 14 Oct" for this booking: once she has paid, the
+  // booked page must not promise seven days for the same day.
+  const paidFor = (day: string) =>
+    show(
+      picksView({
+        instant: null,
+        handymenLooking: 0,
+        booked: { kind: 'instant', day, slot: 'am', handyman: null },
+      }),
+      expressView({
+        state: 'accepted',
+        booking: { days: [], slot: null, paidPence: 6_000, balancePence: 14_000, invoiceUrl: null },
+      }),
+    );
+
+  it('names its earliest start, never seven days, when the day booked is past a week today', async () => {
+    paidFor('2026-10-14');
+    const booked = await screen.findByRole('region', { name: 'You’re booked, Priya' });
+    expect(within(booked).getAllByText('Earliest start Wed 14 Oct')).toHaveLength(2);
+    expect(booked).not.toHaveTextContent(/within 7 days/i);
+  });
+
+  it('promises seven days when the day booked is inside them', async () => {
+    paidFor('2026-10-08');
+    const booked = await screen.findByRole('region', { name: 'You’re booked, Priya' });
+    expect(within(booked).getAllByText('Done within 7 days')).toHaveLength(2);
+    expect(booked).not.toHaveTextContent('Earliest start');
+  });
+});
+
 describe('the lines she keeps', () => {
   const cross = async () => {
     fireEvent.click((await screen.findAllByRole('button', { name: /another visit/i })).at(-1)!);
