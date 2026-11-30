@@ -50,6 +50,8 @@ export interface QuotePageProps {
   client: QuoteClient;
   /** Whether the customer has just come back from paying. */
   returnedFromPaying?: boolean;
+  /** Back from the card page by its back link: nothing was paid there. */
+  leftPaying?: boolean;
   /** Send the customer to pay. The browser's own navigation when not given. */
   onPay?: (payUrl: string) => void;
   /** Play the opening stage and the welcome offer before the quote: a first visit's. */
@@ -70,6 +72,7 @@ export interface QuotePageProps {
 export function QuotePage({
   client,
   returnedFromPaying = false,
+  leftPaying = false,
   onPay,
   intro = false,
   onIntroDone,
@@ -87,7 +90,7 @@ export function QuotePage({
   // The opening is for a quote still to be booked. A paid, expired or changing quote, or a payment
   // under way, opens straight onto the page.
   const fresh = page.data?.state === 'open' && !page.data.checkout;
-  const staging = intro && !returnedFromPaying && !page.isError && (page.isPending || fresh);
+  const staging = intro && !returnedFromPaying && !leftPaying && !page.isError && (page.isPending || fresh);
   const skipped = intro && !staging;
   useEffect(() => {
     if (skipped) onIntroDone?.(null);
@@ -168,6 +171,7 @@ export function QuotePage({
               quote={view.quote}
               client={client}
               waitingForPayment={returnedFromPaying}
+              leftPaying={leftPaying}
               onPay={onPay ?? ((url) => window.location.assign(url))}
               onChanged={() => void page.refetch()}
               declined={declined}

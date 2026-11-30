@@ -209,18 +209,18 @@ const provider = createStubAuthProvider(
   ),
 );
 const fake = createFakePaymentProvider({ now });
-/** Where each payment returns to: the quote page that started it. */
+/** Where each payment returns to once paid, and where its back link goes: the quote page that started it. */
 const returns = new Map<string, string>();
+const cancels = new Map<string, string>();
 const payments = {
   ...fake,
   async requestPayment(request: Parameters<typeof fake.requestPayment>[0]) {
     const payment = await fake.requestPayment(request);
-    if (request.returnUrl) {
-      // The whole return address, as a real provider sends the customer back to it: the quote page
-      // reads `?paid=1` to know they have just paid.
-      const to = new URL(request.returnUrl);
-      returns.set(payment.reference, `${to.pathname}${to.search}`);
-    }
+    // The whole address, as a real provider sends the customer back to it: the quote page reads
+    // `?paid=1` to know they have just paid, and `?paid=0` that they left without paying.
+    const path = (url: string) => `${new URL(url).pathname}${new URL(url).search}`;
+    if (request.returnUrl) returns.set(payment.reference, path(request.returnUrl));
+    if (request.cancelUrl) cancels.set(payment.reference, path(request.cancelUrl));
     return { ...payment, payUrl: `${origin}/__e2e/pay/${payment.reference}` };
   },
 };
@@ -676,12 +676,15 @@ const server = serve({
     const match = /^\/__e2e\/pay\/(fake_pay_\d+)$/.exec(url.pathname);
     if (match) {
       const reference = match[1]!;
-      if (request.method === 'GET')
+      if (request.method === 'GET') {
+        // As the provider's card page shows a back link only when it was given somewhere to go.
+        const cancel = cancels.get(reference);
         // Without a viewport, iPhone WebKit lays the page out at desktop width and a tap misses the button.
         return new Response(
-          '<meta name="viewport" content="width=device-width, initial-scale=1"><form method="post"><button>Pay with fake provider</button></form>',
+          `<meta name="viewport" content="width=device-width, initial-scale=1">${cancel ? `<a href="${origin}${cancel}">Back</a>` : ''}<form method="post"><button>Pay with fake provider</button></form>`,
           { headers: { 'content-type': 'text/html' } },
         );
+      }
       fake.settlePayment(reference, now());
       if (balance?.providerReference === reference) {
         const payment = await payments.getPayment(reference);

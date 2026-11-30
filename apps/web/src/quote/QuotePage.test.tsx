@@ -790,6 +790,26 @@ describe('the customer’s quote', () => {
     expect(harness.views).toBe(0);
   });
 
+  // Intent: a customer who leaves the card page without paying returns to their quote, told nothing
+  // was taken, never that a payment is being confirmed.
+  it('comes back from the card page by its back link told nothing was taken', async () => {
+    const held = view({
+      dates: [],
+      checkout: {
+        day: '2026-10-07',
+        slot: 'am',
+        paymentOption: 'deposit_then_balance',
+        amountPence: 6900,
+        payUrl: PAY_URL,
+        holdExpiresAt: '2026-10-06T10:20:00.000Z',
+      },
+    });
+    renderQuote([held], { app: { search: '?paid=0' } });
+    const payment = await screen.findByRole('region', { name: 'Your payment' });
+    expect(within(payment).getByRole('status')).toHaveTextContent('Nothing was taken');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   const booked = (over: Partial<View> = {}): View =>
     view({
       state: 'accepted',

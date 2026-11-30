@@ -126,6 +126,8 @@ export interface ExpressPageProps {
   onWalletPaid: (paidFor: PaidFor) => void;
   onWalletActive: (active: boolean) => void;
   onWalletFailed: () => void;
+  /** Back from the card page by its back link: nothing was paid there. */
+  leftPaying?: boolean;
   pace?: typeof EXPRESS_PACE;
   /** The customer-picks model: named offers under Handy's price. Absent where the API has none. */
   picks?: PicksPage | null;
@@ -151,6 +153,7 @@ export function ExpressPage({
   onWalletPaid,
   onWalletActive,
   onWalletFailed,
+  leftPaying = false,
   pace = EXPRESS_PACE,
   picks = null,
 }: ExpressPageProps) {
@@ -872,6 +875,7 @@ export function ExpressPage({
                           client={client}
                           onChanged={onChanged}
                           track={track}
+                          left={leftPaying}
                         />
                       </div>
                     )}

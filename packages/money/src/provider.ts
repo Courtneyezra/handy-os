@@ -29,6 +29,8 @@ export interface PaymentRequest {
   checkoutId?: string;
   /** Where the customer is sent once they have paid. */
   returnUrl?: string;
+  /** Where the provider's card page sends a customer who leaves it without paying. */
+  cancelUrl?: string;
   /** After this the provider takes no payment for it: the price it was asked for is no longer held. */
   expiresAt?: Date;
   /**

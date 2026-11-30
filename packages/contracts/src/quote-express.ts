@@ -80,6 +80,7 @@ export const QUOTE_PAGE_INTERACTIONS = [
   'payment_resumed',
   'payment_cancel_tapped',
   'payment_returned',
+  'payment_left',
   'payment_unconfirmed',
   'page_error',
   'refused',
@@ -247,6 +248,7 @@ export const QuotePageInteraction = z.discriminatedUnion('name', [
   z.strictObject({ versionId: z.uuid().optional(), name: z.literal('payment_resumed') }),
   z.strictObject({ versionId: z.uuid().optional(), name: z.literal('payment_cancel_tapped') }),
   z.strictObject({ versionId: z.uuid().optional(), name: z.literal('payment_returned') }),
+  z.strictObject({ versionId: z.uuid().optional(), name: z.literal('payment_left') }),
   z.strictObject({ versionId: z.uuid().optional(), name: z.literal('payment_unconfirmed') }),
   z.strictObject({
     versionId: z.uuid().optional(),

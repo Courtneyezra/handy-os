@@ -69,6 +69,24 @@ describe('Stripe provider (no network)', () => {
     await expect(provider.requestPayment({ ...request, amountPence: 1.5 })).rejects.toThrow();
     await expect(provider.requestPayment({ ...request, businessId: undefined })).rejects.toThrow();
   });
+  // Intent: a customer who leaves the card page without paying returns to their quote told nothing
+  // was taken: the back link never goes to the return address, which says they paid.
+  it('sends a customer who leaves Checkout to the cancel address, and shows no back link without one', async () => {
+    const { provider, create } = setup();
+    const returnUrl = 'https://example.invalid/quote/token?paid=1';
+    await provider.requestPayment({
+      ...request,
+      returnUrl,
+      cancelUrl: 'https://example.invalid/quote/token?paid=0',
+    });
+    expect(create.mock.calls[0]![0]).toMatchObject({
+      success_url: returnUrl,
+      cancel_url: 'https://example.invalid/quote/token?paid=0',
+    });
+    await provider.requestPayment({ ...request, idempotencyKey: 'checkout-invented-2', returnUrl });
+    expect(create.mock.calls[1]![0]).not.toHaveProperty('cancel_url');
+  });
+
   it('keeps balance links payable after the invoice due date and stops after one payment', async () => {
     const { provider, sdk, retrieve } = setup();
     const link = {
