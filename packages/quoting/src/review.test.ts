@@ -17,7 +17,6 @@ import {
 import { createCaseFile, listOpenExceptions } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { PermissionDeniedError } from '@handy-os/identity';
-import { and, eq } from 'drizzle-orm';
 import {
   approveForPicks,
   draftAgentQuote,
@@ -285,6 +284,17 @@ describe('a big or complex price is held', () => {
     const redraft = await draft(jobId, SMALL);
     expect(await versionOf(redraft.versionId)).toMatchObject({ status: 'approved' });
     expect(await reviewCards(jobId)).toEqual([]);
+    expect(await linksQueued(jobId)).toEqual([redraft.versionId]);
+  });
+
+  it('moves the card to a redraft that is still held, so their pass sends the new price', async () => {
+    const jobId = await newJob();
+    await draft(jobId, BIG);
+    const redraft = await draft(jobId, [line(1, 230), line(2, 230)]);
+    expect(await reviewCards(jobId)).toMatchObject([
+      { context: { review: { quoteVersionId: redraft.versionId } } },
+    ]);
+    await releaseHeldPrice(t.db, business, { versionId: redraft.versionId, byPartyId: ben() });
     expect(await linksQueued(jobId)).toEqual([redraft.versionId]);
   });
 });

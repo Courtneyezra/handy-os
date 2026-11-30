@@ -780,9 +780,6 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
   const base = v.supersedesVersionId ? await loadQuoteVersion(scope, v.supersedesVersionId) : null;
   // A revision is unissued, as a draft is: nobody has approved it, and the customer has not seen it.
   const unissued = v.status === 'draft' || v.status === 'revision';
-  // A held price that is replaced is no longer the one to check.
-  const replaced = base && reviewOf(base.pricing);
-  if (replaced && !replaced.releasedAt) await clearReview(scope, v.jobId, v.createdBy, 'cleared');
   const grandfathered =
     (!!v.pricing.imported && v.status === 'approved') ||
     (!!v.preservedLines?.length &&
@@ -1233,6 +1230,10 @@ async function supersede(
   by: { versionId: string; actor: Actor; jobId: string; at?: Date; acceptedByCustomer?: boolean },
 ) {
   await clearQuoteEconomics(scope, by.jobId, version.id, by.actor);
+  // A held price that is replaced is no longer the one to check. Read before its status changes.
+  // Here and not in `writeVersion`: a redraft replaces a draft without naming it as its source.
+  const replaced = await loadQuoteVersion(scope, version.id);
+  if (replaced && awaitsRelease(replaced)) await clearReview(scope, by.jobId, by.actor, 'cleared');
   await scope.tx
     .update(quoteVersions)
     .set({ status: 'superseded' })
@@ -3374,6 +3375,22 @@ export async function approveOrEditQuote(
   return withQuoteEconomics(db, context, (scope) => approveOrEditInScope(scope, input, now));
 }
 
+/** A change to a price held for review leaves a draft, which no other decision does. */
+type SystemDraftDecision = Omit<QuoteDecision, 'status'> & { status: 'draft' };
+
+async function approveOrEditInScope(
+  scope: BusinessScope,
+  input: ApproveOrEditInput,
+  now: Date,
+  heldApproval: boolean,
+  asSystemDraft: true,
+): Promise<SystemDraftDecision>;
+async function approveOrEditInScope(
+  scope: BusinessScope,
+  input: ApproveOrEditInput,
+  now: Date,
+  heldApproval?: boolean,
+): Promise<QuoteDecision>;
 async function approveOrEditInScope(
   scope: BusinessScope,
   input: ApproveOrEditInput,
@@ -3381,7 +3398,7 @@ async function approveOrEditInScope(
   heldApproval = false,
   // A change to a price held for review: the result stays the system's draft (`reviseHeldPrice`).
   asSystemDraft = false,
-): Promise<QuoteDecision> {
+): Promise<QuoteDecision | SystemDraftDecision> {
   const {
     base,
     editor,
