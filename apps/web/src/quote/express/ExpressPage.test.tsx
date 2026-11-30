@@ -615,7 +615,7 @@ describe('the sticky bar and Change', () => {
       await user.click(screen.getAllByRole('button', { name: /another visit/i }).at(-1)!);
       if (kind === 'day') {
         // Nothing left on offer: no picker to open, and the bar's next step is a message to us.
-        await waitFor(() => expect(within(bar()).getByText('No dates online yet')).toBeInTheDocument());
+        await waitFor(() => expect(within(bar()).getByText('No dates yet')).toBeInTheDocument());
         expect(within(bar()).queryByRole('button', { name: 'Change' })).toBeNull();
         expect(within(bar()).getByRole('link', { name: 'Message us' })).toHaveAttribute(
           'href',
@@ -879,7 +879,7 @@ describe('the sticky bar and Change', () => {
       expect.stringMatching(/^https:\/\/wa\.me\/.*no%20dates%20online/),
     );
     expect(within(bar()).queryByRole('button', { name: /^(Book|Pick a day)/ })).toBeNull();
-    expect(within(bar()).getByText('No dates online yet')).toBeInTheDocument();
+    expect(within(bar()).getByText('No dates yet')).toBeInTheDocument();
     expect(within(bar()).getByRole('link', { name: 'Message us' })).toHaveAttribute(
       'href',
       expect.stringMatching(/^https:\/\/wa\.me\//),

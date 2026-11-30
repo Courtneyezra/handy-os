@@ -929,7 +929,7 @@ export function ExpressPage({
                   : null
               }
               problem={shownProblem}
-              dayText={handyAi ? handyAi.short : noDays ? 'No dates online yet' : null}
+              dayText={handyAi ? handyAi.short : noDays ? 'No dates yet' : null}
               noDays={noDays ? { href: noDaysLink } : null}
             />
           )}

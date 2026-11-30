@@ -231,7 +231,7 @@ test('Handy’s price with no day on any diary: no week promised, no dead end, a
     page.getByRole('status').filter({ hasText: 'We have no dates to show online just now.' }),
   ).toBeVisible();
   // Book would open a picker with nothing in it: the bar's next step is a message instead.
-  await expect(bookBar(page)).toContainText('No dates online yet');
+  await expect(bookBar(page)).toContainText('No dates yet');
   await expect(bookBar(page).getByRole('button', { name: /^(Book|Pick a day)/ })).toHaveCount(0);
   await expect(bookBar(page).getByRole('link', { name: 'Message us' })).toHaveAttribute(
     'href',

@@ -446,7 +446,7 @@ describe('Handy’s price is booked only on days the booking accepts', () => {
     expect(document.body).not.toHaveTextContent(/within 7 days/i);
     expect(screen.queryByRole('button', { name: /^(Book|Pick a day)/ })).toBeNull();
     const bar = screen.getByRole('region', { name: 'Book and pay' });
-    expect(within(bar).getByText('No dates online yet')).toBeInTheDocument();
+    expect(within(bar).getByText('No dates yet')).toBeInTheDocument();
     expect(within(bar).getByRole('link', { name: 'Message us' })).toHaveAttribute(
       'href',
       expect.stringMatching(/^https:\/\/wa\.me\//),
