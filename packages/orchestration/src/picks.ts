@@ -477,6 +477,25 @@ export async function startPicksClocks(scope: BusinessScope, jobId: string, now:
   );
 }
 
+/**
+ * A price that stood unsent has just gone to the customer: eligible handymen hear the job is open for
+ * offers. A job never posted to the Feed is posted now, which starts its clocks. A posted one gets the
+ * alert only, because clocks counted from its old posting would all fall due at once.
+ */
+export async function openSentJobForOffers(scope: BusinessScope, jobId: string, now: Date): Promise<void> {
+  const job = await lockJob(scope, jobId);
+  if (!job || job.closedAt || !isOpenStage(job.stage) || (await leadOf(scope, jobId))) return;
+  if (await openedAt(scope, jobId)) {
+    await enqueueAlert(scope, { jobId, kind: 'offers', subjectId: jobId }, now);
+    return;
+  }
+  await enqueueJob(
+    scope,
+    { type: 'feed.post_job', payload: { jobId }, dedupeKey: `feed.post_job:unsent_quote:${jobId}` },
+    now,
+  );
+}
+
 /** Whether nothing has happened on the job since its page went out: no offer, no booking, nobody holds it. */
 async function stillUnpicked(scope: BusinessScope, jobId: string, now: Date): Promise<boolean> {
   const job = await lockJob(scope, jobId);

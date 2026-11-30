@@ -129,6 +129,7 @@ export {
   PICKS_APPROVER,
   decideHeldQuote,
   declineOfferedQuote,
+  declineUnsentQuote,
   declineOfferedWithin,
   draftQuote,
   keptLinesPriced,

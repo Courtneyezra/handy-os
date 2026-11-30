@@ -270,9 +270,11 @@ except for an agent draft [awaiting customer answers](#the-quote-agents-draft-wp
 (outside the envelope) waits for Ben. So does any draft while the job's `nobody_to_offer` card is
 open; the price writer raises that card when no handyman is vetted (`vettedHandymen` in
 `@handy-os/scheduling`), so no customer is sent a page nobody can be booked from, and Ben assigning a
-handyman from it sends the draft. A draft on a job a handyman already holds (a requote of his booked
-job) is sent to him to approve instead. Proved by `src/picks.test.ts` and
-`apps/api/src/picks-journeys.test.ts` (nobody vetted).
+handyman from it sends the draft. A draft still unsent after two days reaches his queue, and
+`declineUnsentQuote` is how he closes one
+([a quote never sent](../orchestration/README.md#a-quote-never-sent)). A draft on a job a handyman
+already holds (a requote of his booked job) is sent to him to approve instead. Proved by
+`src/picks.test.ts` and `apps/api/src/picks-journeys.test.ts` (nobody vetted).
 
 On approval, by the handyman, Ben or the [catalogue gate](../../docs/sku-auto-send.md), `deliverApprovedQuote` attempts to send the
 quote link through the outbound gate. A failed or blocked send leaves the approval intact.

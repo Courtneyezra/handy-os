@@ -78,7 +78,7 @@ const isImpact = (value: unknown): value is OpenQuestion['impact'] =>
   (OPEN_QUESTION_IMPACTS as readonly unknown[]).includes(value);
 
 /** The draft's open questions as stored, keeping only the well-formed ones. */
-function openQuestionsOf(stored: unknown): OpenQuestion[] {
+export function openQuestionsOf(stored: unknown): OpenQuestion[] {
   if (!Array.isArray(stored)) return [];
   return stored.flatMap((item: unknown) => {
     const { question, impact } = (item ?? {}) as { question?: unknown; impact?: unknown };

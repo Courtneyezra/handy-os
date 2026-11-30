@@ -77,6 +77,31 @@ export const UNASSIGNED_REASONS = [
 export type UnassignedReason = (typeof UNASSIGNED_REASONS)[number];
 
 /**
+ * Where a quote on a `quote_not_sent` card stands:
+ *
+ *   ready          it can be sent as it is
+ *   not_gone       it is approved, and its link has not reached the customer
+ *   undeliverable  its link was refused or every try failed, and the same version is not tried again
+ *   no_address     there is no phone number or email address to send it to
+ *   sent_back      the handyman sent it back to the desk
+ *   work_changed   the job's work changed after it was priced
+ *   job_ended      the job is finished or closed
+ *
+ * Only `ready` and `not_gone` can be sent; every one can be closed without sending.
+ */
+export const UNSENT_QUOTE_STATES = [
+  'ready',
+  'not_gone',
+  'undeliverable',
+  'no_address',
+  'sent_back',
+  'work_changed',
+  'job_ended',
+] as const;
+export type UnsentQuoteState = (typeof UNSENT_QUOTE_STATES)[number];
+export const SENDABLE_UNSENT_QUOTE_STATES: readonly UnsentQuoteState[] = ['ready', 'not_gone'];
+
+/**
  * How much is at stake, highest first. A complaint outranks a receipt. Two of the same urgency
  * are ordered by how long they have waited.
  */
@@ -410,6 +435,19 @@ export const EXCEPTION_CONTEXT = {
      * message they were sent and when, so the card can say how long they have waited.
      */
     quoteWait: z.strictObject({ turnId: id, waitingSince: z.iso.datetime() }).optional(),
+    /**
+     * A quote drafted and never sent (`quote_not_sent`): which version, when it was drafted, and who
+     * pressed Send on the card, so a link that goes on a later retry is recorded as their decision.
+     * `undeliverable`: that Send found the gate will not carry this version's link.
+     */
+    unsentQuote: z
+      .strictObject({
+        versionId: id,
+        draftedAt: z.iso.datetime(),
+        chosenBy: id.optional(),
+        undeliverable: z.literal(true).optional(),
+      })
+      .optional(),
     reviewDueAt: z.iso.datetime().optional(),
     completionId: id.optional(),
     failures: z.array(z.string().regex(/^[a-z_]+(?::[0-9a-f-]+)?$/)).optional(),
@@ -437,6 +475,13 @@ export const EXCEPTION_CONTEXT = {
 export type ExceptionContext<K extends ExceptionKind = ExceptionKind> = z.infer<
   (typeof EXCEPTION_CONTEXT)[K]
 >;
+
+/**
+ * How long a draft quote may stand unsent before the desk puts it to Ben (`quote_not_sent`). A draft
+ * is normally sent as it is written; this leaves one that waits on a handyman or on the customer's
+ * answers time to move.
+ */
+export const QUOTE_UNSENT_AFTER_HOURS = 48;
 
 /**
  * Ben decides refunds on a job up to this, all of them together, until the business sets its own
@@ -484,6 +529,8 @@ export const exceptionKey = {
   quoteWait: (jobId: string) => `quote_wait:${jobId}`,
   /** The handyman needs to see a job before he quotes it: one card per job. */
   visitNeeded: (jobId: string) => `visit_needed:${jobId}`,
+  /** A quote drafted and never sent: one card per quote version, Ben's to send or close. */
+  quoteNotSent: (versionId: string) => `quote_not_sent:${versionId}`,
   /** One card per hold item (or per turn, before a case holds it). */
   escalation: (subjectId: string) => `escalation:${subjectId}`,
   /** One card per job and payment stage: a later failure of the same stage is the same card. */

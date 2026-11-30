@@ -46,8 +46,9 @@ import {
   type OpenException,
 } from '@handy-os/desk';
 import { and, count, desc, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
-import { signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
+import { readUnsentQuote, signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
 import { absoluteObjectUrl } from '../object-url';
+import { openQuestionsOf } from './quotes';
 import { speedToLead } from './speed-to-lead';
 import { loadJobs, OPEN_STAGES } from './jobs';
 import { loadOfferTrails } from './offers';
@@ -247,6 +248,40 @@ export const storedExceptions: ExceptionSource = async (scope) => {
       : [];
     visits.set(row.key, { why, ...(line ? { lineDescription: line.description } : {}) });
   }
+  // A quote card shows the quote as it stands now, so Ben decides on what would go.
+  const unsentQuotes = new Map<
+    string,
+    NonNullable<Extract<ExceptionItem, { kind: 'held' }>['unsentQuote']>
+  >();
+  for (const row of open) {
+    if (row.kind !== 'held' || !row.context.unsentQuote) continue;
+    const standing = await readUnsentQuote(scope, row.context.unsentQuote.versionId);
+    if (!standing) continue;
+    const [lead] = await scope.tx
+      .select({ name: parties.displayName })
+      .from(assignments)
+      .innerJoin(
+        parties,
+        and(eq(parties.businessId, assignments.businessId), eq(parties.id, assignments.contractorPartyId)),
+      )
+      .where(
+        and(
+          eq(assignments.businessId, scope.businessId),
+          eq(assignments.jobId, standing.version.jobId),
+          eq(assignments.role, 'lead'),
+          isNull(assignments.releasedAt),
+        ),
+      );
+    const openQuestions = openQuestionsOf(standing.version.openQuestions);
+    unsentQuotes.set(row.key, {
+      draftedAt: row.context.unsentQuote.draftedAt,
+      state: standing.state,
+      totalPence: standing.version.totalPence,
+      lines: standing.version.lines.map((line) => ({ description: line.description, pence: line.linePence })),
+      ...(openQuestions.length ? { openQuestions: openQuestions.map(({ question }) => question) } : {}),
+      ...(lead ? { handymanName: lead.name } : {}),
+    });
+  }
   const jobIds = open.flatMap((row) => (row.jobId ? [row.jobId] : []));
   const records = await loadJobs(scope, jobIds);
   const completionJobIds = open.flatMap((row) =>
@@ -356,6 +391,7 @@ export const storedExceptions: ExceptionSource = async (scope) => {
             ...(callTasks.get(item.id) ? { callTask: callTasks.get(item.id) } : {}),
             ...(callWords.get(item.id) ? { callWords: callWords.get(item.id) } : {}),
             ...(visits.get(item.id) ? { visit: visits.get(item.id) } : {}),
+            ...(unsentQuotes.get(item.id) ? { unsentQuote: unsentQuotes.get(item.id) } : {}),
             ...(leadFlagNotes.has(item.id) ? { leadFlagNotes: leadFlagNotes.get(item.id) } : {}),
           }
         : item.kind === 'outside_guardrails' && markedLines.has(item.id)

@@ -17,6 +17,7 @@ import { assertCommercialSelection, monitorCommercialPricing } from './commercia
  *                         the customer instead, and does not replace the quote that stands until
  *                         they accept it
  *   decideHeldQuote       the operator approves or declines a held version, and closes that exception
+ *   declineUnsentQuote    the operator closes a quote that never reached the customer, sending nothing
  *   acceptOfferedQuote    the customer accepts extra work; that version then replaces the one that stood
  *   declineOfferedQuote   the customer declines extra work; the quote that stood is untouched
  *   reissueQuote          a version whose price lock lapsed is issued again when someone asks:
@@ -53,6 +54,7 @@ import {
   isUuid,
   exceptionKey,
   partyActor,
+  quoteLinkSendKeys,
   type Actor,
   type EnvelopeBreachKind,
   type JobCategory,
@@ -75,6 +77,7 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
+import { sendStatusesByKey } from '@handy-os/comms';
 import {
   hasPendingQuoteInput,
   openException,
@@ -3647,6 +3650,56 @@ export interface HeldDecision {
   versionNo: number;
   /** `offered` is held extra work the operator approved: it goes to the customer to accept. */
   status: 'approved' | 'offered' | 'declined';
+}
+
+/**
+ * The operator closes a quote that never reached the customer, a draft or an approved version whose
+ * link has not gone, without sending anything: it is declined, so nothing offers or sends it later.
+ * False when it is no longer either. Refused while any try at its link is sent, delivered or
+ * unsettled, because the customer may hold that price.
+ */
+export async function declineUnsentQuote(
+  scope: BusinessScope,
+  input: { versionId: string; byPartyId: string; at?: Date },
+): Promise<boolean> {
+  const version = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
+  if (!version) throw new QuoteVersionNotFoundError(input.versionId);
+  const principal = isUuid(input.byPartyId) ? await loadPrincipal(scope, input.byPartyId) : null;
+  if (!principal || !can(principal, 'approvals.decide'))
+    throw new PermissionDeniedError(input.byPartyId, 'approvals.decide');
+  // The job lock the gate takes before it records a send (`assertQuoteScopeCurrent`): no try at the
+  // link can start between the read of its sends and the decline.
+  await scope.tx
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, version.jobId)))
+    .for('no key update');
+  const mine = and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, version.id));
+  const [current] = await scope.tx
+    .select({ status: quoteVersions.status })
+    .from(quoteVersions)
+    .where(mine)
+    .for('update');
+  if (!current || (current.status !== 'draft' && current.status !== 'approved')) return false;
+  const tries = await sendStatusesByKey(scope, quoteLinkSendKeys(version.id));
+  if ([...tries.values()].some((status) => status !== 'failed'))
+    throw new StaleQuoteVersionError(version.id, current.status, 'unsent');
+  const by = partyActor(input.byPartyId);
+  const at = input.at ?? new Date();
+  await scope.tx
+    .update(quoteVersions)
+    .set({ status: 'declined', declinedBy: by, declinedAt: at })
+    .where(mine);
+  await appendEvent(scope, {
+    type: 'quote.version_declined',
+    actor: by,
+    subjectId: version.id,
+    payload: { quoteId: version.quoteId, versionNo: version.versionNo },
+    idempotencyKey: `quote.version_declined:${version.id}`,
+    jobId: version.jobId,
+    occurredAt: at,
+  });
+  return true;
 }
 
 /**
