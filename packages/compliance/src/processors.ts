@@ -208,9 +208,9 @@ export const PROCESSORS: readonly Processor[] = [
     purpose:
       'Hosting and playing the videos on the quote page. Until a customer taps play, only a still picture and any short preview load',
     data: [
+      'the people who appear in the videos',
       'for a customer whose quote page shows a video, played or not: their IP address and browser details',
       'for a customer who plays one: how much they watched',
-      'the people who appear in the videos',
     ],
     location: 'United States; UK International Data Transfer Addendum',
     noTraining: true,
