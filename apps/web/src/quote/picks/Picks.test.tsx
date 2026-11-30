@@ -10,6 +10,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ClockProvider } from '../../lib/clock';
+import { QuoteFailure } from '../api';
 import { expressView, fakeApi } from '../express/fixtures';
 import { QuoteRouter } from '../express/QuoteRouter';
 import { comingWords, REVIEW_NOTE, versusWords } from './ChooseHandyman';
@@ -43,7 +44,7 @@ function show(start: QuotePicksView, page = expressView()) {
       </ClockProvider>
     </QueryClientProvider>,
   );
-  return { client, paid, queries };
+  return { api, client, paid, queries };
 }
 
 afterEach(() => cleanup());
@@ -294,6 +295,31 @@ describe('instant price and named offers', () => {
       { offerId: 'a2222222-2222-4222-8222-222222222222', paymentOption: 'deposit_then_balance' },
     ]);
     expect(client.fake.instantBookings).toEqual([]);
+  });
+
+  // Intent: each step from Book to payment, and any error on the way, is recorded.
+  it('records the handyman’s Review and pay, leaving it, paying, and a booking that got no answer', async () => {
+    const { client, api } = show(picksView({ offers: [DEV] }));
+    client.bookOffer = async () => {
+      throw new QuoteFailure(0, 'unreachable');
+    };
+    await screen.findByText('Dev');
+    fireEvent.click(card(/^Dev/));
+    fireEvent.click(screen.getByRole('button', { name: 'Book Dev' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close and go back to your quote' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Book Dev' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Pay £\d+ deposit · book Dev/ }));
+    await screen.findByRole('alert');
+    expect(
+      api.interactions
+        .filter((i) => ['review_shown', 'review_left', 'pay_tapped', 'page_error'].includes(i.name))
+        .map(({ versionId: _versionId, ...step }) => step),
+    ).toEqual([
+      { name: 'review_shown', handyman: true },
+      { name: 'review_left', via: 'close', handyman: true },
+      { name: 'pay_tapped', method: 'card', handyman: true },
+      { name: 'page_error', at: 'offer', reason: 'unreachable' },
+    ]);
   });
 
   it('fills in live: a price that arrives later appears without a reload', async () => {

@@ -6,6 +6,8 @@
  * days are the same under every one (the handoff's section 4, held by the pricing-parity tests).
  */
 import { z } from 'zod';
+import { PICKS_BOOK_REFUSALS } from './api-picks';
+import { QUOTE_CHECKOUT_REFUSALS, QUOTE_SERVICE_ADDRESS_REFUSALS } from './quote-refusals';
 import { SERVICE_OPTIONS } from './vocabulary';
 
 /**
@@ -45,8 +47,10 @@ export const QUOTE_PAGE_BASELINE: QuotePageVariation = {
 };
 
 /**
- * The page interactions kept (the handoff's section 6, by its names). `paid` is the server's own,
- * written when the payment lands; the page cannot send it. `booking_rescheduled` is read later from
+ * The page interactions kept: the handoff's section 6, by its names, then the steps from Book to
+ * payment and what stopped them. The server writes `paid` when the payment lands, `refused` when a
+ * route on the way to paying answers no or fails, and `card_declined` when the provider says a card
+ * attempt was declined; the page cannot send those three. `booking_rescheduled` is read later from
  * the booking's own events, joined by booking id, and is not recorded here.
  */
 export const QUOTE_PAGE_INTERACTIONS = [
@@ -64,6 +68,22 @@ export const QUOTE_PAGE_INTERACTIONS = [
   'wallet_shown',
   'wallet_day_changed',
   'paid',
+  'book_blocked',
+  'review_shown',
+  'review_left',
+  'address_asked',
+  'address_invalid',
+  'address_saved',
+  'pay_tapped',
+  'wallet_cancelled',
+  'payment_waiting',
+  'payment_resumed',
+  'payment_cancel_tapped',
+  'payment_returned',
+  'payment_unconfirmed',
+  'page_error',
+  'refused',
+  'card_declined',
 ] as const;
 export type QuotePageInteractionName = (typeof QUOTE_PAGE_INTERACTIONS)[number];
 
@@ -71,6 +91,84 @@ export const QUOTE_DAY_CHANGE_SOURCES = ['strip', 'panel', 'wallet'] as const;
 export const QUOTE_PAY_MODES = ['deposit', 'full'] as const;
 export const QUOTE_WALLET_KINDS = ['apple', 'google', 'card'] as const;
 export type QuoteWalletKind = (typeof QUOTE_WALLET_KINDS)[number];
+
+/**
+ * Why a tap on Book, or on the wallet button, did not go on to paying: no day to book, no day
+ * chosen, a Priority day without the early start request, or a price that is not in.
+ */
+export const QUOTE_BOOK_BLOCKS = ['no_days', 'day', 'early_start', 'pricing'] as const;
+export type QuoteBookBlock = (typeof QUOTE_BOOK_BLOCKS)[number];
+
+/** How the customer left Review and pay without paying: closed it, or went back to change a choice. */
+export const QUOTE_REVIEW_EXITS = ['close', 'change'] as const;
+export const QUOTE_PAY_METHODS = ['card', 'wallet'] as const;
+/** The address fields the page checks itself, before it sends one. */
+export const QUOTE_ADDRESS_FIELDS = ['line1', 'town', 'postcode'] as const;
+export type QuoteAddressField = (typeof QUOTE_ADDRESS_FIELDS)[number];
+
+/**
+ * The step on the way to paying where something was refused or failed. `instant` is Handy's price
+ * booked at once and `offer` a named handyman's (customer picks); `checkout` is every other booking.
+ */
+export const QUOTE_BOOKING_STEPS = [
+  'price',
+  'address',
+  'checkout',
+  'instant',
+  'offer',
+  'cancel',
+  'wallet',
+] as const;
+export type QuoteBookingStep = (typeof QUOTE_BOOKING_STEPS)[number];
+
+/**
+ * A failure only the page can see: its request got no answer, or one it could not read; the wallet
+ * sheet showed an amount that was no longer the price; or the wallet payment did not go through.
+ */
+export const QUOTE_PAGE_ERRORS = [
+  'unreachable',
+  'unexpected_answer',
+  'price_moved',
+  'wallet_failed',
+] as const;
+export type QuotePageErrorReason = (typeof QUOTE_PAGE_ERRORS)[number];
+
+/**
+ * What the server did not do beyond the routes' own refusals: the price needs the business to confirm
+ * it, no payment provider is set up, the provider's call failed, or ours did.
+ */
+export const QUOTE_SERVER_FAILURES = [
+  'needs_confirmation',
+  'payments_not_configured',
+  'payment_provider_error',
+  'server_error',
+] as const;
+
+/** Every reason a `refused` can carry: a route's own refusal, or a failure. */
+export const QuoteRefusalReason = z.union([
+  z.enum(QUOTE_CHECKOUT_REFUSALS),
+  z.enum(QUOTE_SERVICE_ADDRESS_REFUSALS),
+  z.enum(PICKS_BOOK_REFUSALS),
+  z.enum(QUOTE_SERVER_FAILURES),
+]);
+export type QuoteRefusalReason = z.infer<typeof QuoteRefusalReason>;
+
+/**
+ * Why a card attempt was declined, from the provider's codes, grouped. A bank's fraud, lost and
+ * stolen codes are all `declined`: the record cannot be erased, and says nothing about a person.
+ */
+export const CARD_DECLINE_REASONS = [
+  'insufficient_funds',
+  'expired_card',
+  'incorrect_details',
+  'authentication_failed',
+  'processing_error',
+  'limit_exceeded',
+  'not_supported',
+  'declined',
+  'other',
+] as const;
+export type CardDeclineReason = (typeof CARD_DECLINE_REASONS)[number];
 
 /** How long a skeleton can plausibly have shown: a longer figure is a clock gone wrong. */
 const SKELETON_MS_MAX = 10 * 60_000;
@@ -114,6 +212,48 @@ export const QuotePageInteraction = z.discriminatedUnion('name', [
     wallet: z.enum(QUOTE_WALLET_KINDS),
   }),
   z.strictObject({ versionId: z.uuid().optional(), name: z.literal('wallet_day_changed') }),
+  z.strictObject({
+    versionId: z.uuid().optional(),
+    name: z.literal('book_blocked'),
+    reason: z.enum(QUOTE_BOOK_BLOCKS),
+  }),
+  // `handyman` marks the named handyman's Review and pay (customer picks).
+  z.strictObject({
+    versionId: z.uuid().optional(),
+    name: z.literal('review_shown'),
+    handyman: z.literal(true).optional(),
+  }),
+  z.strictObject({
+    versionId: z.uuid().optional(),
+    name: z.literal('review_left'),
+    via: z.enum(QUOTE_REVIEW_EXITS),
+    handyman: z.literal(true).optional(),
+  }),
+  z.strictObject({ versionId: z.uuid().optional(), name: z.literal('address_asked') }),
+  z.strictObject({
+    versionId: z.uuid().optional(),
+    name: z.literal('address_invalid'),
+    field: z.enum(QUOTE_ADDRESS_FIELDS),
+  }),
+  z.strictObject({ versionId: z.uuid().optional(), name: z.literal('address_saved') }),
+  z.strictObject({
+    versionId: z.uuid().optional(),
+    name: z.literal('pay_tapped'),
+    method: z.enum(QUOTE_PAY_METHODS),
+    handyman: z.literal(true).optional(),
+  }),
+  z.strictObject({ versionId: z.uuid().optional(), name: z.literal('wallet_cancelled') }),
+  z.strictObject({ versionId: z.uuid().optional(), name: z.literal('payment_waiting') }),
+  z.strictObject({ versionId: z.uuid().optional(), name: z.literal('payment_resumed') }),
+  z.strictObject({ versionId: z.uuid().optional(), name: z.literal('payment_cancel_tapped') }),
+  z.strictObject({ versionId: z.uuid().optional(), name: z.literal('payment_returned') }),
+  z.strictObject({ versionId: z.uuid().optional(), name: z.literal('payment_unconfirmed') }),
+  z.strictObject({
+    versionId: z.uuid().optional(),
+    name: z.literal('page_error'),
+    at: z.enum(QUOTE_BOOKING_STEPS),
+    reason: z.enum(QUOTE_PAGE_ERRORS),
+  }),
 ]);
 export type QuotePageInteraction = z.infer<typeof QuotePageInteraction>;
 
@@ -131,6 +271,19 @@ export const QuotePageInteractionPayload = z.strictObject({
   addon: z.enum(SERVICE_OPTIONS).optional(),
   payOption: z.enum(QUOTE_PAY_MODES).optional(),
   wallet: z.enum(QUOTE_WALLET_KINDS).optional(),
+  via: z.enum(QUOTE_REVIEW_EXITS).optional(),
+  method: z.enum(QUOTE_PAY_METHODS).optional(),
+  field: z.enum(QUOTE_ADDRESS_FIELDS).optional(),
+  at: z.enum(QUOTE_BOOKING_STEPS).optional(),
+  reason: z
+    .union([
+      z.enum(QUOTE_BOOK_BLOCKS),
+      z.enum(QUOTE_PAGE_ERRORS),
+      QuoteRefusalReason,
+      z.enum(CARD_DECLINE_REASONS),
+    ])
+    .optional(),
+  handyman: z.literal(true).optional(),
   /** On `paid` only: what the payment was, and whether it was the deposit or all of it. */
   amountPence: z.number().int().positive().optional(),
   mode: z.enum(QUOTE_PAY_MODES).optional(),
@@ -155,6 +308,18 @@ export function quotePageInteractionDetail(interaction: QuotePageInteraction): Q
       return { payOption: interaction.option };
     case 'wallet_shown':
       return { wallet: interaction.wallet };
+    case 'book_blocked':
+      return { reason: interaction.reason };
+    case 'review_shown':
+      return interaction.handyman ? { handyman: true } : {};
+    case 'review_left':
+      return { via: interaction.via, ...(interaction.handyman ? { handyman: true } : {}) };
+    case 'address_invalid':
+      return { field: interaction.field };
+    case 'pay_tapped':
+      return { method: interaction.method, ...(interaction.handyman ? { handyman: true } : {}) };
+    case 'page_error':
+      return { at: interaction.at, reason: interaction.reason };
     default:
       return {};
   }
@@ -169,6 +334,18 @@ export function quotePageInteractionKey(
   name: QuotePageInteractionName,
   detail: QuotePageInteractionDetail,
 ): string {
-  const kind = detail.giftId ?? detail.source ?? detail.addon ?? detail.payOption ?? detail.wallet ?? '';
-  return kind ? `${name}:${kind}` : name;
+  const kinds = [
+    detail.giftId,
+    detail.source,
+    detail.addon,
+    detail.payOption,
+    detail.wallet,
+    detail.via,
+    detail.method,
+    detail.field,
+    detail.at,
+    detail.reason,
+    detail.handyman ? 'handyman' : undefined,
+  ].filter(Boolean);
+  return [name, ...kinds].join(':');
 }

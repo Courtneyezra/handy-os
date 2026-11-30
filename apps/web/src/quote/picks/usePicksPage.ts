@@ -24,6 +24,8 @@ export interface PicksPage {
   day: string | null;
   busy: boolean;
   problem: string | null;
+  /** What the last booking failed with, for the page's own record of it. */
+  error: unknown;
   /** Book the selected handyman on his price for the lines she keeps (`declined` are the ones she crossed out). */
   book: (declined?: readonly string[]) => void;
 }
@@ -72,6 +74,7 @@ export function usePicksPage(client: QuoteClient, onPay: (payUrl: string) => voi
     day,
     busy: pay.isPending,
     problem,
+    error: pay.error,
     book: (declined = []) => {
       if (!offer || !day || pay.isPending || !client.bookOffer) return;
       setProblem(null);

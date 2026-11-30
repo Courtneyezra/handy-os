@@ -14,6 +14,7 @@ import { parsePostcode } from '@handy-os/domain';
 import { useId, useState, type FormEvent } from 'react';
 import { QuoteFailure, type QuoteClient } from '../api';
 import { REFUSALS } from '../QuoteCard';
+import { trackFailure, type Track } from './track';
 
 /** The form's id: the sheet's foot submits it. */
 export const ADDRESS_FORM = 'ex-address-form';
@@ -37,9 +38,11 @@ export function AddressForm({
   client,
   onBusy,
   onSaved,
+  track,
 }: {
   view: QuotePageView;
   client: QuoteClient;
+  track: Track;
   onBusy: (busy: boolean) => void;
   /** The address is on record: the ways to pay can be offered. */
   onSaved: () => void;
@@ -67,6 +70,8 @@ export function AddressForm({
     setProblem(null);
     const first = (['line1', 'town', 'postcode'] as const).find((field) => found[field]);
     if (first) {
+      // The first field the customer is sent back to, never what they typed.
+      track({ name: 'address_invalid', field: first });
       document.getElementById(`${ids}-${first}`)?.focus();
       return;
     }
@@ -79,8 +84,10 @@ export function AddressForm({
     working(true);
     try {
       await client.serviceAddress(address);
+      track({ name: 'address_saved' });
       onSaved();
     } catch (error) {
+      trackFailure(track, 'address', error);
       const code = error instanceof QuoteFailure ? error.code : '';
       if (code === 'address_outside_quote') setProblems({ postcode: REFUSALS.address_outside_quote! });
       else setProblem(REFUSALS[code] ?? COULD_NOT_SAVE);
