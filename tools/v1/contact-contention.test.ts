@@ -15,6 +15,7 @@ import { createFakeVoiceProvider, createFakeProviders, setTestSetting } from '@h
 import { agentActor, partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import { seedTestBusinesses, type TestDatabase, type SeededBusiness } from '@handy-os/db/testing';
+import { transitionJobStage } from '@handy-os/desk';
 import { addIdentifier, createParty, loadPrincipal } from '@handy-os/identity';
 import { assignByOperator, assignLead, releaseLead } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
@@ -289,6 +290,88 @@ it('placing a job with a standing draft never deadlocks against a send settling 
   expect(await transfer).toMatchObject({ assignmentId: expect.any(String) });
   await settling;
   expect(await f.receive()).toMatchObject({ outcome: 'recorded' });
+});
+
+/**
+ * The same order on a paid job nobody has claimed: Ben's Place books its paid day and moves the job to
+ * scheduled while a send settles on it. The stage move must not ask for a job lock the send's share lock
+ * refuses.
+ */
+it('placing a paid unclaimed job books its day without deadlocking against a send settling on it', async () => {
+  const f = await fixture();
+  await inside(f.answer);
+  const sent = await sendHandymanMessage(
+    t.db,
+    business,
+    {
+      jobId: f.jobId,
+      contractorPartyId: f.handyman,
+      text: 'I can help with your tap.',
+      idempotencyKey: 'settle-paid',
+    },
+    { providers: createFakeProviders(randomUUID()), now: () => NOW },
+  );
+  if (sent.outcome !== 'sent') throw new Error('No send to settle');
+  const claimId = randomUUID();
+  await inside(async (scope) => {
+    await releaseLead(scope, f.jobId, partyActor(f.handyman), NOW, 'reassigned');
+    await transitionJobStage(scope, { jobId: f.jobId, to: 'accepted', by: BY, evidence: `claim:${claimId}` });
+    await scope.tx.insert(schema.jobClaims).values({
+      id: claimId,
+      businessId: scope.businessId,
+      jobId: f.jobId,
+      status: 'open',
+      day: '2026-10-12',
+      slot: 'am',
+      minutes: 60,
+      openedAt: NOW,
+      createdAt: NOW,
+    });
+    await appendEvent(scope, {
+      type: 'job_claim.opened',
+      actor: BY,
+      subjectId: claimId,
+      payload: { jobId: f.jobId, urgent: false, status: 'open' },
+      idempotencyKey: `job_claim.opened:${claimId}`,
+      jobId: f.jobId,
+    });
+  });
+  const held = latch(),
+    release = latch();
+  const placing = inside(async (scope) => {
+    await lockContact(scope, f);
+    held.release();
+    await release.promise;
+    const by = (await loadPrincipal(scope, business.parties.operator))!;
+    return assignByOperator(scope, { jobId: f.jobId, contractorPartyId: f.next, by }, NOW);
+  });
+  await held.promise;
+  const settling = inside((scope) =>
+    appendEvent(scope, {
+      type: 'turn.sent',
+      actor: partyActor(f.handyman),
+      subjectId: sent.turnId,
+      payload: { channel: 'whatsapp', providerCodes: [] },
+      idempotencyKey: `turn.sent:${sent.turnId}:settling-behind-place`,
+      channel: 'whatsapp',
+      jobId: f.jobId,
+      partyId: f.customer,
+    }),
+  );
+  try {
+    await contended();
+  } finally {
+    release.release();
+  }
+  expect(await placing).toMatchObject({ assignmentId: expect.any(String) });
+  await settling;
+  const booked = await inside((scope) =>
+    scope.tx
+      .select({ contractor: schema.bookings.contractorPartyId, status: schema.bookings.status })
+      .from(schema.bookings)
+      .where(and(eq(schema.bookings.businessId, scope.businessId), eq(schema.bookings.jobId, f.jobId))),
+  );
+  expect(booked).toEqual([{ contractor: f.next, status: 'confirmed' }]);
 });
 
 it('transfer wins over stale AI delivery and concurrent delivery callbacks settle only once', async () => {
