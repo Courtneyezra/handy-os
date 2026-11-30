@@ -10,6 +10,7 @@ import {
   sendResultOf,
   type GateDeps,
   type OutboundMessage,
+  type PreparedThrough,
 } from '@handy-os/comms';
 import {
   greetingFirstName,
@@ -82,7 +83,7 @@ interface Due {
   partyId: string;
   channel: 'whatsapp' | 'email';
   line: QuoteFollowUpLine;
-  message: Pick<OutboundMessage, 'body' | 'subject' | 'template' | 'preparedThrough'>;
+  message: Pick<OutboundMessage, 'body' | 'subject' | 'template'> & { preparedThrough: PreparedThrough };
 }
 
 const senderOf = (step: QuoteFollowUpStep) =>

@@ -76,9 +76,16 @@ const now = () => new Date(clock);
 let serial = 600;
 const mobile = () => `+447700900${serial++}`;
 
+/** The template a message went on, where it went on one: only WhatsApp has them. */
+const templateOf = (message: FakeProviders['messaging']['sent'][number]) =>
+  message.channel === 'whatsapp' ? message.template : undefined;
+
 /** Each customer is quoted on their own day, far enough on that no earlier one is still due. */
-let nextDay = Date.parse('2026-12-01T00:00:00Z');
+let nextDay = Date.parse('2027-11-01T00:00:00Z');
+/** UK clocks go forward: from here the typed times would no longer be UK times. */
+const SUMMER_TIME = Date.parse('2028-03-26T00:00:00Z');
 function freshDay(): string {
+  if (nextDay + 7 * DAY > SUMMER_TIME) throw new Error('out of winter days for another customer');
   const day = new Date(nextDay).toISOString().slice(0, 10);
   nextDay += 5 * DAY;
   return day;
@@ -217,7 +224,7 @@ async function quotedCustomer(options: { time?: string; name?: string | null } =
       providers.messaging.sent
         .filter((m) => m.to === phone)
         .slice(before)
-        .filter((m) => m.template?.id === TEMPLATE_SID || m.body.includes('See your quote')),
+        .filter((m) => templateOf(m)?.id === TEMPLATE_SID || m.body.includes('See your quote')),
   };
 }
 type Customer = Awaited<ReturnType<typeof quotedCustomer>>;
@@ -297,7 +304,6 @@ const configureReminder = (approved: boolean) =>
       },
       by: partyActor(business.parties.operator),
       at: now(),
-      idempotencyKey: `test:reminder:${randomUUID()}`,
     }),
   );
 
@@ -323,7 +329,7 @@ describe('a quote that goes quiet', () => {
       words.unopened('Hi Alex', customer.link),
       words.second('Morning Alex', customer.link),
     ]);
-    expect(customer.heard().map((m) => m.template)).toEqual([undefined, undefined]);
+    expect(customer.heard().map(templateOf)).toEqual([undefined, undefined]);
     const common = { channel: 'whatsapp', version: customer.versionId, by: 'system:quote_followup' };
     expect(await followedUp(customer)).toEqual([
       { ...common, step: 'first', line: 'unopened', at: at(customer.day, '12:00') },
@@ -367,7 +373,7 @@ describe('a quote that goes quiet', () => {
     await configureReminder(true);
     await runUntil(at(customer.day, '12:00', 6));
     expect(customer.heard()[0]!.body).toBe(words.unopened('Hi there', customer.link));
-    expect(customer.heard()[2]!.template).toEqual({
+    expect(templateOf(customer.heard()[2]!)).toEqual({
       id: TEMPLATE_SID,
       variables: { '1': 'there', '2': customer.link },
     });
