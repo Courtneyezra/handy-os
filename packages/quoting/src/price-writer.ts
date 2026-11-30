@@ -2953,7 +2953,7 @@ async function priceEdit(
     record.engine === 'rate_card' && (record.factorBasis || record.rateCard)
       ? priceLinesAtPriceCard(
           pricingLines.map((l) => {
-            const priced = record.factorBasis?.lines.find(
+            const priced = (record.factorBasis as PriceFactorBasis | undefined)?.lines.find(
               (line) => line.key === l.reprice.lineId && line.category === l.reprice.category,
             );
             return {
