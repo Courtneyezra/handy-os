@@ -139,6 +139,20 @@ export const VISIT_REASONS = [
 ] as const;
 export type VisitReason = (typeof VISIT_REASONS)[number];
 
+/**
+ * Why Handy's own price is checked before it goes (`quote_review`; `reviewReasons` in
+ * @handy-os/domain, which holds the same words).
+ */
+export const QUOTE_REVIEW_REASONS = [
+  'over_money_line',
+  'many_lines',
+  'two_days',
+  'survey_needed',
+  'many_jobs',
+  'unmeasured_area',
+] as const;
+export type QuoteReviewReason = (typeof QUOTE_REVIEW_REASONS)[number];
+
 /** Who the exception is with. `founder` is above Ben's limit; he sees it and does not decide it. */
 export const EXCEPTION_ASSIGNEES = ['desk', 'founder'] as const;
 export type ExceptionAssignee = (typeof EXCEPTION_ASSIGNEES)[number];
@@ -454,6 +468,10 @@ export const EXCEPTION_CONTEXT = {
       })
       .optional(),
     reviewDueAt: z.iso.datetime().optional(),
+    /** A big or complex price waiting for Ben before it goes (`quote_review`): the draft, and why. */
+    review: z
+      .strictObject({ quoteVersionId: id, reasons: z.array(z.enum(QUOTE_REVIEW_REASONS)).min(1) })
+      .optional(),
     completionId: id.optional(),
     failures: z.array(z.string().regex(/^[a-z_]+(?::[0-9a-f-]+)?$/)).optional(),
     callback: z.strictObject({ startsAt: z.iso.datetime(), endsAt: z.iso.datetime() }).optional(),
@@ -536,6 +554,8 @@ export const exceptionKey = {
   visitNeeded: (jobId: string) => `visit_needed:${jobId}`,
   /** A quote drafted and never sent: one card per quote version, Ben's to send or close. */
   quoteNotSent: (versionId: string) => `quote_not_sent:${versionId}`,
+  /** A big or complex price waiting for Ben's check before it goes: one card per job. */
+  quoteReview: (jobId: string) => `quote_review:${jobId}`,
   /** One card per hold item (or per turn, before a case holds it). */
   escalation: (subjectId: string) => `escalation:${subjectId}`,
   /** One card per job and payment stage: a later failure of the same stage is the same card. */

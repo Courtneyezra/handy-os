@@ -61,6 +61,7 @@ import {
   loadFlexConfig,
   loadPriceCard,
   loadPricingSettings,
+  loadReviewLinePence,
   loadServiceOptionsConfig,
   loadWelcomeGiftConfig,
   setPricingSetting,
@@ -561,6 +562,40 @@ const refundLimit: Editable<'refund_limit'> = {
   },
 };
 
+const reviewLine: Editable<'review_line'> = {
+  async current(scope) {
+    return { pence: await loadReviewLinePence(scope) };
+  },
+  check: () => [],
+  changes: (before, after) =>
+    changed('Prices checked before they go, from', pounds(before.pence), pounds(after.pence)),
+  async effects(scope, edit) {
+    const rows = await scope.tx
+      .selectDistinctOn([quoteVersions.quoteId], {
+        totalPence: quoteVersions.totalPence,
+        createdAt: quoteVersions.createdAt,
+      })
+      .from(quoteVersions)
+      .where(eq(quoteVersions.businessId, scope.businessId))
+      .orderBy(quoteVersions.quoteId, desc(quoteVersions.versionNo));
+    const recent = rows.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).slice(0, RECENT_QUOTES);
+    const current = await loadReviewLinePence(scope);
+    const over = (line: number) => recent.filter((row) => row.totalPence >= line).length;
+    return {
+      quotes: [],
+      notes: [
+        recent.length
+          ? `${over(edit.pence)} of the last ${recent.length} quotes were at or above this price (${over(current)} at the current line). A big or complex job is also checked whatever its price.`
+          : 'There is no quote yet to compare. A big or complex job is also checked whatever its price.',
+        'A price already waiting for a check keeps waiting until it is sent or redrafted.',
+      ],
+    };
+  },
+  async apply(scope, edit, by, reason) {
+    await setQuotingSetting(scope, 'quoting.review_line_pence', edit.pence, by, reason);
+  },
+};
+
 /** The worked job the deposit and pay share are shown on: £200 of labour and £40 of materials. */
 const WORKED_JOB = [pricedLine('carpentry', 'labour', 20_000), pricedLine('carpentry', 'materials', 4_000)];
 const percentOf = (bps: number) => Math.round(bps) / 100;
@@ -793,6 +828,7 @@ const EDITABLE: { [K in FounderSettingEditId]: Editable<K> } = {
   welcome_gift: welcomeGift,
   service_options: serviceOptions,
   refund_limit: refundLimit,
+  review_line: reviewLine,
   deposit,
   pay_share: payShare,
   service_area: serviceArea,

@@ -130,6 +130,7 @@ import {
   raiseJobComplaint,
   raiseJobRefund,
   reassignDeskException,
+  changeHeldPrice,
   resolveDeskException,
   type ReassignBody,
 } from './actions/exceptions';
@@ -1231,6 +1232,7 @@ export function createApp(options: AppOptions): Hono<Env> {
     K extends
       | 'deskErasurePerson'
       | 'resolveException'
+      | 'deskHeldPriceChange'
       | 'reassignException'
       | 'openingBalances'
       | 'deskCallFacts'
@@ -1325,9 +1327,20 @@ export function createApp(options: AppOptions): Hono<Env> {
     }
   });
 
+  servePost('deskHeldPriceChange', ({ principal, params, body, now }) =>
+    changeHeldPrice(
+      auth.db,
+      principal,
+      params.exceptionId ?? '',
+      API_ROUTES.deskHeldPriceChange.body.parse(body),
+      now,
+    ),
+  );
+
   servePost('resolveException', ({ principal, params, body, now }) => {
-    const { resolution, note, amountPence, refundReason, editedBody, reply } = body as {
+    const { resolution, note, amountPence, refundReason, editedBody, reply, versionId } = body as {
       resolution: Parameters<typeof resolveDeskException>[3];
+      versionId?: string;
       note?: string;
       editedBody?: string;
       reply?: true;
@@ -1348,6 +1361,7 @@ export function createApp(options: AppOptions): Hono<Env> {
       refundReason,
       editedBody,
       reply,
+      versionId,
     );
   });
   const raiseOnJob = (key: 'raiseJobComplaint' | 'raiseJobRefund') => {

@@ -130,10 +130,10 @@ export interface Party {
   /** Set while a person is in control of this customer (desk/control.ts); absent is the desk's. */
   control?: PartyControl;
   /**
-   * The company this person named as theirs, which makes them commercial for the soft flag
-   * (desk/keep-an-eye.ts; answer 159, "Anyone with a company name"). It lives on the Person, which
-   * the gateway carries it to and from (`learnFrom`), so every later conversation carries it.
-   * Nothing that decides a reply reads it. Absent while nobody has named one.
+   * The company this person named as theirs, which marks them commercial on Ben's job list
+   * (`keepAnEyeOf` in @handy-os/quoting; answer 159, "Anyone with a company name"). It stays on the
+   * conversation it was named in, so that badge reads every conversation of theirs. The customer
+   * reading counts it as one signal about the property. Absent while nobody has named one.
    */
   companyName?: string | null;
 }

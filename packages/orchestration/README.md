@@ -15,6 +15,11 @@ decision). The `offers` table and its events stay as the record of what happened
 - **Handy's price goes out unapproved.** A draft on a job nobody holds is approved by the system
   (`agent:picks`) and its price link is sent (`notifyDraft` in `@handy-os/quoting`). Proved by
   `apps/api/src/picks-journeys.test.ts` (`unclear-job-no-offers`) and `packages/quoting/src/picks.test.ts`.
+- **A big or complex price waits for Ben first**
+  ([the check](../quoting/README.md#a-price-checked-before-it-goes)). Until he passes it the Feed
+  shows no price or picks for the job, no offer alert goes and no unpicked alert is raised; the offer
+  and claim clocks run from his release, however long ago the job was posted. Proved by
+  `packages/quoting/src/review.test.ts` and `apps/api/src/held-price.test.ts`.
 - **Eligible** means vetted (approved by Ben, insured on the day and still working with the business:
   `vettedHandymen` in `@handy-os/scheduling`), every skill and accreditation the job needs, and the
   property inside his radius (`eligibleForJob` in `@handy-os/scheduling`, which `eligibleHandymen`
@@ -94,7 +99,12 @@ because nothing touches them. Every step is an event on the job: `booking.move_r
 
 What a customer hears between the desk saying it has everything and their quote, when a handyman
 has to price the job (`quote-wait.ts`). Under customer picks Handy's price goes out within minutes
-with nobody approving it, so the wait is rare; its lines and clocks are unchanged.
+with nobody approving it, so that wait is rare.
+
+A [price Ben checks first](../quoting/README.md#a-price-checked-before-it-goes) says
+`quote_wait.review_line` ("Let us have a look at it.") at any hour, promises no time, starts no clock
+and, being held for him, silences an earlier wait's update. Proved by
+`apps/worker/src/quote-wait.test.ts` ("the wait line, decided in code").
 
 | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Where                                                             | Proved by                                                                                                         |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |

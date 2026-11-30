@@ -290,6 +290,32 @@ share is taken of the labour net of VAT: the VAT is Handy's as the seller. A rec
 For the share preserved at approval and used for payment, see
 [the money guide](../money/README.md#the-balance-invoice).
 
+## A price checked before it goes
+
+The founder's ruling 159 names the jobs a person looks at: Handy's own price for a big or complex
+job waits for Ben, who checks it before the link goes. `reviewReasons` in
+[`@handy-os/domain`](../domain/README.md#the-check-on-a-big-or-complex-price-srcreview-holdts) is the
+rule; `quoteReviewReasons` (`src/review.ts`) reads the draft and its job for it. The money line is the
+`quoting.review_line_pence` setting (£500 when unset), measured on what the customer would pay
+booking the price now, and the founder changes it on **Settings**.
+
+- `approveForPicks` holds such a draft: it stays a `draft`, keeps why under `pricing.review`, records
+  `quote.version_held_for_review` and raises Ben's one `quote_review` card for the job. A held price
+  keeps waiting if the money line moves afterwards. No handyman can price from it or change it.
+- `releaseHeldPrice` is Ben passing the version he saw: it records
+  `quote.version_review_released`, the system approves it as Handy's own price (`agent:picks`) and
+  the link is queued, as for any other.
+- `reviseHeldPrice` is Ben changing a line's time or removing a line: the price writer writes a new
+  draft and holds that one, even under the money line, so he reads its price before he sends it.
+- A redraft replaces a held price and closes its card. Closing the card by hand sends nothing.
+- A re-issue of a lapsed price already approved is not checked again.
+- `keepAnEyeOf` reads which open jobs carry Ben's keep-an-eye badge: **big** (the money line),
+  **complex** (any other reason) or **commercial** (a managing agent or business premises as the desk
+  reads the job's place, or a company the customer has named). Commercial alone holds nothing and
+  notifies nobody (ruling 251).
+
+Proved by `src/review.test.ts` and `apps/api/src/held-price.test.ts`.
+
 ## The quote agent's draft (WP5)
 
 A scoped job's draft is the quote agent's (`packages/agents/src/quoting/quote-agent.ts`) unless

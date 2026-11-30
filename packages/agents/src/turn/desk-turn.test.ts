@@ -3390,6 +3390,43 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
     expect(started).toEqual([]);
   });
 
+  // "Ben checks Handy's price first, then the link goes out" (the founder, on HAO-31's plan), told with
+  // no time to it (ruling 273).
+  it.each([true, false])(
+    'says only that we will look while a person checks the price, and starts no clock (a handyman covers it: %s)',
+    async (covered) => {
+      const { door, started } = waitDoor(
+        [
+          { tools: [send('Is it an internal door?')] },
+          final(),
+          { tools: [scoped, ready, send(PROMISE)] },
+          final(),
+        ],
+        async () => ({ promise: 'review', line: 'Let us have a look at it.' }),
+        {},
+        covered,
+      );
+      const first = await door.message({ from: DRAMA_PHONE, text: 'Can you fit some doors?' });
+      first.file.contactJobId = 'job-1';
+      const { received, file } = await door.message({ from: DRAMA_PHONE, text: ASKED });
+      expect(received).toEqual(['Lovely, thanks for confirming.', 'Let us have a look at it.']);
+      expect(file.held).toEqual([]);
+      expect(started).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["Yes, we hang fire doors. We'll get your price over shortly.", ['Yes, we hang fire doors.']],
+    ["We'll get your price over shortly.", ['Let us have a look at it.']],
+  ])('takes the time out of a later reply while the price is still checked: %j', async (reply, told) => {
+    const { door } = leadDoor([{ tools: [send(reply)] }, final()], {
+      enrich: (_file, c) => ({ ...c, quote: { ref: 'quote-held', status: 'draft', checking: true } }),
+    });
+    const { received, file } = await door.message({ from: DRAMA_PHONE, text: 'Do you do fire doors?' });
+    expect(received).toEqual(told);
+    expect(file.held).toEqual([]);
+  });
+
   it('says the line where the reply said when, keeps the rest, and never adds a bubble to a full reply', () => {
     expect(
       withQuoteWait(
