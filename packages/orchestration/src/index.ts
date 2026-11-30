@@ -212,6 +212,7 @@ export {
   dropClaim,
   putBackOnFeed,
   eligibleHandymen,
+  nobodyEligible,
   feedMine,
   feedPicksOf,
   FREE_EXTRAS_SETTING,

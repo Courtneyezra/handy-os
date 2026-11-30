@@ -9,9 +9,10 @@
 import type { QuotePageView } from '@handy-os/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { Camera, Check, ChevronDown, MapPin, MessageCircle, X } from 'lucide-react';
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { QuoteFailure, type QuoteClient } from '../api';
 import { AddressForm } from '../express/AddressForm';
+import type { Track } from '../express/track';
 import { QUOTE_QUERY_KEY } from '../express/useQuoteView';
 import { YourPhotos } from '../express/YourPhotos';
 import { bookingLabel, pounds, whatsappLink } from '../format';
@@ -148,19 +149,27 @@ export function Where({
   view,
   client,
   onSaved,
+  track,
 }: {
   view: QuotePageView;
   client: QuoteClient;
   onSaved: (next: QuotePageView) => void;
+  /** The page's own record of what she did: the address asked, sent back and saved. */
+  track?: Track | undefined;
 }) {
   const [editing, setEditing] = useState(false);
   const held = view.visitAddress;
+  const asking = Boolean(held && !held.address && held.editable && client.serviceAddress);
+  useEffect(() => {
+    if (asking) track?.({ name: 'address_asked' });
+  }, [asking, track]);
   if (!held || !client.serviceAddress) return null;
   if (!held.address || editing)
     return held.editable ? (
       <AddressForm
         view={view}
         client={client}
+        {...(track ? { track } : {})}
         onSaved={(next) => {
           setEditing(false);
           onSaved(next);

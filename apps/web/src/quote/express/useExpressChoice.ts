@@ -81,6 +81,8 @@ export interface ExpressChoice {
   optionPrices: { option: ServiceOption; pricePence: number }[] | undefined;
   pricing: boolean;
   priceFailed: string | null;
+  /** What the price request failed with, for the page's own record of it. */
+  priceError: unknown;
   /** Everything Book needs is there: a visit, its price, and Priority's request where it applies. */
   ready: boolean;
   /** Why Book cannot go ahead yet, in the bar's few words. Null when it can. */
@@ -408,6 +410,7 @@ export function useExpressChoice({
     adding,
     pricing,
     priceFailed: failed && !giftRefused && !optionRefused ? (refusedCode ?? 'error') : null,
+    priceError,
     ready,
     blocker,
     request,

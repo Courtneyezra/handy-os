@@ -186,13 +186,24 @@ describe('Stripe wallet payments (no network)', () => {
     });
   });
 
-  it('reads a cancelled wallet intent as the payment ending, and a declined attempt as nothing', () => {
+  // Intent: a declined attempt is recorded with why, and ends no payment.
+  it('reads a cancelled wallet intent as the payment ending, and a declined attempt only as why', () => {
     const { deliver } = setup();
     expect(deliver('payment_intent.canceled', { ...intent, status: 'canceled' })).toMatchObject({
       type: 'payment.expired',
       reference: 'pi_invented',
     });
-    expect(deliver('payment_intent.payment_failed', intent)).toBe('ignored');
+    expect(
+      deliver('payment_intent.payment_failed', {
+        ...intent,
+        last_payment_error: { code: 'card_declined', decline_code: 'insufficient_funds' },
+      }),
+    ).toMatchObject({
+      type: 'payment.declined',
+      reference: 'pi_invented',
+      checkoutId: 'checkout-invented',
+      declineReason: 'insufficient_funds',
+    });
   });
 
   it('ignores the intent of a hosted Checkout session, so a card payment is never read twice', () => {

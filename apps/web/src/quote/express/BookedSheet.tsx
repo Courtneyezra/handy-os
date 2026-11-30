@@ -14,6 +14,7 @@ import type { QuotePageView } from '@handy-os/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { Check, MessageCircle } from 'lucide-react';
 import type { QuoteClient } from '../api';
+import type { Track } from './track';
 import { Where } from '../portal/Portal';
 import { QUOTE_QUERY_KEY } from './useQuoteView';
 import { bookingLabel, pounds, whatsappLink } from '../format';
@@ -30,6 +31,7 @@ export function BookedSheet({
   view,
   client,
   onChanged,
+  track,
   paidFor,
   waitedTooLong,
   onClose,
@@ -38,6 +40,8 @@ export function BookedSheet({
   client: QuoteClient;
   /** The page has changed here: read it again. */
   onChanged: () => void;
+  /** The page's own record of what she did, from Book through to her address. */
+  track?: Track | undefined;
   paidFor: PaidFor | null;
   /** The payment has not been confirmed within the time the page keeps asking. */
   waitedTooLong: boolean;
@@ -89,6 +93,7 @@ export function BookedSheet({
             <Where
               view={view}
               client={client}
+              track={track}
               onSaved={(next) => {
                 queries.setQueryData(QUOTE_QUERY_KEY, next);
                 onChanged();

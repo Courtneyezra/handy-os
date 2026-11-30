@@ -48,6 +48,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNow } from '../lib/clock';
 import { QuoteFailure, type QuoteClient } from './api';
+import { trackFailure, useTrackedFailure, type Track } from './express/track';
 import { CardBrandStrip } from './CardBrands';
 import { CategoryIcon } from './CategoryIcon';
 import { WindowNote } from './WindowNote';
@@ -117,6 +118,8 @@ export interface QuoteCardProps {
   onGiftChange?: ((gift: string | null) => void) | undefined;
   /** A first visit: the price seal pulses. A return visit sees it calm, as the old page did. */
   calm?: boolean;
+  /** The page's record of what the customer does. */
+  track?: Track | undefined;
 }
 
 export function QuoteCard({
@@ -133,6 +136,7 @@ export function QuoteCard({
   gift,
   onGiftChange,
   calm = false,
+  track,
 }: QuoteCardProps) {
   const tiers = quote.dateTiers;
   // The tier the page opens on: the one most customers choose, else the first.
@@ -215,6 +219,7 @@ export function QuoteCard({
   });
   const priced = banded ? dayPrice.data : choicePrice.data;
   const priceError = choicePrice.error ?? (banded ? dayPrice.error : null);
+  useTrackedFailure(track, 'price', priceError);
   const refusedCode = priceError instanceof QuoteFailure ? priceError.code : null;
   const giftRefused = refusedCode === 'gift_unavailable';
   const optionRefused = refusedCode === 'option_unavailable';
@@ -286,6 +291,7 @@ export function QuoteCard({
     mutationFn: (request: QuoteCheckoutRequest) => client.checkout(request),
     onSuccess: (started) => onPay(started.payUrl),
     onError: (error) => {
+      trackFailure(track, 'checkout', error);
       const code = error instanceof QuoteFailure ? error.code : '';
       if (code === 'gift_unavailable') onGiftChange?.(null);
       if (code === 'option_unavailable') setPicked([]);
@@ -355,6 +361,7 @@ export function QuoteCard({
 
   const startPayment = () => {
     if (!ready) return;
+    track?.({ name: 'pay_tapped', method: 'card' });
     setProblem(null);
     pay.mutate({
       paymentOption,
@@ -525,7 +532,7 @@ export function QuoteCard({
           <div className="space-y-6 md:col-span-3">
             {checking}
             {view.checkout ? (
-              <Waiting checkout={view.checkout} client={client} onChanged={onChanged} />
+              <Waiting checkout={view.checkout} client={client} onChanged={onChanged} track={track} />
             ) : (
               <>
                 <div ref={dateSectionRef} className="scroll-mt-24">
@@ -1679,16 +1686,22 @@ export function Waiting({
   checkout,
   client,
   onChanged,
+  track,
 }: {
   checkout: NonNullable<QuotePageView['checkout']>;
   client: QuoteClient;
   onChanged: () => void;
+  track?: Track | undefined;
 }) {
   const queries = useQueryClient();
+  useEffect(() => track?.({ name: 'payment_waiting' }), [track]);
   const cancel = useMutation({
     mutationFn: () => client.cancel(),
     onSuccess: (next) => queries.setQueryData(['quote'], next),
-    onError: onChanged,
+    onError: (error) => {
+      trackFailure(track, 'cancel', error);
+      onChanged();
+    },
   });
   return (
     <section aria-label="Your payment" className="space-y-4">
@@ -1707,6 +1720,7 @@ export function Waiting({
         {!checkout.wallet && (
           <a
             href={checkout.payUrl}
+            onClick={() => track?.({ name: 'payment_resumed' })}
             className="w-full h-14 rounded-2xl font-bold text-lg bg-[#FFE500] hover:brightness-[0.95] text-handy-navy transition-all inline-flex items-center justify-center gap-2"
           >
             Finish paying {pounds(checkout.amountPence)}
@@ -1716,7 +1730,10 @@ export function Waiting({
         <button
           type="button"
           disabled={cancel.isPending}
-          onClick={() => cancel.mutate()}
+          onClick={() => {
+            track?.({ name: 'payment_cancel_tapped' });
+            cancel.mutate();
+          }}
           className="w-full rounded-xl border py-3 text-sm font-semibold transition-colors border-white/20 text-slate-200 hover:bg-white/5"
         >
           Cancel this payment and choose again

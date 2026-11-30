@@ -65,6 +65,34 @@ version attribution and deduplication. The event meanings from section 6 are:
 | `wallet_day_changed` | Not sent while the wallet offers no visit day                                 |                                               |
 | `paid`               | The payment lands. Written by the API's webhook, never accepted from the page | `amount`, and `deposit` or `full`             |
 
+### From Book to payment
+
+These are not in the handover. They are kept for whichever page the link is shown, so a tap on Book
+that ends without a payment leaves its cause. Each kind is kept the first time for a quote version:
+the record says what has happened on a quote, not how many times.
+
+| Event                   | When                                                                                                                      | Detail                                                      |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `book_blocked`          | Book, or the wallet button beside it, could not go on                                                                     | `reason`: `no_days`, `day`, `early_start` or `pricing`      |
+| `review_shown`          | Review and pay opens                                                                                                      | `handyman` when it is a named handyman’s offer              |
+| `review_left`           | Review and pay is closed, or Change is tapped on it                                                                       | `via`: `close` or `change`; `handyman` for a named offer    |
+| `address_asked`         | The booked screen asks where we are coming, after payment                                                                 |                                                             |
+| `address_invalid`       | The page sends a field of it back                                                                                         | `field`, never what was typed                               |
+| `address_saved`         | It is saved                                                                                                               |                                                             |
+| `pay_tapped`            | Pay by card, or the wallet button                                                                                         | `method`: `card` or `wallet`; `handyman` for a named offer  |
+| `wallet_cancelled`      | The wallet sheet is closed without paying                                                                                 |                                                             |
+| `payment_waiting`       | The page shows a payment already in progress                                                                              |                                                             |
+| `payment_resumed`       | Finish paying                                                                                                             |                                                             |
+| `payment_cancel_tapped` | Cancel on that payment                                                                                                    |                                                             |
+| `payment_returned`      | The customer is back from the payment page; not proof that they paid                                                      |                                                             |
+| `payment_unconfirmed`   | The page stops waiting for the payment to be confirmed                                                                    |                                                             |
+| `page_error`            | A failure only the page can see: no answer, one not the API’s, a price that moved under the wallet, or the wallet failing | `at`: the step; `reason`: a closed word                     |
+| `refused`               | A route on the way to paying answers no, or fails. Written by the API                                                     | `at`: the step; `reason`: the refusal’s code or the failure |
+| `card_declined`         | The provider says a card attempt was declined. Written by the webhook                                                     | `reason`: a closed word                                     |
+
+Not recorded: a report from a page that is offline, which is dropped, and Book on a named
+handyman’s card or on the page that was live before, which send no `book_tapped`.
+
 `booking_rescheduled` is not recorded here: the handover reads it later from the booking's own
 events, joined by booking id.
 

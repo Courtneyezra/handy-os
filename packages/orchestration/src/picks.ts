@@ -2,9 +2,9 @@
  * Customer picks (the founder's decision of 21 Nov 2026), replacing the one-at-a-time offer chain:
  * a job is put to every eligible handyman at once on the Feed, and the customer picks.
  *
- *   ELIGIBLE      approved by Ben, insured on the day, covering every skill the job needs, and with
- *                 the job inside the radius he works from his base. Nobody else may offer or claim,
- *                 and nobody else is shown a control to.
+ *   ELIGIBLE      approved by Ben, insured on the day, still working with the business, covering
+ *                 every skill the job needs, and with the job inside the radius he works from his
+ *                 base. Nobody else may offer or claim, and nobody else is shown a control to.
  *   OFFERS        up to three stand at once (`JOB_OFFER_CAP`). Each is his own price, inside the band
  *                 around Handy's price (picks-pricing's `proposeOwnPrice` writes it, and refuses one
  *                 outside), a day his diary holds for it through @handy-os/scheduling, and one free
@@ -29,7 +29,8 @@
  *                 Nothing once the job is booked or closed.
  *
  * Ben's alerts are his existing `unassigned` cards, with the reasons `unclaimed`, `no_offers`,
- * `ben_owns` and `dropped_claim`. Every change is a row and its event in the caller's `withBusiness`
+ * `ben_owns` and `dropped_claim`, and `nobody_to_offer` in place of the two clocks' alerts while
+ * nobody is vetted. Every change is a row and its event in the caller's `withBusiness`
  * transaction, with the clocks and notices that follow it queued in the same transaction. Each step
  * takes the job's row lock first, so two steps on one job run one after the other.
  *
@@ -100,6 +101,7 @@ import {
   releaseBooking,
   SlotUnavailableError,
   ukDay,
+  vettedHandymen,
 } from '@handy-os/scheduling';
 import { OWN_TIMES_SIZE_DIARY_HOLD, ownLabourPencePerMinute } from '@handy-os/domain';
 import { and, asc, count, desc, eq, gt, inArray, isNull, ne } from 'drizzle-orm';
@@ -264,9 +266,9 @@ export interface PicksHandyman {
 }
 
 /**
- * The handymen who may offer for or claim this job: approved, insured on `now`'s day, covering every
- * skill and accreditation it needs, and with it inside their radius. A job with no place yet is
- * matched on skills alone; a handyman with no base is never inside a radius.
+ * The handymen who may offer for or claim this job: vetted on `now`'s day, covering every skill and
+ * accreditation it needs, and with it inside their radius. A job with no place yet is matched on
+ * skills alone; a handyman with no base is never inside a radius.
  */
 export async function eligibleHandymen(
   scope: BusinessScope,
@@ -274,40 +276,17 @@ export async function eligibleHandymen(
   now: Date,
 ): Promise<PicksHandyman[]> {
   const needs = await jobNeeds(scope, jobId);
-  const today = ukDay(now);
-  const rows = await scope.tx
-    .select({
-      partyId: contractorProfiles.partyId,
-      skills: contractorProfiles.skills,
-      accreditations: contractorProfiles.accreditations,
-      lat: contractorProfiles.baseLatitude,
-      lng: contractorProfiles.baseLongitude,
-      radius: contractorProfiles.radiusMiles,
-      rating: contractorProfiles.rating,
-      approvedAt: contractorProfiles.approvedAt,
-      insuredUntil: contractorProfiles.insuredUntil,
-      name: parties.displayName,
-      erasedAt: parties.erasedAt,
-    })
-    .from(contractorProfiles)
-    .innerJoin(
-      parties,
-      and(eq(parties.businessId, contractorProfiles.businessId), eq(parties.id, contractorProfiles.partyId)),
-    )
-    .where(eq(contractorProfiles.businessId, scope.businessId));
   const out: PicksHandyman[] = [];
-  for (const row of rows) {
-    if (row.erasedAt || !row.approvedAt || row.approvedAt > now) continue;
-    if (!row.insuredUntil || row.insuredUntil < today) continue;
+  for (const row of await vettedHandymen(scope, now)) {
     const has = new Set(row.skills.map(normaliseSkill));
     if (!needs.skills.every((skill) => has.has(skill))) continue;
     const accredited = new Set(row.accreditations.map(normaliseSkill));
     if (!needs.accreditations.every((a) => accredited.has(a))) continue;
     let miles: number | null = null;
     if (needs.location) {
-      if (row.lat === null || row.lng === null) continue;
-      miles = distanceMiles({ latitude: row.lat, longitude: row.lng }, needs.location);
-      if (miles > row.radius) continue;
+      if (row.baseLatitude === null || row.baseLongitude === null) continue;
+      miles = distanceMiles({ latitude: row.baseLatitude, longitude: row.baseLongitude }, needs.location);
+      if (miles > row.radiusMiles) continue;
     }
     out.push({
       partyId: row.partyId,
@@ -317,6 +296,19 @@ export async function eligibleHandymen(
     });
   }
   return out;
+}
+
+/** Whether a job still looking for a handyman has none who may offer for it or claim it. */
+export async function nobodyEligible(scope: BusinessScope, jobId: string, now: Date): Promise<boolean> {
+  // Not `lockJob`: a desk turn asks this holding the customer's row, and FOR UPDATE on the job would
+  // let a send settling on it, waiting on that row, close a deadlock (see `approveForPicks`).
+  const [job] = await scope.tx
+    .select({ stage: jobs.stage, closedAt: jobs.closedAt })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  if (!job || job.closedAt || !isOpenStage(job.stage)) return false;
+  if ((await leadOf(scope, jobId)) || (await liveClaimOf(scope, jobId))) return false;
+  return (await eligibleHandymen(scope, jobId, now)).length === 0;
 }
 
 /** When his claiming bar ends, or null when he is free to claim. */
@@ -489,9 +481,20 @@ async function stillUnpicked(scope: BusinessScope, jobId: string, now: Date): Pr
 }
 
 /**
+ * With nobody vetted no offer can come, so the job is Ben's as `nobody_to_offer` and the customer is
+ * not told that prices will. True when that is so.
+ */
+async function raisedForNobodyVetted(scope: BusinessScope, jobId: string, now: Date): Promise<boolean> {
+  if ((await vettedHandymen(scope, now)).length) return false;
+  await raiseUnassigned(scope, { jobId, reason: 'nobody_to_offer', by: PICKS, at: now });
+  return true;
+}
+
+/**
  * Ten minutes on. A job sold by guide range only (Ben kept it so, or it is not judged yet) with no
  * offer: the customer is told prices from our handymen are on their way, and Ben is alerted. A job
- * that sells Handy's price, checked first or not, has something to book and nothing is said.
+ * that sells Handy's price, checked first or not, has something to book and nothing is said, and
+ * with nobody vetted she is told nothing either.
  */
 export async function alertNoOffers(
   scope: BusinessScope,
@@ -500,6 +503,7 @@ export async function alertNoOffers(
 ): Promise<'told' | 'skipped'> {
   if (!(await stillUnpicked(scope, jobId, now))) return 'skipped';
   if ((await instantPriceOf(scope, jobId)).instant) return 'skipped';
+  if (await raisedForNobodyVetted(scope, jobId, now)) return 'skipped';
   await enqueueJob(
     scope,
     {
@@ -585,6 +589,7 @@ async function tellCustomerOfOffer(
 export async function benOwnsJob(scope: BusinessScope, jobId: string, now: Date): Promise<'ben' | 'skipped'> {
   if (!(await stillUnpicked(scope, jobId, now))) return 'skipped';
   if ((await instantPriceOf(scope, jobId)).instant) return 'skipped';
+  if (await raisedForNobodyVetted(scope, jobId, now)) return 'ben';
   await raiseUnassigned(scope, { jobId, reason: 'ben_owns', by: PICKS, at: now });
   return 'ben';
 }

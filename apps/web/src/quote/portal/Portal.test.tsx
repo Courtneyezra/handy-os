@@ -6,7 +6,11 @@
  */
 import '@testing-library/jest-dom/vitest';
 import '../../test/dom';
-import type { QuoteCancelBookingRequest, QuoteServiceAddressRequest } from '@handy-os/contracts';
+import type {
+  QuoteCancelBookingRequest,
+  QuotePageInteraction,
+  QuoteServiceAddressRequest,
+} from '@handy-os/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -177,6 +181,71 @@ describe('the booked screen asks where we are coming', () => {
     await user.type(within(form).getByLabelText('Town or city'), 'Nottingham');
     await user.click(within(form).getByRole('button', { name: 'Save address' }));
     expect(await within(form).findByText(/outside the area your quote was priced for/)).toBeInTheDocument();
+  });
+
+  it('records the address asked, the field sent back and the save, but never what was typed', async () => {
+    const user = userEvent.setup();
+    const api = portalApi(paid());
+    const steps: QuotePageInteraction[] = [];
+    render(
+      <Holder>
+        <Live api={api}>
+          {(view, changed) => (
+            <BookedSheet
+              view={view}
+              client={api.client}
+              onChanged={changed}
+              track={(step) => steps.push(step)}
+              paidFor={null}
+              waitedTooLong={false}
+              onClose={() => undefined}
+            />
+          )}
+        </Live>
+      </Holder>,
+    );
+    const form = screen.getByRole('form', { name: 'Where are we coming?' });
+    await user.click(within(form).getByRole('button', { name: 'Save address' }));
+    await user.type(within(form).getByLabelText('Address line 1'), '7 Fiction Row');
+    await user.type(within(form).getByLabelText('Town or city'), 'Nottingham');
+    await user.click(within(form).getByRole('button', { name: 'Save address' }));
+    await waitFor(() => expect(screen.queryByRole('form')).toBeNull());
+    expect(steps).toEqual([
+      { name: 'address_asked' },
+      { name: 'address_invalid', field: 'line1' },
+      { name: 'address_saved' },
+    ]);
+    expect(JSON.stringify(steps)).not.toMatch(/Fiction Row|Nottingham|NG1/);
+  });
+
+  it('records an address save that got no answer', async () => {
+    const user = userEvent.setup();
+    const api = portalApi(paid());
+    api.client.serviceAddress = async () => {
+      throw new QuoteFailure(0, 'unreachable');
+    };
+    const steps: QuotePageInteraction[] = [];
+    render(
+      <Holder>
+        <BookedSheet
+          view={api.page}
+          client={api.client}
+          onChanged={() => undefined}
+          track={(step) => steps.push(step)}
+          paidFor={null}
+          waitedTooLong={false}
+          onClose={() => undefined}
+        />
+      </Holder>,
+    );
+    const form = screen.getByRole('form', { name: 'Where are we coming?' });
+    await user.type(within(form).getByLabelText('Address line 1'), '7 Fiction Row');
+    await user.type(within(form).getByLabelText('Town or city'), 'Nottingham');
+    await user.click(within(form).getByRole('button', { name: 'Save address' }));
+    await waitFor(() =>
+      expect(steps).toContainEqual({ name: 'page_error', at: 'address', reason: 'unreachable' }),
+    );
+    expect(steps.map((step) => step.name)).not.toContain('address_saved');
   });
 
   it('asks it on Handy AI’s booked screen too, before any handyman has the job', async () => {

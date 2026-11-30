@@ -13,6 +13,7 @@ import type { QuotePageView } from '@handy-os/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { Check } from 'lucide-react';
 import type { QuoteClient } from '../api';
+import type { Track } from '../express/track';
 import { QUOTE_QUERY_KEY } from '../express/useQuoteView';
 import { Portal, Where } from '../portal/Portal';
 import robot from '../../assets/robot-handyman.svg';
@@ -29,6 +30,7 @@ export function PicksBooked({
   view,
   client,
   onChanged,
+  track,
   booked,
   checkFirst = false,
 }: {
@@ -36,6 +38,8 @@ export function PicksBooked({
   client: QuoteClient;
   /** The page has changed here: read it again. */
   onChanged: () => void;
+  /** The page's own record of what she did, from Book through to her address. */
+  track?: Track | undefined;
   booked: NonNullable<PicksModel['booked']>;
   /** Booked on an unsure scope: the team checks her photos before her handyman is confirmed. */
   checkFirst?: boolean;
@@ -68,6 +72,7 @@ export function PicksBooked({
             <Where
               view={view}
               client={client}
+              track={track}
               onSaved={(next) => {
                 queries.setQueryData(QUOTE_QUERY_KEY, next);
                 onChanged();

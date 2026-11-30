@@ -369,12 +369,31 @@ describe('the welcome gift card', () => {
   });
 
   it('welcomes a first visit once, then nudges after a while without booking', async () => {
-    const { api } = show(EXPRESS_VIEW, { firstVisit: true, pace: FAST });
-    await ready();
-    expect(await screen.findByText('Welcome gift added: Reseal your bath, free')).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByText(/Welcome gift added/)).toBeNull());
-    expect(await screen.findByText('Your free job is saved · price held till Thu 09:14')).toBeInTheDocument();
-    expect(api.interactions.filter((i) => i.name === 'nudge_shown')).toHaveLength(1);
+    // On a real clock, a loaded runner can still be drawing the quote when a short toast has come and
+    // gone. SLOW's beats are a minute or more apart, far beyond the real time this test can take, so
+    // each one happens only when the test moves the fake clock past it.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { api } = show(EXPRESS_VIEW, { firstVisit: true, pace: SLOW });
+      // The price with the gift on it: the gift is active, so the welcome's timer is running.
+      await ready(pounds(FLEX_WITH_GIFT.deposit.duePence));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(SLOW.toastAfterMs);
+      });
+      expect(screen.getByText('Welcome gift added: Reseal your bath, free')).toBeInTheDocument();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(SLOW.toastForMs);
+      });
+      expect(screen.queryByText(/Welcome gift added/)).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(SLOW.nudgeAfterMs);
+      });
+      expect(screen.getByText('Your free job is saved · price held till Thu 09:14')).toBeInTheDocument();
+      expect(api.interactions.filter((i) => i.name === 'nudge_shown')).toHaveLength(1);
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
   });
 
   it('does not welcome a return visit', async () => {
@@ -1377,6 +1396,217 @@ it('reports interactions once per displayed version', async () => {
       api.interactions.filter((i) => i.name === 'panel_opened' && i.versionId === versionId),
     ).toHaveLength(1);
   }
+});
+
+/**
+ * Intent: each step from Book to payment, and any refusal or error on the way, is recorded, so a
+ * booking lost on the way shows its cause. The API records its own refusals; the page records the
+ * steps, and the failures only it can see.
+ */
+describe('the record from Book to payment', () => {
+  /** What the page reports from the Book button on, in order, the quote version left off. */
+  const FROM_BOOK = new Set([
+    'book_tapped',
+    'book_blocked',
+    'review_shown',
+    'review_left',
+    'address_asked',
+    'address_invalid',
+    'address_saved',
+    'pay_tapped',
+    'wallet_cancelled',
+    'payment_waiting',
+    'payment_resumed',
+    'payment_cancel_tapped',
+    'payment_returned',
+    'payment_unconfirmed',
+    'page_error',
+  ]);
+  const steps = (api: FakeApi) =>
+    api.interactions
+      .filter((interaction) => FROM_BOOK.has(interaction.name))
+      .map(({ versionId: _versionId, ...step }) => step);
+  const sheet = () => screen.getByRole('dialog', { name: 'Review and pay' });
+  const unreachable = async (): Promise<never> => {
+    throw new QuoteFailure(0, 'unreachable');
+  };
+
+  it('has Review and pay opened, each way out of it, and the tap on pay by card', async () => {
+    const { user, api, paid } = show(NO_GIFT);
+    await ready();
+    await user.click(bookButton());
+    await user.click(within(sheet()).getByRole('button', { name: 'Change' }));
+    await user.keyboard('{Escape}');
+    await user.click(bookButton());
+    await user.keyboard('{Escape}');
+    await user.click(bookButton());
+    await user.click(within(sheet()).getByRole('button', { name: /by card/ }));
+    await waitFor(() => expect(paid).toEqual([PAY_URL]));
+    expect(steps(api)).toEqual([
+      { name: 'book_tapped' },
+      { name: 'review_shown' },
+      { name: 'review_left', via: 'change' },
+      { name: 'review_left', via: 'close' },
+      { name: 'pay_tapped', method: 'card' },
+    ]);
+  });
+
+  it('has the missing day that kept Book from Review and pay', async () => {
+    const { user, api } = show(
+      expressView({ welcomeGift: undefined }, { variation: { defaultDay: 'required' } }),
+    );
+    await ready();
+    await user.click(bookButton());
+    expect(steps(api)).toEqual([{ name: 'book_tapped' }, { name: 'book_blocked', reason: 'day' }]);
+  });
+
+  it('has a price that never arrived, and Book held back by it', async () => {
+    const fake = fakeApi(NO_GIFT);
+    fake.client.price = unreachable;
+    const { user, api } = show(NO_GIFT, { api: fake });
+    await ready();
+    await user.click(screen.getAllByRole('button', { name: /save it for another visit/i }).at(-1)!);
+    await waitFor(() =>
+      expect(steps(api)).toEqual([{ name: 'page_error', at: 'price', reason: 'unreachable' }]),
+    );
+    await user.click(bookButton());
+    expect(steps(api).slice(1)).toEqual([
+      { name: 'book_tapped' },
+      { name: 'book_blocked', reason: 'pricing' },
+    ]);
+  });
+
+  it('has no address step between Book and paying: it is asked once she has paid', async () => {
+    const { user, api, paid } = show(NO_GIFT);
+    await ready();
+    await user.click(bookButton());
+    await user.click(within(sheet()).getByRole('button', { name: /by card/ }));
+    await waitFor(() => expect(paid).toEqual([PAY_URL]));
+    expect(steps(api).map((step) => step.name)).not.toContain('address_asked');
+    expect(api.addresses).toEqual([]);
+  });
+
+  it.each([
+    [0, 'unreachable', 'unreachable'],
+    [0, 'unexpected_answer', 'unexpected_answer'],
+    // A gateway's own page, not the API's answer.
+    [502, 'error', 'unexpected_answer'],
+    // The API's refusals and failures are the API's to record.
+    [409, 'slot_unavailable', null],
+    [500, 'internal', null],
+  ] as const)(
+    'has a card checkout that answered %i %s only if the API cannot',
+    async (status, code, reason) => {
+      const fake = fakeApi(NO_GIFT);
+      fake.client.checkout = async () => {
+        throw new QuoteFailure(status, code);
+      };
+      const { user, api } = show(NO_GIFT, { api: fake });
+      await ready();
+      await user.click(bookButton());
+      await user.click(within(sheet()).getByRole('button', { name: /by card/ }));
+      await screen.findByRole('alert');
+      expect(steps(api).filter((step) => step.name === 'page_error')).toEqual(
+        reason ? [{ name: 'page_error', at: 'checkout', reason }] : [],
+      );
+    },
+  );
+
+  it('has the wallet opened, cancelled, and a payment it could not take', async () => {
+    const wallet = fakeWallet('apple');
+    const { api } = show(NO_GIFT, { wallet });
+    await ready('£54');
+    await onSheet(wallet);
+    act(() => void wallet.handlers!.onClick('apple'));
+    act(() => wallet.handlers!.onCancel());
+    act(() => void wallet.handlers!.onClick('apple'));
+    await act(async () => wallet.handlers!.onFailed('Your card was declined.'));
+    await waitFor(() => expect(api.cancels).toBe(1));
+    expect(steps(api)).toEqual([
+      { name: 'book_tapped' },
+      { name: 'review_shown' },
+      { name: 'pay_tapped', method: 'wallet' },
+      { name: 'wallet_cancelled' },
+      { name: 'page_error', at: 'wallet', reason: 'wallet_failed' },
+    ]);
+    expect(JSON.stringify(api.interactions)).not.toContain('declined.');
+  });
+
+  it('has a wallet payment stopped because the price moved', async () => {
+    const wallet = fakeWallet('apple');
+    const { api } = show(NO_GIFT, { wallet });
+    await ready('£54');
+    await onSheet(wallet);
+    api.walletAmount = 5_500;
+    act(() => void wallet.handlers!.onClick('apple'));
+    await act(async () => {
+      await wallet.handlers!.onApprove(undefined);
+    });
+    expect(steps(api)).toContainEqual({ name: 'page_error', at: 'wallet', reason: 'price_moved' });
+  });
+
+  const IN_PROGRESS = expressView({
+    welcomeGift: undefined,
+    checkout: {
+      day: '2026-10-14',
+      slot: 'am',
+      paymentOption: 'deposit_then_balance',
+      amountPence: 5400,
+      payUrl: '#pay',
+      holdExpiresAt: '2026-10-06T10:15:00Z',
+    },
+  });
+
+  it.each(['express', 'live'] as const)(
+    'has the payment in progress seen, resumed and cancelled on the %s page',
+    async (arm) => {
+      const view = expressView(IN_PROGRESS, { variation: { page: arm } });
+      const fake = fakeApi(view);
+      fake.client.cancel = unreachable;
+      const { user, api } = show(view, { api: fake });
+      await user.click(await screen.findByRole('link', { name: /Finish paying/ }));
+      await user.click(screen.getByRole('button', { name: /Cancel this payment/ }));
+      await screen.findByText(/could not cancel/i);
+      expect(steps(api)).toEqual([
+        { name: 'payment_waiting' },
+        { name: 'payment_resumed' },
+        { name: 'payment_cancel_tapped' },
+        { name: 'page_error', at: 'cancel', reason: 'unreachable' },
+      ]);
+    },
+  );
+
+  it('has a return from the payment page, and the wait for the money given up', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { api } = show(NO_GIFT, { returned: true });
+      await screen.findByRole('dialog', { name: 'No payment received yet' });
+      await waitFor(() => expect(steps(api)).toEqual([{ name: 'payment_returned' }]));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(120_001);
+      });
+      expect(steps(api)).toEqual([{ name: 'payment_returned' }, { name: 'payment_unconfirmed' }]);
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
+  });
+
+  it('has the pay button on the page that was live before, and a checkout that got no answer', async () => {
+    const view = expressView({ welcomeGift: undefined }, { variation: { page: 'live' } });
+    const fake = fakeApi(view);
+    fake.client.checkout = unreachable;
+    const { user, api } = show(view, { api: fake });
+    await screen.findByRole('heading', { name: 'When suits you?' });
+    await user.click(screen.getByRole('button', { name: /Wed 14 Oct/ }));
+    await user.click(await screen.findByRole('button', { name: /· pay £/ }));
+    await waitFor(() =>
+      expect(steps(api)).toEqual([
+        { name: 'pay_tapped', method: 'card' },
+        { name: 'page_error', at: 'checkout', reason: 'unreachable' },
+      ]),
+    );
+  });
 });
 
 describe('booked', () => {

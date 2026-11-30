@@ -23,7 +23,7 @@ import {
 } from './Skeleton';
 import { PicksBooked } from '../picks/PicksBooked';
 import { payingThrough, usePicksPage } from '../picks/usePicksPage';
-import { useTrack } from './track';
+import { trackFailure, useTrack } from './track';
 import { PAYMENT_POLL_FOR_MS, useQuoteView } from './useQuoteView';
 import type { WalletLoader } from './wallet';
 
@@ -113,9 +113,11 @@ export function QuoteRouter({
   useEffect(() => {
     if (!loaded) return;
     track({ name: 'quote_opened' });
+    // Back from the payment page, whichever way: it says nothing about whether the money was taken.
+    if (returnedFromPaying) track({ name: 'payment_returned' });
     track({ name: 'skeleton_ms', ms: Math.max(0, Date.now() - mountedAt.current) });
     onSeen();
-  }, [loaded, track, onSeen]);
+  }, [loaded, track, onSeen, returnedFromPaying]);
 
   // A payment that has not been confirmed in the time the page keeps asking is said plainly.
   const confirming = paidAt !== null && view?.state === 'open';
@@ -125,6 +127,9 @@ export function QuoteRouter({
     const timer = setTimeout(() => setWaitedTooLong(true), Math.max(0, left));
     return () => clearTimeout(timer);
   }, [confirming, paidAt]);
+  useEffect(() => {
+    if (waitedTooLong) track({ name: 'payment_unconfirmed' });
+  }, [waitedTooLong, track]);
 
   const refetch = page.refetch;
   const changed = useCallback(() => void refetch(), [refetch]);
@@ -147,9 +152,9 @@ export function QuoteRouter({
     setPaidAt(Date.now());
     void client
       .cancel()
-      .catch(() => undefined)
+      .catch((error: unknown) => trackFailure(track, 'cancel', error))
       .then(() => refetch());
-  }, [client, refetch, page.dataUpdatedAt]);
+  }, [client, refetch, page.dataUpdatedAt, track]);
   const failureRead = walletFailure !== null && page.dataUpdatedAt !== walletFailure;
   useEffect(() => {
     if (!failureRead) return;
@@ -187,6 +192,7 @@ export function QuoteRouter({
         view={view}
         client={client}
         onChanged={changed}
+        track={track}
         paidFor={paidFor}
         waitedTooLong={waitedTooLong}
         onClose={() => setBookedShown(false)}
@@ -205,6 +211,7 @@ export function QuoteRouter({
           view={view}
           client={client}
           onChanged={changed}
+          track={track}
           booked={picks.view.booked}
           checkFirst={Boolean(picks.view.instant?.checkFirst) || (view.quote?.fixedPriceCoverPence ?? 0) > 0}
         />
@@ -219,6 +226,7 @@ export function QuoteRouter({
           returnedFromPaying={returnedFromPaying}
           onPay={onPay}
           {...(express ? {} : live)}
+          track={track}
         />
         {booked}
       </>

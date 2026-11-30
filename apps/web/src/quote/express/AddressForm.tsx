@@ -13,6 +13,7 @@ import { parsePostcode } from '@handy-os/domain';
 import { useId, useState, type FormEvent } from 'react';
 import { QuoteFailure, type QuoteClient } from '../api';
 import { REFUSALS } from '../QuoteCard';
+import { trackFailure, type Track } from './track';
 
 type Field = 'line1' | 'line2' | 'town' | 'postcode';
 
@@ -33,6 +34,7 @@ export function AddressForm({
   client,
   onSaved,
   onCancel,
+  track,
 }: {
   view: QuotePageView;
   client: QuoteClient;
@@ -40,6 +42,8 @@ export function AddressForm({
   onSaved: (next: QuotePageView) => void;
   /** Editing one already on record: put it back as it was. */
   onCancel?: () => void;
+  /** The page's own record of what she did, where it keeps one. */
+  track?: Track;
 }) {
   const ids = useId();
   const held = view.visitAddress;
@@ -62,6 +66,8 @@ export function AddressForm({
     setProblem(null);
     const first = (['line1', 'town', 'postcode'] as const).find((field) => found[field]);
     if (first) {
+      // The first field the customer is sent back to, never what they typed.
+      track?.({ name: 'address_invalid', field: first });
       document.getElementById(`${ids}-${first}`)?.focus();
       return;
     }
@@ -74,8 +80,11 @@ export function AddressForm({
     };
     setBusy(true);
     try {
-      onSaved(await client.serviceAddress(address));
+      const next = await client.serviceAddress(address);
+      track?.({ name: 'address_saved' });
+      onSaved(next);
     } catch (error) {
+      trackFailure(track, 'address', error);
       const code = error instanceof QuoteFailure ? error.code : '';
       if (code === 'address_outside_quote') setProblems({ postcode: REFUSALS.address_outside_quote! });
       else setProblem(REFUSALS[code] ?? COULD_NOT_SAVE);
