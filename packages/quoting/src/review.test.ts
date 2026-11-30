@@ -373,26 +373,33 @@ describe('the operator’s own manual price', () => {
       const customer = await newCustomer();
       const jobId = await newJob({ ...job, customer });
       await converse(jobId, customer, 'Can you help in our hall?');
-      const edit = { lines: [{ lineKey: 'work', add: { title, category, minutes: 440 } }] };
-      const preview = await previewManualQuote(t.db, business, { jobId, byPartyId: ben(), edit });
-      expect(preview.totalPence).toBeGreaterThanOrEqual(50_000);
-      const { versionId } = await startManualQuote(t.db, business, {
-        jobId,
-        byPartyId: ben(),
-        edit,
-        previewKey: preview.previewKey,
-      });
-      expect(await versionOf(versionId)).toMatchObject({ status: 'approved', approvedBy: PICKS_APPROVER });
-      expect(await linksQueued(jobId)).toEqual([versionId]);
-      expect(await reviewCards(jobId)).toEqual([]);
-      const badges = await inBusiness(async (scope) =>
-        keepAnEyeOf(
-          scope,
-          [{ jobId, customerPartyId: customer }],
-          await loadCurrentQuoteVersions(scope, [jobId]),
-        ),
-      );
-      expect(badges.get(jobId)).toEqual(['big', 'complex']);
+      // Under two days' work, so only the job's own facts make it complex.
+      const edit = { lines: [{ lineKey: 'work', add: { title, category, minutes: 300 } }] };
+      // A lower money line, so this one price is over it as well.
+      await inBusiness((scope) => setQuotingSetting(scope, 'quoting.review_line_pence', 20_000, TEST));
+      try {
+        const preview = await previewManualQuote(t.db, business, { jobId, byPartyId: ben(), edit });
+        expect(preview.totalPence).toBeGreaterThanOrEqual(20_000);
+        const { versionId } = await startManualQuote(t.db, business, {
+          jobId,
+          byPartyId: ben(),
+          edit,
+          previewKey: preview.previewKey,
+        });
+        expect(await versionOf(versionId)).toMatchObject({ status: 'approved', approvedBy: PICKS_APPROVER });
+        expect(await linksQueued(jobId)).toEqual([versionId]);
+        expect(await reviewCards(jobId)).toEqual([]);
+        const badges = await inBusiness(async (scope) =>
+          keepAnEyeOf(
+            scope,
+            [{ jobId, customerPartyId: customer }],
+            await loadCurrentQuoteVersions(scope, [jobId]),
+          ),
+        );
+        expect(badges.get(jobId)).toEqual(['big', 'complex']);
+      } finally {
+        await inBusiness((scope) => setQuotingSetting(scope, 'quoting.review_line_pence', 50_000, TEST));
+      }
     },
   );
 });
