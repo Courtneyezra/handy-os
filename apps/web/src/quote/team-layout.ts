@@ -1,25 +1,34 @@
-/** Where each person on the price card's team strip stands: pure, so any team size can be checked. */
-import type { QuotePageView } from '@handy-os/contracts';
+/** Where each person on the price card's team strip stands: pure, so any strip width can be checked. */
 
-type Member = NonNullable<QuotePageView['team']>[number];
+/** The strip as the browser drew it, in CSS pixels. */
+export interface StripSpace {
+  width: number;
+  /** The widest single word among the names and roles. */
+  longestWord: number;
+}
 
-/**
- * A longer first name or role word splits mid-word in a four-across column on a narrow phone,
- * so such a team stands at most three across, in wider columns.
- */
-const needsRoom = (member: Member) =>
-  member.firstName.length > 7 || member.role.split(/\s+/).some((word) => word.length > 10);
+/** A 48px photo and the room that keeps the next one from touching it. */
+const NARROWEST = 56;
+/** The column a person sits in when there is room to spare. */
+const COMFORTABLE = 76;
+/** A column's own padding, which parts one person's words from the next's. */
+const PADDING = 4;
 
-export function teamLayout(team: Member[]) {
-  const roomy = team.some(needsRoom);
-  // As few rows as fit, their sizes differing by one at most, so nobody is left on a row alone.
-  const rows = Math.ceil(team.length / (roomy ? 3 : 4));
-  const columns = Math.ceil(team.length / rows);
+/** Four short names across, until the strip has been measured. */
+const UNMEASURED: StripSpace = { width: 4 * COMFORTABLE, longestWord: 0 };
+
+export function teamLayout(size: number, { width, longestWord }: StripSpace = UNMEASURED) {
+  const needed = Math.max(NARROWEST, longestWord + PADDING);
+  // As many across as hold every word whole, four at most.
+  const across = Math.min(4, Math.max(1, Math.floor(width / needed)));
+  // As few rows as that gives, their sizes differing by one at most: nobody is left on a row alone
+  // while three fit across.
+  const rows = Math.ceil(size / across);
+  const columns = Math.ceil(size / rows);
   const places: { row: number; start: number }[] = [];
   for (let row = 0; row < rows; row++) {
-    const size = Math.floor(team.length / rows) + (row < team.length % rows ? 1 : 0);
-    for (let i = 0; i < size; i++) places.push({ row: row + 1, start: columns - size + 2 * i + 1 });
+    const people = Math.floor(size / rows) + (row < size % rows ? 1 : 0);
+    for (let i = 0; i < people; i++) places.push({ row: row + 1, start: columns - people + 2 * i + 1 });
   }
-  // A column's width includes the 0.25rem that separates it from the next.
-  return { columns, columnRem: roomy ? 5.75 : 4.75, places };
+  return { columns, columnWidth: Math.min(Math.max(COMFORTABLE, needed), width / columns), places };
 }
