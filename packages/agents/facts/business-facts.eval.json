@@ -9,6 +9,7 @@
     { "question": "Do I pay up front or after?", "topic": "payment" },
     { "question": "If I cancel do I get my deposit back?", "topic": "deposit_refund" },
     { "question": "Do I need to buy the tap or do you bring one?", "topic": "materials" },
-    { "question": "Can you move my gas cooker?", "topic": "services" }
+    { "question": "Can you move my gas cooker?", "topic": "services" },
+    { "question": "Do you charge by the hour?", "topic": "pricing" }
   ]
 }

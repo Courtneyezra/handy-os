@@ -40,7 +40,7 @@ branches:
   - customer: ['Hi, can you put some shelves up for me? Allestree, DE22 2AA. Got the shelves, two of them, 80cm']
     media: []
     expect:
-      sample: ['Hi, this is Handy 👋 Yes, we can put those up for you.', 'Is the wall plasterboard or brick?']
+      sample: ['Hi, this is Handy 👋 Yes, we can put those up for you.', 'Is the wall solid, or plasterboard?']
       # Ruling 270: one small, clear job gets no call offer.
       # 28 Oct 2026 (scoreboard 3): the directory-gap card (nobody to offer) comes when the postcode
       # lands, a card that holds nothing, not at quoting, which a live lead's one extra question

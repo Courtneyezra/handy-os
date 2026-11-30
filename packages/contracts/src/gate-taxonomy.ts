@@ -69,6 +69,10 @@ const pattern = z.string().refine(
  * Since version 10 a small job's water valve is asked only of work on the water: a bath panel, a bath
  * side or a shower screen is carpentry or fitting, not plumbing (the founder, 26 Nov 2026: a bath
  * panel job was asked whether the bath's water supply had a working isolation valve).
+ *
+ * Version 11 asks about a wall in words a customer can judge (solid or plasterboard; `value_aliases`
+ * reads brick or block as solid), and a `new_build` wall is assumed plasterboard rather than asked
+ * once the case says the home is one (the founder's quote review of 28 Nov 2026).
  */
 const GateField = z
   .strictObject({
@@ -88,6 +92,21 @@ const GateField = z
     assume: z.string().trim().min(1).max(120).optional(),
     /** The customer's words, as a case-blind pattern, that put an assumed detail in doubt, so it is asked once. */
     ask_when_said: pattern.optional(),
+    /** Other words for one of `values`, each mapped to the value it is recorded as. */
+    value_aliases: z.record(z.string(), z.string()).optional(),
+    /**
+     * What a new build settles: while the field is not on the brief it is assumed to be `value`, the
+     * quote says `assume`, and a question fitting `ask_match` is not asked.
+     */
+    new_build: z
+      .strictObject({ value: z.string(), assume: z.string().trim().min(1).max(120), ask_match: pattern })
+      .optional(),
+  })
+  .refine((f) => Object.values(f.value_aliases ?? {}).every((v) => f.values?.includes(v)), {
+    message: 'an alias names one of the field’s values',
+  })
+  .refine((f) => !f.new_build || !!f.values?.includes(f.new_build.value), {
+    message: 'a new build assumes one of the field’s values',
   })
   .refine((f) => !f.optional === !f.ask_match, { message: 'optional and ask_match go together' })
   .refine((f) => !f.when_job || f.optional, { message: 'when_job is only for an optional field' })
@@ -102,6 +121,16 @@ const GateField = z
     ...(f.optional ? { optional: true as const, askMatch: f.ask_match! } : {}),
     ...(f.when_job ? { whenJob: f.when_job } : {}),
     ...(f.assume ? { assume: f.assume, askWhenSaid: f.ask_when_said! } : {}),
+    ...(f.value_aliases ? { valueAliases: f.value_aliases } : {}),
+    ...(f.new_build
+      ? {
+          newBuild: {
+            value: f.new_build.value,
+            assume: f.new_build.assume,
+            askMatch: f.new_build.ask_match,
+          },
+        }
+      : {}),
   }));
 
 const GateCategory = z
@@ -171,6 +200,15 @@ export const GateTaxonomy = z
     reopen_min_confidence: confidence,
     /** The most the total may move between the draft and the sent quote for the edit to be minor (gate precision). */
     minor_edit_max_total_change: z.number().min(0).max(1),
+    /** The words that say a home is a new build, and the words that say it is not. */
+    new_build: z.strictObject({ said: pattern, denied: pattern }),
+    /**
+     * Details only a trade can judge (a board's profile or thickness, what lies under a floor): a
+     * question fitting `ask_match` is never put to the customer, and the quote says `assume`.
+     */
+    trade_details: z
+      .array(z.strictObject({ ask_match: pattern, assume: z.string().trim().min(1).max(120) }))
+      .min(1),
     categories: z.array(GateCategory).min(1).max(50),
   })
   .refine((t) => new Set(t.categories.map((c) => c.id)).size === t.categories.length, {
@@ -184,6 +222,8 @@ export const GateTaxonomy = z
     reopenImpacts: t.reopen_impacts,
     reopenMinConfidence: t.reopen_min_confidence,
     minorEditMaxTotalChange: t.minor_edit_max_total_change,
+    newBuild: t.new_build,
+    tradeDetails: t.trade_details.map((d) => ({ askMatch: d.ask_match, assume: d.assume })),
     categories: t.categories,
   }));
 export type GateTaxonomy = z.output<typeof GateTaxonomy>;

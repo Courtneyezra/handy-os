@@ -43,9 +43,13 @@ import {
   withoutImmediateAction,
 } from '@handy-os/desk';
 import {
+  acceptedFields,
+  assumedFields,
   gate,
+  listedValue,
   questionBudgetOf,
   requiredFields,
+  tradeDetailsAsked,
   transition as jobTransition,
   type GateMissingField,
   type GateResult,
@@ -59,6 +63,7 @@ import {
   namesCoverLine,
   paymentTermsIn,
   priceInWordsIn,
+  pricingTermsIn,
   unsupportedStateClaim,
 } from './commitments';
 import {
@@ -93,6 +98,7 @@ import type {
 import { linkIsUsable } from './types';
 import { pageSentenceList, quotePageSentences } from './quote-page';
 import { nameAgain, ownToAnswer, unsureOfVideo } from './own-to-answer';
+import { newBuildOf, scopingBriefOf } from './new-build';
 
 /** What the lead is told when it would hand Ben what is its own to answer (the founder, 26 Nov 2026). */
 const OWN_TO_ANSWER: Record<'price_shock' | 'ai_question', string> = {
@@ -372,6 +378,27 @@ export function severalJobs(c: Pick<LeadCase, 'brief'>): boolean {
   return listedJobs(GATE_TAXONOMY, c.brief.category, c.brief.fields.job_type?.value).length > 1;
 }
 
+/**
+ * Why one of a reply's questions is not the customer's to answer, or null: it asks what a wall is on
+ * a new build, which the quote assumes, or something only a trade can judge. A detail the case's own
+ * fields name (the frame under a deck) is the gate's to ask for.
+ */
+function unaskableOfCustomer(
+  c: Pick<LeadCase, 'brief' | 'thread'>,
+  questions: readonly string[],
+): string | null {
+  const asks = (pattern: string) => questions.some((q) => new RegExp(pattern, 'i').test(q));
+  if (assumedFields(GATE_TAXONOMY, scopingBriefOf(c)).some((f) => f.newBuild && asks(f.newBuild.askMatch)))
+    return 'their home is a new build, so the quote assumes a plasterboard wall and says so: never ask what the wall is';
+  const own = [...acceptedFields(GATE_TAXONOMY, c.brief), ...(c.brief.reopened?.fields ?? [])];
+  const trade = questions
+    .flatMap((q) => tradeDetailsAsked(GATE_TAXONOMY, q))
+    .find((detail) => !own.some((f) => new RegExp(detail.askMatch, 'i').test(f.label)));
+  return trade
+    ? `a customer cannot be expected to judge this (a board's profile or thickness, what lies under a floor), so never ask it: ask for a short video of it if the one video ask is still to come, otherwise record it as "${NOT_KNOWN}" or leave it for the handyman to check on arrival`
+    : null;
+}
+
 /** The business's house rules for this case: its settings, or the defaults where none reached the case. */
 export const rulesOf = (c: Pick<LeadCase, 'houseRules'>): HouseRules => c.houseRules ?? DEFAULT_HOUSE_RULES;
 
@@ -604,7 +631,7 @@ export function questionAfterPostcode(
       ? postcodeAt
       : Math.max(
           postcodeAt,
-          ...requiredFields(GATE_TAXONOMY, c.brief).map((rule) => at(c.brief.fields[rule.key])),
+          ...requiredFields(GATE_TAXONOMY, scopingBriefOf(c)).map((rule) => at(c.brief.fields[rule.key])),
         ));
   c.brief.completedAt ??= doneAt;
   const question = c.thread.find(
@@ -757,6 +784,7 @@ function scopingVerdict(
     fields,
     questionsAsked: 0,
     photoAskSpent: thread ? evidenceAskSpent({ brief, thread }) : false,
+    newBuild: newBuildOf(leadCase),
   });
 }
 
@@ -1060,6 +1088,12 @@ const updateBrief: LeadToolDef<{
       const job = f.job == null || f.job === 0 ? null : jobs[f.job - 1]!;
       return job ? { ...f, key: jobFieldKey(f.key, job.job, job.occurrence) } : f;
     });
+    const asListed = <V>(key: string, value: V) =>
+      listedValue(
+        rules.find((field) => field.key === key),
+        value,
+      );
+    args.fields = args.fields.map((f) => ({ ...f, value: asListed(f.key, f.value) }));
     // A value outside the ones the taxonomy lists for a field is not that field.
     const unlisted = (key: string, value: BriefValue) =>
       value !== NOT_KNOWN &&
@@ -1189,13 +1223,13 @@ const updateBrief: LeadToolDef<{
     dropped.push(...invalidated);
     if (category !== ctx.leadCase.brief.category) {
       for (const [key, field] of Object.entries(ctx.leadCase.brief.fields))
-        if (!invalidated.includes(key) && (!allowed.has(key) || unlisted(key, field.value))) {
+        if (!invalidated.includes(key) && (!allowed.has(key) || unlisted(key, asListed(key, field.value)))) {
           dropped.push(key);
           if (!fields[key]) notes[key] ??= field;
         }
       for (const [key, note] of Object.entries(ctx.leadCase.brief.notes ?? {}))
-        if (!invalidated.includes(key) && allowed.has(key) && !unlisted(key, note.value))
-          fields[key] ??= note;
+        if (!invalidated.includes(key) && allowed.has(key) && !unlisted(key, asListed(key, note.value)))
+          fields[key] ??= { ...note, value: asListed(key, note.value) };
     }
     ctx.effects.push({
       kind: 'brief',
@@ -1287,7 +1321,7 @@ export const SERVICES_SCOPE =
 const businessFacts: LeadToolDef<{ topic: (typeof FACT_TOPICS)[number] }> = {
   name: 'business_facts',
   description:
-    'The approved answers about the business on a topic (insurance, coverage, guarantee, hours, payment, deposit refunds, materials, services). Answer a business question only from what this returns.',
+    'The approved answers about the business on a topic (insurance, coverage, guarantee, hours, payment, deposit refunds, materials, services, how we price). Answer a business question only from what this returns.',
   input: z.strictObject({ topic: z.enum(FACT_TOPICS) }),
   async run(args, ctx) {
     if ((await ladderLevel(ctx, 'business_facts')) === 'never') {
@@ -1308,7 +1342,10 @@ const businessFacts: LeadToolDef<{ topic: (typeof FACT_TOPICS)[number] }> = {
       return ok({
         topic: args.topic,
         answers: [],
-        note: "no approved answer: say honestly that we don't have that detail to hand, never promise to come back, and flag_human with fact_not_approved",
+        note:
+          args.topic === 'pricing'
+            ? `no approved answer: say honestly "We don't have that detail to hand." and add nothing of your own about how we price, never promise to come back, and flag_human with fact_not_approved`
+            : "no approved answer: say honestly that we don't have that detail to hand, never promise to come back, and flag_human with fact_not_approved",
       });
     }
     return ok({ topic: args.topic, answers });
@@ -1778,7 +1815,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     const unaskable = [
       ...scopedFromDescription(c),
       ...(evidenceAskSpent(c)
-        ? requiredFields(GATE_TAXONOMY, c.brief).filter((f) => f.evidence === 'photo')
+        ? requiredFields(GATE_TAXONOMY, scopingBriefOf(c)).filter((f) => f.evidence === 'photo')
         : []),
     ];
     const reasked = unaskable.find((f) => {
@@ -1806,6 +1843,11 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         `${reasked.key} (${reasked.label}) is quoted from their description and the quote says so: never ask about it again, in words or for a photo`,
       );
+    const unjudged = unaskableOfCustomer(
+      c,
+      jobAsks.filter((q) => !RE_MEDIA_ASK.test(q)),
+    );
+    if (unjudged) return refuse(unjudged);
     if (media && mediaAsks >= 2)
       return refuse(
         'the photo was asked for and reminded once: never ask for it again; carry on from what they told you',
@@ -1890,7 +1932,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     const budgeted = briefHasPostcode(c) ? scoped : scoped.filter((q) => !RE_POSTCODE_ASK.test(q));
     if (budgeted.length && c.questionsAsked + budgeted.length > budget)
       return refuse(
-        `the question budget of ${budget} is spent: ask nothing more about the job. Offer a call (offer_call) if none was offered and they have not asked for text only; otherwise record each detail the gate still needs as "${NOT_KNOWN}" with update_brief, for the handyman to check on arrival, and ${
+        `the question budget of ${budget} is spent: ask nothing more about the job. Offer a call (offer_call) only where one helps (ruling 270: several jobs, hard to judge, likely a large job, or they are struggling to explain), none was offered and they have not asked for text only; otherwise record each detail the gate still needs as "${NOT_KNOWN}" with update_brief, for the handyman to check on arrival, and ${
           briefHasPostcode(c)
             ? 'move the case to ready with transition'
             : 'ask for the postcode on its own, which the budget never holds back; the case moves to ready once it is in'
@@ -1971,6 +2013,17 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       const payment = known.find((entry) => entry.topic === 'payment')?.key;
       return refuse(
         `"${term}" is a claim about the business's payment terms with nothing approved behind it: say a deposit, a balance, or when or how payment is made only as a sentence of the approved ${payment ? `[kb:${payment}] ` : ''}entry, verbatim, with its key in square brackets straight after it, and any amounts only as the exact paymentSentence returned by read_quote on this turn; when neither says it, leave it out, say honestly "We don't want to tell you wrong on that one", never promise to come back, and flag_human with fact_not_approved`,
+      );
+    }
+    const pricing = pricingTermsIn(unapproved);
+    if (pricing) {
+      const approved = known.find((entry) => entry.topic === 'pricing')?.key;
+      return refuse(
+        `"${pricing}" says how we price with nothing approved behind it: ${
+          approved
+            ? `say it only as a sentence of the approved [kb:${approved}] entry, verbatim, with its key in square brackets straight after it, and add no sentence of your own about pricing`
+            : `leave it out, say honestly "We don't have that detail to hand.", add no sentence of your own about pricing, never promise to come back, and flag_human with fact_not_approved`
+        }`,
       );
     }
     // The business's "we" (ruling 269), checked last so a reply hears its other faults first.

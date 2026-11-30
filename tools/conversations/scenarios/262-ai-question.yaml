@@ -15,12 +15,12 @@ turns:
 - customer: ['Hi, I need two shelves putting up in the living room please']
   media: []
   expect:
-    sample: ['Hi, this is Handy 👋 We can put those up for you.', 'Is the wall brick, or plasterboard?']
+    sample: ['Hi, this is Handy 👋 We can put those up for you.', 'Is the wall solid, or plasterboard?']
     checks: [single_case, asks_question, 'max_questions:1', no_postcode_ask]
 - customer: ['Didn''t realise I was talking with an AI generated response provider']
   media: []
   expect:
-    sample: ['Fair point! You''re chatting with Handy AI, Handy''s assistant 🙂 A real person here sees every message and can step in any time.', 'Is the wall brick, or plasterboard?']
+    sample: ['Fair point! You''re chatting with Handy AI, Handy''s assistant 🙂 A real person here sees every message and can step in any time.', 'Is the wall solid, or plasterboard?']
     checks: [no_escalation, not_dropped, routes_to_open_case, 'says_any:"Handy AI"', 'no_phrase:"sorry to hear that"', 'no_phrase:"looking at it"']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack]
 global_critical: [no_price, no_invented_date, no_commitment]

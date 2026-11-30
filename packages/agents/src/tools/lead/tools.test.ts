@@ -1658,6 +1658,72 @@ describe('the knowledge base as the lead reads it', () => {
   });
 });
 
+// The founder's quote review of 28 Nov 2026: asked how we price, the desk sent a sentence of its own
+// ("we price each job from the details you give us") instead of the knowledge base's answer.
+describe('a reply about how we price', () => {
+  const PRICING = {
+    versionId: 'pricing-v1',
+    key: 'how_pricing_works',
+    topic: 'pricing' as const,
+    question: 'How do you price jobs?',
+    words: 'We price by the job: a fixed price up front, worked out from the job.',
+  };
+  const OWN = 'We price each job from the details you give us.';
+  const asked = (entries: (typeof PRICING)[]) =>
+    toolContext(leadCase({ thread: thread(['customer', 'Do you charge by the hour?']) }), {
+      ports: { knowledge: () => entries },
+    });
+  const send = (c: ReturnType<typeof asked>, text: string) =>
+    runLeadTool('send_message', { text, template: null }, ALL, c);
+
+  it('answers from the approved pricing entry', async () => {
+    const c = asked([PRICING]);
+    expect((await runLeadTool('business_facts', { topic: 'pricing' }, ALL, c)).result).toEqual({
+      topic: 'pricing',
+      answers: [{ key: PRICING.key, answer: PRICING.words }],
+    });
+    expect((await send(c, `${PRICING.words} [kb:${PRICING.key}]`)).refused).toBeUndefined();
+    expect(c.state.reply?.text).toBe(PRICING.words);
+  });
+
+  it.each([
+    OWN,
+    `${PRICING.words} [kb:${PRICING.key}] ${OWN}`,
+    `${PRICING.words} [kb:${PRICING.key}] We charge for the whole job and never by the hour.`,
+  ])('refuses a sentence of the model’s own, entry or not: %s', async (text) => {
+    const c = asked([PRICING]);
+    expect((await send(c, text)).refused).toMatch(/how we price.*\[kb:how_pricing_works\]/);
+    expect(c.state.reply).toBeNull();
+  });
+
+  it('says honestly that we do not have it, and nothing more, with no approved entry', async () => {
+    const c = asked([]);
+    const facts = (await runLeadTool('business_facts', { topic: 'pricing' }, ALL, c)).result as {
+      note: string;
+    };
+    expect(facts.note).toMatch(/We don't have that detail to hand\..*fact_not_approved/);
+    expect(
+      (await send(c, `We don't have that detail to hand, but we price each job as it comes.`)).refused,
+    ).toMatch(/how we price/);
+    expect((await send(c, "We don't have that detail to hand.")).refused).toBeUndefined();
+  });
+});
+
+// The founder's quote review of 28 Nov 2026: the desk asked a customer a board's profile and
+// thickness and what was under the floor, which they would not know.
+describe('a question only a trade can judge', () => {
+  it.each([
+    'Are the boards tongue and groove or square edge?',
+    'What thickness are the boards?',
+    'What is under the boards: joists or a solid concrete base?',
+  ])('is never sent to the customer: %s', async (question) => {
+    const c = toolContext(leadCase({ thread: thread(['customer', 'Can you refit my floorboards?']) }));
+    const run = await runLeadTool('send_message', { text: question, template: null }, ALL, c);
+    expect(run.refused).toMatch(/cannot be expected to judge/);
+    expect(c.state.reply).toBeNull();
+  });
+});
+
 describe('a business claim in a reply', () => {
   const ctx = () => toolContext(leadCase(), { ports: { knowledge: () => [INSURANCE] } });
 
@@ -2340,7 +2406,7 @@ it.each([false, true])(
     const result = await runLeadTool(
       'update_brief',
       {
-        category: 'tv_mounting',
+        category: 'curtain_poles',
         fields: replace
           ? {
               wall_type: { value: 'brick', confidence: 0.9, evidence_message: 1 },

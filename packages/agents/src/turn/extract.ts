@@ -37,7 +37,7 @@ import {
   type LeadTool,
 } from '@handy-os/contracts';
 import { RE_FIGURE, type ModelCallRecord } from '@handy-os/desk';
-import { acceptedFields, listedJobs, jobFieldKey } from '@handy-os/domain';
+import { acceptedFields, listedJobs, jobFieldKey, listedValue } from '@handy-os/domain';
 import { z } from 'zod';
 import { LEAD_MODEL } from '../models/clients';
 import type { CallContext, ModelClient } from '../models/shape';
@@ -357,9 +357,10 @@ export function briefArgs(
   for (const fact of out.fields) {
     const { key } = fact;
     if (!fieldKeys.has(key) || !evidence(key, fact.message, fact.basis)) continue;
-    const value = tidy(key, fact.value);
-    if (value === null) continue;
+    const tidied = tidy(key, fact.value);
+    if (tidied === null) continue;
     const rule = rules.find((f) => f.key === key);
+    const value = listedValue(rule, tidied);
     if (!fieldValue(key, rule?.values).safeParse(value).success) {
       left.push(`${key}: not a valid field value`);
       continue;

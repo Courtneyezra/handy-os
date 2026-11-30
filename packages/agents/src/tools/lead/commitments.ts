@@ -362,6 +362,44 @@ const RE_HONEST_UNKNOWN = new RegExp(
 );
 
 /**
+ * The shapes a statement of how we price is said in: by the job or the hour, a fixed price, what a
+ * price is worked out from. Not the next step ("we'll price it up once we have the postcode").
+ */
+const PRICING_TERMS = new RegExp(
+  [
+    `\\bwe\\s+${HEDGE}(?:price|charge|quote)\\s+(?:you\\s+)?(?:each|every|per|by the|for each|for every|(?:a\\s+)?(?:fixed|flat|set)\\b)`,
+    `\\b(?:charg(?:e|es|ed|ing)|pric(?:e|es|ed|ing)|bill(?:s|ed|ing)?)\\s+(?:by the|per)\\s+(?:job|hour|day|visit|item)\\b`,
+    `\\b(?:hourly|day|half[\\s-]day)\\s+rates?\\b`,
+    `\\bby the hour\\b`,
+    `\\bwe\\s+${HEDGE}(?:price|charge)\\s+(?:you\\s+)?(?:for\\s+)?the\\s+(?:whole\\s+)?job\\b`,
+    `\\bour\\s+(?:prices?|pricing|rates?)\\s+(?:is|are|works?|depends?)\\b`,
+    `\\b(?:prices?|pricing)\\s+(?:is|are)\\s+(?:always\\s+)?(?:fixed|worked out|calculated|based)\\b`,
+    `\\bwe\\s+${HEDGE}work\\s+(?:out\\s+)?(?:the|our|your|each)?\\s*prices?\\s+(?:out\\s+)?(?:from|by|on)\\b`,
+    `\\b(?:it|that|this|the price|your price|every quote)(?:${A}s| is)\\s+(?:always\\s+)?(?:a\\s+)?fixed(?:[\\s-]price)?\\b(?![\\s-]*(?:price[\\s-]*)?(?:guarantee|cover))`,
+    `\\b(?:we\\s+${HEDGE}(?:give|do|offer|work to)|quotes?\\s+gives?)\\s+(?:you\\s+)?(?:a\\s+)?fixed[\\s-]prices?\\b(?![\\s-]*(?:guarantee|cover))`,
+  ].join('|'),
+  'i',
+);
+
+/**
+ * The first statement of how we price in a reply, or null. How we price is the business's to say, so
+ * `send_message` lets one through only as a sentence of the approved entry the reply cites, or of
+ * the customer's own quote page, which are taken out before this reads the rest: the founder's quote
+ * review of 28 Nov 2026 found the agent's own "we price each job from the details you give us". An
+ * honest "we don't have that detail to hand" states none.
+ */
+export function pricingTermsIn(text: string): string | null {
+  for (const sentence of sentencesOf(text)) {
+    for (const clause of sentence.split(/[,;:\u2014\u2013]|\b(?:and|but|yet|however|so|because|since)\b/i)) {
+      if (RE_HONEST_UNKNOWN.test(clause) || /^\s*we (?:don['’]?t|do not) know\b/i.test(clause)) continue;
+      const match = PRICING_TERMS.exec(clause);
+      if (match) return match[0];
+    }
+  }
+  return null;
+}
+
+/**
  * The first payment term a reply states, or null: what the deposit is or covers, whether it comes
  * back, how the money is split, and when or how it is paid. Such a term is the business's to set,
  * so `send_message` lets one through only as a sentence of the approved entry the reply cites

@@ -33,6 +33,7 @@
  * A question about a detail the taxonomy assumes (`assumedFields`) never reopens it: the quote states
  * the assumption and the handyman checks it on arrival (the local messaging bench, 5 Nov 2026: a
  * curtain pole case was drafted, asked what the wall was, and drafted again).
+ * In a home the case says is a new build, a wall is one of those details: assumed plasterboard.
  *
  * The rules are data: the taxonomy (`GATE_TAXONOMY` in @handy-os/contracts, a versioned file
  * reviewed like code). The shapes here are structural because this package imports nothing.
@@ -62,6 +63,13 @@ export interface GateFieldRule {
   assume?: string;
   /** The customer's words, as a case-blind pattern, that put the assumed detail in doubt, so it is asked once. */
   askWhenSaid?: string;
+  /** Other words for one of `values`, each the value it is recorded as (`listedValue`). */
+  valueAliases?: Readonly<Record<string, string>>;
+  /**
+   * What a new build settles: while the detail is not on the brief it is assumed rather than asked,
+   * the quote says `assume`, and a question fitting `askMatch` is about it.
+   */
+  newBuild?: { value: string; assume: string; askMatch: string };
   questionJobs?: readonly string[];
 }
 
@@ -87,6 +95,12 @@ export interface GateRules {
   /** The threshold for a reopened field the taxonomy does not name for the category. */
   reopenMinConfidence: number;
   categories: readonly GateCategoryRule[];
+}
+
+/** A detail only a trade can judge, and what the quote says in place of asking about it. */
+export interface TradeDetailRule {
+  askMatch: string;
+  assume: string;
 }
 
 /** A field as the brief holds it: the value, how sure the agent is of it, and the brief revision it was recorded at. */
@@ -134,6 +148,8 @@ export interface GateBriefInput {
   reopened?: GateReopen | null;
   /** The one photo or video ask was made and the customer has written since without sending one. */
   photoAskSpent?: boolean;
+  /** The home is a new build, as the customer or the case's record says (`newBuildSaid`). */
+  newBuild?: boolean;
 }
 
 export interface GateMissingField {
@@ -182,9 +198,13 @@ export interface ListedJob {
   category: GateCategoryRule | null;
 }
 
+/** The kinds a job's opening words decide, ahead of any thing it names: a shed assembled is no flat-pack. */
+const LEADING_ACTIONS: readonly string[] = ['painting', 'garden_building', 'flat_pack'];
+
 /**
  * Jobs separated by semicolons in job_type; odd_jobs also scopes a single listed job. A leading
- * painting or assembly action wins over object matches, otherwise the first matching category supplies the kind.
+ * painting, garden-building or assembly action wins over object matches, otherwise the first matching
+ * category supplies the kind.
  * Empty for a single job outside a list category.
  */
 export function listedJobs(
@@ -207,9 +227,7 @@ export function listedJobs(
     category:
       rules.categories.find(
         (c) =>
-          (c.id === 'painting' || c.id === 'flat_pack') &&
-          c.jobMatch &&
-          new RegExp(c.jobMatch, 'i').exec(job)?.index === 0,
+          LEADING_ACTIONS.includes(c.id) && c.jobMatch && new RegExp(c.jobMatch, 'i').exec(job)?.index === 0,
       ) ??
       rules.categories.find((c) => !c.scopeEachJob && c.jobMatch && new RegExp(c.jobMatch, 'i').test(job)) ??
       null,
@@ -251,13 +269,13 @@ export function invalidatedJobFields(
  * `listFields` from its own kind of work, once each, in the order the jobs were listed. A list's
  * `otherJobFields` (the details of a job no kind matches) are required while any listed job, or the
  * list itself before it names one, matches no kind: a list is never complete on its jobs and
- * materials alone.
+ * materials alone. A detail a new build settles is not required while the brief has none.
  */
 export function requiredFields(
   rules: Pick<GateRules, 'categories'>,
-  brief: Pick<GateBriefInput, 'category' | 'fields'>,
+  brief: Pick<GateBriefInput, 'category' | 'fields' | 'newBuild'>,
 ): GateFieldRule[] {
-  return fieldsForBrief(rules, brief, true);
+  return fieldsForBrief(rules, brief, true).filter((rule) => !newBuildSettles(brief, rule));
 }
 
 export function acceptedFields(
@@ -319,12 +337,12 @@ export interface HiddenDetails {
  */
 export function hiddenDetails(
   rules: Pick<GateRules, 'categories'>,
-  brief: Pick<GateBriefInput, 'category' | 'fields'>,
+  brief: Pick<GateBriefInput, 'category' | 'fields' | 'newBuild'>,
 ): HiddenDetails[] {
   const category = categoryRule(rules as GateRules, brief.category);
   if (!category) return [];
   const applies = (rule: GateFieldRule, job: string) =>
-    !!rule.optional && (!rule.whenJob || new RegExp(rule.whenJob, 'i').test(job));
+    !!rule.optional && !(brief.newBuild && rule.newBuild) && fitsJob(rule, job);
   const jobs = listedJobs(rules, brief.category, brief.fields.job_type?.value);
   if (!jobs.length) {
     const job = typeof brief.fields.job_type?.value === 'string' ? brief.fields.job_type.value : '';
@@ -344,6 +362,9 @@ export function hiddenDetails(
   });
 }
 
+const fitsJob = (rule: GateFieldRule, job: string): boolean =>
+  !rule.whenJob || new RegExp(rule.whenJob, 'i').test(job);
+
 /** Not on the brief, or there as not known (the listed value, or the lead's let-go words). */
 const unrecorded = (field: Pick<GateBriefField, 'value'> | undefined): boolean =>
   !field ||
@@ -353,19 +374,60 @@ const unrecorded = (field: Pick<GateBriefField, 'value'> | undefined): boolean =
   field.value === 'not_known' ||
   field.value === 'not known';
 
+const newBuildSettles = (brief: Pick<GateBriefInput, 'fields' | 'newBuild'>, rule: GateFieldRule): boolean =>
+  !!brief.newBuild && !!rule.newBuild && unrecorded(brief.fields[rule.key]);
+
 /**
- * The details the quote assumes rather than asks (the taxonomy's `assume`, since version 8), keyed
- * as the brief records them: each one the brief's category or its listed jobs carry that is not on
- * the brief, or is there as not known. One the customer has answered is no longer assumed.
+ * The details the quote assumes rather than asks (the taxonomy's `assume`, since version 8, and its
+ * `newBuild` on a new build, since version 11), keyed as the brief records them: each one the brief's
+ * category or its listed jobs carry that is not on the brief, or is there as not known. One the
+ * customer has answered is no longer assumed.
  */
 export function assumedFields(
   rules: Pick<GateRules, 'categories'>,
-  brief: Pick<GateBriefInput, 'category' | 'fields'>,
+  brief: Pick<GateBriefInput, 'category' | 'fields' | 'newBuild'>,
 ): GateFieldRule[] {
   const jobs = listedJobs(rules, brief.category, brief.fields.job_type?.value);
+  const jobType = brief.fields.job_type?.value;
+  const jobOf = (key: string) =>
+    jobs.find(({ job, occurrence }) => key.endsWith(jobFieldKey('', job, occurrence)))?.job ??
+    (typeof jobType === 'string' ? jobType : '');
   return acceptedFields(rules, brief)
-    .filter((rule) => !!rule.assume && unrecorded(brief.fields[rule.key]))
+    .flatMap((rule) => {
+      if (newBuildSettles(brief, rule))
+        return fitsJob(rule, jobOf(rule.key))
+          ? [{ ...rule, assume: rule.newBuild!.assume, askMatch: rule.askMatch ?? rule.newBuild!.askMatch }]
+          : [];
+      return rule.assume && unrecorded(brief.fields[rule.key]) ? [rule] : [];
+    })
     .map((rule) => (jobs.length > 1 ? { ...rule, questionJobs: jobs.map((j) => j.job) } : rule));
+}
+
+/**
+ * Whether these statements, oldest first, say the home is a new build: the latest one that says it
+ * is, or that it is not, decides. Null when none speaks of it.
+ */
+export function newBuildSaid(
+  rules: { newBuild: { said: string; denied: string } },
+  statements: readonly string[],
+): boolean | null {
+  const said = new RegExp(rules.newBuild.said, 'i');
+  const denied = new RegExp(rules.newBuild.denied, 'i');
+  const latest = statements.findLast((words) => denied.test(words) || said.test(words));
+  return latest === undefined ? null : !denied.test(latest);
+}
+
+/** The recorded value a listed field's answer stands for: the taxonomy's, where it names one (brick is a solid wall). */
+export function listedValue<V>(rule: Pick<GateFieldRule, 'valueAliases'> | undefined, value: V): V | string {
+  return (typeof value === 'string' && rule?.valueAliases?.[value.trim().toLowerCase()]) || value;
+}
+
+/** The trade-only details a question asks about; none for a question a customer can judge. */
+export function tradeDetailsAsked(
+  rules: { tradeDetails: readonly TradeDetailRule[] },
+  question: string,
+): TradeDetailRule[] {
+  return rules.tradeDetails.filter((detail) => new RegExp(detail.askMatch, 'i').test(question));
 }
 
 /**

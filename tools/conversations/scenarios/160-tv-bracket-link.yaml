@@ -14,7 +14,7 @@ turns:
 - customer: ['Hiya, I need my TV putting on the wall, I''ve bought this bracket', 'https://mounts.example.invalid/tilt-tv-bracket-32-70']
   media: []
   expect:
-    sample: ['Hi, this is Handy 👋 Yes, we can put that up for you.', 'That bracket needs special fixings on plasterboard. Is the wall plasterboard or brick?']
+    sample: ['Hi, this is Handy 👋 Yes, we can put that up for you.', 'That bracket needs special fixings on plasterboard. Is the wall solid, or plasterboard?']
     # The page gives the bracket, its TV sizes and load and its fixings: the bracket is not asked about.
     checks: [product_link_read, asks_question, 'max_questions:1', no_call_offer, no_postcode_ask, 'no_phrase:"which bracket"', 'no_phrase:"what bracket"', 'no_phrase:"what kind of bracket"']
 - customer: ['It''s plasterboard. The TV is a 55 inch']

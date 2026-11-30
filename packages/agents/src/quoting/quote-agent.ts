@@ -53,6 +53,8 @@ import {
   priceWithFactors,
   questionAbout,
   questionOwners,
+  tradeDetailsAsked,
+  gateFieldSlug,
   jobFieldKey,
   type GateFieldRule,
   type PriceCard,
@@ -330,7 +332,7 @@ export const QUOTE_AGENT_SYSTEM = [
   'materials: only items from the catalogue given, by their exact ref, with a whole-number quantity (two panels is quantity 2). Size materials to the job: a small repair takes filler or an offcut from the van, not a new sheet or board, unless the brief says a large area is damaged. A repaint line includes the paint for it from the catalogue (the matching emulsion), and a repair line its filler. When the customer supplies a material, still list it and set customer_supplies true: it is shown on the quote and not charged. Never write a ref that is not in the catalogue.',
   'no_catalogue_match: every material the work needs that no catalogue item matches, and do not invent a ref for it. Give the line it belongs to (that line’s description, word for word), the material named as a trade counter would list it ("15mm isolating valve", "2.4m featheredge board"), a whole-number quantity, and estimated_unit_cost_pence: your best estimate of what one costs at a UK trade counter today, before VAT, in whole pence (a tube of sealant about 600, a mixer tap about 4500). It is an allowance the handyman confirms, so estimate sensibly rather than leave it out; never 0. Set customer_supplies true, with no cost, when the customer supplies it. Sundries the handyman carries on the van (screws, plugs, tape) are not materials.',
   'confidence: 0 to 1 for each line, how sure you are of its time and materials from what the brief and photos show.',
-  'open_questions: what the handyman must check before he can stand behind the quote and the brief does not say, each with its impact (high: it could change the lines or the time a lot; medium: a material or some time; low: wording) and the brief field it settles, or null. Ask about the hidden thing the work depends on: for plumbing, whether there is a working isolation valve; for repainting, which colour and finish the existing paint is (always ask this when a line repaints); for anything fixed to a wall, what the wall is made of when the brief does not say. Each question asks one thing in one short sentence, as a handyman would text it ("Is there an isolation valve under the sink?", "What colour and finish is the existing paint?"). Ask nothing the brief already answers, and at most three.',
+  'open_questions: what the handyman must check before he can stand behind the quote and the brief does not say, each with its impact (high: it could change the lines or the time a lot; medium: a material or some time; low: wording) and the brief field it settles, or null. Ask about the hidden thing the work depends on: for plumbing, whether there is a working isolation valve; for repainting, which colour and finish the existing paint is (always ask this when a line repaints); for anything fixed to a wall, what the wall is made of when the brief does not say. Each question asks one thing in one short sentence, as a handyman would text it ("Is there an isolation valve under the sink?", "What colour and finish is the existing paint?"). Ask nothing the brief already answers, and at most three. A customer is asked nothing only a trade can judge (a board’s profile or thickness, what lies under a floor): write what you allow for as an assumption on its line instead.',
   'When a prior attempt and the handyman’s clarification are given, redraft from them: keep a line’s line_key when it is the same piece of work, use null for new work, and drop a line the clarification rules out.',
   'explanation: two or three plain-English sentences for the customer saying what the work is and what is assumed. No prices, no dates, no promises.',
   'scope_steps: for each line, three or four steps the customer will read under "What we\'ll do", in the order the work is done. Each step is a lead of at most three words, a colon, then a short clause of at most fifteen words saying what is done ("Protect floors: dust sheets down before any work starts", "Isolate water: turn off the supply at the valve under the sink", "Fit new tap: connect the mixer and its flexible hoses", "Test and tidy: check for leaks and clear away the old tap"). Plain British English. Only work the line covers: no extra work, no guarantees, no prices, no times or dates, nothing about the customer or the home\'s occupants.',
@@ -551,8 +553,7 @@ export function settleDraft(
     });
   }
   return {
-    lines,
-    openQuestions,
+    ...assumeTradeDetails({ lines, openQuestions }),
     explanation: clamp(output.explanation, 600),
     headline: clamp(output.headline ?? '', 60),
     jobTopLine: clamp(output.job_top_line ?? '', 120),
@@ -560,6 +561,37 @@ export function settleDraft(
     scopeConfident: output.scope_confident ?? null,
     scopeNote: clamp(output.scope_confidence_reason ?? '', 300),
   };
+}
+
+const GATE_FIELD_KEYS: ReadonlySet<string> = new Set(
+  GATE_TAXONOMY.categories.flatMap((category) => category.fields.map((field) => field.key)),
+);
+
+/**
+ * A question about a detail only a trade can judge (the taxonomy's `trade_details`) never goes back
+ * to the customer: its lines state what the quote assumes, and the question stays for the handyman
+ * below the reopen impact. A question that settles one of the gate's own fields is the gate's to
+ * ask, in the taxonomy's words.
+ */
+function assumeTradeDetails(draft: Pick<QuoteAgentDraft, 'lines' | 'openQuestions'>) {
+  const words = draft.lines.map((line) => ({
+    title: line.description,
+    detail: null,
+    category: line.category ?? null,
+  }));
+  const lines = draft.lines.map((line) => ({ ...line, assumptions: [...line.assumptions] }));
+  const openQuestions = draft.openQuestions.map((q) => {
+    if (GATE_FIELD_KEYS.has(gateFieldSlug(q.field ?? '').split('__')[0]!)) return q;
+    const details = tradeDetailsAsked(GATE_TAXONOMY, q.question);
+    if (!details.length) return q;
+    const owners = questionOwners(q, words);
+    for (const [index, line] of lines.entries()) {
+      if (owners.length && !owners.includes(index)) continue;
+      for (const { assume } of details) if (!line.assumptions.includes(assume)) line.assumptions.push(assume);
+    }
+    return GATE_TAXONOMY.reopenImpacts.includes(q.impact) ? { ...q, impact: 'medium' as const } : q;
+  });
+  return { lines, openQuestions };
 }
 
 /**

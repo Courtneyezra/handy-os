@@ -141,6 +141,10 @@ export const OpsConfigSection = z.object({
       reopenImpacts: z.array(z.enum(OPEN_QUESTION_IMPACTS)),
       reopenMinConfidence: z.number().min(0).max(1),
       minorEditMaxTotalChange: z.number().min(0).max(1),
+      /** The words that say a home is a new build, and the words that say it is not (taxonomy version 11). */
+      newBuild: z.object({ said: z.string(), denied: z.string() }),
+      /** What only a trade can judge, and what the quote says instead of asking (taxonomy version 11). */
+      tradeDetails: z.array(z.object({ askMatch: z.string(), assume: z.string() })),
       categories: z.array(
         z.object({
           id: z.string(),
@@ -165,6 +169,9 @@ export const OpsConfigSection = z.object({
               /** What the quote assumes instead of asking (taxonomy version 8), and the words that make it a question. */
               assume: z.string().optional(),
               askWhenSaid: z.string().optional(),
+              /** Other words for one of `values`, and what a new build assumes instead of asking (version 11). */
+              valueAliases: z.record(z.string(), z.string()).optional(),
+              newBuild: z.object({ value: z.string(), assume: z.string(), askMatch: z.string() }).optional(),
             }),
           ),
         }),

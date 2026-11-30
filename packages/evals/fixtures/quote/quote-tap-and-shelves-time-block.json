@@ -12,7 +12,7 @@
     "under_sink_access": true,
     "customer_supplies_tap": false,
     "shelf_count": 4,
-    "wall_type": "brick",
+    "wall_type": "solid wall",
     "customer_supplies_shelves": true
   },
   "media_analysis": [
