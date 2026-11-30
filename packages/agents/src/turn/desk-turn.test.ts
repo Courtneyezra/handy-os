@@ -3242,6 +3242,112 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
     expect(received).toEqual(['Lovely, thanks.', READY_LINE]);
   });
 
+  /** The turn that readies the job, its quote going by `channel`, the lead reporting the ask answered. */
+  const quotedBy = (channel: 'sms' | 'email', over: Partial<LeadPorts> = {}, reply = PROMISE) => {
+    const answer = {
+      rationale: 'Answered and readied.',
+      outcome: 'replied',
+      declined: false,
+      requestOutcomes: [] as { requestId: string; outcome: string }[],
+    };
+    return waitDoor(
+      [
+        { tools: [send('Is it an internal door?')] },
+        final(),
+        { tools: [scoped, ready, send(reply)] },
+        { final: answer },
+      ],
+      async () => null,
+      {
+        enrich: (file, leadCase) => {
+          answer.requestOutcomes = (file.requests ?? [])
+            .filter((request) => request.outcome === 'unresolved')
+            .map((request) => ({ requestId: request.id, outcome: 'answered' }));
+          return leadCase;
+        },
+        ports: () => ({
+          knowledge: () => [],
+          coverage: async () => true,
+          quoteWait: async () => null,
+          deliverQuote: async () => ({
+            outcome: 'sent',
+            sent: { turnId: 'quote-turn', channel, body: 'Your quote: https://q.example.invalid/q/x' },
+          }),
+          gate: (brief, c) => {
+            const verdict = gate(GATE_TAXONOMY, { ...brief, questionsAsked: c.questionsAsked });
+            return { pass: verdict.verdict === 'pass', missing: verdict.missing.map((field) => field.key) };
+          },
+          ...over,
+        }),
+      },
+    );
+  };
+  const ANSWER = 'Lovely, thanks for confirming.';
+
+  // Intent: the approved plan to send quotes by text or email, "The desk's own words go by email
+  // when the lead gave one; otherwise Ben gets the existing unsent-message card". The text and the
+  // email are fixed words, so the lead's answer is a reply of its own through the gate.
+  it.each(['sms', 'email'] as const)(
+    'sends the lead’s answer as the desk’s own reply when the quote goes by %s',
+    async (channel) => {
+      const { door } = quotedBy(channel);
+      const first = await door.message({ from: DRAMA_PHONE, text: 'Can you fit some doors?' });
+      first.file.contactJobId = 'job-1';
+      const { received, file, result } = await door.message({ from: DRAMA_PHONE, text: ASKED });
+      expect(received).toEqual([ANSWER]);
+      expect(file.turns.slice(-2).map((turn) => [turn.direction, turn.id])).toEqual([
+        ['outbound', 'quote-turn'],
+        ['outbound', result.landedTurnId],
+      ]);
+      expect(file.requests?.at(-1)).toMatchObject({ outcome: 'answered', evidenceId: result.landedTurnId });
+      expect(file.held).toEqual([]);
+    },
+  );
+
+  it('hands Ben an answer the gate could not carry beside a texted quote, closing no request with it', async () => {
+    const { door } = quotedBy('sms');
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Can you fit some doors?' });
+    first.file.contactJobId = 'job-1';
+    // The gate's answer for a refused number with no email: recorded as failed, for Ben's card.
+    const carry = vi.spyOn(door.gate, 'send').mockResolvedValue({ outcome: 'failed', turnId: 'turn-unsent' });
+    const { file } = await door.message({ from: DRAMA_PHONE, text: ASKED });
+    expect(carry).toHaveBeenCalledTimes(1);
+    expect(carry.mock.calls[0]![0].body).toBe(ANSWER);
+    expect(file.held.map((item) => item.reason).join(' ')).toContain(
+      'answer beside the quote was not sent: no channel carried it',
+    );
+    expect(file.turns.at(-1)!.id).toBe('quote-turn');
+    expect(file.requests?.at(-1)?.outcome).not.toBe('answered');
+  });
+
+  // Ruling 276: an answer sent beside the quote is held like any reply that names a handyman who
+  // has not accepted the job.
+  it('holds an answer beside a texted quote that names a handyman who has not accepted', async () => {
+    let quoted = false;
+    const { door } = quotedBy(
+      'sms',
+      {
+        // The send tool's read names nobody; the desk's own read, once the quote has gone, does.
+        handymen: async () => ({ names: quoted ? ['Ezekiel Testerton'] : [], accepted: null }),
+        deliverQuote: async () => {
+          quoted = true;
+          return {
+            outcome: 'sent',
+            sent: { turnId: 'quote-turn', channel: 'sms', body: 'Your quote: https://q.example.invalid/q/x' },
+          };
+        },
+      },
+      "Ezekiel will fit them in the existing frames.\n\nWe'll send the quote over.",
+    );
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Can you fit some doors?' });
+    first.file.contactJobId = 'job-1';
+    const { received, file } = await door.message({ from: DRAMA_PHONE, text: ASKED });
+    expect(received).toEqual([]);
+    expect(file.held.map((item) => item.reason).join(' ')).toMatch(
+      /named Ezekiel as a handyman.*ruling 276\); the quote went and this answer did not/,
+    );
+  });
+
   it('says the out-of-hours line instead of the hour, and still starts the clocks', async () => {
     const closed = 'Your price is on its way.';
     const { door, started } = waitDoor(

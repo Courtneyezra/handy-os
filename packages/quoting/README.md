@@ -730,11 +730,13 @@ link goes as free text; outside it the outbound gate resolves the approved `quot
 A customer who texts, or whose number
 [WhatsApp has refused](../comms/README.md#a-number-whatsapp-has-refused-srcsms-policyts), gets the
 approved quote-ready words by SMS (`quoteTextWords`), with no composed words, call line or update
-wording, and a job named at more length than a slot holds is called "your job". One with only an
-email, who last wrote by email or by a form that left no mobile, gets the fixed email on the first
-try, and so does one whose text cannot go because the number is not a mobile. A delivery report that
-refuses the number after the link counted as sent queues it again (`requeueRefusedQuoteLink`). No
-second channel is tried while an earlier try is pending or unknown. Proved by
+wording, and a job named at more length than a slot holds is called "your job". What the lead
+wrote on that turn as an answer goes as [the desk's own reply](../agents/README.md) instead. One
+with only an email, who last wrote by email or by a form that left no mobile, gets the fixed email
+on the first try, and so does one whose text cannot go because the number is not a mobile. A
+delivery report that refuses the number after the link counted as sent queues it again
+(`requeueRefusedQuoteLink`). No second channel is tried while an earlier try is pending or unknown.
+Proved by
 `src/price-writer.test.ts` ("sending the approved quote where WhatsApp cannot take it") and, for the
 delivery report, [`webhooks.test.ts`](../../apps/api/src/webhooks.test.ts).
 
