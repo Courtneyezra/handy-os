@@ -352,8 +352,9 @@ below names the test or journey that proves it.
   for both open questions and reminded questions with a later reply. An explicit inability to answer
   after an earlier question permits `not known` immediately, citing the latest customer message.
   Once the question budget is spent, offer a call only if still eligible and one helps (ruling
-  270: the next step sees several jobs, or a customer who says it is hard to explain; a job hard to
-  judge or likely large is the lead's to read); otherwise record missing
+  270: the next step sees the house rules' call-first jobs, several jobs by default, or a customer
+  who says it is hard to explain; a job hard to judge or likely large is the lead's to read);
+  otherwise record missing
   details as `not known` for arrival checks and move to ready, rather than handing to Ben. Reopened
   fields also accept this answer. The budget is for questions about the job and never holds back the
   postcode, which ready needs: with it spent and no postcode yet, other open job questions are
