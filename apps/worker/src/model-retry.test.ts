@@ -17,10 +17,11 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { CASE_ROUTER_SYSTEM, COMMUNICATION_SYSTEM, QUOTE_AGENT_SYSTEM } from '@handy-os/agents';
+import { CASE_ROUTER_SYSTEM, COMMUNICATION_SYSTEM, QUOTING_INTAKE_SYSTEM } from '@handy-os/agents';
 import { FakeModelClient, routerReading } from '@handy-os/agents/testing';
 import { receiveMessage } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
+import { DEFAULT_QUEUE_MAX_ATTEMPTS, QUOTE_WAIT_LINE } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -352,11 +353,13 @@ it('does not run a turn again that the gateway refused for want of credit, and t
 
 // ---------------------------------------------------------------- the price draft
 
-const PRICE_WAIT = "Cheers, that's everything. We'll get your price over shortly.";
+const ANSWER = "Cheers, that's everything.";
+/** The lead's promise of a price, which may not go while the draft has not started. */
+const PROMISE = "We'll get your price over shortly.";
 const DRAFT_503: Failure = { error: 'the gateway answered 503: Service Unavailable', status: 503 };
 
-/** The lead agent readies the case; the quote agent's draft fails with a 503 until `modelIsBack`. */
-async function failedDraft(phone: string, failure: Failure = DRAFT_503) {
+/** The lead agent readies the case; the quoting specialist's draft fails with a 503 until `modelIsBack`. */
+async function failedDraft(phone: string, reply = `${ANSWER} ${PROMISE}`, failure: Failure = DRAFT_503) {
   let reachable = false;
   const client = new FakeModelClient({
     router: (call) =>
@@ -372,13 +375,13 @@ async function failedDraft(phone: string, failure: Failure = DRAFT_503) {
             }
           : routerReading(),
     specialist: (call) => {
-      if (call.system !== QUOTE_AGENT_SYSTEM) return {};
+      if (call.system !== QUOTING_INTAKE_SYSTEM) return {};
       if (!reachable) return failure;
       return {
         lines: [
           {
             title: 'Replace kitchen mixer tap',
-            category: 'tap_replacement',
+            category: 'plumbing_minor',
             qty: 1,
             detail: null,
             assumptions: [],
@@ -406,7 +409,7 @@ async function failedDraft(phone: string, failure: Failure = DRAFT_503) {
                 },
               },
               { name: 'transition', input: { to_stage: 'ready' } },
-              { name: 'send_message', input: { text: PRICE_WAIT, template: null } },
+              { name: 'send_message', input: { text: reply, template: null } },
             ],
           },
   });
@@ -419,7 +422,7 @@ async function failedDraft(phone: string, failure: Failure = DRAFT_503) {
     ...desk,
     arrived,
     draftJobs,
-    drafts: () => client.calls.filter((call) => call.system === QUOTE_AGENT_SYSTEM).length,
+    drafts: () => client.calls.filter((call) => call.system === QUOTING_INTAKE_SYSTEM).length,
     leadCalls: () => client.calls.filter((call) => call.role === 'lead').length,
     modelIsBack: () => void (reachable = true),
   };
@@ -431,6 +434,8 @@ it('runs a failed price draft again 2 and 10 minutes on, and drafts it when the 
   const lead = f.leadCalls();
   expect(f.drafts()).toBe(1);
   expect(await f.cards()).toEqual([]);
+  // The rest of the lead's reply went, so no holding line goes beside it.
+  expect(f.toCustomer()).toEqual([ANSWER]);
   const [first, ...others] = await f.draftJobs();
   expect(others).toEqual([]);
   expect(new Date(first!.run_at).getTime() - failedAt).toBe(2 * 60_000);
@@ -440,7 +445,7 @@ it('runs a failed price draft again 2 and 10 minutes on, and drafts it when the 
   expect(f.drafts()).toBe(2);
   // The customer's turn was read once; only the draft runs again.
   expect(f.leadCalls()).toBe(lead);
-  expect(f.toCustomer()).toEqual([HOLDING_LINE]);
+  expect(f.toCustomer()).toEqual([ANSWER]);
   expect(await f.cards()).toEqual([]);
   const second = (await f.draftJobs()).find((job) => job.status === 'pending')!;
   expect(new Date(second.run_at).getTime() - now().getTime()).toBe(10 * 60_000);
@@ -454,12 +459,12 @@ it('runs a failed price draft again 2 and 10 minutes on, and drafts it when the 
   expect(file.job.quoteRef).toEqual(expect.any(String));
   expect(file.held).toEqual([]);
   expect(await f.cards()).toEqual([]);
-  expect(f.toCustomer()).toEqual([HOLDING_LINE, PRICE_WAIT]);
+  expect(f.toCustomer()).toEqual([ANSWER, QUOTE_WAIT_LINE]);
   expect((await f.draftJobs()).map((job) => job.status)).toEqual(['done', 'done']);
 });
 
 it('cards Ben once when the draft fails again 30 minutes on, and runs it no further', async () => {
-  const f = await failedDraft('+447700900319');
+  const f = await failedDraft('+447700900319', PROMISE);
   for (const wait of [2, 10, 30]) {
     expect(await f.cards()).toEqual([]);
     later(wait * 60_000);
@@ -485,7 +490,8 @@ it('cards Ben once when the draft fails again 30 minutes on, and runs it no furt
 });
 
 it('cards a draft refused for want of credit at once, with the holding line and no run queued', async () => {
-  const f = await failedDraft('+447700900322', GATEWAY_402);
+  const f = await failedDraft('+447700900322', PROMISE, GATEWAY_402);
+  await f.worker.runDue();
   expect(await f.draftJobs()).toEqual([]);
   expect((await f.cards()).map((card) => card.context.recovery?.failureKind)).toEqual(['model_failure']);
   expect(f.toCustomer()).toEqual([HOLDING_LINE]);
@@ -500,9 +506,10 @@ it.each([
   const f = await fail(phone);
   const [job] = await f.jobs<{ caseFileId: string; itemId: string }>(type);
   f.runsBreak();
-  for (let attempt = 1; attempt <= 5; attempt++) {
+  for (let attempt = 1; attempt <= DEFAULT_QUEUE_MAX_ATTEMPTS; attempt++) {
     expect(await f.gaveUp()).toEqual([]);
-    later(31 * 60_000);
+    // Past the queue's longest wait between tries.
+    later(61 * 60_000);
     await f.worker.runDue();
   }
   expect((await f.jobs(type)).map((row) => row.status)).toEqual(['dead']);
@@ -511,7 +518,7 @@ it.each([
       sourceId: `${type}:${job!.payload.itemId}`,
       caseFileId: job!.payload.caseFileId,
       turnId: f.arrived.turnId,
-      attempts: 5,
+      attempts: DEFAULT_QUEUE_MAX_ATTEMPTS,
       reason: 'The desk tried to run this again by itself and every try failed.',
     }),
   ]);

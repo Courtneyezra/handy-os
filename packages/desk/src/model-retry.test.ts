@@ -278,17 +278,17 @@ async function draftHeld(modelFailure?: { status: number | null }) {
   const itemId = await inBusiness(async (scope) => {
     const stored = (await loadCaseFile(scope, caseFileId))!;
     stored.file.held = [];
-    await saveCaseFile(scope, stored, { by: TEST });
-    const held = holdItem(stored.file, {
+    const cleared = await saveCaseFile(scope, stored, { by: TEST });
+    const held = holdItem(cleared.file, {
       approver: { kind: 'human', id: 'ben' },
       asked: 'The floorboards in the hall are loose',
       reason: `${DRAFT_START_HOLD}(the gateway answered 503: Service Unavailable)`,
       missing: { kind: 'tool', name: "the lead agent's turn loop" },
-      turnId: stored.file.turns[0]!.id,
+      turnId: cleared.file.turns[0]!.id,
       ...(modelFailure ? { modelFailure } : {}),
     });
     if (!held.ok) throw new Error(held.reason);
-    await saveCaseFile(scope, stored, { by: TEST });
+    await saveCaseFile(scope, cleared, { by: TEST });
     return held.value.id;
   });
   return { caseFileId, itemId };
