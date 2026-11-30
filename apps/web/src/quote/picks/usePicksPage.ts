@@ -14,6 +14,8 @@ export const COULD_NOT_BOOK_PICK =
   'We could not book that handyman just now. Please check his price and day and try again.';
 export const PICK_GONE =
   'That offer is no longer available. Please choose another handyman, or Handy’s own price.';
+/** The booking's refusal when the job has no full service address on record. */
+const ADDRESS_NEEDED = 'service_address_required';
 
 export interface PicksPage {
   view: PicksModel;
@@ -26,8 +28,12 @@ export interface PicksPage {
   problem: string | null;
   /** What the last booking failed with, for the page's own record of it. */
   error: unknown;
-  /** Book the selected handyman on his price for the lines she keeps (`declined` are the ones she crossed out). */
-  book: (declined?: readonly string[]) => void;
+  /**
+   * Book the selected handyman on his price for the lines she keeps (`declined` are the ones she
+   * crossed out). `onAddressNeeded` runs when the booking is refused for want of the job's full
+   * address: the sheet asks for it, and no problem is set.
+   */
+  book: (declined?: readonly string[], onAddressNeeded?: () => void) => void;
 }
 
 export function usePicksPage(client: QuoteClient, onPay: (payUrl: string) => void): PicksPage | null {
@@ -58,10 +64,13 @@ export function usePicksPage(client: QuoteClient, onPay: (payUrl: string) => voi
     },
     onSuccess: (started) => onPay(started.payUrl),
     onError: (error) => {
+      const code = error instanceof QuoteFailure ? error.code : '';
       setProblem(
-        error instanceof QuoteFailure && ['offer_gone', 'slot_unavailable'].includes(error.code)
-          ? PICK_GONE
-          : COULD_NOT_BOOK_PICK,
+        code === ADDRESS_NEEDED
+          ? null
+          : ['offer_gone', 'slot_unavailable'].includes(code)
+            ? PICK_GONE
+            : COULD_NOT_BOOK_PICK,
       );
       void read.refetch();
     },
@@ -75,10 +84,17 @@ export function usePicksPage(client: QuoteClient, onPay: (payUrl: string) => voi
     busy: pay.isPending,
     problem,
     error: pay.error,
-    book: (declined = []) => {
+    book: (declined = [], onAddressNeeded) => {
       if (!offer || !day || pay.isPending || !client.bookOffer) return;
       setProblem(null);
-      pay.mutate({ offer, day, declined });
+      pay.mutate(
+        { offer, day, declined },
+        {
+          onError: (error) => {
+            if (error instanceof QuoteFailure && error.code === ADDRESS_NEEDED) onAddressNeeded?.();
+          },
+        },
+      );
     },
   };
 }

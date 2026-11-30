@@ -1,9 +1,11 @@
 /**
- * Where the job is: the full service address, asked on Review and pay when the API says the job
- * does not have one yet (`serviceAddress.needed`). The customer types the door, the town and the
- * full postcode, the postcode filled in from what we already hold. Saving records it through the
- * API; only then are the ways to pay offered, so the wallet never opens before it is on record and
- * never asks for an address of its own. The page never reads back a street address it holds.
+ * Where the job is: the full service address, asked on Review and pay (Handy's own, or a named
+ * handyman's under customer picks) when the API says the job does not have one yet
+ * (`serviceAddress.needed`), or a booking was refused for want of it. The customer types the door,
+ * the town and the full postcode, the postcode filled in from what we already hold. Saving records
+ * it through the API; only then are the ways to pay offered, so the wallet never opens before it is
+ * on record and never asks for an address of its own. The page never reads back a street address it
+ * holds.
  *
  * The page checks only what a person can fix as they type. Whether the postcode is in the area the
  * quote was priced for is the API's to say. The form's submit button is the sheet's own, in its
@@ -39,10 +41,13 @@ export function AddressForm({
   onBusy,
   onSaved,
   track,
+  next = 'Then choose how to pay.',
 }: {
   view: QuotePageView;
   client: QuoteClient;
   track: Track;
+  /** What comes once it is saved, as the lead's last sentence. */
+  next?: string;
   onBusy: (busy: boolean) => void;
   /** The address is on record: the ways to pay can be offered. */
   onSaved: () => void;
@@ -148,7 +153,7 @@ export function AddressForm({
     >
       <h2 id={`${ids}-title`}>Where’s the job?</h2>
       <p className="ex-address-lead">
-        The full address of the job, so {who ?? 'we'} can find you on the day. Then choose how to pay.
+        The full address of the job, so {who ?? 'we'} can find you on the day. {next}
       </p>
       {field('line1', 'Address line 1', 'address-line1')}
       {field('line2', 'Address line 2', 'address-line2', { optional: true })}
