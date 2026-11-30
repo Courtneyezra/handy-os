@@ -55,6 +55,7 @@ import {
   JobAlreadyAssignedError,
   JobCommandError,
   JobNotOpenError,
+  instantPageStart,
   noteUndeliverable,
   putBackOnFeed,
   type ExtraWorkNotices,
@@ -294,6 +295,7 @@ export async function resolveDeskException(
             versionId: decided.versionId,
             jobId: decided.jobId,
             ...(delivery.compose ? { compose: delivery.compose } : {}),
+            pageStart: instantPageStart,
           });
       }
     } catch (error) {

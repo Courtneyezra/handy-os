@@ -44,6 +44,7 @@ import {
   benOwnsJob,
   choosePicksAlerts,
   closeOffersWindow,
+  instantPageStart,
   lapseOffer,
   startPicksClocks,
 } from '@handy-os/orchestration';
@@ -205,6 +206,7 @@ export function queueHandlers({
           now,
           ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
           ...(quoteMessage ? { compose: quoteMessage } : {}),
+          pageStart: instantPageStart,
         },
       );
       if (outcome === 'retry' || outcome === 'exhausted')

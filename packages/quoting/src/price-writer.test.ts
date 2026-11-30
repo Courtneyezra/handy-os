@@ -2542,9 +2542,18 @@ it('returns scope review references on replay and preserves approved scope for p
 
 describe('quoteReadyWords', () => {
   const link = 'https://quotes.example.invalid/q/abc';
+  /** The page's first day is tomorrow: inside the week, so the page promises done within 7 days. */
+  const withinWeek = { day: '2026-10-08', withinWindow: true };
   it("is the founder's quote-ready message with an instant price", () => {
     expect(
-      quoteReadyWords({ firstName: 'Priya', job: 'kitchen tap', instant: true, link, callLine: null }),
+      quoteReadyWords({
+        firstName: 'Priya',
+        job: 'kitchen tap',
+        instant: true,
+        start: withinWeek,
+        link,
+        callLine: null,
+      }),
     ).toBe(
       [
         'Hi Priya 👋',
@@ -2555,6 +2564,20 @@ describe('quoteReadyWords', () => {
         'Handy Services',
       ].join('\n\n'),
     );
+  });
+
+  // The words say what the quote page does (30 Nov 2026): done within 7 days only while the page's
+  // first day is inside the week; otherwise that day, as the page writes it, or no dates online.
+  it('names the earliest start past the week, and no dates where the page has none', () => {
+    const words = (start: { day: string; withinWindow: boolean } | null) =>
+      quoteReadyWords({ firstName: 'Priya', job: null, instant: true, start, link, callLine: null });
+    expect(words({ day: '2026-10-19', withinWindow: false })).toContain(
+      "It's a *fixed price* you can book now, earliest start Mon 19 Oct. No visit needed.",
+    );
+    expect(words(null)).toContain(
+      "It's a *fixed price*, no visit needed. We have no dates to show online just now: message us and we will find you one.",
+    );
+    expect(`${words({ day: '2026-10-19', withinWindow: false })} ${words(null)}`).not.toMatch(/7 days/);
   });
 
   it('claims no instant price for a quote without one, and reads without a name or a job', () => {
