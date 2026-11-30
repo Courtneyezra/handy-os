@@ -207,7 +207,8 @@ it('writes his change as a new held price, and refuses an approval of the one it
   expect(await queued(jobId)).toContain('quote.send_link');
 });
 
-it('sends nothing without the version he saw, for a handyman, or when the card is only closed', async () => {
+// "Remove Close, so Ben either sends or changes the price" (the founder's answer, 30 Nov 2026).
+it('sends nothing without the version he saw or for a handyman, and lets nobody close the card', async () => {
   const { jobId, versionId, key } = await heldPrice();
   expect((await call('resolveException', { exceptionId: key }, { resolution: 'approved' })).status).toBe(400);
   for (const response of [
@@ -220,13 +221,15 @@ it('sends nothing without the version he saw, for a handyman, or when the card i
     ),
   ])
     expect(response.status).toBe(403);
-  expect((await call('resolveException', { exceptionId: key }, { resolution: 'cleared' })).status).toBe(400);
-  const closed = await call(
-    'resolveException',
-    { exceptionId: key },
-    { resolution: 'cleared', note: 'Ringing them first.' },
-  );
-  expect(closed.status).toBe(200);
+  for (const resolution of ['cleared', 'declined'] as const) {
+    const closed = await call(
+      'resolveException',
+      { exceptionId: key },
+      { resolution, note: 'Ringing them first.' },
+    );
+    expect(closed.status, resolution).toBe(400);
+  }
+  expect(await cardOf(key)).toMatchObject({ review: { versionId } });
   expect((await versionOf(versionId)).status).toBe('draft');
   expect(await queued(jobId)).not.toContain('quote.send_link');
 });

@@ -1801,6 +1801,9 @@ it('shows a price to check with why it waits, and sends the price on screen', as
     ),
   ).toBeVisible();
   expect(screen.getByText('Rehang the kitchen door: 3h 40m, £306.00')).toBeVisible();
+  // "Remove Close, so Ben either sends or changes the price" (the founder's answer, 30 Nov 2026).
+  expect(screen.queryByRole('button', { name: 'Close it' })).toBeNull();
+  expect(screen.queryByText(/send nothing/i)).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: 'Send at £612.00' }));
   await waitFor(() =>
     expect(calls).toContainEqual(

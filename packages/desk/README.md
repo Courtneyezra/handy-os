@@ -34,6 +34,8 @@ clause. The [classifier regressions](src/requests.test.ts) own the wording examp
 `@handy-os/domain` before writing the row and `job.stage_changed` in the caller's transaction.
 [Transition tests](src/transition.test.ts) prove refusals leave no write and retries are idempotent;
 [domain tests](../domain/src/transition.test.ts) prove the allowed moves and terminal stages.
+A move to an ended stage also closes the job's price check card (`quote_review`), which has no Close
+of its own ([API closure approval tests](../../apps/api/src/closure-approval.test.ts)).
 `src/decision-log.ts` records decisions and human reviews through the event path, with each
 decision's one-line rationale in its own erasable `decision_rationales` row that the event names by
 `decisionId`; `readDecisionLog` joins them back together, with the rationale null once erased.

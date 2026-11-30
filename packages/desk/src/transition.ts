@@ -7,11 +7,12 @@
  * changes nothing. A move the machine refuses throws `JobStageRefusedError` with the reason, so the
  * transaction it was asked in rolls back.
  */
-import { JOB_STAGES, type Actor, type JobStage, type ProgressStep } from '@handy-os/contracts';
+import { exceptionKey, JOB_STAGES, type Actor, type JobStage, type ProgressStep } from '@handy-os/contracts';
 import { endJobMaskedSession } from '@handy-os/comms';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { transition, type TransitionRefusal } from '@handy-os/domain';
 import { and, eq } from 'drizzle-orm';
+import { resolveException } from './exceptions';
 
 const { jobs } = schema;
 
@@ -92,8 +93,16 @@ export async function transitionJobStage(
     jobId: input.jobId,
     partyId: job.customerPartyId,
   });
-  // A job that is over keeps its masked number relaying for the grace, then it stops (PRD 18).
-  if (ENDED_STAGES.includes(input.to))
+  if (ENDED_STAGES.includes(input.to)) {
+    // A job that is over keeps its masked number relaying for the grace, then it stops (PRD 18).
     await endJobMaskedSession(scope, { jobId: input.jobId, by: input.by }, input.at ?? new Date());
+    // A price held for a check must not be sent for it, and its card has no Close of its own.
+    await resolveException(scope, {
+      key: exceptionKey.quoteReview(input.jobId),
+      resolution: 'cleared',
+      by: input.by,
+      ...(input.at ? { at: input.at } : {}),
+    });
+  }
   return { moved: true, from: job.stage, to: input.to };
 }

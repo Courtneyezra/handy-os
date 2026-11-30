@@ -419,7 +419,6 @@ function contextOf(item: ExceptionItem, now: Date): Context {
           options: [
             'Send the price as it stands',
             'Change a line’s time or take a line off, read the new price, then send it',
-            'Close it to send nothing',
           ],
         };
       if (item.reason === 'quote_economics')
@@ -1147,15 +1146,17 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
       { label: 'Do not send it', key: 'resolveException', body: { resolution: 'declined' }, needs: 'note' },
     ];
   if (item.kind === 'held' && item.recovery?.failureKind === 'unresolved_hold') return closeOrAnswer(true);
-  if (item.kind === 'held' && item.review)
-    return [
-      {
-        label: `Send at ${poundsLabel(item.review.totalPence)}`,
-        key: 'resolveException',
-        body: { resolution: 'approved', versionId: item.review.versionId },
-      },
-      { ...done(item), needs: 'note' },
-    ];
+  // No close: a held price ends only by being sent or changed, or the customer would get none.
+  if (item.kind === 'held' && item.reason === 'quote_review')
+    return item.review
+      ? [
+          {
+            label: `Send at ${poundsLabel(item.review.totalPence)}`,
+            key: 'resolveException',
+            body: { resolution: 'approved', versionId: item.review.versionId },
+          },
+        ]
+      : [];
   if (item.kind === 'held') return [{ ...done(item), needs: 'note' }];
   if (item.kind === 'escalation') return closeOrAnswer(false);
   if (item.kind === 'outside_guardrails') {

@@ -135,7 +135,8 @@ const jobOnRecord = async (scope: BusinessScope, jobId: string) => {
   return Boolean(job);
 };
 
-const isHeldPrice = (open: OpenException): open is OpenException<'held'> =>
+// Narrowed by reason too, so where it is false the other held cards keep their type.
+const isHeldPrice = (open: OpenException): open is OpenException<'held'> & { reason: 'quote_review' } =>
   open.kind === 'held' && open.reason === 'quote_review';
 
 /** The version a held-price card asks about, refused where the approver saw another. */
@@ -306,7 +307,6 @@ export async function resolveDeskException(
       throw error;
     }
   }
-  // Approving a held price sends it. Closing the card any other way sends nothing, as any held card.
   if (isHeldPrice(open) && resolution === 'approved') {
     const held = heldVersionOf(open, versionId);
     try {
@@ -324,6 +324,8 @@ export async function resolveDeskException(
     }
     return { id: exceptionId, outcome: 'resolved' };
   }
+  // Approving a held price sends it. Closed any other way, its draft would have no card to send it from.
+  if (isHeldPrice(open)) throw new DeskActionError(400, 'bad_request');
   if (open.kind === 'held' && !note) throw new DeskActionError(400, 'bad_request');
   if (open.kind === 'complaint' && !note?.trim()) throw new DeskActionError(400, 'bad_request');
   if (open.kind === 'outside_guardrails') {

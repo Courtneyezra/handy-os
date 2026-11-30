@@ -307,7 +307,9 @@ booking the price now, and the founder changes it on **Settings**.
   the link is queued, as for any other.
 - `reviseHeldPrice` is Ben changing a line's time or removing a line: the price writer writes a new
   draft and holds that one, even under the money line, so he reads its price before he sends it.
-- A redraft replaces a held price and closes its card. Closing the card by hand sends nothing.
+- A redraft replaces a held price and closes its card. Ben cannot close the card by hand: he sends
+  the price or changes it. A job that ends, such as one closed as work Handy does not do, takes the
+  card away.
 - A re-issue of a lapsed price already approved is not checked again.
 - Ben's own manual price (`startManualQuote`) is not checked: he set it, so it is bookable at once.
   It still carries the badge where it qualifies.
