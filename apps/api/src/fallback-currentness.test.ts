@@ -295,15 +295,18 @@ it.each(['quote', 'agent', 'approval'] as const)('new input alone bars delayed %
 });
 
 /**
- * Intent: words nothing else may carry stay on the failed message for Ben. The quote link now has
- * approved SMS words and the desk's words may go by email, so the business here has neither route.
+ * Intent: words nothing else may carry stay on the failed message for Ben. No email can go here. The
+ * quote link has approved SMS words, so its text sender is off too. It stays on for the others: no
+ * text may carry the desk's own words to a number that never texted (ruling 34), or a handyman's
+ * approval notice.
  */
 it.each(['quote', 'agent', 'approval'] as const)(
   'unchanged %s that no text or email may carry preserves failed words for Ben',
   async (kind) => {
     const { business, providers, outgoing, report, replay } = await fixture(kind);
     await withBusiness(t.db, business, async (scope) => {
-      for (const channel of ['sms', 'email'] as const)
+      const retired = kind === 'quote' ? (['email', 'sms'] as const) : (['email'] as const);
+      for (const channel of retired)
         await retireSenderIdentity(scope, { channel, by: partyActor(business.parties.operator) });
     });
     const history = await t.admin('select * from quote_versions where quote_id=$1', [business.quoteId]);
