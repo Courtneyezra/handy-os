@@ -773,8 +773,8 @@ describe('Handy’s own price shows no robot, no priced badge and no AI name', (
   });
 });
 
-// The founder's answer of 30 Nov 2026: the page says the price is worked out automatically, in the
-// privacy notice's words, without the word AI.
+// The founder's answer of 30 Nov 2026: the page says the price is worked out automatically, without
+// the word AI.
 describe('Why this price? says how the price is worked out', () => {
   it('ends by saying our systems work it out automatically, and does not say AI', async () => {
     show(picksView());
