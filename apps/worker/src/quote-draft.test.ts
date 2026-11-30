@@ -249,19 +249,23 @@ describe('the worker drafts a scoped job', () => {
     const view = await withBusiness(t.db, seeded.first, (scope) =>
       loadQuoteVersion(scope, drafted.versionId),
     );
-    // 90 minutes at £67 an hour is £100.50, under the TV minimum; 132 minutes at £60 is £132.
+    // The mount's hour is held at the £120 TV minimum and the cables' half hour is £33.50 on top,
+    // the job's rounding to whole pounds landing on that line; 132 minutes at £60 is £132.
     expect(view?.lines.map((l) => [l.description, l.minutes, l.unitCount, l.linePence])).toEqual([
-      ['Wall mount a 55in TV; hide the TV cables', 90, null, 12_000],
+      ['Wall mount a 55in TV; hide the TV cables', 90, null, 15_400],
       ['Assemble dining chairs', 132, 6, 13_200],
     ]);
-    expect(view?.totalPence).toBe(25_200);
+    expect(view?.totalPence).toBe(28_600);
     // What the intake asked the handyman to check on the folded line stays with the TV line.
     expect(view?.lines[0]).toMatchObject({
       checkThis: true,
       checkReason: 'added from the thread, check first',
     });
     const prior = await withBusiness(t.db, seeded.first, (scope) => priorAttempt(scope, jobId));
-    expect(prior?.lines.map((l) => l.quantity)).toEqual([null, 6]);
+    expect(prior?.lines.map((l) => [l.quantity, l.extraMinutes])).toEqual([
+      [null, 30],
+      [6, undefined],
+    ]);
   });
 
   it.each([true, false])('keeps quote receipts and review notes with in-memory case %s', async (inMemory) => {

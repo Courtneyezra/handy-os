@@ -58,6 +58,8 @@ import {
   jobFieldKey,
   lineCategory,
   saysWeSupply,
+  chargedOnTopOfTvMount,
+  mountsTv,
   tvExtraLines,
   type GateFieldRule,
   type PriceCard,
@@ -120,6 +122,8 @@ export interface PriorAttemptLine {
   allowances?: Array<{ name: string; quantity: number; customerSupplies?: boolean }>;
   /** How many identical items the line covers, where it is counted. */
   quantity?: number | null;
+  /** The line's minutes spent on a TV mount's extras. */
+  extraMinutes?: number;
 }
 
 export interface PriorAttempt {
@@ -208,6 +212,8 @@ export interface DraftLine {
   quantity: number;
   /** How many identical items the line covers, two or more; null for a line that is not counted. */
   unitCount: number | null;
+  /** A TV mount's minutes spent on its extras, charged on top of its category's minimum. */
+  extraMinutes?: number;
   /** The keys of the lines folded into this one, so what the intake noted against them is kept. */
   foldedKeys?: string[];
   materials: Array<{ ref: string; quantity: number; customerSupplies?: boolean }>;
@@ -288,6 +294,8 @@ export const quoteAgentOutputSchema = z.object({
       /** For a line of identical items: how many, and the minutes one takes. Optional so an older recorded answer still reads. */
       item_count: z.number().nullable().optional(),
       minutes_each: z.number().nullable().optional(),
+      /** On a TV mount line: the minutes of its hours spent on extras. Optional so an older recorded answer still reads. */
+      extra_minutes: z.number().nullable().optional(),
       materials: z.array(
         z.object({
           ref: z.string(),
@@ -343,7 +351,7 @@ export const QUOTE_AGENT_SYSTEM = [
   'You never set a price. You are shown no money, and you write none: no figures in pounds, no discounts, no dates. Prices and dates are worked out after you, by the business’s own rules. The one figure you give is the estimated trade cost of a part the catalogue does not hold (no_catalogue_match).',
   'lines: one per kind of work the brief supports. Two different jobs are two lines even on one visit (fence panels and a fence post; patching a wall and repainting it). Write each description as a handyman writes a quote line: a verb, how many, and the thing, in at most eight words ("Replace two fence panels", "Replace kitchen mixer tap"). Name the work by what is fitted, as the catalogue names it ("Replace one concrete fence post"), not by what is wrong with the old one; a repaint of a repaired patch is "Repaint patched area to match". When a new part is fitted the verb is Replace, not Repair. When the customer supplies the item, the description says so ("Fit three customer-supplied shelves"). No sizes, brands or method in the description; they belong in assumptions.',
   'hours: time on site for that line, in quarter hours, as an experienced handyman would quote it, setting up and clearing away included; touching up a small repaired area is about an hour. When a similar past quote has a line for the same work, use its description and its time unless the brief says the job is bigger or smaller.',
-  'A TV mount is one line, though its brief names more than one kind of work: fitting its bracket and hiding or tidying its cables are part of that line’s time, materials and steps and never a line of their own; carry any assumption or exclusion of theirs onto it. A new socket, aerial or network cable is separate work.',
+  'A TV mount is one line, though its brief names more than one kind of work: fitting its bracket and hiding or tidying its cables are part of that line’s time, materials and steps and never a line of their own; carry any assumption or exclusion of theirs onto it. On that line set extra_minutes to the minutes of its hours spent on cable work or on taking down an old mount or bracket, 0 when there is none; hanging the TV and fitting its bracket are not extra. On every other line it is null. A new socket, aerial or network cable is separate work.',
   'Identical items (chairs, flat-pack pieces, shelves, doors): when one line covers two or more, set item_count to how many and minutes_each to the minutes one of them takes, setting up included; hours is then item_count times minutes_each. Otherwise both are null.',
   'materials: only items from the catalogue given, by their exact ref, with a whole-number quantity (two panels is quantity 2). Size materials to the job: a small repair takes filler or an offcut from the van, not a new sheet or board, unless the brief says a large area is damaged. A repaint line includes the paint for it from the catalogue (the matching emulsion), and a repair line its filler. When the customer supplies a material, still list it and set customer_supplies true: it is shown on the quote and not charged. Never write a ref that is not in the catalogue.',
   'no_catalogue_match: every material the work needs that no catalogue item matches, and do not invent a ref for it. Give the line it belongs to (that line’s description, word for word), the material named as a trade counter would list it ("15mm isolating valve", "2.4m featheredge board"), a whole-number quantity, and estimated_unit_cost_pence: your best estimate of what one costs at a UK trade counter today, before VAT, in whole pence (a tube of sealant about 600, a mixer tap about 4500). It is an allowance the handyman confirms, so estimate sensibly rather than leave it out; never 0. Set customer_supplies true, with no cost, when the customer supplies it. Sundries the handyman carries on the van (screws, plugs, tape) are not materials.',
@@ -428,8 +436,11 @@ function userPrompt(
   return parts.join('\n\n');
 }
 
-/** A TV mount's cable work and bracket put on its own line (`tvExtraLines`), under the mount's key. */
-function foldTvExtras(lines: DraftLine[]): DraftLine[] {
+/**
+ * A TV mount's cable work and bracket put on its own line (`tvExtraLines`), under the mount's key.
+ * `inherited` names the lines whose extra time came from the earlier draft.
+ */
+function foldTvExtras(lines: DraftLine[], inherited: Set<string>): DraftLine[] {
   const extras = tvExtraLines(lines);
   for (const [from, into] of extras) {
     const extra = lines[from]!;
@@ -440,6 +451,12 @@ function foldTvExtras(lines: DraftLine[]): DraftLine[] {
       120,
     );
     mount.minutes += extra.minutes;
+    if (chargedOnTopOfTvMount(extra.description)) {
+      // A redraft that lists the extras as lines has restated them: adding the earlier figure
+      // would charge them twice.
+      if (inherited.delete(mount.lineKey)) delete mount.extraMinutes;
+      mount.extraMinutes = (mount.extraMinutes ?? 0) + extra.minutes;
+    }
     mount.foldedKeys = [...(mount.foldedKeys ?? []), extra.lineKey];
     mount.hours = mount.quantity = mount.minutes / 60;
     for (const material of extra.materials) {
@@ -493,6 +510,7 @@ export function settleDraft(
     ),
   ]);
   const used = new Set<string>();
+  const inheritedExtras = new Set<string>();
   const removedItems: string[] = [];
   const openQuestions: DraftOpenQuestion[] = output.open_questions.map((q) => ({
     question: clamp(q.question, 200),
@@ -509,7 +527,8 @@ export function settleDraft(
     const lineKey = keep ? line.line_key! : freshKey();
     used.add(lineKey);
     const source = sourceLines.get(lineKey);
-    const revising = prior?.lines.some((l) => l.lineKey === lineKey);
+    const earlier = prior?.lines.find((l) => l.lineKey === lineKey);
+    const revising = !!earlier;
     const description = clamp(line.description, 120);
     const materials: DraftLine['materials'] = [];
     const unpriced: string[] = [];
@@ -548,6 +567,14 @@ export function settleDraft(
     const assumptions = [
       ...new Set([...(!revising ? (source?.assumptions ?? []) : []), ...line.assumptions]),
     ];
+    const category = lineCategory(chosen, description, [source?.detail ?? '', ...assumptions]);
+    // A redraft that says nothing of the extras keeps the ones its line had. The mount itself always
+    // takes at least a quarter hour.
+    const extraMinutes =
+      category === 'tv_mounting' && mountsTv(description)
+        ? Math.min(minutes - 15, Math.round(line.extra_minutes ?? earlier?.extraMinutes ?? 0))
+        : 0;
+    if (line.extra_minutes == null && extraMinutes > 0) inheritedExtras.add(lineKey);
     return {
       lineKey,
       description,
@@ -556,11 +583,12 @@ export function settleDraft(
       unit: 'hour',
       quantity: hours,
       unitCount,
+      ...(extraMinutes > 0 ? { extraMinutes } : {}),
       materials,
       allowances: [],
       unresolved: unpriced.length ? clamp(`No price-list item for ${unpriced.join(', ')}`, 300) : null,
       confidence: Math.min(1, Math.max(0, line.confidence)),
-      category: lineCategory(chosen, description, [source?.detail ?? '', ...assumptions]),
+      category,
       assumptions,
       notIncluded: [...new Set([...(!revising ? (source?.notIncluded ?? []) : []), ...line.not_included])],
       scopeSteps: [
@@ -621,7 +649,7 @@ export function settleDraft(
   }
   // Trade details are settled first: the question asked below quotes a line's words, which are not a
   // question about a trade detail.
-  const draft = assumeTradeDetails({ lines: foldTvExtras(lines), openQuestions });
+  const draft = assumeTradeDetails({ lines: foldTvExtras(lines, inheritedExtras), openQuestions });
   for (const line of draft.lines) {
     const source = sourceLines.get(line.lineKey);
     const charged =
@@ -816,6 +844,7 @@ export function previewQuotePrice(
       key: line.lineKey,
       category: line.category,
       minutes: line.minutes,
+      ...(line.extraMinutes ? { extraMinutes: line.extraMinutes } : {}),
       materials: [
         ...line.materials.map((m) => ({
           ref: m.ref,

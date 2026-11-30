@@ -398,6 +398,45 @@ describe('the quote agent’s draft', () => {
     expect(approved.status).toBe('approved');
   });
 
+  // The captain's choice at review: a mount keeps its £120, its cable time is charged on top.
+  it('keeps a mount’s extra time charged on top when he changes the line’s time', async () => {
+    // The other business: a later test counts the first's approved TV quotes.
+    const business = seeded.second;
+    const jobId = await newJob(business);
+    const draft = await draftAgentQuote(
+      t.db,
+      business,
+      draftInput(jobId, {
+        pricedForPartyId: business.parties.contractor,
+        lines: [
+          {
+            lineKey: 'line-1',
+            description: 'Wall mount a TV; hide the cables',
+            category: 'tv_mounting',
+            minutes: 90,
+            extraMinutes: 30,
+            materials: [],
+            confidence: 0.9,
+            assumptions: [],
+          },
+        ],
+        openQuestions: [],
+      }),
+    );
+    const first = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, draft.versionId));
+    // £120 for the hour of mounting and £33.50 of cables, in whole pounds.
+    expect(first?.totalPence).toBe(15_400);
+    const approved = await approveOrEditQuote(t.db, business, {
+      versionId: draft.versionId,
+      byPartyId: business.parties.contractor,
+      edit: { lines: [{ lineKey: 'line-1', minutes: 105 }] },
+    });
+    // 75 minutes of mounting is £83.75, still held at £120; without the extras 105 minutes is £120.
+    expect(approved.totalPence).toBe(15_400);
+    const prior = await withBusiness(t.db, business, (scope) => priorAttempt(scope, jobId));
+    expect(prior?.lines[0]).toMatchObject({ extraMinutes: 30 });
+  });
+
   it('redrafts after his clarification as a new version carrying a diff against the first', async () => {
     const jobId = await newJob(seeded.first);
     const v1 = await draftAgentQuote(t.db, seeded.first, draftInput(jobId));

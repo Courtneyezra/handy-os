@@ -192,7 +192,8 @@ decision of 14 November 2026**: every category is charged at least £95, and a c
 minimum is higher keeps it (bathroom fitting £150, kitchen fitting £200), and minor plumbing and
 minor electrical are charged at least £102 (below). EVE's own minimum was the
 category's reference minimum, never under its £55 global minimum. **A TV mount is charged at least
-£120**, on the founder's decision of November 2026. These are the code defaults
+£120**, on the founder's decision of November 2026, and the time its extras take (cable work,
+taking down an old mount) is charged at the TV rate on top of that minimum. These are the code defaults
 (`DEFAULT_PRICE_CARD`, version 4). A business holding its own stored card keeps the minimum it
 saved until the founder sets the TV mounting minimum in settings.
 

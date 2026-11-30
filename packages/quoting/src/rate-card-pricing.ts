@@ -34,6 +34,8 @@ export interface RateCardLine {
   description: string;
   category: JobCategory;
   minutes: number;
+  /** Of `minutes`, the extras charged on top of the category minimum (`FactorLineInput`). */
+  extraMinutes?: number;
   materials: PricedMaterial[];
 }
 
@@ -95,6 +97,7 @@ export function priceLinesAtPriceCard(
     key: line.lineId,
     category: line.category,
     minutes: line.minutes,
+    ...(line.extraMinutes ? { extraMinutes: line.extraMinutes } : {}),
     materials: line.materials.map((m) => ({
       ref: m.skuCode ?? m.name,
       quantity: m.quantity,

@@ -718,6 +718,8 @@ describe('the pricing rules a draft is settled by', () => {
       description: 'Wall mount 55in TV; hide TV cables in trunking; supply a tilting bracket',
       category: 'tv_mounting',
       minutes: 105,
+      // The cables' half hour is charged on top of the mount; the bracket is the mount's own.
+      extraMinutes: 30,
       hours: 1.75,
       quantity: 1.75,
       confidence: 0.7,
@@ -731,6 +733,80 @@ describe('the pricing rules a draft is settled by', () => {
       notIncluded: ['New sockets'],
       scopeSteps: ['Mount: fix the bracket level and hang the TV', 'Cables: clip the trunking to the wall'],
     });
+  });
+
+  // The captain's choice at review: cable time is charged on top of a mount's £120.
+  it.each([
+    ['the model’s own figure on a one-line mount', 'Wall mount TV and hide cables', 'tv_mounting', 30, 30],
+    ['nothing on a line that mounts no TV', 'Hide TV cables in trunking', 'tv_mounting', 30, undefined],
+    ['nothing on a line of another trade', 'Fit a new kitchen tap', 'plumbing_minor', 30, undefined],
+    ['no more than leaves the mount a quarter hour', 'Wall mount 55in TV', 'tv_mounting', 600, 75],
+  ])('records as a mount’s extra time %s', (_, description, category, said, kept) => {
+    const [only] = settleDraft(
+      answer([line(description, category, 1.5, { extra_minutes: said })]),
+      [],
+      null,
+    ).lines;
+    expect(only?.extraMinutes).toBe(kept);
+  });
+
+  it.each([
+    ['keeps the earlier draft’s extra time where a redraft says nothing of it', null, 30],
+    ['drops it where the redraft says there is none now', 0, undefined],
+  ])('%s', (_, said, kept) => {
+    const prior = {
+      versionNo: 1,
+      openQuestions: [],
+      clarification: null,
+      lines: [
+        {
+          lineKey: 'line-1',
+          description: 'Wall mount TV and hide cables',
+          category: 'tv_mounting' as const,
+          hours: 1.5,
+          extraMinutes: 30,
+          materials: [],
+        },
+      ],
+    };
+    const [only] = settleDraft(
+      answer([
+        line('Wall mount TV and hide cables', 'tv_mounting', 1.5, {
+          line_key: 'line-1',
+          extra_minutes: said,
+        }),
+      ]),
+      [],
+      prior,
+    ).lines;
+    expect(only?.extraMinutes).toBe(kept);
+  });
+
+  it('charges cable work once where a redraft lists it again as its own line', () => {
+    const prior = {
+      versionNo: 1,
+      openQuestions: [],
+      clarification: null,
+      lines: [
+        {
+          lineKey: 'line-1',
+          description: 'Wall mount TV; hide TV cables',
+          category: 'tv_mounting' as const,
+          hours: 1.5,
+          extraMinutes: 30,
+          materials: [],
+        },
+      ],
+    };
+    const settled = settleDraft(
+      answer([
+        line('Wall mount TV', 'tv_mounting', 1, { line_key: 'line-1' }),
+        line('Hide TV cables in trunking', 'tv_mounting', 0.5),
+      ]),
+      [],
+      prior,
+    );
+    expect(settled.lines.map((l) => [l.minutes, l.extraMinutes])).toEqual([[90, 30]]);
   });
 
   it('keeps a new socket behind the TV as its own line', () => {

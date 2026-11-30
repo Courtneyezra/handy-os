@@ -107,6 +107,11 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   line that mounts the TV: their time, materials, notes and scope steps. A socket, aerial or network
   cable run keeps its own line, as does cable work on a quote that mounts no TV. Proved by
   `src/quoting/quote-agent.test.ts`.
+- **A TV mount's extras are charged on top of its minimum.** The line records the minutes spent on
+  cable work or on taking down an old mount or bracket: those of the lines folded into it, plus what
+  the model says its own line holds. Hanging the TV and fitting its bracket are the mount. A redraft
+  told nothing keeps the earlier minutes, unless it lists the extras again as their own lines, and
+  the mount always keeps at least a quarter hour. Proved by `src/quoting/quote-agent.test.ts`.
 - **Counted items are the time for one times the count.** For two or more identical items on a line
   the model gives the count and the minutes one takes, and the line is priced as their product; with
   no time for one, its hours stand. Where the model gives no count, the intake's stands, or else an

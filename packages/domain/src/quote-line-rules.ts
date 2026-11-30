@@ -50,7 +50,10 @@ const HARDWARE: ReadonlyArray<[RegExp, string]> = [
 const namingHardware = (description: string): string =>
   HARDWARE.reduce((words, [pattern, as]) => words.replace(pattern, as), description);
 
-const CABLES_OR_BRACKET = /\b(?:cables?|cabling|wires?|wiring|trunking|brackets?)\b/i;
+const CABLE_WORDS = String.raw`cables?|cabling|wires?|wiring|trunking`;
+const CABLES_OR_BRACKET = new RegExp(String.raw`\b(?:${CABLE_WORDS}|brackets?)\b`, 'i');
+/** Cable work, or taking something down: time a mount does not already hold. */
+const ON_TOP_OF_A_MOUNT = new RegExp(String.raw`\b(?:${CABLE_WORDS}|remov\w*|tak(?:e|es|ing)\s+down)\b`, 'i');
 /** A new point or signal run is separate work, often another trade, and keeps its own line. */
 const SEPARATE_RUN =
   /\b(?:sockets?|spurs?|aerials?|satellite|ethernet|network|data\s+cabl\w*|consumer\s+unit)\b/i;
@@ -83,6 +86,12 @@ export function tvExtraLines(lines: readonly LineWords[]): Map<number, number> {
   });
   return extras;
 }
+
+/**
+ * Whether a TV extra's time is charged on top of the mount. Fitting the bracket the TV hangs on is
+ * the mount itself, or a plain mount would cost more for being described in two lines.
+ */
+export const chargedOnTopOfTvMount = (description: string): boolean => ON_TOP_OF_A_MOUNT.test(description);
 
 const BATTERY = /\bbatter(?:y|ies)\b/i;
 const BATTERY_DEVICE = /\b(?:alarms?|detectors?|door\s?bells?|sensors?|lights?|lamps?|cameras?)\b/i;

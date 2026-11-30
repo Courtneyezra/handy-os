@@ -1620,6 +1620,8 @@ export interface AgentDraftLine {
   minutes: number;
   /** How many identical items the line's time covers; null or absent for a line that is not counted. */
   unitCount?: number | null;
+  /** Of `minutes`, a TV mount's time on its extras, charged on top of its category's minimum. */
+  extraMinutes?: number;
   /**
    * Price-list items, cited as `sku:<code>`. An item not on the list is refused. One the customer
    * supplies stays on the line and is charged at nothing.
@@ -1908,6 +1910,7 @@ export async function draftAgentQuote(
       description: line.description,
       category: line.category,
       minutes: line.minutes,
+      ...(line.extraMinutes ? { extraMinutes: line.extraMinutes } : {}),
       materials,
     }));
     const neutralFlex = factorInputs.commercial?.neutralDateConfig ?? (await loadFlexConfig(scope));
@@ -2949,13 +2952,19 @@ async function priceEdit(
   const totals =
     record.engine === 'rate_card' && (record.factorBasis || record.rateCard)
       ? priceLinesAtPriceCard(
-          pricingLines.map((l) => ({
-            lineId: l.reprice.lineId,
-            description: l.reprice.description,
-            category: l.reprice.category,
-            minutes: l.reprice.timeEstimateMinutes,
-            materials: l.reprice.materials,
-          })),
+          pricingLines.map((l) => {
+            const priced = record.factorBasis?.lines.find(
+              (line) => line.key === l.reprice.lineId && line.category === l.reprice.category,
+            );
+            return {
+              lineId: l.reprice.lineId,
+              description: l.reprice.description,
+              category: l.reprice.category,
+              minutes: l.reprice.timeEstimateMinutes,
+              ...(priced?.extraMinutes ? { extraMinutes: priced.extraMinutes } : {}),
+              materials: l.reprice.materials,
+            };
+          }),
           record.factorBasis?.card ?? priceCardOfRateCard(record.rateCard!),
           record.factorBasis
             ? { config: record.factorBasis.config, inputs: record.factorBasis.inputs }

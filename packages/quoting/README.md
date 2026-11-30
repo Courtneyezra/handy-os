@@ -318,6 +318,10 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
     hourly rate and a minimum per category, and a per-area hook that is off. A stored card is read
     as it was saved, so a new default minimum reaches it only when the founder saves it in settings
     (`tvMountMinimumPence` for TV mounting).
+  - A line can record minutes of extras (a TV mount's cable work). The category floor holds the
+    rest of its time and the extras are charged on top at its rate. An edit of the quote keeps the
+    recorded minutes while the line keeps its category, up to the line's new time. Proved by
+    `src/agent-quote.test.ts`.
   - The rules are `quoting.price_factors` over `DEFAULT_PRICE_FACTORS`: the category floor, the
     time block (4 hours on site 5% off labour, 8 hours 10%) and whole pounds are on; the legacy
     hourly revenue guard (`minimum_margin`), the structural costs, the returning-customer cap, the

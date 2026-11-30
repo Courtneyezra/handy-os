@@ -5,7 +5,13 @@
  * and floorboard work prices as flooring or carpentry. Invented lines.
  */
 import { describe, expect, it } from 'vitest';
-import { lineCategory, mountsTv, saysWeSupply, tvExtraLines } from './quote-line-rules';
+import {
+  chargedOnTopOfTvMount,
+  lineCategory,
+  mountsTv,
+  saysWeSupply,
+  tvExtraLines,
+} from './quote-line-rules';
 
 describe('a line that puts a TV up', () => {
   it.each([
@@ -98,6 +104,25 @@ describe('the lines that belong on a TV mount’s line', () => {
       ]).size,
     ).toBe(0);
   });
+});
+
+// The captain's choice at review: cable time is charged on top of a mount's £120.
+describe('a TV extra’s time', () => {
+  it.each([
+    'Hide TV cables in trunking',
+    'Tidy the wiring behind the TV',
+    'Remove the old TV bracket',
+    'Take down the old wall bracket',
+  ])('is charged on top of the mount: %s', (description) => {
+    expect(chargedOnTopOfTvMount(description)).toBe(true);
+  });
+
+  it.each(['Supply a tilting bracket', 'Fit TV wall bracket', 'Supply TV mounting kit'])(
+    'is the mount itself: %s',
+    (description) => {
+      expect(chargedOnTopOfTvMount(description)).toBe(false);
+    },
+  );
 });
 
 describe('the category a line prices under', () => {

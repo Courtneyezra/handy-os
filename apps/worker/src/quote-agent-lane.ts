@@ -483,6 +483,7 @@ export async function draftWithQuoteAgent(
         notIncluded: line.notIncluded,
         minutes: line.minutes,
         unitCount: line.unitCount,
+        ...(line.extraMinutes ? { extraMinutes: line.extraMinutes } : {}),
         materials: line.materials,
         allowances: line.allowances,
         unresolved: line.unresolved,
