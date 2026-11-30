@@ -439,8 +439,8 @@ history count. Autonomy includes the `autonomy.level:*` family and its history. 
 stored values, defaults and controls still fixed in code. The
 [catalogue](../../packages/contracts/src/settings.ts) owns the groups and entries.
 
-Use **Change**, then **Preview**, to edit the price card (including emergency rates and materials
-markup), date-option prices, welcome-gift controls, service-option prices and availability, or Ben's
+Use **Change**, then **Preview**, to edit the price card (including the TV mounting minimum,
+emergency rates and materials markup), date-option prices, welcome-gift controls, service-option prices and availability, or Ben's
 refund limit. Deposit, handyman pay share, service area and cancellation terms also have previewed
 editors. Pick postcode districts on the service-area map or enter additional districts in its text
 field; the cancellation editor previews the generated customer line. Review the effects and

@@ -16,9 +16,9 @@ const gateFixtures = fixtures as GateFixture[];
 const rules: GateRules = GATE_TAXONOMY;
 
 describe('the gate taxonomy', () => {
-  it('is the first ten categories, painting, curtain poles, door fitting, odd jobs and garden buildings, a draft until Ben confirms them (PRD.md section 11)', () => {
+  it('is the first ten categories, painting, curtain poles, door fitting, odd jobs, garden buildings and carpentry and joinery, a draft until Ben confirms them (PRD.md section 11)', () => {
     expect(problems).toEqual([]);
-    expect(GATE_TAXONOMY.categories).toHaveLength(15);
+    expect(GATE_TAXONOMY.categories).toHaveLength(16);
     expect(GATE_TAXONOMY.status).toBe('draft');
     expect(GATE_TAXONOMY.questionBudget).toBe(5);
   });
@@ -153,6 +153,22 @@ describe('the gate taxonomy', () => {
         });
       }
     }
+
+    // The founder's pricing decisions of November 2026: floorboard work is not an odd job.
+    it.each([
+      ['refit floorboards', 'carpentry_joinery', ['work_size']],
+      ['replace the skirting', 'carpentry_joinery', ['work_size']],
+      ['box in the pipes', 'carpentry_joinery', ['work_size']],
+    ])('scopes %s on a list as carpentry and joinery', (job, category, fields) => {
+      const brief = {
+        category: 'odd_jobs',
+        fields: { job_type: { value: `${job}; hang picture`, confidence: 0.95 } },
+        questionsAsked: 0,
+      };
+      expect(listedJobs(rules, brief.category, brief.fields.job_type.value)[0]?.category?.id).toBe(category);
+      const missing = gate(rules, brief).missing.map((f) => f.key);
+      for (const field of fields) expect(missing).toContain(jobFieldKey(field, job));
+    });
 
     it.each([
       ['Mount my TV', 'tv_mounting', ['tv_size_in', 'wall_type']],

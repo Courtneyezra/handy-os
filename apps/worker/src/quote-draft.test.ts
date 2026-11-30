@@ -16,7 +16,7 @@ import {
 } from '@handy-os/db/testing';
 import { FakeModelClient } from '@handy-os/agents';
 import type { IntakeLine } from '@handy-os/quoting';
-import { loadQuoteVersion, setQuotingSetting } from '@handy-os/quoting';
+import { loadQuoteVersion, priorAttempt, setQuotingSetting } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 import { draftWithQuoteAgent } from './quote-agent-lane';
 import { draftScopedQuote, storedScopedQuote } from './quote-draft';
@@ -194,6 +194,76 @@ describe('the worker drafts a scoped job', () => {
     );
     expect(hidden).toBeNull();
   });
+  // The founder's pricing decisions of November 2026, from the intake's lines to the stored version:
+  // a TV mount is at least £120 with its cable work on its line, and six chairs are six chairs' time.
+  it('stores one TV line at its minimum and counted chairs at their time each, and tells a redraft the count', async () => {
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setQuotingSetting(scope, 'quoting.drafter', 'quote_agent', TEST),
+    );
+    const jobId = await newJob(seeded.first);
+    const answered = (line_key: string, description: string, category: string, hours: number) => ({
+      line_key,
+      description,
+      category,
+      hours,
+      materials: [],
+      confidence: 0.9,
+      not_included: [],
+      assumptions: [],
+    });
+    const drafted = await draftScopedQuote(
+      t.db,
+      seeded.first,
+      {
+        jobId,
+        lines: [
+          { lineId: 'line_1', title: 'Wall mount a 55in TV', category: 'tv_mounting' },
+          {
+            lineId: 'line_2',
+            title: 'Hide the TV cables',
+            category: 'general_fixing',
+            reviewNote: 'added from the thread, check first',
+          },
+          { lineId: 'line_3', title: 'Assemble dining chairs', category: 'flat_pack', quantity: 6 },
+        ],
+      },
+      {
+        llm: createFakeModel(),
+        runner: createFakeRunner(async () => {}),
+        quoteAgent: {
+          client: new FakeModelClient({
+            specialist: () => ({
+              lines: [
+                answered('line_1', 'Wall mount a 55in TV', 'tv_mounting', 1),
+                answered('line_2', 'Hide the TV cables', 'general_fixing', 0.5),
+                { ...answered('line_3', 'Assemble dining chairs', 'flat_pack', 1), minutes_each: 22 },
+              ],
+              open_questions: [],
+              no_catalogue_match: [],
+              explanation: 'We will mount your TV and build your chairs.',
+            }),
+          }),
+        },
+      },
+    );
+    const view = await withBusiness(t.db, seeded.first, (scope) =>
+      loadQuoteVersion(scope, drafted.versionId),
+    );
+    // 90 minutes at £67 an hour is £100.50, under the TV minimum; 132 minutes at £60 is £132.
+    expect(view?.lines.map((l) => [l.description, l.minutes, l.unitCount, l.linePence])).toEqual([
+      ['Wall mount a 55in TV; hide the TV cables', 90, null, 12_000],
+      ['Assemble dining chairs', 132, 6, 13_200],
+    ]);
+    expect(view?.totalPence).toBe(25_200);
+    // What the intake asked the handyman to check on the folded line stays with the TV line.
+    expect(view?.lines[0]).toMatchObject({
+      checkThis: true,
+      checkReason: 'added from the thread, check first',
+    });
+    const prior = await withBusiness(t.db, seeded.first, (scope) => priorAttempt(scope, jobId));
+    expect(prior?.lines.map((l) => l.quantity)).toEqual([null, 6]);
+  });
+
   it.each([true, false])('keeps quote receipts and review notes with in-memory case %s', async (inMemory) => {
     const { openConversation } = await import('@handy-os/desk/testing');
     const { createCaseFile, caseFileOfJob, saveCaseFile, setStaffPicture } = await import('@handy-os/desk');

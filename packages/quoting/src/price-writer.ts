@@ -1618,6 +1618,8 @@ export interface AgentDraftLine {
   description: string;
   category: JobCategory;
   minutes: number;
+  /** How many identical items the line's time covers; null or absent for a line that is not counted. */
+  unitCount?: number | null;
   /**
    * Price-list items, cited as `sku:<code>`. An item not on the list is refused. One the customer
    * supplies stays on the line and is charged at nothing.
@@ -2045,7 +2047,7 @@ export async function draftAgentQuote(
           facts: {
             lineKey: line.lineKey,
             skuId: null,
-            unitCount: null,
+            unitCount: line.unitCount ?? null,
             selectedTier: null,
             minutes: line.minutes,
             // The agent's time is the estimate his steps are measured from.

@@ -488,6 +488,7 @@ export {
 export {
   priceCardOfRateCard,
   priceLinesAtPriceCard,
+  tvMountMinimumPence,
   settingsVersionOf,
   type RateCardFactors,
   type RateCardLine,

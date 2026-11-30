@@ -1528,6 +1528,8 @@ export const FOUNDER_SETTING_EDITS = {
     hourlyPence: z.number().int().min(2_500).max(15_000),
     minimumChargePence: pounds(50_000),
     materialsMarkupPercent: z.number().int().min(0).max(60),
+    /** The least a TV mounting line's labour is charged: the card's minimum for that category. */
+    tvMountMinimumPence: pounds(50_000),
     emergency: z
       .strictObject({
         hourlyPence: z.number().int().min(2_500).max(30_000),

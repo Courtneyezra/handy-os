@@ -65,6 +65,7 @@ import {
   loadWelcomeGiftConfig,
   setPricingSetting,
   setQuotingSetting,
+  tvMountMinimumPence,
 } from '@handy-os/quoting';
 import { and, desc, eq, gte, sql } from 'drizzle-orm';
 import { loadJobs } from './views/jobs';
@@ -148,6 +149,7 @@ const priceCard: Editable<'price_card'> = {
       hourlyPence: card.hourlyPence,
       minimumChargePence: card.minimumChargePence,
       materialsMarkupPercent: card.materialsMarkupBps / 100,
+      tvMountMinimumPence: tvMountMinimumPence(card),
       emergency: emergency
         ? { hourlyPence: emergency.hourlyPence, minimumChargePence: emergency.minimumChargePence }
         : null,
@@ -168,6 +170,11 @@ const priceCard: Editable<'price_card'> = {
       ...changed('Hourly rate', pounds(before.hourlyPence), pounds(after.hourlyPence)),
       ...changed('Minimum charge', pounds(before.minimumChargePence), pounds(after.minimumChargePence)),
       ...changed('Materials markup', `${before.materialsMarkupPercent}%`, `${after.materialsMarkupPercent}%`),
+      ...changed(
+        'TV mounting minimum',
+        pounds(before.tvMountMinimumPence),
+        pounds(after.tvMountMinimumPence),
+      ),
       ...changed('Emergency rate', rate(before.emergency), rate(after.emergency)),
     ];
   },
@@ -177,6 +184,12 @@ const priceCard: Editable<'price_card'> = {
       beforePence: replayPriceFactors(basis).totalPence,
       afterPence: replayPriceFactors({
         ...basis,
+        // A basis holds each line's minimum as it was priced, so the new one is put on the line.
+        lines: basis.lines.map((line) =>
+          line.category === 'tv_mounting'
+            ? { ...line, categoryMinimumPence: edit.tvMountMinimumPence }
+            : line,
+        ),
         card: {
           ...basis.card,
           hourlyPence: edit.hourlyPence,
@@ -204,6 +217,20 @@ const priceCard: Editable<'price_card'> = {
         afterPence: workedPrice(edit),
       });
     }
+    if (edit.tvMountMinimumPence !== current.tvMountMinimumPence) {
+      const card = await loadPriceCard(scope);
+      const oneHour = (value: FounderSettingEdit<'price_card'>) =>
+        Math.max(
+          labourAtRate(60, card.categoryHourlyPence.tv_mounting ?? value.hourlyPence),
+          value.tvMountMinimumPence,
+          value.minimumChargePence,
+        );
+      quotes.push({
+        title: 'TV mounting: one hour of labour',
+        beforePence: oneHour(current),
+        afterPence: oneHour(edit),
+      });
+    }
     if (edit.emergency) {
       const before = current.emergency ?? current;
       quotes.push({
@@ -226,14 +253,21 @@ const priceCard: Editable<'price_card'> = {
   },
   async apply(scope, edit, by, reason) {
     const card = await loadPriceCard(scope);
-    if (card.hourlyPence !== edit.hourlyPence || card.minimumChargePence !== edit.minimumChargePence) {
+    const tvMoved = tvMountMinimumPence(card) !== edit.tvMountMinimumPence;
+    if (
+      card.hourlyPence !== edit.hourlyPence ||
+      card.minimumChargePence !== edit.minimumChargePence ||
+      tvMoved
+    ) {
       // The markup is the business's one markup, not the card's: the card names its labour only.
       await setQuotingSetting(
         scope,
         'quoting.price_card',
         {
           categoryHourlyPence: card.categoryHourlyPence,
-          categoryMinimumPence: card.categoryMinimumPence,
+          categoryMinimumPence: tvMoved
+            ? { ...card.categoryMinimumPence, tv_mounting: edit.tvMountMinimumPence }
+            : card.categoryMinimumPence,
           areas: card.areas,
           version: card.version + 1,
           hourlyPence: edit.hourlyPence,

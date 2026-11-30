@@ -82,6 +82,10 @@ export const LEGACY_RATE_CARD_FACTORS: RateCardFactors = {
   inputs: NO_FACTOR_INPUTS,
 };
 
+/** The TV mounting minimum a card prices at: its own, else the market's, as a line is priced. */
+export const tvMountMinimumPence = (card: PriceCard): number =>
+  card.categoryMinimumPence.tv_mounting ?? CATEGORY_RATES.tv_mounting.min;
+
 export function priceLinesAtPriceCard(
   lines: readonly RateCardLine[],
   card: PriceCard,

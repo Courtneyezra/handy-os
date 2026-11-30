@@ -75,7 +75,13 @@ import {
   type AuthIdentity,
 } from '@handy-os/identity';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
-import { draftAgentQuote, draftQuoteFromIntake, quoteLink } from '@handy-os/quoting';
+import {
+  draftAgentQuote,
+  draftQuoteFromIntake,
+  loadPriceCard,
+  quoteLink,
+  setQuotingSetting,
+} from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 import { createApp } from './app';
 import type { Auth } from './auth';
@@ -3666,6 +3672,7 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
       hourlyPence: 5_000,
       minimumChargePence: 6_000,
       materialsMarkupPercent: 27,
+      tvMountMinimumPence: 12_000,
       emergency: null,
     };
 
@@ -3737,6 +3744,77 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     ).toBe(200);
     expect((await read('founderView', { as: 'owner', in: business })).refundLimitPence).toBe(40_000);
     expect((await read('deskExceptions', { as: 'operator', in: business })).refundLimitPence).toBe(40_000);
+  });
+
+  // The founder's pricing decision of November 2026: a TV mount starts at £120. A business holding
+  // its own price card keeps the minimum it saved until the founder changes it here.
+  it('raises a stored card’s TV mounting minimum, previewing a one-hour mount at the new price', async () => {
+    const business = seeded.second;
+    const post = (path: string, body: unknown) =>
+      ask(`/v1/founder/settings/price_card${path}`, { as: 'owner', in: business, method: 'POST', body });
+    const stored = () => withBusiness(t.db, business, loadPriceCard);
+    const standing = await stored();
+    const store = (version: number, over: Partial<typeof standing>) =>
+      withBusiness(t.db, business, (scope) =>
+        setQuotingSetting(
+          scope,
+          'quoting.price_card',
+          {
+            categoryHourlyPence: standing.categoryHourlyPence,
+            categoryMinimumPence: standing.categoryMinimumPence,
+            areas: standing.areas,
+            hourlyPence: standing.hourlyPence,
+            minimumChargePence: standing.minimumChargePence,
+            ...over,
+            version,
+          },
+          systemActor('test'),
+        ),
+      );
+    await store(standing.version + 1, {
+      hourlyPence: 6_700,
+      minimumChargePence: 9_500,
+      categoryMinimumPence: { ...standing.categoryMinimumPence, tv_mounting: 9_500 },
+    });
+    const view = async () =>
+      (await read('founderSettings', { as: 'owner', in: business })).groups
+        .flatMap((group) => group.settings)
+        .find((s) => s.id === 'price_card')!;
+    const asSaved = await view();
+    expect(asSaved.facts).toContainEqual({ label: 'TV mounting minimum', value: '£95' });
+    const save = async (edit: unknown) => {
+      const previewed = API_ROUTES.founderSettingPreview.response.parse(
+        await (await post('/preview', edit)).json(),
+      );
+      expect((await post('', { edit, previewKey: previewed.previewKey })).status).toBe(200);
+      return previewed;
+    };
+
+    const raised = { ...(asSaved.edit as object), tvMountMinimumPence: 12_000 };
+    const previewed = await save(raised);
+    expect(previewed.changes).toEqual([{ label: 'TV mounting minimum', before: '£95', after: '£120' }]);
+    expect(previewed.quotes).toContainEqual({
+      title: 'TV mounting: one hour of labour',
+      beforePence: 9_500,
+      afterPence: 12_000,
+    });
+    expect((await view()).facts).toContainEqual({ label: 'TV mounting minimum', value: '£120' });
+    expect((await stored()).categoryMinimumPence).toMatchObject({
+      tv_mounting: 12_000,
+      general_fixing: 9_500,
+      plumbing_minor: 10_200,
+    });
+
+    // Another figure of the card saved afterwards keeps it.
+    await save({ ...raised, hourlyPence: 7_000 });
+    expect(await stored()).toMatchObject({
+      hourlyPence: 7_000,
+      categoryMinimumPence: { tv_mounting: 12_000 },
+    });
+    expect((await post('/preview', { ...raised, tvMountMinimumPence: 60_000 })).status).toBe(400);
+
+    // Back to the card as it stood, for the tests after this one.
+    await store((await stored()).version + 1, {});
   });
 
   it('changes the house rules from the settings page, previewing the rule the desk is told', async () => {

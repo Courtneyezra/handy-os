@@ -647,6 +647,222 @@ describe('the quote agent', () => {
   });
 });
 
+/**
+ * The founder's pricing decisions of November 2026, as a draft is settled in code: a TV mount's cable
+ * work and bracket sit on the TV line, counted items are the time for one times the count, a line
+ * saying we supply materials carries their cost or is asked about, and words that settle a category
+ * do. Invented jobs.
+ */
+describe('the pricing rules a draft is settled by', () => {
+  type Line = QuoteAgentOutput['lines'][number];
+  const line = (description: string, category: string, hours: number, more: Partial<Line> = {}): Line => ({
+    line_key: null,
+    description,
+    category,
+    hours,
+    materials: [],
+    confidence: 0.9,
+    assumptions: [],
+    not_included: [],
+    ...more,
+  });
+  const answer = (lines: Line[], gaps: QuoteAgentOutput['no_catalogue_match'] = []): QuoteAgentOutput => ({
+    lines,
+    open_questions: [],
+    no_catalogue_match: gaps,
+    explanation: '',
+  });
+  const FIXINGS = { ref: 'sku:wall-fixings', name: 'Wall fixings, pack', unit: 'item', unitCostPence: 400 };
+
+  it('puts a TV mount’s cable work and bracket on the TV line, with all they carry', () => {
+    const settled = settleDraft(
+      answer(
+        [
+          line('Wall mount 55in TV', 'tv_mounting', 1, {
+            materials: [{ ref: FIXINGS.ref, quantity: 1 }],
+            confidence: 0.9,
+            assumptions: ['The wall is brick'],
+            scope_steps: ['Mount: fix the bracket level and hang the TV'],
+          }),
+          line('Hide TV cables in trunking', 'general_fixing', 0.5, {
+            materials: [{ ref: FIXINGS.ref, quantity: 1 }],
+            confidence: 0.7,
+            assumptions: ['A socket is already behind the TV'],
+            not_included: ['New sockets'],
+            scope_steps: ['Cables: clip the trunking to the wall'],
+          }),
+          line('Supply a tilting bracket', 'tv_mounting', 0.25),
+        ],
+        [
+          {
+            line: 'Hide TV cables in trunking',
+            material: 'cable trunking',
+            quantity: 1,
+            estimated_unit_cost_pence: 900,
+          },
+          {
+            line: 'Supply a tilting bracket',
+            material: 'tilting TV bracket',
+            quantity: 1,
+            estimated_unit_cost_pence: 2500,
+          },
+        ],
+      ),
+      [FIXINGS],
+      null,
+    );
+    expect(settled.lines).toHaveLength(1);
+    expect(settled.lines[0]).toMatchObject({
+      lineKey: 'line-1',
+      foldedKeys: ['line-2', 'line-3'],
+      description: 'Wall mount 55in TV; hide TV cables in trunking; supply a tilting bracket',
+      category: 'tv_mounting',
+      minutes: 105,
+      hours: 1.75,
+      quantity: 1.75,
+      confidence: 0.7,
+      materials: [{ ref: 'sku:wall-fixings', quantity: 2 }],
+      allowances: [
+        { name: 'cable trunking', quantity: 1, unitCostPence: 900 },
+        { name: 'tilting TV bracket', quantity: 1, unitCostPence: 2500 },
+      ],
+      unresolved: null,
+      assumptions: ['The wall is brick', 'A socket is already behind the TV'],
+      notIncluded: ['New sockets'],
+      scopeSteps: ['Mount: fix the bracket level and hang the TV', 'Cables: clip the trunking to the wall'],
+    });
+  });
+
+  it('keeps a new socket behind the TV as its own line', () => {
+    const settled = settleDraft(
+      answer([
+        line('Wall mount 55in TV', 'tv_mounting', 1),
+        line('Fit a new socket behind the TV', 'electrical_minor', 1),
+      ]),
+      [],
+      null,
+    );
+    expect(settled.lines.map((l) => l.description)).toEqual([
+      'Wall mount 55in TV',
+      'Fit a new socket behind the TV',
+    ]);
+  });
+
+  it('prices counted items as the time for one times the count, not the model’s own total', () => {
+    const [chairs] = settleDraft(
+      answer([line('Assemble dining chairs', 'flat_pack', 1, { item_count: 6, minutes_each: 25 })]),
+      [],
+      null,
+    ).lines;
+    expect(chairs).toMatchObject({ unitCount: 6, minutes: 150, hours: 2.5, quantity: 2.5 });
+  });
+
+  it('takes the intake’s count, or the earlier draft’s, where the model gives none', () => {
+    const output = answer([
+      line('Assemble dining chairs', 'flat_pack', 1, { line_key: 'c', minutes_each: 25 }),
+    ]);
+    const intake = [{ lineKey: 'c', title: 'Assemble dining chairs', quantity: 6 }];
+    const earlier: PriorAttempt = {
+      versionNo: 1,
+      lines: [
+        { lineKey: 'c', description: 'Assemble dining chairs', hours: 1.75, quantity: 4, materials: [] },
+      ],
+      openQuestions: [],
+      clarification: null,
+    };
+    expect(settleDraft(output, [], null, intake).lines[0]).toMatchObject({ unitCount: 6, minutes: 150 });
+    expect(settleDraft(output, [], earlier).lines[0]).toMatchObject({ unitCount: 4, minutes: 100 });
+    // The intake reads the work as it now stands; the earlier draft's count is older.
+    expect(settleDraft(output, [], earlier, intake).lines[0]).toMatchObject({ unitCount: 6 });
+    // A count the model gives is the latest reading of all.
+    const recounted = answer([{ ...output.lines[0]!, item_count: 8 }]);
+    expect(settleDraft(recounted, [], earlier, intake).lines[0]).toMatchObject({
+      unitCount: 8,
+      minutes: 200,
+    });
+  });
+
+  it('keeps the line’s time where there is no time for one item, and counts no single item', () => {
+    const settled = settleDraft(
+      answer([
+        line('Assemble dining chairs', 'flat_pack', 2, { item_count: 6 }),
+        line('Assemble a wardrobe', 'flat_pack', 1.5, { item_count: 1, minutes_each: 25 }),
+      ]),
+      [],
+      null,
+    );
+    expect(settled.lines.map((l) => [l.unitCount, l.minutes])).toEqual([
+      [6, 120],
+      [null, 90],
+    ]);
+  });
+
+  it('asks what materials cost on a line that says we supply them and charges none', () => {
+    const settled = settleDraft(
+      answer([line('Supply and fit a new door handle', 'door_fitting', 0.5)]),
+      [],
+      null,
+    );
+    expect(settled.lines[0]!.unresolved).toBe('Says we supply materials, and none is priced');
+    expect(settled.openQuestions).toEqual([
+      {
+        question:
+          '"Supply and fit a new door handle" says we supply materials: which, and what do they cost?',
+        impact: 'medium',
+        field: null,
+      },
+    ]);
+  });
+
+  it('reads that we supply them from the customer’s job as the intake described it', () => {
+    const settled = settleDraft(
+      answer([line('Refit floorboards', 'carpentry', 3, { line_key: 'f' })]),
+      [],
+      null,
+      [{ lineKey: 'f', title: 'Refit floorboards', detail: 'We supply the replacement boards' }],
+    );
+    expect(settled.lines[0]!.unresolved).toBe('Says we supply materials, and none is priced');
+  });
+
+  it('asks nothing where the material is charged, from the price list or as an estimate', () => {
+    const settled = settleDraft(
+      answer(
+        [
+          line('Supply and fit a shelf', 'shelving', 0.5, { materials: [{ ref: FIXINGS.ref, quantity: 1 }] }),
+          line('Supply and fit a new door handle', 'door_fitting', 0.5),
+        ],
+        [
+          {
+            line: 'Supply and fit a new door handle',
+            material: 'door handle',
+            quantity: 1,
+            estimated_unit_cost_pence: 1200,
+          },
+        ],
+      ),
+      [FIXINGS],
+      null,
+    );
+    expect(settled.lines.map((l) => l.unresolved)).toEqual([null, null]);
+    // The one question is the estimate's own.
+    expect(settled.openQuestions.map((q) => q.impact)).toEqual(['low']);
+  });
+
+  it('settles the category the words decide, over the intake’s and the model’s', () => {
+    const settled = settleDraft(
+      answer([
+        line('Replace the battery smoke alarm', 'electrical_minor', 0.25, { line_key: 'a' }),
+        line('Refit loose floorboards', 'general_fixing', 2),
+        line('Wall mount 55in TV', 'other', 1),
+      ]),
+      [],
+      null,
+      [{ lineKey: 'a', title: 'Replace smoke alarm', category: 'electrical_minor' }],
+    );
+    expect(settled.lines.map((l) => l.category)).toEqual(['general_fixing', 'carpentry', 'tv_mounting']);
+  });
+});
+
 it('keeps estimation input, scope, materials, dates and money invariant under presentation swaps', async () => {
   const { PresentationDirectives } = await import('@handy-os/contracts');
   const prompts: string[] = [];

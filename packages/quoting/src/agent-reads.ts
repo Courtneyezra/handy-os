@@ -219,6 +219,7 @@ export interface PriorAttemptRead {
     assumptions: string[];
     notIncluded: string[];
     hours: number;
+    quantity: number | null;
     materials: Array<{ ref: string; quantity: number; customerSupplies?: boolean }>;
     allowances: Array<{ name: string; quantity: number; customerSupplies?: boolean }>;
   }>;
@@ -264,6 +265,7 @@ export async function priorAttempt(
         assumptions: line.assumptions as string[],
         notIncluded: line.notIncluded as string[],
         hours: Math.round((line.minutes / 60) * 4) / 4,
+        quantity: line.unitCount,
         materials: line.materials
           .filter((m) => m.skuCode)
           .map((m) => ({

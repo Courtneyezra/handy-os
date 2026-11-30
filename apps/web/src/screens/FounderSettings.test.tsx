@@ -92,6 +92,7 @@ describe('the founder’s settings', () => {
       hourlyPence: 4_500,
       minimumChargePence: 6_000,
       materialsMarkupPercent: 27,
+      tvMountMinimumPence: 9_500,
       emergency: null,
     };
     const view = settings();
@@ -132,6 +133,11 @@ describe('the founder’s settings', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Change price card' }));
     const form = screen.getByRole('form', { name: 'Change price card' });
     expect(within(form).queryByRole('button', { name: 'Make it live' })).not.toBeInTheDocument();
+    // The founder's pricing decision of November 2026: the TV mounting minimum is set here.
+    const tvMinimum = within(form).getByLabelText('TV mounting minimum (pounds)');
+    expect(tvMinimum).toHaveValue(95);
+    await userEvent.clear(tvMinimum);
+    await userEvent.type(tvMinimum, '120');
     const hourly = within(form).getByLabelText('Hourly rate (pounds)');
     await userEvent.clear(hourly);
     await userEvent.type(hourly, '50');
@@ -152,13 +158,14 @@ describe('the founder’s settings', () => {
       (call) => call.method === 'POST' && call.path.endsWith('/v1/founder/settings/price_card'),
     );
     expect(save?.body).toEqual({
-      edit: { ...edit, hourlyPence: 5_000 },
+      edit: { ...edit, hourlyPence: 5_000, tvMountMinimumPence: 12_000 },
       previewKey: 'key-1',
       reason: 'New rates',
     });
     expect(calls.find((call) => call.path.endsWith('/preview'))?.body).toEqual({
       ...edit,
       hourlyPence: 5_000,
+      tvMountMinimumPence: 12_000,
     });
   });
 
