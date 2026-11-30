@@ -27,6 +27,7 @@ import {
   APPROVED_TEMPLATE_SETTING,
   BUSINESS_HEADER,
   PICKS_JOB_ALERT_TEMPLATE,
+  exceptionKey,
   FeedView,
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutStarted,
@@ -174,15 +175,21 @@ type PicksDoor = JourneyDoor & {
     runQueue: () => Promise<void>;
     claim: (as: string) => Promise<Response>;
     feedPost: (as: string) => Promise<{ post: FeedPostView | null }>;
+    /** Ben assigns him from the job's `unassigned` card, as the desk does. */
+    assign: (name: string) => Promise<Response>;
+    toHer: () => string[];
   };
 };
 
 /**
  * `fastTrack`: fast-track is on, at this premium, when the job's price is first sold at once.
  * `unsure`: the quote agent is unsure of the scope, and Ben leaves it to the verdict (Handy AI checked
- * first, with the fixed-price guarantee on top).
+ * first, with the fixed-price guarantee on top). `nobodyVetted`: no handyman the business has is
+ * approved when the job's price is drafted.
  */
-function picksDoor(options: { fastTrack?: { premiumBps: number }; unsure?: boolean } = {}): PicksDoor {
+function picksDoor(
+  options: { fastTrack?: { premiumBps: number }; unsure?: boolean; nobodyVetted?: boolean } = {},
+): PicksDoor {
   const providers = createFakeProviders();
   const notices = { providers, now: () => new Date() };
   const store = memoryObjectStore();
@@ -517,7 +524,7 @@ function picksDoor(options: { fastTrack?: { premiumBps: number }; unsure?: boole
           scope,
           {
             partyId,
-            approved: member.approved !== false,
+            approved: !options.nobodyVetted && member.approved !== false,
             insuredUntil: member.insured === false ? ukDay(new Date(NOW.getTime() - DAY)) : '2027-11-01',
             by: BY,
           },
@@ -703,10 +710,26 @@ function picksDoor(options: { fastTrack?: { premiumBps: number }; unsure?: boole
       runQueue,
       claim: async (as) => call('feedClaim', as, { postId: await postId() }, {}),
       feedPost,
+      assign: async (name) =>
+        call(
+          'reassignException',
+          'operator',
+          { exceptionId: exceptionKey.unassigned(jobId) },
+          { contractorPartyId: handymen.get(name)! },
+        ),
+      toHer,
     }),
     async prepare(journey) {
       payments = createFakePaymentProvider({ now: () => new Date() });
       await seedCast();
+      if (options.nobodyVetted)
+        await scoped((scope) =>
+          vetHandyman(
+            scope,
+            { partyId: business.parties.contractor, approved: false, insuredUntil: null, by: BY },
+            NOW,
+          ),
+        );
       await scoped(async (scope) => {
         await writeSetting(scope, { key: 'app.public_origin', value: APP_ORIGIN, by: BY });
         // The founder has had the alert template approved and configured its ContentSid.
@@ -976,6 +999,72 @@ describe('fast-track', () => {
     expect(post!.picks!.handyPayPence).toBe(range.handyPayPence);
     expect((await claim('Dev')).status).toBe(200);
   }, 300_000);
+});
+
+/**
+ * With no handyman approved and insured, her page would have no day to book. The job raises Ben's
+ * `nobody_to_offer` card, the price waits on it, and nothing tells her prices are coming (the fix
+ * asked for on 30 Nov 2026). His assigning a handyman from the card sends the price.
+ */
+describe('nobody vetted', () => {
+  it.each(['instant-booking-claimed', 'unclear-job-no-offers'])(
+    "holds the price of %s on Ben's card and tells her nothing until he assigns a handyman",
+    async (id) => {
+      const { journeys } = loadJourneys();
+      const door = picksDoor({ nobodyVetted: true });
+      await door.prepare(journeys.find((j) => j.id === id)!);
+      const { jobId, runQueue, assign, toHer } = door.probe();
+      const held = async () => ({
+        cards: await t.admin(
+          `select reason, resolved_at is null as open from exceptions where business_id = $1 and job_id = $2`,
+          [business.businessId, jobId],
+        ),
+        versions: await t.admin(
+          `select v.status from quote_versions v join quotes q on q.business_id = v.business_id and q.id = v.quote_id
+            where q.business_id = $1 and q.job_id = $2`,
+          [business.businessId, jobId],
+        ),
+        links: await t.admin(
+          `select id from queue.jobs where business_id = $1 and type = 'quote.send_link' and payload->>'jobId' = $2`,
+          [business.businessId, jobId],
+        ),
+        toHer: toHer(),
+      });
+      const waiting = {
+        cards: [{ reason: 'nobody_to_offer', open: true }],
+        versions: [{ status: 'draft' }],
+        links: [],
+        toHer: [],
+      };
+      await runQueue();
+      expect(await held()).toEqual(waiting);
+      // Past the no-offer alert, the offers window's close and the moment a job becomes Ben's.
+      for (const minutes of [10, 15, 30]) {
+        vi.setSystemTime(new Date(NOW.getTime() + minutes * 60_000));
+        await runQueue();
+        expect(await held(), `${minutes} minutes on`).toEqual(waiting);
+      }
+
+      await withBusiness(t.db, business, async (scope) => {
+        const [dev] = await scope.tx
+          .select({ id: schema.parties.id })
+          .from(schema.parties)
+          .where(
+            and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.displayName, 'Dev Patel')),
+          );
+        await vetHandyman(
+          scope,
+          { partyId: dev!.id, approved: true, insuredUntil: '2027-11-01', by: BY },
+          new Date(),
+        );
+      });
+      expect((await assign('Dev')).status).toBe(200);
+      await runQueue();
+      expect((await held()).versions).toEqual([{ status: 'approved' }]);
+      expect(toHer().filter((body) => body.includes(`${WEB}/q/`))).toHaveLength(1);
+    },
+    300_000,
+  );
 });
 
 /**
