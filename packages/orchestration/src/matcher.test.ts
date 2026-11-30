@@ -21,12 +21,12 @@ import {
 import { revokeRole } from '@handy-os/identity';
 import {
   addDays,
+  distanceMiles,
   loadJobBooking,
   recordImportedBooking,
   setStandingDay,
   setTypedDay,
 } from '@handy-os/scheduling';
-import { distanceMiles } from './distance';
 import { JobNotFoundError, jobNeeds, matchJob, rankCandidates, type MatchCandidate } from './matcher';
 import { setContractorProfile } from './profiles';
 import {

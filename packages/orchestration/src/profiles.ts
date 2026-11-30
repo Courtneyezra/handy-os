@@ -7,12 +7,10 @@ import { isUuid, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { MAX_RATING, MIN_RATING } from '@handy-os/domain';
 import { and, eq } from 'drizzle-orm';
-import type { LatLng } from './distance';
+import { normaliseSkill, type LatLng } from '@handy-os/scheduling';
 
 const { contractorProfiles } = schema;
 
-/** A skill or accreditation as it is compared: trimmed and in lower case. */
-export const normaliseSkill = (skill: string): string => skill.trim().toLowerCase();
 const normalised = (values: readonly string[]): string[] =>
   [...new Set(values.map(normaliseSkill).filter(Boolean))].sort();
 

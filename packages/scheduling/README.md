@@ -53,6 +53,17 @@ An expired hold on an open day must still fit the resolver's effective capacity;
 can leave the paid job without a date. Covered by `src/bookings.test.ts` and
 `apps/api/src/booking-diary.test.ts`.
 
+## Who may take a job (`src/vetting.ts`, `src/job-needs.ts`)
+
+`vettedHandymen` lists who Ben has cleared to take work: approved, insured on the day and still
+working with the business. `eligibleForJob` narrows that list to the handymen who cover every skill
+and accreditation a job needs (`jobNeeds`: its tasks, or the trades of its newest quote's lines)
+with the job inside the radius each works from his base. Customer picks in
+`@handy-os/orchestration` matches jobs by it, and the price writer in `@handy-os/quoting` asks it
+before Handy's price goes to a customer, holding the draft on Ben's `nobody_to_offer` card when it is
+empty. Proved by `packages/orchestration/src/picks-vetting.test.ts` and
+`apps/api/src/picks-journeys.test.ts` (nobody vetted, nobody fits).
+
 ## Ben's call to a new lead (`src/call-task.ts`)
 
 Intake eligibility belongs to the [worker guide](../../apps/worker/README.md#the-call-first-flow-wp2).

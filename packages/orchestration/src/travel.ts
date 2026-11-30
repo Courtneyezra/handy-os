@@ -13,8 +13,8 @@ import { randomUUID } from 'node:crypto';
 import { systemActor, type TravelTimeSource } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { locationKey, postcodeDistrict, type DriveTable } from '@handy-os/domain';
+import { distanceMiles, type LatLng } from '@handy-os/scheduling';
 import { and, eq, inArray } from 'drizzle-orm';
-import { distanceMiles, type LatLng } from './distance';
 
 const { travelTimes } = schema;
 

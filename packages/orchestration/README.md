@@ -17,13 +17,14 @@ decision). The `offers` table and its events stay as the record of what happened
   `apps/api/src/picks-journeys.test.ts` (`unclear-job-no-offers`) and `packages/quoting/src/picks.test.ts`.
 - **Eligible** means vetted (approved by Ben, insured on the day and still working with the business:
   `vettedHandymen` in `@handy-os/scheduling`), every skill and accreditation the job needs, and the
-  property inside his radius (`eligibleHandymen`). Proved by the picks journeys and
-  `src/picks-vetting.test.ts`.
-- **Nobody to take it.** With no handyman vetted, a drafted price waits on Ben's `nobody_to_offer`
+  property inside his radius (`eligibleForJob` in `@handy-os/scheduling`, which `eligibleHandymen`
+  reads and the price writer asks too). Proved by the picks journeys and `src/picks-vetting.test.ts`.
+- **Nobody to take it.** With no handyman eligible for the job (nobody vetted, or nobody vetted who
+  covers its trades, accreditations and area), a drafted price waits on Ben's `nobody_to_offer`
   card, and the ten and thirty minute alerts keep that card and tell the customer nothing. The same
   card is raised as a postcode lands on an open job nobody is eligible for (`nobodyEligible`). Proved
-  by `apps/api/src/picks-journeys.test.ts` (nobody vetted), `src/picks-vetting.test.ts` and the
-  worker's `src/lead-agent.test.ts`.
+  by `apps/api/src/picks-journeys.test.ts` (nobody vetted, nobody fits), `src/picks-vetting.test.ts`
+  and the worker's `src/lead-agent.test.ts`.
 - **A paid job is claimed** by the first eligible handyman whose diary takes its day (`claimJob`); he
   becomes the lead through `assignLead`, which passes him the customer's conversation and the job's
   masked number and tells the customer his name. Unclaimed at 30 minutes, Ben is alerted.

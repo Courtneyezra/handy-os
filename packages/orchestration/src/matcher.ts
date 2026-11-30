@@ -38,25 +38,25 @@
  * `routedDayMatch` in `day.ts` wraps this matcher and re-orders its candidates by how the job fits
  * each handyman's day. Nothing here names a travel provider.
  */
-import { isUuid, type CustomerTimeframe } from '@handy-os/contracts';
+import type { CustomerTimeframe } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { customerWindow, WINDOW_HORIZON_DAYS } from '@handy-os/domain';
-import { onSiteMinutes, ownPriceOf } from '@handy-os/quoting';
 import {
   bookingFits,
   capacityOverDays,
+  distanceMiles,
   isEngaged,
-  loadJobBooking,
+  jobNeeds,
   startDays,
   ukDay,
 } from '@handy-os/scheduling';
-import { and, desc, eq, max, ne } from 'drizzle-orm';
-import { distanceMiles, type LatLng } from './distance';
-import { normaliseSkill } from './profiles';
+import { and, eq, max } from 'drizzle-orm';
 import { readMatchingSettings } from './settings';
 
-const { assignments, contractorProfiles, jobs, properties, quoteLines, quoteVersions, quotes, tasks } =
-  schema;
+// What a job asks is read in @handy-os/scheduling, where the price writer reads it too.
+export { JobNotFoundError, jobNeeds, type JobNeeds } from '@handy-os/scheduling';
+
+const { assignments, contractorProfiles } = schema;
 
 /** How far ahead his diary is read: the thirty days the date picker shows. */
 export const MATCH_HORIZON_DAYS = WINDOW_HORIZON_DAYS;
@@ -104,112 +104,6 @@ export interface MatchQuery {
 
 /** A way of choosing who a job goes to, best first. The offer chain asks one each time it moves on. */
 export type JobMatcher = (scope: BusinessScope, query: MatchQuery, now: Date) => Promise<MatchCandidate[]>;
-
-export class JobNotFoundError extends Error {
-  constructor(readonly jobId: string) {
-    super(`job ${jobId} is not held by this business`);
-    this.name = 'JobNotFoundError';
-  }
-}
-
-/** What a job asks of whoever does it. */
-export interface JobNeeds {
-  customerTimeframe: CustomerTimeframe | null;
-  skills: string[];
-  accreditations: string[];
-  /** The work in minutes, as estimated so far. */
-  minutes: number;
-  /** Where the work is. Null while the enquiry has not said, or the address has not been placed. */
-  location: LatLng | null;
-  /** True when `location` is the centre of the postcode district, not the postcode's own point. */
-  locationFromDistrict: boolean;
-}
-
-/**
- * Non-cancelled tasks own skills, accreditations and duration. With none, the latest quote version
- * supplies skills from categories and duration via onSiteMinutes; it supplies no accreditations.
- * Tasks that name no skill at all (the ones a booking makes from the quote's lines) keep their own
- * duration and leave the skills to the quote, so a booked job the desk moves can still be matched.
- * Matching and day planning share this fallback so a new lead's work still consumes capacity.
- * See matcher.test.ts for draft-duration and task-precedence regressions.
- */
-export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<JobNeeds> {
-  if (!isUuid(jobId)) throw new JobNotFoundError(jobId);
-  const [job] = await scope.tx
-    .select({
-      latitude: properties.latitude,
-      longitude: properties.longitude,
-      locationSource: properties.locationSource,
-      customerTimeframe: jobs.customerTimeframe,
-    })
-    .from(jobs)
-    .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
-    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
-  if (!job) throw new JobNotFoundError(jobId);
-  const work = await scope.tx
-    .select({
-      requiredSkills: tasks.requiredSkills,
-      requiredAccreditations: tasks.requiredAccreditations,
-      estimatedMinutes: tasks.estimatedMinutes,
-    })
-    .from(tasks)
-    .where(
-      and(eq(tasks.businessId, scope.businessId), eq(tasks.jobId, jobId), ne(tasks.status, 'cancelled')),
-    );
-  let categories: string[] = [];
-  let quoteMinutes = 0;
-  // The tasks a booking makes from the quote's lines name no skill: the quote still says what the work is.
-  const unskilled = work.every((task) => task.requiredSkills.length === 0);
-  if (unskilled) {
-    const [quote] = await scope.tx
-      .select({ id: quotes.id })
-      .from(quotes)
-      .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, jobId)));
-    if (quote) {
-      const versions = await scope.tx
-        .select({ id: quoteVersions.id, status: quoteVersions.status, pricing: quoteVersions.pricing })
-        .from(quoteVersions)
-        .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.quoteId, quote.id)))
-        .orderBy(desc(quoteVersions.versionNo));
-      // The newest version, passing over a handyman's own price that does not stand: one still
-      // proposed, or one withdrawn or beaten. His lines may carry his own times (the Feed's send),
-      // and those are the job's time only once the customer has picked him.
-      const version = versions.find(
-        (v) =>
-          v.status !== 'proposed' &&
-          !((v.status === 'declined' || v.status === 'superseded') && ownPriceOf(v.pricing)),
-      );
-      if (version) {
-        const booked = (await loadJobBooking(scope, jobId))?.status === 'confirmed';
-        const lines = await scope.tx
-          .select({
-            category: quoteLines.category,
-            status: quoteLines.status,
-            minutes: quoteLines.minutes,
-            allowanceMinutes: quoteLines.allowanceMinutes,
-          })
-          .from(quoteLines)
-          .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.quoteVersionId, version.id)));
-        const kept = booked ? lines.filter((line) => line.status !== 'declined') : lines;
-        categories = kept.map((line) => line.category.replace(/_minor$/, ''));
-        quoteMinutes = onSiteMinutes(kept);
-      }
-    }
-  }
-  const distinct = (values: string[]) => [...new Set(values.map(normaliseSkill).filter(Boolean))].sort();
-  return {
-    customerTimeframe: job.customerTimeframe,
-    skills: distinct(unskilled ? categories : work.flatMap((t) => t.requiredSkills)),
-    accreditations: distinct(work.flatMap((t) => t.requiredAccreditations)),
-    minutes: work.length ? work.reduce((sum, t) => sum + (t.estimatedMinutes ?? 0), 0) : quoteMinutes,
-    location:
-      job.latitude !== null && job.longitude !== null
-        ? { latitude: job.latitude, longitude: job.longitude }
-        : null,
-    locationFromDistrict:
-      job.latitude !== null && job.longitude !== null && job.locationSource === 'district',
-  };
-}
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 

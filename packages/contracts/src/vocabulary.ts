@@ -398,7 +398,7 @@ export const isJobCategory = (value: unknown): value is JobCategory =>
 
 /**
  * The trades a handyman is matched on: each job category as the matcher reads it, with `_minor`
- * dropped (`jobNeeds` in @handy-os/orchestration). What Ben ticks when he adds a handyman.
+ * dropped (`jobNeeds` in @handy-os/scheduling). What Ben ticks when he adds a handyman.
  */
 export const HANDYMAN_SKILLS: readonly string[] = [
   ...new Set(JOB_CATEGORIES.map((category) => category.replace(/_minor$/, ''))),

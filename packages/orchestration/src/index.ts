@@ -20,7 +20,7 @@ export {
   ukWallToUtc,
   type RoutedDate,
 } from './day';
-export { distanceMiles, type LatLng } from './distance';
+export { distanceMiles, type LatLng } from '@handy-os/scheduling';
 export {
   acceptExtraWork,
   completeJob,
@@ -69,7 +69,7 @@ export {
   type JobBookingState,
   type JobMoveStep,
 } from './job-move';
-export { normaliseSkill, setContractorProfile, type ContractorProfile } from './profiles';
+export { setContractorProfile, type ContractorProfile } from './profiles';
 export {
   confirmProfilePhoto,
   prepareProfilePhoto,
