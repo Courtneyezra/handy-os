@@ -160,9 +160,10 @@ const hex = (n: number) => randomBytes(n).toString('hex');
 
 /**
  * An approved template by its name in `APPROVED_TEMPLATES`, from the provider's content id a send
- * records. Two names can share one content id (`web_enquiry_ack_context` reuses the no-call
- * acknowledgement's approved copy), and this answers the first, so a send the desk kept on its case
- * file is named from that record instead (`newReplies`).
+ * records; a name is answered as it stands. Two names can share one content id
+ * (`web_enquiry_ack_context` reuses the no-call acknowledgement's approved copy), and this answers
+ * the first, so a send the desk kept on its case file by name is named from that record instead
+ * (`newReplies`).
  */
 const templateName = (contentId: string): string =>
   Object.entries(APPROVED_TEMPLATES).find(([, t]) => t.id === contentId)?.[0] ?? contentId;
@@ -1000,7 +1001,8 @@ async function preparePlay(
            and (delivery_id=$2 or delivery_receipts @> jsonb_build_array(jsonb_build_object('deliveryId', $2::text)))`,
         [business.businessId, m.id],
       );
-      // The template the desk asked for, by name, as its case file kept the send.
+      // The template the desk asked for, as its case file kept the send: the lead's sends keep its name,
+      // the post-call path's keep the provider's content id, which `templateName` reads back.
       const [kept] = row
         ? await database.admin<{ template: string | null }>(
             `select s->>'templateId' as template from case_files f, jsonb_array_elements(f.record->'sends') s
@@ -1008,11 +1010,12 @@ async function preparePlay(
             [business.businessId, row.id],
           )
         : [];
+      const recorded = kept?.template ?? row?.template_id ?? null;
       replies.push({
         body: m.body,
         channel: m.channel,
         lines: row?.lines ?? [],
-        template: kept?.template ?? (row?.template_id ? templateName(row.template_id) : null),
+        template: recorded ? templateName(recorded) : null,
         turnId: row?.id ?? m.id,
         quoteLink: row?.approver === systemActor('quote'),
       });
