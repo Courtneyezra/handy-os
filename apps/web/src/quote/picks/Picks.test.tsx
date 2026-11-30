@@ -337,10 +337,11 @@ describe('instant price and named offers', () => {
 describe('the job’s address on his Review and pay', () => {
   const sheet = () => screen.getByRole('dialog', { name: 'Review and pay' });
   const payDev = () => within(sheet()).queryByRole('button', { name: /^Pay £\d+ deposit · book Dev/ });
-  const fillAddress = () => {
+  const fillAddress = (postcode?: string) => {
     const form = within(sheet()).getByRole('form', { name: 'Where’s the job?' });
     fireEvent.change(within(form).getByLabelText('Address line 1'), { target: { value: '7 Fiction Row' } });
     fireEvent.change(within(form).getByLabelText('Town or city'), { target: { value: 'Nottingham' } });
+    if (postcode) fireEvent.change(within(form).getByLabelText('Postcode'), { target: { value: postcode } });
     fireEvent.click(within(sheet()).getByRole('button', { name: 'Save address' }));
   };
 
@@ -392,7 +393,8 @@ describe('the job’s address on his Review and pay', () => {
     );
     expect(sheet()).not.toHaveTextContent('We could not book that handyman just now');
 
-    fillAddress();
+    // This page was read without the address need, so it holds no postcode to fill in.
+    fillAddress('NG1 1AA');
     await waitFor(() => expect(payDev()).not.toBeNull());
     expect(within(sheet()).queryByRole('alert')).toBeNull();
     expect(api.addresses).toHaveLength(1);
