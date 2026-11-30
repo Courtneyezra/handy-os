@@ -7,8 +7,8 @@
  *   railway config plan  --file deploy/railway/production/railway.ts   # read-only: what would change
  *   railway config apply --file deploy/railway/production/railway.ts   # asks before it changes anything
  *
- * It declares the four services, how each is built, started, checked and stopped, the one public
- * address, and every variable each service is given. It holds no secret: a value that is the
+ * It declares the four services, the GitHub source each release is built from, how each is built,
+ * started, checked and stopped, the one public address, and every variable each service is given. It holds no secret: a value that is the
  * business's own is a shared variable of the production environment, set in Railway, and named
  * here only by reference. A variable or service Railway holds that this file does not name is
  * shown for removal by the next plan, so add it here first.
@@ -20,7 +20,7 @@
  * The Railway CLI evaluates this file with Node alone: it imports `railway/iac` and that one
  * sibling, by its full name.
  */
-import { defineRailway, project, service, type VariableValue } from 'railway/iac';
+import { defineRailway, github, project, service, type VariableValue } from 'railway/iac';
 import { PORTS, RUN, privateUrl } from '../services.ts';
 
 export { PORTS };
@@ -32,6 +32,9 @@ export const SITE_ADDRESS = 'my.handyservices.app';
 
 /** Amsterdam, the region the processor register names (docs/compliance/processors.md). */
 export const REGION = 'europe-west4-drams3a';
+
+/** The GitHub repository both environments release from. */
+export const REPOSITORY = 'Courtneyezra/handy-os';
 
 /** What this file fixes on the API and the worker. Everything else they boot with is shared. */
 export const FIXED = {
@@ -84,6 +87,13 @@ export const OPTIONAL_SHARED: readonly string[] = [
   'LANGFUSE_BASE_URL',
 ];
 
+/**
+ * Each release is made from `main` once the checks on that commit pass (`checkSuites`): a merge
+ * that fails checks deploys nothing. Staging declares the same source (`../staging/railway.ts`).
+ * vroom has none, as on staging: it is deployed by hand when `deploy/vroom` changes.
+ */
+export const RELEASE_SOURCE = github(REPOSITORY, { branch: 'main', checkSuites: true });
+
 /** One replica, in Amsterdam, restarted whenever it stops. */
 const placed = {
   restartPolicyType: 'ALWAYS',
@@ -106,6 +116,7 @@ export default defineRailway((ctx) => {
   };
 
   const api = service('api', {
+    source: RELEASE_SOURCE,
     build: RUN.api.build,
     deploy: {
       ...placed,
@@ -120,6 +131,7 @@ export default defineRailway((ctx) => {
   });
 
   const worker = service('worker', {
+    source: RELEASE_SOURCE,
     build: RUN.worker.build,
     deploy: {
       ...placed,
@@ -140,6 +152,7 @@ export default defineRailway((ctx) => {
   // not declared here: Railway refuses a custom domain in a config file. It is added to this service
   // in the dashboard once the service exists (docs/deploy.md, "The address").
   const web = service('web', {
+    source: RELEASE_SOURCE,
     build: RUN.web.build,
     deploy: {
       ...placed,

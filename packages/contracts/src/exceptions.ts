@@ -500,6 +500,8 @@ export const exceptionKey = {
   /** A booked customer calling the job off: one card per job, his to settle the deposit (ruling 139). */
   bookingChange: (jobId: string) => `booking_change:${jobId}`,
   bookingCancelled: (jobId: string) => `booking_cancelled:${jobId}`,
+  /** A complaint about work done, passed to the handyman who did it: Ben is told once per message. */
+  complaintWithHandyman: (turnId: string) => `complaint_with_handyman:${turnId}`,
   /** A job sold at once on an unsure scope was paid for: its photos are checked before a handyman goes. */
   checkFirst: (jobId: string) => `check_first:${jobId}`,
   /**

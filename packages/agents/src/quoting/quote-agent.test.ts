@@ -470,6 +470,47 @@ describe('the quote agent', () => {
     ]);
   });
 
+  // The founder's quote review of 28 Nov 2026: a board's profile and thickness and what is under the
+  // floor are nothing a customer would know, so the quote assumes them.
+  it('writes a detail only a trade can judge as what its line assumes, and sends nothing back', () => {
+    const line = (description: string, category: string) => ({
+      ...ANSWER.lines[0]!,
+      line_key: null,
+      description,
+      category,
+      materials: [],
+      assumptions: [],
+    });
+    const asks = (question: string, field: string | null) => ({ question, impact: 'high' as const, field });
+    const settled = settleDraft(
+      {
+        ...ANSWER,
+        lines: [
+          line('Refit floorboards across one room', 'flooring'),
+          line('Replace kitchen mixer tap', 'plumbing_minor'),
+        ],
+        no_catalogue_match: [],
+        open_questions: [
+          asks('Are the floorboards tongue and groove, and what thickness?', 'board_profile'),
+          asks('What is under the floorboards: joists or concrete?', null),
+          asks('Are the decking joists rotten?', 'joist_condition'),
+        ],
+      },
+      [],
+      null,
+    );
+    expect(settled.lines.map((l) => l.assumptions)).toEqual([
+      [
+        'Assumes a standard board type and profile, checked on arrival.',
+        'Assumes a standard thickness, checked on arrival.',
+        'What lies under the floor is checked on arrival.',
+      ],
+      [],
+    ]);
+    // The first two go to the handyman with the draft; the gate's own field is still asked.
+    expect(settled.openQuestions.map((q) => q.impact)).toEqual(['medium', 'medium', 'high']);
+  });
+
   it('turns a part with no catalogue item into an allowance at its estimated cost, and never prices one at nothing in silence', () => {
     const settled = settleDraft(
       {

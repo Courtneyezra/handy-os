@@ -15,6 +15,7 @@ import {
   prewarmModelCache,
   tracedRecording,
   transcribeRoute,
+  quoteMessageComposer,
   voiceNotesThroughTheLayer,
 } from '@handy-os/agents';
 import {
@@ -197,6 +198,7 @@ export function workerComposition(
         ? createPushoverProvider({ appToken: config.pushoverAppToken, ...fetched })
         : null,
       quoteAgent: { client: modelLayer(), vroom: configuredVroom() },
+      quoteMessage: quoteMessageComposer(modelLayer()),
       screwfix,
     }),
     /** Whether the weekly Screwfix import is on: `APIFY_TOKEN` is set. */

@@ -25,6 +25,7 @@ import {
   COMMUNICATION_SYSTEM,
   EXTRACTION_SYSTEM,
   QUOTE_AGENT_SYSTEM,
+  QUOTE_MESSAGE_SYSTEM,
   emptyRecord,
   tracedModelClient,
   jobWords,
@@ -45,6 +46,8 @@ import {
   asWritten,
   fillInvitation,
   fillLink,
+  fillTwoPrices,
+  fillPage,
   jobsIn,
   lineCategoryOf,
   planTurn,
@@ -250,9 +253,10 @@ export function communicationReading(user: string, expect: TurnExpect | null) {
     source = user;
   }
   const kinds = new Set(expect?.checks.map((c) => c.kind) ?? []);
+  // A turn that expects the quote re-priced for a change to its work is read as that change.
   const reading = (kind: string, confidence = 0.99) => ({
     communication: { kind, confidence },
-    scopeAmendment: false,
+    scopeAmendment: kinds.has('quote_stands') || kinds.has('quote_updated') || kinds.has('requote_asked'),
   });
   // A stop of the messages themselves, never of a leak or a tap ("I can't stop it").
   const withdraws =
@@ -311,6 +315,19 @@ export function turnReading(user: string) {
     : routerReading();
 }
 
+const COUNT_WORDS = ['two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+
+/**
+ * How many of the job the newest turn of a re-price says there now are ("two toilet seats"): the
+ * one change to quoted work the scripted intake reads. One when it names no number, or is no re-price.
+ */
+function repricedQty(user: string): number {
+  if (!user.includes('The customer already has a quote for this work')) return 1;
+  const newest = /^>> customer: (.*)$/m.exec(user)?.[1] ?? '';
+  const word = COUNT_WORDS.findIndex((w) => new RegExp(`\\b${w}\\b`, 'i').test(newest));
+  return word < 0 ? 1 : word + 2;
+}
+
 /** The lines the job list names, from the intake's "Job type: ..." line: one per job. */
 function intakeLines(user: string) {
   const jobType = /Job type: (.*?)\. Location:/.exec(user)?.[1] ?? '';
@@ -318,11 +335,12 @@ function intakeLines(user: string) {
     .split(';')
     .map((j) => j.trim())
     .filter((j) => j && j !== 'unknown');
+  const qty = repricedQty(user);
   return {
     lines: (jobs.length ? jobs : ['the job described']).map((job) => ({
       title: job[0]!.toUpperCase() + job.slice(1),
       category: lineCategoryOf(job),
-      qty: 1,
+      qty,
       detail: null,
       assumptions: [],
       notIncluded: [],
@@ -331,25 +349,29 @@ function intakeLines(user: string) {
   };
 }
 
-/** The quote agent's draft: a line for each piece of work the intake described, with no open question. */
-function quoteAgentDraft(user: string) {
+/**
+ * The quote agent's draft: a line for each piece of work the intake described, an hour for each of
+ * them ("Quantity: 2." is two hours), with no open question. `unsure` is a scope the agent is not
+ * confident of, which Handy's price is then sold on with its Fixed-price guarantee line.
+ */
+function quoteAgentDraft(user: string, unsure = false) {
   const described = /Work the customer described:\n([\s\S]*?)(?:\n\n|$)/.exec(user)?.[1] ?? '';
   const lines = described
     .split('\n')
     .map((l) => {
       try {
-        return JSON.parse(l) as { lineKey?: string; title: string; category?: string | null };
+        return JSON.parse(l) as DescribedLine;
       } catch {
         return null;
       }
     })
-    .filter((l): l is { lineKey?: string; title: string; category?: string | null } => !!l);
+    .filter((l): l is DescribedLine => !!l);
   const work = lines.length ? lines : [{ lineKey: undefined, title: 'The work described', category: null }];
   return {
     lines: work.map((l) => ({
       line_key: l.lineKey ?? null,
       description: l.title,
-      hours: 1,
+      hours: Number(/Quantity: (\d+)\./.exec(l.detail ?? '')?.[1] ?? 1),
       materials: [],
       confidence: 0.8,
       assumptions: [],
@@ -362,7 +384,20 @@ function quoteAgentDraft(user: string) {
     explanation: 'We will do the work you described.',
     headline: 'Your job, done properly',
     job_top_line: work.map((l) => l.title.toLowerCase()).join(' and '),
+    ...(unsure
+      ? {
+          scope_confident: false,
+          scope_confidence_reason: 'What is behind it cannot be seen from the photos.',
+        }
+      : {}),
   };
+}
+
+interface DescribedLine {
+  lineKey?: string;
+  title: string;
+  category?: string | null;
+  detail?: string | null;
 }
 
 interface Round {
@@ -386,6 +421,53 @@ function lastRound(messages: AgentMessage[]): Round[] {
   });
 }
 
+/** What the quote message composer is handed (`QUOTE_MESSAGE_SYSTEM` in @handy-os/agents). */
+export interface IdealQuoteFacts {
+  firstName: string | null;
+  job: string | null;
+  instant: boolean;
+  updated: boolean;
+  link: string;
+  callLine: string | null;
+  answer: string | null;
+}
+
+/**
+ * A sentence of the desk's words on the turn that answers nothing (`QUOTE_MESSAGE_SYSTEM`, step 1): a
+ * thanks, "that's everything we need", a word on its own. The framework drops it from the quote message.
+ */
+const RE_NO_ANSWER =
+  /^(?:(?:lovely|great|perfect|brilliant|super|ok|okay|right|thanks|thank you|cheers|no worries)\b[\s,!]*)*(?:(?:that'?s|that is|we'?ve got|we have) (?:everything|all) we need\b[^.?!]*|thanks\b[^.?!]*|that helps\b[^.?!]*)?[.!]?$/i;
+
+/** What the framework keeps of the desk's words on the turn: only what answers her, or null. */
+const keptAnswer = (answer: string | null): string | null =>
+  sentencesOf((answer ?? '').replace(/\s*\n\s*/g, ' '))
+    .map((sentence) => sentence.trim())
+    .filter((sentence) => sentence && !RE_NO_ANSWER.test(sentence))
+    .join(' ') || null;
+
+/** The quote message an ideal composer writes to the framework: the fake desk's, so a fake run proves the path. */
+export function idealQuoteMessage(f: IdealQuoteFacts): string {
+  const state = f.updated ? 'has been updated, on the same link' : 'is ready';
+  const answer = keptAnswer(f.answer);
+  return [
+    `Hi ${f.firstName ?? 'there'} 👋`,
+    // What the desk had answered on the turn rides in, as the framework keeps an answer to her
+    // question; a thanks or "that's everything we need" is dropped.
+    ...(answer ? [answer] : []),
+    f.job ? `Your quote for the *${f.job}* ${state}.` : `Your quote ${state}.`,
+    ...(f.instant
+      ? [
+          "It's a *fixed price* you can book now, done within 7 days. No visit needed.",
+          "Our handymen may also look at your photos between jobs and send their own price. We'll message you if they do.",
+        ]
+      : []),
+    `👉 See your quote: ${f.link}`,
+    ...(f.callLine ? [f.callLine] : []),
+    'Handy Services',
+  ].join('\n\n');
+}
+
 /**
  * The scripted models for one scenario or one persona: their state is this call's own, never the
  * module's, so lanes played at once never share it. `scenario` is optional: the turn the runner is
@@ -406,6 +488,10 @@ export function scriptedClient(scenario?: Scenario): {
     readied: boolean;
     requests: { id: string }[];
     link: string | null;
+    /** The sentence read_quote wrote for a quote that shows two prices, for the reply's `[two prices]` slot. */
+    twoPrices?: string | null;
+    /** The sentences read_quote wrote from the customer's quote page, for the reply's `[page:<key>]` slots. */
+    page?: Record<string, string> | null;
     /** The approved call invitation offer_call handed back, for the reply's `[call]` slot. */
     invitation: string | null;
   } | null = null;
@@ -433,7 +519,8 @@ export function scriptedClient(scenario?: Scenario): {
       };
       // The reply waits for what it carries: the quote's link, or the call offer's approved wording.
       const readsFirst =
-        (plan.tools.some((t) => t.name === 'read_quote') && /\[link\]/i.test(plan.reply ?? '')) ||
+        (plan.tools.some((t) => t.name === 'read_quote') &&
+          /\[link\]|\[two prices\]|\[page:/i.test(plan.reply ?? '')) ||
         RE_CALL_SLOT.test(plan.reply ?? '') ||
         (plan.reply ?? '').startsWith(AREA_SLOT);
       const tools = [...plan.tools];
@@ -458,7 +545,14 @@ export function scriptedClient(scenario?: Scenario): {
     const quote = round.find((r) => r.name === 'read_quote' && !r.refused);
     if (quote)
       try {
-        state.link = (JSON.parse(quote.result) as { link?: string | null }).link ?? null;
+        const read = JSON.parse(quote.result) as {
+          link?: string | null;
+          twoPricesSentence?: string | null;
+          pageSentences?: Record<string, string>;
+        };
+        state.link = read.link ?? null;
+        state.twoPrices = read.twoPricesSentence ?? null;
+        state.page = read.pageSentences ?? null;
       } catch {
         state.link = null;
       }
@@ -479,7 +573,13 @@ export function scriptedClient(scenario?: Scenario): {
     const refusedSend = round.find((r) => r.name === 'send_message' && r.refused);
     const sentAlready = round.some((r) => r.name === 'send_message' && !r.refused);
     if (!sentAlready && state.reply) {
-      let next = fillInvitation(fillLink(state.reply, state.link), state.invitation);
+      let next = fillInvitation(
+        fillPage(
+          fillTwoPrices(fillLink(state.reply, state.link), state.twoPrices ?? null),
+          state.page ?? null,
+        ),
+        state.invitation,
+      );
       if (refusedSend)
         next =
           inApprovedWords(state.tried.at(-1) ?? next, refusedSend.refused!, sys) ??
@@ -536,10 +636,15 @@ export function scriptedClient(scenario?: Scenario): {
           : { statements: [], fields: [], flags: [], counts: [], terms: [] };
       if (call.system === CALL_READING_SYSTEM) return callReading(call.user);
       if (call.user.startsWith('Customer:')) return intakeLines(call.user);
-      if (call.system.startsWith(QUOTE_AGENT_SYSTEM)) return quoteAgentDraft(call.user);
+      // A turn that expects the Fixed-price guarantee line on the quote drafts an unsure scope.
+      if (call.system.startsWith(QUOTE_AGENT_SYSTEM))
+        return quoteAgentDraft(call.user, !!expect?.checks.some((c) => c.kind === 'fixed_price_cover'));
       return { category: null };
     },
-    composer: () => composerWrites(expect?.sample.join('\n\n') || 'Thanks for your message.'),
+    composer: (call) =>
+      call.system === QUOTE_MESSAGE_SYSTEM
+        ? { message: idealQuoteMessage(JSON.parse(call.user) as IdealQuoteFacts) }
+        : composerWrites(expect?.sample.join('\n\n') || 'Thanks for your message.'),
   });
   const client = metered(fake, async (call) => {
     // Quoting's public fake answers the pricing engine's own requests, parsed with the requested schema.

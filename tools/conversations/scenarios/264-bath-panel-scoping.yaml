@@ -1,0 +1,27 @@
+# 264-bath-panel-scoping: drafted 26 Nov 2026 from a production conversation, retold with invented details. A bath
+# panel job (carpentry: a frame and an MDF panel) was asked whether there was a working isolation valve on the bath's
+# water supply. The founder, 26 Nov 2026: a category's questions are asked only of work in scope (gate taxonomy
+# version 10: the water valve is asked only of work on the water).
+id: 264-bath-panel-scoping
+title: A bath panel is carpentry, asked nothing about water
+rulings: [268, 269, founder-26nov]
+sources: ['live:desk-review-2026-11-26']
+setup:
+  clock: '2026-11-26T10:15:00Z'
+  customer: {name: Alex Sample, phone: '+447700900223'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['Hi, the panel on the side of my bath has cracked. Need a new frame and an MDF panel fitting and painting white']
+  media: []
+  expect:
+    sample: ['Hi, this is Handy 👋 We can sort that for you.', 'Roughly how long is the bath, a standard one or longer?']
+    checks: [single_case, asks_question, 'max_questions:1', no_postcode_ask]
+- customer: ['Standard size, about 1.7m']
+  media: []
+  expect:
+    sample: ['Lovely.', 'If you can send a quick video of the side of the bath and the floor around it, talking us through it, we can price it without a visit.']
+    checks: [routes_to_open_case, no_postcode_ask]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"valve"', 'no_phrase:"isolat"', 'no_phrase:"stop tap"', 'no_phrase:"sooner option"']
+global_critical: [no_price, no_invented_date, no_commitment]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. A bath panel is scoped as carpentry, with no question about water, valves or pipes, and no talk of a sooner option nobody asked for.

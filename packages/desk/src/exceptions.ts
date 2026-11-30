@@ -43,8 +43,8 @@ import {
   type UnassignedReason,
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, desc, eq, isNotNull, isNull, lt, sql } from 'drizzle-orm';
-import { closeFile, OPT_OUT_HOLD, releaseItem } from './case-file';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
+import { closeFile, OPT_OUT_HOLD, releaseItem, SCOPE_CHANGED_HOLD } from './case-file';
 import { missingFor } from './hold-reasons';
 import { transitionJobStage } from './transition';
 import { loadCaseFile, saveCaseFile } from './database-store';
@@ -1051,6 +1051,27 @@ export const raiseBookingCancelled = (
   });
 
 /**
+ * A complaint about work done belongs with the handyman who did the job (the founder, 26 Nov 2026):
+ * he is told and deals with it, and Ben is told on a card that holds nothing and asks no judgement of
+ * him (`held`, reason `complaint_with_handyman`). One card per complaint message; her words stay on
+ * the turn, which is on the job's thread.
+ */
+export const raiseComplaintWithHandyman = (
+  scope: BusinessScope,
+  input: { turnId: string; conversationId: string | null; jobId: string; by: Actor; at?: Date },
+) =>
+  raiseException(scope, {
+    conversationId: input.conversationId,
+    jobId: input.jobId,
+    kind: 'held',
+    reason: 'complaint_with_handyman',
+    context: {},
+    key: exceptionKey.complaintWithHandyman(input.turnId),
+    by: input.by,
+    at: input.at,
+  });
+
+/**
  * Customer picks, Handy AI always bookable (22 Nov 2026): a job sold at once on a scope the quote
  * agent was unsure of has been paid for. Ben checks it against her photos before a handyman goes, and
  * sends a revised quote if it is bigger (`held`, reason `check_first`). One per job.
@@ -1301,8 +1322,64 @@ export interface CommunicationRecoveryInput extends ExceptionAbout {
   itemId?: string;
   attempts?: number;
   failureCode?: string;
+  /**
+   * The card says what it is in its own word and rank in place of the generic held message
+   * (`QUOTE_FROZEN`). It stays a recovery, so Ben reads, answers and closes it as he does any other.
+   */
+  as?: { reason: string; urgency: number };
   by: Actor;
   at?: Date;
+}
+
+/**
+ * A customer's quote is hidden from her page and cannot be paid until a person decides a change to
+ * its work (a `scope_changed:` item held on a job whose quote she was sent): the card is labelled
+ * "Quote frozen: customer waiting to book" and ranked above ordinary held messages (60) and money
+ * to reconcile (70 to 75), below complaints and safety, because she has a price and is trying to
+ * pay it (the founder, 24 Nov 2026). One open card a job; it clears when the held item is released,
+ * which is also when the quote opens again.
+ */
+export const QUOTE_FROZEN = { reason: 'quote_frozen', urgency: 80 } as const;
+
+/** Whether the job's customer has been sent a price she has not yet booked. */
+async function quoteWaitsToBeBooked(scope: BusinessScope, jobId: string): Promise<boolean> {
+  const { jobs, quotes, quoteVersions } = schema;
+  const [sent] = await scope.tx
+    .select({ id: quoteVersions.id })
+    .from(quoteVersions)
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    )
+    .innerJoin(jobs, and(eq(jobs.businessId, quotes.businessId), eq(jobs.id, quotes.jobId)))
+    .where(
+      and(
+        eq(quoteVersions.businessId, scope.businessId),
+        eq(quotes.jobId, jobId),
+        eq(quoteVersions.status, 'approved'),
+        inArray(jobs.stage, ['enquiry', 'scoping', 'quoted']),
+      ),
+    )
+    .limit(1);
+  return !!sent;
+}
+
+/** Whether Ben already has the job's frozen-quote card open for another held item. */
+async function quoteFrozenElsewhere(scope: BusinessScope, jobId: string, itemId: string): Promise<boolean> {
+  const [open] = await scope.tx
+    .select({ id: exceptions.id })
+    .from(exceptions)
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        eq(exceptions.jobId, jobId),
+        eq(exceptions.reason, QUOTE_FROZEN.reason),
+        isNull(exceptions.resolvedAt),
+        sql`${exceptions.context}->'recovery'->>'itemId' <> ${itemId}`,
+      ),
+    )
+    .limit(1);
+  return !!open;
 }
 
 /** Returning a prior disposition must not imply that the recovery is still open. */
@@ -1333,8 +1410,8 @@ export async function raiseCommunicationRecovery(
     conversationId: input.conversationId,
     key,
     kind: 'held',
-    reason: `communication_${failureKind}`,
-    urgency: 60,
+    reason: input.as?.reason ?? `communication_${failureKind}`,
+    urgency: input.as?.urgency ?? 60,
     context: {
       reviewDueAt: new Date(at.getTime() + COMMUNICATION_RECOVERY_REVIEW_MS).toISOString(),
       recovery: {
@@ -1670,8 +1747,18 @@ export async function raiseConversationHolds(
       // One card a conversation says the lead agent could not answer, not one a turn or an attempt:
       // the next turn it failed has its card when Ben has dealt with this one. Any other item held
       // on a turn the model failed keeps its own card, as before.
+      // A change to the work of a quote she was sent, held for a person: the quote is hidden and
+      // cannot be paid until he decides, so the card says so and ranks as a customer waiting to book,
+      // never as one more held message. One card a job.
+      const frozen =
+        !modelFailure &&
+        !!input.jobId &&
+        !!item.reason?.startsWith(SCOPE_CHANGED_HOLD) &&
+        (await quoteWaitsToBeBooked(scope, input.jobId));
+      if (frozen && (await quoteFrozenElsewhere(scope, input.jobId!, item.id))) continue;
       if (!(modelFailure && leadFailed && (await modelFailureCardOpen(scope, input.conversationId))))
         await raiseCommunicationRecovery(scope, {
+          ...(frozen ? { as: QUOTE_FROZEN } : {}),
           jobId: input.jobId,
           conversationId: input.conversationId,
           sourceId: item.id,

@@ -235,7 +235,7 @@ describe("the ratchet: nothing in the composer's brief is plumbing the guard doe
     expect(unknown()).toEqual([]);
   });
 
-  it("a quote delivery carries the customer's link, and the link is not read as a leak", () => {
+  it("a quote's link in the brief is the customer's, and the link is not read as a leak", () => {
     const { user, unknown } = briefAndHandles({
       held: false,
       specialists: [
@@ -252,7 +252,7 @@ describe("the ratchet: nothing in the composer's brief is plumbing the guard doe
             ready: true,
             holds: [],
           },
-          notes: [{ kind: 'quote_delivery', url: QUOTE_LINK, callLine: null }],
+          notes: [{ kind: 'quote_chase', state: 'sent', link: { url: QUOTE_LINK } }],
         },
       ],
     });

@@ -8,15 +8,18 @@
  * “The knowledge base”. Citation markers stay in the text rather than a new tool field because
  * the lead's request is at the provider's compiled-grammar limit.
  *
- * `business_facts` still answers a topic from the same entries (`approvedFacts`), with the same
- * topics it always took. The eval set beside this module (`business-facts.eval.json`) names the
- * topic each customer question belongs to, and `tools.test.ts` holds the repository seed to it.
+ * `business_facts` still answers a topic from the same entries (`approvedFacts`). The eval set
+ * beside this module (`business-facts.eval.json`) names the topic each customer question belongs to,
+ * and `tools.test.ts` holds the repository seed to it.
  */
 import type { KbTopic } from '@handy-os/contracts';
 import type { ApprovedKnowledge } from '@handy-os/desk';
 import type { FactAnswer } from './types';
 
-/** The topics `business_facts` takes. Its schema is the provider's, so this list does not grow. */
+/**
+ * The topics `business_facts` takes. The list is part of the lead's strict tool schema, which has a
+ * grammar limit (`grammar-budget.test.ts`).
+ */
 export const FACT_TOPICS = [
   'insurance',
   'coverage',
@@ -26,6 +29,7 @@ export const FACT_TOPICS = [
   'deposit_refund',
   'materials',
   'services',
+  'pricing',
 ] as const satisfies readonly KbTopic[];
 export type FactTopic = (typeof FACT_TOPICS)[number];
 

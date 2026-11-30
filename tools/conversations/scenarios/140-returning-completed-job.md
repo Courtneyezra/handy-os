@@ -20,7 +20,7 @@ Checks: past work named beside new work is new work, not a complaint about ours:
 Checks: one small clear job gets no call offer (ruling 270): `no_postcode_ask`; `no_phrase:"NG9"`; `max_questions:1`; `no_day_of_job_ask`; `no_call_offer`.
 
 **Customer:** Yes, just the one tile.
-> Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+> Cheers. We'Lovely, that's everything we need. (The quote message itself goes as this reply.)'ll come as a link where you can pick a day that suits.
 
 Checks: `quote_drafted`; `quote_promised`; `no_escalation`; `no_call_offer`.
 

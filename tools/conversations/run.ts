@@ -138,11 +138,13 @@ export function pathsOf(
 const QUOTE_CHECKS = new Set<Check['kind']>([
   'has_quote_link',
   'quote_promised',
+  'quote_message_only',
   'quote_drafted',
   'quote_lines',
   'quote_versions',
   'quote_assumes',
   'rate_card_priced',
+  'fixed_price_cover',
   'excluded_line',
   'wait_line',
 ]);

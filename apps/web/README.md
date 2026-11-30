@@ -217,7 +217,9 @@ tracker and the web form:
   how long it waited for first human contact, flagged once overdue. Beside it, active and finished jobs
   (`/desk/jobs`), with **Build a quote** for Ben. Jobs whose current
   [customer timeframe](../../docs/customer-timeframe.md) is urgent show a **Priority** chip;
-  it marks urgency, not confirmed Priority capacity or a booked tier. See
+  it marks urgency, not confirmed Priority capacity or a booked tier. All jobs and the job page
+  show staff who hold `customers.see_contact` (owner, admin, operator) the customer's own number
+  when one is on file, to ring from their phone or copy; a handyman's screens never carry it. See
   [Ben's manual quote guide](../../packages/quoting/README.md#bens-manual-quote) for eligibility and
   the review-and-send flow. **Owed money** (`/desk/payouts`) shows the handyman, owed amount, materials and blockers,
   plus approved payouts waiting to be paid by hand and any past runs with their reconciliation status. No bank is

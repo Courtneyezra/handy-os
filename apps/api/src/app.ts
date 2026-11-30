@@ -100,6 +100,7 @@ import {
   startManualQuote,
   ManualQuoteConflictError,
   deliverApprovedQuote,
+  type QuoteMessageComposer,
   JobNotFoundError,
   loadPricingSettings,
   loadQuoteVersion,
@@ -260,7 +261,17 @@ export interface AppOptions {
    * How an approved quote's link is sent. When omitted, approving still stands and the link is not
    * sent: a caller with no providers sends nothing.
    */
-  delivery?: { providers: Providers; publicSiteOrigin?: string; now?: () => Date };
+  /**
+   * Where an approved quote's link goes: the gate's providers, the customer's web origin, and the
+   * quote message's composer (`quoteMessageComposer` in @handy-os/agents), the same as every other
+   * delivery's. Without a composer the short fixed message goes.
+   */
+  delivery?: {
+    providers: Providers;
+    publicSiteOrigin?: string;
+    now?: () => Date;
+    compose?: QuoteMessageComposer;
+  };
   /** What a refund Ben resolves goes back through. Absent, resolving one as refunded answers 503. */
   payments?: PaymentProvider;
   /**
@@ -393,6 +404,7 @@ async function sendLink(
     quoteId: link.quoteId,
     versionId: link.versionId,
     jobId: link.jobId,
+    ...(delivery.compose ? { compose: delivery.compose } : {}),
   });
 }
 
@@ -936,7 +948,7 @@ export function createApp(options: AppOptions): Hono<Env> {
     }
   });
   serve('deskCalls', ({ scope }) => readBenCalls(scope));
-  serve('deskJobs', ({ scope }) => deskJobs(scope));
+  serve('deskJobs', ({ scope, principal }) => deskJobs(scope, principal));
   serve('deskHome', ({ scope, now }) => deskHome(scope, now, exceptionSources));
   serve('deskBrief', ({ scope, principal, now }) =>
     deskBrief(scope, now, principal.partyId, exceptionSources),

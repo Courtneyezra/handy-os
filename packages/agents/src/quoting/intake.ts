@@ -178,6 +178,13 @@ export interface DraftInput {
     answers: Array<{ question: string; answer: string }>;
     reopenSpent?: boolean;
   };
+  /**
+   * The customer changed the work on a quote she already has: redraft from Handy's standing price
+   * (`sourceVersionId`) for the work as it now stands. The price writer keeps the standing version
+   * when the redraft charges the same (`DraftedLines.unchanged`), and replaces it otherwise. Its
+   * questions are assumptions: nothing waits for an answer.
+   */
+  reprice?: { sourceVersionId: string };
 }
 
 export interface DraftedLines {
@@ -197,6 +204,8 @@ export interface DraftedLines {
   openQuestions?: Array<{ question: string; impact: string; field: string | null }>;
   /** The draft waits for the customer's answers to its questions; no handyman has it yet. */
   awaitingAnswers?: boolean;
+  /** A re-price charged what the standing version charges: `versionId` is that version, untouched. */
+  unchanged?: boolean;
 }
 
 export interface QuoteDrafter {
@@ -205,7 +214,7 @@ export interface QuoteDrafter {
    * The draft already stored for this job in these terms, read back with no model called: an earlier
    * attempt of a retried turn stored it and then failed. Absent, or null, and the turn drafts.
    */
-  stored?(input: Pick<DraftInput, 'jobId' | 'gate' | 'caseFile'>): Promise<DraftedLines | null>;
+  stored?(input: Pick<DraftInput, 'jobId' | 'gate' | 'caseFile' | 'reprice'>): Promise<DraftedLines | null>;
 }
 
 export interface QuotingLane {
@@ -223,6 +232,11 @@ export interface QuotingDeps {
    * its assumptions, as once the case has had its reopen.
    */
   questionAfterPostcode?: boolean;
+  /**
+   * Re-price a quote the customer already has, for the work as her latest message leaves it
+   * (`DraftInput.reprice`). The sent quote does not stop the draft, and nothing is asked first.
+   */
+  reprice?: { sourceVersionId: string };
   /** Told of the draft once it is stored. */
   onDrafted?(drafted: DraftedLines): void;
   lane: QuotingLane;
@@ -392,7 +406,8 @@ async function quoteThrough(
       error: match,
     });
 
-  if (SENT_STAGES.has(file.stage)) {
+  const reprice = deps.reprice;
+  if (SENT_STAGES.has(file.stage) && !reprice) {
     return base({
       proposal: emptyProposal(),
       notes: [{ kind: 'quote_unreadable' }],
@@ -400,14 +415,14 @@ async function quoteThrough(
     });
   }
   // A draft the quoter's questions reopened the gate on is redrafted once the gate passes again.
-  if (file.job.quoteRef && !(deps.gatePassed && file.gateReopen)) {
+  if (file.job.quoteRef && !reprice && !(deps.gatePassed && file.gateReopen)) {
     return base({
       proposal: { ...emptyProposal(true) },
       notes: [{ kind: 'quote_unpriced', drafted: true }],
       note: `quoting: ${file.job.quoteRef} is with the assigned handyman`,
     });
   }
-  if (!deps.gatePassed && !scopedReady(file)) {
+  if (!deps.gatePassed && !reprice && !scopedReady(file)) {
     return base({
       proposal: emptyProposal(),
       note: 'quoting: the job is not ready to draft',
@@ -415,7 +430,7 @@ async function quoteThrough(
   }
   // On the lead agent's path the gate passed on the job list the customer described: that desk
   // never asks whether that is everything (the captain, 23 Oct 2026, superseding answer 187).
-  const jobList = deps.gatePassed ? 'answered' : jobListState(file, now());
+  const jobList = deps.gatePassed || reprice ? 'answered' : jobListState(file, now());
   const priceRequested = /\b(?:price|quote|quotation|cost|how much)\b/i.test(turn.body);
   if (jobList === 'waiting' && !priceRequested) {
     return base({
@@ -427,13 +442,15 @@ async function quoteThrough(
   const given = deps.jobId;
   const jobId = given ? given : await deps.lane.jobIdOf(file);
   if (!jobId) return failed('no job is open for this conversation');
-  const gate = deps.gatePassed
-    ? {
-        redraftOf: file.gateReopen?.versionId ?? null,
-        answers: reopenAnswers(file),
-        ...(quoterReopensSpent(file) || deps.questionAfterPostcode ? { reopenSpent: true } : {}),
-      }
-    : undefined;
+  const gate = reprice
+    ? undefined
+    : deps.gatePassed
+      ? {
+          redraftOf: file.gateReopen?.versionId ?? null,
+          answers: reopenAnswers(file),
+          ...(quoterReopensSpent(file) || deps.questionAfterPostcode ? { reopenSpent: true } : {}),
+        }
+      : undefined;
   /** The draft on the case: the quote it is, and the turn's quote request answered by it. */
   const landed = (drafted: DraftedLines, note: string): SpecialistReturn => {
     file.job.quoteRef = drafted.quoteId;
@@ -451,7 +468,12 @@ async function quoteThrough(
     });
   };
   // A retried turn's earlier attempt may have stored the draft before it failed: that draft stands.
-  const stored = await deps.lane.draft.stored?.({ jobId, caseFile: file, ...(gate ? { gate } : {}) });
+  const stored = await deps.lane.draft.stored?.({
+    jobId,
+    caseFile: file,
+    ...(gate ? { gate } : {}),
+    ...(reprice ? { reprice } : {}),
+  });
   if (stored)
     return landed(
       stored,
@@ -462,6 +484,11 @@ async function quoteThrough(
     `Customer: ${party.name ?? 'unknown name'}. Job type: ${file.job.type ?? 'unknown'}. Location: ${file.job.location ?? 'unknown'}.`,
     `Scoping assessment (use these supported tasks and explicit assumptions): ${JSON.stringify(recordedScope(file)?.assessment ?? null)}`,
     `Recorded brief notes: ${JSON.stringify(file.facts.filter((fact) => fact.key.startsWith('brief_note:')).map(({ key, value }) => ({ key, value })))}`,
+    ...(reprice
+      ? [
+          'The customer already has a quote for this work and the newest turn may change it. Write the lines for the work as it now stands: what she changed is as she now says it, what she left alone is as it was, and work she withdrew is named in missing as withdrawn.',
+        ]
+      : []),
     'Thread, oldest first (the newest turn is marked >>):',
     threadFor(file, turn),
   ].join('\n');
@@ -608,6 +635,7 @@ async function quoteThrough(
       lines,
       ...(added.length ? { added } : {}),
       ...(gate ? { gate } : {}),
+      ...(reprice ? { reprice } : {}),
     });
     const fellBack = drafted.estimatorFailed ? `; the estimator fell back (${drafted.estimatorFailed})` : '';
     return landed(drafted, `drafted ${drafted.quoteId} for the assigned handyman${fellBack}`);

@@ -55,7 +55,9 @@ conversation remains under human control throughout recovery.
 
 The worker's stall watch (`apps/worker/src/customer-waiting.ts`) runs every 20 seconds on a
 clock independent of the inbound desk pass. On an open case or live job, an unanswered customer
-turn becomes eligible after two minutes. Handyman-routed turns instead get 30 minutes counted
+turn becomes eligible after two minutes. So does a message from someone with neither that the
+intake settled `router_unattached`: the case router read it as not from a customer, so nothing was
+sent and no other card raised. Handyman-routed turns instead get 30 minutes counted
 within the existing handyman offer hours (08:00–20:00 UK time); their cards are raised only within
 those hours, with reason `with_the_handyman`.
 
@@ -65,7 +67,9 @@ in `NO_REPLY_ALLOWED`, an all-contact opt-out, and messages already visible to B
 held for job selection are excluded. A thanks, an ok or a thumbs-up the desk read and chose not
 to answer is one of those outcomes: its turn settled as `none` and the decision log holds
 `turn.acknowledgement` for it, so no card is raised, and a stall card already open for such a turn
-is cleared by the watch. Calls and non-customer senders are outside this watch.
+is cleared by the watch. Calls, senders on record as staff, a handyman or a supplier, and messages
+the pre-filter stopped are outside this watch. With no open case or live job, so is any turn not
+settled `router_unattached`.
 
 There is no age cutoff: after an outage, still-unanswered turns remain eligible. The watch raises
 one **Customer waiting: no reply sent** recovery card for the latest stalled turn per conversation,
@@ -207,6 +211,14 @@ the worker does not prevent callback-triggered SMS. Keep
 unknown/pending sends and their recovery work for reconciliation, not replay.
 
 ## Currentness consumer inventory
+
+From 24 Nov 2026 a possible scope change that only the router read, on a job whose standing price is
+Handy's own, is not held: the desk re-prices it on its turn (`apps/worker/src/quote-reprice.ts`), and
+holds it only if that fails, when Ben's card is `quote_frozen`. The predicate itself is unchanged for
+every caller; it takes the turns the desk is answering now so the desk can read where the link will
+stand once its reply has gone. A message that no conversation of the job ever carried (a STOP taken by
+the channel layer) stops counting once we have replied to a later message of the same conversation, which
+happens only after the stop is lifted: it used to hide the quote for good, with no card.
 
 `hasPendingQuoteInput` is the shared pending-input predicate. It compares persisted
 inbound event sequence against the version's first event and uses the durable

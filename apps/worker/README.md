@@ -65,6 +65,11 @@ the working-hours count across a weekend and the October clock change.
 - **Pre-filter.** A number on the business's `router.known_suppliers` list and a system SMS are
   skipped before anything reads them: no model, no conversation, no reply. A handyman's and staff's
   numbers are the intake's `not_a_customer`, as before.
+- **Not a customer's.** A message from someone with no open case that the router reads as a
+  supplier's, spam, a handyman's or a job-seeker's settles `router_unattached`: nothing is sent, and
+  the [stall watch](../../docs/comms-recovery.md#customer-waiting-safety-net) cards it for Ben. A
+  wordless photo or video on WhatsApp is not read that way (the
+  [agents guide](../../packages/agents/README.md#the-case-router-wp1)).
 - **SMS and email.** Answered as WhatsApp is (the founder's decision of 18 Nov 2026): routed, then answered by the desk on
   the channel they came on, or on a live job routed to its handyman. No card and no holding reply.
   The [comms guide](../../packages/comms/README.md) owns outbound-channel policy.
@@ -260,3 +265,15 @@ cancellation-target and later-delivery regression is in [lead-agent tests](src/l
 [durable workflow tests](src/dbos/lead-nudges.test.ts) prove a stop after the first nudge ends the rest.
 
 Masked participant SMS stays on the case and runs only through its relay; desk intake and unread bursts exclude turns with a job and `masked.relay` work, so they create no SMS holding card or reply. Proved by `src/masked-intake.test.ts` (PRD 18).
+
+## A change to quoted work re-prices itself
+
+`src/quote-reprice.ts` is the host's side of the desk's re-price (`DeskDeps.reprice`): whether
+Handy's own price stands to re-price from, the lapsing of offers made on the old work and the Feed
+post's revision when the price changed, and the turn's one receipt on the decision log
+(`quote.reprice_unchanged`, `quote.reprice_updated` or `quote.reprice_repricing`), so a retried turn
+re-prices nothing twice. The intake no longer holds a change the desk will re-price
+(`reviewHandoff`'s `deskReprices`): it holds one only when the customer's own words ask outright for
+a change, a handyman holds the job, or no price of Handy's own stands. Proved end to end by
+`tools/conversations/play.test.ts` (golden conversations 217 and 218, and the failed re-price that
+is held with the `quote_frozen` card).

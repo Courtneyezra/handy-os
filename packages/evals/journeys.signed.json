@@ -10,7 +10,7 @@
   "files": {
     "booked-job-questions.json": "5fb0e1bbd0132af08fbe00206b2477156b0da38d6594debe04f80fe5051116cd",
     "call-first.json": "c0f1ca8773811da7b055bdcb4d937a49ab04541b2346452d7bfc8a0dd761d908",
-    "complaint.json": "09b54d1128fec195800f7a5de1805fd7bc755539cd83a019f3b118596b471046",
+    "complaint.json": "806b8cd899238b87ee967c4d83b3365dbac7312d2161fb8862b3beea2c8946c6",
     "date-change.json": "5d3c5e649f0efccc1f71d99dae6de8e33034b051b4b5ffa82afab1f460513c17",
     "dropped-claim.json": "fbe06fbc75891f3238b6237aa6e2cee50662bd23338256f1ce91fd82db6d55bb",
     "emergency-any-hour.json": "8466846dc3db4546f40796749e034c9b7a823d53ef3fa178fd0ace57b697b00c",
@@ -26,7 +26,7 @@
     "named-offers-and-pick.json": "4d15db097f8e8d386d1d8dcf34ee7693cef94d418de16872c636770fe2a4f2b5",
     "offer-lapses-after-a-day.json": "d46f70c547780a9f2ec2675b72b629a04138b132b32048d08d6e0e8b07f49e6f",
     "old-stop-new-enquiry.json": "c03ceca21e6e071c28959548c00b504067f9e33b08af96d82d47adb45bce52b6",
-    "price-haggle.json": "52310c3de22b7da41a6211559c136268623e39f4a9112bca0c289cb004e49905",
+    "price-haggle.json": "1644b7e697966a65418cf9330ca2391113b9a75d09ef210d4b76204d678b8188",
     "quote-revision.json": "2c2da0a3440dd946967072ac285fdc96bf5510c773955cf9a499b3a20b789e3c",
     "quote-to-booking.json": "a3c0a6b538c78a3f2a2dbeb27d044509d64dd7b57763e5c6cf2a76a7aee1923f",
     "returning-customer.json": "a22744dbbbd21f9dfd2788542fbd1be8bef036bfc88e3a0429c6a0d5d89fc2bb",
@@ -109,6 +109,11 @@
         "unclear-job-no-offers.json",
         "quote-to-booking.json"
       ]
+    },
+    {
+      "date": "2026-11-26",
+      "decision": "The founder, 26 Nov 2026, from reviewing production desk conversations. complaint: a complaint about work done belongs with the handyman who did the job; her message goes on that job's thread in his app and he is told, Ben is told on a card that holds nothing, and the desk's warm reply says the handyman who did the job (by his first name, answer 276) has it and will be in touch, promising no time, refund, redo or price; the fence follow-up is still answered and the apology not repeated; the handyman, not Ben, answers her himself. With no handyman on a job of hers, or a complaint about us, Ben has it as before. price-haggle: haggling is the desk's with nothing for Ben (answer 277); the desk names a saving only if her own page shows it, so on the multi-quote page (Handy AI's price and handymen's prices), which has no Flex or Relax, it names paying in full and never Flex or Relax; a new stage covers a handyman's own quote where he selected Flex and Relax; Ben's own offer stage is kept. Every safety check is kept.",
+      "files": ["complaint.json", "price-haggle.json"]
     }
   ]
 }

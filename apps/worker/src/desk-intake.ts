@@ -62,6 +62,7 @@ import {
   repeatJobIdOf,
   turnWords,
   unendedJob,
+  liveAssigneeOf,
 } from '@handy-os/comms';
 import { DESK_INBOUND_TOPIC, knownName, systemActor, type Actor, type Channel } from '@handy-os/contracts';
 import {
@@ -123,6 +124,7 @@ import {
   formReachOf,
 } from '@handy-os/desk';
 import { loadQuoteForJob, reviewQuoteScope, scopeReviewLineTitles, lastSentQuote } from '@handy-os/quoting';
+import { repricesItself } from './quote-reprice';
 import { addressesOfParty, can, isUkNonMobile, loadPrincipal } from '@handy-os/identity';
 import { and, asc, desc, eq, exists, inArray, not, sql } from 'drizzle-orm';
 import { plainAcknowledgement, emergencyIn, type Emergency, type OpenCase } from '@handy-os/agents';
@@ -493,7 +495,16 @@ async function readInboundTurn(
             .select()
             .from(turns)
             .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, id)));
-          if (row) await reviewHandoff(scope, row, held.jobId!, file, now());
+          // The desk reads the burst unless it is routed to the handyman who holds the job.
+          if (row)
+            await reviewHandoff(
+              scope,
+              row,
+              held.jobId!,
+              file,
+              now(),
+              !route || !!prepared.classification?.escalations.length,
+            );
         }
         // An urgent job carries the Priority marker on Ben's jobs list, in place of a card (ruling 284).
         if (
@@ -1260,15 +1271,20 @@ async function reviewHandoff(
   jobId: string,
   file: CaseFile,
   now: Date,
+  /** The desk reads this turn next and re-prices a change that is not a restricted matter itself. */
+  deskReprices = false,
 ): Promise<void> {
   if (!(await amendableJob(scope, jobId))) return;
   const quote = await loadQuoteForJob(scope, jobId);
-  const evidence =
+  const restricted =
     restrictedScopeReview(turnWords(row)) ??
     (quote
       ? restrictedScopeReview(turnWords(row), await scopeReviewLineTitles(scope, jobId, quote.quoteId))
-      : null) ??
-    ((await requiresScopeReview(scope, [row.id])) ? 'uncertain' : null);
+      : null);
+  // A change only the router read, on a job whose standing price is Handy's own: nothing is held
+  // here. The desk re-prices it on its turn (./quote-reprice.ts) and holds it only if that fails.
+  if (!restricted && deskReprices && (await repricesItself(scope, jobId))) return;
+  const evidence = restricted ?? ((await requiresScopeReview(scope, [row.id])) ? 'uncertain' : null);
   if (evidence && quote && !(await lastSentQuote(scope, quote.quoteId))) {
     const [version] = await scope.tx
       .select({ id: schema.quoteVersions.id, status: schema.quoteVersions.status })
@@ -1849,7 +1865,9 @@ export async function reviewCommunicationScope(
     const stage = standing.file.stage;
     const gateReopen = standing.file.gateReopen;
     if (!standing.file.turns.some((turn) => turn.id === row.id)) land(standing.file, from.partyId, row, []);
-    await reviewHandoff(scope, row, jobId, standing.file, at);
+    // The desk reads this message next unless a handyman holds the job: then it is his, and a
+    // change to its work is held for a person as before.
+    await reviewHandoff(scope, row, jobId, standing.file, at, !(await liveAssigneeOf(scope, jobId)));
     if (standing.file.scopeReviewTurnId === turnId)
       supersedePricedScopeRequests(
         standing.file,

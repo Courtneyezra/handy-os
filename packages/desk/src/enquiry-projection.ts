@@ -210,6 +210,11 @@ export async function projectEnquiry(
     by: Actor;
     lines?: readonly EnquiryWork[];
     location?: EnquiryLocation | null;
+    /**
+     * The customer changed the work on a quote she already has and it is being re-priced now: the
+     * job's work is written from these lines although it has a quote, with no review pending.
+     */
+    amend?: boolean;
   },
 ): Promise<void> {
   const mine = and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.jobId));
@@ -255,7 +260,7 @@ export async function projectEnquiry(
     input.file.scopeReviewTurnId &&
     Array.isArray(reviewedSources) &&
     reviewedSources.includes(input.file.scopeReviewTurnId);
-  const work = input.file.job.quoteRef && !reviewed ? undefined : input.lines;
+  const work = input.file.job.quoteRef && !reviewed && !input.amend ? undefined : input.lines;
   const title = work?.length
     ? work.map((line) => line.title).join('; ')
     : objective!.title === 'New enquiry'

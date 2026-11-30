@@ -9,7 +9,7 @@
  */
 import type { EventActorKind, JobSheet, JobStage, JobViewer, ProgressStep } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { can, type Principal } from '@handy-os/identity';
+import { can, phonesOfParties, type Principal } from '@handy-os/identity';
 import { jobBookingState, signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
 import { and, asc, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { absoluteObjectUrl } from '../object-url';
@@ -158,6 +158,11 @@ export async function jobSheet(
     );
   const showDoor =
     viewer === 'desk' || (viewer === 'assigned' && record.open && DOOR_STAGES.has(record.card.stage));
+  // The customer's own number is the desk's alone, and only for staff who may see it.
+  const customerPhone =
+    viewer === 'desk' && can(principal, 'customers.see_contact')
+      ? (await phonesOfParties(scope, [record.customerPartyId])).get(record.customerPartyId)
+      : undefined;
   const step = progressRow?.step;
   const progress =
     viewer !== 'offered' && step && booked ? { step: step as ProgressStep, day: booked.day } : undefined;
@@ -191,6 +196,7 @@ export async function jobSheet(
           address: record.address,
           accessNotes: record.accessNotes,
           parkingNotes: record.parkingNotes,
+          ...(customerPhone ? { customerPhone } : {}),
         }
       : null,
     lead: lead && viewer !== 'offered' ? { ...lead, assignedAt: lead.assignedAt.toISOString() } : null,

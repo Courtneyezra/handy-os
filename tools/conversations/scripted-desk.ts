@@ -480,7 +480,8 @@ export type ToolUse = { name: string; input: Record<string, unknown> };
 const expects = (e: TurnExpect, ...kinds: string[]) => e.checks.some((c) => kinds.includes(c.kind));
 
 /** Whether the turn expects a quote to be drafted now. */
-export const quoteDue = (e: TurnExpect) => expects(e, 'quote_drafted', 'quote_lines', 'quote_promised');
+export const quoteDue = (e: TurnExpect) =>
+  expects(e, 'quote_drafted', 'quote_lines', 'quote_promised', 'quote_message_only');
 
 /** The reason a hand-over to Ben is for, from the customer's latest words. */
 export function escalationReason(words: string): string {
@@ -514,6 +515,8 @@ const RE_LINK_SLOT = /\[link\]/i;
 
 /** A sample that tells the customer their address is not one we cover. */
 const RE_TURNS_ADDRESS_AWAY = /\bwe don'?t cover\b|\boutside (?:our|the) area\b/i;
+/** check_area's line for a covered place or postcode, as a sample says it: "Yes, we cover Derby." */
+const RE_AREA_COVERED_LINE = /\bYes, we cover ([^,.]+?)(?:, in our [^.]+? area)?\./g;
 /** A reply that waits for the out-of-area line update_brief hands back, the sample after it if none. */
 export const AREA_SLOT = '[area]';
 
@@ -611,7 +614,7 @@ export function planTurn(e: TurnExpect, view: CaseView): Plan {
         : bubble,
     )
     .join('\n\n');
-  if (/£|\[link\]/i.test(sample) && view.quote !== 'none' && view.quote !== 'draft')
+  if (/£|\[link\]|\[two prices\]|\[page:/i.test(sample) && view.quote !== 'none' && view.quote !== 'draft')
     tools.push({ name: 'read_quote', input: { quote_ref: null } });
   let readied = false;
   // A hand-over records nothing (a complaint, a legal question), unless the quote is due beside it.
@@ -649,6 +652,9 @@ export function planTurn(e: TurnExpect, view: CaseView): Plan {
     } else if (settle.length)
       tools.push({ name: 'update_brief', input: { category: null, fields: [], settled_questions: settle } });
   }
+  // A place or postcode the sample says we cover is checked first, and the reply says check_area's line.
+  for (const match of sample.matchAll(RE_AREA_COVERED_LINE))
+    tools.push({ name: 'check_area', input: { place: match[1]! } });
   const when = invitationIn(e.sample);
   let reply = sample.trim() ? sample : 'Lovely, thanks.';
   // A call now is offered only in working hours; outside them the sample's invitation is left out.
@@ -758,6 +764,21 @@ export const fillInvitation = (reply: string, invitation: string | null) =>
     .map((b) => b.replace(RE_CALL_SLOT, invitation ?? '').trim())
     .filter(Boolean)
     .join('\n\n');
+
+/** `[two prices]` in a sample: the sentence read_quote wrote for a quote that shows two prices. */
+export const RE_TWO_PRICES_SLOT = /\[two prices\]/gi;
+
+export const fillTwoPrices = (reply: string, sentence: string | null) =>
+  sentence ? reply.replace(RE_TWO_PRICES_SLOT, sentence) : reply;
+
+/**
+ * `[page:<key>]` in a sample: one of the sentences read_quote wrote from the customer's own quote page
+ * (`pageSentences`: dates, guarantee, fixedPrice, payInFull, cover).
+ */
+export const RE_PAGE_SLOT = /\[page:(\w+)\]/gi;
+
+export const fillPage = (reply: string, sentences: Record<string, string> | null) =>
+  sentences ? reply.replace(RE_PAGE_SLOT, (slot, key: string) => sentences[key] ?? slot) : reply;
 
 export const fillLink = (reply: string, link: string | null) =>
   link ? reply.replace(RE_LINK_SLOT, link) : reply;

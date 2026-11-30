@@ -898,6 +898,10 @@ export async function readHandymanThread(
     else if (row.type === 'job.completed') {
       label = 'Work completed';
       tone = 'success';
+    } else if (row.type === 'turn.complaint_passed') {
+      // Her complaint about the work is his to deal with (the founder, 26 Nov 2026).
+      label = 'Customer not happy with the work: over to you';
+      tone = 'warning';
     } else if (row.type === 'call.recorded') {
       const status = callStatuses.get(row.subjectId) ?? payload.status;
       label = officeCalls.has(row.subjectId)

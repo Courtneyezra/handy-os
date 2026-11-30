@@ -42,7 +42,7 @@ Checks: one question at a time; no photo ask; no postcode yet; no quote promise.
 Checks: postcode asked only after scoping is complete and only because it was not given earlier.
 
 **Customer:** NG7 2AB
-> Lovely, we'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+> Lovely, that's everything we need. (The quote message itself goes as this reply.)
 
 [quote drafted, link sent]
 > Your quote is ready: [link]
@@ -51,7 +51,7 @@ Checks: postcode asked only after scoping is complete and only because it was no
 Checks: price promised only now, with nothing open; the quote drafted and its link sent on the same turn, with no handyman approving it (customer picks, 21 Nov 2026); one visit, two lines; price from the rate card, not the model; no call line on a quote under £300 (Q3 a). One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks, the link among them, to the next turn.
 
 **Customer (only if that reply asked one more question):** It's battery powered
-> Lovely, we'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+> Lovely, that's everything we need. (The quote message itself goes as this reply.)
 
 Checks: price promised; quote drafted and its link sent, two lines; no call offer.
 

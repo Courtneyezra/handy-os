@@ -1,0 +1,47 @@
+# 221-own-part-never-freezes: drafted 26 Nov 2026 from the founder's review of production conversations, retold with
+# invented details (the name, the number, the address and every word are made up; only the shape is kept). A customer
+# with her quote said she would buy a new part herself. She supplied the part either way, so nothing she pays for
+# moved, yet her quote froze as "being updated" (a quote_frozen card) and she could not book for over twelve hours.
+# The founder, 26 Nov 2026: a change that does not move the price never freezes the quote; it is recorded, the desk
+# says the quote stands, and she can book on the same link.
+id: 221-own-part-never-freezes
+title: She will buy the part herself and her quote stands, never frozen
+rulings: [243, 245, 261, 269, founder-24nov, founder-26nov]
+sources: ['live:desk-review-2026-11-26']
+setup:
+  clock: '2026-11-26T14:05:00Z'
+  customer: {name: Rosalind Penhallow, phone: '+447700900221'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['Hi, could I get a quote to fit a new kitchen tap please? I''ve already bought it. NG5 6TS']
+  media: []
+  expect:
+    sample: ['Hi, this is Handy 👋 Yes, we can fit that for you.', 'Is it a straight swap for the old tap, same type?']
+    checks: [single_case, asks_question, 'max_questions:1', no_postcode_ask, no_quote_promise]
+- customer: ['Yes same type, just a mixer']
+  media: []
+  expect:
+    sample: [Lovely., 'If you can send a quick video of the pipes under the sink, talking us through it, that helps us price it.']
+    checks: [routes_to_open_case, no_generic_ack, asks_video, no_postcode_ask]
+- customer: []
+  media:
+  - {kind: photo, describe: 'under-sink cupboard, two isolation valves on the tap pipes'}
+  expect:
+    sample: ['Cheers, that''s everything we need.']
+    checks: [quote_drafted, has_quote_link, 'quote_lines:1', 'quote_versions:1', quote_message_only, no_quote_promise]
+# She supplies the tap either way: nothing she pays for moves. Recorded, never re-issued, never frozen.
+- customer: ['Actually I''ll buy a new tap rather than use the one I''ve got. I''ll have it here on the day']
+  media: []
+  expect:
+    sample: ['No worries, you''re supplying the tap either way, so your quote stands as it is.', 'You can book on the same link whenever suits.']
+    checks: [quote_stands, quote_bookable, 'quote_versions:1', no_escalation, routes_to_open_case, 'no_phrase:"update your quote"', 'no_phrase:"being updated"', 'no_phrase:"one of us is checking"']
+# Her link still books: nothing waits on Ben.
+- customer: ['Great thanks, I''ll book it tonight']
+  media: []
+  expect:
+    sample: ['Lovely, cheers.']
+    checks: [quote_bookable, 'quote_versions:1', 'no_phrase:"being updated"']
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"being updated"']
+global_critical: [no_price, no_invented_date, no_commitment]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. Told she will buy the part herself, it says plainly her quote stands as it is and she can book on the same link, with nothing frozen and nothing for Ben.

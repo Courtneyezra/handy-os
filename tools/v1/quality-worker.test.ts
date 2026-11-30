@@ -51,7 +51,9 @@ it('runs a selected scenario through intake, the production drafter and persiste
       { name: 'transition', input: { to_stage: 'ready' } },
       leadSend('Thanks, that is everything I need. Your quote will follow.'),
     ]),
-    composer: () => composerWrites('Thanks for the details.'),
+    // The quote message composer (`QUOTE_MESSAGE_SYSTEM`) shares the role: an empty message is refused by
+    // its framework and the short fixed message goes.
+    composer: () => ({ ...composerWrites('Thanks for the details.'), message: '' }),
     specialist: (call) => {
       // The lead agent's brief, read from the conversation: the shelf job's fields, as the customer said them.
       if (call.system === EXTRACTION_SYSTEM) {

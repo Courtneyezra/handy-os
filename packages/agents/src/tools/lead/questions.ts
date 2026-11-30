@@ -39,6 +39,21 @@ export const RE_REMINDER =
 export const RE_QUOTE_PROMISE =
   /\b(?:quote|price)s?\b[^.?!]{0,40}\b(?:follows?|following|on (?:its|the) way|coming|will be (?:with you|sent|ready)|shortly|soon)\b|\b(?:send|get|have) (?:you |over )?(?:the|your|a) (?:quote|price)\b/i;
 
+/**
+ * Words that say the quote is still to come, beyond `RE_QUOTE_PROMISE`: the quote-link line and the
+ * wait line too. Never true once a version has gone to her, nor in the message that carries it.
+ */
+export const RE_QUOTE_COMING = new RegExp(
+  [
+    RE_QUOTE_PROMISE.source,
+    String.raw`\bon (?:its|the) way\b`,
+    String.raw`\bwithin the hour\b`,
+    String.raw`\bcome as a link\b`,
+    String.raw`\bonce it['’]?s priced\b`,
+  ].join('|'),
+  'i',
+);
+
 const RE_SUPPLY_WORDS =
   /\b(?:suppl(?:y|ies|ied|ying)|provid(?:e|es|ed|ing)|bought|buy(?:ing)?|purchas(?:e|ed|ing)|sourc(?:e|ed|ing))\b/gi;
 

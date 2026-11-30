@@ -194,6 +194,35 @@ describe('the pre-filter at the intake', () => {
   });
 });
 
+// The fix asked for on 30 Nov 2026: a first message that is only a photo is answered, though the
+// router's model reads it as not from a customer.
+it('answers a first message that is only a photo, though the model reads it as a supplier’s', async () => {
+  const phone = mobile();
+  const arrived = await receiveMessage(
+    t.db,
+    business,
+    {
+      channel: 'whatsapp',
+      from: `whatsapp:${phone}`,
+      to: `whatsapp:${business.businessPhone}`,
+      body: '',
+      media: [{ contentType: 'image/jpeg', ref: 'scripted/first-photo.jpg' }],
+      providerMessageId: randomUUID(),
+    },
+    { now },
+  );
+  if (arrived.outcome !== 'recorded') throw new Error(arrived.outcome);
+  await workDeskQueue(
+    t.db,
+    business,
+    worker(models(() => reading({ intent: 'supplier_or_spam', confidence: 0.95 }))),
+  );
+  expect(sentTo(phone).length).toBeGreaterThan(0);
+  expect(
+    await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)),
+  ).not.toBeNull();
+});
+
 /** Ben's cards on a conversation, but for the call card a new lead gets (the founder's call decision of 18 Nov 2026 removes it). */
 const cardsOn = async (conversationId: string) =>
   (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope)))

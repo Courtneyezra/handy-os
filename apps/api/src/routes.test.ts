@@ -26,7 +26,7 @@ import {
   raisePaidVersionReplaced,
   raiseRefund,
   setRefundLimit,
-  setServiceArea,
+  setServiceAreas,
   resolveException,
 } from '@handy-os/desk';
 import {
@@ -343,8 +343,10 @@ describe('GET /v1/me', () => {
       'diaries.manage',
       'handymen.manage',
       'showcase.manage',
+      'customers.see_contact',
       'feed.manage',
     ]);
+    expect(handyman.capabilities).not.toContain('customers.see_contact');
   });
 });
 
@@ -488,11 +490,14 @@ describe('GET /v1/jobs/:jobId', () => {
     const desk = await read('jobSheet', { as: 'operator', jobId: fixtures.first.jobs.grout });
     expect(desk.visit).toMatchObject({
       customerName: 'Test Customer',
+      customerPhone: seeded.first.customerPhone,
       address: { line1: '3 Example Road', postcode: 'NG3 1AA' },
       accessNotes: 'Side gate is unlocked.',
     });
 
     const booked = await read('jobSheet', { as: 'handyman', jobId: fixtures.first.jobs.worktop });
+    // Booked, he has the door, but never the customer's own number: he rings through the Handy number.
+    expect(JSON.stringify(booked)).not.toContain(seeded.first.customerPhone);
     expect(booked.viewer).toBe('assigned');
     expect(booked.job.stage).toBe('scheduled');
     expect(booked.visit).toEqual({
@@ -1546,6 +1551,9 @@ describe('GET /v1/desk/jobs', () => {
     ]);
     const second = await read('deskJobs', { as: 'operator', in: seeded.second });
     expect(second.jobs).toHaveLength(8);
+    // The customer's own number is on every card, for the desk to ring back from any phone.
+    expect(seededJob?.customerPhone).toBe(seeded.first.customerPhone);
+    expect(second.jobs.every((job) => job.customerPhone === seeded.second.customerPhone)).toBe(true);
     expect(second.jobs.map((job) => job.jobId).filter((id) => jobs.some((job) => job.jobId === id))).toEqual(
       [],
     );
@@ -3618,14 +3626,18 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     expect((await settingOf('cancellation')).edit).toEqual(cancellation);
 
     // A change asked for over a value the setting no longer holds goes stale, not live.
-    await ask_('service_area', { districts: ['NG1', 'NG2'] });
+    await ask_('service_area', { areas: [{ name: 'Nottingham', districts: ['NG1', 'NG2'], places: [] }] });
     const area = (await waitingFor('service_area', 'operator'))!;
     await withBusiness(t.db, business, (scope) =>
-      setServiceArea(scope, ['NG5'], { by: systemActor('test') }),
+      setServiceAreas(scope, [{ name: 'Arnold', districts: ['NG5'], places: [] }], {
+        by: systemActor('test'),
+      }),
     );
     expect((await decide(area.id, 'approve', 'operator')).status).toBe(409);
     expect(await waitingFor('service_area', 'operator')).toBeUndefined();
-    expect((await settingOf('service_area')).edit).toEqual({ districts: ['NG5'] });
+    expect((await settingOf('service_area')).edit).toEqual({
+      areas: [{ name: 'Arnold', districts: ['NG5'], places: [] }],
+    });
 
     // The pay share needs a second staff signer: Ben may not, another admin may.
     const share = (await settingOf('pay_share')).edit as { percent: number };

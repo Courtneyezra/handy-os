@@ -13,7 +13,7 @@ import {
 } from '@handy-os/comms';
 import { createFakeVoiceProvider, createFakeProviders, setTestSetting } from '@handy-os/comms/testing';
 import { agentActor, partyActor, systemActor } from '@handy-os/contracts';
-import { schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import { seedTestBusinesses, type TestDatabase, type SeededBusiness } from '@handy-os/db/testing';
 import { addIdentifier, createParty, loadPrincipal } from '@handy-os/identity';
 import { assignByOperator, assignLead, releaseLead } from '@handy-os/orchestration';
@@ -234,6 +234,61 @@ it('outbound provider IO holds contact until it finishes; reassignment then refu
   await transfer;
   expect(await send('stale-old-holder')).toMatchObject({ outcome: 'absent' });
   expect(providers.messaging.sent).toHaveLength(1);
+});
+
+/**
+ * An order the scheduler can reach by chance, held on purpose. Ben's reassignment holds the job and
+ * the customer (as releaseLead's conversation does) while a send settles: its turn.sent row names the
+ * job and the customer, so the foreign keys share-lock both and it waits on the customer. Placing the
+ * job then sends Handy's standing draft, and approving it must not ask for a job lock the settling
+ * send's share lock refuses: that would close the cycle, and Postgres kills one side with 40P01.
+ */
+it('placing a job with a standing draft never deadlocks against a send settling on it', async () => {
+  const f = await fixture();
+  await inside(f.answer);
+  const providers = createFakeProviders(randomUUID());
+  const sent = await sendHandymanMessage(
+    t.db,
+    business,
+    {
+      jobId: f.jobId,
+      contractorPartyId: f.handyman,
+      text: 'I can help with your tap.',
+      idempotencyKey: 'settle',
+    },
+    { providers, now: () => NOW },
+  );
+  if (sent.outcome !== 'sent') throw new Error('No send to settle');
+  const held = latch(),
+    release = latch();
+  const transfer = inside(async (scope) => {
+    await lockContact(scope, f);
+    held.release();
+    await release.promise;
+    return f.reassignment(scope);
+  });
+  await held.promise;
+  // The settlement's own write: an event on the turn that names the job and the customer.
+  const settling = inside((scope) =>
+    appendEvent(scope, {
+      type: 'turn.sent',
+      actor: partyActor(f.handyman),
+      subjectId: sent.turnId,
+      payload: { channel: 'whatsapp', providerCodes: [] },
+      idempotencyKey: `turn.sent:${sent.turnId}:settling-behind-reassignment`,
+      channel: 'whatsapp',
+      jobId: f.jobId,
+      partyId: f.customer,
+    }),
+  );
+  try {
+    await contended();
+  } finally {
+    release.release();
+  }
+  expect(await transfer).toMatchObject({ assignmentId: expect.any(String) });
+  await settling;
+  expect(await f.receive()).toMatchObject({ outcome: 'recorded' });
 });
 
 it('transfer wins over stale AI delivery and concurrent delivery callbacks settle only once', async () => {

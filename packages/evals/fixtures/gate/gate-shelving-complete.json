@@ -18,7 +18,7 @@
         "confidence": 0.9
       },
       "wall_type": {
-        "value": "brick",
+        "value": "solid wall",
         "confidence": 0.75
       },
       "customer_supplies_shelves": {

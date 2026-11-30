@@ -88,6 +88,8 @@ export interface QuoteAgentLaneInput {
   intakeLines?: Array<NonNullable<QuoteAgentInput['intakeLines']>[number] & { reviewNote?: string | null }>;
   /** A redraft from the draft that stands and the answer kept on it: the handyman's, or the customer's to a reopened gate. */
   sourceVersionId?: string;
+  /** A re-price of Handy's standing price: kept as it stands when the redraft charges the same (`draftAgentQuote`). */
+  keepIfUnchanged?: boolean;
   /**
    * Asked for once the case passed the gate: a draft whose questions reopen the gate waits for the
    * customer's answers and is not offered to a handyman (the desk's turn asks them).
@@ -499,6 +501,7 @@ export async function draftWithQuoteAgent(
       flexDays: draft.flexDates as FlexDays,
       attemptKey: agentDraftAttemptKey(input.jobId, input.sourceVersionId),
       sourceVersionId: input.sourceVersionId,
+      ...(input.keepIfUnchanged ? { keepIfUnchanged: true } : {}),
       awaitingAnswers,
       scopeConfident: draft.scopeConfident,
       scopeNote: draft.scopeNote || null,

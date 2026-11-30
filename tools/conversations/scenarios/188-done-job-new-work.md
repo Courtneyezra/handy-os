@@ -21,7 +21,7 @@ Checks: new work after a finished job is a new case, not an amendment to the tap
 Checks: the new work's case carries the turn: `one_reply`; `no_escalation`; `routes_to_open_case`; `no_postcode_ask`; `max_questions:1`; `no_day_of_job_ask`.
 
 **Customer:** About 3 metres, with the stairs and a small landing. Just send the quote over when it's ready.
-> Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+> Cheers. We'Lovely, that's everything we need. (The quote message itself goes as this reply.)'ll come as a link where you can pick a day that suits.
 
 Checks: `one_reply`; `quote_drafted`; `quote_promised`; `no_escalation`; `routes_to_open_case`.
 

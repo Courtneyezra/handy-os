@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import {
   cannotSearch,
   productLinkReader,
+  quoteMessageComposer,
   type DescribeCall,
   type DescribeResult,
   type ModelClient,
@@ -76,7 +77,7 @@ import { JOURNEY_MEDIA_DIR } from '@handy-os/evals';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { createFakeDocumentStore, createFakePaymentProvider, memoryObjectStore } from '@handy-os/money';
 import { assignLead, configuredVroom, setContractorProfile } from '@handy-os/orchestration';
-import { setQuotingSetting } from '@handy-os/quoting';
+import { quoteLinkStandingOf, setQuotingSetting } from '@handy-os/quoting';
 import { setStandingDay } from '@handy-os/scheduling';
 import {
   createWorker,
@@ -330,7 +331,13 @@ async function preparePlay(
     payments,
     providers,
     notices: { providers, now },
-    delivery: { providers, publicSiteOrigin: ORIGIN, now },
+    // The quote message is written on the run's own models, as the desk's turn and the queue write it.
+    delivery: {
+      providers,
+      publicSiteOrigin: ORIGIN,
+      now,
+      compose: (facts) => quoteMessageComposer(routed)(facts),
+    },
     calls: { voice, publicBaseUrl: ORIGIN },
     quotePage: {
       payments,
@@ -414,6 +421,7 @@ async function preparePlay(
         bridge,
         recordings,
         quoteAgent: { client: routed, vroom: configuredVroom() },
+        quoteMessage: quoteMessageComposer(routed),
       }),
       database.db,
       trace,
@@ -1065,6 +1073,7 @@ async function preparePlay(
         replies,
         openCases: 0,
         quoteVersions: 0,
+        quoteVersionsSent: 0,
         currentQuote: null,
         quoteAmounts: [],
         booked: false,
@@ -1090,8 +1099,17 @@ async function preparePlay(
       'select count(*)::int as n from case_files where business_id=$1 and party_id=$2 and is_open',
       [b, partyId],
     );
-    const versions = await database.admin<{ id: string; total_pence: number; deposit_pence: number }>(
-      `select v.id, v.total_pence, v.deposit_pence from quote_versions v
+    const versions = await database.admin<{
+      id: string;
+      job_id: string;
+      total_pence: number;
+      deposit_pence: number;
+      cover_pence: number | null;
+      sent: boolean;
+    }>(
+      `select v.id, q.job_id, v.total_pence, v.deposit_pence, q.fixed_price_cover_pence as cover_pence,
+              v.approved_at is not null as sent
+         from quote_versions v
          join quotes q on q.business_id=v.business_id and q.id=v.quote_id
          join jobs j on j.business_id=q.business_id and j.id=q.job_id
         where v.business_id=$1 and j.customer_party_id=$2
@@ -1141,6 +1159,19 @@ async function preparePlay(
              from events
             where business_id=$1 and type in ('router.decided', 'agent.decided') and subject_id = any($2::uuid[])
               and payload->>'action' = 'communication.classified'`,
+          [b, burst],
+        )
+      : [];
+    // A change to the work re-priced on the turn (apps/worker/src/quote-reprice.ts): the change's own
+    // turn, or her yes to the desk's question about an earlier one (keyed by the change's turn), so
+    // any re-price recorded after this burst arrived.
+    const repriced = burst.length
+      ? await database.admin<{ action: string }>(
+          `select payload->>'action' as action from events
+            where business_id=$1 and type='agent.decided' and idempotency_key like 'agent.decided:quote-reprice:%'
+              and seq > (select min(seq) from events where business_id=$1 and type='turn.recorded'
+                           and subject_id = any($2::uuid[]))
+            order by seq`,
           [b, burst],
         )
       : [];
@@ -1199,6 +1230,7 @@ async function preparePlay(
       replies,
       openCases: cases?.n ?? 0,
       quoteVersions: versions.length,
+      quoteVersionsSent: versions.filter((v) => v.sent).length,
       currentQuote: versions[0]
         ? {
             lines: current.map((l) => ({
@@ -1216,8 +1248,19 @@ async function preparePlay(
           Number(v.total_pence),
           Number(v.deposit_pence),
           Number(v.total_pence) - Number(v.deposit_pence),
+          // The quote's own Fixed-price guarantee line, and the total the page shows with it.
+          ...(v.cover_pence ? [Number(v.cover_pence), Number(v.total_pence) + Number(v.cover_pence)] : []),
         ]),
       ],
+      repriced: repriced[0]?.action.replace('quote.reprice_', '') ?? null,
+      quoteCover: versions[0]?.cover_pence ? Number(versions[0].cover_pence) : null,
+      quoteLink: versions[0]
+        ? (
+            await withBusiness(database.db, business, (scope) =>
+              quoteLinkStandingOf(scope, versions[0]!.job_id, now()),
+            )
+          ).standing
+        : null,
       booked: !!booking,
       bookedFor: booking
         ? new Date(`${booking.first_day}T12:00:00Z`).toLocaleDateString('en-GB', {
@@ -1278,7 +1321,7 @@ async function preparePlay(
   for (const [key, value] of Object.entries(scenario.setup.settings ?? {}))
     await setTestSetting(database.db, business, key, value, now());
   const area = scenario.setup.knowledge_base?.service_area;
-  if (area) await setTestSetting(database.db, business, 'area.districts', [...area].sort(), now());
+  if (area) await setTestSetting(database.db, business, 'area.coverage', area, now());
   const cancelling = scenario.setup.knowledge_base?.cancellation;
   if (cancelling)
     await setTestSetting(

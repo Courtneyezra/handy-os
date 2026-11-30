@@ -110,13 +110,14 @@ describe('staging on Railway', () => {
     }
   });
 
-  it('keeps the existing GitHub sources on main', async () => {
+  it('releases api, worker and web from main only once the checks on the commit pass', async () => {
     const all = await services();
     for (const name of ['api', 'worker', 'web']) {
       expect(all[name]?.source, name).toEqual({
         type: 'github',
         repo: 'Courtneyezra/handy-os',
         branch: 'main',
+        checkSuites: true,
       });
     }
   });

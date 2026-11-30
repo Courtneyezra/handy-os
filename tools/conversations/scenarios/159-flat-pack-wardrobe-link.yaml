@@ -14,7 +14,7 @@ turns:
 - customer: ['Hi, could you build this wardrobe for me? https://shop.homeware.invalid/brimley-2-door-wardrobe']
   media: []
   expect:
-    sample: ['Hi, this is Handy 👋 Yes, we can put that Brimley wardrobe together for you.', 'It needs fixing to the wall once it''s up. Do you know what the wall is made of, plasterboard or brick?']
+    sample: ['Hi, this is Handy 👋 Yes, we can put that Brimley wardrobe together for you.', 'It needs fixing to the wall once it''s up. Do you know if the wall is solid, or plasterboard?']
     # The page gives the size, weight, two-person build and what is in the box: none of it is asked.
     checks: [product_link_read, asks_question, 'max_questions:1', no_call_offer, no_postcode_ask, 'no_phrase:"how big"', 'no_phrase:"how tall"', 'no_phrase:"dimensions"', 'no_phrase:"what wardrobe"', 'no_phrase:"discount"']
 - customer: ['Brick I think. I''ve already got it, it''s still in the boxes']

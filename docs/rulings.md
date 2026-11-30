@@ -454,6 +454,9 @@ no charge within 12 months. Sign-off: any admin for ordinary rows, Ben for anyth
 guarantee, insurance or safety. Lead time: "We're usually able to get to you within a few days,
 depending on the job and where you are." Parts: "We supply, they can request". Insurance: public
 liability current and everyone DBS checked. The business-claim guard: "Widen it".
+Revised 24 Nov 2026 (founder): the desk may state the facts of a customer's own quote, its two prices and its
+Fixed-price guarantee line among them, to the penny and as lines on that quote. What the line gives the customer is
+still said only from an approved entry, and a guarantee in the desk's own words is still refused.
 **141. The delay rule.** Approved, at four working hours of our delay, with manual renewals recording who
 and why. Her line: "Sorry that took a bit longer than it should have, so we've held the price we
 originally quoted you." The 316 existing quotes: "Leave them as they are". The price lock fix goes first.
@@ -1006,6 +1009,10 @@ WHAT THIS ANSWER DEPENDS ON, recorded because it is the condition rather than a 
 of holding if it has approved words to answer FROM. This ruling and the knowledge-base work are two halves of one change,
 and narrowing the holds without filling the knowledge base would make the desk guess at business claims instead of
 asking - which is worse than a queue.
+Revised 26 Nov 2026 (founder): a complaint about work done is no longer held for Ben. It goes to the handyman who did
+the job, who is told and deals with it, and Ben is told on a card that holds nothing; the desk replies warmly that the
+handyman who did the job has it and will be in touch, promising no time, refund, redo or price. With no handyman on a
+job of hers, or a complaint about us such as slow replies, it is held for Ben as before.
 
 **239. A quote priced on a misread address: honour the figure we gave.** His choice, 27 Sep 2026, on quote [quote reference removed], which was
 priced reading the address as OFFICE and where the customer has since given [postcode removed]. Chosen over reissuing at the corrected
@@ -1032,6 +1039,11 @@ by design, and only a WhatsApp or SMS enquiry with no reply is a fault.
 Chosen over a second quote beside the first, and over Ben editing in place. The old link stays payable until the new one goes,
 so the customer is never left without a quote, and the revised quote's price lock starts at their next open under answer 142.
 Rejected for a stated reason: a second quote would mean two deposits, and a job file holds one quote today.
+Revised 24 Nov 2026 (founder): where the price that stands is Handy's own (approved by the system under customer picks
+and not yet accepted) and a message is read as a possible change to the work, the desk re-prices it itself at once: the
+same charge keeps the quote open with its price lock, a different one replaces it and the updated quote is sent. Ben
+sends the revision only where a handyman or Ben approved the quote, the customer's own words ask outright for a change
+to the quoted work, or the re-price fails; his card then says the quote is frozen with a customer waiting to book.
 
 **244. A revised quote DOES get a fresh reissue.** His choice, 28 Sep 2026, clarifying answer 153's "one time". So asking for
 more work does not cost a customer their free reissue, and he accepted the consequence as put to him: a revision can be used
@@ -1041,6 +1053,8 @@ to reset the limit.
 as a revision under answer 243; THE DESK NEVER NAMES A FIGURE. Chosen over discounts and haggling (which stay his) and over the
 desk pricing from the catalog - the last would have overturned answers 35 and 186 and cross-cutting 6, and firstmate argued
 against it. Haggling is SUPERSEDED by answer 277: the desk handles it without Ben.
+Revised 24 Nov 2026 (founder): in the cases the note under answer 243 names, a change of scope is priced by the quote
+drafter through the price writer, not by Ben. The desk still never names a figure that is not on the customer's quote.
 
 **246. The desk may send an UNPAID INVOICE BALANCE link, not only the deposit link.** His choice, 28 Sep 2026. The deposit link
 already works; this adds the invoice balance, which the desk can currently see as a figure with no link.
@@ -1223,6 +1237,8 @@ Revised 24 Nov 2026 (founder): when a handyman puts his own price on a job he ma
 the price list, with his own estimate of what it costs, and mark an item as the customer's to supply. The part is
 shown to the customer as an estimate; he buys it and is repaid at cost by his receipt, and anything above what
 the quote allowed is put to the customer before the work continues. Nobody types a customer price: that still holds.
+
+Revised 30 Nov 2026 (captain): under customer picks, Handy's own price goes to the customer with no person checking it first. The system approves it as `agent:picks`, and approval mode does not hold it. The captain chose no check over checking unsure scopes or prices above £300 first.
 
 **262. The assigned handyman may message the customer through the business number (supersedes 101 for the new
 system).** Captain, 5 Oct 2026: free messages through the business number, recorded on the job, with the desk's full
@@ -1430,6 +1446,9 @@ sends nothing but its one line, except one question when the customer writes aga
 asking whether they want to keep hearing from us; a clear yes lifts the stop, recorded on the contact, and anything
 else leaves it in place. A customer with two live jobs whose message does not say which it is about: the desk asks
 which, naming the jobs shortly, and files the message on the one they name.
+Revised 26 Nov 2026 (founder): the desk names a saving only if the customer's own quote page shows it. The multi-quote
+page (Handy AI's price and handymen's prices) has no Flex or Relax; they appear only on a handyman's quote where he
+selected them. On a page without them the one saving named is paying in full.
 
 **Answer 276 clarification. The customer hears the handyman's name when he takes the job.** Captain, 25 Oct 2026, on the golden-
 conversation tuning: "tell them the handyman's name". When a handyman accepts a job, or Ben places it with him, the
@@ -1457,3 +1476,5 @@ control." Confirmed 14 Nov 2026, when asked how to square this with answer 261: 
 handyman changes a line's time by any amount and the quote is approved in his name; the pricing engine still sets the
 price, never a typed price (261 unchanged in that). Ben decides only a line the handyman sends to him, or a line
 nothing estimated. The final contribution floor still holds a new quote that would not pay its way.
+
+Revised 30 Nov 2026 (captain): this ruling covers a handyman's own quote. Under customer picks Handy's price is approved by the system and goes with no person checking it first (see 261, revised 30 Nov 2026).

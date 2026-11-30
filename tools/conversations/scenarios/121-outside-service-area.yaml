@@ -15,9 +15,11 @@ setup:
   handyman_claimed: false
   knowledge_base:
     approve: [area_covered]
-    # The districts the founder's map offers (POSTCODE_DISTRICT_POINTS): Nottingham and the Derby
-    # districts near it, Allestree (DE22) among them. With no area set every postcode is inside it.
-    service_area: [NG1, NG2, NG3, NG4, NG5, NG6, NG7, NG8, NG9, NG10, NG11, NG12, NG13, NG14, NG15, NG16, DE1, DE3, DE7, DE21, DE22, DE23, DE24, DE72]
+    # Nottingham and the Derby districts near it, Allestree (DE22) among them (26 Nov 2026: areas with
+    # their districts and places, area.coverage, replaced the bare district list).
+    service_area:
+    - {name: Nottingham, districts: [NG1, NG2, NG3, NG4, NG5, NG6, NG7, NG8, NG9, NG10, NG11, NG12, NG13, NG14, NG15, NG16], places: [Beeston, West Bridgford, Arnold, Carlton, Hucknall]}
+    - {name: Derby, districts: [DE1, DE3, DE7, DE21, DE22, DE23, DE24, DE72], places: [Allestree, Mickleover]}
 turns:
 - customer: ['Hi, can you put some shelves up for me? LE2 1AB']
   media: []
@@ -38,7 +40,7 @@ branches:
   - customer: ['Hi, can you put some shelves up for me? Allestree, DE22 2AA. Got the shelves, two of them, 80cm']
     media: []
     expect:
-      sample: ['Hi, this is Handy 👋 Yes, we can put those up for you.', 'Is the wall plasterboard or brick?']
+      sample: ['Hi, this is Handy 👋 Yes, we can put those up for you.', 'Is the wall solid, or plasterboard?']
       # Ruling 270: one small, clear job gets no call offer.
       # 28 Oct 2026 (scoreboard 3): the directory-gap card (nobody to offer) comes when the postcode
       # lands, a card that holds nothing, not at quoting, which a live lead's one extra question

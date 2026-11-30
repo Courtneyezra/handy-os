@@ -12,7 +12,7 @@ import { leadToolDefinitions } from '../tools/lead/index';
 import { configFor, leadCase, thread } from '../tools/lead/test-case';
 import { loadStateConfigFile } from './config';
 import { LEAD_SYSTEM, renderCase } from './prompt';
-import { runLeadTurn, type LeadTurnInput } from './loop';
+import { LeadTurnAnswer, runLeadTurn, type LeadTurnInput } from './loop';
 
 const context = { caseId: 'case-1', turnId: 'turn-1', runId: 'run-1' };
 const NOW = new Date('2026-10-20T10:00:00Z');
@@ -73,7 +73,8 @@ describe('the lead turn loop', () => {
         ports: {
           knowledge: () => [],
           serviceArea: async () => false,
-          outOfAreaLine: async () => outOfAreaWords('DE1', ['NG1']),
+          outOfAreaLine: async () =>
+            outOfAreaWords('DE1', [{ name: 'Nottingham', districts: ['NG1'], places: [] }]),
         },
       });
       if (acknowledge) {
@@ -96,7 +97,7 @@ describe('the lead turn loop', () => {
     'reconciles final extraction with %s',
     async (replyKind) => {
       const withCall = replyKind === 'call';
-      const line = outOfAreaWords('DE1', ['NG1']);
+      const line = outOfAreaWords('DE1', [{ name: 'Nottingham', districts: ['NG1'], places: [] }]);
       const client = new FakeModelClient({
         lead: ({ n }) =>
           n === 1
@@ -377,6 +378,60 @@ describe('the lead turn loop', () => {
       'ran',
       'ran',
     ]);
+  });
+
+  // A production thread of 24 Nov 2026, a question on a sent quote: the turn failed with "the answer
+  // does not fit the schema: invalid_value" and its staged reply was thrown away. The grammar does not
+  // hold the model to a listed value, and the answer has two fields named `outcome`.
+  it('keeps a staged reply when the closing answer gives the turn a request’s outcome word', async () => {
+    const client = scripted([
+      { tools: [{ name: 'send_message', input: { text: 'Morning, thanks for that.', template: null } }] },
+      {
+        final: {
+          rationale: 'answered their question',
+          outcome: 'answered',
+          requestOutcomes: [
+            { requestId: 'request:1:0', outcome: 'answered' },
+            { requestId: 'request:1:1', outcome: 'explained' },
+          ],
+          declined: false,
+        },
+      },
+    ]);
+    const result = await turn(client);
+    expect(result.error).toBeNull();
+    expect(result.exit).toBe('answered');
+    expect(result.outcome).toBe('replied');
+    expect(result.reply?.text).toBe('Morning, thanks for that.');
+    // An entry whose outcome is no listed word is left out: that request stays unanswered.
+    expect(result.requestOutcomes).toEqual([{ requestId: 'request:1:0', outcome: 'answered' }]);
+  });
+
+  it.each([
+    ['answered', 'replied'],
+    ['clarification', 'replied'],
+    ['action', 'replied'],
+    ['human', 'handed_to_person'],
+    ['Replied', 'replied'],
+    ['explained_prices', 'silent'],
+  ])('reads the closing outcome "%s" as %s', (said, read) => {
+    expect(LeadTurnAnswer.parse({ rationale: 'r', outcome: said, declined: false })).toMatchObject({
+      outcome: read,
+      requestOutcomes: [],
+    });
+  });
+
+  it('still refuses a closing answer that is not the answer’s shape', () => {
+    expect(LeadTurnAnswer.safeParse({ rationale: 'r', outcome: 3, declined: false }).success).toBe(false);
+    expect(LeadTurnAnswer.safeParse({ outcome: 'replied', declined: false }).success).toBe(false);
+    expect(
+      LeadTurnAnswer.safeParse({
+        rationale: 'r',
+        outcome: 'replied',
+        declined: false,
+        requestOutcomes: 'none',
+      }).success,
+    ).toBe(false);
   });
 
   // Golden conversation 113 (25 Oct 2026): the closing answer said it replied with nothing staged.

@@ -4,6 +4,7 @@ import { and, eq } from 'drizzle-orm';
 import { systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { createTestDatabase, seedTestBusinesses } from '@handy-os/db/testing';
+import { loadPrincipal } from '@handy-os/identity';
 import { deskJobs, exceptionsQueue } from './desk';
 
 it('counts active work only while retaining finished jobs in the desk list', async () => {
@@ -44,7 +45,9 @@ it('counts active work only while retaining finished jobs in the desk list', asy
         });
       });
       expect((await queue()).runningFine).toBe(active - 1);
-      const listed = await withBusiness(t.db, first, deskJobs);
+      const listed = await withBusiness(t.db, first, async (scope) =>
+        deskJobs(scope, (await loadPrincipal(scope, first.parties.operator))!),
+      );
       expect(listed.jobs.some((job) => job.jobId === id)).toBe(true);
       previous = 'done';
     }

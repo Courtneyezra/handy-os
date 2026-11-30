@@ -189,17 +189,36 @@ const RE_DECLINED = new RegExp(
 );
 
 /**
+ * The Fixed-price guarantee line by its name, as the quote page labels it ("Fixed-price guarantee",
+ * apps/web/src/quote/express/choice.ts) or as the code calls it (the fixed-price cover): a noun
+ * phrase naming a line of the customer's own quote. "Fixed price guaranteed" and "we guarantee a
+ * fixed price" are not the name, and stay promises.
+ */
+const RE_COVER_LINE_NAME = /\bfixed[\s-]price\s+(?:guarantee|cover)\b(?!\w)/gi;
+
+/** Whether words name the Fixed-price guarantee line: its figure is then that line's, never a work line's. */
+export const namesCoverLine = (text: string): boolean =>
+  new RegExp(RE_COVER_LINE_NAME.source, 'i').test(text);
+
+/**
  * The first guarantee or promise a reply makes for the business, or null. Words that decline one
  * pass ("We can't promise anything until we've seen it"), and so does "as promised", which keeps
  * one rather than making it. A guarantee is Ben's to sign (ruling 140), so `send_message` lets one
  * through only in the approved entry's cited wording; remaining wording is checked here (ruling 267).
+ *
+ * `coverOnQuote` is true only when `read_quote` read a Fixed-price guarantee line on the case's own
+ * quote this turn. Then the line's name is a fact of that quote, like a line's label, and naming it
+ * promises nothing ("the higher price includes the Fixed-price guarantee line on your quote"). Any
+ * other guarantee or promise word in the same reply is still refused, and with no such line on the
+ * quote the name is refused as before: the desk may not offer a guarantee the quote does not carry.
+ * What the line means is the approved knowledge-base entry's to say, never the desk's.
  */
-export function guaranteeIn(text: string): string | null {
-  for (const sentence of sentencesOf(text))
+export function guaranteeIn(text: string, coverOnQuote = false): string | null {
+  for (const sentence of sentencesOf(coverOnQuote ? text.replace(RE_COVER_LINE_NAME, 'that line') : text))
     for (const match of sentence.matchAll(RE_GUARANTEE)) {
       const clause = sentence
         .slice(0, match.index)
-        .split(/[,;:!?—–]|\s-\s|\b(?:and|but|or|so|though|although)\b/i)
+        .split(/[,;:!?\u2014\u2013]|\s-\s|\b(?:and|but|or|so|though|although)\b/i)
         .at(-1)!;
       if (RE_DECLINED.test(clause)) continue;
       if (/\bas\s*$/i.test(clause) && /^promised$/i.test(match[0])) continue;
@@ -341,6 +360,44 @@ const RE_HONEST_UNKNOWN = new RegExp(
   `\\bto hand\\b|\\b(?:don${A}?t|do not) want to (?:tell you wrong|guess)\\b|\\b(?:we${A}d|we would) rather not guess\\b`,
   'i',
 );
+
+/**
+ * The shapes a statement of how we price is said in: by the job or the hour, a fixed price, what a
+ * price is worked out from. Not the next step ("we'll price it up once we have the postcode").
+ */
+const PRICING_TERMS = new RegExp(
+  [
+    `\\bwe\\s+${HEDGE}(?:price|charge|quote)\\s+(?:you\\s+)?(?:each|every|per|by the|for each|for every|(?:a\\s+)?(?:fixed|flat|set)\\b)`,
+    `\\b(?:charg(?:e|es|ed|ing)|pric(?:e|es|ed|ing)|bill(?:s|ed|ing)?)\\s+(?:by the|per)\\s+(?:job|hour|day|visit|item)\\b`,
+    `\\b(?:hourly|day|half[\\s-]day)\\s+rates?\\b`,
+    `\\bby the hour\\b`,
+    `\\bwe\\s+${HEDGE}(?:price|charge)\\s+(?:you\\s+)?(?:for\\s+)?the\\s+(?:whole\\s+)?job\\b`,
+    `\\bour\\s+(?:prices?|pricing|rates?)\\s+(?:is|are|works?|depends?)\\b`,
+    `\\b(?:prices?|pricing)\\s+(?:is|are)\\s+(?:always\\s+)?(?:fixed|worked out|calculated|based)\\b`,
+    `\\bwe\\s+${HEDGE}work\\s+(?:out\\s+)?(?:the|our|your|each)?\\s*prices?\\s+(?:out\\s+)?(?:from|by|on)\\b`,
+    `\\b(?:it|that|this|the price|your price|every quote)(?:${A}s| is)\\s+(?:always\\s+)?(?:a\\s+)?fixed(?:[\\s-]price)?\\b(?![\\s-]*(?:price[\\s-]*)?(?:guarantee|cover))`,
+    `\\b(?:we\\s+${HEDGE}(?:give|do|offer|work to)|quotes?\\s+gives?)\\s+(?:you\\s+)?(?:a\\s+)?fixed[\\s-]prices?\\b(?![\\s-]*(?:guarantee|cover))`,
+  ].join('|'),
+  'i',
+);
+
+/**
+ * The first statement of how we price in a reply, or null. How we price is the business's to say, so
+ * `send_message` lets one through only as a sentence of the approved entry the reply cites, or of
+ * the customer's own quote page, which are taken out before this reads the rest: the founder's quote
+ * review of 28 Nov 2026 found the agent's own "we price each job from the details you give us". An
+ * honest "we don't have that detail to hand" states none.
+ */
+export function pricingTermsIn(text: string): string | null {
+  for (const sentence of sentencesOf(text)) {
+    for (const clause of sentence.split(/[,;:\u2014\u2013]|\b(?:and|but|yet|however|so|because|since)\b/i)) {
+      if (RE_HONEST_UNKNOWN.test(clause) || /^\s*we (?:don['’]?t|do not) know\b/i.test(clause)) continue;
+      const match = PRICING_TERMS.exec(clause);
+      if (match) return match[0];
+    }
+  }
+  return null;
+}
 
 /**
  * The first payment term a reply states, or null: what the deposit is or covers, whether it comes

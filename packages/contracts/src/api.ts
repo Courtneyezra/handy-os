@@ -31,7 +31,7 @@ import {
   HOUSE_RULE_SETTINGS,
   FOUNDER_SETTING_GROUPS,
   FOUNDER_SETTING_SIGNERS,
-  ServiceAreaDistricts,
+  ServiceAreas,
 } from './settings';
 import { CAPABILITIES, ROLES, type Capability } from './roles';
 import { EvalScoreboardView } from './api-eval-scoreboard';
@@ -635,6 +635,11 @@ export const JobSheet = z.object({
       }),
       accessNotes: z.string().nullable(),
       parkingNotes: z.string().nullable(),
+      /**
+       * The customer's own number, in E.164. Only on the desk's sheet, for staff who may see it
+       * (`customers.see_contact`), and only when one is on file. Never on a handyman's.
+       */
+      customerPhone: z.string().optional(),
     })
     .nullable(),
   lead: z.object({ partyId: id, name: z.string(), assignedAt: at }).nullable(),
@@ -1007,6 +1012,11 @@ export const DeskJobCard = JobCard.extend({
   customerPartyId: id,
   /** The handyman who holds the job; null while nobody does. */
   leadName: z.string().nullable(),
+  /**
+   * The customer's own number, in E.164, for staff who may see it (`customers.see_contact`).
+   * Absent for anyone else, and when no number is on file.
+   */
+  customerPhone: z.string().optional(),
 });
 export type DeskJobCard = z.infer<typeof DeskJobCard>;
 
@@ -1570,7 +1580,7 @@ export const FOUNDER_SETTING_EDITS = {
     payInFullPercent: z.number().int().min(0).max(10),
   }),
   pay_share: z.strictObject({ percent: z.number().int().min(30).max(80) }),
-  service_area: z.strictObject({ districts: ServiceAreaDistricts }),
+  service_area: z.strictObject({ areas: ServiceAreas }),
   cancellation: CancellationPolicy,
   emoji: z.strictObject({ style: HOUSE_RULE_SETTINGS['voice.emoji'] }),
   call_offer: z.strictObject({

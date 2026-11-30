@@ -1,6 +1,6 @@
 /** The intent-first router: structured output, the lanes from the registry, the fallback when the model fails, the belts under it, and the route kept on the conversation. */
 import { describe, expect, it } from 'vitest';
-import { communicationBlocks } from './communication';
+import { communicationBlocks, withPreferenceEvidence } from './communication';
 import {
   BUBBLE_CEILING,
   BUBBLE_MAX_CHARS,
@@ -2075,5 +2075,51 @@ describe('when an opt-out classification holds the conversation for a person', (
       false,
     );
     expect(communicationBlocks(unsure('call_only'), 0.9, 'Would text be better than calls?')).toBe(true);
+  });
+});
+
+// The stated intent: words unrelated to contact are never read confidently as a call preference.
+describe('what a sure channel preference needs to stand', () => {
+  const sure = { kind: 'call_only' as const, confidence: 0.99 };
+
+  it('drops one read from words that are not about being contacted', () => {
+    expect(
+      withPreferenceEvidence(sure, 'Keeping it is fine', 'Shall we take the old tap away?', 0.9),
+    ).toEqual({ kind: 'none', confidence: 0.99 });
+    expect(
+      withPreferenceEvidence({ kind: 'calls_allowed', confidence: 0.97 }, 'Yes that works', null, 0.9),
+    ).toEqual({ kind: 'none', confidence: 0.97 });
+  });
+
+  it.each(['The sink is blocked again', 'The extractor fan has stopped working'])(
+    'drops one read from job words that could also end contact: %s',
+    (words) => {
+      expect(withPreferenceEvidence(sure, words, null, 0.9)).toEqual({ kind: 'none', confidence: 0.99 });
+    },
+  );
+
+  it('drops one at exactly the threshold', () => {
+    expect(
+      withPreferenceEvidence({ kind: 'call_only', confidence: 0.9 }, 'Keeping it is fine', null, 0.9),
+    ).toEqual({ kind: 'none', confidence: 0.9 });
+  });
+
+  it.each(['Text is easier for me', "Please don't ring me", 'WhatsApp is better.'])(
+    'keeps one in the customer’s own words about contact: %s',
+    (words) => {
+      expect(withPreferenceEvidence(sure, words, null, 0.9)).toBe(sure);
+    },
+  );
+
+  it('keeps one answering our own message about calling', () => {
+    expect(withPreferenceEvidence(sure, 'No thanks', 'Shall we give you a ring tomorrow?', 0.9)).toBe(sure);
+  });
+
+  it('leaves unsure readings, other kinds and a failed reading alone', () => {
+    const unsure = { kind: 'calls_allowed' as const, confidence: 0.4 };
+    expect(withPreferenceEvidence(unsure, 'Keeping it is fine', null, 0.9)).toBe(unsure);
+    const stop = { kind: 'all_contact' as const, confidence: 0.99 };
+    expect(withPreferenceEvidence(stop, 'Keeping it is fine', null, 0.9)).toBe(stop);
+    expect(withPreferenceEvidence(null, 'Keeping it is fine', null, 0.9)).toBeNull();
   });
 });

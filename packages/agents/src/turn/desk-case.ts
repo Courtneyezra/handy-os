@@ -33,6 +33,7 @@ import {
   invalidatedJobFields,
   jobFieldKey,
   listedJobs,
+  listedValue,
   type GateBriefInput,
   type GateFieldRule,
 } from '@handy-os/domain';
@@ -47,6 +48,7 @@ import {
 } from '../tools/lead/tools';
 import { emergenciesCoveredByCall } from '../emergency';
 import { categoryFields } from '../tools/lead/brief-schema';
+import { newBuildOf, scopingBriefOf } from '../tools/lead/new-build';
 import type {
   BriefField,
   LeadBrief,
@@ -160,10 +162,9 @@ export function leadBriefOf(file: CaseFile, byTurn: Map<string, number>): LeadBr
       : fact.key === 'location' && /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i.test(fact.value.trim())
         ? 'postcode'
         : fact.key;
-    const target =
-      allowed.has(key) && rules.find((field) => field.key === key)?.values?.includes(String(value)) !== false
-        ? fields
-        : notes;
+    const rule = rules.find((field) => field.key === key);
+    value = listedValue(rule, value);
+    const target = allowed.has(key) && rule?.values?.includes(String(value)) !== false ? fields : notes;
     target[key] = {
       value,
       confidence: fact.confidence ?? RECORDED_CONFIDENCE,
@@ -227,6 +228,7 @@ export function gateBriefOf(leadCase: LeadCase): GateBriefInput {
     benMarkedScoped: leadCase.benMarkedScoped ?? false,
     reopened: leadCase.brief.reopened ?? null,
     photoAskSpent: evidenceAskSpent(leadCase),
+    newBuild: newBuildOf(leadCase),
   };
 }
 
@@ -295,8 +297,8 @@ export function fromDescriptionAssumptions(file: CaseFile): {
  * the brief keys them, each with the pricing category of the kind of work it belongs to.
  */
 export function assumedFieldsOf(file: CaseFile): (GateFieldRule & { jobCategory: string | null })[] {
-  const { byTurn } = leadThreadOf(file);
-  const brief = leadBriefOf(file, byTurn);
+  const { messages, byTurn } = leadThreadOf(file);
+  const brief = scopingBriefOf({ brief: leadBriefOf(file, byTurn), thread: messages });
   const jobs = listedJobs(GATE_TAXONOMY, brief.category, brief.fields.job_type?.value);
   return assumedFields(GATE_TAXONOMY, brief).map((field) => {
     const owner = jobs.find((job) => field.key.endsWith(jobFieldKey('', job.job, job.occurrence)));
@@ -309,17 +311,18 @@ export function assumedFieldsOf(file: CaseFile): (GateFieldRule & { jobCategory:
 }
 
 /**
- * What the quote assumes because the taxonomy says to assume it rather than ask (version 8: a solid
- * wall above a window for a curtain pole, track or blind), in the taxonomy's own words, for the line
- * of the job it belongs to. Empty once the customer has said what it is.
+ * What the quote assumes because the taxonomy says to assume it rather than ask (a solid wall above
+ * a window for a curtain pole, track or blind; a plasterboard wall in a new build), in the
+ * taxonomy's own words, for the line of the job it belongs to. Empty once the customer has said what
+ * it is.
  */
 export function assumedFieldAssumptions(file: CaseFile): {
   task: string | null;
   category: string | null;
   assumption: string;
 }[] {
-  const { byTurn } = leadThreadOf(file);
-  const brief = leadBriefOf(file, byTurn);
+  const { messages, byTurn } = leadThreadOf(file);
+  const brief = scopingBriefOf({ brief: leadBriefOf(file, byTurn), thread: messages });
   const jobs = listedJobs(GATE_TAXONOMY, brief.category, brief.fields.job_type?.value);
   return assumedFields(GATE_TAXONOMY, brief).map((f) => {
     const owners = jobs.filter((job) => f.key.endsWith(jobFieldKey('', job.job, job.occurrence)));

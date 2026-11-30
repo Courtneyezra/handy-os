@@ -903,7 +903,10 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ jobId: id, actualMinutes: z.number().int().positive() }),
   },
-  /** A post's title or its parts' estimates were put right after posting. The parts themselves never change. */
+  /**
+   * A post's title or its parts' estimates were put right after posting. The parts themselves change
+   * only when the customer changed the work and its quote was re-priced (`reviseJobPost`).
+   */
   'feed_post.revised': {
     subject: 'feed_posts',
     version: 1,
@@ -1024,6 +1027,16 @@ export const EVENT_REGISTRY = {
     subject: 'turns',
     version: 1,
     payload: z.strictObject({ outcome: z.enum(INTAKE_OUTCOMES), reason: z.enum(INTAKE_REASONS).optional() }),
+  },
+  /**
+   * A complaint about work done went to the handyman who did the job (the founder, 26 Nov 2026): her
+   * message is put on that job's thread for him, he is told, and Ben is told on a card that holds
+   * nothing. The subject is the complaint's turn; her words stay in its row.
+   */
+  'turn.complaint_passed': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({ jobId: id, contractorPartyId: id }),
   },
   /** Ben closed a held message's card without putting it on a job: he answered her himself. Its subject is the hold's first turn. */
   'turn.hold_done': { subject: 'turns', version: 1, payload: none },

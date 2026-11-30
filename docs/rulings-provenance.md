@@ -10,7 +10,7 @@ record is kept outside this repository and grows as new answers are given.
 | Source sha256 when copied   | `ee5836933fd21d538245b34058b8e37d76a88bcde63cb6c3c446a84860a84851`          |
 | Copied                      | 6 Oct 2026                                                                  |
 | States of itself            | 287 answers, the highest being 287, as at 14 Nov 2026                       |
-| sha256 of `docs/rulings.md` | `92e0f83aa9e08da08c35f4183a1e81b319d7da919bfd42da401918b61d6d8457`          |
+| sha256 of `docs/rulings.md` | `a7b28b1d28bb4c7f9a3f3f5c6bb2bf259d62a16031c60dd515fe51039cd286cf`          |
 
 ## Is the copy current?
 
@@ -55,11 +55,11 @@ renumbered.
 | 15   | a production thread id and a customer's first name              | customer identifier | `[thread id removed] ([customer name removed])` |
 | 338  | a mobile phone number                                           | phone number        | `[phone number removed]`                        |
 | 357  | a customer's first name, twice (a case study and its task name) | customer identifier | `[customer name removed]`, `[removed]`          |
-| 731  | a customer's first name                                         | customer identifier | `[customer name removed]`                       |
-| 923  | a customer's first name                                         | customer identifier | `[Customer name removed]`                       |
-| 972  | a customer's first name                                         | customer identifier | `[Customer name removed]`                       |
-| 1010 | a quote reference                                               | customer identifier | `[quote reference removed]`                     |
-| 1011 | a customer's postcode                                           | address             | `[postcode removed]`                            |
+| 734  | a customer's first name                                         | customer identifier | `[customer name removed]`                       |
+| 926  | a customer's first name                                         | customer identifier | `[Customer name removed]`                       |
+| 975  | a customer's first name                                         | customer identifier | `[Customer name removed]`                       |
+| 1017 | a quote reference                                               | customer identifier | `[quote reference removed]`                     |
+| 1018 | a customer's postcode                                           | address             | `[postcode removed]`                            |
 
 Left in, on purpose: the first names of the people who run the business and the names of products and
 suppliers. They are not customers, and the answers do not read without them.
@@ -101,21 +101,28 @@ notes changes the sha256 above and moves the lines below it, so the sha256 and t
 the classification table are updated in the same change. A refresh from the live record carries the
 notes forward, and the live record must be given the same revisions.
 
-| Answer | Revised     | What the note records                                                                                                  |
-| ------ | ----------- | ---------------------------------------------------------------------------------------------------------------------- |
-| 158    | 24 Nov 2026 | no card after an unclear call once the follow-up request has gone; a call that is clearly not a fit is Ben's           |
-| 248    | 24 Nov 2026 | holds removed by customer picks and enquiries closed by rule are not chased                                            |
-| 250    | 24 Nov 2026 | a call time the desk cannot book is answered with the nearest free times; Ben only when there is none                  |
-| 250    | 24 Nov 2026 | the office hears no whisper and presses no key; a push alert says who is calling; a handyman keeps his press of 1      |
-| 250    | 24 Nov 2026 | bridged calls stay recorded and transcribed; no recording notice is spoken                                             |
-| 250    | 24 Nov 2026 | a call to her handyman rings him alone: a miss is a text for her, a notice for him, a push alert for the office        |
-| 250    | 24 Nov 2026 | a customer ringing within 10 minutes of the office ringing her rings the office first                                  |
-| 250    | 24 Nov 2026 | no second call to an office on a call: busy line, one call-back card, a push alert; busy lapses at 3 minutes or 1 hour |
-| 250    | 24 Nov 2026 | a call is connected, and closes its call cards, only after 20 seconds of talk                                          |
-| 252    | 24 Nov 2026 | the same, for a call the customer asks for                                                                             |
-| 255    | 24 Nov 2026 | low confidence alone raises no card; a complaint, safety or legal matter on a voicemail still does (see below)         |
-| 261    | 24 Nov 2026 | a handyman pricing his own job may add an off-list part at his estimate, or mark an item hers; repaid by receipt       |
-| 271    | 24 Nov 2026 | an out-of-area or not-our-work enquiry with nothing else attached closes by rule; Ben no longer approves it            |
+| Answer | Revised     | What the note records                                                                                                    |
+| ------ | ----------- | ------------------------------------------------------------------------------------------------------------------------ |
+| 158    | 24 Nov 2026 | no card after an unclear call once the follow-up request has gone; a call that is clearly not a fit is Ben's             |
+| 248    | 24 Nov 2026 | holds removed by customer picks and enquiries closed by rule are not chased                                              |
+| 250    | 24 Nov 2026 | a call time the desk cannot book is answered with the nearest free times; Ben only when there is none                    |
+| 250    | 24 Nov 2026 | the office hears no whisper and presses no key; a push alert says who is calling; a handyman keeps his press of 1        |
+| 250    | 24 Nov 2026 | bridged calls stay recorded and transcribed; no recording notice is spoken                                               |
+| 250    | 24 Nov 2026 | a call to her handyman rings him alone: a miss is a text for her, a notice for him, a push alert for the office          |
+| 250    | 24 Nov 2026 | a customer ringing within 10 minutes of the office ringing her rings the office first                                    |
+| 250    | 24 Nov 2026 | no second call to an office on a call: busy line, one call-back card, a push alert; busy lapses at 3 minutes or 1 hour   |
+| 250    | 24 Nov 2026 | a call is connected, and closes its call cards, only after 20 seconds of talk                                            |
+| 252    | 24 Nov 2026 | the same, for a call the customer asks for                                                                               |
+| 255    | 24 Nov 2026 | low confidence alone raises no card; a complaint, safety or legal matter on a voicemail still does (see below)           |
+| 261    | 24 Nov 2026 | a handyman pricing his own job may add an off-list part at his estimate, or mark an item hers; repaid by receipt         |
+| 271    | 24 Nov 2026 | an out-of-area or not-our-work enquiry with nothing else attached closes by rule; Ben no longer approves it              |
+| 140    | 24 Nov 2026 | the desk may state a customer's own quote's two prices and its Fixed-price guarantee line as facts of it                 |
+| 243    | 24 Nov 2026 | a possible change to the work of Handy's own standing price re-prices itself; Ben's card is the frozen quote             |
+| 245    | 24 Nov 2026 | the quote drafter prices that change of scope through the price writer, not Ben; the desk names no new figure            |
+| 238    | 26 Nov 2026 | a complaint about work done goes to the handyman who did the job; Ben is told; with no handyman, or about us, Ben's      |
+| 277    | 26 Nov 2026 | the desk names a saving only if her page shows it; Flex and Relax only on a handyman's quote where he selected them      |
+| 261    | 30 Nov 2026 | under customer picks Handy's price goes to the customer with no person checking it first; approval mode does not hold it |
+| 287    | 30 Nov 2026 | a handyman's own quote only; under customer picks Handy's price is approved by the system with no check (see 261)        |
 
 No answer in the record says a low-confidence call goes to Ben: the build raised that card itself
 (the `low_confidence` escalation in `packages/contracts`). Its revision is noted under answer 255, the

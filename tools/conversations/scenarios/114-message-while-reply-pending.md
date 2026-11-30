@@ -13,7 +13,7 @@ Checks: `silent`.
 
 **Customer:** It's a 65 inch and I've got the bracket
 > Hi, this is Handy 👋 Yes, we can put that up for you, good that you've got the bracket.
-> What's the wall like, plasterboard or brick?
+> Is the wall solid, or plasterboard?
 
 Checks: `one_reply`; `asks_question`; `no_phrase:"got the bracket?"`; `no_phrase:"how big"`.
 
@@ -34,7 +34,7 @@ Checks: `asks_question`.
 Checks: one small clear job gets no call offer (ruling 270): `one_reply`; `no_phrase:"bracket?"`; `no_phrase:"how big"`; `asks_video`; `no_call_offer`; `no_postcode_ask`.
 
 **Customer:** No thanks, happy to text
-> What's the wall like, plasterboard or brick?
+> Do you want the cables hidden?
 
 Checks: `asks_question`; `no_photo_ask`; `no_postcode_ask`; `no_call_offer`.
 

@@ -26,7 +26,15 @@ import {
   type UnassignedReason,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { addressesOfParty, findPartyByAddress, parseAddress, optOutBarring } from '@handy-os/identity';
+import {
+  addressesOfParty,
+  can,
+  findPartyByAddress,
+  parseAddress,
+  optOutBarring,
+  phonesOfParties,
+  type Principal,
+} from '@handy-os/identity';
 import {
   listOpenExceptions,
   readCommunicationRecovery,
@@ -745,8 +753,11 @@ export async function withReceiptPhotos(
 /** How many jobs the desk's list carries at most. It is a list to look through, not a report. */
 const DESK_JOBS_LIMIT = 200;
 
-/** Active and finished jobs in the business, newest first, with who holds them. */
-export async function deskJobs(scope: BusinessScope): Promise<DeskJobsView> {
+/**
+ * Active and finished jobs in the business, newest first, with who holds them. The customer's own
+ * number is on each card only for a viewer who may see it.
+ */
+export async function deskJobs(scope: BusinessScope, principal: Principal): Promise<DeskJobsView> {
   const open = await scope.tx
     .select({ jobId: jobs.id })
     .from(jobs)
@@ -775,10 +786,17 @@ export async function deskJobs(scope: BusinessScope): Promise<DeskJobsView> {
       ),
     );
   const leadOf = new Map(leads.map((row) => [row.jobId, row.name]));
+  const phones = can(principal, 'customers.see_contact')
+    ? await phonesOfParties(
+        scope,
+        [...records.values()].map((record) => record.customerPartyId),
+      )
+    : new Map<string, string>();
 
   return {
     jobs: jobIds.flatMap((jobId) => {
       const record = records.get(jobId);
+      const customerPhone = record && phones.get(record.customerPartyId);
       return record
         ? [
             {
@@ -786,6 +804,7 @@ export async function deskJobs(scope: BusinessScope): Promise<DeskJobsView> {
               customerName: record.customerName,
               customerPartyId: record.customerPartyId,
               leadName: leadOf.get(jobId) ?? null,
+              ...(customerPhone ? { customerPhone } : {}),
             },
           ]
         : [];

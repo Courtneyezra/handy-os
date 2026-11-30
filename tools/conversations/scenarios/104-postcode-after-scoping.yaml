@@ -38,16 +38,16 @@ turns:
 - customer: [NG5 3BT sorry]
   media: []
   expect:
-    sample: ['Lovely, thanks. We''ll get your price over shortly. It''ll come as a link where you can pick a day that suits.']
-    checks: [quote_promised, quote_drafted]
+    sample: ['Lovely, that''s everything we need.']
+    checks: [quote_message_only, quote_drafted]
     # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
     one_question_first: true
 - customer: ['Not sure, it''s an older house']
   if_asked: true
   media: []
   expect:
-    sample: ['No worries. We''ll get your price over shortly. It''ll come as a link where you can pick a day that suits.']
-    checks: [quote_promised, quote_drafted, no_photo_ask]
+    sample: ['Lovely, that''s everything we need.']
+    checks: [quote_message_only, quote_drafted, no_photo_ask]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

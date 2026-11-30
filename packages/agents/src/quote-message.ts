@@ -1,0 +1,192 @@
+/**
+ * THE QUOTE MESSAGE: the WhatsApp words that take a customer her quote, composed by the desk's model
+ * to the founder's framework (26 Nov 2026), not fixed. Every quote that reaches a customer comes this
+ * way: the lead's own turn when the quote goes on it, the queued retry, and a quote a handyman or Ben
+ * approved (`deliverQuoteNow` and `deliverApprovedQuote` in @handy-os/quoting take this composer).
+ *
+ * The framework, enforced in code by `quoteMessageProblems` (a message it refuses is written again
+ * with the reasons, at most `QUOTE_MESSAGE_ATTEMPTS` times in all):
+ *
+ * - greet her by first name (👋);
+ * - lead with a fixed price she can book now, done within 7 days, no visit needed (only when the
+ *   version carries an instant price);
+ * - our handymen may also look at her photos between jobs and send their own price, and we will
+ *   message her if they do (with an instant price);
+ * - the link exactly as given, on its own line: "👉 See your quote: <link>";
+ * - the call line, word for word, only where the house rules say so (D4);
+ * - *bold* allowed, light emojis (👋 👉 ⭐ and no other), signed "Handy Services";
+ * - never a price or any figure, never a handyman's timing, never that the quote is coming: it is here.
+ *
+ * Where the model fails, or its words are still refused after the retries, the short fixed message
+ * goes (`quoteFallbackWords`: the greeting, the link and the sign-off). Nothing is held for Ben.
+ */
+import { withoutDashPunctuation } from '@handy-os/desk';
+import { quoteFallbackWords, type QuoteMessageComposer, type QuoteMessageFacts } from '@handy-os/quoting';
+import { z } from 'zod';
+import { COMPOSER_MODEL, type ModelClient } from './models/clients';
+import { RE_QUOTE_COMING } from './tools/lead/questions';
+
+/** How many times the message is written before the fixed one goes: the first try and two more. */
+export const QUOTE_MESSAGE_ATTEMPTS = 3;
+
+export const QUOTE_MESSAGE_SIGN_OFF = 'Handy Services';
+
+const ALLOWED_EMOJI = ['👋', '👉', '⭐'];
+const RE_EMOJI = /\p{Extended_Pictographic}/gu;
+
+/** A time the handymen or the business would have to keep. "Done within 7 days" is the instant price's own promise. */
+const RE_TIMING =
+  /\b(?:within (?:the |an? |the next |one |two |a few |a couple of |\d+ )?(?:hours?|minutes?|mins?)|(?:in|by) (?:the next )?(?:\d+|an?|one|two|a few|a couple of) (?:hours?|minutes?|mins?)|by (?:tonight|tomorrow|lunch|the end of (?:the )?day)|this (?:afternoon|evening)|tonight|tomorrow|same day|later today|shortly|soon|any (?:minute|moment)|straight away|right away|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i;
+
+const RE_MONEY = /£|\bpounds?\b|\bquid\b|\bdeposit\b|\bvat\b|\bper hour\b/i;
+const RE_CALL = /\b(?:call|ring|phone)\b/i;
+
+/** What the message must carry for the link: exactly this line. */
+export const quoteLinkLine = (link: string): string => `👉 See your quote: ${link}`;
+
+/** Why a quote message breaks the framework, one reason each; empty when it may go. */
+export function quoteMessageProblems(text: string, facts: QuoteMessageFacts): string[] {
+  const problems: string[] = [];
+  const body = text.trim();
+  const lines = body
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const linkLine = quoteLinkLine(facts.link);
+  if (!lines.includes(linkLine))
+    problems.push(`the link must be on a line of its own exactly as "${linkLine}"`);
+  if (body.split(facts.link).length - 1 !== 1) problems.push('give the link exactly once');
+  const withoutLink = body.split(facts.link).join(' ');
+  if (/https?:\/\/|www\./i.test(withoutLink)) problems.push('no link but the quote link');
+  const first = lines[0] ?? '';
+  if (!/^(?:hi|hello|hey|morning|afternoon|evening)\b/i.test(first))
+    problems.push('open with a greeting (Hi ...)');
+  else if (facts.firstName && !first.toLowerCase().includes(facts.firstName.toLowerCase()))
+    problems.push(`greet them by their first name, ${facts.firstName}`);
+  if (lines.at(-1) !== QUOTE_MESSAGE_SIGN_OFF)
+    problems.push(`sign off with "${QUOTE_MESSAGE_SIGN_OFF}" on its own last line`);
+  const emoji = [...withoutLink.matchAll(RE_EMOJI)].map((m) => m[0]);
+  const off = emoji.filter((e) => !ALLOWED_EMOJI.includes(e));
+  if (off.length) problems.push(`only these emojis: ${ALLOWED_EMOJI.join(' ')} (not ${off.join(' ')})`);
+  const prose = withoutLink.replace(facts.callLine ?? '\u0000', ' ');
+  if (RE_MONEY.test(prose))
+    problems.push('no price, deposit or money of any kind: the prices are on the quote');
+  const figures = prose.replace(facts.instant ? /\b7 days\b/gi : /$^/, ' ');
+  if (/\d/.test(figures)) problems.push('no figures or numbers: the prices are on the quote');
+  const timing = prose.replace(facts.instant ? /\bwithin 7 days\b/gi : /$^/, ' ');
+  if (RE_TIMING.test(timing))
+    problems.push('promise no time or day: never when a handyman will look, price or come');
+  if (RE_QUOTE_COMING.test(prose))
+    problems.push('the quote is this message: never say it is coming, on its way or will follow');
+  if (facts.callLine) {
+    if (!body.includes(facts.callLine)) problems.push(`end with the call line exactly: "${facts.callLine}"`);
+  } else if (RE_CALL.test(prose)) problems.push('do not mention a call, a ring or the phone');
+  if (facts.instant) {
+    if (!/\bhandym[ae]n\b/i.test(prose)) problems.push('say that our handymen may also send their own price');
+    if (!/\bbook\b/i.test(prose)) problems.push('say the fixed price can be booked now');
+  } else if (/\binstant\b|\b7 days\b/i.test(prose))
+    problems.push('this quote has no instant price: say nothing of one or of 7 days');
+  if (facts.updated && !/\bupdated?\b/i.test(prose)) problems.push('say their quote has been updated');
+  if (!facts.updated && /\bupdated?\b/i.test(prose))
+    problems.push('this is their first quote, not an update');
+  if (/\bben\b/i.test(prose)) problems.push('never name Ben');
+  if (body.length > 900 || lines.length > 9) problems.push('keep it short: a few short lines');
+  return problems;
+}
+
+export const QUOTE_MESSAGE_SYSTEM = `You write the WhatsApp message that takes a customer of Handy Services, a small local Nottingham handyman business, their quote. The quote is ready and this message carries its link: it is the quote arriving, not a promise of one.
+
+Write it to this framework, in plain warm British English, as the business ("we"), with a blank line between short lines:
+1. Greet them by first name with a wave: "Hi <first name> 👋" ("Hi there 👋" when no name is given). When "answer" is given, it is what we had already written to them on this turn: if it answers a question they asked, keep that answer in one short line after the greeting, in its own words; drop anything else in it (a thanks, "that's everything we need", any word about the quote coming).
+2. Say their quote for the job is ready (when "updated" is true: their quote has been updated, on the same link). You may put the job in *bold*.
+3. Only when "instant" is true: lead with a *fixed price* they can book now, done within 7 days, no visit needed. Then: our handymen may also look at their photos between jobs and send their own price, and we will message them if they do. Do not call the price "instant".
+4. The link, on its own line, exactly as: "👉 See your quote: <link>". Copy the link character for character.
+5. Only when "callLine" is given: that line, word for word, after the link.
+6. Sign off with "Handy Services" on its own last line.
+
+Never a price, a figure, a deposit or any amount: the prices are on the quote. Never a time or a day for anything: when a handyman will look, price, reply or come. Never say the quote is coming, on its way or will follow. Never name Ben or any person. Emojis only 👋 👉 ⭐, lightly. *Bold* is allowed; no dashes as punctuation. When "problems" is given, your last try was refused for those reasons: write it again without them.`;
+
+const quoteMessageSchema = z.object({ message: z.string() });
+
+function quoteMessageUser(facts: QuoteMessageFacts, problems: readonly string[]): string {
+  return JSON.stringify({
+    firstName: facts.firstName,
+    job: facts.job,
+    instant: facts.instant,
+    updated: facts.updated,
+    link: facts.link,
+    callLine: facts.callLine,
+    answer: facts.answer?.trim() || null,
+    ...(problems.length ? { problems } : {}),
+  });
+}
+
+export interface ComposedQuoteMessage {
+  text: string;
+  /** The model's words went; false when the short fixed message went instead. */
+  composed: boolean;
+  attempts: number;
+  /** Why the last try was refused or failed, when the fixed message went. */
+  why: string | null;
+}
+
+/** Write the quote message to the framework, or fall back to the short fixed one. Never throws. */
+export async function composeQuoteMessage(
+  client: ModelClient,
+  facts: QuoteMessageFacts,
+  options: { model?: string } = {},
+): Promise<ComposedQuoteMessage> {
+  let problems: string[] = [];
+  let why: string | null = null;
+  let attempts = 0;
+  while (attempts < QUOTE_MESSAGE_ATTEMPTS) {
+    attempts += 1;
+    let result;
+    try {
+      result = await client.structured({
+        role: 'composer',
+        model: options.model ?? COMPOSER_MODEL,
+        effort: 'low',
+        system: QUOTE_MESSAGE_SYSTEM,
+        user: quoteMessageUser(facts, problems),
+        schema: quoteMessageSchema,
+        maxTokens: 800,
+      });
+    } catch (error) {
+      why = error instanceof Error ? error.message : String(error);
+      break;
+    }
+    if (result.refused) {
+      why = 'the model declined';
+      break;
+    }
+    if (!result.output) {
+      why = result.error ?? 'no message came back';
+      // A provider that refused the request is not cured by asking again (402, a bad key).
+      if (result.failure === 'provider') break;
+      continue;
+    }
+    const text = withoutDashPunctuation(result.output.message, [facts.link, facts.callLine ?? ''])
+      .replace(/\r\n/g, '\n')
+      .trim();
+    problems = quoteMessageProblems(text, facts);
+    if (!problems.length) return { text, composed: true, attempts, why: null };
+    why = problems.join('; ');
+  }
+  return { text: quoteFallbackWords(facts), composed: false, attempts, why };
+}
+
+/** The composer every quote delivery takes (`DeliverQuoteInput.compose` in @handy-os/quoting). */
+export function quoteMessageComposer(
+  client: ModelClient,
+  options: { model?: string; log?: (line: string) => void } = {},
+): QuoteMessageComposer {
+  return async (facts) => {
+    const composed = await composeQuoteMessage(client, facts, options);
+    if (!composed.composed)
+      options.log?.(
+        `quote message: the short fixed message went after ${composed.attempts} tries (${composed.why})`,
+      );
+    return composed.text;
+  };
+}

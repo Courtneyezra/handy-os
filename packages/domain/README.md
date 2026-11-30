@@ -22,10 +22,12 @@ file reviewed like code; a draft until Ben confirms it, PRD.md section 11).
 | A reopened field needs evidence after the reopen, except an open answer below; the remaining case budget is kept                  | `src/gate.test.ts`                                                                                 |
 | A reopen clears Ben's mark                                                                                                        | `src/gate.test.ts`                                                                                 |
 | A detail the taxonomy assumes (`assume`, version 8) is never required, and a quoter's question about it reopens nothing           | `src/gate.test.ts`; `fixtures/gate/gate-curtain-poles-wall-unknown.json`                           |
+| A new build's walls are assumed plasterboard (`new_build`, version 11): the wall is not required, and the quote says so           | `packages/agents/src/tools/lead/new-build.test.ts`                                                 |
 
-Listed jobs are separated by semicolons in `job_type`. A painting or assembly action at the start
-takes precedence over object matches; otherwise the first matching taxonomy category supplies the
-job's fields. Assembly includes `assemble`, `put together`, `flat pack` and `flat-pack`: assembling
+Listed jobs are separated by semicolons in `job_type`. A painting, garden-building or assembly
+action at the start takes precedence over object matches, in that order, so putting up a shed asks
+for its size and whether the base is level and big enough rather than furniture details; otherwise
+the first matching taxonomy category supplies the job's fields. Assembly includes `assemble`, `put together`, `flat pack` and `flat-pack`: assembling
 a TV stand or shelves needs furniture details rather than mounting fields. `build fence` and
 `build decking` keep their construction fields; TV mounting and putting up shelves keep mounting
 fields. These cases are proved by `packages/evals/src/gate-taxonomy.test.ts`.
@@ -49,6 +51,13 @@ owns when the ask is spent and how the quote carries the assumptions.
 The journey that proves the reopen end to end, `packages/evals/v1/gate-reopens-on-quoter-questions.json`,
 is played in `apps/worker/src/v1-journeys.test.ts`: the lead agent's turn reopens the gate on the
 quote agent's draft and asks the customer only the reopened field.
+
+A wall field whose values are `solid wall` and `plasterboard` records brick or block as
+`solid wall` (`value_aliases`, `listedValue`). On a new build (`newBuild` on the brief, read from the latest
+statement by `newBuildSaid`) a wall field with a `new_build` rule is never required while
+unrecorded, and `assumedFields` returns it with its plasterboard assumption. `trade_details` names
+what only a trade can judge, such as a board's thickness or what lies under a floor, and the words
+the quote assumes in its place (`tradeDetailsAsked`).
 
 Listed fields, including generated per-job fields in a multi-job brief, accept `other` and
 `not_known` as well as their named values. These answers can use the customer's earlier evidence

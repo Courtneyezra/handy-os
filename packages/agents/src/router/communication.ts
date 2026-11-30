@@ -81,6 +81,31 @@ export function communicationBlocks(
   return true;
 }
 
+/** Any mention of a call, ring or phone, "call-out" included: broad, so a bare "no thanks" to a call offer counts. */
+const RE_VOICE = /\b(?:call\w*|ring|ringing|phon\w*)\b/i;
+
+/**
+ * A sure channel preference (no calls, or calls allowed again) stands only on words about being
+ * contacted: in the customer's own message, or about calling in our last message to them, which a
+ * bare reply answers. The intake's classifier is given only the customer's messages, so it cannot
+ * see the question an ordinary job answer belongs to, and a sure misreading would be recorded
+ * against their consent. `mayWithdrawContact` is no evidence here: it errs towards holding, so
+ * a blocked sink or a heater that stopped working passes it. An unsure reading is returned
+ * unchanged: it records nothing, and `communicationBlocks` decides whether a person sees it.
+ */
+export function withPreferenceEvidence<V extends CommunicationVerdict | null>(
+  verdict: V,
+  source: string,
+  lastOutbound: string | null,
+  threshold: number,
+): V | CommunicationVerdict {
+  if (!verdict || (verdict.kind !== 'call_only' && verdict.kind !== 'calls_allowed')) return verdict;
+  if (!(verdict.confidence >= threshold)) return verdict;
+  if (RE_CONTACT_CHANNEL.test(source)) return verdict;
+  if (lastOutbound && RE_VOICE.test(lastOutbound)) return verdict;
+  return { kind: 'none', confidence: verdict.confidence };
+}
+
 export function communicationThreshold(value = 0.9): number {
   if (!Number.isFinite(value) || value <= 0 || value > 1)
     throw new TypeError('communicationThreshold must be greater than zero and at most one');

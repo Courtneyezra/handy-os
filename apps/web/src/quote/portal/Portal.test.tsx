@@ -195,10 +195,10 @@ describe('the booked screen asks where we are coming', () => {
     );
     expect(screen.getByRole('form', { name: 'Where are we coming?' })).toBeInTheDocument();
     expect(screen.getByText('Your handyman can take the job once we have it.')).toBeInTheDocument();
-    // Her portal is beneath: her booking at a glance, within seven days.
+    // Her portal is beneath: what she paid at a glance; who and when are the screen's own, above.
     const glance = screen.getByRole('region', { name: 'At a glance' });
-    expect(glance).toHaveTextContent('Within 7 days');
     expect(glance).toHaveTextContent('£69');
+    expect(glance).not.toHaveTextContent(/Within 7 days|Who/);
     // One address form, not two.
     expect(screen.getAllByRole('form')).toHaveLength(1);
   });

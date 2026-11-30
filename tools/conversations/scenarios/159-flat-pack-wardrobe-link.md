@@ -13,7 +13,7 @@ Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** Hi, could you build this wardrobe for me? https://shop.homeware.invalid/brimley-2-door-wardrobe
 > Hi, this is Handy 👋 Yes, we can put that Brimley wardrobe together for you.
-> It needs fixing to the wall once it's up. Do you know what the wall is made of, plasterboard or brick?
+> It needs fixing to the wall once it's up. Do you know if the wall is solid, or plasterboard?
 
 Checks: the product link was read; asks one question; no call offer on the first reply; no
 postcode ask; nothing the page answers is asked (size, height, dimensions, which wardrobe); the page's

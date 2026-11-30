@@ -372,7 +372,7 @@ it('records a preference under human control using its actual source, not the la
 it.each([false, true])(
   'classifies before a direct live-job handoff while retaining its contractor route (named %s)',
   async (named) => {
-    const source = await inbound('whatsapp', 'The visit is still needed.');
+    const source = await inbound('whatsapp', 'The visit is still needed. Text me rather than calling.');
     const jobId = await withBusiness(db.db, business, async (scope) => {
       const opened = await openEnquiryJob(scope, { customerPartyId: source.partyId, by: actor });
       const principal = (await loadPrincipal(scope, business.parties.operator))!;
@@ -626,6 +626,59 @@ it.each([
   const yes = await inbound('whatsapp', 'Yes', source.phone);
   await run(clientFor('none'), { caseRouter: true });
   expect(await consents(yes.partyId)).toEqual([]);
+});
+
+async function deskAsks(source: { partyId: string; turnId: string }, body: string) {
+  // The intake finds the message answered by time, so ours is later than the reply before it.
+  clock += 1_000;
+  const sent = await sendMessage(
+    db.db,
+    business,
+    {
+      preparedThrough: await withBusiness(db.db, business, (scope) =>
+        customerInputSequence(scope, source.partyId),
+      ),
+      sender: 'agent.desk',
+      approver: 'agent:desk',
+      toPartyId: source.partyId,
+      channel: 'whatsapp',
+      body,
+      idempotencyKey: 'test:desk-asks:' + source.turnId,
+      runId: 'test:desk-asks:' + source.turnId,
+    },
+    { providers, now },
+  );
+  expect(sent.outcome).toBe('sent');
+  clock += 1_000;
+}
+
+// The stated intent: words unrelated to contact are never read confidently as a call preference.
+it('never takes a no-calls preference from an answer that names no way of being contacted', async () => {
+  const source = await inbound('whatsapp', 'Can you replace my kitchen tap?');
+  await run(clientFor('none'), { caseRouter: true });
+  await deskAsks(source, 'Shall we take the old tap away, or would you like to keep it?');
+  const answer = await inbound('whatsapp', 'Keeping it is fine', source.phone);
+  const before = providers.messaging.sent.length;
+  await run(clientFor('call_only', 0.99), { caseRouter: true });
+  expect(await consents(answer.partyId)).toEqual([]);
+  expect(await withBusiness(db.db, business, (scope) => communicationOf(scope, answer.turnId))).toMatchObject(
+    { verdict: { kind: 'none' }, blocked: false },
+  );
+  expect(providers.messaging.sent.slice(before).map((send) => send.body)).not.toContain(
+    PREFERENCE_CONFIRMATION,
+  );
+});
+
+it('still takes a no-calls preference from a short answer to our own question about calling', async () => {
+  const source = await inbound('whatsapp', 'My kitchen tap drips.');
+  await run(clientFor('none'), { caseRouter: true });
+  await deskAsks(source, 'Shall we give you a ring tomorrow morning, or is it easier to carry on here?');
+  const answer = await inbound('whatsapp', 'No thanks, here is fine', source.phone);
+  await run(clientFor('call_only', 0.99), { caseRouter: true });
+  expect(await consents(answer.partyId)).toEqual([
+    expect.objectContaining({ scope: 'call', recorded_from_turn_id: answer.turnId }),
+  ]);
+  await flushConfirmation(answer.turnId);
 });
 
 it('does not confirm a stop when only the preceding notice was sent', async () => {

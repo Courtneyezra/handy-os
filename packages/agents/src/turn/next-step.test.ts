@@ -8,7 +8,7 @@ import { FakeModelClient } from '../models/clients';
 import { configFor, leadCase, thread } from '../tools/lead/test-case';
 import type { LeadCase } from '../tools/lead/types';
 import { runLeadTurn } from './loop';
-import { nextStep, nextStepLine, offStep, type NextStep } from './next-step';
+import { VIDEO_SHOTS, nextStep, nextStepLine, offStep, videoShots, type NextStep } from './next-step';
 import { renderCase } from './prompt';
 import { POSTCODE_ASK, POSTCODE_ASK_INVITING, postcodeInviteDue } from '../tools/lead/tools';
 
@@ -166,6 +166,36 @@ describe('the next step', () => {
       kind: 'let_go_ready',
       keys: ['under_sink_access'],
     });
+  });
+
+  // The founder's quote review of 28 Nov 2026 ("call not needed for such a simple job") and ruling
+  // 270: with the question budget spent, a call is offered only where one helps.
+  it.each([
+    ['one small job', 'replace kitchen tap', 'I will send it later', 'let_go_ready'],
+    ['several jobs', 'replace kitchen tap; fit shelves', 'I will send it later', 'offer_call'],
+    ['a customer struggling to explain', 'replace kitchen tap', 'It’s hard to explain', 'offer_call'],
+  ])('with the question budget spent, %s: %s', (_case, jobs, said, expected) => {
+    const c = tap(
+      {
+        callFirst: true,
+        questionsAsked: 99,
+        thread: thread(
+          ['customer', 'Please replace my kitchen tap'],
+          [
+            'agent',
+            'If you can send a quick video of the tap, talking us through it, that helps us price it.',
+          ],
+          ['customer', said],
+        ),
+      },
+      {
+        job_type: { value: jobs, confidence: 0.95, evidence: 1 },
+        postcode: { value: 'NG9 2AB', confidence: 0.95, evidence: 1 },
+      },
+    );
+    if (jobs.includes(';')) c.brief.category = 'odd_jobs';
+    delete c.brief.fields.under_sink_access;
+    expect(kind(c)).toBe(expected);
   });
 
   // The sweep of 5 Nov 2026 (s015, a sagging gate; s013 in that day's baseline): the question budget
@@ -341,7 +371,10 @@ describe('the next step', () => {
         ['customer', 'Great'],
       ),
     });
-    expect(nextStep(due, 'inbound', config)).toEqual({ kind: 'ask_video' });
+    expect(nextStep(due, 'inbound', config)).toEqual({
+      kind: 'ask_video',
+      shots: VIDEO_SHOTS.tap_replacement,
+    });
     for (const words of [...(await delivered(due)), renderCase(due, 'inbound', config)])
       expect(words).not.toMatch(/worr(?:y|ied) about|anything (?:you're|they are) worried/i);
   });
@@ -364,7 +397,7 @@ describe('a turn locked to its step', () => {
     expect(offStep(postcode, 'send_message', send(POSTCODE_ASK_INVITING), [])).toBeNull();
     expect(
       offStep(
-        { kind: 'ask_video' },
+        { kind: 'ask_video', shots: 'the tap' },
         'send_message',
         send('If you can send a quick video of the tap, talking us through it, that helps us price it.'),
         [],
@@ -376,12 +409,23 @@ describe('a turn locked to its step', () => {
     ).toBeNull();
     expect(offStep({ kind: 'ready' }, 'send_message', send('Is it a mixer?'), [])).toMatch(/asks nothing/);
     expect(offStep({ kind: 'ready' }, 'transition', { to_stage: 'ready' }, [])).toBeNull();
-    expect(offStep({ kind: 'ask_video' }, 'transition', { to_stage: 'ready' }, [])).toMatch(/not ready/);
+    expect(offStep({ kind: 'ask_video', shots: 'the tap' }, 'transition', { to_stage: 'ready' }, [])).toMatch(
+      /not ready/,
+    );
     expect(
-      offStep({ kind: 'ask_video' }, 'send_message', send('Just checking, is the old tap a mixer?'), []),
+      offStep(
+        { kind: 'ask_video', shots: 'the tap' },
+        'send_message',
+        send('Just checking, is the old tap a mixer?'),
+        [],
+      ),
     ).toBeNull();
-    expect(offStep({ kind: 'ask_video' }, 'send_message', send("What's the postcode?"), [])).toMatch(/video/);
-    expect(offStep({ kind: 'ask_video' }, 'offer_call', { when: 'now' }, [])).toMatch(/call offer/);
+    expect(
+      offStep({ kind: 'ask_video', shots: 'the tap' }, 'send_message', send("What's the postcode?"), []),
+    ).toMatch(/video/);
+    expect(offStep({ kind: 'ask_video', shots: 'the tap' }, 'offer_call', { when: 'now' }, [])).toMatch(
+      /call offer/,
+    );
   });
 
   it('names the step in each refusal and, after two, refuses what is off it', async () => {
@@ -415,5 +459,23 @@ describe('a turn locked to its step', () => {
     for (const why of refused) expect(why).toMatch(/Next step: ask for the postcode on its own/);
     expect(refused[2]).toMatch(/^the step is the postcode/);
     expect(result.reply?.text).toBe("Thanks. What's the postcode for the job?");
+  });
+});
+
+// The founder, 26 Nov 2026: "a quick video of the wall it's going on, talking us through it" left a
+// customer mounting a TV unsure what we wanted. The ask names the shots for the job and says why.
+describe('the video ask', () => {
+  type Shots = Parameters<typeof videoShots>[0];
+  it('names the shots for the job and says why', () => {
+    const tv = { brief: { category: 'tv_mounting', fields: {}, questions: [] } } as unknown as Shots;
+    expect(videoShots(tv)).toMatch(/whole wall.*sockets/);
+    const line = nextStepLine({ kind: 'ask_video', shots: videoShots(tv) });
+    expect(line).toMatch(/whole wall/);
+    expect(line).toMatch(/price it without a visit/);
+  });
+
+  it('falls back to plain words for work with no shots named', () => {
+    const none = { brief: { category: null, fields: {}, questions: [] } } as unknown as Shots;
+    expect(videoShots(none)).toBe('the job and the area around it');
   });
 });

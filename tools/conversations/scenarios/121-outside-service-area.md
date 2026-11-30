@@ -18,7 +18,7 @@ _Instead of the whole conversation above._ Judgement call: the branch first used
 
 **Customer:** Hi, can you put some shelves up for me? Allestree, DE22 2AA. Got the shelves, two of them, 80cm
 > Hi, this is Handy 👋 Yes, we can put those up for you.
-> Is the wall plasterboard or brick?
+> Is the wall solid, or plasterboard?
 
 Checks: A directory gap is not a blocker: scoping carries on; one small, clear job gets no call offer (ruling 270). Ben has the directory-gap card when the postcode lands, a card that holds nothing (28 Oct 2026, scoreboard 3: at quoting it could come after the last turn). asks a question; no quote drafted; no call offer; Ben notified.
 

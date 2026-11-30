@@ -16,6 +16,8 @@ import type { LeadToolContext, ToolRun } from './types';
 export * from './business-facts';
 export * from './commitments';
 export * from './questions';
+export * from './quote-page';
+export * from './own-to-answer';
 export * from './tools';
 export * from './types';
 

@@ -6,6 +6,7 @@
  * ./gate) and nowhere else. Providers sit behind the adapters in ./providers; the in-memory fakes
  * and the webhook signers are under `@handy-os/comms/testing`.
  */
+export { resolveApprovedTemplate } from './approved-templates';
 export {
   beginInboundCall,
   bridgeUrls,
@@ -119,6 +120,7 @@ export {
   whichJobHolds,
   type RouteHeldTurnResult,
 } from './live-jobs';
+export { handymanWhoDidTheWork, passComplaintToHandyman, type ComplaintHandover } from './complaint-handover';
 export {
   conversationControl,
   conversationOf,

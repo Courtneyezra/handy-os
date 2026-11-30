@@ -868,6 +868,12 @@ export interface StageChange {
 export interface CaseFile {
   briefCompletedAt?: string;
   scopeReviewTurnId?: string;
+  /**
+   * The turn whose change to quoted work the desk asked her to confirm before re-pricing (the
+   * founder, 26 Nov 2026): a yes to that question on her next message re-prices; anything else lets
+   * it go. Nothing is held or frozen while it waits.
+   */
+  requoteAskedTurnId?: string;
   requests?: CustomerRequest[];
   /** Contact-control generation read before drafting; the gate rejects a draft from an earlier owner. */
   contactRevision?: string;
@@ -1744,6 +1750,9 @@ export function newestItem(file: CaseFile): HeldItem | null {
 export function heldReasons(file: CaseFile): string {
   return file.held.map((i) => i.reason).join('; ');
 }
+
+/** The held item a possible change to quoted work waits under: `scope_changed:<turn id>: ...`. */
+export const SCOPE_CHANGED_HOLD = 'scope_changed:';
 
 /** The opening of the hold the desk raises when a customer asks us to stop, and the words `optOutItem` reads back (desk.ts `optOutOnTurn`). */
 export const OPT_OUT_HOLD = 'customer may have asked to stop';

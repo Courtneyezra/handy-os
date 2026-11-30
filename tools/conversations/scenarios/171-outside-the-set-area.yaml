@@ -12,7 +12,7 @@ setup:
   handyman_claimed: false
   knowledge_base:
     approve: [area_covered]
-    service_area: [NG1, NG3]
+    service_area: [{name: Nottingham, districts: [NG1, NG3], places: []}]
 turns:
 - customer: ['Hi, can you put two shelves up for me? I''ve got the shelves already, 80cm each, going on a brick wall in the living room.']
   media: []

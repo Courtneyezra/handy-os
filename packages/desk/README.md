@@ -97,8 +97,8 @@ Words never type a value the business acts on: they name it as a `{token}` (`KB_
 `{office_hours}`, `{reschedule_terms}`, `{reissue_uplift}`, `{insurance_cover}`, `{area_summary}`,
 `{cancellation_terms}`), filled in from its current value whenever the words are read
 (`knowledgeTokenValues`: the desk's hours, the date-change fee constants, the reissue uplift, the
-insurance policy setting while it is current, the service area (`area.districts`, in words by
-`areaWords`; the website's copy until the business sets its districts) and the cancellation terms
+insurance policy setting while it is current, the service area (`area.coverage`, in words by
+`areaSummaryWords`; Nottingham and Derby, `DEFAULT_SERVICE_AREAS`, until the business sets its areas) and the cancellation terms
 (`policy.cancellation`, in words by `cancellationWords`; the captain's terms until set). Both are read
 in `business-policy.ts` (`business-policy.test.ts`). An entry naming a token with no value, such as the insurance entry before the policy is set
 or after it lapses, reaches no agent; an unknown token is refused when the words are written.
@@ -106,6 +106,10 @@ or after it lapses, reaches no agent; an unknown token is refused when the words
 The repository's seed (`knowledge-base-seed.json` in @handy-os/contracts) holds entries from the
 business facts the rulings record and the old website's public copy, never past conversations.
 Entries with `approvedBy` load as approved; the others remain drafts needing a fact check.
+One draft is worded from the code instead: `fixed_price_cover` (topic guarantee, Ben's to sign),
+what the Fixed-price guarantee line on a quote is, from what the quote page says and the pricing
+code does. Until Ben checks and approves it the lead agent can name the line and say the quote's two
+prices (see [the agents guide](../agents/README.md)), and says honestly it has no more to hand.
 Checked seed entries pass through `markKnowledgeFactChecked` before `approveKnowledgeEntry`
 when the service loader adds them. `loadKnowledgeBaseSeed` adds each key once, with the payment
 upgrade exception documented in [the payment fact check](../../docs/payment-terms-fact-check.md#existing-bench-entry).
@@ -171,6 +175,23 @@ synchronous and webhook completion use the first reason recorded for that attemp
 provider refusal permits a new attempt and reason. Proved by
 `apps/api/src/quote-page.test.ts` ("keeps the first refund reason…"),
 `src/exceptions.test.ts` ("records why a refund was given…") and `apps/api/src/routes.test.ts`.
+
+### A quote frozen by a change held for a person
+
+A `scope_changed:` item held on a job whose customer has been sent a price hides that quote from her
+page and stops its checkout (`hasPendingQuoteInput`) until the item is released. Its card is never a
+generic held message: `raiseConversationHolds` raises it as `quote_frozen` ("Quote frozen: customer
+waiting to book" on Ben's desk), urgency 80, above ordinary held messages (60) and money to reconcile
+(70 to 75) and below complaints and safety, one open card a job. It is the same recovery card
+underneath, so Ben reads, answers and closes it as any other, and it clears by itself when the item
+is released, which is when the quote opens again. Most such changes never reach him: the worker
+re-prices them itself ([the quoting guide](../quoting/README.md#a-change-to-the-work-re-prices-itself)).
+`hasPendingQuoteInput` takes the turns the desk is answering now (`answering`) so the desk can read
+where the link will stand once its reply has gone; a held turn still counts. A message no
+conversation of the job ever carried (a STOP the channel layer took and answered with silence) is
+answered by position like any other: once we have replied to a later message of the same conversation
+(which happens only after the stop is lifted), it no longer hides the quote. Before 24 Nov 2026 it hid the quote for good. Proved by
+`packages/quoting/src/picks.test.ts`.
 
 ## Fresh-enquiry projection
 
@@ -322,8 +343,18 @@ executes the migration and proves actor selection, business separation and the u
 
 ## Business service area
 
-`isInServiceArea` in `business-policy.ts` owns the business-area decision from the saved districts.
-Until districts are set, it imposes no business-area restriction. Recording an out-of-area postcode
+The service area is a list of areas (`area.coverage`, `ServiceAreas` in `packages/contracts`; the
+founder, 26 Nov 2026), each named as customers name it and holding its postcode districts and the
+towns, villages and neighbourhoods in it. Until the business sets its own, Nottingham and Derby
+(`DEFAULT_SERVICE_AREAS`) stand. It replaced `area.districts`, a bare district list, which nothing
+reads. `checkServiceArea` in `business-policy.ts` is the one coverage check: a full postcode, an
+outward code or a place name is matched by `coverageOf` in `packages/domain` (case, spacing and
+hyphens aside; a slip forgiven only in a long name and only where one place is that close) and
+comes back covered with its area, not covered (a district no area lists) or unknown (a place no
+area lists, or an unlisted district named beside a listed place: the postcode settles it). A road
+number among the words ("Beeston, off the A52") is never read as a district. `isInServiceArea`, the postcode gate, is that check, and the
+lead's `check_area` tool asks it too. `setServiceAreas` refuses a district or a place in two areas
+(`serviceAreaProblems`). Recording an out-of-area postcode
 in the Lead brief proposes a not-serviceable close for Ben's approval and hands the agent the honest
 line it must say (`outOfAreaWords` in `packages/contracts`, from the district and the area as set:
 no quote, no call, no promise to check; the captain's answer Q6a); the ready transition checks again before quoting. The legacy desk also checks

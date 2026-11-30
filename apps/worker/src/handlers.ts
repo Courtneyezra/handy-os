@@ -56,6 +56,7 @@ import { releaseForModelRetry } from '@handy-os/desk';
 import type { LeadNudges } from './dbos/lead-nudges';
 import {
   retryApprovedQuoteLink,
+  type QuoteMessageComposer,
   assertQuoteScopeCurrent,
   findQuoteLinkForJob,
   instantPriceOf,
@@ -98,6 +99,11 @@ export interface HandlerDependencies {
   /** The quote agent's model and routing (WP5). Absent, a redraft is retried until it is configured. */
   quoteAgent?: QuoteAgentLaneDeps;
   /**
+   * Writes the quote message to the framework for the queued send (`quoteMessageComposer` in
+   * @handy-os/agents), the same composer as every other delivery. Absent, the short fixed message goes.
+   */
+  quoteMessage?: QuoteMessageComposer;
+  /**
    * The lead agent's turn on a case Ben marked scoped (`leadScopedTurn` in ./lead-agent.ts), for
    * the business the work is for. Absent, the work is retried until the desk is configured.
    */
@@ -122,6 +128,7 @@ export function queueHandlers({
   webBaseUrl,
   completionEvidence,
   quoteAgent,
+  quoteMessage,
   leadNudges,
   scopedCase,
   push = null,
@@ -199,6 +206,7 @@ export function queueHandlers({
           providers: transport,
           now,
           ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
+          ...(quoteMessage ? { compose: quoteMessage } : {}),
         },
       );
       if (outcome === 'retry' || outcome === 'exhausted')

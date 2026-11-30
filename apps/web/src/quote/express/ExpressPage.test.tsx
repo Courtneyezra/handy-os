@@ -613,14 +613,22 @@ describe('the sticky bar and Change', () => {
       else await user.click(calDay(/Mon 12 Oct/));
       await user.click(screen.getByRole('button', { name: 'Done' }));
       await user.click(screen.getAllByRole('button', { name: /another visit/i }).at(-1)!);
+      if (kind === 'day') {
+        // Nothing left on offer: no picker to open, and the bar's next step is a message to us.
+        await waitFor(() => expect(within(bar()).getByText('No dates yet')).toBeInTheDocument());
+        expect(within(bar()).queryByRole('button', { name: 'Change' })).toBeNull();
+        expect(within(bar()).getByRole('link', { name: 'Message us' })).toHaveAttribute(
+          'href',
+          expect.stringMatching(/^https:\/\/wa\.me\//),
+        );
+        expect(api.checkouts).toEqual([]);
+        return;
+      }
       await waitFor(() => expect(within(bar()).getByText('Pick a day')).toBeInTheDocument());
       await user.click(within(bar()).getByRole('button', { name: 'Change' }));
       await waitFor(() => expect(total()).not.toBe('…'));
       expect(screen.queryByRole('button', { name: /Let us pick/ })).toBeNull();
-      if (kind === 'day') {
-        expect(screen.queryByRole('button', { name: /Mon 12 Oct/ })).toBeNull();
-        expect(screen.queryByRole('button', { name: /Priority/ })).toBeNull();
-      } else expect(calDay(/Wed 14 Oct/)).toBeEnabled();
+      expect(calDay(/Wed 14 Oct/)).toBeEnabled();
       expect(bookButton()).toHaveTextContent('Pick a day');
       expect(api.checkouts).toEqual([]);
     },
@@ -856,16 +864,26 @@ describe('the sticky bar and Change', () => {
 
   it('says plainly when no day is on offer, never an empty picker', async () => {
     const quote = EXPRESS_VIEW.quote!;
-    const { user } = show(
+    show(
       expressView({
         welcomeGift: undefined,
         quote: { ...quote, dateTiers: quote.dateTiers.map((tier) => ({ ...tier, days: [] })) },
       }),
     );
     await screen.findByRole('heading', { name: 'Hi Priya,' });
-    expect(await screen.findByRole('status')).toHaveTextContent('We have no dates to show online just now.');
-    await user.click(bookButton());
-    expect(screen.getAllByText(/no dates to show online just now/)).toHaveLength(2);
+    const said = await screen.findByRole('status');
+    expect(said).toHaveTextContent('We have no dates to show online just now.');
+    // A next step, never a dead end: the words carry the message link, and so does the bar.
+    expect(within(said).getByRole('link', { name: 'Message us on WhatsApp' })).toHaveAttribute(
+      'href',
+      expect.stringMatching(/^https:\/\/wa\.me\/.*no%20dates%20online/),
+    );
+    expect(within(bar()).queryByRole('button', { name: /^(Book|Pick a day)/ })).toBeNull();
+    expect(within(bar()).getByText('No dates yet')).toBeInTheDocument();
+    expect(within(bar()).getByRole('link', { name: 'Message us' })).toHaveAttribute(
+      'href',
+      expect.stringMatching(/^https:\/\/wa\.me\//),
+    );
   });
 
   it('wears the light bar in that arm of the A/B test', async () => {

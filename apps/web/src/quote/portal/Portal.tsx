@@ -28,6 +28,7 @@ export function Portal({
   changeDate = null,
   glance = true,
   where = true,
+  whoAndWhen = true,
 }: {
   view: QuotePageView;
   client: QuoteClient;
@@ -40,6 +41,8 @@ export function Portal({
   glance?: boolean;
   /** Where we're coming; off where the screen above already asks it. */
   where?: boolean;
+  /** Who and when in the glance; off where the screen above already says them (Handy AI's booked screen). */
+  whoAndWhen?: boolean;
 }) {
   const queries = useQueryClient();
   const took = (next: QuotePageView) => {
@@ -48,7 +51,7 @@ export function Portal({
   };
   return (
     <section className="ex ex-portal" aria-label="Manage this booking">
-      {glance && <Glance view={view} who={who ?? view.handymanName} />}
+      {glance && <Glance view={view} who={who ?? view.handymanName} whoAndWhen={whoAndWhen} />}
       {where && <Where view={view} client={client} onSaved={took} />}
       <Photos view={view} client={client} onAdded={took} />
       {changeDate}
@@ -69,7 +72,7 @@ export function Portal({
 }
 
 /** Who, when, what she paid and has left to pay, her invoice, and what is included. */
-function Glance({ view, who }: { view: QuotePageView; who: string | null }) {
+function Glance({ view, who, whoAndWhen }: { view: QuotePageView; who: string | null; whoAndWhen: boolean }) {
   const [open, setOpen] = useState(false);
   const booking = view.booking;
   const when =
@@ -81,14 +84,18 @@ function Glance({ view, who }: { view: QuotePageView; who: string | null }) {
     <section className="pt-card" aria-labelledby="pt-glance">
       <h2 id="pt-glance">At a glance</h2>
       <dl className="pt-rows">
-        <div>
-          <dt>Who</dt>
-          <dd>{who ?? 'Your handyman, confirmed soon'}</dd>
-        </div>
-        <div>
-          <dt>When</dt>
-          <dd>{when}</dd>
-        </div>
+        {whoAndWhen && (
+          <>
+            <div>
+              <dt>Who</dt>
+              <dd>{who ?? 'Your handyman, confirmed soon'}</dd>
+            </div>
+            <div>
+              <dt>When</dt>
+              <dd>{when}</dd>
+            </div>
+          </>
+        )}
         {booking && (
           <>
             <div>

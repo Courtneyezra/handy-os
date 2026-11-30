@@ -1,11 +1,29 @@
 {
-  "version": 9,
+  "version": 11,
   "status": "draft",
-  "note": "DRAFT for Ben to confirm (PRD.md section 11): every field and threshold is the WP4 starting assumption. odd_jobs holds several small jobs for one visit and everyday work no other category names. Version 4 scopes each listed job against its own kind of work; 5 asks the details of a listed job no kind matches; 6 adds the bib tap and other and not_known on every listed field; 7 adds each job's hidden price detail, asked once and never holding the quote; 8 assumes a solid wall above a window for curtain poles, tracks and blinds instead of asking. A change bumps version and runs the gate suite.",
+  "note": "DRAFT for Ben to confirm (PRD.md section 11): every field and threshold is the WP4 starting assumption. odd_jobs holds small jobs for one visit; 4 scopes each listed job by its kind, 5 asks details of a job of no kind, 6 adds the bib tap, other and not_known, 7 adds each job's hidden price detail, 8 assumes a solid wall for curtain poles and blinds, 11 words walls as solid or plasterboard, assumes plasterboard in a new build and trade-only details, and adds garden buildings. A change bumps version and runs the gate suite.",
   "question_budget": 5,
   "reopen_impacts": ["high"],
   "reopen_min_confidence": 0.7,
   "minor_edit_max_total_change": 0.1,
+  "new_build": {
+    "said": "\\bnew[- ]?build\\b(?!\\s+(?:wardrobe|cupboard|shed|extension|wall|fence|deck(?:ing)?|unit|shel(?:f|ves|ving)|garage|conservatory|porch))",
+    "denied": "\\b(?:not|isn[’']?t|aren[’']?t|never)\\b[^.,!?;]{0,20}?\\bnew[- ]?build\\b"
+  },
+  "trade_details": [
+    {
+      "ask_match": "\\btongue(?:[- ]and[- ]| ?& ?|[- ]n[- ])groove\\b|\\bsquare[- ]edged?\\b|\\b(?:boards?|skirting(?: board)?|architrave|moulding)\\s+profile\\b|\\bprofile of (?:the|your) (?:\\w+ )?(?:boards?|skirting|architrave|moulding)\\b|\\bwhat profile\\b",
+      "assume": "Assumes a standard board type and profile, checked on arrival."
+    },
+    {
+      "ask_match": "\\bthickness\\b|\\bhow thick\\b|\\bwhat gauge\\b",
+      "assume": "Assumes a standard thickness, checked on arrival."
+    },
+    {
+      "ask_match": "\\b(?:under|beneath|below|underneath)\\s+(?:(?:the|your|these|those)\\s+)?(?:(?:existing|old|current)\\s+)?(?:floor(?:s|ing|boards?)?|boards?|laminate|carpet|vinyl|tiles?|lino)\\b|\\b(?:boards?|floor(?:ing|boards?)?|tiles?|laminate)\\b[^?]*\\blaid (?:on|over|onto)\\b|\\bjoists?\\b|\\bsub-?floor\\b|\\bsubstrate\\b|\\bscreed\\b",
+      "assume": "What lies under the floor is checked on arrival."
+    }
+  ],
   "categories": [
     {
       "id": "tap_replacement",
@@ -64,10 +82,21 @@
         },
         {
           "key": "wall_type",
-          "label": "Plasterboard, brick or block",
+          "label": "Solid wall or plasterboard",
           "evidence": "photo",
           "min_confidence": 0.7,
-          "values": ["plasterboard", "brick", "block"]
+          "values": ["solid wall", "plasterboard"],
+          "value_aliases": {
+            "brick": "solid wall",
+            "block": "solid wall",
+            "blockwork": "solid wall",
+            "solid": "solid wall"
+          },
+          "new_build": {
+            "value": "plasterboard",
+            "assume": "Assumes a plasterboard wall, as the home is a new build.",
+            "ask_match": "\\bplasterboard\\b|\\bstud\\b|\\bpartition\\b|\\bbrick\\b|\\bbreeze ?blocks?\\b|\\bblock ?work\\b|\\bmasonry\\b|\\bhollow\\b|\\bsolid\\b[^?]*\\bwalls?\\b|\\bwalls?\\b[^?]*\\bsolid\\b|\\bwalls?\\b[^?]*\\bmade (?:of|from)\\b|\\bmade (?:of|from)\\b[^?]*\\bwalls?\\b|\\b(?:type|kind|sort) of wall\\b|\\bwall type\\b"
+          }
         },
         {
           "key": "customer_supplies_shelves",
@@ -243,7 +272,18 @@
           "label": "Plasterboard or solid wall",
           "evidence": "photo",
           "min_confidence": 0.7,
-          "values": ["plasterboard", "solid wall"]
+          "values": ["plasterboard", "solid wall"],
+          "value_aliases": {
+            "brick": "solid wall",
+            "block": "solid wall",
+            "blockwork": "solid wall",
+            "solid": "solid wall"
+          },
+          "new_build": {
+            "value": "plasterboard",
+            "assume": "Assumes a plasterboard wall, as the home is a new build.",
+            "ask_match": "\\bplasterboard\\b|\\bstud\\b|\\bpartition\\b|\\bbrick\\b|\\bbreeze ?blocks?\\b|\\bblock ?work\\b|\\bmasonry\\b|\\bhollow\\b|\\bsolid\\b[^?]*\\bwalls?\\b|\\bwalls?\\b[^?]*\\bsolid\\b|\\bwalls?\\b[^?]*\\bmade (?:of|from)\\b|\\bmade (?:of|from)\\b[^?]*\\bwalls?\\b|\\b(?:type|kind|sort) of wall\\b|\\bwall type\\b"
+          }
         },
         {
           "key": "repaint",
@@ -301,10 +341,21 @@
         },
         {
           "key": "wall_type",
-          "label": "Plasterboard, brick or block",
+          "label": "Solid wall or plasterboard",
           "evidence": "photo",
           "min_confidence": 0.7,
-          "values": ["plasterboard", "brick", "block"]
+          "values": ["solid wall", "plasterboard"],
+          "value_aliases": {
+            "brick": "solid wall",
+            "block": "solid wall",
+            "blockwork": "solid wall",
+            "solid": "solid wall"
+          },
+          "new_build": {
+            "value": "plasterboard",
+            "assume": "Assumes a plasterboard wall, as the home is a new build.",
+            "ask_match": "\\bplasterboard\\b|\\bstud\\b|\\bpartition\\b|\\bbrick\\b|\\bbreeze ?blocks?\\b|\\bblock ?work\\b|\\bmasonry\\b|\\bhollow\\b|\\bsolid\\b[^?]*\\bwalls?\\b|\\bwalls?\\b[^?]*\\bsolid\\b|\\bwalls?\\b[^?]*\\bmade (?:of|from)\\b|\\bmade (?:of|from)\\b[^?]*\\bwalls?\\b|\\b(?:type|kind|sort) of wall\\b|\\bwall type\\b"
+          }
         },
         {
           "key": "bracket_supplied",
@@ -315,6 +366,33 @@
         {
           "key": "cable_concealment",
           "label": "Whether the cables are hidden",
+          "evidence": "answer",
+          "min_confidence": 0.7
+        }
+      ]
+    },
+    {
+      "id": "garden_building",
+      "label": "Assemble or put up a shed or garden building",
+      "job_category": "general_fixing",
+      "job_match": "\\b(?:assembl\\w*|build\\w*|erect\\w*|construct\\w*|install\\w*|put(?:ting)?[- ](?:up|together)|flat[- ]?pack(?:ed)?)\\s+(?:\\d+\\s*(?:x|by)\\s*\\d+\\s+|(?!(?:to|on|in|into|onto|from|for|at|of|inside|behind|beside|near|next|by|and|with)\\b)[\\w'’-]+\\s+){0,5}(?:sheds?|summer[- ]?houses?|green[- ]?houses?|garden (?:rooms?|offices?|buildings?|stores?)|log cabins?|play[- ]?houses?)\\b(?![- ](?:doors?|roofs?|felt|windows?|bases?|locks?|shel\\w*|floors?|walls?|hinges?|handles?|ramps?|lights?|sockets?|panels?|gutters?|chairs?|desks?|furniture|tables?|bench\\w*))|\\b(?:shed|summer[- ]?house|green[- ]?house|log cabin|play[- ]?house)\\s+(?:assembly|build|installation|erection)\\b",
+      "list_fields": ["building_size", "base_ready"],
+      "fields": [
+        {
+          "key": "job_type",
+          "label": "What is being put up",
+          "evidence": "answer",
+          "min_confidence": 0.8
+        },
+        {
+          "key": "building_size",
+          "label": "How big it is, or which maker and product",
+          "evidence": "answer",
+          "min_confidence": 0.7
+        },
+        {
+          "key": "base_ready",
+          "label": "Whether the base is level and big enough",
           "evidence": "answer",
           "min_confidence": 0.7
         }
@@ -511,7 +589,7 @@
           "min_confidence": 0.7,
           "optional": true,
           "ask_match": "\\bisolat\\w*|\\bvalves?\\b|\\bstop ?(?:tap|cock)\\b|turn (?:the )?water off",
-          "when_job": "\\b(?:toilets?(?! seats?)|flush\\w*|cisterns?|sinks?|basins?|radiators?|valves?|washing machines?|dishwashers?|leak\\w*|pipes?|plumb\\w*|showers?|baths?)\\b"
+          "when_job": "\\b(?:toilets?(?! seats?)|flush\\w*|cisterns?|sinks?|basins?|radiators?|valves?|washing machines?|dishwashers?|leak\\w*|pipes?|plumb\\w*|showers?(?!\\s*(?:screens?|doors?|curtains?|rails?))|baths?(?!\\s*(?:panels?|sides?|surrounds?|screens?|boxing|frames?)))\\b"
         },
         {
           "key": "power_supply",
@@ -531,7 +609,12 @@
           "values": ["plasterboard", "brick", "block"],
           "optional": true,
           "when_job": "\\b(?:pictures?|mirrors?|frames?|hang\\w*|mount\\w*|brackets?|hooks?|blinds?|coat (?:rack|hooks?)|on (?:the|a) wall)\\b",
-          "ask_match": "\\bwalls?\\b|\\bplasterboard\\b|\\bstud\\b|\\bbrick\\b|\\bblock\\b|\\bsolid\\b|\\bhollow\\b"
+          "ask_match": "\\bwalls?\\b|\\bplasterboard\\b|\\bstud\\b|\\bbrick\\b|\\bblock\\b|\\bsolid\\b|\\bhollow\\b",
+          "new_build": {
+            "value": "plasterboard",
+            "assume": "Assumes a plasterboard wall, as the home is a new build.",
+            "ask_match": "\\bplasterboard\\b|\\bstud\\b|\\bpartition\\b|\\bbrick\\b|\\bbreeze ?blocks?\\b|\\bblock ?work\\b|\\bmasonry\\b|\\bhollow\\b|\\bsolid\\b[^?]*\\bwalls?\\b|\\bwalls?\\b[^?]*\\bsolid\\b|\\bwalls?\\b[^?]*\\bmade (?:of|from)\\b|\\bmade (?:of|from)\\b[^?]*\\bwalls?\\b|\\b(?:type|kind|sort) of wall\\b|\\bwall type\\b"
+          }
         }
       ]
     }

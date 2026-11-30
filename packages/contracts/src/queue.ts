@@ -63,6 +63,8 @@ export const HANDYMAN_NOTIFY_KINDS = [
   'completion_returned',
   'message_filed',
   'day_move_sent',
+  /** A customer complained about the work he did: her words are on his job thread (the founder, 26 Nov 2026). */
+  'complaint',
 ] as const;
 export type HandymanNotifyKind = (typeof HANDYMAN_NOTIFY_KINDS)[number];
 

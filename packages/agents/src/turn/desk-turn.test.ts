@@ -7,6 +7,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_FIXED_LINES,
+  complaintWithHandymanLine,
   JOB_LIST_SUBJECT,
   holdItem,
   releaseItem,
@@ -103,10 +104,14 @@ function leadDoor(
 }
 
 describe('the lead agent on the desk', () => {
+  // The founder, 26 Nov 2026: haggling is the lead's to answer from her own quote page (read_quote's
+  // pageSentences), never a fixed line naming Flex and Relax dates an instant page does not show.
   it.each(['Any discount?', "It's more than I was hoping. Can you do it for £350?"])(
-    'answers a discount on the lead lane with the fixed line and no agent call: %s',
+    'answers a discount on the lead lane in the lead agent’s words, holding nothing: %s',
     async (text) => {
-      const { door } = leadDoor([], {}, () => false, {
+      const reply = "We can't change the price, sorry.";
+      const send = { name: 'send_message', input: { text: reply, template: null } };
+      const { door } = leadDoor([{ tools: [send] }, final()], {}, () => false, {
         models: {
           router: () =>
             routerReading({
@@ -126,9 +131,10 @@ describe('the lead agent on the desk', () => {
       file.job.quoteRef = 'quote-discount';
       door.store.put(file);
       const told = await door.message({ from: DRAMA_PHONE, text });
-      expect(told.received.join(' ')).toContain('Flex and Relax');
+      expect(told.received.join(' ')).toContain(reply);
+      expect(told.received.join(' ')).not.toMatch(/Flex|Relax/);
       expect(told.file.held).toEqual([]);
-      expect(agentCalls(door)).toEqual([]);
+      expect(agentCalls(door).length).toBeGreaterThan(0);
     },
   );
 
@@ -971,7 +977,7 @@ describe('the lead agent on the desk', () => {
     ['human control', /in control of this customer/],
     ['thread hold', /holds the thread/],
     ['existing opt-out', /opt-out hold stands/],
-    ['router escalation', /to Ben first: complaint/],
+    ['router escalation', /to Ben first: legal/],
   ] as const)('records exactly one terminal decision for %s', async (exit, rationale) => {
     let held = exit !== 'existing opt-out';
     const { door, decisions } = leadDoor([], {}, () => held);
@@ -994,7 +1000,7 @@ describe('the lead agent on the desk', () => {
       body: exit === 'new opt-out' ? 'STOP' : 'Hello again',
     };
     const result = await door.desk.handleTurn(first.file, incoming, {
-      escalation: exit === 'router escalation' ? ['complaint'] : [],
+      escalation: exit === 'router escalation' ? ['legal'] : [],
     });
     expect(decisions.flat()).toEqual([
       expect.objectContaining({
@@ -1400,6 +1406,92 @@ describe('the lead agent on the desk', () => {
     expect(recorded).toEqual(['gate.pass', 'gate.reopen', 'gate.pass']);
   });
 
+  // The live goldens 219 to 221 (26 Nov 2026): the first pass asked for the video of the pipes, the
+  // draft asked whether the valves work, and the second pass replaced the video ask with that question.
+  it("keeps the video ask when the quoter's question reopens the gate; the video is how it is answered", async () => {
+    const video =
+      'Lovely, thanks.\n\nIf you can send a quick video of the tap, and the pipes under the sink with the cupboard cleared, talking us through it, we can price it without a visit.';
+    const onReady = vi.fn<NonNullable<LeadDeskDeps['onReady']>>().mockResolvedValueOnce({
+      versionId: 'version-1',
+      openQuestions: [
+        { question: 'Is there an isolation valve under the sink?', impact: 'high', field: 'isolation_valve' },
+      ],
+      awaitingAnswers: true,
+    });
+    const { door } = leadDoor(
+      [
+        {
+          tools: [
+            {
+              name: 'update_brief',
+              input: {
+                category: 'tap_replacement',
+                fields: [
+                  { key: 'job_type', value: 'replace kitchen tap', confidence: 0.9, evidence_message: 1 },
+                  { key: 'postcode', value: 'NG9 2AB', confidence: 0.95, evidence_message: 1 },
+                ],
+              },
+            },
+            {
+              name: 'send_message',
+              input: { text: 'Lovely. Is it a mixer, same type as the old one?', template: null },
+            },
+          ],
+        },
+        final(),
+        {
+          tools: [
+            {
+              name: 'update_brief',
+              input: {
+                category: 'tap_replacement',
+                fields: [
+                  { key: 'tap_type', value: 'mixer', confidence: 0.9, evidence_message: 3 },
+                  { key: 'under_sink_access', value: 'yes', confidence: 0.9, evidence_message: 3 },
+                ],
+                settled_questions: ['q2.1'],
+              },
+            },
+            { name: 'transition', input: { to_stage: 'ready' } },
+            {
+              name: 'send_message',
+              input: { text: `${video}\n\nWe'll get your price over shortly.`, template: null },
+            },
+          ],
+        },
+        final(),
+        // A second pass would ask the valve question instead; it must not run.
+        {
+          tools: [
+            {
+              name: 'send_message',
+              input: { text: 'Is there an isolation valve under the sink?', template: null },
+            },
+          ],
+        },
+        final(),
+      ],
+      {
+        onReady,
+        ports: () => ({
+          knowledge: () => [],
+          gate: (brief, c) => {
+            const result = gate(GATE_TAXONOMY, gateBriefOf({ ...c, brief }));
+            return { pass: result.verdict === 'pass', missing: result.missing.map((f) => f.key) };
+          },
+        }),
+      },
+    );
+    await door.message({ from: DRAMA_PHONE, text: 'Please swap my kitchen tap, NG9 2AB.' });
+    const asked = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Yes same type, a mixer. Plenty of room under the sink.',
+    });
+    expect(asked.received).toEqual(video.split('\n\n'));
+    expect(asked.file.stage).toBe('scoping');
+    expect(asked.file.gateReopen?.versionId).toBe('version-1');
+  });
+
   it.each([0.69, null])(
     'keeps an incomplete or low-confidence tap brief in scoping (%s)',
     async (confidence) => {
@@ -1675,7 +1767,6 @@ describe('the lead agent on the desk', () => {
   });
 
   it.each([
-    ['Your man damaged my wall', 'complaint'],
     ['I want a refund', 'complaint'],
     ['I will take you to court', 'legal'],
   ] as const)('still pauses scoping for %s', async (text, reason) => {
@@ -1690,6 +1781,120 @@ describe('the lead agent on the desk', () => {
     expect(result.delivered).toBe(true);
     expect(first.file.held.some((item) => item.reason.startsWith('router_escalation:'))).toBe(true);
     expect(door.gate.sent.at(-1)!.body).not.toContain('?');
+  });
+
+  // The founder, 26 Nov 2026: the cold "We're sorry to hear that. We're looking at it." went, the
+  // thread was held and "What do you mean looking at it??" got nothing.
+  it('answers a complaint warmly in the lead’s own words, with Ben told on his card', async () => {
+    const warm = "We're really sorry it's not been right. We're looking into it properly.";
+    const { door } = leadDoor([
+      { tools: [{ name: 'send_message', input: { text: 'Hi, how can we help?', template: null } }] },
+      final(),
+      { tools: [{ name: 'send_message', input: { text: warm, template: null } }] },
+      final(),
+    ]);
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
+    const incoming = { ...first.turn, id: 'complaint-warm', body: 'Your man damaged my wall' };
+    appendTurn(first.file, incoming);
+    const result = await door.desk.handleTurn(first.file, incoming, { escalation: ['complaint'] });
+    expect(result.delivered).toBe(true);
+    expect(door.gate.sent.at(-1)!.body).toBe(warm);
+    expect(door.gate.sent.at(-1)!.body).not.toBe(DEFAULT_FIXED_LINES.complaint);
+    expect(
+      first.file.held.some(
+        (item) => item.reason.startsWith('router_escalation: complaint') && item.exception === 'complaint',
+      ),
+    ).toBe(true);
+  });
+
+  it('falls back to the complaint line when the warm reply does not go, so the customer is never left with nothing', async () => {
+    const { door } = leadDoor([]);
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
+    const incoming = { ...first.turn, id: 'complaint-fallback', body: 'Your man damaged my wall' };
+    appendTurn(first.file, incoming);
+    const result = await door.desk.handleTurn(first.file, incoming, { escalation: ['complaint'] });
+    expect(result.delivered).toBe(true);
+    expect(door.gate.sent.at(-1)!.body).toBe(DEFAULT_FIXED_LINES.complaint);
+    expect(first.file.held.some((item) => item.reason.startsWith('router_escalation: complaint'))).toBe(true);
+  });
+
+  // The founder, 26 Nov 2026: a complaint about work done belongs with the handyman who did the job.
+  it('passes a complaint about the work to the handyman who did it, holds nothing for Ben, and says so warmly', async () => {
+    const passed: string[] = [];
+    const warm =
+      "We're so sorry it hasn't been right. We've passed this to Dave, who did the job and will be in touch.";
+    const { door } = leadDoor(
+      [
+        { tools: [{ name: 'send_message', input: { text: 'Hi, how can we help?', template: null } }] },
+        final(),
+        { tools: [{ name: 'send_message', input: { text: warm, template: null } }] },
+        final(),
+      ],
+      {},
+      () => false,
+      {
+        complaintToHandyman: async (_file, turn) => {
+          passed.push(turn.id);
+          return { firstName: 'Dave' };
+        },
+      },
+    );
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
+    const incoming = {
+      ...first.turn,
+      id: 'complaint-to-handyman',
+      body: 'The sealant you did round the bath is already peeling',
+    };
+    appendTurn(first.file, incoming);
+    const result = await door.desk.handleTurn(first.file, incoming, { escalation: ['complaint'] });
+    expect(passed).toEqual(['complaint-to-handyman']);
+    expect(result.delivered).toBe(true);
+    expect(door.gate.sent.at(-1)!.body).toBe(warm);
+    // Nothing waits on Ben: the handyman has it, and Ben's card holds nothing.
+    expect(first.file.held.some((item) => item.reason.startsWith('router_escalation'))).toBe(false);
+  });
+
+  it('falls back to the with-the-handyman line, naming him, when the warm reply does not go', async () => {
+    const { door } = leadDoor([], {}, () => false, {
+      complaintToHandyman: async () => ({ firstName: 'Dave' }),
+    });
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
+    const incoming = { ...first.turn, id: 'complaint-handyman-fallback', body: 'Your man damaged my wall' };
+    appendTurn(first.file, incoming);
+    const result = await door.desk.handleTurn(first.file, incoming, { escalation: ['complaint'] });
+    expect(result.delivered).toBe(true);
+    expect(door.gate.sent.at(-1)!.body).toBe(complaintWithHandymanLine('Dave').text);
+    expect(door.gate.sent.at(-1)!.body).not.toMatch(/refund|no charge|redo|£/i);
+    expect(first.file.held.some((item) => item.reason.startsWith('router_escalation'))).toBe(false);
+  });
+
+  it('keeps a complaint on Ben’s desk when no handyman did a job of hers, or it is about us', async () => {
+    const asked: string[] = [];
+    const { door } = leadDoor([], {}, () => false, {
+      complaintToHandyman: async (_file, turn) => {
+        asked.push(turn.id);
+        return turn.id === 'no-handyman' ? null : { firstName: 'Dave' };
+      },
+    });
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
+    const unclaimed = { ...first.turn, id: 'no-handyman', body: 'Your man damaged my wall' };
+    appendTurn(first.file, unclaimed);
+    await door.desk.handleTurn(first.file, unclaimed, { escalation: ['complaint'] });
+    expect(door.gate.sent.at(-1)!.body).toBe(DEFAULT_FIXED_LINES.complaint);
+    expect(first.file.held.some((item) => item.reason.startsWith('router_escalation: complaint'))).toBe(true);
+    // A complaint about our replies is Ben's, whoever did the work: the handyman is never asked.
+    const second = await door.message({ from: '+447700900123', text: 'Hello' });
+    const aboutUs = {
+      ...second.turn,
+      id: 'about-us',
+      body: "I'm not happy, nobody has replied to me for three days",
+    };
+    appendTurn(second.file, aboutUs);
+    await door.desk.handleTurn(second.file, aboutUs, { escalation: ['complaint'] });
+    expect(asked).toEqual(['no-handyman']);
+    expect(second.file.held.some((item) => item.reason.startsWith('router_escalation: complaint'))).toBe(
+      true,
+    );
   });
 
   it('answers a low-confidence first enquiry with clarification and a marker, not a card (the founder’s decision of 18 Nov 2026)', async () => {
@@ -2966,6 +3171,75 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
     expect(received).toEqual(['Lovely, thanks.', READY_LINE]);
     expect(READY_LINE).toBe("We'll get your price over shortly.");
     expect(started).toEqual([]);
+  });
+
+  it('sends the quote itself as the one reply when it goes on the turn, never a promise beside it (the founder, 26 Nov 2026)', async () => {
+    const answers: Array<string | null> = [];
+    const quoteMessage = 'Hi there 👋\n\n👉 See your quote: https://q.example.invalid/q/x\n\nHandy Services';
+    const made = waitDoor(
+      [
+        { tools: [send('Is it an internal door?')] },
+        final(),
+        { tools: [scoped, ready, send(PROMISE)] },
+        final(),
+      ],
+      async () => null,
+      {
+        ports: () => ({
+          knowledge: () => [],
+          coverage: async () => true,
+          quoteWait: async () => null,
+          deliverQuote: async ({ answer }) => {
+            answers.push(answer);
+            return {
+              outcome: 'sent',
+              sent: { turnId: 'quote-turn', channel: 'whatsapp', body: quoteMessage },
+            };
+          },
+          gate: (brief, c) => {
+            const verdict = gate(GATE_TAXONOMY, { ...brief, questionsAsked: c.questionsAsked });
+            return { pass: verdict.verdict === 'pass', missing: verdict.missing.map((field) => field.key) };
+          },
+        }),
+      },
+    );
+    const first = await made.door.message({ from: DRAMA_PHONE, text: 'Can you fit some doors?' });
+    first.file.contactJobId = 'job-1';
+    const { received } = await made.door.message({ from: DRAMA_PHONE, text: ASKED });
+    // The lead's own reply did not go: the quote message, sent by the delivery path, was the reply.
+    expect(received).toEqual([]);
+    // What it had written rides in only as an answer, its promise of the quote taken out.
+    expect(answers).toHaveLength(1);
+    expect(answers[0] ?? '').not.toMatch(/quote|price|shortly/i);
+    expect(made.started).toEqual([]);
+  });
+
+  it('falls back to the reply as written when the quote could not go now', async () => {
+    const { door } = waitDoor(
+      [
+        { tools: [send('Is it an internal door?')] },
+        final(),
+        { tools: [scoped, send('Lovely, thanks.')] },
+        final(),
+      ],
+      async () => null,
+      {
+        ports: () => ({
+          knowledge: () => [],
+          coverage: async () => true,
+          quoteWait: async () => null,
+          deliverQuote: async () => ({ outcome: 'retry', sent: null }),
+          gate: (brief, c) => {
+            const verdict = gate(GATE_TAXONOMY, { ...brief, questionsAsked: c.questionsAsked });
+            return { pass: verdict.verdict === 'pass', missing: verdict.missing.map((field) => field.key) };
+          },
+        }),
+      },
+    );
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Can you fit some doors?' });
+    first.file.contactJobId = 'job-1';
+    const { received } = await door.message({ from: DRAMA_PHONE, text: ASKED });
+    expect(received).toEqual(['Lovely, thanks.', READY_LINE]);
   });
 
   it('says the out-of-hours line instead of the hour, and still starts the clocks', async () => {

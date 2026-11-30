@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { dayFits, daysNeeded, resolveDay, startDays, type DayCapacity, type DayFacts } from './capacity';
-import { dayHalves, timeRangeCoversSlot } from './slot-times';
+import { dayHalves, halfCapacity, timeRangeCoversSlot } from './slot-times';
 import { addDays, isDay, weekdayOf } from './uk-time';
 
 /** Tuesday 6 October 2026, 10:00 in the UK (BST). */
@@ -100,7 +100,9 @@ describe('one day', () => {
     expect(window('09:00', '13:00')).toEqual({ am: 240, pm: 0 });
     expect(window('13:00', '18:00')).toEqual({ am: 0, pm: 240 });
     // A short day holds what its hours allow, a whole half day kept where midday leaves one.
-    expect(window('09:00', '14:00')).toEqual({ am: 240, pm: 60 });
+    // Less than two hours across midday is not sold as a half of its own (24 Nov 2026).
+    expect(window('09:00', '14:00')).toEqual({ am: 240, pm: 0 });
+    expect(window('12:00', '17:00')).toEqual({ am: 0, pm: 240 });
     expect(window('10:00', '17:00')).toEqual({ am: 180, pm: 240 });
     expect(window('09:00', '12:00')).toEqual({ am: 180, pm: 0 });
   });
@@ -226,6 +228,23 @@ describe('slots and days', () => {
     expect(dayHalves({ startTime: null, endTime: null })).toEqual(
       dayHalves({ startTime: '09:00', endTime: '18:00' }),
     );
+  });
+
+  // Found 24 Nov 2026: his app saves "afternoon only" as 12:00 to the end of his day, and midday here
+  // is 13:00, so the hour between was sold as a morning he had closed.
+  it('a half shorter than two hours is not a half: "afternoon only" from 12:00 sells no morning', () => {
+    expect(dayHalves({ startTime: '12:00', endTime: '17:00' })).toEqual({
+      am: null,
+      pm: { start: 12 * 60, end: 17 * 60 },
+    });
+    expect(halfCapacity({ startTime: '12:00', endTime: '17:00' })).toEqual({ am: 0, pm: 240 });
+    expect(halfCapacity({ startTime: '12:00', endTime: '18:00' })).toEqual({ am: 0, pm: 240 });
+    // The other way round: a morning that runs an hour past midday sells no afternoon.
+    expect(halfCapacity({ startTime: '08:00', endTime: '14:00' })).toEqual({ am: 240, pm: 0 });
+    // His app's "morning only", and a real short day either side of midday, are as they were.
+    expect(halfCapacity({ startTime: '08:00', endTime: '12:00' })).toEqual({ am: 240, pm: 0 });
+    expect(halfCapacity({ startTime: '10:00', endTime: '16:00' })).toEqual({ am: 180, pm: 180 });
+    expect(halfCapacity({ startTime: '11:00', endTime: '17:00' })).toEqual({ am: 120, pm: 240 });
   });
 
   it('knows a calendar day from something that only looks like one', () => {
