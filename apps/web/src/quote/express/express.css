@@ -530,8 +530,14 @@
   margin: 12px 0 0;
   font-size: 14px;
   line-height: 1.4;
-  color: inherit;
+  /* Both places it shows are dark: inherited, the price card's ink was the page's dark slate. */
+  color: var(--slate-200);
   text-align: center;
+}
+.ex-nodays a {
+  color: var(--ex-green-text);
+  font-weight: 700;
+  text-decoration: underline;
 }
 .ex-strip {
   margin-top: 16px;
@@ -758,6 +764,9 @@
 }
 .ex-book:disabled {
   opacity: 0.6;
+}
+a.ex-book {
+  text-decoration: none;
 }
 .ex-wallet-slot {
   width: 100%;

@@ -62,6 +62,7 @@ import {
   dateOf,
   isFeeRow,
   longDay,
+  NO_DAY_MESSAGE,
   NO_DAY_WORDS,
   noDayOnOffer,
   tierNamed,
@@ -231,8 +232,6 @@ export function ExpressPage({
   // Handy AI on an unsure scope, selected: its price is fixed once her photos are checked.
   const checkFirst = Boolean(picks?.view.instant?.checkFirst);
   const clock = useClock();
-  // Handy AI's price is done within a window, not on a day she picks: the bar and the sheet say so.
-  const handyAi = picks?.view.instant && !pick ? handyAiWindow(clock()) : null;
   const offer = variation.giftCard === 'shown' && !pick ? view.welcomeGift : undefined;
   const dropGift = useCallback(() => {
     onGiftChange(null);
@@ -254,6 +253,36 @@ export function ExpressPage({
     onOptionRefused: dropOptions,
   });
   const { choice, due, tiers } = state;
+  // Every day the first available handyman can come, as the API offers them: the strip shows the
+  // first few. Each is a day the checkout accepts.
+  const bookable = state.calendar.filter((cell) => cell.nearby || cell.standard);
+  // Handy AI's price is done within a window, not on a day she picks: the bar and the sheet say so.
+  // The window is the days its booking carries (the choice, from the API's days), never the clock's
+  // next seven; with nothing chosen yet the card words its promise from the first day on offer.
+  // Relax carries no day (the business picks one in its window), so it is worded from the first day.
+  const choiceDays =
+    choice.kind === 'nearby'
+      ? choice.days
+      : choice.kind === 'day' || choice.kind === 'priority'
+        ? [choice.day]
+        : [];
+  const windowDays = (choiceDays.length ? choiceDays : bookable.slice(0, 1).map((cell) => cell.day)).join(
+    ',',
+  );
+  const instantOn = Boolean(picks?.view.instant);
+  const instantWindow = useMemo(
+    () => (instantOn ? handyAiWindow(windowDays ? windowDays.split(',') : [], clock()) : null),
+    [instantOn, windowDays, clock],
+  );
+  const handyAi = pick || choice.kind === 'none' ? null : instantWindow;
+  // No day on offer, once the page knows: Book cannot go anywhere, so the next step is a message.
+  const noDays = Boolean(
+    !view.checkout &&
+    !view.datesRefreshing &&
+    state.availability &&
+    noDayOnOffer(state.availability.tiers, state.availability.dates),
+  );
+  const noDaysLink = view.business.whatsapp ? whatsappLink(view.business.whatsapp, NO_DAY_MESSAGE) : null;
   const giftOption = offer?.options.find((option) => option.id === gift) ?? null;
   const giftLabel = state.activeGift && giftOption ? giftOption.label : null;
   const heldUntil = heldUntilWords(view.priceLockedUntil);
@@ -374,6 +403,8 @@ export function ExpressPage({
   // Book is the bar's, for everyone: it opens Review and pay, where the ways to pay are.
   const book = () => {
     track({ name: 'book_tapped' });
+    // With no day on offer there is nothing to choose: the bar's button is the message instead.
+    if (noDays) return;
     if (!state.ready) return open ? undefined : openPanel();
     setOpen(false);
     setReview(true);
@@ -525,8 +556,6 @@ export function ExpressPage({
   // ---- the page
   const flex = tierNamed(tiers, 'flex');
   const cheapest = Math.min(...tiers.filter((t) => !t.premiumPence).map((t) => t.totalPence), Infinity);
-  // Every day the first available handyman can come; the strip shows the first few of them.
-  const bookable = state.calendar.filter((cell) => cell.nearby || cell.standard);
   const strip = bookable.slice(0, STRIP_DAYS);
   const facts = presentationFacts(
     quote.lines.filter((line) => !declined.includes(line.key)),
@@ -662,14 +691,19 @@ export function ExpressPage({
                       />
                     )}
 
-                    {!view.checkout &&
-                      !view.datesRefreshing &&
-                      state.availability &&
-                      noDayOnOffer(state.availability.tiers, state.availability.dates) && (
-                        <p className="ex-nodays" role="status">
-                          {NO_DAY_WORDS}
-                        </p>
-                      )}
+                    {noDays && (
+                      <p className="ex-nodays" role="status">
+                        {NO_DAY_WORDS}
+                        {noDaysLink && (
+                          <>
+                            {' '}
+                            <a href={noDaysLink} target="_blank" rel="noopener noreferrer">
+                              Message us on WhatsApp
+                            </a>
+                          </>
+                        )}
+                      </p>
+                    )}
                     {!view.checkout && !picks && strip.length > 0 && (
                       <div className="ex-strip">
                         <p>
@@ -723,6 +757,7 @@ export function ExpressPage({
                         windowOpen={picks.windowOpen}
                         why={quote.explanation}
                         instantPricePence={due?.totalPence ?? null}
+                        instantWindow={instantWindow}
                         media={view.customerMedia}
                         lines={quote.lines.filter(
                           (line) =>
@@ -894,7 +929,8 @@ export function ExpressPage({
                   : null
               }
               problem={shownProblem}
-              dayText={handyAi ? `Within ${HANDY_AI_WINDOW_DAYS} days` : null}
+              dayText={handyAi ? handyAi.short : noDays ? 'No dates yet' : null}
+              noDays={noDays ? { href: noDaysLink } : null}
             />
           )}
           {(review || activeWallet.current) && (
@@ -903,15 +939,17 @@ export function ExpressPage({
                 picks?.view.instant ? (
                   <>
                     <ProfileHead picture={robot} initial="H" title={HANDY_AI_NAME} sub={HANDY_AI_TAGLINE} />
-                    <WeekWindow />
+                    {handyAi && <WeekWindow window={handyAi} />}
                   </>
                 ) : null
               }
               visit={
                 handyAi
                   ? {
-                      top: 'Within',
-                      num: `${HANDY_AI_WINDOW_DAYS}d`,
+                      top: handyAi.withinPromise ? 'Within' : 'From',
+                      num: handyAi.withinPromise
+                        ? `${HANDY_AI_WINDOW_DAYS}d`
+                        : String(Number(handyAi.first.slice(8))),
                       when: handyAi.words,
                       sub: 'Your handyman confirms the day within 2 hours',
                     }

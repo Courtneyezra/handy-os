@@ -15,6 +15,7 @@ interface Fixture {
     offers: { token: string };
     guide: { token: string };
     unsure: { token: string };
+    noDays: { token: string };
   };
 }
 
@@ -213,4 +214,28 @@ test('a job with no instant price: the guide, prices are coming, then a pick is 
   await page.getByRole('button', { name: /^Pay £\d+ deposit · book Joel/ }).tap();
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
   await expect(page.getByRole('dialog', { name: /^You’re booked/ })).toBeVisible();
+});
+
+test('Handy’s price with no day on any diary: no week promised, no dead end, a message instead', async ({
+  page,
+  request,
+}, info) => {
+  const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;
+  await fixtureClock(page);
+  await page.goto(`/quote/${fixture.customerPage.noDays.token}`);
+  const ai = handymen(page).getByRole('button', { name: /^Handy AI/ });
+  await expect(ai).toContainText('No dates online yet: message us to book');
+  // The phone's next seven days are never offered as the diary's: nothing promises a week.
+  await expect(page.getByText(/within 7 days/i)).toHaveCount(0);
+  await expect(
+    page.getByRole('status').filter({ hasText: 'We have no dates to show online just now.' }),
+  ).toBeVisible();
+  // Book would open a picker with nothing in it: the bar's next step is a message instead.
+  await expect(bookBar(page)).toContainText('No dates yet');
+  await expect(bookBar(page).getByRole('button', { name: /^(Book|Pick a day)/ })).toHaveCount(0);
+  await expect(bookBar(page).getByRole('link', { name: 'Message us' })).toHaveAttribute(
+    'href',
+    /^https:\/\/wa\.me\/\d+\?text=.*no%20dates%20online/,
+  );
+  await shot(page, info, 'picks-11-instant-no-days');
 });
