@@ -963,6 +963,61 @@ describe('Priority', () => {
   });
 });
 
+// The founder's choice for a customer who asks for a price two ways: the quote shows both as
+// either-or lines and the customer keeps one.
+describe('an either-or pair on the quote page', () => {
+  it('shows both, prices and charges the one kept, and records the answer', async () => {
+    const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+    const fixture = await seedQuoteFixture(t.db, business, {
+      handyman,
+      threeLines: true,
+      choice: { explanation: 'A tap, shelves and a door, one of two ways.', now: NOW, doorOption: true },
+    });
+    const view = await page(fixture.token);
+    const lines = view.quote!.lines;
+    expect(lines.map((line) => [line.key, line.eitherOr])).toEqual([
+      ['line_1', undefined],
+      ['line_2', undefined],
+      ['line_3', { group: 'line_3', counted: true }],
+      ['line_4', { group: 'line_3', counted: false }],
+    ]);
+    const [tap, shelves, eased, rehung] = lines.map((line) => line.pricePence);
+    expect(view.quote!.totalPence).toBe(tap! + shelves! + eased!);
+
+    // Under four hours either way, so the other lines keep their prices.
+    const other = await price(fixture.token, { declined: ['line_3'] });
+    expect(other.totalPence).toBe(tap! + shelves! + rehung!);
+    expect(other.deposit.duePence).toBeGreaterThan(view.quote!.deposit.duePence);
+    const both = await post(routes, path('price', fixture.token), { declined: ['line_3', 'line_4'] });
+    expect([both.status, await both.json()]).toEqual([409, { error: 'lines_fixed' }]);
+
+    const day = other.dateTiers!.find((tier) => tier.tier === 'pick_a_day')!.days[0]!;
+    const started = await post(routes, path('checkout', fixture.token), {
+      paymentOption: 'deposit_then_balance',
+      tier: 'pick_a_day',
+      day: day.day,
+      slot: day.slots[0],
+      declined: ['line_3'],
+    });
+    expect(started.status).toBe(200);
+    const { payUrl } = QuoteCheckoutStarted.parse(await started.json());
+    const [checkout] = await t.admin<{ amount_pence: number }>(
+      `select amount_pence from checkouts where business_id = $1 and job_id = $2 and status = 'open'`,
+      [business.businessId, fixture.jobId],
+    );
+    expect(checkout!.amount_pence).toBe(other.deposit.duePence);
+    await pay(payUrl);
+
+    const after = (await page(fixture.token)).quote!;
+    expect(after.lines.map((line) => [line.key, line.answer, line.eitherOr])).toEqual([
+      ['line_1', 'accepted', undefined],
+      ['line_2', 'accepted', undefined],
+      ['line_4', 'accepted', undefined],
+    ]);
+    expect(after.totalPence).toBe(other.totalPence);
+  });
+});
+
 describe('message us', () => {
   it('sends the business’s WhatsApp through the gate once a paid customer asks, once a day', async () => {
     const fixture = await quoted();

@@ -1171,6 +1171,12 @@ function PersistedQuoteCheck({
             </Button>
           </section>
         )}
+        {view.alternatives?.map((option) => (
+          <p key={option.insteadOfLineKey} className="hq-banner">
+            <b>Either-or: the customer keeps one.</b> They are offered “{option.description}” in place of “
+            {view.lines.find((line) => line.lineKey === option.insteadOfLineKey)?.description}”.
+          </p>
+        ))}
         {!view.editable && (
           <p className="hq-banner">
             {view.linkSent === false

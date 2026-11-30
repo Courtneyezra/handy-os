@@ -424,6 +424,21 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
   stored price when every line is kept. Emergency charges instead follow the recorded attendance
   rate and minimum described above. Proved by `src/decide-quote-lines.test.ts` and the journey
   `customer-accepts-two-of-three-lines-and-pays-deposit` (`packages/evals/v1`).
+- **An either-or pair counts one line.** A draft line may name the line it stands in place of
+  (`insteadOf`); one that names no line, an option, an optional line or a line already paired is
+  refused (`QuoteEditRejectedError`). Both rows share `quote_lines.either_or`, and the one not
+  counted is `spare`: it is in no total, deposit, pay or task, and the database allows one counted
+  row per pair. The version's views list counted lines in `lines` and the others in
+  `alternatives`; the pay and diary reads take `lines`.
+  - `decideQuoteLines` takes the pair's pick from the declines: declining the counted line alone
+    keeps the other, whose row is then counted, and records `quote.version_option_kept`; declining
+    both is refused. Every pick is priced from the version's basis and held to the contribution
+    floor when the draft is written; one that fails keeps the draft from being offered.
+  - A price edit keeps the pair. Extra work, and an edit once the customer has answered, leave the
+    option not kept behind. An own price moves the option by the same share as its partner's labour.
+  - A quote with a pair takes no commercial pricing experiment (`either_or`).
+  - Offered days fit the longer pick (`longestPickMinutes`).
+  - Proved by `src/decide-quote-lines.test.ts`.
 - **A new version says what changed.** Every version that supersedes another stores a `diff` against
   it, line by line (`diffQuoteVersions` in `@handy-os/domain`): lines added, removed and changed,
   with time, labour, materials and total.

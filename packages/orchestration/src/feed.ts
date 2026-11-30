@@ -194,7 +194,13 @@ async function partsOf(scope: BusinessScope, jobId: string, versionId?: string):
           aiMinutes: quoteLines.aiMinutes,
         })
         .from(quoteLines)
-        .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.quoteVersionId, version.id)))
+        .where(
+          and(
+            eq(quoteLines.businessId, scope.businessId),
+            eq(quoteLines.quoteVersionId, version.id),
+            eq(quoteLines.spare, false),
+          ),
+        )
         .orderBy(asc(quoteLines.position), asc(quoteLines.id))
     : [];
   const sold = lines.filter((line) => line.status !== 'declined' && line.title.trim());

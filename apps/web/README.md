@@ -348,6 +348,9 @@ tracker and the web form:
   - The customer crosses off any unanswered line to save it for another visit (declining it), and the
     last kept line cannot be crossed off.
     Recorded answers remain fixed when a revision adds new lines.
+  - An either-or pair shows as one choice, "Choose one of these two": a radio for each, the counted
+    one picked, and no cross. The total, the visit and the review follow the pick
+    (`src/quote/eitherOr.ts`).
   - Where the quote offers date tiers, they are tiles under "When suits you?", in the old card's
     "Flexible" style: Pick a Day, Flex (Most popular, the default), Relax and Priority (while the diary
     has a day in its reach, at its premium). The date grid shows the chosen tier's days: one date and

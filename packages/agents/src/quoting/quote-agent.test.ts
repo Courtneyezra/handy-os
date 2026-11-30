@@ -526,6 +526,63 @@ describe('the quote agent', () => {
     expect(settled.openQuestions.map((q) => q.impact)).toEqual(['medium', 'medium', 'high']);
   });
 
+  // The founder's choice for a customer who asks for a price two ways: the quote shows both as
+  // either-or lines and the customer keeps one.
+  it('keeps two ways of doing the same work as one either-or pair, the days fitting the longer', async () => {
+    const refit = {
+      ...ANSWER.lines[0]!,
+      description: 'Refit the loose floorboards',
+      category: 'flooring',
+      materials: [],
+      hours: 1.5,
+      instead_of: null,
+    };
+    const replace = {
+      ...refit,
+      description: 'Replace the damaged floorboards',
+      hours: 3,
+      instead_of: 'Refit the loose floorboards',
+    };
+    const offered: number[] = [];
+    const inMemory = tools();
+    const run = await runQuoteAgent(
+      { brief: {}, handyman: 'party:h', address: null },
+      {
+        ...inMemory,
+        suggest_slots: (handyman, address, tier, minutes) => {
+          offered.push(minutes);
+          return inMemory.suggest_slots(handyman, address, tier, minutes);
+        },
+      },
+      new FakeModelClient({
+        specialist: () => ({ ...ANSWER, lines: [refit, replace], no_catalogue_match: [] }),
+      }),
+    );
+    expect(run.draft!.lines.map((line) => [line.lineKey, line.insteadOf])).toEqual([
+      ['line-1', undefined],
+      ['line-2', 'line-1'],
+    ]);
+    expect([...new Set(offered)]).toEqual([180]);
+    expect(previewQuotePrice(run.draft!).lines.map((line) => line.key)).toEqual(['line-1']);
+  });
+
+  it('asks the handyman about an option that names no line it could replace', () => {
+    const settled = settleDraft(
+      {
+        ...ANSWER,
+        lines: [{ ...ANSWER.lines[0]!, materials: [], instead_of: 'Sand the stairs' }],
+        open_questions: [],
+        no_catalogue_match: [],
+      },
+      [],
+      null,
+    );
+    expect(settled.lines[0]!.insteadOf).toBeUndefined();
+    expect(settled.openQuestions.map((q) => q.question)).toEqual([
+      'Is "Replace kitchen mixer tap" instead of other work here, or as well as it?',
+    ]);
+  });
+
   it('turns a part with no catalogue item into an allowance at its estimated cost, and never prices one at nothing in silence', () => {
     const settled = settleDraft(
       {

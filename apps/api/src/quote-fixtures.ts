@@ -152,6 +152,8 @@ export async function seedQuoteFixture(
       now?: Date;
       /** The tap line's "What we'll do", as the quote agent drafts it. Absent drafts none. */
       steps?: string[];
+      /** A second way of doing the door, either-or with the third line: the customer keeps one. */
+      doorOption?: boolean;
     };
   },
 ): Promise<QuoteFixture> {
@@ -214,15 +216,18 @@ export async function seedQuoteFixture(
         {
           jobId,
           pricedForPartyId: options.handyman,
-          lines: CHOICE_LINES.map((line) =>
-            line.lineKey !== 'line_1'
-              ? line
-              : {
-                  ...line,
-                  ...(options.tapMinutes !== undefined ? { minutes: options.tapMinutes } : {}),
-                  ...(options.choice!.steps ? { scopeSteps: options.choice!.steps } : {}),
-                },
-          ),
+          lines: [
+            ...CHOICE_LINES.map((line) =>
+              line.lineKey !== 'line_1'
+                ? line
+                : {
+                    ...line,
+                    ...(options.tapMinutes !== undefined ? { minutes: options.tapMinutes } : {}),
+                    ...(options.choice!.steps ? { scopeSteps: options.choice!.steps } : {}),
+                  },
+            ),
+            ...(options.choice.doorOption ? [DOOR_OPTION] : []),
+          ],
           openQuestions: [],
           explanation: options.choice.explanation,
           flexDays: {},
@@ -319,6 +324,19 @@ const CHOICE_LINES = [
     assumptions: [],
   },
 ];
+
+/** The other way of doing the choice fixture's door: a little longer, with new hinges. */
+const DOOR_OPTION = {
+  lineKey: 'line_4',
+  insteadOf: 'line_3',
+  description: 'Rehang the back door on new hinges',
+  category: 'door_fitting' as const,
+  minutes: 60,
+  materials: [],
+  allowances: [{ name: 'Steel butt hinge 100mm', quantity: 3, unitCostPence: 350 }],
+  confidence: 0.8,
+  assumptions: [],
+};
 
 /**
  * The days the route suggests for a choice fixture's tiers, best first, each with its reason, as

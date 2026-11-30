@@ -152,6 +152,7 @@ export async function similarPastQuotes(
         eq(quoteVersions.status, 'approved'),
         eq(quoteLines.category, category as JobCategory),
         ne(quoteLines.priceBasis, 'service_option'),
+        eq(quoteLines.spare, false),
       ),
     )
     .orderBy(desc(quoteVersions.createdAt))
@@ -176,6 +177,7 @@ export async function similarPastQuotes(
         ),
         // A service option a customer chose is not work: the agent never sees one to copy.
         ne(quoteLines.priceBasis, 'service_option'),
+        eq(quoteLines.spare, false),
       ),
     );
   const materials = lines.length
@@ -215,6 +217,8 @@ export interface PriorAttemptRead {
   versionNo: number;
   lines: Array<{
     lineKey: string;
+    /** Set on an either-or option: the key of the line it may be kept in place of. */
+    insteadOf?: string;
     description: string;
     category: JobCategory;
     assumptions: string[];
@@ -262,8 +266,16 @@ export async function priorAttempt(
     versionNo: version.versionNo,
     lines: version.lines
       .filter((line) => !isServiceOptionLine(line))
+      // Each either-or option still open follows the line it may replace.
+      .flatMap((line) => [
+        line,
+        ...version.alternatives
+          .filter((option) => option.eitherOr === line.eitherOr && option.status !== 'declined')
+          .map((option) => ({ ...option, insteadOf: line.lineKey })),
+      ])
       .map((line) => ({
         lineKey: line.lineKey,
+        ...('insteadOf' in line ? { insteadOf: line.insteadOf as string } : {}),
         description: line.description,
         category: line.category,
         assumptions: line.assumptions as string[],

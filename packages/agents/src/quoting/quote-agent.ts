@@ -111,6 +111,8 @@ export interface PastQuote {
 }
 
 export interface PriorAttemptLine {
+  /** Set on an either-or option: the key of the line the customer may keep it in place of. */
+  insteadOf?: string;
   category?: JobCategory;
   assumptions?: string[];
   notIncluded?: string[];
@@ -205,6 +207,8 @@ export interface DraftLine {
   notIncluded: string[];
   /** The line's identity across the quote's versions. */
   lineKey: string;
+  /** Set on an either-or option: the key of the line the customer may keep it in place of. */
+  insteadOf?: string;
   description: string;
   hours: number;
   minutes: number;
@@ -313,6 +317,8 @@ export const quoteAgentOutputSchema = z.object({
       not_included: z.array(z.string()),
       /** What the work is, step by step, for the customer. Optional so an older recorded answer still reads. */
       scope_steps: z.array(z.string()).optional(),
+      /** On an either-or option, the description or key of the line it is the other way of doing. */
+      instead_of: z.string().nullable().optional(),
     }),
   ),
   open_questions: z.array(
@@ -354,6 +360,7 @@ export const QUOTE_AGENT_SYSTEM = [
   'You are the quote agent for a handyman business. You draft the quote for one scoped job; the assigned handyman approves or edits it before the customer sees it.',
   'You never set a price. You are shown no money, and you write none: no figures in pounds, no discounts, no dates. Prices and dates are worked out after you, by the business’s own rules. The one figure you give is the estimated trade cost of a part the catalogue does not hold (no_catalogue_match).',
   'lines: one per kind of work the brief supports. Two different jobs are two lines even on one visit (fence panels and a fence post; patching a wall and repainting it). Write each description as a handyman writes a quote line: a verb, how many, and the thing, in at most eight words ("Replace two fence panels", "Replace kitchen mixer tap"). Name the work by what is fitted, as the catalogue names it ("Replace one concrete fence post"), not by what is wrong with the old one; a repaint of a repaired patch is "Repaint patched area to match". When a new part is fitted the verb is Replace, not Repair. When the customer supplies the item, the description says so ("Fit three customer-supplied shelves"). No sizes, brands or method in the description; they belong in assumptions.',
+  'instead_of: when the customer asks for the price of the same work two ways, only one of which will be done (with or without something, one method or the other), write each way as a complete line of its own, and on the second give the first line’s description, word for word. The customer keeps one of the two. Work that would be done as well as another line is never an option: set null.',
   'hours: time on site for that line, in quarter hours, as an experienced handyman would quote it, setting up and clearing away included; touching up a small repaired area is about an hour. When a similar past quote has a line for the same work, use its description and its time unless the brief says the job is bigger or smaller.',
   'A TV mount is one line, though its brief names more than one kind of work: fitting its bracket and hiding or tidying its cables are part of that line’s time, materials and steps and never a line of their own; carry any assumption or exclusion of theirs onto it. On that line set extra_minutes to the minutes of its hours spent on cable work or on taking down an old mount or bracket, 0 when there is none; hanging the TV and fitting its bracket are not extra. On every other line it is null. A new socket, aerial or network cable is separate work.',
   'Identical items (chairs, flat-pack pieces, shelves, doors): when one line covers two or more, set item_count to how many and minutes_each to the minutes one of them takes, setting up included; hours is then item_count times minutes_each. Otherwise both are null.',
@@ -602,6 +609,28 @@ export function settleDraft(
       ].slice(0, MAX_SCOPE_STEPS),
     };
   });
+  // An either-or option names one line that is not itself an option and has no other yet. One that
+  // does not stands as work of its own, and the handyman is asked which it is.
+  output.lines.forEach((answer, index) => {
+    const wanted = answer.instead_of?.trim().toLowerCase();
+    if (!wanted) return;
+    const option = lines[index]!;
+    const named = lines.filter(
+      (line, at) =>
+        at !== index &&
+        !output.lines[at]!.instead_of?.trim() &&
+        (line.description.toLowerCase() === wanted || line.lineKey.toLowerCase() === wanted),
+    );
+    const counted = named.length === 1 ? named[0]! : null;
+    if (counted && !lines.some((line) => line.insteadOf === counted.lineKey))
+      option.insteadOf = counted.lineKey;
+    else
+      openQuestions.push({
+        question: clamp(`Is "${option.description}" instead of other work here, or as well as it?`, 200),
+        impact: 'medium',
+        field: null,
+      });
+  });
   const lineOf = (words: string): DraftLine | undefined => {
     const wanted = words.trim().toLowerCase();
     return (
@@ -795,7 +824,12 @@ export async function runQuoteAgent(
       return { draft: null, toolCalls, record: res.record, error: 'the draft has no lines' };
     const settled = settleDraft(res.output, catalogue, prior, input.intakeLines);
     // The days come after the time is known: each tier's days for the whole job's time on site.
-    const minutes = settled.lines.reduce((sum, line) => sum + line.minutes, 0);
+    // They have to fit whichever either-or option the customer keeps.
+    const minutes = settled.lines.reduce((sum, line) => {
+      if (line.insteadOf) return sum;
+      const option = settled.lines.find((other) => other.insteadOf === line.lineKey);
+      return sum + Math.max(line.minutes, option?.minutes ?? 0);
+    }, 0);
     const flexDates: QuoteAgentDraft['flexDates'] = {};
     // Priority's days are the diary's at the moment the customer looks, not the route's: none asked for.
     for (const tier of input.tiers ?? FLEX_TIERS.filter((t) => t !== 'priority')) {
@@ -846,8 +880,10 @@ export function previewQuotePrice(
     categoryMinimumPence: rc.categoryMinimumPence ?? {},
     areas: { enabled: false, rules: [] },
   };
+  // An either-or option is no part of the total until the customer keeps it.
+  const counted = draft.lines.filter((line) => !line.insteadOf);
   return priceWithFactors(
-    draft.lines.map((line) => ({
+    counted.map((line) => ({
       key: line.lineKey,
       category: line.category,
       minutes: line.minutes,

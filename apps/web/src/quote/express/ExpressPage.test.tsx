@@ -969,6 +969,50 @@ describe('the sticky bar and Change', () => {
     expect(screen.queryByRole('button', { name: `Cross off ${left}: save it for another visit` })).toBeNull();
   });
 
+  // The founder's choice for a customer who asks for a price two ways: the quote shows both as
+  // either-or lines and the customer keeps one.
+  it('shows an either-or pair as one choice, and books the option she picks', async () => {
+    const [tap, shelves, door] = NO_GIFT.quote!.lines;
+    const rehang = {
+      key: 'rehang',
+      answer: null,
+      description: 'Rehang the back door on new hinges',
+      pricePence: 8_200,
+      includesMaterials: false,
+      notIncluded: [],
+      eitherOr: { group: 'door', counted: false },
+    };
+    const { user, api } = show(
+      expressView({
+        welcomeGift: undefined,
+        quote: {
+          ...NO_GIFT.quote!,
+          lines: [tap!, shelves!, { ...door!, eitherOr: { group: 'door', counted: true } }, rehang],
+        },
+      }),
+    );
+    await ready();
+    const eased = screen.getByRole('radio', { name: 'Keep Ease the sticking back door' });
+    const rehung = screen.getByRole('radio', { name: 'Keep Rehang the back door on new hinges' });
+    expect(eased).toBeChecked();
+    expect(rehung).not.toBeChecked();
+    // Neither option is crossed off or counted as saved: only the two other jobs have a cross.
+    expect(screen.getAllByRole('button', { name: /save it for another visit/i })).toHaveLength(2);
+    expect(screen.queryByText(/saved for another visit/)).toBeNull();
+
+    await user.click(rehung);
+    expect(rehung).toBeChecked();
+    await waitFor(() => expect(api.prices.at(-1)).toMatchObject({ declined: ['door'] }));
+    await waitFor(() => expect(bookButton()).toHaveAccessibleName(/^Book/));
+    expect(screen.queryByText(/saved for another visit/)).toBeNull();
+    await user.click(bookButton());
+    const sheet = screen.getByRole('dialog', { name: 'Review and pay' });
+    expect(sheet).toHaveTextContent('Rehang the back door on new hinges');
+    expect(sheet).not.toHaveTextContent('Ease the sticking back door');
+    await user.click(screen.getByRole('button', { name: /by card/ }));
+    expect(api.checkouts[0]).toMatchObject({ declined: ['door'] });
+  });
+
   it('shows no crosses once checkout has begun', async () => {
     show(
       expressView({

@@ -1,7 +1,8 @@
 /**
  * Customer picks keeps the customer's quote page abilities: a named offer is on the lines she keeps.
  * Her checkout on his price charges only those lines, at his price, and her declined line is recorded
- * as declined, exactly as on any checkout. Invented people; the fake payment provider; no model.
+ * as declined, exactly as on any checkout. Of an either-or pair, Handy's price and his offer are on
+ * the option she keeps. Invented people; the fake payment provider; no model.
  */
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createFakeProviders } from '@handy-os/comms/testing';
@@ -32,7 +33,8 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(() => t.close());
 
-it('charges a named offer on the lines she keeps, at his price, and records her declined line', async () => {
+/** A vetted handyman near the property, whose skills cover the fixtures' work. */
+async function vettedSam(): Promise<string> {
   const sam = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
   await withBusiness(t.db, business, async (scope) => {
     const [property] = await scope.tx
@@ -48,7 +50,7 @@ it('charges a named offer on the lines she keeps, at his price, and records her 
       scope,
       {
         partyId: sam,
-        skills: ['plumbing', 'shelving', 'plumbing_minor', 'silicone_sealant', 'general'],
+        skills: ['plumbing', 'shelving', 'plumbing_minor', 'silicone_sealant', 'door_fitting', 'general'],
         radiusMiles: 10,
         base:
           property?.latitude != null && property.longitude != null
@@ -60,7 +62,15 @@ it('charges a named offer on the lines she keeps, at his price, and records her 
     );
     await vetHandyman(scope, { partyId: sam, approved: true, insuredUntil: '2027-11-01', by: BY }, NOW);
   });
-  const fixture = await seedQuoteFixture(t.db, business, { handyman: sam, lead: false });
+  return sam;
+}
+
+/**
+ * The fixture's quote as customer picks sells it, with Sam's offer 5% over Handy's price, whole
+ * pounds, on a day his diary has free.
+ */
+async function offered(sam: string, quote: Partial<Parameters<typeof seedQuoteFixture>[2]> = {}) {
+  const fixture = await seedQuoteFixture(t.db, business, { handyman: sam, lead: false, ...quote });
   await withBusiness(t.db, business, (scope) =>
     judgeInstantPrice(scope, {
       quoteId: fixture.quoteId,
@@ -77,7 +87,6 @@ it('charges a named offer on the lines she keeps, at his price, and records her 
   );
   const handy = (await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, fixture.jobId)))!
     .current!;
-  // Sam offers 5% over Handy's price, whole pounds, on a day his diary has free.
   const pricePence = Math.round((handy.totalPence * 1.05) / 100) * 100;
   await withBusiness(t.db, business, (scope) =>
     makeOffer(
@@ -107,40 +116,73 @@ it('charges a named offer on the lines she keeps, at his price, and records her 
   });
   const path = (route: keyof typeof QUOTE_PAGE_ROUTES) =>
     QUOTE_PAGE_ROUTES[route].replace(':token', fixture.token);
-  const view = QuotePicksView.parse(await (await routes(new Request(`${API}${path('picks')}`))).json());
-  const offer = view.offers.find((o) => o.handyman.firstName === 'Sam');
+  const picks = async (query = '') =>
+    QuotePicksView.parse(await (await routes(new Request(`${API}${path('picks')}${query}`))).json());
+  const view = await picks();
+  const offer = view.offers.find((o) => o.handyman.firstName === 'Sam')!;
   expect(offer, 'his offer is on her page').toBeDefined();
+  const book = async (declined: string[]) => {
+    const response = await routes(
+      new Request(`${API}${path('bookOffer').replace(':offerId', offer.offerId)}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ paymentOption: 'deposit_then_balance', declined }),
+      }),
+    );
+    expect([response.status, response.status === 200 ? null : await response.clone().text()]).toEqual([
+      200,
+      null,
+    ]);
+    QuoteCheckoutStarted.parse(await response.json());
+    // His price is the quote that stands, and what the open checkout charges.
+    const picked = (await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, fixture.jobId)))!
+      .current!;
+    const [checkout] = await t.admin<{ lines: { grossPence: number }[] }>(
+      `select lines from checkouts where business_id = $1 and job_id = $2 and status = 'open'`,
+      [business.businessId, fixture.jobId],
+    );
+    return { picked, charged: checkout!.lines.reduce((sum, line) => sum + line.grossPence, 0) };
+  };
+  return { fixture, handy, pricePence, view, picks, book };
+}
+
+it('charges a named offer on the lines she keeps, at his price, and records her declined line', async () => {
+  const { handy, pricePence, book } = await offered(await vettedSam());
 
   // She keeps the tap and declines the shelves.
   const shelves = handy.lines.find((line) => /shel/i.test(line.description))!;
-  const response = await routes(
-    new Request(`${API}${path('bookOffer').replace(':offerId', offer!.offerId)}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ paymentOption: 'deposit_then_balance', declined: [shelves.lineKey] }),
-    }),
-  );
-  expect([response.status, response.status === 200 ? null : await response.clone().text()]).toEqual([
-    200,
-    null,
-  ]);
-  QuoteCheckoutStarted.parse(await response.json());
+  const { picked, charged } = await book([shelves.lineKey]);
 
-  // His price is the quote that stands; the checkout charges its kept line only.
-  const picked = (await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, fixture.jobId)))!
-    .current!;
+  // The checkout charges its kept line only. A kept line is charged as its parts (labour,
+  // materials): together, the line at his price.
   expect(picked.totalPence).toBe(pricePence);
   const keptLine = picked.lines.find((line) => line.lineKey !== shelves.lineKey)!;
-  const [checkout] = await t.admin<{ lines: { grossPence: number }[] }>(
-    `select lines from checkouts where business_id = $1 and job_id = $2 and status = 'open'`,
-    [business.businessId, fixture.jobId],
-  );
-  // A kept line is charged as its parts (labour, materials): together, the line at his price.
-  const charged = checkout!.lines.reduce((sum, line) => sum + line.grossPence, 0);
   expect(charged).toBe(keptLine.linePence);
   expect(charged).toBeLessThan(pricePence);
   // Her answer is on the record: the shelves are declined, the tap kept.
   const answered = (await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, fixture.jobId)))!
     .current!;
   expect(answered.lines.find((line) => line.lineKey === shelves.lineKey)?.status).toBe('declined');
+}, 120_000);
+
+// The founder's choice for a customer who asks for a price two ways: the quote shows both as
+// either-or lines and the customer keeps one.
+it('prices Handy’s price and his offer on the either-or option she picks, and books that one', async () => {
+  const { view, picks, book } = await offered(await vettedSam(), {
+    threeLines: true,
+    choice: { explanation: 'A tap, shelves and a door, one of two ways.', now: NOW, doorOption: true },
+  });
+  const other = await picks('?declined=line_3');
+  // The other way of doing the door is the dearer: both prices on the page move up with it.
+  expect(other.instant!.totalPence).toBeGreaterThan(view.instant!.totalPence);
+  expect(other.offers[0]!.totalPence).toBeGreaterThan(view.offers[0]!.totalPence);
+
+  const { picked, charged } = await book(['line_3']);
+  expect(charged).toBe(other.offers[0]!.totalPence);
+  expect(picked.lines.map((line) => [line.lineKey, line.status])).toEqual([
+    ['line_1', 'accepted'],
+    ['line_2', 'accepted'],
+    ['line_4', 'accepted'],
+  ]);
+  expect(picked.totalPence).toBe(charged);
 }, 120_000);

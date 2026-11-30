@@ -154,6 +154,12 @@ export async function quoteForHandyman(
     }
   }
   const openQuestions = draft ? openQuestionsOf(current.openQuestions) : [];
+  const alternatives = current.alternatives
+    .filter((option) => option.status !== 'declined')
+    .flatMap((option) => {
+      const counted = current.lines.find((line) => line.eitherOr === option.eitherOr);
+      return counted ? [{ insteadOfLineKey: counted.lineKey, description: option.description }] : [];
+    });
   const presentation = await presentationOfVersion(scope, current);
   const [job] = await scope.tx
     .select({ customerPartyId: jobs.customerPartyId })
@@ -183,6 +189,7 @@ export async function quoteForHandyman(
     withoutMedia: (await mediaAtQuote(scope, jobId, null)).withoutMedia,
     maxSteps: settings.handymanMaxSteps,
     ...(openQuestions.length ? { openQuestions } : {}),
+    ...(alternatives.length ? { alternatives } : {}),
     ...(draft && current.clarification != null ? { sentBack: true } : {}),
     ...(draft && (await openException(scope, exceptionKey.visitNeeded(jobId))) ? { visitFlagged: true } : {}),
     ...(redraft ? { redraftOf: { versionNo: redraft.versionNo } } : {}),

@@ -98,7 +98,13 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
             allowanceMinutes: quoteLines.allowanceMinutes,
           })
           .from(quoteLines)
-          .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.quoteVersionId, version.id)));
+          .where(
+            and(
+              eq(quoteLines.businessId, scope.businessId),
+              eq(quoteLines.quoteVersionId, version.id),
+              eq(quoteLines.spare, false),
+            ),
+          );
         const kept = booked ? lines.filter((line) => line.status !== 'declined') : lines;
         categories = kept.map((line) => line.category.replace(/_minor$/, ''));
         quoteMinutes = onSiteMinutes(kept);

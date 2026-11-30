@@ -52,6 +52,7 @@ import { trackFailure, useTrackedFailure, type Track } from './express/track';
 import { TeamStrip } from './TeamStrip';
 import { CardBrandStrip } from './CardBrands';
 import { CategoryIcon } from './CategoryIcon';
+import { keepOption, leftOut, visitLines } from './eitherOr';
 import { WindowNote } from './WindowNote';
 import { bookingLabel, clockLabel, pounds, SLOT_LABELS } from './format';
 import { optionPriceWords } from './ServiceOptions';
@@ -161,9 +162,7 @@ export function QuoteCard({
   // The welcome gift stays on the visit while the jobs kept come to its floor; below it, it waits.
   const offer = view.welcomeGift;
   const giftOption = offer?.options.find((option) => option.id === gift) ?? null;
-  const keptPence = quote.lines
-    .filter((line) => !declined.includes(line.key))
-    .reduce((sum, line) => sum + line.pricePence, 0);
+  const keptPence = visitLines(quote.lines, declined).reduce((sum, line) => sum + line.pricePence, 0);
   const giftPaused = Boolean(giftOption && offer && keptPence < offer.minQuotePence);
   const activeGift = giftOption && !giftPaused ? giftOption.id : null;
 
@@ -404,6 +403,10 @@ export function QuoteCard({
       declined={declined}
       onCross={(key) => {
         setDeclined(declined.includes(key) ? declined.filter((k) => k !== key) : [...declined, key]);
+        setProblem(null);
+      }}
+      onKeep={(line) => {
+        setDeclined(keepOption(quote.lines, declined, line));
         setProblem(null);
       }}
       gift={
@@ -817,6 +820,7 @@ export function AgreedPrice({ view, quote }: { view: QuotePageView; quote: Quote
         quote={{ ...quote, answerable: false }}
         declined={[]}
         onCross={() => undefined}
+        onKeep={() => undefined}
         gift={null}
         onRemoveGift={undefined}
         giftStillYours={null}
@@ -1101,6 +1105,7 @@ export function Lines({
   quote,
   declined,
   onCross,
+  onKeep,
   gift,
   onRemoveGift,
   giftStillYours,
@@ -1116,36 +1121,71 @@ export function Lines({
   afterTotal?: ReactNode;
   declined: readonly string[];
   onCross: (key: string) => void;
+  /** Keep this option of an either-or pair. */
+  onKeep: (line: QuotePageLine) => void;
   gift: { option: GiftOption; paused: boolean; minQuotePence: number } | null;
   onRemoveGift: (() => void) | undefined;
   giftStillYours: ReactNode;
   options: ReactNode;
   totalPence: number | null;
 }) {
-  const crossedOf = (line: QuotePageLine) =>
-    line.answer !== null ? line.answer === 'declined' : quote.answerable && declined.includes(line.key);
-  const kept = quote.lines.filter((line) => !crossedOf(line));
-  const saved = quote.lines.length - kept.length;
+  const out = leftOut(quote.lines, quote.answerable ? declined : []);
+  const leftOff = (line: QuotePageLine) =>
+    line.answer !== null ? line.answer === 'declined' : out.has(line.key);
+  const kept = quote.lines.filter((line) => !leftOff(line));
+  // An option not picked is no job put off: only a line crossed off is saved for another visit.
+  const crossedOff = quote.lines.filter((line) => !line.eitherOr && leftOff(line));
+  const saved = crossedOff.length;
   const materials = kept.flatMap((line) => line.materials ?? []);
   const materialsTotalPence = kept.reduce((sum, line) => sum + (line.materialsPence ?? 0), 0);
   // Only a job is crossed: a welcome gift and a chosen service option have their own controls, and
   // the last job kept stays, so the visit is never empty (the API refuses it too).
   const isJob = (line: QuotePageLine) => line.giftListPricePence === undefined && !line.serviceOption;
   const keptJobs = kept.filter(isJob).length;
-  const crossable = quote.answerable && quote.lines.filter(isJob).length >= 2;
+  const crossable = quote.answerable && keptJobs + crossedOff.filter(isJob).length >= 2;
+  const priced = (line: QuotePageLine) =>
+    !leftOff(line) && keptPrices?.has(line.key) ? { ...line, pricePence: keptPrices.get(line.key)! } : line;
+  // The two options of a pair arrive one after the other and share one place in the list.
+  const rows: QuotePageLine[][] = [];
+  for (const line of quote.lines) {
+    const last = rows.at(-1);
+    if (line.eitherOr && last?.[0]?.eitherOr?.group === line.eitherOr.group) last.push(line);
+    else rows.push([line]);
+  }
   return (
     <div className="mt-3 pt-3 border-t text-left border-white/10">
       <ul className="space-y-1.5" aria-label="The jobs on your quote">
-        {quote.lines.map((line) => {
-          const crossed = crossedOf(line);
+        {rows.map((row) => {
+          const [line] = row as [QuotePageLine, ...QuotePageLine[]];
+          if (line.eitherOr)
+            return (
+              <li key={line.eitherOr.group}>
+                <fieldset className="rounded-lg border border-dashed border-[#FACC15]/40 p-1.5 space-y-1.5">
+                  <legend className="px-1 text-[11px] font-semibold uppercase tracking-wide text-[#FACC15]">
+                    Choose one of these two
+                  </legend>
+                  {row.map((option) => (
+                    <LineRow
+                      key={option.key}
+                      line={priced(option)}
+                      collapsible={quote.lines.length >= FOLD_FROM}
+                      crossed={false}
+                      onCross={undefined}
+                      choice={{
+                        group: `either-or-${line.eitherOr!.group}`,
+                        chosen: !leftOff(option),
+                        onChoose: quote.answerable ? () => onKeep(option) : undefined,
+                      }}
+                    />
+                  ))}
+                </fieldset>
+              </li>
+            );
+          const crossed = leftOff(line);
           return (
             <li key={line.key}>
               <LineRow
-                line={
-                  !crossed && keptPrices?.has(line.key)
-                    ? { ...line, pricePence: keptPrices.get(line.key)! }
-                    : line
-                }
+                line={priced(line)}
                 collapsible={quote.lines.length >= FOLD_FROM}
                 crossed={crossed}
                 onCross={
@@ -1217,7 +1257,7 @@ export function Lines({
       {quote.answerable && saved > 0 && (
         <p className="text-[10.5px] text-slate-400 mt-1.5" role="status">
           {saved} job{saved === 1 ? '' : 's'} saved for another visit. Full quote{' '}
-          {pounds(quote.lines.reduce((sum, line) => sum + line.pricePence, 0))}.
+          {pounds([...kept, ...crossedOff].reduce((sum, line) => sum + line.pricePence, 0))}.
         </p>
       )}
     </div>
@@ -1234,11 +1274,14 @@ function LineRow({
   collapsible,
   crossed,
   onCross,
+  choice,
 }: {
   line: QuotePageLine;
   collapsible: boolean;
   crossed: boolean;
   onCross: (() => void) | undefined;
+  /** Set on an option of an either-or pair: whether it is the one kept, and how to keep it. */
+  choice?: { group: string; chosen: boolean; onChoose: (() => void) | undefined };
 }) {
   const [expanded, setExpanded] = useState(false);
   const open = crossed ? false : collapsible ? expanded : true;
@@ -1265,11 +1308,31 @@ function LineRow({
       }
     : {};
   return (
-    <div className="rounded-lg overflow-hidden bg-[#FACC15]/[0.16]">
+    <div
+      className={`rounded-lg overflow-hidden ${choice && !choice.chosen ? 'bg-white/5' : 'bg-[#FACC15]/[0.16]'}`}
+    >
       <div
         {...headerProps}
         className={`w-full flex items-center gap-2.5 px-2.5 py-2 text-left ${collapsible ? 'active:scale-[0.995] transition-transform cursor-pointer' : ''}`}
       >
+        {choice && (
+          // The row opens and shuts on a click or a key: neither may reach it from the radio.
+          <label
+            className="shrink-0 w-11 h-11 -m-2.5 mr-[-8px] flex items-center justify-center cursor-pointer"
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => e.stopPropagation()}
+          >
+            <input
+              type="radio"
+              name={choice.group}
+              checked={choice.chosen}
+              disabled={!choice.onChoose}
+              onChange={() => choice.onChoose?.()}
+              aria-label={`Keep ${line.description}`}
+              className="w-5 h-5 accent-[#7DB00E]"
+            />
+          </label>
+        )}
         <div className="shrink-0 w-8 h-8 rounded-md flex items-center justify-center bg-[#FACC15]/15 ring-1 ring-[#FACC15]/25">
           <CategoryIcon category={line.category} className="w-4 h-4 text-slate-300" />
         </div>
@@ -1311,7 +1374,7 @@ function LineRow({
             </span>
           ) : (
             <span
-              className={`text-[14px] font-bold tabular-nums ${crossed ? 'line-through opacity-50 blur-[0.7px]' : ''} text-[#a3d65f]`}
+              className={`text-[14px] font-bold tabular-nums ${crossed ? 'line-through opacity-50 blur-[0.7px]' : ''} ${choice && !choice.chosen ? 'text-slate-400' : 'text-[#a3d65f]'}`}
             >
               {pounds(line.pricePence)}
             </span>
