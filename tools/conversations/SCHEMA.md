@@ -190,6 +190,10 @@ call-now leg, but the customer has written since` (the leg is refused as superse
     `Ben does not answer the call-now leg`, and `Ben's voicemail answers the call-now leg` (a
     handset's, whose leg is placed with detection). Every further Ben leg rung while it settles (a
     retry) goes the same way. Its `expect` is checked against what the customer is sent meanwhile.
+  - `Ben answers the call-now leg, the customer answers, and the call ends; transcript: [Customer]:
+...\n[Ben]: ...`: as `Ben answers the call-now leg`, then the two of them talk and hang up, and
+    the recording is transcribed as an inbound call's is, which wakes the desk's post-call path. Its
+    `expect` is checked against the follow-up.
   - `N days pass`, `N more hours pass`, `N minutes pass`: the clock moves on, then the desk and the
     queue run. Workflows on the durable runtime (the lead agent's nudges) do not run here.
 - **Not playable yet**, and reported as such rather than skipped:

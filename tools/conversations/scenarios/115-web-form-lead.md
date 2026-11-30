@@ -12,7 +12,7 @@ Each line of a Ben block is one WhatsApp bubble.
 _Approved template `web_enquiry_ack_context`:_
 > Hi Tom, thanks for getting in touch. We got your message: "Two internal doors to hang (I have the doors) and a lock to fit on the bathroom door." Reply here with anything else that helps and we will price it up for you.
 
-Checks: The window is shut until he replies, so only an approved template can go; the acknowledgement names the enquiry without a call offer. approved template web_enquiry_ack_context; no postcode ask; no call offer; call_task_raised.
+Checks: The window is shut until he replies, so only an approved template can go; the acknowledgement names the enquiry without a call offer. A form enquiry the desk can reach on WhatsApp is answered and scoped there and is not Ben's (the founder, 13 and 14 Nov 2026), so nothing is put on his list. approved template web_enquiry_ack_context; no postcode ask; no call offer; no escalation.
 
 **Customer:** Hi, following up on my form. The doors are standard size and already here, the lock is a normal thumb-turn one. What else do you need?
 _(by whatsapp)_

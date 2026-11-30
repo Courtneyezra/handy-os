@@ -95,7 +95,8 @@ the production migrations, RLS and the application role, seeded with the dev see
   radius and weekday hours, so the matcher offers a scoped job to someone the runner can approve as.
   These scenarios test the messaging, not the matching.
 - **Not running:** the durable workflow runtime (the lead agent's nudges), phone calls other than a
-  new caller's call Ben answers, and email. What a scenario needs from these is reported as not playable.
+  new caller's call Ben answers and a call-now (Ben's leg and the customer's, through to the call's
+  transcript), and email. What a scenario needs from these is reported as not playable.
 
 ## Models and spend
 
