@@ -1686,14 +1686,15 @@ describe('a reply about how we price', () => {
     expect(c.state.reply?.text).toBe(PRICING.words);
   });
 
-  it.each([OWN, `${PRICING.words} [kb:${PRICING.key}] ${OWN}`])(
-    'refuses a sentence of the model’s own, entry or not: %s',
-    async (text) => {
-      const c = asked([PRICING]);
-      expect((await send(c, text)).refused).toMatch(/how we price.*\[kb:how_pricing_works\]/);
-      expect(c.state.reply).toBeNull();
-    },
-  );
+  it.each([
+    OWN,
+    `${PRICING.words} [kb:${PRICING.key}] ${OWN}`,
+    `${PRICING.words} [kb:${PRICING.key}] We charge for the whole job and never by the hour.`,
+  ])('refuses a sentence of the model’s own, entry or not: %s', async (text) => {
+    const c = asked([PRICING]);
+    expect((await send(c, text)).refused).toMatch(/how we price.*\[kb:how_pricing_works\]/);
+    expect(c.state.reply).toBeNull();
+  });
 
   it('says honestly that we do not have it, and nothing more, with no approved entry', async () => {
     const c = asked([]);

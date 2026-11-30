@@ -370,6 +370,8 @@ const PRICING_TERMS = new RegExp(
     `\\bwe\\s+${HEDGE}(?:price|charge|quote)\\s+(?:you\\s+)?(?:each|every|per|by the|for each|for every|(?:a\\s+)?(?:fixed|flat|set)\\b)`,
     `\\b(?:charg(?:e|es|ed|ing)|pric(?:e|es|ed|ing)|bill(?:s|ed|ing)?)\\s+(?:by the|per)\\s+(?:job|hour|day|visit|item)\\b`,
     `\\b(?:hourly|day|half[\\s-]day)\\s+rates?\\b`,
+    `\\bby the hour\\b`,
+    `\\bwe\\s+${HEDGE}(?:price|charge)\\s+(?:you\\s+)?(?:for\\s+)?the\\s+(?:whole\\s+)?job\\b`,
     `\\bour\\s+(?:prices?|pricing|rates?)\\s+(?:is|are|works?|depends?)\\b`,
     `\\b(?:prices?|pricing)\\s+(?:is|are)\\s+(?:always\\s+)?(?:fixed|worked out|calculated|based)\\b`,
     `\\bwe\\s+${HEDGE}work\\s+(?:out\\s+)?(?:the|our|your|each)?\\s*prices?\\s+(?:out\\s+)?(?:from|by|on)\\b`,
