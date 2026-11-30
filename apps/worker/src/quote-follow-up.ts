@@ -302,7 +302,12 @@ async function followUpDue(
   if ((await optOutsOfParty(scope, partyId)).some((optOut) => optOut.scope !== 'call')) return null;
   const conversation = await conversationOf(scope, partyId);
   if (conversation?.control === 'human' || conversation?.humanHoldsThread) return null;
-  if ((await liveJobsOf(scope, partyId)).some((live) => live.jobId === jobId)) return null;
+  // The gate's own reading of a handyman holding the thread, so a quote given back to the desk is followed up.
+  if (
+    conversation?.control === 'handyman' &&
+    (await liveJobsOf(scope, partyId)).some((live) => live.jobId === jobId)
+  )
+    return null;
   const cases = (
     await scope.tx
       .select({ record: caseFiles.record })
