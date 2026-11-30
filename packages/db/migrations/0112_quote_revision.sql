@@ -1,0 +1,5 @@
+ALTER TABLE "quote_versions" DROP CONSTRAINT "quote_versions_status_check";--> statement-breakpoint
+ALTER TABLE "quote_versions" DROP CONSTRAINT "quote_versions_status_approver_check";--> statement-breakpoint
+CREATE UNIQUE INDEX "quote_versions_revision_key" ON "quote_versions" USING btree ("business_id","quote_id") WHERE "quote_versions"."status" = 'revision';--> statement-breakpoint
+ALTER TABLE "quote_versions" ADD CONSTRAINT "quote_versions_status_check" CHECK ("quote_versions"."status" in ('draft', 'offered', 'approved', 'revision', 'proposed', 'held', 'declined', 'superseded'));--> statement-breakpoint
+ALTER TABLE "quote_versions" ADD CONSTRAINT "quote_versions_status_approver_check" CHECK (("quote_versions"."status" <> 'approved' or "quote_versions"."approved_by" is not null) and ("quote_versions"."status" <> 'declined' or "quote_versions"."declined_by" is not null) and ("quote_versions"."status" not in ('draft', 'held', 'revision') or "quote_versions"."approved_by" is null));

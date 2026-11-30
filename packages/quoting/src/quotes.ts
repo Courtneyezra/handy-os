@@ -148,6 +148,8 @@ export interface JobQuote {
   current: QuoteVersionView | null;
   /** A version outside the envelope, waiting for the operator. */
   held: QuoteVersionView | null;
+  /** A revision of the approved version, for a change the customer made, waiting for its handyman. */
+  revision: QuoteVersionView | null;
 }
 
 /** Scope-review evidence only: pending inbound fences actions, but must not hide what was quoted. */
@@ -199,7 +201,7 @@ export async function loadQuoteForJob(scope: BusinessScope, jobId: string): Prom
     and(
       eq(quoteVersions.businessId, scope.businessId),
       eq(quoteVersions.quoteId, quote.id),
-      inArray(quoteVersions.status, ['draft', 'approved', 'held']),
+      inArray(quoteVersions.status, ['draft', 'approved', 'held', 'revision']),
     ),
   );
 
@@ -211,6 +213,7 @@ export async function loadQuoteForJob(scope: BusinessScope, jobId: string): Prom
     quoteId: quote.id,
     current: views.find((v) => v.status === 'draft' || v.status === 'approved') ?? null,
     held: views.find((v) => v.status === 'held') ?? null,
+    revision: views.find((v) => v.status === 'revision') ?? null,
   };
 }
 

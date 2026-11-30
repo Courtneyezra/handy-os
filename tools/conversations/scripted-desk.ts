@@ -111,6 +111,8 @@ const JOB_RULES: JobRule[] = [
     ),
   },
   { re: /\bcat flap\b/i, phrase: () => 'fit cat flap' },
+  // A handle named on a door; a toilet's handle, or "the handle side" of a hinge, is no job of its own.
+  { re: /\bhandles?\b[^.?!]{0,30}\bdoor\b|\bdoor handles?\b/i, phrase: () => 'fit door handle' },
   {
     re: /\bdoors?\b/i,
     besides: (found) => found.some((f) => /\bdoor/.test(f) && !/\block\b/.test(f)),

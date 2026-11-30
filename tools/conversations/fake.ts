@@ -68,9 +68,6 @@ export const FAKE_UNPLAYABLE: Record<string, string> = {
   '102-greeting-only':
     'product: ruling 281\'s one follow-up 2 hours after our reply to a bare hello is not built (nothing sends "Hi, just checking in"), so the branch\'s turn 3 fails says_any "checking in" and asks_question',
   '133-missed-call': 'harness: a missed inbound call is not playable',
-  '139-returning-open-quote':
-    "product: a revision of a sent quote is not built: in the quoted state the lead agent has no update_brief or transition (packages/agents/src/turn/state-config.json), and beneath that the price writer refuses any draft under a version the handyman approved (draftAgentQuote, packages/quoting/src/price-writer.ts: one current version per quote), so ruling 243's revision, kept beside the payable original until Ben sends it, has nowhere to land; the handle is never recorded, no revised draft is made, and the runner's approval finds only the approved original (turn 3 errors; has_quote_link, quote_lines:2, names_handyman)",
-
   '166-two-live-jobs-which-job':
     'harness: the setup has two prior cases, and the runner builds one (unbuildable, history.ts)',
 };
@@ -253,7 +250,11 @@ export function communicationReading(user: string, expect: TurnExpect | null) {
   // A turn that expects the quote re-priced for a change to its work is read as that change.
   const reading = (kind: string, confidence = 0.99) => ({
     communication: { kind, confidence },
-    scopeAmendment: kinds.has('quote_stands') || kinds.has('quote_updated') || kinds.has('requote_asked'),
+    scopeAmendment:
+      kinds.has('quote_stands') ||
+      kinds.has('quote_updated') ||
+      kinds.has('requote_asked') ||
+      kinds.has('quote_revising'),
   });
   // A stop of the messages themselves, never of a leak or a tap ("I can't stop it").
   const withdraws =
@@ -360,13 +361,24 @@ function repricedQty(user: string): number {
   return word < 0 ? 1 : word + 2;
 }
 
-/** The lines the job list names, from the intake's "Job type: ..." line: one per job. */
+/**
+ * The jobs the newest turn of a re-price adds to the quote ("Could you also put a new handle on the
+ * back door?"): work its words name that the job list does not. None when it is no re-price.
+ */
+function repricedJobs(user: string, listed: readonly string[]): string[] {
+  if (!user.includes('The customer already has a quote for this work')) return [];
+  const newest = /^>> customer: (.*)$/m.exec(user)?.[1] ?? '';
+  return jobsIn(newest).filter((job) => !listed.some((j) => j.toLowerCase() === job));
+}
+
+/** The lines the job list names, from the intake's "Job type: ..." line, and a re-price's added jobs: one per job. */
 function intakeLines(user: string) {
   const jobType = /Job type: (.*?)\. Location:/.exec(user)?.[1] ?? '';
-  const jobs = jobType
+  const listed = jobType
     .split(';')
     .map((j) => j.trim())
     .filter((j) => j && j !== 'unknown');
+  const jobs = [...listed, ...repricedJobs(user, listed)];
   const qty = repricedQty(user);
   return {
     lines: (jobs.length ? jobs : ['the job described']).map((job) => ({

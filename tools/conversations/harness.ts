@@ -599,7 +599,8 @@ async function preparePlay(
   }
 
   /**
-   * The handyman approves the newest draft as it is, taking the job first if he does not hold it.
+   * The handyman approves the newest draft as it is, taking the job first if he does not hold it, or
+   * the revision a change to the quote he approved drafted for him.
    * Under customer picks (21 Nov 2026) Handy's price on a job nobody holds went out when the draft
    * landed, approved by `agent:picks`: there is nothing for him to approve, and approving is not one
    * of the ways a handyman becomes a job's lead, so nobody takes the job and nothing is sent. A
@@ -633,8 +634,8 @@ async function preparePlay(
     await handymanTakesJob();
     if (!held) await settle();
     const version = await newest();
-    if (version.status !== 'draft')
-      throw new Error(`the newest quote version is ${version.status}, not a draft`);
+    if (version.status !== 'draft' && version.status !== 'revision')
+      throw new Error(`the newest quote version is ${version.status}, not a draft or a revision`);
     await api('handymanQuoteDecision', 'handyman', { jobId }, { versionId: version.id });
     transcript.push({
       at: now().toISOString(),

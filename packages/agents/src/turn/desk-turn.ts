@@ -201,11 +201,12 @@ export interface DeskHooks {
   /**
    * The customer changed the work on this turn and the desk re-priced the quote before the reply:
    * the price stands (`unchanged`), there is a new one, sent as this turn's reply (`updated`), or the
-   * new draft still waits to be approved (`repricing`). `confirm`: she asked about a change and the
-   * desk re-prices only on her yes, so the reply asks her once. The case carries it, so the reply
-   * says what is true.
+   * new draft still waits to be approved (`repricing`). `revising`: a revision with the change waits
+   * for her handyman to approve, and her link stays open as it was. `confirm`: she asked about a
+   * change and the desk re-prices only on her yes, so the reply asks her once. The case carries it,
+   * so the reply says what is true.
    */
-  repriced?: 'unchanged' | 'updated' | 'repricing' | 'confirm';
+  repriced?: 'unchanged' | 'updated' | 'repricing' | 'revising' | 'confirm';
   /**
    * The message is a complaint the desk has already put on Ben's desk (the founder, 26 Nov 2026): the
    * lead answers it warmly in its own words and does not hand it over again.
@@ -672,7 +673,9 @@ async function leadTurn(
               ? { link: 'repricing' as const }
               : hooks.repriced === 'confirm'
                 ? { change: 'confirm' as const }
-                : { link: 'open' as const, change: hooks.repriced }),
+                : hooks.repriced === 'revising'
+                  ? { revising: true }
+                  : { link: 'open' as const, change: hooks.repriced }),
           },
         }
       : enriched;

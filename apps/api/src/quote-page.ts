@@ -205,6 +205,7 @@ import {
   ReissueSpentError,
   StaleQuoteVersionError,
   StaleQuoteScopeError,
+  withdrawRevision,
   grantWelcomeGift,
   flexOptionsOf,
   recordDateRouteChoice,
@@ -1471,6 +1472,8 @@ async function advanceJob(
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
     .for('update');
   if (!job || JOB_STAGES.indexOf(job.stage) >= JOB_STAGES.indexOf(to)) return;
+  // She paid for the quote as her handyman approved it: a revision still waiting for him is withdrawn.
+  await withdrawRevision(scope, { jobId, by, at });
   await transitionJobStage(scope, { jobId, to, by, evidence, at });
 }
 

@@ -105,6 +105,12 @@ export interface LeadQuoteRef {
    * her and asks once whether to update her quote, or says it stands where the change moves nothing.
    */
   change?: 'unchanged' | 'updated' | 'confirm';
+  /**
+   * A revision of her quote, for a change she asked for, waits for her handyman to approve it (the
+   * captain, 30 Nov 2026). Her link stays open for the quote as it was, and the revised quote's link
+   * is sent to her here once he has approved it, so it may be said to be coming.
+   */
+  revising?: boolean;
 }
 
 export type QuoteLinkState = 'open' | 'expired' | 'repricing' | 'frozen' | 'accepted';

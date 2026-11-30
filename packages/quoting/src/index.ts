@@ -298,6 +298,8 @@ export {
   draftAgentQuote,
   sameCharge,
   repriceableVersion,
+  revisableVersion,
+  withdrawRevision,
   storedAgentDraft,
   decideQuoteLines,
   redactQuoteVersionWords,

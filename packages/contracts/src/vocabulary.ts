@@ -470,13 +470,18 @@ export type SkuShape = (typeof SKU_SHAPES)[number];
 /**
  * Where a quote version stands. `draft` is the engine's own, waiting for the assigned handyman;
  * `offered` is extra work he found on site, inside his time steps, waiting for the customer to accept
- * before it replaces the quote; `approved` may go to the customer; `held` is outside the envelope and
- * waiting for the operator; `declined` was refused; `superseded` was replaced by a later version.
+ * before it replaces the quote; `approved` may go to the customer; `revision` is a redraft of a quote
+ * its handyman approved, for a change the customer made to the work, waiting for him to approve it;
+ * `held` is outside the envelope and waiting for the operator; `declined` was refused; `superseded`
+ * was replaced by a later version.
  */
 export const QUOTE_VERSION_STATUSES = [
   'draft',
   'offered',
   'approved',
+  // The approved version stays the customer's to book beside it until he approves it, and then it
+  // replaces that version (ruling 243: the old link stays payable until the new one goes).
+  'revision',
   // A handyman's own price for the job, within the band of Handy's (customer picks, 21 Nov 2026).
   // It stands beside the quote that stands until the customer picks him.
   'proposed',
