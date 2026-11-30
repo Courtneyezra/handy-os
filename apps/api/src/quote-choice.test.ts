@@ -10,11 +10,13 @@ import {
  * quote routes over WP5's records: a quote drafted as the quote agent drafts it, with its explanation
  * and tiers, and an engine draft, which offers no tiers.
  */
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import {
   EARLY_START_REQUEST,
+  partyActor,
   systemActor,
   QUOTE_PAGE_ROUTES,
   QuoteChoicePrice,
@@ -22,7 +24,7 @@ import {
   QuoteMessageUsSent,
   QuotePageView,
 } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { setTestQuotePricing } from '@handy-os/quoting/testing';
 import {
   createTestDatabase,
@@ -60,6 +62,7 @@ import { jobPay } from './job-money';
 import { tiersOnPage } from './quote-choice';
 import { recordedQuoteChoices } from './quote-choices';
 import { offerFlexDays, seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from './quote-fixtures';
+import { exceptionsQueue } from './views/desk';
 import { quoteForHandyman } from './views/quotes';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
 
@@ -968,7 +971,7 @@ describe('Priority', () => {
 // either-or lines and the customer keeps one.
 describe('an either-or pair on the quote page', () => {
   // The captain's choice on review: the handyman times and approves the option like any line.
-  it('gives the handyman the option as a line he can time', async () => {
+  it('gives the handyman the option as a line he can time and pass to Ben', async () => {
     const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
     const fixture = await seedQuoteFixture(t.db, business, {
       handyman,
@@ -983,6 +986,69 @@ describe('an either-or pair on the quote page', () => {
     expect(
       view.alternatives?.map((line) => [line.lineKey, line.insteadOfLineKey, line.minutes, line.aiMinutes]),
     ).toEqual([['line_4', 'line_3', 60, 60]]);
+
+    await approveOrEditQuote(t.db, business, {
+      versionId: view.versionId,
+      byPartyId: handyman,
+      sentToOperator: ['line_4'],
+    });
+    const queue = await withBusiness(t.db, business, (scope) => exceptionsQueue(scope, NOW));
+    const card = queue.items.find(
+      (item) => item.kind === 'outside_guardrails' && item.job?.jobId === fixture.jobId,
+    );
+    expect(card).toMatchObject({ lines: ['Or: Rehang the back door on new hinges'] });
+  });
+
+  it('shows him a shelf price photo on the option as one, with its receipt owed', async () => {
+    const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+    const fixture = await seedQuoteFixture(t.db, business, {
+      handyman,
+      threeLines: true,
+      choice: { explanation: 'A tap, shelves and a door, one of two ways.', now: NOW, doorOption: true },
+      approve: false,
+    });
+    const documentId = randomUUID();
+    await withBusiness(t.db, business, async (scope) => {
+      await scope.tx.insert(schema.documents).values({
+        id: documentId,
+        businessId: scope.businessId,
+        jobId: fixture.jobId,
+        partyId: handyman,
+        kind: 'price_photo',
+        storageKey: `price-photos/${documentId}.jpg`,
+        durability: 'stored',
+        retentionClass: 'job_record',
+      });
+      await appendEvent(scope, {
+        type: 'document.stored',
+        actor: partyActor(handyman),
+        subjectId: documentId,
+        jobId: fixture.jobId,
+        payload: { durability: 'stored' },
+        idempotencyKey: `document.stored:${documentId}`,
+      });
+    });
+    const edited = await approveOrEditQuote(t.db, business, {
+      versionId: fixture.versionId,
+      byPartyId: handyman,
+      edit: {
+        lines: [
+          {
+            lineKey: 'line_4',
+            materials: [
+              { name: 'Butt hinges', quantity: 3, receiptUnitPence: 250, receiptDocumentId: documentId },
+            ],
+          },
+        ],
+      },
+    });
+    expect(edited.status).toBe('approved');
+    const view = (await withBusiness(t.db, business, (scope) =>
+      quoteForHandyman(scope, handyman, fixture.jobId),
+    ))!;
+    expect(view.alternatives?.[0]?.materials).toContainEqual(
+      expect.objectContaining({ name: 'Butt hinges', pricePhoto: true }),
+    );
   });
 
   it('shows both, prices and charges the one kept, and records the answer', async () => {

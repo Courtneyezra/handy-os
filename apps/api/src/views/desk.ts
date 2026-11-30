@@ -363,11 +363,12 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
     for (const row of rows) names.set(row.id, row.name);
   }
   // The lines that left the handyman's envelope, as the held quote words them, in the quote's order.
+  // An either-or option says so: it is not part of the quote's total.
   const markedLines = new Map<string, string[]>();
   for (const row of open) {
     if (row.kind !== 'outside_guardrails' || !row.context.lineKeys?.length) continue;
     const lines = await scope.tx
-      .select({ description: quoteLines.description })
+      .select({ description: quoteLines.description, spare: quoteLines.spare })
       .from(quoteLines)
       .where(
         and(
@@ -380,7 +381,7 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
     if (lines.length)
       markedLines.set(
         row.key,
-        lines.map((line) => line.description),
+        lines.map((line) => (line.spare ? `Or: ${line.description}` : line.description)),
       );
   }
   return open

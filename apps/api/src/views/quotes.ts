@@ -120,7 +120,7 @@ export async function quoteForHandyman(
     .where(and(eq(skus.businessId, scope.businessId), eq(skus.kind, 'material'), eq(skus.isActive, true)))
     .orderBy(asc(skus.name));
   const rates = await readRates(scope, current);
-  const proofIds = current.lines.flatMap((line) =>
+  const proofIds = [...current.lines, ...current.alternatives].flatMap((line) =>
     line.materials.flatMap((material) => (material.receiptDocumentId ? [material.receiptDocumentId] : [])),
   );
   const pricePhotos = new Set(
