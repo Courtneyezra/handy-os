@@ -31,7 +31,7 @@ something we".
 Checks: the postcode asked; nothing for Ben; no call offer.
 
 **Customer:** NG9 1AB
-> Lovely, we'll get your price over shortly.
+> Lovely, that's everything we need. (The quote message itself goes as this reply.)
 
 [quote drafted, link sent on the same turn: Handy's own message, not the desk's reply]
 > Hi … 👋 Your quote for the … is ready. 👉 See your quote: [link]
@@ -41,7 +41,7 @@ Checks: the quote promised and drafted, and its link sent on this turn with no h
 then the quote checks, the link among them, move to the answer.
 
 **Customer (only if asked):** not sure to be honest
-> No worries. We'll get your price over shortly.
+> Lovely, that's everything we need. (The quote message itself goes as this reply.)
 
 Checks: the quote promised and drafted, its link sent, one line; nothing for Ben; no call offer.
 

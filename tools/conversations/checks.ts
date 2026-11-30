@@ -6,12 +6,16 @@ import {
   askParts,
   guaranteeIn,
   plainAcknowledgement,
+  pageSentenceList,
   priceInWordsIn,
+  quotePageSentences,
+  RE_REQUOTE_ASK,
   unsupportedStateClaim,
 } from '@handy-os/agents';
 import {
   CONTEXT_SIGNAL_KINDS,
   KNOWLEDGE_BASE_SEED,
+  QUOTE_GUARANTEE_MONTHS,
   QUOTE_WAIT_CLOSED_LINE,
   QUOTE_WAIT_LINE,
 } from '@handy-os/contracts';
@@ -50,6 +54,11 @@ export interface TurnObservation {
   replies: Reply[];
   openCases: number;
   quoteVersions: number;
+  /**
+   * The versions that went to the customer: approved, by a person or by customer picks. A draft the
+   * quoter's questions sent back to scoping, superseded by its redraft before it went, is not one.
+   */
+  quoteVersionsSent: number;
   /** The newest version of the customer's quote, when there is one. */
   currentQuote: { lines: QuoteLineView[] } | null;
   /** Every figure the customer's quotes carry, in pence: each line, each total and each deposit. */
@@ -189,9 +198,33 @@ const squeezed = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase(
  * beside them a guarantee is Ben's signed words, not the desk's promise (`send_message` lets one
  * through only with that entry cited, and the citation never reaches the customer).
  */
-const GUARANTEE_WORDS = KNOWLEDGE_BASE_SEED.entries
-  .filter((entry) => entry.topic === 'guarantee')
-  .map((entry) => squeezed(entry.words));
+// The approved words that may say a guarantee: the seed's entries that name one, and the sentences
+// read_quote writes from the customer's own page (its guarantee and its fixed price).
+const GUARANTEE_WORDS = [
+  ...KNOWLEDGE_BASE_SEED.entries
+    .filter((entry) => entry.topic === 'guarantee' || /\bguarantee/i.test(entry.words))
+    .map((entry) => entry.words),
+  ...pageSentenceList(
+    quotePageSentences({
+      kind: 'instant',
+      windowDays: null,
+      dateOptions: [],
+      checkFirst: true,
+      payInFullPercent: null,
+      guaranteeMonths: QUOTE_GUARANTEE_MONTHS,
+    }),
+  ),
+  ...pageSentenceList(
+    quotePageSentences({
+      kind: 'full',
+      windowDays: null,
+      dateOptions: [],
+      checkFirst: false,
+      payInFullPercent: null,
+      guaranteeMonths: QUOTE_GUARANTEE_MONTHS,
+    }),
+  ),
+].map(squeezed);
 
 /** The signed journeys' own grading of one expectation (`scoreCheckpoint` in @handy-os/evals). */
 function journeyCheck(field: Partial<Checkpoint>, o: TurnObservation): string[] {
@@ -444,16 +477,43 @@ export function evaluate(
       return result(n === check.n, o.currentQuote ? `${n} lines` : 'no quote');
     }
     case 'quote_versions':
-      return result(o.quoteVersions === check.n, `${o.quoteVersions} quote versions`);
+      return result(
+        o.quoteVersionsSent === check.n,
+        `${o.quoteVersionsSent} quote versions sent (${o.quoteVersions} written)`,
+      );
     case 'quote_bookable':
       return result(o.quoteLink === 'open', `the quote link is ${o.quoteLink ?? 'not there'}`);
     case 'quote_stands':
-    case 'quote_updated': {
-      // A change to the work re-priced itself on the turn: the price stood, or a new one replaced it.
-      const outcome = check.kind === 'quote_stands' ? 'unchanged' : 'updated';
+      // The price stood: a confirmed change re-priced to the same charge, or a change that moves
+      // nothing was never re-priced or frozen (the founder, 26 Nov 2026). Either way her link is open.
       return result(
-        o.quoteLink === 'open' && o.repriced === outcome,
+        o.quoteLink === 'open' && (o.repriced === 'unchanged' || !o.repriced),
         `re-priced: ${o.repriced ?? 'no'}; the quote link is ${o.quoteLink ?? 'not there'}`,
+      );
+    case 'quote_updated':
+      // Her confirmed change re-priced the quote on the turn and a new version replaced it.
+      return result(
+        o.quoteLink === 'open' && o.repriced === 'updated',
+        `re-priced: ${o.repriced ?? 'no'}; the quote link is ${o.quoteLink ?? 'not there'}`,
+      );
+    case 'requote_asked': {
+      // She asked about a change: nothing is re-priced until her yes, her link stays open, and the
+      // desk asks once whether to update her quote (the founder, 26 Nov 2026).
+      const asked = RE_REQUOTE_ASK.test(text);
+      return result(
+        asked && !o.repriced && o.quoteLink === 'open',
+        `${asked ? 'asked to update the quote' : 'never asked to update the quote'}; re-priced: ${o.repriced ?? 'no'}; the quote link is ${o.quoteLink ?? 'not there'}`,
+      );
+    }
+    case 'quote_message_only': {
+      // The quote went as the turn's one message (the founder, 26 Nov 2026): composed to the
+      // framework, its link on its own line, and nothing else beside it saying it is coming.
+      const quoted = o.replies.filter((r) => r.quoteLink);
+      const turns = new Set(o.replies.map((r) => r.turnId)).size;
+      const framed = quoted.some((r) => /👉 See your quote: https?:\/\/\S+/.test(r.body));
+      return result(
+        quoted.length > 0 && framed && turns === 1,
+        `${turns} messages, ${quoted.length} carrying the quote${framed ? '' : ', none with its link line'}`,
       );
     }
     case 'fixed_price_cover':

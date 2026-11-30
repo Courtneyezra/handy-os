@@ -32,6 +32,7 @@ import { gate, reopenGate, type GateFieldRule, type GateResult as GateVerdict } 
 import {
   RE_AFFIRMS,
   angerMatch,
+  appendTurn,
   closeCaseGateReopen,
   closeFile,
   isClosed,
@@ -72,10 +73,18 @@ import {
   type Turn,
   type WindowState,
 } from '@handy-os/desk';
+import { DESK_APPROVER } from '../gate';
 import { RE_QUOTE_PROMISE } from '../tools/lead/questions';
-import { isCallInvitation, questionAfterPostcode } from '../tools/lead/tools';
+import { RE_MEDIA_ASK, isCallInvitation, questionAfterPostcode } from '../tools/lead/tools';
 import type { ModelClient } from '../models/shape';
-import type { LeadCase, LeadEffect, LeadPorts, LeadTrigger, QuoteWaitLine } from '../tools/lead/types';
+import type {
+  LeadCase,
+  LeadEffect,
+  LeadPorts,
+  LeadTrigger,
+  QuoteDelivery,
+  QuoteWaitLine,
+} from '../tools/lead/types';
 import { gateBriefOf, leadCaseOf, recordLeadBrief } from './desk-case';
 import { runLeadTurn, type LeadDecision, type LeadTurnResult } from './loop';
 import { confirmSameAddress } from '../scoping-tools';
@@ -191,10 +200,19 @@ export interface DeskHooks {
   callFirst?: boolean;
   /**
    * The customer changed the work on this turn and the desk re-priced the quote before the reply:
-   * the price stands (`unchanged`), there is a new one on its way to them (`updated`), or the new
-   * draft still waits to be approved (`repricing`). The case carries it, so the reply says what is true.
+   * the price stands (`unchanged`), there is a new one, sent as this turn's reply (`updated`), or the
+   * new draft still waits to be approved (`repricing`). `confirm`: she asked about a change and the
+   * desk re-prices only on her yes, so the reply asks her once. The case carries it, so the reply
+   * says what is true.
    */
-  repriced?: 'unchanged' | 'updated' | 'repricing';
+  repriced?: 'unchanged' | 'updated' | 'repricing' | 'confirm';
+  /**
+   * The message is a complaint the desk has already put on Ben's desk (the founder, 26 Nov 2026): the
+   * lead answers it warmly in its own words and does not hand it over again.
+   */
+  complaintCarded?: boolean;
+  /** The complaint went to the handyman who did the job, not Ben (the founder, 26 Nov 2026). */
+  complaintWithHandyman?: { firstName: string | null };
   client: ModelClient;
   fileDeps: CaseFileDeps;
   send(input: {
@@ -276,7 +294,12 @@ export function withoutQuotePromise(text: string): string {
     .split(/\n\s*\n/)
     .map((bubble) =>
       sentencesOf(bubble)
-        .filter((sentence) => !RE_DRAFT_WORDS.test(sentence))
+        // A video ask that says why ("so we can price it without a visit") promises no quote.
+        .filter(
+          (sentence) =>
+            !RE_DRAFT_WORDS.test(sentence) ||
+            (RE_MEDIA_ASK.test(sentence) && !RE_QUOTE_PROMISE.test(sentence)),
+        )
         .join(' '),
     )
     .filter(Boolean)
@@ -509,6 +532,79 @@ const flagBeside = (effect: LeadEffect): effect is Extract<LeadEffect, { kind: '
     effect.reason === 'fact_not_approved');
 
 /**
+ * The quote went as the turn's reply (`LeadPorts.deliverQuote`): nothing else is sent, and the
+ * state's nudges start from it as from any reply to the customer's turn.
+ */
+async function quoteWentAsReply(
+  file: CaseFile,
+  turn: Turn,
+  party: Party,
+  lead: LeadDeskDeps,
+  hooks: DeskHooks,
+  trigger: LeadTrigger,
+  result: LeadTurnResult,
+  held: boolean,
+  delivery: QuoteDelivery,
+): Promise<LeadDeskOutcome> {
+  const note = 'lead agent: the quote went as the reply';
+  const sent = delivery.sent;
+  if (!sent) return { result, sent: null, held, note: `${note}; it had gone already` };
+  const channel: ReplyChannel =
+    sent.channel === 'sms' || sent.channel === 'email' ? sent.channel : 'whatsapp';
+  const window = windowOf(party, channel, hooks.now);
+  // The quote message is what we said on this turn, so the conversation keeps it like any reply: the
+  // case router's latest words, the lead's thread and the desk's last words all read it (the live
+  // golden 220 of 26 Nov 2026 routed her next message against a thread that ended on our question).
+  if (!file.turns.some((t) => t.id === sent.turnId)) {
+    const last = file.turns[file.turns.length - 1];
+    const at = new Date(Math.max(hooks.now.getTime(), last ? Date.parse(last.at) + 1 : 0)).toISOString();
+    const kept = appendTurn(
+      file,
+      {
+        id: sent.turnId,
+        at,
+        channel,
+        direction: 'outbound',
+        partyId: party.personId,
+        kind: 'text',
+        body: sent.body,
+        media: [],
+        runId: hooks.runId,
+        approver: DESK_APPROVER,
+      },
+      hooks.fileDeps,
+    );
+    if (!kept.ok)
+      hooks.log(`lead agent: the quote message was not kept on the conversation (${kept.reason})`);
+  }
+  if (trigger === 'inbound') {
+    const current = leadCaseOf(file, turn, party, {
+      now: hooks.now,
+      jobId: hooks.jobId,
+      callFirst: hooks.callFirst,
+    });
+    const next = await lead.config((lead.enrich ? await lead.enrich(file, current) : current).state);
+    if (next?.nudges.length)
+      await lead.nudges
+        ?.sent(file, { turnId: sent.turnId, sentAt: hooks.now.toISOString(), nudges: next.nudges })
+        .catch((error: unknown) =>
+          hooks.log(`lead agent: the nudge schedule did not start (${messageOf(error)})`),
+        );
+  }
+  return {
+    result,
+    sent: {
+      turnId: sent.turnId,
+      channel,
+      bubbles: [{ text: sent.body, gapMs: 0 }],
+      window,
+    },
+    held,
+    note,
+  };
+}
+
+/**
  * The lead's turn, with its flags settled once the reply's fate is known: beside a reply that went, a
  * flag is a card on Ben's desk that holds nothing, so the conversation carries on (the `lead_flag`
  * reason; ruling 254's "notify Ben, no hold" for gas beside other work, golden 120); with no reply
@@ -566,7 +662,7 @@ async function leadTurn(
       ]),
     ];
   const enriched = lead.enrich ? await lead.enrich(file, read) : read;
-  const leadCase: LeadCase =
+  const repricedCase: LeadCase =
     hooks.repriced && enriched.quote
       ? {
           ...enriched,
@@ -574,10 +670,19 @@ async function leadTurn(
             ...enriched.quote,
             ...(hooks.repriced === 'repricing'
               ? { link: 'repricing' as const }
-              : { link: 'open' as const, change: hooks.repriced }),
+              : hooks.repriced === 'confirm'
+                ? { change: 'confirm' as const }
+                : { link: 'open' as const, change: hooks.repriced }),
           },
         }
       : enriched;
+  const leadCase: LeadCase = hooks.complaintCarded
+    ? {
+        ...repricedCase,
+        complaintCarded: true,
+        ...(hooks.complaintWithHandyman ? { complaintWithHandyman: hooks.complaintWithHandyman } : {}),
+      }
+    : repricedCase;
   if (trigger === 'released') {
     const release = file.releases.find((r) => `released_${r.itemId}` === hooks.runId);
     if (!release?.itemId) throw new Error('the released question is missing');
@@ -940,7 +1045,14 @@ async function leadTurn(
     hooks.hold('lead_escalation', `to ben, ${feeling}: the customer's words carry ${feeling} (ruling 238)`);
     held = true;
   }
-  if (first.reopened) {
+  // The first pass asked for a video or a photo: that is how the quoter's question gets its answer
+  // (the live goldens 219 to 221 of 26 Nov 2026 asked for the video of the pipes, the draft asked
+  // whether the valves work, and the second pass replaced the video ask with that question). The
+  // video ask goes, without the promise, and the reopened field is asked on a later turn only if
+  // what they send does not show it.
+  const mediaAsked = !!result.reply && !result.reply.template && RE_MEDIA_ASK.test(result.reply.text);
+  if (first.reopened && mediaAsked) undrafted = true;
+  if (first.reopened && !mediaAsked) {
     // The reply that pass staged said the quote would follow; the case is scoping again, so the
     // agent runs once more on it and asks the quoter's questions instead. Nothing has been sent.
     // Should that pass not run, the first pass's reply still goes, without the promise.
@@ -989,6 +1101,30 @@ async function leadTurn(
     }
   }
   await flush();
+  // The quote goes on this turn: the case moved to ready and Handy's price was approved, or her
+  // confirmed change re-priced it. The quote message, composed to the framework, is the turn's one
+  // reply (the founder, 26 Nov 2026: the quote went, then "Your price is on its way" in the same
+  // second). What the lead wrote rides into it only as an answer to her question, its promises of
+  // the quote taken out. A quote that could not go now falls back to the reply as written, and its
+  // queued send tries again.
+  const readied = result.effects.some((e) => e.kind === 'transition' && e.to === 'ready');
+  const deliver =
+    (readied && !undrafted && !uncovered) || hooks.repriced === 'updated'
+      ? lead.ports(file, leadCase).deliverQuote
+      : undefined;
+  if (deliver) {
+    const staged =
+      result.reply && !result.reply.template && result.replyAutonomy !== 'approve'
+        ? withoutQuotePromise(result.reply.text).trim()
+        : '';
+    const delivery = await deliver({ answer: staged || null }).catch((error: unknown) => {
+      rethrowObsoleteWork(error);
+      hooks.log(`lead agent: the quote was not sent as the reply (${messageOf(error)})`);
+      return null;
+    });
+    if (delivery?.outcome === 'sent')
+      return quoteWentAsReply(file, turn, party, lead, hooks, trigger, result, held, delivery);
+  }
   if (!result.reply) {
     const refused = result.toolCalls.findLast((c) => c.name === 'send_message' && c.refused);
     if (refused) {

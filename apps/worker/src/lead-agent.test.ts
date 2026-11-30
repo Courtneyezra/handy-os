@@ -23,7 +23,14 @@ import { COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import { FakeModelClient, callRepliesRead, routerReading } from '@handy-os/agents/testing';
 import { conversationOf, receiveMessage, readHandymanThread, leadOwnsQuote } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
-import { GATE_TAXONOMY, KNOWLEDGE_BASE_SEED, partyActor, systemActor } from '@handy-os/contracts';
+import {
+  areaSummaryWords,
+  DEFAULT_SERVICE_AREAS,
+  GATE_TAXONOMY,
+  KNOWLEDGE_BASE_SEED,
+  partyActor,
+  systemActor,
+} from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 import {
@@ -42,8 +49,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import {
-  AREA_SUMMARY_DEFAULT,
-  setServiceArea,
+  setServiceAreas,
   approveKnowledgeEntry,
   listKnowledgeBase,
   markKnowledgeFactChecked,
@@ -242,7 +248,9 @@ describe('the lead agent in the worker', () => {
     await workDeskQueue(t.db, business, worker(client));
     const system = leadCalls(client).find((c) => c.role === 'lead')!.system;
     // Its {area_summary} is filled in from the current value.
-    expect(system).toContain(`[kb:area_covered] ${approved.question} We cover ${AREA_SUMMARY_DEFAULT}.`);
+    expect(system).toContain(
+      `[kb:area_covered] ${approved.question} We cover ${areaSummaryWords(DEFAULT_SERVICE_AREAS)}.`,
+    );
     const materials = KNOWLEDGE_BASE_SEED.entries.find((e) => e.key === 'materials')!;
     expect(system).toContain(`[kb:materials] ${materials.question} ${materials.words}`);
     const drafts = (await withBusiness(t.db, business, listKnowledgeBase)).filter(
@@ -392,7 +400,9 @@ describe('the lead agent in the worker', () => {
 
   it('blocks NG2 quoting when the saved business area is NG1 and proposes closure for Ben', async () => {
     await withBusiness(t.db, areaBusiness, (scope) =>
-      setServiceArea(scope, ['NG1'], { by: systemActor('test') }),
+      setServiceAreas(scope, [{ name: 'Nottingham', districts: ['NG1'], places: [] }], {
+        by: systemActor('test'),
+      }),
     );
     const stored = await withBusiness(t.db, areaBusiness, (scope) =>
       loadCaseFile(scope, areaBusiness.caseFileId),
@@ -461,7 +471,14 @@ describe('the lead agent in the worker', () => {
   // directory. Ben's card (nobody to offer) comes when the postcode lands, not only at quoting.
   it('raises the directory-gap card once when an in-area postcode the directory does not place lands', async () => {
     await withBusiness(t.db, areaBusiness, (scope) =>
-      setServiceArea(scope, ['NG1', 'DE22'], { by: systemActor('test') }),
+      setServiceAreas(
+        scope,
+        [
+          { name: 'Nottingham', districts: ['NG1'], places: [] },
+          { name: 'Derby', districts: ['DE22'], places: ['Allestree'] },
+        ],
+        { by: systemActor('test') },
+      ),
     );
     const stored = await withBusiness(t.db, areaBusiness, (scope) =>
       loadCaseFile(scope, areaBusiness.caseFileId),

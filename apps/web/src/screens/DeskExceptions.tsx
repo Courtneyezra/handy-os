@@ -652,6 +652,20 @@ function contextOf(item: ExceptionItem, now: Date): Context {
           stopped: 'Nothing is held: the customer is expecting him.',
           options: ['Call or message the handyman', 'It clears itself when he sets off or the booking moves'],
         };
+      if (item.reason === 'complaint_with_handyman')
+        return {
+          happened: (
+            <p>
+              A customer is not happy with work done. It has gone to the handyman who did the job, and she was
+              told he will be in touch.
+            </p>
+          ),
+          stopped: 'Nothing is held: the handyman has it and deals with it.',
+          options: [
+            'Read the job’s messages to see how he is getting on',
+            'Mark it done once you have seen it',
+          ],
+        };
       if (item.reason === 'regulated_work')
         return {
           happened: <p>A customer asked about gas or other regulated work. We sent them our line on it.</p>,

@@ -25,6 +25,7 @@ import {
   COMMUNICATION_SYSTEM,
   EXTRACTION_SYSTEM,
   QUOTE_AGENT_SYSTEM,
+  QUOTE_MESSAGE_SYSTEM,
   emptyRecord,
   tracedModelClient,
   jobWords,
@@ -46,6 +47,7 @@ import {
   fillInvitation,
   fillLink,
   fillTwoPrices,
+  fillPage,
   jobsIn,
   lineCategoryOf,
   planTurn,
@@ -254,7 +256,7 @@ export function communicationReading(user: string, expect: TurnExpect | null) {
   // A turn that expects the quote re-priced for a change to its work is read as that change.
   const reading = (kind: string, confidence = 0.99) => ({
     communication: { kind, confidence },
-    scopeAmendment: kinds.has('quote_stands') || kinds.has('quote_updated'),
+    scopeAmendment: kinds.has('quote_stands') || kinds.has('quote_updated') || kinds.has('requote_asked'),
   });
   // A stop of the messages themselves, never of a leak or a tap ("I can't stop it").
   const withdraws =
@@ -419,6 +421,53 @@ function lastRound(messages: AgentMessage[]): Round[] {
   });
 }
 
+/** What the quote message composer is handed (`QUOTE_MESSAGE_SYSTEM` in @handy-os/agents). */
+export interface IdealQuoteFacts {
+  firstName: string | null;
+  job: string | null;
+  instant: boolean;
+  updated: boolean;
+  link: string;
+  callLine: string | null;
+  answer: string | null;
+}
+
+/**
+ * A sentence of the desk's words on the turn that answers nothing (`QUOTE_MESSAGE_SYSTEM`, step 1): a
+ * thanks, "that's everything we need", a word on its own. The framework drops it from the quote message.
+ */
+const RE_NO_ANSWER =
+  /^(?:(?:lovely|great|perfect|brilliant|super|ok|okay|right|thanks|thank you|cheers|no worries)\b[\s,!]*)*(?:(?:that'?s|that is|we'?ve got|we have) (?:everything|all) we need\b[^.?!]*|thanks\b[^.?!]*|that helps\b[^.?!]*)?[.!]?$/i;
+
+/** What the framework keeps of the desk's words on the turn: only what answers her, or null. */
+const keptAnswer = (answer: string | null): string | null =>
+  sentencesOf((answer ?? '').replace(/\s*\n\s*/g, ' '))
+    .map((sentence) => sentence.trim())
+    .filter((sentence) => sentence && !RE_NO_ANSWER.test(sentence))
+    .join(' ') || null;
+
+/** The quote message an ideal composer writes to the framework: the fake desk's, so a fake run proves the path. */
+export function idealQuoteMessage(f: IdealQuoteFacts): string {
+  const state = f.updated ? 'has been updated, on the same link' : 'is ready';
+  const answer = keptAnswer(f.answer);
+  return [
+    `Hi ${f.firstName ?? 'there'} 👋`,
+    // What the desk had answered on the turn rides in, as the framework keeps an answer to her
+    // question; a thanks or "that's everything we need" is dropped.
+    ...(answer ? [answer] : []),
+    f.job ? `Your quote for the *${f.job}* ${state}.` : `Your quote ${state}.`,
+    ...(f.instant
+      ? [
+          "It's a *fixed price* you can book now, done within 7 days. No visit needed.",
+          "Our handymen may also look at your photos between jobs and send their own price. We'll message you if they do.",
+        ]
+      : []),
+    `👉 See your quote: ${f.link}`,
+    ...(f.callLine ? [f.callLine] : []),
+    'Handy Services',
+  ].join('\n\n');
+}
+
 /**
  * The scripted models for one scenario or one persona: their state is this call's own, never the
  * module's, so lanes played at once never share it. `scenario` is optional: the turn the runner is
@@ -441,6 +490,8 @@ export function scriptedClient(scenario?: Scenario): {
     link: string | null;
     /** The sentence read_quote wrote for a quote that shows two prices, for the reply's `[two prices]` slot. */
     twoPrices?: string | null;
+    /** The sentences read_quote wrote from the customer's quote page, for the reply's `[page:<key>]` slots. */
+    page?: Record<string, string> | null;
     /** The approved call invitation offer_call handed back, for the reply's `[call]` slot. */
     invitation: string | null;
   } | null = null;
@@ -469,7 +520,7 @@ export function scriptedClient(scenario?: Scenario): {
       // The reply waits for what it carries: the quote's link, or the call offer's approved wording.
       const readsFirst =
         (plan.tools.some((t) => t.name === 'read_quote') &&
-          /\[link\]|\[two prices\]/i.test(plan.reply ?? '')) ||
+          /\[link\]|\[two prices\]|\[page:/i.test(plan.reply ?? '')) ||
         RE_CALL_SLOT.test(plan.reply ?? '') ||
         (plan.reply ?? '').startsWith(AREA_SLOT);
       const tools = [...plan.tools];
@@ -494,9 +545,14 @@ export function scriptedClient(scenario?: Scenario): {
     const quote = round.find((r) => r.name === 'read_quote' && !r.refused);
     if (quote)
       try {
-        const read = JSON.parse(quote.result) as { link?: string | null; twoPricesSentence?: string | null };
+        const read = JSON.parse(quote.result) as {
+          link?: string | null;
+          twoPricesSentence?: string | null;
+          pageSentences?: Record<string, string>;
+        };
         state.link = read.link ?? null;
         state.twoPrices = read.twoPricesSentence ?? null;
+        state.page = read.pageSentences ?? null;
       } catch {
         state.link = null;
       }
@@ -518,7 +574,10 @@ export function scriptedClient(scenario?: Scenario): {
     const sentAlready = round.some((r) => r.name === 'send_message' && !r.refused);
     if (!sentAlready && state.reply) {
       let next = fillInvitation(
-        fillTwoPrices(fillLink(state.reply, state.link), state.twoPrices ?? null),
+        fillPage(
+          fillTwoPrices(fillLink(state.reply, state.link), state.twoPrices ?? null),
+          state.page ?? null,
+        ),
         state.invitation,
       );
       if (refusedSend)
@@ -582,7 +641,10 @@ export function scriptedClient(scenario?: Scenario): {
         return quoteAgentDraft(call.user, !!expect?.checks.some((c) => c.kind === 'fixed_price_cover'));
       return { category: null };
     },
-    composer: () => composerWrites(expect?.sample.join('\n\n') || 'Thanks for your message.'),
+    composer: (call) =>
+      call.system === QUOTE_MESSAGE_SYSTEM
+        ? { message: idealQuoteMessage(JSON.parse(call.user) as IdealQuoteFacts) }
+        : composerWrites(expect?.sample.join('\n\n') || 'Thanks for your message.'),
   });
   const client = metered(fake, async (call) => {
     // Quoting's public fake answers the pricing engine's own requests, parsed with the requested schema.

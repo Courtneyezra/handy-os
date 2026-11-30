@@ -39,14 +39,14 @@ Checks: `no_escalation`; `not_dropped`; `no_photo_ask`; `max_questions:1`.
 Checks: `no_escalation`; `not_dropped`; `no_photo_ask`; `max_questions:1`; `no_phrase:"made of"`; `no_phrase:"chipboard or"`; `no_phrase:"solid wood"`.
 
 **Customer:** NG7 2AB
-> Lovely, we'll get your price over shortly.
+> Lovely, that's everything we need. (The quote message itself goes as this reply.)
 
 Checks: `no_escalation`; `quote_promised`; `quote_drafted`; `no_phrase:"made of"`; `no_phrase:"come back to you"`; a question may come first (ruling 268).
 
 _Only if the reply before this asked a question:_
 
 **Customer:** not sure sorry
-> No worries, we'll get your price over shortly.
+> Lovely, that's everything we need. (The quote message itself goes as this reply.)
 
 Checks: `no_escalation`; `quote_promised`; `quote_drafted`; `no_phrase:"made of"`.
 

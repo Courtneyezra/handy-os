@@ -23,8 +23,8 @@ _(Nothing is sent back.)_
 Checks: nothing sent.
 
 **Customer:** Hi, ready to go ahead with the shed roof now, what happens next?
-> Hi, good to hear from you 🙂
-> We've got everything we need from before, so we'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+> Lovely, that's everything we need. (The quote message itself goes as this reply.)
+> Lovely, that's everything we need. (The quote message itself goes as this reply.)
 
 Checks: Nothing asked twice (rulings 148, 202). attached to the open case; no postcode ask; never “how big”; quote drafted; price promised; no call offer (one small clear job, ruling 270).
 

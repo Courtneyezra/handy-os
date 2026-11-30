@@ -317,7 +317,7 @@ below names the test or journey that proves it.
   [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), [`step.test.ts`](src/models/step.test.ts) and,
   over the database, [`apps/worker/src/lead-agent.test.ts`](../../apps/worker/src/lead-agent.test.ts).
 - **The tools and their guards, in code.** `update_brief`, `offer_call`,
-  `business_facts`, `send_message`, `transition`, `read_quote`, `read_case_notes`,
+  `business_facts`, `check_area`, `send_message`, `transition`, `read_quote`, `read_case_notes`,
   `record_response`, `propose_slots`, `flag_human`, `escalate`; no price tool and no media tool:
   the desk describes each photo or video before the turn and the thread carries the description
   beside its message. Each refuses with a
@@ -396,7 +396,14 @@ below names the test or journey that proves it.
   `every_new_job` for any described job, or `on_request`, where `offer_call` is refused unless the
   customer asked. `calls.offer_threshold_pence` is the "likely over about £300" in the call rule and
   the quote total from which the quote message offers a call (`calls.quote_call_line`, the captain's
-  answer D4). An address outside the service area gets the honest line the area setting makes
+  answer D4). Whether we cover a place or a postcode is `check_area`'s (the founder, 26 Nov 2026):
+  the service area's one coverage check (`checkServiceArea` in @handy-os/desk, the same one the
+  postcode gate asks), mounted in `chat_scoping` and `ready`. A covered place gives the line "Yes,
+  we cover Derby." (`areaCoveredLine`), a postcode outside the area the honest line below; either
+  is the area setting's own words, so `send_message` takes it as written beside approved entries.
+  A place no area lists is unknown: the reply says neither yes nor no, and the postcode settles it.
+  Proved by [`tools.test.ts`](src/tools/lead/tools.test.ts) and golden conversation 221.
+  An address outside the service area gets the honest line the area setting makes
   (`outOfAreaWords`, Q6a): once `update_brief` or `transition` finds the postcode outside it, the
   reply must say that line as written, optionally preceded by a short thanks, with nothing else,
   and `offer_call` is refused. Both detection sites and final brief extraction use
@@ -689,9 +696,32 @@ back to the frozen link.
   and nothing reaches Ben. A re-price that fails, or that the host declines (a quote a handyman
   approved, a booked job, a message not placed on one job), falls back to the hold, where Ben's card
   is `quote_frozen`.
+- **Confirmed before it is re-priced** (the founder, 26 Nov 2026; [`requote.ts`](src/requote.ts)).
+  On the turn she asks about a change, nothing is re-priced, held or frozen: the lead is told
+  `change: confirm`, answers her question and asks once, in one line, whether to update her quote
+  ("Just the floor then? Shall we update your quote?"), or says the quote stands where the change
+  moves nothing (she supplies a part she already supplied, a note). The desk records the turn it
+  asked about (`CaseFile.requoteAskedTurnId`); her yes to that question on her next message re-prices
+  from the change's own words, and anything else lets it go. Only a change the host would re-price
+  itself is asked about (`reprice.repricesItself`); the rest is held as before. `send_message`
+  refuses a reply that says the change was re-priced before her yes (`quoteGoneRefusal`).
 - **The lead is told what became of it** (`LeadQuoteRef.change`, `quoteLinkLines` in
   [`prompt.ts`](src/turn/prompt.ts)): `unchanged`, it says plainly the price stands and she can book
-  on the same link; `updated`, that it has been re-priced and the updated quote is on its way.
+  on the same link; `updated`, the updated quote message goes as the turn's reply, so the lead adds
+  only a short answer to anything else she asked.
+- **The quote message is the turn's reply** ([`quote-message.ts`](src/quote-message.ts)). When the
+  case moves to ready and Handy's price is approved, or her yes re-prices it, the turn sends the
+  quote through the one delivery path (`LeadPorts.deliverQuote`, `deliverQuoteNow` in
+  @handy-os/quoting) instead of its own words; what the lead wrote rides in only as an answer to her
+  question. The words are composed to the founder's framework and checked in code
+  (`quoteMessageProblems`: greeting by first name, people first and the instant price only for an
+  instant version, the link exactly as given on its own line, the call line only where the house
+  rule says so, 👋 👉 ⭐ only, signed Handy Services, never a figure, a timing or that the quote is
+  coming), written again up to three times with the reasons, then the short fixed message. Once a
+  version has gone, `send_message` refuses "coming", "on its way" or "within the hour"
+  (`quoteGoneRefusal`), and the wait line goes only while a draft waits on a handyman and nothing has
+  been sent (`quoteWaitFor`). Proved by `quote-message.test.ts`, `requote.test.ts`,
+  `desk-turn.test.ts` and golden conversations 219 to 221.
 - **The lead knows where the link stands** (`LeadQuoteRef.link`, read by the host on every turn with
   the turn being answered left out): `open`, `expired`, `repricing`, `frozen` or `accepted`. While it
   is `repricing` or `frozen`, `read_quote` returns no link and no figure, and `send_message` refuses
@@ -757,7 +787,7 @@ judges the match.
 | `read_quote`                      | exists          | stays `contact_identity`: it repeats what was sent to that number, and states no payment status |
 
 `verify_contact` itself needs `contact_identity`. Every other lead tool (`update_brief`,
-`business_facts`, `offer_call`, `propose_slots`, `send_message`, `transition`, `record_response`,
+`business_facts`, `check_area`, `offer_call`, `propose_slots`, `send_message`, `transition`, `record_response`,
 `flag_human`, `escalate`) reads nothing back from the record and needs neither. If `read_quote` is
 ever given payment status (paid or unpaid), that part moves behind `contact_verified` with it.
 

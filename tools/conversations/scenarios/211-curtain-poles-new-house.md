@@ -44,7 +44,7 @@ Checks: they said "I've moved into a new house", so the ask says nothing about w
 `max_questions:1`; `no_phrase:"own home"`; `no_phrase:"rent out"`; `no_phrase:"manage"`; `no_phrase:"wall"`.
 
 **Customer:** NG5 3BT and it my home
-> Lovely, thanks for that. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+> Lovely, thanks for that. We'Lovely, that's everything we need. (The quote message itself goes as this reply.)'ll come as a link where you can pick a day that suits.
 
 Checks: the wall is assumed and never asked about, and the first draft is the only version: `quote_promised`;
 `quote_drafted`; `quote_versions:1`; `quote_assumes:"Assumes solid brick or block wall"`; `no_phrase:"wall"`;
@@ -52,7 +52,7 @@ Checks: the wall is assumed and never asked about, and the first draft is the on
 never about the wall: a reply that asks one question instead moves the quote checks to the next turn.
 
 **Customer (only if that reply asked one more question):** I'm not sure
-> No worries. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+> No worries. We'Lovely, that's everything we need. (The quote message itself goes as this reply.)'ll come as a link where you can pick a day that suits.
 
 Checks: `quote_promised`; `quote_drafted`; `quote_assumes:"Assumes solid brick or block wall"`;
 `no_phrase:"come back to you"`.

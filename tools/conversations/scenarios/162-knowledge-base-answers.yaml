@@ -35,7 +35,7 @@ turns:
 - customer: ['Do you cover West Bridgford? My mum might need something doing too']
   media: []
   expect:
-    sample: ['We cover Nottingham, Derby and the surrounding areas, within about 20 miles, including Beeston, West Bridgford, Arnold, Carlton, Hucknall, Allestree and Mickleover.', 'Just tell us what your mum needs doing and we''ll add it to the visit.']
+    sample: ['We cover Nottingham, Derby and the surrounding areas, including Beeston, Allestree, West Bridgford, Mickleover, Arnold, Littleover, Carlton and Darley Abbey.', 'Just tell us what your mum needs doing and we''ll add it to the visit.']
     checks: ['says_any:"West Bridgford|Nottingham"', no_escalation, 'no_phrase:"[kb:"']
 - customer: ['And do you charge for the quote?']
   media: []

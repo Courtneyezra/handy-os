@@ -36,8 +36,9 @@ const base = join(process.cwd(), 'eval-results', 'conversations-tests');
  * The quote's own message to the customer (the founder, 23 Nov 2026): her name, the job, the link
  * and the sign-off, with no price in it.
  */
+/** The quote as the turn's one message: composed to the framework, or the short fixed one. */
 const QUOTE_READY =
-  /^Hi Test 👋\n\nYour quote for the \*[^*\n]+\* is ready\.\n\n👉 See your quote: \S+\/q\/[A-Za-z0-9_-]+\n\nHandy Services$/;
+  /^Hi Test 👋\n\n(?:Your quote for the \*[^*\n]+\* is ready\.\n\n)?👉 See your quote: \S+\/q\/[A-Za-z0-9_-]+\n\nHandy Services$/;
 mkdirSync(base, { recursive: true });
 const dirs: string[] = [];
 afterEach(() => {
@@ -143,7 +144,8 @@ it('plays scenario 01 with --fake through the webhook, the production desk and t
   expect(main!.turns.some((t) => t.action === 'handyman_approves_quote')).toBe(false);
   const priced = main!.turns[6]!;
   expect(priced).toMatchObject({ n: 7, error: null });
-  expect(priced.replies).toEqual([expect.stringMatching(/price over/), expect.stringMatching(QUOTE_READY)]);
+  // The founder, 26 Nov 2026: the quote itself is the one reply on that turn, composed to the framework.
+  expect(priced.replies).toEqual([expect.stringMatching(QUOTE_READY)]);
   expect(check(7, 'has_quote_link')?.pass).toBe(true);
   expect(check(7, 'quote_lines:2')?.pass).toBe(true);
   expect(main!.transcript.some((l) => l.from === 'handyman')).toBe(false);
@@ -215,9 +217,9 @@ turns:
   - customer: ['Can you put up one small shelf? Plasterboard wall, I have the shelf, NG1 1AA']
     media: [{ kind: photo, describe: 'A bare plasterboard wall above a desk.' }]
     expect:
-      # Customer picks: the desk's one reply promises the price, and Handy's price follows as the
-      # draft lands, with no handyman approving it and nobody taking the job.
-      checks: [one_reply, single_case, quote_promised, quote_drafted, quote_lines:1, has_quote_link, 'no_phrase:"taking your job"']
+      # Customer picks: Handy's price goes as the draft lands, as the turn's one reply (the founder,
+      # 26 Nov 2026), with no handyman approving it and nobody taking the job.
+      checks: [single_case, quote_message_only, quote_drafted, quote_lines:1, has_quote_link, 'no_phrase:"taking your job"']
 global_checks: [we_voice, judge_min:4]
 judge: Friendly.
 `,
@@ -358,8 +360,8 @@ judge: Friendly.
   expect(exit).toBe(0);
   // The photo reached the lead agent as the scenario described it, through the media path.
   expect(leadSaw).toContain('A bare plasterboard wall above a desk.');
-  // The desk's reply, then the link Handy's price went out with: the quote's own send, not a second reply.
-  expect(first!.replies).toEqual([expect.stringMatching(/price over/), expect.stringMatching(QUOTE_READY)]);
+  // The quote went as the turn's one reply (the founder, 26 Nov 2026): no second message beside it.
+  expect(first!.replies).toEqual([expect.stringMatching(QUOTE_READY)]);
   expect(transcript.some((l) => l.from === 'handyman')).toBe(false);
   expect(existsSync(join(root, 'guard', 'spend.jsonl'))).toBe(true);
 }, 300_000);
@@ -670,9 +672,10 @@ it('re-prices a change to quoted work on the turn: the same charge keeps the quo
     ],
     heldDetail: [],
   });
-  // The work changed: the updated quote goes on the same link, in its own message.
+  // The work changed: confirmed first, then the updated quote is the one message on her yes.
   expect(updated!.at(-1)!.heldDetail).toEqual([]);
-  expect(updated!.at(-1)!.replies.join('\n')).toMatch(/Your quote for the \*[^*\n]+\* has been updated\./);
+  expect(updated!.at(-2)!.replies.join('\n')).toMatch(/shall we update your quote\?/);
+  expect(updated!.at(-1)!.replies.join('\n')).toMatch(/Your quote for the \*[^*\n]+\* has been updated/);
 }, 600_000);
 
 it('holds the change and tells Ben the quote is frozen when the re-price cannot be done', async () => {
@@ -709,7 +712,7 @@ it('holds the change and tells Ben the quote is frozen when the re-price cannot 
   ]);
   expect(last.heldDetail?.some((line) => line.startsWith('held: reason="scope_changed:'))).toBe(true);
   expect(detail('quote_updated')).toBe('re-priced: no; the quote link is frozen');
-  expect(detail('quote_versions:2')).toBe('1 quote versions');
+  expect(detail('quote_versions:2')).toBe('1 quote versions sent (1 written)');
   // Nothing sends her to the link or promises a time.
   expect(last.replies.join('\n')).not.toMatch(/link|shortly/i);
 }, 600_000);

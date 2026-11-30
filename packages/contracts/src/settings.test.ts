@@ -1,7 +1,9 @@
 /** The service area and cancellation terms in the words customers are told. */
 import { describe, expect, it } from 'vitest';
 import {
-  areaWords,
+  areaPostcodeWords,
+  areaSummaryWords,
+  DEFAULT_SERVICE_AREAS,
   CancellationPolicy,
   cancellationWords,
   DEFAULT_CANCELLATION_POLICY,
@@ -9,23 +11,63 @@ import {
   houseRulesFrom,
   houseRulesWords,
   outOfAreaWords,
-  ServiceAreaDistricts,
+  ServiceAreas,
 } from './settings';
 
 describe('the service area in words', () => {
-  it('names each postcode area once, Nottingham first, with its runs of districts', () => {
-    expect(areaWords(['NG1', 'NG2', 'NG3', 'NG7', 'NG9', 'NG10', 'DE7', 'DE72'])).toBe(
-      'Nottingham postcodes NG1 to NG3, NG7, NG9 and NG10, and Derby postcodes DE7 and DE72',
+  it('names each area with its runs of districts, in the order the areas are set', () => {
+    expect(
+      areaPostcodeWords([
+        { name: 'Nottingham', districts: ['NG1', 'NG2', 'NG3', 'NG7', 'NG9', 'NG10'], places: [] },
+        { name: 'Derby', districts: ['DE7', 'DE72'], places: [] },
+      ]),
+    ).toBe('Nottingham postcodes NG1 to NG3, NG7, NG9 and NG10, and Derby postcodes DE7 and DE72');
+    expect(areaPostcodeWords([{ name: 'Nottingham', districts: ['NG5'], places: [] }])).toBe(
+      'Nottingham postcodes NG5',
     );
-    expect(areaWords(['NG5'])).toBe('Nottingham postcodes NG5');
-    expect(areaWords(['S1', 'NG1'])).toBe('Nottingham postcodes NG1, and S postcodes S1');
+    expect(areaPostcodeWords([{ name: 'Long Eaton', districts: ['NG10', 'DE72'], places: [] }])).toBe(
+      'Long Eaton postcodes NG10 and DE72',
+    );
   });
 
-  it('holds a list to real districts, each once', () => {
-    expect(ServiceAreaDistricts.safeParse(['NG1', 'DE72']).success).toBe(true);
-    expect(ServiceAreaDistricts.safeParse(['NG1', 'NG1']).success).toBe(false);
-    expect(ServiceAreaDistricts.safeParse(['nottingham']).success).toBe(false);
-    expect(ServiceAreaDistricts.safeParse([]).success).toBe(false);
+  it('tells customers the default areas with a few of their places, each area in turn', () => {
+    expect(areaSummaryWords(DEFAULT_SERVICE_AREAS)).toBe(
+      'Nottingham, Derby and the surrounding areas, including Beeston, Allestree, West Bridgford, Mickleover, Arnold, Littleover, Carlton and Darley Abbey',
+    );
+    expect(areaSummaryWords([{ name: 'Nottingham', districts: ['NG1'], places: [] }])).toBe(
+      'Nottingham and the surrounding areas',
+    );
+  });
+
+  it('says the out-of-area line from the same areas', () => {
+    expect(outOfAreaWords('LN1', [{ name: 'Nottingham', districts: ['NG1', 'NG3'], places: [] }])).toBe(
+      "Sorry, we don't cover LN1. We work in Nottingham postcodes NG1 and NG3, so we can't take this one on.",
+    );
+  });
+
+  it('holds areas to a name, real districts and named places', () => {
+    expect(ServiceAreas.safeParse(DEFAULT_SERVICE_AREAS).success).toBe(true);
+    expect(
+      ServiceAreas.safeParse([{ name: 'Derby', districts: ['DE23'], places: ['Mickleover'] }]).success,
+    ).toBe(true);
+    // A district is an outward code in capitals; an area needs at least one.
+    expect(ServiceAreas.safeParse([{ name: 'Derby', districts: ['de23'], places: [] }]).success).toBe(false);
+    expect(ServiceAreas.safeParse([{ name: 'Derby', districts: ['Derby'], places: [] }]).success).toBe(false);
+    expect(ServiceAreas.safeParse([{ name: 'Derby', districts: [], places: ['Mickleover'] }]).success).toBe(
+      false,
+    );
+    // No areas, an area named twice, a blank name or a place with no letters.
+    expect(ServiceAreas.safeParse([]).success).toBe(false);
+    expect(
+      ServiceAreas.safeParse([
+        { name: 'Derby', districts: ['DE1'], places: [] },
+        { name: 'derby', districts: ['DE3'], places: [] },
+      ]).success,
+    ).toBe(false);
+    expect(ServiceAreas.safeParse([{ name: ' ', districts: ['DE1'], places: [] }]).success).toBe(false);
+    expect(ServiceAreas.safeParse([{ name: 'Derby', districts: ['DE1'], places: ['123'] }]).success).toBe(
+      false,
+    );
   });
 });
 
@@ -83,7 +125,9 @@ describe('the house rules', () => {
   });
 
   it('say an honest no to an address outside the area, naming where we work', () => {
-    expect(outOfAreaWords('DE1', ['NG1', 'NG2', 'NG3'])).toBe(
+    expect(
+      outOfAreaWords('DE1', [{ name: 'Nottingham', districts: ['NG1', 'NG2', 'NG3'], places: [] }]),
+    ).toBe(
       "Sorry, we don't cover DE1. We work in Nottingham postcodes NG1 to NG3, so we can't take this one on.",
     );
   });

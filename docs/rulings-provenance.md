@@ -10,7 +10,7 @@ record is kept outside this repository and grows as new answers are given.
 | Source sha256 when copied   | `ee5836933fd21d538245b34058b8e37d76a88bcde63cb6c3c446a84860a84851`          |
 | Copied                      | 6 Oct 2026                                                                  |
 | States of itself            | 287 answers, the highest being 287, as at 14 Nov 2026                       |
-| sha256 of `docs/rulings.md` | `a00e2341f08748a8ed5614560c4a27313654f683fef43249b6aeae3a2301760d`          |
+| sha256 of `docs/rulings.md` | `294753764b461541f03078c6371f28e48e0b9b1a272dcc8cfc40608cbfcb87c1`          |
 
 ## Is the copy current?
 
@@ -58,8 +58,8 @@ renumbered.
 | 734  | a customer's first name                                         | customer identifier | `[customer name removed]`                       |
 | 926  | a customer's first name                                         | customer identifier | `[Customer name removed]`                       |
 | 975  | a customer's first name                                         | customer identifier | `[Customer name removed]`                       |
-| 1013 | a quote reference                                               | customer identifier | `[quote reference removed]`                     |
-| 1014 | a customer's postcode                                           | address             | `[postcode removed]`                            |
+| 1017 | a quote reference                                               | customer identifier | `[quote reference removed]`                     |
+| 1018 | a customer's postcode                                           | address             | `[postcode removed]`                            |
 
 Left in, on purpose: the first names of the people who run the business and the names of products and
 suppliers. They are not customers, and the answers do not read without them.
@@ -119,6 +119,8 @@ notes forward, and the live record must be given the same revisions.
 | 140    | 24 Nov 2026 | the desk may state a customer's own quote's two prices and its Fixed-price guarantee line as facts of it               |
 | 243    | 24 Nov 2026 | a possible change to the work of Handy's own standing price re-prices itself; Ben's card is the frozen quote           |
 | 245    | 24 Nov 2026 | the quote drafter prices that change of scope through the price writer, not Ben; the desk names no new figure          |
+| 238    | 26 Nov 2026 | a complaint about work done goes to the handyman who did the job; Ben is told; with no handyman, or about us, Ben's    |
+| 277    | 26 Nov 2026 | the desk names a saving only if her page shows it; Flex and Relax only on a handyman's quote where he selected them    |
 
 No answer in the record says a low-confidence call goes to Ben: the build raised that card itself
 (the `low_confidence` escalation in `packages/contracts`). Its revision is noted under answer 255, the

@@ -4,6 +4,7 @@ import {
   HANDYMAN_INVITATION_TEMPLATE,
   HANDYMAN_MISSED_CALL_TEMPLATE,
   PROPOSED_TEMPLATES,
+  VIDEO_REQUEST_JOB_TEMPLATE,
   PREFERENCE_CONFIRMATIONS,
   STOP_LINES,
   inboundHoldingBody,
@@ -121,7 +122,7 @@ export const APPROVED_SMS_TEMPLATES = {
     matches: (body: string) =>
       ['post_call_followup_v1', '1_contact_generic', 'video_request'].some((id) =>
         renderedFrom(APPROVED_TEMPLATES[id]!.body, body),
-      ),
+      ) || renderedFrom(PROPOSED_TEMPLATES[VIDEO_REQUEST_JOB_TEMPLATE]!.body, body),
   },
   post_call_freeform: {
     sender: 'system.call_bridge',
@@ -130,6 +131,7 @@ export const APPROVED_SMS_TEMPLATES = {
         "Hi{{1}}good to speak just now. As we said, could you send us a quick video of {{2}}? It helps us see exactly what's needed to price it.",
         "Hi{{1}}good to speak just now about {{2}}. Whenever you get a chance, send us the photos we talked about and we'll get your price over.",
         "Hi{{1}}thanks for getting in touch. If you can send us a quick video of the job, showing the area and what needs doing, we'll get it priced up.",
+        'Hi{{1}}thanks for calling. To price your *{{2}}* without a visit, could you send us a quick video of it? Show us the area and talk us through what needs doing.',
       ].some((template) => renderedFrom(template, body)),
   },
   missed_call_ack: {

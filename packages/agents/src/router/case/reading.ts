@@ -104,6 +104,8 @@ const SYSTEM = [
   ...ROUTER_INTENTS.map((i) => `- ${i}: ${INTENT_LINES[i]}`),
   'Damage or a fault the customer wants fixed is a new_enquiry, not a complaint, unless they say it is our own work that failed or our handyman caused it. A refund demand is a complaint.',
   'Pressing for a price, or impatience at the wait for one, on a job still being scoped (first_contact, scoping or ready, no quote sent yet) is that case\'s new_enquiry and never a complaint: "so is it a price or not?", "I\'ve been waiting ages", "how much longer?", "just give me a price", "too many questions". They want the quote; nothing of ours has failed.',
+  'Shock at a price or pushing back on it, and haggling, are never a complaint and never anger_at_us: "£219???? Are you mad?", "that\'s way too much", "you\'re having a laugh", "can you do it any cheaper?" are a quote_followup on the case with that quote (new_enquiry before one is sent), a confident reading. Nothing of ours has failed; the price is ours to explain.',
+  'A question or remark about whether they are talking to AI, a bot or a real person ("didn\'t realise this was AI", "am I talking to a robot?") is the case\'s own business at its stage, never a complaint and never anger_at_us.',
   'urgency: none for ordinary work, even when they say asap or want it soon; urgent when they cannot use their home safely until it is fixed (locked out, no heating or hot water, a leak they cannot isolate, a door or window that will not lock); emergency when there is water pouring or flooding, a smell of gas, smoke, sparking, or something about to fall. Ordinary fallen or damaged fence panels, including storm damage from last night, are none only when there is no ongoing danger. This exception never applies to active danger: a structure leaning over a pavement or path, about to fall, blocking access, or damaged and near people keeps the urgent or emergency rule above. Something about to fall is emergency. Cannot secure the home means a broken front door, lock or window, not ordinary fence damage.',
   'case_id: when the sender has open cases, the one this message is about, by its reference exactly as listed. With one open case and a message that carries on with it, that case. A new job from a known sender is null. When it could be more than one and the words do not say which, null with a low confidence.',
   'A message that carries on with the only open case is a confident reading, at whatever stage the case is listed: the open case gives short words their meaning, and the words say what the message is about where the stage does not. A yes or a go-ahead to the work is a quote_followup on it; asking whether or when the handyman is coming is a booked_job on it.',
@@ -113,7 +115,7 @@ const SYSTEM = [
   'confidence: 0 to 1, how sure you are of the intent and the case together. Below 0.5 when the message gives almost nothing to go on.',
   'entities: the job, the location and any time they name, in their own words, each null when they name none.',
   'danger: the danger to people or the home happening now that this message reports, by its kind: gas (a smell of gas, a gas leak), carbon_monoxide (a CO alarm going off, CO symptoms), electrical (sparking, smoking, burning or melting at a socket, switch, plug or fuse box, bare live wires, someone getting a shock), water (water pouring, flooding, coming through a ceiling, a burst pipe, a leak they cannot stop or isolate), structural (a ceiling, wall or chimney that has come down, is collapsing or is about to fall, or anything about to fall onto people, a path or a road), injury (someone hurt). none for everything else: a drip, a slow or contained leak, a leak they have isolated, damage that has settled (a gate, door, fence panel, shed or gutter that is down, broken or hanging off, storm damage from last night with nothing still falling), a door, lock or window fault, no heating or hot water, a lock-out, gas work or a boiler they want serviced or say is fine, a question about whether we do emergency work, a danger they say is over or denied ("not sparking", "nobody was hurt"), and a follow-up to a danger already answered on this case (the open case\'s latest messages carry our safety advice) that reports nothing new.',
-  'anger_at_us: true when the sender is angry with us: our work, our handyman, our service, our prices, being kept waiting or chased, or how we have treated them (swearing at us, "this is a joke", "useless", "fuming with you"). false for anger at someone or something else (a landlord, a neighbour, another firm, the weather, the job itself), for stress or worry, for a plain complaint said calmly, and for a customer who is only blunt or impatient for their price while the job is still being scoped ("is it a price or not?", "I\'ve been waiting ages") with no swearing, insult or say-so that they are angry.',
+  'anger_at_us: true when the sender is angry with us: our work, our handyman, our service, being kept waiting or chased, or how we have treated them (swearing at us, "this is a joke", "useless", "fuming with you"). false for anger at someone or something else (a landlord, a neighbour, another firm, the weather, the job itself), for stress or worry, for a plain complaint said calmly, and for a customer who is only blunt or impatient for their price while the job is still being scoped ("is it a price or not?", "I\'ve been waiting ages") with no swearing, insult or say-so that they are angry.',
   'questions: each question the message asks us, in the sender\'s own words, one item per question, with or without a question mark ("can you also do the gate", "how much roughly"). Empty when it asks nothing: an answer, a statement, a thanks or ok, a greeting alone, or a rhetorical question ("you know?", "what can you do eh").',
   'Reply with the JSON object only.',
 ].join('\n');
@@ -152,6 +154,20 @@ export function caseRouterUser(input: CaseRouterInput): string {
     .join('\n');
 }
 
+/**
+ * The case a reading names, as it is listed. The model sometimes names a case by its bare id, without
+ * the `case:` it was shown (the live golden 220, 26 Nov 2026: "4bb8c0c7-..." for "case:4bb8c0c7-..."),
+ * and a name that matches no listed case is read as a new job: her extra tap opened a second case
+ * beside her quoted one. A bare id, or one in other capitals, is the listed case it names.
+ */
+export function listedRef(caseId: string | null, openCases: readonly Pick<OpenCase, 'ref'>[]): string | null {
+  const named = caseId?.trim();
+  if (!named) return caseId;
+  if (openCases.some((c) => c.ref === named)) return named;
+  const bare = named.replace(/^case:\s*/i, '').toLowerCase();
+  return openCases.find((c) => c.ref.replace(/^case:/, '').toLowerCase() === bare)?.ref ?? named;
+}
+
 export interface ReadResult {
   reading: CaseReading | null;
   call: ModelCallRecord;
@@ -186,6 +202,7 @@ export async function readCase(input: CaseRouterInput, client: ModelClient): Pro
   const reading = res.output
     ? {
         ...res.output,
+        case_id: listedRef(res.output.case_id, input.openCases),
         confidence: Math.min(
           1,
           Math.max(0, Number.isFinite(res.output.confidence) ? res.output.confidence : 0),

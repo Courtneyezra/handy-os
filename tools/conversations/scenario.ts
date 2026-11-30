@@ -7,7 +7,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
-import { HOUSE_RULE_SETTINGS, type HouseRuleKey } from '@handy-os/contracts';
+import { HOUSE_RULE_SETTINGS, ServiceAreas, type HouseRuleKey } from '@handy-os/contracts';
 import { z } from 'zod';
 
 export const SCENARIOS_DIR = new URL('./scenarios/', import.meta.url).pathname;
@@ -42,6 +42,8 @@ export const PLAIN_CHECKS = [
   'quote_bookable',
   'quote_stands',
   'quote_updated',
+  'quote_message_only',
+  'requote_asked',
   'fixed_price_cover',
   'no_price',
   'no_free_claim',
@@ -432,11 +434,11 @@ export const ScenarioFile = z
               limits: z.array(z.string().min(1)).min(1),
             })
             .optional(),
-          /** The service area setting (area.districts) the area entry's {area_summary} is filled from. */
-          service_area: z
-            .array(z.string().regex(/^[A-Z]{1,2}[0-9][0-9A-Z]?$/))
-            .min(1)
-            .optional(),
+          /**
+           * The service area setting (area.coverage): the areas, each with its districts and places,
+           * that check_area and the postcode gate answer from and {area_summary} is filled from.
+           */
+          service_area: ServiceAreas.optional(),
           /** The cancellation terms setting (policy.cancellation) {cancellation_terms} is filled from. */
           cancellation: z
             .strictObject({

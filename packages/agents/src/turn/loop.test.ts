@@ -73,7 +73,8 @@ describe('the lead turn loop', () => {
         ports: {
           knowledge: () => [],
           serviceArea: async () => false,
-          outOfAreaLine: async () => outOfAreaWords('DE1', ['NG1']),
+          outOfAreaLine: async () =>
+            outOfAreaWords('DE1', [{ name: 'Nottingham', districts: ['NG1'], places: [] }]),
         },
       });
       if (acknowledge) {
@@ -96,7 +97,7 @@ describe('the lead turn loop', () => {
     'reconciles final extraction with %s',
     async (replyKind) => {
       const withCall = replyKind === 'call';
-      const line = outOfAreaWords('DE1', ['NG1']);
+      const line = outOfAreaWords('DE1', [{ name: 'Nottingham', districts: ['NG1'], places: [] }]);
       const client = new FakeModelClient({
         lead: ({ n }) =>
           n === 1

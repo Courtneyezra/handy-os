@@ -92,111 +92,116 @@ describe('a setting change waiting for its co-sign', () => {
     expect(screen.getByRole('button', { name: 'Co-sign and make it live' })).toBeInTheDocument();
   });
 
-  it('is asked for from the map of districts, and goes to Ben rather than live', async () => {
-    const view: FounderSettingsView = {
-      groups: [
-        {
-          id: 'area',
-          title: 'Where we work and what we do',
-          settings: [
-            {
-              id: 'service_area',
-              label: 'Service area',
-              source: 'default',
-              signer: 'ben',
-              summary: 'Not set',
-              facts: [],
-              edit: { districts: [] },
-              lastChange: null,
-              pending: null,
-            },
-          ],
-        },
+  const areaView = (
+    areas: { name: string; districts: string[]; places: string[] }[],
+  ): FounderSettingsView => ({
+    groups: [
+      {
+        id: 'area',
+        title: 'Where we work and what we do',
+        settings: [
+          {
+            id: 'service_area',
+            label: 'Service area',
+            source: 'default',
+            signer: 'ben',
+            summary: 'Nottingham, Derby',
+            facts: [],
+            edit: { areas },
+            lastChange: null,
+            pending: null,
+          },
+        ],
+      },
+    ],
+  });
+  const areaPreview = answer(
+    'founderSettingPreview',
+    {
+      previewKey: 'key-area',
+      changes: [{ label: 'Derby', before: 'DE1', after: 'DE1, DE21 to DE24; Mickleover' }],
+      quotes: [],
+      notes: [
+        'Customers asking where we work are told: we cover Nottingham, Derby and the surrounding areas.',
       ],
-    };
+    },
+    { settingId: 'service_area' },
+  );
+
+  it('edits an area’s districts and places, takes a run of districts, and goes to Ben rather than live', async () => {
     const { calls } = renderApp({
       at: '/founder/settings',
       answers: {
         ...answer('me', meAs('owner', 'Test Owner')),
-        ...answer('founderSettings', view),
         ...answer(
-          'founderSettingPreview',
-          {
-            previewKey: 'key-area',
-            changes: [{ label: 'Districts', before: 'not set', after: 'NG1, NG2, S1' }],
-            quotes: [],
-            notes: ['Customers asking where we work are told: we cover Nottingham postcodes NG1 and NG2.'],
-          },
-          { settingId: 'service_area' },
+          'founderSettings',
+          areaView([
+            { name: 'Nottingham', districts: ['NG1'], places: ['Beeston'] },
+            { name: 'Derby', districts: ['DE1'], places: [] },
+          ]),
         ),
+        ...areaPreview,
       },
     });
     await userEvent.click(await screen.findByRole('button', { name: 'Show service area' }));
     await userEvent.click(screen.getByRole('button', { name: 'Change service area' }));
-    const map = screen.getByRole('group', { name: 'Postcode districts on the map' });
-    await userEvent.click(within(map).getByRole('checkbox', { name: 'NG2' }));
-    await userEvent.click(within(map).getByRole('checkbox', { name: 'NG1' }));
-    expect(within(map).getByRole('checkbox', { name: 'NG1' })).toHaveAttribute('aria-checked', 'true');
+    const derby = screen.getByRole('group', { name: 'Area Derby' });
+    const districts = within(derby).getByLabelText('Postcode districts (commas between, a run as DE21-DE24)');
+    expect(districts).toHaveValue('DE1');
+    await userEvent.type(districts, ', de21-de24');
     await userEvent.type(
-      screen.getByLabelText('Other districts, not on the map (separated by commas)'),
-      's1',
+      within(derby).getByLabelText('Towns, villages and neighbourhoods (commas between)'),
+      'Mickleover,  Darley   Abbey',
     );
     await userEvent.click(screen.getByRole('button', { name: 'Preview the change' }));
     expect(await screen.findByRole('button', { name: 'Send to Ben to co-sign' })).toBeInTheDocument();
     expect(calls.find((call) => call.path.endsWith('/service_area/preview'))?.body).toEqual({
-      districts: ['NG1', 'NG2', 'S1'],
-    });
-  });
-  it('removes a saved district outside the map when its text is deleted', async () => {
-    const view: FounderSettingsView = {
-      groups: [
+      areas: [
+        { name: 'Nottingham', districts: ['NG1'], places: ['Beeston'] },
         {
-          id: 'area',
-          title: 'Where we work and what we do',
-          settings: [
-            {
-              id: 'service_area',
-              label: 'Service area',
-              source: 'default',
-              signer: 'ben',
-              summary: 'Not set',
-              facts: [],
-              edit: { districts: ['NG1', 'S1'] },
-              lastChange: null,
-              pending: null,
-            },
-          ],
+          name: 'Derby',
+          districts: ['DE1', 'DE21', 'DE22', 'DE23', 'DE24'],
+          places: ['Mickleover', 'Darley Abbey'],
         },
       ],
-    };
+    });
+  });
+
+  it('adds an area and removes one, and holds back a district that is not one', async () => {
     const { calls } = renderApp({
       at: '/founder/settings',
       answers: {
         ...answer('me', meAs('owner', 'Test Owner')),
-        ...answer('founderSettings', view),
         ...answer(
-          'founderSettingPreview',
-          {
-            previewKey: 'key-area',
-            changes: [{ label: 'Districts', before: 'not set', after: 'NG1, NG2, S1' }],
-            quotes: [],
-            notes: ['Customers asking where we work are told: we cover Nottingham postcodes NG1 and NG2.'],
-          },
-          { settingId: 'service_area' },
+          'founderSettings',
+          areaView([
+            { name: 'Nottingham', districts: ['NG1'], places: [] },
+            { name: 'Derby', districts: ['DE1'], places: [] },
+          ]),
         ),
+        ...areaPreview,
       },
     });
     await userEvent.click(await screen.findByRole('button', { name: 'Show service area' }));
     await userEvent.click(screen.getByRole('button', { name: 'Change service area' }));
-    const map = screen.getByRole('group', { name: 'Postcode districts on the map' });
-    expect(within(map).getByRole('checkbox', { name: 'NG1' })).toHaveAttribute('aria-checked', 'true');
-    const extra = screen.getByLabelText('Other districts, not on the map (separated by commas)');
-    expect(extra).toHaveValue('S1');
-    await userEvent.clear(extra);
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Derby' }));
+    expect(screen.queryByRole('group', { name: 'Area Derby' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Add an area' }));
+    const added = screen.getByRole('group', { name: 'New area' });
+    await userEvent.type(within(added).getByLabelText('Area name, as customers say it'), 'Long Eaton');
+    const districts = within(added).getByLabelText('Postcode districts (commas between, a run as DE21-DE24)');
+    await userEvent.type(districts, 'Long Eaton');
+    expect(screen.getByText('A district is an outward code such as NG7 or DE23.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Preview the change' })).toBeDisabled();
+    await userEvent.clear(districts);
+    await userEvent.type(districts, 'NG10');
     await userEvent.click(screen.getByRole('button', { name: 'Preview the change' }));
     expect(await screen.findByRole('button', { name: 'Send to Ben to co-sign' })).toBeInTheDocument();
     expect(calls.find((call) => call.path.endsWith('/service_area/preview'))?.body).toEqual({
-      districts: ['NG1'],
+      areas: [
+        { name: 'Nottingham', districts: ['NG1'], places: [] },
+        { name: 'Long Eaton', districts: ['NG10'], places: [] },
+      ],
     });
   });
 });

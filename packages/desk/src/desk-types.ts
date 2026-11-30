@@ -254,5 +254,4 @@ export type LaneNote =
   | { kind: 'quote_lines'; scope: string[]; notIncluded: string[]; assumptions: string[] }
   | { kind: 'quote_link'; factId: string }
   | { kind: 'money_beyond_figures' }
-  | { kind: 'not_ready' }
-  | { kind: 'quote_delivery'; url: string; callLine: string | null };
+  | { kind: 'not_ready' };

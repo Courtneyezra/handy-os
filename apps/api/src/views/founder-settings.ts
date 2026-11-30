@@ -24,7 +24,7 @@ import {
   readCancellationPolicy,
   readHouseRules,
   readRefundLimit,
-  readServiceArea,
+  readServiceAreas,
   type CosignSigner,
   type SettingProposal,
 } from '@handy-os/desk';
@@ -90,7 +90,7 @@ async function statements(
   const approved = knowledge.length;
   const botLineSigned = knowledge.some((entry) => entry.key === 'are_you_a_bot');
   const told = await knowledgeTokenValues(scope);
-  const area = await readServiceArea(scope);
+  const areas = await readServiceAreas(scope);
   const cancelling = await readCancellationPolicy(scope);
   const offered = Object.values(options).filter((option) => option.enabled);
   const rules = await readHouseRules(scope);
@@ -207,12 +207,18 @@ async function statements(
     },
     pay_share: { summary: `${percent(pricing.handymanLabourSharePercent)} of the labour` },
     service_area: {
-      summary: area
-        ? `${area.length} ${area.length === 1 ? 'district' : 'districts'}: ${area.join(', ')}`
-        : 'Not set: customers are told the website’s area, and each handyman’s radius decides who is offered a job',
-      facts: told.area_summary
-        ? [{ label: 'What customers are told', value: `We cover ${told.area_summary}.` }]
-        : [],
+      summary: `${areas.map((area) => area.name).join(', ')}${
+        stored.has('area.coverage') ? '' : ' (the starting areas, until you set your own)'
+      }`,
+      facts: [
+        ...areas.map((area) => ({
+          label: area.name,
+          value: `${area.districts.length} ${area.districts.length === 1 ? 'district' : 'districts'}, ${area.places.length} ${area.places.length === 1 ? 'place' : 'places'}`,
+        })),
+        ...(told.area_summary
+          ? [{ label: 'What customers are told', value: `We cover ${told.area_summary}.` }]
+          : []),
+      ],
     },
     work_we_cover: {
       summary: 'Gas, electrical installation, regulated, structural and outside work are turned away',

@@ -29,17 +29,17 @@ turns:
   media:
   - {kind: photo, describe: 'under-sink cupboard, the pipes hidden behind stored boxes'}
   expect:
-    sample: ['Cheers, got that.', That's everything we need. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    sample: ['Lovely, that''s everything we need.']
     # The pipes cannot be seen, so the quote agent is unsure of the scope: Handy's price is sold at
     # once, checked first, with its Fixed-price guarantee line on top (PR #281). Two prices on her link.
-    checks: [quote_promised, quote_drafted, has_quote_link, 'quote_lines:1', fixed_price_cover, no_photo_ask, no_postcode_ask]
+    checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', fixed_price_cover, no_photo_ask, no_postcode_ask]
     one_question_first: true
 - customer: ['Yes, there''s room to get at it']
   if_asked: true
   media: []
   expect:
-    sample: [Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
-    checks: [quote_promised, quote_drafted, has_quote_link, 'quote_lines:1', fixed_price_cover, no_photo_ask]
+    sample: ['Lovely, that''s everything we need.']
+    checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', fixed_price_cover, no_photo_ask]
 # The facts of her own quote, to the penny, in the sentence read_quote writes: both figures, and that the
 # higher one includes the Fixed-price guarantee line at the amount on her quote. No promise about what the
 # line gives her: no approved knowledge-base entry says it yet (ruling 140), so nothing is invented.

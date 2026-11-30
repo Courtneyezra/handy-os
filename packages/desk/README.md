@@ -97,8 +97,8 @@ Words never type a value the business acts on: they name it as a `{token}` (`KB_
 `{office_hours}`, `{reschedule_terms}`, `{reissue_uplift}`, `{insurance_cover}`, `{area_summary}`,
 `{cancellation_terms}`), filled in from its current value whenever the words are read
 (`knowledgeTokenValues`: the desk's hours, the date-change fee constants, the reissue uplift, the
-insurance policy setting while it is current, the service area (`area.districts`, in words by
-`areaWords`; the website's copy until the business sets its districts) and the cancellation terms
+insurance policy setting while it is current, the service area (`area.coverage`, in words by
+`areaSummaryWords`; Nottingham and Derby, `DEFAULT_SERVICE_AREAS`, until the business sets its areas) and the cancellation terms
 (`policy.cancellation`, in words by `cancellationWords`; the captain's terms until set). Both are read
 in `business-policy.ts` (`business-policy.test.ts`). An entry naming a token with no value, such as the insurance entry before the policy is set
 or after it lapses, reaches no agent; an unknown token is refused when the words are written.
@@ -340,8 +340,18 @@ executes the migration and proves actor selection, business separation and the u
 
 ## Business service area
 
-`isInServiceArea` in `business-policy.ts` owns the business-area decision from the saved districts.
-Until districts are set, it imposes no business-area restriction. Recording an out-of-area postcode
+The service area is a list of areas (`area.coverage`, `ServiceAreas` in `packages/contracts`; the
+founder, 26 Nov 2026), each named as customers name it and holding its postcode districts and the
+towns, villages and neighbourhoods in it. Until the business sets its own, Nottingham and Derby
+(`DEFAULT_SERVICE_AREAS`) stand. It replaced `area.districts`, a bare district list, which nothing
+reads. `checkServiceArea` in `business-policy.ts` is the one coverage check: a full postcode, an
+outward code or a place name is matched by `coverageOf` in `packages/domain` (case, spacing and
+hyphens aside; a slip forgiven only in a long name and only where one place is that close) and
+comes back covered with its area, not covered (a district no area lists) or unknown (a place no
+area lists, or an unlisted district named beside a listed place: the postcode settles it). A road
+number among the words ("Beeston, off the A52") is never read as a district. `isInServiceArea`, the postcode gate, is that check, and the
+lead's `check_area` tool asks it too. `setServiceAreas` refuses a district or a place in two areas
+(`serviceAreaProblems`). Recording an out-of-area postcode
 in the Lead brief proposes a not-serviceable close for Ben's approval and hands the agent the honest
 line it must say (`outOfAreaWords` in `packages/contracts`, from the district and the area as set:
 no quote, no call, no promise to check; the captain's answer Q6a); the ready transition checks again before quoting. The legacy desk also checks

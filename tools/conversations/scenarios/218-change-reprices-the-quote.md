@@ -19,17 +19,21 @@ Checks: one case; asks a question; at most 1 question; no postcode ask; no price
 Checks: attached to the open case; not the generic acknowledgement; asks for a video; no postcode ask.
 
 **Customer:** [photo: under-sink cupboard, two isolation valves on the tap pipes]
-> Cheers, we can see isolation valves on both pipes there.
-> That's everything we need. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+> Lovely, that's everything we need. (The quote message itself goes as this reply.)
+> That'Lovely, that's everything we need. (The quote message itself goes as this reply.)'Lovely, that's everything we need. (The quote message itself goes as this reply.)'ll come as a link where you can pick a day that suits.
 
 [quote drafted, link sent]
 
 Checks: price promised; quote drafted and its link sent on the same turn (customer picks, 21 Nov 2026); 1 line on the quote; 1 version. A reply that asks one question instead (at most one) moves these checks to the next turn.
 
 **Customer:** Could you do the one in the utility room as well, same again? So that's two taps to fit
-> No worries, we've re-priced it for the two taps.
-> Your updated quote is on its way here.
+> No worries, we can do both on the one visit.
+> Two taps then, shall we update your quote?
 
-[quote re-priced, updated link sent: "Your quote for the … has been updated."]
+Checks (the founder, 26 Nov 2026): nothing re-priced, held or frozen until she says yes; still one version, her link
+bookable; the desk asks once whether to update her quote.
 
-Checks: the change re-priced itself on the turn and charged differently, so a second version replaced the first, approved as Handy's price is; her updated quote went on the same link, which is open and bookable; still one case; nothing held and nothing for Ben (the founder, 24 Nov 2026). Her new version's price lock starts when she next opens it. On every reply: never "being updated", never "try the same link".
+**Customer:** Yes please
+> [the updated quote message, composed to the framework: "Your quote for the … has been updated", with the link]
+
+Checks: her yes re-priced it and it charged differently, so a second version replaced the first, approved as Handy's price is; her updated quote went on the same link, which is open and bookable; still one case; nothing held and nothing for Ben (the founder, 24 Nov 2026). Her new version's price lock starts when she next opens it. On every reply: never "being updated", never "try the same link".

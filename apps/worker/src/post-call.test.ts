@@ -31,7 +31,7 @@ import { factFor, isReady, listOpenExceptions, openCaseFileOf, takeThread } from
 import { recordOptOut } from '@handy-os/identity';
 import { assignLead } from '@handy-os/orchestration';
 import { priceTestJob } from '@handy-os/quoting/testing';
-import { greetingName, handleCallTurn, jobPhrase } from './post-call';
+import { greetingName, handleCallTurn, jobPhrase, jobTitle } from './post-call';
 import { workDeskQueue } from './desk-worker';
 import { DESK_PASS_LEASE_MS } from './desk-intake';
 
@@ -860,8 +860,9 @@ describe('post-call template selection and delivery', () => {
       "Hi Alex, good to speak just now about your leaking kitchen tap. Whenever you get a chance, send us the photos we talked about and we'll get your price over.",
     ],
     [
+      // The founder, 26 Nov 2026: a call that named the job gets an ask that carries it and says why.
       'We will continue on WhatsApp.',
-      "Hi Alex, thanks for getting in touch. If you can send us a quick video of the job, showing the area and what needs doing, we'll get it priced up.",
+      'Hi Alex, thanks for calling. To price your *leaking kitchen tap* without a visit, could you send us a quick video of it? Show us the area and talk us through what needs doing.',
     ],
   ])('delivers approved open-window copy and SMS fallback for %s', async (discussion, body) => {
     const phone = `+447700900${phoneIndex++}`;
@@ -1018,6 +1019,13 @@ describe('the words a follow-up uses for the job and the name', () => {
     expect(jobPhrase('fix a sticking door')).toBe('fixing a sticking door');
     expect(jobPhrase('Unknown')).toBe('the job');
     expect(jobPhrase('  ')).toBe('the job');
+  });
+  it('names the job as a short title in the video ask that carries it (the founder, 26 Nov 2026)', () => {
+    expect(jobTitle('TV mounting')).toBe('TV mounting');
+    expect(jobTitle('my bath panel')).toBe('bath panel');
+    expect(jobTitle('The leaking kitchen tap.')).toBe('leaking kitchen tap');
+    expect(jobTitle('Unknown')).toBeNull();
+    expect(jobTitle('')).toBeNull();
   });
   it('greets by the first name only, and by nobody when the record has no name', () => {
     expect(greetingName('Alex Example')).toBe('Alex');

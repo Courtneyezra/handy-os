@@ -90,7 +90,7 @@ export const KB_TOKENS = {
     'When moving a booked date is free, and the late fee (DATE_CHANGE_FREE_HOURS, DATE_CHANGE_FEE_PENCE)',
   reissue_uplift: 'What a lapsed quote goes up by when it is reissued (REISSUE_UPLIFT_BPS)',
   insurance_cover: 'The insurance policy setting, while it is current (insurance.policy)',
-  area_summary: 'The area we cover (area.districts; the website copy until the business sets them)',
+  area_summary: 'The area we cover (area.coverage; Nottingham and Derby until the business sets its own)',
   cancellation_terms: 'What cancelling a booking costs (policy.cancellation)',
 } as const;
 export type KbToken = keyof typeof KB_TOKENS;

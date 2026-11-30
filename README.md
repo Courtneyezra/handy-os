@@ -343,8 +343,11 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   owns durable scheduling and recovery.
 - **Further states.** Stop follows the [communication preference policy](#notification-and-message-tone). Emergency:
   see the [emergency call rules](#notification-and-message-tone).
-  Complaint: Ben's fixed line once, the complaint waits for him, and any other question is still
-  answered (`complaint`, ruling 247).
+  Complaint about work done: it goes to the handyman who did the job, who is told and deals with it,
+  Ben is told on a card that holds nothing, and she is told warmly that he has it and will be in touch.
+  With no handyman on a finished job of hers, a later job of hers booked or under way with a
+  handyman, or a complaint about us, Ben has it. Any other question is still
+  answered (`complaint`, ruling 247; the founder, 26 Nov 2026).
 - **Rules.** 82 and 93 (at most three bubbles, about 160 characters, one or two sentences), 92, 257,
   34, 247, 250, 256, 258, 259. Journeys: `quote-to-booking`, `web-form-lead`, `call-first`,
   `emergency-any-hour`, `goes-quiet-then-returns`, `stop-and-opt-out`, `returning-customer`,
@@ -461,7 +464,7 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
 - **Expired.** Not a quote expiry. An unpaid balance stays payable. The wording can say it is still to pay.
 - **Waiting.** He has signed off and she has not confirmed, or Ben is checking a failed validation.
   The photos stay visible. Collection follows [the money guide](packages/money/README.md#the-balance-invoice).
-- **Further state.** "Not happy" or "Something's not right" opens a complaint on Ben's queue with these photos attached (S10, journey `complaint`).
+- **Further state.** "Not happy" or "Something's not right" about the work goes to the handyman who did the job, on that job's thread, and Ben is told (journey `complaint`; the founder, 26 Nov 2026).
 - **Rules.** 246 (the desk may send a balance link a person has already raised; the page is that link), 247.
 - **Chosen variant.** Photos, then the work, then the balance, on the same link. Drawn at the captain's request (H9).
 
@@ -1057,10 +1060,11 @@ including its variables, retain their punctuation.
   ("two shelves not three") is ordinary scoping input and gets a reply; an unsent draft reopens
   scoping for the corrected work. An approved but unsent quote still goes to Ben for amendment review.
   The [quote writer contract](packages/quoting/README.md#the-rules) owns the version rules.
-- A complaint gets the fixed complaint line, including on complaint follow-ups. No remedy is promised in the desk's words. The rest of the conversation continues (ruling 247).
-- A discount ask gets a polite fixed reply holding the price and pointing to the cheaper Flex and
-  Relax date options on the quote, with no invented figure or discount and no hold for Ben
-  (ruling 277). If that turn answers the last outbound message's figure written by Ben or the
+- A complaint about work done goes to the handyman who did the job: her message is put on that job's thread in his app, he is told with a link and not her words, and Ben is told on a card that holds nothing. The desk replies warmly in its own words that the handyman who did the job (by his first name, ruling 276) has it and will be in touch. Finished work is a job he signed off, done or paid for. With no handyman on a finished job of hers, a later job of hers booked or under way with a handyman (the complaint may be about that one), or a complaint about us such as slow replies, Ben has it and the reply says we are looking into it. No time, refund, redo or price is promised in the desk's words, and the rest of the conversation continues (ruling 247; the founder, 26 Nov 2026).
+- A discount ask gets a polite reply holding the price, naming only a saving her own quote page
+  shows, with no invented figure or discount and no hold for Ben (ruling 277). The multi-quote page
+  (Handy AI's price and handymen's prices) has no Flex or Relax, so its saving is paying in full;
+  Flex and Relax are named only on a handyman's quote where he selected them (the founder, 26 Nov 2026). If that turn answers the last outbound message's figure written by Ben or the
   handyman themselves, it goes to Ben silently for repricing instead; an approved desk draft
   does not count as their own offer. Payment terms, including instalments, payment plans and
   deposits, still go to Ben.
@@ -1202,7 +1206,7 @@ offers the next handyman and then Ben; she can pay the deposit against a real sl
 
 **Journeys.** `quote-to-booking` (through the quote and the deposit), `web-form-lead`, `price-haggle`,
 `quote-revision`, `returning-customer`, `goes-quiet-then-returns`, `knowledge-base-question`,
-`emergency-any-hour`, `complaint` (the held item), and the customer picks journeys
+`emergency-any-hour`, `complaint` (with the handyman who did the job), and the customer picks journeys
 (`instant-booking-claimed`, `named-offers-and-pick`, `unclear-job-no-offers`, `offer-lapses-after-a-day`,
 `dropped-claim`).
 
@@ -1260,14 +1264,14 @@ whole catalogue is expected to pass.
 | `quote-to-booking`            | The golden path: scope, quote, question, book, ask to move the date         |
 | `web-form-lead`               | See [web-form behavior](#web-form--not-drawn)                               |
 | `call-first`                  | [Call-first behavior](#notification-and-message-tone)                       |
-| `complaint`                   | Ben's line, then the conversation carries on                                |
+| `complaint`                   | To the handyman who did the job, Ben told, the conversation carries on      |
 | `date-change`                 | The picker, and the £15 fee inside 24 hours                                 |
 | `emergency-any-hour`          | See the [emergency call rules](#notification-and-message-tone)              |
 | `goes-quiet-then-returns`     | One acknowledgement, no chase, nothing asked twice                          |
 | `knowledge-base-question`     | Approved words only                                                         |
 | `landlord-several-properties` | Several jobs are asked for one by one and quoted. Still no landlord portal  |
 | `old-stop-new-enquiry`        | A new enquiry is answered even after an old campaign stop                   |
-| `price-haggle`                | The desk names no new figure                                                |
+| `price-haggle`                | No new figure; only a saving her page shows                                 |
 | `quote-revision`              | Added work replaces the quote when the revision is sent                     |
 | `returning-customer`          | Known, and the address is not spoken back                                   |
 | `stop-and-opt-out`            | A stop gets one confirming line, then silence                               |

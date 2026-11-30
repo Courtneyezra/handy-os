@@ -46,6 +46,7 @@ import { detectOptOut, isBareYes, qualifiedStop } from '@handy-os/comms';
  */
 import { randomUUID } from 'node:crypto';
 import { rethrowObsoleteWork } from './currentness';
+import { confirmsRequote } from './requote';
 import {
   ANSWER_THE_REST,
   ANSWERED_BESIDE_BENS_LINE,
@@ -105,6 +106,7 @@ import {
   everAsked,
   pendingAsks,
   fixedLine,
+  complaintWithHandymanLine,
   flagRefusedReply,
   holdItem,
   isCallOfferLine,
@@ -178,6 +180,7 @@ import {
   safetyLine,
   SAFETY_LINES,
   statedComplaintMatch,
+  serviceComplaintMatch,
   saidSinceLastQuestion,
   scopingQuestionCount,
   setStage,
@@ -274,7 +277,7 @@ import { SAME_ADDRESS_ASKED, mediaDeclined, mediaReceived, workBesideRegulated }
 import { toolCallsLine } from './tools/connection';
 import { emptyKb, type KbReader } from './tools/knowledge';
 import { TurnModelWatch, type TurnModelOutcome } from './turn-watch';
-import { plainAcknowledgement, safetyEmergencyIn } from './router/case/belts';
+import { plainAcknowledgement, priceShock, safetyEmergencyIn } from './router/case/belts';
 import { coveredByCall, emergencyIn, type Emergency } from './emergency';
 import { readCallReply, type CallReplyRead } from './call-reply';
 import { threadFor } from './router/prompt';
@@ -417,6 +420,12 @@ export interface DeskDeps extends CaseFileDeps {
       turn: Turn,
       drafted: { sourceVersionId: string; versionId: string; unchanged: boolean },
     ): Promise<RepriceOutcome>;
+    /**
+     * Whether a change to this conversation's quote would be re-priced by the desk itself (Handy's own
+     * price stands on an amendable job): only then is she asked to confirm it first (./requote.ts).
+     * Absent, every change the desk can re-price is asked about.
+     */
+    repricesItself?(file: CaseFile): Promise<boolean>;
   };
   /** Current quoted scope titles for quantity comparison only; never exposed as a model tool. */
   scopeReviewLineTitles?: (file: CaseFile) => Promise<readonly string[]>;
@@ -427,6 +436,13 @@ export interface DeskDeps extends CaseFileDeps {
   quoteOf?: (file: CaseFile) => Promise<string | null>;
   /** Persist the price exception before telling the customer Ben has it. */
   recordPriceReview?: (file: CaseFile, item: HeldItem) => Promise<void>;
+  /**
+   * A complaint about work done goes to the handyman who did the job (the founder, 26 Nov 2026): her
+   * message is put on his job's thread, he is told, and Ben is told on a card that holds nothing,
+   * all before the reply says so. Null when no handyman did a job of hers, or a later job of hers is
+   * booked or under way with one (`handymanWhoDidTheWork` in @handy-os/comms): the complaint is Ben's.
+   */
+  complaintToHandyman?: (file: CaseFile, turn: Turn) => Promise<{ firstName: string | null } | null>;
   /** Ruling 252: the booked job's picker, read from Scheduling. No move happens in chat. */
   dateChange?: (
     file: CaseFile,
@@ -549,8 +565,8 @@ const ASKS_NOTHING: ReadonlySet<string> = new Set([
 export type RepriceOutcome = 'unchanged' | 'updated' | 'repricing';
 
 interface RunContext {
-  /** The customer changed the work on this turn and the quote was re-priced before the reply. */
-  repriced?: RepriceOutcome;
+  /** The customer changed the work on this turn: re-priced before the reply, or to confirm first. */
+  repriced?: RepriceOutcome | 'confirm';
   runId: string;
   decisionStep: number;
   /** The turn the run answers: every send's key at the gate is made from it, so a retried turn sends nothing twice. */
@@ -580,6 +596,16 @@ interface RunContext {
   danger?: SafetyEmergencyKind | null;
   /** The case router read anger aimed at us, its model or its words (`TurnOptions.angerAtUs`). */
   angerAtUs?: boolean;
+  /**
+   * A complaint already on Ben's desk for this turn, which the lead answers in its own warm words
+   * rather than the cold fixed line (the founder, 26 Nov 2026).
+   */
+  complaintCarded?: boolean;
+  /**
+   * The complaint went to the handyman who did the job, not Ben's desk: the lead says so, by his
+   * first name when she knows it from his acceptance (ruling 276).
+   */
+  complaintWithHandyman?: { firstName: string | null };
   /** The questions the case router's model read in the message (`TurnOptions.questions`). */
   questions?: readonly string[];
   /** The customer's reply about a call as read this turn, once for each way a call stood (`Desk.callReply`). */
@@ -1706,12 +1732,19 @@ export class Desk implements DeskLike {
     // router's reading alone is not.
     const restrictedEvidence = await sourceScopeEvidence();
     const scopeEvidence = restrictedEvidence ?? (priorCommunication?.scopeAmendment ? 'uncertain' : null);
+    // Her yes to the desk's question about a change she asked about last turn (`./requote.ts`).
+    // The re-price drafts from the words of the change itself, not from her yes.
+    const confirmed = confirmsRequote(file, turn);
+    const changeTurn = confirmed ? file.turns.find((t) => t.id === file.requoteAskedTurnId) : undefined;
+    if (file.requoteAskedTurnId && file.requoteAskedTurnId !== turn.id) delete file.requoteAskedTurnId;
     const amendedQuote =
-      scopeEvidence || classifiedRoute?.scopeAmendment || file.scopeReviewTurnId === turn.id
+      scopeEvidence || classifiedRoute?.scopeAmendment || file.scopeReviewTurnId === turn.id || confirmed
         ? await quoteToAmend()
         : null;
-    // A change that is not a restricted matter, read by the router alone, re-prices itself before
-    // the reply: nothing is held and nothing reaches Ben unless the re-price cannot be done.
+    // A change that is not a restricted matter, read by the router alone, is confirmed before it is
+    // re-priced (the founder, 26 Nov 2026): the reply answers her and asks once whether to update her
+    // quote, and nothing is held, frozen or re-issued meanwhile. Her yes re-prices it before the
+    // reply, and the updated quote is that reply; nothing reaches Ben unless the re-price cannot be done.
     if (
       amendedQuote &&
       !restrictedEvidence &&
@@ -1719,9 +1752,22 @@ export class Desk implements DeskLike {
       !optOut &&
       !controlled &&
       !threadHeld?.held &&
-      !optedOut
-    )
-      ctx.repriced = (await this.repriceScopeChange(file, turn, party, client, ctx, calls)) ?? undefined;
+      !optedOut &&
+      // A desk that cannot re-price holds the change for a person, as before.
+      this.deps.reprice &&
+      this.deps.quoting &&
+      (confirmed ||
+        !this.deps.reprice.repricesItself ||
+        (await this.deps.reprice.repricesItself(file).catch(() => false)))
+    ) {
+      if (confirmed)
+        ctx.repriced =
+          (await this.repriceScopeChange(file, changeTurn ?? turn, party, client, ctx, calls)) ?? undefined;
+      else {
+        file.requoteAskedTurnId = turn.id;
+        ctx.repriced = 'confirm';
+      }
+    }
     const amendmentItem =
       amendedQuote && !ctx.repriced
         ? await reviewAmendment(amendedQuote, scopeEvidence !== 'explicit', scopeEvidence === 'clarify')
@@ -1784,8 +1830,10 @@ export class Desk implements DeskLike {
     // The danger now in the words, else the one the router read (batch 5: its model's judgement, with
     // the belts beside it adding only); the emergency turn above has already answered a fresh one.
     const dangerNow = safetyEmergencyIn(turn.body)?.kind ?? ctx.danger ?? null;
+    // Shock at a price is the desk's to answer (ruling 277; the founder, 26 Nov 2026), whatever its words.
+    const shocked = !!priceShock(turn.body);
     const owned =
-      ctx.angerAtUs || angerAtUsMatch(turn.body)
+      !shocked && (ctx.angerAtUs || angerAtUsMatch(turn.body))
         ? 'anger'
         : classifiedRoute?.exceptions.find((reason) => ['abuse', 'minor', 'identity'].includes(reason));
 
@@ -1832,7 +1880,36 @@ export class Desk implements DeskLike {
     const gasSafety =
       gasOnly && !file.turns.some((t) => t.direction === 'outbound' && !!gasLine && t.body.includes(gasLine));
 
-    if (ctx.escalation.length || owned) {
+    // A complaint (anger at us among it) is put on Ben's desk and answered warmly in the lead's own
+    // words, never the cold fixed line alone (the founder, 26 Nov 2026: "We're sorry to hear that.
+    // We're looking at it." went, the thread was held and "What do you mean looking at it??" got
+    // nothing). A refund, a safety emergency, abuse, a minor or an identity doubt keep Ben's line.
+    const warmComplaint =
+      !!this.deps.lead &&
+      !ctx.pickerOnly &&
+      !dangerNow &&
+      ctx.escalation.length > 0 &&
+      ctx.escalation.every((reason) => reason === 'complaint') &&
+      !refundMatch(turn.body) &&
+      (!owned || owned === 'anger');
+    if (warmComplaint) {
+      // A complaint about the work goes to the handyman who did the job, and Ben is told; one about
+      // us, or with no handyman on a job of hers, is Ben's (the founder, 26 Nov 2026).
+      const withHandyman =
+        !serviceComplaintMatch(turn.body) && this.deps.complaintToHandyman
+          ? await this.deps.complaintToHandyman(file, turn)
+          : null;
+      if (withHandyman) ctx.complaintWithHandyman = withHandyman;
+      else
+        this.holdFor(file, 'router_escalation', `router_escalation: ${ctx.escalation.join(', ')}`, {
+          turn,
+          onTop: true,
+          exception: 'complaint',
+        });
+      ctx.complaintCarded = true;
+      ctx.escalation = [];
+    }
+    if (ctx.escalation.length || (owned && !warmComplaint)) {
       const why = ctx.escalation.join(', ') || owned!;
       // Keep later messages on Ben's open item. His complaint, refund or owned-exception line is
       // sent once while it is open; the suppression below must also apply under anger or distress.
@@ -1935,7 +2012,10 @@ export class Desk implements DeskLike {
         'hold',
       );
 
+    // With the lead agent, a haggle is its to answer from her own quote page (read_quote's
+    // pageSentences: the founder, 26 Nov 2026), never a fixed line naming dates her page may not show.
     const discountAsk =
+      !this.deps.lead &&
       (classifiedRoute?.asks.length
         ? classifiedRoute.turnKind === 'question' &&
           classifiedRoute.asks.every((ask) => ask.priceNegotiation === true)
@@ -1997,7 +2077,7 @@ export class Desk implements DeskLike {
           party.personId,
           runId,
           calls,
-          'the price holds; cheaper Flex and Relax dates are on the quote',
+          'the price holds; the saving on her quote page is named',
         ),
       );
     }
@@ -2170,7 +2250,22 @@ export class Desk implements DeskLike {
         calls.push(
           ...(await describeOnTurn(file, turn, party, { ...this.deps.scoping, now: this.now })).calls,
         );
-      const led = await this.leadTurn(file, turn, party, client, ctx, calls);
+      const lead = await this.leadTurn(file, turn, party, client, ctx, calls);
+      // A complaint on Ben's desk whose warm reply did not go: his complaint line goes alone, so the
+      // customer is never left with nothing.
+      const led =
+        ctx.complaintCarded && !lead.delivered
+          ? await this.offerLineAlone(
+              file,
+              party,
+              turn,
+              ctx,
+              ctx.complaintWithHandyman
+                ? complaintWithHandymanLine(ctx.complaintWithHandyman.firstName)
+                : await this.line('complaint'),
+              lead,
+            )
+          : lead;
       // A price pressed for while the job still has no category after we have asked about it:
       // scoping is not converging (PRD R12), so Ben has it whatever the lead made of the turn, and
       // the lead's reply stands (golden conversation 111; ruling 273).
@@ -4388,6 +4483,8 @@ export class Desk implements DeskLike {
         runId: ctx.runId,
         jobId: ctx.jobId ?? file.contactJobId ?? null,
         ...(ctx.repriced ? { repriced: ctx.repriced } : {}),
+        ...(ctx.complaintCarded ? { complaintCarded: true } : {}),
+        ...(ctx.complaintWithHandyman ? { complaintWithHandyman: ctx.complaintWithHandyman } : {}),
         ...(this.deps.callOffer ? { callFirst: !!(await this.callOfferSwitch()).deps } : {}),
         client,
         fileDeps: this.fileDeps(),

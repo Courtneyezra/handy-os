@@ -919,7 +919,7 @@ describe('a discount ask (ruling 277)', () => {
       expect(first.file.requests?.map((request) => request.outcome)).toEqual(['action']);
       // The composer is handed the line to say verbatim; the guards hold it to those words.
       expect(door.gate.sent.flatMap((message) => message.lines ?? [])).toContainEqual(
-        expect.objectContaining({ kind: 'discount', text: expect.stringContaining('Flex and Relax') }),
+        expect.objectContaining({ kind: 'discount', text: expect.stringContaining('paying in full') }),
       );
     },
   );
@@ -983,7 +983,7 @@ describe('a discount ask (ruling 277)', () => {
         ).toEqual(['human', 'human']);
       } else
         expect(lines).toContainEqual(
-          expect.objectContaining({ kind: 'discount', text: expect.stringContaining('Flex and Relax') }),
+          expect.objectContaining({ kind: 'discount', text: expect.stringContaining('paying in full') }),
         );
     },
   );

@@ -258,6 +258,9 @@ const scriptRouter = (text: string) => {
   return routerReading();
 };
 
+/** A customer asking for the price to come down (ruling 277). */
+const HAGGLE = /best you can|discount|cheaper|for less/i;
+
 /** Scoping detail before any quote that the live classifiers read as an amendment (the local messaging bench, 22 Oct 2026). */
 const PRE_QUOTE_CORRECTION = /two shelves not three/i;
 
@@ -432,6 +435,7 @@ const E2E_DIARY_JOURNEYS = [
 const PICKS_JOURNEYS = [
   'fresh-enquiry-job-pack',
   'customer-asks-about-a-sent-quote',
+  'price-haggle',
   'old-stop-new-enquiry',
   ...E2E_DIARY_JOURNEYS,
 ];
@@ -502,6 +506,7 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
           return JSON.parse(r.content) as {
             lines?: { label: string }[];
             paymentSentence?: string | null;
+            pageSentences?: { payInFull?: string };
             link?: string;
           };
         } catch {
@@ -509,6 +514,18 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
         }
       })
       .find((r) => r?.lines);
+    // A haggle (ruling 277; the founder, 26 Nov 2026): the price holds, and the only saving named is
+    // the one her own page shows, in its own sentence.
+    if (quote && HAGGLE.test(text))
+      return {
+        tools: [
+          leadSend(
+            ["We can't change the price, it's what the job comes to.", quote.pageSentences?.payInFull ?? '']
+              .join(' ')
+              .trim(),
+          ),
+        ],
+      };
     if (quote)
       return {
         tools: [
@@ -626,7 +643,8 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
     return {
       tools: [leadSend("We can't listen to voice notes here. Could you type it out for us?")],
     };
-  if (/best you can|discount|cheaper|give a price/i.test(text))
+  // A price pressed for before the job is scoped: the scope has stopped converging, so Ben has it.
+  if (/give a price/i.test(text))
     return {
       tools: [
         {
@@ -636,6 +654,24 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
         leadSend('Ben will pick this up.'),
       ],
     };
+  // A haggle is the desk's (ruling 277): it reads her own page for what it shows, and nothing goes to Ben.
+  if (HAGGLE.test(text)) return { tools: [{ name: 'read_quote', input: { quote_ref: null } }] };
+  // A complaint about work done (the founder, 26 Nov 2026): warm, and with the handyman who did the
+  // job when the case says he has it; no time, refund, redo or price.
+  if (/not happy|peeling|sealant/i.test(text)) {
+    const handyman = /has been passed to (\w+), the handyman who did the job/.exec(opening)?.[1];
+    return {
+      tools: [
+        leadSend(
+          handyman
+            ? `I'm so sorry the sealant hasn't held up. We've passed this to ${handyman}, who did the job and will be in touch.`
+            : /passed to the handyman who did the job/.test(opening)
+              ? "I'm so sorry the sealant hasn't held up. We've passed this to the handyman who did the job, who will be in touch."
+              : "I'm so sorry the sealant hasn't held up. We're looking into it properly.",
+        ),
+      ],
+    };
+  }
   if (/Something is wrong with my kitchen tap|Something needs fixing/i.test(text))
     return {
       tools: [
@@ -714,7 +750,8 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
         }),
         settle,
         { name: 'transition', input: { to_stage: 'ready' } },
-        leadSend('Thanks Nadia, that is everything we need. Your quote will follow.'),
+        // No first name: her last reply used it (never in two replies in a row, the founder, 26 Nov 2026).
+        leadSend('Thanks, that is everything we need. Your quote will follow.'),
       ],
     };
   if (/back gate is hanging off/i.test(text))
@@ -741,7 +778,8 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
   if (/come back to you next month/i.test(text))
     return { tools: [leadSend('No problem Fiona, whenever suits.')] };
   if (/ready to go ahead with the shed roof/i.test(text))
-    return { tools: [leadSend("Great, thanks Fiona. We'll get the shed roof quote ready for you.")] };
+    // No first name: the last reply used it (never in two replies in a row, the founder, 26 Nov 2026).
+    return { tools: [leadSend("Great, thanks. We'll get the shed roof quote ready for you.")] };
   if (/my son sent that/i.test(text))
     return {
       tools: [
@@ -889,6 +927,8 @@ export function createV1Door(
   let lastCall: CallSeen | null = null;
   /** What a text or a call to the handyman's masked number on this beat did (WP6). */
   let masked: Pick<BeatObservation, 'relayedTo' | 'maskedCall' | 'toldToUseApp'> | null = null;
+  /** The finished job whose handyman a complaint goes to, in the complaint journey. */
+  let finishedJobId: string | null = null;
   const client = new FakeModelClient({
     router: callRepliesRead({}, (call) =>
       call.system === CASE_ROUTER_SYSTEM
@@ -1139,6 +1179,8 @@ export function createV1Door(
     ),
     // As the production worker runs it: each burst is put on a case first, SMS and email included (the founder's decision of 18 Nov 2026).
     ...PRODUCTION_DESK_FLAGS,
+    // The signed journeys send the link at a beat of their own (`DeskWorkerDeps.quoteAsReply`).
+    quoteAsReply: false,
   };
   const worker: Worker = createWorker({
     db,
@@ -1551,6 +1593,76 @@ export function createV1Door(
     }
   };
 
+  /**
+   * The complaint's customer (the founder, 26 Nov 2026): a finished job the seeded handyman did,
+   * resealing her bath two weeks before, so a complaint about that work is his to deal with.
+   */
+  const prepareFinished = async (journey: Journey): Promise<void> => {
+    finishedJobId = await withBusiness(db, business, async (scope) => {
+      const partyId = await createParty(scope, {
+        displayName: journey.persona.name,
+        createdFrom: 'staff',
+        by: FIXTURE,
+      });
+      await addIdentifier(scope, {
+        partyId,
+        address: { kind: 'phone_e164', value: play.phone },
+        source: 'staff',
+        by: FIXTURE,
+      });
+      const { jobId, objectiveId } = await openEnquiryJob(scope, { customerPartyId: partyId, by: FIXTURE });
+      await scope.tx
+        .update(schema.objectives)
+        .set({ title: 'Reseal the bath' })
+        .where(
+          and(eq(schema.objectives.businessId, scope.businessId), eq(schema.objectives.id, objectiveId)),
+        );
+      await appendEvent(scope, {
+        type: 'objective.enquiry_projected',
+        actor: FIXTURE,
+        subjectId: objectiveId,
+        payload: {},
+        idempotencyKey: `v1:finished-title:${objectiveId}`,
+        jobId,
+      });
+      const assignmentId = randomUUID();
+      await scope.tx.insert(schema.assignments).values({
+        id: assignmentId,
+        businessId: scope.businessId,
+        jobId,
+        contractorPartyId: business.parties.contractor,
+        role: 'lead',
+      });
+      await appendEvent(scope, {
+        type: 'assignment.made',
+        actor: FIXTURE,
+        subjectId: assignmentId,
+        payload: { jobId, contractorPartyId: business.parties.contractor, role: 'lead' },
+        idempotencyKey: `v1:assignment:${assignmentId}`,
+        jobId,
+      });
+      await scope.tx
+        .update(schema.jobs)
+        .set({ stage: 'done' })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+      await appendEvent(scope, {
+        type: 'job.stage_changed',
+        actor: FIXTURE,
+        subjectId: jobId,
+        payload: { from: 'enquiry', to: 'done' },
+        idempotencyKey: `v1:finished:${jobId}`,
+        jobId,
+        occurredAt: now(),
+      });
+      return jobId;
+    });
+    // His WhatsApp window is open, so the complaint's notice to him is a free-form service message.
+    const fixtureClock = clock.ms;
+    clock.ms = Math.max(clock.ms, Date.now());
+    await openHandymanSession(business.contractorPhone);
+    clock.ms = fixtureClock;
+  };
+
   const prepareBooked = async (journey: Journey): Promise<void> => {
     clock.ms = TUESDAY;
     await openHandymanSession(business.contractorPhone);
@@ -1953,20 +2065,23 @@ export function createV1Door(
         return;
       }
       case 'handyman_message': {
-        if (!play.jobId) throw new Error('there is no job to write about');
+        // A complaint's handyman answers on the finished job it was passed to.
+        const jobId = finishedJobId ?? play.jobId;
+        if (!jobId) throw new Error('there is no job to write about');
         play.messageText = beat.text;
         const result = await sendHandymanMessage(
           db,
           business,
           {
-            jobId: play.jobId,
+            jobId,
             contractorPartyId: business.parties.contractor,
             text: beat.text,
             idempotencyKey: `v1:${journey.id}:message`,
           },
           { providers, now },
         );
-        if (result.outcome !== 'sent') throw new Error(`the handyman's message was ${result.outcome}`);
+        if (result.outcome !== 'sent')
+          throw new Error(`the handyman's message was ${result.outcome}: ${JSON.stringify(result)}`);
         return;
       }
       case 'masked_text': {
@@ -2167,7 +2282,13 @@ export function createV1Door(
             deps,
           );
           // Play the empty call turn first: the ready transcript must wake it after this skip.
-          await workDeskQueue(db, business, { providers, now, desk: { client }, leadAgent: true });
+          await workDeskQueue(db, business, {
+            providers,
+            now,
+            desk: { client },
+            leadAgent: true,
+            quoteAsReply: false,
+          });
           await recordCallRecording(db, business, {
             providerCallId: callSid,
             recordingId: `RE${randomUUID().replaceAll('-', '')}`,
@@ -2181,6 +2302,7 @@ export function createV1Door(
             now,
             desk: { client },
             leadAgent: true,
+            quoteAsReply: false,
           });
           if (pass.turns.some((turn) => turn.outcome.outcome === 'failed'))
             throw new Error('call handoff failed');
@@ -2449,11 +2571,14 @@ export function createV1Door(
     )[0]?.n ?? 0;
 
   /** The customer's open case, and how many routing decisions were on the record, before a beat. */
-  const caseState = async (): Promise<{ caseId: string | null; decisions: number }> => ({
+  const caseState = async (): Promise<{ caseId: string | null; decisions: number; opened: Set<string> }> => ({
     caseId: play.partyId
       ? ((await withBusiness(db, business, (scope) => openCaseFileOf(scope, play.partyId!)))?.file.id ?? null)
       : null,
     decisions: await routerDecisions(),
+    opened: new Set(
+      (await withBusiness(db, business, (scope) => listOpenExceptions(scope))).map((item) => item.id),
+    ),
   });
 
   const observe = async (
@@ -2461,7 +2586,7 @@ export function createV1Door(
     started: number,
     sentAt: number,
     emailAt: number,
-    before: { caseId: string | null; decisions: number },
+    before: { caseId: string | null; decisions: number; opened: Set<string> },
   ): Promise<BeatObservation> => {
     const digits = play.phone.replaceAll(/\D/g, '');
     const mine = digits
@@ -2552,11 +2677,12 @@ export function createV1Door(
           )
         )[0]?.n ?? 0)
       : 0;
-    const kept = play.jobId
+    const keptOn = finishedJobId ?? play.jobId;
+    const kept = keptOn
       ? await admin<{ body: string }>(
           `select body from turns
            where business_id = $1 and job_id = $2 `,
-          [business.businessId, play.jobId],
+          [business.businessId, keptOn],
         )
       : [];
     const recordedOnJob = play.messageText
@@ -2566,6 +2692,38 @@ export function createV1Door(
     const fees = play.jobId
       ? await withBusiness(db, business, (scope) => invoiceFeePence(scope, play.jobId!))
       : 0;
+    // A complaint about the work he did is with him: her words are on that job's thread and he was
+    // told, with a link and never her words (the founder, 26 Nov 2026).
+    const toHandyman = wiresSince(sentAt, emailAt).filter((wire) =>
+      wire.to.replaceAll(/\D/g, '').endsWith(business.contractorPhone.replaceAll(/\D/g, '')),
+    );
+    const complaintWithHandyman = finishedJobId
+      ? toHandyman.some(
+          (wire) =>
+            /not happy with the work/i.test(wire.body) &&
+            wire.body.includes(`/jobs/${finishedJobId}/messages`) &&
+            !(currentText && wire.body.includes(currentText)),
+        ) &&
+        (
+          await admin<{ n: number }>(
+            `select count(*)::int as n from turns t
+             where t.business_id = $1 and t.job_id = $2 and t.direction = 'inbound'
+               and exists (select 1 from events e where e.business_id = t.business_id
+                           and e.subject_id = t.id and e.type = 'turn.complaint_passed')`,
+            [business.businessId, finishedJobId],
+          )
+        )[0]!.n > 0
+      : false;
+    // What Ben was told on this beat: the reasons of the cards it opened on her conversation or jobs.
+    const notices = open
+      .filter(
+        (item) =>
+          !before.opened.has(item.id) &&
+          ((!!item.jobId && (item.jobId === play.jobId || item.jobId === finishedJobId)) ||
+            (!!item.conversationId &&
+              item.conversationId === (stored?.conversationId ?? play.conversationId))),
+      )
+      .map((item) => item.reason);
     const handymanNotified = wiresSince(sentAt, emailAt).some(
       (wire) =>
         wire.to.replaceAll(/\D/g, '').endsWith(business.contractorPhone.replaceAll(/\D/g, '')) &&
@@ -2674,7 +2832,8 @@ export function createV1Door(
       quote,
       booked: booked > 0,
       forBen,
-      notices: [],
+      complaintWithHandyman,
+      notices,
       quoteLines,
       quoteAmounts,
       hasQuoteLink: mine.some((wire) => /\/q\/|handy\.example\.invalid/i.test(wire.body)),
@@ -2710,6 +2869,8 @@ export function createV1Door(
       if (journey.fixture === 'booked-job') await prepareBooked(journey);
       else if (journey.fixture === 'assigned-message') await prepareMessage(journey);
       else play.phone = PHONE[journey.id] ?? nextPhone();
+      finishedJobId = null;
+      if (journey.id === 'complaint') await prepareFinished(journey);
       if (journey.start?.seed?.optOut === 'marketing') await prepareMarketingStop(journey);
       if (PICKS_JOURNEYS.includes(journey.id)) await preparePicks();
       // The call reaches Ben only inside working hours: play it at 10:00 on the next weekday, whatever
@@ -2770,6 +2931,11 @@ export function createV1Door(
         beat.do === 'customer' &&
         /stop messaging/i.test(beat.text ?? '')
       ) {
+        const ran = await worker.runDue();
+        if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);
+      }
+      // The complaint's notice to the handyman who did the job is queued work, as the production worker runs it.
+      if (journey.id === 'complaint' && beat.do === 'customer') {
         const ran = await worker.runDue();
         if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);
       }

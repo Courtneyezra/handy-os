@@ -6,8 +6,12 @@
  * owning it. Now, where the price that stands is Handy's own (approved by the system under customer
  * picks, before she has accepted it) and the change is not a restricted matter, the desk runs the
  * quote drafter again for the work as it now stands, through the one price writer, before it
- * replies (`Desk.repriceScopeChange` in @handy-os/agents). This file is the host's side of it:
+ * replies (`Desk.repriceScopeChange` in @handy-os/agents). Since 26 Nov 2026 the desk first answers
+ * her and asks once whether to update her quote, and re-prices only on her yes (`./requote.ts` in
+ * @handy-os/agents); a change that moves nothing is told as standing and never frozen. This file is
+ * the host's side of it:
  *
+ * - `repricesItself`: would the desk re-price a change on this job itself? Only then is she asked.
  * - `begin`: is there a price of Handy's own to re-price, on one job? It records the router's
  *   reading of the change (`recordScopeAmendment`), and answers with the standing version, with what
  *   an earlier attempt of the same turn already settled, or with null (a person reviews it).
@@ -143,6 +147,14 @@ export function scopeReprice(
 ) {
   const now = deps.now ?? (() => new Date());
   return {
+    // Only a change the desk would re-price itself is put to her to confirm first; the rest is held
+    // for a person as before (the founder, 26 Nov 2026).
+    repricesItself: (file: CaseFile) =>
+      withBusiness(db, context, async (scope) => {
+        const stored = await loadCaseFile(scope, file.id);
+        if (!stored?.jobId || !(await deps.amendable(scope, stored.jobId))) return false;
+        return repricesItself(scope, stored.jobId);
+      }),
     begin: (file: CaseFile, turn: Turn) =>
       withBusiness(db, context, async (scope) => {
         await deps.assertCurrent?.(scope);

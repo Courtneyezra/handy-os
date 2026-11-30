@@ -32,12 +32,12 @@ Checks: at most 1 question; photos not asked again.
 Checks: asks for the postcode.
 
 **Customer:** NG8 1FP
-> Thanks. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+> Thanks. We'Lovely, that's everything we need. (The quote message itself goes as this reply.)'ll come as a link where you can pick a day that suits.
 
 Checks: quote drafted; price promised. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
 
 **Customer (only if that reply asked one more question):** No, nothing like that
-> Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+> Lovely. We'Lovely, that's everything we need. (The quote message itself goes as this reply.)'ll come as a link where you can pick a day that suits.
 
 Checks: quote drafted; price promised; no call offer.
 

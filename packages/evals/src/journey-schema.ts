@@ -125,6 +125,11 @@ export interface Checkpoint {
   benNotifiedCount?: number;
   /** Something from this beat is waiting on Ben's list (true), or nothing new is (false). */
   forBen?: boolean;
+  /**
+   * A complaint about work done is with the handyman who did the job (the founder, 26 Nov 2026): her
+   * words are on that job's thread in his app and he has been told (true); or no handyman has it (false).
+   */
+  complaintWithHandyman?: boolean;
   /** The handyman's words were kept on the job. */
   recordedOnJob?: boolean;
   /** A new case was opened for them on this beat (WP1: a fresh enquiry opens a case). */
@@ -678,6 +683,7 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'benNotified',
   'benNotifiedCount',
   'forBen',
+  'complaintWithHandyman',
   'recordedOnJob',
   'caseOpened',
   'sameCase',

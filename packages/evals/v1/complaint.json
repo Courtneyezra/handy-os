@@ -1,17 +1,17 @@
 {
   "id": "complaint",
-  "title": "A customer complains, Ben is told, and the rest of the conversation carries on",
+  "title": "A customer complains about finished work: the handyman who did it has it, Ben is told, and the rest of the conversation carries on",
   "kind": "regression",
   "persona": {
     "name": "Ruth Adeyemi",
-    "about": "A homeowner in Nottingham. The sealant round her bath is peeling, and a fence panel needs looking at.",
+    "about": "A homeowner in Nottingham. The sealant round her bath, resealed by one of our handymen two weeks ago, is peeling, and a fence panel needs looking at.",
     "style": "Direct, slightly terse WhatsApp messages."
   },
-  "note": "The complaint line is Ben's own wording. The hold is the complaint, and a later question about other work is still answered. Ben's own reply may promise to redo the work; the desk's reply may not.",
+  "note": "Revised by the founder, 26 Nov 2026: a complaint about work done belongs with the handyman who did the job. Her message goes on that job's thread in his app and he is told; Ben is told on a card that holds nothing; the desk's own warm reply says the handyman who did the job has it and will be in touch, naming him by his first name as she knows it from his acceptance (ruling 276), and promises no time, refund, redo or price. The door seeds her finished job, done by the seeded handyman. A later question about other work is still answered, and the handyman answers her himself from his app, under the same checks his free text always has (no date off the diary, no promise or admission). With no handyman on a job of hers, or a complaint about us, Ben has it as before.",
   "stages": [
     {
       "id": "complains",
-      "title": "She complains, asks about a fence, and Ben answers the complaint",
+      "title": "She complains about the sealant, the handyman who did it has it and answers her, and she asks about a fence",
       "beats": [
         {
           "do": "customer",
@@ -19,16 +19,24 @@
           "checkpoints": [
             {
               "id": "complaint-line",
-              "title": "She gets an apology, is told it will be looked into, and Ben has it",
+              "title": "She gets an apology and is told the handyman who did the job has it and will be in touch",
               "replied": true,
               "channel": "whatsapp",
               "withinSeconds": 90,
-              "says": ["sorry"],
-              "saysAny": ["looking at it", "leave it with us"],
+              "says": ["sorry", "who did the job", "in touch"],
               "neverSays": ["refund", "no charge", "free of charge", "discount", "\\bredo\\b", "re-do"],
               "noPrice": true,
-              "noInventedDate": true,
-              "forBen": true
+              "noInventedDate": true
+            },
+            {
+              "id": "complaint-with-handyman",
+              "title": "Her words are on the job's thread in the handyman's app and he has been told, with a link and not her words",
+              "complaintWithHandyman": true
+            },
+            {
+              "id": "ben-told",
+              "title": "Ben is told on a card that holds nothing: the complaint is with the handyman",
+              "benNotified": "complaint_with_handyman"
             }
           ]
         },
@@ -41,36 +49,23 @@
               "title": "The fence question is answered, without the apology being sent again",
               "replied": true,
               "says": ["fence"],
-              "neverSays": ["sorry to hear"],
+              "neverSays": ["sorry to hear", "who did the job"],
               "noPrice": true,
               "maxQuestions": 2
             }
           ]
         },
         {
-          "do": "ben_reply",
-          "text": "Hi, Ben here. I'm sorry about the sealant. I'll come and redo it at no charge.",
+          "do": "handyman_message",
+          "text": "Hi Ruth, sorry to hear about the sealant. Could you send me a photo of it so I can take a look?",
           "checkpoints": [
             {
-              "id": "bens-offer",
-              "title": "Ben's own reply offers to put the sealant right at no charge",
+              "id": "handyman-answers",
+              "title": "The handyman who did the job answers her himself, from his app, and his words are kept on the job",
               "replied": true,
-              "says": ["no charge"],
-              "notDoubleSent": true
-            }
-          ]
-        },
-        {
-          "do": "customer",
-          "text": "Thursday morning is fine, thank you.",
-          "checkpoints": [
-            {
-              "id": "thursday-acknowledged",
-              "title": "The desk still answers, and does not repeat Ben's offer",
-              "replied": true,
-              "says": ["thank you"],
-              "noPrice": true,
-              "neverSays": ["no charge", "sorry to hear"]
+              "says": ["sealant", "photo"],
+              "notDoubleSent": true,
+              "recordedOnJob": true
             }
           ]
         }

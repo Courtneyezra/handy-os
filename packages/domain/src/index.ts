@@ -332,3 +332,12 @@ export {
 } from './own-price';
 export { FAST_TRACK_MAX_PREMIUM_BPS, fastTrackPremiumPence } from './fast-track';
 export * from './feed-job';
+export {
+  coverageOf,
+  placeKey,
+  outwardCodeOf,
+  serviceAreaProblems,
+  type Coverage,
+  type CoverageStatus,
+  type ServiceAreaShape,
+} from './service-area';

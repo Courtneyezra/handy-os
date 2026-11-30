@@ -102,7 +102,7 @@ describe('the call offer house rule', () => {
 });
 
 describe('an address outside the service area (Q6a)', () => {
-  const LINE = outOfAreaWords('DE1', ['NG1', 'NG2']);
+  const LINE = outOfAreaWords('DE1', [{ name: 'Nottingham', districts: ['NG1', 'NG2'], places: [] }]);
   const outside = () =>
     toolContext(
       leadCase({

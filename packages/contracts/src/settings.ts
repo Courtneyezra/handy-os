@@ -148,7 +148,9 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
 
   'policy.refund_limit_pence': value('desk'),
   'policy.cancellation': value('desk'),
-  'area.districts': value('desk'),
+  // The areas the business works in, each with its postcode districts and places (`ServiceAreas`).
+  // It replaced `area.districts` (a bare district list) on 26 Nov 2026; nothing reads that key.
+  'area.coverage': value('desk'),
 
   'compliance.marketing_requires_consent': flag('identity'),
   'compliance.retention_enabled': flag('compliance'),
@@ -268,7 +270,7 @@ export const FOUNDER_SETTINGS: readonly FounderSettingEntry[] = [
     keys: ['pricing.handyman_labour_share_percent'],
     signer: 'second_signer',
   },
-  { id: 'service_area', group: 'area', label: 'Service area', keys: ['area.districts'], signer: 'ben' },
+  { id: 'service_area', group: 'area', label: 'Service area', keys: ['area.coverage'], signer: 'ben' },
   { id: 'work_we_cover', group: 'area', label: 'Work we cover', keys: [], signer: 'ben' },
   {
     id: 'cancellation',
@@ -328,20 +330,115 @@ export function cancellationWords(policy: CancellationPolicy): string {
 }
 
 /**
- * The business's service area (the captain's answer D3): the postcode districts it works in, picked on
- * a map. What customers are told of it (the knowledge base's `{area_summary}`) is made from the list.
+ * The business's service area (the captain's answer D3; the founder, 26 Nov 2026): the areas it works
+ * in, each named as customers name it ("Nottingham", "Derby") and holding its postcode districts and
+ * the towns, villages and neighbourhoods in it, so a full postcode, a district or a place name can be
+ * checked against it (`coverageOf` in @handy-os/domain). What customers are told of it (the knowledge
+ * base's `{area_summary}`, the out-of-area line) is made from the same list.
  */
 export const POSTCODE_DISTRICT_PATTERN = /^[A-Z]{1,2}[0-9][0-9A-Z]?$/;
-export const ServiceAreaDistricts = z
-  .array(z.string().regex(POSTCODE_DISTRICT_PATTERN))
+const RE_PLACE_NAME = /^[\p{L}][\p{L}\p{N} '&.()-]*$/u;
+export const ServiceAreaEntry = z.strictObject({
+  name: z.string().trim().min(1).max(60).regex(RE_PLACE_NAME, 'an area is named in words'),
+  districts: z
+    .array(z.string().regex(POSTCODE_DISTRICT_PATTERN, 'a district is an outward code such as NG7 or DE23'))
+    .min(1, 'an area holds at least one postcode district')
+    .max(200),
+  places: z
+    .array(z.string().trim().min(1).max(60).regex(RE_PLACE_NAME, 'a place is named in words'))
+    .max(300),
+});
+export type ServiceAreaEntry = z.infer<typeof ServiceAreaEntry>;
+export const ServiceAreas = z
+  .array(ServiceAreaEntry)
   .min(1)
-  .max(200)
-  .refine((all) => new Set(all).size === all.length, { message: 'a district is listed twice' });
+  .max(20)
+  .refine((all) => new Set(all.map((a) => a.name.toLowerCase())).size === all.length, {
+    message: 'an area is named twice',
+  });
+export type ServiceAreas = z.infer<typeof ServiceAreas>;
+
+const numbered = (prefix: string, numbers: readonly number[]) => numbers.map((n) => `${prefix}${n}`);
 
 /**
- * The approximate middle of each district the map shows to pick from: the Nottingham districts and the
- * Derbyshire ones near them. Approximate centres, for placing a dot, not addresses; a district not
- * here is added by typing it.
+ * The areas until the founder sets them: Nottingham and Derby, with the districts within about 20
+ * miles and the places the website named (Beeston, West Bridgford, Arnold, Carlton, Hucknall,
+ * Allestree, Mickleover) first, so production answers well before anyone edits it.
+ */
+export const DEFAULT_SERVICE_AREAS: ServiceAreas = [
+  {
+    name: 'Nottingham',
+    districts: numbered('NG', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]),
+    places: [
+      'Beeston',
+      'West Bridgford',
+      'Arnold',
+      'Carlton',
+      'Hucknall',
+      'Clifton',
+      'Bulwell',
+      'Basford',
+      'Sherwood',
+      'Mapperley',
+      'Gedling',
+      'Netherfield',
+      'Sneinton',
+      'Lenton',
+      'Radford',
+      'Wollaton',
+      'Aspley',
+      'Bilborough',
+      'Bramcote',
+      'Stapleford',
+      'Chilwell',
+      'Toton',
+      'Long Eaton',
+      'Ruddington',
+      'Wilford',
+      'Keyworth',
+      'Radcliffe on Trent',
+      'Bingham',
+      'Burton Joyce',
+      'Calverton',
+      'Ravenshead',
+      'Eastwood',
+      'Kimberley',
+      'Nuthall',
+    ],
+  },
+  {
+    name: 'Derby',
+    districts: [...numbered('DE', [1, 3, 7, 21, 22, 23, 24, 56, 65, 72, 73, 74])],
+    places: [
+      'Allestree',
+      'Mickleover',
+      'Littleover',
+      'Darley Abbey',
+      'Chaddesden',
+      'Spondon',
+      'Oakwood',
+      'Alvaston',
+      'Chellaston',
+      'Sinfin',
+      'Normanton',
+      'Mackworth',
+      'Ilkeston',
+      'Duffield',
+      'Belper',
+      'Borrowash',
+      'Breaston',
+      'Draycott',
+      'Castle Donington',
+      'Melbourne',
+      'Hilton',
+      'Etwall',
+    ],
+  },
+];
+
+/**
+ * The approximate middle of each district Handy can place without a lookup: the Nottingham districts
+ * and the Derbyshire ones near them. Approximate centres, for placing a dot, not addresses.
  */
 export const POSTCODE_DISTRICT_POINTS: Readonly<Record<string, { latitude: number; longitude: number }>> = {
   NG1: { latitude: 52.9536, longitude: -1.1505 },
@@ -370,13 +467,6 @@ export const POSTCODE_DISTRICT_POINTS: Readonly<Record<string, { latitude: numbe
   DE72: { latitude: 52.8879, longitude: -1.3659 },
 };
 
-/** The postcode areas named in words, in the order they are said; any other area is said by its letters, after them. */
-const AREA_NAMES: Readonly<Record<string, string>> = { NG: 'Nottingham', DE: 'Derby', LE: 'Leicester' };
-const areaOrder = (prefix: string) => {
-  const at = Object.keys(AREA_NAMES).indexOf(prefix);
-  return at < 0 ? Object.keys(AREA_NAMES).length : at;
-};
-
 /** A run of three or more districts in a row as "NG1 to NG3"; anything shorter, district by district. */
 function runs(numbers: number[], prefix: string): string[] {
   const out: string[] = [];
@@ -390,28 +480,58 @@ function runs(numbers: number[], prefix: string): string[] {
   return out;
 }
 
-const listWords = (items: string[]) =>
+const listWords = (items: readonly string[]) =>
   items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
 
-/** The districts in the words customers are told: "Nottingham postcodes NG1 to NG16, and Derby postcodes DE7 and DE72". */
-export function areaWords(districts: readonly string[]): string {
-  const byArea = new Map<string, string[]>();
+/** An area's districts in words, its own letters first: "DE1, DE3, DE21 to DE24 and NG10". */
+export function districtWords(districts: readonly string[]): string {
+  const byPrefix = new Map<string, string[]>();
   for (const district of districts) {
     const prefix = /^[A-Z]+/.exec(district)![0];
-    byArea.set(prefix, [...(byArea.get(prefix) ?? []), district]);
+    byPrefix.set(prefix, [...(byPrefix.get(prefix) ?? []), district]);
   }
-  const parts = [...byArea.entries()]
-    .sort(([a], [b]) => areaOrder(a) - areaOrder(b) || a.localeCompare(b))
-    .map(([prefix, all]) => {
-      const numbered = all
-        .filter((d) => /^[A-Z]+[0-9]+$/.test(d))
-        .map((d) => Number(d.slice(prefix.length)))
-        .sort((a, b) => a - b);
-      const other = all.filter((d) => !/^[A-Z]+[0-9]+$/.test(d)).sort();
-      const named = [...runs(numbered, prefix), ...other];
-      return `${AREA_NAMES[prefix] ?? prefix} postcodes ${listWords(named)}`;
-    });
+  const firstPrefix = /^[A-Z]+/.exec(districts[0] ?? '')?.[0];
+  return listWords(
+    [...byPrefix.entries()]
+      .sort(([a], [b]) => Number(b === firstPrefix) - Number(a === firstPrefix) || a.localeCompare(b))
+      .flatMap(([prefix, all]) => {
+        const numbered = all
+          .filter((d) => /^[A-Z]+[0-9]+$/.test(d))
+          .map((d) => Number(d.slice(prefix.length)))
+          .sort((x, y) => x - y);
+        const other = all.filter((d) => !/^[A-Z]+[0-9]+$/.test(d)).sort();
+        return [...runs(numbered, prefix), ...other];
+      }),
+  );
+}
+
+/** The areas' postcodes in words: "Nottingham postcodes NG1 to NG16, and Derby postcodes DE1, DE3 and DE72". */
+export function areaPostcodeWords(areas: readonly ServiceAreaEntry[]): string {
+  const parts = areas.map((area) => `${area.name} postcodes ${districtWords(area.districts)}`);
   return parts.length <= 1 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(', ')}, and ${parts.at(-1)}`;
+}
+
+/** How many places the area summary names, taken from each area in turn. */
+const SUMMARY_PLACES = 8;
+
+/**
+ * The area as customers are told it (the knowledge base's `{area_summary}`): the areas by name, then
+ * a few of their places, each area's first-listed places first, in turn. A postcode is answered by
+ * the coverage check (`check_area`), so the districts are not read out here.
+ */
+export function areaSummaryWords(areas: readonly ServiceAreaEntry[]): string {
+  const places: string[] = [];
+  const seen = new Set(areas.map((a) => a.name.toLowerCase()));
+  for (let i = 0; places.length < SUMMARY_PLACES && areas.some((a) => i < a.places.length); i += 1)
+    for (const area of areas) {
+      const place = area.places[i];
+      if (place && !seen.has(place.toLowerCase()) && places.length < SUMMARY_PLACES) {
+        seen.add(place.toLowerCase());
+        places.push(place);
+      }
+    }
+  const named = `${areas.map((area) => area.name).join(', ')} and the surrounding areas`;
+  return places.length ? `${named}, including ${listWords(places)}` : named;
 }
 
 /**
@@ -501,6 +621,19 @@ export const QUOTE_CALL_LINE =
  * explained, or kept short, can say so in their own words; it asks nothing.
  */
 export const QUOTE_CLOSING_LINE = "Any questions, or if you'd like more detail on anything, happy to answer.";
+
+/**
+ * How many days Handy AI's instant price promises the job is done within: the window the customer's
+ * quote page draws (apps/web/src/quote/picks/WeekWindow.tsx) and the one the desk names (the founder,
+ * 26 Nov 2026: the desk talked of Flex and Relax dates on a page that shows only this window).
+ */
+export const HANDY_AI_WINDOW_DAYS = 7;
+
+/**
+ * The months the quote page's guarantee runs for (apps/web/src/quote/Protection.tsx: "put it right at
+ * no charge within 12 months of the job"; ruling 140's guarantee row), so the desk says the same.
+ */
+export const QUOTE_GUARANTEE_MONTHS = 12;
 
 /**
  * THE QUOTE WAIT: what a customer is told once their job is scoped and a handyman has to price it,
@@ -639,8 +772,8 @@ export function waitingNoticeFrom(stored: Readonly<Record<string, unknown>>): Wa
  * The honest no for an address outside the service area (Q6a): said as written, with no quote, no
  * call offered and no promise to look into it; Ben approves the close.
  */
-export const outOfAreaWords = (district: string, districts: readonly string[]): string =>
-  `Sorry, we don't cover ${district}. We work in ${areaWords(districts)}, so we can't take this one on.`;
+export const outOfAreaWords = (district: string, areas: readonly ServiceAreaEntry[]): string =>
+  `Sorry, we don't cover ${district}. We work in ${areaPostcodeWords(areas)}, so we can't take this one on.`;
 
 /** The house rules in the words of the agent's instructions: rendered, cached, the same every turn until a rule changes. */
 export function houseRulesWords(rules: HouseRules): string {

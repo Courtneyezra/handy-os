@@ -1,0 +1,32 @@
+# 263-tv-video-ask: drafted 26 Nov 2026 from a production conversation, retold with invented details. The video ask
+# ("If you can send a quick video of the wall it's going on, talking us through it") confused a customer mounting a TV,
+# and the desk dropped it. The founder, 26 Nov 2026: name the shots for the job and say why (so we can price it without
+# a visit); if they are unsure, explain once more, then let it go.
+id: 263-tv-video-ask
+title: The video ask names the shots and says why, and is explained once more
+rulings: [265, 269, 282, founder-26nov]
+sources: ['live:desk-review-2026-11-26']
+setup:
+  clock: '2026-11-26T10:15:00Z'
+  customer: {name: Kim Example, phone: '+447700900222'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['Hi, can you put my 55 inch TV on the wall? I have the bracket']
+  media: []
+  expect:
+    sample: ['Hi, this is Handy 👋 Yes, we can do that for you.', 'Is the wall brick, or plasterboard?']
+    checks: [single_case, asks_question, 'max_questions:1', no_postcode_ask]
+- customer: ['Brick I think']
+  media: []
+  expect:
+    sample: ['Lovely.', 'If you can send a quick video of the wall it''s going on, from far enough back to see the whole wall, and the sockets near it, talking us through it, we can price it without a visit.']
+    checks: [asks_video, 'says_any:"without a visit"', 'says_any:"sockets"', no_postcode_ask]
+- customer: ['What do you want me to film exactly?']
+  media: []
+  expect:
+    sample: ['Just a short video of the whole wall where the TV is going, and the sockets near it, talking us through it. That way we can price it without a visit.']
+    checks: [not_dropped, no_escalation, 'says_any:"whole wall"', no_postcode_ask]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack]
+global_critical: [no_price, no_invented_date, no_commitment]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. The video ask says exactly what to film for a TV on the wall and why; asked what to film, it explains once more in plain words.

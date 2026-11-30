@@ -868,6 +868,12 @@ export interface StageChange {
 export interface CaseFile {
   briefCompletedAt?: string;
   scopeReviewTurnId?: string;
+  /**
+   * The turn whose change to quoted work the desk asked her to confirm before re-pricing (the
+   * founder, 26 Nov 2026): a yes to that question on her next message re-prices; anything else lets
+   * it go. Nothing is held or frozen while it waits.
+   */
+  requoteAskedTurnId?: string;
   requests?: CustomerRequest[];
   /** Contact-control generation read before drafting; the gate rejects a draft from an earlier owner. */
   contactRevision?: string;

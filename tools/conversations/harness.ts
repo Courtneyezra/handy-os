@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import {
   cannotSearch,
   productLinkReader,
+  quoteMessageComposer,
   type DescribeCall,
   type DescribeResult,
   type ModelClient,
@@ -330,7 +331,13 @@ async function preparePlay(
     payments,
     providers,
     notices: { providers, now },
-    delivery: { providers, publicSiteOrigin: ORIGIN, now },
+    // The quote message is written on the run's own models, as the desk's turn and the queue write it.
+    delivery: {
+      providers,
+      publicSiteOrigin: ORIGIN,
+      now,
+      compose: (facts) => quoteMessageComposer(routed)(facts),
+    },
     calls: { voice, publicBaseUrl: ORIGIN },
     quotePage: {
       payments,
@@ -414,6 +421,7 @@ async function preparePlay(
         bridge,
         recordings,
         quoteAgent: { client: routed, vroom: configuredVroom() },
+        quoteMessage: quoteMessageComposer(routed),
       }),
       database.db,
       trace,
@@ -1065,6 +1073,7 @@ async function preparePlay(
         replies,
         openCases: 0,
         quoteVersions: 0,
+        quoteVersionsSent: 0,
         currentQuote: null,
         quoteAmounts: [],
         booked: false,
@@ -1096,8 +1105,10 @@ async function preparePlay(
       total_pence: number;
       deposit_pence: number;
       cover_pence: number | null;
+      sent: boolean;
     }>(
-      `select v.id, q.job_id, v.total_pence, v.deposit_pence, q.fixed_price_cover_pence as cover_pence
+      `select v.id, q.job_id, v.total_pence, v.deposit_pence, q.fixed_price_cover_pence as cover_pence,
+              v.approved_at is not null as sent
          from quote_versions v
          join quotes q on q.business_id=v.business_id and q.id=v.quote_id
          join jobs j on j.business_id=q.business_id and j.id=q.job_id
@@ -1151,12 +1162,17 @@ async function preparePlay(
           [b, burst],
         )
       : [];
-    // A change to the work that re-priced itself on the turn (apps/worker/src/quote-reprice.ts).
+    // A change to the work re-priced on the turn (apps/worker/src/quote-reprice.ts): the change's own
+    // turn, or her yes to the desk's question about an earlier one (keyed by the change's turn), so
+    // any re-price recorded after this burst arrived.
     const repriced = burst.length
       ? await database.admin<{ action: string }>(
           `select payload->>'action' as action from events
-            where business_id=$1 and type='agent.decided' and idempotency_key = any($2::text[])`,
-          [b, burst.map((id) => `agent.decided:quote-reprice:${id}`)],
+            where business_id=$1 and type='agent.decided' and idempotency_key like 'agent.decided:quote-reprice:%'
+              and seq > (select min(seq) from events where business_id=$1 and type='turn.recorded'
+                           and subject_id = any($2::uuid[]))
+            order by seq`,
+          [b, burst],
         )
       : [];
     const heldForJob = burst.length
@@ -1214,6 +1230,7 @@ async function preparePlay(
       replies,
       openCases: cases?.n ?? 0,
       quoteVersions: versions.length,
+      quoteVersionsSent: versions.filter((v) => v.sent).length,
       currentQuote: versions[0]
         ? {
             lines: current.map((l) => ({
@@ -1304,7 +1321,7 @@ async function preparePlay(
   for (const [key, value] of Object.entries(scenario.setup.settings ?? {}))
     await setTestSetting(database.db, business, key, value, now());
   const area = scenario.setup.knowledge_base?.service_area;
-  if (area) await setTestSetting(database.db, business, 'area.districts', [...area].sort(), now());
+  if (area) await setTestSetting(database.db, business, 'area.coverage', area, now());
   const cancelling = scenario.setup.knowledge_base?.cancellation;
   if (cancelling)
     await setTestSetting(

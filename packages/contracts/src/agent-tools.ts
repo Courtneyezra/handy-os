@@ -15,6 +15,8 @@ export const AGENT_TOOLS = [
   'analyse_media',
   'offer_call',
   'business_facts',
+  // Whether the business covers a postcode or a place: the service area's one coverage check.
+  'check_area',
   'send_message',
   'transition',
   'read_quote',
