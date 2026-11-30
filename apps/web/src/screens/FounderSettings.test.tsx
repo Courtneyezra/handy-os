@@ -135,7 +135,7 @@ describe('the founder’s settings', () => {
     expect(within(form).queryByRole('button', { name: 'Make it live' })).not.toBeInTheDocument();
     // The founder's pricing decision of November 2026: the TV mounting minimum is set here.
     const tvMinimum = within(form).getByLabelText('TV mounting minimum (pounds)');
-    expect(tvMinimum).toHaveValue(95);
+    expect(tvMinimum).toHaveValue('95');
     await userEvent.clear(tvMinimum);
     await userEvent.type(tvMinimum, '120');
     const hourly = within(form).getByLabelText('Hourly rate (pounds)');
