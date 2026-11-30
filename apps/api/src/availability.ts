@@ -38,7 +38,8 @@ import {
 import { and, asc, eq, gt, gte, inArray, isNull, lte, or } from 'drizzle-orm';
 import { loadJobs } from './views/jobs';
 
-const { availabilityExceptions, availabilityPatterns, bookings, jobs, objectives, parties } = schema;
+const { availabilityExceptions, availabilityPatterns, bookings, jobClaims, jobs, objectives, parties } =
+  schema;
 
 /** How many days ahead the diary is shown: the fortnight a customer is most often offered. */
 export const DIARY_DAYS_SHOWN = 14;
@@ -216,6 +217,24 @@ async function bookedDays(
     scope,
     rows.map((row) => row.jobId),
   );
+  // An open claim is a paid job nobody holds: the hold under it is in this diary only to keep the day.
+  const unclaimed = new Set(
+    (
+      await scope.tx
+        .select({ jobId: jobClaims.jobId })
+        .from(jobClaims)
+        .where(
+          and(
+            eq(jobClaims.businessId, scope.businessId),
+            inArray(
+              jobClaims.jobId,
+              rows.map((row) => row.jobId),
+            ),
+            eq(jobClaims.status, 'open'),
+          ),
+        )
+    ).map((claim) => claim.jobId),
+  );
   /**
    * His hours on a day: as the resolver opens it, else his standing weekday, else none, which the
    * scheduler reads as the standard morning and afternoon. The same halves place a visit whose
@@ -235,7 +254,7 @@ async function bookedDays(
   for (const row of rows) {
     const record = records.get(row.jobId);
     if (!record) continue;
-    const status = row.status === 'held' ? 'held' : 'confirmed';
+    const status = row.status !== 'held' ? 'confirmed' : unclaimed.has(row.jobId) ? 'to_claim' : 'held';
     let left = row.minutes;
     row.days.forEach((day, index) => {
       const halves = halvesOn(day);

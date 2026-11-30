@@ -40,6 +40,8 @@ decision). The `offers` table and its events stay as the record of what happened
   `paid_without_date` and opens no claim. Wherever a checkout closes, its claim is cancelled and the
   day let go (`closeInstantCheckout`). Ben's "Place" books the paid day as a claim does
   (`assignByOperator`). A held day moves to another diary when its own is shut (`rehomeClaimHold`).
+  The holder's own diary marks an unclaimed paid day as waiting for a claim, not theirs. Where a
+  handyman already holds the job, her booked message promises no name to follow.
   Proved by the picks journeys ("a paid instant job keeps its day").
 - **Named offers**: up to three, within the band of Handy's price, each binding for 24 hours with his
   day held; the customer's tap books it and the others are told why in a word (`makeOffer`,

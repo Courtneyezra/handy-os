@@ -140,6 +140,34 @@ describe('Me', () => {
       'That shuts a day with Handy work on it. Ask Ben to move it.',
     );
   });
+
+  // The ruling on the diary: a day held for a paid job nobody has claimed is marked as waiting for a
+  // claim and not the holder's own, and only Ben moves it.
+  it('marks a day held for an unclaimed paid job as waiting for a claim, not his work', async () => {
+    const held = { ...diary, bookings: [{ ...diary.bookings[0]!, status: 'to_claim' as const }] };
+    const { calls } = renderApp({
+      at: '/me',
+      answers: { ...answers(), ...answer('handymanAvailability', held, { partyId: ME }) },
+    });
+    const panel = await screen.findByRole('region', { name: 'My diary' });
+    const thursday = within(panel).getByRole('button', {
+      name: 'Thursday 8: 1 waiting for a claim, all day',
+    });
+    // Outlined on the bar, never filled as his own work is.
+    expect(thursday.querySelector('.hs-diary-bar .to-claim')).not.toBeNull();
+    expect(thursday.querySelector('.hs-diary-bar .job')).toBeNull();
+    await userEvent.click(thursday);
+    expect(panel).toHaveTextContent('Fit a worktop · Nottingham NG2');
+    expect(panel).toHaveTextContent('Paid job waiting for a claim. Not yours yet.');
+    // Its half still cannot be shut by a tap: morning is the only other kind of day offered.
+    await userEvent.click(thursday);
+    expect(thursday).toHaveAccessibleName('Thursday 8: 1 waiting for a claim, morning');
+    await waitFor(() =>
+      expect(posts(calls)).toEqual([
+        { days: [{ day: '2026-10-08', isAvailable: true, startTime: '08:00', endTime: '12:00' }] },
+      ]),
+    );
+  });
 });
 
 describe('Me: the free extra his quotes carry', () => {

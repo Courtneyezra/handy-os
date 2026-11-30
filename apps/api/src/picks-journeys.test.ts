@@ -38,6 +38,7 @@ import {
   type PricedLine,
   type ApiRouteKey,
   type FeedPostView,
+  type HandymanAvailabilityView,
   type PicksCustomerNoticeKind,
   type QueueJobPayload,
 } from '@handy-os/contracts';
@@ -195,6 +196,10 @@ type PicksDoor = JourneyDoor & {
     /** Ben, at the desk. */
     desk: (key: ApiRouteKey, params: Record<string, string>, body: unknown) => Promise<Response>;
     handymanId: (first: string) => string;
+    /** The words of every message sent to her so far. */
+    toHer: () => string[];
+    /** A handyman's own diary, as their screen reads it. */
+    ownDiary: (first: string) => Promise<HandymanAvailabilityView>;
     feedPost: (as: string) => Promise<{ post: FeedPostView | null }>;
     /** Ben assigns him from the job's `unassigned` card, as the desk does. */
     assign: (name: string) => Promise<Response>;
@@ -799,6 +804,11 @@ function picksDoor(
       },
       desk: async (key, params, body) => call(key, 'operator', params, body),
       handymanId: (first) => handymen.get(first)!,
+      toHer: () => toHer(),
+      ownDiary: async (first) => {
+        const answer = await call('handymanAvailability', first, { partyId: handymen.get(first)! });
+        return (await answer.json()) as HandymanAvailabilityView;
+      },
       feedPost,
       assign: async (name) =>
         call(
@@ -1937,6 +1947,24 @@ describe('a paid instant job keeps its day', () => {
     expect(await placesOf(jobId)).toEqual([expect.objectContaining({ who: 'Dev', day: DAY_BOOKED })]);
   }, 300_000);
 
+  // The ruling on the diary: a day held for a paid job nobody has claimed is marked as waiting for a
+  // claim, so the handyman holding it does not read it as their own work.
+  it('marks her held day in a diary as waiting for a claim once paid, and as booked once claimed', async () => {
+    const { jobId, book, settle, deliver, claim, ownDiary } = await herJob({ only: 'Dev' });
+    const inDevsDiary = async () =>
+      (await ownDiary('Dev')).bookings
+        .filter((booking) => booking.jobId === jobId)
+        .map(({ day, status }) => ({ day, status }));
+    const reference = await settle(await book());
+    expect(await inDevsDiary()).toEqual([{ day: DAY_BOOKED, status: 'held' }]);
+
+    await deliver(reference);
+    expect(await inDevsDiary()).toEqual([{ day: DAY_BOOKED, status: 'to_claim' }]);
+
+    await claim('Dev');
+    expect(await inDevsDiary()).toEqual([{ day: DAY_BOOKED, status: 'confirmed' }]);
+  }, 300_000);
+
   /** Paid, and 31 minutes on with nobody claiming it: Ben has it on his unclaimed card. */
   async function paidAndUnclaimed(options: { only?: string } = {}) {
     const job = await herJob(options);
@@ -1985,7 +2013,7 @@ describe('a paid instant job keeps its day', () => {
   }, 300_000);
 
   it('books the paid day for a handyman Ben placed while she was paying', async () => {
-    const { jobId, book, settle, deliver, desk, handymanId } = await herJob();
+    const { jobId, book, settle, deliver, desk, handymanId, runQueue, toHer } = await herJob();
     const reference = await settle(await book());
     await scoped((scope) => raiseUnassigned(scope, { jobId, reason: 'no_offers', by: BY, at: new Date() }));
     const [held] = await placesOf(jobId);
@@ -2005,6 +2033,11 @@ describe('a paid instant job keeps its day', () => {
       { status: 'claimed', urgent: false, booking: expect.any(String) },
     ]);
     expect(await stageOf(jobId)).toBe('scheduled');
+    // She was told who is coming when Ben placed them, so her booked message promises no name.
+    await runQueue();
+    const told = toHer();
+    expect(told).toContain("You're booked and paid.");
+    expect(told).not.toContainEqual(expect.stringContaining("We'll tell you who's coming"));
   }, 300_000);
 
   it('posts an unclaimed paid job again when Ben offers it round, its day still held', async () => {

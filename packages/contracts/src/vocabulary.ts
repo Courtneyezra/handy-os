@@ -789,7 +789,8 @@ export const PICKS_ALERT_KINDS = ['claimable', 'offers'] as const;
  * What customer picks tells the customer (@handy-os/comms `picks-notice.ts`), each through the one
  * gate, each once:
  *
- *   booked_instant  they booked Handy's price and paid: booked, a handyman's name to follow
+ *   booked_instant  they booked Handy's price and paid: booked, a handyman's name to follow unless
+ *                   one already holds the job
  *   prices_coming   an unclear job had no offer at `JOB_NO_OFFER_ALERT_MINUTES`
  *   offer_arrived   a named offer worth hearing of: on a job with no instant price, the first; on a
  *                   job with one, the first cheaper than Handy's price or sooner than its soonest day.

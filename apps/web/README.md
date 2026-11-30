@@ -176,7 +176,9 @@ tracker and the web form:
   come moves it on (all day, morning, afternoon, off, split at 12:00) and is saved a moment later as a
   one-off for that date through the same route; his standing week is unchanged. On a day with work the
   first tap lists it under the grid, and a half with work in it never closes: he is told to ask Ben.
-  My pay sits under the diary.
+  A day held for a paid job no handyman has claimed (`to_claim`) is outlined instead of filled, counted
+  as waiting for a claim, and listed as "Paid job waiting for a claim. Not yours yet."; its half still
+  never closes by tap. My pay sits under the diary.
 - **The handyman's Today view** (`/day`): his next packed day, headed **Your next day** when it is
   not today in UK time; a day bar from 8am to 6pm (each stop amber at its real start and length, its
   drive striped before it, free time grey, a white line for now, and the longest stretch still free);

@@ -1326,8 +1326,11 @@ export const HandymanAvailabilityView = z.object({
       day: z.iso.date(),
       startTime: timeOfDay,
       minutes: z.number().int().positive(),
-      /** Held while a customer pays, or booked. */
-      status: z.enum(['held', 'confirmed']),
+      /**
+       * `confirmed` is booked. `held` is held while a customer pays. `to_claim` is held for a paid job
+       * no handyman has claimed: not this handyman's work yet.
+       */
+      status: z.enum(['held', 'confirmed', 'to_claim']),
     }),
   ),
 });

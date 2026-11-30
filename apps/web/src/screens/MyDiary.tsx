@@ -8,6 +8,9 @@
  * Handy work in it never closes: he is told to ask Ben. Each tap is a one-off for that date, saved in
  * his name through the one route for his days, a moment after his last tap; his standing week is not
  * changed.
+ *
+ * A day held for a paid job no handyman has claimed is outlined, not filled, and says it is not his
+ * yet. Its half still never closes by tap: the hold is what keeps the customer's paid day.
  */
 import { Link } from 'wouter';
 import { OutlineIcon } from '@handy-os/ui';
@@ -220,8 +223,10 @@ export function MyDiary({ partyId }: { partyId: string }) {
           const className = [off ? 'off' : '', past ? 'past' : '', day === today ? 'today' : '']
             .filter(Boolean)
             .join(' ');
+          const waits = work.filter((job) => job.status === 'to_claim').length;
           const words = `${NAMES[index % 7]} ${noon(day).getUTCDate()}: ${[
-            work.length ? `${work.length} booked` : null,
+            work.length > waits ? `${work.length - waits} booked` : null,
+            waits ? `${waits} waiting for a claim` : null,
             hours ? KIND_SAYS[kindOf(hours)] : 'off',
           ]
             .filter(Boolean)
@@ -248,7 +253,7 @@ export function MyDiary({ partyId }: { partyId: string }) {
                   {work.map((job) => (
                     <i
                       key={`${job.jobId}-${job.startTime}`}
-                      className="job"
+                      className={job.status === 'to_claim' ? 'to-claim' : 'job'}
                       style={spanStyle(minuteOf(job.startTime), minuteOf(job.startTime) + job.minutes)}
                     />
                   ))}
@@ -269,6 +274,7 @@ export function MyDiary({ partyId }: { partyId: string }) {
               <span>
                 <b>{job.title}</b>
                 {job.area ? ` · ${job.area}` : ''}
+                {job.status === 'to_claim' && <small>Paid job waiting for a claim. Not yours yet.</small>}
               </span>
             </div>
           ))}

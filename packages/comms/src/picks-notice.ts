@@ -4,6 +4,8 @@
  *
  *   booked_instant  they booked Handy's price as the first available handyman and paid: booked, and
  *                   we tell them who is coming once one of our handymen takes it. No name, no figure.
+ *                   Read when it goes: with a handyman already holding the job (Ben placed one while
+ *                   they paid), it says booked and paid and promises nothing more.
  *   prices_coming   an unclear job had no offer in its first ten minutes: prices from our handymen
  *                   are on their way. No figure, no date.
  *   offer_arrived   a named handyman has sent his own price (the subject is the offer): his first
@@ -52,6 +54,9 @@ export const PICKS_CUSTOMER_WORDS = {
   prices_coming:
     "Prices are on their way from our handymen. We'll message you as soon as the first one comes in.",
 } as const satisfies Partial<Record<PicksCustomerNoticeKind, string>>;
+
+/** `booked_instant` once a handyman holds the job: who is coming is no longer ours to promise. */
+export const BOOKED_WITH_A_HANDYMAN_WORDS = "You're booked and paid.";
 
 /** How the customer's messages around the quote are signed. */
 export const CUSTOMER_SIGN_OFF = 'Handy Services';
@@ -278,12 +283,16 @@ export async function sendPicksCustomerNotice(
       )
       .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.jobId)));
     if (!job || ENDED.includes(job.stage)) return null;
+    const fixedWords = async (): Promise<OfferWords> =>
+      input.kind === 'booked_instant' && (await heldByAHandyman(scope, input.jobId))
+        ? { body: BOOKED_WITH_A_HANDYMAN_WORDS }
+        : { body: PICKS_CUSTOMER_WORDS[input.kind as keyof typeof PICKS_CUSTOMER_WORDS] };
     const words: OfferWords = OFFER_KINDS.has(input.kind)
       ? await offerWords(scope, input, job, now, {
           ...(webBaseUrl ? { webBaseUrl } : {}),
           ...(instantPrice ? { instantPrice } : {}),
         })
-      : { body: PICKS_CUSTOMER_WORDS[input.kind as keyof typeof PICKS_CUSTOMER_WORDS] };
+      : await fixedWords();
     return {
       customerPartyId: job.customerPartyId,
       words,
