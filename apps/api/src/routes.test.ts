@@ -3754,7 +3754,7 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
 
     // The price check line is a setting with history, saved through its preview.
     const line = API_ROUTES.founderSettingPreview.response.parse(
-      await (await post('review_line', { pence: 75_000 }, true)).json(),
+      await (await post('review_line', { pence: 75_000 }, 'owner', true)).json(),
     );
     expect(line.changes).toEqual([
       { label: 'Prices checked before they go, from', before: '£500', after: '£750' },

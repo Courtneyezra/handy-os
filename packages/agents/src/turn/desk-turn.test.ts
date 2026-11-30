@@ -3420,7 +3420,12 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
     ["We'll get your price over shortly.", ['Let us have a look at it.']],
   ])('takes the time out of a later reply while the price is still checked: %j', async (reply, told) => {
     const { door } = leadDoor([{ tools: [send(reply)] }, final()], {
-      enrich: (_file, c) => ({ ...c, quote: { ref: 'quote-held', status: 'draft', checking: true } }),
+      // A held price leaves the case ready, waiting for its quote (`leadStateOf`).
+      enrich: (_file, c) => ({
+        ...c,
+        state: 'ready',
+        quote: { ref: 'quote-held', status: 'draft', checking: true },
+      }),
     });
     const { received, file } = await door.message({ from: DRAMA_PHONE, text: 'Do you do fire doors?' });
     expect(received).toEqual(told);
