@@ -140,6 +140,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  background: #1d2d3d;
+  color: var(--white);
   font-size: 16px;
   font-weight: 800;
 }
