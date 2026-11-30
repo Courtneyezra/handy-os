@@ -61,9 +61,21 @@ describe('production on Railway', () => {
     for (const [name, node] of Object.entries(all)) {
       expect(node.deploy?.multiRegionConfig, name).toEqual({ [REGION]: { numReplicas: 1 } });
       expect(node.deploy?.restartPolicyType, name).toBe('ALWAYS');
-      // No source is declared: nothing deploys until a person connects the repository, API first.
-      expect(node.source, name).toBeUndefined();
     }
+  });
+
+  it('releases api, worker and web from main only once the checks on the commit pass', async () => {
+    const all = await services();
+    for (const name of ['api', 'worker', 'web']) {
+      expect(all[name]?.source, name).toEqual({
+        type: 'github',
+        repo: 'Courtneyezra/handy-os',
+        branch: 'main',
+        checkSuites: true,
+      });
+    }
+    // vroom is deployed by hand when deploy/vroom changes, as it is on staging.
+    expect(all.vroom?.source, 'vroom').toBeUndefined();
   });
 
   it('builds and runs each service exactly as staging does', async () => {
