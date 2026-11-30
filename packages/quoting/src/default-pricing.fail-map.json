@@ -173,8 +173,8 @@
     },
     "tv_mounting": {
       "30 minutes": {
-        "standardPrice": "£95.00",
-        "handymanPay": "£43.00",
+        "standardPrice": "£120.00",
+        "handymanPay": "£54.00",
         "failing": "0 of 96",
         "shortBy": {
           "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
@@ -188,8 +188,8 @@
         }
       },
       "60 minutes": {
-        "standardPrice": "£95.00",
-        "handymanPay": "£43.00",
+        "standardPrice": "£120.00",
+        "handymanPay": "£54.00",
         "failing": "0 of 96",
         "shortBy": {
           "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
