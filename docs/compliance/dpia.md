@@ -83,7 +83,8 @@ treats testing and evaluation as a purpose of its own that needs its own assessm
 
 The [compliance configuration](../../packages/compliance/README.md#configuration) owns the retention
 settings and defaults. Transcript retention covers the document, call turn and case-file copy,
-including amendments in an open case. Job and financial records are not swept in this release;
+including amendments in an open case. A WhatsApp or SMS message kept because it could not be
+recorded ages out with the messages, and erasure removes it. Job and financial records are not swept in this release;
 six years remains a working assumption for adviser review. The event record is never erased.
 Retention stays off until the business enables it after review of this assessment.
 

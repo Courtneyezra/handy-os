@@ -24,7 +24,8 @@ If durable recovery creation fails, `runDeskQueue` rolls back terminal settlemen
 reports the producer error through `onError` with the persisted attempt count and `gaveUp: false`,
 and continues the claimed batch. It does not reject the pass for this failure or include that turn
 in `pass.turns`. The outbox row remains pending with its prior attempts and current lease; after
-expiry, a new claimant can retry recovery. The rollback and successful one-card retry control live
+expiry, the next claim counts the lapsed run as the last attempt and retries recovery without
+running the desk again, with failure code `LeaseExpiredError`. The rollback and successful one-card retry control live
 in `tools/v1/communication-recovery.test.ts`. For ownership predicates, see
 [queue settlement](deploy.md#stopping-and-redeploying).
 
@@ -50,6 +51,21 @@ customer received an answer; those require their own evidence. General recovery 
 holds are not projected as generic failures; their acknowledgement follows the
 [product communication policy](../README.md#notification-and-message-tone). A human-controlled
 conversation remains under human control throughout recovery.
+
+## Work that is run again by itself
+
+A turn the lead agent's model could not answer, and a ready case whose price draft the model could
+not write, are held and run again 2, 10 and 30 minutes on (`case.model_retry` and
+`case.draft_retry`, `packages/desk/src/model-retry.ts`). The customer has the holding line if nothing
+else was sent. A draft run repeats the draft alone. Ben's card comes at once when running again
+cannot cure the failure: an error that is not the model's (for a draft) or a refusal of the account
+or the request. It also comes after the third run, and for a draft as soon as the customer writes
+again or the case has a quote.
+
+If the queue gives up one of these runs, the case gets a recovery card saying that every try failed.
+A [message intake could not take in](../packages/comms/README.md) ends the same way, as a card
+holding its words. Proved by `apps/worker/src/model-retry.test.ts` and
+`packages/desk/src/model-retry.test.ts`.
 
 ## Customer waiting safety net
 

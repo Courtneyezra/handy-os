@@ -110,6 +110,9 @@ import {
   complaintWithHandymanLine,
   flagRefusedReply,
   holdItem,
+  DRAFT_START_HOLD,
+  draftSuperseded,
+  isDraftRetry,
   isCallOfferLine,
   isReady,
   scopedReady,
@@ -282,7 +285,7 @@ import { plainAcknowledgement, priceShock, safetyEmergencyIn } from './router/ca
 import { coveredByCall, emergencyIn, type Emergency } from './emergency';
 import { readCallReply, type CallReplyRead } from './call-reply';
 import { threadFor } from './router/prompt';
-import { leadDeskTurn, type LeadDeskDeps } from './turn/desk-turn';
+import { DraftModelError, leadDeskTurn, type LeadDeskDeps } from './turn/desk-turn';
 import type { LeadTrigger } from './tools/lead/types';
 
 /** What a page to a person carries: the conversation and what failed, never the customer's words. */
@@ -577,6 +580,8 @@ export type RepriceOutcome = 'unchanged' | 'updated' | 'repricing' | 'revising';
 interface RunContext {
   /** The customer changed the work on this turn: re-priced before the reply, or to confirm first. */
   repriced?: RepriceOutcome | 'confirm';
+  /** This run starts the draft owed to the turn and nothing else (`DeskHooks.redraft`). */
+  redraft?: boolean;
   runId: string;
   decisionStep: number;
   /** The turn the run answers: every send's key at the gate is made from it, so a retried turn sends nothing twice. */
@@ -4184,23 +4189,44 @@ export class Desk implements DeskLike {
   async released(file: CaseFile, itemId: string): Promise<DeskResult> {
     const release = file.releases.find((r) => r.itemId === itemId);
     const flag = file.flags.find((f) => f.itemId === itemId);
-    const original = file.turns.find((t) => t.id === flag?.turnId);
+    const redraft = !!release && isDraftRetry(release);
+    const original = file.turns.find((t) => t.id === (release?.turnId ?? flag?.turnId));
     const party = file.parties.find((p) => p.personId === original?.partyId) ?? file.parties[0];
     const runId = `released_${itemId}`;
     if (!party || !release) throw new Error('the held item has no release or customer');
     const quiet = (note: string) => this.nothing(file, party.personId, runId, [], note);
     if (file.sentRunIds.includes(runId)) return quiet('the released item was already answered');
+    // A draft the desk cannot run again is held again as one no retry cures, so Ben has its card.
+    const undrafted = (note: string) => {
+      if (redraft && !isClosed(file.stage))
+        holdItem(
+          file,
+          {
+            asked: release.asked ?? original?.body ?? '',
+            reason: `${DRAFT_START_HOLD}(it could not be run again: ${note})`,
+            approver: release.approver.kind === 'rules' ? release.approver.then : release.approver,
+            missing: { kind: 'tool', name: 'the quote draft' },
+            turnId: original?.id ?? null,
+            onTop: true,
+          },
+          this.fileDeps(),
+        );
+      return quiet(note);
+    };
     if (!this.deps.lead || isClosed(file.stage) || controlOn(file) || optOutItem(file))
-      return quiet('the desk cannot answer this release');
+      return undrafted('the desk cannot answer this release');
     const hold = await this.deps.threadHold?.(file, party.personId);
-    if (hold?.held) return quiet(threadHeldNote(hold.by));
+    if (hold?.held) return undrafted(threadHeldNote(hold.by));
+    if (redraft && (file.stage !== 'ready' || !original || draftSuperseded(file, original.id)))
+      return undrafted('the case moved on before the draft could run');
     const source = original ?? file.turns.findLast((t) => t.direction === 'inbound');
     if (!source) throw new Error('the released question has no customer turn');
     const turn: Turn = {
       ...source,
       id: source.id,
       partyId: party.personId,
-      body: release.asked ?? original?.body ?? '',
+      // A draft run again reads the message it was owed to; a released question asks what was held.
+      body: redraft ? source.body : (release.asked ?? original?.body ?? ''),
     };
     const watch = new TurnModelWatch(this.client, { caseId: file.id, turnId: null, runId });
     const ctx: RunContext = {
@@ -4213,6 +4239,7 @@ export class Desk implements DeskLike {
       jobId: file.contactJobId ?? null,
       pickerOnly: false,
       escalation: [],
+      ...(redraft ? { redraft: true } : {}),
     };
     const capped = await this.authorizeLeadReply(file, turn, party, ctx, [], 'released');
     if (capped) return capped;
@@ -4494,7 +4521,10 @@ export class Desk implements DeskLike {
                   },
                 );
                 calls.push(...drafted.calls);
-                if (drafted.error) throw new Error(drafted.error);
+                if (drafted.error)
+                  throw drafted.modelFailure
+                    ? new DraftModelError(drafted.error, drafted.modelFailure)
+                    : new Error(drafted.error);
                 if (!file.job.quoteRef)
                   throw new Error(drafted.note ?? 'quote drafting was deferred and needs review');
                 const draft = stored as DraftedLines | null;
@@ -4514,6 +4544,7 @@ export class Desk implements DeskLike {
         runId: ctx.runId,
         jobId: ctx.jobId ?? file.contactJobId ?? null,
         ...(ctx.repriced ? { repriced: ctx.repriced } : {}),
+        ...(ctx.redraft ? { redraft: true } : {}),
         ...(ctx.complaintCarded ? { complaintCarded: true } : {}),
         ...(ctx.complaintWithHandyman ? { complaintWithHandyman: ctx.complaintWithHandyman } : {}),
         ...(ctx.questions?.length ? { questions: ctx.questions } : {}),

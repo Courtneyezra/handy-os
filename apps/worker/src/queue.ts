@@ -52,7 +52,7 @@ export type QueueHandler<T extends QueueJobType> = (work: QueueWork<T>, now: Dat
 export type QueueHandlers = { [T in QueueJobType]: QueueHandler<T> };
 /** Runs in the terminal transaction. Use its scope; no nested transaction or transport. Must be idempotent. */
 export type DeadHandlers = {
-  [T in QueueJobType]?: (work: QueueWork<T>, scope: BusinessScope) => Promise<unknown>;
+  [T in QueueJobType]?: (work: QueueWork<T>, scope: BusinessScope, at: Date) => Promise<unknown>;
 };
 
 export interface DeadJob {
@@ -109,7 +109,7 @@ const errorText = (error: unknown): string =>
   (error instanceof Error ? `${error.name}: ${error.message}` : String(error)).slice(0, 2_000);
 
 type Row = typeof queueJobs.$inferSelect;
-type DeadHandler = (work: QueueWork, scope: BusinessScope) => Promise<unknown>;
+type DeadHandler = (work: QueueWork, scope: BusinessScope, at: Date) => Promise<unknown>;
 
 export function createWorker(options: WorkerOptions): Worker {
   assertRoutingConfigured();
@@ -203,7 +203,7 @@ export function createWorker(options: WorkerOptions): Worker {
             .set({ status: 'dead', finishedAt: at, lockedUntil: null, lastError })
             .where(eq(queueJobs.id, row.id));
           if (dead && work)
-            await withBusiness(tx, { businessId: row.businessId }, (scope) => dead(work, scope));
+            await withBusiness(tx, { businessId: row.businessId }, (scope) => dead(work, scope, at));
         });
       } catch (failure) {
         summary.retried++;

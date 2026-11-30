@@ -269,6 +269,17 @@ export type SenderChannel = (typeof SENDER_CHANNELS)[number];
 export const MESSAGE_CHANNELS = ['whatsapp', 'sms', 'email'] as const;
 export type MessageChannel = (typeof MESSAGE_CHANNELS)[number];
 
+/** The channels whose messages are kept to be taken in again when intake fails. */
+export const INBOUND_RECEIPT_CHANNELS = ['whatsapp', 'sms'] as const satisfies readonly MessageChannel[];
+export type InboundReceiptChannel = (typeof INBOUND_RECEIPT_CHANNELS)[number];
+
+/**
+ * A kept message: `pending` while the queue retries it, `recorded` once it is a turn, `refused` when
+ * intake would not take it, `failed` when every try failed and Ben has its card.
+ */
+export const INBOUND_RECEIPT_STATUSES = ['pending', 'recorded', 'refused', 'failed'] as const;
+export type InboundReceiptStatus = (typeof INBOUND_RECEIPT_STATUSES)[number];
+
 /**
  * Why a message is sent. `marketing` is anything the business
  * chose to start; `service_reply` is an answer to the person's own enquiry or a message their job

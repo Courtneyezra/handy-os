@@ -52,6 +52,8 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'case.scoped': note,
     'case.released': note,
     'case.model_retry': note,
+    'case.draft_retry': note,
+    'inbound.message.retry': note,
     'desk.holding_line': note,
     'desk.delivery_unknown_due': note,
     'desk.inbound_recovery_due': note,

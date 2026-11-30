@@ -620,7 +620,8 @@ below names the test or journey that proves it.
   and quoter reopen behavior. The [domain gate contract](../domain/README.md#the-scoping-gate-srcgatets)
   owns field thresholds and the description fallback. The transition tool also requires
   the conversation’s job type and location; a refused conversation move is held for a person. A ready case
-  whose quote is deferred or unavailable lands on Ben's list. The quote-promise handling above
+  whose quote is deferred or unavailable lands on Ben's list; a draft the model could not write is
+  [run again by itself](../../docs/comms-recovery.md#work-that-is-run-again-by-itself) first. The quote-promise handling above
   owns suppression of promises when drafting cannot proceed. A photo already held for customer-media review adds no
   second lead media-review card. Proved by
   [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), including postcode-only tap briefs,

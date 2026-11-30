@@ -12,7 +12,7 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { holdItem, recordRun, type HoldRelease } from './case-file';
+import { appendTurn, holdItem, recordRun, type CaseFile, type HoldRelease } from './case-file';
 import { createCaseFile, loadCaseFile, openEnquiryJob, saveCaseFile } from './database-store';
 import {
   clearDeskModelUnavailable,
@@ -20,7 +20,13 @@ import {
   resolveException,
   type OpenException,
 } from './exceptions';
-import { MODEL_RETRY_LIMIT, modelFailureIsTransient, releaseForModelRetry } from './model-retry';
+import {
+  DRAFT_START_HOLD,
+  MODEL_RETRY_LIMIT,
+  modelFailureIsTransient,
+  releaseForDraftRetry,
+  releaseForModelRetry,
+} from './model-retry';
 import { openConversation } from './testing';
 
 const TEST = systemActor('test');
@@ -261,6 +267,78 @@ it('queues no retry for a turn refused for want of credit, cards it once and rai
   expect((await inBusiness((scope) => clearDeskModelUnavailable(scope)))?.id).toBe(raised!.id);
   expect(await alert()).toBeUndefined();
   expect(await inBusiness((scope) => clearDeskModelUnavailable(scope))).toBeNull();
+});
+
+// ---------------------------------------------------------------- a price draft that did not start
+// A bug fix: a draft the model could not write was never run again. It is, until something overtakes it.
+
+/** A ready case held because its draft did not start, as the turn loop holds it. */
+async function draftHeld(modelFailure?: { status: number | null }) {
+  const { caseFileId } = await failedTurn(0);
+  const itemId = await inBusiness(async (scope) => {
+    const stored = (await loadCaseFile(scope, caseFileId))!;
+    stored.file.held = [];
+    await saveCaseFile(scope, stored, { by: TEST });
+    const held = holdItem(stored.file, {
+      approver: { kind: 'human', id: 'ben' },
+      asked: 'The floorboards in the hall are loose',
+      reason: `${DRAFT_START_HOLD}(the gateway answered 503: Service Unavailable)`,
+      missing: { kind: 'tool', name: "the lead agent's turn loop" },
+      turnId: stored.file.turns[0]!.id,
+      ...(modelFailure ? { modelFailure } : {}),
+    });
+    if (!held.ok) throw new Error(held.reason);
+    await saveCaseFile(scope, stored, { by: TEST });
+    return held.value.id;
+  });
+  return { caseFileId, itemId };
+}
+
+const draftJobs = (itemId: string) =>
+  t.admin(
+    "select status from queue.jobs where business_id=$1 and type='case.draft_retry' and payload->>'itemId'=$2",
+    [seeded.first.businessId, itemId],
+  );
+
+it.each<[string, (file: CaseFile) => void]>([
+  ['the case has a quote', (file) => void (file.job.quoteRef = 'a7f3k2m9')],
+  [
+    'the customer has written again',
+    (file) => {
+      const added = appendTurn(file, {
+        ...file.turns[0]!,
+        id: randomUUID(),
+        at: new Date(Date.parse(file.turns[0]!.at) + 60_000).toISOString(),
+        body: 'Any news on a price?',
+      });
+      if (!added.ok) throw new Error(added.reason);
+    },
+  ],
+])('stops running a draft again once %s, and cards Ben', async (_name, overtake) => {
+  await settle();
+  const { caseFileId, itemId } = await draftHeld({ status: 503 });
+  expect(await draftJobs(itemId)).toEqual([{ status: 'pending' }]);
+  expect(await cardFor(itemId)).toBeUndefined();
+
+  await inBusiness(async (scope) => {
+    const stored = (await loadCaseFile(scope, caseFileId))!;
+    overtake(stored.file);
+    await saveCaseFile(scope, stored, { by: TEST });
+  });
+  expect((await cardFor(itemId))?.context.recovery?.failureKind).toBe('model_failure');
+  expect(
+    await inBusiness((scope) => releaseForDraftRetry(scope, { caseFileId, itemId, at: new Date() })),
+  ).toBe(false);
+  const read = await inBusiness((scope) => loadCaseFile(scope, caseFileId));
+  expect(read!.file.held.map((item) => item.id)).toEqual([itemId]);
+});
+
+it('cards a draft that failed for a reason of its own at once, with no run queued', async () => {
+  await settle();
+  const { itemId } = await draftHeld();
+  expect(await draftJobs(itemId)).toEqual([]);
+  expect((await cardFor(itemId))?.context.recovery?.failureKind).toBe('unresolved_hold');
+  expect(await alert()).toBeUndefined();
 });
 
 // The eight conversations of 24 Nov 2026: hundreds of the rule's releases of one turn already on the

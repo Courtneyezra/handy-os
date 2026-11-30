@@ -61,6 +61,7 @@ import {
   unacceptedHandymanHold,
   unacceptedHandymanNamed,
   windowOf,
+  DRAFT_START_HOLD,
   LEAD_TURN_FAILED_HOLD,
   messagesOf,
   type CaseFile,
@@ -167,6 +168,34 @@ export interface LeadDeskDeps {
   model?: string;
 }
 
+/**
+ * The draft did not start because the model did not write it, with the HTTP status the provider
+ * refused it with (null when it had none). Only such a failure is one that running again may cure.
+ */
+export class DraftModelError extends Error {
+  constructor(
+    message: string,
+    readonly modelFailure: { status: number | null },
+  ) {
+    super(message);
+  }
+}
+
+/** A draft run again on its own has no first pass: the lead was asked nothing, so it said and decided nothing. */
+const NO_PASS: LeadTurnResult = {
+  exit: 'answered',
+  toolCalls: [],
+  effects: [],
+  reply: null,
+  replyAutonomy: null,
+  rationale: 'the draft was run again',
+  outcome: 'silent',
+  declined: false,
+  decisions: [],
+  calls: [],
+  error: null,
+};
+
 /** The draft a ready case started, as the gate reads it. */
 export interface ReadyDraft {
   versionId: string;
@@ -207,6 +236,12 @@ export interface DeskHooks {
    * so the reply says what is true.
    */
   repriced?: 'unchanged' | 'updated' | 'repricing' | 'revising' | 'confirm';
+  /**
+   * The draft owed to this turn is being run again by rule (`case.draft_retry`): the turn was read
+   * and answered or covered by the holding line already, so the lead is asked nothing and only the
+   * draft starts. A question the quoter has is still asked.
+   */
+  redraft?: boolean;
   /**
    * The message is a complaint the desk has already put on Ben's desk (the founder, 26 Nov 2026): the
    * lead answers it warmly in its own words and does not hand it over again.
@@ -726,7 +761,7 @@ async function quoteWentAsReply(
     if (!kept.ok)
       hooks.log(`lead agent: the quote message was not kept on the conversation (${kept.reason})`);
   }
-  if (trigger === 'inbound') {
+  if (trigger === 'inbound' || hooks.redraft) {
     const current = leadCaseOf(file, turn, party, {
       now: hooks.now,
       jobId: hooks.jobId,
@@ -834,7 +869,7 @@ async function leadTurn(
         ...(hooks.complaintWithHandyman ? { complaintWithHandyman: hooks.complaintWithHandyman } : {}),
       }
     : repricedCase;
-  if (trigger === 'released') {
+  if (trigger === 'released' && !hooks.redraft) {
     const release = file.releases.find((r) => `released_${r.itemId}` === hooks.runId);
     if (!release?.itemId) throw new Error('the released question is missing');
     const source = turnsAsRead(file).findIndex((t) => t.id === turn.id);
@@ -848,7 +883,7 @@ async function leadTurn(
     };
   }
 
-  if (trigger === 'released' && !leadCase.window.open) {
+  if (trigger === 'released' && !hooks.redraft && !leadCase.window.open) {
     const channel: ReplyChannel =
       turn.channel === 'sms' || turn.channel === 'email' ? turn.channel : 'whatsapp';
     const window = windowOf(party, channel, hooks.now);
@@ -873,8 +908,8 @@ async function leadTurn(
       note: 'released question: reopening template sent',
     };
   }
-  const config = await lead.config(leadCase.state);
-  if (!config) {
+  const config = hooks.redraft ? null : await lead.config(leadCase.state);
+  if (!config && !hooks.redraft) {
     await lead.recordDecisions(
       file,
       {
@@ -902,7 +937,7 @@ async function leadTurn(
     );
     return { result: null, sent: null, held: true, note: `no state config for ${leadCase.state}` };
   }
-  if (hooks.nudge && !config.nudges[hooks.nudge.nudge - 1]) {
+  if (config && hooks.nudge && !config.nudges[hooks.nudge.nudge - 1]) {
     await lead.recordDecisions(
       file,
       { turnId: null, runId: hooks.runId, jobId: hooks.jobId, configVersion: config.version },
@@ -924,11 +959,11 @@ async function leadTurn(
     runId: hooks.runId,
     jobId: hooks.jobId,
   };
-  const runPass = (c: LeadCase, entry: StateConfigEntry) =>
+  const runPass = (c: LeadCase, entry: StateConfigEntry, as: LeadTrigger = trigger) =>
     runLeadTurn({
       leadCase: c,
       config: entry,
-      trigger,
+      trigger: as,
       ports: {
         ...lead.ports(file, c),
         readPresentation: async ({ signals, picture }) => {
@@ -1036,14 +1071,17 @@ async function leadTurn(
     return { reopened: true, held: false };
   };
 
-  /**
-   * A pass's effects applied to the case, and the draft a ready case starts. `undrafted`: the case
-   * is ready and its draft is held for Ben, so nothing is under way that the reply may promise.
-   */
-  const apply = async (
-    r: LeadTurnResult,
-    c: LeadCase,
-  ): Promise<{ held: boolean; reopened: boolean; undrafted: boolean }> => {
+  interface Applied {
+    held: boolean;
+    reopened: boolean;
+    /** The case is ready and its draft is held, so nothing is under way that the reply may promise. */
+    undrafted: boolean;
+    /** The draft itself did not start, which its own held item says. */
+    unstarted?: boolean;
+  }
+
+  /** A pass's effects applied to the case, and the draft a ready case starts. */
+  const apply = async (r: LeadTurnResult, c: LeadCase): Promise<Applied> => {
     for (const effect of r.effects) {
       if (effect.kind !== 'flag_human' || effect.reason !== 'new_job') continue;
       if (!lead.openCase) throw new Error('the second-case operation is not configured');
@@ -1092,6 +1130,10 @@ async function leadTurn(
     }
     if (file.stage !== 'ready' || !r.effects.some((e) => e.kind === 'transition' && e.to === 'ready'))
       return { held, reopened: false, undrafted: false };
+    return startDraft(c, held);
+  };
+
+  const startDraft = async (c: LeadCase, held: boolean): Promise<Applied> => {
     recordGate({ kind: 'verdict', result: gate(GATE_TAXONOMY, gateBriefOf(c)) });
     if (!lead.onReady) return { held, reopened: false, undrafted: false };
     let drafted: ReadyDraft | void;
@@ -1101,10 +1143,12 @@ async function leadTurn(
       rethrowObsoleteWork(error);
       hooks.hold(
         'lead_turn_failed',
-        `the case is ready to quote and the draft did not start (${messageOf(error)})`,
+        `${DRAFT_START_HOLD}(${messageOf(error)})`,
         true,
+        undefined,
+        error instanceof DraftModelError ? error.modelFailure : undefined,
       );
-      return { held: true, reopened: false, undrafted: true };
+      return { held: true, reopened: false, undrafted: true, unstarted: true };
     }
     if (!drafted) return { held, reopened: false, undrafted: false };
     try {
@@ -1138,8 +1182,8 @@ async function leadTurn(
     }
   };
 
-  let result = await runPass(leadCase, config);
-  record(result, config);
+  let result = config ? await runPass(leadCase, config) : NO_PASS;
+  if (config) record(result, config);
   if (result.exit === 'error') {
     await flush();
     hooks.hold(
@@ -1151,9 +1195,10 @@ async function leadTurn(
     );
     return { result, sent: null, held: true, note: `lead agent: ${result.error}` };
   }
-  const first = await apply(result, leadCase);
+  const first = hooks.redraft ? await startDraft(leadCase, false) : await apply(result, leadCase);
   let held = first.held;
   let undrafted = first.undrafted;
+  let unstarted = first.unstarted;
   // A sent quote whose diary has no day to give is Ben's to fill (golden conversation 143), whether or
   // not the agent escalated it: an item beside the reply, once a conversation. Before the quote the
   // day is chosen when it is accepted, so nothing is his.
@@ -1223,7 +1268,9 @@ async function leadTurn(
       held = true;
       undrafted = true;
     } else {
-      const next = await runPass(reopened, entry);
+      // The quoter's questions put to a draft run again are asked as on her own message: that is
+      // the pass that asks a reopened field.
+      const next = await runPass(reopened, entry, hooks.redraft ? 'inbound' : trigger);
       const again = {
         ...next,
         decisions: next.decisions.map((d) => ({
@@ -1248,6 +1295,7 @@ async function leadTurn(
         const second = await apply(again, reopened);
         held = second.held || held;
         undrafted = second.undrafted;
+        unstarted = second.unstarted;
       }
     }
   }
@@ -1267,7 +1315,7 @@ async function leadTurn(
   // taken out. A quote that could not go now falls back to the reply as written, and its queued send
   // tries again. With nothing of the lead's riding in it, a question the customer asked beside the
   // price goes to Ben on a card that holds nothing (`unansweredBesideQuote`).
-  const readied = result.effects.some((e) => e.kind === 'transition' && e.to === 'ready');
+  const readied = !!hooks.redraft || result.effects.some((e) => e.kind === 'transition' && e.to === 'ready');
   const deliver =
     (readied && !undrafted && !uncovered) || hooks.repriced === 'updated'
       ? lead.ports(file, leadCase).deliverQuote
@@ -1296,6 +1344,10 @@ async function leadTurn(
         : quoted;
     }
   }
+  // A draft run again has no reply of its own: the host's wait line goes when the quote could not,
+  // so its clocks still start.
+  if (hooks.redraft && !result.reply && wait && !uncovered && !undrafted)
+    result = { ...result, reply: { text: '', template: null }, replyAutonomy: 'auto' };
   if (!result.reply) {
     const refused = result.toolCalls.findLast((c) => c.name === 'send_message' && c.refused);
     if (refused) {
@@ -1357,6 +1409,14 @@ async function leadTurn(
         ? withWait
         : corrected;
   if (!template && !text) {
+    // The draft's own item says what happened, and decides when Ben hears of it.
+    if (unstarted)
+      return {
+        result,
+        sent: null,
+        held: true,
+        note: 'lead agent: the draft did not start and nothing else was said',
+      };
     const why =
       'the quote promise was removed: the case moved back to scoping or the draft could not proceed, and nothing else was said';
     hooks.hold('lead_turn_failed', why, true);
@@ -1431,7 +1491,7 @@ async function leadTurn(
     callFirst: hooks.callFirst,
   });
   const nextConfig = await lead.config((lead.enrich ? await lead.enrich(file, current) : current).state);
-  if (trigger === 'inbound' && nextConfig?.nudges.length)
+  if ((trigger === 'inbound' || hooks.redraft) && nextConfig?.nudges.length)
     await lead.nudges
       ?.sent(file, { turnId: sent.turnId, sentAt: hooks.now.toISOString(), nudges: nextConfig.nudges })
       .catch((error: unknown) =>

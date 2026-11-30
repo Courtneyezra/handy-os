@@ -53,6 +53,23 @@ bubble's failure can trigger the existing policy-controlled SMS or email fallbac
 later failures do not resend it. Proved by `src/gate.test.ts` and
 [`desk-turn.test.ts`](../agents/src/turn/desk-turn.test.ts).
 
+## A message intake could not take in (`src/inbound-receipts.ts`)
+
+Twilio does not by itself deliver a message again, so a WhatsApp or SMS message whose intake throws
+is kept on an `inbound_receipts` row, queued as `inbound.message.retry` and answered with success.
+Only a message that cannot be kept either is answered 500. The staging allowlist is checked first,
+so nothing from an unlisted sender is stored. Email, forms and calls have no such row.
+
+The retry takes the message in at the time it arrived, 30 seconds after the failure and then at
+doubling pauses, five tries in all. A message taken in is one turn, and the row's content is
+removed. After the last try the worker opens the sender's conversation, records an opt-out the
+words carry, and raises one **A message could not be recorded** card for Ben (failure kind
+`inbound_not_recorded`). The card shows the words from the row; no turn is written, since writing it
+is what kept failing. [Erasure and retention](../compliance/README.md) remove the row's content.
+
+Proved by `src/inbound.test.ts` ("a message intake could not take in") and
+`apps/api/src/webhooks.test.ts`.
+
 ## The router's pre-filters (`src/prefilter.ts`)
 
 The pre-filters are deterministic and pure. Worker intake runs
