@@ -3,7 +3,7 @@ import { runawayIn } from './turn/runaway';
 import { gateBriefOf, leadCaseOf } from './turn/desk-case';
 import { gate as taxonomyGate } from '@handy-os/domain';
 import { GATE_TAXONOMY, UNSURE_STOP_QUESTION } from '@handy-os/contracts';
-import { communicationBlocks, communicationThreshold } from './router/communication';
+import { communicationBlocks, communicationThreshold, withPreferenceEvidence } from './router/communication';
 import { detectOptOut, isBareYes, qualifiedStop } from '@handy-os/comms';
 /**
  * The desk: one pipeline per customer turn, with one exit.
@@ -74,6 +74,7 @@ import {
   restrictedScopeReview,
   supersedePricedScopeRequests,
   applyCommunicationPreference,
+  turnWords,
   registerRequests,
   appendTurn,
   OFFICE_HOURS,
@@ -1610,9 +1611,21 @@ export class Desk implements DeskLike {
         rethrowObsoleteWork(error);
       }
       if (classifiedRoute) registerRequests(file, turn, classifiedRoute.asks);
+      const threshold = priorCommunication?.threshold ?? this.deps.communicationThreshold ?? 0.9;
+      // Only the desk's own reading is checked here. A recorded intake reading was checked against
+      // the conversation, which can hold the message it answered when this case file does not.
+      if (classifiedRoute?.communication && !priorCommunication) {
+        const at = file.turns.findIndex((t) => t.id === turn.id);
+        const ours = file.turns.slice(0, at).findLast((t) => t.direction === 'outbound');
+        classifiedRoute.communication = withPreferenceEvidence(
+          classifiedRoute.communication,
+          turnWords(turn),
+          ours?.body ?? null,
+          threshold,
+        );
+      }
       const verdict = priorCommunication?.verdict ?? classifiedRoute?.communication;
       let preferenceCurrent = true;
-      const threshold = priorCommunication?.threshold ?? this.deps.communicationThreshold ?? 0.9;
       // A stop put off or made conditional is never a sure one, however sure the model (ruling 277).
       const unsureStop =
         verdict?.kind === 'all_contact' &&
