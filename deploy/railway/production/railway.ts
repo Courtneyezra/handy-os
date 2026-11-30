@@ -88,9 +88,10 @@ export const OPTIONAL_SHARED: readonly string[] = [
 ];
 
 /**
- * Each release is made from `main` once the checks on that commit pass (`checkSuites`): a merge
- * that fails checks deploys nothing. Staging declares the same source (`../staging/railway.ts`).
- * vroom has none, as on staging: it is deployed by hand when `deploy/vroom` changes.
+ * Each release of all four services is made from `main` once the checks on that commit pass
+ * (`checkSuites`): a merge that fails checks deploys nothing. vroom is released with the others, so
+ * a merge rebuilds it whether or not `deploy/vroom` changed. Staging declares the same source for
+ * its api, worker and web (`../staging/railway.ts`); its vroom has none.
  */
 export const RELEASE_SOURCE = github(REPOSITORY, { branch: 'main', checkSuites: true });
 
@@ -170,6 +171,7 @@ export default defineRailway((ctx) => {
 
   // The route planner (deploy/vroom). Private: no domain. Without it the worker estimates instead.
   const vroom = service('vroom', {
+    source: RELEASE_SOURCE,
     build: RUN.vroom.build,
     deploy: { ...placed, ...RUN.vroom.deploy },
     env: { PORT: String(PORTS.vroom) },
