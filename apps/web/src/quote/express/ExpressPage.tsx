@@ -15,6 +15,7 @@
  */
 import {
   QUOTE_CHECKOUT_REFUSALS,
+  type QuoteBookBlock,
   type QuoteCheckoutRequest,
   type QuotePageVariation,
   type QuotePageView,
@@ -86,7 +87,7 @@ import { HANDY_AI_NAME, HANDY_AI_TAGLINE } from '../picks/ChooseHandyman';
 import { YourPhotos } from './YourPhotos';
 import robot from '../../assets/robot-handyman.svg';
 import { viewAs, type PicksPage } from '../picks/usePicksPage';
-import type { Track } from './track';
+import { trackFailure, useTrackedFailure, type Track } from './track';
 import { useExpressChoice } from './useExpressChoice';
 import type { WalletHandlers, WalletKind, WalletLoader, WalletStart } from './wallet';
 import { WalletButton } from './WalletButton';
@@ -390,19 +391,26 @@ export function ExpressPage({
   const pay = useMutation({
     mutationFn: () => client.checkout(state.request!),
     onSuccess: (started) => onPay(started.payUrl),
-    onError: (error) => refused(error, COULD_NOT_START),
+    onError: (error) => {
+      trackFailure(track, 'checkout', error);
+      refused(error, COULD_NOT_START);
+    },
   });
   const payByCard = () => {
     if (!state.request || pay.isPending) return;
+    track({ name: 'pay_tapped', method: 'card' });
     setProblem(null);
     pay.mutate();
   };
   // A job with no full service address on record takes it on Review and pay, before any way to pay.
   const addressNeeded =
     Boolean(client.serviceAddress) && !addressSaved && (view.serviceAddress?.needed === true || addressAsked);
+  /** What stands between a tap and paying, when something does. */
+  const blockedBy = (): QuoteBookBlock => (noDays ? 'no_days' : (state.blocker ?? 'pricing'));
   // Book is the bar's, for everyone: it opens Review and pay, where the ways to pay are.
   const book = () => {
     track({ name: 'book_tapped' });
+    if (noDays || !state.ready) track({ name: 'book_blocked', reason: blockedBy() });
     // With no day on offer there is nothing to choose: the bar's button is the message instead.
     if (noDays) return;
     if (!state.ready) return open ? undefined : openPanel();
@@ -454,10 +462,12 @@ export function ExpressPage({
       // The wallet never opens before the address is on record.
       if (addressNeeded) return null;
       if (!state.ready || !due || !state.request || !walletStart) {
+        track({ name: 'book_blocked', reason: blockedBy() });
         setReview(false);
         openPanel();
         return null;
       }
+      track({ name: 'pay_tapped', method: 'wallet' });
       activeWallet.current = walletStart;
       onWalletActive(true);
       setProblem(null);
@@ -499,6 +509,7 @@ export function ExpressPage({
       };
     },
     onCancel: () => {
+      track({ name: 'wallet_cancelled' });
       endWallet();
       onChanged();
     },
@@ -509,7 +520,8 @@ export function ExpressPage({
         const started = await client.checkoutWallet!(selected.request);
         // The payment is for what the sheet showed, or it is not confirmed at all.
         if (started.amountPence !== selected.due.todayPence) {
-          await client.cancel().catch(() => undefined);
+          track({ name: 'page_error', at: 'wallet', reason: 'price_moved' });
+          await client.cancel().catch((error: unknown) => trackFailure(track, 'cancel', error));
           endWallet();
           setProblem(PRICE_MOVED);
           state.refresh();
@@ -534,6 +546,7 @@ export function ExpressPage({
           refused(error, COULD_NOT_START);
           return { kind: 'refused-and-explained' };
         }
+        trackFailure(track, 'checkout', error);
         return { kind: 'unhandled' };
       }
     },
@@ -544,6 +557,7 @@ export function ExpressPage({
       onWalletPaid(chosen);
     },
     onFailed: () => {
+      track({ name: 'page_error', at: 'wallet', reason: 'wallet_failed' });
       endWallet();
       onWalletFailed();
     },
@@ -553,6 +567,21 @@ export function ExpressPage({
   useEffect(() => {
     if (walletOnSheet && walletKind) track({ name: 'wallet_shown', wallet: walletKind });
   }, [walletOnSheet, walletKind, track]);
+
+  // ---- the record of where booking got to
+  const pickReviewShown = Boolean(pick && picks?.day && pickReview && !view.checkout);
+  useEffect(() => {
+    if (review) track({ name: 'review_shown' });
+  }, [review, track]);
+  useEffect(() => {
+    if (pickReviewShown) track({ name: 'review_shown', handyman: true });
+  }, [pickReviewShown, track]);
+  const addressOnSheet = review && addressNeeded;
+  useEffect(() => {
+    if (addressOnSheet) track({ name: 'address_asked' });
+  }, [addressOnSheet, track]);
+  useTrackedFailure(track, 'price', state.priceError);
+  useTrackedFailure(track, 'offer', picks?.error);
   // ---- the page
   const flex = tierNamed(tiers, 'flex');
   const cheapest = Math.min(...tiers.filter((t) => !t.premiumPence).map((t) => t.totalPence), Infinity);
@@ -838,7 +867,12 @@ export function ExpressPage({
                     <PresentationAnswers view={view} quote={quote} facts={facts} />
                     {view.checkout && (
                       <div className="mt-4 text-left">
-                        <Waiting checkout={view.checkout} client={client} onChanged={onChanged} />
+                        <Waiting
+                          checkout={view.checkout}
+                          client={client}
+                          onChanged={onChanged}
+                          track={track}
+                        />
                       </div>
                     )}
                     <div className="mt-4 text-left">
@@ -889,7 +923,7 @@ export function ExpressPage({
               onBook={() => setPickReview(true)}
             />
           )}
-          {pick && picks?.day && pickReview && !view.checkout && (
+          {pickReviewShown && pick && picks?.day && (
             <PickReviewSheet
               offer={pick}
               day={picks.day}
@@ -898,8 +932,14 @@ export function ExpressPage({
                 .map((line) => line.description)}
               busy={picks.busy}
               problem={picks.problem}
-              onPay={() => picks.book(declined)}
-              onClose={() => setPickReview(false)}
+              onPay={() => {
+                track({ name: 'pay_tapped', method: 'card', handyman: true });
+                picks.book(declined);
+              }}
+              onClose={() => {
+                track({ name: 'review_left', via: 'close', handyman: true });
+                setPickReview(false);
+              }}
             />
           )}
           {!pick && !rangeOnly && !activeWallet.current && !view.checkout && !review && (
@@ -966,17 +1006,21 @@ export function ExpressPage({
               onPay={payByCard}
               onPayOption={payOption}
               onChange={() => {
+                track({ name: 'review_left', via: 'change' });
                 setReview(false);
                 openPanel();
               }}
               onClose={() => {
-                if (!activeWallet.current) setReview(false);
+                if (activeWallet.current) return;
+                track({ name: 'review_left', via: 'close' });
+                setReview(false);
               }}
               address={
                 addressNeeded ? (
                   <AddressForm
                     view={view}
                     client={client}
+                    track={track}
                     onBusy={setAddressBusy}
                     onSaved={() => {
                       setAddressSaved(true);

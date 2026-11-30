@@ -35,12 +35,15 @@ import {
 } from '@handy-os/money';
 import {
   approveOrEditQuote,
+  DEFAULT_COST_ASSUMPTIONS,
   quotePageVariation,
+  setCostAssumptions,
   setQuotingSetting,
   type QuotePageConfig,
 } from '@handy-os/quoting';
 import { and, asc, eq } from 'drizzle-orm';
 import { seedFixtureCustomer, seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
+import { recordedQuoteChoices } from './quote-choices';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
 
 const API = 'https://api.handy.example.invalid';
@@ -144,7 +147,10 @@ const openCheckoutOf = (jobId: string) =>
   withBusiness(t.db, seeded.first, (scope) => loadOpenCheckout(scope, jobId));
 
 function webhook(reference: string) {
-  const delivery = payments.webhookFor(reference, SECRET, NOW);
+  return deliver(payments.webhookFor(reference, SECRET, NOW));
+}
+/** The provider's webhook arriving, as it was signed. */
+function deliver(delivery: { rawBody: string; signature: string }) {
   return routes(
     new Request(`${API}/webhooks/payments/${seeded.first.businessId}`, {
       method: 'POST',
@@ -362,6 +368,26 @@ describe('page interactions', () => {
       { name: 'wallet_shown', wallet: 'apple' },
       { name: 'wallet_day_changed' },
       { name: 'skeleton_ms', ms: 9000 },
+      { name: 'book_blocked', reason: 'day' },
+      { name: 'review_shown' },
+      { name: 'review_shown', handyman: true },
+      { name: 'review_left', via: 'change' },
+      { name: 'review_left', via: 'close' },
+      { name: 'address_asked' },
+      { name: 'address_invalid', field: 'postcode' },
+      { name: 'address_saved' },
+      { name: 'pay_tapped', method: 'card' },
+      { name: 'pay_tapped', method: 'wallet' },
+      { name: 'pay_tapped', method: 'card', handyman: true },
+      { name: 'pay_tapped', method: 'card' },
+      { name: 'wallet_cancelled' },
+      { name: 'payment_waiting' },
+      { name: 'payment_resumed' },
+      { name: 'payment_cancel_tapped' },
+      { name: 'payment_returned' },
+      { name: 'payment_unconfirmed' },
+      { name: 'page_error', at: 'checkout', reason: 'unreachable' },
+      { name: 'page_error', at: 'wallet', reason: 'unreachable' },
     ] satisfies QuotePageInteraction[]) {
       const response = await report(token, interaction);
       expect(response.status).toBe(200);
@@ -380,6 +406,25 @@ describe('page interactions', () => {
       { name: 'book_tapped' },
       { name: 'wallet_shown', wallet: 'apple' },
       { name: 'wallet_day_changed' },
+      { name: 'book_blocked', reason: 'day' },
+      { name: 'review_shown' },
+      { name: 'review_shown', handyman: true },
+      { name: 'review_left', via: 'change' },
+      { name: 'review_left', via: 'close' },
+      { name: 'address_asked' },
+      { name: 'address_invalid', field: 'postcode' },
+      { name: 'address_saved' },
+      { name: 'pay_tapped', method: 'card' },
+      { name: 'pay_tapped', method: 'wallet' },
+      { name: 'pay_tapped', method: 'card', handyman: true },
+      { name: 'wallet_cancelled' },
+      { name: 'payment_waiting' },
+      { name: 'payment_resumed' },
+      { name: 'payment_cancel_tapped' },
+      { name: 'payment_returned' },
+      { name: 'payment_unconfirmed' },
+      { name: 'page_error', at: 'checkout', reason: 'unreachable' },
+      { name: 'page_error', at: 'wallet', reason: 'unreachable' },
     ]);
     for (const event of kept) {
       expect(event.variation).toEqual(QUOTE_PAGE_BASELINE);
@@ -405,6 +450,11 @@ describe('page interactions', () => {
       { name: 'skeleton_ms', ms: -1 },
       { name: 'skeleton_ms', ms: 99_999_999 },
       { name: 'gift_changed', id: 'not-a-uuid' },
+      // The server's own records, and a reason that is not the page's to give.
+      { name: 'refused', at: 'checkout', reason: 'server_error' },
+      { name: 'card_declined', reason: 'declined' },
+      { name: 'page_error', at: 'checkout', reason: 'slot_unavailable' },
+      { name: 'address_invalid', field: 'line1', value: '7 Fiction Row' },
       [],
     ])
       expect((await report(token, body)).status).toBe(422);
@@ -473,4 +523,152 @@ describe('page interactions', () => {
       { name: 'paid', amountPence: started.amountPence, mode: 'full' },
     ]);
   });
+});
+
+/**
+ * Intent: every refusal and error from Book to payment is recorded with its step, so a booking lost
+ * on the way shows its cause. Recording changes no answer and moves no money.
+ */
+describe('the record of what stopped a booking', () => {
+  /** What was recorded as stopping the customer, in order. */
+  const stopped = async (versionId: string) =>
+    (await interactions(versionId))
+      .filter((event) => event.name === 'refused' || event.name === 'card_declined')
+      .map(({ variation: _variation, ...event }) => event);
+  const customer = () => `party:${seeded.first.parties.customer}`;
+  const refusal = (at: string, reason: string) => ({ name: 'refused', at, reason, actor: customer() });
+
+  it('keeps why a checkout was refused, once, and answers the page as before', async () => {
+    const { token, versionId } = await quoted();
+    const cardOnly = routesWith(createFakePaymentProvider({ now: () => NOW }));
+    const noWallet = await post(path('checkout', token), { ...DEPOSIT, wallet: true }, cardOnly);
+    expect(noWallet.status).toBe(409);
+    expect(await noWallet.json()).toEqual({ error: 'wallet_unavailable' });
+    expect((await post(path('checkout', token), { ...DEPOSIT, wallet: true })).status).toBe(200);
+    for (let tries = 0; tries < 2; tries++) {
+      const other = await post(path('checkout', token), DEPOSIT);
+      expect(other.status).toBe(409);
+      expect(await other.json()).toEqual({ error: 'payment_in_progress' });
+    }
+    expect(await stopped(versionId)).toEqual([
+      refusal('checkout', 'wallet_unavailable'),
+      refusal('checkout', 'payment_in_progress'),
+    ]);
+    expect(errors).toEqual([]);
+  });
+
+  it('names the step: the price, the address, Handy’s price and a named offer', async () => {
+    const { token, versionId } = await quoted();
+    expect((await post(path('price', token), { gift: randomUUID() })).status).toBe(409);
+    const address = { line1: '7 Fiction Row', town: 'Edinburgh', postcode: 'EH1 1AA' };
+    expect((await post(path('serviceAddress', token), { ...address, postcode: 'EH1' })).status).toBe(422);
+    const outside = await post(path('serviceAddress', token), address);
+    expect(await outside.json()).toEqual({ error: 'address_outside_quote' });
+    expect((await post(path('bookInstant', token), { paymentOption: 'later' })).status).toBe(422);
+    const offer = await post(path('bookOffer', token).replace(':offerId', randomUUID()), {
+      paymentOption: 'deposit_then_balance',
+    });
+    expect(await offer.json()).toEqual({ error: 'offer_gone' });
+    expect(await stopped(versionId)).toEqual([
+      refusal('price', 'gift_unavailable'),
+      refusal('address', 'invalid'),
+      refusal('address', 'address_outside_quote'),
+      refusal('instant', 'invalid'),
+      refusal('offer', 'offer_gone'),
+    ]);
+    // Ids and closed words only: nothing typed reaches the record, which cannot be erased.
+    expect(JSON.stringify(await interactions(versionId))).not.toMatch(/Fiction|Edinburgh|EH1/);
+  });
+
+  it('keeps a checkout refused for want of a payment provider', async () => {
+    const { token, versionId } = await quoted();
+    expect((await post(path('checkout', token), DEPOSIT, routesWith(null))).status).toBe(503);
+    expect(await stopped(versionId)).toEqual([refusal('checkout', 'payments_not_configured')]);
+  });
+
+  it('keeps a price the business has still to confirm', async () => {
+    const { token, versionId } = await quoted();
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setCostAssumptions(
+        scope,
+        { ...DEFAULT_COST_ASSUMPTIONS, version: 2, providerFixedPence: 100_000 },
+        TEST,
+      ),
+    );
+    // The quote as approved is honoured; a changed selection is checked against today's costs.
+    const response = await post(path('checkout', token), { ...DEPOSIT, declined: ['line_1'] });
+    expect(await response.json()).toEqual({ needsConfirmation: true });
+    expect(await stopped(versionId)).toEqual([refusal('checkout', 'needs_confirmation')]);
+  });
+
+  it('tells the provider’s failure from ours, and still reports what was thrown', async () => {
+    const { token, versionId } = await quoted();
+    const down = new Error('invented provider outage');
+    const failing = routesWith({ ...payments, requestPayment: () => Promise.reject(down) });
+    const response = await post(path('checkout', token), DEPOSIT, failing);
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: 'internal' });
+    const broken = new Error('invented fault of ours');
+    const faulty = createQuotePageRoutes({
+      db: t.db,
+      payments,
+      documents: createFakeDocumentStore(),
+      paymentWebhookSecretFor: () => SECRET,
+      publicBaseUrl: API,
+      webBaseUrl: WEB,
+      now: () => NOW,
+      onError: (error) => errors.push(error),
+      choices: {
+        ...recordedQuoteChoices,
+        lineAnswersOf: () => Promise.reject(broken),
+      },
+    });
+    expect((await post(path('price', token), {}, faulty)).status).toBe(500);
+    expect(errors).toEqual([down, broken]);
+    expect(await stopped(versionId)).toEqual([
+      refusal('checkout', 'payment_provider_error'),
+      refusal('price', 'server_error'),
+    ]);
+  });
+
+  it('keeps a cancellation the provider could not make', async () => {
+    const { token, versionId } = await quoted();
+    expect((await post(path('checkout', token), DEPOSIT)).status).toBe(200);
+    const failing = routesWith({
+      ...payments,
+      cancelPayment: () => Promise.reject(new Error('invented provider outage')),
+    });
+    expect((await post(path('cancel', token), undefined, failing)).status).toBe(500);
+    expect(await stopped(versionId)).toEqual([refusal('cancel', 'payment_provider_error')]);
+  });
+
+  it.each([false, true])(
+    'keeps why a card was declined and closes nothing: the next card pays, wallet: %s',
+    async (wallet) => {
+      const { token, jobId, versionId } = await quoted();
+      expect(
+        (await post(path('checkout', token), { ...DEPOSIT, ...(wallet ? { wallet } : {}) })).status,
+      ).toBe(200);
+      const before = (await openCheckoutOf(jobId))!;
+      const reference = before.providerReference!;
+      const declined = (reason: 'insufficient_funds' | 'expired_card') => {
+        return deliver(payments.declineWebhookFor(reference, reason, SECRET, NOW));
+      };
+      for (const reason of ['insufficient_funds', 'insufficient_funds', 'expired_card'] as const) {
+        const response = await declined(reason);
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({ ok: true, outcome: 'declined' });
+      }
+      expect(await openCheckoutOf(jobId)).toEqual(before);
+      const provider = { name: 'card_declined', actor: 'system:payment-provider' };
+      expect(await stopped(versionId)).toEqual([
+        { ...provider, reason: 'insufficient_funds' },
+        { ...provider, reason: 'expired_card' },
+      ]);
+      payments.settlePayment(reference, NOW);
+      const paid = await webhook(reference);
+      expect(await paid.json()).toEqual({ ok: true, outcome: 'booked' });
+      expect(errors).toEqual([]);
+    },
+  );
 });

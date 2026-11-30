@@ -83,6 +83,10 @@ import {
   QuoteChoicePriceRequest,
   QuotePageInteraction,
   quotePageInteractionDetail,
+  QuoteRefusalReason,
+  type QuoteBookingStep,
+  type QuotePageInteractionDetail,
+  type QuotePageInteractionName,
   type QuoteChoicePrice,
   type QuoteMessageUsSent,
   type QuoteCheckoutRefusal,
@@ -148,6 +152,7 @@ import {
   sendBalanceNotices,
   cancelCheckout,
   failCheckout,
+  loadCheckout,
   InvoiceExistsError,
   invoiceBalance,
   invoiceFeePence,
@@ -169,6 +174,7 @@ import {
   refundCustomer,
   expireCheckout,
   type DocumentStore,
+  type PaymentEvent,
   type PaymentProvider,
   type WalletPayments,
   loadPaymentTerms,
@@ -1211,6 +1217,29 @@ const NO_DIARY: Diary = { dates: [], nextWorkingDay: null };
 
 const CheckoutRefused = ChoiceRefused;
 
+/** The payment provider's call failed, apart from any failure of ours: its `cause` is what it threw. */
+class ProviderCallError {
+  constructor(readonly cause: unknown) {}
+}
+const askProvider = <T>(asked: Promise<T>): Promise<T> =>
+  asked.catch((cause: unknown) => {
+    throw new ProviderCallError(cause);
+  });
+
+/**
+ * The refusal an answer carries. Null for an answer that is none: a success, or a request the page
+ * never makes (an unknown link, method or content type).
+ */
+async function refusalIn(response: Response): Promise<QuoteRefusalReason | null> {
+  if (response.ok) return null;
+  const body = (await response
+    .clone()
+    .json()
+    .catch(() => null)) as { error?: unknown } | null;
+  const reason = QuoteRefusalReason.safeParse(body?.error);
+  return reason.success ? reason.data : null;
+}
+
 /** Whether two lists of charged lines charge the same: the same lines, in order, at the same price and rate. */
 const sameCharge = (a: readonly PricedLine[], b: readonly PricedLine[]): boolean =>
   a.length === b.length &&
@@ -1686,17 +1715,19 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     // A choice this one replaced was closed with it, and the queue withdraws its payment.
     if (!row.payUrl) {
       // Between the two transactions, never inside one. The checkout's id makes a retry the same payment.
-      const asked = await payments.requestPayment({
-        idempotencyKey: row.id,
-        businessId,
-        checkoutId: row.id,
-        amountPence: row.amountPence,
-        currency: 'GBP',
-        jobId: standing.jobId,
-        returnUrl: `${webBase}${quotePagePath(token)}?paid=1`,
-        expiresAt: row.expiresAt,
-        ...(inWallet ? { wallet: true } : {}),
-      });
+      const asked = await askProvider(
+        payments.requestPayment({
+          idempotencyKey: row.id,
+          businessId,
+          checkoutId: row.id,
+          amountPence: row.amountPence,
+          currency: 'GBP',
+          jobId: standing.jobId,
+          returnUrl: `${webBase}${quotePagePath(token)}?paid=1`,
+          expiresAt: row.expiresAt,
+          ...(inWallet ? { wallet: true } : {}),
+        }),
+      );
       clientSecret = asked.clientSecret ?? null;
       row = await withBusiness(deps.db, { businessId }, (scope) =>
         recordPaymentRequested(
@@ -1717,7 +1748,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       return json(409, { error: 'quote_changed' satisfies QuoteCheckoutRefusal }, cors);
     if (inWallet) {
       // The same wallet payment asked for again is answered with its secret while it still waits.
-      clientSecret ??= row.providerReference ? await payments.wallet!.secretFor(row.providerReference) : null;
+      clientSecret ??= row.providerReference
+        ? await askProvider(payments.wallet!.secretFor(row.providerReference))
+        : null;
       if (!clientSecret)
         return json(409, { error: 'payment_in_progress' satisfies QuoteCheckoutRefusal }, cors);
       const answer: QuoteWalletCheckoutStarted = {
@@ -1930,6 +1963,12 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     if (event === 'ignored') return json(200, { ok: true, outcome: 'ignored' });
 
     if (event.businessId && event.businessId !== businessId) return json(403, { error: 'wrong_business' });
+    // A declined attempt moves no money and closes nothing: the customer may try another card. It
+    // returns before any of the money's paths, which read every other event as an outcome.
+    if (event.type === 'payment.declined') {
+      await keepDecline(businessId, payments.name, event);
+      return json(200, { ok: true, outcome: 'declined' });
+    }
 
     const payment = { provider: payments.name, providerReference: event.reference, by: PROVIDER_ACTOR };
     // Set only when confirmBooking kept the date, including a retry of a payment already booked.
@@ -2205,22 +2244,15 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const paid = paidFor as { jobId: string; versionId: string; mode: 'deposit' | 'full' } | null;
     if (paid) {
       try {
-        await withBusiness(deps.db, { businessId }, async (scope) => {
-          const link = await findQuoteLinkForJob(scope, paid.jobId);
-          if (!link) return;
-          const { variation } = await quotePageVariationFor(scope, link.token);
-          await recordQuotePageInteraction(
+        await withBusiness(deps.db, { businessId }, (scope) =>
+          keepFromProvider(
             scope,
-            {
-              versionId: paid.versionId,
-              name: 'paid',
-              detail: { amountPence: event.amountPence, mode: paid.mode },
-              variation,
-              by: PROVIDER_ACTOR,
-            },
+            paid,
+            'paid',
+            { amountPence: event.amountPence, mode: paid.mode },
             event.occurredAt,
-          );
-        });
+          ),
+        );
       } catch (error) {
         deps.onError?.(error, 'payments/webhook');
       }
@@ -2233,6 +2265,105 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       }
     }
     return json(200, { ok: true, outcome });
+  }
+
+  /** Keep what the payment provider said happened, on the version the checkout was opened for. */
+  async function keepFromProvider(
+    scope: BusinessScope,
+    about: { jobId: string; versionId: string },
+    name: QuotePageInteractionName,
+    detail: QuotePageInteractionDetail,
+    at: Date,
+  ): Promise<void> {
+    const link = await findQuoteLinkForJob(scope, about.jobId);
+    if (!link) return;
+    const { variation } = await quotePageVariationFor(scope, link.token);
+    await recordQuotePageInteraction(
+      scope,
+      { versionId: about.versionId, name, detail, variation, by: PROVIDER_ACTOR },
+      at,
+    );
+  }
+
+  /** Keep why a card attempt on one of this provider's checkouts was declined. Moves nothing. */
+  async function keepDecline(businessId: string, provider: string, event: PaymentEvent): Promise<void> {
+    try {
+      await withBusiness(deps.db, { businessId }, async (scope) => {
+        const row = await loadCheckout(scope, event.checkoutId ?? '');
+        // A balance invoice's attempt names no checkout, and is no step of the quote page.
+        if (!row || row.provider !== provider) return;
+        await keepFromProvider(
+          scope,
+          { jobId: row.jobId, versionId: row.quoteVersionId },
+          'card_declined',
+          { reason: event.declineReason ?? 'other' },
+          event.occurredAt,
+        );
+      });
+    } catch (error) {
+      deps.onError?.(error, 'payments/webhook');
+    }
+  }
+
+  /**
+   * Run one step on the way to paying, and keep what it refused or how it failed, so a customer who
+   * tapped Book and did not pay leaves the reason behind. The step's answer is unchanged.
+   */
+  async function onTheWayToPaying(
+    token: string,
+    at: QuoteBookingStep,
+    step: () => Promise<Response>,
+  ): Promise<Response> {
+    let response: Response;
+    try {
+      response = await step();
+    } catch (error) {
+      const failed = error instanceof ProviderCallError;
+      await keepRefusal(
+        token,
+        at,
+        failed
+          ? 'payment_provider_error'
+          : error instanceof QuoteEconomicsError
+            ? 'needs_confirmation'
+            : 'server_error',
+      );
+      throw failed ? error.cause : error;
+    }
+    const reason = await refusalIn(response);
+    if (reason) await keepRefusal(token, at, reason);
+    return response;
+  }
+
+  /**
+   * In a transaction of its own, after the step's: failing here loses a reading, never the answer. It
+   * names the version that stands, or the quote's current one while none does.
+   */
+  async function keepRefusal(token: string, at: QuoteBookingStep, reason: QuoteRefusalReason): Promise<void> {
+    const businessId = businessOfQuoteLinkToken(token);
+    if (!businessId) return;
+    try {
+      await withBusiness(deps.db, { businessId }, async (scope) => {
+        const standing = await standingOf(scope, token);
+        if (!standing) return;
+        const version = standing.version ?? (await loadQuoteForJob(scope, standing.jobId))?.current;
+        if (!version) return;
+        const { variation } = await quotePageVariationFor(scope, token);
+        await recordQuotePageInteraction(
+          scope,
+          {
+            versionId: version.id,
+            name: 'refused',
+            detail: { at, reason },
+            variation,
+            by: partyActor(standing.customerPartyId),
+          },
+          clock(),
+        );
+      });
+    } catch (error) {
+      deps.onError?.(error, 'quotes/refusal');
+    }
   }
 
   /**
@@ -2300,7 +2431,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     if (!open || !businessId) return json(404, NOT_FOUND, cors);
     const { checkout: row, standing } = open;
     if (payments && row?.providerReference && row.provider === payments.name) {
-      const withdrawn = await payments.cancelPayment(row.providerReference);
+      const withdrawn = await askProvider(payments.cancelPayment(row.providerReference));
       if (withdrawn?.status === 'cancelled' || withdrawn?.status === 'failed') {
         const now = clock();
         const by = partyActor(standing.customerPartyId);
@@ -2939,12 +3070,14 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (method !== 'POST') return json(405, { error: 'method_not_allowed' }, cors);
         if (ROUTES.bookInstant.test(pathname)) {
           name = 'quotes/picks/instant';
-          return await bookInstant(token, request);
+          return await onTheWayToPaying(token, 'instant', () => bookInstant(token!, request));
         }
         const pickedOffer = ROUTES.bookOffer.exec(pathname);
         if (pickedOffer) {
           name = 'quotes/picks/offer';
-          return await bookOffer(token, pickedOffer[2]!.toLowerCase(), request);
+          return await onTheWayToPaying(token, 'offer', () =>
+            bookOffer(token!, pickedOffer[2]!.toLowerCase(), request),
+          );
         }
         if (ROUTES.widenWindow.test(pathname)) {
           name = 'quotes/window';
@@ -2956,7 +3089,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         }
         if (ROUTES.price.test(pathname)) {
           name = 'quotes/price';
-          return await price(token, request);
+          return await onTheWayToPaying(token, 'price', () => price(token!, request));
         }
         if (ROUTES.messageUs.test(pathname)) {
           name = 'quotes/message-us';
@@ -2968,7 +3101,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         }
         if (ROUTES.serviceAddress.test(pathname)) {
           name = 'quotes/address';
-          return await serviceAddress(token, request);
+          return await onTheWayToPaying(token, 'address', () => serviceAddress(token!, request));
         }
         if (ROUTES.refresh.test(pathname)) {
           name = 'quotes/refresh';
@@ -2976,7 +3109,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         }
         if (ROUTES.cancel.test(pathname)) {
           name = 'quotes/cancel';
-          return await cancel(token);
+          return await onTheWayToPaying(token, 'cancel', () => cancel(token!));
         }
         if (ROUTES.acceptExtraWork.test(pathname) || ROUTES.declineExtraWork.test(pathname)) {
           const decision = ROUTES.acceptExtraWork.test(pathname) ? 'accept' : 'decline';
@@ -2989,7 +3122,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           return await concern(token, request);
         }
         name = ROUTES.open.test(pathname) ? 'quotes/open' : 'quotes/checkout';
-        return ROUTES.open.test(pathname) ? await view(token, true) : await checkout(token, request);
+        return ROUTES.open.test(pathname)
+          ? await view(token, true)
+          : await onTheWayToPaying(token, 'checkout', () => checkout(token!, request));
       }
       if ((token = tokenOf(ROUTES.handymanPhoto))) {
         if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });

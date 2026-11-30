@@ -1,3 +1,4 @@
+import type { CardDeclineReason } from '@handy-os/contracts';
 import Stripe from 'stripe';
 import { pence } from './pence';
 import {
@@ -34,6 +35,35 @@ function payment(session: Stripe.Checkout.Session): ProviderPayment {
 /** What marks a PaymentIntent as a wallet payment this adapter created, in its metadata. */
 const WALLET_FLOW = 'wallet';
 const isIntent = (reference: string) => reference.startsWith('pi_');
+
+/**
+ * Stripe's decline codes and error codes, grouped. The bank's `decline_code` is the finer of the
+ * two. Any code of a card decline not listed here is `declined`, a bank's fraud, lost and stolen
+ * codes among them; an attempt that failed some other way is `other`.
+ */
+const DECLINES: Readonly<Record<string, CardDeclineReason>> = {
+  insufficient_funds: 'insufficient_funds',
+  expired_card: 'expired_card',
+  incorrect_cvc: 'incorrect_details',
+  incorrect_number: 'incorrect_details',
+  incorrect_zip: 'incorrect_details',
+  invalid_cvc: 'incorrect_details',
+  invalid_expiry_month: 'incorrect_details',
+  invalid_expiry_year: 'incorrect_details',
+  invalid_number: 'incorrect_details',
+  authentication_required: 'authentication_failed',
+  payment_intent_authentication_failure: 'authentication_failed',
+  processing_error: 'processing_error',
+  card_velocity_exceeded: 'limit_exceeded',
+  withdrawal_count_limit_exceeded: 'limit_exceeded',
+  card_not_supported: 'not_supported',
+  currency_not_supported: 'not_supported',
+  transaction_not_allowed: 'not_supported',
+};
+function declineReason(error: Stripe.PaymentIntent['last_payment_error']): CardDeclineReason {
+  const listed = DECLINES[error?.decline_code ?? ''] ?? DECLINES[error?.code ?? ''];
+  return listed ?? (error?.code === 'card_declined' ? 'declined' : 'other');
+}
 
 function intentPayment(intent: Stripe.PaymentIntent, payUrl = ''): ProviderPayment {
   if (intent.currency !== 'gbp' || !intent.amount) throw new Error('invalid Stripe payment');
@@ -342,13 +372,27 @@ export function createStripePaymentProvider(options: {
         event.type === 'payment_intent.payment_failed'
       ) {
         const intent = event.data.object;
+        if (event.type === 'payment_intent.payment_failed') {
+          // A declined attempt, in the wallet or on hosted Checkout: the customer may try again, so
+          // the payment still stands and this says only why. A balance invoice's is not read.
+          const { businessId, checkoutId, invoiceId } = intent.metadata ?? {};
+          if (!businessId || !checkoutId || invoiceId || intent.currency !== 'gbp' || !intent.amount)
+            return 'ignored';
+          return {
+            id: event.id,
+            type: 'payment.declined',
+            reference: intent.id,
+            amountPence: amount(intent.amount),
+            businessId,
+            checkoutId,
+            declineReason: declineReason(intent.last_payment_error),
+            occurredAt: new Date(event.created * 1000),
+          };
+        }
         // A hosted Checkout session has an intent of its own, which says what its session already
-        // says. Only a wallet payment this adapter created is read from its intent.
+        // says. Only a wallet payment this adapter created is settled or ended from its intent.
         if (intent.metadata?.flow !== WALLET_FLOW || !intent.metadata.businessId) return 'ignored';
         if (intent.currency !== 'gbp') return 'ignored';
-        // A declined attempt is told to the customer in the wallet, who may try again: the payment
-        // still stands until it is paid, cancelled, or its hold ends.
-        if (event.type === 'payment_intent.payment_failed') return 'ignored';
         const paid = event.type === 'payment_intent.succeeded';
         const taken = paid ? intent.amount_received : intent.amount;
         if (!taken) return 'ignored';

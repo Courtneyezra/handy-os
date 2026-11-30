@@ -20,6 +20,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNow } from '../lib/clock';
 import { QuoteFailure, type QuoteClient } from './api';
+import type { Track } from './express/track';
 import { useQuoteView } from './express/useQuoteView';
 import { AgreedPrice, QuoteCard } from './QuoteCard';
 import { QuoteIntro, type INTRO_PACE } from './QuoteIntro';
@@ -62,6 +63,8 @@ export interface QuotePageProps {
   introPace?: typeof INTRO_PACE;
   /** A return visit to the link: the price seal is calm, as the old page showed a returning customer. */
   returning?: boolean;
+  /** The page's record of what the customer does. */
+  track?: Track | undefined;
 }
 
 export function QuotePage({
@@ -74,6 +77,7 @@ export function QuotePage({
   onGiftChange,
   introPace,
   returning = false,
+  track,
 }: QuotePageProps) {
   const [pickedOptions, setPickedOptions] = useState<ServiceOption[]>([]);
   const [chosenDeclines, setDeclined] = useState<string[]>([]);
@@ -173,6 +177,7 @@ export function QuotePage({
               gift={gift}
               onGiftChange={onGiftChange}
               calm={returning}
+              track={track}
             />
           </div>
         </div>
