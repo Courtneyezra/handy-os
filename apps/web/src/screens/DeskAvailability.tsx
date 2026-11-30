@@ -107,7 +107,7 @@ function useDiaryChange(
         {pending.clashes.map((clash) => (
           <li key={clash.jobId}>
             {`${dayWords(clash.day)}, ${SLOT_WORDS[clash.slot]}: ${clash.title} (${
-              clash.status === 'held' ? 'a customer is paying for it now' : 'booked'
+              clash.status === 'held' ? 'held for a customer' : 'booked'
             })`}
           </li>
         ))}

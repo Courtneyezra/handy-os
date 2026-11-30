@@ -25,6 +25,7 @@ import {
 import { quotePagePath, systemActor } from '@handy-os/contracts';
 import { withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import {
+  CHECKOUT_CLOCK,
   completeJob as presentBalance,
   expireCheckout,
   loadCheckout,
@@ -45,6 +46,7 @@ import {
   alertNoOffers,
   benOwnsJob,
   choosePicksAlerts,
+  closeInstantCheckout,
   closeOffersWindow,
   instantPageStart,
   lapseOffer,
@@ -380,14 +382,19 @@ export function queueHandlers({
         now: () => now,
       }),
     'checkout.expire': (work, now) =>
-      withBusiness(db, { businessId: work.businessId }, (scope) =>
-        expireCheckout(scope, work.payload.checkoutId, now),
-      ),
-    // Outside any transaction: the provider is asked after the close has committed.
-    'checkout.cancel_payment': async (work) => {
-      const checkout = await withBusiness(db, { businessId: work.businessId }, (scope) =>
-        loadCheckout(scope, work.payload.checkoutId),
-      );
+      withBusiness(db, { businessId: work.businessId }, async (scope) => {
+        const { checkoutId } = work.payload;
+        const expired = await expireCheckout(scope, checkoutId, now);
+        await closeInstantCheckout(scope, { checkoutId, by: CHECKOUT_CLOCK }, now);
+        return expired;
+      }),
+    // The provider is asked outside any transaction, after the close has committed.
+    'checkout.cancel_payment': async (work, now) => {
+      const checkout = await withBusiness(db, { businessId: work.businessId }, async (scope) => {
+        // Every close but a refused payment queues this, a replaced or superseded checkout's among them.
+        await closeInstantCheckout(scope, { checkoutId: work.payload.checkoutId, by: CHECKOUT_CLOCK }, now);
+        return loadCheckout(scope, work.payload.checkoutId);
+      });
       if (!checkout?.providerReference || checkout.provider !== payments.name) return false;
       if (checkout.status === 'open' || checkout.status === 'paid') return false;
       await payments.cancelPayment(checkout.providerReference);
