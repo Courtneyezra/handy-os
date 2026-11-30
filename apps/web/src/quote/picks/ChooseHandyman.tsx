@@ -49,7 +49,10 @@ export const handyPriceName = (checkFirst: boolean) =>
 /** The range the handymen price within, on a job with no price of Handy's own to book. */
 export const HANDY_GUIDE_NAME = 'Handy’s guide';
 export const HANDY_PRICE_TAGLINE = 'Vetted local handymen';
-/** The privacy notice's own words on how a price is worked out. */
+/**
+ * The founder's chosen words: they open like the privacy notice's section of the same heading, which
+ * goes on to name the date option and how full the diary is.
+ */
 export const HOW_PRICED_WORDS =
   'Our systems work out your price automatically from the work itself: the kind of job and the time and materials it needs.';
 /** What the lobby says while no handyman has priced yet. */
@@ -457,7 +460,7 @@ export const AI_PRICE_PROMISES = [
 /**
  * Why a customer can trust the instant price, opened from its card: what we understood of their job,
  * what is included, what is guaranteed and that it is worked out automatically. No figure, rate or
- * split of the price is shown, so nothing of how Handy prices is given away.
+ * split of the price is shown, so Handy's rates are not given away.
  */
 function WhyThisPrice({
   why,

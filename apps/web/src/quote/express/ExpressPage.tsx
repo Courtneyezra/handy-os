@@ -222,8 +222,8 @@ export function ExpressPage({
   );
   const rawPick = picks?.selection.offer ?? null;
   const pick = rawPick ? pricedOffer(rawPick) : null;
-  // The handyman she had picked can no longer be booked for the jobs she keeps: back to the instant price (or to
-  // no choice, on a job with no instant price), and his greyed row says why.
+  // The handyman she had picked can no longer be booked for the jobs she keeps: back to the instant
+  // price (or to no choice, on a job with no instant price), and his greyed row says why.
   const pickedOff = Boolean(pick?.unbookable);
   useEffect(() => {
     if (pickedOff) picks?.selection.select(null);
