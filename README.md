@@ -1050,7 +1050,9 @@ including its variables, retain their punctuation.
 - An explicit text-only or no-call preference takes effect independently of which desk lane handles
   the message and remains effective on later turns of that case. A later explicit request for a call
   is read by the model: a confident reading records sourced consent allowing calls again before
-  the call path proceeds; uncertain readings follow the communication-review policy above. A declined call offer gets no separate preference confirmation. Other fixed
+  the call path proceeds; uncertain readings follow the communication-review policy above. A confident
+  reading of either counts only when the customer's own words name a way of being contacted, or our last
+  message to them mentioned a call; otherwise nothing is recorded. A declined call offer gets no separate preference confirmation. Other fixed
   preference confirmations can also go on handyman-controlled jobs; human control suppresses them. A no-call preference blocks calls from Handy; customers can still ring Handy.
 - Corrections, withdrawal or replacement of quoted work go to human scope review before further
   quote or payment actions. Uncertain changes temporarily withhold those actions; the named owner's

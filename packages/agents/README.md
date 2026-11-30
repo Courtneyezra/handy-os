@@ -1213,7 +1213,12 @@ in ascending inbound event sequence; Desk reuses their recorded verdicts and the
 source. The shared consent writer serializes call preferences by customer and rejects older source
 readings after a newer preference is recorded, regardless of worker commit order.
 The [product message rules](../../README.md#notification-and-message-tone) own the carrier-keyword
-boundary and confidence policy. Classification failures
+boundary and confidence policy. A sure `call_only` or `calls_allowed`
+reading also needs words about contact (`withPreferenceEvidence`), or it is taken as `none`: this
+classifier is given only the customer's messages, so it cannot see the question an answer belongs
+to. Desk applies the same check to its own router's reading, never to a recorded intake verdict.
+[Router](src/router/router.test.ts), [desk](src/preference-evidence.test.ts) and
+[intake](../../apps/worker/src/communication-intake.test.ts) tests cover it. Classification failures
 and low confidence record no consent; readings blocked under that policy get
 source-linked review through the existing recovery queue, and existing human control suppresses
 automated replies.

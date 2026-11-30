@@ -80,4 +80,5 @@ export {
   communicationBlocks,
   communicationThreshold,
   mayWithdrawContact,
+  withPreferenceEvidence,
 } from './communication';
