@@ -536,7 +536,7 @@ describe('the lead agent in the worker', () => {
   // The fix asked for on 30 Nov 2026: with nobody eligible the job has Ben's `nobody_to_offer` card,
   // so the reply says the desk will come back to her and promises no price.
   it('raises the card as a postcode lands on a job no handyman is eligible for, directory or not', async () => {
-    const vet = (approved: boolean) =>
+    const vet = (approved: boolean, at: Date) =>
       withBusiness(t.db, areaBusiness, (scope) =>
         vetHandyman(
           scope,
@@ -546,7 +546,7 @@ describe('the lead agent in the worker', () => {
             insuredUntil: '2027-10-01',
             by: systemActor('test'),
           },
-          now(),
+          at,
         ),
       );
     await withBusiness(t.db, areaBusiness, (scope) =>
@@ -588,12 +588,13 @@ describe('the lead agent in the worker', () => {
       );
     await record();
     expect(await ports.coverage!()).toBe(true);
-    await vet(false);
+    // A vetting's event is keyed by its instant: two need two, and neither may be after the clock.
+    await vet(false, new Date(now().getTime() - 1));
     try {
       await record();
       expect(await ports.coverage!()).toBe(false);
     } finally {
-      await vet(true);
+      await vet(true, now());
     }
   });
 
