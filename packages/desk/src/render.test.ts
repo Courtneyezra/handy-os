@@ -562,6 +562,19 @@ describe('renderEmail', () => {
     expect(renderEmail(' \n ', { asTyped: true }).ok).toBe(false);
   });
 
+  /** Intent: approved piece 2, the desk's words that go by email carry none of WhatsApp's formatting. */
+  it("takes WhatsApp's bold marks off a composed letter, keeping a size's asterisks and a person's own words", () => {
+    const composed = renderEmail('Which *room* are the doors in?\n\nIs the timber 4*2 or 6*2?', {
+      name: 'Sam Jones',
+    });
+    expect(composed.bubbles[0]!.text).toBe(
+      'Hi Sam,\n\nWhich room are the doors in?\n\nIs the timber 4*2 or 6*2?\n\nThanks,\nBen\nHandy Services',
+    );
+    expect(renderEmail('Which *room* is it?', { asTyped: true }).bubbles[0]!.text).toBe(
+      'Which *room* is it?',
+    );
+  });
+
   it('greets by the first name alone, and by nobody when there is no name', () => {
     expect(firstNameOf('Sam Jones')).toBe('Sam');
     expect(firstNameOf('  Sam  ')).toBe('Sam');

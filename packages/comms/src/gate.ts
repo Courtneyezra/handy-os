@@ -2,7 +2,13 @@ import { hasNewerInbound } from './inbound-currentness';
 import { customerContactHeld, lockContact } from './contact-lock';
 import { approvedSms, emergencySms, emergencyFollowupSms, notOnWhatsApp, systemSms } from './sms-policy';
 import { resolveApprovedTemplate } from './approved-templates';
-import { takeThread, typingGap, withoutDashPunctuation, DEFAULT_FIXED_LINES } from '@handy-os/desk';
+import {
+  takeThread,
+  typingGap,
+  withoutBoldMarks,
+  withoutDashPunctuation,
+  DEFAULT_FIXED_LINES,
+} from '@handy-os/desk';
 /**
  * THE ONE GATE. A message leaves the system only through `sendMessage` (and the SMS that
  * `deliveryReported` sends in a failed WhatsApp's place). Nothing else in the repository calls a
@@ -1045,7 +1051,7 @@ const mailboxOf = (own: { label: string; address: string }) =>
   `${own.label.replace(/[<>"\r\n]/g, '').trim()} <${own.address}>`;
 
 /** WhatsApp's words as a letter: no bubble separators and none of its bold marks. */
-const letterOf = (body: string) => smsBody(body).replace(/\*([^*\n]+)\*/g, '$1');
+const letterOf = (body: string) => withoutBoldMarks(smsBody(body));
 
 function supersededAttempts(
   turnId: string,

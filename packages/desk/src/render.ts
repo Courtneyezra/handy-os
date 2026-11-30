@@ -408,6 +408,17 @@ export function firstNameOf(name: string | null | undefined): string | null {
 }
 
 /**
+ * A mark counts only where it hugs the words and no letter or digit sits outside it, so the
+ * asterisks of a size such as 4*2 stay.
+ */
+const RE_BOLD_MARKS = /(?<![\w*])\*([^\s*](?:[^*\n]*[^\s*])?)\*(?![\w*])/g;
+
+/** WhatsApp's bold marks taken off words that go as an email, where they would show as asterisks. */
+export function withoutBoldMarks(text: string): string {
+  return text.replace(RE_BOLD_MARKS, '$1');
+}
+
+/**
  * Email: the one reply as a letter, "Hi <first name>," the paragraphs, then the sign-off. One
  * bubble, because an email is one message. `asTyped` is a person's own words: the letter is what
  * they typed, line breaks and all, with no greeting and no sign-off put around it.
@@ -428,7 +439,7 @@ export function renderEmail(
   }
   const paragraphs = splitTrailingSignOff(reply)
     .body.split(/\n\s*\n+/)
-    .map((p) => p.replace(/\s*\n\s*/g, ' ').trim())
+    .map((p) => withoutBoldMarks(p.replace(/\s*\n\s*/g, ' ').trim()))
     .filter(Boolean);
   // A fixed line already closes with Ben's "Thanks / Ben"; the letter's own sign-off replaces it rather than doubling it.
   if (paragraphs.length > 1 && RE_REPLY_SIGN_OFF.test(paragraphs[paragraphs.length - 1]!)) paragraphs.pop();
