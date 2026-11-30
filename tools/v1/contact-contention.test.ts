@@ -237,11 +237,11 @@ it('outbound provider IO holds contact until it finishes; reassignment then refu
 });
 
 /**
- * The order CI met by chance, held on purpose. Ben's reassignment holds the job and the customer
- * (as releaseLead's conversation does) while a send settles: its turn.sent row names the job and the
- * customer, so the foreign keys share-lock both and it waits on the customer. Placing the job then
- * sends Handy's standing draft, and approving it must not ask for a job lock the settling send's
- * share lock refuses: that closed the cycle, and Postgres killed one side with 40P01.
+ * An order the scheduler can reach by chance, held on purpose. Ben's reassignment holds the job and
+ * the customer (as releaseLead's conversation does) while a send settles: its turn.sent row names the
+ * job and the customer, so the foreign keys share-lock both and it waits on the customer. Placing the
+ * job then sends Handy's standing draft, and approving it must not ask for a job lock the settling
+ * send's share lock refuses: that would close the cycle, and Postgres kills one side with 40P01.
  */
 it('placing a job with a standing draft never deadlocks against a send settling on it', async () => {
   const f = await fixture();

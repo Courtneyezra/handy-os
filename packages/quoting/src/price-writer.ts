@@ -3535,7 +3535,7 @@ export async function approveForPicks(scope: BusinessScope, versionId: string, n
   if (!version) return false;
   // The job lock every contact path takes (`lockJobRow`, `lockContact`). FOR UPDATE would also refuse
   // the share lock an event naming the job takes on it, and Ben placing a job reaches here holding
-  // the customer's row: a send settling on the job, waiting on that row, then closed a deadlock.
+  // the customer's row: a send settling on the job, waiting on that row, would close a deadlock.
   await scope.tx
     .select({ id: jobs.id })
     .from(jobs)
