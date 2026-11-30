@@ -969,7 +969,12 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   [`greeting-follow-up.test.ts`](../../apps/worker/src/greeting-follow-up.test.ts) proves the
   timing, suppression and retry behavior.
   A WhatsApp photo or video with no text and no open case bypasses low-confidence escalation
-  when no human-review belt or urgency applies; an `unclear` intent becomes `new_enquiry`.
+  when no human-review belt or urgency applies; an `unclear` intent becomes `new_enquiry`. A
+  reading of no customer's (`supplier_or_spam`, `handyman_ops`, `recruitment`) of such a message,
+  at any confidence, counts as `unclear`, because the model sees no picture; the pre-filter still
+  stops a known contact's first. Any other message from someone with no open case that is read as no
+  customer's gets no reply from the desk, and the worker's
+  [stall watch](../../docs/comms-recovery.md#customer-waiting-safety-net) cards it for Ben.
   The case reader is shown the last few messages on each open conversation's case, oldest first and
   ending with ours (`OpenCase.recent`, filled by the worker's `recentBeforeReply`), so an answer is
   read as the reply to our question. The scoping belt keys on the sender, not on the reading: a

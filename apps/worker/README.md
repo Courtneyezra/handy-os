@@ -65,6 +65,11 @@ the working-hours count across a weekend and the October clock change.
 - **Pre-filter.** A number on the business's `router.known_suppliers` list and a system SMS are
   skipped before anything reads them: no model, no conversation, no reply. A handyman's and staff's
   numbers are the intake's `not_a_customer`, as before.
+- **Not a customer's.** A message from someone with no open case that the router reads as a
+  supplier's, spam, a handyman's or a job-seeker's settles `router_unattached`: nothing is sent, and
+  the [stall watch](../../docs/comms-recovery.md#customer-waiting-safety-net) cards it for Ben. A
+  wordless photo or video on WhatsApp is not read that way (the
+  [agents guide](../../packages/agents/README.md#the-case-router-wp1)).
 - **SMS and email.** Answered as WhatsApp is (the founder's decision of 18 Nov 2026): routed, then answered by the desk on
   the channel they came on, or on a live job routed to its handyman. No card and no holding reply.
   The [comms guide](../../packages/comms/README.md) owns outbound-channel policy.

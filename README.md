@@ -337,7 +337,8 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   Required escalations, such as a complaint or refund for Ben to review, are said in plain words.
 - **Loading.** The gap before the first reply. It is inside a minute and a half (`quote-to-booking`).
 - **Error.** Send failures follow the [delivery recovery rules](docs/comms-recovery.md#delivery-uncertainty-and-reconciliation).
-  Unanswered open cases have a [customer waiting safety net](docs/comms-recovery.md#customer-waiting-safety-net)
+  Unanswered open cases, and unanswered messages read as not from a customer, have a
+  [customer waiting safety net](docs/comms-recovery.md#customer-waiting-safety-net)
   on Ben’s desk. She is not shown an error code. Missing photos follow the
   [lead-agent media policy](packages/agents/README.md#the-quote-agent-wp5).
 - **Expired.** Outside the WhatsApp session window the quote goes as an approved template (ruling 34).
