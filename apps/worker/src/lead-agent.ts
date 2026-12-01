@@ -1078,7 +1078,7 @@ export function leadScopedTurn(
 export async function startApprovedReplyNudges(
   db: Database,
   context: BusinessContext,
-  input: { caseFileId: string; fromTurnId: string; afterNudge?: number },
+  input: { caseFileId: string; fromTurnId: string; afterNudge?: number; answers?: boolean },
   nudges: LeadNudges,
   now: Date,
 ): Promise<void> {
@@ -1088,8 +1088,7 @@ export async function startApprovedReplyNudges(
   if (!stored || !turn || !party) throw new Error('the approved reply has no case, turn or party');
   const lead = leadAgentFor(db, context, () => now, nudges);
   const jobId = stored.file.contactJobId ?? stored.jobId;
-  // An approved reply is the desk's answer too; a nudge starts no follow-ups.
-  if (jobId && !input.afterNudge) await lead.quoteAnswered!(stored.file, { jobId, turnId: turn.id });
+  if (jobId && input.answers) await lead.quoteAnswered!(stored.file, { jobId, turnId: turn.id });
   const current = leadCaseOf(stored.file, turn, party, { now, jobId });
   const config = await lead.config((await lead.enrich!(stored.file, current)).state);
   if (config && config.nudges.length > (input.afterNudge ?? 0))

@@ -66,8 +66,10 @@ the working-hours count across a weekend and the October clock change.
 
 The founder, 30 Nov 2026: two follow-ups inside WhatsApp's 24 hours, then a day-3 reminder. They are
 `quote.follow_up` jobs on `queue.jobs`, queued by @handy-os/quoting when a quote link is recorded as
-sent, by any delivery. When the desk answers a message from a customer on the job, they are queued
-again from that answer (`LeadDeskDeps.quoteAnswered`). The quoted stage has no nudge.
+sent, by any delivery. When the desk answers a question from a customer on the job, at once, once a
+person has answered it or once their approval sends the reply, they are queued again from that answer
+(`LeadDeskDeps.quoteAnswered`). Any other reply, such as to a thanks, queues nothing, so their message
+stops them. The quoted stage has no nudge.
 
 | Follow-up | When, in UK time                                                                                                     | Sender and form                                  |
 | --------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
@@ -87,10 +89,11 @@ again from that answer (`LeadDeskDeps.quoteAnswered`). The quoted stage has no n
   stop (to everything or to marketing) or said they are not ready; once the job has closed or a newer
   quote stands; while Ben or the job's handyman holds the thread; or over a held message.
 - A follow-up waits 30 minutes, once, when the customer was on the quote page in the last 30 minutes
-  or was sent anything in the last hour. One of the first two more than 12 hours late is dropped.
+  or was sent anything in the last hour. One of the first two more than 12 hours late is dropped; the
+  night it waits for the morning does not count.
 - At most one of each goes for a quote version, however often they are queued again, and no first
   after the second. Each records `quote.followed_up` with ids and which line went, never the words.
-- A quote sent before this was released is followed up only once the desk answers a later message on
+- A quote sent before this was released is followed up only once the desk answers a later question on
   its job.
 
 [`quote-follow-up.ts`](src/quote-follow-up.ts) owns the checks and the send, the times are in

@@ -811,6 +811,7 @@ export async function resolveCommunicationRecovery(
               caseFileId: stored.file.id,
               fromTurnId: input.sent.turnId,
               ...(item.proposal.nudge ? { afterNudge: item.proposal.nudge } : {}),
+              ...(item.proposal.answers ? { answers: true as const } : {}),
             },
             dedupeKey: `lead.nudges.start:${input.sent.turnId}`,
           },

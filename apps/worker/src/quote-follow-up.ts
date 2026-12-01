@@ -191,7 +191,7 @@ async function pageStepsOf(scope: BusinessScope, versionId: string) {
 async function firstLineOf(scope: BusinessScope, versionId: string): Promise<QuoteFollowUpLine> {
   const { names } = await pageStepsOf(scope, versionId);
   if ([...names].some((name) => BOOKING_STEPS.has(name))) return 'book';
-  return names.size ? 'opened' : 'unopened';
+  return names.has('quote_opened') ? 'opened' : 'unopened';
 }
 
 /** The follow-ups that have gone for a version, whichever message each was timed from. */
@@ -321,12 +321,19 @@ async function followUpDue(
   if (putsOff(await latestFromCustomer(scope, anchor.conversationId), cases[0]?.job.type)) return null;
 
   const windowEndsAt = channel === 'whatsapp' ? await customerWhatsappWindowEnds(scope, partyId) : null;
-  const again = async (runAt: Date, deferred: boolean) => {
+  const again = async (runAt: Date, deferred: boolean, movedTo = payload.movedTo) => {
     await enqueueJob(
       scope,
       {
         type: 'quote.follow_up',
-        payload: { jobId, versionId, anchorTurnId, step, ...(deferred ? { deferred: true as const } : {}) },
+        payload: {
+          jobId,
+          versionId,
+          anchorTurnId,
+          step,
+          ...(deferred ? { deferred: true as const } : {}),
+          ...(movedTo ? { movedTo } : {}),
+        },
         dedupeKey: `${sendKey(payload)}:${runAt.toISOString()}${deferred ? ':deferred' : ''}`,
         runAt,
       },
@@ -351,8 +358,13 @@ async function followUpDue(
   if (step === 'day_three') {
     // The reminder is for day 3: one that missed it does not go later.
     if (ukDay(now) !== ukDay(at) || now.getTime() >= ukInstant(ukDay(at), '20:00').getTime()) return null;
-  } else if (now.getTime() - at.getTime() > FOLLOW_UP_LATE_LIMIT_MS) return null;
-  else if (nextSociable(now).getTime() !== now.getTime()) return again(nextSociable(now), !!payload.deferred);
+  } else {
+    // Lateness runs from the morning it was moved to, so a night's wait does not drop it.
+    const expected = Math.max(at.getTime(), payload.movedTo ? Date.parse(payload.movedTo) : 0);
+    if (now.getTime() - expected > FOLLOW_UP_LATE_LIMIT_MS) return null;
+    const open = nextSociable(now);
+    if (open.getTime() !== now.getTime()) return again(open, !!payload.deferred, open.toISOString());
+  }
 
   const [fromUs] = await scope.tx
     .select({ id: turns.id })

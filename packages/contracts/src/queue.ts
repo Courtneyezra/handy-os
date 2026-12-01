@@ -124,6 +124,8 @@ export const QUEUE_REGISTRY = {
       caseFileId: id,
       fromTurnId: id,
       afterNudge: z.number().int().min(1).max(5).optional(),
+      /** The approved reply answers what the customer asked, so the quote's follow-ups run from it. */
+      answers: z.literal(true).optional(),
     }),
   },
   'communication.confirm_preference': {
@@ -263,6 +265,8 @@ export const QUEUE_REGISTRY = {
       anchorTurnId: id,
       step: z.enum(QUOTE_FOLLOW_UP_STEPS),
       deferred: z.literal(true).optional(),
+      /** The morning a send due out of hours was moved to. */
+      movedTo: z.iso.datetime().optional(),
     }),
   },
   /**

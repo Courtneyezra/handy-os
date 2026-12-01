@@ -53,6 +53,7 @@ import {
 import { priceTestJob } from '@handy-os/quoting/testing';
 import { and, eq } from 'drizzle-orm';
 import { queueHandlers } from './handlers';
+import { startApprovedReplyNudges } from './lead-agent';
 import { createWorker } from './queue';
 
 const ORIGIN = 'https://quotes.example.invalid';
@@ -87,7 +88,7 @@ const SUMMER_TIME = Date.parse('2028-03-26T00:00:00Z');
 function freshDay(): string {
   if (nextDay + 7 * DAY > SUMMER_TIME) throw new Error('out of winter days for another customer');
   const day = new Date(nextDay).toISOString().slice(0, 10);
-  nextDay += 5 * DAY;
+  nextDay += 4 * DAY;
   return day;
 }
 const at = (day: string, time: string, daysOn = 0) =>
@@ -466,6 +467,15 @@ describe('which first line goes', () => {
     expect((await followedUp(customer))[0]!.line).toBe('opened');
   });
 
+  // Approved plan: with no `quote_opened` the quote counts as never opened.
+  it('does not say they have looked when the page recorded a step but never an opening', async () => {
+    const customer = await quotedCustomer();
+    clock = at(customer.day, '10:05').getTime();
+    await onThePage(customer, 'skeleton_ms', { ms: 900 });
+    await runUntil(at(customer.day, '12:30'));
+    expect(customer.heard().map((m) => m.body)).toEqual([words.unopened('Hi Alex', customer.link)]);
+  });
+
   it('offers help to a customer who tapped Book and stopped, an hour after that tap', async () => {
     const customer = await quotedCustomer();
     await runUntil(at(customer.day, '11:30'));
@@ -493,6 +503,19 @@ describe('a follow-up that finds the customer busy', () => {
     expect((await followedUp(customer)).map((row) => [row.step, row.at])).toEqual([
       ['first', at(customer.day, '16:00')],
       ['second', at(customer.day, '09:30', 1)],
+    ]);
+  });
+
+  // Approved plan: a follow-up goes between 8 AM and 8 PM, "otherwise 8 AM next".
+  it('goes at 8 AM next day when its half hour runs past 8 PM', async () => {
+    const customer = await quotedCustomer({ time: '17:45' });
+    await runUntil(at(customer.day, '19:30'));
+    await weSay(customer, 'Your handyman is based nearby.');
+    await runUntil(at(customer.day, '07:59', 1));
+    expect(await followedUp(customer)).toEqual([]);
+    await runUntil(at(customer.day, '08:00', 1));
+    expect((await followedUp(customer)).map((row) => [row.step, row.at])).toEqual([
+      ['first', at(customer.day, '08:00', 1)],
     ]);
   });
 
@@ -709,6 +732,48 @@ describe('after the desk has answered a question', () => {
     expect((await followedUp(customer)).map((row) => [row.step, row.at])).toEqual([
       ['first', at(customer.day, '13:02')],
       ['second', at(customer.day, '09:00', 1)],
+    ]);
+  });
+
+  // The founder's follow-up cadence (30 Nov 2026): an approved answer is the desk's answer.
+  it('they run again from an approved reply that answered them, and from no other approved reply', async () => {
+    const customer = await quotedCustomer();
+    await runUntil(at(customer.day, '11:00'));
+    await writesIn(customer.phone, 'Does that include the parts?');
+    clock += 2 * MINUTE;
+    const answer = await weSay(customer, 'Yes, parts are included.');
+    const { file } = openConversation(
+      { personId: customer.partyId, text: 'Does that include the parts?' },
+      { newId: () => randomUUID() },
+    );
+    file.turns.push({ ...file.turns[0]!, id: answer.turnId, direction: 'outbound' });
+    await withBusiness(t.db, business, async (scope) => {
+      const conversation = await conversationOf(scope, customer.partyId);
+      await createCaseFile(scope, {
+        file,
+        conversationId: conversation!.id,
+        partyId: customer.partyId,
+        jobId: customer.jobId,
+        by: systemActor('test'),
+      });
+    });
+    const nudges = { start: async () => {}, replied: async () => {} };
+    const approved = { caseFileId: file.id, fromTurnId: answer.turnId };
+    const timedFromIt = async () =>
+      (
+        await t.admin(
+          "select 1 from queue.jobs where business_id=$1 and type='quote.follow_up' and payload->>'anchorTurnId'=$2",
+          [business.businessId, answer.turnId],
+        )
+      ).length;
+
+    await startApprovedReplyNudges(t.db, business, approved, nudges, now());
+    expect(await timedFromIt()).toBe(0);
+
+    await startApprovedReplyNudges(t.db, business, { ...approved, answers: true }, nudges, now());
+    await runUntil(at(customer.day, '13:30'));
+    expect((await followedUp(customer)).map((row) => [row.step, row.at])).toEqual([
+      ['first', at(customer.day, '13:02')],
     ]);
   });
 
