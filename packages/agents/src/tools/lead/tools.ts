@@ -2503,7 +2503,10 @@ const escalate: LeadToolDef<{
         "this complaint is on Ben's desk already: answer it warmly in your own words (sorry it has not been right, we are looking into it properly), promise no time or outcome, and hand nothing over again",
       );
     const own = ownToAnswer(ctx.leadCase);
-    if (own && ['complaint', 'pricing', 'identity', 'other'].includes(args.reason))
+    // read_quote cannot run for an unproven contact, so only a person can say who priced their quote.
+    const identityFirst =
+      args.reason === 'identity' && !ctx.leadCase.identity.proven && whoPricedAsked(ctx.leadCase);
+    if (own && !identityFirst && ['complaint', 'pricing', 'identity', 'other'].includes(args.reason))
       return refuse(OWN_TO_ANSWER[own]);
     if (!ctx.ports.escalate) return refuse('escalation dispatch is not configured');
     const note = args.note.trim().slice(0, 300);

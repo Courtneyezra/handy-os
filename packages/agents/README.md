@@ -647,7 +647,8 @@ below names the test or journey that proves it.
   Handy's price approved by the system, a handyman's own price, or a price a handyman or Ben
   approved. `read_quote` returns it as `pricedBySentence` only on a turn that asks, and
   `send_message` refuses a reply without it, word for word; `flag_human` and `escalate` refuse to
-  hand the question over. A price written by hand, imported, or changed from a handyman's own has no
+  hand the question over. The question counts across all their messages since our last one. A contact
+  not proven on the channel cannot have the quote read, so `escalate` for `identity` stays open. A price written by hand, imported, or changed from a handyman's own has no
   true sentence: the field is null, the lead says it has no detail to hand and flags
   `fact_not_approved`. Both readers match known sentence shapes, so a question worded some other
   way relies on the instructions. Proved by [`who-priced.test.ts`](src/tools/lead/who-priced.test.ts),

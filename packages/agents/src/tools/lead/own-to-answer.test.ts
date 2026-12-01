@@ -94,9 +94,18 @@ describe('a question about who priced the quote', () => {
     expect(asksWhoPriced(text)).toBe(false);
   });
 
-  it('is not the desk’s own beside something of ours gone wrong', () => {
-    const text = 'Your man damaged my wall. Who priced this?';
-    expect(ownToAnswer({ thread: thread(['customer', text]) })).toBeNull();
+  it.each(['thanks', ''])('is still ours when “%s” follows it before our reply', (next) => {
+    const burst = thread(['customer', 'Was my quote done by AI?'], ['customer', next]);
+    expect(ownToAnswer({ thread: burst })).toBe('ai_question');
+  });
+
+  it.each([
+    [['Your man damaged my wall. Who priced this?']],
+    [['Your man damaged my wall.', 'Who priced this?']],
+    [['Who priced this?', 'Your man damaged my wall.']],
+  ])('is not the desk’s own beside something of ours gone wrong: %j', (said) => {
+    const burst = thread(...said.map((text) => ['customer', text] as ['customer', string]));
+    expect(ownToAnswer({ thread: burst })).toBeNull();
   });
 });
 

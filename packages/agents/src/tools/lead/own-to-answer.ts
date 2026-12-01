@@ -111,14 +111,17 @@ export function whoPricedAsked(c: Pick<LeadCase, 'thread'>): boolean {
 }
 
 /**
- * Why the customer's latest message is ours to answer and not Ben's, or null: shock at the price or a
- * haggle, or a question about AI, with nothing of ours gone wrong in it.
+ * Why what the customer said is ours to answer and not Ben's, or null: their latest message is shock at
+ * the price, a haggle or a question about AI, with nothing of ours gone wrong in it. Who priced their
+ * quote is judged as the send check judges it (`whoPricedAsked`), so no reply is made to carry the
+ * sentence while the question can still be handed over, and a complaint beside it stays Ben's.
  */
 export function ownToAnswer(c: Pick<LeadCase, 'thread'>): 'price_shock' | 'ai_question' | null {
+  if (whoPricedAsked(c)) return 'ai_question';
   const text = latestCustomer(c);
-  if (!text || somethingWrong(text)) return null;
+  if (somethingWrong(text)) return null;
   if (priceShock(text)) return 'price_shock';
-  if (aboutAi(text)) return 'ai_question';
+  if (!asksWhoPriced(text) && aboutAi(text)) return 'ai_question';
   return null;
 }
 

@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { runLeadTool } from './index';
 import { configFor, leadCase, thread, toolContext } from './test-case';
-import type { LeadQuoteRef, QuoteSummary } from './types';
+import type { LeadCase, LeadQuoteRef, QuoteSummary } from './types';
 
 const SENTENCES = {
   system:
@@ -38,9 +38,10 @@ const context = (
   pricedBy: QuoteSummary['pricedBy'],
   lines: Parameters<typeof thread> = [['customer', 'Who worked out this price?']],
   quote: LeadQuoteRef = { ref: 'q1', status: 'sent' },
+  over: Partial<LeadCase> = {},
 ) => {
   const dispatched: string[] = [];
-  const ctx = toolContext(leadCase({ state: 'quoted', quote, thread: thread(...lines) }), {
+  const ctx = toolContext(leadCase({ state: 'quoted', quote, thread: thread(...lines), ...over }), {
     ports: {
       knowledge: () => [],
       readQuote: async () => summary(pricedBy),
@@ -93,23 +94,47 @@ describe('a customer who asks who priced their quote', () => {
     expect((await send(ctx, 'No problem.')).refused).toMatch(/word for word/);
   });
 
-  it('is never handed to Ben', async () => {
-    const { ctx, dispatched } = context('system', [['customer', 'Did a person price this or a computer?']]);
-    const escalated = await runLeadTool(
-      'escalate',
-      { target: 'ben', reason: 'other', note: 'asks who priced the job' },
-      tools,
-      ctx,
-    );
-    expect(escalated.refused).toMatch(/pricedBySentence word for word/);
-    const flagged = await runLeadTool(
-      'flag_human',
-      { reason: 'question_for_ben', note: 'asks who priced the job' },
-      tools,
-      ctx,
-    );
-    expect(flagged.refused).toMatch(/pricedBySentence word for word/);
-    expect(dispatched).toEqual([]);
+  it.each([[['Did a person price this or a computer?']], [['Was my quote done by AI?', 'thanks']]])(
+    'is never handed to Ben: %j',
+    async (said) => {
+      const { ctx, dispatched } = context(
+        'system',
+        said.map((text) => ['customer', text] as ['customer', string]),
+      );
+      const escalated = await runLeadTool(
+        'escalate',
+        { target: 'ben', reason: 'other', note: 'asks who priced the job' },
+        tools,
+        ctx,
+      );
+      expect(escalated.refused).toMatch(/pricedBySentence word for word/);
+      const flagged = await runLeadTool(
+        'flag_human',
+        { reason: 'question_for_ben', note: 'asks who priced the job' },
+        tools,
+        ctx,
+      );
+      expect(flagged.refused).toMatch(/pricedBySentence word for word/);
+      expect(dispatched).toEqual([]);
+    },
+  );
+
+  it('is handed to Ben to check who they are where the channel has not proven it', async () => {
+    const unproven: Partial<LeadCase> = { channel: 'email', identity: { proven: false } };
+    const handOver = (ctx: Context) =>
+      runLeadTool(
+        'escalate',
+        { target: 'ben', reason: 'identity', note: 'asks about their quote' },
+        tools,
+        ctx,
+      );
+    const priced = context('system', undefined, undefined, unproven);
+    expect((await handOver(priced.ctx)).refused).toBeUndefined();
+    expect(priced.dispatched).toEqual(['asks about their quote']);
+    expect((await send(priced.ctx, 'Thanks, we have passed that on.')).refused).toBeUndefined();
+    const bot = context('system', [['customer', 'Are you a bot?']], undefined, unproven);
+    expect((await handOver(bot.ctx)).refused).toMatch(/talking to AI is ours to answer/);
+    expect(bot.dispatched).toEqual([]);
   });
 
   it('is told no sentence where none is true, and may be answered honestly with Ben told', async () => {

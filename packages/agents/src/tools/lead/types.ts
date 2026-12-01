@@ -283,7 +283,7 @@ export interface QuotePageFacts {
   /** The first day the instant page offers to book, `YYYY-MM-DD`; null where it offers none, and on other pages. */
   firstDay: string | null;
   dateOptions: readonly ('pick_a_day' | 'flex' | 'relax' | 'priority')[];
-  /** Handy's fixed price on a scope the quote agent was unsure of: confirmed after a photo check. */
+  /** Handy's price on a scope the quote agent was unsure of: fixed only after a photo check. */
   checkFirst: boolean;
   /** What paying in full takes off, as a whole percent; null where the page offers no saving. */
   payInFullPercent: number | null;
