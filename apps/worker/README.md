@@ -49,8 +49,9 @@ running the desk turn and checking that the customer is still waiting.
 
 A post-call follow-up that goes enqueues `lead.nudges.start` too, so it is reminded as a written ask
 is. A call opens no WhatsApp window, so a reminder due while the window is shut is the approved
-`video_request` template, sent once, without a model call, under the ladder's `nudge` level. Proved
-by `src/post-call.test.ts`.
+`video_request` template, sent once, without a model call, under the ladder's `nudge` level. To a
+mobile WhatsApp has refused, one `call_request` text goes in its place
+([rules](../../packages/agents/README.md#the-quote-agent-wp5)). Proved by `src/post-call.test.ts`.
 
 Successful approval of a held agent reply enqueues `lead.nudges.start` in the recovery transaction.
 The worker reads the case's current state configuration and starts its nudges from the approved
