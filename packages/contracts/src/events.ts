@@ -1572,7 +1572,10 @@ export const EVENT_REGISTRY = {
       reasons: z.array(z.enum(QUOTE_REVIEW_REASONS)).min(1),
     }),
   },
-  /** A person passed a price held for review; the system approves and sends it next. */
+  /**
+   * A person passed a price that needed its check: one held for review, or a big or complex draft
+   * never held that they sent from its unsent card. The system approves and sends it next.
+   */
   'quote.version_review_released': {
     subject: 'quote_versions',
     version: 1,
