@@ -349,6 +349,18 @@ describe('the card stack', () => {
     ]);
   });
 
+  it('opens the row he pressed even while the settings are still being read', async () => {
+    let settle: (view: unknown) => void = () => {};
+    const settings = new Promise((resolve) => (settle = resolve));
+    open([complaint(1, 40, 10), nobody], {
+      [API_ROUTES.settingProposals.path]: settings,
+    });
+    await userEvent.click((await waitingRows())[1]!);
+    settle({ proposals: [] });
+    expect(headingOf(await card())).toBe('Repair the garden fence');
+    expect(pager()).toHaveTextContent('2 / 2');
+  });
+
   it('puts a card aside, brings up the next, and brings it back from its row', async () => {
     const { calls } = open([complaint(1, 40, 10), nobody]);
     await userEvent.click(within(await card()).getByRole('button', { name: 'Put aside' }));

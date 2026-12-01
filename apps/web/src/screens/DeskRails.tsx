@@ -74,12 +74,7 @@ function Row({
   onClick: () => void;
 }) {
   return (
-    <button
-      type="button"
-      className="hb-row dv-row"
-      aria-current={open ? 'true' : undefined}
-      onClick={onClick}
-    >
+    <button type="button" className="hb-row" aria-current={open ? 'true' : undefined} onClick={onClick}>
       <Dot tone={tone} />
       <span className="hb-row-main">
         <span className="hb-row-title">{title}</span>

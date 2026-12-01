@@ -89,6 +89,8 @@ export function useDeskPile(cards: readonly PileCard[] | undefined, showing: boo
       const back = (cards ?? []).filter((card) => card.key === key || aside[card.key] !== card.stamp);
       const at = back.findIndex((card) => card.key === key);
       if (at >= 0) setHeld({ key, title: back[at]!.title, at });
+      // A row can be pressed while the settings are still being read, before the pile is laid.
+      else if (!cards) setHeld({ key, title: '', at: 0 });
     },
     [cards, aside],
   );

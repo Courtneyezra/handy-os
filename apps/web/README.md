@@ -501,31 +501,45 @@ The page only reads; nothing on it starts a run. The
 ## Ben's desk home
 
 `/desk` is Ben's one screen, for whoever may see the desk (`approvals.decide`). It reads
-`deskExceptions` and `deskHome` every half minute and decides nothing itself. Three lanes sit side by
-side on a desk and stack on a phone:
+`deskExceptions`, `deskHome` and the settings waiting to be co-signed every half minute, with the
+morning brief, and decides nothing itself. It wears its own colours and type
+([ruling 288](../../docs/rulings.md)), dark until he picks light colours from **More pages**. From
+900px it is two side panels and a stage; narrower, one column at a time (ruling 98), with each panel
+behind a header above the card.
 
-- **Needs you**: what waits on him, grouped in the order he works it: customers waiting on a reply,
-  calls to make or write up, [quotes not sent](../../packages/orchestration/README.md#a-quote-never-sent),
-  jobs nobody can take, then everything else. One customer's cards
-  fold into one row, across her jobs and conversations (a card that names no customer folds by its
-  job, then its conversation), in the lane of its most urgent card, newest first, with a count of the older ones. A row opens a slim card in
-  place: what happened, why it stopped, then buttons that say what they do ("Close, nothing sent",
-  "Release reply to customer", "Give it to this handyman"). The job, the conversation and the full
-  card (`/desk/item/:exceptionId`) fold away under it. A lead with no first human contact is listed
-  only when it has no card.
-- **Quiet quotes**, under Needs you while there is one: quotes
+- **The card**: one at a time, in the order he works: customers waiting on a reply, calls to make or
+  write up, [quotes not sent](../../packages/orchestration/README.md#a-quote-never-sent), jobs nobody
+  can take, then everything else. Settings to co-sign come first. One customer's cards fold into one
+  card, across her jobs and conversations (a card that names no customer folds by its job, then its
+  conversation), in the place of its most urgent card, newest first, the older ones folded. It says
+  what happened and why it stopped, then buttons that say what they do ("Close, nothing sent",
+  "Release reply to customer", "Give it to this handyman"). The job and the full card
+  (`/desk/item/:exceptionId`) fold away under it, and **Open conversation** shows her thread beside it.
+  The arrows go round the pile. A card that arrives while he reads another is marked new and changes
+  nothing under him. **Put aside** moves it out of the pile, on that screen only, until something newer
+  arrives on it; it decides nothing, and its row brings it back.
+- **Jobs**: **Waiting on you**, one row per customer in the same order, with the opening invoices and
+  any lead with no first human contact and no card. **Moving on its own** (work with a handyman or a
+  customer, which the desk chases by itself, with a "Nudge" for a customer kept waiting on a
+  handyman) and **Booked · this week** fold to their counts. A job on Ben's list is not repeated there.
+- **Quiet quotes**, in the Jobs panel under Waiting on you while there is one: quotes
   [followed up](../worker/README.md#follow-ups-to-a-quote-nobody-has-booked), not booked and not
   answered. Each row says when the quote went, how far the customer got or why they stopped, and
   which follow-ups went, and opens the job. It asks nothing of Ben.
-- **Moving on its own**: work with a handyman or a customer, which the desk chases by itself, and a
-  "Nudge" for a customer kept waiting on a handyman. A job on Ben's list is not repeated here.
-- **Team this week**: each handyman's Monday to Friday in the handyman app's colours (green open,
-  amber booked, dark off, grey gone by). "Change days" opens his calendar in place; one with no day
-  left this week gets an amber "Set his days".
+- **Team**: each handyman's Monday to Friday and booked share. One opens his card over the pile, where
+  the **Diary** tab changes his days; one with no day left this week says so.
+- **Activity**: what the desk did on its own, the newest at the bottom, linking to `/desk/activity`,
+  "Live conversations".
+- **The morning brief** takes the stage whenever no card is up: how much of the work is running
+  without him, the night, today's jobs and what needs him.
 
-The bar above is **Today** and one **More** menu holding every other desk page once, with the builder
-tools apart at its foot. `/desk/needs` and `/desk/team` lead to `/desk`. `/desk/activity` is "Live conversations": what the desk did on its own, linked from the top of the overview and from More.
-[Screen coverage](src/screens/DeskOverview.test.tsx) exercises each lane; the card's own behaviour is
+The foot of the stage is left empty for a box where Ben will ask the desk to act; that is not built.
+
+Today's top bar holds every other desk page once under **More pages**, with the builder tools apart.
+The other desk pages keep one bar of **Today** and a **More** menu holding the same pages. `/desk/needs`
+and `/desk/team` lead to `/desk`. The layout, colours and type are adapted from Infinitary; its MIT
+notice and the fonts' licence are in [third-party-notices.txt](public/third-party-notices.txt).
+[Screen coverage](src/screens/DeskOverview.test.tsx) exercises each part; a card's own behaviour is
 covered at its full page ([DeskExceptions.test.tsx](src/screens/DeskExceptions.test.tsx)).
 
 To look at the desk with a believable morning on it, run the preview API from
@@ -534,7 +548,7 @@ To look at the desk with a believable morning on it, run the preview API from
 ## Ben's call facts
 
 There is no calls pop-up on the desk. A call rings Ben's phone and is answered there; a live call shows
-nothing on the desk. When a call ends without a clear fit, the **Needs you** lane has a card for it
+nothing on the desk. When a call ends without a clear fit, its queue has a card for it
 (`call_fit_uncertain`, or `call_not_fit`), and the **Call follow-up** form is on that card, under its
 options. The card's id is the exception key `call_fit:<bridgeId>`, so the card finds its call in the
 `deskCalls` read with no extra field. Name, postcode and work are prefilled from the enquiry or the
@@ -592,7 +606,8 @@ them.
 Screens are built from `@handy-os/ui`; its [README](../../packages/ui/README.md) owns which
 surfaces follow `docs/design-system/` and which use the approved handyman previews.
 Customer pages use the Handy Services surface (navy, amber, Poppins). The handyman app, Ben's desk
-and the founder view use slate and amber. The handyman uses the dark shell with Work, Today and Messages
+and the founder view use slate and amber, except Today (`/desk`), which has its own colours and type
+([ruling 288](../../docs/rulings.md)). The handyman uses the dark shell with Work, Today and Messages
 bottom tabs and a top bar of the Handy mark and word with his days on the right; sign out is on Me.
 A handyman's face is his photo, which Ben sets on the desk's handyman page, or his initials until
 there is one. Every job video starts muted with a speaker at its bottom right (top right on the quote
