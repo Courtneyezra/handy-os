@@ -49,6 +49,7 @@ import { createPortal } from 'react-dom';
 import { useNow } from '../lib/clock';
 import { QuoteFailure, type QuoteClient } from './api';
 import { trackFailure, useTrackedFailure, type Track } from './express/track';
+import { TeamStrip } from './TeamStrip';
 import { CardBrandStrip } from './CardBrands';
 import { CategoryIcon } from './CategoryIcon';
 import { WindowNote } from './WindowNote';
@@ -514,6 +515,7 @@ export function QuoteCard({
             Your deposit covers your materials in full, plus a share of the labour.
           </p>
         )}
+      <TeamStrip team={view.team} />
       {lines}
     </div>
   );

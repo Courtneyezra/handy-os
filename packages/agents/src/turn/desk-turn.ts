@@ -214,6 +214,8 @@ export interface DeskHooks {
   complaintCarded?: boolean;
   /** The complaint went to the handyman who did the job, not Ben (the founder, 26 Nov 2026). */
   complaintWithHandyman?: { firstName: string | null };
+  /** The questions the case router's model read in the customer's message, in their words. */
+  questions?: readonly string[];
   client: ModelClient;
   fileDeps: CaseFileDeps;
   send(input: {
@@ -531,6 +533,50 @@ const flagBeside = (effect: LeadEffect): effect is Extract<LeadEffect, { kind: '
   (effect.reason === 'question_for_ben' ||
     effect.reason === 'other' ||
     effect.reason === 'fact_not_approved');
+
+const QUOTE_THING =
+  '(?:an? )?(?:(?:rough|free|quick|ballpark) )?(?:quote|quotation|price|estimate|idea of (?:the )?(?:price|cost))';
+const PRICED_THING = '(?:it|that|this|they|it all|that all|the job|the work|the lot)';
+const PRICE_ASKS = [
+  `how much(?: (?:roughly|approx(?:imately)?|ish))?(?: (?:is|was|would|will|does|do) ${PRICED_THING})?(?: (?:be|cost|come to))?(?: (?:roughly|approx(?:imately)?|ish))?`,
+  `what(?:'s| is| would be| will be) (?:the|your)(?: (?:rough|total|ballpark))? (?:price|cost|quote|total)`,
+  `what (?:would|will|does|do) ${PRICED_THING} cost`,
+  `(?:can|could|may) (?:i|we) (?:please )?(?:get|have) ${QUOTE_THING}`,
+  `(?:can|could|would) you (?:please )?(?:give|send) (?:me|us) ${QUOTE_THING}`,
+  `(?:can|could|would) you (?:please )?(?:quote|price)(?: (?:me|us|it|that|this|them|the job|the work))?`,
+];
+/**
+ * A question that asks only the price, or for a quote, of the work: the quote answers it by going.
+ * Fails closed: a purpose after it ("to fit three doors") may name the work but join no other ask, so
+ * "how much, and do you do weekends" or "does the price include materials" is never one.
+ */
+const RE_PRICE_ONLY_ASK = new RegExp(
+  `^(?:${PRICE_ASKS.join('|')})(?: (?:for|to|on) (?!.*\\b(?:and|also|or|plus|too|as well|includ\\w*|vat|deposit|extra)\\b).+?)?(?: please)?$`,
+  'i',
+);
+const askedOnlyThePrice = (question: string): boolean =>
+  RE_PRICE_ONLY_ASK.test(
+    question
+      .toLowerCase()
+      .replace(/[’`]/g, "'")
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/[\s?.!]+$/, '')
+      .replace(/^(?:(?:hi|hello|hey|so|and|ok|okay|also|just)\b[,\s]*)+/, ''),
+  );
+
+/**
+ * The flag a quote that went in its fixed words leaves for Ben: what else the customer asked on the
+ * turn, which nothing we sent answered. A new web form's first turn is the usual case: the WhatsApp
+ * window is shut, so the lead may stage only the approved acknowledgement, and no words of its own
+ * ride in the quote. The case router's reading names the questions (`DeskHooks.questions`).
+ */
+const unansweredBesideQuote = (questions: readonly string[]): string | null => {
+  const open = questions.filter((question) => !askedOnlyThePrice(question));
+  return open.length
+    ? `The quote went in its approved words, so nothing we sent answered what the customer asked: ${open.map((question) => `"${question}"`).join(', ')}`
+    : null;
+};
 
 /**
  * The last word on a handyman's name before the lead's words leave (ruling 276): whatever the turn
@@ -1219,7 +1265,8 @@ async function leadTurn(
   // reply (the founder, 26 Nov 2026: the quote went, then "Your price is on its way" in the same
   // second). What the lead wrote goes only as an answer to her question, its promises of the quote
   // taken out. A quote that could not go now falls back to the reply as written, and its queued send
-  // tries again.
+  // tries again. With nothing of the lead's riding in it, a question the customer asked beside the
+  // price goes to Ben on a card that holds nothing (`unansweredBesideQuote`).
   const readied = result.effects.some((e) => e.kind === 'transition' && e.to === 'ready');
   const deliver =
     (readied && !undrafted && !uncovered) || hooks.repriced === 'updated'
@@ -1236,6 +1283,11 @@ async function leadTurn(
       return null;
     });
     if (delivery?.outcome === 'sent') {
+      const unanswered =
+        trigger === 'inbound' && !staged && delivery.sent
+          ? unansweredBesideQuote(hooks.questions ?? [])
+          : null;
+      if (unanswered) flags.push(unanswered);
       const quoted = await quoteWentAsReply(file, turn, party, lead, hooks, trigger, result, held, delivery);
       // Only the composed WhatsApp message carries the answer: the text and the email are fixed words.
       const fixed = delivery.sent?.channel === 'sms' || delivery.sent?.channel === 'email';

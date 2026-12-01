@@ -4516,6 +4516,7 @@ export class Desk implements DeskLike {
         ...(ctx.repriced ? { repriced: ctx.repriced } : {}),
         ...(ctx.complaintCarded ? { complaintCarded: true } : {}),
         ...(ctx.complaintWithHandyman ? { complaintWithHandyman: ctx.complaintWithHandyman } : {}),
+        ...(ctx.questions?.length ? { questions: ctx.questions } : {}),
         ...(this.deps.callOffer ? { callFirst: !!(await this.callOfferSwitch()).deps } : {}),
         client,
         fileDeps: this.fileDeps(),

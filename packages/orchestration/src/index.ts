@@ -78,7 +78,8 @@ export {
   PROFILE_PHOTO_MAX_BYTES,
   ProfilePhotoError,
   sceneFile,
-  sceneSlotsOf,
+  sceneFilesOf,
+  type SceneFile,
   sceneUrls,
   type ProfilePhotoRefusal,
 } from './profile-photo';
@@ -166,9 +167,17 @@ export {
   type QuoteWaitWords,
 } from './quote-wait';
 export {
+  backfillImageVariants,
+  ensureImageVariants,
+  makeImageVariants,
+  recordedVariants,
+  type MadeVariant,
+} from './image-variants';
+export {
   arrangeWorkGallery,
   confirmWorkExample,
   hasHeroImage,
+  heroImageFile,
   heroImageRead,
   setHeroImage,
   prepareWorkExample,
@@ -263,3 +272,14 @@ export {
   morningReminderAt,
   startAddressWait,
 } from './visit-address';
+export {
+  arrangeTeam,
+  confirmTeamMember,
+  prepareTeamPhoto,
+  setQuoteVideos,
+  TeamError,
+  teamFiles,
+  teamPhotoRead,
+  teamPhotoStorageKey,
+  type TeamRefusal,
+} from './team';

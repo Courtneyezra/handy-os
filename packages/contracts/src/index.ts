@@ -32,6 +32,7 @@ export * from './person-name';
 export * from './privacy';
 export * from './production-env';
 export * from './quote-showcase';
+export * from './image-variants';
 export * from './public-error';
 export * from './queue';
 export * from './quote-express';

@@ -148,13 +148,13 @@ The business keeps each handyman's profile complete from Ben's handymen screens.
 photo and writes his introduction there; the customer's quote page shows both once he holds the job
 (ruling 45).
 
-| Rule                                                                                                                                                                                                                             | Where                                                                                                    | Proved by                                                                  |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| His photo goes to the one object store by a signed upload bound to its type (JPEG, PNG or WebP), size (at most 8 MB) and sha256; the API never takes the bytes. Confirming checks the bytes and makes it his photo               | `src/handymen.ts` `askHandymanPhoto`, `storeHandymanPhoto`; `@handy-os/orchestration` `profile-photo.ts` | `src/handymen.test.ts` ("uploads his photo to the store")                  |
-| Only someone who manages handymen may upload one, and only for a handyman of the business                                                                                                                                        | `deskHandymanPhoto`, `deskHandymanPhotoStored` routes                                                    | `src/handymen.test.ts` ("refuses a file that is not a photo")              |
-| His introduction is saved with his details; an edit without one keeps it, null clears it                                                                                                                                         | `src/handymen.ts` `writeProfile`                                                                         | `src/handymen.test.ts` ("saves his introduction")                          |
-| What his profile lacks is one fixed rule, in `HANDYMAN_PROFILE_GAPS` order: photo, introduction, a confirmed working week, sign-in, a masked number, tax paperwork, HMRC verification, a bank payee. His own rates are not a gap | `src/views/handymen.ts` `profileGaps`                                                                    | `src/handymen.test.ts` ("lists what a new handyman’s profile still lacks") |
-| The quote page points at a stable address for his photo (`/public/v1/quotes/:token/handyman-photo`), which redirects to a short-lived signed read, so an open page never shows an expired link                                   | `src/quote-page.ts` `handymanPhoto`                                                                      | `src/quote-page.test.ts` ("wears the skin of the handyman")                |
+| Rule                                                                                                                                                                                                                                                                                                           | Where                                                                                                    | Proved by                                                                  |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| His photo goes to the one object store by a signed upload bound to its type (JPEG, PNG or WebP), size (at most 8 MB) and sha256; the API never takes the bytes. Confirming checks the bytes and makes it his photo                                                                                             | `src/handymen.ts` `askHandymanPhoto`, `storeHandymanPhoto`; `@handy-os/orchestration` `profile-photo.ts` | `src/handymen.test.ts` ("uploads his photo to the store")                  |
+| Only someone who manages handymen may upload one, and only for a handyman of the business                                                                                                                                                                                                                      | `deskHandymanPhoto`, `deskHandymanPhotoStored` routes                                                    | `src/handymen.test.ts` ("refuses a file that is not a photo")              |
+| His introduction is saved with his details; an edit without one keeps it, null clears it                                                                                                                                                                                                                       | `src/handymen.ts` `writeProfile`                                                                         | `src/handymen.test.ts` ("saves his introduction")                          |
+| What his profile lacks is one fixed rule, in `HANDYMAN_PROFILE_GAPS` order: photo, introduction, a confirmed working week, sign-in, a masked number, tax paperwork, HMRC verification, a bank payee. His own rates are not a gap                                                                               | `src/views/handymen.ts` `profileGaps`                                                                    | `src/handymen.test.ts` ("lists what a new handyman’s profile still lacks") |
+| The quote page points at a stable address for his photo (`/public/v1/quotes/:token/handyman-photo`), which redirects to a short-lived signed read, so an open page never shows an expired link; once it has a web-sized copy, at that copy's own address instead (see "How the quote page's photos load fast") | `src/quote-page.ts` `handymanPhoto`                                                                      | `src/quote-page.test.ts` ("wears the skin of the handyman")                |
 
 His skin also carries his trades as his profile records them. It carries no rating, job count or
 check for him: none is recorded against a handyman yet, and the business's own claims (its vetting
@@ -162,7 +162,7 @@ line, its cover, its rating) are never pinned on him.
 
 ## What the quote page shows of the business
 
-The founder or Ben (`showcase.manage`) curates two things from the desk's Quote page screen; each is
+The founder or Ben (`showcase.manage`) curates these from the desk's Quote page screen; each is
 hidden on the customer's page while unset.
 
 - **Google reviews** (`quoting.reviews`): the business's overall Google rating, its review count, its
@@ -171,10 +171,49 @@ hidden on the customer's page while unset.
 - **Work gallery** (`quoting.work_gallery`): up to twelve example photos or short videos, each a
   `work_example` document in the one object store with a caption. Uploaded as his photo is (a signed
   upload bound to type, size and sha256; JPEG, PNG or WebP up to 8 MB, MP4 or WebM up to 60 MB). The
-  page labels them as examples under "The kind of work we do" and never ties one to the handyman. Each
-  file is served at `/public/v1/quotes/:token/work/:documentId`, which redirects to a short-lived signed
-  read and answers 404 for a file that is not in the gallery.
+  page labels them as examples under "The kind of work we do" and never ties one to the handyman. An
+  item marked `real` is the business's own work and is labelled as "Our work" instead; a video so
+  marked is shown as a reel under "See us at work": muted and looping, loaded only near the screen,
+  and still until tapped when reduced motion is asked for. A file with no web-sized copy is served at
+  `/public/v1/quotes/:token/work/:documentId`, which redirects to a short-lived signed read and answers
+  404 for a file that is not in the gallery.
+- **Team** (`quoting.team`): up to eight people on the price card, each a first name, a short role and
+  a `team_photo` document. Never a rating, a job count or a check per person.
+- **Videos** (`quoting.videos`): up to four Wistia videos, each a media id, the shape of its frame, a
+  caption and optionally a poster and a preview clip on Wistia's own hosts. The first sits beside the
+  reviews and the rest in the gallery section. The page loads only the still picture and any preview
+  clip from Wistia until the customer taps play, which loads Wistia's player; Wistia is on the processor
+  register.
 
-The routes are `deskQuoteShowcase`, `deskQuoteReviews`, `deskWorkExample`, `deskWorkExampleStored` and
-`deskWorkGallery`; the rules are in `@handy-os/orchestration` `work-gallery.ts`, proved by
-`src/quote-page.test.ts` ("shows the business’s Google reviews and its example work").
+The routes are `deskQuoteShowcase`, `deskQuoteReviews`, `deskWorkExample`, `deskWorkExampleStored`,
+`deskWorkGallery`, `deskTeamPhoto`, `deskTeamMemberStored`, `deskTeam` and `deskQuoteVideos`; the rules
+are in `@handy-os/orchestration` `work-gallery.ts` and `team.ts`, proved by `src/quote-page.test.ts`
+("shows the business’s Google reviews and its example work", and the team and video tests).
+
+## How the quote page's photos load fast
+
+A photo is uploaded at full size (up to 8 MB) and kept as it was. When a work example, the hero, a
+handyman's photo or scene, or a team member's photo is confirmed, `@handy-os/orchestration`
+`image-variants.ts` reads it back once and stores web-sized WebP copies beside it (`IMAGE_VARIANTS`
+in `@handy-os/contracts`: 1600 and 800 pixels wide for the hero, 800 for a scene in the body of the
+page, 600 for a gallery tile or a face; never enlarged, turned upright and with the metadata
+dropped), recorded on the document row with a `document.variants_made` event. A file the encoder
+cannot read keeps none, and its confirm still succeeds. The customer's own photos of their job are
+served as they sent them.
+
+The page points at a copy by an address that carries the copy's own sha256,
+`/public/v1/quotes/:token/images/:documentId/:sha256.webp`, so that address names one set of bytes
+for ever. The API answers it with the bytes, `cache-control: private, max-age=31536000, immutable`
+and the hash as its ETag (a revalidation is a 304 from the hash alone), and keeps recently read
+copies in the process (`src/page-image-cache.ts`). It is `private` because the address carries the
+link's token. The hero comes with a `heroImageSrcSet` so a phone takes the 800 pixel copy.
+
+A photo confirmed before copies existed has none: the page then points at its old address, which
+redirects to the original as before, until `pnpm exec tsx tools/images/backfill-variants.ts
+--business <uuid>` makes them. Proved by `src/quote-page.test.ts` ("shows web-sized copies of its
+photos", and the team strip's test for a team member's face) and `@handy-os/orchestration`
+`image-variants.test.ts`.
+
+The web app's `index.html` opens the quote before any script has arrived and preloads the hero from
+that answer with the same `srcset` and `sizes` as its `img`, so the hero downloads while the bundle
+does; the app takes that answer as its one open (`apps/web/src/quote/boot.test.ts`).

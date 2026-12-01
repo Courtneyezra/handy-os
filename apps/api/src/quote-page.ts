@@ -53,6 +53,14 @@ import {
   type HandymanSceneSlot,
   APPROVED_TEMPLATES,
   CustomerCompletionRequest,
+  HERO_IMAGE_VARIANTS,
+  IMAGE_VARIANT_CONTENT_TYPE,
+  imageVariantStorageKey,
+  THUMB_IMAGE_VARIANT,
+  SCENE_IMAGE_VARIANT,
+  VIDEO_POSTER_VARIANT,
+  type ImageVariantName,
+  type ImageVariants,
   bookAgainMessage,
   DateChangeChoice,
   DateChangeConfirmation,
@@ -98,6 +106,7 @@ import {
   type PricedLine,
   type QuotePageLine,
   type WelcomeGiftGrant,
+  wistiaSwatchUrl,
 } from '@handy-os/contracts';
 import {
   customerInputSequence,
@@ -106,6 +115,7 @@ import {
   sendMessage,
   storeCustomerUpload,
 } from '@handy-os/comms';
+import { pageImageCache } from './page-image-cache';
 import {
   enqueueJob,
   queueSchema,
@@ -144,10 +154,14 @@ import {
   type ObjectStore,
   workExampleRead,
   workGalleryFiles,
-  hasHeroImage,
+  heroImageFile,
+  teamFiles,
+  teamPhotoRead,
   heroImageRead,
   sceneFile,
-  sceneSlotsOf,
+  sceneFilesOf,
+  recordedVariants,
+  type SceneFile,
   hasAcceptedExtraWork,
   declineExtraWork,
   pendingExtraWork,
@@ -214,6 +228,7 @@ import {
   QuoteNotLapsedError,
   quotePageVariationFor,
   loadBusinessReviews,
+  loadQuoteVideos,
   recordQuoteOpened,
   recordQuotePageInteraction,
   reissueQuote,
@@ -362,12 +377,12 @@ interface Standing {
     partyId: string;
     name: string;
     /** His profile photo's document, when the business has set one and it has not been erased. */
-    photo: { storageKey: string; durability: string } | null;
+    photo: { id: string; storageKey: string; durability: string; variants: ImageVariants } | null;
     intro: string | null;
     /** His trades as his profile records them. */
     trades: string[];
     /** The quote-page scenes the business has set for him (`HANDYMAN_SCENE_SLOTS`). */
-    scenes: HandymanSceneSlot[];
+    scenes: Partial<Record<HandymanSceneSlot, SceneFile>>;
   } | null;
   /** The approved version that stands. Null while the quote is a draft, or held for the operator. */
   version: QuoteVersionView | null;
@@ -426,8 +441,10 @@ async function standingOf(scope: BusinessScope, token: string): Promise<Standing
     .select({
       partyId: assignments.contractorPartyId,
       name: parties.displayName,
+      photoId: documents.id,
       photoKey: documents.storageKey,
       photoDurability: documents.durability,
+      photoVariants: documents.imageVariants,
       photoErasedAt: documents.erasedAt,
       intro: contractorProfiles.intro,
       skills: contractorProfiles.skills,
@@ -491,11 +508,16 @@ async function standingOf(scope: BusinessScope, token: string): Promise<Standing
           partyId: lead.partyId,
           name: lead.name,
           photo:
-            lead.photoKey && lead.photoDurability && !lead.photoErasedAt
-              ? { storageKey: lead.photoKey, durability: lead.photoDurability }
+            lead.photoId && lead.photoKey && lead.photoDurability && !lead.photoErasedAt
+              ? {
+                  id: lead.photoId,
+                  storageKey: lead.photoKey,
+                  durability: lead.photoDurability,
+                  variants: recordedVariants(lead.photoVariants),
+                }
               : null,
           intro: lead.intro,
-          scenes: await sceneSlotsOf(scope, lead.partyId),
+          scenes: await sceneFilesOf(scope, lead.partyId),
           // His trades as Handy names them (`HANDYMAN_SKILLS`), once each; "other" names no trade.
           trades: [...new Set((lead.skills ?? []).map((skill) => skill.replace(/_minor$/, '')))].filter(
             (skill) => skill !== 'other',
@@ -718,13 +740,40 @@ async function showcaseOnPage(
   scope: BusinessScope,
   standing: Standing,
   apiBase: string,
-): Promise<Pick<QuotePageView, 'reviews' | 'workGallery' | 'heroImageUrl'>> {
+): Promise<
+  Pick<QuotePageView, 'reviews' | 'workGallery' | 'heroImageUrl' | 'heroImageSrcSet' | 'team' | 'videos'>
+> {
   const token = standing.token;
   const reviews = await loadBusinessReviews(scope);
   const files = await workGalleryFiles(scope);
+  const hero = heroSceneOf(standing) ?? (await heroImageFile(scope));
+  const heroSizes = hero ? heroSrcSet(apiBase, token, hero) : null;
+  const team = await teamFiles(scope);
+  const videos = (await loadQuoteVideos(scope)).items;
   return {
-    ...(heroSceneOf(standing) || (await hasHeroImage(scope))
-      ? { heroImageUrl: `${apiBase}${QUOTE_PAGE_ROUTES.heroImage.replace(':token', token)}` }
+    ...(team.length
+      ? {
+          team: team.map((member) => ({
+            firstName: member.firstName,
+            role: member.role,
+            photoUrl:
+              variantUrl(apiBase, token, member.documentId, member.variants, THUMB_IMAGE_VARIANT) ??
+              `${apiBase}${QUOTE_PAGE_ROUTES.teamPhoto.replace(':token', token).replace(':documentId', member.documentId)}`,
+          })),
+        }
+      : {}),
+    ...(videos.length
+      ? {
+          videos: videos.map((video) => ({
+            ...video,
+            posterUrl: video.posterUrl ?? wistiaSwatchUrl(video.wistiaId),
+          })),
+        }
+      : {}),
+    ...(hero
+      ? heroSizes
+        ? { heroImageUrl: heroSizes.src, heroImageSrcSet: heroSizes.srcSet }
+        : { heroImageUrl: `${apiBase}${QUOTE_PAGE_ROUTES.heroImage.replace(':token', token)}` }
       : {}),
     ...(reviews
       ? {
@@ -740,9 +789,14 @@ async function showcaseOnPage(
     ...(files.length
       ? {
           workGallery: files.map((file) => ({
-            url: `${apiBase}${QUOTE_PAGE_ROUTES.workExample.replace(':token', token).replace(':documentId', file.documentId)}`,
+            url:
+              (file.media === 'photo' &&
+                variantUrl(apiBase, token, file.documentId, file.variants, THUMB_IMAGE_VARIANT)) ||
+              `${apiBase}${QUOTE_PAGE_ROUTES.workExample.replace(':token', token).replace(':documentId', file.documentId)}`,
             media: file.media,
             caption: file.caption,
+            ...(file.real ? { real: true as const } : {}),
+            ...posterOnPage(apiBase, token, file),
           })),
         }
       : {}),
@@ -770,17 +824,16 @@ async function customerMediaOnPage(
  * largest line, else his banner. Null when he has neither, or no handyman holds the job: the page
  * then shows the business's own hero, if it has one.
  */
-function heroSceneOf(standing: Standing): HandymanSceneSlot | null {
-  const held = standing.handyman?.scenes ?? [];
-  if (!held.length) return null;
+function heroSceneOf(standing: Standing): SceneFile | null {
+  const held = standing.handyman?.scenes;
+  if (!held) return null;
   const lines = (standing.version?.lines ?? []).filter((line) => line.status !== 'declined');
   const main = lines.reduce<(typeof lines)[number] | null>(
     (best, line) => (!best || line.linePence > best.linePence ? line : best),
     null,
   );
   const fits = main ? SCENE_FOR_CATEGORY[main.category] : undefined;
-  if (fits && held.includes(fits)) return fits;
-  return held.includes('banner') ? 'banner' : null;
+  return (fits ? held[fits] : undefined) ?? held.banner ?? null;
 }
 
 /** His banner, guarantee and estimator scenes as this link's own addresses; null when he has none. */
@@ -789,11 +842,95 @@ function sceneLinks(
   apiBase: string,
 ): { scenes: Partial<Record<'banner' | 'guarantee' | 'estimator', string>> } | null {
   const scenes: Partial<Record<'banner' | 'guarantee' | 'estimator', string>> = {};
-  for (const slot of ['banner', 'guarantee', 'estimator'] as const)
-    if (standing.handyman?.scenes.includes(slot))
+  for (const slot of ['banner', 'guarantee', 'estimator'] as const) {
+    const file = standing.handyman?.scenes[slot];
+    if (file)
       scenes[slot] =
+        variantUrl(apiBase, standing.token, file.id, file.variants, SCENE_IMAGE_VARIANT) ??
         `${apiBase}${QUOTE_PAGE_ROUTES.handymanScene.replace(':token', standing.token).replace(':slot', slot)}`;
+  }
   return Object.keys(scenes).length ? { scenes } : null;
+}
+
+/** A gallery video's poster address, while it has one. A photo has none: it is its own still. */
+function posterOnPage(
+  apiBase: string,
+  token: string,
+  file: { documentId: string; media: string; variants: ImageVariants },
+): { posterUrl?: string } {
+  if (file.media !== 'video') return {};
+  const posterUrl = variantUrl(apiBase, token, file.documentId, file.variants, VIDEO_POSTER_VARIANT);
+  return posterUrl ? { posterUrl } : {};
+}
+
+/** The page's address for one of a photo's web-sized copies, or null when it has none of that name. */
+function variantUrl(
+  apiBase: string,
+  token: string,
+  documentId: string,
+  variants: ImageVariants,
+  name: ImageVariantName,
+): string | null {
+  const variant = variants.find((candidate) => candidate.name === name);
+  return variant
+    ? `${apiBase}${QUOTE_PAGE_ROUTES.pageImage
+        .replace(':token', token)
+        .replace(':documentId', documentId)
+        .replace(':sha256', variant.sha256)}`
+    : null;
+}
+
+/**
+ * The hero's `src` (its largest copy) and `srcset` (each copy at its own width, smallest first, a
+ * width only once), or null while it has none: the page then shows the original.
+ */
+function heroSrcSet(
+  apiBase: string,
+  token: string,
+  hero: { id: string; variants: ImageVariants },
+): { src: string; srcSet: string } | null {
+  const sizes = new Map<number, string>();
+  for (const name of HERO_IMAGE_VARIANTS) {
+    const variant = hero.variants.find((candidate) => candidate.name === name);
+    const url = variantUrl(apiBase, token, hero.id, hero.variants, name);
+    if (variant && url && !sizes.has(variant.width)) sizes.set(variant.width, url);
+  }
+  if (!sizes.size) return null;
+  const widths = [...sizes.keys()].sort((a, b) => a - b);
+  return {
+    src: sizes.get(widths[widths.length - 1]!)!,
+    srcSet: widths.map((width) => `${sizes.get(width)} ${width}w`).join(', '),
+  };
+}
+
+/**
+ * The stored key of one web-sized copy the page may show, found by its own hash: the hero's, a
+ * gallery photo's, a gallery video's poster, the handyman's face's, one of his scenes' or a team
+ * member's face's. Null when the photo is not on this page or the hash is not one of its copies (a
+ * stale address after the business changed the photo).
+ */
+async function pageImageKey(
+  scope: BusinessScope,
+  standing: Standing,
+  documentId: string,
+  sha256: string,
+): Promise<string | null> {
+  const candidates: Array<{ id: string; storageKey: string; variants: ImageVariants }> = [];
+  const hero = heroSceneOf(standing) ?? (await heroImageFile(scope));
+  if (hero) candidates.push(hero);
+  candidates.push(...Object.values(standing.handyman?.scenes ?? {}));
+  // A gallery video's one copy is its poster, served here as a photo's copies are.
+  for (const file of await workGalleryFiles(scope))
+    candidates.push({ id: file.documentId, storageKey: file.storageKey, variants: file.variants });
+  if (standing.handyman?.photo) candidates.push(standing.handyman.photo);
+  for (const member of await teamFiles(scope))
+    candidates.push({ id: member.documentId, storageKey: member.storageKey, variants: member.variants });
+  for (const file of candidates) {
+    if (file.id !== documentId) continue;
+    const variant = file.variants.find((candidate) => candidate.sha256 === sha256);
+    if (variant) return imageVariantStorageKey(file.storageKey, variant.name);
+  }
+  return null;
 }
 
 async function trustOnPage(scope: BusinessScope, now: Date): Promise<QuotePageView['trust']> {
@@ -936,7 +1073,13 @@ async function pageBody(
       ? {
           name: firstNameOf(standing.handyman.name),
           photoUrl: standing.handyman.photo
-            ? `${apiBase}${QUOTE_PAGE_ROUTES.handymanPhoto.replace(':token', standing.token)}`
+            ? (variantUrl(
+                apiBase,
+                standing.token,
+                standing.handyman.photo.id,
+                standing.handyman.photo.variants,
+                THUMB_IMAGE_VARIANT,
+              ) ?? `${apiBase}${QUOTE_PAGE_ROUTES.handymanPhoto.replace(':token', standing.token)}`)
             : null,
           intro: standing.handyman.intro,
           trades: standing.handyman.trades,
@@ -1602,6 +1745,8 @@ const json = (status: number, body: unknown, headers: Record<string, string> = {
     headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers },
   });
 const NOT_FOUND = { error: 'not_found' };
+/** A page image's address names one set of bytes for ever: a browser keeps it a year, unasked. */
+export const PAGE_IMAGE_CACHE_CONTROL = 'private, max-age=31536000, immutable';
 
 const pattern = (path: string) => new RegExp(`^${path.replace(':token', '([A-Za-z0-9_-]+)')}$`);
 const ROUTES = {
@@ -1617,6 +1762,16 @@ const ROUTES = {
   ),
   customerMedia: new RegExp(
     `^${QUOTE_PAGE_ROUTES.customerMedia.replace(':token', '([A-Za-z0-9_-]+)').replace(':documentId', '([0-9a-fA-F-]{36})')}$`,
+  ),
+  pageImage: new RegExp(
+    `^${QUOTE_PAGE_ROUTES.pageImage
+      .replace(':token', '([A-Za-z0-9_-]+)')
+      .replace(':documentId', '([0-9a-fA-F-]{36})')
+      .replace(':sha256', '([a-f0-9]{64})')
+      .replace('.webp', '\\.webp')}$`,
+  ),
+  teamPhoto: new RegExp(
+    `^${QUOTE_PAGE_ROUTES.teamPhoto.replace(':token', '([A-Za-z0-9_-]+)').replace(':documentId', '([0-9a-fA-F-]{36})')}$`,
   ),
   open: pattern(QUOTE_PAGE_ROUTES.open),
   checkout: pattern(QUOTE_PAGE_ROUTES.checkout),
@@ -1664,6 +1819,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     'access-control-allow-headers': 'content-type',
     vary: 'origin',
   };
+  const pageImages = pageImageCache();
 
   const express = (token: string): ExpressOnPage => ({ token, wallet: payments?.wallet });
 
@@ -3124,12 +3280,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   /** The page's hero: his scene for the work when he has one, else the business's hero image. */
   async function heroRead(scope: BusinessScope, token: string, store: ObjectStore): Promise<string | null> {
     const standing = await standingOf(scope, token);
-    const slot = standing ? heroSceneOf(standing) : null;
-    if (standing?.handyman && slot) {
-      const file = await sceneFile(scope, standing.handyman.partyId, slot);
-      if (file) return signDocumentRead(store, file);
-    }
-    return heroImageRead(scope, store);
+    const scene = standing ? heroSceneOf(standing) : null;
+    return scene ? signDocumentRead(store, scene) : heroImageRead(scope, store);
   }
 
   /** One of his scenes: a redirect to a short-lived signed read, 404 when he has none in that slot. */
@@ -3199,6 +3351,76 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
             return file ? signDocumentRead(store, file) : null;
           })
         : null;
+    if (!signed)
+      return new Response('Not found', {
+        status: 404,
+        headers: { 'content-type': 'text/plain; charset=utf-8', ...cors },
+      });
+    return new Response(null, {
+      status: 302,
+      headers: {
+        location: new URL(signed, `${apiBase}/`).href,
+        'cache-control': 'private, max-age=60',
+        ...cors,
+      },
+    });
+  }
+
+  /**
+   * One web-sized copy of a photo on the page, as bytes. Its address carries its own hash, so it
+   * never changes under the same address: a browser keeps it for a year without asking again, and
+   * one that asks anyway (a reload) is answered 304 from the hash alone, before the store is read.
+   * `private`, because the address carries the link's token: a shared cache never keeps it.
+   */
+  async function pageImage(
+    token: string,
+    documentId: string,
+    sha256: string,
+    request: Request,
+  ): Promise<Response> {
+    const store = deps.photos;
+    const storageKey = store
+      ? await inBusinessOf(token, async (scope) => {
+          const standing = await standingOf(scope, token);
+          return standing ? pageImageKey(scope, standing, documentId, sha256) : null;
+        })
+      : null;
+    const notFound = () =>
+      new Response('Not found', {
+        status: 404,
+        headers: { 'content-type': 'text/plain; charset=utf-8', ...cors },
+      });
+    if (!store || !storageKey) return notFound();
+    const etag = `"${sha256}"`;
+    const cacheHeaders = {
+      etag,
+      'cache-control': PAGE_IMAGE_CACHE_CONTROL,
+      'x-content-type-options': 'nosniff',
+      ...cors,
+    };
+    const asked = request.headers.get('if-none-match');
+    if (asked && asked.split(',').some((tag) => tag.trim().replace(/^W\//, '') === etag))
+      return new Response(null, { status: 304, headers: cacheHeaders });
+    const bytes = await pageImages.read(sha256, async () => (await store.get(storageKey))?.bytes ?? null);
+    if (!bytes) return notFound();
+    return new Response(request.method === 'HEAD' ? null : Buffer.from(bytes), {
+      status: 200,
+      headers: {
+        'content-type': IMAGE_VARIANT_CONTENT_TYPE,
+        'content-length': String(bytes.byteLength),
+        ...cacheHeaders,
+      },
+    });
+  }
+
+  /** A team member's photo: a redirect to a short-lived signed read, as a gallery example is served. */
+  async function teamPhoto(token: string, documentId: string): Promise<Response> {
+    const store = deps.photos;
+    const signed = store
+      ? await inBusinessOf(token, async (scope) =>
+          (await standingOf(scope, token)) ? teamPhotoRead(scope, documentId, store) : null,
+        )
+      : null;
     if (!signed)
       return new Response('Not found', {
         status: 404,
@@ -3354,6 +3576,12 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         name = 'quotes/handyman-scene';
         return await handymanScene(scene[1]!, scene[2]!.toLowerCase());
       }
+      const image = ROUTES.pageImage.exec(pathname);
+      if (image) {
+        if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
+        name = 'quotes/page-image';
+        return await pageImage(image[1]!, image[2]!.toLowerCase(), image[3]!, request);
+      }
       const work = ROUTES.workExample.exec(pathname);
       if (work) {
         if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
@@ -3365,6 +3593,12 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
         name = 'quotes/customer-media';
         return await customerMedia(mine[1]!, mine[2]!.toLowerCase());
+      }
+      const member = ROUTES.teamPhoto.exec(pathname);
+      if (member) {
+        if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
+        name = 'quotes/team-photo';
+        return await teamPhoto(member[1]!, member[2]!.toLowerCase());
       }
       if ((token = tokenOf(ROUTES.invoicePdf))) {
         if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });

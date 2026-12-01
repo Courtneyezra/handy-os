@@ -302,6 +302,109 @@ describe('the business’s example work', () => {
     expect(gallery).not.toHaveTextContent('Alex');
   });
 
+  it('labels an item the business marked as its own work as ours, and the rest as examples', async () => {
+    show(
+      expressView({
+        workGallery: [
+          { url: 'https://api.example.invalid/w/1', media: 'photo', caption: 'A floor laid', real: true },
+          { url: 'https://api.example.invalid/w/2', media: 'photo', caption: 'A retiled splashback' },
+        ],
+      }),
+    );
+    await ready();
+    const gallery = screen.getByRole('heading', { name: 'The kind of work we do' }).closest('section')!;
+    expect(within(gallery).getAllByText('Our work')).toHaveLength(1);
+    expect(within(gallery).getAllByText('Example')).toHaveLength(1);
+    expect(within(gallery).getByRole('img', { name: 'Our work: A floor laid' })).toBeInTheDocument();
+    expect(gallery).toHaveTextContent('Items marked “Our work” are from jobs we have done.');
+    expect(gallery).not.toHaveTextContent('They are illustrations, not photos');
+    // No video of our own work: no reels.
+    expect(screen.queryByRole('heading', { name: 'See us at work' })).not.toBeInTheDocument();
+  });
+
+  it('shows a video of the business’s own work as a reel in its own row, not as a gallery tile', async () => {
+    show(
+      expressView({
+        workGallery: [
+          {
+            url: 'https://api.example.invalid/w/1',
+            media: 'video',
+            caption: 'A floor laid',
+            real: true,
+            posterUrl: 'https://api.example.invalid/i/1.webp',
+          },
+          { url: 'https://api.example.invalid/w/2', media: 'photo', caption: 'A retiled splashback' },
+        ],
+      }),
+    );
+    await ready();
+    const reels = screen.getByRole('heading', { name: 'See us at work' }).closest('section')!;
+    const reel = within(reels).getByLabelText('Our work: A floor laid');
+    expect(reel.tagName).toBe('VIDEO');
+    expect(reel).toHaveAttribute('poster', 'https://api.example.invalid/i/1.webp');
+    const gallery = screen.getByRole('heading', { name: 'The kind of work we do' }).closest('section')!;
+    expect(within(gallery).queryByText('A floor laid')).not.toBeInTheDocument();
+    expect(within(gallery).getAllByText('Example')).toHaveLength(1);
+  });
+
+  it('shows the team on the price card in the business’s order, with no claim per person, and hides it while empty', async () => {
+    show();
+    await ready();
+    expect(screen.queryByTestId('team-strip')).not.toBeInTheDocument();
+    cleanup();
+    show(
+      expressView({
+        team: [
+          { firstName: 'Ada', role: 'Carpentry', photoUrl: 'https://api.example.invalid/t/1' },
+          { firstName: 'Bo', role: 'Plastering', photoUrl: 'https://api.example.invalid/t/2' },
+          { firstName: 'Cy', role: 'Runs the desk', photoUrl: 'https://api.example.invalid/t/3' },
+        ],
+      }),
+    );
+    await ready();
+    const card = screen.getByRole('region', { name: 'Your price' });
+    const strip = within(card).getByTestId('team-strip');
+    const people = within(strip).getAllByRole('listitem');
+    expect(people.map((person) => person.textContent)).toEqual([
+      'AdaCarpentry',
+      'BoPlastering',
+      'CyRuns the desk',
+    ]);
+    expect(people[1]!.querySelector('img')).toHaveAttribute('src', 'https://api.example.invalid/t/2');
+    expect(strip).not.toHaveTextContent(/★|jobs|DBS|rated/i);
+  });
+
+  it('puts the first video beside the reviews and the rest with the gallery, each click to play', async () => {
+    show(
+      expressView({
+        videos: [
+          {
+            wistiaId: 'aaaaaaaaa1',
+            aspect: 1.5,
+            posterUrl: 'https://fast.wistia.com/embed/medias/aaaaaaaaa1/swatch',
+            caption: 'A customer on their kitchen',
+          },
+          {
+            wistiaId: 'bbbbbbbbb2',
+            aspect: 1,
+            posterUrl: 'https://fast.wistia.com/embed/medias/bbbbbbbbb2/swatch',
+            caption: 'A floor brought back',
+          },
+        ],
+      }),
+    );
+    await ready();
+    const proof = screen.getByRole('heading', { name: 'See us at work' }).closest('section')!;
+    expect(
+      within(proof).getByRole('button', { name: 'Play video: A customer on their kitchen' }),
+    ).toBeVisible();
+    const gallery = screen.getByRole('heading', { name: 'The kind of work we do' }).closest('section')!;
+    expect(within(gallery).getByRole('button', { name: 'Play video: A floor brought back' })).toBeVisible();
+    // Each video has one place on the page.
+    expect(screen.getAllByRole('button', { name: /^Play video: / })).toHaveLength(2);
+    expect(document.querySelector('script[src*="wistia"]')).toBeNull();
+  });
+
   it('sets the business’s hero image behind the greeting, uncaptioned, and keeps the plain hero without one', async () => {
     show();
     await ready();
@@ -312,6 +415,22 @@ describe('the business’s example work', () => {
     const hero = screen.getByTestId('hero-image');
     expect(hero).toHaveAttribute('src', 'https://api.example.invalid/hero');
     expect(hero).toHaveAttribute('alt', '');
+    // It is the first thing seen, so it is asked for first; an old upload has no copies to choose from.
+    expect(hero).toHaveAttribute('fetchpriority', 'high');
+    expect(hero).toHaveAttribute('decoding', 'async');
+    expect(hero).not.toHaveAttribute('loading');
+    expect(hero).not.toHaveAttribute('srcset');
+  });
+
+  it('lets the browser choose the hero’s copy by the width of the screen', async () => {
+    const srcSet =
+      'https://api.example.invalid/h-800.webp 800w, https://api.example.invalid/h-1600.webp 1600w';
+    show(expressView({ heroImageUrl: 'https://api.example.invalid/h-1600.webp', heroImageSrcSet: srcSet }));
+    await ready();
+    const hero = screen.getByTestId('hero-image');
+    expect(hero).toHaveAttribute('srcset', srcSet);
+    // The same sizes the boot script in index.html preloads it with, so the two are one download.
+    expect(hero).toHaveAttribute('sizes', '100vw');
   });
 });
 

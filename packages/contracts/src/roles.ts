@@ -58,7 +58,8 @@ export const CAPABILITIES = [
   'handymen.manage',
   /**
    * Curate what the customer's quote page shows of the business: its Google rating and reviews as
-   * copied from Google, and its gallery of example work. Never a price.
+   * copied from Google, its gallery of example work, its team on the price card and its videos.
+   * Never a price.
    */
   'showcase.manage',
   /** Accept or decline an offer of a job. */

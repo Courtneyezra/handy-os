@@ -1,6 +1,8 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { apiOrigin, productionPort } from './addresses';
+// The quote boot script in index.html reads the API's origin; here the preview proxies the API.
+process.env.VITE_API_BASE_URL ??= '';
 // The production web build itself (apps/web/index.html and src/main.tsx, bundled and chunked as
 // deployed), served by vite preview. The dev server never bundles, so a fault that only exists
 // between built chunks shows here and nowhere else in this lane.

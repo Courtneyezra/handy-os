@@ -31,6 +31,9 @@
  *                        of Handy's price. 15 when unset
  *   quoting.work_gallery the quote page's gallery of example work (`work_example` documents), in
  *                        order, with captions. Empty when unset
+ *   quoting.team         the people the price card shows (`team_photo` documents), in order, each a
+ *                        first name and a short role. Empty when unset: the card hides the strip
+ *   quoting.videos       the quote page's Wistia videos, shown click to play. Empty when unset
  *
  * A row that does not hold a valid value is ignored. Settings with defaults fall back to them;
  * an absent or invalid emergency rate leaves emergency quoting unavailable.
@@ -41,6 +44,8 @@ import {
   FLEX_TIERS,
   HeroImage,
   JOB_CATEGORIES,
+  QuoteVideos,
+  Team,
   SERVICE_OPTIONS,
   WorkGallery,
   type Actor,
@@ -641,6 +646,8 @@ const QUOTING_SETTINGS = {
   'quoting.reviews': z.union([BusinessReviews, z.literal(false)]),
   'quoting.work_gallery': WorkGallery,
   'quoting.hero_image': HeroImage,
+  'quoting.team': Team,
+  'quoting.videos': QuoteVideos,
   'quoting.price_factors': PriceFactorsSettingSchema,
   'quoting.price_card': PriceCardSettingSchema,
   'quoting.emergency_rate': EmergencyRateSchema,
@@ -712,6 +719,14 @@ export const loadHeroImage = async (scope: BusinessScope): Promise<string | null
   const hero = await read(scope, 'quoting.hero_image');
   return hero ? hero.documentId : null;
 };
+
+/** The people the price card shows, in order; empty while the business has added none. */
+export const loadTeam = async (scope: BusinessScope): Promise<Team> =>
+  (await read(scope, 'quoting.team')) ?? { members: [] };
+
+/** The quote page's Wistia videos, in order; empty while the business has set none. */
+export const loadQuoteVideos = async (scope: BusinessScope): Promise<QuoteVideos> =>
+  (await read(scope, 'quoting.videos')) ?? { items: [] };
 
 export const loadPriceFactors = async (scope: BusinessScope): Promise<PriceFactorsConfig> =>
   (await read(scope, 'quoting.price_factors')) ?? DEFAULT_PRICE_FACTORS;

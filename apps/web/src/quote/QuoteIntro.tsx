@@ -226,7 +226,7 @@ function Avatar({ face, className }: { face: { name: string; photoUrl: string | 
   return (
     <div className={`rounded-full overflow-hidden border-[#7DB00E] bg-white/10 ${className}`}>
       {face.photoUrl ? (
-        <img src={face.photoUrl} alt={face.name} className="w-full h-full object-cover" />
+        <img src={face.photoUrl} alt={face.name} className="w-full h-full object-cover" decoding="async" />
       ) : (
         <span className="w-full h-full flex items-center justify-center font-extrabold text-white">
           {face.name.charAt(0).toUpperCase()}
