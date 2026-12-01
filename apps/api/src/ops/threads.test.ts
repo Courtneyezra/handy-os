@@ -312,7 +312,15 @@ it.each(['sms', 'email'] as const)(
     );
     expect(thread.jobId).toBeNull();
     expect(thread.messages.filter((turn) => turn.id === received.turnId)).toEqual([
-      { id: received.turnId, at: NOW.toISOString(), direction: 'inbound', body },
+      {
+        id: received.turnId,
+        at: NOW.toISOString(),
+        direction: 'inbound',
+        body,
+        from: 'customer',
+        fromName: null,
+        channel,
+      },
     ]);
     expect((await ask('deskTakeThread', { conversationId: received.conversationId })).status).toBe(200);
   },

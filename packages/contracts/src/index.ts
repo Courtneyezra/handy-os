@@ -18,6 +18,7 @@ export * from './api-eval-scoreboard';
 export * from './api-knowledge';
 export * from './api-handymen';
 export * from './api-desk-home';
+export * from './api-desk-messages';
 export * from './api-feed';
 export * from './api-picks';
 export * from './events';

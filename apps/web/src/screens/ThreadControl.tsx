@@ -28,8 +28,8 @@ export function ThreadControl({
   );
   const thread = conversationId ? byConversation.data : byJob.data;
   const params = { conversationId: thread?.conversationId ?? '' };
-  const take = usePost('deskTakeThread', params, ['deskThread', 'deskJobThread']);
-  const release = usePost('deskReleaseThread', params, ['deskThread', 'deskJobThread']);
+  const take = usePost('deskTakeThread', params, ['deskThread', 'deskJobThread', 'deskMessages']);
+  const release = usePost('deskReleaseThread', params, ['deskThread', 'deskJobThread', 'deskMessages']);
   const [failed, setFailed] = useState(false);
   if (!thread) return null;
   const change = thread.held ? release : take;

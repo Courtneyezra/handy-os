@@ -39,6 +39,7 @@ import { DeskManualQuote } from './screens/DeskManualQuote';
 import { DeskDeadLetters } from './screens/DeskDeadLetters';
 import { DeskPayouts } from './screens/DeskPayouts';
 import { DeskJobs } from './screens/DeskJobs';
+import { DeskMessages } from './screens/DeskMessages';
 import { HandymanFeed } from './screens/HandymanFeed';
 import { HandymanMessages } from './screens/HandymanMessages';
 import { HandymanStatements } from './screens/HandymanStatements';
@@ -409,6 +410,18 @@ function ScreenRoutes({
       <Route path="/desk/queue">
         <Gate me={me} route="deskDeadLetters">
           <DeskDeadLetters />
+        </Gate>
+      </Route>
+      <Route path="/desk/messages/:conversationId">
+        {(params) => (
+          <Gate me={me} route="deskMessages">
+            <DeskMessages conversationId={params.conversationId} />
+          </Gate>
+        )}
+      </Route>
+      <Route path="/desk/messages">
+        <Gate me={me} route="deskMessages">
+          <DeskMessages />
         </Gate>
       </Route>
       <Route path="/desk/jobs">

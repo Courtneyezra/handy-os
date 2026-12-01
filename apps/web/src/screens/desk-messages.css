@@ -1,0 +1,178 @@
+/* Ben's Messages inbox: the list, and the thread beside it on a laptop. On a phone, one at a time. */
+.dm-panes {
+  display: block;
+}
+.dm-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--slate-200);
+  border-radius: 12px;
+  background: var(--white);
+  overflow: hidden;
+}
+.dm-list li + li {
+  border-top: 1px solid var(--slate-200);
+}
+.dm-filters {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.dm-filter {
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid var(--slate-300);
+  border-radius: 999px;
+  background: var(--white);
+  color: var(--slate-700);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.dm-filter[aria-pressed='true'] {
+  border-color: var(--slate-900);
+  background: var(--slate-900);
+  color: var(--white);
+}
+.dm-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 14px;
+  border-left: 3px solid transparent;
+  color: var(--slate-900);
+  text-decoration: none;
+}
+.dm-row:hover,
+.dm-row[aria-current='true'] {
+  background: var(--slate-100);
+}
+.dm-row:focus-visible {
+  outline: 2px solid var(--slate-900);
+  outline-offset: -2px;
+}
+.dm-row.dm-waiting {
+  border-left-color: var(--amber-500);
+}
+.dm-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.dm-top b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+}
+.dm-top .hs-chip {
+  flex: none;
+}
+.dm-meta {
+  flex: none;
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--slate-500);
+}
+.dm-job,
+.dm-last {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.dm-job {
+  color: var(--slate-500);
+}
+.dm-last {
+  color: var(--slate-700);
+}
+.dm-waiting .dm-last {
+  font-weight: 700;
+  color: var(--slate-900);
+}
+.dm-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dm-back {
+  align-self: flex-start;
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--slate-800);
+}
+.dm-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.dm-head h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.dm-head p {
+  margin: 2px 0 0;
+}
+.dm-job-link {
+  flex: none;
+  margin-left: auto;
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--slate-800);
+}
+.dm-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--slate-200);
+  border-radius: 12px;
+  background: var(--slate-50);
+}
+.dm-messages .hs-msg {
+  font-size: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.dm-messages .hs-msg small {
+  font-size: 11px;
+}
+.dm-pick {
+  margin: 0;
+  padding: 32px 16px;
+  border: 1px dashed var(--slate-300);
+  border-radius: 12px;
+  text-align: center;
+}
+/* A phone shows the list, or the thread he opened from it. */
+@media (max-width: 999px) {
+  .dm-reading .dm-list,
+  .dm:not(.dm-reading) .dm-thread {
+    display: none;
+  }
+}
+@media (min-width: 1000px) {
+  .dm-panes {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    align-items: start;
+    gap: 20px;
+  }
+  .dm-back {
+    display: none;
+  }
+  .dm-thread {
+    position: sticky;
+    top: 16px;
+  }
+  .dm-messages {
+    max-height: calc(100dvh - 300px);
+    min-height: 200px;
+    overflow-y: auto;
+  }
+}
