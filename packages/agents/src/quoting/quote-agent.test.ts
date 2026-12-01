@@ -437,6 +437,21 @@ describe('the quote agent', () => {
     expect(run.draft!).toMatchObject({ headline: '', jobTopLine: '' });
   });
 
+  // A job needing a survey is complex, and Ben checks its price first (HAO-31's approved plan).
+  it.each([
+    [{ ...ANSWER, survey_needed: true }, true],
+    [{ ...ANSWER, survey_needed: false }, false],
+    // An answer recorded before the question was asked reads as no survey.
+    [ANSWER, false],
+  ])('carries whether the job must be seen on site first (%#)', async (answer, surveyNeeded) => {
+    const run = await runQuoteAgent(
+      { brief: {}, handyman: 'party:h', address: null },
+      tools(),
+      new FakeModelClient({ specialist: () => answer }),
+    );
+    expect(run.draft!.surveyNeeded).toBe(surveyNeeded);
+  });
+
   it('previews the price as the price writer prices it, with the business’s factors where they are given', async () => {
     const run = await runQuoteAgent(
       { brief: {}, handyman: 'party:h', address: null },

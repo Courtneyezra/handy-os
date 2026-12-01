@@ -259,6 +259,8 @@ export interface QuoteAgentDraft {
   /** Customer picks: the agent's verdict on the scope, and its reason for Ben. Null when it gave none. */
   scopeConfident: boolean | null;
   scopeNote: string;
+  /** The job must be seen on site first: its price is checked by a person before it goes. */
+  surveyNeeded: boolean;
   flexDates: Partial<Record<FlexTier, SuggestedDay[]>>;
   /** Materials the model named that the catalogue does not hold: taken off their lines, now open questions. */
   removedItems: string[];
@@ -343,6 +345,8 @@ export const quoteAgentOutputSchema = z.object({
    */
   scope_confident: z.boolean().optional(),
   scope_confidence_reason: z.string().optional(),
+  /** Whether someone must see the job on site first. Optional so an older recorded answer still reads. */
+  survey_needed: z.boolean().optional(),
 });
 export type QuoteAgentOutput = z.infer<typeof quoteAgentOutputSchema>;
 
@@ -362,6 +366,7 @@ export const QUOTE_AGENT_SYSTEM = [
   'explanation: two or three plain-English sentences for the customer saying what the work is and what is assumed. No prices, no dates, no promises.',
   'scope_steps: for each line, three or four steps the customer will read under "What we\'ll do", in the order the work is done. Each step is a lead of at most three words, a colon, then a short clause of at most fifteen words saying what is done ("Protect floors: dust sheets down before any work starts", "Isolate water: turn off the supply at the valve under the sink", "Fit new tap: connect the mixer and its flexible hoses", "Test and tidy: check for leaks and clear away the old tap"). Plain British English. Only work the line covers: no extra work, no guarantees, no prices, no times or dates, nothing about the customer or the home\'s occupants.',
   'scope_confident: true only when what is to be done, how long it takes and what it needs are all clear from the brief and the photos, so any experienced handyman could turn up and do it at this price; false when the cause is unknown, the work could grow once something is opened up or inspected, or an open question could change the lines or the time. scope_confidence_reason: one short sentence saying why, for the office, not the customer.',
+  'survey_needed: true only when someone must see the job on site before anyone could price it or do it safely (sizes the photos cannot give, structure, damp or a hidden fault whose extent is unknown); false for work a handyman can turn up to and do.',
   'headline: at most six words naming the outcome for this customer\'s job ("Kitchen tap swapped, no more drips"). job_top_line: the work of every line in one natural phrase of at most twelve words, without "and more" or "etc" ("Kitchen tap replaced and three shelves put up"). Neither has a price, a date, a discount or a claim about the business.',
   'Use what the photos and videos show to size the time and the materials and to word the assumptions, but a defect seen only in a photo is never a line of its own.',
   'Keep the line_key of the scoped intake line when refining that work, just as for prior attempts. Return its category and carry its supported assumptions and notIncluded into assumptions and not_included. New work has its own category.',
@@ -492,6 +497,7 @@ export function settleDraft(
   | 'removedItems'
   | 'scopeConfident'
   | 'scopeNote'
+  | 'surveyNeeded'
 > {
   const known = new Set(catalogue.map((c) => c.ref));
   const sourceLines = new Map<
@@ -675,6 +681,7 @@ export function settleDraft(
     removedItems,
     scopeConfident: output.scope_confident ?? null,
     scopeNote: clamp(output.scope_confidence_reason ?? '', 300),
+    surveyNeeded: output.survey_needed ?? false,
   };
 }
 

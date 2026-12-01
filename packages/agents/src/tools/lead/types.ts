@@ -89,6 +89,8 @@ export interface LeadBrief {
 export interface LeadQuoteRef {
   ref: string;
   status: 'draft' | 'sent' | 'accepted' | 'declined';
+  /** No quote has gone to them: the price waits for a person's check (ruling 159). */
+  checking?: true;
   /**
    * Where the customer's quote link stands, as her page would answer her (`quoteLinkStandingOf` in
    * @handy-os/quoting), read on every turn with the turn being answered left out:
@@ -317,7 +319,7 @@ export interface AreaCheck extends Coverage {
 
 /** The wait line a ready case's reply carries, and the promise its words make. */
 export interface QuoteWaitLine {
-  promise: 'within_the_hour' | 'when_open' | 'no_handyman';
+  promise: 'within_the_hour' | 'when_open' | 'no_handyman' | 'review';
   line: string;
 }
 

@@ -81,6 +81,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'quoting.price_band_percent': value('quoting'),
   'quoting.fast_track': value('quoting'),
   'quoting.fixed_price_cover_percent': value('quoting'),
+  'quoting.review_line_pence': value('quoting'),
 
   'vat.scheme': value('money'),
   'vat.flat_rate_bps': value('money'),
@@ -147,6 +148,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'quote_wait.update_line': value('orchestration'),
   'quote_wait.closed_line': value('orchestration'),
   'quote_wait.no_handyman_line': value('orchestration'),
+  'quote_wait.review_line': value('orchestration'),
 
   'policy.refund_limit_pence': value('desk'),
   'policy.cancellation': value('desk'),
@@ -235,6 +237,13 @@ export const FOUNDER_SETTINGS: readonly FounderSettingEntry[] = [
     group: 'prices',
     label: 'Price card',
     keys: ['quoting.price_card', 'pricing.materials_margin_percent', 'quoting.emergency_rate'],
+    signer: 'founder',
+  },
+  {
+    id: 'review_line',
+    group: 'prices',
+    label: 'Price check line',
+    keys: ['quoting.review_line_pence'],
     signer: 'founder',
   },
   {
@@ -651,17 +660,21 @@ export const QUOTE_GUARANTEE_MONTHS = 12;
  *                   own prices may follow the next day, so the line says the price is on its way
  *                   and promises no time.
  *   noHandymanLine  the job waits for Ben to place it: it is with him, and he comes back to the customer.
+ *   reviewLine      the price is big or complex and waits for a person's check (ruling 159): one of
+ *                   ruling 273's no-promise lines, with no time and no fee.
  *   updateLine      the one update when the price has not gone `updateMinutes` after the wait message.
  *
  * `promiseMinutes` is the time `line` promises (its words say "within the hour", so the two change
  * together): the promise is made only when that long from now is still inside working hours.
  * `alertMinutes` after the wait message with no price sent, Ben has a card naming the job and how
- * long the customer has waited. Every count is working minutes on the offer clock.
+ * long the customer has waited. Neither clock runs behind `noHandymanLine` or `reviewLine`. Every
+ * count is working minutes on the offer clock.
  */
 export const QUOTE_WAIT_LINE = "We'll have your price over within the hour.";
 export const QUOTE_WAIT_CLOSED_LINE = 'Your price is on its way.';
 export const QUOTE_WAIT_NO_HANDYMAN_LINE = "We'll come back to you.";
 export const QUOTE_WAIT_UPDATE_LINE = "We're still working on your price. It's nearly there.";
+export const QUOTE_WAIT_REVIEW_LINE = 'Let us have a look at it.';
 
 /** One customer line: a sentence or two, on one line, short enough to be a single bubble. */
 const waitLine = z
@@ -679,6 +692,7 @@ export const QUOTE_WAIT_SETTINGS = {
   'quote_wait.update_line': waitLine,
   'quote_wait.closed_line': waitLine,
   'quote_wait.no_handyman_line': waitLine,
+  'quote_wait.review_line': waitLine,
 } as const;
 export type QuoteWaitSettingKey = keyof typeof QUOTE_WAIT_SETTINGS;
 
@@ -690,6 +704,7 @@ export interface QuoteWaitSettings {
   updateLine: string;
   closedLine: string;
   noHandymanLine: string;
+  reviewLine: string;
 }
 
 export const DEFAULT_QUOTE_WAIT: QuoteWaitSettings = {
@@ -700,6 +715,7 @@ export const DEFAULT_QUOTE_WAIT: QuoteWaitSettings = {
   updateLine: QUOTE_WAIT_UPDATE_LINE,
   closedLine: QUOTE_WAIT_CLOSED_LINE,
   noHandymanLine: QUOTE_WAIT_NO_HANDYMAN_LINE,
+  reviewLine: QUOTE_WAIT_REVIEW_LINE,
 };
 
 /** The quote-wait settings from stored values by key, each read over its default; a value that is not valid is ignored. */
@@ -718,6 +734,7 @@ export function quoteWaitFrom(stored: Readonly<Record<string, unknown>>): QuoteW
     updateLine: read('quote_wait.update_line') ?? DEFAULT_QUOTE_WAIT.updateLine,
     closedLine: read('quote_wait.closed_line') ?? DEFAULT_QUOTE_WAIT.closedLine,
     noHandymanLine: read('quote_wait.no_handyman_line') ?? DEFAULT_QUOTE_WAIT.noHandymanLine,
+    reviewLine: read('quote_wait.review_line') ?? DEFAULT_QUOTE_WAIT.reviewLine,
   };
 }
 

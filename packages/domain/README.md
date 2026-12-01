@@ -77,6 +77,25 @@ key, including an unmet earlier reopen. Reserved brief keys `detail`, `service_a
 Distinct questions therefore remain independently required;
 `src/gate.test.ts` covers colliding bedroom and bathroom door questions.
 
+## The check on a big or complex price (`src/review-hold.ts`)
+
+`reviewReasons` says why a person checks Handy's price before the customer gets it (ruling 159), and
+returns nothing for a price that sells at once. It reads only the job and its price.
+
+| A price is checked when                                                      | Reason            |
+| ---------------------------------------------------------------------------- | ----------------- |
+| What the customer would pay is at or over the money line                     | `over_money_line` |
+| It has 5 lines or more                                                       | `many_lines`      |
+| The time on site is longer than one working day                              | `two_days`        |
+| Somebody must see the job on site first                                      | `survey_needed`   |
+| The customer asked for 5 separate jobs or more                               | `many_jobs`       |
+| Flooring or tiling has no area in the lines or in anything the customer said | `unmeasured_area` |
+
+One named tile or floorboard is a repair, not area work. A measurement in millimetres alone sizes a
+tile, not a floor, so it does not count. What happens to a checked price is
+[the quoting package's](../quoting/README.md#a-price-checked-before-it-goes). Proved by
+`src/review-hold.test.ts`.
+
 ## Gate precision (`src/gate-precision.ts`)
 
 The share of gate passes whose quote was sent with at most minor edits, per category (PRD.md

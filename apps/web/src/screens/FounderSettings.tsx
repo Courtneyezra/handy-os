@@ -1,5 +1,5 @@
 /**
- * The founder's settings: each of the eighteen as the business runs on it today, grouped, with where
+ * The founder's settings: each of them as the business runs on it today, grouped, with where
  * its value comes from, who signs a change, and its last change. Tapping a setting shows its parts.
  * A setting built to be changed is changed here through a preview of what the change would do; one
  * that needs a co-sign waits for Ben's or a second signer's, and shows here while it waits.

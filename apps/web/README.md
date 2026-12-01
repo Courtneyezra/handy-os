@@ -218,7 +218,11 @@ tracker and the web form:
   how long it waited for first human contact, flagged once overdue. Beside it, active and finished jobs
   (`/desk/jobs`), with **Build a quote** for Ben. Jobs whose current
   [customer timeframe](../../docs/customer-timeframe.md) is urgent show a **Priority** chip;
-  it marks urgency, not confirmed Priority capacity or a booked tier. All jobs and the job page
+  it marks urgency, not confirmed Priority capacity or a booked tier. All jobs also badges an open
+  job **Keep an eye** with why (big, complex, commercial); the badge notifies nobody. A
+  [price checked before it goes](../../packages/quoting/README.md#a-price-checked-before-it-goes) has
+  a card on the queue showing why, the figure and each line's time: Ben sends it as it stands, or
+  changes a line's time or removes a line and reads the new price before sending. All jobs and the job page
   show staff who hold `customers.see_contact` (owner, admin, operator) the customer's own number
   when one is on file, to ring from their phone or copy; a handyman's screens never carry it. See
   [Ben's manual quote guide](../../packages/quoting/README.md#bens-manual-quote) for eligibility and
@@ -443,9 +447,10 @@ stored values, defaults and controls still fixed in code. The
 [catalogue](../../packages/contracts/src/settings.ts) owns the groups and entries.
 
 Use **Change**, then **Preview**, to edit the price card (including the TV mounting minimum,
-emergency rates and materials markup), date-option prices, welcome-gift controls, service-option prices and availability, or Ben's
-refund limit. Deposit, handyman pay share, service area and cancellation terms also have previewed
-editors. Pick postcode districts on the service-area map or enter additional districts in its text
+emergency rates and materials markup), date-option prices, welcome-gift controls, service-option
+prices and availability, Ben's refund limit, or the price check line (the figure from which Ben
+checks a price before it goes). Deposit, handyman pay share, service area and cancellation terms
+also have previewed editors. Pick postcode districts on the service-area map or enter additional districts in its text
 field; the cancellation editor previews the generated customer line. Review the effects and
 optionally give a reason. Settings the founder decides alone offer **Make it live**; the others
 submit a change for a co-sign. Editing a value invalidates its preview; if another save changed the

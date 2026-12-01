@@ -87,6 +87,7 @@ import {
   quoteLinkStandingOf,
   type QuoteVersionView,
   deliverQuoteNow,
+  jobAwaitsReview,
   unsentApprovedVersion,
   type QuoteMessageComposer,
 } from '@handy-os/quoting';
@@ -574,6 +575,7 @@ export function leadAgentFor(
               ...(leadCase.answering ? earlier.map((turn) => turn.id) : []),
             ])
           : null;
+        const checking = !!quote && !sent && (await jobAwaitsReview(scope, jobId));
         return {
           ...leadCase,
           state,
@@ -585,6 +587,7 @@ export function leadAgentFor(
                 status: state === 'booked' || state === 'post_job' ? 'accepted' : sent ? 'sent' : 'draft',
                 ...(link && link.standing !== 'none' && sent ? { link: link.standing } : {}),
                 ...(revising && sent ? { revising: true } : {}),
+                ...(checking ? { checking: true as const } : {}),
               }
             : leadCase.quote,
         };

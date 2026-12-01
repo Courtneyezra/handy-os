@@ -101,6 +101,11 @@ export function quoteLinkLines(c: Pick<LeadCase, 'quote'>): string[] {
         'quote revision: they asked for a change to the work, and we have redone their quote with it for their handyman to check. Once he has approved it, the new link is sent to them here. Their link still works for the quote as it was, and they can book on it meanwhile. Say plainly that we are getting their quote redone with the change and will send the new link here; give no figure and promise no time, and never say it has been updated.',
       ]
     : [];
+  const checking = quote.checking
+    ? [
+        'quote: A PERSON IS CHECKING THE PRICE. No quote and no link have gone to them. Say at most that we will have a look. Promise no time: never "shortly", "soon", "within the hour" or "on its way". Give no figure, and name no fee or visit.',
+      ]
+    : [];
   const link =
     quote.link === 'repricing'
       ? [
@@ -119,7 +124,7 @@ export function quoteLinkLines(c: Pick<LeadCase, 'quote'>): string[] {
             : quote.link === 'open'
               ? ['quote link: open. They can book and pay on it now.']
               : [];
-  return [...change, ...revision, ...link];
+  return [...change, ...revision, ...checking, ...link];
 }
 
 /** The state's instruction block, with its budgets, as the system prompt's second part. */

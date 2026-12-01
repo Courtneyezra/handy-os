@@ -3503,7 +3503,14 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     ]);
     const setting = (view: typeof before, id: string) =>
       view.groups.flatMap((group) => group.settings).find((s) => s.id === id)!;
-    expect(before.groups.flatMap((group) => group.settings)).toHaveLength(18);
+    expect(before.groups.flatMap((group) => group.settings)).toHaveLength(19);
+    // Ruling 159: £500 is where a price is checked before it goes, until the founder moves it.
+    expect(setting(before, 'review_line')).toMatchObject({
+      source: 'default',
+      signer: 'founder',
+      edit: { pence: 50_000 },
+      summary: 'Prices of £500 or more, and complex jobs, are checked before they go',
+    });
     expect(setting(before, 'deposit')).toMatchObject({
       source: 'default',
       signer: 'ben',
@@ -3744,6 +3751,34 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     ).toBe(200);
     expect((await read('founderView', { as: 'owner', in: business })).refundLimitPence).toBe(40_000);
     expect((await read('deskExceptions', { as: 'operator', in: business })).refundLimitPence).toBe(40_000);
+
+    // The price check line is a setting with history, saved through its preview.
+    const line = API_ROUTES.founderSettingPreview.response.parse(
+      await (await post('review_line', { pence: 75_000 }, 'owner', true)).json(),
+    );
+    expect(line.changes).toEqual([
+      { label: 'Prices checked before they go, from', before: '£500', after: '£750' },
+    ]);
+    const moved = await post('review_line', {
+      edit: { pence: 75_000 },
+      previewKey: line.previewKey,
+      reason: 'Check fewer small jobs',
+    });
+    expect(moved.status).toBe(200);
+    expect(API_ROUTES.founderSettingSave.response.parse(await moved.json())).toMatchObject({
+      id: 'review_line',
+      source: 'set',
+      edit: { pence: 75_000 },
+      summary: 'Prices of £750 or more, and complex jobs, are checked before they go',
+    });
+    const lineHistory = await withBusiness(t.db, business, (scope) =>
+      readSettingHistory(scope, 'quoting.review_line_pence'),
+    );
+    expect(lineHistory).toHaveLength(1);
+    expect(lineHistory[0]).toMatchObject({
+      reason: 'Check fewer small jobs',
+      changedBy: partyActor(business.parties.owner),
+    });
   });
 
   // The founder's pricing decision of November 2026: a TV mount starts at £120. A business holding

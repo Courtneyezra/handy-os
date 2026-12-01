@@ -26,6 +26,7 @@ import {
   QUOTE_WAIT_NO_HANDYMAN_LINE,
   greetingFirstName,
   launchAutonomy,
+  QUOTE_WAIT_REVIEW_LINE,
   type Escalation,
   type LeadState,
   type StateConfigEntry,
@@ -78,7 +79,7 @@ import {
   type WindowState,
 } from '@handy-os/desk';
 import { DESK_APPROVER } from '../gate';
-import { RE_QUOTE_PROMISE } from '../tools/lead/questions';
+import { RE_QUOTE_COMING, RE_QUOTE_PROMISE } from '../tools/lead/questions';
 import { RE_MEDIA_ASK, isCallInvitation, mediaAsksIn, questionAfterPostcode } from '../tools/lead/tools';
 import type { ModelClient } from '../models/shape';
 import type {
@@ -437,6 +438,19 @@ export function withoutQuotePromise(text: string): string {
     .join('\n\n');
 }
 
+/** The reply with every sentence that says when the quote is coming taken out. */
+export function withoutQuoteTiming(text: string): string {
+  return text
+    .split(/\n\s*\n/)
+    .map((bubble) =>
+      sentencesOf(bubble)
+        .filter((sentence) => !RE_QUOTE_COMING.test(sentence))
+        .join(' '),
+    )
+    .filter(Boolean)
+    .join('\n\n');
+}
+
 /**
  * The reply with the wait line said in place of its own words for when the quote is coming: the
  * first sentence that says so ("We'll get your price over shortly.") becomes the line, and any
@@ -695,10 +709,10 @@ const askedOnlyThePrice = (question: string): boolean =>
 
 /**
  * The flag Ben gets for what else the customer asked on the turn, which nothing we sent answered:
- * the quote went in its fixed words, or its draft waits to be run again. A new web form's first turn
- * is the usual case of the first: the WhatsApp window is shut, so the lead may stage only the
- * approved acknowledgement, and no words of its own ride in the quote. The case router's reading
- * names the questions (`DeskHooks.questions`).
+ * the quote went in its fixed words or waits to go in them, or its draft waits to be run again. A new
+ * web form's first turn is the usual case of the first two: the WhatsApp window is shut, so the lead
+ * may stage only the approved acknowledgement, and no words of its own ride in the quote. The case
+ * router's reading names the questions (`DeskHooks.questions`).
  */
 const unansweredNote = (since: string, questions: readonly string[] = []): string | null => {
   const open = questions.filter((question) => !askedOnlyThePrice(question));
@@ -957,7 +971,8 @@ async function leadTurn(
           quote: {
             ...enriched.quote,
             ...(hooks.repriced === 'repricing'
-              ? { link: 'repricing' as const }
+              ? // A re-priced draft held for a person's check is not on its way by itself.
+                { link: enriched.quote.link === 'frozen' ? ('frozen' as const) : ('repricing' as const) }
               : hooks.repriced === 'confirm'
                 ? { change: 'confirm' as const }
                 : hooks.repriced === 'revising'
@@ -1502,14 +1517,31 @@ async function leadTurn(
     file.stage !== 'ready' &&
     !result.effects.some((e) => e.kind === 'transition' && e.to === 'ready') &&
     RE_QUOTE_PROMISE.test(result.reply.text);
-  const corrected = undrafted || unbacked ? withoutQuotePromise(result.reply.text) : result.reply.text;
+  // A price a person is still checking is promised no time, whatever the reply says (ruling 273).
+  const checking = wait?.promise === 'review' || !!leadCase.quote?.checking;
+  // The turn that made the held price keeps nothing about the quote but the line; a later turn may
+  // still answer about it, with no time in it.
+  const staged =
+    wait?.promise === 'review'
+      ? withoutQuotePromise(result.reply.text)
+      : checking
+        ? withoutQuoteTiming(result.reply.text)
+        : result.reply.text;
+  const corrected =
+    undrafted || unbacked ? withoutQuotePromise(staged) : staged || (checking ? QUOTE_WAIT_REVIEW_LINE : '');
+  // A held price keeps its line when nobody can be offered the job either.
   let withWait =
-    wait && !uncovered && !undrafted && !unbacked && !template && result.replyAutonomy !== 'approve'
-      ? withQuoteWait(result.reply.text, wait.line)
+    wait &&
+    (!uncovered || wait.promise === 'review') &&
+    (!undrafted || wait.promise === 'review') &&
+    !unbacked &&
+    !template &&
+    result.replyAutonomy !== 'approve'
+      ? withQuoteWait(staged, wait.line)
       : null;
   const waited = withWait !== null ? wait : null;
   if (withWait !== null && wait) {
-    const rest = result.reply.text
+    const rest = staged
       .split(/\n\s*\n/)
       .flatMap(sentencesOf)
       .filter((sentence) => !RE_QUOTE_PROMISE.test(sentence));
@@ -1520,11 +1552,13 @@ async function leadTurn(
   }
   // A promise nobody can be offered to keep is put off in the business's voice (ruling 269).
   const text =
-    uncovered && RE_QUOTE_PROMISE.test(result.reply.text)
-      ? [corrected, wait?.line ?? QUOTE_WAIT_NO_HANDYMAN_LINE].filter(Boolean).join('\n\n')
-      : waited && withWait !== null
-        ? withWait
-        : corrected;
+    waited?.promise === 'review' && withWait !== null
+      ? withWait
+      : uncovered && RE_QUOTE_PROMISE.test(result.reply.text)
+        ? [corrected, wait?.line ?? QUOTE_WAIT_NO_HANDYMAN_LINE].filter(Boolean).join('\n\n')
+        : waited && withWait !== null
+          ? withWait
+          : corrected;
   if (!template && !text) {
     // The draft's own item says what happened, and decides when Ben hears of it.
     if (unstarted)
@@ -1583,8 +1617,14 @@ async function leadTurn(
     return { result, sent: null, held: true, note: `lead agent: the reply was refused (${sent.reason})` };
   }
   // The wait message has gone: its clocks start from it (the one update, then Ben's alert). A job
-  // nobody was promised a time for (`no_handyman`) is already Ben's, so nothing is timed.
-  if (waited && waited.promise !== 'no_handyman' && hooks.jobId && lead.quoteWaitSent)
+  // nobody was promised a time for (`no_handyman`, `review`) is already Ben's, so nothing is timed.
+  if (
+    waited &&
+    waited.promise !== 'no_handyman' &&
+    waited.promise !== 'review' &&
+    hooks.jobId &&
+    lead.quoteWaitSent
+  )
     await lead
       .quoteWaitSent(file, {
         jobId: hooks.jobId,
@@ -1596,6 +1636,14 @@ async function leadTurn(
         rethrowObsoleteWork(error);
         hooks.log(`lead agent: the quote wait's clocks did not start (${messageOf(error)})`);
       });
+  // A held price goes later, in its fixed words: what only the approved words answered now is Ben's.
+  if (trigger === 'inbound' && wait?.promise === 'review' && (template || words === wait.line)) {
+    const unanswered = unansweredNote(
+      'The price waits for its check and goes in its approved words, so',
+      hooks.questions,
+    );
+    if (unanswered) flags.push(unanswered);
+  }
   if (hooks.nudge) {
     const outbound = file.turns.find((t) => t.id === sent.turnId);
     if (outbound) outbound.nudgeFromTurnId = hooks.nudge.fromTurnId;

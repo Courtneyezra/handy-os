@@ -4407,6 +4407,10 @@ describe('the state of the customer’s quote link', () => {
       'quote link: A PERSON IS CHECKING',
     );
     expect(quoteLinkLines({ quote: null })).toEqual([]);
+    // A first price held for a person's check has no link yet (ruling 273's no-promise).
+    expect(quoteLinkLines({ quote: { ref: 'q1', status: 'draft', checking: true } }).join('\n')).toMatch(
+      /A PERSON IS CHECKING THE PRICE[\s\S]*Promise no time[\s\S]*Give no figure/,
+    );
   });
 });
 
