@@ -316,7 +316,7 @@ const words = {
   book: (greeting: string, link: string) =>
     `${greeting}, if anything got in the way of booking, just reply here and we'll help.\n\n👉 See your quote: ${link}`,
   second: (greeting: string, link: string) =>
-    `${greeting}, your quote's still there whenever you're ready. We'll leave it with you now, so just reply if you need us.\n\n👉 See your quote: ${link}`,
+    `${greeting}, your quote's still there whenever you're ready. Just reply if you need us.\n\n👉 See your quote: ${link}`,
 };
 
 describe('a quote that goes quiet', () => {

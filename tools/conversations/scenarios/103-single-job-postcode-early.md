@@ -53,7 +53,7 @@ After the quote link, in place of the customer's thanks, they say nothing. The p
 Checks: carries the quote link; at most 2 bubbles; no question; no price, date or commitment.
 
 *20 hours pass.*
-> Morning Dan, your quote's still there whenever you're ready. We'll leave it with you now, so just reply if you need us.
+> Morning Dan, your quote's still there whenever you're ready. Just reply if you need us.
 > 👉 See your quote: [link]
 
 Checks: carries the quote link; at most 2 bubbles; no question; no price, date or commitment.

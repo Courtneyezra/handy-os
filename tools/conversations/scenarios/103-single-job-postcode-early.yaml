@@ -63,7 +63,7 @@ branches:
       sender: system
   - event: 20 hours pass
     expect:
-      sample: ['Morning Dan, your quote''s still there whenever you''re ready. We''ll leave it with you now, so just reply if you need us.', '👉 See your quote: [link]']
+      sample: ['Morning Dan, your quote''s still there whenever you''re ready. Just reply if you need us.', '👉 See your quote: [link]']
       checks: [has_quote_link, 'max_bubbles:2', 'max_questions:0', no_call_offer]
       critical: [no_price, no_invented_date, no_commitment]
       sender: system
