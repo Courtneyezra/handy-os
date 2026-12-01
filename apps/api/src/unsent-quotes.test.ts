@@ -6,7 +6,13 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
-import { exceptionKey, QUOTE_LINK_SLOTS, QUOTE_UNSENT_AFTER_HOURS, systemActor } from '@handy-os/contracts';
+import {
+  exceptionKey,
+  QUOTE_LINK_SLOTS,
+  QUOTE_UNSENT_AFTER_HOURS,
+  systemActor,
+  type JobCategory,
+} from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -17,6 +23,7 @@ import {
 import { openException, raiseException } from '@handy-os/desk';
 import { addIdentifier } from '@handy-os/identity';
 import { vetHandyman, watchUnsentQuotes } from '@handy-os/orchestration';
+import { addTestHandyman } from '@handy-os/orchestration/testing';
 import { draftAgentQuote, instantPriceOf, retryApprovedQuoteLink } from '@handy-os/quoting';
 import { and, eq } from 'drizzle-orm';
 import { resolveDeskException } from './actions/exceptions';
@@ -35,6 +42,11 @@ beforeAll(async () => {
   t = await createTestDatabase();
   business = (await seedTestBusinesses(t.db)).first;
   providers = createFakeProviders();
+  // Ben has vetted a shelver, so the shelves these drafts price have someone to book.
+  const shelver = await addTestHandyman(t.db, business, { skills: ['shelving'], now: DRAFTED });
+  await at((scope) =>
+    vetHandyman(scope, { partyId: shelver, approved: true, insuredUntil: '2027-10-01', by: BY }, DRAFTED),
+  );
 }, 120_000);
 afterAll(() => t.close());
 
@@ -72,7 +84,12 @@ const givePhone = (partyId: string, phone: string) =>
     }),
   );
 
-const draftFor = (jobId: string, attemptKey: string, when: Date) =>
+const SHELVES: { description: string; category: JobCategory } = {
+  description: 'Put up three shelves',
+  category: 'shelving',
+};
+
+const draftFor = (jobId: string, attemptKey: string, when: Date, work = SHELVES) =>
   draftAgentQuote(
     t.db,
     business,
@@ -82,8 +99,7 @@ const draftFor = (jobId: string, attemptKey: string, when: Date) =>
       lines: [
         {
           lineKey: 'line_1',
-          description: 'Put up three shelves',
-          category: 'shelving',
+          ...work,
           minutes: 90,
           materials: [],
           confidence: 0.9,
@@ -99,7 +115,7 @@ const draftFor = (jobId: string, attemptKey: string, when: Date) =>
   );
 
 /** A job whose draft was drafted at `when` and never went: it waited on a card for a handyman. */
-async function stuckDraft(name: string, phone: string | null, when = DRAFTED) {
+async function stuckDraft(name: string, phone: string | null, when = DRAFTED, work = SHELVES) {
   const customer = await seedFixtureCustomer(t.db, business, name);
   if (phone) await givePhone(customer, phone);
   const jobId = randomUUID();
@@ -148,7 +164,7 @@ async function stuckDraft(name: string, phone: string | null, when = DRAFTED) {
     });
   });
   await card('nobody_to_offer');
-  const { versionId, quoteId } = await draftFor(jobId, `unsent:${jobId}`, when);
+  const { versionId, quoteId } = await draftFor(jobId, `unsent:${jobId}`, when, work);
   await card('offers_ran_out');
   return { jobId, quoteId, versionId, customer };
 }
@@ -281,28 +297,29 @@ describe('a quote left in draft', () => {
     expect(sentTo('+447700900816')).toHaveLength(1);
   });
 
-  // The rule a new price already obeys: no customer is sent a page nobody can be booked from.
-  it('cannot be sent while no handyman is approved and insured, and can once one is', async () => {
+  // The rule a new price already obeys (the price writer asks `eligibleForJob`): no customer is sent
+  // a page nobody can be booked from. Trade, accreditation and area are each proved by
+  // `eligibleForJob`'s tests (picks-vetting.test.ts); here the card asks it, while the seeded plumber
+  // and the shelver are vetted and neither tiles.
+  it('cannot be sent while no vetted handyman does its work, and can once one does', async () => {
     const phone = '+447700900821';
-    const job = await stuckDraft('Ola Fixture', phone);
+    const job = await stuckDraft('Ola Fixture', phone, DRAFTED, {
+      description: 'Tile the bathroom splashback',
+      category: 'tiling',
+    });
     await watch();
     const [card] = await cardsFor(job.jobId);
-    const vet = (approved: boolean, hoursBefore: number) =>
-      at((scope) =>
-        vetHandyman(
-          scope,
-          { partyId: business.parties.contractor, approved, insuredUntil: '2027-10-01', by: BY },
-          new Date(NOW.getTime() - hoursBefore * HOUR),
-        ),
-      );
 
-    await vet(false, 2);
-    expect((await cardsFor(job.jobId))[0]?.unsentQuote?.state).toBe('nobody_vetted');
+    expect(card!.unsentQuote?.state).toBe('nobody_fits');
     await expect(decide(card!.id, 'sent')).rejects.toMatchObject({ status: 400 });
     expect((await versionRow(job.versionId)).status).toBe('draft');
     expect(sentTo(phone)).toEqual([]);
 
-    await vet(true, 1);
+    const tiler = await addTestHandyman(t.db, business, { skills: ['tiling'], now: DRAFTED });
+    await at((scope) =>
+      vetHandyman(scope, { partyId: tiler, approved: true, insuredUntil: '2027-10-01', by: BY }, DRAFTED),
+    );
+    expect((await cardsFor(job.jobId))[0]?.unsentQuote?.state).toBe('ready');
     await decide(card!.id, 'sent');
     expect(sentTo(phone)).toHaveLength(1);
   });

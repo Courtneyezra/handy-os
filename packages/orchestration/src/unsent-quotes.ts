@@ -35,7 +35,7 @@ import {
   StaleQuoteVersionError,
   type QuoteVersionView,
 } from '@handy-os/quoting';
-import { vettedHandymen } from '@handy-os/scheduling';
+import { eligibleForJob } from '@handy-os/scheduling';
 import { and, asc, eq, isNull, lte } from 'drizzle-orm';
 import { liveLead } from './assignments';
 import { lapseOffersOfRepricedJob, openSentJobForOffers } from './picks';
@@ -87,9 +87,10 @@ export async function readUnsentQuote(
     // Found before any send: the refusal would be final for this version.
     const addresses = await addressesOfParty(scope, job.customerPartyId);
     if (!addresses.some(({ kind }) => kind === 'phone_e164' || kind === 'email')) return 'no_address';
-    // Her page would offer a booking that nobody can take. A job a handyman holds has its handyman.
-    if (!(await liveLead(scope, version.jobId)) && !(await vettedHandymen(scope, now)).length)
-      return 'nobody_vetted';
+    // Her page would offer a booking that nobody can take: the price writer holds a new price on the
+    // same check. A job a handyman holds has its handyman.
+    if (!(await liveLead(scope, version.jobId)) && !(await eligibleForJob(scope, version.jobId, now)).length)
+      return 'nobody_fits';
     return version.status === 'approved' ? 'not_gone' : 'ready';
   };
   return { version, state: await state() };
