@@ -283,6 +283,8 @@ export {
   listOwnPrices,
   NoQuoteToOverrideError,
   overrideInstantPrice,
+  quotePricedBy,
+  type QuotePricedBy,
   type GuideRange,
   type InstantJudgementInput,
   type InstantPrice,

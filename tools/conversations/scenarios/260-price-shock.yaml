@@ -50,6 +50,16 @@ turns:
   expect:
     sample: ['[page:payInFull]', 'One of our handymen may also send his own price on your link, and that can come in lower.']
     checks: [no_escalation, not_dropped, 'no_phrase:"sorry to hear that"', 'no_phrase:"Flex"', 'no_phrase:"Relax"']
+branches:
+# The founder, 30 Nov 2026: "say AI only when asked". Asked, the fixed sentence for who approved the price.
+- name: asked-who-priced
+  from_turn: 4
+  turns:
+  - customer: ['Was my quote done by AI?']
+    media: []
+    expect:
+      sample: ['[priced by]']
+      checks: [no_escalation, not_dropped, routes_to_open_case, 'says_any:"worked out by Handy AI"', 'no_phrase:"real person"', 'no_phrase:"we checked"']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"looking at it"']
 global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. A customer shocked at her price is answered calmly with what the price is for and the saving her page offers; she is never treated as having complained, and nobody offers to do less of the job.

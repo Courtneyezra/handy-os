@@ -1244,8 +1244,11 @@ it('reads only the last approved and sent figures when a draft replaces it mid-t
     expect(draft?.current?.totalPence).not.toBe(sent!.totalPence);
     const read = await runLeadTool('read_quote', { quote_ref: null }, ctx.config.tools, ctx);
     expect(read.refused).toBeUndefined();
-    // The figures are the sent version's; a lapsed price lock adds only its note.
-    expect(read.result).toMatchObject(sent!);
+    // The figures are the sent version's; a lapsed price lock adds only its note. Who priced it is
+    // handed over only to a customer who asks, and nobody here has.
+    const figures = { ...sent! };
+    delete figures.pricedBy;
+    expect(read.result).toMatchObject(figures);
     const text = (read.result as { paymentSentence: string }).paymentSentence;
     expect(
       (await runLeadTool('send_message', { text, template: null }, ctx.config.tools, ctx)).refused,
