@@ -10,7 +10,9 @@
  * turn and the conversation is saved. So:
  *
  *   - a worker that dies mid-turn leaves the row claimed and unsettled, and it comes due again when
- *     the lease runs out: the turn is handed over again, and the gate's own record stops a second send;
+ *     the lease runs out: that counts as a failed attempt, and the turn is handed over again, where
+ *     the gate's own record stops a second send, or given up like any other at the limit. A row a
+ *     pass claimed and never started is not counted;
  *   - a turn that failed is tried again after a pause that doubles, and after `MAX_ATTEMPTS` the row
  *     is marked failed atomically with a recovery card on the desk (not a notification), and its
  *     burst is let go of, so the person's next turn is answered on its own;
@@ -77,6 +79,14 @@ export interface QueueDeps extends IntakeDeps {
 export interface QueuePass {
   /** What became of each turn the pass took, in the order they arrived. */
   turns: Array<{ turnId: string; outcome: IntakeOutcome | { outcome: 'failed'; gaveUp: boolean } }>;
+}
+
+/** A run that never settled its row before the lease ran out: the worker died, or the turn hung. */
+class LeaseExpiredError extends Error {
+  override name = 'LeaseExpiredError';
+  constructor() {
+    super('The run did not finish within its lease.');
+  }
 }
 
 type Settled = { outcome: IntakeOutcomeKind; reason?: IntakeReason };
@@ -152,6 +162,7 @@ export async function runDeskQueue(
         eventId: eventOutbox.eventId,
         turnId: events.subjectId,
         attempts: eventOutbox.attempts,
+        claimStartedAt: eventOutbox.claimStartedAt,
       })
       .from(eventOutbox)
       .innerJoin(
@@ -172,11 +183,22 @@ export async function runDeskQueue(
     const claims = [];
     for (const row of due) {
       const claimToken = randomUUID();
+      // Due again with its start still marked: the run that held it never settled it.
+      const lapsed = row.claimStartedAt !== null;
+      const attempts = row.attempts + (lapsed ? 1 : 0);
+      const spent = lapsed && attempts >= MAX_ATTEMPTS;
       await scope.tx
         .update(eventOutbox)
-        .set({ availableAt: new Date(at.getTime() + DESK_PASS_LEASE_MS), claimToken })
+        .set({
+          availableAt: new Date(at.getTime() + DESK_PASS_LEASE_MS),
+          claimToken,
+          attempts,
+          // A spent row keeps its mark until it settles, so a give-up that fails is made again.
+          claimStartedAt: spent ? at : null,
+          ...(lapsed ? { lastError: new LeaseExpiredError().name } : {}),
+        })
         .where(and(eq(eventOutbox.businessId, scope.businessId), eq(eventOutbox.id, row.id)));
-      claims.push({ ...row, claimToken });
+      claims.push({ ...row, attempts, spent, claimToken });
     }
     return claims;
   });
@@ -205,6 +227,8 @@ export async function runDeskQueue(
   for (const [index, row] of claimed.entries()) {
     if (deps.draining?.()) {
       for (const left of claimed.slice(index)) {
+        // Its lease is left to run out, so the next claim still gives it up.
+        if (left.spent) continue;
         await withBusiness(db, context, async (scope) => {
           await guardFor(left).assertCurrent(scope);
           await scope.tx
@@ -220,7 +244,11 @@ export async function runDeskQueue(
     const mine = and(eq(eventOutbox.businessId, context.businessId), eq(eventOutbox.id, row.id));
     const claim = guardFor(row);
     try {
-      await withBusiness(db, context, (scope) => claim.assertCurrent(scope));
+      if (row.spent) throw new LeaseExpiredError();
+      await withBusiness(db, context, async (scope) => {
+        await claim.assertCurrent(scope);
+        await scope.tx.update(eventOutbox).set({ claimStartedAt: now() }).where(mine);
+      });
       // Every span of the turn carries the business and the inbound event it answers.
       const outcome = await withTraceAttributes(
         { businessId: context.businessId, eventId: row.eventId },
@@ -231,13 +259,19 @@ export async function runDeskQueue(
         if (outcome.outcome === 'waiting') {
           await scope.tx
             .update(eventOutbox)
-            .set({ availableAt: outcome.until, claimToken: null })
+            .set({ availableAt: outcome.until, claimToken: null, claimStartedAt: null })
             .where(mine);
           return;
         }
         await scope.tx
           .update(eventOutbox)
-          .set({ status: 'delivered', deliveredAt: now(), lastError: null, claimToken: null })
+          .set({
+            status: 'delivered',
+            deliveredAt: now(),
+            lastError: null,
+            claimToken: null,
+            claimStartedAt: null,
+          })
           .where(mine);
         await recordSettled(scope, row, settledAs(outcome), now());
         if (outcome.outcome === 'routed' && outcome.jobId)
@@ -249,7 +283,8 @@ export async function runDeskQueue(
       const error = thrown instanceof BurstFailedError ? thrown.cause : thrown;
       if (error instanceof LostQueueClaimError) continue;
       const holder = thrown instanceof BurstFailedError ? thrown.holder : null;
-      const attempts = row.attempts + 1;
+      // A spent row's last attempt was counted when it was claimed.
+      const attempts = row.spent ? row.attempts : row.attempts + 1;
       const gaveUp = attempts >= MAX_ATTEMPTS;
       const failureCode = error instanceof Error ? error.name : 'Error';
       let dropError: unknown;
@@ -292,7 +327,7 @@ export async function runDeskQueue(
             // A malformed burst must not hide exhausted work. A savepoint preserves terminal
             // recovery and settlement while retaining the original diagnostic/drop behaviour.
             await scope.tx
-              .transaction((tx) => dropBurstOf({ ...scope, tx }, row.turnId, holder))
+              .transaction((tx) => dropBurstOf({ ...scope, tx }, row.turnId, holder, now()))
               .catch((failure: unknown) => {
                 dropError = failure;
               });
@@ -307,6 +342,7 @@ export async function runDeskQueue(
               // The kind of failure only: an error's message can carry the words of the turn it failed on.
               lastError: failureCode,
               claimToken: null,
+              claimStartedAt: null,
             })
             .where(mine);
         });

@@ -63,6 +63,8 @@ import {
   FEED_POST_STATUSES,
   FEED_REACTIONS,
   FEED_TAKE_DOWN_REASONS,
+  INBOUND_RECEIPT_CHANNELS,
+  INBOUND_RECEIPT_STATUSES,
   E164_PATTERN,
   EXCEPTION_ASSIGNEES,
   EXCEPTION_KINDS,
@@ -988,6 +990,48 @@ export const turns = pgTable(
     oneOf('turns_retention_class_check', t.retentionClass, RETENTION_CLASSES),
     isActor('turns_approver_check', t.approver),
     check('turns_outbound_approver_check', sql`${t.direction} = 'inbound' or ${t.approver} is not null`),
+  ],
+);
+
+/**
+ * A WhatsApp or SMS message whose intake failed after the provider delivered it, kept so the queue
+ * can take it in again (@handy-os/comms, inbound-receipts.ts). Its content is here only while it is
+ * not a turn: `pending`, or `failed` and waiting on Ben. Taken in or refused, it is removed.
+ */
+export const inboundReceipts = pgTable(
+  'inbound_receipts',
+  {
+    id: id(),
+    businessId: businessId(),
+    channel: text('channel', { enum: INBOUND_RECEIPT_CHANNELS }).notNull(),
+    providerMessageId: text('provider_message_id').notNull(),
+    /** The sender's number in E.164. Null once the content is removed. */
+    sender: text('sender'),
+    /** The number it was sent to, as the provider gave it. */
+    recipient: text('recipient').notNull(),
+    body: text('body').notNull().default(''),
+    profileName: text('profile_name'),
+    media: jsonb('media').$type<Array<{ contentType: string; ref: string }>>().notNull().default([]),
+    status: text('status', { enum: INBOUND_RECEIPT_STATUSES }).notNull().default('pending'),
+    /** The name of the error intake last failed with, never its message. */
+    failure: text('failure'),
+    /** When it arrived: the time its turn is recorded at, however late. */
+    receivedAt: at('received_at').notNull(),
+    settledAt: at('settled_at'),
+    redactedAt: at('redacted_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    unique('inbound_receipts_message_key').on(t.businessId, t.channel, t.providerMessageId),
+    index('inbound_receipts_held_idx')
+      .on(t.businessId, t.receivedAt)
+      .where(sql`${t.redactedAt} is null`),
+    oneOf('inbound_receipts_channel_check', t.channel, INBOUND_RECEIPT_CHANNELS),
+    oneOf('inbound_receipts_status_check', t.status, INBOUND_RECEIPT_STATUSES),
+    check('inbound_receipts_content_check', sql`(${t.redactedAt} is null) = (${t.sender} is not null)`),
+    check('inbound_receipts_sender_check', isE164(t.sender)),
+    check('inbound_receipts_settled_check', sql`(${t.status} = 'pending') = (${t.settledAt} is null)`),
   ],
 );
 
@@ -3557,6 +3601,11 @@ export const eventOutbox = pgTable(
     availableAt: at('available_at').notNull().defaultNow(),
     /** Identity of the inbound queue claim; attempts count failures, not claims. */
     claimToken: uuid('claim_token'),
+    /**
+     * When the inbound queue began running the claimed row. Still set on a lapsed claim, the run
+     * never ended, and the next claim counts it as a failed attempt. Unset, the row only waited.
+     */
+    claimStartedAt: at('claim_started_at'),
     deliveredAt: at('delivered_at'),
     lastError: text('last_error'),
     createdAt: createdAt(),

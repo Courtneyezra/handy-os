@@ -182,6 +182,11 @@ export interface SpecialistReturn {
   note?: string | null;
   /** Every tool call the pass made through its lane's MCP connection, with the server that answered (mcp/connection.ts). */
   toolCalls?: ToolCallRecord[];
+  /**
+   * Quoting only: the draft failed because the model did not write it, with the HTTP status the
+   * provider refused the call with (null when it had none). Absent for a refusal or any other failure.
+   */
+  modelFailure?: { status: number | null };
   /** Service only: everything the turn asked was the gas item, which the gas line going with this reply answers. */
   onlyTheGasItem?: boolean;
 }
