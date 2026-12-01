@@ -551,6 +551,8 @@ const server = serve({
           unsure: { token: customerPage.tokens.unsure },
           // Handy's price, and no eligible handyman's diary has a day for it.
           noDays: { token: customerPage.tokens.noDays },
+          // Handy's price on a quote with date tiers: Pick a Day carries its day to the booking.
+          tiered: { token: customerPage.tokens.tiered },
         },
       });
     // Test-only door for what the UI cannot do: the customer, on her price page, picks one of the
