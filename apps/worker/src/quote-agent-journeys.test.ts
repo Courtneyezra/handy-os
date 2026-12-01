@@ -20,7 +20,7 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { vroomRouting, type VroomFetch } from '@handy-os/orchestration';
+import { vetHandyman, vroomRouting, type VroomFetch } from '@handy-os/orchestration';
 import {
   addTestHandyman as createTestHandyman,
   addTestJob,
@@ -139,6 +139,16 @@ beforeAll(async () => {
   // Otherwise work queued after wall time passes NOW is never due in this door.
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
+  // Ben has vetted a handyman for the mixed repairs below, so their drafts have someone to go to. He
+  // keeps no working days, so the diaries the routing journeys read are unchanged.
+  const mixed = await addTestHandyman(t.db, business, { skills: ['mixed-repair'], days: [], now: NOW });
+  await withBusiness(t.db, business, (scope) =>
+    vetHandyman(
+      scope,
+      { partyId: mixed, approved: true, insuredUntil: '2027-11-01', by: systemActor('test') },
+      NOW,
+    ),
+  );
 }, 120_000);
 afterAll(async () => {
   try {

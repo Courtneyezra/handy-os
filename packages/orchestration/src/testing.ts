@@ -6,8 +6,7 @@ import { systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
 import { priceTestJob } from '@handy-os/quoting/testing';
 import { assignRole } from '@handy-os/identity';
-import { setStandingDay, ukDay } from '@handy-os/scheduling';
-import type { LatLng } from './distance';
+import { setStandingDay, ukDay, type LatLng } from '@handy-os/scheduling';
 import { setContractorProfile } from './profiles';
 // ---------------------------------------------------------------- invented people and jobs
 

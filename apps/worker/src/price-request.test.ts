@@ -19,6 +19,7 @@ import {
   type SeededBusinesses,
 } from '@handy-os/db/testing';
 import { listOpenExceptions, openCaseFileOf, saveCaseFile, resolveException } from '@handy-os/desk';
+import { vetHandyman } from '@handy-os/orchestration';
 import { addTestHandyman, TEST_CENTRE } from '@handy-os/orchestration/testing';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 import { draftScopedQuote } from './quote-draft';
@@ -124,7 +125,11 @@ async function journey(phone: string, draftSucceeds: boolean) {
 }
 
 it("produces a real draft and sends Handy's price with nobody approving it, without the soft call delaying it", async () => {
-  await addTestHandyman(t.db, seeded.first, { skills: ['tv_mounting'], now: NOW });
+  // Ben has vetted a handyman who mounts TVs near the job, so Handy's price has someone to go to.
+  const partyId = await addTestHandyman(t.db, seeded.first, { skills: ['tv_mounting'], now: NOW });
+  await withBusiness(t.db, seeded.first, (scope) =>
+    vetHandyman(scope, { partyId, approved: true, insuredUntil: '2027-11-01', by: BY }, NOW),
+  );
   const { kept, providers } = await journey('+447700900830', true);
   expect(kept.file.job.quoteRef).toBeTruthy();
   const versions = await t.admin<{ id: string; status: string; approved_by: string | null }>(

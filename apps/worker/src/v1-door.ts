@@ -2882,8 +2882,13 @@ export function createV1Door(
         while (day.getUTCDay() === 0 || day.getUTCDay() === 6) day.setUTCDate(day.getUTCDate() + 1);
         clock.ms = day.getTime();
       }
-      if (journey.id === 'two-small-jobs-one-visit')
-        await addTestHandyman(db, business, { skills: ['general_fixing'], now: now() });
+      // Ben has vetted a general fixer near the job, so the one quote for both jobs has someone to go to.
+      if (journey.id === 'two-small-jobs-one-visit') {
+        const partyId = await addTestHandyman(db, business, { skills: ['general_fixing'], now: now() });
+        await withBusiness(db, business, (scope) =>
+          vetHandyman(scope, { partyId, approved: true, insuredUntil: '2027-11-01', by: FIXTURE }, now()),
+        );
+      }
       // The business drafts with the quote agent for its journeys and the picks journeys (whose instant
       // price is the quote agent's verdict on the scope), and with the engine for every other: the
       // quote agent is the default drafter, so the engine is named, not assumed.

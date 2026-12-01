@@ -73,8 +73,36 @@ let seeded: SeededBusinesses;
 beforeAll(async () => {
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
+  for (const business of [seeded.first, seeded.second]) await addCarpentry(business);
 }, 120_000);
 afterAll(() => t.close());
+
+/**
+ * The seed's handyman puts up shelves as well as doing plumbing, so a job here has someone vetted
+ * to take it and Handy's price goes out (`eligibleForJob` in @handy-os/scheduling).
+ */
+async function addCarpentry(business: SeededBusiness): Promise<void> {
+  await withBusiness(t.db, business, async (scope) => {
+    const [profile] = await scope.tx
+      .update(schema.contractorProfiles)
+      .set({ skills: ['plumbing', 'carpentry'] })
+      .where(
+        and(
+          eq(schema.contractorProfiles.businessId, scope.businessId),
+          eq(schema.contractorProfiles.partyId, business.parties.contractor),
+        ),
+      )
+      .returning({ id: schema.contractorProfiles.id });
+    await appendEvent(scope, {
+      type: 'contractor.profile_set',
+      actor: TEST,
+      subjectId: profile!.id,
+      payload: { partyId: business.parties.contractor },
+      idempotencyKey: `test:profile:${profile!.id}:carpentry`,
+      partyId: business.parties.contractor,
+    });
+  });
+}
 
 async function newJob(business: SeededBusiness): Promise<string> {
   return withBusiness(t.db, business, async (scope) => {
@@ -621,6 +649,28 @@ describe('Handy’s price goes out with nobody approving it', () => {
         checkFirst: !scopeConfident,
       });
     }
+  });
+
+  it('holds it on Ben’s card while no vetted handyman does all the job’s trades', async () => {
+    const business = seeded.second;
+    const jobId = await newJob(business);
+    const input = draftInput(jobId);
+    const drafted = await draftAgentQuote(t.db, business, {
+      ...input,
+      lines: input.lines.map((line, index) =>
+        index === 1 ? { ...line, category: 'tiling' as const } : line,
+      ),
+    });
+    const version = await at(business)((scope) => loadQuoteVersion(scope, drafted.versionId));
+    expect(version).toMatchObject({ status: 'draft', approvedBy: null });
+    expect((await queued(business, drafted.versionId)).map((job) => job.type)).not.toContain(
+      'quote.send_link',
+    );
+    expect(
+      (await at(business)(listOpenExceptions))
+        .filter((card) => card.jobId === jobId)
+        .map((card) => [card.kind, card.reason]),
+    ).toEqual([['unassigned', 'nobody_to_offer']]);
   });
 
   it('is refused by the database without its recorded authorization', async () => {

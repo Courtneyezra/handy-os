@@ -17,7 +17,7 @@ import { and, eq } from 'drizzle-orm';
  * The demo handyman does every kind of job Handy does, so a drafted quote in any category finds him
  * (the local messaging bench, 23 Oct 2026: a door-planing quote stopped at nobody to offer). The
  * matcher reads a quote line's category with `_minor` stripped as the skill it needs
- * (`jobNeeds` in @handy-os/orchestration). The first seed's `mounting` and `general_repairs` stay.
+ * (`jobNeeds` in @handy-os/scheduling). The first seed's `mounting` and `general_repairs` stay.
  */
 export const DEMO_SKILLS: readonly string[] = [
   ...new Set([

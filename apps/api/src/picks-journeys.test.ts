@@ -185,10 +185,16 @@ type PicksDoor = JourneyDoor & {
  * `fastTrack`: fast-track is on, at this premium, when the job's price is first sold at once.
  * `unsure`: the quote agent is unsure of the scope, and Ben leaves it to the verdict (Handy AI checked
  * first, with the fixed-price guarantee on top). `nobodyVetted`: no handyman the business has is
- * approved when the job's price is drafted.
+ * approved when the job's price is drafted. `noneFits`: the cast is vetted, but does plumbing only
+ * (`trade`: her shelves are nobody's) or lives in London (`area`: Beeston is outside everyone's radius).
  */
 function picksDoor(
-  options: { fastTrack?: { premiumBps: number }; unsure?: boolean; nobodyVetted?: boolean } = {},
+  options: {
+    fastTrack?: { premiumBps: number };
+    unsure?: boolean;
+    nobodyVetted?: boolean;
+    noneFits?: 'trade' | 'area';
+  } = {},
 ): PicksDoor {
   const providers = createFakeProviders();
   const notices = { providers, now: () => new Date() };
@@ -508,8 +514,8 @@ function picksDoor(
   async function seedCast(): Promise<void> {
     for (const member of CAST) {
       const partyId = await addTestHandyman(t.db, business, {
-        skills: SKILLS,
-        base: member.far ? LONDON : BEESTON,
+        skills: options.noneFits === 'trade' ? ['plumbing'] : SKILLS,
+        base: member.far || options.noneFits === 'area' ? LONDON : BEESTON,
         radiusMiles: 10,
         rating: member.rating ?? null,
         days: [0, 1, 2, 3, 4, 5, 6],
@@ -1089,16 +1095,23 @@ describe('the claim waits for her address', () => {
 });
 
 /**
- * With no handyman approved and insured, her page would have no day to book. The job raises Ben's
- * `nobody_to_offer` card, the price waits on it, and nothing tells her prices are coming (the fix
- * asked for on 30 Nov 2026). His assigning a handyman from the card sends the price.
+ * With nobody to take the job, her page would have no day to book: no handyman approved and insured,
+ * or none of those who are doing all its trades and working where it is (the seed's own handyman
+ * does plumbing only). The job raises Ben's `nobody_to_offer` card, the price waits on it, and
+ * nothing tells her prices are coming (the fix asked for on 30 Nov 2026). His assigning a handyman
+ * from the card sends the price.
  */
-describe('nobody vetted', () => {
-  it.each(['instant-booking-claimed', 'unclear-job-no-offers'])(
-    "holds the price of %s on Ben's card and tells her nothing until he assigns a handyman",
-    async (id) => {
+describe('nobody to take it', () => {
+  it.each([
+    { nobody: 'vetted', options: { nobodyVetted: true }, id: 'instant-booking-claimed' },
+    { nobody: 'vetted', options: { nobodyVetted: true }, id: 'unclear-job-no-offers' },
+    { nobody: 'doing shelves', options: { noneFits: 'trade' as const }, id: 'instant-booking-claimed' },
+    { nobody: 'working in Beeston', options: { noneFits: 'area' as const }, id: 'unclear-job-no-offers' },
+  ])(
+    "nobody $nobody: holds the price of $id on Ben's card and tells her nothing until he assigns a handyman",
+    async ({ options, id }) => {
       const { journeys } = loadJourneys();
-      const door = picksDoor({ nobodyVetted: true });
+      const door = picksDoor(options);
       await door.prepare(journeys.find((j) => j.id === id)!);
       const { jobId, runQueue, assign, toHer } = door.probe();
       const held = async () => ({
@@ -1132,19 +1145,24 @@ describe('nobody vetted', () => {
         expect(await held(), `${minutes} minutes on`).toEqual(waiting);
       }
 
-      await withBusiness(t.db, business, async (scope) => {
-        const [dev] = await scope.tx
-          .select({ id: schema.parties.id })
-          .from(schema.parties)
-          .where(
-            and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.displayName, 'Dev Patel')),
+      if (options.nobodyVetted)
+        await withBusiness(t.db, business, async (scope) => {
+          const [dev] = await scope.tx
+            .select({ id: schema.parties.id })
+            .from(schema.parties)
+            .where(
+              and(
+                eq(schema.parties.businessId, scope.businessId),
+                eq(schema.parties.displayName, 'Dev Patel'),
+              ),
+            );
+          await vetHandyman(
+            scope,
+            { partyId: dev!.id, approved: true, insuredUntil: '2027-11-01', by: BY },
+            new Date(),
           );
-        await vetHandyman(
-          scope,
-          { partyId: dev!.id, approved: true, insuredUntil: '2027-11-01', by: BY },
-          new Date(),
-        );
-      });
+        });
+      // Ben's call: he sends Dev, even where Dev does not fit the job on paper.
       expect((await assign('Dev')).status).toBe(200);
       await runQueue();
       expect((await held()).versions).toEqual([{ status: 'approved' }]);

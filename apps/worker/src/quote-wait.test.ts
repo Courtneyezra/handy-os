@@ -56,7 +56,9 @@ import {
   readQuoteWaitSettings,
   setQuoteWaitSetting,
   startQuoteWait,
+  vetHandyman,
 } from '@handy-os/orchestration';
+import { addTestHandyman } from '@handy-os/orchestration/testing';
 import { approveOrEditQuote, deliverApprovedQuote, draftQuote, loadQuoteVersion } from '@handy-os/quoting';
 import { createFakeModel } from '@handy-os/quoting/testing';
 import { queueHandlers } from './handlers';
@@ -69,6 +71,11 @@ beforeAll(async () => {
   t = await realPostgres();
   business = (await seedTestBusinesses(t.db)).first;
   providers = createFakeProviders();
+  // Ben has vetted a door fitter, so a draft for the sticking door has someone to go to.
+  const fitter = await addTestHandyman(t.db, business, { skills: ['door_fitting'], now: MORNING });
+  await withBusiness(t.db, business, (scope) =>
+    vetHandyman(scope, { partyId: fitter, approved: true, insuredUntil: '2027-11-01', by }, MORNING),
+  );
 }, 180_000);
 afterAll(() => t.close());
 
