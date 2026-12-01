@@ -24,8 +24,8 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
-import { startPicksClocks } from '@handy-os/orchestration';
-import { addTestJob } from '@handy-os/orchestration/testing';
+import { startPicksClocks, vetHandyman } from '@handy-os/orchestration';
+import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import { draftAgentQuote, loadQuoteVersion } from '@handy-os/quoting';
 import { createApp } from './app';
 import type { Auth } from './auth';
@@ -48,6 +48,15 @@ beforeAll(async () => {
     ] as const)
       await linkLogin(scope, { partyId, provider: 'clerk', subject, by: systemActor('test') });
   });
+  // A carpenter near the held job, so its price has someone to go to once Ben sends it.
+  const carpenter = await addTestHandyman(t.db, business, { skills: ['carpentry'], days: [], now: NOW });
+  await withBusiness(t.db, business, (scope) =>
+    vetHandyman(
+      scope,
+      { partyId: carpenter, approved: true, insuredUntil: '2027-11-01', by: systemActor('test') },
+      NOW,
+    ),
+  );
   const identity = (subject: string) => ({
     provider: 'clerk' as const,
     subject,

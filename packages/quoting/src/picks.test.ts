@@ -52,6 +52,7 @@ import {
   overrideInstantPrice,
 } from './picks';
 import { quotePaymentTerms } from './economics';
+import { addSeedHandymanTrades } from './testing';
 import {
   DEFAULT_FAST_TRACK_CONFIG,
   DEFAULT_FIXED_PRICE_COVER_PERCENT,
@@ -73,36 +74,10 @@ let seeded: SeededBusinesses;
 beforeAll(async () => {
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
-  for (const business of [seeded.first, seeded.second]) await addCarpentry(business);
+  for (const business of [seeded.first, seeded.second])
+    await addSeedHandymanTrades(t.db, business, ['carpentry']);
 }, 120_000);
 afterAll(() => t.close());
-
-/**
- * The seed's handyman puts up shelves as well as doing plumbing, so a job here has someone vetted
- * to take it and Handy's price goes out (`eligibleForJob` in @handy-os/scheduling).
- */
-async function addCarpentry(business: SeededBusiness): Promise<void> {
-  await withBusiness(t.db, business, async (scope) => {
-    const [profile] = await scope.tx
-      .update(schema.contractorProfiles)
-      .set({ skills: ['plumbing', 'carpentry'] })
-      .where(
-        and(
-          eq(schema.contractorProfiles.businessId, scope.businessId),
-          eq(schema.contractorProfiles.partyId, business.parties.contractor),
-        ),
-      )
-      .returning({ id: schema.contractorProfiles.id });
-    await appendEvent(scope, {
-      type: 'contractor.profile_set',
-      actor: TEST,
-      subjectId: profile!.id,
-      payload: { partyId: business.parties.contractor },
-      idempotencyKey: `test:profile:${profile!.id}:carpentry`,
-      partyId: business.parties.contractor,
-    });
-  });
-}
 
 async function newJob(business: SeededBusiness): Promise<string> {
   return withBusiness(t.db, business, async (scope) => {
