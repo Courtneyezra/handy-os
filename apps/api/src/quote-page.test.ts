@@ -1048,6 +1048,32 @@ describe('book and pay in one step', () => {
     expect(second.payUrl).not.toBe(first.payUrl);
   });
 
+  // Intent: a customer who leaves the card page without paying returns to their quote told nothing
+  // was taken. The page reads `?paid=1` as a payment to confirm, so leaving goes to `?paid=0`.
+  it('sends a customer who leaves the card page back to the quote as not paid, and one who pays as paid', async () => {
+    const { token } = await quoted();
+    const asked: Parameters<PaymentProvider['requestPayment']>[0][] = [];
+    routes = createQuotePageRoutes({
+      db: t.db,
+      payments: {
+        ...payments,
+        requestPayment: (request) => {
+          asked.push(request);
+          return payments.requestPayment(request);
+        },
+      },
+      documents,
+      paymentWebhookSecretFor: () => SECRET,
+      publicBaseUrl: API,
+      webBaseUrl: WEB,
+      now: () => now,
+    });
+    await checkout(token, DEPOSIT);
+    expect(asked.map(({ returnUrl, cancelUrl }) => ({ returnUrl, cancelUrl }))).toEqual([
+      { returnUrl: `${WEB}/quote/${token}?paid=1`, cancelUrl: `${WEB}/quote/${token}?paid=0` },
+    ]);
+  });
+
   it('lets the customer cancel a payment in progress, and choose again at the price still held', async () => {
     const { token, jobId } = await quoted();
     const first = await checkout(token, DEPOSIT);

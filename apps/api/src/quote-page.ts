@@ -1725,7 +1725,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           jobId: standing.jobId,
           returnUrl: `${webBase}${quotePagePath(token)}?paid=1`,
           expiresAt: row.expiresAt,
-          ...(inWallet ? { wallet: true } : {}),
+          // A wallet has no card page to leave.
+          ...(inWallet ? { wallet: true } : { cancelUrl: `${webBase}${quotePagePath(token)}?paid=0` }),
         }),
       );
       clientSecret = asked.clientSecret ?? null;
