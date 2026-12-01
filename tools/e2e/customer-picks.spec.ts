@@ -119,8 +119,9 @@ test('Handy’s price on a quote with date tiers, booked on the Pick a Day day t
   await bookBar(page).getByRole('button', { name: /^Book/ }).tap();
   const review = page.getByRole('dialog', { name: 'Review and pay' });
   const visit = review.getByRole('region', { name: 'Your visit' });
-  await expect(visit).toContainText(/\w{3} \d{1,2} Oct/);
-  const shown = /(\w{3}) (\d{1,2}) Oct/.exec(await visit.innerText())!;
+  // Safari's engine writes the en-GB day with a comma ("Sat, 10 Oct"); Chromium writes none.
+  await expect(visit).toContainText(/\w{3},? \d{1,2} Oct/);
+  const shown = /(\w{3}),? (\d{1,2}) Oct/.exec(await visit.innerText())!;
   await shot(page, info, 'picks-01d-tiered-review');
   const booking = page.waitForResponse(
     (r) => r.url().endsWith('/picks/instant') && r.request().method() === 'POST',
