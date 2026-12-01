@@ -13,7 +13,7 @@ specification, the channel layer, the ledger with the money rules, the pricing e
 versions, the customer's quote page with book-and-pay through the payment provider, Ben's desk
 with the 8am brief, and the founder's week and settings. The handyman approves or edits a quote and sets its time freely; the desk decides only a quote he passes to it, a line nothing estimated, or a draft still unsent after two days.
 Ben resolves and reassigns from his exceptions queue, and decides what becomes of a held
-message. A job posts itself to the handymen's Feed, the first tab of the handyman app, as soon as it has a quote: they
+message. A job posts itself to the handymen's Feed, the first tab of the handyman app, as soon as it has a quote (one moved from the old app waits for its next quote version): they
 time it blind on the tape, see each other's times, and see the real time once it is finished; Ben posts tips and staged jobs and takes posts
 down from the desk's Feed page. Under customer picks Handy's price goes out with no handyman approving it: the system approves the draft (`agent:picks`), except a big or complex one, which waits until Ben has checked it; the customer books it at once when the scope is confident or picks one of up to three handymen's offers from the Feed, and a paid job is claimed from the Feed. The one-at-a-time offer chain is retired. Stripe card payments and refunds are built; contractor payouts have no live provider.
 
