@@ -99,8 +99,8 @@ tracker and the web form:
   are short and stop when the device asks for reduced motion. The edit limits and read-only rates
   are owned by [the quoting guide](../../packages/quoting/README.md#the-handymans-envelope). Proved
   by `QuoteApproval.test.tsx` and the iPhone journeys. An either-or option is a line under the one it
-  would replace, named "Or: …", which he times, ticks and passes to Ben like any other; a note says
-  which of the two his pay counts.
+  would replace, named "Or: …", which he times, ticks and passes to Ben like any other; a one-line
+  note says his pay leaves it out.
   On quote check, returned receipt costs appear wherever materials
   are shown; catalogue costs are unavailable. **Not on the list? Add it with a price photo** takes the
   material, how many, a photo of the shelf price or the web page (uploaded as `price_photo`, before

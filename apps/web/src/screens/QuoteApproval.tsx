@@ -1184,16 +1184,15 @@ function PersistedQuoteCheck({
             </Button>
           </section>
         )}
-        {view.alternatives?.map((option) => {
-          const counted = view.lines.find((line) => line.lineKey === option.insteadOfLineKey)?.description;
-          return (
-            <p key={option.insteadOfLineKey} className="hq-banner">
-              <b>Either-or: the customer keeps one.</b>{' '}
-              {`“${option.description}” is offered in place of “${counted}”.`}
-              {view.editable && ` Time both. What you earn counts “${counted}”.`}
-            </p>
-          );
-        })}
+        {view.alternatives && view.alternatives.length > 0 && (
+          // One line, however many pairs: a taller note puts the tape under the send panel.
+          <p className="hq-banner">
+            <b>Either-or:</b>{' '}
+            {view.editable
+              ? `your pay leaves out the “Or:” ${view.alternatives.length > 1 ? 'lines' : 'line'}.`
+              : `the customer keeps one${view.alternatives.length > 1 ? ' of each pair' : ''}.`}
+          </p>
+        )}
         {!view.editable && (
           <p className="hq-banner">
             {view.linkSent === false
