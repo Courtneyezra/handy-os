@@ -1,9 +1,9 @@
 /**
- * The quote while it loads, drawn as what is about to arrive: Handy AI's price, ready to book, and
+ * The quote while it loads, drawn as what is about to arrive: Handy's price, ready to book, and
  * the handymen's prices on their way. It warms her to the page before it is there: one price she
  * can take now, more coming from the team. The figures are bones until the quote itself arrives.
  *
- * On the first open of a link it plays as a short staged reveal she has time to read: Handy AI's
+ * On the first open of a link it plays as a short staged reveal she has time to read: Handy's
  * row is pricing, then ticks "Ready to book now", then the handymen's row rises in, and the quote
  * shows once both the reveal and the quote are done (the router holds it for `minMs`, never past a
  * slower load). Anywhere else, a payment return or a link opened before, it shows its last stage at
@@ -15,15 +15,13 @@
  */
 import { Check } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import robot from '../../assets/robot-handyman.svg';
-import { HANDY_AI_NAME, HANDY_AI_TAGLINE } from '../picks/ChooseHandyman';
-import { PricedMark } from '../picks/PricedMark';
-import { StickyHeader } from '../Sections';
+import { HANDY_PRICE_NAME } from '../picks/ChooseHandyman';
+import { HeaderPlaceholder } from '../Sections';
 import './express.css';
 
 /** When each stage of the first-open reveal arrives, from the moment the link opens. */
 export interface SkeletonReveal {
-  /** Handy AI's row ticks "Ready to book now". */
+  /** Handy's row ticks "Ready to book now". */
   tickMs: number;
   /** The handymen's row rises in. */
   lobbyMs: number;
@@ -43,7 +41,7 @@ export function prefersReducedMotion(): boolean {
   }
 }
 
-/** 0: Handy AI pricing; 1: Handy AI ready; 2: the handymen's prices coming too. */
+/** 0: Handy's row pricing; 1: it is ready; 2: the handymen's prices coming too. */
 type Stage = 0 | 1 | 2;
 
 function useStage(reveal: SkeletonReveal | null): Stage {
@@ -66,13 +64,7 @@ export function ExpressSkeleton({ reveal = null }: { reveal?: SkeletonReveal | n
   return (
     <div className="cq-tw">
       <div className="ex ex-skeleton" aria-busy="true" data-stage={stage}>
-        {/* The header the quote opens with: Handy AI, so nothing jumps when it arrives. */}
-        <StickyHeader
-          skin={{ name: HANDY_AI_NAME, photoUrl: robot, intro: null, trades: [] }}
-          tagline={HANDY_AI_TAGLINE}
-          priced
-          outline
-        />
+        <HeaderPlaceholder />
         <div className="ex-skeleton-head">
           <h1>Hello,</h1>
           <span className="ex-skeleton-pill" role="status">
@@ -91,16 +83,13 @@ export function ExpressSkeleton({ reveal = null }: { reveal?: SkeletonReveal | n
             aria-hidden="true"
             style={{ height: 10, width: '62%', margin: '0 auto 6px' }}
           />
-          {/* Handy AI's price: pricing, then ready, the first thing she can book. */}
+          {/* Handy's price: pricing, then ready, the first thing she can book. */}
           <div className="ex-skel-ai" data-ready={stage >= 1} data-staged={staged}>
-            <span className="ex-skel-face">
-              <img src={robot} alt="" />
+            <span className="ex-skel-face" aria-hidden="true">
+              H
             </span>
             <span className="ex-skel-words" aria-live="polite">
-              <b>
-                {HANDY_AI_NAME}
-                <PricedMark />
-              </b>
+              <b>{HANDY_PRICE_NAME}</b>
               {stage >= 1 ? (
                 <span className="ex-skel-ready">
                   <span className="ex-skel-tick" aria-hidden="true">

@@ -315,7 +315,7 @@ export function useExpressChoice({
   const fastTrackPence = exact
     ? ((priceTier ? priceTier.fastTrackPence : quote.fastTrackPence) ?? 0)
     : (priced?.fastTrackPence ?? 0);
-  // Handy AI on an unsure scope: the fixed-price guarantee's own line, as the API priced it.
+  // The instant price on an unsure scope: the fixed-price guarantee's own line, as the API priced it.
   const fixedPriceCoverPence = exact
     ? ((priceTier ? priceTier.fixedPriceCoverPence : quote.fixedPriceCoverPence) ?? 0)
     : (priced?.fixedPriceCoverPence ?? 0);
