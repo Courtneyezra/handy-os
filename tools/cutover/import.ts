@@ -618,11 +618,19 @@ export async function importSnapshot(
           throw error;
         }
       };
+      // The old app made one invoice as the deposit was paid and another later; paying the later one
+      // left the earlier one unpaid, so its balance may already have been collected.
+      const hasPaidTwin = (invoice: SourceRow): boolean =>
+        Boolean(string(invoice.quote_id)) &&
+        snapshot.invoices.some(
+          (other) =>
+            other.id !== invoice.id && other.quote_id === invoice.quote_id && string(other.status) === 'paid',
+        );
       await run('personalized_quotes', async (r) => {
         const referenced =
           snapshot.contractor_booking_requests.some((b) => b.quote_id === r.id && upcoming(b)) ||
           snapshot.invoices.some(
-            (i) => i.quote_id === r.id && ['sent', 'overdue'].includes(string(i.status)),
+            (i) => i.quote_id === r.id && ['sent', 'overdue'].includes(string(i.status)) && !hasPaidTwin(i),
           );
         if (
           !referenced &&
@@ -781,6 +789,8 @@ export async function importSnapshot(
           ids.set(key('invoices', r.id), stable(scope.businessId, `invoice:${r.id}`));
           return 'existing';
         }
+        if (hasPaidTwin(r))
+          throw new Skip('another invoice on this quote is marked paid; manual reconciliation required');
         const jobId =
           ids.get(key('personalized_quotes', string(r.quote_id))) ??
           (r.quote_id

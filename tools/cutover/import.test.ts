@@ -22,6 +22,7 @@ import {
   settleBalancePayment,
 } from '@handy-os/money';
 import { systemActor } from '@handy-os/contracts';
+import { approveOrEditQuote } from '@handy-os/quoting';
 import { importSnapshot, type ImportOptions } from './import';
 import { readSource, type SourceTable, type Snapshot } from './source';
 
@@ -674,5 +675,101 @@ describe('synthetic old-schema cutover', () => {
     await expect(refund(8001, 'synthetic-refund-too-much')).rejects.toThrow('more than');
     await expect(refund(8000, 'synthetic-refund')).resolves.toMatchObject({ recorded: true });
     await expect(refund(1, 'synthetic-refund-again')).rejects.toThrow('more than');
+  });
+  const quoted = (id: string, phone: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    customer_name: 'Synthetic Customer',
+    phone,
+    base_price: 12000,
+    deposit_amount_pence: 4000,
+    pricing_line_items: [{ timeEstimateMinutes: 60 }],
+    ...extra,
+  });
+  const applyOnce = async (changed: Snapshot, shares: Record<string, number>) => {
+    const chosen = { ...options, agreedLabourShares: shares };
+    const preview = await importSnapshot(target.db, changed, chosen);
+    return importSnapshot(target.db, changed, {
+      ...chosen,
+      dryRun: false,
+      expectedFingerprint: preview.fingerprint,
+    });
+  };
+  it('holds back an unpaid invoice whose quote has a paid one, and keeps no closed quote for it', async () => {
+    const changed = structuredClone(snapshot);
+    changed.personalized_quotes.push(
+      quoted('quote-paid-later', '+447700900721'),
+      quoted('quote-paid-closed', '+447700900722', { expires_at: '2026-09-20' }),
+      quoted('quote-other-cancelled', '+447700900723'),
+    );
+    const invoice = (id: string, quote: string, status: string, balance: number) => ({
+      id,
+      quote_id: quote,
+      invoice_number: id.toUpperCase(),
+      customer_name: 'Synthetic Customer',
+      total_amount: balance + 4000,
+      deposit_paid: 4000,
+      balance_due: status === 'paid' ? 0 : balance,
+      status,
+    });
+    changed.invoices.push(
+      invoice('invoice-at-deposit', 'quote-paid-later', 'sent', 8100),
+      invoice('invoice-final', 'quote-paid-later', 'paid', 8100),
+      invoice('invoice-closed-at-deposit', 'quote-paid-closed', 'overdue', 8200),
+      invoice('invoice-closed-final', 'quote-paid-closed', 'paid', 8200),
+      invoice('invoice-owed', 'quote-other-cancelled', 'sent', 8300),
+      invoice('invoice-cancelled', 'quote-other-cancelled', 'cancelled', 8300),
+    );
+    const applied = await applyOnce(changed, {
+      'quote-paid-later': 60,
+      'quote-paid-closed': 60,
+      'quote-other-cancelled': 60,
+    });
+    const row = (id: string) => applied.rows.find((r) => r.id === id);
+    const reason = 'another invoice on this quote is marked paid; manual reconciliation required';
+    expect(row('invoice-at-deposit')).toMatchObject({ outcome: 'skipped', reason, pence: 8100 });
+    expect(row('invoice-closed-at-deposit')).toMatchObject({ outcome: 'skipped', reason, pence: 8200 });
+    expect(row('quote-paid-closed')?.reason).toBe('quote is closed or expired');
+    expect(row('quote-paid-later')?.outcome).toBe('imported');
+    expect(row('invoice-owed')).toMatchObject({ outcome: 'imported', pence: 8300 });
+    expect(
+      await target.admin(
+        `select j.scope->>'cutoverSource' as source, i.total_gross_pence as pence from invoices i
+         join jobs j on j.business_id = i.business_id and j.id = i.job_id
+         where j.scope->>'cutoverSource' like 'personalized_quotes:quote-%paid%'
+         or j.scope->>'cutoverSource' = 'personalized_quotes:quote-other-cancelled'`,
+      ),
+    ).toEqual([{ source: 'personalized_quotes:quote-other-cancelled', pence: 8300 }]);
+    expect(
+      await target.admin(
+        `select count(*)::int as n from ledger_postings where amount_pence in (8100, 8200, -8100, -8200)`,
+      ),
+    ).toEqual([{ n: 0 }]);
+  });
+  it("posts nothing to the handymen's Feed for a moved quote until its next version is written", async () => {
+    const changed = structuredClone(snapshot);
+    changed.personalized_quotes.push(quoted('quote-quiet', '+447700900724'));
+    const queued = () =>
+      target.admin<{ type: string; job_id: string }>(
+        `select type, payload->>'jobId' as job_id from queue.jobs where business_id = $1 order by id`,
+        [options.businessId],
+      );
+    const before = await queued();
+    const applied = await applyOnce(changed, { 'quote-quiet': 60 });
+    const jobId = applied.rows.find((r) => r.id === 'quote-quiet')!.targetId!;
+    expect(await queued()).toEqual(before);
+    const [version] = await target.admin<{ id: string }>(
+      `select v.id from quote_versions v
+       join quotes q on q.business_id = v.business_id and q.id = v.quote_id where q.job_id = $1`,
+      [jobId],
+    );
+    await approveOrEditQuote(target.db, options, {
+      versionId: version!.id,
+      byPartyId: options.approverPartyId,
+      edit: { lines: [{ lineKey: 'imported-0', minutes: 90 }] },
+    });
+    expect((await queued()).filter((job) => job.job_id === jobId)).toContainEqual({
+      type: 'feed.post_job',
+      job_id: jobId,
+    });
   });
 });
