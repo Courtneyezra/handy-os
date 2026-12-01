@@ -14,6 +14,8 @@
  *     (`INVOICE_REMINDER_STEPS`, `CUSTOMER_REMINDER_STEPS`, `BALANCE_ESCALATION_STEP`);
  *   - a reminder's opening words come from the UK date it is sent on against the due date: before
  *     it friendly, on it due today, after it overdue (`reminderLead`);
+ *   - an opening balance's first request states no paid amount and no VAT; those stay on the old
+ *     invoice (`openingInvoiceBody`);
  *   - which channel, after a stop (`invoiceDeliveryPlan`);
  *   - the PDF is kept in the document store under a token, and the invoice links to it;
  *   - the handyman's pay is an input here. Pay tiers are not built.
@@ -286,6 +288,21 @@ const invoiceBody = (view: BalanceInvoiceView, label: string, invoiceUrl: string
   );
 };
 
+/**
+ * The first request for a balance carried over at cutover. Its invoice holds only what the old app
+ * had unpaid, with no payment against it and no VAT, while the old invoice stays the tax document.
+ * Read as an ordinary invoice it would tell a customer who paid a deposit that nothing was paid, and
+ * give a VAT figure the old invoice may contradict, so it states neither amount.
+ */
+const openingInvoiceBody = (view: BalanceInvoiceView, label: string): string => {
+  const due = view.dueOn ? formatDate(view.dueOn) : 'the date on the invoice';
+  const pay = view.payUrl ? `\n\nPay here: ${view.payUrl}` : '';
+  return (
+    `Your balance of ${formatPounds(view.balancePence)} from an earlier invoice is due by ${due}. ` +
+    `It is what is left after the payments we have on record. Our reference for it is now ${label}.${pay}`
+  );
+};
+
 const reminderBody = (
   view: BalanceInvoiceView,
   label: string,
@@ -301,7 +318,9 @@ async function noticesFor(
   scope: BusinessScope,
   view: BalanceInvoiceView,
   send:
-    { kind: 'invoice'; invoiceUrl: string } | { kind: 'reminder'; step: CustomerReminderStep; today: string },
+    | { kind: 'invoice'; invoiceUrl: string }
+    | { kind: 'opening' }
+    | { kind: 'reminder'; step: CustomerReminderStep; today: string },
   plan: Awaited<ReturnType<typeof deliveryFor>>,
   audit: { by: Actor; at: Date },
 ): Promise<BalanceNotice[]> {
@@ -316,7 +335,9 @@ async function noticesFor(
   const body =
     send.kind === 'invoice'
       ? invoiceBody(view, label, send.invoiceUrl)
-      : reminderBody(view, label, send.step, send.today);
+      : send.kind === 'opening'
+        ? openingInvoiceBody(view, label)
+        : reminderBody(view, label, send.step, send.today);
   const fields: BalanceNotice['fields'] = {
     number: label,
     balance: formatPounds(view.balancePence),
@@ -326,7 +347,7 @@ async function noticesFor(
   const preparedThrough = await customerInputSequence(scope, view.customerPartyId);
   return channels.map((channel) => ({
     preparedThrough,
-    kind: send.kind,
+    kind: send.kind === 'reminder' ? 'reminder' : 'invoice',
     ...(send.kind === 'reminder' ? { step: send.step } : {}),
     invoiceId: view.invoiceId,
     jobId: view.jobId,
@@ -336,7 +357,12 @@ async function noticesFor(
     body,
     fields,
     idempotencyKey: `${noticeKeyPrefix(view.invoiceId, send.kind === 'reminder' ? send.step : null)}${channel}`,
-    sender: send.kind === 'invoice' ? 'system.invoice' : 'system.invoice_reminder',
+    sender:
+      send.kind === 'invoice'
+        ? 'system.invoice'
+        : send.kind === 'opening'
+          ? 'system.opening_invoice'
+          : 'system.invoice_reminder',
   }));
 }
 
@@ -792,15 +818,7 @@ export async function requestOpeningBalances(
       const view = await balanceInvoice(scope, invoiceId);
       return {
         result: current.result,
-        notices: (
-          await noticesFor(scope, view, { kind: 'invoice', invoiceUrl: '' }, current.plan, {
-            by: input.by,
-            at,
-          })
-        ).map((notice) => ({
-          ...notice,
-          sender: 'system.opening_invoice' as const,
-        })),
+        notices: await noticesFor(scope, view, { kind: 'opening' }, current.plan, { by: input.by, at }),
       };
     });
     await deps.deliver(committed.notices);
