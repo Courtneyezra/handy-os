@@ -35,6 +35,11 @@
 .dv-lane {
   gap: 12px;
 }
+.dv-column {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
 .dv-lane-title {
   display: flex;
   align-items: center;

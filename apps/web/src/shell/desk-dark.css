@@ -403,6 +403,17 @@
     padding-bottom: 8px;
     background: var(--slate-900);
   }
+  /* A column of lanes scrolls as one. */
+  .hs-desk-dark .dv-column {
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--slate-700) transparent;
+  }
+  .hs-desk-dark .dv-column > .dv-lane {
+    flex: none;
+    overflow: visible;
+  }
 }
 @media (min-width: 1000px) {
   .hs-desk-dark > .hs-body {

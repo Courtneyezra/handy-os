@@ -171,6 +171,27 @@ export const CARD_DECLINE_REASONS = [
 ] as const;
 export type CardDeclineReason = (typeof CARD_DECLINE_REASONS)[number];
 
+/** Every reason a step on the way to paying can carry for not going through. */
+export const QuoteStopReason = z.union([
+  z.enum(QUOTE_BOOK_BLOCKS),
+  z.enum(QUOTE_PAGE_ERRORS),
+  QuoteRefusalReason,
+  z.enum(CARD_DECLINE_REASONS),
+]);
+export type QuoteStopReason = z.infer<typeof QuoteStopReason>;
+
+/** The interactions that record such a reason. */
+export const QUOTE_STOP_STEPS = ['book_blocked', 'page_error', 'refused', 'card_declined'] as const;
+export type QuoteStopStep = (typeof QUOTE_STOP_STEPS)[number];
+
+/** The recorded step a customer stopped at, and why. */
+export const QuoteStop = z.strictObject({ step: z.enum(QUOTE_STOP_STEPS), reason: QuoteStopReason });
+export type QuoteStop = z.infer<typeof QuoteStop>;
+
+/** How far a customer got with a quote they have not booked: `book` is a tap on Book, or any step after it. */
+export const QUOTE_REACHES = ['unopened', 'opened', 'book'] as const;
+export type QuoteReach = (typeof QUOTE_REACHES)[number];
+
 /** How long a skeleton can plausibly have shown: a longer figure is a clock gone wrong. */
 const SKELETON_MS_MAX = 10 * 60_000;
 
@@ -277,14 +298,7 @@ export const QuotePageInteractionPayload = z.strictObject({
   method: z.enum(QUOTE_PAY_METHODS).optional(),
   field: z.enum(QUOTE_ADDRESS_FIELDS).optional(),
   at: z.enum(QUOTE_BOOKING_STEPS).optional(),
-  reason: z
-    .union([
-      z.enum(QUOTE_BOOK_BLOCKS),
-      z.enum(QUOTE_PAGE_ERRORS),
-      QuoteRefusalReason,
-      z.enum(CARD_DECLINE_REASONS),
-    ])
-    .optional(),
+  reason: QuoteStopReason.optional(),
   handyman: z.literal(true).optional(),
   /** On `paid` only: what the payment was, and whether it was the deposit or all of it. */
   amountPence: z.number().int().positive().optional(),
