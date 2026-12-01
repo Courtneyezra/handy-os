@@ -96,6 +96,7 @@ import {
   WorkGalleryError,
   requireJobFileLead,
   JobCommandError,
+  instantPageStart,
   proposeExtraWork,
   type ObjectStore,
 } from '@handy-os/orchestration';
@@ -410,6 +411,7 @@ async function sendLink(
     versionId: link.versionId,
     jobId: link.jobId,
     ...(delivery.compose ? { compose: delivery.compose } : {}),
+    pageStart: instantPageStart,
   });
 }
 

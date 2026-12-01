@@ -6,12 +6,15 @@
  *
  * The desk says when the page's job can start from `instantPageStart`, and the page promises seven
  * days only while its first day is inside them (30 Nov 2026): so the day the desk names is the first
- * the page offers, or none when the page has none. Invented people, Ofcom drama-range numbers and
- * fixture data only.
+ * the page offers, or none when the page has none. The quote message that takes her the link reads the
+ * same first day, so it promises the seven days, names that day, or says there are no dates online, as
+ * the page does. Invented people, Ofcom drama-range numbers and fixture data only.
  */
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { quoteMessageComposer } from '@handy-os/agents';
+import { FakeModelClient } from '@handy-os/agents/testing';
 import { QuotePageView, QUOTE_PAGE_ROUTES, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
@@ -25,7 +28,7 @@ import { createFakeProviders } from '@handy-os/comms/testing';
 import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
 import { instantPageStart, vetHandyman } from '@handy-os/orchestration';
 import { addTestHandyman } from '@handy-os/orchestration/testing';
-import { judgeInstantPrice, loadQuoteForJob } from '@handy-os/quoting';
+import { approveForPicks, deliverApprovedQuote, judgeInstantPrice, loadQuoteForJob } from '@handy-os/quoting';
 import { addDays, setTypedDay, ukDay } from '@handy-os/scheduling';
 import { createApp } from './app';
 import { seedQuoteFixture } from './quote-fixtures';
@@ -233,6 +236,37 @@ async function deskStart(token: string) {
   });
 }
 
+/**
+ * When the job can be done, as the quote message's writer is handed it while her link goes: the
+ * version approved as customer picks approves it, then sent through the one delivery path.
+ */
+async function messageWhen(token: string): Promise<unknown> {
+  const jobId = tokens.get(token)!;
+  const { quoteId, versionId } = await withBusiness(t.db, seeded.first, async (scope) => {
+    const quote = (await loadQuoteForJob(scope, jobId))!;
+    expect(await approveForPicks(scope, quote.current!.id, NOW)).toBe(true);
+    return { quoteId: quote.quoteId, versionId: quote.current!.id };
+  });
+  let when: unknown;
+  const client = new FakeModelClient({
+    composer: (call) => {
+      when = JSON.parse(call.user).when;
+      return { message: '' };
+    },
+  });
+  await deliverApprovedQuote(t.db, seeded.first, {
+    providers,
+    publicSiteOrigin: 'https://app.example.invalid',
+    now: NOW,
+    jobId,
+    quoteId,
+    versionId,
+    compose: quoteMessageComposer(client),
+    pageStart: instantPageStart,
+  });
+  return when;
+}
+
 /** The days the page's calendar offers: Flex's and Pick a Day's where it has date tiers, else its dates. */
 const calendarOf = (page: QuotePageView): string[] => {
   const tiers = page.quote?.dateTiers ?? [];
@@ -242,13 +276,14 @@ const calendarOf = (page: QuotePageView): string[] => {
   return days.map((date) => date.day).sort();
 };
 
-describe('what the desk says of the page’s first day', () => {
+describe('what the desk and the quote message say of the page’s first day', () => {
   it('is the page’s first day, inside the seven days the page then promises', async () => {
     await handyman('Ola Weekday', ['tiling'], [1, 2, 3, 4, 5]);
     const token = await instantQuote('Tiling job', 'tiling');
     const page = await pageOf(token);
     expect(calendarOf(page)[0]).toBe('2026-10-08');
     expect(await deskStart(token)).toEqual({ day: '2026-10-08', withinWindow: true });
+    expect(await messageWhen(token)).toBe('done within 7 days');
   });
 
   it('is the page’s first day past the week, where the page names that day instead', async () => {
@@ -264,6 +299,7 @@ describe('what the desk says of the page’s first day', () => {
     const token = await instantQuote('Roofing job', 'roofing');
     expect(calendarOf(await pageOf(token))).toEqual(['2026-10-19']);
     expect(await deskStart(token)).toEqual({ day: '2026-10-19', withinWindow: false });
+    expect(await messageWhen(token)).toBe('earliest start Mon 19 Oct');
   });
 
   it('is none where the page offers no day', async () => {
@@ -271,6 +307,7 @@ describe('what the desk says of the page’s first day', () => {
     const token = await instantQuote('Plastering job', 'plastering');
     expect(calendarOf(await pageOf(token))).toEqual([]);
     expect(await deskStart(token)).toBeNull();
+    expect(await messageWhen(token)).toBe('no dates online yet');
   });
 
   it('skips the days Priority keeps, which the page’s calendar does not offer', async () => {
