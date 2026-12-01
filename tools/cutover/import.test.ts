@@ -12,6 +12,7 @@ import {
   type SeededBusinesses,
 } from '@handy-os/db/testing';
 import { withBusiness } from '@handy-os/db';
+import { recordServiceAddress, serviceAddressNeed } from '@handy-os/desk';
 import {
   accountBalance,
   balanceExceptions,
@@ -771,5 +772,97 @@ describe('synthetic old-schema cutover', () => {
       type: 'feed.post_job',
       job_id: jobId,
     });
+  });
+  // Intent: the captain's answer that old quotes with only a postcode move, the postcode standing as
+  // the address.
+  it('moves a record with only a postcode, and one street given later changes no other job', async () => {
+    const changed = structuredClone(snapshot);
+    changed.service_properties.push(
+      {
+        id: 'old-postcode',
+        address: '',
+        postcode: 'zz2 2zz,',
+        dedupe_key: 'old-postcode',
+        coordinates: { lat: 52.9, lng: -1.2 },
+      },
+      { id: 'old-no-postcode', address: null, postcode: 'TBC', dedupe_key: 'old-no-postcode' },
+    );
+    const onRecord = { property_id: 'old-postcode' };
+    changed.personalized_quotes.push(
+      quoted('pc-first', '+447700900731', { ...onRecord, postcode: 'ZZ22ZZ' }),
+      quoted('pc-second', '+447700900732', onRecord),
+      quoted('pc-own-street', '+447700900733', {
+        ...onRecord,
+        address: '7 Invented Test Lane',
+        postcode: 'ZZ2 2ZZ',
+      }),
+      quoted('pc-elsewhere', '+447700900734', { ...onRecord, postcode: 'ZZ3 3ZZ' }),
+      quoted('pc-district', '+447700900735', { postcode: 'zz4' }),
+      quoted('pc-unreadable', '+447700900736', { property_id: 'old-no-postcode' }),
+      quoted('pc-no-place', '+447700900737'),
+    );
+    const unquoted = (id: string, phone: string, address: string) => ({
+      id,
+      ...onRecord,
+      invoice_number: id.toUpperCase(),
+      customer_name: 'Synthetic Customer',
+      customer_phone: phone,
+      customer_address: address,
+      total_amount: 8400,
+      deposit_paid: 0,
+      balance_due: 8400,
+      status: 'sent',
+    });
+    changed.invoices.push(
+      unquoted('pc-invoice-street', '+447700900738', '8 Invented Test Lane'),
+      unquoted('pc-invoice-postcode', '+447700900739', 'ZZ2 2ZZ'),
+    );
+    const ids = changed.personalized_quotes.map((q) => q.id).filter((id) => String(id).startsWith('pc-'));
+    const applied = await applyOnce(changed, Object.fromEntries(ids.map((id) => [id, 60])));
+    const row = (id: string) => applied.rows.find((r) => r.id === id)!;
+    expect(row('old-no-postcode').reason).toBe('property has no address or postcode, or no dedupe key');
+    expect(row('pc-unreadable').reason).toBe('linked property was not imported');
+    expect(row('pc-invoice-street')).toMatchObject({ outcome: 'imported', pence: 8400 });
+    const places = () =>
+      target.admin<{ source: string; property_id: string | null }>(
+        `select split_part(j.scope->>'cutoverSource', ':', 2) as source, j.property_id,
+           p.address->>'line1' as line1, p.postcode, p.latitude
+         from jobs j left join properties p on p.business_id = j.business_id and p.id = j.property_id
+         where split_part(j.scope->>'cutoverSource', ':', 2) like 'pc-%' order by 1`,
+      );
+    const moved = await places();
+    const place = (source: string, line1: string | null, postcode: string | null, latitude: number | null) =>
+      expect.objectContaining({ source, line1, postcode, latitude });
+    expect(moved).toEqual([
+      place('pc-district', 'ZZ4', 'ZZ4', null),
+      place('pc-elsewhere', 'ZZ3 3ZZ', 'ZZ3 3ZZ', null),
+      place('pc-first', 'ZZ2 2ZZ', 'ZZ2 2ZZ', 52.9),
+      place('pc-invoice-postcode', 'ZZ2 2ZZ', 'ZZ2 2ZZ', 52.9),
+      place('pc-invoice-street', '8 Invented Test Lane', 'ZZ2 2ZZ', 52.9),
+      place('pc-no-place', null, null, null),
+      place('pc-own-street', '7 Invented Test Lane', 'ZZ2 2ZZ', 52.9),
+      place('pc-second', 'ZZ2 2ZZ', 'ZZ2 2ZZ', 52.9),
+    ]);
+    const propertyOf = (rows: typeof moved, source: string) =>
+      rows.find((r) => r.source === source)!.property_id;
+    expect(propertyOf(moved, 'pc-second')).toBe(propertyOf(moved, 'pc-first'));
+    const jobId = row('pc-first').targetId!;
+    const other = row('pc-second').targetId!;
+    await withBusiness(target.db, options, async (scope) => {
+      expect(await serviceAddressNeed(scope, jobId)).toEqual({ needed: true, postcode: 'ZZ2 2ZZ' });
+      expect(
+        await recordServiceAddress(scope, {
+          jobId,
+          address: { line1: '9 Invented Test Lane', town: 'Testville', postcode: 'ZZ2 2ZZ' },
+          by: systemActor('cutover-test'),
+        }),
+      ).toEqual({ recorded: true });
+      expect(await serviceAddressNeed(scope, other)).toMatchObject({ needed: true });
+    });
+    const after = await places();
+    expect(after.find((r) => r.source === 'pc-first')).toMatchObject({ line1: '9 Invented Test Lane' });
+    expect(after.filter((r) => r.source !== 'pc-first')).toEqual(
+      moved.filter((r) => r.source !== 'pc-first'),
+    );
   });
 });

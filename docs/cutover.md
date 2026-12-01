@@ -135,6 +135,11 @@ in `Asia/Ho_Chi_Minh` to check this boundary.
 
 - Properties retain the service property address, postcode, access notes and owner link. A job with
   an unimportable linked property is skipped; an unlinked quote/invoice can retain its own address.
+- A record with a postcode and no street moves with the postcode as both its first address line and
+  its postcode. A full postcode (however spaced or punctuated) or a district alone counts; a property
+  holding neither a street nor a readable postcode is skipped. A quote or invoice linked to such a
+  property keeps its own street, or its own postcode when that differs, as a property of its own. The
+  street is still unknown: the quote page asks for it, and recording it moves only that job.
 - Parties come from active service clients, active contractor users, open jobs and active
   suppressions. Phones and emails use the destination's canonical identity parser. Matching contact
   addresses join an existing party; conflicting addresses require manual identity reconciliation.
