@@ -242,10 +242,18 @@ export const QUEUE_REGISTRY = {
    */
   'quote.send_link': { payload: z.strictObject({ jobId: id, quoteId: id, versionId: id }) },
   /**
-   * The customer's "you're booked" message, sent again until it has gone. Queued with the booking,
-   * a little later than the first try after the payment is recorded; nothing once it has gone.
+   * The customer's "you're booked" message, sent until it has gone. Queued with the booking; after a
+   * payment on the quote page it falls due a little later than the first try made there, and does
+   * nothing once that has gone.
    */
   'booking.confirm_notice': { payload: z.strictObject({ bookingId: id }) },
+  /**
+   * The evening's reminders for the visits on `day`, due the day before. It queues a
+   * `booking.reminder` for each booking confirmed for that day, and the following day's run.
+   */
+  'booking.reminder_run': { payload: z.strictObject({ day: z.iso.date() }) },
+  /** One booking's reminder of its visit on `day`; nothing once that day is no longer tomorrow's. */
+  'booking.reminder': { payload: z.strictObject({ bookingId: id, day: z.iso.date() }) },
   /** A checkout's payment window has ended: if it is still open, it is closed. */
   'checkout.expire': { payload: z.strictObject({ checkoutId: id }) },
   /** A checkout was closed: its payment at the provider is withdrawn, so nobody can pay it. */

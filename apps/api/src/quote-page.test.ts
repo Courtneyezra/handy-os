@@ -2284,7 +2284,9 @@ describe('the payment provider’s webhook', () => {
     expect(await t.admin(`select 1 from payments where provider_reference = $1`, [reference])).toEqual([]);
   });
 
-  it('texts the customer the date and the handyman’s name once the date is booked', async () => {
+  // Intent: a paid booking tells the customer its day, the window to expect and who is coming, on
+  // WhatsApp while their 24-hour window is open.
+  it('tells the customer the day, the arrival window and the handyman’s name once booked', async () => {
     const { token } = await quoted();
     const started = await checkout(token, DEPOSIT);
     const providers = texting;
@@ -2315,22 +2317,23 @@ describe('the payment provider’s webhook', () => {
     expect(await (await deliver()).json()).toEqual({ ok: true, outcome: 'booked' });
     expect(providers.messaging.sent).toEqual([
       expect.objectContaining({
-        channel: 'sms',
+        channel: 'whatsapp',
         to: seeded.first.customerPhone,
-        body: "You're booked with Sam Sample on Wednesday 7 October 2026. We'll message you when he sets off.",
+        body: "Hi Test, you're booked with Sam on Wednesday 7 October 2026, arriving between 9am and 1pm. We'll message you when he sets off.",
       }),
     ]);
-    // The same payment again books nothing new and texts nothing again.
+    // The same payment again books nothing new and sends nothing again.
     expect(await (await deliver()).json()).toEqual({ ok: true, outcome: 'already_settled' });
     expect(providers.messaging.sent).toHaveLength(1);
     expect(errors).toEqual([]);
   });
 
-  it('tries the booking text again, once, when it did not go after the payment', async () => {
+  // Intent: a confirmation that did not go after the payment is not lost, and goes once.
+  it('tries the booking confirmation again, once, when it did not go after the payment', async () => {
     const { token } = await quoted();
     const started = await checkout(token, DEPOSIT);
     const down = createFakeProviders('down-');
-    down.messaging.failNext('sms', seeded.first.customerPhone, 30008);
+    down.messaging.failNext('whatsapp', seeded.first.customerPhone, 30008);
     const telling = createQuotePageRoutes({
       db: t.db,
       payments,
@@ -2370,9 +2373,9 @@ describe('the payment provider’s webhook', () => {
     expect(await retry()).toBe('sent');
     expect(up.messaging.sent).toEqual([
       expect.objectContaining({
-        channel: 'sms',
+        channel: 'whatsapp',
         to: seeded.first.customerPhone,
-        body: expect.stringMatching(/^You're booked with /),
+        body: expect.stringMatching(/^Hi Test, you're booked with Sam on /),
       }),
     ]);
     // Run again, as a queue may: it has gone, so nothing goes twice.

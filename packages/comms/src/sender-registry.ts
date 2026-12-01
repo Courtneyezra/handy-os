@@ -112,7 +112,7 @@ export const SENDER_REGISTRY = {
     kind: 'transactional',
   },
   'system.notification': {
-    what: 'what a booked job requires: the booking confirmation and the job-lifecycle notices',
+    what: 'what a booked job requires: the booking confirmation, the day-before reminder and the job-lifecycle notices',
     actor: { is: 'system', name: 'notification' },
     purpose: 'service_reply',
     kind: 'transactional',
