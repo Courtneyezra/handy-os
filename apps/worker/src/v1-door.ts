@@ -1802,8 +1802,8 @@ export function createV1Door(
 
   /**
    * The customer books Handy's price on their price page as the first available handyman and pays the
-   * deposit, as the page's instant route and the payment webhook do: the claim waits for the payment,
-   * the checkout holds no handyman's day, and once paid the job goes up on the Feed to claim.
+   * deposit, as the page's instant route and the payment webhook do: the claim waits for the payment
+   * with its day held, and once paid the job goes up on the Feed to claim.
    */
   const bookInstant = async (daysAhead: number): Promise<void> => {
     const jobId = play.jobId;
@@ -1837,7 +1837,7 @@ export function createV1Door(
       await recordQuoteOpened(scope, version, now());
       const { claimId } = await startInstantBooking(
         scope,
-        { jobId, day: addDays(ukDay(now()), daysAhead), slot: 'am', by },
+        { jobId, day: addDays(ukDay(now()), daysAhead), slot: 'am', by, holdMinutes: 30 },
         now(),
       );
       const { checkout } = await openCheckout(

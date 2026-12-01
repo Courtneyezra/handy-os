@@ -34,6 +34,16 @@ decision). The `offers` table and its events stay as the record of what happened
   becomes the lead through `assignLead`, which passes him the customer's conversation and the job's
   masked number and tells the customer his name. Unclaimed at 30 minutes, Ben is alerted.
   `instant-booking-claimed`.
+- **A paid job keeps its day** (`startInstantBooking`, `instantBookingPaid`): the day is held in an
+  eligible handyman's diary while the customer pays (`slot_unavailable` when none has room) and, once
+  paid, until the day is over or someone claims the job. A payment whose day has gone raises
+  `paid_without_date` and opens no claim. Wherever a checkout closes, its claim is cancelled and the
+  day let go (`closeInstantCheckout`). Ben's "Place" books the paid day as a claim does
+  (`assignByOperator`). A held day moves to another diary when its own is shut (`rehomeClaimHold`).
+  The holder's own diary marks an unclaimed paid day as waiting for a claim, not theirs. Where a
+  placing, or a payment for a job a handyman already holds, books the day, its dated confirmation is
+  the customer's one message about it.
+  Proved by the picks journeys ("a paid instant job keeps its day").
 - **Named offers**: up to three, within the band of Handy's price, each binding for 24 hours with his
   day held; the customer's tap books it and the others are told why in a word (`makeOffer`,
   `pickOffer`, `lapseOffer`). `named-offers-and-pick`, `offer-lapses-after-a-day`.
@@ -81,7 +91,8 @@ holds the job is released at once (`released_reason` `moved`); see the
 The job then goes back up on the Feed, urgent, on its booked day (`picks.ts` `putBackOnFeed`), and
 Ben is alerted. Whoever claims it is given the booking as it is (`transferBooking`): the same day,
 the same price and the same deposit. The released handyman is not messaged; Ben tells him. Ben's
-"offer it round" on an unassigned card puts a paid, booked job nobody holds back up the same way.
+"offer it round" on an unassigned card puts a paid, booked job nobody holds back up the same way, and a
+paid job whose claim is still unbooked goes back up on its paid day.
 
 **To another day** (`job-move.ts` `askCustomerForAnotherDay`). The customer must agree, so only the
 asking is recorded (`booking.move_requested`) and they are sent the link to their quote page's date

@@ -12,7 +12,9 @@
  * picks it. Ben has the card only when no link can be made (the job is not booked ahead, was not paid
  * online, or is being passed to another handyman; no public origin or no channel), raised as before
  * (`date_clash`, `booking_change`), or when the link was refused, as the send's own `message_unsent`.
- * A booking still held while she pays is left: its payment books it and finds the shut day itself.
+ * A booking still held while she pays is left: its payment books it and finds the shut day itself. A
+ * day held for a paid job nobody has claimed moves to another diary that can take it
+ * (`rehomeClaimHold`), and she hears nothing; where none can, the job is Ben's as paid with no date.
  */
 import {
   handymanOf,
@@ -28,6 +30,7 @@ import { schema, withBusiness, type BusinessContext, type BusinessScope, type Da
 import { raiseBookingChange, raiseDateClash } from '@handy-os/desk';
 import { loadPaidCheckout } from '@handy-os/money';
 import { askForAnotherDayAutomatically, JobMoveRefusedError } from './job-move';
+import { rehomeClaimHold } from './picks';
 import { createQuoteLink, loadQuoteForJob } from '@handy-os/quoting';
 import { BookingNotConfirmedError, dateChangePicker, loadJobBooking } from '@handy-os/scheduling';
 import { randomUUID } from 'node:crypto';
@@ -39,10 +42,10 @@ export type DayMoveOutcome =
   | { outcome: 'sent'; send: SendResult }
   | { outcome: 'not_sent'; send: SendResult }
   | { outcome: 'carded'; reason: string }
-  | { outcome: 'skipped'; reason: 'not_this_booking' | 'awaiting_payment' | 'no_job' };
+  | { outcome: 'skipped'; reason: 'not_this_booking' | 'awaiting_payment' | 'hold_moved' | 'no_job' };
 
 type Prepared =
-  | { skip: 'not_this_booking' | 'awaiting_payment' | 'no_job' }
+  | { skip: 'not_this_booking' | 'awaiting_payment' | 'hold_moved' | 'no_job' }
   | { carded: string }
   | { customerPartyId: string; url: string; bookingId: string; round: number | null };
 
@@ -69,8 +72,11 @@ export async function runDayMove(
     if (!job) return { skip: 'no_job' };
     const booking = await loadJobBooking(scope, work.jobId);
     if (work.reason === 'date_clash') {
-      if (booking && booking.id === work.subjectId && booking.status === 'held')
-        return { skip: 'awaiting_payment' };
+      if (booking && booking.id === work.subjectId && booking.status === 'held') {
+        const held = await rehomeClaimHold(scope, work.jobId, now);
+        if (held === 'undated') return { carded: 'paid_without_date' };
+        return { skip: held === 'moved' ? 'hold_moved' : 'awaiting_payment' };
+      }
       if (!booking || booking.id !== work.subjectId) return { skip: 'not_this_booking' };
     }
     const card = async (why: string): Promise<Prepared> => {
