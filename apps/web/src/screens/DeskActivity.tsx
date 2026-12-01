@@ -18,7 +18,7 @@ import './desk-home.css';
 /** The done-for-you list shows this many before "See all". */
 const DONE_SHOWN = 5;
 
-const DONE_WORDS: Record<HomeDone['kind'], (name: string | null) => string> = {
+export const DONE_WORDS: Record<HomeDone['kind'], (name: string | null) => string> = {
   scoped: () => 'Scoped',
   quote_drafted: () => 'Quote drafted',
   quote_sent: () => 'Quote sent',

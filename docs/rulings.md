@@ -3,7 +3,7 @@
 The test oracle. Confirmed by the captain directly, not inferred from documents.
 Written 8 Sep 2026. Every line here is his answer to a question firstmate put to him.
 
-AS AT 14 Nov 2026, this record holds 287 answers, the highest being 287. A copy that does not
+AS AT 30 Nov 2026, this record holds 288 answers, the highest being 288. A copy that does not
 match those three facts is STALE and must not be used to judge a build. Check them before
 citing any answer from it; a citation you cannot read in the live record is not a citation.
 
@@ -370,7 +370,7 @@ Also 16 Sep, superseding answer 88: the server was rescaled to 16 GB, and work i
 
 **94. Card tap on the comms board.** "Open thread + manual chat". Tapping a card opens that customer's conversation, with Send for a held draft and a box for Ben's own reply; the ask bar still works alongside. Overrides the design export's read-only board note.
 
-**95. Palette for the new screens.** "All slate and amber". Every Handy Desk screen (desk, comms board, thread, diary, Price and Send) follows the Handy Desk mock-up, not the app's older tokens.
+**95. Palette for the new screens.** "All slate and amber". Every Handy Desk screen (desk, comms board, thread, diary, Price and Send) follows the Handy Desk mock-up, not the app's older tokens. SUPERSEDED for Ben's Today screen by answer 288.
 
 **96. Held card colour.** "Amber".
 
@@ -1478,3 +1478,11 @@ price, never a typed price (261 unchanged in that). Ben decides only a line the 
 nothing estimated. The final contribution floor still holds a new quote that would not pay its way.
 
 Revised 30 Nov 2026 (captain): this ruling covers a handyman's own quote. Under customer picks Handy's price is approved by the system and goes with no person checking it first (see 261, revised 30 Nov 2026).
+
+**288. Ben's Today screen wears Infinitary's palette and type (supersedes 95 for that screen).** Captain, 30 Nov 2026,
+asked "We need to re-design bens desk to be a close match to ininitary, is this possible?", and on a preview of the
+redrawn screen chose the screen he works from, with this palette: "Infinitary's own: a deep-space ground, ice cyan for
+calm, ember for what needs Ben. It replaces ruling 95's slate and amber on the desk, so the desk no longer matches the
+handyman app." And this type: "Space Grotesk, with JetBrains Mono for times and amounts, as Infinitary uses. The desk
+stops sharing Poppins with the handyman app and the customer pages." The screen is dark by default, with light
+available. The other desk pages keep their look, as do the handyman app, the customer's pages and the founder view.

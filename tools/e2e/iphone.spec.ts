@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page, type TestInfo } from '@playwright/test';
+import { deskCard, openDeskCard } from './desk';
 import { openBeforeItGoes, timeEveryLine } from './quote-tape';
 
 // The root test project has no DOM lib; describe only the browser APIs used here.
@@ -44,41 +45,6 @@ async function bookAndPayByCard(page: Page) {
   await expect(booked).toBeVisible();
   return booked;
 }
-/** The sheet a row of Needs you opens over the lanes. */
-const deskSheet = (page: Page) => page.getByRole('dialog', { name: 'Needs you' });
-
-/**
- * Ben's overview at /desk, with one card found among the rows of Needs you. A row is one customer's
- * stack (the founder, 23 Nov 2026): it opens a sheet holding all of that customer's cards, the first
- * open and the older ones folded. The rows are tried in turn; every fold is opened, the outer one
- * first, and the card is found by what it says. What only the sheet says (its heading, the job under
- * it) is about the stack's first card. Returns that card alone, so what is done next is done to it.
- */
-async function openDeskCard(page: Page, matches: (within: Page | Locator) => Locator): Promise<Locator> {
-  await page.goto('/desk');
-  const lane = page.getByRole('region', { name: 'Needs you' });
-  await expect(lane).toBeVisible();
-  const rows = lane.locator('button.dv-row');
-  await expect(rows.first()).toBeVisible();
-  const sheet = deskSheet(page);
-  const total = await rows.count();
-  for (let index = 0; index < total; index += 1) {
-    await rows.nth(index).tap();
-    await expect(sheet).toBeVisible();
-    for (const fold of ['details.dv-older', 'details.dv-more']) {
-      const shut = sheet.locator(`${fold}:not([open]) > summary`);
-      while ((await shut.count()) > 0) await shut.first().tap();
-    }
-    const cards = sheet.locator('.dk-decide > .dv-slim, .dk-decide > .dv-older > ol > li');
-    const said = cards.filter({ has: matches(page) });
-    if ((await said.count()) > 0) return said.first();
-    if ((await matches(sheet).count()) > 0) return cards.first();
-    await sheet.getByRole('button', { name: 'Close', exact: true }).tap();
-    await expect(sheet).toHaveCount(0);
-  }
-  throw new Error('No card in Needs you matches');
-}
-
 async function person(page: Page, name: string) {
   await page.goto('/');
   await page.evaluate((value) => localStorage.setItem('iphone-person', value), name);
@@ -674,7 +640,7 @@ test('Ben sees exceptions and the 8am brief; founder sees the week', async ({ pa
   await shot(page, info, 'ben-exceptions');
   await fence.getByRole('combobox', { name: /^Handyman/ }).selectOption({ label: 'Test Handyman' });
   await fence.getByRole('button', { name: 'Give it to this handyman', exact: true }).tap();
-  await expect(deskSheet(page).getByText('Repair the garden fence', { exact: true })).toHaveCount(0);
+  await expect(deskCard(page).getByText('Repair the garden fence', { exact: true })).toHaveCount(0);
   await shot(page, info, 'ben-assigned');
   await page.goto(`/jobs/${fixture.dashboard.jobs.worktop}`);
   await page.getByRole('button', { name: 'Open a complaint' }).tap();
@@ -687,7 +653,7 @@ test('Ben sees exceptions and the 8am brief; founder sees the week', async ({ pa
     .fill('Synthetic check completed; arranged a return visit.');
   await complaint.getByRole('button', { name: 'Close, no refund', exact: true }).tap();
   await expect(
-    deskSheet(page).getByLabel('What you did to put it right (include any refund or return visit)'),
+    deskCard(page).getByLabel('What you did to put it right (include any refund or return visit)'),
   ).toHaveCount(0);
   await shot(page, info, 'ben-complaint-resolved');
   await page.goto('/desk/brief');
@@ -695,8 +661,13 @@ test('Ben sees exceptions and the 8am brief; founder sees the week', async ({ pa
   await shot(page, info, 'ben-8am-brief');
   await page.goto('/desk');
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Agent status' })).toBeVisible();
+  // One column at a time (ruling 98): each panel opens from its header above the card.
+  await page.getByRole('button', { name: /^Jobs/ }).tap();
+  await expect(page.getByRole('region', { name: 'Jobs' })).toBeVisible();
+  await page.getByRole('button', { name: 'Back to cards' }).tap();
+  await page.getByRole('button', { name: /^Team/ }).tap();
   await expect(page.getByRole('region', { name: 'Team this week' })).toBeVisible();
+  await page.getByRole('button', { name: 'Back to cards' }).tap();
   await shot(page, info, 'ben-home');
   await person(page, 'owner');
   await page.goto('/founder');
@@ -726,7 +697,7 @@ test('Ben takes a thread from All jobs and the job, and marks a held case scoped
   await shot(page, info, 'ben-job-thread-released');
 
   // By the card's own title: a handyman of the same name is an option in another card's picker.
-  const held = await openDeskCard(page, (card) => card.locator('.dk-card-title').getByText('Robin Example'));
+  const held = await openDeskCard(page, (card) => card.locator('.hb-card-title').getByText('Robin Example'));
   const gate = held.getByLabel('The scoping gate');
   await gate.getByRole('button', { name: 'Mark scoped' }).tap();
   await expect(gate).toContainText('nothing more is asked of the customer');

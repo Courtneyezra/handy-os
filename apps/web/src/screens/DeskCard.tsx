@@ -1,20 +1,21 @@
 /**
- * The one card Ben's Today screen opens, centred over the lanes: a job, a thing that needs him, or
- * a handyman. Each is the same shell with the same parts. A thing that needs him is the job's card
- * with what he has to decide, and its buttons, first.
+ * The cards of Ben's Today screen, shown one at a time on its stage: a thing that needs him, or a
+ * note he opened (a job, a handyman, a customer, the opening invoices). A thing that needs him is
+ * the job's card with what he has to decide, and its buttons, first; its conversation opens beside.
  *
  * It decides nothing itself: the job is the job sheet, the buttons are the exception card's, the
  * conversation is the thread, and the days are the diary, each as the API serves them.
  */
 import type { DeskHomeView, ExceptionItem, HandymanProfileGap, HomeHandyman } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
-import { Message, Photos } from '@handy-os/ui';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Message, OutlineIcon, Photos } from '@handy-os/ui';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Link } from 'wouter';
-import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
-import { OFFER_RESPONSE_LABELS, plural, STAGE_LABELS, timeLabel, wordsOf } from '../lib/format';
+import { useRoute } from '../api/hooks';
+import { OFFER_RESPONSE_LABELS, plural, spanLabel, STAGE_LABELS, timeLabel, wordsOf } from '../lib/format';
 import { DiaryRow } from './DeskAvailability';
-import { ExceptionCard } from './DeskExceptions';
+import { ExceptionCard, OpeningInvoices } from './DeskExceptions';
+import { chipOf, spansSeveral, stackTitle, tagOf, type CardChip, type Stack } from './deskStacks';
 import { MoveJob } from './MoveJob';
 import { ThreadControl } from './ThreadControl';
 
@@ -25,12 +26,40 @@ const DAY = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'UTC',
 });
 
-/** What is open: a job, a stack of cards about one job or customer, or a handyman. */
+/** A note Ben opened over the pile: a job, a handyman, a customer, or the opening invoices. */
 export type DeskCardTarget =
   | { kind: 'job'; jobId: string }
-  | { kind: 'need'; key: string; title: string }
   | { kind: 'handyman'; partyId: string }
-  | { kind: 'customer'; jobId?: string; partyId?: string };
+  | { kind: 'customer'; jobId?: string; partyId?: string }
+  | { kind: 'invoices' };
+
+/**
+ * Set when Ben opens a card from a panel, so that card takes the focus once. A card that paging or
+ * the queue brings up leaves the focus where it is.
+ */
+export type FocusAsked = { ref: RefObject<boolean>; token: number };
+
+function useAskedFocus<T extends HTMLElement>({ ref, token }: FocusAsked) {
+  const card = useRef<T>(null);
+  useEffect(() => {
+    if (!ref.current) return;
+    (ref as { current: boolean }).current = false;
+    card.current?.focus();
+  }, [ref, token]);
+  return card;
+}
+
+export const Chip = ({ kind }: { kind: CardChip }) => (
+  <span className={`hb-chip hb-chip-${kind.toLowerCase()}`}>{kind}</span>
+);
+
+export const AsideButton = ({ onClick }: { onClick: () => void }) => (
+  <button type="button" className="hb-icon" onClick={onClick} aria-label="Put aside" title="Put aside">
+    <OutlineIcon>
+      <path d="M5 12h14" />
+    </OutlineIcon>
+  </button>
+);
 
 function Shell({
   label,
@@ -39,61 +68,48 @@ function Shell({
   about,
   lead,
   action,
-  fixed = false,
+  focus,
   onClose,
   children,
 }: {
   label: string;
-  eyebrow: string;
-  title: string;
+  /** Said beside the chip when it adds to it: a job's stage. */
+  eyebrow?: string;
+  /** Left out when what the card holds is headed already. */
+  title?: string;
   about?: string;
   /** A picture beside the title: a handyman's photo. */
   lead?: ReactNode;
   /** One button beside the close: calling him. */
   action?: ReactNode;
-  /** The body never scrolls: what is in it is sized to fit. */
-  fixed?: boolean;
+  focus: FocusAsked;
   onClose: () => void;
   children: ReactNode;
 }) {
-  const card = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    card.current?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKey);
-    // The lanes behind stay put while the card scrolls.
-    const before = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = before;
-    };
-  }, [onClose]);
+  const card = useAskedFocus<HTMLElement>(focus);
   return (
-    <div
-      className="dk-veil"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <div ref={card} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} className="dk-card">
-        <header className="dk-card-head">
+    <section ref={card} aria-label={label} tabIndex={-1} className="hb-card">
+      <div className="hb-card-meta">
+        <Chip kind="Note" />
+        <span className="hb-mono">{eyebrow ?? label}</span>
+        <button type="button" className="hb-icon" onClick={onClose} aria-label="Close">
+          <OutlineIcon>
+            <path d="M18 6 6 18M6 6l12 12" />
+          </OutlineIcon>
+        </button>
+      </div>
+      {title && (
+        <header className="hb-card-head">
           {lead}
-          <span className="dk-card-title">
-            <small>{eyebrow}</small>
-            <b>{title}</b>
+          <span className="hb-card-title">
+            <h2>{title}</h2>
             {about && <span>{about}</span>}
           </span>
           {action}
-          <button type="button" className="dk-card-close" onClick={onClose} aria-label="Close">
-            ×
-          </button>
         </header>
-        <div className={`dk-card-body${fixed ? ' dk-fixed' : ''}`}>{children}</div>
-      </div>
-    </div>
+      )}
+      <div className="hb-card-body">{children}</div>
+    </section>
   );
 }
 
@@ -138,11 +154,14 @@ function JobBody({
   jobId,
   canDecide,
   now,
+  conversation,
   onOpen,
 }: {
   jobId: string;
   canDecide: boolean;
   now: Date;
+  /** Whether the card carries the conversation itself: a card on the pile opens it beside instead. */
+  conversation: boolean;
   onOpen: (target: DeskCardTarget) => void;
 }) {
   const sheet = useRoute('jobSheet', { jobId });
@@ -201,9 +220,11 @@ function JobBody({
           )}
         </Part>
       )}
-      <Part title="Conversation">
-        <LastMessages jobId={jobId} canDecide={canDecide} />
-      </Part>
+      {conversation && (
+        <Part title="Conversation">
+          <LastMessages jobId={jobId} canDecide={canDecide} />
+        </Part>
+      )}
       {canDecide && booking && (
         <details className="dk-fold">
           <summary>Move the booking</summary>
@@ -221,12 +242,14 @@ function JobCard({
   jobId,
   canDecide,
   now,
+  focus,
   onOpen,
   onClose,
 }: {
   jobId: string;
   canDecide: boolean;
   now: Date;
+  focus: FocusAsked;
   onOpen: (target: DeskCardTarget) => void;
   onClose: () => void;
 }) {
@@ -235,111 +258,173 @@ function JobCard({
   return (
     <Shell
       label="Job"
-      eyebrow={job ? STAGE_LABELS[job.stage] : 'Job'}
+      eyebrow={job ? STAGE_LABELS[job.stage] : undefined}
       title={job?.title ?? 'Job'}
       about={sheet.data?.lead ? `With ${sheet.data.lead.name}` : job ? 'Nobody holds it yet' : undefined}
+      focus={focus}
       onClose={onClose}
     >
-      <JobBody jobId={jobId} canDecide={canDecide} now={now} onOpen={onOpen} />
+      <JobBody jobId={jobId} canDecide={canDecide} now={now} conversation onOpen={onOpen} />
     </Shell>
   );
 }
 
-function NeedCard({
-  target,
+/** Whose cards a stack holds and where its conversation is, as the card and the panel beside it read them. */
+export function conversationOf(stack: Stack | undefined) {
+  const first = stack?.items[0];
+  const jobId = first?.job?.jobId;
+  const conversationId = first?.conversationId ?? undefined;
+  return first && (jobId || conversationId) ? { name: first.customerName, jobId, conversationId } : null;
+}
+
+/** The card on top of the pile: what needs Ben on one customer, and every button that decides it. */
+export function NeedCard({
+  stack,
+  title,
   now,
   canManage,
   canDecide,
-  stacksOf,
+  refundLimitPence,
+  conversationOpen,
+  focus,
+  onConversation,
+  onAside,
+  onDone,
+  doneWords,
   onOpen,
-  onClose,
 }: {
-  target: Extract<DeskCardTarget, { kind: 'need' }>;
+  /** Undefined once its last card has left the queue. */
+  stack: Stack | undefined;
+  /** What the card was headed, kept for when it has left the queue. */
+  title: string;
   now: Date;
   canManage: boolean;
   canDecide: boolean;
-  stacksOf: StacksOf;
+  refundLimitPence: number | undefined;
+  conversationOpen: boolean;
+  focus: FocusAsked;
+  onConversation: () => void;
+  onAside: () => void;
+  onDone: () => void;
+  doneWords: string;
   onOpen: (target: DeskCardTarget) => void;
-  onClose: () => void;
 }) {
-  const queue = useRoute('deskExceptions', undefined, { refetchInterval: LIVE_REFRESH_MS });
-  const stack = queue.data
-    ? Object.values(stacksOf(queue.data.items))
-        .flat()
-        .find((one) => one.key === target.key)
-    : undefined;
+  const card = useAskedFocus<HTMLElement>(focus);
   const [first, ...older] = stack?.items ?? [];
   const jobId = first?.job?.jobId;
   // One customer's cards about several jobs or conversations: the card is the customer's, as its row
   // is, and each card under it says which job it is about.
-  const several =
-    new Set((stack?.items ?? []).map((item) => item.job?.jobId ?? item.conversationId ?? item.id)).size > 1;
+  const several = spansSeveral(stack?.items ?? []);
   const aboutOf = (item: ExceptionItem) =>
     several ? <p className="dv-about">{item.job?.title ?? 'New enquiry'}</p> : null;
+  const about =
+    !several && first && first.job && first.customerName !== first.job.title ? first.customerName : null;
+  const exception = (item: ExceptionItem) => (
+    <ExceptionCard
+      key={item.id}
+      item={item}
+      rank={1}
+      now={now}
+      canManage={canManage}
+      refundLimitPence={refundLimitPence}
+      slim
+    />
+  );
   return (
-    <Shell
-      label="Needs you"
-      eyebrow="Needs you"
-      title={(several ? first?.customerName : first?.job?.title) ?? first?.customerName ?? target.title}
-      about={
-        !several && first && first.job && first.customerName !== first.job.title
-          ? first.customerName
-          : undefined
-      }
-      onClose={onClose}
-    >
-      {first ? (
-        <section className="dk-decide" aria-label="What needs you">
-          {aboutOf(first)}
-          <ExceptionCard
-            item={first}
-            rank={1}
-            now={now}
-            canManage={canManage}
-            refundLimitPence={queue.data?.refundLimitPence}
-            slim
-          />
-          {older.length > 0 && (
-            <details className="dv-older">
-              <summary>{`${plural(older.length, 'older card')} for this ${
-                older.some((item) => item.job?.jobId !== first.job?.jobId) ? 'customer' : 'job'
-              }`}</summary>
-              <ol className="hs-stack">
-                {older.map((item) => (
-                  <li key={item.id}>
-                    {aboutOf(item)}
-                    <ExceptionCard
-                      item={item}
-                      rank={1}
-                      now={now}
-                      canManage={canManage}
-                      refundLimitPence={queue.data?.refundLimitPence}
-                      slim
-                    />
-                  </li>
-                ))}
-              </ol>
-            </details>
-          )}
-        </section>
-      ) : (
-        queue.data && (
+    <section ref={card} aria-label="Needs you" tabIndex={-1} className="hb-card">
+      {first && (
+        <div className="hb-card-meta">
+          <Chip kind={chipOf(first)} />
+          <span className="hb-mono">
+            {[tagOf(first), first.job?.area, spanLabel(new Date(first.since), now)]
+              .filter(Boolean)
+              .join(' · ')}
+          </span>
+          <AsideButton onClick={onAside} />
+        </div>
+      )}
+      <header className="hb-card-head">
+        <span className="hb-card-title">
+          <h2>{stack ? stackTitle(stack.items) : title}</h2>
+          {about && <span>{about}</span>}
+        </span>
+      </header>
+      <div className="hb-card-body">
+        {first ? (
+          <section className="dk-decide" aria-label="What needs you">
+            {aboutOf(first)}
+            {exception(first)}
+            {older.length > 0 && (
+              <details className="dv-older">
+                <summary>{`${plural(older.length, 'older card')} for this ${
+                  older.some((item) => item.job?.jobId !== first.job?.jobId) ? 'customer' : 'job'
+                }`}</summary>
+                <ol className="hs-stack">
+                  {older.map((item) => (
+                    <li key={item.id}>
+                      {aboutOf(item)}
+                      {exception(item)}
+                    </li>
+                  ))}
+                </ol>
+              </details>
+            )}
+          </section>
+        ) : (
           <p className="dk-done" role="status">
             Done. Nothing more needs you here.
           </p>
-        )
-      )}
-      {jobId ? (
-        <JobBody jobId={jobId} canDecide={canDecide} now={now} onOpen={onOpen} />
-      ) : (
-        first?.conversationId && (
-          <Part title="Conversation">
-            <ThreadControl conversationId={first.conversationId} />
-            <CustomerLink conversationId={first.conversationId} onOpen={onOpen} />
-          </Part>
-        )
-      )}
-    </Shell>
+        )}
+        {jobId ? (
+          <JobBody jobId={jobId} canDecide={canDecide} now={now} conversation={false} onOpen={onOpen} />
+        ) : (
+          first?.conversationId && <CustomerLink conversationId={first.conversationId} onOpen={onOpen} />
+        )}
+      </div>
+      <footer className="hb-card-foot">
+        {!first && (
+          <button type="button" className="hb-btn" onClick={onDone}>
+            {doneWords}
+          </button>
+        )}
+        {conversationOf(stack) && (
+          <button type="button" className="hb-btn" aria-expanded={conversationOpen} onClick={onConversation}>
+            {conversationOpen ? 'Hide conversation' : 'Open conversation'}
+          </button>
+        )}
+      </footer>
+    </section>
+  );
+}
+
+/** The customer's thread, beside the card, or in its place on a phone. */
+export function ConversationSide({
+  of,
+  canDecide,
+  onClose,
+}: {
+  of: NonNullable<ReturnType<typeof conversationOf>>;
+  canDecide: boolean;
+  onClose: () => void;
+}) {
+  return (
+    <aside aria-label={`Conversation with ${of.name}`} className="hb-thread">
+      <header>
+        <h2>{of.name}</h2>
+        <button type="button" className="hb-icon" onClick={onClose} aria-label="Close conversation">
+          <OutlineIcon>
+            <path d="M18 6 6 18M6 6l12 12" />
+          </OutlineIcon>
+        </button>
+      </header>
+      <div className="hb-thread-body">
+        {of.jobId ? (
+          <LastMessages key={of.jobId} jobId={of.jobId} canDecide={canDecide} />
+        ) : (
+          <ThreadControl key={of.conversationId} conversationId={of.conversationId} />
+        )}
+      </div>
+    </aside>
   );
 }
 
@@ -403,6 +488,7 @@ function HandymanCard({
   today,
   now,
   canEdit,
+  focus,
   onOpen,
   onClose,
 }: {
@@ -410,6 +496,7 @@ function HandymanCard({
   today: string;
   now: Date;
   canEdit: boolean;
+  focus: FocusAsked;
   onOpen: (target: DeskCardTarget) => void;
   onClose: () => void;
 }) {
@@ -445,7 +532,6 @@ function HandymanCard({
   return (
     <Shell
       label="Handyman"
-      eyebrow="Handyman"
       title={handyman.name}
       about={[
         person?.skills.join(', '),
@@ -468,7 +554,7 @@ function HandymanCard({
           <a href={`tel:${person.mobile}`} className="dk-call">{`Call ${handyman.name.split(' ')[0]}`}</a>
         ) : undefined
       }
-      fixed
+      focus={focus}
       onClose={onClose}
     >
       {person && (
@@ -654,11 +740,13 @@ function CustomerLink({
 function CustomerCard({
   target,
   now,
+  focus,
   onOpen,
   onClose,
 }: {
   target: Extract<DeskCardTarget, { kind: 'customer' }>;
   now: Date;
+  focus: FocusAsked;
   onOpen: (target: DeskCardTarget) => void;
   onClose: () => void;
 }) {
@@ -683,7 +771,6 @@ function CustomerCard({
   return (
     <Shell
       label="Customer"
-      eyebrow="Customer"
       title={name}
       about={[phone?.value, email?.value].filter(Boolean).join(' · ') || undefined}
       lead={
@@ -700,7 +787,7 @@ function CustomerCard({
           <a href={`tel:${phone.value}`} className="dk-call">{`Call ${name.split(' ')[0]}`}</a>
         ) : undefined
       }
-      fixed
+      focus={focus}
       onClose={onClose}
     >
       {!customer ? (
@@ -795,57 +882,46 @@ function CustomerCard({
   );
 }
 
-type StacksOf = (
-  items: readonly ExceptionItem[],
-) => Record<string, { key: string; items: ExceptionItem[] }[]>;
-
 export function DeskCard({
   target,
   home,
   now,
-  canManage,
   canDecide,
   canEdit,
-  stacksOf,
+  focus,
   onOpen,
   onClose,
 }: {
   target: DeskCardTarget;
   home: DeskHomeView | undefined;
   now: Date;
-  canManage: boolean;
   canDecide: boolean;
   canEdit: boolean;
-  stacksOf: StacksOf;
+  focus: FocusAsked;
   onOpen: (target: DeskCardTarget) => void;
   onClose: () => void;
 }) {
+  const shared = { focus, onOpen, onClose };
   if (target.kind === 'job')
-    return <JobCard jobId={target.jobId} canDecide={canDecide} now={now} onOpen={onOpen} onClose={onClose} />;
-  if (target.kind === 'need')
-    return (
-      <NeedCard
-        target={target}
-        now={now}
-        canManage={canManage}
-        canDecide={canDecide}
-        stacksOf={stacksOf}
-        onOpen={onOpen}
-        onClose={onClose}
-      />
-    );
+    return <JobCard key={target.jobId} jobId={target.jobId} canDecide={canDecide} now={now} {...shared} />;
   if (target.kind === 'customer')
-    return <CustomerCard target={target} now={now} onOpen={onOpen} onClose={onClose} />;
+    return <CustomerCard key={target.jobId ?? target.partyId} target={target} now={now} {...shared} />;
+  if (target.kind === 'invoices')
+    return (
+      <Shell label="Money" focus={focus} onClose={onClose}>
+        <OpeningInvoices />
+      </Shell>
+    );
   const handyman = home?.team.find((one) => one.partyId === target.partyId);
   if (!handyman) return null;
   return (
     <HandymanCard
+      key={handyman.partyId}
       handyman={handyman}
       today={home?.day ?? ''}
       now={now}
       canEdit={canEdit}
-      onOpen={onOpen}
-      onClose={onClose}
+      {...shared}
     />
   );
 }

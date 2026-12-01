@@ -1140,7 +1140,7 @@ it('shows a lead still waiting for a first human reply on the overview, and not 
     },
     at: '/desk',
   });
-  const lane = await screen.findByRole('region', { name: 'Needs you' });
+  const lane = await screen.findByRole('region', { name: 'Waiting on you' });
   expect(await within(lane).findByText('Waiting for a first reply')).toBeInTheDocument();
   expect(within(lane).getByText('Overdue')).toBeInTheDocument();
   expect(within(lane).getByText('Test Waiting Lead')).toBeInTheDocument();

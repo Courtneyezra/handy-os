@@ -180,7 +180,7 @@ Only the founder can move a rung (`business.manage`); Ben sees the screen withou
 
 ### What Ben does
 
-A held reply is a card on his queue (`/desk`, "Needs you") with the customer's message and the reply
+A held reply is a card on his queue (`/desk`, "Waiting on you") with the customer's message and the reply
 in a box he can change.
 
 - **Approve and send**: the words in the box go. No note is needed. Unchanged, they are the agent's;
