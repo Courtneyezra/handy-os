@@ -17,6 +17,7 @@ import {
   sendMessage,
   deliveryReported,
   recordCallRecording,
+  sendProposedReply,
 } from '@handy-os/comms';
 import { createFakeProviders, createFakeTranscriber } from '@handy-os/comms/testing';
 import { APPROVED_TEMPLATES, partyActor, systemActor } from '@handy-os/contracts';
@@ -1171,12 +1172,30 @@ describe('an answered call whose words never arrive, and the reminders after the
     expect(await nudgeJobs((await file(call))!.file.id)).toHaveLength(jobs);
   });
 
-  /** A wordless call's request has gone, and the queue has started its schedule. */
-  async function asked() {
+  /**
+   * A wordless call's request has gone, and the queue has started its schedule. With `refusal`,
+   * WhatsApp turns the number down, at once or in a later report, and the request goes by text.
+   */
+  async function asked(refusal?: 'at once' | 'later') {
     const call = await inbound();
     await finish(call, null);
+    if (refusal === 'at once') providers.messaging.failNext('whatsapp', call.phone, 63024);
     await workAt(after(TRANSCRIPT_WAIT_MS), client());
-    expect(sent(call)).toHaveLength(1);
+    if (refusal === 'later') {
+      const [request] = await t.admin<{ delivery_id: string }>(
+        'select delivery_id from turns where business_id = $1 and body = $2 and party_identifier_id in (select id from party_identifiers where business_id = $1 and party_id = $3)',
+        [seeded.first.businessId, sent(call)[0]!.body, call.customer_party_id],
+      );
+      await deliveryReported(
+        t.db,
+        seeded.first,
+        { deliveryId: request!.delivery_id, status: 'failed', code: 63024 },
+        { providers, now: () => after(TRANSCRIPT_WAIT_MS + 60_000) },
+      );
+    }
+    expect(sent(call).map((s) => s.channel)).toEqual(
+      { 'at once': ['sms'], later: ['whatsapp', 'sms'], never: ['whatsapp'] }[refusal ?? 'never'],
+    );
     const schedules: LeadNudgesInput[] = [];
     const nudges: LeadNudges = {
       start: async (input) => {
@@ -1188,13 +1207,21 @@ describe('an answered call whose words never arrive, and the reminders after the
         throw new Error('unused handle');
       },
     };
-    await createWorker({
-      db: t.db,
-      clock: () => after(TRANSCRIPT_WAIT_MS),
-      handlers: queueHandlers({ db: t.db, payments: createFakePaymentProvider(), leadNudges: () => nudges }),
-    }).runDue();
-    const caseFileId = (await file(call))!.file.id;
-    const mine = schedules.filter((s) => s.caseFileId === caseFileId);
+    const startQueued = (time: Date) =>
+      createWorker({
+        db: t.db,
+        clock: () => time,
+        handlers: queueHandlers({
+          db: t.db,
+          payments: createFakePaymentProvider(),
+          leadNudges: () => nudges,
+        }),
+      }).runDue();
+    await startQueued(after(TRANSCRIPT_WAIT_MS));
+    const { file: asking, conversationId } = (await file(call))!;
+    const caseFileId = asking.id;
+    const started = () => schedules.filter((s) => s.caseFileId === caseFileId);
+    const mine = started();
     expect(mine).toHaveLength(1);
     const model = client();
     // Past both of the schedule's delays, on a Friday afternoon.
@@ -1212,16 +1239,28 @@ describe('an answered call whose words never arrive, and the reminders after the
         }),
       later,
     );
-    const nudge = (n: number) =>
-      due({
-        businessId: seeded.first.businessId,
-        caseFileId,
-        fromTurnId: mine[0]!.fromTurnId,
-        nudge: n,
-        workingHoursOnly: false,
-      });
-    return { call, schedule: mine[0]!, model, nudge, caseFileId };
+    const nudge = (n: number, fromTurnId = mine[0]!.fromTurnId) =>
+      due({ businessId: seeded.first.businessId, caseFileId, fromTurnId, nudge: n, workingHoursOnly: false });
+    const cards = async () =>
+      (await withBusiness(t.db, seeded.first, listOpenExceptions)).filter(
+        (e) => e.conversationId === conversationId,
+      );
+    return {
+      call,
+      schedule: mine[0]!,
+      model,
+      nudge,
+      caseFileId,
+      cards,
+      later,
+      startQueued,
+      started,
+    };
   }
+
+  const textReminder = APPROVED_TEMPLATES.call_request!.body.replace('{{1}}', 'there');
+  /** A wordless call leaves one card of its own, whatever its reminders do. */
+  const ownCard = [expect.objectContaining({ kind: 'call_to_reconcile' })];
 
   // The project's limit on any ask for a photo or video: the ask, then at most one reminder.
   it('reminds a caller who never writes back once, with the approved request and no model', async () => {
@@ -1237,6 +1276,56 @@ describe('an answered call whose words never arrive, and the reminders after the
         template: { id: APPROVED_TEMPLATES.video_request!.id },
       });
     expect(model.calls).toEqual([]);
+  });
+
+  // Intent (the captain, 1 Dec 2026): a caller whose follow-up after a call went by text gets one
+  // reminder, by text, in the approved words that offer a call or take the details by reply.
+  it.each(['at once', 'later'] as const)(
+    'texts a caller WhatsApp turned down (%s) one reminder offering a call, with no model',
+    async (refusal) => {
+      const { call, model, nudge, cards } = await asked(refusal);
+      const before = sent(call).length;
+      expect(await nudge(1)).toBe('sent');
+      expect(await nudge(2)).toBe('skipped');
+      expect(sent(call).slice(before)).toMatchObject([{ channel: 'sms', body: textReminder }]);
+      expect(model.calls).toEqual([]);
+      expect(await cards()).toEqual(ownCard);
+    },
+  );
+
+  // Intent: a customer who asked for text only is never offered a call (`Party.prefersText`).
+  it('sends no text reminder to a caller who asked for text only, and gives Ben no card', async () => {
+    const { call, model, nudge, caseFileId, cards } = await asked('at once');
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const stored = (await loadCaseFile(scope, caseFileId))!;
+      stored.file.parties[0]!.prefersText = true;
+      await saveCaseFile(scope, stored, { by: actor, now: at });
+    });
+    expect(await nudge(1)).toBe('skipped');
+    expect(sent(call)).toHaveLength(1);
+    expect(model.calls).toEqual([]);
+    expect(await cards()).toEqual(ownCard);
+  });
+
+  // Intent: words Meta classes as marketing are treated as marketing, and an opt-out blocks them
+  // (ruling 54); a reminder that cannot go is Ben's (the captain, 1 Dec 2026).
+  it('does not text the reminder to a caller who opted out of marketing, and tells Ben', async () => {
+    const { call, nudge, cards } = await asked('at once');
+    const [identifier] = await t.admin<{ id: string }>(
+      `select id from party_identifiers where business_id = $1 and party_id = $2 and kind = 'phone_e164'`,
+      [seeded.first.businessId, call.customer_party_id],
+    );
+    await withBusiness(t.db, seeded.first, (scope) =>
+      recordOptOut(scope, {
+        identifierId: identifier!.id,
+        partyId: call.customer_party_id,
+        scope: 'marketing',
+        by: actor,
+      }),
+    );
+    expect(await nudge(1)).toBe('skipped');
+    expect(sent(call)).toHaveLength(1);
+    expect((await cards()).filter((e) => e.kind === 'held')).toHaveLength(1);
   });
 
   // Intent: Ben has a card for a call only when the system has no next step of its own (the
@@ -1284,5 +1373,23 @@ describe('an answered call whose words never arrive, and the reminders after the
       nudge: 1,
       template: { id: 'video_request' },
     });
+
+    // Intent (the captain, 1 Dec 2026): one reminder by text, also when Ben is the one to approve it.
+    const texted = await asked('at once');
+    expect(await texted.nudge(1)).toBe('skipped');
+    expect(sent(texted.call)).toHaveLength(1);
+    const [card] = (await texted.cards()).filter((e) => e.kind === 'held');
+    const by = partyActor(seeded.first.parties.operator);
+    const approval = { row: card!, by, at: texted.later(), note: 'Send the reminder' };
+    const approved = await sendProposedReply(t.db, seeded.first, approval, { providers, now: texted.later });
+    if (approved?.outcome !== 'sent') throw new Error(`the reminder was ${approved?.outcome}`);
+    expect(sent(texted.call).slice(1)).toMatchObject([{ channel: 'sms', body: textReminder }]);
+    await texted.startQueued(texted.later());
+    const resumed = texted.started().at(-1)!;
+    expect(resumed).toMatchObject({ fromTurnId: approved.turnId, afterNudge: 1 });
+    expect(await texted.nudge(2, resumed.fromTurnId)).toBe('skipped');
+    expect(sent(texted.call)).toHaveLength(2);
+    expect(texted.model.calls).toEqual([]);
+    expect(await texted.cards()).toEqual(ownCard);
   });
 });
