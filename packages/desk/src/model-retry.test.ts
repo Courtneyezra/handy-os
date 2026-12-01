@@ -23,6 +23,7 @@ import {
 import {
   DRAFT_START_HOLD,
   MODEL_RETRY_LIMIT,
+  isModelRetry,
   modelFailureIsTransient,
   releaseForDraftRetry,
   releaseForModelRetry,
@@ -150,7 +151,11 @@ it('stops retrying once the same turn has failed past the limit, and the card st
 const REASON = "the lead agent's turn failed (the gateway answered 500); nothing was sent";
 
 /** The turn's run fails again: the lead agent's turn loop holds a NEW item, under a new id, on the same turn. */
-async function failsAgain(caseFileId: string, status: number | null = 500): Promise<string> {
+async function failsAgain(
+  caseFileId: string,
+  status: number | null = 500,
+  asksNothing = false,
+): Promise<string> {
   return inBusiness(async (scope) => {
     const stored = (await loadCaseFile(scope, caseFileId))!;
     const held = holdItem(stored.file, {
@@ -159,7 +164,7 @@ async function failsAgain(caseFileId: string, status: number | null = 500): Prom
       reason: REASON,
       missing: { kind: 'tool', name: "the lead agent's turn loop" },
       turnId: stored.file.turns[0]!.id,
-      modelFailure: { status },
+      modelFailure: { status, ...(asksNothing ? { asksNothing: true as const } : {}) },
     });
     if (!held.ok) throw new Error(held.reason);
     await saveCaseFile(scope, stored, { by: TEST });
@@ -221,6 +226,27 @@ it('stops at the limit when every run of the turn fails and holds a new item und
   const again = await failsAgain(caseFileId);
   expect((await retriesOfCase(caseFileId)).some((job) => job.payload.itemId === again)).toBe(false);
   expect(await modelCards()).toHaveLength(1);
+});
+
+// The founder's follow-up cadence (30 Nov 2026): only a reply that answers a question times the
+// quote's follow-ups again. The turn the rule runs again is not read again, so its release carries
+// the case router's reading of it: a thanks stays a thanks on the run.
+it.each([
+  ['a thanks', true],
+  ['a question', false],
+] as const)("keeps on the rule's release whether the turn asked nothing: %s", async (_, asksNothing) => {
+  await settle();
+  const first = await failedTurn(0);
+  const { caseFileId } = first;
+  await inBusiness((scope) => releaseForModelRetry(scope, { ...first, at: new Date() }));
+  const itemId = await failsAgain(caseFileId, 503, asksNothing);
+  expect(
+    await inBusiness((scope) => releaseForModelRetry(scope, { caseFileId, itemId, at: new Date() })),
+  ).toBe(true);
+  const read = await inBusiness((scope) => loadCaseFile(scope, caseFileId));
+  const release = read!.file.releases.find((r) => r.itemId === itemId)!;
+  expect(isModelRetry(release)).toBe(true);
+  expect(release.asksNothing).toBe(asksNothing ? true : undefined);
 });
 
 it('reads a refusal no retry cures from its status, never its words', () => {

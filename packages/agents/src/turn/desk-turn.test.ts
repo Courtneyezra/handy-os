@@ -46,7 +46,9 @@ import { DecisionArgumentValue, GATE_TAXONOMY } from '@handy-os/contracts';
 const agentCalls = (door: StubDoor) => door.models.calls.filter((c) => c.role !== 'router');
 
 type Step =
-  { tools: { name: string; input: Record<string, unknown> }[] } | { final: unknown } | { error: string };
+  | { tools: { name: string; input: Record<string, unknown> }[] }
+  | { final: unknown }
+  | { error: string; status?: number };
 
 const final = (outcome = 'replied') => ({
   final: { rationale: 'Scoped the tap job.', outcome, declined: false },
@@ -3757,6 +3759,76 @@ it.each([false, true])(
     // Her question's answer runs the quote's follow-ups on from it (the founder, 30 Nov 2026); the
     // template that only reopens a shut window carries no answer yet.
     expect(answered).toEqual(expired ? [] : [{ jobId: 'job-1', turnId: result.landedTurnId }]);
+  },
+);
+
+// The founder's follow-up cadence (30 Nov 2026): the quote's follow-ups are timed again only from a
+// reply that answers a question. A turn the model-retry rule runs again holds nobody's answer, so the
+// run is judged as the turn itself is: a thanks answers nothing, whatever the model reports of it.
+it.each([
+  ['question', 'Do you supply the door too?', 'Good question. Is the old frame staying?', true],
+  [
+    'acknowledgement',
+    'That all makes sense to me, I appreciate you explaining it.',
+    'You are very welcome.',
+    false,
+  ],
+] as const)(
+  'tells the host a turn the model-retry rule ran again answered a question only when it asked one: %s',
+  async (turnKind, text, reply, answers) => {
+    const send = (words: string) => ({ name: 'send_message', input: { text: words, template: null } });
+    const answered: Array<{ jobId: string; turnId: string }> = [];
+    const closing = {
+      final: {
+        rationale: 'Replied.',
+        outcome: 'replied',
+        declined: false,
+        requestOutcomes: [] as { requestId: string; outcome: string }[],
+      },
+    };
+    let reading = 'enquiry';
+    const { door } = leadDoor(
+      [
+        { tools: [send('Is it an internal door?')] },
+        final(),
+        { error: 'the gateway answered 503: Service Unavailable', status: 503 },
+        { tools: [send(reply)] },
+        closing,
+      ],
+      { quoteAnswered: async (_file, reply) => void answered.push(reply) },
+      () => false,
+      { models: { router: () => routerReading({ turnKind: reading }) } },
+    );
+    const opened = await door.message({ from: DRAMA_PHONE, text: 'Can you fit some doors?' });
+    opened.file.contactJobId = 'job-1';
+    reading = turnKind;
+    const { file } = await door.message({ from: DRAMA_PHONE, text });
+    expect(door.gate.sent).toHaveLength(1);
+    const item = file.held.find((held) => held.modelFailure)!;
+    const ask = file.requests!.find((request) => request.turnId === item.turnId)!;
+    closing.final.requestOutcomes = [{ requestId: ask.id, outcome: 'answered' }];
+    // Released as the rule releases it (@handy-os/desk `releaseForModelRetry`).
+    const person = item.approver.kind === 'human' ? item.approver : item.approver.then;
+    item.approver = { kind: 'rules', id: 'model-retry', then: person };
+    const released = releaseItem(
+      file,
+      item.id,
+      item.approver,
+      'Run again by itself after the model could not answer',
+    );
+    if (!released.ok) throw new Error(released.reason);
+    if (item.modelFailure?.asksNothing) released.value.asksNothing = true;
+
+    const callsBefore = agentCalls(door).length;
+    const result = await door.desk.released(file, item.id);
+    expect(result.delivered).toBe(true);
+    expect(door.gate.sent.at(-1)!.body).toBe(reply);
+    // The run is shown the turn's ask, which the failed run had handed to Ben.
+    const lead = agentCalls(door)
+      .slice(callsBefore)
+      .find((call) => call.role === 'lead')!;
+    expect(lead.user).toContain(ask.id);
+    expect(answered).toEqual(answers ? [{ jobId: 'job-1', turnId: result.landedTurnId }] : []);
   },
 );
 
