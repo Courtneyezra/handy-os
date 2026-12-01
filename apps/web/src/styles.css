@@ -81,6 +81,11 @@ textarea.hs-field {
   background: var(--slate-900);
   color: var(--white);
 }
+/* A card in the calendar takes its white words, so it is drawn dark, as the dark desk's cards are. */
+.hs-days-desk .hs-cal-wrap .hs-card {
+  border: 0;
+  background: var(--slate-800);
+}
 .hs-days-desk .hs-cal-wrap [role='status'] {
   margin: 0;
   text-align: center;
