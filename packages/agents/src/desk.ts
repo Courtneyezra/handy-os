@@ -1625,6 +1625,10 @@ export class Desk implements DeskLike {
         rethrowObsoleteWork(error);
       }
       if (classifiedRoute) registerRequests(file, turn, classifiedRoute.asks);
+      // Kept before any path returns, the lead agent's turn included: it marks a commercial customer
+      // on Ben's desk (ruling 159).
+      const company = classifiedRoute?.companyName?.trim();
+      if (company) party.companyName = company;
       const threshold = priorCommunication?.threshold ?? this.deps.communicationThreshold ?? 0.9;
       // Only the desk's own reading is checked here. A recorded intake reading was checked against
       // the conversation, which can hold the message it answered when this case file does not.
@@ -2445,8 +2449,6 @@ export class Desk implements DeskLike {
     };
     // The route and the intent are kept on the conversation, the intent changed only here.
     keepRoute(file, turn, route, this.fileDeps());
-    if (route.companyName?.trim() && party.companyName !== route.companyName.trim())
-      party.companyName = route.companyName.trim();
 
     if (asksIfRealPerson(turn.body)) return answerIdentity();
 

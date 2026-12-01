@@ -60,6 +60,7 @@ import {
   loadPriceBandPercent,
 } from './quote-agent-settings';
 import { loadQuoteVersion, type QuoteVersionView } from './quotes';
+import { reviewOf } from './review';
 import { loadPricingSettings } from './settings';
 
 const { jobs, quotes, quoteVersions } = schema;
@@ -459,9 +460,10 @@ export type QuotePricedBy = 'system' | 'own_price' | 'person';
 
 /**
  * Who the customer may be told priced a version: the system alone, the handyman as their own price, or
- * a handyman or the operator who approved it. Null where none of those is true to say: a price the
- * operator wrote by hand (the system records that approval itself, so its approver cannot tell), one
- * brought from the old app, or a handyman's own price that somebody else changed.
+ * a handyman or the operator who approved it, which passing a held price counts as. Null where none of
+ * those is true to say: a price the operator wrote by hand (the system records that approval itself,
+ * so its approver cannot tell), one brought from the old app, or a handyman's own price that somebody
+ * else changed.
  */
 export function quotePricedBy(
   version: Pick<QuoteVersionView, 'approvedBy' | 'pricedFor' | 'pricing'>,
@@ -471,7 +473,8 @@ export function quotePricedBy(
   if (ownPriceOf(pricing)) return approvedBy === pricedFor ? 'own_price' : null;
   const marks = pricing as { manualPreviewKey?: unknown; imported?: unknown } | null;
   if (marks?.manualPreviewKey || marks?.imported) return null;
-  return approvedBy.startsWith('party:') ? 'person' : 'system';
+  // The system records the approval of a price a person passed (`releaseHeldPrice`).
+  return approvedBy.startsWith('party:') || reviewOf(pricing)?.releasedBy ? 'person' : 'system';
 }
 
 /** The work's VAT rate: the highest of its lines. */

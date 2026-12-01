@@ -147,9 +147,9 @@ export interface Route extends Omit<RouterOutput, 'exception'> {
    */
   moneyBeforeQuote?: boolean;
   /**
-   * The company the person named as theirs on this turn, when they named one: read only by the soft
-   * flag (desk/keep-an-eye.ts `noteCompanyName`; answer 159). Null on every other turn, and on the
-   * fallback route.
+   * The company the person named as theirs on this turn, when they named one: the desk keeps it on
+   * their conversation, for Ben's keep-an-eye badge (answer 159) and the customer reading. Null on
+   * every other turn, and on the fallback route.
    */
   companyName: string | null;
   /** The model's reading failed and this is the fallback route (answer 170): `error` says why. */

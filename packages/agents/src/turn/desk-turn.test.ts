@@ -3390,6 +3390,51 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
     expect(started).toEqual([]);
   });
 
+  // "Ben checks Handy's price first, then the link goes out" (the founder, on HAO-31's plan), told with
+  // no time to it (ruling 273).
+  it.each([true, false])(
+    'says only that we will look while a person checks the price, and starts no clock (a handyman covers it: %s)',
+    async (covered) => {
+      const { door, started } = waitDoor(
+        [
+          { tools: [send('Is it an internal door?')] },
+          final(),
+          { tools: [scoped, ready, send(PROMISE)] },
+          final(),
+        ],
+        async () => ({ promise: 'review', line: 'Let us have a look at it.' }),
+        {},
+        covered,
+      );
+      const first = await door.message({ from: DRAMA_PHONE, text: 'Can you fit some doors?' });
+      first.file.contactJobId = 'job-1';
+      const { received, file } = await door.message({ from: DRAMA_PHONE, text: ASKED });
+      expect(received).toEqual(['Lovely, thanks for confirming.', 'Let us have a look at it.']);
+      expect(file.held).toEqual([]);
+      expect(started).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["Yes, we hang fire doors. We'll get your price over shortly.", ['Yes, we hang fire doors.']],
+    ["We'll get your price over shortly.", ['Let us have a look at it.']],
+  ])('takes the time out of a later reply while the price is still checked: %j', async (reply, told) => {
+    const { door } = leadDoor([{ tools: [send(reply)] }, final()], {
+      enrich: (_file, c) => ({ ...c, quote: { ref: 'quote-held', status: 'draft', checking: true } }),
+    });
+    const held = openConversation({
+      text: 'Can you fit some doors?',
+      personId: door.personOf(DRAMA_PHONE),
+      at: '2026-10-20T09:30:00Z',
+    });
+    // A held price leaves the case ready, waiting for its quote.
+    held.file.stage = 'ready';
+    door.store.put(held.file);
+    const { received, file } = await door.message({ from: DRAMA_PHONE, text: 'Do you do fire doors?' });
+    expect(received).toEqual(told);
+    expect(file.held).toEqual([]);
+  });
+
   it('says the line where the reply said when, keeps the rest, and never adds a bubble to a full reply', () => {
     expect(
       withQuoteWait(
@@ -3785,7 +3830,11 @@ describe('a question on a new web form that is quoted on its first turn', () => 
   const ready = { name: 'transition', input: { to_stage: 'ready' } };
   const acknowledge = { name: 'send_message', input: { text: '', template: 'web_enquiry_ack_context' } };
 
-  const quotedForm = (steps: Step[], draftFailures: Error[] = []) => {
+  const quotedForm = (
+    steps: Step[],
+    draftFailures: Error[] = [],
+    held?: { promise: 'review'; line: string },
+  ) => {
     const answers: Array<string | null> = [];
     const cards: string[] = [];
     const made = leadDoor(
@@ -3799,9 +3848,11 @@ describe('a question on a new web form that is quoted on its first turn', () => 
         ports: () => ({
           knowledge: () => [],
           coverage: async () => true,
-          quoteWait: async () => null,
+          quoteWait: async () => held ?? null,
           deliverQuote: async ({ answer }) => {
             answers.push(answer);
+            // The host offers no delivery of a price nobody has approved (`unsentApprovedVersion`).
+            if (held) return null;
             return {
               outcome: 'sent',
               sent: { turnId: 'quote-turn', channel: 'whatsapp', body: QUOTE_WORDS },
@@ -3880,6 +3931,25 @@ describe('a question on a new web form that is quoted on its first turn', () => 
       expect(file.held).toEqual([]);
     },
   );
+
+  // Ruling 159 holds a big price back: it goes later in its fixed words, with nothing beside it.
+  it('puts the question on Ben’s desk when the price waits for its check', async () => {
+    const { door, cards } = quotedForm([{ tools: [scoped, ready, acknowledge] }, final()], [], {
+      promise: 'review',
+      line: 'Let us have a look at it.',
+    });
+    const { file } = await door.message({
+      from: DRAMA_PHONE,
+      channel: 'form',
+      text: ENQUIRY,
+      questions: [QUESTION],
+    });
+    expect(door.gate.sent.map((message) => message.template?.id)).toEqual(['web_enquiry_ack_context']);
+    expect(cards).toEqual([file.turns.find((t) => t.direction === 'inbound')!.id]);
+    const notes = file.facts.filter((f) => f.key === LEAD_FLAG_FACT).map((f) => f.value);
+    expect(notes).toEqual([expect.stringContaining(`"${QUESTION}"`)]);
+    expect(file.held).toEqual([]);
+  });
 
   it('puts nothing on Ben’s desk when the form asked only the price, which the quote answers', async () => {
     const { door, answers, cards } = quotedForm([{ tools: [scoped, ready, acknowledge] }, final()]);

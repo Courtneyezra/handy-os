@@ -513,6 +513,7 @@ export async function draftWithQuoteAgent(
       awaitingAnswers,
       scopeConfident: draft.scopeConfident,
       scopeNote: draft.scopeNote || null,
+      surveyNeeded: draft.surveyNeeded,
     },
     now,
     async (scope) => {

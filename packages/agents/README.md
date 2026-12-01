@@ -780,7 +780,9 @@ back to the frozen link.
   lead's rides in it (a new web form's first turn, where the shut WhatsApp window lets the lead stage
   only the approved acknowledgement), each question the case router read in her message, other than
   one asking only the price or for a quote, is named on a `lead_flag` card on Ben's desk that holds
-  nothing (`unansweredNote` in [`desk-turn.ts`](src/turn/desk-turn.ts)). The words are
+  nothing (`unansweredNote` in [`desk-turn.ts`](src/turn/desk-turn.ts)). A price held for its check
+  goes later in those fixed words, so the same card is raised when only the acknowledgement or the
+  review line answered the turn. The words are
   composed to the founder's framework and checked in code (`quoteMessageProblems`: greeting by first
   name, people first and the instant price only for an instant version, when it can be done only as
   its quote page says it (done within 7 days only while the page's first day is inside the week, else
@@ -799,6 +801,12 @@ back to the frozen link.
   person is checking it also refuses "shortly", "soon" and the like. Proved by
   [`tools.test.ts`](src/tools/lead/tools.test.ts) ("the state of the customer's quote link") and the
   golden conversations 217 and 218.
+- **A price a person is checking promises no time** (rulings 159 and 273). On the turn that makes a
+  [held price](../quoting/README.md#a-price-checked-before-it-goes) the reply loses its words about
+  the quote and says the fixed `quote_wait.review_line`, and no wait clock starts. While it waits the
+  lead is told so (`LeadQuoteRef.checking`) and any sentence saying when the quote is coming is taken
+  out of its reply. Proved by [`desk-turn.test.ts`](src/turn/desk-turn.test.ts) and
+  [`tools.test.ts`](src/tools/lead/tools.test.ts).
 
 ## Identity: a second factor before money and history (design note, not built)
 

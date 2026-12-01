@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import {
   exceptionKey,
+  partyActor,
   QUOTE_LINK_SLOTS,
   QUOTE_UNSENT_AFTER_HOURS,
   systemActor,
@@ -24,7 +25,15 @@ import { openException, raiseException } from '@handy-os/desk';
 import { addIdentifier } from '@handy-os/identity';
 import { vetHandyman, watchUnsentQuotes } from '@handy-os/orchestration';
 import { addTestHandyman } from '@handy-os/orchestration/testing';
-import { draftAgentQuote, instantPriceOf, retryApprovedQuoteLink } from '@handy-os/quoting';
+import {
+  draftAgentQuote,
+  instantPriceOf,
+  loadQuoteVersion,
+  PICKS_APPROVER,
+  retryApprovedQuoteLink,
+  reviewOf,
+  sendHandyPrice,
+} from '@handy-os/quoting';
 import { and, eq } from 'drizzle-orm';
 import { resolveDeskException } from './actions/exceptions';
 import { seedFixtureCustomer, seedQuoteFixture } from './quote-fixtures';
@@ -84,10 +93,12 @@ const givePhone = (partyId: string, phone: string) =>
     }),
   );
 
-const SHELVES: { description: string; category: JobCategory } = {
+const SHELVES: { description: string; category: JobCategory; minutes?: number } = {
   description: 'Put up three shelves',
   category: 'shelving',
 };
+/** More than a day on site, which is checked before it goes (ruling 159). */
+const TWO_DAYS_OF_SHELVES = { ...SHELVES, minutes: 960 };
 
 const draftFor = (jobId: string, attemptKey: string, when: Date, work = SHELVES) =>
   draftAgentQuote(
@@ -99,8 +110,8 @@ const draftFor = (jobId: string, attemptKey: string, when: Date, work = SHELVES)
       lines: [
         {
           lineKey: 'line_1',
-          ...work,
           minutes: 90,
+          ...work,
           materials: [],
           confidence: 0.9,
           assumptions: [],
@@ -232,6 +243,62 @@ describe('a quote left in draft', () => {
     expect(await cardsFor(job.jobId)).toEqual([]);
     expect(await at((scope) => openException(scope, exceptionKey.unassigned(job.jobId)))).toBeNull();
     expect(await watch()).toEqual({ raised: 0, cleared: 0 });
+  });
+
+  // Ruling 159: Ben checks the price first, then the link goes out. His Send is that check.
+  it('goes when Ben sends a big job that was never checked, passed in his name', async () => {
+    const phone = '+447700900823';
+    const job = await stuckDraft('Femi Sample', phone, DRAFTED, TWO_DAYS_OF_SHELVES);
+    await watch();
+    const [card] = await cardsFor(job.jobId);
+    expect(await decide(card!.id, 'sent')).toEqual({ id: card!.id, outcome: 'resolved' });
+
+    expect(sentTo(phone)).toHaveLength(1);
+    const version = (await at((scope) => loadQuoteVersion(scope, job.versionId)))!;
+    expect(version).toMatchObject({ status: 'approved', approvedBy: PICKS_APPROVER });
+    expect(reviewOf(version.pricing)).toMatchObject({
+      reasons: expect.arrayContaining(['two_days']),
+      releasedBy: partyActor(business.parties.operator),
+    });
+    expect(await at((scope) => openException(scope, exceptionKey.quoteReview(job.jobId)))).toBeNull();
+    expect(await cardsFor(job.jobId)).toEqual([]);
+  });
+
+  // The founder on the price check: it ends by sending or changing the price, never by closing it.
+  it('leaves a price held for its check to that card, which cannot close it', async () => {
+    const phone = '+447700900822';
+    const carded = await stuckDraft('Nia Example', phone, DRAFTED, TWO_DAYS_OF_SHELVES);
+    await watch();
+    const [unsent] = await cardsFor(carded.jobId);
+    const hold = (versionId: string) => at((scope) => sendHandyPrice(scope, versionId, NOW));
+    expect(await hold(carded.versionId)).toBe(false);
+    expect(await cardsFor(carded.jobId)).toEqual([]);
+    await expect(decide(unsent!.id, 'declined')).rejects.toMatchObject({ status: 404 });
+    expect(await at((scope) => openException(scope, exceptionKey.quoteReview(carded.jobId)))).toMatchObject({
+      reason: 'quote_review',
+    });
+
+    const uncarded = await stuckDraft('Rui Fixture', '+447700900824', DRAFTED, TWO_DAYS_OF_SHELVES);
+    await hold(uncarded.versionId);
+    await watch();
+    expect(await cardsFor(uncarded.jobId)).toEqual([]);
+
+    // A pass that read the draft before it was held leaves a card behind: the next pass closes it.
+    await at((scope) =>
+      raiseException(scope, {
+        key: exceptionKey.quoteNotSent(uncarded.versionId),
+        kind: 'held',
+        reason: 'quote_not_sent',
+        jobId: uncarded.jobId,
+        context: { unsentQuote: { versionId: uncarded.versionId, draftedAt: DRAFTED.toISOString() } },
+        by: BY,
+        at: NOW,
+      }),
+    );
+    await watch();
+    expect(await cardsFor(uncarded.jobId)).toEqual([]);
+    for (const job of [carded, uncarded]) expect((await versionRow(job.versionId)).status).toBe('draft');
+    expect([...sentTo(phone), ...sentTo('+447700900824')]).toEqual([]);
   });
 
   it('is closed on Ben’s word with nothing sent, and does not come back', async () => {

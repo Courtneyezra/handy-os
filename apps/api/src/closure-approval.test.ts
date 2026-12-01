@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { partyActor, systemActor } from '@handy-os/contracts';
+import { exceptionKey, partyActor, systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -18,6 +18,7 @@ import {
   saveCaseFile,
   listOpenExceptions,
   missingFor,
+  raiseException,
   transitionJobStage,
   readCommunicationRecovery,
 } from '@handy-os/desk';
@@ -49,6 +50,15 @@ describe('unsupported-work approval', () => {
         by: BY,
       });
       await transitionJobStage(scope, { jobId, to: 'chat_scoping', by: BY, evidence: `case:${file.id}` });
+      // A price held for a check, which the founder's desk cannot close by hand.
+      await raiseException(scope, {
+        kind: 'held',
+        reason: 'quote_review',
+        jobId,
+        key: exceptionKey.quoteReview(jobId),
+        context: { review: { quoteVersionId: randomUUID(), reasons: ['over_money_line'] } },
+        by: BY,
+      });
       const stored = await createCaseFile(scope, {
         file,
         conversationId: business.conversationId,
@@ -112,6 +122,9 @@ describe('unsupported-work approval', () => {
     expect(job!.closed_at ? new Date(job!.closed_at).toISOString() : null).toBe(
       approved ? at.toISOString() : null,
     );
+    // The held price's card goes with the job it was for, and otherwise stays.
+    const open = await withBusiness(t.db, business, listOpenExceptions);
+    expect(open.some((row) => row.key === exceptionKey.quoteReview(jobId))).toBe(!approved);
     const stored = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, file.id));
     expect(isClosed(stored!.file.stage)).toBe(approved);
     expect(stored!.file.held).toEqual([]);

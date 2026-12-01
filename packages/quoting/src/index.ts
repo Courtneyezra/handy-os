@@ -132,6 +132,9 @@ export {
   acceptOfferedWithin,
   approveForPicks,
   sendHandyPrice,
+  passUnheldPrice,
+  releaseHeldPrice,
+  reviseHeldPrice,
   approveOrEditQuote,
   PICKS_APPROVER,
   decideHeldQuote,
@@ -297,6 +300,15 @@ export {
   type OwnPriceView,
 } from './picks';
 export {
+  awaitsRelease,
+  jobAwaitsReview,
+  quoteReviewReasons,
+  keepAnEyeOf,
+  reviewOf,
+  reviewReleasedAt,
+  type QuoteReview,
+} from './review';
+export {
   ownPricePayByPound,
   proposeOwnPrice,
   adoptOwnPrice,
@@ -380,6 +392,8 @@ export {
   loadFastTrackConfig,
   loadFixedPriceCoverPercent,
   DEFAULT_FIXED_PRICE_COVER_PERCENT,
+  loadReviewLinePence,
+  DEFAULT_REVIEW_LINE_PENCE,
   DEFAULT_FAST_TRACK_CONFIG,
   FastTrackConfigSchema,
   type FastTrackConfig,

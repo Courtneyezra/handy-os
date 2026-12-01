@@ -40,9 +40,9 @@ export const routerOutputSchema = z.object({
   /**
    * The company the person names as their own, when they name one (the page's `§escalation` "Where
    * a company name comes from": "the customer saying it in the conversation, recorded as a fact on
-   * the Person by Scoping or the router"). It is read for the soft flag alone (desk/keep-an-eye.ts,
-   * answer 159) and changes nothing about the route or the reply. Optional, so a reading that
-   * leaves it out still parses and routes.
+   * the Person by Scoping or the router"). It marks them on Ben's keep-an-eye badge (answer 159),
+   * counts as one signal in the customer reading, and changes nothing about the route. Optional, so a
+   * reading that leaves it out still parses and routes.
    */
   companyName: z.string().nullable().optional(),
   scopeAmendment: z

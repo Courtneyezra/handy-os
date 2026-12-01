@@ -4,9 +4,10 @@
  * supplied test database scope. No live model or network is called; nothing here is for production.
  */
 import { randomUUID } from 'node:crypto';
-import type { BusinessScope } from '@handy-os/db';
-import { refuseProductionHost, type JobCategory } from '@handy-os/contracts';
-import { FIXTURE_SKUS, type SkuFixture } from '@handy-os/db/testing';
+import { appendEvent, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
+import { refuseProductionHost, systemActor, type JobCategory } from '@handy-os/contracts';
+import { FIXTURE_SKUS, type SeededBusiness, type SkuFixture } from '@handy-os/db/testing';
+import { and, eq } from 'drizzle-orm';
 import type { AgentRunner, AgentRunRequest, AgentTool, ModelClient, StructuredRequest } from './model';
 import { createSkuLookupFrom, type SkuLookup } from './sku';
 
@@ -158,6 +159,38 @@ export function createFixtureSkuLookup(fixtures: readonly SkuFixture[] = FIXTURE
       createdAt: new Date(0),
     })),
   );
+}
+
+/**
+ * The seed's handyman, who does plumbing, also does these trades, so a job of them that names no
+ * place has someone vetted to take it and Handy's price goes out (`eligibleForJob` in
+ * @handy-os/scheduling).
+ */
+export async function addSeedHandymanTrades(
+  db: Database,
+  business: SeededBusiness,
+  trades: readonly JobCategory[],
+): Promise<void> {
+  await withBusiness(db, business, async (scope) => {
+    const [profile] = await scope.tx
+      .update(schema.contractorProfiles)
+      .set({ skills: ['plumbing', ...trades] })
+      .where(
+        and(
+          eq(schema.contractorProfiles.businessId, scope.businessId),
+          eq(schema.contractorProfiles.partyId, business.parties.contractor),
+        ),
+      )
+      .returning({ id: schema.contractorProfiles.id });
+    await appendEvent(scope, {
+      type: 'contractor.profile_set',
+      actor: systemActor('test'),
+      subjectId: profile!.id,
+      payload: { partyId: business.parties.contractor },
+      idempotencyKey: `test:profile:${profile!.id}:trades`,
+      partyId: business.parties.contractor,
+    });
+  });
 }
 
 /** Price an invented fixture through the engine and the one writer, before making an offer. */

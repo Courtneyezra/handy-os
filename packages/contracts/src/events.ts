@@ -89,6 +89,7 @@ import {
   EXCEPTION_RESOLUTIONS,
   ESCALATIONS,
   PAYOUT_REVERSAL_REASONS,
+  QUOTE_REVIEW_REASONS,
   REFUND_REASONS,
 } from './exceptions';
 import { KB_ENTRY_STATUSES, KB_FACT_CHECKS, KB_SIGNERS, KB_TOPICS } from './knowledge-base';
@@ -1560,6 +1561,25 @@ export const EVENT_REGISTRY = {
       /** Where the version sat when it was approved: outside means the operator stood behind it. */
       envelope: z.enum(ENVELOPE_CHECKS),
     }),
+  },
+  'quote.version_held_for_review': {
+    subject: 'quote_versions',
+    version: 1,
+    payload: z.strictObject({
+      quoteId: id,
+      versionNo,
+      totalPence: pence,
+      reasons: z.array(z.enum(QUOTE_REVIEW_REASONS)).min(1),
+    }),
+  },
+  /**
+   * A person passed a price that needed its check: one held for review, or a big or complex draft
+   * never held that they sent from its unsent card. The system approves and sends it next.
+   */
+  'quote.version_review_released': {
+    subject: 'quote_versions',
+    version: 1,
+    payload: z.strictObject({ quoteId: id, versionNo }),
   },
   'quote.version_held': {
     subject: 'quote_versions',

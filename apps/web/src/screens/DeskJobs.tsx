@@ -45,6 +45,7 @@ export function DeskJobs({
                   <Chip>{STAGE_LABELS[job.stage]}</Chip>
                   {/* An urgent job is answered and scoped as any other; Ben sees it here, with no card (ruling 284). */}
                   {job.customerTimeframe?.urgency === 'urgent' && <Chip tone="a">Priority</Chip>}
+                  {job.keepAnEye && <Chip tone="s">Keep an eye: {job.keepAnEye.join(', ')}</Chip>}
                   {job.leadName ? (
                     <span className="hs-tiny hs-mut">{job.leadName}</span>
                   ) : (

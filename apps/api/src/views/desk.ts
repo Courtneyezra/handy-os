@@ -45,6 +45,12 @@ import {
   type CaseFile,
   type OpenException,
 } from '@handy-os/desk';
+import {
+  instantFastTrackPrice,
+  keepAnEyeOf,
+  loadCurrentQuoteVersions,
+  loadQuoteVersion,
+} from '@handy-os/quoting';
 import { and, count, desc, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import { readUnsentQuote, signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
 import { absoluteObjectUrl } from '../object-url';
@@ -229,6 +235,27 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
       .limit(1);
     if (call?.body.trim()) callWords.set(row.key, call.body);
   }
+  // A held price card's draft, priced as the customer would pay it booking now.
+  const reviews = new Map<string, NonNullable<Extract<ExceptionItem, { kind: 'held' }>['review']>>();
+  for (const row of open) {
+    if (row.kind !== 'held' || !row.context.review) continue;
+    const { quoteVersionId, reasons } = row.context.review;
+    const version = await loadQuoteVersion(scope, quoteVersionId);
+    if (!version) continue;
+    reviews.set(row.key, {
+      versionId: quoteVersionId,
+      reasons,
+      totalPence: (await instantFastTrackPrice(scope, version)).totalPence,
+      lines: version.lines
+        .filter((line) => line.status !== 'declined')
+        .map((line) => ({
+          lineKey: line.lineKey,
+          description: line.description,
+          minutes: line.minutes,
+          pence: line.linePence,
+        })),
+    });
+  }
   // A visit card's why, and the wording of the line the handyman could not price unseen.
   const visits = new Map<string, NonNullable<Extract<ExceptionItem, { kind: 'held' }>['visit']>>();
   for (const row of open) {
@@ -392,6 +419,7 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
             ...(callWords.get(item.id) ? { callWords: callWords.get(item.id) } : {}),
             ...(visits.get(item.id) ? { visit: visits.get(item.id) } : {}),
             ...(unsentQuotes.get(item.id) ? { unsentQuote: unsentQuotes.get(item.id) } : {}),
+            ...(reviews.get(item.id) ? { review: reviews.get(item.id) } : {}),
             ...(leadFlagNotes.has(item.id) ? { leadFlagNotes: leadFlagNotes.get(item.id) } : {}),
           }
         : item.kind === 'outside_guardrails' && markedLines.has(item.id)
@@ -828,11 +856,21 @@ export async function deskJobs(scope: BusinessScope, principal: Principal): Prom
         [...records.values()].map((record) => record.customerPartyId),
       )
     : new Map<string, string>();
+  const openJobs = [...records.values()].filter((record) => record.open);
+  const eyes = await keepAnEyeOf(
+    scope,
+    openJobs.map((record) => ({ jobId: record.card.jobId, customerPartyId: record.customerPartyId })),
+    await loadCurrentQuoteVersions(
+      scope,
+      openJobs.map((record) => record.card.jobId),
+    ),
+  );
 
   return {
     jobs: jobIds.flatMap((jobId) => {
       const record = records.get(jobId);
       const customerPhone = record && phones.get(record.customerPartyId);
+      const keepAnEye = eyes.get(jobId);
       return record
         ? [
             {
@@ -841,6 +879,7 @@ export async function deskJobs(scope: BusinessScope, principal: Principal): Prom
               customerPartyId: record.customerPartyId,
               leadName: leadOf.get(jobId) ?? null,
               ...(customerPhone ? { customerPhone } : {}),
+              ...(keepAnEye ? { keepAnEye } : {}),
             },
           ]
         : [];
