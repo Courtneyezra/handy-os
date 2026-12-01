@@ -1372,8 +1372,9 @@ export const AvailabilityChangeRequest = z
      * `keep`: he still does it, and the day is shut to anything new. `move`: its customer is sent the
      * date picker to choose another day (ruling 252). Absent, a change that shuts a day with work on
      * it is not written: the answer names the work, for a person to choose. Whatever this says, a
-     * handyman's own change is not written when it would shut a day, or the half held, for a job
-     * nobody has claimed (`to_claim`, `awaiting_payment`): only `diaries.manage` decides that.
+     * handyman's own change is not written when it would shut a day held for a job nobody has claimed
+     * (`to_claim`, `awaiting_payment`), or close its held half with a typed day's hours: only
+     * `diaries.manage` decides that.
      */
     clashes: z.enum(['keep', 'move']).optional(),
   })

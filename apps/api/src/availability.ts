@@ -337,8 +337,8 @@ async function unclaimedHolds(scope: BusinessScope, partyId: string, today: stri
 }
 
 /**
- * The holds whose half a change closes while leaving its day open, which `clashesOf` does not count.
- * Read before the change is written.
+ * The holds whose half a typed day's hours close while leaving the day open, which `clashesOf` does
+ * not count. Read before the change is written.
  */
 async function halvesClosedUnder(
   scope: BusinessScope,
@@ -465,8 +465,9 @@ async function clashesOf(
  * The whole change is written or none of it: a day is named once, and typed days are from today on.
  * A change that would shut a day under Handy work is never silent (captain, 25 Oct 2026): unless it
  * says to keep the work or move it, nothing is written and the answer names the work. Moved, its
- * customer is sent the date picker (`booking.day_move`). A handyman cannot take the day, or the half
- * held, from a job nobody has claimed, whatever the change says: that is Ben's to decide.
+ * customer is sent the date picker (`booking.day_move`). Whatever the change says, a handyman can
+ * neither shut the day of a job nobody has claimed nor close its held half with a typed day's hours:
+ * that is Ben's to decide.
  */
 export async function changeHandymanAvailability(
   scope: BusinessScope,
