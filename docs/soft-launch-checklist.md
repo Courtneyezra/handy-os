@@ -93,9 +93,10 @@ All with `setting-set --key <key> --value '<value>'`, preview then `--confirm`.
 
 ### The approved templates map
 
-Verified approved in the business's Twilio account on 14 Nov 2026. These six are "proposed" purposes
-in code (`packages/contracts/src/approved-templates.ts`): they have no default id, and the setter
-takes one only with `"approved": true`.
+Verified approved in the business's Twilio account: the first six on 14 Nov 2026, the other four on
+1 Dec 2026, when production's setting held all ten. They are "proposed" purposes in code
+(`packages/contracts/src/approved-templates.ts`): they have no default id, and the setter takes one
+only with `"approved": true`.
 
 ```json
 {
@@ -104,7 +105,11 @@ takes one only with `"approved": true`.
   "ben_missed_you_v2": { "id": "HXabb1376348faea78ec76afbf1d2f27ea", "approved": true },
   "quote_photos_request_v1": { "id": "HX35d1874ba07d78debdd2026204de40d5", "approved": true },
   "handyman_assigned_v1": { "id": "HXcda4dc439646dc1f79aaff9283e74a06", "approved": true },
-  "handyman_invitation_v1": { "id": "HX33aef82264964268dc59fdcda4a63a49", "approved": true }
+  "handyman_invitation_v1": { "id": "HX33aef82264964268dc59fdcda4a63a49", "approved": true },
+  "quote_ready_picks_v1": { "id": "HX357ea63c4b6fd45dfa823e4753a3b77f", "approved": true },
+  "handyman_price_arrived_v1": { "id": "HX765a1d91e5e85790a424dc1e61a072e0", "approved": true },
+  "booking_confirmation_v1": { "id": "HXd8bca1691382f350463eaff08294a69f", "approved": true },
+  "booking_reminder_v1": { "id": "HXfa7735a3fa51eac16d6ac9e221e539d5", "approved": true }
 }
 ```
 
@@ -120,10 +125,10 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
   submitted**: the founder submits it to Meta as utility. Until it is approved and added above, the
   alerts go as the approved `handy_handyman_notice`, so they work at launch either way.
 - `quote_ready_picks_v1` and `handyman_price_arrived_v1` (the customer's quote-ready message and a
-  handyman's price arriving, 23 Nov 2026) are **not yet submitted**: the founder submits each to Meta
-  as utility, with its URL button (`See your quote`, `Compare prices`) on `<public origin>/q/{{3}}`.
-  Until the quote-ready one is approved and added above, a customer outside her window gets the
-  approved `quote_ready_link`; until the price one is, that message is held for Ben outside her window.
+  handyman's price arriving, 23 Nov 2026) are **approved by Meta as utility**, each with its URL
+  button (`See your quote`, `Compare prices`) on `<public origin>/q/{{3}}`. A map without the
+  quote-ready one sends a customer outside her window the approved `quote_ready_link`; without the
+  price one, that message is held for Ben outside her window.
 - `quote_reminder_day3_v1` (the day-3 reminder of a quote nobody has booked, 30 Nov 2026) is **not
   yet submitted**: the founder submits it to Meta as **marketing**, with the copy in
   [`PROPOSED_TEMPLATES`](../packages/contracts/src/approved-templates.ts). Until it is approved and
@@ -132,8 +137,8 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
   update then goes only while the customer's window is open, which it normally is (they wrote within
   the day); out of window the update is skipped and Ben's card at 90 working minutes still appears.
 - `booking_confirmation_v1` and `booking_reminder_v1` (the customer's dated booking confirmation and
-  the day-before reminder) are **not yet submitted**: the founder submits each to Meta as utility.
-  Until one is approved and added above, that message goes by SMS to a customer outside her window.
+  the day-before reminder) are **approved by Meta as utility**. A map without one sends that message
+  by SMS to a customer outside her window.
 - `invoice_ready_v1` and `invoice_reminder_v1` are not in this map: they are 3.6 and 3.7.
 - The other purposes in code (`quote_ready_link`, `quote_accepted_ack_v1`, `post_call_followup_v1`,
   `holding_line_v1`, `answer_ready_reopen_v1`, `web_enquiry_ack_context` and the rest) carry default

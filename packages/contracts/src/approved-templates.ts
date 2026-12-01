@@ -332,8 +332,8 @@ export const PROPOSED_TEMPLATES: Readonly<
    * The customer's quote is ready, sold at Handy's instant price (customer picks), for a window that
    * has shut. {{1}} her first name, {{2}} the job's title; the button's {{3}} is the quote link's
    * token. Never a price, never a handyman's timing (the founder, 23 Nov 2026). Inside the window the
-   * longer free text goes instead (`quoteReadyWords` in @handy-os/quoting). Needs Meta's approval:
-   * not submitted.
+   * longer free text goes instead (`quoteReadyWords` in @handy-os/quoting). Meta has approved it as
+   * utility (read in the business's Twilio account, 1 Dec 2026).
    */
   [QUOTE_READY_TEMPLATE]: {
     body: 'Hi {{1}}, your quote for {{2}} is ready. It has an instant fixed price you can book now, and our handymen may add their own prices between jobs.',
@@ -344,8 +344,8 @@ export const PROPOSED_TEMPLATES: Readonly<
   /**
    * A handyman has sent his own price for the customer's job, for a window that has shut. {{1}} her
    * first name, {{2}} his first name; the button's {{3}} is the quote link's token. Never a price.
-   * Inside the window the free text goes instead (`offerArrivedWords` in @handy-os/comms). Needs
-   * Meta's approval: not submitted.
+   * Inside the window the free text goes instead (`offerArrivedWords` in @handy-os/comms). Meta has
+   * approved it as utility (read in the business's Twilio account, 1 Dec 2026).
    */
   [PRICE_ARRIVED_TEMPLATE]: {
     body: 'Hi {{1}}, {{2}} has sent his price for your job.',
@@ -383,7 +383,8 @@ export const PROPOSED_TEMPLATES: Readonly<
   /**
    * The customer is booked: {{1}} her first name, {{2}} the handyman's first name, {{3}} the first
    * booked day, {{4}} the arrival window of the slot she chose. Inside her window, and by text, the
-   * same words go. Needs Meta's approval: not submitted.
+   * same words go. Meta has approved it as utility (read in the business's Twilio account,
+   * 1 Dec 2026).
    */
   [BOOKING_CONFIRMATION_TEMPLATE]: {
     body: "Hi {{1}}, you're booked with {{2}} on {{3}}, arriving {{4}}. We'll message you when he sets off.",
@@ -392,7 +393,8 @@ export const PROPOSED_TEMPLATES: Readonly<
   },
   /**
    * The evening before a booked day, with the confirmation's four slots. "Tomorrow" is why it is
-   * only ever sent on the day before. Needs Meta's approval: not submitted.
+   * only ever sent on the day before. Meta has approved it as utility (read in the business's
+   * Twilio account, 1 Dec 2026).
    */
   [BOOKING_REMINDER_TEMPLATE]: {
     body: "Hi {{1}}, a reminder that you're booked with {{2}} tomorrow, {{3}}, arriving {{4}}. We'll message you when he sets off.",
