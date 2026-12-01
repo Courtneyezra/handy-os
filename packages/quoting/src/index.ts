@@ -321,6 +321,7 @@ export {
 } from './picks';
 export {
   awaitsRelease,
+  dearestPickPence,
   jobAwaitsReview,
   quoteReviewReasons,
   keepAnEyeOf,

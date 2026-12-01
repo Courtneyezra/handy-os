@@ -46,6 +46,7 @@ import {
   type OpenException,
 } from '@handy-os/desk';
 import {
+  dearestPickPence,
   instantFastTrackPrice,
   keepAnEyeOf,
   loadCurrentQuoteVersions,
@@ -246,10 +247,13 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
     const { quoteVersionId, reasons } = row.context.review;
     const version = await loadQuoteVersion(scope, quoteVersionId);
     if (!version) continue;
+    const totalPence = (await instantFastTrackPrice(scope, version)).totalPence;
+    const dearestTotalPence = await dearestPickPence(scope, version);
     reviews.set(row.key, {
       versionId: quoteVersionId,
       reasons,
-      totalPence: (await instantFastTrackPrice(scope, version)).totalPence,
+      totalPence,
+      ...(dearestTotalPence > totalPence ? { dearestTotalPence } : {}),
       // The open either-or options follow the lines: his pass sends them too, and he may change them.
       lines: [
         ...version.lines,

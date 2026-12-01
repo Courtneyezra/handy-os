@@ -300,7 +300,8 @@ rule; `quoteReviewReasons` (`src/review.ts`) reads the draft and its job for it.
 booking the price now, and the founder changes it on **Settings**. A draft with an either-or pair
 waits when any pick the customer may keep gives a reason: the draft as counted, each option kept in
 turn, and every dearer option kept together; its time on site is judged on the longer of each pair.
-The **Keep an eye** badge reads the same picks while a pair is open.
+Where keeping a dearer option costs more, Ben's card gives that figure beside the counted one
+(`dearestPickPence`). The **Keep an eye** badge reads the same picks while a pair is open.
 
 - `approveForPicks` holds such a draft: it stays a `draft`, keeps why under `pricing.review`, records
   `quote.version_held_for_review` and raises Ben's one `quote_review` card for the job. A held price

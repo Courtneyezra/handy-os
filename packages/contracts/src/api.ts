@@ -926,8 +926,10 @@ export const HeldException = z.object({
     .object({
       versionId: id,
       reasons: z.array(z.enum(QUOTE_REVIEW_REASONS)),
-      /** What the customer pays booking this price now. */
+      /** What the customer pays booking this price now with the lines its total counts. */
       totalPence: pence,
+      /** The most they would pay keeping dearer either-or options; absent where no choice costs more. */
+      dearestTotalPence: pence.optional(),
       lines: z.array(z.object({ lineKey: z.string(), description: z.string(), minutes, pence })),
     })
     .optional(),

@@ -119,6 +119,14 @@ export async function quoteReviewReasons(
   );
 }
 
+/** The most the customer would pay booking the price now, whichever either-or option they keep. */
+export async function dearestPickPence(scope: BusinessScope, version: QuoteVersionView): Promise<number> {
+  const prices: number[] = [];
+  for (const pick of await picksOf(scope, version))
+    prices.push((await instantFastTrackPrice(scope, pick)).totalPence);
+  return Math.max(...prices);
+}
+
 /** Whether the job's price is waiting for its check: nothing of it is offered or sent meanwhile. */
 export async function jobAwaitsReview(scope: BusinessScope, jobId: string): Promise<boolean> {
   const drafts = await scope.tx
