@@ -173,6 +173,11 @@ in `Asia/Ho_Chi_Minh` to check this boundary.
   Standing availability is stored without a new vouch and must be confirmed before it can be offered.
   Explicit typed dates are imported. Existing destination profiles and typed dates are preserved and reported
   for manual reconciliation. No contractor accreditation or payment authorisation is inferred.
+- A quote with a paid deposit and no booked day, neither finished nor refunded, is skipped with its
+  unpaid invoices, even when one of them would otherwise keep it in the move. A moved quote carries no
+  deposit, so it would be asked for again, and an opening invoice would block the job's real one. A
+  booked day is a date chosen on the quote, or a day on an accepted or completed booking. The report
+  names each held row; this importer cannot carry them.
 - An unpaid invoice whose quote also has an invoice marked paid is skipped for manual
   reconciliation, with its balance in the skipped total, and does not by itself keep a closed or
   expired quote in the move. The old app made an invoice as a deposit was paid and could make another

@@ -865,4 +865,73 @@ describe('synthetic old-schema cutover', () => {
       moved.filter((r) => r.source !== 'pc-first'),
     );
   });
+  // Intent: a moved quote carries no deposit, so one paid with no day booked stays behind with its
+  // bill rather than be asked for twice (docs/cutover.md).
+  it('holds back a paid deposit with no day booked, and its bill', async () => {
+    const changed = structuredClone(snapshot);
+    const paid = { deposit_paid_at: '2026-08-14T09:00:00Z' };
+    changed.personalized_quotes.push(
+      quoted('dep-waiting', '+447700900741', paid),
+      quoted('dep-lapsed', '+447700900742', { ...paid, expires_at: '2026-09-20' }),
+      quoted('dep-declined-day', '+447700900743', paid),
+      quoted('dep-chosen', '+447700900744', { ...paid, selected_date: '2026-11-10T00:00:00Z' }),
+      quoted('dep-booked', '+447700900745', paid),
+      quoted('dep-attended', '+447700900746', paid),
+      quoted('dep-finished', '+447700900747', { ...paid, completed_at: '2026-09-01T10:00:00Z' }),
+      quoted('dep-refunded', '+447700900748', {
+        ...paid,
+        refunded_at: '2026-09-01T10:00:00Z',
+        expires_at: '2026-09-20',
+      }),
+    );
+    const booking = (id: string, quote: string, status: string, extra: Record<string, unknown>) => ({
+      id,
+      quote_id: quote,
+      contractor_id: 'contractor-1',
+      customer_name: 'Synthetic Customer',
+      status,
+      scheduled_slot: 'am',
+      ...extra,
+    });
+    changed.contractor_booking_requests.push(
+      booking('dep-request', 'dep-declined-day', 'declined', { scheduled_date: '2026-11-11' }),
+      booking('dep-accepted', 'dep-booked', 'accepted', { scheduled_date: '2026-11-12' }),
+      booking('dep-done', 'dep-attended', 'completed', { scheduled_dates: ['2026-09-10'] }),
+    );
+    const bill = (quote: string, balance: number) => ({
+      id: `${quote}-bill`,
+      quote_id: quote,
+      invoice_number: `${quote}-bill`.toUpperCase(),
+      customer_name: 'Synthetic Customer',
+      total_amount: balance + 4000,
+      deposit_paid: 4000,
+      balance_due: balance,
+      status: 'sent',
+    });
+    changed.invoices.push(bill('dep-waiting', 8600), bill('dep-lapsed', 8700), bill('dep-finished', 8800));
+    const ids = changed.personalized_quotes.map((q) => String(q.id)).filter((id) => id.startsWith('dep-'));
+    const applied = await applyOnce(changed, Object.fromEntries(ids.map((id) => [id, 60])));
+    const row = (id: string) => applied.rows.find((r) => r.id === id)!;
+    const held = 'deposit paid with no day booked; held back';
+    for (const id of ['dep-waiting', 'dep-lapsed', 'dep-declined-day'])
+      expect(row(id)).toMatchObject({ outcome: 'skipped', reason: held });
+    const heldBill = 'its quote has a paid deposit and no day booked; held back';
+    expect(row('dep-waiting-bill')).toMatchObject({ outcome: 'skipped', reason: heldBill, pence: 8600 });
+    expect(row('dep-lapsed-bill')).toMatchObject({ outcome: 'skipped', reason: heldBill, pence: 8700 });
+    for (const id of ['dep-chosen', 'dep-booked', 'dep-attended', 'dep-finished', 'dep-finished-bill'])
+      expect(row(id).outcome, id).toBe('imported');
+    expect(row('dep-refunded').reason).toBe('quote is closed or expired');
+    expect(
+      await target.admin(
+        `select split_part(j.scope->>'cutoverSource', ':', 2) as source, i.total_gross_pence as pence
+         from jobs j left join invoices i on i.business_id = j.business_id and i.job_id = j.id
+         where split_part(j.scope->>'cutoverSource', ':', 2) like 'dep-%' order by 1`,
+      ),
+    ).toEqual([
+      { source: 'dep-attended', pence: null },
+      { source: 'dep-booked', pence: null },
+      { source: 'dep-chosen', pence: null },
+      { source: 'dep-finished', pence: 8800 },
+    ]);
+  });
 });

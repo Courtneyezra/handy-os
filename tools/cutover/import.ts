@@ -656,7 +656,28 @@ export async function importSnapshot(
           (other) =>
             other.id !== invoice.id && other.quote_id === invoice.quote_id && string(other.status) === 'paid',
         );
+      // A moved quote carries no deposit, so Handy OS would ask for it again, and an opening invoice
+      // would stand in the way of the job's real one. A rerun keeps imported rows as they are, so these
+      // wait for a move that carries the deposit.
+      const paidWithNoDay = new Set(
+        snapshot.personalized_quotes
+          .filter(
+            (q) =>
+              q.deposit_paid_at &&
+              !q.completed_at &&
+              !q.refunded_at &&
+              !q.selected_date &&
+              !snapshot.contractor_booking_requests.some(
+                (b) =>
+                  b.quote_id === q.id &&
+                  ['accepted', 'completed'].includes(string(b.status)) &&
+                  Boolean(b.scheduled_date || (Array.isArray(b.scheduled_dates) && b.scheduled_dates.length)),
+              ),
+          )
+          .map((q) => q.id),
+      );
       await run('personalized_quotes', async (r) => {
+        if (paidWithNoDay.has(r.id)) throw new Skip('deposit paid with no day booked; held back');
         const referenced =
           snapshot.contractor_booking_requests.some((b) => b.quote_id === r.id && upcoming(b)) ||
           snapshot.invoices.some(
@@ -819,6 +840,8 @@ export async function importSnapshot(
           ids.set(key('invoices', r.id), stable(scope.businessId, `invoice:${r.id}`));
           return 'existing';
         }
+        if (paidWithNoDay.has(string(r.quote_id)))
+          throw new Skip('its quote has a paid deposit and no day booked; held back');
         if (hasPaidTwin(r))
           throw new Skip('another invoice on this quote is marked paid; manual reconciliation required');
         const jobId =

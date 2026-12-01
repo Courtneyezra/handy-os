@@ -20,7 +20,8 @@ CREATE TABLE personalized_quotes (id varchar PRIMARY KEY, client_id varchar, pro
   address text, postcode varchar, customer_name varchar NOT NULL, phone varchar NOT NULL, email varchar,
   job_description text, base_price integer, materials_cost_with_markup_pence integer DEFAULT 0,
   deposit_amount_pence integer, is_draft boolean DEFAULT false, expires_at timestamp,
-  completed_at timestamp, refunded_at timestamp, rejection_reason text, pricing_line_items jsonb, deferred_line_items jsonb);
+  completed_at timestamp, refunded_at timestamp, rejection_reason text, pricing_line_items jsonb, deferred_line_items jsonb,
+  deposit_paid_at timestamp, selected_date timestamp);
 CREATE TABLE contractor_booking_requests (id varchar PRIMARY KEY, quote_id varchar, property_id varchar,
   contractor_id varchar NOT NULL, assigned_contractor_id varchar, customer_name varchar NOT NULL,
   customer_phone varchar, customer_email varchar, description text, status varchar(20) NOT NULL DEFAULT 'pending',
