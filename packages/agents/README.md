@@ -663,7 +663,12 @@ below names the test or journey that proves it.
   named approver's answer. Other held questions stay held. Stale input fails the queue attempt
   so it retries with refreshed input, retaining ownership and STOP checks. The worker's
   [`desk-currentness.test.ts`](../../apps/worker/src/desk-currentness.test.ts) covers overlapping
-  customer input during release.
+  customer input during release. A release by the model-retry rule carries nobody's answer, so that
+  turn is run again as the customer's own (`DeskHooks.rerun`): every message the failed run read
+  and the case router's questions for it, and never the `answer_ready_reopen_v1` template. Its
+  decisions and any send go under the release's run id, apart from the first run's. Proved, with the
+  desk queue's replay of a turn that asked something, by the worker's
+  [`rerun-turn.test.ts`](../../apps/worker/src/rerun-turn.test.ts).
 - **A sent quote.** The worker reads the case's state and quote from the job's record
   (`LeadDeskDeps.enrich`), so a quote delivered by its own lane is `quoted`; a question about it is
   answered from `read_quote`, to a proven contact, with only the quote's own figures. `read_quote` also reports an
@@ -980,7 +985,8 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   earlier safety advice never clears a positive danger judgement or its urgent card. Anger at
   us gets Ben's complaint routing (ruling 238). A message read as asking us something is never a
   plain thanks that needs no reply. The route carries `danger` and `angerAtUs` on the routing record
-  (no words), and the questions only to the desk. Proved by
+  (no words), and the questions only to the desk, which keeps them on the case file
+  (`CaseFile.turnQuestions`) for a run of the turn again. Proved by
   [`case-router.test.ts`](src/router/case/case-router.test.ts), "the model's judgements, with the word
   lists adding only", the worker's [`case-routing.test.ts`](../../apps/worker/src/case-routing.test.ts),
   "the router's model judgements at the desk", and golden conversations 202 and 203.

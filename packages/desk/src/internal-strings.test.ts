@@ -641,6 +641,7 @@ describe('the census: the set is exactly what the provenance tables say', () => 
     refusedSends: [x('CaseFile.refusedSends')],
     runs: [run],
     waits: [wait],
+    turnQuestions: [{ turnId: x('TurnQuestions.turnId'), questions: [x('TurnQuestions.question')] }],
     callOffer: {
       state: 'taken',
       offeredAt: x('CallOffer.offeredAt'),
