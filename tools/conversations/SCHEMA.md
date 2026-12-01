@@ -73,8 +73,9 @@ branches: # optional alternative paths from a named turn
   `expect` is checked against what the customer is sent as a result.
 - **`action: handyman_approves_quote`** is the event `quote drafted, handyman approves, link sent`
   in its machine form.
-- `expect.sender` marks an outbound that is not the desk's own words: `template:<id>`, `ben` (typed by
-  Ben) or `handyman`. The voice checks (`global_checks`) and the judge do not apply to it.
+- `expect.sender` marks an outbound that is not the desk's own words: `template:<id>`, `system` (the
+  product's fixed words, such as a quote follow-up), `ben` (typed by Ben) or `handyman`. The voice
+  checks (`global_checks`) and the judge do not apply to it.
 - Silence is `sample: []` with the `silent` check.
 - `[link]` in a sample is the customer's quote link, and `[two prices]` the sentence `read_quote` writes
   for a quote that shows two prices; `[priced by]` is the sentence it gives for a customer who asks who

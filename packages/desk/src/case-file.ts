@@ -505,6 +505,8 @@ export interface SendProposal {
   nudge?: number;
   /** The call offer the reply carries. */
   offer?: 'now' | 'next_working_morning';
+  /** The reply answers what the customer asked: approved and gone, the quote's follow-ups run from it. */
+  answers?: boolean;
 }
 
 /** Who marked a held item to keep, and when (`keepItem`). */

@@ -90,6 +90,7 @@ import {
   jobAwaitsReview,
   unsentApprovedVersion,
   type QuoteMessageComposer,
+  requeueQuoteFollowUps,
 } from '@handy-os/quoting';
 import {
   quoteDiary,
@@ -421,6 +422,10 @@ export function leadAgentFor(
           },
         }
       : {}),
+    quoteAnswered: (_file, answer) =>
+      withBusiness(db, context, (scope) =>
+        requeueQuoteFollowUps(scope, { jobId: answer.jobId, anchorTurnId: answer.turnId }, now()),
+      ),
     // The reply with the wait line went: the customer's one update and Ben's alert go on the clock.
     quoteWaitSent: (_file, wait) =>
       withBusiness(db, context, (scope) =>
@@ -1073,7 +1078,7 @@ export function leadScopedTurn(
 export async function startApprovedReplyNudges(
   db: Database,
   context: BusinessContext,
-  input: { caseFileId: string; fromTurnId: string; afterNudge?: number },
+  input: { caseFileId: string; fromTurnId: string; afterNudge?: number; answers?: boolean },
   nudges: LeadNudges,
   now: Date,
 ): Promise<void> {
@@ -1082,10 +1087,9 @@ export async function startApprovedReplyNudges(
   const party = stored?.file.parties.find((p) => p.personId === turn?.partyId);
   if (!stored || !turn || !party) throw new Error('the approved reply has no case, turn or party');
   const lead = leadAgentFor(db, context, () => now, nudges);
-  const current = leadCaseOf(stored.file, turn, party, {
-    now,
-    jobId: stored.file.contactJobId ?? stored.jobId,
-  });
+  const jobId = stored.file.contactJobId ?? stored.jobId;
+  if (jobId && input.answers) await lead.quoteAnswered!(stored.file, { jobId, turnId: turn.id });
+  const current = leadCaseOf(stored.file, turn, party, { now, jobId });
   const config = await lead.config((await lead.enrich!(stored.file, current)).state);
   if (config && config.nudges.length > (input.afterNudge ?? 0))
     await lead.nudges!.sent(stored.file, {

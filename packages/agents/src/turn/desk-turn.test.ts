@@ -2920,6 +2920,43 @@ describe('the lead agent on the desk', () => {
     expect(decisions.flat().map((d) => [d.action, d.autonomy])).toContainEqual(['send_message', 'approve']);
   });
 
+  // The founder's follow-up cadence (30 Nov 2026): an approved answer times them again.
+  it('marks a held reply that answers her question, so its approval can run the follow-ups from it', async () => {
+    const closing = {
+      rationale: 'Answered the question.',
+      outcome: 'replied',
+      declined: false,
+      requestOutcomes: [] as { requestId: string; outcome: string }[],
+    };
+    const { door } = leadDoor(
+      [
+        {
+          tools: [
+            { name: 'send_message', input: { text: 'Good question. Is it a mixer tap?', template: null } },
+          ],
+        },
+        { final: closing },
+      ],
+      {
+        ports: () => ({
+          knowledge: () => [],
+          autonomy: (action) => (action === 'send_message' ? 'approve' : 'auto'),
+        }),
+        enrich: (_file, leadCase) => {
+          closing.requestOutcomes = leadCase.requests!.map((request) => ({
+            requestId: request.id,
+            outcome: 'answered',
+          }));
+          return leadCase;
+        },
+      },
+      () => false,
+      { models: { router: () => routerReading({ turnKind: 'question' }) } },
+    );
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'Does that include the parts?' });
+    expect(file.held.find((h) => h.proposal)?.proposal).toMatchObject({ answers: true });
+  });
+
   it('closes a case as not serviceable without Ben when the ladder has it at auto', async () => {
     const transitionStage = vi.fn(async () => {});
     const { door } = leadDoor(
@@ -3112,6 +3149,112 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
     return { ...made, started, asked };
   };
   const HOUR = "We'll have your price over within the hour.";
+
+  // The founder's follow-up cadence (30 Nov 2026): they are timed again when the desk answers a question.
+  it('tells the host which reply answered a customer’s question, and of no other reply', async () => {
+    const answered: Array<{ jobId: string; turnId: string }> = [];
+    /** A closing answer the model reports its asks answered in, by the ids the case gives them. */
+    const servedAsks = () => ({
+      final: {
+        rationale: 'Replied.',
+        outcome: 'replied',
+        declined: false,
+        requestOutcomes: [] as { requestId: string; outcome: string }[],
+      },
+    });
+    const toQuestion = servedAsks();
+    const toThanks = servedAsks();
+    let turnKind = 'question';
+    let closing: ReturnType<typeof servedAsks> | null = null;
+    const { door } = leadDoor(
+      [
+        { tools: [send('Is it an internal door?')] },
+        final(),
+        { tools: [send('Good question. Is the old frame staying?')] },
+        toQuestion,
+        { tools: [send('Lovely, thanks. Is it a standard size?')] },
+        final(),
+        { tools: [send('You are very welcome.')] },
+        toThanks,
+      ],
+      {
+        quoteAnswered: async (_file, reply) => void answered.push(reply),
+        enrich: (_file, leadCase) => {
+          if (closing)
+            closing.final.requestOutcomes = leadCase.requests!.map((request) => ({
+              requestId: request.id,
+              outcome: 'answered',
+            }));
+          return leadCase;
+        },
+      },
+      () => false,
+      { models: { router: () => routerReading({ turnKind }) } },
+    );
+    const opened = await door.message({ from: DRAMA_PHONE, text: 'Can you fit some doors?' });
+    opened.file.contactJobId = 'job-1';
+
+    closing = toQuestion;
+    const asked = await door.message({ from: DRAMA_PHONE, text: 'Do you supply the door too?' });
+    const reply = asked.file.turns.findLast((turn) => turn.direction === 'outbound')!;
+    expect(asked.received).toEqual(['Good question. Is the old frame staying?']);
+    expect(answered).toEqual([{ jobId: 'job-1', turnId: reply.id }]);
+
+    // A detail of the job, with no ask reported answered.
+    closing = null;
+    turnKind = 'answer';
+    const told = await door.message({ from: DRAMA_PHONE, text: 'Yes, the frame is staying.' });
+    expect(told.received).toEqual(['Lovely, thanks. Is it a standard size?']);
+
+    // A thanks asks nothing, whatever the model reports of it.
+    closing = toThanks;
+    turnKind = 'acknowledgement';
+    const thanked = await door.message({
+      from: DRAMA_PHONE,
+      text: 'That all makes sense to me, I appreciate you explaining it.',
+    });
+    expect(thanked.received).toEqual(['You are very welcome.']);
+    expect(toThanks.final.requestOutcomes).not.toEqual([]);
+    expect(answered).toEqual([{ jobId: 'job-1', turnId: reply.id }]);
+  });
+
+  // The same cadence: a draft the desk runs again answers no question, though a release starts it.
+  it('does not tell the host a draft run again answered a question when its wait line goes', async () => {
+    const answered: unknown[] = [];
+    const failures: Error[] = [new DraftModelError('the gateway answered 503', { status: 503 })];
+    const { door, started } = waitDoor(
+      [
+        { tools: [send('Is it an internal door?')] },
+        final(),
+        { tools: [scoped, ready, send(PROMISE)] },
+        final(),
+      ],
+      async () => ({ promise: 'within_the_hour', line: HOUR }),
+      {
+        onReady: async () => {
+          const failure = failures.shift();
+          if (failure) throw failure;
+          return { versionId: 'draft-1', openQuestions: [], awaitingAnswers: false };
+        },
+        quoteAnswered: async (_file, reply) => void answered.push(reply),
+      },
+    );
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Can you fit some doors?' });
+    first.file.contactJobId = 'job-1';
+    const { file } = await door.message({ from: DRAMA_PHONE, text: ASKED });
+    const item = file.held.find((held) => held.reason.startsWith(DRAFT_START_HOLD))!;
+    const person = item.approver.kind === 'human' ? item.approver : item.approver.then;
+    item.approver = { kind: 'rules', id: 'draft-retry', then: person };
+    const released = releaseItem(file, item.id, item.approver, 'Draft run again by itself');
+    if (!released.ok) throw new Error(released.reason);
+    expect(started).toEqual([]);
+    await door.desk.released(file, item.id);
+    // The wait line went on the retry, so the run reached the point a released answer is reported from.
+    const reply = file.turns.findLast((turn) => turn.direction === 'outbound')!;
+    expect(reply.body).toContain(HOUR);
+    expect(started).toEqual([expect.objectContaining({ jobId: 'job-1', turnId: reply.id })]);
+    expect(answered).toEqual([]);
+  });
 
   it('tells the customer the price comes within the hour when a handyman has to price it', async () => {
     const { door, started, asked } = waitDoor(
@@ -3560,6 +3703,7 @@ it.each([false, true])(
   'answers only the released question, using a reopening template when expired: %s',
   async (expired) => {
     let now = new Date('2026-10-20T10:00:00Z');
+    const answered: Array<{ jobId: string; turnId: string }> = [];
     const { door } = leadDoor(
       [
         {
@@ -3576,11 +3720,12 @@ it.each([false, true])(
         },
         final(),
       ],
-      {},
+      { quoteAnswered: async (_file, reply) => void answered.push(reply) },
       () => false,
       { now: () => now },
     );
     const { file } = await door.message({ from: DRAMA_PHONE, text: 'Do you do wallpapering?' });
+    file.contactJobId = 'job-1';
     const item = file.held[0]!;
     const other = holdItem(file, {
       approver: item.approver,
@@ -3609,6 +3754,9 @@ it.each([false, true])(
     expect(file.held.map((held) => held.id)).toContain(other.value.id);
     await door.desk.released(file, item.id);
     expect(door.gate.sent).toHaveLength(1);
+    // Her question's answer runs the quote's follow-ups on from it (the founder, 30 Nov 2026); the
+    // template that only reopens a shut window carries no answer yet.
+    expect(answered).toEqual(expired ? [] : [{ jobId: 'job-1', turnId: result.landedTurnId }]);
   },
 );
 

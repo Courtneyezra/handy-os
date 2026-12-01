@@ -527,6 +527,11 @@ send at once; the turn that made it and the queue share the version's key at the
 goes whichever is first. Proved by `price-writer.test.ts` ("sends the composer's words", "sends the
 short fixed message") and golden conversation 219.
 
+A link recorded as sent also queues the quote's follow-ups, timed from the message that carried it
+(`follow-up-times.ts`, `follow-up-queue.ts`). The
+[worker guide](../../apps/worker/README.md#follow-ups-to-a-quote-nobody-has-booked) owns when they
+go and when they do not.
+
 ## A change to the work re-prices itself
 
 Since 26 Nov 2026 the desk confirms a change before it re-prices: it answers her, asks once whether to

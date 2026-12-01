@@ -53,6 +53,7 @@ import {
 import { retryBookingConfirmation, runBookingReminders, sendBookingReminder } from '@handy-os/scheduling';
 import { inboundRecoveryDue, sendHoldingLine } from './failure-holding';
 import { startApprovedReplyNudges } from './lead-agent';
+import { sendQuoteFollowUp } from './quote-follow-up';
 import { raiseDeadRetryRecovery, releaseForDraftRetry, releaseForModelRetry } from '@handy-os/desk';
 import type { LeadNudges } from './dbos/lead-nudges';
 import {
@@ -225,6 +226,14 @@ export function queueHandlers({
       if (outcome === 'retry' || outcome === 'exhausted')
         throw new Error(`the quote link has not gone (${outcome})`);
       return outcome;
+    },
+    'quote.follow_up': (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the quote's follow-up transport is not configured");
+      return sendQuoteFollowUp(db, work, now, {
+        gate,
+        ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
+      });
     },
     'booking.confirm_notice': async (work, now) => {
       const gate = comms ?? (providers ? { providers } : null);

@@ -157,6 +157,11 @@ export interface LeadDeskDeps {
     wait: { jobId: string; versionId: string; turnId: string; sentAt: string },
   ): Promise<void>;
   /**
+   * A reply answering a question of the customer's on a job has gone (`turnId`): where their quote
+   * link is out, the host times its follow-ups again from this answer. Absent, nothing follows it.
+   */
+  quoteAnswered?(file: CaseFile, answer: { jobId: string; turnId: string }): Promise<void>;
+  /**
    * The nudge schedule (WP3: DBOS sleeps with cancellation on reply). `sent` starts the state's
    * schedule after a reply to a customer's turn; `replied` cancels the schedule a customer's new
    * turn answers. Absent, nothing nudges.
@@ -255,6 +260,8 @@ export interface DeskHooks {
   complaintWithHandyman?: { firstName: string | null };
   /** The questions the case router's model read in the customer's message, in their words. */
   questions?: readonly string[];
+  /** The router read the customer's message as asking nothing, such as a thanks or a pause. */
+  asksNothing?: boolean;
   client: ModelClient;
   fileDeps: CaseFileDeps;
   send(input: {
@@ -1586,6 +1593,16 @@ async function leadTurn(
     hooks.hold('send_refused', named);
     return { result, sent: null, held: true, note: `lead agent: ${named}` };
   }
+  // A reply that answers a question (a person's released answer, or an ask of theirs reported
+  // answered) runs the quote's follow-ups on from itself. After any other reply their message stays
+  // the last word, which stops them.
+  const answers =
+    (trigger === 'released' && !hooks.redraft) ||
+    (trigger === 'inbound' &&
+      !hooks.asksNothing &&
+      !!result.requestOutcomes?.some(
+        (said) => said.outcome === 'answered' && leadCase.requests?.some((r) => r.id === said.requestId),
+      ));
   if (result.replyAutonomy === 'approve') {
     const offer = result.effects.find((e) => e.kind === 'offer_call');
     hooks.hold(
@@ -1600,6 +1617,7 @@ async function leadTurn(
         key,
         ...(hooks.nudge ? { unansweredSince: hooks.nudge.fromTurnId, nudge: hooks.nudge.nudge } : {}),
         ...(offer?.kind === 'offer_call' ? { offer: offer.when } : {}),
+        ...(answers ? { answers } : {}),
       },
     );
     return { result, sent: null, held: true, note: 'lead agent: the reply waits for Ben to approve it' };
@@ -1650,6 +1668,11 @@ async function leadTurn(
     if (outbound) outbound.nudgeFromTurnId = hooks.nudge.fromTurnId;
   }
   recordReplyWent(file, party, hooks, result, sent);
+  if (answers && hooks.jobId)
+    await lead.quoteAnswered?.(file, { jobId: hooks.jobId, turnId: sent.turnId }).catch((error: unknown) => {
+      rethrowObsoleteWork(error);
+      hooks.log(`lead agent: the quote's follow-ups were not timed again (${messageOf(error)})`);
+    });
   // A reply to the customer's turn waits on them, so the state's nudges start; a nudge starts none.
   const current = leadCaseOf(file, turn, party, {
     now: hooks.now,

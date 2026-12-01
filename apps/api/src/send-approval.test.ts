@@ -49,7 +49,12 @@ const principal = () => ({
 });
 
 /** A case whose reply the ladder held for approval, and its card on Ben's queue. */
-async function heldSend(body: string, channel: ReplyChannel = 'whatsapp', unansweredSince?: string) {
+async function heldSend(
+  body: string,
+  channel: ReplyChannel = 'whatsapp',
+  unansweredSince?: string,
+  answers?: boolean,
+) {
   const { file } = openConversation(
     { personId: business.parties.customer, text: 'My kitchen tap drips. NG9 2AB' },
     { newId: () => randomUUID() },
@@ -74,6 +79,7 @@ async function heldSend(body: string, channel: ReplyChannel = 'whatsapp', unansw
         runId: randomUUID(),
         key: `${randomUUID()}:lead`,
         ...(unansweredSince ? { unansweredSince } : {}),
+        ...(answers ? { answers } : {}),
       },
     });
     if (!held.ok) throw new Error(held.reason);
@@ -173,6 +179,26 @@ describe('approving a send the autonomy ladder held', () => {
     expect(
       await resolveDeskException(t.db, principal(), key, 'declined', AT, 'Already answered', null, delivery),
     ).toMatchObject({ outcome: 'resolved' });
+  });
+
+  // The founder's follow-up cadence (30 Nov 2026): the worker times a quote's follow-ups from an
+  // approved reply only when it answers what the customer asked.
+  it.each([true, false])('tells the worker whether the approved reply answers them: %s', async (answers) => {
+    const { fileId, key } = await heldSend(
+      answers ? 'Yes, parts are included.' : 'You are very welcome.',
+      'whatsapp',
+      undefined,
+      answers,
+    );
+    await resolveDeskException(t.db, principal(), key, 'approved', AT, 'Send it', null, {
+      providers,
+      now: () => AT,
+    });
+    const queued = await t.admin<{ payload: { answers?: boolean } }>(
+      "select payload from queue.jobs where business_id=$1 and type='lead.nudges.start' and payload->>'caseFileId'=$2",
+      [business.businessId, fileId],
+    );
+    expect(queued.map((job) => job.payload.answers ?? false)).toEqual([answers]);
   });
 
   it('declining closes the card and nothing is sent', async () => {
