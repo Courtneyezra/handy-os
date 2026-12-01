@@ -38,7 +38,7 @@ import {
   type BridgeDeps,
 } from '@handy-os/comms';
 import { sweepRetention } from '@handy-os/compliance';
-import { configuredVroom } from '@handy-os/orchestration';
+import { configuredVroom, watchUnsentQuotes } from '@handy-os/orchestration';
 import { screwfixApifyFromEnv } from '@handy-os/quoting';
 import {
   loadProductionConfig,
@@ -72,6 +72,7 @@ import { deskFor, workDeskQueue, PRODUCTION_DESK_FLAGS, type DeskWorkerDeps } fr
 import { STALL_WATCH_INTERVAL_MS, watchCustomerWaiting } from './customer-waiting';
 
 const RETENTION_INTERVAL_MS = 60 * 60 * 1000;
+const UNSENT_QUOTE_WATCH_INTERVAL_MS = 60_000;
 
 /** The worker's providers, the call bridge Ben is rung through, and the queue's handlers, all on the same providers. */
 export function workerComposition(
@@ -318,11 +319,21 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     STALL_WATCH_INTERVAL_MS,
   );
+  // A draft nothing sent goes on Ben's queue, and a card whose quote has moved on is closed.
+  const unsentQuotes = startDeskLoop(
+    () =>
+      watchUnsentQuotes(handle.db, context).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'unsent quotes' }, error),
+      ),
+    UNSENT_QUOTE_WATCH_INTERVAL_MS,
+  );
   const stop = () => {
     const deskStopped = desk.stop();
     const retentionStopped = retention.stop();
     const stallWatchStopped = stallWatch.stop();
     const waitingNoticesStopped = waitingNotices.stop();
+    const unsentQuotesStopped = unsentQuotes.stop();
     server.close(() => {
       void Promise.all([
         worker.stop(),
@@ -330,6 +341,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         retentionStopped,
         stallWatchStopped,
         waitingNoticesStopped,
+        unsentQuotesStopped,
       ])
         .then(() => shutdownDbos({ waitMs: 60_000 }))
         .then(() => system.end())

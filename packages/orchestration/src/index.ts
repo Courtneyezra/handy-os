@@ -182,6 +182,16 @@ export {
 } from './work-gallery';
 export { runDayMove, type DayMoveOutcome } from './day-move';
 export {
+  approveUnsentQuote,
+  closeUnsentQuote,
+  noteUndeliverable,
+  readUnsentQuote,
+  UNSENT_QUOTES,
+  watchUnsentQuotes,
+  type UnsentQuoteSend,
+  type UnsentQuoteStanding,
+} from './unsent-quotes';
+export {
   addFeedComment,
   feedPostView,
   FeedError,

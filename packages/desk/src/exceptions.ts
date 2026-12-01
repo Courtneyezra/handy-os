@@ -198,7 +198,7 @@ export async function raiseException<K extends ExceptionKind>(
       ((input.kind === 'payout_failed' || input.kind === 'anomaly') &&
         (open.reason !== input.reason || !isDeepStrictEqual(open.context, context))) ||
       (input.kind === 'held' &&
-        input.reason === 'quote_economics' &&
+        (input.reason === 'quote_economics' || input.reason === 'quote_not_sent') &&
         (open.reason !== input.reason || !isDeepStrictEqual(open.context, context))) ||
       // How many conversations wait on a desk that cannot answer, and on what refusal, moves on.
       (input.kind === 'held' &&

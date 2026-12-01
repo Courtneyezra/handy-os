@@ -2,7 +2,7 @@
  * Ben's one screen. Three lanes, read left to right:
  *
  *   1. Needs you: what waits on him, in order: customers waiting on a reply, calls to make or write
- *      up, jobs nobody can take, then the rest. One customer's cards fold into one stack, whatever
+ *      up, quotes not sent, jobs nobody can take, then the rest. One customer's cards fold into one stack, whatever
  *      jobs and conversations they are about (the founder's instruction of 23 Nov 2026).
  *   2. Moving on its own: work with a handyman or a customer, which the desk chases by itself.
  *   3. Team this week: each handyman's week in the handyman app's colours, his calendar opening in
@@ -34,20 +34,24 @@ import { DeskTabs } from './DeskTabs';
 import './desk-overview.css';
 
 /** The order Ben works in. */
-type Group = 'reply' | 'call' | 'nobody' | 'other';
+type Group = 'reply' | 'call' | 'quotes' | 'nobody' | 'other';
 const GROUP_WORDS: Record<Group, string> = {
   reply: 'Customers waiting on a reply',
   call: 'Calls to make or write up',
+  quotes: 'Quotes not sent',
   nobody: 'Jobs nobody can take',
   other: 'Everything else',
 };
 type Open = (target: DeskCardTarget) => void;
 
-const GROUP_ORDER: readonly Group[] = ['reply', 'call', 'nobody', 'other'];
+const GROUP_ORDER: readonly Group[] = ['reply', 'call', 'quotes', 'nobody', 'other'];
 
 const CALL_REASONS = new Set([...Object.keys(CALL_CARDS), 'call_back_now', 'call_task', 'callback_booked']);
 
+const isUnsentQuote = (item: ExceptionItem) => item.kind === 'held' && item.reason === 'quote_not_sent';
+
 function groupOf(item: ExceptionItem): Group {
+  if (isUnsentQuote(item)) return 'quotes';
   if (item.kind === 'unassigned') return 'nobody';
   if (item.kind === 'call_to_reconcile') return 'call';
   if (item.kind === 'held') {
@@ -94,8 +98,9 @@ interface Stack {
  * The API ranks the most urgent card first, so a stack sits in the lane of its most urgent card.
  */
 export function stacksOf(items: readonly ExceptionItem[]): Record<Group, Stack[]> {
-  const out: Record<Group, Stack[]> = { reply: [], call: [], nobody: [], other: [] };
+  const out: Record<Group, Stack[]> = { reply: [], call: [], quotes: [], nobody: [], other: [] };
   const seen = new Map<string, Stack>();
+  const unsent = new Set(items.filter(isUnsentQuote).map(subjectOf));
   for (const item of items) {
     const key = subjectOf(item);
     const held = seen.get(key);
@@ -105,7 +110,9 @@ export function stacksOf(items: readonly ExceptionItem[]): Record<Group, Stack[]
     }
     const stack = { key, items: [item] };
     seen.set(key, stack);
-    out[groupOf(item)].push(stack);
+    // A job waiting for a handyman because its quote never went is decided on the quote.
+    const group = groupOf(item);
+    out[group === 'nobody' && unsent.has(key) ? 'quotes' : group].push(stack);
   }
   for (const group of GROUP_ORDER)
     for (const stack of out[group]) stack.items.sort((a, b) => Date.parse(b.since) - Date.parse(a.since));

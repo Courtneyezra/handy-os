@@ -9,17 +9,19 @@
 import {
   BEN_REFUND_LIMIT_PENCE,
   refundAssignee,
+  SENDABLE_UNSENT_QUOTE_STATES,
   type ExceptionItem,
   type ExceptionKind,
   type ExceptionResolution,
   type RefundReason,
   type Escalation,
+  type UnsentQuote,
 } from '@handy-os/contracts';
 import { Button, Chip, ExceptionCard as QueueCard, type ExceptionCardProps } from '@handy-os/ui';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { CallFollowUp, callBridgeOf } from './CallFacts';
-import { LIVE_REFRESH_MS, useExceptionAction, usePost, useRoute } from '../api/hooks';
+import { LIVE_REFRESH_MS, refusalOf, useExceptionAction, usePost, useRoute } from '../api/hooks';
 import { minutesLabel, plural, poundsToPence, spanLabel, timeLabel, wordsOf } from '../lib/format';
 import { Eyebrow } from '../ui/chrome';
 import { Failed, Loading } from '../ui/states';
@@ -407,6 +409,7 @@ function contextOf(item: ExceptionItem, now: Date): Context {
         options: ['Talk to the customer and the handyman', 'Mark it done once it is settled'],
       };
     case 'held':
+      if (item.reason === 'quote_not_sent') return unsentQuoteContext(item.unsentQuote);
       if (item.reason === 'quote_economics')
         return {
           happened: (
@@ -756,6 +759,66 @@ function contextOf(item: ExceptionItem, now: Date): Context {
   }
 }
 
+/** A quote drafted and never sent: what it holds, why it can or cannot go, and what each choice does. */
+function unsentQuoteContext(quote: UnsentQuote | undefined): Context {
+  if (!quote)
+    return {
+      happened: <p>This quote has since been sent, closed or replaced.</p>,
+      stopped: 'There is nothing to decide. The card clears itself within a few minutes.',
+      options: [],
+    };
+  const drafted = new Date(quote.draftedAt).toLocaleDateString('en-GB', {
+    timeZone: 'Europe/London',
+    day: 'numeric',
+    month: 'long',
+  });
+  const sendable = SENDABLE_UNSENT_QUOTE_STATES.includes(quote.state);
+  const stopped = {
+    ready: quote.handymanName
+      ? `${quote.handymanName} holds this job and has not approved it. Sending approves it in your name.`
+      : 'The customer has not been sent a price. Sending gives them their quote page to book from.',
+    not_gone: 'It is approved, and its link has not reached the customer.',
+    undeliverable: 'The message could not be delivered and will not be tried again, so it cannot be sent.',
+    no_address: 'There is no phone number or email address for the customer, so it cannot be sent yet.',
+    nobody_vetted: 'No handyman is approved and insured, so nobody could be booked. It cannot be sent yet.',
+    sent_back: 'The handyman sent it back to be redrafted, so it cannot be sent as it is.',
+    work_changed: 'The work changed after it was priced, so it cannot be sent as it is.',
+    job_ended: 'The job is finished or closed, so it cannot be sent.',
+  }[quote.state];
+  return {
+    happened: (
+      <div className="hs-stack">
+        <p>This quote was drafted on {drafted} and has not been sent.</p>
+        <ul>
+          {quote.lines.map((line, index) => (
+            <li key={index}>
+              {line.description}: {poundsLabel(line.pence)}
+            </li>
+          ))}
+        </ul>
+        <p>
+          <b>Quote total: {poundsLabel(quote.totalPence)}</b>
+        </p>
+        {quote.openQuestions && (
+          <>
+            <p>The draft left these questions open:</p>
+            <ul>
+              {quote.openQuestions.map((question) => (
+                <li key={question}>{question}</li>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+    ),
+    stopped,
+    options: [
+      ...(sendable ? ['Send the quote to the customer'] : []),
+      'Close it without sending: the job stays open and the customer hears nothing',
+    ],
+  };
+}
+
 /** How long a customer has waited for their price: "Waiting 1 hour 35 minutes, since 10:05." */
 function waitedWords(waitingSince: string, now: Date): string {
   const since = new Date(waitingSince);
@@ -998,6 +1061,7 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
     if (item.kind === 'held' || item.kind === 'unassigned') return takeIt();
     return [...takeIt(), item.kind === 'complaint' ? { ...done(item), needs: 'note' } : done(item)];
   }
+  if (item.kind === 'held' && item.reason === 'quote_not_sent') return unsentQuoteChoices(item.unsentQuote);
   if (item.kind === 'unassigned')
     return [
       { label: 'Give it to this handyman', key: 'reassignException', body: {}, needs: 'handyman' },
@@ -1073,6 +1137,18 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
   return [done(item)];
 }
 
+function unsentQuoteChoices(quote: UnsentQuote | undefined): Action[] {
+  if (!quote) return [];
+  const close: Action = {
+    label: 'Close without sending',
+    key: 'resolveException',
+    body: { resolution: 'declined' },
+  };
+  if (!SENDABLE_UNSENT_QUOTE_STATES.includes(quote.state)) return [close];
+  const label = quote.state === 'not_gone' ? 'Try sending again' : 'Send quote';
+  return [{ label, key: 'resolveException', body: { resolution: 'sent' } }, close];
+}
+
 function guardrailChoices(item: Extract<ExceptionItem, { kind: 'outside_guardrails' }>): Action[] {
   const [approve, keep] =
     item.reason === 'time_outside_steps'
@@ -1142,7 +1218,7 @@ export function ExceptionCard({
   const actions = actionsFor(item, canManage);
   const handymen = item.kind === 'unassigned' || item.kind === 'held' ? (item.handymen ?? []) : [];
   const action = useExceptionAction();
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | boolean>(false);
   const [nobodyNew, setNobodyNew] = useState(false);
   const [note, setNote] = useState('');
   const [handyman, setHandyman] = useState('');
@@ -1281,7 +1357,7 @@ export function ExceptionCard({
                 void action
                   .mutateAsync({ key: next.key, exceptionId: item.id, body: bodyOf(next) })
                   .then((answer) => setNobodyNew(answer.outcome === 'escalated'))
-                  .catch(() => setFailed(true));
+                  .catch((error: unknown) => setFailed(refusalOf(error) ?? true));
               }}
             >
               {next.label}
@@ -1323,7 +1399,9 @@ export function ExceptionCard({
       )}
       {failed && (
         <p role="alert" className="hs-alert">
-          It did not save.
+          {failed === 'send_failed' && item.kind === 'held' && item.reason === 'quote_not_sent'
+            ? 'The link has not reached the customer. The card stays here until it does.'
+            : 'It did not save.'}
         </p>
       )}
       {nobodyNew && (

@@ -24,6 +24,7 @@ import {
   FAILED_PAYMENT_STAGES,
   REFUND_REASONS,
   UNASSIGNED_REASONS,
+  UNSENT_QUOTE_STATES,
   VISIT_REASONS,
 } from './exceptions';
 import {
@@ -865,6 +866,19 @@ export const AnomalyException = z.object({
 });
 export type AnomalyException = z.infer<typeof AnomalyException>;
 
+/** The quote on a `quote_not_sent` card, as it stands now. `pence` is what the quote asks for a line. */
+export const UnsentQuote = z.object({
+  draftedAt: z.iso.datetime(),
+  state: z.enum(UNSENT_QUOTE_STATES),
+  totalPence: z.number().int(),
+  lines: z.array(z.object({ description: z.string(), pence: z.number().int() })),
+  /** What the draft could not settle: its price may rest on an answer nobody has. */
+  openQuestions: z.array(z.string()).optional(),
+  /** The handyman who holds the job: sending puts his approval aside. */
+  handymanName: z.string().optional(),
+});
+export type UnsentQuote = z.infer<typeof UnsentQuote>;
+
 export const HeldException = z.object({
   ...exception,
   kind: z.literal('held'),
@@ -895,6 +909,11 @@ export const HeldException = z.object({
   visit: z.object({ why: z.enum(VISIT_REASONS), lineDescription: z.string().optional() }).optional(),
   /** The customer was told their price was coming and none has gone (`quote_wait`): since when they have waited. */
   quoteWait: z.object({ waitingSince: z.iso.datetime() }).optional(),
+  /**
+   * A quote drafted and never sent (`quote_not_sent`): what it holds, and whether it can still go.
+   * Absent once the quote is sent or closed.
+   */
+  unsentQuote: UnsentQuote.optional(),
   /** What was said on the call a call card is about (`withheld_call`, `call_on_handyman_job`), once transcribed. */
   callWords: z.string().optional(),
   leadFlagNotes: z.array(z.string()).optional(),
