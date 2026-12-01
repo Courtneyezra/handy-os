@@ -865,9 +865,9 @@ describe('synthetic old-schema cutover', () => {
       moved.filter((r) => r.source !== 'pc-first'),
     );
   });
-  // Intent: a moved quote carries no deposit, so one paid with no day booked stays behind with its
-  // bill rather than be asked for twice (docs/cutover.md).
-  it('holds back a paid deposit with no day booked, and its bill', async () => {
+  // Intent: a moved quote carries no deposit, so every paid one neither finished nor refunded stays
+  // behind, whatever its day or booking, rather than be asked for twice (docs/cutover.md).
+  it('holds back every unfinished paid deposit, with its bills and bookings', async () => {
     const changed = structuredClone(snapshot);
     const paid = { deposit_paid_at: '2026-08-14T09:00:00Z' };
     changed.personalized_quotes.push(
@@ -883,6 +883,7 @@ describe('synthetic old-schema cutover', () => {
         refunded_at: '2026-09-01T10:00:00Z',
         expires_at: '2026-09-20',
       }),
+      quoted('dep-unpaid', '+447700900749'),
     );
     const booking = (id: string, quote: string, status: string, extra: Record<string, unknown>) => ({
       id,
@@ -908,17 +909,37 @@ describe('synthetic old-schema cutover', () => {
       balance_due: balance,
       status: 'sent',
     });
-    changed.invoices.push(bill('dep-waiting', 8600), bill('dep-lapsed', 8700), bill('dep-finished', 8800));
+    changed.invoices.push(
+      bill('dep-waiting', 8600),
+      bill('dep-lapsed', 8700),
+      bill('dep-attended', 8900),
+      bill('dep-finished', 8800),
+    );
     const ids = changed.personalized_quotes.map((q) => String(q.id)).filter((id) => id.startsWith('dep-'));
     const applied = await applyOnce(changed, Object.fromEntries(ids.map((id) => [id, 60])));
     const row = (id: string) => applied.rows.find((r) => r.id === id)!;
-    const held = 'deposit paid with no day booked; held back';
-    for (const id of ['dep-waiting', 'dep-lapsed', 'dep-declined-day'])
-      expect(row(id)).toMatchObject({ outcome: 'skipped', reason: held });
-    const heldBill = 'its quote has a paid deposit and no day booked; held back';
-    expect(row('dep-waiting-bill')).toMatchObject({ outcome: 'skipped', reason: heldBill, pence: 8600 });
-    expect(row('dep-lapsed-bill')).toMatchObject({ outcome: 'skipped', reason: heldBill, pence: 8700 });
-    for (const id of ['dep-chosen', 'dep-booked', 'dep-attended', 'dep-finished', 'dep-finished-bill'])
+    const states = {
+      'dep-waiting': 'no day booked',
+      'dep-lapsed': 'no day booked',
+      'dep-declined-day': 'no day booked',
+      'dep-chosen': 'day booked',
+      'dep-booked': 'day booked',
+      'dep-attended': 'booking marked completed',
+    };
+    for (const [id, state] of Object.entries(states))
+      expect(row(id), id).toMatchObject({
+        outcome: 'skipped',
+        reason: `deposit paid, quote not finished, ${state}; held back`,
+      });
+    const linked = (state: string) => `its quote has a paid deposit and is not finished, ${state}; held back`;
+    for (const [id, state, pence] of [
+      ['dep-waiting-bill', 'no day booked', 8600],
+      ['dep-lapsed-bill', 'no day booked', 8700],
+      ['dep-attended-bill', 'booking marked completed', 8900],
+    ] as const)
+      expect(row(id), id).toMatchObject({ outcome: 'skipped', reason: linked(state), pence });
+    expect(row('dep-accepted')).toMatchObject({ outcome: 'skipped', reason: linked('day booked') });
+    for (const id of ['dep-finished', 'dep-finished-bill', 'dep-unpaid'])
       expect(row(id).outcome, id).toBe('imported');
     expect(row('dep-refunded').reason).toBe('quote is closed or expired');
     expect(
@@ -928,10 +949,8 @@ describe('synthetic old-schema cutover', () => {
          where split_part(j.scope->>'cutoverSource', ':', 2) like 'dep-%' order by 1`,
       ),
     ).toEqual([
-      { source: 'dep-attended', pence: null },
-      { source: 'dep-booked', pence: null },
-      { source: 'dep-chosen', pence: null },
       { source: 'dep-finished', pence: 8800 },
+      { source: 'dep-unpaid', pence: null },
     ]);
   });
 });

@@ -137,9 +137,10 @@ in `Asia/Ho_Chi_Minh` to check this boundary.
   an unimportable linked property is skipped; an unlinked quote/invoice can retain its own address.
 - A record with a postcode and no street moves with the postcode as both its first address line and
   its postcode. A full postcode (however spaced or punctuated) or a district alone counts; a property
-  holding neither a street nor a readable postcode is skipped. A quote or invoice linked to such a
-  property keeps its own street, or its own postcode when that differs, as a property of its own. The
-  street is still unknown: the quote page asks for it, and recording it moves only that job.
+  holding neither a street nor a readable postcode is skipped. A quote or invoice linked to a
+  postcode-only record keeps its own street, or its own postcode when that differs, as a property of
+  its own. The street is still unknown: the quote page asks for it, and recording it moves only that
+  job.
 - Parties come from active service clients, active contractor users, open jobs and active
   suppressions. Phones and emails use the destination's canonical identity parser. Matching contact
   addresses join an existing party; conflicting addresses require manual identity reconciliation.
@@ -173,11 +174,12 @@ in `Asia/Ho_Chi_Minh` to check this boundary.
   Standing availability is stored without a new vouch and must be confirmed before it can be offered.
   Explicit typed dates are imported. Existing destination profiles and typed dates are preserved and reported
   for manual reconciliation. No contractor accreditation or payment authorisation is inferred.
-- A quote with a paid deposit and no booked day, neither finished nor refunded, is skipped with its
-  unpaid invoices, even when one of them would otherwise keep it in the move. A moved quote carries no
-  deposit, so it would be asked for again, and an opening invoice would block the job's real one. A
-  booked day is a date chosen on the quote, or a day on an accepted or completed booking. The report
-  names each held row; this importer cannot carry them.
+- A quote with a paid deposit, neither finished nor refunded, is skipped whatever its day or booking
+  state, with its unpaid invoices and accepted bookings, even when one of them would otherwise keep it
+  in the move. A moved quote carries no deposit, so it would be asked for again, and an opening invoice
+  would block the job's real one. The report names each held row and its state: a booking marked
+  completed, else a day booked (a date chosen on the quote, or a day on an accepted booking), else no
+  day booked. These rows stay in the old records.
 - An unpaid invoice whose quote also has an invoice marked paid is skipped for manual
   reconciliation, with its balance in the skipped total, and does not by itself keep a closed or
   expired quote in the move. The old app made an invoice as a deposit was paid and could make another
