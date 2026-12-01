@@ -2930,7 +2930,11 @@ describe('the lead agent on the desk', () => {
     };
     const { door } = leadDoor(
       [
-        { tools: [{ name: 'send_message', input: { text: 'Yes, parts are included.', template: null } }] },
+        {
+          tools: [
+            { name: 'send_message', input: { text: 'Good question. Is it a mixer tap?', template: null } },
+          ],
+        },
         { final: closing },
       ],
       {
@@ -3166,7 +3170,7 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
       [
         { tools: [send('Is it an internal door?')] },
         final(),
-        { tools: [send('Yes, we can supply it. Is the old frame staying?')] },
+        { tools: [send('Good question. Is the old frame staying?')] },
         toQuestion,
         { tools: [send('Lovely, thanks. Is it a standard size?')] },
         final(),
@@ -3193,7 +3197,7 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
     closing = toQuestion;
     const asked = await door.message({ from: DRAMA_PHONE, text: 'Do you supply the door too?' });
     const reply = asked.file.turns.findLast((turn) => turn.direction === 'outbound')!;
-    expect(asked.received).toEqual(['Yes, we can supply it. Is the old frame staying?']);
+    expect(asked.received).toEqual(['Good question. Is the old frame staying?']);
     expect(answered).toEqual([{ jobId: 'job-1', turnId: reply.id }]);
 
     // A detail of the job, with no ask reported answered.

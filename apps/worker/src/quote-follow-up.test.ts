@@ -751,13 +751,16 @@ describe('after the desk has answered a question', () => {
       const conversation = await conversationOf(scope, customer.partyId);
       await createCaseFile(scope, {
         file,
-        conversationId: conversation!.id,
+        conversationId: conversation!.conversationId,
         partyId: customer.partyId,
         jobId: customer.jobId,
         by: systemActor('test'),
       });
     });
-    const nudges = { start: async () => {}, replied: async () => {} };
+    const none = (): never => {
+      throw new Error('the quoted stage has no nudge');
+    };
+    const nudges = { start: async () => none(), cancel: async () => none(), handle: none };
     const approved = { caseFileId: file.id, fromTurnId: answer.turnId };
     const timedFromIt = async () =>
       (
