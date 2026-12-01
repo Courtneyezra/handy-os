@@ -8,15 +8,20 @@
  * has the reply and the card is gone. Only the item the failed turn loop held is run again: an item
  * held on the same turn for Ben (a low-confidence reading, PRD requirement 2) stays his.
  *
+ * A ready case whose price draft the model could not write is run again the same way, the draft
+ * alone, 2, 10 and 30 minutes on, and either kind of run reaches a card if the queue gives it up.
+ * Both fix faults that left a customer waiting with nothing under way and nobody told.
+ *
  * The models are scripted and the providers are fakes: no key is read and nothing is spent. The
  * customers are invented, on Ofcom drama numbers.
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { CASE_ROUTER_SYSTEM, COMMUNICATION_SYSTEM } from '@handy-os/agents';
+import { CASE_ROUTER_SYSTEM, COMMUNICATION_SYSTEM, QUOTING_INTAKE_SYSTEM } from '@handy-os/agents';
 import { FakeModelClient, routerReading } from '@handy-os/agents/testing';
 import { receiveMessage } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
+import { DEFAULT_QUEUE_MAX_ATTEMPTS, QUOTE_WAIT_LINE } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -24,10 +29,16 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { listOpenExceptions, loadCaseFile, MODEL_RETRY_DELAYS_MS, type OpenException } from '@handy-os/desk';
+import {
+  listOpenExceptions,
+  loadCaseFile,
+  MODEL_RETRY_DELAYS_MS,
+  readCommunicationRecovery,
+  type OpenException,
+} from '@handy-os/desk';
 import { createFakePaymentProvider } from '@handy-os/money';
 import { deskFor, PRODUCTION_DESK_FLAGS, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
-import { queueHandlers } from './handlers';
+import { deadQueueHandlers, queueHandlers } from './handlers';
 import { leadScopedTurn } from './lead-agent';
 import { HOLDING_LINE } from './failure-holding';
 import { createWorker } from './queue';
@@ -103,6 +114,32 @@ function models(reachable: () => boolean, confidentRouter: boolean, failure: Fai
 async function failedTurn(phone: string, confidentRouter: boolean, failure: Failure = GATEWAY_500) {
   let reachable = false;
   const client = models(() => reachable, confidentRouter, failure);
+  const desk = deskFixture(client, phone);
+  const arrived = await desk.writes('My kitchen tap drips all the time. NG9 2AB');
+  const failedAt = now().getTime();
+  expect(client.calls.some((call) => call.role === 'lead')).toBe(true);
+
+  const retryJobs = async () => desk.jobs<{ caseFileId: string; itemId: string }>('case.model_retry');
+  const held = async (caseFileId: string) => (await desk.file(caseFileId)).held;
+  const alerts = async () =>
+    (await withBusiness(t.db, business, listOpenExceptions)).filter(
+      (row): row is OpenException<'held'> => row.kind === 'held' && row.reason === 'desk_model_unavailable',
+    );
+  return {
+    ...desk,
+    arrived,
+    alerts,
+    retryJobs,
+    held,
+    failedAt,
+    leadCalls: () => client.calls.filter((call) => call.role === 'lead').length,
+    modelIsBack: () => void (reachable = true),
+  };
+}
+
+/** One customer on the production path: the desk, the queue's worker, and what each of them did. */
+function deskFixture(client: FakeModelClient, phone: string) {
+  let broken = false;
   const providers = createFakeProviders(`model-retry-${phone}-`);
   const deskDeps: DeskWorkerDeps = { providers, now, desk: { client }, ...PRODUCTION_DESK_FLAGS };
   // As `startWorker` wires it: the released turn runs through the lead agent's own desk.
@@ -113,15 +150,19 @@ async function failedTurn(phone: string, confidentRouter: boolean, failure: Fail
       db: t.db,
       payments: createFakePaymentProvider(),
       providers,
-      scopedCase: () => (context, caseFileId, releasedItemId) =>
-        leadScopedTurn(
+      scopedCase: () => async (context, caseFileId, releasedItemId) => {
+        if (broken) throw new Error('Connection terminated unexpectedly');
+        return leadScopedTurn(
           t.db,
           context,
           (assertCurrent) => deskFor(t.db, context, { ...deskDeps, assertCurrent }),
           now,
-        )(caseFileId, releasedItemId),
+        )(caseFileId, releasedItemId);
+      },
     }),
+    deadHandlers: deadQueueHandlers({ db: t.db }),
   });
+  let conversationId = '';
   /** The customer writes on WhatsApp and the desk's queue is worked. */
   const writes = async (body: string) => {
     const message = await receiveMessage(
@@ -137,48 +178,46 @@ async function failedTurn(phone: string, confidentRouter: boolean, failure: Fail
       { now },
     );
     if (message.outcome !== 'recorded') throw new Error(`the message was ${message.outcome}`);
+    conversationId = message.conversationId;
     later(8_000);
     await workDeskQueue(t.db, business, deskDeps);
     return message;
   };
-  const arrived = await writes('My kitchen tap drips all the time. NG9 2AB');
-  const failedAt = now().getTime();
-  expect(client.calls.some((call) => call.role === 'lead')).toBe(true);
-
   const toCustomer = () =>
     providers.messaging.sent.filter((m) => m.to === `whatsapp:${phone}` || m.to === phone).map((m) => m.body);
   const cards = async () =>
     (await withBusiness(t.db, business, listOpenExceptions)).filter(
       // The communication recovery cards; the routine call-first task every new lead gets is not one.
       (row): row is OpenException<'held'> =>
-        row.kind === 'held' && row.conversationId === arrived.conversationId && !!row.context.recovery,
+        row.kind === 'held' && row.conversationId === conversationId && !!row.context.recovery,
     );
-  const retryJobs = () =>
-    t.admin<{ payload: { caseFileId: string; itemId: string }; run_at: Date; status: string }>(
+  const jobs = <P>(type: string) =>
+    t.admin<{ payload: P; run_at: Date; status: string }>(
       `select j.payload, j.run_at, j.status from queue.jobs j
          join case_files cf on cf.business_id = j.business_id and cf.id = (j.payload->>'caseFileId')::uuid
-        where j.business_id = $1 and j.type = 'case.model_retry' and cf.conversation_id = $2`,
-      [business.businessId, arrived.conversationId],
+        where j.business_id = $1 and j.type = $2 and cf.conversation_id = $3
+        order by j.run_at`,
+      [business.businessId, type, conversationId],
     );
-  const held = async (caseFileId: string) =>
-    (await withBusiness(t.db, business, (scope) => loadCaseFile(scope, caseFileId)))!.file.held;
-  const alerts = async () =>
-    (await withBusiness(t.db, business, listOpenExceptions)).filter(
-      (row): row is OpenException<'held'> => row.kind === 'held' && row.reason === 'desk_model_unavailable',
-    );
-  return {
-    toCustomer,
-    cards,
-    alerts,
-    retryJobs,
-    held,
-    failedAt,
-    worker,
-    writes,
-    leadCalls: () => client.calls.filter((call) => call.role === 'lead').length,
-    modelIsBack: () => void (reachable = true),
-  };
+  const file = async (caseFileId: string) =>
+    (await withBusiness(t.db, business, (scope) => loadCaseFile(scope, caseFileId)))!.file;
+  /** Every released run from here on fails before it reaches the desk. */
+  const runsBreak = () => void (broken = true);
+  /** What the queue gave up on is Ben's: the cards that say so. */
+  const gaveUp = async () =>
+    withBusiness(t.db, business, async (scope) => {
+      const rows = (await listOpenExceptions(scope)).filter(
+        (row): row is OpenException<'held'> =>
+          row.kind === 'held' &&
+          row.conversationId === conversationId &&
+          !!row.context.recovery?.sourceId.startsWith('case.'),
+      );
+      return Promise.all(rows.map((row) => readCommunicationRecovery(scope, row)));
+    });
+  return { toCustomer, cards, jobs, file, worker, writes, runsBreak, gaveUp };
 }
+
+const failedModelRun = (phone: string) => failedTurn(phone, true);
 
 it('runs a turn the model failed again by itself, and the customer has the reply', async () => {
   const { toCustomer, cards, retryJobs, failedAt, worker, modelIsBack } = await failedTurn(
@@ -310,4 +349,206 @@ it('does not run a turn again that the gateway refused for want of credit, and t
   await worker.runDue();
   expect(toCustomer().at(-1)).toBe(REPLY);
   expect(await alerts()).toEqual([]);
+});
+
+// ---------------------------------------------------------------- the price draft
+
+const ANSWER = "Cheers, that's everything.";
+/** The lead's promise of a price, which may not go while the draft has not started. */
+const PROMISE = "We'll get your price over shortly.";
+const DRAFT_503: Failure = { error: 'the gateway answered 503: Service Unavailable', status: 503 };
+
+/** The lead agent readies the case; the quoting specialist's draft fails with a 503 until `modelIsBack`. */
+async function failedDraft(phone: string, reply = `${ANSWER} ${PROMISE}`, failure: Failure = DRAFT_503) {
+  let reachable = false;
+  const client = new FakeModelClient({
+    router: (call) =>
+      call.system === COMMUNICATION_SYSTEM
+        ? { communication: { kind: 'none', confidence: 1 } }
+        : call.system === CASE_ROUTER_SYSTEM
+          ? {
+              intent: 'new_enquiry',
+              case_id: null,
+              urgency: 'none',
+              confidence: 0.9,
+              entities: { job: null, location: null, when: null },
+            }
+          : routerReading(),
+    specialist: (call) => {
+      if (call.system !== QUOTING_INTAKE_SYSTEM) return {};
+      if (!reachable) return failure;
+      return {
+        lines: [
+          {
+            title: 'Replace kitchen mixer tap',
+            category: 'plumbing_minor',
+            qty: 1,
+            detail: null,
+            assumptions: [],
+            notIncluded: [],
+          },
+        ],
+        missing: [],
+      };
+    },
+    lead: ({ messages }) =>
+      messages?.at(-1)?.role === 'tool_results'
+        ? { final: { rationale: 'Everything is in.', outcome: 'replied', declined: false } }
+        : {
+            tools: [
+              {
+                name: 'update_brief',
+                input: {
+                  category: 'tap_replacement',
+                  fields: [
+                    ['job_type', 'replace kitchen tap'],
+                    ['postcode', 'NG9 2AB'],
+                    ['tap_type', 'mixer'],
+                    ['under_sink_access', 'yes'],
+                  ].map(([key, value]) => ({ key, value, confidence: 0.95, evidence_message: 1 })),
+                },
+              },
+              { name: 'transition', input: { to_stage: 'ready' } },
+              { name: 'send_message', input: { text: reply, template: null } },
+            ],
+          },
+  });
+  const desk = deskFixture(client, phone);
+  const arrived = await desk.writes(
+    'Please swap my kitchen mixer tap, NG9 2AB. Plenty of room under the sink.',
+  );
+  const draftJobs = () => desk.jobs<{ caseFileId: string; itemId: string }>('case.draft_retry');
+  return {
+    ...desk,
+    arrived,
+    draftJobs,
+    drafts: () => client.calls.filter((call) => call.system === QUOTING_INTAKE_SYSTEM).length,
+    leadCalls: () => client.calls.filter((call) => call.role === 'lead').length,
+    modelIsBack: () => void (reachable = true),
+  };
+}
+
+it('runs a failed price draft again 2 and 10 minutes on, and drafts it when the model is back', async () => {
+  const f = await failedDraft('+447700900318');
+  const failedAt = now().getTime();
+  const lead = f.leadCalls();
+  expect(f.drafts()).toBe(1);
+  expect(await f.cards()).toEqual([]);
+  // The rest of the lead's reply went, so no holding line goes beside it.
+  expect(f.toCustomer()).toEqual([ANSWER]);
+  const [first, ...others] = await f.draftJobs();
+  expect(others).toEqual([]);
+  expect(new Date(first!.run_at).getTime() - failedAt).toBe(2 * 60_000);
+
+  later(2 * 60_000);
+  await f.worker.runDue();
+  expect(f.drafts()).toBe(2);
+  // The customer's turn was read once; only the draft runs again.
+  expect(f.leadCalls()).toBe(lead);
+  expect(f.toCustomer()).toEqual([ANSWER]);
+  expect(await f.cards()).toEqual([]);
+  const second = (await f.draftJobs()).find((job) => job.status === 'pending')!;
+  expect(new Date(second.run_at).getTime() - now().getTime()).toBe(10 * 60_000);
+
+  f.modelIsBack();
+  later(10 * 60_000);
+  await f.worker.runDue();
+  expect(f.drafts()).toBe(3);
+  expect(f.leadCalls()).toBe(lead);
+  const file = await f.file(first!.payload.caseFileId);
+  expect(file.job.quoteRef).toEqual(expect.any(String));
+  expect(file.held).toEqual([]);
+  expect(await f.cards()).toEqual([]);
+  expect(f.toCustomer()).toEqual([ANSWER, QUOTE_WAIT_LINE]);
+  expect((await f.draftJobs()).map((job) => job.status)).toEqual(['done', 'done']);
+});
+
+it('cards Ben once when the draft fails again 30 minutes on, and runs it no further', async () => {
+  const f = await failedDraft('+447700900319', PROMISE);
+  for (const wait of [2, 10, 30]) {
+    expect(await f.cards()).toEqual([]);
+    later(wait * 60_000);
+    await f.worker.runDue();
+  }
+  expect(f.drafts()).toBe(4);
+  for (let n = 0; n < 4; n++) {
+    later(31 * 60_000);
+    await f.worker.runDue();
+  }
+  expect(f.drafts()).toBe(4);
+  const jobs = await f.draftJobs();
+  expect(jobs.map((job) => job.status)).toEqual(['done', 'done', 'done']);
+  const [card, ...more] = await f.cards();
+  expect(more).toEqual([]);
+  const [item] = (await f.file(jobs[0]!.payload.caseFileId)).held;
+  expect(card!.context.recovery).toMatchObject({
+    failureKind: 'model_failure',
+    itemId: item!.id,
+    turnId: f.arrived.turnId,
+  });
+  expect(f.toCustomer()).toEqual([HOLDING_LINE]);
+});
+
+it('cards a draft refused for want of credit at once, with the holding line and no run queued', async () => {
+  const f = await failedDraft('+447700900322', PROMISE, GATEWAY_402);
+  await f.worker.runDue();
+  expect(await f.draftJobs()).toEqual([]);
+  expect((await f.cards()).map((card) => card.context.recovery?.failureKind)).toEqual(['model_failure']);
+  expect(f.toCustomer()).toEqual([HOLDING_LINE]);
+});
+
+// ---------------------------------------------------------------- work the queue gives up on
+
+it.each([
+  ['case.model_retry', '+447700900320', failedModelRun],
+  ['case.draft_retry', '+447700900321', failedDraft],
+] as const)('gives Ben a card when the queue gives up on a %s run', async (type, phone, fail) => {
+  const f = await fail(phone);
+  const [job] = await f.jobs<{ caseFileId: string; itemId: string }>(type);
+  f.runsBreak();
+  for (let attempt = 1; attempt <= DEFAULT_QUEUE_MAX_ATTEMPTS; attempt++) {
+    expect(await f.gaveUp()).toEqual([]);
+    // Past the queue's longest wait between tries.
+    later(61 * 60_000);
+    await f.worker.runDue();
+  }
+  expect((await f.jobs(type)).map((row) => row.status)).toEqual(['dead']);
+  expect(await f.gaveUp()).toEqual([
+    expect.objectContaining({
+      sourceId: `${type}:${job!.payload.itemId}`,
+      caseFileId: job!.payload.caseFileId,
+      turnId: f.arrived.turnId,
+      attempts: DEFAULT_QUEUE_MAX_ATTEMPTS,
+      reason: 'The desk tried to run this again by itself and every try failed.',
+    }),
+  ]);
+});
+
+// Intent (a reported defect: an older worker discards the newer retry kinds with nobody told): a draft
+// retry that a worker from before commit e66e9f32 marked dead, running no dead handler, reaches Ben.
+it('gives Ben one card for a draft run an older worker discarded', async () => {
+  const f = await failedDraft('+447700900323', PROMISE);
+  const [job] = await f.draftJobs();
+  expect(await f.cards()).toEqual([]);
+  await t.admin(
+    `update queue.jobs set status = 'dead', attempts = 1, finished_at = $2, locked_until = null,
+            last_error = 'Error: case.draft_retry is not in the queue vocabulary'
+      where type = 'case.draft_retry' and payload->>'itemId' = $1`,
+    [job!.payload.itemId, now()],
+  );
+
+  expect(await f.worker.recoverDiscarded()).toBe(1);
+  expect(await f.worker.recoverDiscarded()).toBe(0);
+
+  const [card, ...more] = await f.cards();
+  expect(more).toEqual([]);
+  expect(card!.context.recovery).toMatchObject({
+    sourceId: job!.payload.itemId,
+    failureKind: 'model_failure',
+    caseFileId: job!.payload.caseFileId,
+    itemId: job!.payload.itemId,
+    turnId: f.arrived.turnId,
+    attempts: 1,
+  });
+  expect(f.drafts()).toBe(1);
 });

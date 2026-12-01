@@ -28,6 +28,7 @@ import {
   adoptOwnPrice,
   approveForPicks,
   repriceableVersion,
+  revisableVersion,
   sameCharge,
   ownPricePayByPound,
   draftAgentQuote,
@@ -51,6 +52,7 @@ import {
   overrideInstantPrice,
 } from './picks';
 import { quotePaymentTerms } from './economics';
+import { addSeedHandymanTrades } from './testing';
 import {
   DEFAULT_FAST_TRACK_CONFIG,
   DEFAULT_FIXED_PRICE_COVER_PERCENT,
@@ -72,6 +74,8 @@ let seeded: SeededBusinesses;
 beforeAll(async () => {
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
+  for (const business of [seeded.first, seeded.second])
+    await addSeedHandymanTrades(t.db, business, ['carpentry']);
 }, 120_000);
 afterAll(() => t.close());
 
@@ -622,6 +626,28 @@ describe('Handy’s price goes out with nobody approving it', () => {
     }
   });
 
+  it('holds it on Ben’s card while no vetted handyman does all the job’s trades', async () => {
+    const business = seeded.second;
+    const jobId = await newJob(business);
+    const input = draftInput(jobId);
+    const drafted = await draftAgentQuote(t.db, business, {
+      ...input,
+      lines: input.lines.map((line, index) =>
+        index === 1 ? { ...line, category: 'tiling' as const } : line,
+      ),
+    });
+    const version = await at(business)((scope) => loadQuoteVersion(scope, drafted.versionId));
+    expect(version).toMatchObject({ status: 'draft', approvedBy: null });
+    expect((await queued(business, drafted.versionId)).map((job) => job.type)).not.toContain(
+      'quote.send_link',
+    );
+    expect(
+      (await at(business)(listOpenExceptions))
+        .filter((card) => card.jobId === jobId)
+        .map((card) => [card.kind, card.reason]),
+    ).toEqual([['unassigned', 'nobody_to_offer']]);
+  });
+
   it('is refused by the database without its recorded authorization', async () => {
     const business = seeded.second;
     const jobId = await newJob(business);
@@ -785,6 +811,8 @@ describe('a re-price after the customer changed the work (the founder, 24 Nov 20
     expect(await at(business())((scope) => repriceableVersion(scope, jobId))).toMatchObject({
       versionId: first.versionId,
     });
+    // Handy's own price is re-priced, never revised for a handyman (the captain, 30 Nov 2026).
+    expect(await at(business())((scope) => revisableVersion(scope, jobId))).toBeNull();
     const lock = await at(business())((scope) => recordQuoteOpened(scope, standing));
     expect(lock.state).toBe('live');
     const eventsBefore = await t.admin<{ n: number }>(

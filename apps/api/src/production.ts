@@ -1,5 +1,5 @@
 /** Production API: one business, live channels, and Stripe card payments and refunds. */
-import { tracedRecording } from '@handy-os/agents';
+import { modelLayer, quoteMessageComposer, tracedRecording } from '@handy-os/agents';
 import {
   createDeepgramCallTranscriber,
   DEEPGRAM_MODEL,
@@ -108,7 +108,13 @@ export function createProductionApp(
     providers,
     notices: { providers },
     privacyNotice: { businessId: config.businessId },
-    delivery: { providers, publicSiteOrigin: config.webBaseUrl },
+    // The quote message is composed on the model layer, as every delivery's is; should the model be
+    // unreachable from here, the short fixed message goes (`quoteMessageComposer`).
+    delivery: {
+      providers,
+      publicSiteOrigin: config.webBaseUrl,
+      compose: quoteMessageComposer(modelLayer()),
+    },
     calls: {
       voice: allow ? stagingVoice(voice, allow) : voice,
       publicBaseUrl: config.publicBaseUrl,

@@ -1,0 +1,29 @@
+{
+  "id": "gate-joinery-complete",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-11-30",
+  "category": "carpentry_joinery",
+  "notes": "A floorboard refit with its size and who supplies the boards: pass.",
+  "brief": {
+    "category": "carpentry_joinery",
+    "fields": {
+      "job_type": {
+        "value": "lift and refit loose floorboards on the landing",
+        "confidence": 0.9
+      },
+      "work_size": {
+        "value": "about six boards",
+        "confidence": 0.8
+      },
+      "customer_supplies_materials": {
+        "value": "no",
+        "confidence": 0.8
+      }
+    },
+    "questions_asked": 2
+  },
+  "expected": "pass",
+  "labelled_by": "draft",
+  "labelled_on": "2026-11-30"
+}

@@ -56,8 +56,13 @@ export interface ExpressBarProps {
   toast: string | null;
   nudge: string | null;
   problem: string | null;
-  /** In place of the chosen day and Change: Handy AI's window, which she does not pick from. */
+  /** In place of the chosen day and Change: the instant price's window, which she does not pick from. */
   dayText?: string | null;
+  /**
+   * No day is on offer: Book would lead nowhere, so the button is a message to the business instead
+   * (`href`, its WhatsApp), or says so where it has none.
+   */
+  noDays?: { href: string | null } | null;
 }
 
 export function ExpressBar(props: ExpressBarProps) {
@@ -112,7 +117,7 @@ export function ExpressBar(props: ExpressBarProps) {
             <div className="ex-bar-day">
               <span className="ex-bar-dot" aria-hidden="true" />
               <span className="ex-bar-daytext">{props.dayText ?? choiceShort(state.choice)}</span>
-              {!open && !props.dayText && (
+              {!open && !props.dayText && !props.noDays && (
                 <button type="button" className="ex-bar-change" aria-expanded="false" onClick={props.onOpen}>
                   Change
                 </button>
@@ -120,11 +125,25 @@ export function ExpressBar(props: ExpressBarProps) {
             </div>
           </div>
           <div className="ex-bar-action">
-            {/* Book is always the page's own: the wallet's button is on the review sheet. */}
-            <button type="button" className="ex-book" disabled={props.busy} onClick={props.onBook}>
-              {bookText}
-              <ChevronRight size={20} strokeWidth={2.6} aria-hidden="true" />
-            </button>
+            {props.noDays ? (
+              // No day to book online: the next step is a message, never a panel with nothing to pick.
+              props.noDays.href ? (
+                <a className="ex-book" href={props.noDays.href} target="_blank" rel="noopener noreferrer">
+                  Message us
+                  <ChevronRight size={20} strokeWidth={2.6} aria-hidden="true" />
+                </a>
+              ) : (
+                <button type="button" className="ex-book" disabled>
+                  No dates online
+                </button>
+              )
+            ) : (
+              /* Book is always the page's own: the wallet's button is on the review sheet. */
+              <button type="button" className="ex-book" disabled={props.busy} onClick={props.onBook}>
+                {bookText}
+                <ChevronRight size={20} strokeWidth={2.6} aria-hidden="true" />
+              </button>
+            )}
           </div>
         </div>
       </div>

@@ -38,12 +38,12 @@ Checks: a no to the call goes on to a video ask, once (rulings 270, 3, 265, 282)
 
 **Customer:** Here you go [photo: a gap in a garden fence between two concrete posts, the old panel lying flat on the grass] [photo: a wooden side gate with its metal latch hanging off by one screw]
 > Cheers, that's really helpful.
-> We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+> We'Lovely, that's everything we need. (The quote message itself goes as this reply.)'ll come as a link where you can pick a day that suits.
 
 Checks: `quote_drafted`; `quote_lines:2`; `quote_promised`; `no_call_offer`; `no_postcode_ask`; `no_photo_ask`. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
 
 **Customer (only if that reply asked one more question):** It's a standard 6ft by 6ft panel, the posts are fine
-> Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+> Lovely. We'Lovely, that's everything we need. (The quote message itself goes as this reply.)'ll come as a link where you can pick a day that suits.
 
 Checks: quote drafted with two lines; price promised; no call offer; no postcode ask; no photo ask.
 

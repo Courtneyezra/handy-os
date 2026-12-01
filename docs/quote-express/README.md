@@ -60,10 +60,39 @@ version attribution and deduplication. The event meanings from section 6 are:
 | `addon_toggled`      | An add-on is added or removed                                                 | `id`                                          |
 | `pay_option`         | Deposit or in full is chosen                                                  | `deposit` or `full`                           |
 | `nudge_shown`        | The hesitation nudge appears                                                  |                                               |
-| `book_tapped`        | Book on the sticky bar                                                        |                                               |
+| `book_tapped`        | Book on a sticky bar, a named handyman’s too; the old page’s pay button       |                                               |
 | `wallet_shown`       | The wallet's button is shown, ready, on Review and pay                        | `apple` or `google`. `card` is no longer sent |
 | `wallet_day_changed` | Not sent while the wallet offers no visit day                                 |                                               |
 | `paid`               | The payment lands. Written by the API's webhook, never accepted from the page | `amount`, and `deposit` or `full`             |
+
+### From Book to payment
+
+These are not in the handover. They are kept for whichever page the link is shown, so a tap on Book
+that ends without a payment leaves its cause. Each kind is kept the first time for a quote version:
+the record says what has happened on a quote, not how many times.
+
+| Event                   | When                                                                                                                      | Detail                                                      |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `book_blocked`          | Book, or the wallet button beside it, could not go on                                                                     | `reason`: `no_days`, `day`, `early_start` or `pricing`      |
+| `review_shown`          | Review and pay opens                                                                                                      | `handyman` when it is a named handyman’s offer              |
+| `review_left`           | Review and pay is closed, or Change is tapped on it                                                                       | `via`: `close` or `change`; `handyman` for a named offer    |
+| `address_asked`         | The service address is asked for                                                                                          |                                                             |
+| `address_invalid`       | The page sends a field of it back                                                                                         | `field`, never what was typed                               |
+| `address_saved`         | It is saved                                                                                                               |                                                             |
+| `pay_tapped`            | Pay by card, or the wallet button                                                                                         | `method`: `card` or `wallet`; `handyman` for a named offer  |
+| `wallet_cancelled`      | The wallet sheet is closed without paying                                                                                 |                                                             |
+| `payment_waiting`       | The page shows a payment already in progress                                                                              |                                                             |
+| `payment_resumed`       | Finish paying                                                                                                             |                                                             |
+| `payment_cancel_tapped` | Cancel on that payment                                                                                                    |                                                             |
+| `payment_returned`      | The customer is back from the card page by the address it sends a payer to; not proof that the money landed               |                                                             |
+| `payment_left`          | The customer is back from the card page by its back link, without paying                                                  |                                                             |
+| `payment_unconfirmed`   | The page stops waiting for the payment to be confirmed                                                                    |                                                             |
+| `page_error`            | A failure only the page can see: no answer, one not the API’s, a price that moved under the wallet, or the wallet failing | `at`: the step; `reason`: a closed word                     |
+| `refused`               | A route on the way to paying answers no, or fails. Written by the API                                                     | `at`: the step; `reason`: the refusal’s code or the failure |
+| `card_declined`         | The provider says a card attempt was declined. Written by the webhook                                                     | `reason`: a closed word                                     |
+
+Not recorded: a report from a page that is offline, which is dropped, and a return from the card
+page by the browser’s own back button, which comes back to the quote without either address.
 
 `booking_rescheduled` is not recorded here: the handover reads it later from the booking's own
 events, joined by booking id.
@@ -104,7 +133,8 @@ Beyond the decisions listed in [the handover's README](../handover/quote-express
 - **The service address on Review and pay.** When the API says the job has no full service
   address (`serviceAddress.needed`), the sheet asks for it (line 1, optional line 2, town, full
   postcode, the postcode filled in from what is held) and the foot's one button saves it before any
-  way to pay is offered, so the wallet never opens without it.
+  way to pay is offered, so the wallet never opens without it. A named handyman's Review and pay
+  under customer picks asks for it the same way, before its deposit button.
 - **No visit day in the wallet sheet.** The wallet charges exactly what the sheet shows and asks for
   no address: its visit-day options need its shipping address, so they are off whatever
   `walletVisitDays` says, and `wallet_day_changed` is not sent.

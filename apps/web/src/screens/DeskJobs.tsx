@@ -8,6 +8,7 @@ import { useNow } from '../lib/clock';
 import { plural, STAGE_LABELS, timeLabel } from '../lib/format';
 import { CardLink, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
+import { CustomerPhone } from './CustomerPhone';
 import { DeskTabs } from './DeskTabs';
 import { EraseCustomer } from './EraseCustomer';
 import { jobHref } from './HandymanWork';
@@ -44,6 +45,7 @@ export function DeskJobs({
                   <Chip>{STAGE_LABELS[job.stage]}</Chip>
                   {/* An urgent job is answered and scoped as any other; Ben sees it here, with no card (ruling 284). */}
                   {job.customerTimeframe?.urgency === 'urgent' && <Chip tone="a">Priority</Chip>}
+                  {job.keepAnEye && <Chip tone="s">Keep an eye: {job.keepAnEye.join(', ')}</Chip>}
                   {job.leadName ? (
                     <span className="hs-tiny hs-mut">{job.leadName}</span>
                   ) : (
@@ -59,6 +61,11 @@ export function DeskJobs({
                 </div>
                 <JobFacts job={job} />
               </CardLink>
+              {job.customerPhone && (
+                <div style={{ paddingBlock: 'var(--space-tight)' }}>
+                  <CustomerPhone phone={job.customerPhone} />
+                </div>
+              )}
               {canTakeThread && <ThreadControl jobId={job.jobId} compact />}
               {canBuildQuote && ['enquiry', 'scoping'].includes(job.stage) && (
                 <Link className="hs-tap" href={`/desk/jobs/${job.jobId}/manual-quote`}>

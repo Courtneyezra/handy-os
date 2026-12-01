@@ -20,8 +20,8 @@ Checks: Postcode already given, so never asked; one question. one case; asks a q
 Checks: One small clear job gets no call offer (ruling 270), so the video is asked for once the job is described. attached to the open case; not the generic acknowledgement; asks for a video; no call offer; no postcode ask.
 
 **Customer:** [photo: under-sink cupboard, two isolation valves on the tap pipes]
-> Cheers, we can see isolation valves on both pipes there.
-> That's everything we need. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+> Lovely, that's everything we need. (The quote message itself goes as this reply.)
+> That'Lovely, that's everything we need. (The quote message itself goes as this reply.)'Lovely, that's everything we need. (The quote message itself goes as this reply.)'ll come as a link where you can pick a day that suits.
 
 [quote drafted, link sent]
 > Your quote is ready: [link]
@@ -30,7 +30,7 @@ Checks: One small clear job gets no call offer (ruling 270), so the video is ask
 Checks: One light detail from the photo (ruling 92); no 'is that everything?' (captain, 23 Oct board). price promised; quote drafted and its link sent on the same turn, with no handyman approving it (customer picks, 21 Nov 2026); 1 line on the quote; photos not asked again; no postcode ask; no call offer (a quote under £300 carries no call line, D4 a). One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks, the link among them, to the next turn.
 
 **Customer (only if that reply asked one more question):** Yes, there's room to get at it
-> Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+> Lovely. We'Lovely, that's everything we need. (The quote message itself goes as this reply.)'ll come as a link where you can pick a day that suits.
 
 Checks: price promised; quote drafted and its link sent, 1 line; photos not asked again; no call offer.
 

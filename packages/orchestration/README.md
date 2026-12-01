@@ -15,8 +15,21 @@ decision). The `offers` table and its events stay as the record of what happened
 - **Handy's price goes out unapproved.** A draft on a job nobody holds is approved by the system
   (`agent:picks`) and its price link is sent (`notifyDraft` in `@handy-os/quoting`). Proved by
   `apps/api/src/picks-journeys.test.ts` (`unclear-job-no-offers`) and `packages/quoting/src/picks.test.ts`.
-- **Eligible** means approved by Ben, insured, every skill and accreditation the job needs, and the
-  property inside his radius (`eligibleHandymen`). Proved by the picks journeys.
+- **A big or complex price waits for Ben first**
+  ([the check](../quoting/README.md#a-price-checked-before-it-goes)). Until he passes it the Feed
+  shows no price or picks for the job, no offer alert goes and no unpicked alert is raised; the offer
+  and claim clocks run from his release, however long ago the job was posted. Proved by
+  `packages/quoting/src/review.test.ts` and `apps/api/src/held-price.test.ts`.
+- **Eligible** means vetted (approved by Ben, insured on the day and still working with the business:
+  `vettedHandymen` in `@handy-os/scheduling`), every skill and accreditation the job needs, and the
+  property inside his radius (`eligibleForJob` in `@handy-os/scheduling`, which `eligibleHandymen`
+  reads and the price writer asks too). Proved by the picks journeys and `src/picks-vetting.test.ts`.
+- **Nobody to take it.** With no handyman eligible for the job (nobody vetted, or nobody vetted who
+  covers its trades, accreditations and area), a drafted price waits on Ben's `nobody_to_offer`
+  card, and the ten and thirty minute alerts keep that card and tell the customer nothing. The same
+  card is raised as a postcode lands on an open job nobody is eligible for (`nobodyEligible`). Proved
+  by `apps/api/src/picks-journeys.test.ts` (nobody vetted, nobody fits), `src/picks-vetting.test.ts`
+  and the worker's `src/lead-agent.test.ts`.
 - **A paid job is claimed** by the first eligible handyman whose diary takes its day (`claimJob`); he
   becomes the lead through `assignLead`, which passes him the customer's conversation and the job's
   masked number and tells the customer his name. Unclaimed at 30 minutes, Ben is alerted.
@@ -86,7 +99,12 @@ because nothing touches them. Every step is an event on the job: `booking.move_r
 
 What a customer hears between the desk saying it has everything and their quote, when a handyman
 has to price the job (`quote-wait.ts`). Under customer picks Handy's price goes out within minutes
-with nobody approving it, so the wait is rare; its lines and clocks are unchanged.
+with nobody approving it, so that wait is rare.
+
+A [price Ben checks first](../quoting/README.md#a-price-checked-before-it-goes) says
+`quote_wait.review_line` ("Let us have a look at it.") at any hour, promises no time, starts no clock
+and, being held for him, silences an earlier wait's update. Proved by
+`apps/worker/src/quote-wait.test.ts` ("the wait line, decided in code").
 
 | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Where                                                             | Proved by                                                                                                         |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
@@ -113,6 +131,35 @@ uses a stable idempotency key per wait message (and a separate template key). Pr
 Each line and each timing is a setting read over its default (`QUOTE_WAIT_SETTINGS` in
 `@handy-os/contracts`), written only through `setQuoteWaitSetting` (the operator program's
 `setting-set`).
+
+## A quote never sent
+
+A draft is sent, or put to somebody, only as it is written, so one left behind then is never looked at
+again. `watchUnsentQuotes` (`src/unsent-quotes.ts`, run each minute by the worker) puts every draft
+that has stood `QUOTE_UNSENT_AFTER_HOURS` (48) on Ben's queue as a `quote_not_sent` card, and closes
+a card whose quote has since been sent, closed or replaced. It sends nothing. A job whose changed
+quote already waits for Ben gets no second card, and neither does a price
+[held for its check](../quoting/README.md#a-price-checked-before-it-goes): holding it closes this
+card, since that one is only sent or changed.
+
+The card shows the quote as it stands: its lines, its total and any questions the draft left open.
+Ben's two choices, through the exceptions resolve route:
+
+- **Send** (`approveUnsentQuote`). On a job nobody holds the draft goes out as Handy's price; one
+  nobody judged for instant booking is made bookable in his name. His Send is the check for a big or
+  complex draft that was never held (`passUnheldPrice`). On a job a handyman holds he
+  approves it in his own name. The link goes at once and the card closes only when it has gone. A try
+  that fails can be pressed again. Once the gate refuses the version's link, or every keyed try has
+  failed, the card offers only Close.
+- **Close** (`closeUnsentQuote`). The version is declined, nothing is sent and the job stays open.
+  Where no approved price is left, open offers on it lapse and the cards waiting for that price close.
+
+A quote the handyman sent back, one priced before the work changed, one on a finished or closed job
+and one for a customer with no phone number or email address cannot be sent. Nor can one on a job
+nobody holds while no vetted handyman covers its trades, accreditations and area (`eligibleForJob` in
+`@handy-os/scheduling`, the check the price writer makes before Handy's price goes out;
+[nobody to take it](#customer-picks-and-what-proves-each)): Send returns once one does. Proved by
+`apps/api/src/unsent-quotes.test.ts`.
 
 ## Suggested days (WP5)
 

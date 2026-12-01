@@ -20,6 +20,7 @@ export interface EnquiryWork {
   title: string;
   detail?: string | null;
   category?: string | null;
+  quantity?: number;
   assumptions?: readonly string[];
   notIncluded?: readonly string[];
 }
@@ -293,6 +294,7 @@ export async function projectEnquiry(
           detail: line.detail ?? null,
           assumptions: line.assumptions ?? [],
           notIncluded: line.notIncluded ?? [],
+          ...(line.quantity ? { quantity: line.quantity } : {}),
         })),
       }
     : job.scope;

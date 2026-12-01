@@ -82,8 +82,13 @@ import {
   isMemoryObjectStore,
   objectStoreFromEnv,
   ProfilePhotoError,
+  arrangeTeam,
   arrangeWorkGallery,
+  confirmTeamMember,
   confirmWorkExample,
+  prepareTeamPhoto,
+  setQuoteVideos,
+  TeamError,
   prepareWorkExample,
   quoteShowcase,
   setBusinessReviews,
@@ -91,6 +96,7 @@ import {
   WorkGalleryError,
   requireJobFileLead,
   JobCommandError,
+  instantPageStart,
   proposeExtraWork,
   type ObjectStore,
 } from '@handy-os/orchestration';
@@ -100,6 +106,7 @@ import {
   startManualQuote,
   ManualQuoteConflictError,
   deliverApprovedQuote,
+  type QuoteMessageComposer,
   JobNotFoundError,
   loadPricingSettings,
   loadQuoteVersion,
@@ -123,6 +130,7 @@ import {
   raiseJobComplaint,
   raiseJobRefund,
   reassignDeskException,
+  changeHeldPrice,
   resolveDeskException,
   type ReassignBody,
 } from './actions/exceptions';
@@ -260,7 +268,17 @@ export interface AppOptions {
    * How an approved quote's link is sent. When omitted, approving still stands and the link is not
    * sent: a caller with no providers sends nothing.
    */
-  delivery?: { providers: Providers; publicSiteOrigin?: string; now?: () => Date };
+  /**
+   * Where an approved quote's link goes: the gate's providers, the customer's web origin, and the
+   * quote message's composer (`quoteMessageComposer` in @handy-os/agents), the same as every other
+   * delivery's. Without a composer the short fixed message goes.
+   */
+  delivery?: {
+    providers: Providers;
+    publicSiteOrigin?: string;
+    now?: () => Date;
+    compose?: QuoteMessageComposer;
+  };
   /** What a refund Ben resolves goes back through. Absent, resolving one as refunded answers 503. */
   payments?: PaymentProvider;
   /**
@@ -393,6 +411,8 @@ async function sendLink(
     quoteId: link.quoteId,
     versionId: link.versionId,
     jobId: link.jobId,
+    ...(delivery.compose ? { compose: delivery.compose } : {}),
+    pageStart: instantPageStart,
   });
 }
 
@@ -426,7 +446,11 @@ export function createApp(options: AppOptions): Hono<Env> {
   app.all('/webhooks/clerk', (c) => handleClerkWebhook(auth, c.req.raw));
 
   if (channels) {
-    const handle = createChannelRoutes({ ...channels, db: auth.db });
+    const handle = createChannelRoutes({
+      ...(calls ? { voice: calls.voice } : {}),
+      ...channels,
+      db: auth.db,
+    });
     app.all('/webhooks/twilio/*', (c) => handle(c.req.raw));
     app.all('/webhooks/resend/*', (c) => handle(c.req.raw));
     app.all('/v1/forms/*', (c) => handle(c.req.raw));
@@ -698,6 +722,10 @@ export function createApp(options: AppOptions): Hono<Env> {
         ...item,
         url: item.url ? absoluteObjectUrl(requestUrl, item.url) : null,
       })),
+      team: view.team.map((member) => ({
+        ...member,
+        url: member.url ? absoluteObjectUrl(requestUrl, member.url) : null,
+      })),
     });
     serve('deskQuoteShowcase', async ({ scope, requestUrl }) =>
       showcaseUrls(await quoteShowcase(scope, photos), requestUrl),
@@ -726,13 +754,10 @@ export function createApp(options: AppOptions): Hono<Env> {
         _requestUrl: string,
         params: Record<string, string>,
       ) => {
+        const stored = API_ROUTES.deskWorkExampleStored.body.parse(body);
         await confirmWorkExample(
           scope,
-          {
-            documentId: params.documentId ?? '',
-            caption: API_ROUTES.deskWorkExampleStored.body.parse(body).caption,
-            by,
-          },
+          { documentId: params.documentId ?? '', caption: stored.caption, real: stored.real, by },
           photos,
         );
         return null;
@@ -747,6 +772,37 @@ export function createApp(options: AppOptions): Hono<Env> {
       },
       deskWorkGallery: async (scope: BusinessScope, by: Actor, body: unknown) => {
         await arrangeWorkGallery(scope, { items: API_ROUTES.deskWorkGallery.body.parse(body).items, by });
+        return null;
+      },
+      deskTeamPhoto: async (scope: BusinessScope, by: Actor, body: unknown, requestUrl: string) => {
+        const asked = await prepareTeamPhoto(
+          scope,
+          { ...API_ROUTES.deskTeamPhoto.body.parse(body), by },
+          photos,
+        );
+        return {
+          documentId: asked.documentId,
+          uploadUrl: absoluteObjectUrl(requestUrl, asked.url),
+          headers: asked.headers,
+        };
+      },
+      deskTeamMemberStored: async (
+        scope: BusinessScope,
+        by: Actor,
+        body: unknown,
+        _requestUrl: string,
+        params: Record<string, string>,
+      ) => {
+        const named = API_ROUTES.deskTeamMemberStored.body.parse(body);
+        await confirmTeamMember(scope, { documentId: params.documentId ?? '', ...named, by }, photos);
+        return null;
+      },
+      deskTeam: async (scope: BusinessScope, by: Actor, body: unknown) => {
+        await arrangeTeam(scope, { members: API_ROUTES.deskTeam.body.parse(body).members, by });
+        return null;
+      },
+      deskQuoteVideos: async (scope: BusinessScope, by: Actor, body: unknown) => {
+        await setQuoteVideos(scope, API_ROUTES.deskQuoteVideos.body.parse(body).items, by);
         return null;
       },
     } as const;
@@ -770,6 +826,14 @@ export function createApp(options: AppOptions): Hono<Env> {
           });
           return c.json(route.response.parse(answer));
         } catch (error) {
+          if (error instanceof TeamError)
+            return error.refusal === 'not_found'
+              ? refuse(404, 'not_found')
+              : error.refusal === 'not_uploaded'
+                ? refuse(409, 'not_uploaded')
+                : error.refusal === 'full'
+                  ? refuse(409, 'team_full')
+                  : refuse(400, 'invalid');
           if (error instanceof WorkGalleryError)
             return error.refusal === 'not_found'
               ? refuse(404, 'not_found')
@@ -936,7 +1000,7 @@ export function createApp(options: AppOptions): Hono<Env> {
     }
   });
   serve('deskCalls', ({ scope }) => readBenCalls(scope));
-  serve('deskJobs', ({ scope }) => deskJobs(scope));
+  serve('deskJobs', ({ scope, principal }) => deskJobs(scope, principal));
   serve('deskHome', ({ scope, now }) => deskHome(scope, now, exceptionSources));
   serve('deskBrief', ({ scope, principal, now }) =>
     deskBrief(scope, now, principal.partyId, exceptionSources),
@@ -1168,6 +1232,7 @@ export function createApp(options: AppOptions): Hono<Env> {
     K extends
       | 'deskErasurePerson'
       | 'resolveException'
+      | 'deskHeldPriceChange'
       | 'reassignException'
       | 'openingBalances'
       | 'deskCallFacts'
@@ -1262,9 +1327,20 @@ export function createApp(options: AppOptions): Hono<Env> {
     }
   });
 
+  servePost('deskHeldPriceChange', ({ principal, params, body, now }) =>
+    changeHeldPrice(
+      auth.db,
+      principal,
+      params.exceptionId ?? '',
+      API_ROUTES.deskHeldPriceChange.body.parse(body),
+      now,
+    ),
+  );
+
   servePost('resolveException', ({ principal, params, body, now }) => {
-    const { resolution, note, amountPence, refundReason, editedBody, reply } = body as {
+    const { resolution, note, amountPence, refundReason, editedBody, reply, versionId } = body as {
       resolution: Parameters<typeof resolveDeskException>[3];
+      versionId?: string;
       note?: string;
       editedBody?: string;
       reply?: true;
@@ -1285,6 +1361,7 @@ export function createApp(options: AppOptions): Hono<Env> {
       refundReason,
       editedBody,
       reply,
+      versionId,
     );
   });
   const raiseOnJob = (key: 'raiseJobComplaint' | 'raiseJobRefund') => {

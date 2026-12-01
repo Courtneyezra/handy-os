@@ -8,7 +8,7 @@ import {
   type PartySource,
 } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Address } from './addresses';
 
 const { parties, partyIdentifiers } = schema;
@@ -83,6 +83,39 @@ export async function addressesOfParty(scope: BusinessScope, partyId: string): P
       asc(partyIdentifiers.id),
     );
   return rows.filter((r): r is PartyIdentifier => r.kind === 'phone_e164' || r.kind === 'email');
+}
+
+/**
+ * The best phone number to reach each of these parties on, by the same order as `addressesOfParty`:
+ * proven most recently first, then the primary, then the oldest. An erased number is never returned;
+ * a party with no number is absent from the map.
+ */
+export async function phonesOfParties(
+  scope: BusinessScope,
+  partyIds: readonly string[],
+): Promise<Map<string, string>> {
+  const ids = [...new Set(partyIds)];
+  const phones = new Map<string, string>();
+  if (!ids.length) return phones;
+  const rows = await scope.tx
+    .select({ partyId: partyIdentifiers.partyId, value: partyIdentifiers.value })
+    .from(partyIdentifiers)
+    .where(
+      and(
+        eq(partyIdentifiers.businessId, scope.businessId),
+        inArray(partyIdentifiers.partyId, ids),
+        eq(partyIdentifiers.kind, 'phone_e164'),
+        isNull(partyIdentifiers.erasedAt),
+      ),
+    )
+    .orderBy(
+      sql`${partyIdentifiers.provenAt} desc nulls last`,
+      desc(partyIdentifiers.isPrimary),
+      asc(partyIdentifiers.createdAt),
+      asc(partyIdentifiers.id),
+    );
+  for (const row of rows) if (!phones.has(row.partyId)) phones.set(row.partyId, row.value);
+  return phones;
 }
 
 export interface NewParty {
@@ -246,14 +279,34 @@ export interface ArrivedFrom {
 }
 
 /**
+ * Hold an address nobody holds yet until this transaction ends. Without it, two turns arriving at
+ * once from a new sender (two photos sent together) both find no party, and the second breaks the
+ * one-holder rule on the address and is lost. Taken only on a miss. A known sender's turns already
+ * queue on their party's row (`ensureConversation`), and the call bridge locks that row before it
+ * gets here: were a known address held too, a call holding the row and a message holding the
+ * address would each wait for the other.
+ */
+async function holdNewAddress(scope: BusinessScope, address: Address): Promise<void> {
+  const key = `party-address:${scope.businessId}:${address.kind}:${address.value}`;
+  await scope.tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
+}
+
+/**
  * The party a turn arrived from, by the address it arrived on: the one who holds it, or a new party
- * holding it. Either way the address is now proven on that channel.
+ * holding it. Either way the address is now proven on that channel. Turns arriving at once from an
+ * address nobody held all find the one party the first of them made.
  */
 export async function partyArrivedFrom(
   scope: BusinessScope,
   from: ArrivedFrom,
 ): Promise<PartyIdentifier & { created: boolean }> {
-  const held = await findPartyByAddress(scope, from.address);
+  let held = await findPartyByAddress(scope, from.address);
+  if (!held) {
+    await holdNewAddress(scope, from.address);
+    // Each statement reads what is committed when it starts, so after the wait this sees the party
+    // a turn that held the address first committed.
+    held = await findPartyByAddress(scope, from.address);
+  }
   if (held) {
     await proveIdentifier(scope, { identifier: held, channel: from.channel, at: from.at, by: from.by });
     return { ...held, provenOn: held.provenOn ?? from.channel, created: false };

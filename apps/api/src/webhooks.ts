@@ -14,6 +14,9 @@
  * The URL names the business, so every arrival is tagged to one business before anything is read,
  * and the handlers in @handy-os/comms refuse an arrival for an address that business does not hold.
  *
+ * A WhatsApp or SMS message whose intake throws is kept and answered 200, and the queue takes it in
+ * again (comms, inbound-receipts.ts).
+ *
  * Every provider webhook proves itself before a field of it is read. The signature is checked over
  * the body exactly as it arrived, against the business's own secret and the URL the provider was
  * told to call (`publicBaseUrl`, never a header the caller controls). Each check fails closed:
@@ -51,12 +54,15 @@ import {
   onOfficeAnswered,
   onCustomerAnswered,
   onCustomerMachine,
+  onOfficeMachine,
   onCustomerDialEnded,
   onInboundDialEnded,
   parseMailbox,
   receiveEmail,
   receiveForm,
   receiveMessage,
+  keepInboundForRetry,
+  type InboundMessage,
   recordCallRecording,
   recordCallStatus,
   sipDialledNumber,
@@ -65,6 +71,7 @@ import {
   type CallTranscriber,
   type InboundMedia,
   type Providers,
+  type VoiceProvider,
 } from '@handy-os/comms';
 import {
   FormEnquiryRequest,
@@ -82,6 +89,7 @@ import {
   ClerkWebhookVerificationError,
   verifyClerkWebhook,
 } from '@handy-os/identity';
+import { requeueRefusedQuoteLink } from '@handy-os/quoting';
 import { noteBalanceNoticeUnreached } from '@handy-os/money';
 import type { Auth } from './auth';
 /** One business's provider secrets. Where they are kept is the host's concern; they are never in the database. */
@@ -106,6 +114,8 @@ export interface ChannelRouteDeps {
   transcriber?: CallTranscriber;
   /** Whether a call leg may dial a number. Absent, any number may. */
   dialAllowed?: (phone: string) => boolean;
+  /** What hangs up the office's voicemail when it answers. Absent, the greeting plays on while the text goes. */
+  voice?: VoiceProvider;
   /** Told of a failure behind a route. It is given the route and the error, never a body. */
   onError?: (error: unknown, route: string) => void;
   /**
@@ -240,6 +250,7 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
       providers: deps.providersFor(businessId),
       ...(deps.transcriber ? { transcriber: deps.transcriber } : {}),
       ...(deps.dialAllowed ? { dialAllowed: deps.dialAllowed } : {}),
+      ...(deps.voice ? { voice: deps.voice } : {}),
     };
   }
 
@@ -324,13 +335,14 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
       return empty();
     }
     if (route === 'amd') {
-      await onCustomerMachine(
-        deps.db,
-        context,
-        bridgeId,
-        { answeredBy: field(fields, 'AnsweredBy') || null, callSid: field(fields, 'CallSid') || null },
-        callDeps,
-      );
+      // One address for both: the customer's leg of a call placed, and the office's of one coming in.
+      // Each reads only its own direction.
+      const answer = {
+        answeredBy: field(fields, 'AnsweredBy') || null,
+        callSid: field(fields, 'CallSid') || null,
+      };
+      await onCustomerMachine(deps.db, context, bridgeId, answer, callDeps);
+      await onOfficeMachine(deps.db, context, bridgeId, answer, callDeps);
       return empty();
     }
     if (route === 'dialled') {
@@ -389,20 +401,25 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
       if (!messageSid) return json(400, { error: 'a message without a MessageSid' });
       const from = field(fields, 'From');
       if (!phoneAllowed(from)) return json(403, { error: 'sender not allowlisted' });
-      const result = await receiveMessage(
-        deps.db,
-        context,
-        {
-          channel: /^whatsapp:/i.test(from) ? 'whatsapp' : 'sms',
-          from,
-          to: field(fields, 'To'),
-          body: fields.get('Body') ?? '',
-          providerMessageId: messageSid,
-          profileName: field(fields, 'ProfileName') || null,
-          media: twilioMedia(fields, messageSid),
-        },
-        inbound,
-      );
+      const message: InboundMessage = {
+        channel: /^whatsapp:/i.test(from) ? 'whatsapp' : 'sms',
+        from,
+        to: field(fields, 'To'),
+        body: fields.get('Body') ?? '',
+        providerMessageId: messageSid,
+        profileName: field(fields, 'ProfileName') || null,
+        media: twilioMedia(fields, messageSid),
+      };
+      let result;
+      try {
+        result = await receiveMessage(deps.db, context, message, inbound);
+      } catch (error) {
+        // Twilio does not by itself deliver a message again, so it is kept for the queue before the
+        // success answer. A message that cannot be kept either throws on, to the 500 below.
+        await keepInboundForRetry(deps.db, context, message, error, inbound);
+        deps.onError?.(error, 'twilio/messages');
+        return twiml();
+      }
       // A number that is not this business's is a misconfiguration worth a line in Twilio's own log.
       if (result.outcome === 'refused' && result.reason === 'not_our_address')
         return json(422, { error: result.reason });
@@ -440,15 +457,15 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
         },
         { providers: deps.providersFor(businessId), now: deps.now },
       );
-      // A balance notice that now reached the customer on no channel puts its invoice on the operator's list.
+      // A balance notice that now reached the customer on no channel puts its invoice on the operator's
+      // list; a quote link WhatsApp refused is queued to go another way.
       if (outcome.outcome === 'failed' || (outcome.outcome === 'unchanged' && outcome.idempotencyKey))
-        await withBusiness(deps.db, context, (scope) =>
-          noteBalanceNoticeUnreached(scope, {
-            idempotencyKey: outcome.idempotencyKey ?? null,
-            by: systemActor('invoice'),
-            at: deps.now?.() ?? new Date(),
-          }),
-        );
+        await withBusiness(deps.db, context, async (scope) => {
+          const at = deps.now?.() ?? new Date();
+          const idempotencyKey = outcome.idempotencyKey ?? null;
+          await noteBalanceNoticeUnreached(scope, { idempotencyKey, by: systemActor('invoice'), at });
+          await requeueRefusedQuoteLink(scope, { turnId: outcome.turnId, idempotencyKey, at });
+        });
       return empty();
     }
     if (route === 'voice-status') {
@@ -481,7 +498,11 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
     if (!providerCallId || !recordingId)
       return json(400, { error: 'a recording without a CallSid or a RecordingSid' });
     if (field(fields, 'RecordingStatus').toLowerCase() !== 'completed') return empty();
-    const result = await recordCallRecording(deps.db, context, { providerCallId, recordingId });
+    const result = await recordCallRecording(deps.db, context, {
+      providerCallId,
+      recordingId,
+      source: field(fields, 'RecordingSource') || null,
+    });
     // A recording for a call we have no record of: said plainly, so it shows in the provider's log.
     if (result.outcome === 'refused') return json(409, { error: result.reason });
     const bridge = bridgeDeps(businessId);
@@ -659,7 +680,8 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
       if (provider === 'resend') return await resendInboundEmail(businessId, request);
       return await formEnquiry(businessId, request);
     } catch (error) {
-      // Nothing was recorded: every handler is one transaction. A 500 lets the provider try again.
+      // Nothing was recorded: every handler is one transaction. A 500 lets a provider that delivers
+      // again do so. Twilio does not for a message, which is why a failed intake is kept instead.
       deps.onError?.(error, `${provider}/${route}`);
       return json(500, { error: 'internal error' });
     }

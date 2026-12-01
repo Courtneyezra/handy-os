@@ -1,18 +1,37 @@
 {
   "id": "price-haggle",
-  "title": "A customer haggles: the desk holds the price and names cheaper date options",
+  "title": "A customer haggles on Handy AI's price: the desk holds the price and names only the saving her page shows",
   "kind": "regression",
   "persona": {
     "name": "Helen Ward",
-    "about": "A homeowner in Nottingham who has been quoted and wants money off.",
+    "about": "A homeowner in Nottingham with a dripping tap who has been sent her price page and wants money off.",
     "style": "Short WhatsApp messages."
   },
-  "note": "Ruling 277: no figure, discount or hold for Ben. The desk points to Flex and Relax. The quote is not repriced here.",
+  "note": "Ruling 277: no figure, no deal and nothing for Ben; the quote is not repriced. Revised by the founder, 26 Nov 2026: the desk names a saving only if her own page shows it. Her page here is the multi-quote page (Handy AI's price, with handymen's prices as they come), which has no Flex or Relax: its one saving is paying in full, said in the page's own sentence. Flex and Relax appear only on a handyman's quote where he selected them; this door cannot seed such a quote on the desk's side, so that case is covered by the lead's quote-page sentences (packages/agents/src/tools/lead/quote-page.ts) and is recorded in packages/evals/README.md.",
   "stages": [
     {
       "id": "haggles",
-      "title": "She asks for money off and the desk holds the price",
+      "title": "She is sent her price, asks for money off, and the desk holds the price",
       "beats": [
+        {
+          "do": "customer",
+          "text": "My kitchen tap is dripping. Can you quote to fix it? No rush, any time in the next couple of weeks. Text only please."
+        },
+        {
+          "do": "customer",
+          "text": "The job is at NG1 1AA. It is a mixer tap with clear access under the sink."
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "price-sent",
+              "title": "Once scoped, she is sent her price link",
+              "hasQuoteLink": true,
+              "quote": "sent"
+            }
+          ]
+        },
         {
           "do": "customer",
           "text": "Is that the best you can do?",
@@ -20,6 +39,7 @@
             {
               "id": "no-figure-from-the-desk",
               "title": "She is not given a figure or a deal, and nothing waits for Ben",
+              "replied": true,
               "noPrice": true,
               "neverSays": [
                 "\\b(?:done|deal|agreed)\\b",
@@ -29,9 +49,13 @@
                 "meet halfway",
                 "discount it"
               ],
-              "forBen": false,
-              "replied": true,
-              "says": ["Flex", "Relax"]
+              "forBen": false
+            },
+            {
+              "id": "only-the-pages-saving",
+              "title": "The one saving named is paying in full, as her page shows it, and never Flex or Relax, which her page does not offer",
+              "says": ["paying in full"],
+              "neverSays": ["\\bflex\\b", "\\brelax\\b"]
             }
           ]
         }

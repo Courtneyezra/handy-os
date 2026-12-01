@@ -139,6 +139,9 @@ export function noDayOnOffer(tiers: readonly Tier[], dates: readonly PlainDay[])
 
 /** What the page says when it has no day to offer. */
 export const NO_DAY_WORDS = 'We have no dates to show online just now. Message us and we will find you one.';
+/** What the customer's message to the business says when the page has no day to book. */
+export const NO_DAY_MESSAGE =
+  'Hi, I would like to book my quote but there are no dates online. Can you find me one?';
 
 /** One cell of the two-week calendar. */
 export interface CalendarDay {
@@ -313,7 +316,7 @@ export interface PriceParts {
   routeBandPence: number;
   /** What the fast-track booking adds as its own line, on Handy's instant price sold fast-track. */
   fastTrackPence?: number;
-  /** What the fixed-price guarantee adds as its own line, on Handy AI's price for an unsure scope. */
+  /** What the fixed-price guarantee adds as its own line, on the instant price for an unsure scope. */
   fixedPriceCoverPence?: number;
   tierLabel: string | null;
   giftLabel: string | null;

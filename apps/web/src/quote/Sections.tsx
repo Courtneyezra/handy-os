@@ -9,8 +9,8 @@
  * business set, the guarantee is the 12-month put-right, said in the same words wherever it
  * appears, and the rating and reviews are the business's own Google ones, never his. A handyman
  * carries no rating, no job count and no check that is not on record for him. The work gallery is
- * the business's examples, labelled as examples and never tied to him. Each of reviews and gallery
- * is hidden while the business has set none.
+ * the business's examples, labelled as examples (or as its own work, where it marked them so) and
+ * never tied to him. Each of reviews, videos and gallery is hidden while the business has set none.
  */
 import type { QuotePageView } from '@handy-os/contracts';
 import { motion } from 'framer-motion';
@@ -28,8 +28,9 @@ import {
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { PrivacyLink } from '../privacy/PrivacyLink';
-import { PricedMark } from './picks/PricedMark';
 import { tradeWords } from '../screens/handymanWords';
+import { isReel } from './Reels';
+import { WistiaVideo } from './WistiaVideo';
 import { bookingLabel, durationLabel, pounds, whatsappLink } from './format';
 
 /** The guarantee, in the one set of words every section uses. */
@@ -96,7 +97,7 @@ export function Face({
   return (
     <div className={`rounded-full overflow-hidden border-2 border-[#7DB00E] ${className}`}>
       {photoUrl ? (
-        <img src={photoUrl} alt={name} className="w-full h-full object-cover" />
+        <img src={photoUrl} alt={name} className="w-full h-full object-cover" decoding="async" />
       ) : (
         <span
           className="w-full h-full flex items-center justify-center bg-[#1D2D3D] text-white font-extrabold"
@@ -106,6 +107,26 @@ export function Face({
         </span>
       )}
     </div>
+  );
+}
+
+const HEADER = 'sticky top-0 z-50 w-full bg-[#0f172a]/95 backdrop-blur-md border-b border-white/10 shadow-lg';
+const HEADER_ROW = 'max-w-2xl md:max-w-3xl mx-auto px-4 h-14 flex items-center justify-between gap-3';
+
+/**
+ * The header while the quote loads: grey shapes the size of the face and name, since whose header it
+ * is comes with the quote. Its height is `StickyHeader`'s, so nothing jumps when that arrives.
+ */
+export function HeaderPlaceholder() {
+  return (
+    <header className={HEADER} aria-hidden="true">
+      <div className={HEADER_ROW}>
+        <div className="flex items-center gap-2.5">
+          <span className="ex-bone w-9 h-9" style={{ borderRadius: '50%' }} />
+          <span className="ex-bone w-[120px] h-3" />
+        </div>
+      </div>
+    </header>
   );
 }
 
@@ -119,23 +140,17 @@ export function StickyHeader({
   business,
   skin = null,
   outline = false,
-  tagline = null,
-  priced = false,
 }: {
   business?: QuotePageView['business'];
   skin?: QuotePageView['skin'];
-  /** The line under the name in place of "Your handyman from ...": Handy AI's own. */
-  tagline?: string | null;
-  /** Handy AI's gold "priced" mark after the name. */
-  priced?: boolean;
   /** The Express page keeps its one filled button for Book: "Message us" is drawn in outline there. */
   outline?: boolean;
 }) {
   const businessName = business?.name ?? 'Your quote';
   const name = skin?.name ?? businessName;
   return (
-    <header className="sticky top-0 z-50 w-full bg-[#0f172a]/95 backdrop-blur-md border-b border-white/10 shadow-lg">
-      <div className="max-w-2xl md:max-w-3xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
+    <header className={HEADER}>
+      <div className={HEADER_ROW}>
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="relative shrink-0">
             <Face name={name} photoUrl={skin?.photoUrl ?? null} className="w-9 h-9 text-sm" />
@@ -145,13 +160,10 @@ export function StickyHeader({
             />
           </div>
           <div className="min-w-0 leading-tight">
-            <p className="text-white text-sm font-bold leading-none truncate">
-              {name}
-              {priced && <PricedMark />}
-            </p>
+            <p className="text-white text-sm font-bold leading-none truncate">{name}</p>
             {skin ? (
               <p className="text-[11px] text-slate-400 leading-none mt-1 truncate">
-                {tagline ?? `Your handyman from ${businessName}`}
+                Your handyman from {businessName}
               </p>
             ) : (
               business?.whatsapp && (
@@ -184,6 +196,14 @@ export function StickyHeader({
   );
 }
 
+/** The hero fills the width of the screen: the `sizes` its `srcset` is chosen by, and its preload's. */
+export const HERO_IMAGE_SIZES = '100vw';
+/**
+ * `fetchpriority="high"`, spelt as the DOM spells it: React 18 does not know the camel-cased prop
+ * and warns, but passes a lower-cased attribute through.
+ */
+const HIGH_PRIORITY = { fetchpriority: 'high' } as Record<string, string>;
+
 /**
  * The old `ValueHero`: the large greeting, the job's outcome in italics, and who stands behind the
  * quote. The words are the approved version's own. Behind them is the photo the business set as
@@ -206,9 +226,16 @@ export function ValueHero({ view, children }: { view: QuotePageView; children?: 
       <div className="absolute inset-0 z-0 select-none" aria-hidden="true">
         {photo ? (
           <>
+            {/*
+              The first thing the page shows, so it is asked for first: its web-sized copies by
+              width, matching the preload the boot script in index.html adds, so it is one download.
+            */}
             <img
               src={photo}
+              {...(view.heroImageSrcSet ? { srcSet: view.heroImageSrcSet, sizes: HERO_IMAGE_SIZES } : {})}
               alt=""
+              {...HIGH_PRIORITY}
+              decoding="async"
               className="absolute inset-0 w-full h-full object-cover object-[50%_100%]"
               data-testid="hero-image"
             />
@@ -400,6 +427,8 @@ export function MeetHandyman({
                 src={skin.photoUrl}
                 alt={`${skin.name}, your handyman`}
                 className="w-full h-full object-cover"
+                loading="lazy"
+                decoding="async"
               />
             ) : (
               <span
@@ -629,36 +658,47 @@ function Stars({ rating, className }: { rating: number; className: string }) {
 
 /**
  * The business's own Google rating and a few of its Google reviews, as the business copied them
- * from its Google profile, with the link to read the rest there. Never one handyman's. Hidden while
- * the business has set none.
+ * from its Google profile, with the link to read the rest there. Never one handyman's. Beside them,
+ * the business's first video (`quoting.videos`), click to play, as the old page set its testimonial.
+ * Hidden while the business has set neither.
  */
 export function SocialProof({ view }: { view: QuotePageView }) {
   const reviews = view.reviews;
-  if (!reviews) return null;
-  const rating = reviews.rating.toFixed(1);
+  const video = view.videos?.[0];
+  if (!reviews && !video) return null;
   return (
     <SectionWrapper className="bg-white text-slate-900 py-16 lg:py-24" aria-labelledby="proof-heading">
       <div className="max-w-2xl md:max-w-5xl w-full">
-        <div className="text-center">
-          <h2
-            id="proof-heading"
-            className="text-4xl md:text-5xl font-bold text-[#1D2D3D] tracking-tight leading-[1.08] mb-4"
-          >
-            What our customers say
-          </h2>
-          <a
-            href={reviews.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 text-[15px] font-semibold text-slate-700"
-          >
-            <Stars rating={reviews.rating} className="w-5 h-5" />
-            <span>
-              {rating} out of 5 from {reviews.count} Google reviews of {view.business.name}
-            </span>
-          </a>
+        <div className={video ? 'grid gap-8 md:grid-cols-2 md:items-center' : ''}>
+          <div className="text-center">
+            <h2
+              id="proof-heading"
+              className="text-4xl md:text-5xl font-bold text-[#1D2D3D] tracking-tight leading-[1.08] mb-4"
+            >
+              {reviews ? 'What our customers say' : 'See us at work'}
+            </h2>
+            {reviews && (
+              <a
+                href={reviews.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 text-[15px] font-semibold text-slate-700"
+              >
+                <Stars rating={reviews.rating} className="w-5 h-5" />
+                <span>
+                  {reviews.rating.toFixed(1)} out of 5 from {reviews.count} Google reviews of{' '}
+                  {view.business.name}
+                </span>
+              </a>
+            )}
+          </div>
+          {video && (
+            <div className="mx-auto w-full max-w-md">
+              <WistiaVideo video={video} />
+            </div>
+          )}
         </div>
-        {reviews.reviews.length > 0 && (
+        {reviews && reviews.reviews.length > 0 && (
           <ul className="mt-8 grid gap-3 md:grid-cols-2 lg:grid-cols-3 text-left">
             {reviews.reviews.map((review) => (
               <li
@@ -678,29 +718,45 @@ export function SocialProof({ view }: { view: QuotePageView }) {
             ))}
           </ul>
         )}
-        <p className="mt-6 text-center text-[14px]">
-          <a
-            href={reviews.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="font-semibold text-[#3f6b00] underline"
-          >
-            Read all our reviews on Google
-          </a>
-        </p>
+        {reviews && (
+          <p className="mt-6 text-center text-[14px]">
+            <a
+              href={reviews.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-[#3f6b00] underline"
+            >
+              Read all our reviews on Google
+            </a>
+          </p>
+        )}
       </div>
     </SectionWrapper>
   );
 }
 
+/** What the gallery says of its items: examples, the business's own work, or some of each. */
+function galleryNote(items: NonNullable<QuotePageView['workGallery']>): string | null {
+  const real = items.filter((item) => item.real).length;
+  if (!items.length) return null;
+  if (real === 0)
+    return 'Example images of the work we take on. They are illustrations, not photos of your handyman’s jobs.';
+  if (real === items.length) return 'Photos and films from jobs we have done.';
+  return 'Items marked “Our work” are from jobs we have done. Items marked “Example” are illustrations of the work we take on.';
+}
+
 /**
- * "The kind of work we do": the business's curated examples, photos and short videos. They are
- * illustrations of the kind of work, labelled as examples, and never tied to the handyman or called
- * his jobs. Hidden while the business has added none.
+ * "The kind of work we do": the business's curated photos and short videos, and its videos after
+ * the first. An item is an illustration, labelled "Example", unless the business marked it as its
+ * own work, labelled "Our work". Neither is tied to the handyman on this quote. A video of its own
+ * work is a reel (`Reels`), not a tile here. Hidden while the business has added none.
  */
 export function WorkGallery({ view }: { view: QuotePageView }) {
-  const items = view.workGallery;
-  if (!items?.length) return null;
+  // The business's own clips are its reels, shown in their own row above: never again as tiles.
+  const items = (view.workGallery ?? []).filter((item) => !isReel(item));
+  const videos = view.videos?.slice(1) ?? [];
+  if (!items.length && !videos.length) return null;
+  const note = galleryNote(items);
   return (
     <SectionWrapper className="bg-slate-50 py-14 lg:py-20" aria-labelledby="gallery-heading">
       <div className="max-w-2xl md:max-w-5xl w-full">
@@ -710,44 +766,57 @@ export function WorkGallery({ view }: { view: QuotePageView }) {
         >
           The kind of work we do
         </h2>
-        <p className="mt-3 text-[14px] text-slate-500 max-w-md mx-auto">
-          Example images of the work we take on. They are illustrations, not photos of your handyman’s jobs.
-        </p>
-        <ul className="mt-6 grid grid-cols-2 md:grid-cols-3 gap-3 text-left">
-          {items.map((item) => (
-            <li key={item.url} className="rounded-2xl overflow-hidden bg-white ring-1 ring-slate-200">
-              <figure>
-                <div className="relative aspect-square bg-slate-200">
-                  {item.media === 'video' ? (
-                    <video
-                      src={item.url}
-                      className="w-full h-full object-cover"
-                      muted
-                      playsInline
-                      loop
-                      controls
-                      preload="metadata"
-                      aria-label={`Example: ${item.caption}`}
-                    />
-                  ) : (
-                    <img
-                      src={item.url}
-                      alt={`Example: ${item.caption}`}
-                      className="w-full h-full object-cover"
-                      loading="lazy"
-                    />
-                  )}
-                  <span className="absolute top-2 left-2 rounded-full bg-slate-900/75 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
-                    Example
-                  </span>
-                </div>
-                <figcaption className="px-3 py-2 text-[12.5px] font-medium text-slate-700 leading-snug">
-                  {item.caption}
-                </figcaption>
-              </figure>
-            </li>
-          ))}
-        </ul>
+        {videos.length > 0 && (
+          <div className="mt-6 grid gap-6 md:grid-cols-2">
+            {videos.map((video) => (
+              <div key={video.wistiaId} className="mx-auto w-full max-w-md">
+                <WistiaVideo video={video} />
+              </div>
+            ))}
+          </div>
+        )}
+        {note && <p className="mt-3 text-[14px] text-slate-500 max-w-md mx-auto">{note}</p>}
+        {items.length > 0 && (
+          <ul className="mt-6 grid grid-cols-2 md:grid-cols-3 gap-3 text-left">
+            {items.map((item) => {
+              const label = item.real ? 'Our work' : 'Example';
+              return (
+                <li key={item.url} className="rounded-2xl overflow-hidden bg-white ring-1 ring-slate-200">
+                  <figure>
+                    <div className="relative aspect-square bg-slate-200">
+                      {item.media === 'video' ? (
+                        <video
+                          src={item.url}
+                          className="w-full h-full object-cover"
+                          muted
+                          playsInline
+                          loop
+                          controls
+                          preload="metadata"
+                          aria-label={`${label}: ${item.caption}`}
+                        />
+                      ) : (
+                        <img
+                          src={item.url}
+                          alt={`${label}: ${item.caption}`}
+                          className="w-full h-full object-cover"
+                          loading="lazy"
+                          decoding="async"
+                        />
+                      )}
+                      <span className="absolute top-2 left-2 rounded-full bg-slate-900/75 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+                        {label}
+                      </span>
+                    </div>
+                    <figcaption className="px-3 py-2 text-[12.5px] font-medium text-slate-700 leading-snug">
+                      {item.caption}
+                    </figcaption>
+                  </figure>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </div>
     </SectionWrapper>
   );

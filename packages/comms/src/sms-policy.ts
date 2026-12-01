@@ -1,9 +1,13 @@
 import { unresolvedJobHolds } from './live-jobs';
 import {
   APPROVED_TEMPLATES,
+  BOOKING_CONFIRMATION_TEMPLATE,
+  BOOKING_REMINDER_TEMPLATE,
   HANDYMAN_INVITATION_TEMPLATE,
   HANDYMAN_MISSED_CALL_TEMPLATE,
   PROPOSED_TEMPLATES,
+  QUOTE_READY_SMS_BODY,
+  VIDEO_REQUEST_JOB_TEMPLATE,
   PREFERENCE_CONFIRMATIONS,
   STOP_LINES,
   inboundHoldingBody,
@@ -25,12 +29,15 @@ import { DEFAULT_CUSTOMER_MISSED_TEXT, DEFAULT_MISSED_CALL_TEXT } from './call-s
 import type { SenderKey } from './sender-registry';
 import { senderIdentityFor } from './sender-identities';
 
+/** The most characters one filled slot of approved copy may take. */
+export const SMS_SLOT_MAX = 120;
+
 /** Whether `body` is `template` with each `{{n}}` slot filled by some short value. */
 function renderedFrom(template: string, body: string): boolean {
   const pattern = template
     .split(/\{\{\d+\}\}/)
     .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-    .join('[^\\n]{1,120}');
+    .join(`[^\\n]{1,${SMS_SLOT_MAX}}`);
   return new RegExp(`^${pattern}$`).test(body);
 }
 
@@ -58,10 +65,15 @@ export const APPROVED_SMS_TEMPLATES = {
     sender: 'system.opt_out_confirmation',
     matches: (body: string) => STOP_LINES.includes(body),
   },
-  booking_confirmation: fixedSms(
-    'system.notification',
-    /^You're booked with .+ on .+\. We'll message you when he sets off\.$/,
-  ),
+  /** A booking's confirmation and its day-before reminder, in the words their WhatsApp templates carry. */
+  booking_confirmation: {
+    sender: 'system.notification',
+    matches: (body: string) => renderedFrom(PROPOSED_TEMPLATES[BOOKING_CONFIRMATION_TEMPLATE]!.body, body),
+  },
+  booking_reminder: {
+    sender: 'system.notification',
+    matches: (body: string) => renderedFrom(PROPOSED_TEMPLATES[BOOKING_REMINDER_TEMPLATE]!.body, body),
+  },
   on_the_way: fixedSms('system.notification', /^.+ is on the way\.$/),
   arrived: fixedSms('system.notification', /^.+ has arrived\.$/),
   finished: fixedSms('system.notification', /^.+ has finished the work\.$/),
@@ -70,6 +82,17 @@ export const APPROVED_SMS_TEMPLATES = {
     /^.+ has found extra work: .+, £[\d,.]+(?:, and the other work has been updated)?; new job total £[\d,.]+\. It waits for you to accept it before he starts\. Accept or decline it here: https?:\/\/\S+$/,
   ),
   extra_work_approved: fixedSms('system.notification', /^.+ will do the extra work \(.+\)\.$/),
+  /**
+   * The customer's quote link as a text: the quote-ready templates' own words, each with the link in
+   * them. The gate also asks a reason to text (a refused number, or one that has texted us).
+   */
+  quote_ready: {
+    sender: 'system.quote',
+    matches: (body: string) =>
+      [APPROVED_TEMPLATES.quote_ready_link!.body, QUOTE_READY_SMS_BODY].some((words) =>
+        renderedFrom(words, body),
+      ),
+  },
   booking_changed: fixedSms('system.notification', /^Your booking with .+ is now .+\.$/),
   extra_work_declined: fixedSms(
     'system.notification',
@@ -121,7 +144,7 @@ export const APPROVED_SMS_TEMPLATES = {
     matches: (body: string) =>
       ['post_call_followup_v1', '1_contact_generic', 'video_request'].some((id) =>
         renderedFrom(APPROVED_TEMPLATES[id]!.body, body),
-      ),
+      ) || renderedFrom(PROPOSED_TEMPLATES[VIDEO_REQUEST_JOB_TEMPLATE]!.body, body),
   },
   post_call_freeform: {
     sender: 'system.call_bridge',
@@ -130,6 +153,7 @@ export const APPROVED_SMS_TEMPLATES = {
         "Hi{{1}}good to speak just now. As we said, could you send us a quick video of {{2}}? It helps us see exactly what's needed to price it.",
         "Hi{{1}}good to speak just now about {{2}}. Whenever you get a chance, send us the photos we talked about and we'll get your price over.",
         "Hi{{1}}thanks for getting in touch. If you can send us a quick video of the job, showing the area and what needs doing, we'll get it priced up.",
+        'Hi{{1}}thanks for calling. To price your *{{2}}* without a visit, could you send us a quick video of it? Show us the area and talk us through what needs doing.',
       ].some((template) => renderedFrom(template, body)),
   },
   missed_call_ack: {
@@ -285,6 +309,11 @@ export function systemSms(sender: SenderKey): boolean {
   return Object.values(APPROVED_SMS_TEMPLATES).some((template) => template.sender === sender);
 }
 
+/**
+ * Whether WhatsApp has refused this number as not its recipient, with nothing since to show it can
+ * be reached there: no WhatsApp from it and none delivered to it. With `rejectedTurnId`, whether
+ * that turn's refusal still stands.
+ */
 export async function notOnWhatsApp(
   scope: BusinessScope,
   identifierId: string,
@@ -306,22 +335,30 @@ export async function notOnWhatsApp(
       ),
     )
     .where(
-      and(eq(schema.events.businessId, scope.businessId), eq(schema.turns.partyIdentifierId, identifierId)),
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        // The events index runs business, subject table, subject: without this the whole record is read.
+        eq(schema.events.subjectTable, 'turns'),
+        eq(schema.turns.partyIdentifierId, identifierId),
+      ),
     )
     .orderBy(desc(schema.events.seq));
   const positive = rows.find((row) => {
     const payload = row.payload as Record<string, unknown>;
     return (
       (row.type === 'turn.recorded' && payload.direction === 'inbound' && payload.channel === 'whatsapp') ||
-      (row.type === 'turn.delivered' && payload.channel === 'whatsapp')
+      // A late receipt, after the refusal was recorded, is a delivery all the same.
+      ((row.type === 'turn.delivered' || row.type === 'turn.delivery_receipt_reconciled') &&
+        payload.channel === 'whatsapp')
     );
   });
+  // A refusal that fell back to SMS at once is recorded on the send that went, not as a failure.
   const rejected = rejectedTurnId
     ? [rejectedTurnId]
     : rows
         .filter(
           (row) =>
-            row.type === 'turn.send_failed' &&
+            (row.type === 'turn.send_failed' || row.type === 'turn.sent') &&
             (row.payload as Record<string, unknown>).whatsappFailure === 'not_on_whatsapp',
         )
         .map((row) => row.subjectId);

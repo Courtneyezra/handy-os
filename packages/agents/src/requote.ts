@@ -1,0 +1,44 @@
+/**
+ * CONFIRM BEFORE RE-PRICING (the founder, 26 Nov 2026). A customer who has her quote and asks about
+ * a change to its work ("What if I just stick with the floor for now, how much will that be") is
+ * answered, and asked once, in one line, whether to update her quote ("Just the floor then? Shall we
+ * update your quote?"). The quote is re-priced only on her yes to that question, and the updated
+ * quote is then the one message she gets. Nothing is held or frozen while the question waits, and a
+ * change that moves nothing (she supplies a part she already supplied, a note) is told as standing,
+ * never re-issued.
+ *
+ * The desk records the turn it asked about (`CaseFile.requoteAskedTurnId`); her next message settles
+ * it: a yes, to a reply that asked to update the quote, re-prices; anything else lets it go.
+ */
+import type { CaseFile, Turn } from '@handy-os/desk';
+
+/** The desk's one-line question: shall we update your quote? */
+export const RE_REQUOTE_ASK =
+  /\b(?:shall|should|can|do you want|would you like)\s+(?:we|us|me)?\s*(?:to\s+)?(?:update|change|redo|re-?price|amend)\s+(?:your|the)\s+quote\b|\bupdate (?:your|the) quote(?: for (?:you|that))?\s*\?/i;
+
+const RE_YES =
+  /^(?:yes|yeah|yea|yep|yup|yh|aye|ok(?:ay)?|sure|please(?: do)?|go (?:on|ahead)|do it|sounds good|perfect|lovely|great|brilliant|that'?s (?:fine|great|perfect|right|lovely)|correct)\b/i;
+const RE_NOT = /^(?:no|nope|nah|not)\b|\b(?:don['’]?t|do not|leave it|hold off|not yet|not now)\b/i;
+
+/** Her message says yes to updating her quote, and nothing against it. */
+export function requoteConfirmedBy(body: string): boolean {
+  const said = body.trim();
+  return RE_YES.test(said) && !RE_NOT.test(said);
+}
+
+/** The desk's last words to the customer before this turn, or null. */
+export function lastDeskWords(file: Pick<CaseFile, 'turns'>, turn: Pick<Turn, 'id'>): string | null {
+  const at = file.turns.findIndex((t) => t.id === turn.id);
+  const before = at < 0 ? file.turns : file.turns.slice(0, at);
+  return before.findLast((t) => t.direction === 'outbound')?.body ?? null;
+}
+
+/**
+ * Whether this turn is her yes to the desk's question about the change it asked her to confirm: the
+ * question was asked on the turn after the change, and she has said yes to it.
+ */
+export function confirmsRequote(file: Pick<CaseFile, 'turns' | 'requoteAskedTurnId'>, turn: Turn): boolean {
+  if (!file.requoteAskedTurnId || file.requoteAskedTurnId === turn.id) return false;
+  const asked = lastDeskWords(file, turn);
+  return !!asked && RE_REQUOTE_ASK.test(asked) && requoteConfirmedBy(turn.body);
+}

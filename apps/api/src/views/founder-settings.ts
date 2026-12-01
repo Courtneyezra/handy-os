@@ -1,5 +1,5 @@
 /**
- * The founder’s settings, read only: the eighteen taste and policy settings of the settings design
+ * The founder’s settings, read only: the taste and policy settings of the settings design
  * (`FOUNDER_SETTINGS` in @handy-os/contracts), each as the system runs on it today, in plain words,
  * with its last change. A setting the business has not set shows its default; one still fixed in code
  * says so, and shows the value the code holds. Nothing here writes.
@@ -24,7 +24,7 @@ import {
   readCancellationPolicy,
   readHouseRules,
   readRefundLimit,
-  readServiceArea,
+  readServiceAreas,
   type CosignSigner,
   type SettingProposal,
 } from '@handy-os/desk';
@@ -34,8 +34,10 @@ import {
   loadFlexConfig,
   loadPriceCard,
   loadPricingSettings,
+  loadReviewLinePence,
   loadServiceOptionsConfig,
   loadWelcomeGiftConfig,
+  tvMountMinimumPence,
 } from '@handy-os/quoting';
 import { CONTACT_HOURS, OFFICE_HOURS, type WorkingClock } from '@handy-os/scheduling';
 import { and, count, eq, inArray, like, or } from 'drizzle-orm';
@@ -90,7 +92,7 @@ async function statements(
   const approved = knowledge.length;
   const botLineSigned = knowledge.some((entry) => entry.key === 'are_you_a_bot');
   const told = await knowledgeTokenValues(scope);
-  const area = await readServiceArea(scope);
+  const areas = await readServiceAreas(scope);
   const cancelling = await readCancellationPolicy(scope);
   const offered = Object.values(options).filter((option) => option.enabled);
   const rules = await readHouseRules(scope);
@@ -153,6 +155,7 @@ async function statements(
         { label: 'Hourly rate', value: pounds(card.hourlyPence) },
         { label: 'Minimum charge', value: pounds(card.minimumChargePence) },
         { label: 'Materials markup', value: bpsPercent(card.materialsMarkupBps) },
+        { label: 'TV mounting minimum', value: pounds(tvMountMinimumPence(card)) },
         {
           label: 'Emergency rate',
           value: emergency
@@ -165,6 +168,9 @@ async function statements(
             : [{ label: `Hourly: ${category.replaceAll('_', ' ')}`, value: pounds(pence) }],
         ),
       ],
+    },
+    review_line: {
+      summary: `Prices of ${pounds(await loadReviewLinePence(scope))} or more, and complex jobs, are checked before they go`,
     },
     date_options: {
       summary: flex.tiers.map((tier) => tier.label).join(', '),
@@ -207,12 +213,18 @@ async function statements(
     },
     pay_share: { summary: `${percent(pricing.handymanLabourSharePercent)} of the labour` },
     service_area: {
-      summary: area
-        ? `${area.length} ${area.length === 1 ? 'district' : 'districts'}: ${area.join(', ')}`
-        : 'Not set: customers are told the website’s area, and each handyman’s radius decides who is offered a job',
-      facts: told.area_summary
-        ? [{ label: 'What customers are told', value: `We cover ${told.area_summary}.` }]
-        : [],
+      summary: `${areas.map((area) => area.name).join(', ')}${
+        stored.has('area.coverage') ? '' : ' (the starting areas, until you set your own)'
+      }`,
+      facts: [
+        ...areas.map((area) => ({
+          label: area.name,
+          value: `${area.districts.length} ${area.districts.length === 1 ? 'district' : 'districts'}, ${area.places.length} ${area.places.length === 1 ? 'place' : 'places'}`,
+        })),
+        ...(told.area_summary
+          ? [{ label: 'What customers are told', value: `We cover ${told.area_summary}.` }]
+          : []),
+      ],
     },
     work_we_cover: {
       summary: 'Gas, electrical installation, regulated, structural and outside work are turned away',

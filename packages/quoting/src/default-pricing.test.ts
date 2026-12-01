@@ -1,6 +1,7 @@
 /**
  * The default price card is the old app's EVE hourly rates with the founder's £95 minimum charge
- * (14 Nov 2026), and the pay tiers are EVE's, unmoved (docs/eve-pricing-research.md). They do not clear the final contribution floor (at least £20 and
+ * (14 Nov 2026) and £120 minimum for a TV mount (November 2026), and the pay tiers are EVE's,
+ * unmoved (docs/eve-pricing-research.md). They do not clear the final contribution floor (at least £20 and
  * 20% of net sales) everywhere, and nothing here pretends they do: this test records where they pass
  * and where they fall short, case by case, in `default-pricing.fail-map.json`. A change to a price,
  * a pay tier, a discount or the floor moves the map, and the test fails until the map is updated
@@ -68,24 +69,59 @@ const OUTCOMES = [
 const pounds = (pence: number) => `£${(pence / 100).toFixed(2)}`;
 
 describe('the default price card and pay tiers', () => {
-  it("are EVE's hourly rates, the reference plus £32 and never under £60, and the founder's £95 minimum or EVE's where that is higher", () => {
+  it("are EVE's hourly rates, the reference plus £32 and never under £60, and the founder's minimums or EVE's where that is higher", () => {
     for (const category of JOB_CATEGORIES) {
       expect(DEFAULT_PRICE_CARD.categoryHourlyPence[category], category).toBe(
         Math.max(6000, CATEGORY_RATES[category].hourly + 3200),
       );
-      // The founder's £95, EVE's own where that is higher, and £102 for the two specialist
-      // categories outside CIS, whose visit pays at least £60.
+      // The founder's £95, EVE's own where that is higher, £102 for the two specialist
+      // categories outside CIS, whose visit pays at least £60, and £120 for a TV mount.
       expect(DEFAULT_PRICE_CARD.categoryMinimumPence[category], category).toBe(
-        category === 'plumbing_minor' || category === 'electrical_minor'
-          ? 10_200
-          : Math.max(9500, CATEGORY_RATES[category].min),
+        category === 'tv_mounting'
+          ? 12_000
+          : category === 'plumbing_minor' || category === 'electrical_minor'
+            ? 10_200
+            : Math.max(9500, CATEGORY_RATES[category].min),
       );
     }
-    expect(DEFAULT_PRICE_CARD).toMatchObject({ version: 3, hourlyPence: 6700, minimumChargePence: 9500 });
+    expect(DEFAULT_PRICE_CARD).toMatchObject({ version: 4, hourlyPence: 6700, minimumChargePence: 9500 });
     expect(DEFAULT_PAY_TIERS.enabled).toBe(true);
     expect(OFFERED_TIERS.tiers.find((t) => t.tier === 'flex')?.discountBps).toBe(1000);
     expect(OFFERED_TIERS.tiers.find((t) => t.tier === 'relax')?.discountBps).toBe(1500);
     expect(DEFAULT_PRICE_FACTORS.tier_capacity.enabled).toBe(false);
+  });
+
+  it('charge a one-hour TV mount £120, add its materials above that, and leave other work at £95', () => {
+    const price = (category: 'tv_mounting' | 'general_fixing', minutes: number, materialCostPence = 0) =>
+      priceLinesAtPriceCard(
+        [
+          {
+            lineId: 'line',
+            description: 'the job',
+            category,
+            minutes,
+            materials: materialCostPence
+              ? [
+                  {
+                    skuId: null,
+                    skuCode: null,
+                    name: 'tilting TV bracket',
+                    quantity: 1,
+                    unitCostPence: materialCostPence,
+                    estimate: true,
+                  },
+                ]
+              : [],
+          },
+        ],
+        DEFAULT_PRICE_CARD,
+      ).finalPricePence;
+    expect(price('tv_mounting', 60)).toBe(12_000);
+    // A £20 bracket at the 27% markup is £25.40, and the total goes to the whole pound.
+    expect(price('tv_mounting', 60, 2000)).toBe(14_500);
+    // Two hours at £67 is £134, over the minimum.
+    expect(price('tv_mounting', 120)).toBe(13_400);
+    expect(price('general_fixing', 60)).toBe(9500);
   });
 
   it('pass and fail the contribution floor exactly where the recorded map says', async () => {

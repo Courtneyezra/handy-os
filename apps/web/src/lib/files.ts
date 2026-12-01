@@ -3,7 +3,7 @@
  * The phone's bytes never go on the JSON command. A file already confirmed comes back as stored,
  * with nothing to PUT.
  */
-import type { HandymanPictureSlot } from '@handy-os/contracts';
+import type { HandymanPictureSlot, TeamPhotoUploadRequest } from '@handy-os/contracts';
 import type { ApiClient } from '../api/client';
 import { sha256Hex } from './photo';
 
@@ -59,14 +59,18 @@ export async function uploadHandymanPhoto(
  * Upload one example of the business's work for the quote page's gallery: the same three steps, on
  * the showcase's routes. The caption is confirmed with the stored bytes; the gallery comes back.
  */
-export async function uploadWorkExample(client: ApiClient, file: File, caption: string) {
+export async function uploadWorkExample(client: ApiClient, file: File, caption: string, real = false) {
   const granted = await client.post(
     'deskWorkExample',
     {},
     { contentType: file.type.toLowerCase(), byteLength: file.size, sha256: await sha256Hex(file) },
   );
   await client.put(granted.uploadUrl, file, granted.headers);
-  return client.post('deskWorkExampleStored', { documentId: granted.documentId }, { caption });
+  return client.post(
+    'deskWorkExampleStored',
+    { documentId: granted.documentId },
+    real ? { caption, real: true } : { caption },
+  );
 }
 
 /**
@@ -95,4 +99,22 @@ export async function uploadFeedMedia(client: ApiClient, file: File): Promise<st
   );
   await client.put(granted.uploadUrl, file, granted.headers);
   return granted.documentId;
+}
+
+/**
+ * Upload one team member's photo for the price card's face strip: the same three steps, on the
+ * team's routes. The first name and role are confirmed with the stored bytes; the showcase comes back.
+ */
+export async function uploadTeamMember(client: ApiClient, file: File, firstName: string, role: string) {
+  const granted = await client.post(
+    'deskTeamPhoto',
+    {},
+    {
+      contentType: file.type.toLowerCase() as TeamPhotoUploadRequest['contentType'],
+      byteLength: file.size,
+      sha256: await sha256Hex(file),
+    },
+  );
+  await client.put(granted.uploadUrl, file, granted.headers);
+  return client.post('deskTeamMemberStored', { documentId: granted.documentId }, { firstName, role });
 }

@@ -174,6 +174,12 @@ export const DOCUMENT_KINDS = [
    * short video the business curates. Not of a job and not of a person; never a handyman's upload.
    */
   'work_example',
+  /**
+   * A photo of one of the business's team for the price card's face strip. The business uploads it;
+   * it belongs to no job and no party, so a customer's erasure never reaches it. Taking the person
+   * off the team takes it off the page, and the file stays in the store.
+   */
+  'team_photo',
 ] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 
@@ -262,6 +268,17 @@ export type SenderChannel = (typeof SENDER_CHANNELS)[number];
 /** The channels the outbound gate can put words on. A form has no reply path and a call is not a message. */
 export const MESSAGE_CHANNELS = ['whatsapp', 'sms', 'email'] as const;
 export type MessageChannel = (typeof MESSAGE_CHANNELS)[number];
+
+/** The channels whose messages are kept to be taken in again when intake fails. */
+export const INBOUND_RECEIPT_CHANNELS = ['whatsapp', 'sms'] as const satisfies readonly MessageChannel[];
+export type InboundReceiptChannel = (typeof INBOUND_RECEIPT_CHANNELS)[number];
+
+/**
+ * A kept message: `pending` while the queue retries it, `recorded` once it is a turn, `refused` when
+ * intake would not take it, `failed` when every try failed and Ben has its card.
+ */
+export const INBOUND_RECEIPT_STATUSES = ['pending', 'recorded', 'refused', 'failed'] as const;
+export type InboundReceiptStatus = (typeof INBOUND_RECEIPT_STATUSES)[number];
 
 /**
  * Why a message is sent. `marketing` is anything the business
@@ -398,7 +415,7 @@ export const isJobCategory = (value: unknown): value is JobCategory =>
 
 /**
  * The trades a handyman is matched on: each job category as the matcher reads it, with `_minor`
- * dropped (`jobNeeds` in @handy-os/orchestration). What Ben ticks when he adds a handyman.
+ * dropped (`jobNeeds` in @handy-os/scheduling). What Ben ticks when he adds a handyman.
  */
 export const HANDYMAN_SKILLS: readonly string[] = [
   ...new Set(JOB_CATEGORIES.map((category) => category.replace(/_minor$/, ''))),
@@ -470,13 +487,18 @@ export type SkuShape = (typeof SKU_SHAPES)[number];
 /**
  * Where a quote version stands. `draft` is the engine's own, waiting for the assigned handyman;
  * `offered` is extra work he found on site, inside his time steps, waiting for the customer to accept
- * before it replaces the quote; `approved` may go to the customer; `held` is outside the envelope and
- * waiting for the operator; `declined` was refused; `superseded` was replaced by a later version.
+ * before it replaces the quote; `approved` may go to the customer; `revision` is a redraft of a quote
+ * its handyman approved, for a change the customer made to the work, waiting for him to approve it;
+ * `held` is outside the envelope and waiting for the operator; `declined` was refused; `superseded`
+ * was replaced by a later version.
  */
 export const QUOTE_VERSION_STATUSES = [
   'draft',
   'offered',
   'approved',
+  // The approved version stays the customer's to book beside it until he approves it, and then it
+  // replaces that version (ruling 243: the old link stays payable until the new one goes).
+  'revision',
   // A handyman's own price for the job, within the band of Handy's (customer picks, 21 Nov 2026).
   // It stands beside the quote that stands until the customer picks him.
   'proposed',
@@ -745,6 +767,8 @@ export const JOB_UNCLAIMED_ALERT_MINUTES = 30;
 export const CLAIM_DROP_BAR_WITHIN_HOURS = 48;
 /** How long that bar lasts. */
 export const CLAIM_DROP_BAR_DAYS = 7;
+/** Insurance with this many days left or fewer is said to be running out; 0 days left is the last day. */
+export const INSURANCE_WARNING_DAYS = 30;
 
 /**
  * A paid job at Handy's price on the Feed, to claim (customer picks):

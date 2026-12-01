@@ -26,7 +26,7 @@ import {
   raisePaidVersionReplaced,
   raiseRefund,
   setRefundLimit,
-  setServiceArea,
+  setServiceAreas,
   resolveException,
 } from '@handy-os/desk';
 import {
@@ -75,7 +75,13 @@ import {
   type AuthIdentity,
 } from '@handy-os/identity';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
-import { draftAgentQuote, draftQuoteFromIntake, quoteLink } from '@handy-os/quoting';
+import {
+  draftAgentQuote,
+  draftQuoteFromIntake,
+  loadPriceCard,
+  quoteLink,
+  setQuotingSetting,
+} from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 import { createApp } from './app';
 import type { Auth } from './auth';
@@ -343,8 +349,10 @@ describe('GET /v1/me', () => {
       'diaries.manage',
       'handymen.manage',
       'showcase.manage',
+      'customers.see_contact',
       'feed.manage',
     ]);
+    expect(handyman.capabilities).not.toContain('customers.see_contact');
   });
 });
 
@@ -488,11 +496,14 @@ describe('GET /v1/jobs/:jobId', () => {
     const desk = await read('jobSheet', { as: 'operator', jobId: fixtures.first.jobs.grout });
     expect(desk.visit).toMatchObject({
       customerName: 'Test Customer',
+      customerPhone: seeded.first.customerPhone,
       address: { line1: '3 Example Road', postcode: 'NG3 1AA' },
       accessNotes: 'Side gate is unlocked.',
     });
 
     const booked = await read('jobSheet', { as: 'handyman', jobId: fixtures.first.jobs.worktop });
+    // Booked, he has the door, but never the customer's own number: he rings through the Handy number.
+    expect(JSON.stringify(booked)).not.toContain(seeded.first.customerPhone);
     expect(booked.viewer).toBe('assigned');
     expect(booked.job.stage).toBe('scheduled');
     expect(booked.visit).toEqual({
@@ -1546,6 +1557,9 @@ describe('GET /v1/desk/jobs', () => {
     ]);
     const second = await read('deskJobs', { as: 'operator', in: seeded.second });
     expect(second.jobs).toHaveLength(8);
+    // The customer's own number is on every card, for the desk to ring back from any phone.
+    expect(seededJob?.customerPhone).toBe(seeded.first.customerPhone);
+    expect(second.jobs.every((job) => job.customerPhone === seeded.second.customerPhone)).toBe(true);
     expect(second.jobs.map((job) => job.jobId).filter((id) => jobs.some((job) => job.jobId === id))).toEqual(
       [],
     );
@@ -3489,7 +3503,14 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     ]);
     const setting = (view: typeof before, id: string) =>
       view.groups.flatMap((group) => group.settings).find((s) => s.id === id)!;
-    expect(before.groups.flatMap((group) => group.settings)).toHaveLength(18);
+    expect(before.groups.flatMap((group) => group.settings)).toHaveLength(19);
+    // Ruling 159: £500 is where a price is checked before it goes, until the founder moves it.
+    expect(setting(before, 'review_line')).toMatchObject({
+      source: 'default',
+      signer: 'founder',
+      edit: { pence: 50_000 },
+      summary: 'Prices of £500 or more, and complex jobs, are checked before they go',
+    });
     expect(setting(before, 'deposit')).toMatchObject({
       source: 'default',
       signer: 'ben',
@@ -3618,14 +3639,18 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     expect((await settingOf('cancellation')).edit).toEqual(cancellation);
 
     // A change asked for over a value the setting no longer holds goes stale, not live.
-    await ask_('service_area', { districts: ['NG1', 'NG2'] });
+    await ask_('service_area', { areas: [{ name: 'Nottingham', districts: ['NG1', 'NG2'], places: [] }] });
     const area = (await waitingFor('service_area', 'operator'))!;
     await withBusiness(t.db, business, (scope) =>
-      setServiceArea(scope, ['NG5'], { by: systemActor('test') }),
+      setServiceAreas(scope, [{ name: 'Arnold', districts: ['NG5'], places: [] }], {
+        by: systemActor('test'),
+      }),
     );
     expect((await decide(area.id, 'approve', 'operator')).status).toBe(409);
     expect(await waitingFor('service_area', 'operator')).toBeUndefined();
-    expect((await settingOf('service_area')).edit).toEqual({ districts: ['NG5'] });
+    expect((await settingOf('service_area')).edit).toEqual({
+      areas: [{ name: 'Arnold', districts: ['NG5'], places: [] }],
+    });
 
     // The pay share needs a second staff signer: Ben may not, another admin may.
     const share = (await settingOf('pay_share')).edit as { percent: number };
@@ -3654,6 +3679,7 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
       hourlyPence: 5_000,
       minimumChargePence: 6_000,
       materialsMarkupPercent: 27,
+      tvMountMinimumPence: 12_000,
       emergency: null,
     };
 
@@ -3725,6 +3751,105 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     ).toBe(200);
     expect((await read('founderView', { as: 'owner', in: business })).refundLimitPence).toBe(40_000);
     expect((await read('deskExceptions', { as: 'operator', in: business })).refundLimitPence).toBe(40_000);
+
+    // The price check line is a setting with history, saved through its preview.
+    const line = API_ROUTES.founderSettingPreview.response.parse(
+      await (await post('review_line', { pence: 75_000 }, 'owner', true)).json(),
+    );
+    expect(line.changes).toEqual([
+      { label: 'Prices checked before they go, from', before: '£500', after: '£750' },
+    ]);
+    const moved = await post('review_line', {
+      edit: { pence: 75_000 },
+      previewKey: line.previewKey,
+      reason: 'Check fewer small jobs',
+    });
+    expect(moved.status).toBe(200);
+    expect(API_ROUTES.founderSettingSave.response.parse(await moved.json())).toMatchObject({
+      id: 'review_line',
+      source: 'set',
+      edit: { pence: 75_000 },
+      summary: 'Prices of £750 or more, and complex jobs, are checked before they go',
+    });
+    const lineHistory = await withBusiness(t.db, business, (scope) =>
+      readSettingHistory(scope, 'quoting.review_line_pence'),
+    );
+    expect(lineHistory).toHaveLength(1);
+    expect(lineHistory[0]).toMatchObject({
+      reason: 'Check fewer small jobs',
+      changedBy: partyActor(business.parties.owner),
+    });
+  });
+
+  // The founder's pricing decision of November 2026: a TV mount starts at £120. A business holding
+  // its own price card keeps the minimum it saved until the founder changes it here.
+  it('raises a stored card’s TV mounting minimum, previewing a one-hour mount at the new price', async () => {
+    const business = seeded.second;
+    const post = (path: string, body: unknown) =>
+      ask(`/v1/founder/settings/price_card${path}`, { as: 'owner', in: business, method: 'POST', body });
+    const stored = () => withBusiness(t.db, business, loadPriceCard);
+    const standing = await stored();
+    const store = (version: number, over: Partial<typeof standing>) =>
+      withBusiness(t.db, business, (scope) =>
+        setQuotingSetting(
+          scope,
+          'quoting.price_card',
+          {
+            categoryHourlyPence: standing.categoryHourlyPence,
+            categoryMinimumPence: standing.categoryMinimumPence,
+            areas: standing.areas,
+            hourlyPence: standing.hourlyPence,
+            minimumChargePence: standing.minimumChargePence,
+            ...over,
+            version,
+          },
+          systemActor('test'),
+        ),
+      );
+    await store(standing.version + 1, {
+      hourlyPence: 6_700,
+      minimumChargePence: 9_500,
+      categoryMinimumPence: { ...standing.categoryMinimumPence, tv_mounting: 9_500 },
+    });
+    const view = async () =>
+      (await read('founderSettings', { as: 'owner', in: business })).groups
+        .flatMap((group) => group.settings)
+        .find((s) => s.id === 'price_card')!;
+    const asSaved = await view();
+    expect(asSaved.facts).toContainEqual({ label: 'TV mounting minimum', value: '£95' });
+    const save = async (edit: unknown) => {
+      const previewed = API_ROUTES.founderSettingPreview.response.parse(
+        await (await post('/preview', edit)).json(),
+      );
+      expect((await post('', { edit, previewKey: previewed.previewKey })).status).toBe(200);
+      return previewed;
+    };
+
+    const raised = { ...(asSaved.edit as object), tvMountMinimumPence: 12_000 };
+    const previewed = await save(raised);
+    expect(previewed.changes).toEqual([{ label: 'TV mounting minimum', before: '£95', after: '£120' }]);
+    expect(previewed.quotes).toContainEqual({
+      title: 'TV mounting: one hour of labour',
+      beforePence: 9_500,
+      afterPence: 12_000,
+    });
+    expect((await view()).facts).toContainEqual({ label: 'TV mounting minimum', value: '£120' });
+    expect((await stored()).categoryMinimumPence).toMatchObject({
+      tv_mounting: 12_000,
+      general_fixing: 9_500,
+      plumbing_minor: 10_200,
+    });
+
+    // Another figure of the card saved afterwards keeps it.
+    await save({ ...raised, hourlyPence: 7_000 });
+    expect(await stored()).toMatchObject({
+      hourlyPence: 7_000,
+      categoryMinimumPence: { tv_mounting: 12_000 },
+    });
+    expect((await post('/preview', { ...raised, tvMountMinimumPence: 60_000 })).status).toBe(400);
+
+    // Back to the card as it stood, for the tests after this one.
+    await store((await stored()).version + 1, {});
   });
 
   it('changes the house rules from the settings page, previewing the rule the desk is told', async () => {
@@ -3933,13 +4058,15 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
       count: 1,
       jobs: [{ title: 'Fit a new kitchen worktop' }],
     });
-    expect(view.week.funnel.map((row) => row.count)).toEqual([1, 0, 0, 0, 0]);
+    expect(view.week.funnel.map((row) => row.count)).toEqual([1, 0, 0, 0, 0, 0, 0]);
     expect(view.week.largestDrop).toMatchObject({ from: 'Enquiries', to: 'Scoped', count: 1 });
     expect(view.week.quoteToBooking.rate).toBeNull();
     expect(view.week.funnel.map((row) => row.label)).toEqual([
       'Enquiries',
       'Scoped',
-      'Quoted',
+      'Quote sent',
+      'Opened',
+      'Book tapped',
       'Accepted',
       'Booked',
     ]);

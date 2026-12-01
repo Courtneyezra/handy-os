@@ -60,6 +60,8 @@ function show(
     wallet?: FakeWallet;
     firstVisit?: boolean;
     returned?: boolean;
+    /** Back from the card page by its back link. */
+    left?: boolean;
     storedGift?: string | null;
     pace?: typeof FAST;
     api?: FakeApi;
@@ -79,6 +81,7 @@ function show(
       <QuoteRouter
         client={api.client}
         returnedFromPaying={options.returned ?? false}
+        leftPaying={options.left ?? false}
         onPay={(url) => paid.push(url)}
         firstVisit={options.firstVisit ?? false}
         onSeen={() => undefined}
@@ -299,6 +302,109 @@ describe('the business’s example work', () => {
     expect(gallery).not.toHaveTextContent('Alex');
   });
 
+  it('labels an item the business marked as its own work as ours, and the rest as examples', async () => {
+    show(
+      expressView({
+        workGallery: [
+          { url: 'https://api.example.invalid/w/1', media: 'photo', caption: 'A floor laid', real: true },
+          { url: 'https://api.example.invalid/w/2', media: 'photo', caption: 'A retiled splashback' },
+        ],
+      }),
+    );
+    await ready();
+    const gallery = screen.getByRole('heading', { name: 'The kind of work we do' }).closest('section')!;
+    expect(within(gallery).getAllByText('Our work')).toHaveLength(1);
+    expect(within(gallery).getAllByText('Example')).toHaveLength(1);
+    expect(within(gallery).getByRole('img', { name: 'Our work: A floor laid' })).toBeInTheDocument();
+    expect(gallery).toHaveTextContent('Items marked “Our work” are from jobs we have done.');
+    expect(gallery).not.toHaveTextContent('They are illustrations, not photos');
+    // No video of our own work: no reels.
+    expect(screen.queryByRole('heading', { name: 'See us at work' })).not.toBeInTheDocument();
+  });
+
+  it('shows a video of the business’s own work as a reel in its own row, not as a gallery tile', async () => {
+    show(
+      expressView({
+        workGallery: [
+          {
+            url: 'https://api.example.invalid/w/1',
+            media: 'video',
+            caption: 'A floor laid',
+            real: true,
+            posterUrl: 'https://api.example.invalid/i/1.webp',
+          },
+          { url: 'https://api.example.invalid/w/2', media: 'photo', caption: 'A retiled splashback' },
+        ],
+      }),
+    );
+    await ready();
+    const reels = screen.getByRole('heading', { name: 'See us at work' }).closest('section')!;
+    const reel = within(reels).getByLabelText('Our work: A floor laid');
+    expect(reel.tagName).toBe('VIDEO');
+    expect(reel).toHaveAttribute('poster', 'https://api.example.invalid/i/1.webp');
+    const gallery = screen.getByRole('heading', { name: 'The kind of work we do' }).closest('section')!;
+    expect(within(gallery).queryByText('A floor laid')).not.toBeInTheDocument();
+    expect(within(gallery).getAllByText('Example')).toHaveLength(1);
+  });
+
+  it('shows the team on the price card in the business’s order, with no claim per person, and hides it while empty', async () => {
+    show();
+    await ready();
+    expect(screen.queryByTestId('team-strip')).not.toBeInTheDocument();
+    cleanup();
+    show(
+      expressView({
+        team: [
+          { firstName: 'Ada', role: 'Carpentry', photoUrl: 'https://api.example.invalid/t/1' },
+          { firstName: 'Bo', role: 'Plastering', photoUrl: 'https://api.example.invalid/t/2' },
+          { firstName: 'Cy', role: 'Runs the desk', photoUrl: 'https://api.example.invalid/t/3' },
+        ],
+      }),
+    );
+    await ready();
+    const card = screen.getByRole('region', { name: 'Your price' });
+    const strip = within(card).getByTestId('team-strip');
+    const people = within(strip).getAllByRole('listitem');
+    expect(people.map((person) => person.textContent)).toEqual([
+      'AdaCarpentry',
+      'BoPlastering',
+      'CyRuns the desk',
+    ]);
+    expect(people[1]!.querySelector('img')).toHaveAttribute('src', 'https://api.example.invalid/t/2');
+    expect(strip).not.toHaveTextContent(/★|jobs|DBS|rated/i);
+  });
+
+  it('puts the first video beside the reviews and the rest with the gallery, each click to play', async () => {
+    show(
+      expressView({
+        videos: [
+          {
+            wistiaId: 'aaaaaaaaa1',
+            aspect: 1.5,
+            posterUrl: 'https://fast.wistia.com/embed/medias/aaaaaaaaa1/swatch',
+            caption: 'A customer on their kitchen',
+          },
+          {
+            wistiaId: 'bbbbbbbbb2',
+            aspect: 1,
+            posterUrl: 'https://fast.wistia.com/embed/medias/bbbbbbbbb2/swatch',
+            caption: 'A floor brought back',
+          },
+        ],
+      }),
+    );
+    await ready();
+    const proof = screen.getByRole('heading', { name: 'See us at work' }).closest('section')!;
+    expect(
+      within(proof).getByRole('button', { name: 'Play video: A customer on their kitchen' }),
+    ).toBeVisible();
+    const gallery = screen.getByRole('heading', { name: 'The kind of work we do' }).closest('section')!;
+    expect(within(gallery).getByRole('button', { name: 'Play video: A floor brought back' })).toBeVisible();
+    // Each video has one place on the page.
+    expect(screen.getAllByRole('button', { name: /^Play video: / })).toHaveLength(2);
+    expect(document.querySelector('script[src*="wistia"]')).toBeNull();
+  });
+
   it('sets the business’s hero image behind the greeting, uncaptioned, and keeps the plain hero without one', async () => {
     show();
     await ready();
@@ -309,6 +415,22 @@ describe('the business’s example work', () => {
     const hero = screen.getByTestId('hero-image');
     expect(hero).toHaveAttribute('src', 'https://api.example.invalid/hero');
     expect(hero).toHaveAttribute('alt', '');
+    // It is the first thing seen, so it is asked for first; an old upload has no copies to choose from.
+    expect(hero).toHaveAttribute('fetchpriority', 'high');
+    expect(hero).toHaveAttribute('decoding', 'async');
+    expect(hero).not.toHaveAttribute('loading');
+    expect(hero).not.toHaveAttribute('srcset');
+  });
+
+  it('lets the browser choose the hero’s copy by the width of the screen', async () => {
+    const srcSet =
+      'https://api.example.invalid/h-800.webp 800w, https://api.example.invalid/h-1600.webp 1600w';
+    show(expressView({ heroImageUrl: 'https://api.example.invalid/h-1600.webp', heroImageSrcSet: srcSet }));
+    await ready();
+    const hero = screen.getByTestId('hero-image');
+    expect(hero).toHaveAttribute('srcset', srcSet);
+    // The same sizes the boot script in index.html preloads it with, so the two are one download.
+    expect(hero).toHaveAttribute('sizes', '100vw');
   });
 });
 
@@ -369,12 +491,31 @@ describe('the welcome gift card', () => {
   });
 
   it('welcomes a first visit once, then nudges after a while without booking', async () => {
-    const { api } = show(EXPRESS_VIEW, { firstVisit: true, pace: FAST });
-    await ready();
-    expect(await screen.findByText('Welcome gift added: Reseal your bath, free')).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByText(/Welcome gift added/)).toBeNull());
-    expect(await screen.findByText('Your free job is saved · price held till Thu 09:14')).toBeInTheDocument();
-    expect(api.interactions.filter((i) => i.name === 'nudge_shown')).toHaveLength(1);
+    // On a real clock, a loaded runner can still be drawing the quote when a short toast has come and
+    // gone. SLOW's beats are a minute or more apart, far beyond the real time this test can take, so
+    // each one happens only when the test moves the fake clock past it.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { api } = show(EXPRESS_VIEW, { firstVisit: true, pace: SLOW });
+      // The price with the gift on it: the gift is active, so the welcome's timer is running.
+      await ready(pounds(FLEX_WITH_GIFT.deposit.duePence));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(SLOW.toastAfterMs);
+      });
+      expect(screen.getByText('Welcome gift added: Reseal your bath, free')).toBeInTheDocument();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(SLOW.toastForMs);
+      });
+      expect(screen.queryByText(/Welcome gift added/)).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(SLOW.nudgeAfterMs);
+      });
+      expect(screen.getByText('Your free job is saved · price held till Thu 09:14')).toBeInTheDocument();
+      expect(api.interactions.filter((i) => i.name === 'nudge_shown')).toHaveLength(1);
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
   });
 
   it('does not welcome a return visit', async () => {
@@ -613,14 +754,22 @@ describe('the sticky bar and Change', () => {
       else await user.click(calDay(/Mon 12 Oct/));
       await user.click(screen.getByRole('button', { name: 'Done' }));
       await user.click(screen.getAllByRole('button', { name: /another visit/i }).at(-1)!);
+      if (kind === 'day') {
+        // Nothing left on offer: no picker to open, and the bar's next step is a message to us.
+        await waitFor(() => expect(within(bar()).getByText('No dates yet')).toBeInTheDocument());
+        expect(within(bar()).queryByRole('button', { name: 'Change' })).toBeNull();
+        expect(within(bar()).getByRole('link', { name: 'Message us' })).toHaveAttribute(
+          'href',
+          expect.stringMatching(/^https:\/\/wa\.me\//),
+        );
+        expect(api.checkouts).toEqual([]);
+        return;
+      }
       await waitFor(() => expect(within(bar()).getByText('Pick a day')).toBeInTheDocument());
       await user.click(within(bar()).getByRole('button', { name: 'Change' }));
       await waitFor(() => expect(total()).not.toBe('…'));
       expect(screen.queryByRole('button', { name: /Let us pick/ })).toBeNull();
-      if (kind === 'day') {
-        expect(screen.queryByRole('button', { name: /Mon 12 Oct/ })).toBeNull();
-        expect(screen.queryByRole('button', { name: /Priority/ })).toBeNull();
-      } else expect(calDay(/Wed 14 Oct/)).toBeEnabled();
+      expect(calDay(/Wed 14 Oct/)).toBeEnabled();
       expect(bookButton()).toHaveTextContent('Pick a day');
       expect(api.checkouts).toEqual([]);
     },
@@ -856,16 +1005,26 @@ describe('the sticky bar and Change', () => {
 
   it('says plainly when no day is on offer, never an empty picker', async () => {
     const quote = EXPRESS_VIEW.quote!;
-    const { user } = show(
+    show(
       expressView({
         welcomeGift: undefined,
         quote: { ...quote, dateTiers: quote.dateTiers.map((tier) => ({ ...tier, days: [] })) },
       }),
     );
     await screen.findByRole('heading', { name: 'Hi Priya,' });
-    expect(await screen.findByRole('status')).toHaveTextContent('We have no dates to show online just now.');
-    await user.click(bookButton());
-    expect(screen.getAllByText(/no dates to show online just now/)).toHaveLength(2);
+    const said = await screen.findByRole('status');
+    expect(said).toHaveTextContent('We have no dates to show online just now.');
+    // A next step, never a dead end: the words carry the message link, and so does the bar.
+    expect(within(said).getByRole('link', { name: 'Message us on WhatsApp' })).toHaveAttribute(
+      'href',
+      expect.stringMatching(/^https:\/\/wa\.me\/.*no%20dates%20online/),
+    );
+    expect(within(bar()).queryByRole('button', { name: /^(Book|Pick a day)/ })).toBeNull();
+    expect(within(bar()).getByText('No dates yet')).toBeInTheDocument();
+    expect(within(bar()).getByRole('link', { name: 'Message us' })).toHaveAttribute(
+      'href',
+      expect.stringMatching(/^https:\/\/wa\.me\//),
+    );
   });
 
   it('wears the light bar in that arm of the A/B test', async () => {
@@ -1283,6 +1442,49 @@ describe('the card path', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('That time was just taken');
     await waitFor(() => expect(api.views).toBeGreaterThan(0));
   });
+
+  // Intent: a customer who leaves the card page without paying returns to their quote, told nothing
+  // was taken, and can pay again at once.
+  it.each(['express', 'live'] as const)(
+    'brings a customer back from the card page unpaid to the payment to finish, on the %s page',
+    async (arm) => {
+      const scrolled: Element[] = [];
+      // jsdom draws nothing, so it has no scrollIntoView of its own.
+      Element.prototype.scrollIntoView = function (this: Element) {
+        scrolled.push(this);
+      };
+      try {
+        const left = expressView(
+          {
+            welcomeGift: undefined,
+            checkout: {
+              day: '2026-10-14',
+              slot: 'am',
+              paymentOption: 'deposit_then_balance',
+              amountPence: 5400,
+              payUrl: PAY_URL,
+              holdExpiresAt: '2026-10-06T10:15:00Z',
+            },
+          },
+          { variation: { page: arm } },
+        );
+        show(left, { left: true });
+        const payment = await screen.findByRole('region', { name: 'Your payment' });
+        expect(within(payment).getByRole('status')).toHaveTextContent('Nothing was taken');
+        expect(payment).toHaveTextContent(
+          'You left the card page before paying. Wed 14 Oct, morning is held for you until 11:15, so you can finish paying now.',
+        );
+        expect(within(payment).getByRole('link', { name: 'Finish paying £54' })).toHaveAttribute(
+          'href',
+          PAY_URL,
+        );
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(scrolled).toEqual([payment]);
+      } finally {
+        delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+      }
+    },
+  );
 });
 
 describe('the service address on Review and pay', () => {
@@ -1426,6 +1628,256 @@ it('reports interactions once per displayed version', async () => {
       api.interactions.filter((i) => i.name === 'panel_opened' && i.versionId === versionId),
     ).toHaveLength(1);
   }
+});
+
+/**
+ * Intent: each step from Book to payment, and any refusal or error on the way, is recorded, so a
+ * booking lost on the way shows its cause. The API records its own refusals; the page records the
+ * steps, and the failures only it can see.
+ */
+describe('the record from Book to payment', () => {
+  /** What the page reports from the Book button on, in order, the quote version left off. */
+  const FROM_BOOK = new Set([
+    'book_tapped',
+    'book_blocked',
+    'review_shown',
+    'review_left',
+    'address_asked',
+    'address_invalid',
+    'address_saved',
+    'pay_tapped',
+    'wallet_cancelled',
+    'payment_waiting',
+    'payment_resumed',
+    'payment_cancel_tapped',
+    'payment_returned',
+    'payment_left',
+    'payment_unconfirmed',
+    'page_error',
+  ]);
+  const steps = (api: FakeApi) =>
+    api.interactions
+      .filter((interaction) => FROM_BOOK.has(interaction.name))
+      .map(({ versionId: _versionId, ...step }) => step);
+  const sheet = () => screen.getByRole('dialog', { name: 'Review and pay' });
+  const unreachable = async (): Promise<never> => {
+    throw new QuoteFailure(0, 'unreachable');
+  };
+
+  it('has Review and pay opened, each way out of it, and the tap on pay by card', async () => {
+    const { user, api, paid } = show(NO_GIFT);
+    await ready();
+    await user.click(bookButton());
+    await user.click(within(sheet()).getByRole('button', { name: 'Change' }));
+    await user.keyboard('{Escape}');
+    await user.click(bookButton());
+    await user.keyboard('{Escape}');
+    await user.click(bookButton());
+    await user.click(within(sheet()).getByRole('button', { name: /by card/ }));
+    await waitFor(() => expect(paid).toEqual([PAY_URL]));
+    expect(steps(api)).toEqual([
+      { name: 'book_tapped' },
+      { name: 'review_shown' },
+      { name: 'review_left', via: 'change' },
+      { name: 'review_left', via: 'close' },
+      { name: 'pay_tapped', method: 'card' },
+    ]);
+  });
+
+  it('has the missing day that kept Book from Review and pay', async () => {
+    const { user, api } = show(
+      expressView({ welcomeGift: undefined }, { variation: { defaultDay: 'required' } }),
+    );
+    await ready();
+    await user.click(bookButton());
+    expect(steps(api)).toEqual([{ name: 'book_tapped' }, { name: 'book_blocked', reason: 'day' }]);
+  });
+
+  it('has a price that never arrived, and Book held back by it', async () => {
+    const fake = fakeApi(NO_GIFT);
+    fake.client.price = unreachable;
+    const { user, api } = show(NO_GIFT, { api: fake });
+    await ready();
+    await user.click(screen.getAllByRole('button', { name: /save it for another visit/i }).at(-1)!);
+    await waitFor(() =>
+      expect(steps(api)).toEqual([{ name: 'page_error', at: 'price', reason: 'unreachable' }]),
+    );
+    await user.click(bookButton());
+    expect(steps(api).slice(1)).toEqual([
+      { name: 'book_tapped' },
+      { name: 'book_blocked', reason: 'pricing' },
+    ]);
+  });
+
+  it('has the address asked for, the field sent back, and the save, but never what was typed', async () => {
+    const { user, api } = show(
+      expressView({ welcomeGift: undefined, serviceAddress: { needed: true, postcode: 'NG1 1AA' } }),
+    );
+    await ready();
+    await user.click(bookButton());
+    await user.click(within(sheet()).getByRole('button', { name: 'Save address' }));
+    await user.type(within(sheet()).getByLabelText('Address line 1'), '7 Fiction Row');
+    await user.type(within(sheet()).getByLabelText('Town or city'), 'Nottingham');
+    await user.click(within(sheet()).getByRole('button', { name: 'Save address' }));
+    await waitFor(() => expect(within(sheet()).queryByRole('form')).toBeNull());
+    expect(steps(api)).toEqual([
+      { name: 'book_tapped' },
+      { name: 'review_shown' },
+      { name: 'address_asked' },
+      { name: 'address_invalid', field: 'line1' },
+      { name: 'address_saved' },
+    ]);
+    expect(JSON.stringify(api.interactions)).not.toMatch(/Fiction Row|Nottingham|NG1/);
+  });
+
+  it('has an address save that got no answer', async () => {
+    const view = expressView({
+      welcomeGift: undefined,
+      serviceAddress: { needed: true, postcode: 'NG1 1AA' },
+    });
+    const fake = fakeApi(view);
+    fake.client.serviceAddress = unreachable;
+    const { user, api } = show(view, { api: fake });
+    await ready();
+    await user.click(bookButton());
+    await user.type(within(sheet()).getByLabelText('Address line 1'), '7 Fiction Row');
+    await user.type(within(sheet()).getByLabelText('Town or city'), 'Nottingham');
+    await user.click(within(sheet()).getByRole('button', { name: 'Save address' }));
+    await waitFor(() =>
+      expect(steps(api)).toContainEqual({ name: 'page_error', at: 'address', reason: 'unreachable' }),
+    );
+    expect(steps(api).map((step) => step.name)).not.toContain('address_saved');
+  });
+
+  it.each([
+    [0, 'unreachable', 'unreachable'],
+    [0, 'unexpected_answer', 'unexpected_answer'],
+    // A gateway's own page, not the API's answer.
+    [502, 'error', 'unexpected_answer'],
+    // The API's refusals and failures are the API's to record.
+    [409, 'slot_unavailable', null],
+    [500, 'internal', null],
+  ] as const)(
+    'has a card checkout that answered %i %s only if the API cannot',
+    async (status, code, reason) => {
+      const fake = fakeApi(NO_GIFT);
+      fake.client.checkout = async () => {
+        throw new QuoteFailure(status, code);
+      };
+      const { user, api } = show(NO_GIFT, { api: fake });
+      await ready();
+      await user.click(bookButton());
+      await user.click(within(sheet()).getByRole('button', { name: /by card/ }));
+      await screen.findByRole('alert');
+      expect(steps(api).filter((step) => step.name === 'page_error')).toEqual(
+        reason ? [{ name: 'page_error', at: 'checkout', reason }] : [],
+      );
+    },
+  );
+
+  it('has the wallet opened, cancelled, and a payment it could not take', async () => {
+    const wallet = fakeWallet('apple');
+    const { api } = show(NO_GIFT, { wallet });
+    await ready('£54');
+    await onSheet(wallet);
+    act(() => void wallet.handlers!.onClick('apple'));
+    act(() => wallet.handlers!.onCancel());
+    act(() => void wallet.handlers!.onClick('apple'));
+    await act(async () => wallet.handlers!.onFailed('Your card was declined.'));
+    await waitFor(() => expect(api.cancels).toBe(1));
+    expect(steps(api)).toEqual([
+      { name: 'book_tapped' },
+      { name: 'review_shown' },
+      { name: 'pay_tapped', method: 'wallet' },
+      { name: 'wallet_cancelled' },
+      { name: 'page_error', at: 'wallet', reason: 'wallet_failed' },
+    ]);
+    expect(JSON.stringify(api.interactions)).not.toContain('declined.');
+  });
+
+  it('has a wallet payment stopped because the price moved', async () => {
+    const wallet = fakeWallet('apple');
+    const { api } = show(NO_GIFT, { wallet });
+    await ready('£54');
+    await onSheet(wallet);
+    api.walletAmount = 5_500;
+    act(() => void wallet.handlers!.onClick('apple'));
+    await act(async () => {
+      await wallet.handlers!.onApprove(undefined);
+    });
+    expect(steps(api)).toContainEqual({ name: 'page_error', at: 'wallet', reason: 'price_moved' });
+  });
+
+  const IN_PROGRESS = expressView({
+    welcomeGift: undefined,
+    checkout: {
+      day: '2026-10-14',
+      slot: 'am',
+      paymentOption: 'deposit_then_balance',
+      amountPence: 5400,
+      payUrl: '#pay',
+      holdExpiresAt: '2026-10-06T10:15:00Z',
+    },
+  });
+
+  it.each(['express', 'live'] as const)(
+    'has the payment in progress seen, resumed and cancelled on the %s page',
+    async (arm) => {
+      const view = expressView(IN_PROGRESS, { variation: { page: arm } });
+      const fake = fakeApi(view);
+      fake.client.cancel = unreachable;
+      const { user, api } = show(view, { api: fake });
+      await user.click(await screen.findByRole('link', { name: /Finish paying/ }));
+      await user.click(screen.getByRole('button', { name: /Cancel this payment/ }));
+      await screen.findByText(/could not cancel/i);
+      expect(steps(api)).toEqual([
+        { name: 'payment_waiting' },
+        { name: 'payment_resumed' },
+        { name: 'payment_cancel_tapped' },
+        { name: 'page_error', at: 'cancel', reason: 'unreachable' },
+      ]);
+    },
+  );
+
+  it('has a return from the payment page, and the wait for the money given up', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { api } = show(NO_GIFT, { returned: true });
+      await screen.findByRole('dialog', { name: 'No payment received yet' });
+      await waitFor(() => expect(steps(api)).toEqual([{ name: 'payment_returned' }]));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(120_001);
+      });
+      expect(steps(api)).toEqual([{ name: 'payment_returned' }, { name: 'payment_unconfirmed' }]);
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
+  });
+
+  it('has a return from the card page by its back link, without paying', async () => {
+    const { api } = show(IN_PROGRESS, { left: true });
+    await screen.findByRole('region', { name: 'Your payment' });
+    await waitFor(() => expect(steps(api)).toEqual([{ name: 'payment_waiting' }, { name: 'payment_left' }]));
+  });
+
+  it('has the pay button on the page that was live before, and a checkout that got no answer', async () => {
+    const view = expressView({ welcomeGift: undefined }, { variation: { page: 'live' } });
+    const fake = fakeApi(view);
+    fake.client.checkout = unreachable;
+    const { user, api } = show(view, { api: fake });
+    await screen.findByRole('heading', { name: 'When suits you?' });
+    await user.click(screen.getByRole('button', { name: /Wed 14 Oct/ }));
+    await user.click(await screen.findByRole('button', { name: /· pay £/ }));
+    // Its pay button is that page's Book too: the founder's week counts Book tapped from it.
+    await waitFor(() =>
+      expect(steps(api)).toEqual([
+        { name: 'book_tapped' },
+        { name: 'pay_tapped', method: 'card' },
+        { name: 'page_error', at: 'checkout', reason: 'unreachable' },
+      ]),
+    );
+  });
 });
 
 describe('booked', () => {
@@ -1652,6 +2104,36 @@ describe('the page that was live before (A/B test 1)', () => {
     await waitFor(() =>
       expect(api.interactions).toContainEqual(expect.objectContaining({ name: 'quote_opened' })),
     );
+  });
+
+  // Intent: the founder's week counts Book tapped from what the page records.
+  it('records a Book tap from its sticky bar', async () => {
+    // The bar appears once the price card has scrolled off the top. jsdom lays nothing out and
+    // cannot scroll, so both are stood in for.
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+      top: -1,
+      bottom: 0,
+      left: 0,
+      right: 0,
+      width: 0,
+      height: 0,
+      x: 0,
+      y: -1,
+    } as DOMRect);
+    Element.prototype.scrollIntoView = () => undefined;
+    try {
+      const { api } = show(expressView({ welcomeGift: undefined }, { variation: { page: 'live' } }));
+      await screen.findByRole('heading', { name: 'When suits you?' });
+      fireEvent.scroll(window);
+      const action = await screen.findByRole('button', { name: 'Approve and pay' });
+      const tapped = () => api.interactions.filter((i) => i.name === 'book_tapped');
+      expect(tapped()).toEqual([]);
+      fireEvent.click(action);
+      expect(tapped()).toHaveLength(1);
+    } finally {
+      rect.mockRestore();
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
   });
 
   it('still shows an expired quote, which was not redesigned', async () => {

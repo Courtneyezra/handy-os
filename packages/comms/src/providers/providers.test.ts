@@ -255,6 +255,22 @@ describe('the Twilio voice adapter', () => {
       }),
     ).rejects.toThrow(/no such number/);
   });
+
+  // The ask: a call answered by Ben's voicemail is treated as missed, which ends the greeting's leg.
+  it('hangs up one leg by its own id, and says when the provider would not', async () => {
+    const { fetch, calls } = stubFetch(() => json(200, { sid: 'CAvoice0002', status: 'completed' }));
+    const voice = createTwilioVoiceProvider({ accountSid: 'ACtest', authToken: 'token', fetch });
+    await voice.endCall('CAvoice0002');
+    expect(calls[0]?.url).toBe('https://api.twilio.com/2010-04-01/Accounts/ACtest/Calls/CAvoice0002.json');
+    expect(calls[0]?.init.method).toBe('POST');
+    expect(String(calls[0]?.init.body)).toBe('Status=completed');
+    const refused = createTwilioVoiceProvider({
+      accountSid: 'ACtest',
+      authToken: 'token',
+      fetch: stubFetch(() => json(404, { message: 'no such call' })).fetch,
+    });
+    await expect(refused.endCall('CAvoice0003')).rejects.toThrow(/no such call/);
+  });
 });
 
 describe('the Twilio line type lookup', () => {

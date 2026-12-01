@@ -35,6 +35,7 @@ import {
 import {
   type CustomerTimeframe,
   type HandymanSceneSlot,
+  type ImageVariants,
   ACTOR_PATTERN,
   ASSIGNMENT_ROLES,
   BOOKING_MOVE_KINDS,
@@ -63,6 +64,8 @@ import {
   FEED_PASS_REASONS,
   FEED_REACTIONS,
   FEED_TAKE_DOWN_REASONS,
+  INBOUND_RECEIPT_CHANNELS,
+  INBOUND_RECEIPT_STATUSES,
   E164_PATTERN,
   EXCEPTION_ASSIGNEES,
   EXCEPTION_KINDS,
@@ -992,6 +995,48 @@ export const turns = pgTable(
 );
 
 /**
+ * A WhatsApp or SMS message whose intake failed after the provider delivered it, kept so the queue
+ * can take it in again (@handy-os/comms, inbound-receipts.ts). Its content is here only while it is
+ * not a turn: `pending`, or `failed` and waiting on Ben. Taken in or refused, it is removed.
+ */
+export const inboundReceipts = pgTable(
+  'inbound_receipts',
+  {
+    id: id(),
+    businessId: businessId(),
+    channel: text('channel', { enum: INBOUND_RECEIPT_CHANNELS }).notNull(),
+    providerMessageId: text('provider_message_id').notNull(),
+    /** The sender's number in E.164. Null once the content is removed. */
+    sender: text('sender'),
+    /** The number it was sent to, as the provider gave it. */
+    recipient: text('recipient').notNull(),
+    body: text('body').notNull().default(''),
+    profileName: text('profile_name'),
+    media: jsonb('media').$type<Array<{ contentType: string; ref: string }>>().notNull().default([]),
+    status: text('status', { enum: INBOUND_RECEIPT_STATUSES }).notNull().default('pending'),
+    /** The name of the error intake last failed with, never its message. */
+    failure: text('failure'),
+    /** When it arrived: the time its turn is recorded at, however late. */
+    receivedAt: at('received_at').notNull(),
+    settledAt: at('settled_at'),
+    redactedAt: at('redacted_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    unique('inbound_receipts_message_key').on(t.businessId, t.channel, t.providerMessageId),
+    index('inbound_receipts_held_idx')
+      .on(t.businessId, t.receivedAt)
+      .where(sql`${t.redactedAt} is null`),
+    oneOf('inbound_receipts_channel_check', t.channel, INBOUND_RECEIPT_CHANNELS),
+    oneOf('inbound_receipts_status_check', t.status, INBOUND_RECEIPT_STATUSES),
+    check('inbound_receipts_content_check', sql`(${t.redactedAt} is null) = (${t.sender} is not null)`),
+    check('inbound_receipts_sender_check', isE164(t.sender)),
+    check('inbound_receipts_settled_check', sql`(${t.status} = 'pending') = (${t.settledAt} is null)`),
+  ],
+);
+
+/**
  * The desk's record of one conversation about one job (@handy-os/desk, `CaseFile`): the turns as the
  * desk read them, the facts with their sources, the ask ledger, the held items, every run and every
  * send. One is open per person at a time; a booked or finished job closes it and the person's next
@@ -1056,6 +1101,12 @@ export const documents = pgTable(
     taskId: uuid('task_id'),
     /** Who it came from. */
     partyId: uuid('party_id'),
+    /**
+     * The web-sized copies of a photo made when it was confirmed (`ImageVariants` in
+     * @handy-os/contracts), each stored beside the original. Null while none were made: a page then
+     * shows the original.
+     */
+    imageVariants: jsonb('image_variants').$type<ImageVariants>(),
     /** Set when the stored file was deleted, under erasure or retention. The row stays as the record. */
     erasedAt: at('erased_at'),
     createdAt: createdAt(),
@@ -1621,6 +1672,10 @@ export const quoteVersions = pgTable(
     uniqueIndex('quote_versions_offered_key')
       .on(t.businessId, t.quoteId)
       .where(sql`${t.status} = 'offered'`),
+    // One revision waiting for the handyman at a time; the approved version stands beside it.
+    uniqueIndex('quote_versions_revision_key')
+      .on(t.businessId, t.quoteId)
+      .where(sql`${t.status} = 'revision'`),
     oneOf('quote_versions_status_check', t.status, QUOTE_VERSION_STATUSES),
     oneOf('quote_versions_envelope_check', t.envelopeCheck, ENVELOPE_CHECKS),
     oneOf('quote_versions_reissue_kind_check', t.reissueKind, QUOTE_REISSUE_KINDS),
@@ -1645,7 +1700,7 @@ export const quoteVersions = pgTable(
     ),
     check(
       'quote_versions_status_approver_check',
-      sql`(${t.status} <> 'approved' or ${t.approvedBy} is not null) and (${t.status} <> 'declined' or ${t.declinedBy} is not null) and (${t.status} not in ('draft', 'held') or ${t.approvedBy} is null)`,
+      sql`(${t.status} <> 'approved' or ${t.approvedBy} is not null) and (${t.status} <> 'declined' or ${t.declinedBy} is not null) and (${t.status} not in ('draft', 'held', 'revision') or ${t.approvedBy} is null)`,
     ),
     // A held quote records either a time-envelope breach or a failed final contribution check.
     check(
@@ -3572,6 +3627,11 @@ export const eventOutbox = pgTable(
     availableAt: at('available_at').notNull().defaultNow(),
     /** Identity of the inbound queue claim; attempts count failures, not claims. */
     claimToken: uuid('claim_token'),
+    /**
+     * When the inbound queue began running the claimed row. Still set on a lapsed claim, the run
+     * never ended, and the next claim counts it as a failed attempt. Unset, the row only waited.
+     */
+    claimStartedAt: at('claim_started_at'),
     deliveredAt: at('delivered_at'),
     lastError: text('last_error'),
     createdAt: createdAt(),

@@ -749,6 +749,76 @@ describe('the exceptions queue', () => {
     ).toBeInTheDocument();
   });
 
+  // The ask: Ben decides each quote left in draft, sending it or closing it.
+  const unsentQuote: ExceptionItem = {
+    ...held,
+    id: 'quote_not_sent:version-1',
+    reason: 'quote_not_sent',
+    unsentQuote: {
+      draftedAt: '2026-09-19T14:05:00.000Z',
+      state: 'ready',
+      totalPence: 9500,
+      lines: [{ description: 'Put up three shelves', pence: 9500 }],
+      openQuestions: ['Are the walls brick or plasterboard?'],
+    },
+  };
+  const unsentAnswers = (item: ExceptionItem) => ({
+    ...ME,
+    ...answer('deskExceptions', { items: [item] }),
+    ...answer('resolveException', { id: item.id, outcome: 'resolved' }, { exceptionId: item.id }),
+  });
+
+  it.each([
+    ['Send quote', 'sent'],
+    ['Close without sending', 'declined'],
+  ])('shows a quote never sent with its price, and %s is Ben’s to press', async (label, resolution) => {
+    const { calls } = renderApp({ answers: unsentAnswers(unsentQuote) });
+    expect(
+      await screen.findByText('This quote was drafted on 19 September and has not been sent.'),
+    ).toBeVisible();
+    expect(screen.getByText('Put up three shelves: £95.00')).toBeVisible();
+    expect(screen.getByText('Are the walls brick or plasterboard?')).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: label }));
+    expect(calls.filter((call) => call.method === 'POST')).toEqual([
+      expect.objectContaining({
+        path: pathOf('resolveException', { exceptionId: unsentQuote.id }),
+        body: { resolution },
+      }),
+    ]);
+  });
+
+  it.each([
+    ['work_changed', 'The work changed after it was priced, so it cannot be sent as it is.'],
+    // No vetted handyman fits the job, as the price writer judges it: Ben is told why there is no Send.
+    [
+      'nobody_fits',
+      'No approved, insured handyman covers this job’s trades, accreditations and area, so nobody could be booked. It cannot be sent yet.',
+    ],
+  ] as const)('offers only Close for a quote that is %s, and says why', async (state, why) => {
+    const stuck: ExceptionItem = {
+      ...unsentQuote,
+      unsentQuote: { ...unsentQuote.unsentQuote!, state },
+    };
+    renderApp({ answers: unsentAnswers(stuck) });
+    expect(await screen.findByText(why)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Close without sending' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /send quote|try sending/i })).toBeNull();
+  });
+
+  it('says a quote’s link has not reached the customer when sending it fails', async () => {
+    renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [unsentQuote] }),
+        [pathOf('resolveException', { exceptionId: unsentQuote.id })]: refusal(502, 'send_failed'),
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Send quote' }));
+    expect(
+      await screen.findByText('The link has not reached the customer. The card stays here until it does.'),
+    ).toBeVisible();
+  });
+
   it('says when a decision did not save', async () => {
     renderApp({
       answers: {
@@ -1695,4 +1765,87 @@ it('explains an economics notice that honors an existing commitment', async () =
   renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });
   expect(await screen.findByText(/existing price and agreed pay are being honored/)).toBeVisible();
   expect(screen.queryByText(/quote cannot be issued or paid/)).toBeNull();
+});
+
+/** A big price waiting for Ben ("Ben checks Handy's price first, then the link goes out"; ruling 159). */
+const heldPrice: ExceptionItem = {
+  ...held,
+  id: 'held:quote_review:job-8',
+  reason: 'quote_review',
+  review: {
+    versionId: '20000000-0000-4000-8000-000000000001',
+    reasons: ['over_money_line', 'survey_needed'],
+    totalPence: 61_200,
+    lines: [
+      { lineKey: 'line-1', description: 'Rehang the kitchen door', minutes: 220, pence: 30_600 },
+      { lineKey: 'line-2', description: 'Rehang the bathroom door', minutes: 220, pence: 30_600 },
+    ],
+  },
+};
+
+it('shows a price to check with why it waits, and sends the price on screen', async () => {
+  const { calls } = renderApp({
+    answers: {
+      ...ME,
+      ...answer('deskExceptions', { items: [heldPrice] }),
+      [`POST ${pathOf('resolveException', { exceptionId: heldPrice.id })}`]: {
+        id: heldPrice.id,
+        outcome: 'resolved',
+      },
+    },
+  });
+  expect(await screen.findByText('Price to check before it goes')).toBeVisible();
+  expect(
+    screen.getByText(
+      'The customer would pay £612.00. Why it is checked: at or over the price check line, someone needs to see it first.',
+    ),
+  ).toBeVisible();
+  expect(screen.getByText('Rehang the kitchen door: 3h 40m, £306.00')).toBeVisible();
+  // "Remove Close, so Ben either sends or changes the price" (the founder's answer, 30 Nov 2026).
+  expect(screen.queryByRole('button', { name: /^close/i })).toBeNull();
+  expect(screen.queryByText(/send nothing/i)).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Send at £612.00' }));
+  await waitFor(() =>
+    expect(calls).toContainEqual(
+      expect.objectContaining({
+        method: 'POST',
+        body: { resolution: 'approved', versionId: '20000000-0000-4000-8000-000000000001' },
+      }),
+    ),
+  );
+});
+
+it('posts only what he changed on a held price, and only for the price on screen', async () => {
+  const changePath = pathOf('deskHeldPriceChange', { exceptionId: heldPrice.id });
+  const { calls } = renderApp({
+    answers: {
+      ...ME,
+      ...answer('deskExceptions', { items: [heldPrice] }),
+      [`POST ${changePath}`]: { versionId: '20000000-0000-4000-8000-000000000002', totalPence: 20_400 },
+    },
+  });
+  await userEvent.click(await screen.findByText('Change the price'));
+  const work = screen.getByRole('button', { name: 'Work out the new price' });
+  expect(work).toBeDisabled();
+  const minutes = screen.getByRole('spinbutton', { name: 'Minutes for Rehang the kitchen door' });
+  await userEvent.clear(minutes);
+  await userEvent.type(minutes, '150');
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Take off Rehang the bathroom door' }));
+  await userEvent.click(work);
+  await waitFor(() =>
+    expect(calls).toContainEqual(
+      expect.objectContaining({
+        path: changePath,
+        method: 'POST',
+        body: {
+          versionId: '20000000-0000-4000-8000-000000000001',
+          lines: [
+            { lineKey: 'line-1', minutes: 150 },
+            { lineKey: 'line-2', remove: true },
+          ],
+        },
+      }),
+    ),
+  );
+  expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1);
 });

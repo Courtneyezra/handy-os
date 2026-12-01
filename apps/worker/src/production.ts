@@ -15,6 +15,7 @@ import {
   prewarmModelCache,
   tracedRecording,
   transcribeRoute,
+  quoteMessageComposer,
   voiceNotesThroughTheLayer,
 } from '@handy-os/agents';
 import {
@@ -37,7 +38,7 @@ import {
   type BridgeDeps,
 } from '@handy-os/comms';
 import { sweepRetention } from '@handy-os/compliance';
-import { configuredVroom } from '@handy-os/orchestration';
+import { configuredVroom, watchUnsentQuotes } from '@handy-os/orchestration';
 import { screwfixApifyFromEnv } from '@handy-os/quoting';
 import {
   loadProductionConfig,
@@ -56,6 +57,7 @@ import {
   s3ObjectStore,
   documentStoreFromObjectStore,
 } from '@handy-os/money';
+import { scheduleBookingReminders } from '@handy-os/scheduling';
 import { registerCaseLifecycle } from './dbos/case-lifecycle';
 import { registerLeadNudges, type LeadNudges } from './dbos/lead-nudges';
 import { leadNudgeDue, leadScopedTurn } from './lead-agent';
@@ -63,6 +65,7 @@ import { configureDbos, launchDbos, shutdownDbos } from './dbos/runtime';
 import { startHealthServer } from './health';
 import { deadQueueHandlers, queueHandlers, type HandlerDependencies } from './handlers';
 import { createWorker } from './queue';
+import { LOST_RETRY_SWEEP_INTERVAL_MS, sweepLostRetries } from './lost-retries';
 import { startDeskLoop } from './desk-loop';
 import { scheduleWeeklyPayoutRun } from './payout-run';
 import { scheduleMaterialsImport } from './materials-import';
@@ -71,6 +74,7 @@ import { deskFor, workDeskQueue, PRODUCTION_DESK_FLAGS, type DeskWorkerDeps } fr
 import { STALL_WATCH_INTERVAL_MS, watchCustomerWaiting } from './customer-waiting';
 
 const RETENTION_INTERVAL_MS = 60 * 60 * 1000;
+const UNSENT_QUOTE_WATCH_INTERVAL_MS = 60_000;
 
 /** The worker's providers, the call bridge Ben is rung through, and the queue's handlers, all on the same providers. */
 export function workerComposition(
@@ -197,6 +201,7 @@ export function workerComposition(
         ? createPushoverProvider({ appToken: config.pushoverAppToken, ...fetched })
         : null,
       quoteAgent: { client: modelLayer(), vroom: configuredVroom() },
+      quoteMessage: quoteMessageComposer(modelLayer()),
       screwfix,
     }),
     /** Whether the weekly Screwfix import is on: `APIFY_TOKEN` is set. */
@@ -270,6 +275,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   worker.start();
   started = true;
   await scheduleWeeklyPayoutRun(handle.db, { businessId: config.businessId }, new Date());
+  await scheduleBookingReminders(handle.db, { businessId: config.businessId }, new Date());
   if (materialsImport)
     await scheduleMaterialsImport(handle.db, { businessId: config.businessId }, new Date());
   // The prompt cache is warmed once per deploy (decision 8), off the critical path: a prompt that
@@ -316,11 +322,35 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     STALL_WATCH_INTERVAL_MS,
   );
+  // A draft nothing sent goes on Ben's queue, and a card whose quote has moved on is closed.
+  const unsentQuotes = startDeskLoop(
+    () =>
+      watchUnsentQuotes(handle.db, context).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'unsent quotes' }, error),
+      ),
+    UNSENT_QUOTE_WATCH_INTERVAL_MS,
+  );
+  // Retries an older worker discarded, or that ended with nobody told, go on Ben's queue. Repeated,
+  // because during a deploy the older worker is still claiming after this one has started.
+  const lostRetries = startDeskLoop(
+    () =>
+      sweepLostRetries(handle.db, context, {
+        worker,
+        onError: (error) => reportFailure({ about: 'lost retries' }, error),
+      }).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'lost retries' }, error),
+      ),
+    LOST_RETRY_SWEEP_INTERVAL_MS,
+  );
   const stop = () => {
     const deskStopped = desk.stop();
+    const lostRetriesStopped = lostRetries.stop();
     const retentionStopped = retention.stop();
     const stallWatchStopped = stallWatch.stop();
     const waitingNoticesStopped = waitingNotices.stop();
+    const unsentQuotesStopped = unsentQuotes.stop();
     server.close(() => {
       void Promise.all([
         worker.stop(),
@@ -328,6 +358,8 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         retentionStopped,
         stallWatchStopped,
         waitingNoticesStopped,
+        unsentQuotesStopped,
+        lostRetriesStopped,
       ])
         .then(() => shutdownDbos({ waitMs: 60_000 }))
         .then(() => system.end())

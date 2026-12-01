@@ -1,4 +1,6 @@
 # 115-web-form-lead (drafted as 15): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+# Aligned 30 Nov 2026: a form enquiry the desk can reach on WhatsApp is answered and scoped there and is not Ben's
+# (the founder, 13 and 14 Nov 2026), so turn 1 raises no call task for him; call_task_raised became no_escalation.
 id: 115-web-form-lead
 title: Web form enquiry answered on WhatsApp
 rulings: [250, 25, 37, 49, 175, 176, 202, 257, 187, PRD-R4, 269, 270]
@@ -15,7 +17,7 @@ turns:
   expect:
     sender: template:web_enquiry_ack_context
     sample: ['Hi Tom, thanks for getting in touch. We got your message: "Two internal doors to hang (I have the doors) and a lock to fit on the bathroom door." Reply here with anything else that helps and we will price it up for you.']
-    checks: ['template_sent:web_enquiry_ack_context', no_postcode_ask, no_call_offer, call_task_raised]
+    checks: ['template_sent:web_enquiry_ack_context', no_postcode_ask, no_call_offer, no_escalation]
 - customer: ['Hi, following up on my form. The doors are standard size and already here, the lock is a normal thumb-turn one. What else do you need?']
   media: []
   channel: whatsapp

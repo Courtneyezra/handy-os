@@ -17,6 +17,7 @@ import {
 import { receiveMessage } from './inbound';
 import { sendMessage, deliveryReported } from './gate';
 import { withBusiness } from '@handy-os/db';
+import { addIdentifier } from '@handy-os/identity';
 import { listOpenExceptions, RE_COMES_BACK } from '@handy-os/desk';
 import { createFakeProviders } from './providers/fakes';
 
@@ -137,11 +138,10 @@ it('permits only approved copy after a synchronous recipient rejection', async (
     channel: 'sms',
   });
   await receiveSms(c.phone);
-  expect(await c.send(inboundHoldingBody(business.businessPhone))).toMatchObject({
-    outcome: 'sent',
-    channel: 'sms',
-    fellBack: true,
-  });
+  // The refusal is remembered: WhatsApp is not asked again, and the approved copy goes straight by SMS.
+  const again = await c.send(inboundHoldingBody(business.businessPhone));
+  expect(again).toMatchObject({ outcome: 'sent', channel: 'sms', fellBack: false });
+  if (again.outcome === 'sent') expect(again.attempts.map((a) => a.channel)).toEqual(['sms']);
 });
 it('applies approved copy to delivery-callback fallback too', async () => {
   for (const approved of [false, true]) {
@@ -200,9 +200,15 @@ it.each(['agent.desk', 'system.case_router'] as const)(
 );
 
 it.each([
+  // Intent: a booking's confirmation and day-before reminder go by SMS until their WhatsApp
+  // templates are approved, so their fixed lines are approved SMS copy.
   [
     'system.notification',
-    "You're booked with Test Handyman on Tuesday 6 October. We'll message you when he sets off.",
+    "Hi Test, you're booked with Sam on Tuesday 6 October 2026, arriving between 9am and 1pm. We'll message you when he sets off.",
+  ],
+  [
+    'system.notification',
+    "Hi Test, a reminder that you're booked with Sam tomorrow, Tuesday 6 October 2026, arriving from 9am. We'll message you when he sets off.",
   ],
   ['system.notification', 'Test Handyman is on the way.'],
   ['system.notification', 'Test Handyman has arrived.'],
@@ -285,5 +291,235 @@ it.each(['immediate', 'callback'] as const)(
     expect(providers.messaging.sent.filter((m) => m.to === c.phone && m.channel === 'sms')).toMatchObject([
       { body: expect.stringContaining('sorry we missed your call') },
     ]);
+  },
+);
+
+/** A send by a system sender or the desk, prepared against everything the party has said. */
+async function sendAs(
+  sender: 'agent.desk' | 'system.quote',
+  toPartyId: string,
+  body: string,
+  channel: 'sms' | 'whatsapp' = 'whatsapp',
+) {
+  return sendMessage(
+    t.db,
+    business,
+    {
+      preparedThrough: await withBusiness(t.db, business, (scope) => customerInputSequence(scope, toPartyId)),
+      sender,
+      approver: sender === 'agent.desk' ? agentActor('desk') : systemActor('quote'),
+      ...(sender === 'agent.desk' ? { runId: randomUUID() } : {}),
+      toPartyId,
+      channel,
+      body,
+      idempotencyKey: randomUUID(),
+    },
+    { providers, now },
+  );
+}
+const wiresTo = (phone: string) => providers.messaging.sent.filter((m) => m.to === phone);
+
+const QUOTE_LINK = 'https://quotes.example.invalid/q/test-token';
+/** `quote_ready_link` and `quote_ready_picks_v1` as texts, typed from their copy with the slots filled. */
+const QUOTE_TEXTS = [
+  `Hi Test, your quote is ready. Everything is on the link, the itemised price and the booking: ${QUOTE_LINK}. Any questions, just reply here.`,
+  `Hi Test, your quote for dripping tap is ready. It has an instant fixed price you can book now, and our handymen may add their own prices between jobs. See your quote: ${QUOTE_LINK}`,
+];
+/** Words of the sender's own, and the instant price's copy without the link a text has no button for. */
+const NOT_QUOTE_TEXTS = [
+  `Hi Test, I have priced your dripping tap and it is all here: ${QUOTE_LINK}`,
+  'Hi Test, your quote for dripping tap is ready. It has an instant fixed price you can book now, and our handymen may add their own prices between jobs.',
+];
+
+/**
+ * Intent: once WhatsApp refuses a number the quote link goes by SMS as approved fixed copy (ruling
+ * 250), as it does to someone who texts us, and in no words of the sender's own (ruling 34).
+ */
+it.each(['refused', 'texting'] as const)(
+  'lets system.quote text a %s number the quote-ready words and nothing else',
+  async (evidence) => {
+    const c = await customer(evidence === 'texting' ? 'sms' : 'whatsapp');
+    const text = (body: string) => sendAs('system.quote', c.partyId, body, 'sms');
+    if (evidence === 'refused') {
+      // Neither refused nor ever texting: the link stays on WhatsApp.
+      for (const body of QUOTE_TEXTS)
+        expect(await text(body)).toMatchObject({ outcome: 'refused', reason: 'not_permitted' });
+      providers.messaging.failNext('whatsapp', c.phone, 63003);
+      expect(await sendAs('system.quote', c.partyId, NOT_QUOTE_TEXTS[0]!)).toMatchObject({
+        outcome: 'failed',
+        whatsappFailure: 'not_on_whatsapp',
+      });
+    }
+    for (const body of NOT_QUOTE_TEXTS)
+      expect(await text(body)).toMatchObject({ outcome: 'refused', reason: 'not_permitted' });
+    for (const body of QUOTE_TEXTS)
+      expect(await text(body)).toMatchObject({ outcome: 'sent', channel: 'sms' });
+    expect(wiresTo(c.phone).map((m) => [m.channel, m.body])).toEqual(QUOTE_TEXTS.map((b) => ['sms', b]));
+  },
+);
+
+/** Intent: once WhatsApp refuses a number, the system stops trying WhatsApp there. */
+it('remembers a refusal that went by SMS at once, until they write on WhatsApp', async () => {
+  const c = await customer();
+  await receiveSms(c.phone);
+  providers.messaging.failNext('whatsapp', c.phone, 63003);
+  const pointer = inboundHoldingBody(business.businessPhone);
+  const channels = async () => {
+    const sent = await c.send(pointer);
+    return 'attempts' in sent ? sent.attempts?.map((a) => a.channel) : sent.outcome;
+  };
+  expect(await channels()).toEqual(['whatsapp', 'sms']);
+  expect(await channels()).toEqual(['sms']);
+  await receiveMessage(
+    t.db,
+    business,
+    {
+      channel: 'whatsapp',
+      from: `whatsapp:${c.phone}`,
+      to: `whatsapp:${business.businessPhone}`,
+      body: 'I am on here now',
+      providerMessageId: randomUUID(),
+    },
+    { now },
+  );
+  expect(await channels()).toEqual(['whatsapp', 'sms']);
+});
+
+/** Intent: a refusal stands until something shows the number can be reached on WhatsApp. */
+it('asks WhatsApp again once the provider reports the refused message delivered after all', async () => {
+  const c = await customer();
+  await receiveSms(c.phone);
+  const pointer = inboundHoldingBody(business.businessPhone);
+  const first = await c.send(pointer);
+  if (first.outcome !== 'sent') throw new Error(first.outcome);
+  for (const [status, code] of [
+    ['failed', 63003],
+    ['delivered', null],
+  ] as const)
+    await deliveryReported(
+      t.db,
+      business,
+      { deliveryId: first.deliveryId!, status, code },
+      { providers, now },
+    );
+  expect(await c.send(pointer)).toMatchObject({ outcome: 'sent', channel: 'whatsapp' });
+});
+
+/** A WhatsApp customer who also gave an email address. */
+async function withEmail() {
+  const c = await customer();
+  const email = `lead.${c.phone.slice(-6)}@example.invalid`;
+  await withBusiness(t.db, business, (scope) =>
+    addIdentifier(scope, {
+      partyId: c.partyId,
+      address: { kind: 'email', value: email },
+      source: 'staff',
+      by: partyActor(business.parties.operator),
+    }),
+  );
+  return { ...c, email };
+}
+const lettersTo = (email: string) => providers.email.sent.filter((m) => m.to === email);
+const unsentCards = async (conversationId: string) =>
+  (await withBusiness(t.db, business, listOpenExceptions)).filter(
+    (e) => e.conversationId === conversationId && e.reason === 'message_unsent',
+  );
+const DESK_WORDS = 'Thanks, Test.\n---\nWhat is the postcode for the *new tap*?';
+const AS_A_LETTER = 'Thanks, Test.\n\nWhat is the postcode for the new tap?';
+
+/**
+ * Intent: a lead WhatsApp cannot reach still gets the desk's reply, by email when they gave one, and
+ * the desk's own words never go by SMS to a number that never texted (ruling 34).
+ */
+it.each(['immediate', 'callback'] as const)(
+  'sends the desk’s words by email after an %s WhatsApp refusal, and straight by email from then on',
+  async (path) => {
+    const c = await withEmail();
+    if (path === 'immediate') providers.messaging.failNext('whatsapp', c.phone, 63003);
+    const first = await sendAs('agent.desk', c.partyId, DESK_WORDS);
+    if (path === 'callback') {
+      if (first.outcome !== 'sent') throw new Error(first.outcome);
+      expect(lettersTo(c.email)).toEqual([]);
+      const report = { deliveryId: first.deliveryId!, status: 'failed' as const, code: 63003 };
+      expect(await deliveryReported(t.db, business, report, { providers, now })).toMatchObject({
+        outcome: 'fell_back',
+      });
+      // The provider repeating itself sends nothing more.
+      await deliveryReported(t.db, business, report, { providers, now });
+    } else expect(first).toMatchObject({ outcome: 'sent', channel: 'email', fellBack: false });
+    expect(lettersTo(c.email).map((m) => m.text)).toEqual([AS_A_LETTER]);
+    expect(await unsentCards(c.conversationId)).toEqual([]);
+
+    const whatsappBefore = wiresTo(c.phone).length;
+    const next = await sendAs('agent.desk', c.partyId, 'Which floor is the bathroom on?');
+    expect(next).toMatchObject({ outcome: 'sent', channel: 'email' });
+    if (next.outcome === 'sent') expect(next.attempts.map((a) => a.channel)).toEqual(['email']);
+    expect(lettersTo(c.email).map((m) => m.text)).toEqual([AS_A_LETTER, 'Which floor is the bathroom on?']);
+    expect(wiresTo(c.phone)).toHaveLength(whatsappBefore);
+  },
+);
+
+/** Intent: with no email, Ben gets the existing unsent-message card and WhatsApp is not asked again. */
+it('records the desk’s words to a refused number with no email as unsent, for Ben', async () => {
+  const c = await customer();
+  providers.messaging.failNext('whatsapp', c.phone, 63003);
+  expect(await sendAs('agent.desk', c.partyId, DESK_WORDS)).toMatchObject({ outcome: 'failed' });
+  const next = await sendAs('agent.desk', c.partyId, 'Which floor is the bathroom on?');
+  expect(next).toMatchObject({ outcome: 'failed', whatsappFailure: 'not_on_whatsapp', attempts: [] });
+  expect(wiresTo(c.phone)).toEqual([]);
+  if (next.outcome !== 'failed') return;
+  const open = await withBusiness(t.db, business, listOpenExceptions);
+  expect(open.map((e) => e.key)).toContain(`message_unsent:${next.turnId}`);
+});
+
+/**
+ * Intent: a refused number changes nothing for a person's own reply outside the window: it never
+ * becomes a text (ruling 34) and they are told at once.
+ */
+it('refuses a person’s reply to a refused number outside the window, so they are told at once', async () => {
+  const c = await customer();
+  providers.messaging.failNext('whatsapp', c.phone, 63003);
+  await sendAs('agent.desk', c.partyId, DESK_WORDS);
+  const reply = await sendMessage(
+    t.db,
+    business,
+    {
+      preparedThrough: await withBusiness(t.db, business, (scope) => customerInputSequence(scope, c.partyId)),
+      sender: 'desk.human_reply',
+      approver: partyActor(business.parties.operator),
+      toPartyId: c.partyId,
+      channel: 'whatsapp',
+      body: 'I can come on Thursday.',
+      idempotencyKey: randomUUID(),
+    },
+    { providers, now: () => new Date('2026-10-08T12:00:00Z') },
+  );
+  expect(reply).toMatchObject({ outcome: 'refused', reason: 'window_shut' });
+  expect(wiresTo(c.phone)).toEqual([]);
+});
+
+/** Intent: by email "when there is no usable mobile": approved copy a text cannot carry goes there. */
+it.each(['immediate', 'callback'] as const)(
+  'moves approved desk copy to email when the refused number takes no text (%s)',
+  async (path) => {
+    const c = await withEmail();
+    await receiveSms(c.phone);
+    providers.messaging.lineTypes.set(c.phone, 'voip');
+    if (path === 'immediate') providers.messaging.failNext('whatsapp', c.phone, 63003);
+    const pointer = inboundHoldingBody(business.businessPhone);
+    const sent = await sendAs('agent.desk', c.partyId, pointer);
+    if (path === 'callback') {
+      if (sent.outcome !== 'sent') throw new Error(sent.outcome);
+      expect(
+        await deliveryReported(
+          t.db,
+          business,
+          { deliveryId: sent.deliveryId!, status: 'failed', code: 63003 },
+          { providers, now },
+        ),
+      ).toMatchObject({ outcome: 'fell_back' });
+    } else expect(sent).toMatchObject({ outcome: 'sent', channel: 'email' });
+    expect(wiresTo(c.phone).filter((m) => m.channel === 'sms')).toEqual([]);
+    expect(lettersTo(c.email).map((m) => m.text)).toEqual([pointer]);
   },
 );

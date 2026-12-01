@@ -2,10 +2,14 @@
  * Booking a named handyman: his own sheet, with his face at the top, the day she chose, what she
  * pays today and in all, and his free extra, before she goes to pay. Nothing here prices anything:
  * every figure is his offer's, as the API gave it.
+ *
+ * While the job still needs its full service address, the sheet asks for it with the form Handy's
+ * own Review and pay uses, and its one button saves it: there is no way to pay until it is on record.
  */
 import { ChevronRight, X } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { pounds } from '../format';
+import { ADDRESS_FORM } from '../express/AddressForm';
 import { longDay } from '../express/choice';
 import '../express/express.css';
 import './picks.css';
@@ -18,6 +22,8 @@ export function PickReviewSheet({
   jobs,
   busy,
   problem,
+  address = null,
+  addressBusy = false,
   onPay,
   onClose,
 }: {
@@ -27,6 +33,9 @@ export function PickReviewSheet({
   jobs: readonly string[];
   busy: boolean;
   problem: string | null;
+  /** The service address form, while the job still needs one; null once it is on record. */
+  address?: ReactNode;
+  addressBusy?: boolean;
   onPay: () => void;
   onClose: () => void;
 }) {
@@ -79,15 +88,28 @@ export function PickReviewSheet({
               <b>{pounds(offer.pricePence)}</b>
             </p>
           </section>
+          {address}
           {problem && (
             <p className="ex-bar-alert" role="alert">
               {problem}
             </p>
           )}
-          <button type="button" className="ex-book pk-review-pay" disabled={busy} onClick={onPay}>
-            Pay {pounds(offer.depositPence)} deposit · book {offer.firstName}
-            <ChevronRight size={20} strokeWidth={2.6} aria-hidden="true" />
-          </button>
+          {address ? (
+            <button
+              type="submit"
+              form={ADDRESS_FORM}
+              className="ex-book pk-review-pay"
+              disabled={addressBusy}
+            >
+              {addressBusy ? 'Saving…' : 'Save address'}
+              <ChevronRight size={20} strokeWidth={2.6} aria-hidden="true" />
+            </button>
+          ) : (
+            <button type="button" className="ex-book pk-review-pay" disabled={busy} onClick={onPay}>
+              Pay {pounds(offer.depositPence)} deposit · book {offer.firstName}
+              <ChevronRight size={20} strokeWidth={2.6} aria-hidden="true" />
+            </button>
+          )}
           <p className="pk-review-note">The rest is paid when the job is done.</p>
         </div>
       </div>

@@ -16,11 +16,20 @@
  *     avoid. Durable dead-handler recovery commits atomically with terminal status; see the
  *     DeadHandlers contract below. If it fails, the lease remains retryable and the rest of the
  *     claimed batch still runs.
+ *   - A worker that does not know a job's kind marks it dead without running any dead handler, as an
+ *     older version does while two versions overlap in a deploy. `recoverDiscarded` runs the handler
+ *     afterwards for the kinds in `RECOVERABLE_DISCARDS`.
  *
  * The queue is read here across businesses, as the role that owns the table; each claimed job is
  * then handed to its handler with its business, and the handler does its work inside `withBusiness`.
  */
-import { QUEUE_REGISTRY, isQueueJobType, type QueueJobPayload, type QueueJobType } from '@handy-os/contracts';
+import {
+  QUEUE_REGISTRY,
+  isQueueJobType,
+  publicMessage,
+  type QueueJobPayload,
+  type QueueJobType,
+} from '@handy-os/contracts';
 import {
   APP_ROLE,
   queueSchema,
@@ -50,9 +59,12 @@ export interface QueueWork<T extends QueueJobType = QueueJobType> {
 /** Runs one kind of queued work. It may be run more than once for the same job. */
 export type QueueHandler<T extends QueueJobType> = (work: QueueWork<T>, now: Date) => Promise<unknown>;
 export type QueueHandlers = { [T in QueueJobType]: QueueHandler<T> };
-/** Runs in the terminal transaction. Use its scope; no nested transaction or transport. Must be idempotent. */
+/**
+ * Runs in the terminal transaction, or in `recoverDiscarded`'s. Use its scope; no nested transaction
+ * or transport. Must be idempotent.
+ */
 export type DeadHandlers = {
-  [T in QueueJobType]?: (work: QueueWork<T>, scope: BusinessScope) => Promise<unknown>;
+  [T in QueueJobType]?: (work: QueueWork<T>, scope: BusinessScope, at: Date) => Promise<unknown>;
 };
 
 export interface DeadJob {
@@ -90,6 +102,12 @@ export interface RunSummary {
 export interface Worker {
   /** Run everything that is due now, including work those jobs queue for now. */
   runDue(): Promise<RunSummary>;
+  /**
+   * Run, once each, the dead handler of every recoverable job a worker marked dead for not knowing
+   * its kind. A handler that fails is told to `onError` and its job is taken again on the next call.
+   * Answers how many ran.
+   */
+  recoverDiscarded(): Promise<number>;
   /** Poll for due work until stopped. */
   start(pollMs?: number): void;
   /** Stop polling, and wait for the batch in hand to finish: the run takes no further batch. */
@@ -105,11 +123,25 @@ export const defaultRetryDelayMs = (attempt: number): number =>
 /** A guard on one run, never a limit real work meets: a handler that requeues itself for now forever. */
 const MAX_BATCHES_PER_RUN = 1_000;
 
-const errorText = (error: unknown): string =>
-  (error instanceof Error ? `${error.name}: ${error.message}` : String(error)).slice(0, 2_000);
+const errorText = (error: unknown): string => publicMessage(error).slice(0, 2_000);
+
+/** Stored on the row, and read back by `recoverDiscarded`: workers already deployed write these words. */
+const unknownKind = (type: string) => new Error(`${type} is not in the queue vocabulary`);
+
+/**
+ * The kinds an earlier version of the worker can meet without knowing them, whose discard leaves a
+ * customer waiting with nobody told. Each has a dead handler.
+ */
+const RECOVERABLE_DISCARDS = [
+  'inbound.message.retry',
+  'case.draft_retry',
+] as const satisfies readonly QueueJobType[];
+
+/** Added to a discarded job's error as its dead handler commits, so it runs once. */
+const RECOVERED_MARK = '; its dead handler has since run';
 
 type Row = typeof queueJobs.$inferSelect;
-type DeadHandler = (work: QueueWork, scope: BusinessScope) => Promise<unknown>;
+type DeadHandler = (work: QueueWork, scope: BusinessScope, at: Date) => Promise<unknown>;
 
 export function createWorker(options: WorkerOptions): Worker {
   assertRoutingConfigured();
@@ -203,7 +235,7 @@ export function createWorker(options: WorkerOptions): Worker {
             .set({ status: 'dead', finishedAt: at, lockedUntil: null, lastError })
             .where(eq(queueJobs.id, row.id));
           if (dead && work)
-            await withBusiness(tx, { businessId: row.businessId }, (scope) => dead(work, scope));
+            await withBusiness(tx, { businessId: row.businessId }, (scope) => dead(work, scope, at));
         });
       } catch (failure) {
         summary.retried++;
@@ -234,8 +266,7 @@ export function createWorker(options: WorkerOptions): Worker {
     const [owned] = await db.select({ id: queueJobs.id }).from(queueJobs).where(mine(row, clock()));
     if (!owned) return;
     // Work the vocabulary does not know, or whose payload is not its type's, can never succeed.
-    if (!isQueueJobType(row.type))
-      return fail(row, new Error(`${row.type} is not in the queue vocabulary`), summary, true);
+    if (!isQueueJobType(row.type)) return fail(row, unknownKind(row.type), summary, true);
     const payload = QUEUE_REGISTRY[row.type].payload.safeParse(row.payload);
     if (!payload.success)
       return fail(row, new Error(`the payload is not a ${row.type} payload`), summary, true);
@@ -287,6 +318,60 @@ export function createWorker(options: WorkerOptions): Worker {
     return summary;
   }
 
+  const discarded = () =>
+    and(
+      eq(queueJobs.status, 'dead'),
+      or(
+        ...RECOVERABLE_DISCARDS.map((type) =>
+          and(eq(queueJobs.type, type), eq(queueJobs.lastError, errorText(unknownKind(type)))),
+        ),
+      ),
+    );
+
+  /** The mark and the handler's recovery commit together, or neither does. */
+  const recover = (id: string) =>
+    db.transaction(async (tx) => {
+      const [row] = await tx
+        .select()
+        .from(queueJobs)
+        .where(and(eq(queueJobs.id, id), discarded()))
+        .for('update', { skipLocked: true });
+      if (!row) return false;
+      const type = row.type as (typeof RECOVERABLE_DISCARDS)[number];
+      const dead = options.deadHandlers?.[type] as DeadHandler | undefined;
+      if (!dead) return false;
+      const work: QueueWork = {
+        id: row.id,
+        businessId: row.businessId,
+        type,
+        payload: QUEUE_REGISTRY[type].payload.parse(row.payload),
+        attempt: row.attempts,
+      };
+      await tx
+        .update(queueJobs)
+        .set({ lastError: `${row.lastError}${RECOVERED_MARK}` })
+        .where(eq(queueJobs.id, row.id));
+      await withBusiness(tx, { businessId: row.businessId }, (scope) => dead(work, scope, clock()));
+      return true;
+    });
+
+  async function recoverDiscarded(): Promise<number> {
+    const rows = await db
+      .select({ id: queueJobs.id })
+      .from(queueJobs)
+      .where(discarded())
+      .orderBy(asc(queueJobs.finishedAt));
+    let recovered = 0;
+    for (const { id } of rows) {
+      try {
+        if (await recover(id)) recovered++;
+      } catch (failure) {
+        options.onError?.(failure);
+      }
+    }
+    return recovered;
+  }
+
   let timer: ReturnType<typeof setTimeout> | null = null;
   let running: Promise<unknown> = Promise.resolve();
   let stopped = true;
@@ -294,6 +379,7 @@ export function createWorker(options: WorkerOptions): Worker {
 
   return {
     runDue,
+    recoverDiscarded,
     start(pollMs = 1_000) {
       if (!stopped) return;
       stopped = false;

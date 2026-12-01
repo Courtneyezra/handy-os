@@ -27,6 +27,7 @@ import {
   QUOTE_WAIT_CLOSED_LINE,
   QUOTE_WAIT_LINE,
   QUOTE_WAIT_NO_HANDYMAN_LINE,
+  QUOTE_WAIT_REVIEW_LINE,
   QUOTE_WAIT_UPDATE_LINE,
   QUOTE_WAIT_UPDATE_TEMPLATE,
   systemActor,
@@ -56,7 +57,9 @@ import {
   readQuoteWaitSettings,
   setQuoteWaitSetting,
   startQuoteWait,
+  vetHandyman,
 } from '@handy-os/orchestration';
+import { addTestHandyman } from '@handy-os/orchestration/testing';
 import { approveOrEditQuote, deliverApprovedQuote, draftQuote, loadQuoteVersion } from '@handy-os/quoting';
 import { createFakeModel } from '@handy-os/quoting/testing';
 import { queueHandlers } from './handlers';
@@ -69,6 +72,11 @@ beforeAll(async () => {
   t = await realPostgres();
   business = (await seedTestBusinesses(t.db)).first;
   providers = createFakeProviders();
+  // Ben has vetted a door fitter, so a draft for the sticking door has someone to go to.
+  const fitter = await addTestHandyman(t.db, business, { skills: ['door_fitting'], now: MORNING });
+  await withBusiness(t.db, business, (scope) =>
+    vetHandyman(scope, { partyId: fitter, approved: true, insuredUntil: '2027-11-01', by }, MORNING),
+  );
 }, 180_000);
 afterAll(() => t.close());
 
@@ -118,9 +126,11 @@ async function writesIn(from: string, body: string) {
 
 /**
  * A customer whose job is scoped and drafted for a handyman to price: no SKU, so nothing sends
- * itself. `assigned` gives the job a lead, who can then approve the draft.
+ * itself. `assigned` gives the job a lead, who can then approve the draft. `minutes` is the time the
+ * job's one line is estimated at.
  */
-async function scoped(options: { assigned?: boolean } = {}) {
+async function scoped(options: { assigned?: boolean; minutes?: number } = {}) {
+  const minutes = options.minutes ?? 60;
   const phone = mobile();
   const arrived = await writesIn(phone, 'The back door sticks, can you ease it? NG7 4DU');
   const jobId = await within(async (scope) => {
@@ -170,9 +180,9 @@ async function scoped(options: { assigned?: boolean } = {}) {
             lineId: 'line_1',
             title: 'Ease the sticking back door',
             category: 'door_fitting',
-            minutesLow: 60,
-            minutesHigh: 60,
-            minutesPoint: 60,
+            minutesLow: minutes,
+            minutesHigh: minutes,
+            minutesPoint: minutes,
             materials: [],
             flags: [],
             confidence: 'high',
@@ -182,7 +192,7 @@ async function scoped(options: { assigned?: boolean } = {}) {
             procedure: [],
             assumptions: [],
             notIncluded: [],
-            modelMinutes: 60,
+            modelMinutes: minutes,
             addedFromThread: false,
           },
         ],
@@ -273,6 +283,27 @@ describe('the wait line, decided in code', () => {
     );
     expect(uncovered).toEqual({ promise: 'no_handyman', line: QUOTE_WAIT_NO_HANDYMAN_LINE });
     expect(QUOTE_WAIT_NO_HANDYMAN_LINE).not.toMatch(/within the hour/i);
+  });
+
+  it('says only that we will have a look while Ben checks the price, at any hour (ruling 273)', async () => {
+    clock = MORNING.getTime();
+    // More than a day on site, on a job nobody holds: Handy's own price waits for its check.
+    const job = await scoped({ minutes: 600 });
+    for (const at of [MORNING, new Date('2026-11-04T21:00:00Z')])
+      for (const covered of [true, false])
+        expect(
+          await within((scope) =>
+            quoteWaitFor(scope, { jobId: job.jobId, versionId: job.versionId, covered }, at),
+          ),
+        ).toEqual({ promise: 'review', line: QUOTE_WAIT_REVIEW_LINE });
+    expect(QUOTE_WAIT_REVIEW_LINE).toBe('Let us have a look at it.');
+
+    // Even where a wait that promised a time went first, nothing more is promised while it is held.
+    await told(job);
+    pass(90 * MINUTE);
+    await queuePass();
+    expect(sentTo(job.phone)).toEqual([`Lovely, thanks.\n\n${QUOTE_WAIT_LINE}`]);
+    expect(await waitCard(job.jobId)).toBeNull();
   });
 
   it('reads each line and each timing from its setting, over the default', async () => {

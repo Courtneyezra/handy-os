@@ -12,11 +12,12 @@
  *                    where an older call recorded one),
  *                    and the call text and amendments copied into a case file (open or closed)
  *   customer_media   a customer's `customer_photo` and `customer_video` files
- *   conversation     the words of a `conversation` turn, and the desk's record of a closed file,
- *                    from its last change
+ *   conversation     the words of a `conversation` turn, a kept message that never became one
+ *                    (counted with the turns), and the desk's record of a closed file, from its
+ *                    last change
  *   transient        anything recorded as `transient`
  *
- * It changes turns, documents and case files and no other table. A document of a kind erasure keeps
+ * It changes turns, kept messages, documents and case files and no other table. A document of a kind erasure keeps
  * for a legal obligation (`KEPT_DOCUMENT_KINDS`: invoices, quotes, certificates, receipts, price
  * photos) is never swept, even one recorded as `transient`; nor is a turn recorded as a job or
  * financial record, or the handyman's own photos of the work.
@@ -25,11 +26,23 @@
  * default. Proved by the V1 journey `retention-ages-out-recordings-and-media` and retention.test.ts.
  */
 import { appendEvent } from '@handy-os/db';
-import { systemActor, type Actor, type DocumentKind } from '@handy-os/contracts';
+import {
+  IMAGE_VARIANTS_BY_KIND,
+  imageVariantStorageKey,
+  systemActor,
+  type Actor,
+  type DocumentKind,
+} from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { and, asc, eq, inArray, isNull, lt, ne, notInArray, sql } from 'drizzle-orm';
 import { KEPT_DOCUMENT_KINDS, type FileEraser } from './erasure';
-import { markDocumentErased, redactCaseFile, redactTurn, type Redaction } from './redact';
+import {
+  markDocumentErased,
+  redactCaseFile,
+  redactInboundReceipt,
+  redactTurn,
+  type Redaction,
+} from './redact';
 import {
   loadRetentionPolicy,
   retentionCutoff,
@@ -37,7 +50,7 @@ import {
   type RetentionPolicy,
 } from './retention-policy';
 
-const { caseFiles, documents, turns } = schema;
+const { caseFiles, documents, inboundReceipts, turns } = schema;
 
 export const RETENTION_ACTOR: Actor = systemActor('retention');
 
@@ -58,6 +71,8 @@ export interface RetentionReport {
 interface Due {
   documents: Array<{ id: string; storageKey: string }>;
   turns: string[];
+  /** Kept messages that never became turns, past the conversation period. */
+  receipts: string[];
   caseFiles: string[];
 }
 
@@ -188,12 +203,16 @@ export async function sweepRetention(
         .for('update');
       if (current && !current.erasedAt) {
         await deps.files.delete(current.storageKey);
+        // A photo's web-sized copies go with it; an absent one is not an error.
+        for (const name of IMAGE_VARIANTS_BY_KIND[current.kind] ?? [])
+          await deps.files.delete(imageVariantStorageKey(current.storageKey, name));
         if (current.kind === 'customer_photo' || current.kind === 'customer_video')
           await deps.files.delete(`${scope.businessId}/customer-media/${current.id}`);
         if (await markDocumentErased(scope, file.id, how)) documentCount += 1;
       }
     }
     for (const id of found.turns) if (await redactTurn(scope, id, how)) turnCount += 1;
+    for (const id of found.receipts) if (await redactInboundReceipt(scope, id, how)) turnCount += 1;
     for (const id of found.caseFiles) if (await redactCaseFile(scope, id, how)) fileCount += 1;
     return { ran: true, documents: documentCount, turns: turnCount, caseFiles: fileCount };
   });
@@ -251,6 +270,19 @@ async function due(scope: BusinessScope, policy: RetentionPolicy, now: Date, lim
     ...(await turnsWhere(eq(turns.retentionClass, 'transient'), lt(turns.occurredAt, cutoff('transient')))),
   ].map((row) => row.id);
 
+  const receiptIds = await tx
+    .select({ id: inboundReceipts.id })
+    .from(inboundReceipts)
+    .where(
+      and(
+        eq(inboundReceipts.businessId, businessId),
+        isNull(inboundReceipts.redactedAt),
+        lt(inboundReceipts.receivedAt, cutoff('conversation')),
+      ),
+    )
+    .orderBy(asc(inboundReceipts.receivedAt))
+    .limit(limit);
+
   const fileIds = await tx
     .select({ id: caseFiles.id })
     .from(caseFiles)
@@ -270,6 +302,7 @@ async function due(scope: BusinessScope, policy: RetentionPolicy, now: Date, lim
   return {
     documents: [...unique.values()],
     turns: [...new Set(turnIds)],
+    receipts: receiptIds.map((row) => row.id),
     caseFiles: fileIds.map((row) => row.id),
   };
 }

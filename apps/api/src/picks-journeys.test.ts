@@ -27,6 +27,7 @@ import {
   APPROVED_TEMPLATE_SETTING,
   BUSINESS_HEADER,
   PICKS_JOB_ALERT_TEMPLATE,
+  exceptionKey,
   FeedView,
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutStarted,
@@ -91,7 +92,7 @@ import {
   setQuotingSetting,
 } from '@handy-os/quoting';
 import { payoutLines, pricedLinesOfQuote } from '@handy-os/money';
-import { addDays, holdOfferSlot, quoteDiary, ukDay } from '@handy-os/scheduling';
+import { addDays, holdOfferSlot, quoteDiary, retryBookingConfirmation, ukDay } from '@handy-os/scheduling';
 import { and, eq, type AnyColumn } from 'drizzle-orm';
 import { createApp } from './app';
 import { PAYMENT_SIGNATURE_HEADER } from './quote-page';
@@ -174,15 +175,27 @@ type PicksDoor = JourneyDoor & {
     runQueue: () => Promise<void>;
     claim: (as: string) => Promise<Response>;
     feedPost: (as: string) => Promise<{ post: FeedPostView | null }>;
+    /** Ben assigns him from the job's `unassigned` card, as the desk does. */
+    assign: (name: string) => Promise<Response>;
+    toHer: () => string[];
   };
 };
 
 /**
  * `fastTrack`: fast-track is on, at this premium, when the job's price is first sold at once.
  * `unsure`: the quote agent is unsure of the scope, and Ben leaves it to the verdict (Handy AI checked
- * first, with the fixed-price guarantee on top).
+ * first, with the fixed-price guarantee on top). `nobodyVetted`: no handyman the business has is
+ * approved when the job's price is drafted. `noneFits`: the cast is vetted, but does plumbing only
+ * (`trade`: her shelves are nobody's) or lives in London (`area`: Beeston is outside everyone's radius).
  */
-function picksDoor(options: { fastTrack?: { premiumBps: number }; unsure?: boolean } = {}): PicksDoor {
+function picksDoor(
+  options: {
+    fastTrack?: { premiumBps: number };
+    unsure?: boolean;
+    nobodyVetted?: boolean;
+    noneFits?: 'trade' | 'area';
+  } = {},
+): PicksDoor {
   const providers = createFakeProviders();
   const notices = { providers, now: () => new Date() };
   const store = memoryObjectStore();
@@ -222,6 +235,9 @@ function picksDoor(options: { fastTrack?: { premiumBps: number }; unsure?: boole
     for (const [name, value] of Object.entries(extra)) path = path.replace(`:${name}`, value);
     return path;
   };
+
+  const isThisJobs = async (bookingId: string) =>
+    (await t.admin('select 1 from bookings where id = $1 and job_id = $2', [bookingId, jobId])).length > 0;
 
   /** The worker's turn: every piece of queue work this door plays whose time has come, once each. */
   async function runQueue(): Promise<void> {
@@ -299,6 +315,10 @@ function picksDoor(options: { fastTrack?: { premiumBps: number }; unsure?: boole
             break;
           case 'customer.handyman_assigned':
             await notifyCustomerOfHandyman(t.db, business, p.assignmentId!, { providers, now: () => now });
+            break;
+          case 'booking.confirm_notice':
+            if (!(await isThisJobs(p.bookingId!))) break;
+            await retryBookingConfirmation(t.db, business, p.bookingId!, { providers, now: () => now });
             break;
           default:
             break;
@@ -501,8 +521,8 @@ function picksDoor(options: { fastTrack?: { premiumBps: number }; unsure?: boole
   async function seedCast(): Promise<void> {
     for (const member of CAST) {
       const partyId = await addTestHandyman(t.db, business, {
-        skills: SKILLS,
-        base: member.far ? LONDON : BEESTON,
+        skills: options.noneFits === 'trade' ? ['plumbing'] : SKILLS,
+        base: member.far || options.noneFits === 'area' ? LONDON : BEESTON,
         radiusMiles: 10,
         rating: member.rating ?? null,
         days: [0, 1, 2, 3, 4, 5, 6],
@@ -517,7 +537,7 @@ function picksDoor(options: { fastTrack?: { premiumBps: number }; unsure?: boole
           scope,
           {
             partyId,
-            approved: member.approved !== false,
+            approved: !options.nobodyVetted && member.approved !== false,
             insuredUntil: member.insured === false ? ukDay(new Date(NOW.getTime() - DAY)) : '2027-11-01',
             by: BY,
           },
@@ -703,10 +723,26 @@ function picksDoor(options: { fastTrack?: { premiumBps: number }; unsure?: boole
       runQueue,
       claim: async (as) => call('feedClaim', as, { postId: await postId() }, {}),
       feedPost,
+      assign: async (name) =>
+        call(
+          'reassignException',
+          'operator',
+          { exceptionId: exceptionKey.unassigned(jobId) },
+          { contractorPartyId: handymen.get(name)! },
+        ),
+      toHer,
     }),
     async prepare(journey) {
       payments = createFakePaymentProvider({ now: () => new Date() });
       await seedCast();
+      if (options.nobodyVetted)
+        await scoped((scope) =>
+          vetHandyman(
+            scope,
+            { partyId: business.parties.contractor, approved: false, insuredUntil: null, by: BY },
+            NOW,
+          ),
+        );
       await scoped(async (scope) => {
         await writeSetting(scope, { key: 'app.public_origin', value: APP_ORIGIN, by: BY });
         // The founder has had the alert template approved and configured its ContentSid.
@@ -893,6 +929,37 @@ for (const id of PICKS_JOURNEYS)
   }, 300_000);
 
 /**
+ * A claim that books her day is the moment her dated confirmation falls due and the moment she would
+ * be told his name (ruling 276). Intent: she gets one message there, not two.
+ */
+describe('a claim that books her day', () => {
+  it('sends her one message: the confirmation with his name, the day and the arrival window', async () => {
+    const { journeys } = loadJourneys();
+    const journey = journeys.find((j) => j.id === 'instant-booking-claimed')!;
+    const door = picksDoor();
+    await door.prepare(journey);
+    const { quotePath, publicPost, pay, runQueue, claim, toHer } = door.probe();
+    await runQueue();
+    await publicPost(quotePath('open'));
+    const started = await publicPost(quotePath('bookInstant'), {
+      day: '2026-11-25',
+      slot: 'am',
+      paymentOption: 'deposit_then_balance',
+    });
+    await pay(started);
+    await runQueue();
+    const before = toHer().length;
+
+    expect((await claim('Dev')).status).toBe(200);
+    await runQueue();
+
+    expect(toHer().slice(before)).toEqual([
+      "Hi Hannah, you're booked with Dev on Wednesday 25 November 2026, arriving between 9am and 1pm. We'll message you when he sets off.",
+    ]);
+  }, 300_000);
+});
+
+/**
  * Fast-track (the founder's decision of 22 Nov 2026): Handy's instant price sold with a premium for
  * booking now. The page shows the fast-track figure, the checkout charges it with the premium as its
  * own line, and the handyman who claims it is paid his share of the base price: Handy keeps the
@@ -976,6 +1043,84 @@ describe('fast-track', () => {
     expect(post!.picks!.handyPayPence).toBe(range.handyPayPence);
     expect((await claim('Dev')).status).toBe(200);
   }, 300_000);
+});
+
+/**
+ * With nobody to take the job, her page would have no day to book: no handyman approved and insured,
+ * or none of those who are doing all its trades and working where it is (the seed's own handyman
+ * does plumbing only). The job raises Ben's `nobody_to_offer` card, the price waits on it, and
+ * nothing tells her prices are coming (the fix asked for on 30 Nov 2026). His assigning a handyman
+ * from the card sends the price.
+ */
+describe('nobody to take it', () => {
+  it.each([
+    { nobody: 'vetted', options: { nobodyVetted: true }, id: 'instant-booking-claimed' },
+    { nobody: 'vetted', options: { nobodyVetted: true }, id: 'unclear-job-no-offers' },
+    { nobody: 'doing shelves', options: { noneFits: 'trade' as const }, id: 'instant-booking-claimed' },
+    { nobody: 'working in Beeston', options: { noneFits: 'area' as const }, id: 'unclear-job-no-offers' },
+  ])(
+    "nobody $nobody: holds the price of $id on Ben's card and tells her nothing until he assigns a handyman",
+    async ({ options, id }) => {
+      const { journeys } = loadJourneys();
+      const door = picksDoor(options);
+      await door.prepare(journeys.find((j) => j.id === id)!);
+      const { jobId, runQueue, assign, toHer } = door.probe();
+      const held = async () => ({
+        cards: await t.admin(
+          `select reason, resolved_at is null as open from exceptions where business_id = $1 and job_id = $2`,
+          [business.businessId, jobId],
+        ),
+        versions: await t.admin(
+          `select v.status from quote_versions v join quotes q on q.business_id = v.business_id and q.id = v.quote_id
+            where q.business_id = $1 and q.job_id = $2`,
+          [business.businessId, jobId],
+        ),
+        links: await t.admin(
+          `select id from queue.jobs where business_id = $1 and type = 'quote.send_link' and payload->>'jobId' = $2`,
+          [business.businessId, jobId],
+        ),
+        toHer: toHer(),
+      });
+      const waiting = {
+        cards: [{ reason: 'nobody_to_offer', open: true }],
+        versions: [{ status: 'draft' }],
+        links: [],
+        toHer: [],
+      };
+      await runQueue();
+      expect(await held()).toEqual(waiting);
+      // Past the no-offer alert, the offers window's close and the moment a job becomes Ben's.
+      for (const minutes of [10, 15, 30]) {
+        vi.setSystemTime(new Date(NOW.getTime() + minutes * 60_000));
+        await runQueue();
+        expect(await held(), `${minutes} minutes on`).toEqual(waiting);
+      }
+
+      if (options.nobodyVetted)
+        await withBusiness(t.db, business, async (scope) => {
+          const [dev] = await scope.tx
+            .select({ id: schema.parties.id })
+            .from(schema.parties)
+            .where(
+              and(
+                eq(schema.parties.businessId, scope.businessId),
+                eq(schema.parties.displayName, 'Dev Patel'),
+              ),
+            );
+          await vetHandyman(
+            scope,
+            { partyId: dev!.id, approved: true, insuredUntil: '2027-11-01', by: BY },
+            new Date(),
+          );
+        });
+      // Ben's call: he sends Dev, even where Dev does not fit the job on paper.
+      expect((await assign('Dev')).status).toBe(200);
+      await runQueue();
+      expect((await held()).versions).toEqual([{ status: 'approved' }]);
+      expect(toHer().filter((body) => body.includes(`${WEB}/q/`))).toHaveLength(1);
+    },
+    300_000,
+  );
 });
 
 /**

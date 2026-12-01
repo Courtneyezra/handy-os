@@ -23,13 +23,15 @@ import {
 } from './Skeleton';
 import { PicksBooked } from '../picks/PicksBooked';
 import { payingThrough, usePicksPage } from '../picks/usePicksPage';
-import { useTrack } from './track';
+import { trackFailure, useTrack } from './track';
 import { PAYMENT_POLL_FOR_MS, useQuoteView } from './useQuoteView';
 import type { WalletLoader } from './wallet';
 
 export interface QuoteRouterProps {
   client: QuoteClient;
   returnedFromPaying: boolean;
+  /** Back from the card page by its back link: nothing was paid there. */
+  leftPaying?: boolean;
   onPay: (payUrl: string) => void;
   /** A first visit to this link on this browser. */
   firstVisit: boolean;
@@ -61,6 +63,7 @@ export function giftOnVisit(view: QuotePageView, stored: string | null): string 
 export function QuoteRouter({
   client,
   returnedFromPaying,
+  leftPaying = false,
   onPay,
   firstVisit,
   onSeen,
@@ -75,10 +78,10 @@ export function QuoteRouter({
   const [walletFailure, setWalletFailure] = useState<number | null>(null);
   const lastOpen = useRef<QuotePageView | null>(null);
   const mountedAt = useRef(Date.now());
-  // Only the first open of the link plays the reveal: never a return from paying, never a link
-  // opened before, and once per visit (it is decided once, when the page mounts).
+  // Only the first open of the link plays the reveal: never a return from the card page, never a
+  // link opened before, and once per visit (it is decided once, when the page mounts).
   const [staged] = useState<SkeletonReveal | null>(() =>
-    firstVisit && !returnedFromPaying
+    firstVisit && !returnedFromPaying && !leftPaying
       ? reveal !== undefined
         ? reveal
         : prefersReducedMotion()
@@ -113,9 +116,12 @@ export function QuoteRouter({
   useEffect(() => {
     if (!loaded) return;
     track({ name: 'quote_opened' });
+    // Back from paying: it says nothing about whether the money has landed yet.
+    if (returnedFromPaying) track({ name: 'payment_returned' });
+    if (leftPaying) track({ name: 'payment_left' });
     track({ name: 'skeleton_ms', ms: Math.max(0, Date.now() - mountedAt.current) });
     onSeen();
-  }, [loaded, track, onSeen]);
+  }, [loaded, track, onSeen, returnedFromPaying, leftPaying]);
 
   // A payment that has not been confirmed in the time the page keeps asking is said plainly.
   const confirming = paidAt !== null && view?.state === 'open';
@@ -125,6 +131,9 @@ export function QuoteRouter({
     const timer = setTimeout(() => setWaitedTooLong(true), Math.max(0, left));
     return () => clearTimeout(timer);
   }, [confirming, paidAt]);
+  useEffect(() => {
+    if (waitedTooLong) track({ name: 'payment_unconfirmed' });
+  }, [waitedTooLong, track]);
 
   const refetch = page.refetch;
   const changed = useCallback(() => void refetch(), [refetch]);
@@ -147,9 +156,9 @@ export function QuoteRouter({
     setPaidAt(Date.now());
     void client
       .cancel()
-      .catch(() => undefined)
+      .catch((error: unknown) => trackFailure(track, 'cancel', error))
       .then(() => refetch());
-  }, [client, refetch, page.dataUpdatedAt]);
+  }, [client, refetch, page.dataUpdatedAt, track]);
   const failureRead = walletFailure !== null && page.dataUpdatedAt !== walletFailure;
   useEffect(() => {
     if (!failureRead) return;
@@ -213,8 +222,10 @@ export function QuoteRouter({
         <QuotePage
           client={client}
           returnedFromPaying={returnedFromPaying}
+          leftPaying={leftPaying}
           onPay={onPay}
           {...(express ? {} : live)}
+          track={track}
         />
         {booked}
       </>
@@ -237,6 +248,7 @@ export function QuoteRouter({
         onWalletPaid={walletPaid}
         onWalletActive={walletActivity}
         onWalletFailed={walletFailed}
+        leftPaying={leftPaying}
         picks={picks}
         {...(pace ? { pace } : {})}
       />

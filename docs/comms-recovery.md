@@ -24,7 +24,8 @@ If durable recovery creation fails, `runDeskQueue` rolls back terminal settlemen
 reports the producer error through `onError` with the persisted attempt count and `gaveUp: false`,
 and continues the claimed batch. It does not reject the pass for this failure or include that turn
 in `pass.turns`. The outbox row remains pending with its prior attempts and current lease; after
-expiry, a new claimant can retry recovery. The rollback and successful one-card retry control live
+expiry, the next claim counts the lapsed run as the last attempt and retries recovery without
+running the desk again, with failure code `LeaseExpiredError`. The rollback and successful one-card retry control live
 in `tools/v1/communication-recovery.test.ts`. For ownership predicates, see
 [queue settlement](deploy.md#stopping-and-redeploying).
 
@@ -51,11 +52,34 @@ holds are not projected as generic failures; their acknowledgement follows the
 [product communication policy](../README.md#notification-and-message-tone). A human-controlled
 conversation remains under human control throughout recovery.
 
+## Work that is run again by itself
+
+A turn the lead agent's model could not answer, and a ready case whose price draft the model could
+not write, are held and run again 2, 10 and 30 minutes on (`case.model_retry` and
+`case.draft_retry`, `packages/desk/src/model-retry.ts`). The customer has the holding line if nothing
+else was sent. A draft run repeats the draft alone and reads no question the customer asked. So where
+a draft is to be run again and no words of the assistant's replied, each question on their message
+other than one asking only the price or for a quote is named at once on a `lead_flag` card that holds
+nothing. Ben's card comes at once when running again cannot cure the failure: an error that is not
+the model's (for a draft) or a refusal of the account or the request. It also comes after the third
+run, and for a draft as soon as the customer writes again or the case has a quote.
+
+If the queue gives up one of these runs, the case gets a recovery card saying that every try failed.
+A [message intake could not take in](../packages/comms/README.md) ends the same way, as a card
+holding its words. Proved by `apps/worker/src/model-retry.test.ts` and
+`packages/desk/src/model-retry.test.ts`.
+
+A worker of an older version can give up one of these without that card while two versions overlap.
+The newer worker's sweep raises it afterwards ([deploy order](deploy.md#a-release)). Proved by
+`apps/worker/src/lost-retries.test.ts` and `apps/worker/src/model-retry.test.ts`.
+
 ## Customer waiting safety net
 
 The worker's stall watch (`apps/worker/src/customer-waiting.ts`) runs every 20 seconds on a
 clock independent of the inbound desk pass. On an open case or live job, an unanswered customer
-turn becomes eligible after two minutes. Handyman-routed turns instead get 30 minutes counted
+turn becomes eligible after two minutes. So does a message from someone with neither that the
+intake settled `router_unattached`: the case router read it as not from a customer, so nothing was
+sent and no other card raised. Handyman-routed turns instead get 30 minutes counted
 within the existing handyman offer hours (08:00–20:00 UK time); their cards are raised only within
 those hours, with reason `with_the_handyman`.
 
@@ -65,7 +89,9 @@ in `NO_REPLY_ALLOWED`, an all-contact opt-out, and messages already visible to B
 held for job selection are excluded. A thanks, an ok or a thumbs-up the desk read and chose not
 to answer is one of those outcomes: its turn settled as `none` and the decision log holds
 `turn.acknowledgement` for it, so no card is raised, and a stall card already open for such a turn
-is cleared by the watch. Calls and non-customer senders are outside this watch.
+is cleared by the watch. Calls, senders on record as staff, a handyman or a supplier, and messages
+the pre-filter stopped are outside this watch. With no open case or live job, so is any turn not
+settled `router_unattached`.
 
 There is no age cutoff: after an outage, still-unanswered turns remain eligible. The watch raises
 one **Customer waiting: no reply sent** recovery card for the latest stalled turn per conversation,
@@ -136,7 +162,7 @@ calls or production writes were used for the recovery checks.
 The delivery gate now calls the shared producer with `sourceId: delivery:<turn id>` and
 `failureKind: delivery_unknown`. `sent` means provider acceptance; `delivered` requires a provider
 receipt. `unknown` preserves uncertainty after transport or settlement loss. It is not confirmed
-failure and never authorizes automatic replay or SMS fallback. A retry with the same stable key
+failure and never authorizes automatic replay or SMS or email fallback. A retry with the same stable key
 returns the local record without another provider attempt; this is not exactly-once delivery.
 
 A delivery receipt that arrives after the card was raised closes it: when the turn becomes
@@ -186,12 +212,15 @@ The signed-callback tests in `apps/api/src/fallback-currentness.test.ts` disting
 an approved invoice producer's single SMS fallback from quote, desk-reply and
 approval copy without an approved SMS template. Those messages retain their original
 words on the failed outbound turn and one desk-owned `message_unsent` exception,
-including after duplicate callbacks and caller replay. Policy refusal alone does
+including after duplicate callbacks and caller replay. A report that WhatsApp
+[refuses the number](../packages/comms/README.md#a-number-whatsapp-has-refused-srcsms-policyts)
+differs: a desk reply moves to the customer's email where they gave one, and a quote
+link is queued to be sent again by SMS or email. Policy refusal alone does
 not prove that a currentness check ran. A later `delivered` receipt for that same
 turn closes its `message_unsent` card with the receipt; nothing else closes one
 by rule.
 
-Eligible delayed SMS fallback applies the
+Eligible delayed SMS or email fallback applies the
 [automated send currentness policy and sender exemptions](../packages/comms/README.md#automated-send-currentness-srcgatets)
 and rechecks job scope version,
 quote version (for quote links and approval notices), ownership and consent before
@@ -203,7 +232,7 @@ There is no migration or configuration addition. Older consequential sends witho
 this provenance require review if their WhatsApp later fails. Before rolling back
 to a gate that lacks these checks, drain delayed callback/fallback work or keep the
 guarded gate serving callback routes until those sends have settled. Stopping only
-the worker does not prevent callback-triggered SMS. Keep
+the worker does not prevent callback-triggered SMS or email. Keep
 unknown/pending sends and their recovery work for reconciliation, not replay.
 
 ## Currentness consumer inventory

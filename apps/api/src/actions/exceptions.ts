@@ -8,7 +8,8 @@
  * founder's. Every refund carries a closed reason word (`REFUND_REASONS`), recorded on the card
  * when it is raised and on the event that closes it as refunded. A reply the autonomy ladder held
  * for a person is sent through the gate in their name when they approve it, and only then closed;
- * declined, it never goes.
+ * declined, it never goes. A quote drafted and never sent is sent or closed on his word alone, and
+ * its card stays until its link has gone or he closes it.
  */
 import { randomUUID } from 'node:crypto';
 import type {
@@ -47,31 +48,44 @@ import { assertRefundable, MoneyRuleError, refundCustomer, type PaymentProvider 
 import { SlotUnavailableError } from '@handy-os/scheduling';
 import { and, eq, isNotNull } from 'drizzle-orm';
 import {
+  approveUnsentQuote,
   assignByOperator,
+  closeUnsentQuote,
   decideHeldExtraWork,
   JobAlreadyAssignedError,
   JobCommandError,
   JobNotOpenError,
+  instantPageStart,
+  noteUndeliverable,
   putBackOnFeed,
+  startPicksClocks,
   type ExtraWorkNotices,
 } from '@handy-os/orchestration';
 import { sendProposedReply, type GateDeps } from '@handy-os/comms';
 import {
   decideHeldQuote,
   deliverApprovedQuote,
+  deliverQuoteNow,
+  type QuoteMessageComposer,
   loadQuoteVersion,
+  QuoteEconomicsError,
   QuoteEditRejectedError,
+  releaseHeldPrice,
+  reviseHeldPrice,
   QuoteVersionNotFoundError,
+  retryApprovedQuoteLink,
+  StaleQuoteScopeError,
   StaleQuoteVersionError,
 } from '@handy-os/quoting';
 
 /** A refusal the route turns into a status. Anything else is a fault. */
 export class DeskActionError extends Error {
   constructor(
-    readonly status: 400 | 403 | 404 | 502 | 503,
+    readonly status: 400 | 403 | 404 | 409 | 502 | 503,
     readonly code:
       | 'pricing_required'
       | 'bad_request'
+      | 'stale'
       | 'forbidden'
       | 'not_found'
       | 'notices_not_configured'
@@ -88,7 +102,9 @@ export class DeskActionError extends Error {
 const badRequest = (error: unknown): DeskActionError | null => {
   if (
     error instanceof StaleQuoteVersionError ||
+    error instanceof StaleQuoteScopeError ||
     error instanceof QuoteEditRejectedError ||
+    error instanceof QuoteEconomicsError ||
     error instanceof JobNotOpenError ||
     error instanceof JobAlreadyAssignedError ||
     // A booked job is placed with its day: this handyman's diary cannot take it there.
@@ -119,6 +135,46 @@ const jobOnRecord = async (scope: BusinessScope, jobId: string) => {
   return Boolean(job);
 };
 
+// Narrowed by reason too, so where it is false the other held cards keep their type.
+const isHeldPrice = (open: OpenException): open is OpenException<'held'> & { reason: 'quote_review' } =>
+  open.kind === 'held' && open.reason === 'quote_review';
+
+/** The version a held-price card asks about, refused where the approver saw another. */
+function heldVersionOf(open: OpenException<'held'>, seen: string | undefined): string {
+  const held = open.context.review?.quoteVersionId;
+  if (!held || !seen) throw new DeskActionError(400, 'bad_request');
+  if (held !== seen) throw new DeskActionError(409, 'stale');
+  return held;
+}
+
+/** Change the lines of a price held for a check. The new price waits on the same job's card. */
+export async function changeHeldPrice(
+  db: Database,
+  principal: Principal,
+  exceptionId: string,
+  input: { versionId: string; lines: unknown[] },
+  now: Date,
+): Promise<{ versionId: string; totalPence: number }> {
+  const open = await withBusiness(db, principal, (scope) => openException(scope, exceptionId));
+  if (!open || !isHeldPrice(open)) throw new DeskActionError(404, 'not_found');
+  if (open.assignee === 'founder' && !can(principal, 'business.manage'))
+    throw new DeskActionError(403, 'forbidden');
+  const versionId = heldVersionOf(open, input.versionId);
+  try {
+    const written = await reviseHeldPrice(
+      db,
+      principal,
+      { versionId, byPartyId: principal.partyId, edit: { lines: input.lines } },
+      now,
+    );
+    return { versionId: written.versionId, totalPence: written.totalPence };
+  } catch (error) {
+    const mapped = badRequest(error);
+    if (mapped) throw mapped;
+    throw error;
+  }
+}
+
 /**
  * Close an open exception. A quote outside its guardrails is decided by the price writer, and once
  * approved its link is sent to the customer through `delivery`; with none, nothing is sent. Extra work
@@ -133,7 +189,7 @@ export async function resolveDeskException(
   now: Date,
   note?: string,
   notices?: ExtraWorkNotices | null,
-  delivery?: (GateDeps & { publicSiteOrigin?: string }) | null,
+  delivery?: (GateDeps & { publicSiteOrigin?: string; compose?: QuoteMessageComposer }) | null,
   amountPence?: number,
   payments?: PaymentProvider | null,
   refundReason?: RefundReason,
@@ -141,6 +197,8 @@ export async function resolveDeskException(
   editedBody?: string,
   /** Closing a held question or an escalation: the note is Ben's answer and the desk replies with it. */
   reply?: boolean,
+  /** The held price the approver saw, on a `quote_review` card. */
+  versionId?: string,
 ): Promise<ExceptionActionResult> {
   if (
     (resolution === 'confirm_opt_out' || resolution === 'decline_opt_out') &&
@@ -237,6 +295,37 @@ export async function resolveDeskException(
   }
   if (resolution === 'confirm_opt_out' || resolution === 'decline_opt_out')
     throw new DeskActionError(400, 'bad_request');
+  if (open.kind === 'held' && open.reason === 'quote_not_sent') {
+    const versionId = open.context.unsentQuote?.versionId;
+    if (!versionId || (resolution !== 'sent' && resolution !== 'declined'))
+      throw new DeskActionError(400, 'bad_request');
+    try {
+      return await decideUnsentQuote(db, principal, open.key, versionId, resolution, now, delivery);
+    } catch (error) {
+      const mapped = badRequest(error);
+      if (mapped) throw mapped;
+      throw error;
+    }
+  }
+  if (isHeldPrice(open) && resolution === 'approved') {
+    const held = heldVersionOf(open, versionId);
+    try {
+      await releaseHeldPrice(
+        db,
+        principal,
+        { versionId: held, byPartyId: principal.partyId },
+        now,
+        (scope, jobId) => startPicksClocks(scope, jobId, now),
+      );
+    } catch (error) {
+      const mapped = badRequest(error);
+      if (mapped) throw mapped;
+      throw error;
+    }
+    return { id: exceptionId, outcome: 'resolved' };
+  }
+  // Approving a held price sends it. Closed any other way, its draft would have no card to send it from.
+  if (isHeldPrice(open)) throw new DeskActionError(400, 'bad_request');
   if (open.kind === 'held' && !note) throw new DeskActionError(400, 'bad_request');
   if (open.kind === 'complaint' && !note?.trim()) throw new DeskActionError(400, 'bad_request');
   if (open.kind === 'outside_guardrails') {
@@ -272,6 +361,8 @@ export async function resolveDeskException(
             quoteId: decided.quoteId,
             versionId: decided.versionId,
             jobId: decided.jobId,
+            ...(delivery.compose ? { compose: delivery.compose } : {}),
+            pageStart: instantPageStart,
           });
       }
     } catch (error) {
@@ -340,6 +431,51 @@ export async function resolveDeskException(
   });
   if (!closed) throw new DeskActionError(404, 'not_found');
   return { id: exceptionId, outcome: 'resolved' };
+}
+
+/**
+ * Ben sends or closes a quote that was never sent. Sent: the version is approved and its link goes at
+ * once. A link that does not go leaves the card open: to be tried again, or, once the gate will not
+ * carry it, only to be closed.
+ */
+async function decideUnsentQuote(
+  db: Database,
+  principal: Principal,
+  key: string,
+  versionId: string,
+  decision: 'sent' | 'declined',
+  now: Date,
+  delivery?: (GateDeps & { publicSiteOrigin?: string; compose?: QuoteMessageComposer }) | null,
+): Promise<ExceptionActionResult> {
+  const input = { versionId, byPartyId: principal.partyId };
+  if (decision === 'declined') {
+    if ((await closeUnsentQuote(db, principal, input, now)) === 'gone')
+      throw new DeskActionError(400, 'bad_request');
+    return { id: key, outcome: 'resolved' };
+  }
+  if (!delivery) throw new DeskActionError(503, 'delivery_not_configured');
+  const approved = await approveUnsentQuote(db, principal, input, now);
+  if (approved.outcome === 'refused') throw new DeskActionError(400, 'bad_request');
+  const link = {
+    providers: delivery.providers,
+    publicSiteOrigin: delivery.publicSiteOrigin,
+    now: delivery.now?.() ?? now,
+    quoteId: approved.quoteId,
+    versionId: approved.versionId,
+    jobId: approved.jobId,
+    ...(delivery.compose ? { compose: delivery.compose } : {}),
+    pageStart: instantPageStart,
+  };
+  // The first try's key answers from the record, so a later press needs the next one.
+  const outcome = approved.retry
+    ? await retryApprovedQuoteLink(db, principal, link)
+    : (await deliverQuoteNow(db, principal, link)).outcome;
+  if (outcome === 'refused' || outcome === 'exhausted') await noteUndeliverable(db, principal, input, now);
+  if (outcome !== 'sent') throw new DeskActionError(502, 'send_failed');
+  await withBusiness(db, principal, (scope) =>
+    resolveException(scope, { key, resolution: 'sent', by: partyActor(principal.partyId), at: now }),
+  );
+  return { id: key, outcome: 'resolved' };
 }
 
 /**

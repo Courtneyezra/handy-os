@@ -3,7 +3,7 @@
  * reply answers, what a reminder is, and the guards that read them in `send_message`, `transition`
  * and `update_brief`.
  */
-import { GATE_TAXONOMY } from '@handy-os/contracts';
+import { APPROVED_TEMPLATES, GATE_TAXONOMY } from '@handy-os/contracts';
 import { gate, jobFieldKey } from '@handy-os/domain';
 import { describe, expect, it } from 'vitest';
 import {
@@ -667,6 +667,48 @@ describe('the guards over open questions', () => {
     );
     expect(settled.refused).toBeUndefined();
     expect(ctx.effects.at(-1)).toMatchObject({ kind: 'brief', settledQuestions: ['q4.2'] });
+    expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeUndefined();
+  });
+});
+
+// The web form's acknowledgement quotes the customer's message back to them, with the postcode line
+// the form adds. A question in that message was read as one we asked and they had not answered, so
+// the lead's move to ready was refused and no quote followed.
+describe("a question in the customer's words the web form's acknowledgement quotes", () => {
+  const acknowledgement = (enquiry: string) =>
+    APPROVED_TEMPLATES.web_enquiry_ack_context!.body.replace('{{1}}', 'Alex').replace('{{2}}', enquiry);
+
+  it.each([
+    'My kitchen mixer tap drips and needs replacing, can somebody help with a job?\n\nPostcode: NG9 2AB',
+    'Can somebody help with a job? My kitchen mixer tap drips and needs replacing.\n\nPostcode: NG9 2AB',
+  ])('is not ours, so it never holds the case out of ready: %j', async (enquiry) => {
+    const c = leadCase({
+      channel: 'form',
+      thread: thread(
+        ['customer', enquiry],
+        ['agent', acknowledgement(enquiry)],
+        ['customer', 'It is a mixer tap and the cupboard under the sink is clear'],
+      ),
+      brief: {
+        category: 'tap_replacement',
+        fields: {
+          job_type: { value: 'replace tap', confidence: 1, evidence: 1 },
+          tap_type: { value: 'mixer', confidence: 1, evidence: 3 },
+          under_sink_access: { value: true, confidence: 1, evidence: 3 },
+          postcode: { value: 'NG9 2AB', confidence: 1, evidence: 1 },
+        },
+        questions: [],
+      },
+    });
+    const ctx = toolContext(c, {
+      ports: {
+        knowledge: () => [],
+        gate: (brief, lc) => {
+          const result = gate(GATE_TAXONOMY, { ...brief, questionsAsked: lc.questionsAsked });
+          return { pass: result.verdict === 'pass', missing: result.missing.map((f) => f.key) };
+        },
+      },
+    });
     expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeUndefined();
   });
 });

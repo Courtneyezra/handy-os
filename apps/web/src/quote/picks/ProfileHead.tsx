@@ -1,6 +1,6 @@
 /**
  * Who the customer is booking, at the top of the booking sheet: his photo, name and rating, or
- * Handy's robot for the instant price. The same face she tapped on the card.
+ * Handy's initial and name for the instant price. The same face she tapped on the card.
  */
 import '../express/express.css';
 import './picks.css';

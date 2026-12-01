@@ -69,6 +69,24 @@ describe('Stripe provider (no network)', () => {
     await expect(provider.requestPayment({ ...request, amountPence: 1.5 })).rejects.toThrow();
     await expect(provider.requestPayment({ ...request, businessId: undefined })).rejects.toThrow();
   });
+  // Intent: a customer who leaves the card page without paying returns to their quote told nothing
+  // was taken: the back link never goes to the return address, which says they paid.
+  it('sends a customer who leaves Checkout to the cancel address, and shows no back link without one', async () => {
+    const { provider, create } = setup();
+    const returnUrl = 'https://example.invalid/quote/token?paid=1';
+    await provider.requestPayment({
+      ...request,
+      returnUrl,
+      cancelUrl: 'https://example.invalid/quote/token?paid=0',
+    });
+    expect(create.mock.calls[0]![0]).toMatchObject({
+      success_url: returnUrl,
+      cancel_url: 'https://example.invalid/quote/token?paid=0',
+    });
+    await provider.requestPayment({ ...request, idempotencyKey: 'checkout-invented-2', returnUrl });
+    expect(create.mock.calls[1]![0]).not.toHaveProperty('cancel_url');
+  });
+
   it('keeps balance links payable after the invoice due date and stops after one payment', async () => {
     const { provider, sdk, retrieve } = setup();
     const link = {
@@ -235,7 +253,9 @@ describe('Stripe provider (no network)', () => {
     expect(read('pending')).toBe('ignored');
     expect(read('failed')).toBe('ignored');
   });
-  it('ignores a single declined card attempt: the Checkout session stays open for another card', () => {
+  // Intent: a refused payment on the way to booking is recorded with why. The attempt ends nothing:
+  // the Checkout session stays open for another card.
+  const attempt = (lastPaymentError: object, metadata: object = {}) => {
     const { provider, sdk } = setup();
     const secret = 'invented-offline-secret';
     const rawBody = JSON.stringify({
@@ -247,7 +267,8 @@ describe('Stripe provider (no network)', () => {
           id: 'pi_invented',
           currency: 'gbp',
           amount: 12000,
-          metadata: { businessId: request.businessId, checkoutId: request.checkoutId },
+          metadata: { businessId: request.businessId, checkoutId: request.checkoutId, ...metadata },
+          last_payment_error: { type: 'card_error', ...lastPaymentError },
         },
       },
     });
@@ -256,7 +277,35 @@ describe('Stripe provider (no network)', () => {
       secret,
       timestamp: now.getTime() / 1000,
     });
-    expect(provider.readWebhook({ rawBody, signature, secret, now })).toBe('ignored');
+    return provider.readWebhook({ rawBody, signature, secret, now });
+  };
+  it.each([
+    [{ code: 'card_declined', decline_code: 'insufficient_funds' }, 'insufficient_funds'],
+    [{ code: 'expired_card', decline_code: 'expired_card' }, 'expired_card'],
+    [{ code: 'incorrect_cvc' }, 'incorrect_details'],
+    [{ code: 'payment_intent_authentication_failure' }, 'authentication_failed'],
+    [{ code: 'processing_error' }, 'processing_error'],
+    [{ code: 'card_declined', decline_code: 'withdrawal_count_limit_exceeded' }, 'limit_exceeded'],
+    [{ code: 'card_declined', decline_code: 'transaction_not_allowed' }, 'not_supported'],
+    // A bank's word on the card or its holder is never kept apart from any other decline.
+    [{ code: 'card_declined', decline_code: 'stolen_card' }, 'declined'],
+    [{ code: 'card_declined', decline_code: 'fraudulent' }, 'declined'],
+    [{ code: 'card_declined', decline_code: 'generic_decline' }, 'declined'],
+    [{ code: 'resource_missing' }, 'other'],
+  ])('reads a declined card attempt %j as %s', (error, reason) => {
+    expect(attempt(error)).toEqual({
+      id: 'evt_declined',
+      type: 'payment.declined',
+      reference: 'pi_invented',
+      amountPence: 12000,
+      businessId: request.businessId,
+      checkoutId: request.checkoutId,
+      declineReason: reason,
+      occurredAt: now,
+    });
+  });
+  it('does not read a declined attempt on a balance invoice', () => {
+    expect(attempt({ code: 'card_declined' }, { invoiceId: 'invoice-invented' })).toBe('ignored');
   });
   it('keeps a partially failed refund pending and retries only the failed portion', async () => {
     const { provider, sdk, retrieve } = setup();

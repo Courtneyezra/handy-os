@@ -2,8 +2,15 @@
  * Ben's 8am brief, read for the desk. The lines are the same words the morning message would carry.
  * This read sends nothing: a message leaves only through the outbound gate.
  */
-import { isWatchItem, type DeskBriefView, type ExceptionItem, type ExceptionKind } from '@handy-os/contracts';
+import {
+  INSURANCE_WARNING_DAYS,
+  isWatchItem,
+  type DeskBriefView,
+  type ExceptionItem,
+  type ExceptionKind,
+} from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
+import { vettedHandymen, type VettedHandyman } from '@handy-os/scheduling';
 import { and, arrayContains, eq, gte, inArray, isNull, lt } from 'drizzle-orm';
 import { exceptionsQueue, type ExceptionSource } from './desk';
 import { briefWindow } from './london';
@@ -55,11 +62,38 @@ const LONG_DATE = new Intl.DateTimeFormat('en-GB', {
   month: 'long',
 });
 
+const DAY_AND_MONTH = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'long' });
+
 const countPhrase = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
 function joinAnd(parts: string[]): string {
   if (parts.length <= 1) return parts[0] ?? '';
   return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+}
+
+/**
+ * What the brief says of who can take work: that nobody can, or whose insurance runs out within
+ * `INSURANCE_WARNING_DAYS` of `day`, soonest first. Nothing when neither is so.
+ */
+function coverLines(vetted: readonly VettedHandyman[], day: string): string[] {
+  if (!vetted.length) return ['No handyman can take work: none is approved and insured today.'];
+  const ending = vetted
+    .map((handyman) => ({
+      ...handyman,
+      daysLeft: Math.round((Date.parse(handyman.insuredUntil) - Date.parse(day)) / 86_400_000),
+    }))
+    .filter((handyman) => handyman.daysLeft <= INSURANCE_WARNING_DAYS)
+    .sort((a, b) => a.daysLeft - b.daysLeft || a.name.localeCompare(b.name))
+    .map(({ name, daysLeft, insuredUntil }) =>
+      daysLeft === 0
+        ? `${name} today`
+        : daysLeft === 1
+          ? `${name} tomorrow`
+          : `${name} on ${DAY_AND_MONTH.format(new Date(insuredUntil))}`,
+    );
+  return ending.length
+    ? [`Insurance runs out within ${INSURANCE_WARNING_DAYS} days: ${joinAnd(ending)}.`]
+    : [];
 }
 
 /** The brief for this morning. Before 08:00 London it has not opened. */
@@ -149,7 +183,10 @@ export async function deskBrief(
     available: true,
     overnight,
     today,
-    lines: linesOf({ name, now, needsYou: base.needsYou, counted, overnight, today }),
+    lines: [
+      ...linesOf({ name, now, needsYou: base.needsYou, counted, overnight, today }),
+      ...coverLines(await vettedHandymen(scope, now), window.day),
+    ],
   };
 }
 

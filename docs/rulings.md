@@ -1009,6 +1009,10 @@ WHAT THIS ANSWER DEPENDS ON, recorded because it is the condition rather than a 
 of holding if it has approved words to answer FROM. This ruling and the knowledge-base work are two halves of one change,
 and narrowing the holds without filling the knowledge base would make the desk guess at business claims instead of
 asking - which is worse than a queue.
+Revised 26 Nov 2026 (founder): a complaint about work done is no longer held for Ben. It goes to the handyman who did
+the job, who is told and deals with it, and Ben is told on a card that holds nothing; the desk replies warmly that the
+handyman who did the job has it and will be in touch, promising no time, refund, redo or price. With no handyman on a
+job of hers, or a complaint about us such as slow replies, it is held for Ben as before.
 
 **239. A quote priced on a misread address: honour the figure we gave.** His choice, 27 Sep 2026, on quote [quote reference removed], which was
 priced reading the address as OFFICE and where the customer has since given [postcode removed]. Chosen over reissuing at the corrected
@@ -1234,6 +1238,8 @@ the price list, with his own estimate of what it costs, and mark an item as the 
 shown to the customer as an estimate; he buys it and is repaid at cost by his receipt, and anything above what
 the quote allowed is put to the customer before the work continues. Nobody types a customer price: that still holds.
 
+Revised 30 Nov 2026 (captain): under customer picks, Handy's own price goes to the customer with no person checking it first. The system approves it as `agent:picks`, and approval mode does not hold it. The captain chose no check over checking unsure scopes or prices above £300 first.
+
 **262. The assigned handyman may message the customer through the business number (supersedes 101 for the new
 system).** Captain, 5 Oct 2026: free messages through the business number, recorded on the job, with the desk's full
 safety checks applied to them; quick preset replies stay.
@@ -1440,6 +1446,9 @@ sends nothing but its one line, except one question when the customer writes aga
 asking whether they want to keep hearing from us; a clear yes lifts the stop, recorded on the contact, and anything
 else leaves it in place. A customer with two live jobs whose message does not say which it is about: the desk asks
 which, naming the jobs shortly, and files the message on the one they name.
+Revised 26 Nov 2026 (founder): the desk names a saving only if the customer's own quote page shows it. The multi-quote
+page (Handy AI's price and handymen's prices) has no Flex or Relax; they appear only on a handyman's quote where he
+selected them. On a page without them the one saving named is paying in full.
 
 **Answer 276 clarification. The customer hears the handyman's name when he takes the job.** Captain, 25 Oct 2026, on the golden-
 conversation tuning: "tell them the handyman's name". When a handyman accepts a job, or Ben places it with him, the
@@ -1467,3 +1476,5 @@ control." Confirmed 14 Nov 2026, when asked how to square this with answer 261: 
 handyman changes a line's time by any amount and the quote is approved in his name; the pricing engine still sets the
 price, never a typed price (261 unchanged in that). Ben decides only a line the handyman sends to him, or a line
 nothing estimated. The final contribution floor still holds a new quote that would not pay its way.
+
+Revised 30 Nov 2026 (captain): this ruling covers a handyman's own quote. Under customer picks Handy's price is approved by the system and goes with no person checking it first (see 261, revised 30 Nov 2026).

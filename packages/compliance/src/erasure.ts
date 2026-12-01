@@ -41,7 +41,12 @@
  *
  * Proved by the V1 journey `erasure-request-forgets-the-customer` and erasure.test.ts.
  */
-import type { Actor, ErasureVerification } from '@handy-os/contracts';
+import {
+  IMAGE_VARIANTS_BY_KIND,
+  imageVariantStorageKey,
+  type Actor,
+  type ErasureVerification,
+} from '@handy-os/contracts';
 import {
   appendEvent,
   schema,
@@ -66,6 +71,7 @@ import {
   redactProperty,
   redactQuoteWords,
   redactTurn,
+  redactInboundReceipt,
   type Redaction,
 } from './redact';
 
@@ -88,6 +94,7 @@ const {
   objectives,
   parties,
   partyIdentifiers,
+  inboundReceipts,
   properties,
   quoteVersions,
   quotes,
@@ -164,6 +171,9 @@ export async function eraseParty(
         .for('update');
       if (current && !current.erasedAt) {
         await deps.files.delete(current.storageKey);
+        // A photo's web-sized copies go with it; an absent one is not an error.
+        for (const name of IMAGE_VARIANTS_BY_KIND[current.kind] ?? [])
+          await deps.files.delete(imageVariantStorageKey(current.storageKey, name));
         if (current.kind === 'customer_photo' || current.kind === 'customer_video')
           await deps.files.delete(`${scope.businessId}/customer-media/${current.id}`);
       }
@@ -373,7 +383,7 @@ async function completeRequest(
   const ids = (rows: Array<{ id: string }>) => rows.map((row) => row.id);
 
   const identifiers = await tx
-    .select({ id: partyIdentifiers.id })
+    .select({ id: partyIdentifiers.id, value: partyIdentifiers.value })
     .from(partyIdentifiers)
     .where(and(eq(partyIdentifiers.businessId, businessId), inArray(partyIdentifiers.partyId, partyIds)));
   const identifierIds = ids(identifiers);
@@ -444,6 +454,24 @@ async function completeRequest(
         .where(and(eq(turns.businessId, businessId), isNull(turns.redactedAt), turnsOf))
     : [];
   await count('turns', ids(theirTurns), (id) => redactTurn(scope, id, how));
+
+  // Messages from their numbers that never became turns. Read before the numbers are erased below.
+  const unrecorded = identifiers.length
+    ? await tx
+        .select({ id: inboundReceipts.id })
+        .from(inboundReceipts)
+        .where(
+          and(
+            eq(inboundReceipts.businessId, businessId),
+            isNull(inboundReceipts.redactedAt),
+            inArray(
+              inboundReceipts.sender,
+              identifiers.map((row) => row.value),
+            ),
+          ),
+        )
+    : [];
+  await count('inbound_receipts', ids(unrecorded), (id) => redactInboundReceipt(scope, id, how));
 
   const files = await tx
     .select({ id: caseFiles.id })

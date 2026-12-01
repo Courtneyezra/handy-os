@@ -196,7 +196,7 @@
   cursor: pointer;
 }
 
-/* "Why this price?", inside Handy AI price's card. */
+/* "Why this price?", inside the instant price's card. */
 .pk-why {
   margin-top: 10px;
   padding-top: 8px;
@@ -389,7 +389,7 @@
   color: var(--ex-ink);
 }
 
-/* Handy AI price's promises: three short lines, an icon each. */
+/* The instant price's promises: three short lines, an icon each. */
 .pk-trust {
   list-style: none;
   margin: 10px 0 0;
@@ -415,12 +415,6 @@
 }
 .pk-trust li[data-icon='instant'] svg {
   color: var(--quote-yellow);
-}
-
-/* "Handy AI" in the instant price's line, a touch heavier than the words around it. */
-.pk-ai {
-  font-weight: 600;
-  color: var(--slate-200);
 }
 
 /* The lobby over the handymen's prices: its heading and the live line under it. */
@@ -641,7 +635,7 @@
   color: var(--slate-400);
 }
 
-/* Handy AI's booking sheet: the next seven days outlined, the window the job is done in. */
+/* The instant price's booking sheet: the next seven days outlined, the window the job is done in. */
 .pk-window {
   margin-bottom: 14px;
   padding: 12px;
@@ -714,36 +708,14 @@
     inset 0 -2px 0 var(--edge),
     inset -2px 0 0 var(--edge);
 }
-
-/* Handy AI's "priced" mark: a small gold pill with a sparkle, after the name on one line. */
-.pk-priced {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  margin-left: 7px;
-  padding: 3px 7px 3px 6px;
-  border-radius: 999px;
-  font-size: 9.5px;
-  font-weight: 800;
-  line-height: 1;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  vertical-align: 2px;
-  color: #1a1400;
-  background: linear-gradient(135deg, #fff3a3 0%, var(--quote-yellow) 45%, #e8b400 100%);
+/* A day on its own, with no offered day either side: closed all round. */
+.pk-window-grid li[data-open='true'][data-close='true'] {
+  border-radius: 12px;
   box-shadow:
-    0 0 0 1px color-mix(in srgb, #fff3a3 40%, transparent) inset,
-    0 2px 8px color-mix(in srgb, var(--quote-yellow) 35%, transparent);
-}
-.pk-name:has(.pk-priced) {
-  flex-wrap: nowrap;
-  white-space: nowrap;
-}
-/* On the booked screen, whose words are blocks: the mark stays a pill on the name's line. */
-.ex-booked-words span.pk-priced {
-  display: inline-flex;
-  font-size: 9.5px;
-  color: #1a1400;
+    inset 0 2px 0 var(--edge),
+    inset 0 -2px 0 var(--edge),
+    inset 2px 0 0 var(--edge),
+    inset -2px 0 0 var(--edge);
 }
 
 /* While no handyman has priced: her photos swept over, three faces writing, a line stepping on. */
@@ -922,7 +894,7 @@ html:has(.pk-box) {
   overflow-anchor: none;
 }
 
-/* Handy AI's guide on a job with no Handy AI price: the range the handymen price within, not a choice. */
+/* Handy's guide on a job with no instant price: the range the handymen price within, not a choice. */
 .pk-ai-guide {
   padding: 12px 14px;
   border-style: dashed;

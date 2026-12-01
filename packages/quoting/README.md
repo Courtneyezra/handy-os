@@ -172,7 +172,7 @@ the approved default as an explicitly labelled, failing forecast and raises a no
 price card and pay tiers (`DEFAULT_PRICE_CARD`, `DEFAULT_PAY_TIERS`) are the old app's EVE hourly
 rates and EVE pay, with the founder's decisions of 14 Nov 2026 (a £95 minimum charge, £102 for
 minor plumbing and electrical, published Flex and Relax depths, and an unprofiled handyman costed
-as not VAT registered). Every standard price then clears the floor, but **not every discount
+as not VAT registered) and of November 2026 (a £120 minimum for a TV mount). Every standard price then clears the floor, but **not every discount
 does**: with the handyman not VAT registered 281 of 5,760 cases tested fall short, nearly all Flex
 and Relax on skilled and specialist work, which the gate withdraws. With him on record as VAT
 registered 724 fall short, and minor plumbing and electrical are held on the Flat Rate Scheme.
@@ -267,9 +267,15 @@ Customer picks (21 Nov 2026): a scoped draft on a job nobody holds is approved b
 same transaction (`approveForPicks`, approver `agent:picks`, recorded as `pricing.picksSend`, which the
 database's `quote_versions_approver_check` requires) and its price link is queued (`quote.send_link`),
 except for an agent draft [awaiting customer answers](#the-quote-agents-draft-wp5). A held draft
-(outside the envelope) waits for Ben. A draft on a job a handyman already holds (a requote of his
-booked job) is sent to him to approve instead. Proved by `src/picks.test.ts` and
-`apps/api/src/picks-journeys.test.ts`.
+(outside the envelope) waits for Ben. So does any draft while the job's `nobody_to_offer` card is
+open; the price writer raises that card when no vetted handyman covers the job's trades,
+accreditations and area (`eligibleForJob` in `@handy-os/scheduling`, the same reading customer picks
+matches by), so no customer is sent a page nobody can be booked from, and Ben assigning a handyman
+from it sends the draft. A draft still unsent after two days reaches his queue, and
+`declineUnsentQuote` is how he closes one
+([a quote never sent](../orchestration/README.md#a-quote-never-sent)). A draft on a job a handyman
+already holds (a requote of his booked job) is sent to him to approve instead. Proved by
+`src/picks.test.ts` and `apps/api/src/picks-journeys.test.ts` (nobody vetted, nobody fits).
 
 On approval, by the handyman, Ben or the [catalogue gate](../../docs/sku-auto-send.md), `deliverApprovedQuote` attempts to send the
 quote link through the outbound gate. A failed or blocked send leaves the approval intact.
@@ -283,6 +289,41 @@ audited from the rows. The step table, the step cap and his proposed labour shar
 share is taken of the labour net of VAT: the VAT is Handy's as the seller. A receipt is added in full on top.
 For the share preserved at approval and used for payment, see
 [the money guide](../money/README.md#the-balance-invoice).
+
+## A price checked before it goes
+
+The founder's ruling 159 names the jobs a person looks at: Handy's own price for a big or complex
+job waits for Ben, who checks it before the link goes. `reviewReasons` in
+[`@handy-os/domain`](../domain/README.md#the-check-on-a-big-or-complex-price-srcreview-holdts) is the
+rule; `quoteReviewReasons` (`src/review.ts`) reads the draft and its job for it. The money line is the
+`quoting.review_line_pence` setting (£500 when unset), measured on what the customer would pay
+booking the price now, and the founder changes it on **Settings**.
+
+- `approveForPicks` holds such a draft: it stays a `draft`, keeps why under `pricing.review`, records
+  `quote.version_held_for_review` and raises Ben's one `quote_review` card for the job. A held price
+  keeps waiting if the money line moves afterwards. No handyman can price from it or change it.
+- `releaseHeldPrice` is Ben passing the version he saw: it records
+  `quote.version_review_released`, the system approves it as Handy's own price (`agent:picks`) and
+  the link is queued, as for any other.
+- `passUnheldPrice` records the same release when Ben sends a
+  [quote left unsent](../orchestration/README.md#a-quote-never-sent) that is big or complex and was
+  never held. A held price has its own card and none for being unsent.
+- A price he released or passed counts as checked by a person for a customer who asks who priced it
+  (`quotePricedBy`).
+- `reviseHeldPrice` is Ben changing a line's time or removing a line: the price writer writes a new
+  draft and holds that one, even under the money line, so he reads its price before he sends it.
+- A redraft replaces a held price and closes its card. Ben cannot close the card by hand: he sends
+  the price or changes it. A job that ends, such as one closed as work Handy does not do, takes the
+  card away.
+- A re-issue of a lapsed price already approved is not checked again.
+- Ben's own manual price (`startManualQuote`) is not checked: he set it, so it is bookable at once.
+  It still carries the badge where it qualifies.
+- `keepAnEyeOf` reads which open jobs carry Ben's keep-an-eye badge: **big** (the money line),
+  **complex** (any other reason) or **commercial** (a landlord, a managing agent or business
+  premises as the desk reads the job's place, or a company the customer has named). Commercial alone
+  holds nothing and notifies nobody (ruling 251).
+
+Proved by `src/review.test.ts` and `apps/api/src/held-price.test.ts`.
 
 ## The quote agent's draft (WP5)
 
@@ -312,7 +353,13 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
   plus each price-list material at cost with the card's markup, then the business's rules run in a
   fixed order, and the job is topped up to the card's minimum charge.
   - The card is the `quoting.price_card` setting (`DEFAULT_PRICE_CARD` when unset): versioned, an
-    hourly rate and a minimum per category, and a per-area hook that is off.
+    hourly rate and a minimum per category, and a per-area hook that is off. A stored card is read
+    as it was saved, so a new default minimum reaches it only when the founder saves it in settings
+    (`tvMountMinimumPence` for TV mounting).
+  - A line can record minutes of extras (a TV mount's cable work). The category floor holds the
+    rest of its time and the extras are charged on top at its rate. An edit of the quote keeps the
+    recorded minutes while the line keeps its category, up to the line's new time. Proved by
+    `src/agent-quote.test.ts`.
   - The rules are `quoting.price_factors` over `DEFAULT_PRICE_FACTORS`: the category floor, the
     time block (4 hours on site 5% off labour, 8 hours 10%) and whole pounds are on; the legacy
     hourly revenue guard (`minimum_margin`), the structural costs, the returning-customer cap, the
@@ -466,7 +513,25 @@ The tier defaults, booking-choice rules, legacy provenance and unsigned assumpti
 [`flex-tiers.json`](flex-tiers.json). The values remain a PRD open question until signed off;
 a business can override them through `quoting.flex_tiers`.
 
+## The quote message
+
+The founder, 26 Nov 2026: the WhatsApp words that take a customer her quote are composed by the desk's
+model to a framework, not fixed. `deliverQuoteNow` and `deliverApprovedQuote` take a `compose`
+(`quoteMessageComposer` in @handy-os/agents), and every delivery passes one: the lead's own turn when
+the quote goes on it (the message is that turn's reply), the queued `quote.send_link`, and the
+handyman's or Ben's approval through the API. Where the composer fails, its words are refused after
+its retries, it drops the link, or none is wired, the short fixed message goes (`quoteFallbackWords`:
+the greeting, the link and the sign-off). Outside her window the approved templates go as before, and
+the email keeps the fixed words (`quoteReadyWords`). Handy's price approved under picks still queues its
+send at once; the turn that made it and the queue share the version's key at the gate, so one message
+goes whichever is first. Proved by `price-writer.test.ts` ("sends the composer's words", "sends the
+short fixed message") and golden conversation 219.
+
 ## A change to the work re-prices itself
+
+Since 26 Nov 2026 the desk confirms a change before it re-prices: it answers her, asks once whether to
+update her quote, and re-prices only on her yes ([the agents guide](../agents/README.md)). A change that
+moves nothing is told as standing and never frozen.
 
 The founder, 24 Nov 2026: a customer who has her quote and says something that may change the work is
 no longer left with a hidden quote until Ben acts. Where the price that stands is Handy's own
@@ -482,8 +547,8 @@ it), the desk asks for a redraft from it with `keepIfUnchanged` (`draftAgentQuot
 - **A different charge replaces it.** The new version supersedes the old as any redraft of Handy's
   price does, is approved by `agent:picks` and its link queued. Its own price lock starts when she
   next opens it, as a reissue's does (answer 142): a lock holds one version's price, and the work is
-  no longer what that price was for. The link's message says the quote "has been updated"
-  (`quoteReadyWords`), in the free text only.
+  no longer what that price was for. Its message tells it as an update (`QuoteMessageFacts.updated`,
+  see [the quote message](#the-quote-message)).
 - **A quote a person stands behind is not re-priced underneath him**, nor one on a booked job:
   `repriceableVersion` is null and the change is held for a person, whose card says the quote is
   frozen (`QUOTE_FROZEN` in @handy-os/desk).
@@ -705,6 +770,19 @@ may supply `publicSiteOrigin` or use the business setting `app.public_origin`. T
 precedence and must be HTTP(S), without credentials, a path, query or fragment. Missing or invalid
 configuration returns `false` without sending or undoing approval. Within the WhatsApp session the
 link goes as free text; outside it the outbound gate resolves the approved `quote_ready_link` template.
+
+A customer who texts, or whose number
+[WhatsApp has refused](../comms/README.md#a-number-whatsapp-has-refused-srcsms-policyts), gets the
+approved quote-ready words by SMS (`quoteTextWords`), with no composed words, call line or update
+wording, and a job named at more length than a slot holds is called "your job". What the lead
+wrote on that turn as an answer goes as [the desk's own reply](../agents/README.md) instead. One
+with only an email, who last wrote by email or by a form that left no mobile, gets the fixed email
+on the first try, and so does one whose text cannot go because the number is not a mobile. A
+delivery report that refuses the number after the link counted as sent queues it again
+(`requeueRefusedQuoteLink`). No second channel is tried while an earlier try is pending or unknown.
+Proved by
+`src/price-writer.test.ts` ("sending the approved quote where WhatsApp cannot take it") and, for the
+delivery report, [`webhooks.test.ts`](../../apps/api/src/webhooks.test.ts).
 
 Where the engine came from, and what changed on the way: `docs/pricing-provenance.md`.
 

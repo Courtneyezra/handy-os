@@ -1,7 +1,8 @@
 /**
- * The stall watch (./customer-waiting.ts): a customer's turn on an open case that has had no reply
- * and no card within the bound gets one card on Ben's desk, once, naming the turn and why; a turn the
- * product rules let go unanswered, or one already answered or carded, gets nothing.
+ * The stall watch (./customer-waiting.ts): a customer's turn on an open case, or a first message the
+ * router read as not from a customer, that has had no reply and no card within the bound gets one
+ * card on Ben's desk, once, naming the turn and why; a turn the product rules let go unanswered, or
+ * one already answered or carded, gets nothing.
  *
  * The embedded test Postgres with its two seeded businesses, the fake providers and scripted models:
  * no key is read and nothing is spent. Everyone here is invented, on Ofcom's drama numbers.
@@ -573,12 +574,61 @@ describe('the stall watch', () => {
     }
   });
 
-  it('leaves someone with no open case alone', async () => {
+  // The fix asked for on 30 Nov 2026: a first message read as not from a customer is never left in
+  // silence, because the reading may be wrong about a real customer.
+  it.each(['supplier_or_spam', 'handyman_ops', 'recruitment'] as const)(
+    'cards a first message the router read as %s, from someone with no open case, once',
+    async (intent) => {
+      nextDay();
+      const phone = mobile();
+      const first = await writesIn(phone, 'Saw your van on our road, are you about this week');
+      await workDeskQueue(t.db, business, worker(models(() => reading({ intent }))));
+      expect(await settlementOf(first.turnId)).toEqual([
+        { payload: { outcome: 'skipped', reason: 'router_unattached' } },
+      ]);
+      expect(providers.messaging.sent.filter((m) => m.to.endsWith(phone))).toEqual([]);
+
+      expect((await watch(CUSTOMER_WAITING_MS - 1_000)).raised).toEqual([]);
+      expect((await watch(PAST_BOUND)).raised).toEqual([first.turnId]);
+      expect(await stallCards(first.conversationId)).toEqual([
+        expect.objectContaining({
+          jobId: null,
+          context: expect.objectContaining({
+            recovery: expect.objectContaining({
+              failureKind: 'customer_waiting',
+              turnId: first.turnId,
+              failureCode: 'router_unattached',
+            }),
+          }),
+        }),
+      ]);
+      expect((await watch(PAST_BOUND + 30_000)).raised).toEqual([]);
+      expect(await stallCards(first.conversationId)).toHaveLength(1);
+    },
+  );
+
+  it('leaves a system SMS from someone with no open case alone: the pre-filter stopped it', async () => {
     nextDay();
-    const stranger = await writesIn(mobile(), 'We supply trade stock, would you like our catalogue?');
-    await workDeskQueue(t.db, business, worker(models(() => reading({ intent: 'supplier_or_spam' }))));
+    const phone = mobile();
+    const code = await receiveMessage(
+      t.db,
+      business,
+      {
+        channel: 'sms',
+        from: phone,
+        to: business.businessPhone,
+        body: 'Your verification code is 482913. Do not share it.',
+        providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+      },
+      { now },
+    );
+    if (code.outcome !== 'recorded') throw new Error(`the message was ${code.outcome}`);
+    const pass = await workDeskQueue(t.db, business, worker(models()));
+    expect(pass.turns).toContainEqual({
+      turnId: code.turnId,
+      outcome: { outcome: 'skipped', reason: 'prefiltered' },
+    });
     expect((await watch(PAST_BOUND)).raised).toEqual([]);
-    expect(await stallCards(stranger.conversationId)).toEqual([]);
   });
 
   it('leaves a STOP alone: it already has its own card', async () => {

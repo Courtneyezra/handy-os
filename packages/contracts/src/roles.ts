@@ -58,7 +58,8 @@ export const CAPABILITIES = [
   'handymen.manage',
   /**
    * Curate what the customer's quote page shows of the business: its Google rating and reviews as
-   * copied from Google, and its gallery of example work. Never a price.
+   * copied from Google, its gallery of example work, its team on the price card and its videos.
+   * Never a price.
    */
   'showcase.manage',
   /** Accept or decline an offer of a job. */
@@ -67,6 +68,12 @@ export const CAPABILITIES = [
   'jobs.view_assigned',
   /** Approve or edit a draft quote inside the guardrails. */
   'quotes.approve_within_guardrails',
+  /**
+   * See a customer's own phone number on the desk, to ring them back from any phone when the
+   * business number's call fails. Staff only: a handyman always reaches a customer through the
+   * business number and never sees theirs.
+   */
+  'customers.see_contact',
   /** Message or call the customer of an assigned job, through the business number. */
   'customers.contact_assigned',
   /** Report progress on an assigned job: on my way, arrived, scope change, complete, photos. */
@@ -95,6 +102,7 @@ const STAFF: readonly Capability[] = [
   'threads.hold',
   'data.erase',
   'contacts.lift_stop',
+  'customers.see_contact',
   'knowledge.edit',
   'knowledge.approve',
   'diaries.manage',
@@ -113,6 +121,7 @@ export const ROLE_CAPABILITIES: Readonly<Record<Role, readonly Capability[]>> = 
     'threads.hold',
     'data.erase',
     'contacts.lift_stop',
+    'customers.see_contact',
     'knowledge.edit',
     'knowledge.approve',
     'knowledge.approve_reserved',

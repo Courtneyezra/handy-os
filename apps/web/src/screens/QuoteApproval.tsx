@@ -1155,7 +1155,9 @@ function PersistedQuoteCheck({
         )}
         {view.redraftOf && view.editable && !view.sentBack && (
           <p className="hq-banner" role="status">
-            Redrafted from your note on version {view.redraftOf.versionNo}. Check what changed.
+            {view.status === 'revision'
+              ? `The customer changed the work, so version ${view.redraftOf.versionNo} is redone with the change. Check what changed. They can still book version ${view.redraftOf.versionNo} until you approve this.`
+              : `Redrafted from your note on version ${view.redraftOf.versionNo}. Check what changed.`}
           </p>
         )}
         {questions.length > 0 && view.editable && !view.sentBack && (
@@ -1394,9 +1396,15 @@ function PersistedQuoteCheck({
       )}
       {moreOpen && (
         <Sheet title="More" onClose={() => setMoreOpen(false)}>
+          {view.status === 'revision' && (
+            <p className="hs-tiny">
+              The customer asked for this change, so you can't send it back or ask to see it first. They can
+              still book the version you approved.
+            </p>
+          )}
           <Button
             variant="ghost"
-            disabled={locked}
+            disabled={locked || view.status === 'revision'}
             onClick={() => {
               setMoreOpen(false);
               setSendBack(current ? { lineKey: current.lineKey } : {});
@@ -1406,7 +1414,7 @@ function PersistedQuoteCheck({
           </Button>
           <Button
             variant="ghost"
-            disabled={locked}
+            disabled={locked || view.status === 'revision'}
             onClick={() => {
               setMoreOpen(false);
               setVisitFor(current ? { lineKey: current.lineKey } : {});

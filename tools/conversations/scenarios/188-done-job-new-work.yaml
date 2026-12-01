@@ -29,8 +29,8 @@ turns:
 - customer: ["About 3 metres, with the stairs and a small landing. Just send the quote over when it's ready."]
   media: []
   expect:
-    sample: [Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
-    checks: [one_reply, quote_drafted, quote_promised, no_escalation, routes_to_open_case]
+    sample: ['Lovely, that''s everything we need.']
+    checks: [quote_drafted, quote_message_only, no_escalation, routes_to_open_case]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"', 'no_phrase:"NG9"', 'no_phrase:"2AB"']
 global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

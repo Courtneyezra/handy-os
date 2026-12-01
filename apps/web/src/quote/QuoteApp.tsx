@@ -19,7 +19,10 @@ export { quoteTokenOf } from './token';
 
 export interface QuoteAppProps {
   token: string;
-  /** The address's query string: `?paid=1` is the customer coming back from paying. */
+  /**
+   * The address's query string: `?paid=1` is the customer coming back from paying, and `?paid=0`
+   * back from the card page by its back link, without paying.
+   */
   search?: string;
   api?: { baseUrl?: string; fetch?: typeof fetch };
   onPay?: (payUrl: string) => void;
@@ -82,11 +85,13 @@ export function QuoteApp({
     (url: string) => (onPay ?? ((to: string) => window.location.assign(to)))(url),
     [onPay],
   );
+  const paid = new URLSearchParams(search).get('paid');
   return (
     <QueryClientProvider client={queries}>
       <QuoteRouter
         client={client}
-        returnedFromPaying={new URLSearchParams(search).get('paid') === '1'}
+        returnedFromPaying={paid === '1'}
+        leftPaying={paid === '0'}
         onPay={pay}
         firstVisit={firstVisit}
         onSeen={seen}

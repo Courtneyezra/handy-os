@@ -63,6 +63,8 @@ export const HANDYMAN_NOTIFY_KINDS = [
   'completion_returned',
   'message_filed',
   'day_move_sent',
+  /** A customer complained about the work he did: her words are on his job thread (the founder, 26 Nov 2026). */
+  'complaint',
 ] as const;
 export type HandymanNotifyKind = (typeof HANDYMAN_NOTIFY_KINDS)[number];
 
@@ -84,6 +86,10 @@ export const QUEUE_REGISTRY = {
   'case.released': { payload: z.strictObject({ caseFileId: id, itemId: z.string().min(1) }) },
   /** A turn held because the model could not answer, run again by itself a few minutes later (desk/model-retry.ts). */
   'case.model_retry': { payload: z.strictObject({ caseFileId: id, itemId: z.string().min(1) }) },
+  /** The price draft of a ready case the model did not write, run again by itself the same way. */
+  'case.draft_retry': { payload: z.strictObject({ caseFileId: id, itemId: z.string().min(1) }) },
+  /** Take in again a message whose intake failed. Dead after five tries, which cards Ben. */
+  'inbound.message.retry': { payload: z.strictObject({ receiptId: id }), maxAttempts: 5 },
   /**
    * A customer's turn the system is still retrying, or gave up on: the customer gets the signed
    * holding line once and engineering is paged, while Ben is carded only once the retries are spent
@@ -240,10 +246,18 @@ export const QUEUE_REGISTRY = {
    */
   'quote.send_link': { payload: z.strictObject({ jobId: id, quoteId: id, versionId: id }) },
   /**
-   * The customer's "you're booked" message, sent again until it has gone. Queued with the booking,
-   * a little later than the first try after the payment is recorded; nothing once it has gone.
+   * The customer's "you're booked" message, sent until it has gone. Queued with the booking; after a
+   * payment on the quote page it falls due a little later than the first try made there, and does
+   * nothing once that has gone.
    */
   'booking.confirm_notice': { payload: z.strictObject({ bookingId: id }) },
+  /**
+   * The evening's reminders for the visits on `day`, due the day before. It queues a
+   * `booking.reminder` for each booking confirmed for that day, and the following day's run.
+   */
+  'booking.reminder_run': { payload: z.strictObject({ day: z.iso.date() }) },
+  /** One booking's reminder of its visit on `day`; nothing once that day is no longer tomorrow's. */
+  'booking.reminder': { payload: z.strictObject({ bookingId: id, day: z.iso.date() }) },
   /** A checkout's payment window has ended: if it is still open, it is closed. */
   'checkout.expire': { payload: z.strictObject({ checkoutId: id }) },
   /** A checkout was closed: its payment at the provider is withdrawn, so nobody can pay it. */

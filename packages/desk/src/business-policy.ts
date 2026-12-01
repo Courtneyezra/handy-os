@@ -1,6 +1,7 @@
 /**
  * Two of the business's own terms, each one typed row read over its default: the service area
- * (`area.districts`, the postcode districts it works in, the captain's answer D3) and the cancellation
+ * (`area.coverage`, the areas it works in with their postcode districts and places, the captain's
+ * answer D3 and the founder's of 26 Nov 2026) and the cancellation
  * terms (`policy.cancellation`, the captain's answer D2). The knowledge base fills `{area_summary}` and
  * `{cancellation_terms}` from them, so what customers are told follows the setting. A row that does not
  * hold a valid value is ignored and the default stands.
@@ -10,15 +11,17 @@ import {
   DEFAULT_CANCELLATION_POLICY,
   HOUSE_RULE_SETTINGS,
   houseRulesFrom,
-  ServiceAreaDistricts,
+  DEFAULT_SERVICE_AREAS,
+  ServiceAreas,
   type Actor,
   type HouseRuleKey,
   type HouseRules,
 } from '@handy-os/contracts';
 import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
+import { coverageOf, outwardCodeOf, serviceAreaProblems, type Coverage } from '@handy-os/domain';
 import { and, eq, inArray } from 'drizzle-orm';
 
-export const SERVICE_AREA_SETTING = 'area.districts';
+export const SERVICE_AREA_SETTING = 'area.coverage';
 export const CANCELLATION_SETTING = 'policy.cancellation';
 
 async function stored(scope: BusinessScope, key: string): Promise<unknown> {
@@ -29,10 +32,19 @@ async function stored(scope: BusinessScope, key: string): Promise<unknown> {
   return row?.value;
 }
 
-/** The districts the business works in; null while it has not set them. */
-export async function readServiceArea(scope: BusinessScope): Promise<string[] | null> {
-  const parsed = ServiceAreaDistricts.safeParse(await stored(scope, SERVICE_AREA_SETTING));
-  return parsed.success ? parsed.data : null;
+/** The areas the business works in: as it set them, or Nottingham and Derby until it has. */
+export async function readServiceAreas(scope: BusinessScope): Promise<ServiceAreas> {
+  const parsed = ServiceAreas.safeParse(await stored(scope, SERVICE_AREA_SETTING));
+  return parsed.success && !serviceAreaProblems(parsed.data).length ? parsed.data : DEFAULT_SERVICE_AREAS;
+}
+
+/**
+ * THE ONE COVERAGE CHECK: whether the business covers what a customer gave, a full postcode, an
+ * outward code or a place name, and in which area (`coverageOf`'s rules). The lead's `check_area`,
+ * the postcode gate and the out-of-area line all ask it.
+ */
+export async function checkServiceArea(scope: BusinessScope, query: string): Promise<Coverage> {
+  return coverageOf(await readServiceAreas(scope), query);
 }
 
 export async function readCancellationPolicy(scope: BusinessScope): Promise<CancellationPolicy> {
@@ -53,18 +65,35 @@ interface PolicyWrite {
   cosignedBy?: Actor | null;
 }
 
-/** Set the districts the business works in, sorted and held to their shape. */
-export async function setServiceArea(
+/**
+ * Set the areas the business works in, each area's districts sorted and its places as written, held
+ * to their shape and to no district or place in two areas.
+ */
+export async function setServiceAreas(
   scope: BusinessScope,
-  districts: readonly string[],
+  areas: ServiceAreas,
   write: PolicyWrite,
 ): Promise<{ changed: boolean }> {
-  const parsed = ServiceAreaDistricts.safeParse([...districts].sort());
+  const tidy = areas.map((area) => ({
+    name: area.name.trim(),
+    districts: [...new Set(area.districts)].sort(byDistrict),
+    places: area.places.map((place) => place.trim()),
+  }));
+  const parsed = ServiceAreas.safeParse(tidy);
   if (!parsed.success)
     throw new BusinessPolicyError(SERVICE_AREA_SETTING, parsed.error.issues.map((i) => i.message).join('; '));
+  const problems = serviceAreaProblems(parsed.data);
+  if (problems.length) throw new BusinessPolicyError(SERVICE_AREA_SETTING, problems.join('; '));
   const { changed } = await writeSetting(scope, { key: SERVICE_AREA_SETTING, value: parsed.data, ...write });
   return { changed };
 }
+
+/** Districts in the order they are said: by letters, then by number (NG2 before NG10). */
+const byDistrict = (a: string, b: string) => {
+  const [, pa = '', na = ''] = /^([A-Z]+)(.*)$/.exec(a) ?? [];
+  const [, pb = '', nb = ''] = /^([A-Z]+)(.*)$/.exec(b) ?? [];
+  return pa.localeCompare(pb) || parseInt(na, 10) - parseInt(nb, 10) || na.localeCompare(nb);
+};
 
 export async function setCancellationPolicy(
   scope: BusinessScope,
@@ -78,13 +107,14 @@ export async function setCancellationPolicy(
   return { changed };
 }
 
+/** The postcode gate: a postcode is inside the area unless the coverage check says it is not covered. */
 export async function isInServiceArea(scope: BusinessScope, postcode: string): Promise<boolean> {
-  const districts = await readServiceArea(scope);
-  return districts === null || districts.includes(districtOf(postcode));
+  return (await checkServiceArea(scope, postcode)).status !== 'not_covered';
 }
 
 /** The district a postcode is in: "NG2 5AA" is NG2, an outward code alone is itself. */
 export const districtOf = (postcode: string): string =>
+  outwardCodeOf(postcode) ??
   postcode
     .toUpperCase()
     .replace(/\s/g, '')

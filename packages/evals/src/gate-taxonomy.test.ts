@@ -5,8 +5,8 @@
  * a fixture naming a category or a field the taxonomy does not have, and a label the gate disagrees
  * with each fail here.
  */
-import { GATE_TAXONOMY, gateCategoryIds } from '@handy-os/contracts';
-import { acceptedFields, gate, jobFieldKey, listedJobs, type GateRules } from '@handy-os/domain';
+import { GATE_OPEN_VALUES, GATE_TAXONOMY, gateCategoryIds } from '@handy-os/contracts';
+import { acceptedFields, gate, jobFieldKey, listedJobs, listedValue, type GateRules } from '@handy-os/domain';
 import { describe, expect, it } from 'vitest';
 import { loadFixtures, type GateFixture } from './fixtures';
 
@@ -16,11 +16,47 @@ const gateFixtures = fixtures as GateFixture[];
 const rules: GateRules = GATE_TAXONOMY;
 
 describe('the gate taxonomy', () => {
-  it('is the first ten categories, painting, curtain poles, door fitting and odd jobs, a draft until Ben confirms them (PRD.md section 11)', () => {
+  it('is the first ten categories, painting, curtain poles, door fitting, odd jobs, garden buildings and carpentry and joinery, a draft until Ben confirms them (PRD.md section 11)', () => {
     expect(problems).toEqual([]);
-    expect(GATE_TAXONOMY.categories).toHaveLength(14);
+    expect(GATE_TAXONOMY.categories).toHaveLength(16);
     expect(GATE_TAXONOMY.status).toBe('draft');
     expect(GATE_TAXONOMY.questionBudget).toBe(5);
+  });
+
+  // The founder's quote review of 28 Nov 2026: "plasterboard, brick or block" was too much to ask a
+  // customer, who can say solid or plasterboard.
+  it.each(['tv_mounting', 'shelving'])(
+    'asks about the wall for %s in words a customer can answer',
+    (category) => {
+      const brief = { category, fields: {} };
+      const asked = gate(rules, { ...brief, questionsAsked: 0 }).missing;
+      expect(asked.find((field) => field.key === 'wall_type')?.label).toBe('Solid wall or plasterboard');
+      const wall = GATE_TAXONOMY.categories
+        .find((c) => c.id === category)!
+        .fields.find((field) => field.key === 'wall_type')!;
+      expect(wall.values).toEqual(['solid wall', 'plasterboard', ...GATE_OPEN_VALUES]);
+      expect(['brick', 'Breeze', 'blockwork'].map((said) => listedValue(wall, said))).toEqual([
+        'solid wall',
+        'Breeze',
+        'solid wall',
+      ]);
+    },
+  );
+
+  // The founder's quote review of 28 Nov 2026: a shed was quoted without asking whether the slab base
+  // was level and big enough.
+  it.each([
+    ['garden_building', 'put up a shed'],
+    ['odd_jobs', 'assemble a garden shed; hang a door'],
+  ])('asks whether the base is ready for a shed listed under %s', (category, jobs) => {
+    const { missing } = gate(rules, {
+      category,
+      fields: { job_type: { value: jobs, confidence: 1 } },
+      questionsAsked: 0,
+    });
+    expect(missing.map((field) => field.label)).toContainEqual(
+      expect.stringContaining('Whether the base is level and big enough'),
+    );
   });
 
   it('has at least one fixture for every category, and a pass and a fail for each', () => {
@@ -117,6 +153,35 @@ describe('the gate taxonomy', () => {
         });
       }
     }
+
+    // The founder's pricing decisions of November 2026: floorboard work is not an odd job.
+    it.each([
+      ['refit floorboards', 'carpentry_joinery', ['work_size']],
+      ['replace the skirting', 'carpentry_joinery', ['work_size']],
+    ])('scopes %s on a list as carpentry and joinery', (job, category, fields) => {
+      const brief = {
+        category: 'odd_jobs',
+        fields: { job_type: { value: `${job}; hang picture`, confidence: 0.95 } },
+        questionsAsked: 0,
+      };
+      expect(listedJobs(rules, brief.category, brief.fields.job_type.value)[0]?.category?.id).toBe(category);
+      const missing = gate(rules, brief).missing.map((f) => f.key);
+      for (const field of fields) expect(missing).toContain(jobFieldKey(field, job));
+    });
+
+    // The signed journey old-stop-new-enquiry: one question about boxed-in pipework, then the price.
+    it('leaves boxing in pipework as a job of no kind', () => {
+      const job = 'box in exposed bathroom pipework';
+      const brief = {
+        category: 'odd_jobs',
+        fields: { job_type: { value: job, confidence: 0.95 } },
+        questionsAsked: 0,
+      };
+      expect(listedJobs(rules, brief.category, job)[0]?.category).toBeNull();
+      const missing = gate(rules, brief).missing.map((f) => f.key);
+      expect(missing).toContain(jobFieldKey('job_details', job));
+      expect(missing).not.toContain(jobFieldKey('work_size', job));
+    });
 
     it.each([
       ['Mount my TV', 'tv_mounting', ['tv_size_in', 'wall_type']],

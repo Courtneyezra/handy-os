@@ -2,7 +2,7 @@ import { customerInputSequence } from '@handy-os/comms';
 /** Production call callbacks, durable queue and gate: the call-to-scoping handoff. */
 import { eq, and } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
 import {
   beginInboundCall,
@@ -27,13 +27,29 @@ import {
   type TestDatabase,
   type SeededBusinesses,
 } from '@handy-os/db/testing';
-import { factFor, isReady, listOpenExceptions, openCaseFileOf, takeThread } from '@handy-os/desk';
+import {
+  demoteAction,
+  factFor,
+  isReady,
+  listOpenExceptions,
+  loadCaseFile,
+  openCaseFileOf,
+  saveCaseFile,
+  setStage,
+  stateConfigFor,
+  takeThread,
+} from '@handy-os/desk';
 import { recordOptOut } from '@handy-os/identity';
 import { assignLead } from '@handy-os/orchestration';
+import { createFakePaymentProvider } from '@handy-os/money';
 import { priceTestJob } from '@handy-os/quoting/testing';
-import { greetingName, handleCallTurn, jobPhrase } from './post-call';
-import { workDeskQueue } from './desk-worker';
+import { greetingName, handleCallTurn, jobPhrase, jobTitle, TRANSCRIPT_WAIT_MS } from './post-call';
+import { deskFor, workDeskQueue } from './desk-worker';
 import { DESK_PASS_LEASE_MS } from './desk-intake';
+import type { LeadNudges, LeadNudgesInput } from './dbos/lead-nudges';
+import { queueHandlers } from './handlers';
+import { leadNudgeDue } from './lead-agent';
+import { createWorker } from './queue';
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
@@ -132,6 +148,20 @@ const file = (call: Awaited<ReturnType<typeof inbound>>) =>
   withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, call.customer_party_id));
 const sent = (call: Awaited<ReturnType<typeof inbound>>) =>
   providers.messaging.sent.filter((s) => s.to === call.phone);
+async function optOut(call: Awaited<ReturnType<typeof inbound>>) {
+  const [identifier] = await t.admin<{ id: string }>(
+    `select id from party_identifiers where business_id = $1 and party_id = $2 and kind = 'phone_e164'`,
+    [seeded.first.businessId, call.customer_party_id],
+  );
+  await withBusiness(t.db, seeded.first, (scope) =>
+    recordOptOut(scope, {
+      identifierId: identifier!.id,
+      partyId: call.customer_party_id,
+      scope: 'all',
+      by: actor,
+    }),
+  );
+}
 
 describe('Ben call handoff', () => {
   it('extracts voicemail facts and continues scoping without Ben confirming fit', async () => {
@@ -726,18 +756,7 @@ describe('Ben call handoff', () => {
     const call = await inbound();
     await finish(call);
     // They have opted out of messages: nothing is sent after the call, so it is on Ben's desk.
-    const [identifier] = await t.admin<{ id: string }>(
-      `select id from party_identifiers where business_id = $1 and party_id = $2 and kind = 'phone_e164'`,
-      [seeded.first.businessId, call.customer_party_id],
-    );
-    await withBusiness(t.db, seeded.first, (scope) =>
-      recordOptOut(scope, {
-        identifierId: identifier!.id,
-        partyId: call.customer_party_id,
-        scope: 'all',
-        by: actor,
-      }),
-    );
+    await optOut(call);
     const model = new FakeModelClient({
       specialist: () => ({ ...reading, facts: { ...facts, fit: 'uncertain' }, fitEvidence: '' }),
     });
@@ -860,8 +879,9 @@ describe('post-call template selection and delivery', () => {
       "Hi Alex, good to speak just now about your leaking kitchen tap. Whenever you get a chance, send us the photos we talked about and we'll get your price over.",
     ],
     [
+      // The founder, 26 Nov 2026: a call that named the job gets an ask that carries it and says why.
       'We will continue on WhatsApp.',
-      "Hi Alex, thanks for getting in touch. If you can send us a quick video of the job, showing the area and what needs doing, we'll get it priced up.",
+      'Hi Alex, thanks for calling. To price your *leaking kitchen tap* without a visit, could you send us a quick video of it? Show us the area and talk us through what needs doing.',
     ],
   ])('delivers approved open-window copy and SMS fallback for %s', async (discussion, body) => {
     const phone = `+447700900${phoneIndex++}`;
@@ -950,10 +970,7 @@ describe('post-call template selection and delivery', () => {
   it.each(['post_call_followup_v1', '1_contact_generic', 'video_request'])(
     'falls back to its approved copy by SMS, never free text, for a mobile not on WhatsApp (%s)',
     async (purpose) => {
-      const call = await inbound();
-      const broken = createFakeProviders(randomUUID());
-      broken.messaging.failNext('whatsapp', call.phone, 63024);
-      const input = {
+      const askFor = async (call: Awaited<ReturnType<typeof inbound>>) => ({
         preparedThrough: await withBusiness(t.db, seeded.first, (scope) =>
           customerInputSequence(scope, call.customer_party_id),
         ),
@@ -963,9 +980,14 @@ describe('post-call template selection and delivery', () => {
         body: 'Unapproved copy must not leave.',
         template: { id: purpose, variables: { '1': 'Unknown', '2': 'Unknown' } },
         idempotencyKey: randomUUID(),
-      };
+      });
+      const call = await inbound();
+      const broken = createFakeProviders(randomUUID());
+      broken.messaging.failNext('whatsapp', call.phone, 63024);
       // The captain, 26 Oct 2026: a UK mobile not on WhatsApp gets the same approved words by SMS.
-      expect(await sendMessage(t.db, seeded.first, input, { providers: broken, now })).toMatchObject({
+      expect(
+        await sendMessage(t.db, seeded.first, await askFor(call), { providers: broken, now }),
+      ).toMatchObject({
         outcome: 'sent',
         channel: 'sms',
       });
@@ -973,13 +995,19 @@ describe('post-call template selection and delivery', () => {
       expect(broken.messaging.sent[0]).toMatchObject({ channel: 'sms' });
       expect(broken.messaging.sent[0]?.body).toMatch(/^Hi there,/);
       expect(broken.messaging.sent[0]?.body).not.toContain('Unapproved copy');
-      const healthy = createFakeProviders(randomUUID());
-      const result = await sendMessage(
+      // Another caller: the first one's number is now remembered as refused, and WhatsApp is not asked.
+      // The office takes one call at a time, so the first call ends before this one rings.
+      await onInboundDialEnded(
         t.db,
         seeded.first,
-        { ...input, idempotencyKey: randomUUID() },
-        { providers: healthy, now },
+        call.id,
+        'business',
+        { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
+        call.deps,
       );
+      const input = await askFor(await inbound());
+      const healthy = createFakeProviders(randomUUID());
+      const result = await sendMessage(t.db, seeded.first, input, { providers: healthy, now });
       if (result.outcome !== 'sent') throw new Error('expected template acknowledgement');
       expect(healthy.messaging.sent).toHaveLength(1);
       expect(healthy.messaging.sent[0]?.body).toMatch(/^Hi there,/);
@@ -1019,9 +1047,242 @@ describe('the words a follow-up uses for the job and the name', () => {
     expect(jobPhrase('Unknown')).toBe('the job');
     expect(jobPhrase('  ')).toBe('the job');
   });
+  it('names the job as a short title in the video ask that carries it (the founder, 26 Nov 2026)', () => {
+    expect(jobTitle('TV mounting')).toBe('TV mounting');
+    expect(jobTitle('my bath panel')).toBe('bath panel');
+    expect(jobTitle('The leaking kitchen tap.')).toBe('leaking kitchen tap');
+    expect(jobTitle('Unknown')).toBeNull();
+    expect(jobTitle('')).toBeNull();
+  });
   it('greets by the first name only, and by nobody when the record has no name', () => {
     expect(greetingName('Alex Example')).toBe('Alex');
     expect(greetingName('Unknown')).toBe('');
     expect(greetingName('+447700900201')).toBe('');
+  });
+});
+
+// Intent (30 Nov 2026): an answered call with no transcript still gets the follow-up, and the
+// follow-up starts the reminder schedule. Neither happened before.
+describe('an answered call whose words never arrive, and the reminders after the ask', () => {
+  const after = (ms: number) => new Date(at.getTime() + ms);
+  const workAt = (time: Date, model: FakeModelClient) =>
+    workDeskQueue(t.db, seeded.first, { providers, now: () => time, desk: { client: model } });
+  // A pass takes every turn that is due, so what earlier tests left waiting is settled first.
+  beforeEach(async () => {
+    await t.admin(
+      "update event_outbox set status='delivered' where topic='desk.inbound' and status='pending'",
+    );
+  });
+  const nudgeJobs = async (caseFileId: string) =>
+    t.admin<{ payload: { caseFileId: string; fromTurnId: string } }>(
+      `select payload from queue.jobs
+       where business_id = $1 and type = 'lead.nudges.start' and payload->>'caseFileId' = $2`,
+      [seeded.first.businessId, caseFileId],
+    );
+  const fitCards = async (bridgeId: string) =>
+    (await withBusiness(t.db, seeded.first, listOpenExceptions)).filter(
+      (e) => e.key === `call_fit:${bridgeId}`,
+    );
+
+  it('sends the generic request once the transcript has had its time, claiming nothing was discussed', async () => {
+    const call = await inbound();
+    await finish(call, null);
+    const model = client();
+    await workAt(at, model);
+    await workAt(after(TRANSCRIPT_WAIT_MS - 1000), model);
+    expect(sent(call)).toEqual([]);
+    await workAt(after(TRANSCRIPT_WAIT_MS), model);
+    expect(sent(call)).toMatchObject([
+      { channel: 'whatsapp', template: { id: APPROVED_TEMPLATES.video_request!.id } },
+    ]);
+    expect(sent(call)[0]!.body).toMatch(/^Hi there,/);
+    expect(sent(call)[0]!.body).not.toMatch(/as discussed|talked about|good to speak/i);
+    expect(model.calls.filter((c) => c.role === 'specialist')).toEqual([]);
+    expect(await fitCards(call.id)).toEqual([]);
+
+    // The words arrive afterwards: they are read, and nothing is sent a second time.
+    await noteBridgeRecording(t.db, seeded.first, call.callSid, {
+      ...call.deps,
+      transcriber: createFakeTranscriber(transcript),
+    });
+    await workAt(after(TRANSCRIPT_WAIT_MS + 60_000), model);
+    expect(model.calls.filter((c) => c.role === 'specialist')).toHaveLength(1);
+    expect(sent(call)).toHaveLength(1);
+    const held = (await file(call))!;
+    expect(held.file.stage).toBe('scoping');
+    expect(factFor(held.file, 'location')?.value).toBe(facts.postcode);
+    expect(await nudgeJobs(held.file.id)).toHaveLength(1);
+  });
+
+  it('does not wait for a transcript that cannot come, with recording off', async () => {
+    const record = (value: boolean) =>
+      withBusiness(t.db, seeded.first, (scope) =>
+        writeSetting(scope, { key: 'call.recording', value, by: actor }),
+      );
+    await record(false);
+    try {
+      const call = await inbound();
+      await onOfficeAnswered(t.db, seeded.first, call.id, call.deps);
+      await onInboundDialEnded(
+        t.db,
+        seeded.first,
+        call.id,
+        'business',
+        { dialStatus: 'completed', dialCallSid: null, durationSeconds: 60 },
+        call.deps,
+      );
+      await workAt(at, client());
+      expect(sent(call)).toMatchObject([{ template: { id: APPROVED_TEMPLATES.video_request!.id } }]);
+    } finally {
+      await record(true);
+    }
+  });
+
+  it('asks nobody for a video of a job that is already quoted', async () => {
+    const first = await inbound();
+    await finish(first);
+    await workAt(at, client());
+    const held = (await file(first))!;
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      let stored = (await loadCaseFile(scope, held.file.id))!;
+      for (const stage of ['ready', 'quoted'] as const) {
+        const moved = setStage(stored.file, stage, 'the quote went', { now });
+        if (!moved.ok) throw new Error(moved.reason);
+        stored = await saveCaseFile(scope, stored, { by: actor, now: at });
+      }
+    });
+    const again = await inbound(first.phone);
+    await finish(again, null);
+    await workAt(after(TRANSCRIPT_WAIT_MS), client());
+    // The one message is the first call's follow-up.
+    expect(sent(again)).toHaveLength(1);
+    expect((await file(again))?.file.stage).toBe('quoted');
+  });
+
+  it.each([
+    ['a clear call', false, 1],
+    ['a clear call from someone who has opted out, which sends nothing', true, 0],
+  ] as const)('starts the reminder schedule for each follow-up that goes: %s', async (_, stopped, jobs) => {
+    const call = await inbound();
+    await finish(call);
+    if (stopped) await optOut(call);
+    await workAt(at, client());
+    expect(sent(call)).toHaveLength(jobs);
+    expect(await nudgeJobs((await file(call))!.file.id)).toHaveLength(jobs);
+  });
+
+  /** A wordless call's request has gone, and the queue has started its schedule. */
+  async function asked() {
+    const call = await inbound();
+    await finish(call, null);
+    await workAt(after(TRANSCRIPT_WAIT_MS), client());
+    expect(sent(call)).toHaveLength(1);
+    const schedules: LeadNudgesInput[] = [];
+    const nudges: LeadNudges = {
+      start: async (input) => {
+        schedules.push(input);
+        return {} as Awaited<ReturnType<LeadNudges['start']>>;
+      },
+      cancel: async () => {},
+      handle: () => {
+        throw new Error('unused handle');
+      },
+    };
+    await createWorker({
+      db: t.db,
+      clock: () => after(TRANSCRIPT_WAIT_MS),
+      handlers: queueHandlers({ db: t.db, payments: createFakePaymentProvider(), leadNudges: () => nudges }),
+    }).runDue();
+    const caseFileId = (await file(call))!.file.id;
+    const mine = schedules.filter((s) => s.caseFileId === caseFileId);
+    expect(mine).toHaveLength(1);
+    const model = client();
+    // Past both of the schedule's delays, on a Friday afternoon.
+    const later = () => after(5 * 60 * 60_000);
+    const due = leadNudgeDue(
+      t.db,
+      seeded.first,
+      () =>
+        deskFor(t.db, seeded.first, {
+          providers,
+          now: later,
+          desk: { client: model },
+          leadAgent: true,
+          leadNudges: nudges,
+        }),
+      later,
+    );
+    const nudge = (n: number) =>
+      due({
+        businessId: seeded.first.businessId,
+        caseFileId,
+        fromTurnId: mine[0]!.fromTurnId,
+        nudge: n,
+        workingHoursOnly: false,
+      });
+    return { call, schedule: mine[0]!, model, nudge, caseFileId };
+  }
+
+  // The project's limit on any ask for a photo or video: the ask, then at most one reminder.
+  it('reminds a caller who never writes back once, with the approved request and no model', async () => {
+    const { call, schedule, model, nudge } = await asked();
+    const config = await withBusiness(t.db, seeded.first, (scope) => stateConfigFor(scope, 'chat_scoping'));
+    expect(schedule.nudges).toEqual(config!.nudges);
+    expect(await nudge(1)).toBe('sent');
+    expect(await nudge(2)).toBe('skipped');
+    expect(sent(call)).toHaveLength(2);
+    for (const message of sent(call))
+      expect(message).toMatchObject({
+        channel: 'whatsapp',
+        template: { id: APPROVED_TEMPLATES.video_request!.id },
+      });
+    expect(model.calls).toEqual([]);
+  });
+
+  // Intent: Ben has a card for a call only when the system has no next step of its own (the
+  // founder's instruction of 23 Nov 2026). The chat answers a caller who writes.
+  it('asks nothing of a caller who writes while the words are awaited, and gives Ben no card', async () => {
+    const call = await inbound();
+    await finish(call, null);
+    await receiveMessage(
+      t.db,
+      seeded.first,
+      {
+        channel: 'sms',
+        from: call.phone,
+        to: seeded.first.businessPhone,
+        body: 'I will send the video tonight.',
+        providerMessageId: randomUUID(),
+      },
+      { now: () => after(60_000) },
+    );
+    const [bridge] = await t.admin<{ turn_id: string }>('select turn_id from bridge_calls where id = $1', [
+      call.id,
+    ]);
+    expect(
+      await handleCallTurn(t.db, seeded.first, bridge!.turn_id, {
+        client: client(),
+        providers,
+        now: () => after(TRANSCRIPT_WAIT_MS),
+      }),
+    ).toEqual({ outcome: 'skipped', reason: 'call' });
+    expect(sent(call)).toEqual([]);
+    expect(await fitCards(call.id)).toEqual([]);
+  });
+
+  // Last: it leaves the business's ladder one rung down.
+  it('holds the reminder for Ben when the ladder has nudges at approve', async () => {
+    const { call, nudge, caseFileId } = await asked();
+    await withBusiness(t.db, seeded.first, (scope) =>
+      demoteAction(scope, { action: 'nudge', segment: null, by: partyActor(seeded.first.parties.owner) }),
+    );
+    expect(await nudge(1)).toBe('skipped');
+    expect(sent(call)).toHaveLength(1);
+    const stored = await withBusiness(t.db, seeded.first, (scope) => loadCaseFile(scope, caseFileId));
+    // A held send names its template by purpose; the gate finds the provider's id when Ben approves it.
+    expect(stored!.file.held.find((h) => h.proposal)?.proposal).toMatchObject({
+      nudge: 1,
+      template: { id: 'video_request' },
+    });
   });
 });

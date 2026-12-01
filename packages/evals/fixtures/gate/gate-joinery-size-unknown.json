@@ -1,0 +1,25 @@
+{
+  "id": "gate-joinery-size-unknown",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-11-30",
+  "category": "carpentry_joinery",
+  "notes": "The woodwork named but not how much of it: fail.",
+  "brief": {
+    "category": "carpentry_joinery",
+    "fields": {
+      "job_type": {
+        "value": "replace damaged skirting boards in the hall",
+        "confidence": 0.9
+      },
+      "customer_supplies_materials": {
+        "value": "no",
+        "confidence": 0.8
+      }
+    },
+    "questions_asked": 2
+  },
+  "expected": "fail",
+  "labelled_by": "draft",
+  "labelled_on": "2026-11-30"
+}

@@ -81,6 +81,8 @@ export interface ExpressChoice {
   optionPrices: { option: ServiceOption; pricePence: number }[] | undefined;
   pricing: boolean;
   priceFailed: string | null;
+  /** What the price request failed with, for the page's own record of it. */
+  priceError: unknown;
   /** Everything Book needs is there: a visit, its price, and Priority's request where it applies. */
   ready: boolean;
   /** Why Book cannot go ahead yet, in the bar's few words. Null when it can. */
@@ -313,7 +315,7 @@ export function useExpressChoice({
   const fastTrackPence = exact
     ? ((priceTier ? priceTier.fastTrackPence : quote.fastTrackPence) ?? 0)
     : (priced?.fastTrackPence ?? 0);
-  // Handy AI on an unsure scope: the fixed-price guarantee's own line, as the API priced it.
+  // The instant price on an unsure scope: the fixed-price guarantee's own line, as the API priced it.
   const fixedPriceCoverPence = exact
     ? ((priceTier ? priceTier.fixedPriceCoverPence : quote.fixedPriceCoverPence) ?? 0)
     : (priced?.fixedPriceCoverPence ?? 0);
@@ -408,6 +410,7 @@ export function useExpressChoice({
     adding,
     pricing,
     priceFailed: failed && !giftRefused && !optionRefused ? (refusedCode ?? 'error') : null,
+    priceError,
     ready,
     blocker,
     request,

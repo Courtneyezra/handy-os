@@ -91,9 +91,9 @@ it.each([['mount tv'], ['mount tv', 'fit shelves']])(
 );
 
 it.each([
-  [['mount tv'], 'The wall is brick', 'wall_type', 'brick'],
+  [['mount tv'], 'The wall is brick', 'wall_type', 'solid wall'],
   [['mount tv'], 'Sounds hollow when I knock', 'wall_type', 'plasterboard'],
-  [['mount tv', 'fit shelves'], 'The wall is brick', 'wall_type', 'brick'],
+  [['mount tv', 'fit shelves'], 'The wall is brick', 'wall_type', 'solid wall'],
   [['replace extractor fan'], 'The fan is on the ceiling', 'fan_mount', 'ceiling'],
   [['hang internal doors'], 'Yes internal pine doors', 'door_type', 'internal wooden'],
 ] as const)('retains explicit photo-field answers for %j', (jobs, words, key, value) => {

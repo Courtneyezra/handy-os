@@ -300,8 +300,13 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   When that question is required to progress, empathy may lead but cannot be the whole reply:
   the customer receives the question. If the desk cannot produce a complete reply, it holds it
   for Ben rather than sending an acknowledgement that leaves the enquiry stalled.
-  Questions stay within the state's configured budget; when it is exhausted the desk offers a call
-  or asks Ben.
+  Questions are ones a customer can answer: whether a wall is solid or plasterboard, assumed
+  plasterboard on a new build; whether a shed's base is level and big enough. What only a trade can
+  judge is assumed on the quote or checked from a video.
+  Questions stay within the state's configured budget; once it is spent the desk offers a call only
+  where one helps (ruling 270), and otherwise leaves what is open for the handyman to check on
+  arrival. How we price is answered only in the knowledge base's approved words, or as a detail we
+  do not have to hand.
   The postcode is asked last, once the job is otherwise scoped and only when the conversation does not
   already hold it; no quote is drafted without it (ruling 264). Once the postcode is in and scoping
   needs nothing more, one more question about the job is allowed, and only one; once the customer has
@@ -332,7 +337,8 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   Required escalations, such as a complaint or refund for Ben to review, are said in plain words.
 - **Loading.** The gap before the first reply. It is inside a minute and a half (`quote-to-booking`).
 - **Error.** Send failures follow the [delivery recovery rules](docs/comms-recovery.md#delivery-uncertainty-and-reconciliation).
-  Unanswered open cases have a [customer waiting safety net](docs/comms-recovery.md#customer-waiting-safety-net)
+  Unanswered open cases, and unanswered messages read as not from a customer, have a
+  [customer waiting safety net](docs/comms-recovery.md#customer-waiting-safety-net)
   on Ben’s desk. She is not shown an error code. Missing photos follow the
   [lead-agent media policy](packages/agents/README.md#the-quote-agent-wp5).
 - **Expired.** Outside the WhatsApp session window the quote goes as an approved template (ruling 34).
@@ -343,8 +349,11 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   owns durable scheduling and recovery.
 - **Further states.** Stop follows the [communication preference policy](#notification-and-message-tone). Emergency:
   see the [emergency call rules](#notification-and-message-tone).
-  Complaint: Ben's fixed line once, the complaint waits for him, and any other question is still
-  answered (`complaint`, ruling 247).
+  Complaint about work done: it goes to the handyman who did the job, who is told and deals with it,
+  Ben is told on a card that holds nothing, and she is told warmly that he has it and will be in touch.
+  With no handyman on a finished job of hers, a later job of hers booked or under way with a
+  handyman, or a complaint about us, Ben has it. Any other question is still
+  answered (`complaint`, ruling 247; the founder, 26 Nov 2026).
 - **Rules.** 82 and 93 (at most three bubbles, about 160 characters, one or two sentences), 92, 257,
   34, 247, 250, 256, 258, 259. Journeys: `quote-to-booking`, `web-form-lead`, `call-first`,
   `emergency-any-hour`, `goes-quiet-then-returns`, `stop-and-opt-out`, `returning-customer`,
@@ -461,7 +470,7 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
 - **Expired.** Not a quote expiry. An unpaid balance stays payable. The wording can say it is still to pay.
 - **Waiting.** He has signed off and she has not confirmed, or Ben is checking a failed validation.
   The photos stay visible. Collection follows [the money guide](packages/money/README.md#the-balance-invoice).
-- **Further state.** "Not happy" or "Something's not right" opens a complaint on Ben's queue with these photos attached (S10, journey `complaint`).
+- **Further state.** "Not happy" or "Something's not right" about the work goes to the handyman who did the job, on that job's thread, and Ben is told (journey `complaint`; the founder, 26 Nov 2026).
 - **Rules.** 246 (the desk may send a balance link a person has already raised; the page is that link), 247.
 - **Chosen variant.** Photos, then the work, then the balance, on the same link. Drawn at the captain's request (H9).
 
@@ -881,8 +890,11 @@ and each one is asked once.
 - **Purpose.** Show whether the week worked, in a minute, with every figure traceable.
 - **Who.** The founder. The same figures are what an investor would be shown.
 - **Shown.** The week. Enquiries, quote-to-booking rate, and response times (first reply, and enquiry
-  to quote), each against the week before. The funnel from enquiry to scoped, quoted, accepted, booked,
-  with the largest drop named. The same counts by channel. Handymen: the share of offers the first
+  to quote), each against the week before. The funnel from enquiry to scoped, quote sent, opened, Book
+  tapped, accepted, booked, with the largest drop named. The same steps by channel. Each step is counted from
+  what happened by the week's end: the quote link delivered, the customer's page opened and Book tapped, a
+  payment made and a booking confirmed. Scoped is a job moved past enquiry or sent a quote. Quote-to-booking
+  counts from quote sent. Handymen: the share of offers the first
   handyman took, how long offers take to answer, how many quotes went as drafted, how many went with
   no photos or video from the customer, how many things needed Ben. The no-media rate counts each
   job once, at its first successful quote delivery in the period, against customer media recorded by
@@ -1047,7 +1059,9 @@ including its variables, retain their punctuation.
 - An explicit text-only or no-call preference takes effect independently of which desk lane handles
   the message and remains effective on later turns of that case. A later explicit request for a call
   is read by the model: a confident reading records sourced consent allowing calls again before
-  the call path proceeds; uncertain readings follow the communication-review policy above. A declined call offer gets no separate preference confirmation. Other fixed
+  the call path proceeds; uncertain readings follow the communication-review policy above. A confident
+  reading of either counts only when the customer's own words name a way of being contacted, or our last
+  message to them mentioned a call; otherwise nothing is recorded. A declined call offer gets no separate preference confirmation. Other fixed
   preference confirmations can also go on handyman-controlled jobs; human control suppresses them. A no-call preference blocks calls from Handy; customers can still ring Handy.
 - Corrections, withdrawal or replacement of quoted work go to human scope review before further
   quote or payment actions. Uncertain changes temporarily withhold those actions; the named owner's
@@ -1057,13 +1071,19 @@ including its variables, retain their punctuation.
   ("two shelves not three") is ordinary scoping input and gets a reply; an unsent draft reopens
   scoping for the corrected work. An approved but unsent quote still goes to Ben for amendment review.
   The [quote writer contract](packages/quoting/README.md#the-rules) owns the version rules.
-- A complaint gets the fixed complaint line, including on complaint follow-ups. No remedy is promised in the desk's words. The rest of the conversation continues (ruling 247).
-- A discount ask gets a polite fixed reply holding the price and pointing to the cheaper Flex and
-  Relax date options on the quote, with no invented figure or discount and no hold for Ben
-  (ruling 277). If that turn answers the last outbound message's figure written by Ben or the
+- A complaint about work done goes to the handyman who did the job: her message is put on that job's thread in his app, he is told with a link and not her words, and Ben is told on a card that holds nothing. The desk replies warmly in its own words that the handyman who did the job (by his first name, ruling 276) has it and will be in touch. Finished work is a job he signed off, done or paid for. With no handyman on a finished job of hers, a later job of hers booked or under way with a handyman (the complaint may be about that one), or a complaint about us such as slow replies, Ben has it and the reply says we are looking into it. No time, refund, redo or price is promised in the desk's words, and the rest of the conversation continues (ruling 247; the founder, 26 Nov 2026).
+- A discount ask gets a polite reply holding the price, naming only a saving her own quote page
+  shows, with no invented figure or discount and no hold for Ben (ruling 277). The multi-quote page
+  (Handy AI's price and handymen's prices) has no Flex or Relax, so its saving is paying in full;
+  Flex and Relax are named only on a handyman's quote where he selected them (the founder, 26 Nov 2026). If that turn answers the last outbound message's figure written by Ben or the
   handyman themselves, it goes to Ben silently for repricing instead; an approved desk draft
   does not count as their own offer. Payment terms, including instalments, payment plans and
   deposits, still go to Ben.
+- Asked who or what priced a quote they have been sent, the customer gets one fixed sentence chosen
+  by who approved its price: it names Handy AI for a price the system or a person approved from the
+  job, and says a handyman's own price is theirs. Where no sentence would be true, the desk says it
+  does not have that detail to hand (the founder, 30 Nov 2026: "say AI only when asked"; the
+  [lead-agent guide](packages/agents/README.md) owns the cases).
 - Business questions use only approved knowledge-base words. When no approved answer exists, the
   desk says it does not have that detail to hand, promises no later reply, and offers a quick call
   only if one is still due under the call policy below. Scoping continues without a hold; the
@@ -1145,14 +1165,20 @@ including its variables, retain their punctuation.
   in Ben's transcript selects `post_call_followup_v1`; a video request selects `1_contact_generic`
   and takes precedence if both are requested. Without evidence of either request, including
   Ben-confirmed facts without a transcript, `video_request` asks for evidence without claiming
-  it was discussed. Inside the customer's 24-hour WhatsApp window (their own last WhatsApp
-  message under a day old; a phone call does not open it) the acknowledgement, and each
-  missed-call message, speaks for the business as "we" with the same meaning; the approved
+  it was discussed. An answered inbound call with no transcript (recording off, or none 15 minutes
+  after it ended) gets that `video_request` too, while its case is still being scoped, only one
+  case could be the one they rang about and the caller has not written or rung since. A follow-up
+  that goes is reminded as a written ask is;
+  with the window shut, the reminder is the approved `video_request`, sent once. Inside the
+  customer's 24-hour WhatsApp window (their own last WhatsApp message under a day old; a phone
+  call does not open it) the acknowledgement, and each missed-call message, speaks for the business as "we" with the same meaning; the approved
   template only when the window is shut (the captain, 23 Oct 2026).
   These acknowledgements have no SMS fallback, including delivery failures.
   Only a human Ben follow-up after the call suppresses that acknowledgement; automated replies
   do not. Missing or failed transcripts, uncertain or unsuitable work, and blocked follow-up
-  remain visible in Ben's exceptions queue. An eligible uncertain inbound call still gets a generic
+  remain visible in Ben's exceptions queue. A voicemail that answers the office handset on an
+  inbound call makes it a missed call: the greeting is hung up and is not read as the caller's
+  message. An eligible uncertain inbound call still gets a generic
   media request; its evidenced facts remain available to the customer's next chat reply while
   Ben's fit confirmation waits (see the [worker guide](apps/worker/README.md)).
   Ben's confirmed facts can resume the handoff without
@@ -1202,7 +1228,7 @@ offers the next handyman and then Ben; she can pay the deposit against a real sl
 
 **Journeys.** `quote-to-booking` (through the quote and the deposit), `web-form-lead`, `price-haggle`,
 `quote-revision`, `returning-customer`, `goes-quiet-then-returns`, `knowledge-base-question`,
-`emergency-any-hour`, `complaint` (the held item), and the customer picks journeys
+`emergency-any-hour`, `complaint` (with the handyman who did the job), and the customer picks journeys
 (`instant-booking-claimed`, `named-offers-and-pick`, `unclear-job-no-offers`, `offer-lapses-after-a-day`,
 `dropped-claim`).
 
@@ -1260,14 +1286,14 @@ whole catalogue is expected to pass.
 | `quote-to-booking`            | The golden path: scope, quote, question, book, ask to move the date         |
 | `web-form-lead`               | See [web-form behavior](#web-form--not-drawn)                               |
 | `call-first`                  | [Call-first behavior](#notification-and-message-tone)                       |
-| `complaint`                   | Ben's line, then the conversation carries on                                |
+| `complaint`                   | To the handyman who did the job, Ben told, the conversation carries on      |
 | `date-change`                 | The picker, and the £15 fee inside 24 hours                                 |
 | `emergency-any-hour`          | See the [emergency call rules](#notification-and-message-tone)              |
 | `goes-quiet-then-returns`     | One acknowledgement, no chase, nothing asked twice                          |
 | `knowledge-base-question`     | Approved words only                                                         |
 | `landlord-several-properties` | Several jobs are asked for one by one and quoted. Still no landlord portal  |
 | `old-stop-new-enquiry`        | A new enquiry is answered even after an old campaign stop                   |
-| `price-haggle`                | The desk names no new figure                                                |
+| `price-haggle`                | No new figure; only a saving her page shows                                 |
 | `quote-revision`              | Added work replaces the quote when the revision is sent                     |
 | `returning-customer`          | Known, and the address is not spoken back                                   |
 | `stop-and-opt-out`            | A stop gets one confirming line, then silence                               |

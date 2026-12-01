@@ -111,10 +111,11 @@ export const DEFAULT_FIXED_LINES: Record<FixedLineKind, string> = {
   // and the words do not say which (WP1's still-ambiguous rule). A fixed line, so no model writes it.
   which_job: 'Which job is this about?',
   // A discount ask (answer 277, the captain: discount haggling "doesnt need to go to ben"): the
-  // price holds, no figure and no discount is ever offered, and the cheaper dates on the quote are
-  // named. A fixed line, so no model can soften it into a deal.
+  // price holds, no figure and no discount is ever offered. A fixed line, so no model can soften it
+  // into a deal. It names no Flex or Relax dates, which an instant page does not show (the founder,
+  // 26 Nov 2026); where the lead agent runs it answers the haggle itself from her own page instead.
   discount:
-    "We can't change the price, sorry. If you're flexible on the day, the Flex and Relax dates on your quote come in cheaper.",
+    "We can't change the price, sorry. Any saving on offer, like paying in full, is on your quote link.",
   // The answer to a greeting and nothing else (the composer's own rule, `composer.ts`). The case
   // router sends it as the whole reply to a first contact that says only hello, so no model
   // writes it and no case is opened for a turn with nothing in it.
@@ -272,9 +273,25 @@ export interface FixedLine {
     | CallOfferLineKind
     | 'handyman_preset'
     | 'safety'
-    | 'emergency';
+    | 'emergency'
+    | 'complaint_with_handyman';
   text: string;
   kbId: string | null;
+}
+
+/**
+ * The reply to a complaint about work done when the warm composed one did not go (the founder, 26 Nov
+ * 2026): sorry, and it is with the handyman who did the job, named by his first name when she knows
+ * it from his acceptance (ruling 276). It promises no time, no refund, no redo and no price.
+ */
+export function complaintWithHandymanLine(firstName: string | null): FixedLine {
+  return {
+    kind: 'complaint_with_handyman',
+    text: firstName
+      ? `We're sorry it hasn't been right. We've passed this to ${firstName}, who did the job and will be in touch.`
+      : "We're sorry it hasn't been right. We've passed this to the handyman who did the job, who will be in touch.",
+    kbId: null,
+  };
 }
 
 /**

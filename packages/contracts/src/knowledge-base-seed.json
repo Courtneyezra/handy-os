@@ -78,8 +78,8 @@
       "key": "how_pricing_works",
       "topic": "pricing",
       "question": "How does your pricing work?",
-      "words": "Your quote gives you a fixed price up front, worked out from the job, and that's the price you pay, with no hidden extras.",
-      "source": "handyservices-app public website copy: landing pages (a fixed price up front; the price we quote is the price, no hidden extras).",
+      "words": "We price by the job: a fixed price up front, worked out from the job.",
+      "source": "The wording chosen after the quote review of 28 Nov 2026: by the job, a fixed price up front, no rate named.",
       "factCheck": "needed"
     },
     {
@@ -147,6 +147,15 @@
       "words": "We don't take on gas work, asbestos, electrical installation (a new circuit, a consumer unit or new wiring), roofing at height or structural alterations. Outdoor work like gutters, downpipes, fences, sheds and conservatory panels is ours.",
       "source": "Rulings 169 (regulated work: only gas and asbestos) and 286 (the captain, 28 Oct 2026: gutters, downpipes, fences, sheds and conservatory panels are ours; roofing at height and structural alteration are not).",
       "factCheck": "needed"
+    },
+    {
+      "key": "qualifications",
+      "topic": "services",
+      "question": "Are your handymen qualified?",
+      "words": "Every handyman we send is ID-checked, insured and backed by our 12-month guarantee, and everyone we send is DBS checked.",
+      "source": "The quote page's own words: apps/web/src/quote/picks/ChooseHandyman.tsx (VETTED_WORDS: 'Every handyman is ID-checked, insured and backed by Handy's guarantee') and apps/web/src/quote/Protection.tsx (the 12-month guarantee); ruling 140 (everyone DBS checked). Added 26 Nov 2026 after customers asked 'are your guys fully qualified?' and the desk had no entry.",
+      "factCheck": "needed",
+      "factCheckNote": "No ruling says the handymen hold trade qualifications or certificates, so the words claim none: only the page's vetting (ID-checked, insured, the guarantee) and ruling 140's DBS check. Ben to confirm each still holds for every handyman before approving."
     },
     {
       "key": "tidy_up",

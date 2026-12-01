@@ -5,6 +5,8 @@
 import {
   deliveryUnknownDue,
   escalateCallRecordingInScope,
+  escalateInboundReceiptInScope,
+  retryInboundReceipt,
   maskedUnclearBackstop,
   storeCallRecording,
   notifyCustomerOfHandyman,
@@ -21,7 +23,7 @@ import {
   type PushProvider,
 } from '@handy-os/comms';
 import { quotePagePath, systemActor } from '@handy-os/contracts';
-import { withBusiness, type Database } from '@handy-os/db';
+import { withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import {
   completeJob as presentBalance,
   expireCheckout,
@@ -44,16 +46,18 @@ import {
   benOwnsJob,
   choosePicksAlerts,
   closeOffersWindow,
+  instantPageStart,
   lapseOffer,
   startPicksClocks,
 } from '@handy-os/orchestration';
-import { retryBookingConfirmation } from '@handy-os/scheduling';
+import { retryBookingConfirmation, runBookingReminders, sendBookingReminder } from '@handy-os/scheduling';
 import { inboundRecoveryDue, sendHoldingLine } from './failure-holding';
 import { startApprovedReplyNudges } from './lead-agent';
-import { releaseForModelRetry } from '@handy-os/desk';
+import { raiseDeadRetryRecovery, releaseForDraftRetry, releaseForModelRetry } from '@handy-os/desk';
 import type { LeadNudges } from './dbos/lead-nudges';
 import {
   retryApprovedQuoteLink,
+  type QuoteMessageComposer,
   assertQuoteScopeCurrent,
   findQuoteLinkForJob,
   instantPriceOf,
@@ -70,7 +74,7 @@ import { benMissed, ringCallback } from './call-first';
 import { weeklyPayoutRun } from './payout-run';
 import { materialsImportRun } from './materials-import';
 import { refreshQuoteFlex, draftWithQuoteAgent, type QuoteAgentLaneDeps } from './quote-agent-lane';
-import type { DeadHandlers, QueueHandlers } from './queue';
+import type { DeadHandlers, QueueHandlers, QueueWork } from './queue';
 
 export interface HandlerDependencies {
   db: Database;
@@ -96,6 +100,11 @@ export interface HandlerDependencies {
   /** The quote agent's model and routing (WP5). Absent, a redraft is retried until it is configured. */
   quoteAgent?: QuoteAgentLaneDeps;
   /**
+   * Writes the quote message to the framework for the queued send (`quoteMessageComposer` in
+   * @handy-os/agents), the same composer as every other delivery. Absent, the short fixed message goes.
+   */
+  quoteMessage?: QuoteMessageComposer;
+  /**
    * The lead agent's turn on a case Ben marked scoped (`leadScopedTurn` in ./lead-agent.ts), for
    * the business the work is for. Absent, the work is retried until the desk is configured.
    */
@@ -120,6 +129,7 @@ export function queueHandlers({
   webBaseUrl,
   completionEvidence,
   quoteAgent,
+  quoteMessage,
   leadNudges,
   scopedCase,
   push = null,
@@ -170,12 +180,23 @@ export function queueHandlers({
       if (!released) return 'skipped';
       return run({ businessId: work.businessId }, work.payload.caseFileId, work.payload.itemId);
     },
+    'case.draft_retry': async (work, now) => {
+      const run = scopedCase?.();
+      if (!run) throw new Error('the draft retry is not configured');
+      const released = await withBusiness(db, { businessId: work.businessId }, (scope) =>
+        releaseForDraftRetry(scope, { ...work.payload, at: now }),
+      );
+      if (!released) return 'skipped';
+      return run({ businessId: work.businessId }, work.payload.caseFileId, work.payload.itemId);
+    },
     'case.scoped': async (work) => {
       const run = scopedCase?.();
       if (!run) throw new Error('the scoped turn is not configured');
       return run({ businessId: work.businessId }, work.payload.caseFileId);
     },
     'media.review_due': (work, now) => mediaReviewDue(db, { businessId: work.businessId }, work.payload, now),
+    'inbound.message.retry': (work, now) =>
+      retryInboundReceipt(db, { businessId: work.businessId }, work.payload.receiptId, { now: () => now }),
     'call.recording.store': async (work) => {
       if (!recordings) throw new Error('recording storage is not configured');
       await storeCallRecording(db, { businessId: work.businessId }, work.payload.documentId, recordings);
@@ -197,6 +218,8 @@ export function queueHandlers({
           providers: transport,
           now,
           ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
+          ...(quoteMessage ? { compose: quoteMessage } : {}),
+          pageStart: instantPageStart,
         },
       );
       if (outcome === 'retry' || outcome === 'exhausted')
@@ -217,6 +240,19 @@ export function queueHandlers({
       );
       if (outcome === 'retry' || outcome === 'exhausted')
         throw new Error(`the booking confirmation has not gone (${outcome})`);
+      return outcome;
+    },
+    'booking.reminder_run': (work, now) =>
+      runBookingReminders(db, { businessId: work.businessId }, work.payload.day, now),
+    'booking.reminder': async (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the booking reminder's transport is not configured");
+      const outcome = await sendBookingReminder(db, { businessId: work.businessId }, work.payload, {
+        ...gate,
+        now: () => now,
+      });
+      if (outcome === 'retry' || outcome === 'exhausted')
+        throw new Error(`the booking reminder has not gone (${outcome})`);
       return outcome;
     },
     // The quote wait's two clocks (`startQuoteWait`): each reads where the wait has got to and does
@@ -450,9 +486,31 @@ export function queueHandlers({
   };
 }
 
+const deadRetry = <T extends 'case.model_retry' | 'case.draft_retry'>(
+  job: T,
+  work: QueueWork<T>,
+  scope: BusinessScope,
+  at: Date,
+) =>
+  raiseDeadRetryRecovery(scope, {
+    ...work.payload,
+    job,
+    attempts: work.attempt,
+    by: systemActor('desk'),
+    at,
+  });
+
 /** What the worker does once a job of these types is given up on. */
 export function deadQueueHandlers(_deps: Pick<HandlerDependencies, 'db'>): DeadHandlers {
   return {
     'call.recording.store': (work, scope) => escalateCallRecordingInScope(scope, work.payload.documentId),
+    'inbound.message.retry': (work, scope, at) =>
+      escalateInboundReceiptInScope(scope, {
+        receiptId: work.payload.receiptId,
+        attempts: work.attempt,
+        at,
+      }),
+    'case.model_retry': (work, scope, at) => deadRetry('case.model_retry', work, scope, at),
+    'case.draft_retry': (work, scope, at) => deadRetry('case.draft_retry', work, scope, at),
   };
 }

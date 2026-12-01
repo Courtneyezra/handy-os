@@ -9,6 +9,15 @@
  * fast-track is turned on for its verdict and off again, so the two can be compared side by side in
  * the preview, `instant` as before and `fastTrack` with the premium.
  *
+ * `noDays` is an instant job only Sam can do (it needs a gas fitter), and Sam keeps no working days:
+ * no eligible handyman's diary can take it, so Handy's price has no day to be booked on.
+ *
+ * `offers` is in Beeston too, but its enquiry gave only the postcode: its property has no door or
+ * town, so booking a named handyman on it asks for the full address first.
+ *
+ * `tiered` is drafted as the quote agent drafts it, with the date tiers from config and no nearby
+ * day suggested yet, so Handy's price opens on Pick a Day's first day.
+ *
  * `unsure` carries her own photos and a video (`addCustomerMedia`): the repository's free-licence
  * journey media and the drawn test-pattern video, never a customer's. The others carry none, so the
  * lobby shows both its drawn frames and her real ones.
@@ -29,9 +38,18 @@ import { and, eq } from 'drizzle-orm';
 const BY = systemActor('e2e-picks');
 const BEESTON = { latitude: 52.9254, longitude: -1.2155 };
 const LONDON = { latitude: 51.5072, longitude: -0.1276 };
-const SKILLS = ['plumbing', 'shelving'];
+/** The trades of the quotes' lines: `tiered` adds a sticking back door, which needs door fitting. */
+const SKILLS = ['plumbing', 'shelving', 'door_fitting'];
+/**
+ * Ben vetted the cast the week before. A draft is priced at the frozen `Date` (the fixture clock's
+ * start), which `now()` has already ticked past: a handyman approved at `now()` is not yet vetted when
+ * the draft lands, so nobody would cover the job and its price would wait on Ben's card.
+ */
+const VETTED_ON = new Date('2026-10-01T09:00:00Z');
+/** The skill only Sam has: the `noDays` job needs it. */
+const GAS = 'gas_fitting';
 
-export type CustomerPicksName = 'instant' | 'fastTrack' | 'offers' | 'guide' | 'unsure';
+export type CustomerPicksName = 'instant' | 'fastTrack' | 'offers' | 'guide' | 'unsure' | 'noDays' | 'tiered';
 export interface CustomerPicksFixtures {
   tokens: Record<CustomerPicksName, string>;
   jobs: Record<CustomerPicksName, string>;
@@ -63,7 +81,7 @@ export async function seedCustomerPicksFixtures(
     });
     cast.set(member.name.split(' ')[0]!, partyId);
     await withBusiness(db, business, (scope) =>
-      vetHandyman(scope, { partyId, approved: true, insuredUntil: '2027-11-01', by: BY }, now()),
+      vetHandyman(scope, { partyId, approved: true, insuredUntil: '2027-11-01', by: BY }, VETTED_ON),
     );
   }
   // The job is in Beeston.
@@ -91,6 +109,20 @@ export async function seedCustomerPicksFixtures(
     });
   });
 
+  // Sam is the one gas fitter, and keeps no working days: his diary has no day for anything.
+  const sam = await addTestHandyman(db, business, {
+    skills: [GAS],
+    base: BEESTON,
+    radiusMiles: 10,
+    days: [],
+    now: now(),
+    displayName: 'Sam Okafor',
+  });
+  cast.set('Sam', sam);
+  await withBusiness(db, business, (scope) =>
+    vetHandyman(scope, { partyId: sam, approved: true, insuredUntil: '2027-11-01', by: BY }, VETTED_ON),
+  );
+
   const jobs = new Map<CustomerPicksName, string>();
   const tokens = {} as Record<CustomerPicksName, string>;
   for (const [name, confident] of [
@@ -98,17 +130,81 @@ export async function seedCustomerPicksFixtures(
     ['fastTrack', true],
     ['offers', true],
     ['guide', false],
-    // The agent unsure of the scope, Ben silent: Handy AI still sold, at the top of the guide, checked first.
+    // The agent unsure of the scope, Ben silent: Handy's price still sold, at the top of the guide, checked first.
     ['unsure', false],
+    ['noDays', true],
+    ['tiered', true],
   ] as const) {
     // Nobody holds the job: the system approves Handy's price, as it does for a job sent under picks.
     const fixture = await seedQuoteFixture(db, business, {
       handyman: '',
       lead: false,
       title: `Picks ${name}`,
+      ...(name === 'tiered'
+        ? {
+            choice: {
+              explanation: 'The dripping tap, three shelves and the sticking back door.',
+              now: now(),
+            },
+          }
+        : {}),
     });
     jobs.set(name, fixture.jobId);
     tokens[name] = fixture.token;
+    if (name === 'offers')
+      await withBusiness(db, business, async (scope) => {
+        const propertyId = randomUUID();
+        await scope.tx.insert(schema.properties).values({
+          id: propertyId,
+          businessId: scope.businessId,
+          dedupeKey: `e2e-picks:postcode-only:${fixture.jobId}`,
+          ...BEESTON,
+          locationSource: 'postcode',
+          postcode: 'NG9 1AA',
+        });
+        await appendEvent(scope, {
+          type: 'property.created',
+          actor: BY,
+          subjectId: propertyId,
+          payload: {},
+          idempotencyKey: `e2e-picks:property.created:${propertyId}`,
+        });
+        await scope.tx
+          .update(schema.jobs)
+          .set({ propertyId })
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, fixture.jobId)));
+        await appendEvent(scope, {
+          type: 'job.enquiry_projected',
+          actor: BY,
+          subjectId: fixture.jobId,
+          payload: { scopeVersion: 1 },
+          idempotencyKey: `e2e-picks:postcode-only:${fixture.jobId}`,
+          jobId: fixture.jobId,
+        });
+      });
+    // The job names its skill: only a gas fitter can do it, and the only one has no days.
+    if (name === 'noDays')
+      await withBusiness(db, business, async (scope) => {
+        const taskId = randomUUID();
+        await scope.tx.insert(schema.tasks).values({
+          id: taskId,
+          businessId: scope.businessId,
+          jobId: fixture.jobId,
+          title: 'Gas work',
+          requiredSkills: [GAS],
+          requiredAccreditations: [],
+          capability: 'human',
+          estimatedMinutes: 90,
+        });
+        await appendEvent(scope, {
+          type: 'task.created',
+          actor: BY,
+          subjectId: taskId,
+          payload: { jobId: fixture.jobId },
+          idempotencyKey: `e2e-picks:task.created:${taskId}`,
+          jobId: fixture.jobId,
+        });
+      });
     await withBusiness(db, business, async (scope) => {
       // Fast-track on for this one job's verdict only: its premium is fixed on the job when it is sold.
       if (name === 'fastTrack')
@@ -127,7 +223,7 @@ export async function seedCustomerPicksFixtures(
       });
       if (name === 'fastTrack')
         await setQuotingSetting(scope, 'quoting.fast_track', { mode: 'off', premiumBps: 1000 }, BY);
-      // Handy AI is always bookable since 22 Nov 2026 (an unsure scope is sold at once, checked first),
+      // Handy's price is always bookable since 22 Nov 2026 (an unsure scope is sold at once, checked first),
       // so a range-only quote is now Ben keeping the job to the guide range.
       if (name === 'guide')
         await overrideInstantPrice(scope, { jobId: fixture.jobId, instant: false, by: BY }, now());
@@ -161,7 +257,9 @@ export async function seedCustomerPicksFixtures(
             .where(and(eq(schema.quotes.businessId, scope.businessId), eq(schema.quotes.jobId, jobId)));
           const price = Math.round((version!.total * offer.percent) / 100) * 100;
           // Each job takes its own days: a handyman's diary holds one job to a day.
-          const later = { instant: 0, guide: 2, fastTrack: 4, unsure: 6, offers: 8 }[name];
+          const later = { instant: 0, guide: 2, fastTrack: 4, unsure: 6, offers: 8, noDays: 10, tiered: 12 }[
+            name
+          ];
           const day = ukDay(new Date(now().getTime() + (offer.daysAhead + later) * 86_400_000));
           await makeOffer(
             scope,

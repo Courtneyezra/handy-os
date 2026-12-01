@@ -2,7 +2,13 @@ import { hasNewerInbound } from './inbound-currentness';
 import { customerContactHeld, lockContact } from './contact-lock';
 import { approvedSms, emergencySms, emergencyFollowupSms, notOnWhatsApp, systemSms } from './sms-policy';
 import { resolveApprovedTemplate } from './approved-templates';
-import { takeThread, typingGap, withoutDashPunctuation, DEFAULT_FIXED_LINES } from '@handy-os/desk';
+import {
+  takeThread,
+  typingGap,
+  withoutBoldMarks,
+  withoutDashPunctuation,
+  DEFAULT_FIXED_LINES,
+} from '@handy-os/desk';
 /**
  * THE ONE GATE. A message leaves the system only through `sendMessage` (and the SMS that
  * `deliveryReported` sends in a failed WhatsApp's place). Nothing else in the repository calls a
@@ -25,8 +31,13 @@ import { takeThread, typingGap, withoutDashPunctuation, DEFAULT_FIXED_LINES } fr
  *      message. Outside it the send is refused, on every channel: a shut window never becomes the
  *      same free text by SMS (ruling 34). An approved template may go at any time.
  *
- * An explicit channel is obeyed. The SMS copy, evidence requirements and sender exceptions are
- * documented in packages/comms/README.md; sms-policy.ts owns the approved-copy registry.
+ * A channel is obeyed, but for one thing: once WhatsApp has refused a number (`notOnWhatsApp`), it
+ * is not asked there again until something shows the number can be reached. Approved copy goes by
+ * SMS in its place, the desk's own words by email where there is an address, and anything else is
+ * recorded as failed for Ben's unsent-message card (`insteadOfWhatsApp`). The send that meets the
+ * refusal, at once or from a delivery report, takes the same way in its own turn. The SMS copy, evidence
+ * requirements and sender exceptions are documented in packages/comms/README.md; sms-policy.ts owns
+ * the approved-copy registry.
  *
  * Every send is on the record before it is on the wire: the turn is written `pending` with its
  * event, and the outcome is written with its own event. Delivery re-checks contact ownership immediately before each provider attempt;
@@ -42,7 +53,10 @@ import {
   EXCEPTION_REASON,
   HANDYMAN_INVITATION_TEMPLATE,
   PRICE_ARRIVED_TEMPLATE,
+  BOOKING_CONFIRMATION_TEMPLATE,
+  BOOKING_REMINDER_TEMPLATE,
   QUOTE_READY_TEMPLATE,
+  VIDEO_REQUEST_JOB_TEMPLATE,
   PICKS_JOB_ALERT_TEMPLATE,
   PREFERENCE_CONFIRMATIONS,
   STOP_LINES,
@@ -285,6 +299,7 @@ export interface GateDeps {
 /**
  * Who answers a customer by SMS on the conversation she wrote on by SMS (the founder's decision of 18 Nov 2026): the desk
  * and its router's fixed lines. Ben's own words and every other sender keep the approved-copy rule.
+ * The same words go by email where WhatsApp refuses her number.
  */
 const SMS_ANSWERERS: ReadonlySet<string> = new Set<SenderKey>(['agent.desk', 'system.case_router']);
 
@@ -357,6 +372,17 @@ interface Plan {
   datePicker?: boolean;
   unansweredSince?: string;
   fallback?: boolean;
+  /** WhatsApp has refused this number and nothing else may carry the words: no provider is asked. */
+  refusedNumber?: true;
+  /** The email that carries these words should WhatsApp refuse the number and no text may go. */
+  emailInstead?: EmailStandIn;
+}
+
+interface EmailStandIn {
+  from: string;
+  to: string;
+  subject: string;
+  thread: EmailThread | null;
 }
 
 interface Delivery {
@@ -371,15 +397,15 @@ type Decision = { go: true; plan: Plan } | { go: false; result: SendResult };
 
 /**
  * The approved copy a sender may fall back to when the WhatsApp session is shut: a notice to a
- * handyman, his sign-in invitation, the customer's quote-ready message and a handyman's price
- * arriving. Proposed copy goes only once approved and configured. Any other sender's free text is
- * refused once it has shut.
+ * handyman, his sign-in invitation, the customer's quote-ready message, a handyman's price
+ * arriving, and a booking's confirmation and day-before reminder. Proposed copy goes only once
+ * approved and configured. Any other sender's free text is refused once it has shut.
  */
 const CLOSED_WINDOW_TEMPLATES: Partial<Record<SenderKey, readonly string[]>> = {
   'system.handyman_notice': ['handy_handyman_notice', PICKS_JOB_ALERT_TEMPLATE],
   'system.handyman_invitation': [HANDYMAN_INVITATION_TEMPLATE],
   'system.quote': [QUOTE_READY_TEMPLATE],
-  'system.notification': [PRICE_ARRIVED_TEMPLATE],
+  'system.notification': [PRICE_ARRIVED_TEMPLATE, BOOKING_CONFIRMATION_TEMPLATE, BOOKING_REMINDER_TEMPLATE],
 };
 
 const recordedKey = (key: string) => `turn.recorded:send:${key}`;
@@ -584,7 +610,9 @@ async function decide(
     (message.sender === 'system.call_bridge' && message.postCallFollowup === true) ||
     message.template?.id === 'post_call_followup_v1' ||
     (message.sender === 'system.call_bridge' &&
-      ['1_contact_generic', 'video_request'].includes(message.template?.id ?? ''));
+      ['1_contact_generic', 'video_request', VIDEO_REQUEST_JOB_TEMPLATE].includes(
+        message.template?.id ?? '',
+      ));
   const purpose = approved?.category === 'marketing' ? 'marketing' : entry.purpose;
   if (!(await approverMaySend(scope, entry, who, message.toPartyId, message.jobId)))
     return refuse('not_permitted', `${who} may not send as ${message.sender}`, { purpose });
@@ -683,13 +711,24 @@ async function decide(
   const addresses = await addressesOfParty(scope, message.toPartyId);
   const phone = addresses.find((a) => a.kind === 'phone_e164');
   const email = addresses.find((a) => a.kind === 'email');
-  const requested: MessageChannel | null = message.channel ?? (phone ? 'whatsapp' : email ? 'email' : null);
-  if (postCallFollowup && (requested !== 'whatsapp' || (phone && isUkNonMobile(phone.value))))
+  const asked: MessageChannel | null = message.channel ?? (phone ? 'whatsapp' : email ? 'email' : null);
+  if (postCallFollowup && (asked !== 'whatsapp' || (phone && isUkNonMobile(phone.value))))
     return refuse('window_shut', 'post-call acknowledgement requires an approved WhatsApp template', {
       purpose,
     });
-  if (message.mediaReplyRequired && requested === 'sms')
+  if (message.mediaReplyRequired && asked === 'sms')
     return refuse('not_permitted', 'the customer cannot send photos by text', { purpose });
+  const refused = asked === 'whatsapp' && !!phone && (await notOnWhatsApp(scope, phone.identifierId));
+  const requested = refused
+    ? await insteadOfWhatsApp(scope, message, {
+        body,
+        phone: phone!.value,
+        conversationId: conversation?.conversationId,
+        now,
+      })
+    : asked;
+  const refusedNumber = refused && requested === 'whatsapp';
+  if (refused && requested === 'email') body = letterOf(body);
   const target = requested === 'email' ? email : phone;
   if (!requested || !target)
     return refuse(
@@ -757,7 +796,7 @@ async function decide(
     const own = await senderIdentityFor(scope, 'email');
     if (!own)
       return refuse('no_sender_identity', 'the business has no mailbox to send from', { channel, purpose });
-    from.email = `${own.label.replace(/[<>"\r\n]/g, '').trim()} <${own.address}>`;
+    from.email = mailboxOf(own);
     subject = message.subject?.trim() || replySubject(conversation?.emailThread?.subject) || own.label;
   } else {
     const sms = await senderIdentityFor(scope, 'sms');
@@ -776,7 +815,12 @@ async function decide(
           purpose,
         });
       from.whatsapp = own.address;
-      if (!template && !(await whatsappWindowOpen(scope, target, now))) {
+      // A shut window still refuses a person's own words to a refused number, so they are told at once.
+      if (
+        !template &&
+        !(refusedNumber && entry.kind !== 'person') &&
+        !(await whatsappWindowOpen(scope, target, now))
+      ) {
         const fallback =
           message.closedWindowTemplate &&
           CLOSED_WINDOW_TEMPLATES[message.sender]?.includes(message.closedWindowTemplate.id)
@@ -822,9 +866,11 @@ async function decide(
     !masked &&
     !answersSms &&
     (!smsApproved ||
-      (!systemSms(message.sender) &&
+      // The quote link is WhatsApp's first: its text needs a refused number or one that texts us.
+      ((!systemSms(message.sender) || message.sender === 'system.quote') &&
         !emergency &&
         !emergencyFollowup &&
+        !(message.sender === 'system.quote' && (await hasInboundSms(scope, target.identifierId))) &&
         !(await notOnWhatsApp(scope, target.identifierId))))
   )
     return refuse(
@@ -842,7 +888,7 @@ async function decide(
     // Bubble separators are an internal format, never words to send to Twilio: on WhatsApp each
     // burst goes as its own message (ruling 2), and the turn keeps them as paragraphs.
     const split = burstsOf(body).map((burst) => withoutDashPunctuation(burst, keep));
-    if (channel === 'whatsapp' && split.length > 1) bursts = split;
+    if (channel === 'whatsapp' && !refusedNumber && split.length > 1) bursts = split;
     body = withoutDashPunctuation(smsBody(body), keep);
     lines.data = lines.data.map((line) =>
       line.kbId !== null ? line : { ...line, text: withoutDashPunctuation(line.text, keep) },
@@ -859,6 +905,10 @@ async function decide(
   // Someone at the desk is writing to them: a call the router sent to Ben first is picked up.
   if (message.sender === 'desk.human_reply')
     await clearCallCardsOnPersonReply(scope, { conversationId: opened.conversationId, by: who, at: now });
+  const emailInstead =
+    channel === 'whatsapp' && !refusedNumber
+      ? await emailStandIn(scope, message.sender, message.toPartyId, opened.emailThread)
+      : null;
   const turnId = randomUUID();
   // With more than one live job, or once the conversation's job has ended, that job is not hers to
   // assume: the turn names none.
@@ -950,9 +1000,60 @@ async function decide(
       datePicker: message.datePicker,
       unansweredSince: message.unansweredSince,
       inboundSequence,
+      ...(refusedNumber ? { refusedNumber } : {}),
+      ...(emailInstead ? { emailInstead } : {}),
     },
   };
 }
+
+/**
+ * Where a send asked of WhatsApp goes once WhatsApp has refused the number: approved copy by SMS to
+ * a mobile, else the desk's own words (never those by SMS, ruling 34) by email. `whatsapp` means
+ * neither may carry it.
+ */
+async function insteadOfWhatsApp(
+  scope: BusinessScope,
+  message: OutboundMessage,
+  to: { body: string; phone: string; conversationId: string | undefined; now: Date },
+): Promise<MessageChannel> {
+  if (!message.mediaReplyRequired) {
+    if (message.sender === 'contractor.message') {
+      // His words go by SMS only from the job's masked number.
+      if (await maskedSessionForJob(scope, message.jobId ?? '', to.now)) return 'sms';
+    } else if (
+      !isUkNonMobile(to.phone) &&
+      (await senderIdentityFor(scope, 'sms')) &&
+      (await approvedSms(scope, to.body, message.sender, to.conversationId))
+    )
+      return 'sms';
+  }
+  return (await emailStandIn(scope, message.sender, message.toPartyId, null)) ? 'email' : 'whatsapp';
+}
+
+/** The email that may carry the desk's own words to this party in WhatsApp's place, or null. */
+async function emailStandIn(
+  scope: BusinessScope,
+  sender: string,
+  partyId: string,
+  thread: EmailThread | null,
+): Promise<EmailStandIn | null> {
+  if (!SMS_ANSWERERS.has(sender)) return null;
+  const to = (await addressesOfParty(scope, partyId)).find((a) => a.kind === 'email');
+  const own = to && (await senderIdentityFor(scope, 'email'));
+  if (!to || !own) return null;
+  return {
+    from: mailboxOf(own),
+    to: to.value,
+    subject: replySubject(thread?.subject) || own.label,
+    thread,
+  };
+}
+
+const mailboxOf = (own: { label: string; address: string }) =>
+  `${own.label.replace(/[<>"\r\n]/g, '').trim()} <${own.address}>`;
+
+/** WhatsApp's words as a letter: no bubble separators and none of its bold marks. */
+const letterOf = (body: string) => withoutBoldMarks(smsBody(body));
 
 function supersededAttempts(
   turnId: string,
@@ -1511,28 +1612,47 @@ async function deliver(
     );
   };
 
-  if (plan.channel === 'email') {
-    const tried = await authorized(
+  const mail = (letter: EmailStandIn, text: string) =>
+    authorized(
       () =>
         attempt('email', () =>
           providers.email.sendEmail({
             turnId: plan.turnId,
             idempotencyKey: `handy:${plan.businessId}:${plan.turnId}:email`,
-            from: plan.from.email!,
-            to: plan.to,
-            subject: plan.subject ?? '',
-            text: plan.body,
-            inReplyTo: plan.emailThread?.messageId ?? null,
-            references: plan.emailThread?.references ?? [],
+            from: letter.from,
+            to: letter.to,
+            subject: letter.subject,
+            text,
+            inReplyTo: letter.thread?.messageId ?? null,
+            references: letter.thread?.references ?? [],
           }),
         ),
       'email',
+    );
+  // The email in WhatsApp's place, after the attempts that could not carry the words.
+  const byEmail = async (letter: EmailStandIn, before: SendAttempt[]): Promise<Delivery> => {
+    const tried = await mail(letter, letterOf(plan.body));
+    return { attempts: tried ? [...before, tried] : before, sent: tried ? sentBy(tried) : null };
+  };
+
+  if (plan.refusedNumber) return { attempts: [], sent: null, whatsappFailure: 'not_on_whatsapp' };
+  if (plan.channel === 'email') {
+    const tried = await mail(
+      {
+        from: plan.from.email!,
+        to: plan.to,
+        subject: plan.subject ?? '',
+        thread: plan.emailThread,
+      },
+      plan.body,
     );
     if (!tried) return { attempts: [], sent: null };
     return { attempts: [tried], sent: sentBy(tried) };
   }
   if (plan.channel === 'sms') {
     const tried = await sms(plan.from.sms!);
+    if (tried && !tried.ok && tried.notMobile && plan.emailInstead)
+      return byEmail(plan.emailInstead, [tried]);
     return {
       attempts: tried ? [tried] : [],
       sent: tried ? sentBy(tried) : null,
@@ -1577,14 +1697,20 @@ async function deliver(
     return { attempts, sent: sentBy(whatsapp) };
   }
   const whatsappFailure = whatsappFailureOf(whatsapp.code ?? null);
+  const emailInstead =
+    !whatsapp.unknown && whatsappFailure === 'not_on_whatsapp' ? plan.emailInstead : undefined;
   if (
     whatsapp.unknown ||
     (!plan.entry.smsWhenWhatsAppFails && !fallsBackToSms(whatsappFailure)) ||
     !plan.from.sms ||
     !plan.smsFallbackAllowed
   )
-    return { attempts: [whatsapp], sent: null, whatsappFailure };
+    return emailInstead
+      ? { ...(await byEmail(emailInstead, [whatsapp])), whatsappFailure }
+      : { attempts: [whatsapp], sent: null, whatsappFailure };
   const fallback = await sms(plan.from.sms);
+  if (fallback && !fallback.ok && fallback.notMobile && emailInstead)
+    return { ...(await byEmail(emailInstead, [whatsapp, fallback])), whatsappFailure };
   return {
     attempts: fallback ? [whatsapp, fallback] : [whatsapp],
     sent: fallback ? sentBy(fallback) : null,
@@ -1859,7 +1985,8 @@ async function settle(
       turnId: plan.turnId,
       by: plan.approver,
     });
-  const fellBack = delivery.attempts.some((a) => a.channel === 'sms') && plan.channel === 'whatsapp';
+  const movedFrom = plan.channel === 'whatsapp' && channel !== 'whatsapp';
+  const fellBack = movedFrom && channel === 'sms';
   const deliveryReceipts = mergeReceipt(receiptsOf(turn), { channel, deliveryId, status: 'accepted' });
   const incomplete =
     delivery.burstFailed ||
@@ -1875,6 +2002,7 @@ async function settle(
       sendPendingAt: null,
       channel,
       deliveryId,
+      ...(channel === 'email' && plan.emailInstead ? { subject: plan.emailInstead.subject } : {}),
       deliveryReceipts: delivery.burstFailed
         ? deliveryReceipts.map((r) =>
             r.deliveryId.startsWith('pending:') ? { ...r, status: 'failed' as const } : r,
@@ -1888,7 +2016,7 @@ async function settle(
     subjectId: plan.turnId,
     payload: {
       channel,
-      ...(fellBack ? { fellBackFrom: 'whatsapp' as const } : {}),
+      ...(movedFrom ? { fellBackFrom: 'whatsapp' as const } : {}),
       ...failure,
       providerCodes: codesOf(delivery.attempts),
     },
@@ -1935,7 +2063,7 @@ export type DeliveryOutcome =
       whatsappFailure?: WhatsAppFailure;
       idempotencyKey: string | null;
     }
-  /** The WhatsApp failed after it was accepted, and SMS carried the same words. */
+  /** The WhatsApp failed after it was accepted, and SMS or email carried the same words. */
   | { outcome: 'fell_back'; turnId: string; deliveryId: string; whatsappFailure: WhatsAppFailure };
 
 const systemGate: Actor = 'system:outbound_gate';
@@ -1943,10 +2071,11 @@ const systemGate: Actor = 'system:outbound_gate';
 /**
  * What a provider reported about a message after accepting it. A delivery is recorded. A failure is
  * recorded, and a WhatsApp that failed because the recipient is not on WhatsApp (or, for a sender
- * whose row says so, for any reason) is sent again as SMS with the same words: this is where that
- * failure usually surfaces, after a 200.
+ * whose row says so, for any reason) is sent again as SMS with the same words, or where those words
+ * are the desk's and may not go by text, by email: this is where that failure usually surfaces,
+ * after a 200.
  *
- * It is part of the gate because it can send. The SMS goes only if the first send's own rules still
+ * It is part of the gate because it can send. The SMS or email goes only if the first send's own rules still
  * hold: the opt-out ledger is asked again, under the purpose the turn left with.
  */
 export async function deliveryReported(
@@ -2265,7 +2394,8 @@ async function noteReport(
     .set({
       status: plan ? 'pending' : 'failed',
       sendPendingAt: plan ? now : null,
-      channel: plan ? 'sms' : channel,
+      channel: plan ? plan.channel : channel,
+      ...(plan?.channel === 'email' ? { subject: plan.subject } : {}),
       deliveryId: plan ? null : report.deliveryId,
       deliveryReceipts,
     })
@@ -2396,7 +2526,7 @@ async function fallbackCurrent(scope: BusinessScope, plan: Plan): Promise<boolea
   return !newer;
 }
 
-/** The SMS that may carry a failed WhatsApp turn's words, or null when it may not go. */
+/** The SMS or email that may carry a failed WhatsApp turn's words, or null when neither may go. */
 async function fallbackPlan(
   scope: BusinessScope,
   turn: typeof turns.$inferSelect,
@@ -2406,12 +2536,7 @@ async function fallbackPlan(
 ): Promise<Plan | null> {
   const { sender } = recorded;
   const entry = senderEntry(sender ?? '');
-  if (
-    recorded.mediaReplyRequired ||
-    !entry ||
-    (!entry.smsWhenWhatsAppFails && !fallsBackToSms(whatsappFailure))
-  )
-    return null;
+  if (!entry || (!entry.smsWhenWhatsAppFails && !fallsBackToSms(whatsappFailure))) return null;
   if (!turn.partyIdentifierId || !turn.approver || !turn.body.trim()) return null;
   const [to] = await scope.tx
     .select({ partyId: partyIdentifiers.partyId, value: partyIdentifiers.value })
@@ -2424,17 +2549,26 @@ async function fallbackPlan(
       ? ((await maskedSessionForJob(scope, turn.jobId, now))?.poolNumber ?? null)
       : null;
   const sms = await senderIdentityFor(scope, 'sms');
-  if (
-    !to ||
-    (sender === 'contractor.message' && !masked) ||
-    (!sms && !masked) ||
-    (!masked &&
-      !(await approvedSms(scope, turn.body, sender as SenderKey, turn.conversationId ?? undefined))) ||
-    (!masked && !systemSms(sender as SenderKey) && !(await hasInboundSms(scope, turn.partyIdentifierId))) ||
-    (!entry.smsWhenWhatsAppFails && !(await notOnWhatsApp(scope, turn.partyIdentifierId, turn.id)))
-  )
-    return null;
-  // The purpose the turn left with, from its own record: an opt-out since then still bars the SMS.
+  if (!to) return null;
+  const text =
+    !recorded.mediaReplyRequired &&
+    (sender !== 'contractor.message' || !!masked) &&
+    (!!sms || !!masked) &&
+    (!!masked ||
+      (await approvedSms(scope, turn.body, sender as SenderKey, turn.conversationId ?? undefined))) &&
+    (!!masked || systemSms(sender as SenderKey) || (await hasInboundSms(scope, turn.partyIdentifierId))) &&
+    (!!entry.smsWhenWhatsAppFails || (await notOnWhatsApp(scope, turn.partyIdentifierId, turn.id)));
+  const letter =
+    whatsappFailure === 'not_on_whatsapp'
+      ? await emailStandIn(
+          scope,
+          sender ?? '',
+          to.partyId,
+          (await conversationOf(scope, to.partyId))?.emailThread ?? null,
+        )
+      : null;
+  if (!text && !letter) return null;
+  // The purpose the turn left with, from its own record: an opt-out since then still bars either.
   if (isSwitchable(entry) && !(await switchedOn(scope, sender as SenderKey))) return null;
   if (entry.kind !== 'person' && (await conversationOf(scope, to.partyId))?.control === 'human') return null;
   if (await optOutBarring(scope, to.partyId, entry.purpose, entry)) return null;
@@ -2443,17 +2577,29 @@ async function fallbackPlan(
     businessId: scope.businessId,
     turnId: turn.id,
     partyId: to.partyId,
-    channel: 'sms',
-    to: to.value,
-    body: turn.body,
-    subject: null,
+    ...(text
+      ? {
+          channel: 'sms' as const,
+          to: to.value,
+          body: turn.body,
+          subject: null,
+          from: { sms: masked ?? sms!.address },
+          emailThread: null,
+        }
+      : {
+          channel: 'email' as const,
+          to: letter!.to,
+          body: letterOf(turn.body),
+          subject: letter!.subject,
+          from: { email: letter!.from },
+          emailThread: letter!.thread,
+        }),
+    ...(letter ? { emailInstead: letter } : {}),
     template: null,
     postCallFollowup: false,
     smsFallbackAllowed: true,
     entry,
     sender: sender ?? '',
-    from: { sms: masked ?? sms!.address },
-    emailThread: null,
     jobId: turn.jobId,
     conversationId: turn.conversationId,
     runId: turn.runId,

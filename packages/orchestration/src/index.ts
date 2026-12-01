@@ -20,7 +20,7 @@ export {
   ukWallToUtc,
   type RoutedDate,
 } from './day';
-export { distanceMiles, type LatLng } from './distance';
+export { distanceMiles, type LatLng } from '@handy-os/scheduling';
 export {
   acceptExtraWork,
   completeJob,
@@ -69,7 +69,7 @@ export {
   type JobBookingState,
   type JobMoveStep,
 } from './job-move';
-export { normaliseSkill, setContractorProfile, type ContractorProfile } from './profiles';
+export { setContractorProfile, type ContractorProfile } from './profiles';
 export {
   confirmProfilePhoto,
   prepareProfilePhoto,
@@ -78,7 +78,8 @@ export {
   PROFILE_PHOTO_MAX_BYTES,
   ProfilePhotoError,
   sceneFile,
-  sceneSlotsOf,
+  sceneFilesOf,
+  type SceneFile,
   sceneUrls,
   type ProfilePhotoRefusal,
 } from './profile-photo';
@@ -166,9 +167,17 @@ export {
   type QuoteWaitWords,
 } from './quote-wait';
 export {
+  backfillImageVariants,
+  ensureImageVariants,
+  makeImageVariants,
+  recordedVariants,
+  type MadeVariant,
+} from './image-variants';
+export {
   arrangeWorkGallery,
   confirmWorkExample,
   hasHeroImage,
+  heroImageFile,
   heroImageRead,
   setHeroImage,
   prepareWorkExample,
@@ -181,6 +190,16 @@ export {
   type WorkGalleryRefusal,
 } from './work-gallery';
 export { runDayMove, type DayMoveOutcome } from './day-move';
+export {
+  approveUnsentQuote,
+  closeUnsentQuote,
+  noteUndeliverable,
+  readUnsentQuote,
+  UNSENT_QUOTES,
+  watchUnsentQuotes,
+  type UnsentQuoteSend,
+  type UnsentQuoteStanding,
+} from './unsent-quotes';
 export {
   addFeedComment,
   feedPostView,
@@ -213,6 +232,7 @@ export {
   dropClaim,
   putBackOnFeed,
   eligibleHandymen,
+  nobodyEligible,
   feedMine,
   feedPicksOf,
   FREE_EXTRAS_SETTING,
@@ -221,6 +241,7 @@ export {
   instantBookingPaid,
   offerIsNews,
   instantDays,
+  instantPageStart,
   picksDiary,
   jobOfPost,
   lapseOffer,
@@ -242,3 +263,14 @@ export {
   type PicksAlertInput,
   type PicksHandyman,
 } from './picks';
+export {
+  arrangeTeam,
+  confirmTeamMember,
+  prepareTeamPhoto,
+  setQuoteVideos,
+  TeamError,
+  teamFiles,
+  teamPhotoRead,
+  teamPhotoStorageKey,
+  type TeamRefusal,
+} from './team';

@@ -18,10 +18,12 @@ import {
   type Actor,
   type HandymanPictureSlot,
   type HandymanSceneSlot,
+  type ImageVariants,
 } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import type { ObjectStore, SignedUpload } from '@handy-os/money';
 import { and, eq } from 'drizzle-orm';
+import { ensureImageVariants, recordedVariants } from './image-variants';
 import { documentUploaded, signDocumentRead } from './storage';
 
 const { contractorProfiles, documents } = schema;
@@ -161,6 +163,8 @@ export async function confirmProfilePhoto(
     });
     durability = 'stored';
   }
+  // Made here once, in every size: his face is shown small, and a scene may head the page.
+  await ensureImageVariants(scope, document, store, input.by);
 
   const slot = input.slot ?? 'photo';
   const previous = (slot === 'photo' ? profile.photoDocumentId : profile.sceneDocumentIds[slot]) ?? null;
@@ -224,12 +228,20 @@ export async function profilePhotoUrls(
   return urls;
 }
 
+/** One of his scenes as stored, with its web-sized copies. */
+export interface SceneFile {
+  id: string;
+  storageKey: string;
+  durability: string;
+  variants: ImageVariants;
+}
+
 /** One of his scenes as a stored file, or null while the slot is unset or its file was erased. */
 export async function sceneFile(
   scope: BusinessScope,
   partyId: string,
   slot: HandymanSceneSlot,
-): Promise<{ storageKey: string; durability: string } | null> {
+): Promise<SceneFile | null> {
   if (!isUuid(partyId) || !(HANDYMAN_SCENE_SLOTS as readonly string[]).includes(slot)) return null;
   const [profile] = await scope.tx
     .select({ sceneDocumentIds: contractorProfiles.sceneDocumentIds })
@@ -239,20 +251,34 @@ export async function sceneFile(
   if (!documentId || !isUuid(documentId)) return null;
   const [document] = await scope.tx
     .select({
+      id: documents.id,
       storageKey: documents.storageKey,
       durability: documents.durability,
+      imageVariants: documents.imageVariants,
       erasedAt: documents.erasedAt,
     })
     .from(documents)
     .where(and(eq(documents.businessId, scope.businessId), eq(documents.id, documentId)));
-  return document && !document.erasedAt ? document : null;
+  if (!document || document.erasedAt) return null;
+  return {
+    id: document.id,
+    storageKey: document.storageKey,
+    durability: document.durability,
+    variants: recordedVariants(document.imageVariants),
+  };
 }
 
-/** The scene slots he has set, in `HANDYMAN_SCENE_SLOTS` order. */
-export async function sceneSlotsOf(scope: BusinessScope, partyId: string): Promise<HandymanSceneSlot[]> {
-  const slots: HandymanSceneSlot[] = [];
-  for (const slot of HANDYMAN_SCENE_SLOTS) if (await sceneFile(scope, partyId, slot)) slots.push(slot);
-  return slots;
+/** The scenes he has set, keyed by slot. */
+export async function sceneFilesOf(
+  scope: BusinessScope,
+  partyId: string,
+): Promise<Partial<Record<HandymanSceneSlot, SceneFile>>> {
+  const files: Partial<Record<HandymanSceneSlot, SceneFile>> = {};
+  for (const slot of HANDYMAN_SCENE_SLOTS) {
+    const file = await sceneFile(scope, partyId, slot);
+    if (file) files[slot] = file;
+  }
+  return files;
 }
 
 /** A signed read URL for each of these parties' scenes, keyed by party then slot. */

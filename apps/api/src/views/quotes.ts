@@ -78,7 +78,7 @@ const isImpact = (value: unknown): value is OpenQuestion['impact'] =>
   (OPEN_QUESTION_IMPACTS as readonly unknown[]).includes(value);
 
 /** The draft's open questions as stored, keeping only the well-formed ones. */
-function openQuestionsOf(stored: unknown): OpenQuestion[] {
+export function openQuestionsOf(stored: unknown): OpenQuestion[] {
   if (!Array.isArray(stored)) return [];
   return stored.flatMap((item: unknown) => {
     const { question, impact } = (item ?? {}) as { question?: unknown; impact?: unknown };
@@ -111,7 +111,8 @@ export async function quoteForHandyman(
   const quote = await loadQuoteForJob(scope, jobId);
   if (!quote?.current) return null;
   const { settings } = await loadPricingSettings(scope);
-  const current = quote.current;
+  // A revision waiting beside the version he approved is the one his decision is about.
+  const current = quote.revision ?? quote.current;
   const catalogue = await scope.tx
     .select({ skuCode: skus.code, name: skus.name })
     .from(skus)
@@ -137,7 +138,7 @@ export async function quoteForHandyman(
         ).map((row) => row.id)
       : [],
   );
-  const draft = current.status === 'draft';
+  const draft = current.status === 'draft' || current.status === 'revision';
   const redraft = draft ? redraftOf(current.diff) : null;
   if (redraft && current.supersedesVersionId) {
     const previous = await loadQuoteVersion(scope, current.supersedesVersionId);
@@ -173,7 +174,7 @@ export async function quoteForHandyman(
     versionId: current.id,
     versionNo: current.versionNo,
     status: current.status,
-    editable: current.status === 'draft',
+    editable: draft,
     pendingDecision: quote.held !== null,
     linkSent: current.status === 'approved' && (await quoteLinkWasSent(scope, current.id)),
     payPence: payOf(current, settings.handymanLabourSharePercent),
@@ -249,7 +250,8 @@ export async function standingForLead(
   if (!(await isLead(scope, jobId, partyId))) return { state: 'missing' };
   const quote = await loadQuoteForJob(scope, jobId);
   if (!quote?.current) return { state: 'missing' };
-  if (quote.current.id === versionId) return { state: 'ready' };
+  // While a revision waits for him, it is the version that stands for his decision.
+  if ((quote.revision ?? quote.current).id === versionId) return { state: 'ready' };
   const other = await loadQuoteVersion(scope, versionId);
   if (!other || other.jobId !== jobId) return { state: 'missing' };
   return { state: 'stale', status: other.status };

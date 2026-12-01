@@ -6,6 +6,7 @@
  * ./gate) and nowhere else. Providers sit behind the adapters in ./providers; the in-memory fakes
  * and the webhook signers are under `@handy-os/comms/testing`.
  */
+export { resolveApprovedTemplate } from './approved-templates';
 export {
   beginInboundCall,
   bridgeUrls,
@@ -19,6 +20,7 @@ export {
   onOfficeAnswered,
   onCustomerAnswered,
   onCustomerMachine,
+  onOfficeMachine,
   onCustomerDialEnded,
   onInboundDialEnded,
   placeAssignedCall,
@@ -119,6 +121,7 @@ export {
   whichJobHolds,
   type RouteHeldTurnResult,
 } from './live-jobs';
+export { handymanWhoDidTheWork, passComplaintToHandyman, type ComplaintHandover } from './complaint-handover';
 export {
   conversationControl,
   conversationOf,
@@ -156,6 +159,7 @@ export {
   type SendAttempt,
   type SendResult,
 } from './gate';
+export { notOnWhatsApp, SMS_SLOT_MAX } from './sms-policy';
 export {
   receiveEmail,
   receiveForm,
@@ -175,6 +179,12 @@ export {
   type InboundOutcome,
   type InboundRefusal,
 } from './inbound';
+export {
+  escalateInboundReceiptInScope,
+  keepInboundForRetry,
+  retryInboundReceipt,
+  INBOUND_RETRY_DELAY_MS,
+} from './inbound-receipts';
 export {
   HANDYMAN_ASSIGNED_TEMPLATE,
   handymanAssignedWords,

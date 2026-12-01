@@ -7,7 +7,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
-import { HOUSE_RULE_SETTINGS, type HouseRuleKey } from '@handy-os/contracts';
+import { HOUSE_RULE_SETTINGS, ServiceAreas, type HouseRuleKey } from '@handy-os/contracts';
 import { z } from 'zod';
 
 export const SCENARIOS_DIR = new URL('./scenarios/', import.meta.url).pathname;
@@ -42,6 +42,9 @@ export const PLAIN_CHECKS = [
   'quote_bookable',
   'quote_stands',
   'quote_updated',
+  'quote_message_only',
+  'requote_asked',
+  'quote_revising',
   'fixed_price_cover',
   'no_price',
   'no_free_claim',
@@ -212,8 +215,11 @@ export type Turn =
   | { advanceMs: number; event: string; note: string | null; expect: Expect }
   /** A new caller rings, Ben answers, and the recording is transcribed as `inboundCall` reads. */
   | { inboundCall: string; event: string; note: string | null; expect: Expect }
-  /** Ben's office leg of a call-now, as he (or his voicemail) answers it; see `BEN_LEG`. */
-  | { benLeg: BenLeg; event: string; note: string | null; expect: Expect }
+  /**
+   * Ben's office leg of a call-now, as he (or his voicemail) answers it; see `BEN_LEGS`. With a
+   * `transcript`, the two of them talk and hang up, and the recording is transcribed as it reads.
+   */
+  | { benLeg: BenLeg; transcript?: string; event: string; note: string | null; expect: Expect }
   /** A business-side event the runner cannot play yet: the path stops here, and says so. */
   | { unsupported: string; note: string | null; expect: Expect };
 
@@ -241,7 +247,7 @@ export function readEvent(
   | { action: (typeof ACTIONS)[number] }
   | { advanceMs: number }
   | { inboundCall: string }
-  | { benLeg: BenLeg }
+  | { benLeg: BenLeg; transcript?: string }
   | null {
   const said: [RegExp, (typeof ACTIONS)[number]][] = [
     [/\bhandyman accepts the offer\b/i, 'handyman_accepts_offer'],
@@ -259,6 +265,12 @@ export function readEvent(
   // The transcript as the recording's transcriber writes it: one `[Customer]:` and one `[Ben]:` line.
   const call = /^inbound call answered by Ben; transcript:\s*(\S[\s\S]*)$/i.exec(event.trim());
   if (call) return { inboundCall: call[1]!.trim() };
+  // A call-now that connects and ends, its recording transcribed as an inbound call's is.
+  const talked =
+    /^Ben answers the call-now leg, the customer answers, and the call ends; transcript:\s*(\S[\s\S]*)$/i.exec(
+      event.trim(),
+    );
+  if (talked) return { benLeg: 'answers', transcript: talked[1]!.trim() };
   const leg: [RegExp, BenLeg][] = [
     [/^Ben answers the call-now leg, but the customer has written since\b/i, 'answers_superseded'],
     [/^Ben answers the call-now leg, and the customer's voicemail answers\b/i, 'answers_customer_voicemail'],
@@ -432,11 +444,11 @@ export const ScenarioFile = z
               limits: z.array(z.string().min(1)).min(1),
             })
             .optional(),
-          /** The service area setting (area.districts) the area entry's {area_summary} is filled from. */
-          service_area: z
-            .array(z.string().regex(/^[A-Z]{1,2}[0-9][0-9A-Z]?$/))
-            .min(1)
-            .optional(),
+          /**
+           * The service area setting (area.coverage): the areas, each with its districts and places,
+           * that check_area and the postcode gate answer from and {area_summary} is filled from.
+           */
+          service_area: ServiceAreas.optional(),
           /** The cancellation terms setting (policy.cancellation) {cancellation_terms} is filled from. */
           cancellation: z
             .strictObject({

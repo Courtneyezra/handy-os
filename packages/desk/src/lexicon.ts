@@ -187,6 +187,27 @@ export const RE_COMPLAINT_STATED = new RegExp(
   'im',
 );
 
+/**
+ * A complaint about us rather than the work a handyman did (the founder, 26 Nov 2026): slow or no
+ * replies, being ignored or kept waiting, the office, our service. Such a complaint is Ben's; one
+ * about the work goes to the handyman who did the job.
+ */
+export const RE_SERVICE_COMPLAINT = new RegExp(
+  [
+    String.raw`\bslow (?:to (?:reply|respond|answer|get back)|repl(?:y|ies)|respon(?:se|ses|ding)|answers?)\b`,
+    String.raw`\b(?:no ?one|nobody|no body)\s+(?:has\s+|have\s+|ever\s+)?(?:replied|responded|answered|got back|gets back|rang (?:me )?back|called (?:me )?back|bothered)\b`,
+    String.raw`\b(?:never|still not|not yet|didn'?t|did not|haven'?t|have not|hasn'?t|has not)\s+(?:been\s+)?(?:replied|responded|answered|heard back|heard anything|got back|rung (?:me )?back|rang (?:me )?back|called (?:me )?back|contacted)\b`,
+    String.raw`\b(?:still|been|kept)\s+waiting\s+(?:for|on)\s+(?:a\s+|your\s+|my\s+)?(?:reply|response|answer|quote|call(?:\s?back)?|someone|anyone)\b`,
+    String.raw`\b(?:ignor(?:ed|ing)\s+(?:me|us|my)|(?:your|the)\s+(?:customer\s+)?service\b|(?:your|the)\s+office\b|(?:your|the)\s+(?:bot|ai|chat ?bot)\b)`,
+  ].join('|'),
+  'i',
+);
+
+export function serviceComplaintMatch(text: string): string | null {
+  const m = RE_SERVICE_COMPLAINT.exec(text);
+  return m ? m[0] : null;
+}
+
 export function statedComplaintMatch(text: string): string | null {
   const stated = RE_COMPLAINT_STATED.exec(text);
   if (stated) return stated[0];
@@ -417,7 +438,7 @@ const RE_TERMS_NOT_DISCOUNT =
 /**
  * Asking us to bring the price down and nothing about terms: "can you do it for £350?", "any
  * discount?", "that's a bit steep". The desk answers it itself, holding the price and naming the
- * cheaper Flex and Relax dates on the quote, and Ben need not see it (answer 277).
+ * saving her quote page offers, and Ben need not see it (answer 277).
  */
 export function asksForDiscount(text: string): boolean {
   return haggles(text) && !RE_TERMS_NOT_DISCOUNT.test(text) && !RE_PAYMENT_TERMS.test(text);

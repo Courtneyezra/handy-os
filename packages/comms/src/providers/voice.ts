@@ -22,7 +22,11 @@ export interface VoiceCallRequest {
 
 export interface VoiceProvider {
   placeCall(request: VoiceCallRequest): Promise<{ sid: string }>;
+  /** Hangs up one leg of a call in progress. */
+  endCall(sid: string): Promise<void>;
 }
+
+type Reply = { sid?: unknown; message?: unknown } | null;
 
 /**
  * Twilio's REST call. `fetch` is handed in by tests; the host's global fetch is the default.
@@ -33,8 +37,29 @@ export function createTwilioVoiceProvider(config: TwilioConfig): VoiceProvider {
   if (!config.accountSid || !config.authToken)
     throw new Error('the Twilio voice provider needs an account sid and an auth token');
   const doFetch = config.fetch ?? globalThis.fetch;
-  const url = `${(config.apiUrl ?? 'https://api.twilio.com').replace(/\/$/, '')}/2010-04-01/Accounts/${encodeURIComponent(config.accountSid)}/Calls.json`;
+  const account = `${(config.apiUrl ?? 'https://api.twilio.com').replace(/\/$/, '')}/2010-04-01/Accounts/${encodeURIComponent(config.accountSid)}`;
   const authorization = `Basic ${Buffer.from(`${config.accountSid}:${config.authToken}`).toString('base64')}`;
+
+  async function post(url: string, body: URLSearchParams): Promise<{ response: Response; payload: Reply }> {
+    let response: Response;
+    try {
+      response = await doFetch(url, {
+        method: 'POST',
+        headers: { authorization, 'content-type': 'application/x-www-form-urlencoded' },
+        body: body.toString(),
+        signal: AbortSignal.timeout(config.timeoutMs ?? 15_000),
+      });
+    } catch (error) {
+      throw new Error(
+        `Twilio could not be reached: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
+      );
+    }
+    return { response, payload: (await response.json().catch(() => null)) as Reply };
+  }
+
+  const refusal = (response: Response, payload: Reply, missing: string) =>
+    `(${response.status}): ${typeof payload?.message === 'string' ? payload.message : missing}`;
 
   return {
     async placeCall(request) {
@@ -50,29 +75,18 @@ export function createTwilioVoiceProvider(config: TwilioConfig): VoiceProvider {
       for (const event of ['initiated', 'ringing', 'answered', 'completed'])
         body.append('StatusCallbackEvent', event);
       if (request.machineDetection) body.set('MachineDetection', 'Enable');
-      let response: Response;
-      try {
-        response = await doFetch(url, {
-          method: 'POST',
-          headers: { authorization, 'content-type': 'application/x-www-form-urlencoded' },
-          body: body.toString(),
-          signal: AbortSignal.timeout(config.timeoutMs ?? 15_000),
-        });
-      } catch (error) {
-        throw new Error(
-          `Twilio could not be reached: ${error instanceof Error ? error.message : String(error)}`,
-          { cause: error },
-        );
-      }
-      const payload = (await response.json().catch(() => null)) as {
-        sid?: unknown;
-        message?: unknown;
-      } | null;
+      const { response, payload } = await post(`${account}/Calls.json`, body);
       if (!response.ok || typeof payload?.sid !== 'string' || !payload.sid)
-        throw new Error(
-          `Twilio refused the call (${response.status}): ${typeof payload?.message === 'string' ? payload.message : 'no call sid'}`,
-        );
+        throw new Error(`Twilio refused the call ${refusal(response, payload, 'no call sid')}`);
       return { sid: payload.sid };
+    },
+    async endCall(sid) {
+      const { response, payload } = await post(
+        `${account}/Calls/${encodeURIComponent(sid)}.json`,
+        new URLSearchParams({ Status: 'completed' }),
+      );
+      if (!response.ok)
+        throw new Error(`Twilio did not end the call ${refusal(response, payload, 'no reason')}`);
     },
   };
 }

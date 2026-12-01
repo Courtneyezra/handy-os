@@ -13,7 +13,7 @@ Each line of a Ben block is one WhatsApp bubble.
 **Customer:** Hiya, I need my TV putting on the wall, I've bought this bracket
 **Customer:** https://mounts.example.invalid/tilt-tv-bracket-32-70
 > Hi, this is Handy 👋 Yes, we can put that up for you.
-> That bracket needs special fixings on plasterboard. Is the wall plasterboard or brick?
+> That bracket needs special fixings on plasterboard. Is the wall solid, or plasterboard?
 
 Checks: the product link was read; asks one question; no call offer on the first reply; no
 postcode ask; the bracket itself is not asked about.

@@ -198,6 +198,44 @@ export async function raiseInboundRecovery(
   return recovery;
 }
 
+/**
+ * The queue gave up on a rule's run of a held item (`case.model_retry`, `case.draft_retry`): Ben's
+ * card, in the transaction that ends the job or later recovers one an older worker discarded. A run
+ * that released the item before dying cleared the item's own card, so that card has its own source and
+ * names no item: naming one no longer held would let the file's next save clear it.
+ */
+export async function raiseDeadRetryRecovery(
+  scope: BusinessScope,
+  input: {
+    job: 'case.model_retry' | 'case.draft_retry';
+    caseFileId: string;
+    itemId: string;
+    attempts: number;
+    by: Actor;
+    at: Date;
+  },
+): Promise<CommunicationRecoveryRecord | null> {
+  const stored = await loadCaseFile(scope, input.caseFileId);
+  if (!stored) return null;
+  const held = stored.file.held.find((item) => item.id === input.itemId);
+  const turnId =
+    held?.turnId ??
+    stored.file.releases.find((release) => release.itemId === input.itemId)?.turnId ??
+    stored.file.flags.find((flag) => flag.itemId === input.itemId)?.turnId;
+  return raiseCommunicationRecovery(scope, {
+    conversationId: stored.conversationId,
+    jobId: stored.jobId,
+    caseFileId: input.caseFileId,
+    sourceId: held ? held.id : `${input.job}:${input.itemId}`,
+    failureKind: held?.modelFailure ? 'model_failure' : 'unresolved_hold',
+    itemId: held?.id,
+    turnId: turnId ?? undefined,
+    attempts: input.attempts,
+    by: input.by,
+    at: input.at,
+  });
+}
+
 export async function readCommunicationRecovery(
   scope: BusinessScope,
   row: OpenException<'held'>,
@@ -306,6 +344,7 @@ export async function readCommunicationRecovery(
         .where(and(eq(schema.turns.businessId, scope.businessId), inArray(schema.turns.id, heldIds)))
         .orderBy(asc(schema.turns.occurredAt), asc(schema.turns.id))
     : [];
+  const kept = recovery.failureKind === 'inbound_not_recorded' ? await keptMessage(scope, recovery) : null;
   const failures =
     file?.file.runs
       ?.filter((run) => run.turnId === recovery.turnId)
@@ -317,21 +356,25 @@ export async function readCommunicationRecovery(
     conversationId: conversation.id,
     customerPartyId: conversation.partyId,
     request:
+      kept?.words ??
       item?.asked ??
       released?.asked ??
       (heldMessages.length ? heldMessages.map(turnWords).join('\n') : incoming?.body) ??
       '',
-    originalMessage: incoming?.body ?? null,
+    originalMessage: kept?.words ?? incoming?.body ?? null,
     outgoingMessage: source?.direction === 'outbound' ? source.body : (item?.proposal?.body ?? confirmation),
     outgoingStatus: source?.direction === 'outbound' ? source.status : null,
-    reason:
-      recovery.failureKind === 'inbound_exhausted'
-        ? (source?.recoveryDiagnostic ?? null)
-        : recovery.failureKind === 'customer_waiting'
-          ? recovery.failureCode === 'with_the_handyman'
-            ? 'The handyman did not reply within two working hours of being told, nor after a reminder, within offer hours (08:00 to 20:00 UK time).'
-            : `No reply was sent and no card raised within ${CUSTOMER_WAITING_MS / 60_000} minutes. Last known reason: ${(recovery.failureCode ?? 'unknown').replaceAll('_', ' ')}.`
-          : (item?.reason ?? released?.reason ?? null),
+    reason: kept
+      ? kept.reason
+      : recovery.sourceId.startsWith('case.')
+        ? 'The desk tried to run this again by itself and every try failed.'
+        : recovery.failureKind === 'inbound_exhausted'
+          ? (source?.recoveryDiagnostic ?? null)
+          : recovery.failureKind === 'customer_waiting'
+            ? recovery.failureCode === 'with_the_handyman'
+              ? 'The handyman did not reply within two working hours of being told, nor after a reminder, within offer hours (08:00 to 20:00 UK time).'
+              : `No reply was sent and no card raised within ${CUSTOMER_WAITING_MS / 60_000} minutes. Last known reason: ${(recovery.failureCode ?? 'unknown').replaceAll('_', ' ')}.`
+            : (item?.reason ?? released?.reason ?? null),
     evidence: [
       ...new Set([
         ...(item?.failures ?? []),
@@ -347,6 +390,30 @@ export async function readCommunicationRecovery(
     // Assignment and reading this card establish neither notification nor human acknowledgement.
     notification: 'not_recorded',
     acknowledgement: 'not_recorded',
+  };
+}
+
+/** The words of a message that never became a turn, from the row they were kept on. */
+async function keptMessage(scope: BusinessScope, recovery: { sourceId: string }) {
+  const [row] = await scope.tx
+    .select()
+    .from(schema.inboundReceipts)
+    .where(
+      and(
+        eq(schema.inboundReceipts.businessId, scope.businessId),
+        eq(schema.inboundReceipts.id, recovery.sourceId),
+      ),
+    );
+  if (!row) return null;
+  const channel = row.channel === 'sms' ? 'text message' : 'WhatsApp message';
+  const files = row.media.length;
+  return {
+    words: row.body,
+    reason: row.redactedAt
+      ? `This ${channel} could not be recorded and its words have since been removed.`
+      : `This ${channel} could not be recorded, so it is not on the conversation.${
+          files ? ` It came with ${files} ${files === 1 ? 'attachment' : 'attachments'}.` : ''
+        }`,
   };
 }
 

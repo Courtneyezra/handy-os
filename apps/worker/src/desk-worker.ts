@@ -15,6 +15,7 @@ import {
   type ProductLinkReader,
   type Emergency,
   readCallReply,
+  quoteMessageComposer,
 } from '@handy-os/agents';
 import {
   reconcilePendingSends,
@@ -23,6 +24,7 @@ import {
   readHeldTurn,
   routeHeldTurn,
   attributeTurnToJob,
+  passComplaintToHandyman,
   recordClassifiedOptOut,
   sendMessage,
   senderIdentityFor,
@@ -119,6 +121,12 @@ export interface DeskWorkerDeps {
    * stops, in place of the desk's own lanes and composer. The production worker switches it on.
    */
   leadAgent?: boolean;
+  /**
+   * The quote goes as the lead's own reply on the turn it is approved (the founder, 26 Nov 2026).
+   * Default on. The V1 journey player switches it off: its signed journeys predate the rule and
+   * send the link at a beat of their own, through the same queued delivery.
+   */
+  quoteAsReply?: boolean;
   /** The lead agent's nudge schedule (./dbos/lead-nudges.ts), registered with DBOS. Absent, nothing nudges. */
   leadNudges?: LeadNudges;
   /**
@@ -291,6 +299,21 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
           at: deps.now?.(),
         });
       }),
+    // A complaint about work done is the handyman's who did the job, and Ben is told (the founder, 26 Nov 2026).
+    complaintToHandyman: (file, turn) =>
+      withBusiness(db, context, async (scope) => {
+        await deps.assertCurrent?.(scope);
+        const stored = await loadCaseFile(scope, file.id);
+        if (!stored) return null;
+        const passed = await passComplaintToHandyman(scope, {
+          customerPartyId: stored.partyId,
+          turnIds: turn.burst?.length ? turn.burst : [turn.id],
+          conversationId: stored.conversationId,
+          by: systemActor('desk-complaint'),
+          now: deps.now?.() ?? new Date(),
+        });
+        return passed ? { firstName: passed.firstName } : null;
+      }),
     scoping: {
       ...deps.desk?.scoping,
       serviceArea: (postcode) => withBusiness(db, context, (scope) => isInServiceArea(scope, postcode)),
@@ -336,6 +359,15 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
               deps.assertCurrent,
               deps.readProductLink,
               deps.locatePostcode,
+              // The quote message is written on the desk's own model client, as every other
+              // delivery's is (`quoteMessageComposer`).
+              deps.quoteAsReply === false
+                ? undefined
+                : {
+                    providers: deps.providers,
+                    ...(deps.publicBaseUrl ? { publicSiteOrigin: deps.publicBaseUrl } : {}),
+                    compose: quoteMessageComposer(client),
+                  },
             ),
         }
       : {}),

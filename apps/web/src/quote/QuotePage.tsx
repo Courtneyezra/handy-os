@@ -20,6 +20,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNow } from '../lib/clock';
 import { QuoteFailure, type QuoteClient } from './api';
+import type { Track } from './express/track';
 import { useQuoteView } from './express/useQuoteView';
 import { AgreedPrice, QuoteCard } from './QuoteCard';
 import { QuoteIntro, type INTRO_PACE } from './QuoteIntro';
@@ -49,6 +50,8 @@ export interface QuotePageProps {
   client: QuoteClient;
   /** Whether the customer has just come back from paying. */
   returnedFromPaying?: boolean;
+  /** Back from the card page by its back link: nothing was paid there. */
+  leftPaying?: boolean;
   /** Send the customer to pay. The browser's own navigation when not given. */
   onPay?: (payUrl: string) => void;
   /** Play the opening stage and the welcome offer before the quote: a first visit's. */
@@ -62,11 +65,14 @@ export interface QuotePageProps {
   introPace?: typeof INTRO_PACE;
   /** A return visit to the link: the price seal is calm, as the old page showed a returning customer. */
   returning?: boolean;
+  /** The page's record of what the customer does. */
+  track?: Track | undefined;
 }
 
 export function QuotePage({
   client,
   returnedFromPaying = false,
+  leftPaying = false,
   onPay,
   intro = false,
   onIntroDone,
@@ -74,6 +80,7 @@ export function QuotePage({
   onGiftChange,
   introPace,
   returning = false,
+  track,
 }: QuotePageProps) {
   const [pickedOptions, setPickedOptions] = useState<ServiceOption[]>([]);
   const [chosenDeclines, setDeclined] = useState<string[]>([]);
@@ -83,7 +90,7 @@ export function QuotePage({
   // The opening is for a quote still to be booked. A paid, expired or changing quote, or a payment
   // under way, opens straight onto the page.
   const fresh = page.data?.state === 'open' && !page.data.checkout;
-  const staging = intro && !returnedFromPaying && !page.isError && (page.isPending || fresh);
+  const staging = intro && !returnedFromPaying && !leftPaying && !page.isError && (page.isPending || fresh);
   const skipped = intro && !staging;
   useEffect(() => {
     if (skipped) onIntroDone?.(null);
@@ -164,6 +171,7 @@ export function QuotePage({
               quote={view.quote}
               client={client}
               waitingForPayment={returnedFromPaying}
+              leftPaying={leftPaying}
               onPay={onPay ?? ((url) => window.location.assign(url))}
               onChanged={() => void page.refetch()}
               declined={declined}
@@ -173,6 +181,7 @@ export function QuotePage({
               gift={gift}
               onGiftChange={onGiftChange}
               calm={returning}
+              track={track}
             />
           </div>
         </div>

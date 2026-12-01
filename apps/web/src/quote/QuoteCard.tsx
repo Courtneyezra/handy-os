@@ -48,6 +48,8 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNow } from '../lib/clock';
 import { QuoteFailure, type QuoteClient } from './api';
+import { trackFailure, useTrackedFailure, type Track } from './express/track';
+import { TeamStrip } from './TeamStrip';
 import { CardBrandStrip } from './CardBrands';
 import { CategoryIcon } from './CategoryIcon';
 import { WindowNote } from './WindowNote';
@@ -106,6 +108,8 @@ export interface QuoteCardProps {
   quote: Quote;
   client: QuoteClient;
   waitingForPayment: boolean;
+  /** Back from the card page by its back link: nothing was paid there. */
+  leftPaying?: boolean;
   onPay: (payUrl: string) => void;
   onChanged: () => void;
   declined: string[];
@@ -116,6 +120,8 @@ export interface QuoteCardProps {
   onGiftChange?: ((gift: string | null) => void) | undefined;
   /** A first visit: the price seal pulses. A return visit sees it calm, as the old page did. */
   calm?: boolean;
+  /** The page's record of what the customer does. */
+  track?: Track | undefined;
 }
 
 export function QuoteCard({
@@ -123,6 +129,7 @@ export function QuoteCard({
   quote,
   client,
   waitingForPayment,
+  leftPaying = false,
   onPay,
   onChanged,
   declined,
@@ -132,6 +139,7 @@ export function QuoteCard({
   gift,
   onGiftChange,
   calm = false,
+  track,
 }: QuoteCardProps) {
   const tiers = quote.dateTiers;
   // The tier the page opens on: the one most customers choose, else the first.
@@ -214,6 +222,7 @@ export function QuoteCard({
   });
   const priced = banded ? dayPrice.data : choicePrice.data;
   const priceError = choicePrice.error ?? (banded ? dayPrice.error : null);
+  useTrackedFailure(track, 'price', priceError);
   const refusedCode = priceError instanceof QuoteFailure ? priceError.code : null;
   const giftRefused = refusedCode === 'gift_unavailable';
   const optionRefused = refusedCode === 'option_unavailable';
@@ -285,6 +294,7 @@ export function QuoteCard({
     mutationFn: (request: QuoteCheckoutRequest) => client.checkout(request),
     onSuccess: (started) => onPay(started.payUrl),
     onError: (error) => {
+      trackFailure(track, 'checkout', error);
       const code = error instanceof QuoteFailure ? error.code : '';
       if (code === 'gift_unavailable') onGiftChange?.(null);
       if (code === 'option_unavailable') setPicked([]);
@@ -355,6 +365,8 @@ export function QuoteCard({
 
   const startPayment = () => {
     if (!ready) return;
+    track?.({ name: 'book_tapped' });
+    track?.({ name: 'pay_tapped', method: 'card' });
     setProblem(null);
     pay.mutate({
       paymentOption,
@@ -504,6 +516,7 @@ export function QuoteCard({
             Your deposit covers your materials in full, plus a share of the labour.
           </p>
         )}
+      <TeamStrip team={view.team} />
       {lines}
     </div>
   );
@@ -525,7 +538,13 @@ export function QuoteCard({
           <div className="space-y-6 md:col-span-3">
             {checking}
             {view.checkout ? (
-              <Waiting checkout={view.checkout} client={client} onChanged={onChanged} />
+              <Waiting
+                checkout={view.checkout}
+                client={client}
+                onChanged={onChanged}
+                track={track}
+                left={leftPaying}
+              />
             ) : (
               <>
                 <div ref={dateSectionRef} className="scroll-mt-24">
@@ -740,12 +759,13 @@ export function QuoteCard({
           depositPence={deposit}
           balancePence={balance}
           onChange={() => dateSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-          onAction={() =>
+          onAction={() => {
+            track?.({ name: 'book_tapped' });
             (ready ? bookSectionRef : dateSectionRef).current?.scrollIntoView({
               behavior: 'smooth',
               block: ready ? 'start' : 'center',
-            })
-          }
+            });
+          }}
         />
       )}
     </QuoteTimer>
@@ -1679,34 +1699,63 @@ export function Waiting({
   checkout,
   client,
   onChanged,
+  track,
+  left = false,
 }: {
   checkout: NonNullable<QuotePageView['checkout']>;
   client: QuoteClient;
   onChanged: () => void;
+  track?: Track | undefined;
+  /** The customer is back from the card page by its back link, so nothing was paid there. */
+  left?: boolean;
 }) {
   const queries = useQueryClient();
+  const section = useRef<HTMLElement>(null);
+  const leftCardPage = left && !checkout.wallet;
+  // Paying again is what comes next, and this sits below the price with no booking bar while a
+  // payment is open, so it is brought into view.
+  useEffect(() => {
+    if (leftCardPage) section.current?.scrollIntoView?.({ block: 'center' });
+  }, [leftCardPage]);
+  useEffect(() => track?.({ name: 'payment_waiting' }), [track]);
   const cancel = useMutation({
     mutationFn: () => client.cancel(),
     onSuccess: (next) => queries.setQueryData(['quote'], next),
-    onError: onChanged,
+    onError: (error) => {
+      trackFailure(track, 'cancel', error);
+      onChanged();
+    },
   });
   return (
-    <section aria-label="Your payment" className="space-y-4">
-      <h2 className="text-sm font-bold uppercase tracking-wide flex items-center gap-2 text-white">
+    <section ref={section} aria-label="Your payment" className="space-y-4">
+      <h2
+        className="text-sm font-bold uppercase tracking-wide flex items-center gap-2 text-white"
+        {...(leftCardPage ? { role: 'status' } : {})}
+      >
         <Lock className="w-4 h-4 text-[#7DB00E]" aria-hidden="true" />
-        Payment in progress
+        {leftCardPage ? 'Nothing was taken' : 'Payment in progress'}
       </h2>
       <div className="rounded-xl p-4 space-y-3 bg-white/5">
-        <p className="text-sm leading-relaxed text-slate-200">
-          Your payment for{' '}
-          <span className="font-bold text-white">{bookingLabel([checkout.day], checkout.slot)}</span> is under
-          way. It stays open until {clockLabel(checkout.holdExpiresAt)}; after that, or if you cancel it, you
-          can choose again at the same price.
-        </p>
+        {leftCardPage ? (
+          <p className="text-sm leading-relaxed text-slate-200">
+            You left the card page before paying.{' '}
+            <span className="font-bold text-white">{bookingLabel([checkout.day], checkout.slot)}</span> is
+            held for you until {clockLabel(checkout.holdExpiresAt)}, so you can finish paying now. After that,
+            or if you cancel, you can choose again at the same price.
+          </p>
+        ) : (
+          <p className="text-sm leading-relaxed text-slate-200">
+            Your payment for{' '}
+            <span className="font-bold text-white">{bookingLabel([checkout.day], checkout.slot)}</span> is
+            under way. It stays open until {clockLabel(checkout.holdExpiresAt)}; after that, or if you cancel
+            it, you can choose again at the same price.
+          </p>
+        )}
         {/* A wallet payment has no pay page to go back to: it is confirmed, or cancelled here. */}
         {!checkout.wallet && (
           <a
             href={checkout.payUrl}
+            onClick={() => track?.({ name: 'payment_resumed' })}
             className="w-full h-14 rounded-2xl font-bold text-lg bg-[#FFE500] hover:brightness-[0.95] text-handy-navy transition-all inline-flex items-center justify-center gap-2"
           >
             Finish paying {pounds(checkout.amountPence)}
@@ -1716,7 +1765,10 @@ export function Waiting({
         <button
           type="button"
           disabled={cancel.isPending}
-          onClick={() => cancel.mutate()}
+          onClick={() => {
+            track?.({ name: 'payment_cancel_tapped' });
+            cancel.mutate();
+          }}
           className="w-full rounded-xl border py-3 text-sm font-semibold transition-colors border-white/20 text-slate-200 hover:bg-white/5"
         >
           Cancel this payment and choose again

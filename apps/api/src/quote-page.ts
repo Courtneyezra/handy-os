@@ -53,6 +53,14 @@ import {
   type HandymanSceneSlot,
   APPROVED_TEMPLATES,
   CustomerCompletionRequest,
+  HERO_IMAGE_VARIANTS,
+  IMAGE_VARIANT_CONTENT_TYPE,
+  imageVariantStorageKey,
+  THUMB_IMAGE_VARIANT,
+  SCENE_IMAGE_VARIANT,
+  VIDEO_POSTER_VARIANT,
+  type ImageVariantName,
+  type ImageVariants,
   bookAgainMessage,
   DateChangeChoice,
   DateChangeConfirmation,
@@ -83,6 +91,10 @@ import {
   QuoteChoicePriceRequest,
   QuotePageInteraction,
   quotePageInteractionDetail,
+  QuoteRefusalReason,
+  type QuoteBookingStep,
+  type QuotePageInteractionDetail,
+  type QuotePageInteractionName,
   type QuoteChoicePrice,
   type QuoteMessageUsSent,
   type QuoteCheckoutRefusal,
@@ -92,8 +104,10 @@ import {
   type PricedLine,
   type QuotePageLine,
   type WelcomeGiftGrant,
+  wistiaSwatchUrl,
 } from '@handy-os/contracts';
 import { customerInputSequence, sendMessage } from '@handy-os/comms';
+import { pageImageCache } from './page-image-cache';
 import {
   enqueueJob,
   queueSchema,
@@ -128,10 +142,14 @@ import {
   type ObjectStore,
   workExampleRead,
   workGalleryFiles,
-  hasHeroImage,
+  heroImageFile,
+  teamFiles,
+  teamPhotoRead,
   heroImageRead,
   sceneFile,
-  sceneSlotsOf,
+  sceneFilesOf,
+  recordedVariants,
+  type SceneFile,
   hasAcceptedExtraWork,
   declineExtraWork,
   pendingExtraWork,
@@ -148,6 +166,7 @@ import {
   sendBalanceNotices,
   cancelCheckout,
   failCheckout,
+  loadCheckout,
   InvoiceExistsError,
   invoiceBalance,
   invoiceFeePence,
@@ -169,6 +188,7 @@ import {
   refundCustomer,
   expireCheckout,
   type DocumentStore,
+  type PaymentEvent,
   type PaymentProvider,
   type WalletPayments,
   loadPaymentTerms,
@@ -193,12 +213,14 @@ import {
   QuoteNotLapsedError,
   quotePageVariationFor,
   loadBusinessReviews,
+  loadQuoteVideos,
   recordQuoteOpened,
   recordQuotePageInteraction,
   reissueQuote,
   ReissueSpentError,
   StaleQuoteVersionError,
   StaleQuoteScopeError,
+  withdrawRevision,
   grantWelcomeGift,
   flexOptionsOf,
   recordDateRouteChoice,
@@ -295,8 +317,8 @@ export interface QuotePageDeps {
   /** Told of a failure behind a route. It is given the route and the error, never a body. */
   onError?: (error: unknown, route: string) => void;
   /**
-   * Texts the customer once a date is booked. Absent, the booking still stands and nothing is sent.
-   * JOB_NOTICE_CHANNEL is SMS: the date and the handyman's name.
+   * Sends the customer's confirmation as soon as a date is booked: the day, the arrival window and
+   * the handyman's name. Absent, the worker's queued send is the first.
    */
   notices?: GateDeps | null;
   /**
@@ -340,12 +362,12 @@ interface Standing {
     partyId: string;
     name: string;
     /** His profile photo's document, when the business has set one and it has not been erased. */
-    photo: { storageKey: string; durability: string } | null;
+    photo: { id: string; storageKey: string; durability: string; variants: ImageVariants } | null;
     intro: string | null;
     /** His trades as his profile records them. */
     trades: string[];
     /** The quote-page scenes the business has set for him (`HANDYMAN_SCENE_SLOTS`). */
-    scenes: HandymanSceneSlot[];
+    scenes: Partial<Record<HandymanSceneSlot, SceneFile>>;
   } | null;
   /** The approved version that stands. Null while the quote is a draft, or held for the operator. */
   version: QuoteVersionView | null;
@@ -404,8 +426,10 @@ async function standingOf(scope: BusinessScope, token: string): Promise<Standing
     .select({
       partyId: assignments.contractorPartyId,
       name: parties.displayName,
+      photoId: documents.id,
       photoKey: documents.storageKey,
       photoDurability: documents.durability,
+      photoVariants: documents.imageVariants,
       photoErasedAt: documents.erasedAt,
       intro: contractorProfiles.intro,
       skills: contractorProfiles.skills,
@@ -469,11 +493,16 @@ async function standingOf(scope: BusinessScope, token: string): Promise<Standing
           partyId: lead.partyId,
           name: lead.name,
           photo:
-            lead.photoKey && lead.photoDurability && !lead.photoErasedAt
-              ? { storageKey: lead.photoKey, durability: lead.photoDurability }
+            lead.photoId && lead.photoKey && lead.photoDurability && !lead.photoErasedAt
+              ? {
+                  id: lead.photoId,
+                  storageKey: lead.photoKey,
+                  durability: lead.photoDurability,
+                  variants: recordedVariants(lead.photoVariants),
+                }
               : null,
           intro: lead.intro,
-          scenes: await sceneSlotsOf(scope, lead.partyId),
+          scenes: await sceneFilesOf(scope, lead.partyId),
           // His trades as Handy names them (`HANDYMAN_SKILLS`), once each; "other" names no trade.
           trades: [...new Set((lead.skills ?? []).map((skill) => skill.replace(/_minor$/, '')))].filter(
             (skill) => skill !== 'other',
@@ -696,13 +725,40 @@ async function showcaseOnPage(
   scope: BusinessScope,
   standing: Standing,
   apiBase: string,
-): Promise<Pick<QuotePageView, 'reviews' | 'workGallery' | 'heroImageUrl'>> {
+): Promise<
+  Pick<QuotePageView, 'reviews' | 'workGallery' | 'heroImageUrl' | 'heroImageSrcSet' | 'team' | 'videos'>
+> {
   const token = standing.token;
   const reviews = await loadBusinessReviews(scope);
   const files = await workGalleryFiles(scope);
+  const hero = heroSceneOf(standing) ?? (await heroImageFile(scope));
+  const heroSizes = hero ? heroSrcSet(apiBase, token, hero) : null;
+  const team = await teamFiles(scope);
+  const videos = (await loadQuoteVideos(scope)).items;
   return {
-    ...(heroSceneOf(standing) || (await hasHeroImage(scope))
-      ? { heroImageUrl: `${apiBase}${QUOTE_PAGE_ROUTES.heroImage.replace(':token', token)}` }
+    ...(team.length
+      ? {
+          team: team.map((member) => ({
+            firstName: member.firstName,
+            role: member.role,
+            photoUrl:
+              variantUrl(apiBase, token, member.documentId, member.variants, THUMB_IMAGE_VARIANT) ??
+              `${apiBase}${QUOTE_PAGE_ROUTES.teamPhoto.replace(':token', token).replace(':documentId', member.documentId)}`,
+          })),
+        }
+      : {}),
+    ...(videos.length
+      ? {
+          videos: videos.map((video) => ({
+            ...video,
+            posterUrl: video.posterUrl ?? wistiaSwatchUrl(video.wistiaId),
+          })),
+        }
+      : {}),
+    ...(hero
+      ? heroSizes
+        ? { heroImageUrl: heroSizes.src, heroImageSrcSet: heroSizes.srcSet }
+        : { heroImageUrl: `${apiBase}${QUOTE_PAGE_ROUTES.heroImage.replace(':token', token)}` }
       : {}),
     ...(reviews
       ? {
@@ -718,9 +774,14 @@ async function showcaseOnPage(
     ...(files.length
       ? {
           workGallery: files.map((file) => ({
-            url: `${apiBase}${QUOTE_PAGE_ROUTES.workExample.replace(':token', token).replace(':documentId', file.documentId)}`,
+            url:
+              (file.media === 'photo' &&
+                variantUrl(apiBase, token, file.documentId, file.variants, THUMB_IMAGE_VARIANT)) ||
+              `${apiBase}${QUOTE_PAGE_ROUTES.workExample.replace(':token', token).replace(':documentId', file.documentId)}`,
             media: file.media,
             caption: file.caption,
+            ...(file.real ? { real: true as const } : {}),
+            ...posterOnPage(apiBase, token, file),
           })),
         }
       : {}),
@@ -748,17 +809,16 @@ async function customerMediaOnPage(
  * largest line, else his banner. Null when he has neither, or no handyman holds the job: the page
  * then shows the business's own hero, if it has one.
  */
-function heroSceneOf(standing: Standing): HandymanSceneSlot | null {
-  const held = standing.handyman?.scenes ?? [];
-  if (!held.length) return null;
+function heroSceneOf(standing: Standing): SceneFile | null {
+  const held = standing.handyman?.scenes;
+  if (!held) return null;
   const lines = (standing.version?.lines ?? []).filter((line) => line.status !== 'declined');
   const main = lines.reduce<(typeof lines)[number] | null>(
     (best, line) => (!best || line.linePence > best.linePence ? line : best),
     null,
   );
   const fits = main ? SCENE_FOR_CATEGORY[main.category] : undefined;
-  if (fits && held.includes(fits)) return fits;
-  return held.includes('banner') ? 'banner' : null;
+  return (fits ? held[fits] : undefined) ?? held.banner ?? null;
 }
 
 /** His banner, guarantee and estimator scenes as this link's own addresses; null when he has none. */
@@ -767,11 +827,95 @@ function sceneLinks(
   apiBase: string,
 ): { scenes: Partial<Record<'banner' | 'guarantee' | 'estimator', string>> } | null {
   const scenes: Partial<Record<'banner' | 'guarantee' | 'estimator', string>> = {};
-  for (const slot of ['banner', 'guarantee', 'estimator'] as const)
-    if (standing.handyman?.scenes.includes(slot))
+  for (const slot of ['banner', 'guarantee', 'estimator'] as const) {
+    const file = standing.handyman?.scenes[slot];
+    if (file)
       scenes[slot] =
+        variantUrl(apiBase, standing.token, file.id, file.variants, SCENE_IMAGE_VARIANT) ??
         `${apiBase}${QUOTE_PAGE_ROUTES.handymanScene.replace(':token', standing.token).replace(':slot', slot)}`;
+  }
   return Object.keys(scenes).length ? { scenes } : null;
+}
+
+/** A gallery video's poster address, while it has one. A photo has none: it is its own still. */
+function posterOnPage(
+  apiBase: string,
+  token: string,
+  file: { documentId: string; media: string; variants: ImageVariants },
+): { posterUrl?: string } {
+  if (file.media !== 'video') return {};
+  const posterUrl = variantUrl(apiBase, token, file.documentId, file.variants, VIDEO_POSTER_VARIANT);
+  return posterUrl ? { posterUrl } : {};
+}
+
+/** The page's address for one of a photo's web-sized copies, or null when it has none of that name. */
+function variantUrl(
+  apiBase: string,
+  token: string,
+  documentId: string,
+  variants: ImageVariants,
+  name: ImageVariantName,
+): string | null {
+  const variant = variants.find((candidate) => candidate.name === name);
+  return variant
+    ? `${apiBase}${QUOTE_PAGE_ROUTES.pageImage
+        .replace(':token', token)
+        .replace(':documentId', documentId)
+        .replace(':sha256', variant.sha256)}`
+    : null;
+}
+
+/**
+ * The hero's `src` (its largest copy) and `srcset` (each copy at its own width, smallest first, a
+ * width only once), or null while it has none: the page then shows the original.
+ */
+function heroSrcSet(
+  apiBase: string,
+  token: string,
+  hero: { id: string; variants: ImageVariants },
+): { src: string; srcSet: string } | null {
+  const sizes = new Map<number, string>();
+  for (const name of HERO_IMAGE_VARIANTS) {
+    const variant = hero.variants.find((candidate) => candidate.name === name);
+    const url = variantUrl(apiBase, token, hero.id, hero.variants, name);
+    if (variant && url && !sizes.has(variant.width)) sizes.set(variant.width, url);
+  }
+  if (!sizes.size) return null;
+  const widths = [...sizes.keys()].sort((a, b) => a - b);
+  return {
+    src: sizes.get(widths[widths.length - 1]!)!,
+    srcSet: widths.map((width) => `${sizes.get(width)} ${width}w`).join(', '),
+  };
+}
+
+/**
+ * The stored key of one web-sized copy the page may show, found by its own hash: the hero's, a
+ * gallery photo's, a gallery video's poster, the handyman's face's, one of his scenes' or a team
+ * member's face's. Null when the photo is not on this page or the hash is not one of its copies (a
+ * stale address after the business changed the photo).
+ */
+async function pageImageKey(
+  scope: BusinessScope,
+  standing: Standing,
+  documentId: string,
+  sha256: string,
+): Promise<string | null> {
+  const candidates: Array<{ id: string; storageKey: string; variants: ImageVariants }> = [];
+  const hero = heroSceneOf(standing) ?? (await heroImageFile(scope));
+  if (hero) candidates.push(hero);
+  candidates.push(...Object.values(standing.handyman?.scenes ?? {}));
+  // A gallery video's one copy is its poster, served here as a photo's copies are.
+  for (const file of await workGalleryFiles(scope))
+    candidates.push({ id: file.documentId, storageKey: file.storageKey, variants: file.variants });
+  if (standing.handyman?.photo) candidates.push(standing.handyman.photo);
+  for (const member of await teamFiles(scope))
+    candidates.push({ id: member.documentId, storageKey: member.storageKey, variants: member.variants });
+  for (const file of candidates) {
+    if (file.id !== documentId) continue;
+    const variant = file.variants.find((candidate) => candidate.sha256 === sha256);
+    if (variant) return imageVariantStorageKey(file.storageKey, variant.name);
+  }
+  return null;
 }
 
 async function trustOnPage(scope: BusinessScope, now: Date): Promise<QuotePageView['trust']> {
@@ -914,7 +1058,13 @@ async function pageBody(
       ? {
           name: firstNameOf(standing.handyman.name),
           photoUrl: standing.handyman.photo
-            ? `${apiBase}${QUOTE_PAGE_ROUTES.handymanPhoto.replace(':token', standing.token)}`
+            ? (variantUrl(
+                apiBase,
+                standing.token,
+                standing.handyman.photo.id,
+                standing.handyman.photo.variants,
+                THUMB_IMAGE_VARIANT,
+              ) ?? `${apiBase}${QUOTE_PAGE_ROUTES.handymanPhoto.replace(':token', standing.token)}`)
             : null,
           intro: standing.handyman.intro,
           trades: standing.handyman.trades,
@@ -1057,8 +1207,9 @@ async function pageBody(
   const offered = payable && standing.handyman ? await serviceOptionsOffered(scope, version) : [];
   const options = offered.length ? { serviceOptions: offered } : {};
   // Whether the customer gives the full service address before paying, and the postcode to fill in.
-  const serviceAddress =
-    payable && standing.handyman ? await serviceAddressNeed(scope, standing.jobId) : null;
+  // Every checkout refuses without it, so it is asked whoever is booked: a named offer and Handy's
+  // price under customer picks as much as a job a handyman already leads.
+  const serviceAddress = payable ? await serviceAddressNeed(scope, standing.jobId) : null;
   const firstOpen = opening && lock.openedAt?.getTime() === now.getTime();
   const refreshing =
     payable && standing.handyman
@@ -1210,6 +1361,29 @@ const NO_DIARY: Diary = { dates: [], nextWorkingDay: null };
 // ---------------------------------------------------------------- book and pay
 
 const CheckoutRefused = ChoiceRefused;
+
+/** The payment provider's call failed, apart from any failure of ours: its `cause` is what it threw. */
+class ProviderCallError {
+  constructor(readonly cause: unknown) {}
+}
+const askProvider = <T>(asked: Promise<T>): Promise<T> =>
+  asked.catch((cause: unknown) => {
+    throw new ProviderCallError(cause);
+  });
+
+/**
+ * The refusal an answer carries. Null for an answer that is none: a success, or a request the page
+ * never makes (an unknown link, method or content type).
+ */
+async function refusalIn(response: Response): Promise<QuoteRefusalReason | null> {
+  if (response.ok) return null;
+  const body = (await response
+    .clone()
+    .json()
+    .catch(() => null)) as { error?: unknown } | null;
+  const reason = QuoteRefusalReason.safeParse(body?.error);
+  return reason.success ? reason.data : null;
+}
 
 /** Whether two lists of charged lines charge the same: the same lines, in order, at the same price and rate. */
 const sameCharge = (a: readonly PricedLine[], b: readonly PricedLine[]): boolean =>
@@ -1442,6 +1616,8 @@ async function advanceJob(
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
     .for('update');
   if (!job || JOB_STAGES.indexOf(job.stage) >= JOB_STAGES.indexOf(to)) return;
+  // She paid for the quote as her handyman approved it: a revision still waiting for him is withdrawn.
+  await withdrawRevision(scope, { jobId, by, at });
   await transitionJobStage(scope, { jobId, to, by, evidence, at });
 }
 
@@ -1453,6 +1629,8 @@ const json = (status: number, body: unknown, headers: Record<string, string> = {
     headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers },
   });
 const NOT_FOUND = { error: 'not_found' };
+/** A page image's address names one set of bytes for ever: a browser keeps it a year, unasked. */
+export const PAGE_IMAGE_CACHE_CONTROL = 'private, max-age=31536000, immutable';
 
 const pattern = (path: string) => new RegExp(`^${path.replace(':token', '([A-Za-z0-9_-]+)')}$`);
 const ROUTES = {
@@ -1468,6 +1646,16 @@ const ROUTES = {
   ),
   customerMedia: new RegExp(
     `^${QUOTE_PAGE_ROUTES.customerMedia.replace(':token', '([A-Za-z0-9_-]+)').replace(':documentId', '([0-9a-fA-F-]{36})')}$`,
+  ),
+  pageImage: new RegExp(
+    `^${QUOTE_PAGE_ROUTES.pageImage
+      .replace(':token', '([A-Za-z0-9_-]+)')
+      .replace(':documentId', '([0-9a-fA-F-]{36})')
+      .replace(':sha256', '([a-f0-9]{64})')
+      .replace('.webp', '\\.webp')}$`,
+  ),
+  teamPhoto: new RegExp(
+    `^${QUOTE_PAGE_ROUTES.teamPhoto.replace(':token', '([A-Za-z0-9_-]+)').replace(':documentId', '([0-9a-fA-F-]{36})')}$`,
   ),
   open: pattern(QUOTE_PAGE_ROUTES.open),
   checkout: pattern(QUOTE_PAGE_ROUTES.checkout),
@@ -1513,6 +1701,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     'access-control-allow-headers': 'content-type',
     vary: 'origin',
   };
+  const pageImages = pageImageCache();
 
   const express = (token: string): ExpressOnPage => ({ token, wallet: payments?.wallet });
 
@@ -1686,17 +1875,20 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     // A choice this one replaced was closed with it, and the queue withdraws its payment.
     if (!row.payUrl) {
       // Between the two transactions, never inside one. The checkout's id makes a retry the same payment.
-      const asked = await payments.requestPayment({
-        idempotencyKey: row.id,
-        businessId,
-        checkoutId: row.id,
-        amountPence: row.amountPence,
-        currency: 'GBP',
-        jobId: standing.jobId,
-        returnUrl: `${webBase}${quotePagePath(token)}?paid=1`,
-        expiresAt: row.expiresAt,
-        ...(inWallet ? { wallet: true } : {}),
-      });
+      const asked = await askProvider(
+        payments.requestPayment({
+          idempotencyKey: row.id,
+          businessId,
+          checkoutId: row.id,
+          amountPence: row.amountPence,
+          currency: 'GBP',
+          jobId: standing.jobId,
+          returnUrl: `${webBase}${quotePagePath(token)}?paid=1`,
+          expiresAt: row.expiresAt,
+          // A wallet has no card page to leave.
+          ...(inWallet ? { wallet: true } : { cancelUrl: `${webBase}${quotePagePath(token)}?paid=0` }),
+        }),
+      );
       clientSecret = asked.clientSecret ?? null;
       row = await withBusiness(deps.db, { businessId }, (scope) =>
         recordPaymentRequested(
@@ -1717,7 +1909,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       return json(409, { error: 'quote_changed' satisfies QuoteCheckoutRefusal }, cors);
     if (inWallet) {
       // The same wallet payment asked for again is answered with its secret while it still waits.
-      clientSecret ??= row.providerReference ? await payments.wallet!.secretFor(row.providerReference) : null;
+      clientSecret ??= row.providerReference
+        ? await askProvider(payments.wallet!.secretFor(row.providerReference))
+        : null;
       if (!clientSecret)
         return json(409, { error: 'payment_in_progress' satisfies QuoteCheckoutRefusal }, cors);
       const answer: QuoteWalletCheckoutStarted = {
@@ -1930,6 +2124,12 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     if (event === 'ignored') return json(200, { ok: true, outcome: 'ignored' });
 
     if (event.businessId && event.businessId !== businessId) return json(403, { error: 'wrong_business' });
+    // A declined attempt moves no money and closes nothing: the customer may try another card. It
+    // returns before any of the money's paths, which read every other event as an outcome.
+    if (event.type === 'payment.declined') {
+      await keepDecline(businessId, payments.name, event);
+      return json(200, { ok: true, outcome: 'declined' });
+    }
 
     const payment = { provider: payments.name, providerReference: event.reference, by: PROVIDER_ACTOR };
     // Set only when confirmBooking kept the date, including a retry of a payment already booked.
@@ -2121,6 +2321,10 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           bookingId: settledBookingId,
           by: PROVIDER_ACTOR,
           declinedLineKeys,
+          // Her confirmation goes after the commit below; the queued one is its retry.
+          ...(deps.notices
+            ? { confirmationDueAt: new Date(now.getTime() + BOOKING_CONFIRMATION_RETRY_DELAY_MS) }
+            : {}),
           ...(gift
             ? {
                 extraTasks: [
@@ -2154,18 +2358,6 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           },
           now,
         );
-        // Her confirmation goes after the commit; this is its retry, in case it does not go then.
-        if (deps.notices)
-          await enqueueJob(
-            scope,
-            {
-              type: 'booking.confirm_notice',
-              payload: { bookingId },
-              dedupeKey: `booking.confirm_notice:${bookingId}`,
-              runAt: new Date(now.getTime() + BOOKING_CONFIRMATION_RETRY_DELAY_MS),
-            },
-            now,
-          );
         // A day he took off while she paid still books (captain, 25 Oct 2026), and she is sent the
         // date picker to choose another by itself (ruling 252, the founder's decision of 18 Nov 2026).
         if (closedDays.length)
@@ -2205,22 +2397,15 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const paid = paidFor as { jobId: string; versionId: string; mode: 'deposit' | 'full' } | null;
     if (paid) {
       try {
-        await withBusiness(deps.db, { businessId }, async (scope) => {
-          const link = await findQuoteLinkForJob(scope, paid.jobId);
-          if (!link) return;
-          const { variation } = await quotePageVariationFor(scope, link.token);
-          await recordQuotePageInteraction(
+        await withBusiness(deps.db, { businessId }, (scope) =>
+          keepFromProvider(
             scope,
-            {
-              versionId: paid.versionId,
-              name: 'paid',
-              detail: { amountPence: event.amountPence, mode: paid.mode },
-              variation,
-              by: PROVIDER_ACTOR,
-            },
+            paid,
+            'paid',
+            { amountPence: event.amountPence, mode: paid.mode },
             event.occurredAt,
-          );
-        });
+          ),
+        );
       } catch (error) {
         deps.onError?.(error, 'payments/webhook');
       }
@@ -2233,6 +2418,105 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       }
     }
     return json(200, { ok: true, outcome });
+  }
+
+  /** Keep what the payment provider said happened, on the version the checkout was opened for. */
+  async function keepFromProvider(
+    scope: BusinessScope,
+    about: { jobId: string; versionId: string },
+    name: QuotePageInteractionName,
+    detail: QuotePageInteractionDetail,
+    at: Date,
+  ): Promise<void> {
+    const link = await findQuoteLinkForJob(scope, about.jobId);
+    if (!link) return;
+    const { variation } = await quotePageVariationFor(scope, link.token);
+    await recordQuotePageInteraction(
+      scope,
+      { versionId: about.versionId, name, detail, variation, by: PROVIDER_ACTOR },
+      at,
+    );
+  }
+
+  /** Keep why a card attempt on one of this provider's checkouts was declined. Moves nothing. */
+  async function keepDecline(businessId: string, provider: string, event: PaymentEvent): Promise<void> {
+    try {
+      await withBusiness(deps.db, { businessId }, async (scope) => {
+        const row = await loadCheckout(scope, event.checkoutId ?? '');
+        // A balance invoice's attempt names no checkout, and is no step of the quote page.
+        if (!row || row.provider !== provider) return;
+        await keepFromProvider(
+          scope,
+          { jobId: row.jobId, versionId: row.quoteVersionId },
+          'card_declined',
+          { reason: event.declineReason ?? 'other' },
+          event.occurredAt,
+        );
+      });
+    } catch (error) {
+      deps.onError?.(error, 'payments/webhook');
+    }
+  }
+
+  /**
+   * Run one step on the way to paying, and keep what it refused or how it failed, so a customer who
+   * tapped Book and did not pay leaves the reason behind. The step's answer is unchanged.
+   */
+  async function onTheWayToPaying(
+    token: string,
+    at: QuoteBookingStep,
+    step: () => Promise<Response>,
+  ): Promise<Response> {
+    let response: Response;
+    try {
+      response = await step();
+    } catch (error) {
+      const failed = error instanceof ProviderCallError;
+      await keepRefusal(
+        token,
+        at,
+        failed
+          ? 'payment_provider_error'
+          : error instanceof QuoteEconomicsError
+            ? 'needs_confirmation'
+            : 'server_error',
+      );
+      throw failed ? error.cause : error;
+    }
+    const reason = await refusalIn(response);
+    if (reason) await keepRefusal(token, at, reason);
+    return response;
+  }
+
+  /**
+   * In a transaction of its own, after the step's: failing here loses a reading, never the answer. It
+   * names the version that stands, or the quote's current one while none does.
+   */
+  async function keepRefusal(token: string, at: QuoteBookingStep, reason: QuoteRefusalReason): Promise<void> {
+    const businessId = businessOfQuoteLinkToken(token);
+    if (!businessId) return;
+    try {
+      await withBusiness(deps.db, { businessId }, async (scope) => {
+        const standing = await standingOf(scope, token);
+        if (!standing) return;
+        const version = standing.version ?? (await loadQuoteForJob(scope, standing.jobId))?.current;
+        if (!version) return;
+        const { variation } = await quotePageVariationFor(scope, token);
+        await recordQuotePageInteraction(
+          scope,
+          {
+            versionId: version.id,
+            name: 'refused',
+            detail: { at, reason },
+            variation,
+            by: partyActor(standing.customerPartyId),
+          },
+          clock(),
+        );
+      });
+    } catch (error) {
+      deps.onError?.(error, 'quotes/refusal');
+    }
   }
 
   /**
@@ -2300,7 +2584,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     if (!open || !businessId) return json(404, NOT_FOUND, cors);
     const { checkout: row, standing } = open;
     if (payments && row?.providerReference && row.provider === payments.name) {
-      const withdrawn = await payments.cancelPayment(row.providerReference);
+      const withdrawn = await askProvider(payments.cancelPayment(row.providerReference));
       if (withdrawn?.status === 'cancelled' || withdrawn?.status === 'failed') {
         const now = clock();
         const by = partyActor(standing.customerPartyId);
@@ -2791,12 +3075,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   /** The page's hero: his scene for the work when he has one, else the business's hero image. */
   async function heroRead(scope: BusinessScope, token: string, store: ObjectStore): Promise<string | null> {
     const standing = await standingOf(scope, token);
-    const slot = standing ? heroSceneOf(standing) : null;
-    if (standing?.handyman && slot) {
-      const file = await sceneFile(scope, standing.handyman.partyId, slot);
-      if (file) return signDocumentRead(store, file);
-    }
-    return heroImageRead(scope, store);
+    const scene = standing ? heroSceneOf(standing) : null;
+    return scene ? signDocumentRead(store, scene) : heroImageRead(scope, store);
   }
 
   /** One of his scenes: a redirect to a short-lived signed read, 404 when he has none in that slot. */
@@ -2881,6 +3161,76 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     });
   }
 
+  /**
+   * One web-sized copy of a photo on the page, as bytes. Its address carries its own hash, so it
+   * never changes under the same address: a browser keeps it for a year without asking again, and
+   * one that asks anyway (a reload) is answered 304 from the hash alone, before the store is read.
+   * `private`, because the address carries the link's token: a shared cache never keeps it.
+   */
+  async function pageImage(
+    token: string,
+    documentId: string,
+    sha256: string,
+    request: Request,
+  ): Promise<Response> {
+    const store = deps.photos;
+    const storageKey = store
+      ? await inBusinessOf(token, async (scope) => {
+          const standing = await standingOf(scope, token);
+          return standing ? pageImageKey(scope, standing, documentId, sha256) : null;
+        })
+      : null;
+    const notFound = () =>
+      new Response('Not found', {
+        status: 404,
+        headers: { 'content-type': 'text/plain; charset=utf-8', ...cors },
+      });
+    if (!store || !storageKey) return notFound();
+    const etag = `"${sha256}"`;
+    const cacheHeaders = {
+      etag,
+      'cache-control': PAGE_IMAGE_CACHE_CONTROL,
+      'x-content-type-options': 'nosniff',
+      ...cors,
+    };
+    const asked = request.headers.get('if-none-match');
+    if (asked && asked.split(',').some((tag) => tag.trim().replace(/^W\//, '') === etag))
+      return new Response(null, { status: 304, headers: cacheHeaders });
+    const bytes = await pageImages.read(sha256, async () => (await store.get(storageKey))?.bytes ?? null);
+    if (!bytes) return notFound();
+    return new Response(request.method === 'HEAD' ? null : Buffer.from(bytes), {
+      status: 200,
+      headers: {
+        'content-type': IMAGE_VARIANT_CONTENT_TYPE,
+        'content-length': String(bytes.byteLength),
+        ...cacheHeaders,
+      },
+    });
+  }
+
+  /** A team member's photo: a redirect to a short-lived signed read, as a gallery example is served. */
+  async function teamPhoto(token: string, documentId: string): Promise<Response> {
+    const store = deps.photos;
+    const signed = store
+      ? await inBusinessOf(token, async (scope) =>
+          (await standingOf(scope, token)) ? teamPhotoRead(scope, documentId, store) : null,
+        )
+      : null;
+    if (!signed)
+      return new Response('Not found', {
+        status: 404,
+        headers: { 'content-type': 'text/plain; charset=utf-8', ...cors },
+      });
+    return new Response(null, {
+      status: 302,
+      headers: {
+        location: new URL(signed, `${apiBase}/`).href,
+        'cache-control': 'private, max-age=60',
+        ...cors,
+      },
+    });
+  }
+
   async function previewImage(token: string): Promise<Response> {
     const found = await previewOf(token);
     if (!found)
@@ -2939,12 +3289,14 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (method !== 'POST') return json(405, { error: 'method_not_allowed' }, cors);
         if (ROUTES.bookInstant.test(pathname)) {
           name = 'quotes/picks/instant';
-          return await bookInstant(token, request);
+          return await onTheWayToPaying(token, 'instant', () => bookInstant(token!, request));
         }
         const pickedOffer = ROUTES.bookOffer.exec(pathname);
         if (pickedOffer) {
           name = 'quotes/picks/offer';
-          return await bookOffer(token, pickedOffer[2]!.toLowerCase(), request);
+          return await onTheWayToPaying(token, 'offer', () =>
+            bookOffer(token!, pickedOffer[2]!.toLowerCase(), request),
+          );
         }
         if (ROUTES.widenWindow.test(pathname)) {
           name = 'quotes/window';
@@ -2956,7 +3308,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         }
         if (ROUTES.price.test(pathname)) {
           name = 'quotes/price';
-          return await price(token, request);
+          return await onTheWayToPaying(token, 'price', () => price(token!, request));
         }
         if (ROUTES.messageUs.test(pathname)) {
           name = 'quotes/message-us';
@@ -2968,7 +3320,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         }
         if (ROUTES.serviceAddress.test(pathname)) {
           name = 'quotes/address';
-          return await serviceAddress(token, request);
+          return await onTheWayToPaying(token, 'address', () => serviceAddress(token!, request));
         }
         if (ROUTES.refresh.test(pathname)) {
           name = 'quotes/refresh';
@@ -2976,7 +3328,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         }
         if (ROUTES.cancel.test(pathname)) {
           name = 'quotes/cancel';
-          return await cancel(token);
+          return await onTheWayToPaying(token, 'cancel', () => cancel(token!));
         }
         if (ROUTES.acceptExtraWork.test(pathname) || ROUTES.declineExtraWork.test(pathname)) {
           const decision = ROUTES.acceptExtraWork.test(pathname) ? 'accept' : 'decline';
@@ -2989,7 +3341,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           return await concern(token, request);
         }
         name = ROUTES.open.test(pathname) ? 'quotes/open' : 'quotes/checkout';
-        return ROUTES.open.test(pathname) ? await view(token, true) : await checkout(token, request);
+        return ROUTES.open.test(pathname)
+          ? await view(token, true)
+          : await onTheWayToPaying(token, 'checkout', () => checkout(token!, request));
       }
       if ((token = tokenOf(ROUTES.handymanPhoto))) {
         if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
@@ -3007,6 +3361,12 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         name = 'quotes/handyman-scene';
         return await handymanScene(scene[1]!, scene[2]!.toLowerCase());
       }
+      const image = ROUTES.pageImage.exec(pathname);
+      if (image) {
+        if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
+        name = 'quotes/page-image';
+        return await pageImage(image[1]!, image[2]!.toLowerCase(), image[3]!, request);
+      }
       const work = ROUTES.workExample.exec(pathname);
       if (work) {
         if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
@@ -3018,6 +3378,12 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
         name = 'quotes/customer-media';
         return await customerMedia(mine[1]!, mine[2]!.toLowerCase());
+      }
+      const member = ROUTES.teamPhoto.exec(pathname);
+      if (member) {
+        if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
+        name = 'quotes/team-photo';
+        return await teamPhoto(member[1]!, member[2]!.toLowerCase());
       }
       if ((token = tokenOf(ROUTES.invoicePdf))) {
         if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });

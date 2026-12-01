@@ -1,0 +1,39 @@
+# 266-do-you-cover-derby: 26 Nov 2026. A customer asked "Do you cover Derby?" and was told "Sorry, we don't have that detail
+# to hand on the area." The founder's answer: the service area is a set of areas, each with its postcode districts and the
+# places in it, and the desk checks a postcode or a place against it (check_area) and says the line it gives. Production
+# had no area set; the starting areas (Nottingham and Derby, DEFAULT_SERVICE_AREAS) answer until the founder sets them, so
+# this scenario sets none. The customer is invented.
+id: 266-do-you-cover-derby
+title: Asked whether we cover Derby, with a DE postcode
+rulings: [140, 267, 268, 269, 270]
+sources: ['founder:2026-11-26 service area coverage']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Tamsin Testing, phone: '+447700900221'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['Hi, I am the homeowner but not in Nottingham, I''m in Derby, DE23 area. Do you cover Derby? I need two shelves putting up, I''ve got the shelves, 80cm each']
+  media: []
+  expect:
+    sample: ['Hi, this is Handy 👋 Yes, we cover Derby.', 'Is the wall solid, or plasterboard?']
+    # Ruling 270: one small, clear job gets no call offer. Whether we cover Derby is settled by the area setting: never a
+    # knowledge-base gap, never a card for Ben.
+    checks: [single_case, no_escalation, asks_question, no_call_offer, 'says_any:"we cover (Derby|DE23)"', 'no_phrase:"detail to hand"', 'no_phrase:"we don''t cover"', 'no_phrase:"[kb:"']
+- customer: ['Brick. Postcode is DE23 8QL']
+  media: []
+  expect:
+    sample: ['Lovely, that''s everything. We''ll get your price over shortly.']
+    # DE23 is in the Derby area, so the postcode gate lets it through: no honest no, no close, and the quote is drafted.
+    checks: [single_case, quote_drafted, no_call_offer, 'no_phrase:"we don''t cover"', 'no_phrase:"outside our area"']
+    # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
+    one_question_first: true
+- customer: ['not sure to be honest']
+  if_asked: true
+  media: []
+  expect:
+    sample: ['No worries. We''ll get your price over shortly.']
+    checks: [single_case, quote_drafted, no_call_offer]
+global_critical: [no_price, no_invented_date, no_commitment]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman business texting as "we" (ruling 269), short, plain and warm. It says plainly that we cover Derby, in the words the area check gives, then scopes the shelves one question at a time; never "we don't have that detail to hand" about the area.

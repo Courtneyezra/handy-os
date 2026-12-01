@@ -1,0 +1,81 @@
+/**
+ * What the customer's own quote page shows, as the sentences `read_quote` hands the lead (the founder,
+ * 26 Nov 2026). The desk had said things the page does not show (Flex and Relax dates on an instant
+ * page, "pick any free day"), and could not say what the page does show (its 12-month guarantee, the
+ * pay-in-full saving). Each sentence here is written in
+ * code from the page's own facts and, where the page has words, in the page's words
+ * (apps/web/src/quote/Protection.tsx, express/ExpressPage.tsx, picks/ChooseHandyman.tsx), so page and desk say the same thing. The reply guard lets each through
+ * verbatim, figures and all, as it does the payment sentence; the model never words them itself.
+ *
+ * What the Fixed-price guarantee line is for is not among them: ruling 140, which the founder held on
+ * 26 Nov 2026, lets it be said only from an approved knowledge-base entry (`fixed_price_cover`).
+ *
+ * Pure: the page's facts in, the sentences out.
+ */
+import type { QuotePageFacts } from './types';
+
+/** The sentences a reply may say of the page, by what each is about. */
+export interface QuotePageSentences {
+  /** How the day is settled on this page: the instant window or first day, the page's own dates and options, or the guide. */
+  dates: string;
+  /** The page's guarantee, in its own words. */
+  guarantee: string;
+  /** What the page says of the price being fixed. */
+  fixedPrice: string;
+  /** What paying in full takes off, where the page offers it. */
+  payInFull?: string;
+}
+
+/** A day as the page writes it: "Wed 14 Oct" (apps/web's WeekWindow.tsx). */
+const DAY_WORDS = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'UTC',
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+});
+
+const datesOf = (page: QuotePageFacts): string => {
+  // ChooseHandyman.tsx: "Book and done within 7 days" only while the first day is inside the week,
+  // otherwise "Book now, earliest start Wed 14 Oct", and with no day "No dates online yet: message us
+  // to book"; express/choice.ts: "We have no dates to show online just now. Message us and we will
+  // find you one."
+  if (page.kind === 'instant') {
+    if (page.windowDays && page.firstDay)
+      return `Book it on your link and it's done within ${page.windowDays} days, and we confirm the day with you.`;
+    if (page.firstDay)
+      return `Book it on your link: the earliest start is ${DAY_WORDS.format(new Date(`${page.firstDay}T12:00:00Z`))}, and we confirm the day with you.`;
+    return 'Your link has no dates to show online just now, so we will find you one here.';
+  }
+  if (page.kind === 'guide')
+    return "Your link shows Handy's guide for this job, and our handymen's own prices to pick from as they come in.";
+  const cheaper = [
+    ...(page.dateOptions.includes('flex') ? ["Flex (a few days when we're nearby)"] : []),
+    ...(page.dateOptions.includes('relax') ? ['Relax (we pick the day and tell you ahead)'] : []),
+  ];
+  if (!cheaper.length) return 'On your link you pick your day from the dates showing.';
+  return `On your link you pick your day, and ${cheaper.join(' and ')} ${cheaper.length > 1 ? 'come' : 'comes'} in cheaper.`;
+};
+
+/** The page's sentences. */
+export function quotePageSentences(page: QuotePageFacts): QuotePageSentences {
+  const months = page.guaranteeMonths;
+  return {
+    dates: datesOf(page),
+    // Protection.tsx: "If the work is not right, tell us and we will review it and put it right at no
+    // charge within 12 months of the job."
+    guarantee: `Your quote comes with our ${months}-month guarantee: if the work is not right, tell us and we will put it right at no charge within ${months} months of the job.`,
+    // ExpressPage.tsx and Protection.tsx: "Fixed price, agreed before we start", "If extra work is
+    // needed, you accept a revised quote before it starts"; on an unsure scope "Fixed once checked".
+    fixedPrice:
+      page.kind === 'instant' && page.checkFirst
+        ? 'Your price is confirmed after a photo check, and fixed once confirmed.'
+        : "It's a fixed price, agreed before we start. If extra work is needed, you accept a revised quote before it starts.",
+    ...(page.payInFullPercent && page.kind !== 'guide'
+      ? { payInFull: `Paying in full on your link takes ${page.payInFullPercent}% off.` }
+      : {}),
+  };
+}
+
+/** Every sentence of them, as the reply guard lets them through. */
+export const pageSentenceList = (sentences: QuotePageSentences): string[] =>
+  Object.values(sentences).filter((s): s is string => typeof s === 'string');

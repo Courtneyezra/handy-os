@@ -1055,6 +1055,43 @@ describe('routeCase', () => {
     },
   );
 
+  // The fix asked for on 30 Nov 2026: a real customer's first message must not be read as not a
+  // customer's. The router sees no picture, only that there is one and no words.
+  it.each(['supplier_or_spam', 'handyman_ops', 'recruitment'] as const)(
+    'a first photo with no words is a new enquiry for the desk, however sure the reading of %s',
+    async (intent) => {
+      const client = new FakeModelClient({ router: () => reading({ intent, confidence: 0.95 }) });
+      const stranger = { mediaCount: 1, contact: { known: false, kind: 'customer' as const } };
+      expect(await routeCase(input('', stranger), client)).toMatchObject({
+        intent: 'new_enquiry',
+        caseId: null,
+        attachment: 'new',
+        toHuman: false,
+        escalations: [],
+      });
+    },
+  );
+
+  it('a non-customer reading stands for a photo with words or on another channel, and the pre-filter still stops a known contact', async () => {
+    const client = new FakeModelClient({
+      router: () => reading({ intent: 'supplier_or_spam', confidence: 0.95 }),
+    });
+    for (const sent of [
+      input('We supply trade stock, see our range', { mediaCount: 1 }),
+      input('', { mediaCount: 1, channel: 'form' }),
+      input(''),
+    ])
+      expect(await routeCase(sent, client)).toMatchObject({
+        intent: 'supplier_or_spam',
+        attachment: 'none',
+      });
+    for (const kind of ['supplier', 'handyman', 'staff'] as const)
+      expect(
+        await routeCase(input('', { mediaCount: 1, contact: { known: true, kind } }), client),
+        kind,
+      ).toMatchObject({ attachment: 'none', prefiltered: expect.anything(), call: null });
+  });
+
   it('a photo with no words from someone with no open case is a new enquiry for the desk, however unsure the reading', async () => {
     const client = new FakeModelClient({ router: () => reading({ intent: 'unclear', confidence: 0.2 }) });
     expect(await routeCase(input('', { mediaCount: 1 }), client)).toMatchObject({
@@ -1744,6 +1781,48 @@ describe("the model's judgements, with the word lists adding only", () => {
     expect(
       await routeWith("I'm fuming with my landlord, can you fit a shelf?", { anger_at_us: false }),
     ).toMatchObject({ angerAtUs: false });
+  });
+
+  // The live golden 220 (26 Nov 2026): the model named her quoted case by its bare id, "4bb8...", and
+  // a name that matched no listed case opened a second case for her extra tap beside the quoted one.
+  it('reads a case named by its bare id as the listed case', async () => {
+    const quoted = { openCases: [open('case:4bb8c0c7', 'fit kitchen tap', 'quoted', 1)] };
+    const text =
+      'What if I get you to do the one in the utility room as well, so two taps, how much would that be?';
+    for (const named of ['4bb8c0c7', 'CASE:4BB8C0C7', 'case:4bb8c0c7'])
+      expect(
+        await routeWith(text, { intent: 'new_enquiry', case_id: named, confidence: 0.8 }, quoted),
+        named,
+      ).toMatchObject({ caseId: 'case:4bb8c0c7', attachment: 'by_content' });
+  });
+
+  // The founder's review of 26 Nov 2026: "£219???? Are you mad?" was read as a complaint, the complaint
+  // line went and the thread was held. Price shock and haggling are the desk's to answer (ruling 277).
+  describe('a customer shocked at their price', () => {
+    const quoted = { openCases: [open('case:tap', 'kitchen tap', 'quoted', 1)] };
+
+    it.each([
+      '£219???? Are you mad?',
+      "£219 for a TV bracket? You're having a laugh",
+      "that's way too much",
+      'Seriously? Can you do it any cheaper?',
+    ])('is answered on their quote, not held for Ben: %s', async (text) => {
+      expect(await routeWith(text, { intent: 'complaint', anger_at_us: true }, quoted)).toMatchObject({
+        intent: 'quote_followup',
+        caseId: 'case:tap',
+        escalations: [],
+        angerAtUs: false,
+      });
+    });
+
+    it.each([
+      '£219 and your man never turned up',
+      'Are you mad? He damaged my wall',
+      '£219? I want my money back',
+    ])('still sends a complaint beside it to Ben: %s', async (text) => {
+      const r = await routeWith(text, { intent: 'complaint', anger_at_us: true }, quoted);
+      expect(r.escalations).toContain('complaint');
+    });
   });
 
   // The sweeps of 31 Oct and 5 Nov 2026 (s012, a haggler on a cracked socket): "so is it a price or

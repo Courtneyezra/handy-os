@@ -284,7 +284,6 @@ export const COMPOSER_SYSTEM = [
   '- A promise of more ("I\'ll send photos tomorrow") gets one short acknowledgement that you will wait for it, and no question.',
   '- When it is a wrap-up, say that is everything needed for now and that you will put the quote together and send it over. No timing. Say this only on a wrap-up turn, never beside a question, and only once: if your last message already said it, write one short acknowledgement instead.',
   '- An acknowledgement-only turn ("thanks", "ok") gets one short bubble of a few words, about 60 characters. Nothing your last message already said, and not the quote news again.',
-  '- When the notes say Ben has priced the quote and it is going now, you are writing the delivery, not a reply: tell them the quote is ready, give the link exactly as the notes spell it, and say to reply here with any questions. Do not answer their last message again, and give no figure, no timing and no other promise.',
   '- Fixed lines: include each one given, keeping its meaning and its first-person words, woven into the reply naturally. A reply with a fixed line to carry is never empty.',
   '',
   'No dash as punctuation: never " - " or "--" between thoughts, spaced or unspaced, never an em dash or an en dash. Where a dash would join two thoughts, use a comma or a full stop instead. A hyphenated word (follow-up) is fine. Return the JSON object only: reply, factIds (the ids of the facts you used), kbIds (the knowledge-base ids you cited, usually none), sources (one entry for each sentence carrying a figure, a date or a claim about the business: the sentence as written, its factIds, its kbIds).',
@@ -443,8 +442,6 @@ export function laneNoteLine(n: LaneNote): string {
       return 'anything about money beyond these figures: say nothing about it, it is held for Ben';
     case 'not_ready':
       return 'they are not ready: one short acknowledgement, no question, and the desk will not chase';
-    case 'quote_delivery':
-      return `Ben has priced the quote and is sending it now. This is the delivery, not a reply: say the quote is ready and give the link exactly as written here, ${n.url}. No figure at all: the prices are on the quote, not in the message. No date, no time, no lead time; say to reply here with any questions; ${n.callLine ? `the callback offer rides with the quote: end with this line exactly as written, "${n.callLine}"` : 'do not mention calling or the phone'}. This hands the quote over: end your last bubble with the sign-off`;
   }
 }
 
@@ -472,7 +469,6 @@ function noteOwesWords(n: LaneNote): boolean {
     case 'quote_accepted':
     case 'accepted_in_chat':
     case 'not_ready':
-    case 'quote_delivery':
     case 'job_list_check':
     case 'job_from_call':
       return true;

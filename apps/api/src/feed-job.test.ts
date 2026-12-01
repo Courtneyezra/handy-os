@@ -27,6 +27,7 @@ import {
   setFeedPass,
 } from '@handy-os/orchestration';
 import { addTestHandyman } from '@handy-os/orchestration/testing';
+import { loadCurrentQuoteVersions, releaseHeldPrice, sendHandyPrice } from '@handy-os/quoting';
 import { addDays, ukDay } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import {
@@ -324,6 +325,13 @@ describe('his times on a job he is quoting', () => {
       withBusiness(t.db, business, async (scope) =>
         FeedPostView.parse(await feedPostView(scope, fixture.postId, reader, files)),
       );
+    // A job this size is held for a person's check before any handyman prices it: Ben passes it.
+    const versionId = await withBusiness(t.db, business, async (scope) => {
+      const version = (await loadCurrentQuoteVersions(scope, [fixture.jobId])).get(fixture.jobId)!;
+      expect(await sendHandyPrice(scope, version.id, NOW)).toBe(false);
+      return version.id;
+    });
+    await releaseHeldPrice(t.db, business, { versionId, byPartyId: business.parties.operator }, NOW);
     const needs = await withBusiness(t.db, business, (scope) => jobNeeds(scope, fixture.jobId));
     const [place] = await withBusiness(t.db, business, (scope) =>
       scope.tx

@@ -10,6 +10,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { eraseParty, type FileEraser } from './erasure';
+import { keepInboundForRetry, retryInboundReceipt } from '@handy-os/comms';
 import { recordAgentDecision } from '@handy-os/desk';
 import { draftAgentQuote, recordQuoteClarification } from '@handy-os/quoting';
 import { ERASED_NAME, ERASED_WORDS } from './redact';
@@ -26,6 +27,7 @@ const PERSONAL_TABLES = [
   'exceptions',
   'documents',
   'decision_rationales',
+  'inbound_receipts',
 ];
 
 class Files implements FileEraser {
@@ -189,6 +191,47 @@ describe('erasing a customer', () => {
     expect(outcome.outcome).toBe('erased');
     if (outcome.outcome !== 'erased') return;
     expect(Object.values(outcome.redacted).every((n) => n === 0)).toBe(true);
+  });
+
+  // A message intake failed on is now kept with its words, so erasure must reach it before it is ever
+  // a turn.
+  it('removes a kept message that never became a turn, and its queued try takes nothing in', async () => {
+    const customer = await seedCustomerHistory(t.db, seeded.first.businessId, { ...person(47), files });
+    const words = 'The side return drain is blocked again';
+    const providerMessageId = `SM${randomUUID().replaceAll('-', '')}`;
+    await keepInboundForRetry(
+      t.db,
+      seeded.first,
+      {
+        channel: 'whatsapp',
+        from: `whatsapp:${person(47).phone}`,
+        to: `whatsapp:${seeded.first.businessPhone}`,
+        body: words,
+        providerMessageId,
+        profileName: person(47).name,
+      },
+      new Error('could not extend file'),
+      { now: () => at },
+    );
+
+    const outcome = await eraseParty(
+      t.db,
+      { businessId: seeded.first.businessId },
+      { partyId: customer.partyId, verifiedBy: 'call_back', by: ben(), now },
+      { files },
+    );
+    expect(outcome).toMatchObject({ outcome: 'erased', redacted: { inbound_receipts: 1 } });
+    expect(await rowsMentioning(seeded.first.businessId, [...customer.words, words])).toEqual([]);
+
+    const [kept] = await t.admin<{ id: string }>(
+      'select id from inbound_receipts where provider_message_id = $1',
+      [providerMessageId],
+    );
+    expect(await retryInboundReceipt(t.db, seeded.first, kept!.id, { now: () => now })).toBe('skipped');
+    expect(
+      await t.admin('select status, sender, body from inbound_receipts where id = $1', [kept!.id]),
+    ).toEqual([{ status: 'refused', sender: null, body: '' }]);
+    expect(await t.admin('select id from turns where delivery_id = $1', [providerMessageId])).toEqual([]);
   });
 
   it('finishes a request whose file delete failed, on the next attempt', async () => {

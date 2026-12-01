@@ -142,7 +142,7 @@ describe('the handymen and what the weekly run needs to pay them', () => {
   });
 
   it('names the customer each desk job is for, so an erasure can be carried out for them', async () => {
-    const view = DeskJobsView.parse(await first(deskJobs));
+    const view = DeskJobsView.parse(await first(async (scope) => deskJobs(scope, await operator(scope))));
     expect(view.jobs.length).toBeGreaterThan(0);
     for (const job of view.jobs) expect(job.customerPartyId).toBe(seeded.first.parties.customer);
   });

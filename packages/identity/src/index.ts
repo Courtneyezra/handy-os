@@ -77,6 +77,7 @@ export {
 export {
   addIdentifier,
   addressesOfParty,
+  phonesOfParties,
   createParty,
   confirmPartyName,
   findPartyByAddress,

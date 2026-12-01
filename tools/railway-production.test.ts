@@ -61,8 +61,20 @@ describe('production on Railway', () => {
     for (const [name, node] of Object.entries(all)) {
       expect(node.deploy?.multiRegionConfig, name).toEqual({ [REGION]: { numReplicas: 1 } });
       expect(node.deploy?.restartPolicyType, name).toBe('ALWAYS');
-      // No source is declared: nothing deploys until a person connects the repository, API first.
-      expect(node.source, name).toBeUndefined();
+    }
+  });
+
+  // vroom included: the captain kept production's route planner connected and waiting for checks
+  // (30 Nov 2026), so applying this file must not disconnect it.
+  it('releases all four services from main only once the checks on the commit pass', async () => {
+    const all = await services();
+    for (const name of ['api', 'worker', 'web', 'vroom']) {
+      expect(all[name]?.source, name).toEqual({
+        type: 'github',
+        repo: 'Courtneyezra/handy-os',
+        branch: 'main',
+        checkSuites: true,
+      });
     }
   });
 

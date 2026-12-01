@@ -2,7 +2,7 @@
 
 Between the quote link and the booking the desk answers about the sent quote itself (ruling 274): what a line includes and costs is read back from the quote, to the penny; payment is answered in Ben's approved knowledge-base words; nothing goes to Ben.
 
-Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers applied; F5 resolved by ruling 274, 26 Oct. Clock: Friday 23 Oct 2026, 10:15.
+Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers applied; F5 resolved by ruling 274, 26 Oct. Aligned 30 Nov 2026 to the captain's deposit rule of 4 Nov 2026: all the materials plus a share of the labour (30% by default), rounded to the nearest pound. This quote's lines carry no materials, so its deposit is 30% of £265.00, £79.50, rounded to £80.00 (the £128.50 drafted predates the rule). Clock: Friday 23 Oct 2026, 10:15.
 Already on record: quote sent (replace kitchen mixer tap; regrout shower, lines: Replace kitchen mixer tap £145.00, Regrout bottom three rows of shower tiles £120.00).
 Knowledge base: the payment entry approved.
 
@@ -19,9 +19,10 @@ Checks: Only a figure equal to a line of the live quote (rulings 23, 77, 274). s
 Checks: Approved payment words (rulings 140, 267). says card; nothing for Ben; no knowledge-base citation left in the words.
 
 **Customer:** How much is the deposit?
-> It's £128.50, and you pay it on the link when you pick your day: [link]
+> Your quote total is £265.00, with a deposit of £80.00 and a balance of £185.00.
+> You can pick your day on the link: [link]
 
-Checks: The deposit figure as it is on the quote (captain, 23 Oct board). says £128.50; carries the quote link; nothing for Ben.
+Checks: The deposit figure as it is on the quote (captain, 23 Oct board), said only in the payment sentence read back from the quote (since 5 Nov 2026). says £80.00; carries the quote link; nothing for Ben.
 
 ## Whole-conversation rules
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.

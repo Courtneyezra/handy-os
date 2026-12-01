@@ -17,7 +17,7 @@
  */
 import { systemActor, type HandymanNotifyKind } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { hasPendingQuoteInput, raiseMessageUnsent } from '@handy-os/desk';
 import { sendMessage, type GateDeps, type SendResult } from './gate';
 
@@ -51,6 +51,10 @@ const LEADS = {
     'Your customer has sent you a message. They have two jobs with you, so it is on the newest one. Read and reply in the app.',
   day_move_sent:
     'We have sent your customer a link to choose another day for this job. You will be told the day.',
+  // A complaint about the work he did (the founder, 26 Nov 2026): it is his to deal with, and her
+  // words are on the job's thread in the app, never in this notice.
+  complaint:
+    "Your customer is not happy with the work on this job. We've told them you'll be in touch. Read what they said and reply in the app.",
 } as const satisfies Record<HandymanNotifyKind | 'offer', string>;
 
 /** Each completion failure he can put right, as he would read it. */
@@ -84,6 +88,7 @@ const MESSAGE_PAGES: ReadonlySet<HandymanNoticeKind> = new Set([
   'office_took_call',
   'message_waiting',
   'message_filed',
+  'complaint',
 ]);
 
 /** His working days screen. */
@@ -342,7 +347,7 @@ export async function notifyHandyman(
           eq(jobs.businessId, scope.businessId),
           eq(jobs.id, notice.jobId),
           eq(schema.quoteVersions.id, notice.quoteVersionId),
-          eq(schema.quoteVersions.status, 'draft'),
+          inArray(schema.quoteVersions.status, ['draft', 'revision']),
           eq(schema.quoteVersions.scopeVersion, jobs.scopeVersion),
         ),
       )

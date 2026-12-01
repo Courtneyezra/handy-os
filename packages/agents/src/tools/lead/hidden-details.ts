@@ -5,12 +5,14 @@
  * could not tell whether one had been asked. They are now the categories' optional fields
  * (`hiddenDetails` in @handy-os/domain): the lead still words the question, and code knows, from the
  * brief and the thread, which one is still open. None ever holds the quote. A detail the taxonomy
- * assumes (a solid wall above a window) is left out until the customer's words put it in doubt.
+ * assumes (a solid wall above a window) is left out until the customer's words put it in doubt, and
+ * one a new build settles is left out altogether.
  */
 import { contentWords } from '@handy-os/desk';
 import { GATE_TAXONOMY } from '@handy-os/contracts';
 import { hiddenDetails, listedJobs, type GateFieldRule } from '@handy-os/domain';
 import { jobDetailAsks } from './tools';
+import { scopingBriefOf } from './new-build';
 import type { LeadCase } from './types';
 
 /** One job's hidden detail and where it stands. */
@@ -34,7 +36,7 @@ export function hiddenDetailsOf(c: Pick<LeadCase, 'brief' | 'thread' | 'settledQ
   const asks = c.thread
     .filter((m) => m.from === 'agent')
     .flatMap((m) => jobDetailAsks(m.text).map((q) => ({ n: m.n, q })));
-  const jobs = hiddenDetails(GATE_TAXONOMY, c.brief);
+  const jobs = hiddenDetails(GATE_TAXONOMY, scopingBriefOf(c));
   const listed = listedJobs(GATE_TAXONOMY, c.brief.category, c.brief.fields.job_type?.value);
   const evidenceFor = (text: string, position: number | null, field: GateFieldRule, doubt = false) => {
     const candidates =

@@ -153,7 +153,7 @@ Enforced in code or the database, never by a prompt.
 
 1. No model sets, changes or discounts a price.
 2. Nothing leaves outside the 24-hour window except an approved template; marketing consent is a separate flag from service contact.
-3. A quote reaches a customer only with recorded authorization; the [catalogue auto-send policy](../sku-auto-send.md) owns the exception to human approval.
+3. A quote reaches a customer only with recorded authorization; the [catalogue auto-send policy](../sku-auto-send.md) owns the exception to human approval. Under customer picks, Handy's own price goes out with no person checking it first: the system approves it as `agent:picks`, and approval mode does not hold it (the captain's choice, 30 Nov 2026).
 4. State changes are validated against the state machine before they commit, and every change writes an event in the same transaction.
 5. A contact can read only their own quotes and cases; a message that arrives on any channel other than the case's phone number must be matched to the case contact before any quote is read back (applies to email when it becomes a channel).
 6. Personal phone numbers are never exposed between handyman and customer.

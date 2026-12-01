@@ -3,10 +3,10 @@
  */
 /**
  * What a numbered variable holds. A missing name, job or time reads as a neutral word ("there",
- * "your job", "shortly"); a missing link or handyman refuses the send, because there is no honest
- * stand-in for either.
+ * "your job", "shortly"); a missing link, handyman, visit day or arrival window refuses the send,
+ * because there is no honest stand-in for any of them.
  */
-export type TemplateVariableKind = 'name' | 'job' | 'link' | 'time' | 'handyman';
+export type TemplateVariableKind = 'name' | 'job' | 'link' | 'time' | 'handyman' | 'day' | 'arrival';
 
 export interface ApprovedTemplate {
   id: string;
@@ -199,6 +199,12 @@ export const QUOTE_READY_TEMPLATE = 'quote_ready_picks_v1';
 
 /** The proposed utility copy of a handyman's price arriving, for a shut window (`PROPOSED_TEMPLATES`). */
 export const PRICE_ARRIVED_TEMPLATE = 'handyman_price_arrived_v1';
+/** The video ask after a call that named the job, carrying it (`PROPOSED_TEMPLATES`). */
+export const VIDEO_REQUEST_JOB_TEMPLATE = 'video_request_job_v1';
+/** The proposed utility copy of a booking's confirmation, with its day (`PROPOSED_TEMPLATES`). */
+export const BOOKING_CONFIRMATION_TEMPLATE = 'booking_confirmation_v1';
+/** The proposed utility copy of the reminder the day before a visit (`PROPOSED_TEMPLATES`). */
+export const BOOKING_REMINDER_TEMPLATE = 'booking_reminder_v1';
 
 /**
  * A button on a template: a URL button whose address ends in one of the template's numbered
@@ -228,9 +234,13 @@ export interface TemplateUrlButton {
  *   quote_wait_update_v1     the one update to a customer still waiting for a handyman's price
  *   quote_ready_picks_v1     the customer's quote is ready: the instant price, and handymen's own prices may follow
  *   handyman_price_arrived_v1 a named handyman has sent his own price for the customer's job
+ *   video_request_job_v1     the video ask after a call that named the job, carrying it
+ *   booking_confirmation_v1  the customer is booked: who is coming, the day and the arrival window
+ *   booking_reminder_v1      the same, the evening before each booked day
  *
  * Each is sent only while the customer's WhatsApp window is shut: inside it, the same meaning goes
  * as free text (the call bridge: the captain, 23 Oct 2026; the photo ask: the handyman's quick reply).
+ * The two booking messages also go by text, in the same words, until their template is configured.
  */
 export const PROPOSED_TEMPLATES: Readonly<
   Record<
@@ -335,9 +345,49 @@ export const PROPOSED_TEMPLATES: Readonly<
     variables: { '1': 'name', '2': 'handyman', '3': 'link' },
     buttons: [{ type: 'url', text: 'Compare prices', url: '{origin}/q/{{3}}' }],
   },
+  /**
+   * The video ask after a call that named the job (the founder, 26 Nov 2026: the generic
+   * `video_request`, "could you send us a quick video of the job?", went after calls where the
+   * customer had described it). {{1}} her first name, {{2}} the call's scoped job as a short title
+   * ("TV mounting"). Needs Meta's approval: not submitted. Until it is approved and configured, the
+   * call bridge sends `video_request` as before.
+   */
+  [VIDEO_REQUEST_JOB_TEMPLATE]: {
+    body: 'Hi {{1}}, thanks for calling. To price your *{{2}}* without a visit, could you send us a quick video of it? Show us the area and talk us through what needs doing.',
+    category: 'utility',
+    variables: { '1': 'name', '2': 'job' },
+  },
   ben_missed_you_v2: {
     body: "Hi {{1}}, it's Ben from Handy Services. I tried to give you a ring just now about {{2}}. Reply here with a time that suits for a call, or send me a few photos or a quick video of the job and I'll get it priced up.",
     category: 'utility',
     variables: { '1': 'name', '2': 'job' },
   },
+  /**
+   * The customer is booked: {{1}} her first name, {{2}} the handyman's first name, {{3}} the first
+   * booked day, {{4}} the arrival window of the slot she chose. Inside her window, and by text, the
+   * same words go. Needs Meta's approval: not submitted.
+   */
+  [BOOKING_CONFIRMATION_TEMPLATE]: {
+    body: "Hi {{1}}, you're booked with {{2}} on {{3}}, arriving {{4}}. We'll message you when he sets off.",
+    category: 'utility',
+    variables: { '1': 'name', '2': 'handyman', '3': 'day', '4': 'arrival' },
+  },
+  /**
+   * The evening before a booked day, with the confirmation's four slots. "Tomorrow" is why it is
+   * only ever sent on the day before. Needs Meta's approval: not submitted.
+   */
+  [BOOKING_REMINDER_TEMPLATE]: {
+    body: "Hi {{1}}, a reminder that you're booked with {{2}} tomorrow, {{3}}, arriving {{4}}. We'll message you when he sets off.",
+    category: 'utility',
+    variables: { '1': 'name', '2': 'handyman', '3': 'day', '4': 'arrival' },
+  },
 };
+
+/**
+ * The instant price's quote-ready copy as a text message. The WhatsApp template carries the link on
+ * its button and a text has no buttons, so the button's words are written out with the link ({{3}},
+ * the whole address) after them: the words alone, with nothing to open, never go by text.
+ */
+export const QUOTE_READY_SMS_BODY = `${PROPOSED_TEMPLATES[QUOTE_READY_TEMPLATE]!.body} ${
+  PROPOSED_TEMPLATES[QUOTE_READY_TEMPLATE]!.buttons![0]!.text
+}: {{3}}`;

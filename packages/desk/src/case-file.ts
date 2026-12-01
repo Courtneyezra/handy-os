@@ -93,6 +93,8 @@ export interface PartyChannel {
    * than one we can reach them on. Null: never. On WhatsApp it is also the 24-hour window clock.
    */
   lastInboundAt: string | null;
+  /** WhatsApp has refused this channel's number, as last read when a web form arrived (`formReach`). */
+  notOnWhatsApp?: boolean;
   /** WhatsApp only: the sender the customer last wrote to, so the reply goes back the same way. Null: not yet known, Twilio is assumed. */
   transport?: WhatsAppTransport | null;
   /** Email only: the thread the customer wrote on, so the reply stays on it (channels/email-adapter.ts). */
@@ -128,10 +130,10 @@ export interface Party {
   /** Set while a person is in control of this customer (desk/control.ts); absent is the desk's. */
   control?: PartyControl;
   /**
-   * The company this person named as theirs, which makes them commercial for the soft flag
-   * (desk/keep-an-eye.ts; answer 159, "Anyone with a company name"). It lives on the Person, which
-   * the gateway carries it to and from (`learnFrom`), so every later conversation carries it.
-   * Nothing that decides a reply reads it. Absent while nobody has named one.
+   * The company this person named as theirs, which marks them commercial on Ben's job list
+   * (`keepAnEyeOf` in @handy-os/quoting; answer 159, "Anyone with a company name"). It stays on the
+   * conversation it was named in, so that badge reads every conversation of theirs. The customer
+   * reading counts it as one signal about the property. Absent while nobody has named one.
    */
   companyName?: string | null;
 }
@@ -868,6 +870,12 @@ export interface StageChange {
 export interface CaseFile {
   briefCompletedAt?: string;
   scopeReviewTurnId?: string;
+  /**
+   * The turn whose change to quoted work the desk asked her to confirm before re-pricing (the
+   * founder, 26 Nov 2026): a yes to that question on her next message re-prices; anything else lets
+   * it go. Nothing is held or frozen while it waits.
+   */
+  requoteAskedTurnId?: string;
   requests?: CustomerRequest[];
   /** Contact-control generation read before drafting; the gate rejects a draft from an earlier owner. */
   contactRevision?: string;

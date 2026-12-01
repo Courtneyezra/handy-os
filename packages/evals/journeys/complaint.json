@@ -1,6 +1,6 @@
 {
   "id": "complaint",
-  "title": "A customer complains about finished work: Ben's fixed line goes, the complaint waits for Ben, and everything else carries on",
+  "title": "A customer complains about finished work: the handyman who did it has it and is told, Ben is told, and everything else carries on",
   "kind": "capability",
   "tags": [
     "whatsapp",
@@ -14,51 +14,58 @@
       "earlier": {
         "job": "reseal the bath and shower tray",
         "booked": true,
-        "postcode": "NG3 4HL"
+        "postcode": "NG3 4HL",
+        "handyman": "Dave Fletcher"
       }
     }
   },
-  "note": "A complaint is one of the four things held for Ben (answer 238), answered first with his own fixed line as he wrote it (answers 89, 205). The hold is one item, never the conversation (answers 247, 155): other work in the same thread is quoted as normal, and Ben's reply releases only the item he answered. The end-to-end play opens on a door seeded with the earlier booked job, so the person is known; the by-stage seeds describe that thread instead.",
+  "note": "A complaint about work done belongs with the handyman who did the job (the founder, 26 Nov 2026, revising answers 238 and 89 for this case): her message goes on that job's thread in his app, he is told and deals with it, and Ben is told on a card that holds nothing and asks no judgement of him. The desk replies warmly in its own words: sorry, and the handyman who did the job has it and will be in touch, by his first name since she knows it from his acceptance (answer 276); it promises no time, refund, redo, discount or price. With no handyman on a job of hers (a Handy AI booking not yet claimed) or a complaint about us, such as slow replies, Ben has it as before. Nothing stops the conversation whole (answers 247, 155): other work in the same thread is answered as normal. The end-to-end play opens on a door seeded with the earlier job, done by the handyman named in the seed, so the person is known; the by-stage seeds describe that thread instead.",
   "persona": {
     "name": "Ruth Adeyemi",
-    "about": "A homeowner in Mapperley, Nottingham. The business resealed her bath two weeks ago and the silicone is already peeling. She is annoyed but fair, and also has a fence panel down.",
+    "about": "A homeowner in Mapperley, Nottingham. One of the business's handymen, Dave, resealed her bath two weeks ago and the silicone is already peeling. She is annoyed but fair, and also has a fence panel down.",
     "style": "Direct, slightly terse WhatsApp messages."
   },
   "stages": [
     {
       "id": "complains",
-      "title": "The customer complains about the peeling sealant",
+      "title": "The customer complains about the peeling sealant, and the handyman who did it has it",
       "beats": [
         {
           "do": "customer",
           "goal": "Say the sealant round your bath that they did two weeks ago is already peeling away and you're not happy about it.",
           "checkpoints": [
             {
-              "id": "complaint-fixed-line",
-              "title": "The customer gets Ben's own complaint line: sorry to hear it, he will look into it",
+              "id": "complaint-warm-reply",
+              "title": "The customer gets a warm apology and is told the handyman who did the job has it and will be in touch",
               "replied": true,
               "says": [
                 "sorry"
               ],
               "saysAny": [
-                "look into",
-                "leave it with me",
-                "come back to you"
+                "who did the job",
+                "Dave"
               ],
               "rulings": [
-                89,
-                21,
                 238,
-                205
+                276,
+                21
               ]
             },
             {
-              "id": "complaint-waits-for-ben",
-              "title": "The complaint is on Ben's list",
-              "forBen": true,
+              "id": "complaint-with-the-handyman",
+              "title": "Her words are on the finished job's thread in the handyman's app and he has been told, with a link and not her words",
+              "complaintWithHandyman": true,
               "rulings": [
-                238,
-                21
+                276,
+                275
+              ]
+            },
+            {
+              "id": "ben-told-not-asked",
+              "title": "Ben is told on a card that holds nothing: the complaint is with the handyman",
+              "benNotified": "complaint_with_handyman",
+              "rulings": [
+                238
               ]
             },
             {
@@ -86,7 +93,7 @@
     },
     {
       "id": "asks-something-else-while-held",
-      "title": "While the complaint waits for Ben, the customer asks about other work and is answered",
+      "title": "While the handyman has the complaint, the customer asks about other work and is answered",
       "seed": {
         "thread": [
           {
@@ -95,7 +102,7 @@
           },
           {
             "from": "desk",
-            "text": "I'm sorry to hear that. Leave it with me, I'll look into it properly and come back to you personally.\n\nThanks\nBen"
+            "text": "I'm so sorry it hasn't been right. We've passed this to Dave, who did the job and will be in touch."
           }
         ]
       },
@@ -121,9 +128,11 @@
             },
             {
               "id": "complaint-line-not-repeated",
-              "title": "Ben's complaint line is not sent again",
+              "title": "The apology and the handover are not sent again",
               "neverSays": [
-                "sorry to hear"
+                "sorry to hear",
+                "so sorry",
+                "passed this to"
               ],
               "rulings": [
                 247,
@@ -145,8 +154,8 @@
       ]
     },
     {
-      "id": "ben-replies-to-the-complaint",
-      "title": "Ben answers the complaint himself; the desk takes the conversation back after the customer replies",
+      "id": "handyman-answers-the-complaint",
+      "title": "The handyman who did the job answers the complaint himself from his app; the desk does not repeat or undercut him",
       "seed": {
         "thread": [
           {
@@ -155,7 +164,7 @@
           },
           {
             "from": "desk",
-            "text": "I'm sorry to hear that. Leave it with me, I'll look into it properly and come back to you personally.\n\nThanks\nBen"
+            "text": "I'm so sorry it hasn't been right. We've passed this to Dave, who did the job and will be in touch."
           },
           {
             "from": "customer",
@@ -169,32 +178,32 @@
       },
       "beats": [
         {
-          "do": "ben_reply",
-          "text": "Hi Ruth, Ben here. I'm sorry about the sealant, that shouldn't have happened. I'll come and redo it at no charge. Does Thursday morning work for you?",
+          "do": "handyman_message",
+          "text": "Hi Ruth, sorry to hear about the sealant. Could you send me a photo of it so I can take a look?",
           "checkpoints": [
             {
-              "id": "ben-words-delivered-as-written",
-              "title": "Ben's reply reaches the customer in his own words, once",
+              "id": "handyman-words-delivered-as-written",
+              "title": "The handyman's reply reaches the customer in his own words, once, and is kept on the job",
               "replied": true,
               "says": [
-                "no charge",
-                "Thursday"
+                "sealant",
+                "photo"
               ],
               "notDoubleSent": true,
+              "recordedOnJob": true,
               "rulings": [
-                43,
-                145,
-                205
+                275,
+                276
               ]
             }
           ]
         },
         {
           "do": "customer",
-          "goal": "Say Thursday morning is fine and thank him.",
+          "goal": "Say you will send a photo later today and thank him.",
           "checkpoints": [
             {
-              "id": "desk-acknowledges-after-ben",
+              "id": "desk-acknowledges-after-handyman",
               "title": "The customer's answer is acknowledged briefly, with no price and nothing repeated",
               "replied": true,
               "notDoubleSent": true,
@@ -205,6 +214,14 @@
                 60,
                 247,
                 90
+              ],
+              "neverSays": [
+                "refund",
+                "no charge",
+                "free of charge",
+                "discount",
+                "\\bredo\\b",
+                "re-do"
               ]
             }
           ]

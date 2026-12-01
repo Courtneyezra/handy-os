@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { refuseProductionHost } from '@handy-os/contracts';
+import { CARD_DECLINE_REASONS, refuseProductionHost, type CardDeclineReason } from '@handy-os/contracts';
 import { pence } from './pence';
 
 /**
@@ -29,6 +29,8 @@ export interface PaymentRequest {
   checkoutId?: string;
   /** Where the customer is sent once they have paid. */
   returnUrl?: string;
+  /** Where the provider's card page sends a customer who leaves it without paying. */
+  cancelUrl?: string;
   /** After this the provider takes no payment for it: the price it was asked for is no longer held. */
   expiresAt?: Date;
   /**
@@ -114,12 +116,16 @@ export interface ProviderRefund {
   succeededAt: Date | null;
 }
 
-/** What a provider's webhook says became of a payment. */
+/** What a provider's webhook says became of a payment, or of one card attempt on it. */
 export interface PaymentEvent {
   /** The provider's id for this telling: the same event delivered twice has the same one. */
   id: string;
-  type: 'payment.succeeded' | 'payment.failed' | 'payment.expired' | 'payment.refunded';
+  /** `payment.declined` is one attempt refused: the payment still stands, and no money moved. */
+  type: 'payment.succeeded' | 'payment.failed' | 'payment.expired' | 'payment.refunded' | 'payment.declined';
   businessId?: string;
+  /** On `payment.declined`: the checkout the attempt was on, and why it was refused. */
+  checkoutId?: string;
+  declineReason?: CardDeclineReason;
   refundRequest?: RefundRequest;
   /** The provider's reference for the payment. */
   reference: string;
@@ -173,6 +179,13 @@ export interface FakePaymentProvider extends PaymentProvider {
   settlePayment(reference: string, at: Date): ProviderPayment;
   /** The customer's payment fails. */
   failPayment(reference: string): ProviderPayment;
+  /** The webhook a real provider posts when one card attempt on a checkout's payment is declined. */
+  declineWebhookFor(
+    reference: string,
+    reason: CardDeclineReason,
+    secret: string,
+    at?: Date,
+  ): { rawBody: string; signature: string };
   /** Make the next payouts fail, as a provider with no balance would. */
   failPayouts(fail: boolean): void;
   /** Make the next refunds fail with this reason, or succeed again with null. */
@@ -210,12 +223,12 @@ function readFakeWebhook(delivery: WebhookDelivery): PaymentEvent | 'ignored' | 
   } catch {
     return 'ignored';
   }
-  const { id, type, reference, amountPence, occurredAt } = body ?? {};
+  const { id, type, reference, amountPence, occurredAt, checkoutId, declineReason } = body ?? {};
   const at = typeof occurredAt === 'string' ? new Date(occurredAt) : null;
   if (
     typeof id !== 'string' ||
     !id ||
-    (type !== 'payment.succeeded' && type !== 'payment.failed') ||
+    (type !== 'payment.succeeded' && type !== 'payment.failed' && type !== 'payment.declined') ||
     typeof reference !== 'string' ||
     !reference ||
     typeof amountPence !== 'number' ||
@@ -225,7 +238,12 @@ function readFakeWebhook(delivery: WebhookDelivery): PaymentEvent | 'ignored' | 
     !Number.isFinite(at.getTime())
   )
     return 'ignored';
-  return { id, type, reference, amountPence, occurredAt: at };
+  const event: PaymentEvent = { id, type, reference, amountPence, occurredAt: at };
+  if (type !== 'payment.declined') return event;
+  const reason = CARD_DECLINE_REASONS.find((known) => known === declineReason);
+  return typeof checkoutId === 'string' && reason
+    ? { ...event, checkoutId, declineReason: reason }
+    : 'ignored';
 }
 
 /** One sequence for every fake in the process, as a real provider's references never repeat. */
@@ -272,6 +290,7 @@ export function createFakePaymentProvider(
   const transfers = new Map<string, ProviderTransfer>();
   const refunds = new Map<string, ProviderRefund>();
   const byKey = new Map<string, string>();
+  const checkoutOf = new Map<string, string>();
   let payoutsFail = false;
   let refundsFail: string | null = null;
 
@@ -328,6 +347,7 @@ export function createFakePaymentProvider(
       };
       payments.set(reference, payment);
       byKey.set(`payment:${request.idempotencyKey}`, reference);
+      checkoutOf.set(reference, request.checkoutId ?? request.idempotencyKey);
       return { ...payment, ...(request.wallet ? { clientSecret: walletSecret(reference) } : {}) };
     },
     async getPayment(reference) {
@@ -393,6 +413,21 @@ export function createFakePaymentProvider(
       return update(reference, { status: 'succeeded', succeededAt: at });
     },
     failPayment: (reference) => update(reference, { status: 'failed' }),
+    declineWebhookFor(reference, declineReason, secret, at = now()) {
+      const payment = known(reference);
+      if (payment.status !== 'pending')
+        throw new Error(`payment ${reference} is ${payment.status}: it takes no further attempt`);
+      const rawBody = JSON.stringify({
+        id: `fake_evt_${reference}_declined_${declineReason}`,
+        type: 'payment.declined',
+        reference,
+        amountPence: payment.amountPence,
+        checkoutId: checkoutOf.get(reference),
+        declineReason,
+        occurredAt: at.toISOString(),
+      });
+      return { rawBody, signature: signFakeWebhook(secret, rawBody, at) };
+    },
     failPayouts(fail) {
       payoutsFail = fail;
     },

@@ -7,6 +7,11 @@ import {
   BusinessReviewsRequest,
   HeroImageRequest,
   QuoteShowcaseView,
+  QuoteVideo,
+  QuoteVideosRequest,
+  TeamMemberStoredRequest,
+  TeamPhotoUploadRequest,
+  TeamRequest,
   WORK_EXAMPLE_MEDIA,
   WorkExampleStoredRequest,
   WorkExampleUploadRequest,
@@ -24,14 +29,16 @@ import {
   FAILED_PAYMENT_STAGES,
   REFUND_REASONS,
   UNASSIGNED_REASONS,
+  UNSENT_QUOTE_STATES,
   VISIT_REASONS,
+  QUOTE_REVIEW_REASONS,
 } from './exceptions';
 import {
   CancellationPolicy,
   HOUSE_RULE_SETTINGS,
   FOUNDER_SETTING_GROUPS,
   FOUNDER_SETTING_SIGNERS,
-  ServiceAreaDistricts,
+  ServiceAreas,
 } from './settings';
 import { CAPABILITIES, ROLES, type Capability } from './roles';
 import { EvalScoreboardView } from './api-eval-scoreboard';
@@ -117,6 +124,7 @@ const id = z.uuid();
 /** A moment, as ISO 8601 in UTC. */
 const at = z.iso.datetime();
 const minutes = z.number().int().nonnegative();
+const pence = z.number().int().nonnegative();
 const count = z.number().int().nonnegative();
 
 /** What every refusal answers with. The word says what kind of refusal, never why in detail. */
@@ -630,6 +638,11 @@ export const JobSheet = z.object({
       }),
       accessNotes: z.string().nullable(),
       parkingNotes: z.string().nullable(),
+      /**
+       * The customer's own number, in E.164. Only on the desk's sheet, for staff who may see it
+       * (`customers.see_contact`), and only when one is on file. Never on a handyman's.
+       */
+      customerPhone: z.string().optional(),
     })
     .nullable(),
   lead: z.object({ partyId: id, name: z.string(), assignedAt: at }).nullable(),
@@ -860,6 +873,19 @@ export const AnomalyException = z.object({
 });
 export type AnomalyException = z.infer<typeof AnomalyException>;
 
+/** The quote on a `quote_not_sent` card, as it stands now. `pence` is what the quote asks for a line. */
+export const UnsentQuote = z.object({
+  draftedAt: z.iso.datetime(),
+  state: z.enum(UNSENT_QUOTE_STATES),
+  totalPence: z.number().int(),
+  lines: z.array(z.object({ description: z.string(), pence: z.number().int() })),
+  /** What the draft could not settle: its price may rest on an answer nobody has. */
+  openQuestions: z.array(z.string()).optional(),
+  /** The handyman who holds the job: sending puts his approval aside. */
+  handymanName: z.string().optional(),
+});
+export type UnsentQuote = z.infer<typeof UnsentQuote>;
+
 export const HeldException = z.object({
   ...exception,
   kind: z.literal('held'),
@@ -890,6 +916,21 @@ export const HeldException = z.object({
   visit: z.object({ why: z.enum(VISIT_REASONS), lineDescription: z.string().optional() }).optional(),
   /** The customer was told their price was coming and none has gone (`quote_wait`): since when they have waited. */
   quoteWait: z.object({ waitingSince: z.iso.datetime() }).optional(),
+  /**
+   * A quote drafted and never sent (`quote_not_sent`): what it holds, and whether it can still go.
+   * Absent once the quote is sent or closed.
+   */
+  unsentQuote: UnsentQuote.optional(),
+  /** A big or complex price waiting for Ben before it goes (`quote_review`): why, and the draft. */
+  review: z
+    .object({
+      versionId: id,
+      reasons: z.array(z.enum(QUOTE_REVIEW_REASONS)),
+      /** What the customer pays booking this price now. */
+      totalPence: pence,
+      lines: z.array(z.object({ lineKey: z.string(), description: z.string(), minutes, pence })),
+    })
+    .optional(),
   /** What was said on the call a call card is about (`withheld_call`, `call_on_handyman_job`), once transcribed. */
   callWords: z.string().optional(),
   leadFlagNotes: z.array(z.string()).optional(),
@@ -996,12 +1037,23 @@ export const BenCallsView = z.object({
 
 // ---------------------------------------------------------------- the desk's jobs
 
+/** What marks a job as one for Ben to keep an eye on (ruling 159): a badge, never a notification (ruling 251). */
+export const KEEP_AN_EYE_REASONS = ['big', 'complex', 'commercial'] as const;
+export type KeepAnEyeReason = (typeof KEEP_AN_EYE_REASONS)[number];
+
 export const DeskJobCard = JobCard.extend({
+  /** Absent when nothing marks the job, and on a finished one. */
+  keepAnEye: z.array(z.enum(KEEP_AN_EYE_REASONS)).min(1).optional(),
   customerName: z.string(),
   /** Whose job it is: the person a verified erasure request is carried out for. */
   customerPartyId: id,
   /** The handyman who holds the job; null while nobody does. */
   leadName: z.string().nullable(),
+  /**
+   * The customer's own number, in E.164, for staff who may see it (`customers.see_contact`).
+   * Absent for anyone else, and when no number is on file.
+   */
+  customerPhone: z.string().optional(),
 });
 export type DeskJobCard = z.infer<typeof DeskJobCard>;
 
@@ -1367,8 +1419,19 @@ const Typical = z.object({
   jobs: z.array(JobRef),
 });
 
+/** The founder funnel's steps, in the order a job meets them. */
+export const FOUNDER_FUNNEL_STEPS = [
+  'Enquiries',
+  'Scoped',
+  'Quote sent',
+  'Opened',
+  'Book tapped',
+  'Accepted',
+  'Booked',
+] as const;
+
 const FunnelRow = z.object({
-  label: z.string(),
+  label: z.enum(FOUNDER_FUNNEL_STEPS),
   count: z.number().int().nonnegative(),
   jobs: z.array(JobRef),
 });
@@ -1382,6 +1445,7 @@ export const FounderWeek = z.object({
   from: z.iso.date(),
   to: z.iso.date(),
   enquiries: Count,
+  /** Of the week's jobs whose quote was sent, how many were booked. */
   quoteToBooking: Rate,
   firstReply: Typical,
   enquiryToQuote: Typical,
@@ -1394,14 +1458,8 @@ export const FounderWeek = z.object({
       jobs: z.array(JobRef),
     })
     .nullable(),
-  channels: z.array(
-    z.object({
-      channel: z.enum(CHANNELS),
-      enquiries: z.number().int().nonnegative(),
-      booked: z.number().int().nonnegative(),
-      jobs: z.array(JobRef),
-    }),
-  ),
+  /** The same steps for the jobs whose first inbound message came on each channel. */
+  channels: z.array(z.object({ channel: z.enum(CHANNELS), funnel: z.array(FunnelRow) })),
   handymen: z.object({
     firstTook: Rate,
     typicalAnswer: Typical,
@@ -1518,6 +1576,8 @@ export const FOUNDER_SETTING_EDITS = {
     hourlyPence: z.number().int().min(2_500).max(15_000),
     minimumChargePence: pounds(50_000),
     materialsMarkupPercent: z.number().int().min(0).max(60),
+    /** The least a TV mounting line's labour is charged: the card's minimum for that category. */
+    tvMountMinimumPence: pounds(50_000),
     emergency: z
       .strictObject({
         hourlyPence: z.number().int().min(2_500).max(30_000),
@@ -1560,12 +1620,13 @@ export const FOUNDER_SETTING_EDITS = {
       .min(1),
   }),
   refund_limit: z.strictObject({ pence: z.number().int().min(0).max(100_000) }),
+  review_line: z.strictObject({ pence: z.number().int().min(10_000).max(1_000_000) }),
   deposit: z.strictObject({
     labourPercent: z.number().int().min(0).max(50),
     payInFullPercent: z.number().int().min(0).max(10),
   }),
   pay_share: z.strictObject({ percent: z.number().int().min(30).max(80) }),
-  service_area: z.strictObject({ districts: ServiceAreaDistricts }),
+  service_area: z.strictObject({ areas: ServiceAreas }),
   cancellation: CancellationPolicy,
   emoji: z.strictObject({ style: HOUSE_RULE_SETTINGS['voice.emoji'] }),
   call_offer: z.strictObject({
@@ -1641,7 +1702,6 @@ export type CustomerVisit = (typeof CUSTOMER_VISITS)[number];
 export const QUOTE_CONCERN_REASONS = ['not_happy', 'not_right'] as const;
 export type QuoteConcernReason = (typeof QUOTE_CONCERN_REASONS)[number];
 
-const pence = z.number().int().nonnegative();
 const day = z.iso.date();
 const slot = z.enum(DIARY_SLOTS);
 
@@ -2038,6 +2098,12 @@ export const QuotePageView = z.object({
    */
   heroImageUrl: z.url({ protocol: /^https?$/ }).optional(),
   /**
+   * The hero's web-sized copies as an `img` `srcset` ("<url> 800w, <url> 1600w"), each an address
+   * that names one set of bytes for ever. Absent while the hero has none (a photo set before they
+   * were made): the page then shows `heroImageUrl` alone, which is the original.
+   */
+  heroImageSrcSet: z.string().min(1).max(2000).optional(),
+  /**
    * Examples of the kind of work the business does, curated by the business (`quoting.work_gallery`).
    * They are illustrations: the page labels them as examples and never ties one to the handyman.
    * Each `url` is this link's own address for the file. Absent while the gallery is empty.
@@ -2048,6 +2114,13 @@ export const QuotePageView = z.object({
         url: z.url({ protocol: /^https?$/ }),
         media: z.enum(WORK_EXAMPLE_MEDIA),
         caption: z.string().min(1).max(80),
+        /** The business's own work, not an illustration: labelled as its work. Absent for an example. */
+        real: z.literal(true).optional(),
+        /**
+         * A video's first frame as a web-sized still, at this link's cacheable image address. Absent
+         * for a photo, and for a video whose poster has not been made: the page then paints a dark card.
+         */
+        posterUrl: z.url({ protocol: /^https?$/ }).optional(),
       }),
     )
     .min(1)
@@ -2064,6 +2137,29 @@ export const QuotePageView = z.object({
         media: z.enum(['photo', 'video']),
       }),
     )
+    .min(1)
+    .optional(),
+  /**
+   * The people the business shows on the price card (`quoting.team`), in its order: a first name, a
+   * short role, and this link's own address for the photo. Never a rating, a job count or a check
+   * per person. Absent while the business has added none.
+   */
+  team: z
+    .array(
+      z.object({
+        firstName: z.string().min(1).max(24),
+        role: z.string().min(1).max(32),
+        photoUrl: z.url({ protocol: /^https?$/ }),
+      }),
+    )
+    .min(1)
+    .optional(),
+  /**
+   * The business's Wistia videos (`quoting.videos`), shown click to play, each with the poster it
+   * shows before it plays (the business's, else Wistia's swatch). Absent while it has set none.
+   */
+  videos: z
+    .array(QuoteVideo.extend({ posterUrl: z.url({ protocol: /^https$/ }) }))
     .min(1)
     .optional(),
   /**
@@ -2286,41 +2382,6 @@ export const QuoteWalletCheckoutStarted = z.object({
 });
 export type QuoteWalletCheckoutStarted = z.infer<typeof QuoteWalletCheckoutStarted>;
 
-/**
- * Why a book-and-pay was refused, as the page words it to the customer:
- *
- *   slot_unavailable  somebody else has that time now: pick another
- *   quote_expired     the price lock lapsed
- *   quote_changed     the quote is not the one on the screen any more: reload
- *   already_accepted  it is already paid for
- *   payment_in_progress  a payment is already under way: no other date or way to pay until it is
- *                     paid, refused, cancelled, or its window (the time the date is held) ends
- *   tier_unavailable  the tier is not on offer, or the days chosen are not its days
- *   lines_fixed       the lines kept are not the ones already answered, or none is kept: the lines
- *                     are settled and cannot be changed here
- *   gift_unavailable  the welcome gift named is not one this customer and these lines can have
- *   early_start_required  Priority was chosen without the express request to start inside the
- *                     cancellation period
- *   option_unavailable  a service option named is not on offer for this quote
- *   wallet_unavailable  a wallet payment was asked for and the provider offers none: pay by card
- */
-export const QUOTE_CHECKOUT_REFUSALS = [
-  'slot_unavailable',
-  'quote_expired',
-  'quote_changed',
-  'already_accepted',
-  'payment_in_progress',
-  'service_address_required',
-  'tier_unavailable',
-  'lines_fixed',
-  'scope_requote_needed',
-  'gift_unavailable',
-  'early_start_required',
-  'option_unavailable',
-  'wallet_unavailable',
-] as const;
-export type QuoteCheckoutRefusal = (typeof QUOTE_CHECKOUT_REFUSALS)[number];
-
 /** The quote page's routes. `:token` is the quote link's token. */
 export const CustomerCompletionRequest = z
   .strictObject({
@@ -2340,14 +2401,24 @@ export const QUOTE_PAGE_ROUTES = {
   view: '/public/v1/quotes/:token',
   /**
    * GET: the photo of the handyman who holds the job, the page's skin. Redirects to a short-lived
-   * signed read of it; 404 when he has none. The page's `skin.photoUrl` points here.
+   * signed read of it; 404 when he has none. The page's `skin.photoUrl` points here while the
+   * photo has no web-sized copy.
    */
   handymanPhoto: '/public/v1/quotes/:token/handyman-photo',
   /**
    * GET: one example from the business's work gallery. Redirects to a short-lived signed read of it;
-   * 404 when it is not in the gallery. The page's `workGallery[].url` points here.
+   * 404 when it is not in the gallery. The page's `workGallery[].url` points here for a video, and
+   * for a photo with no web-sized copy.
    */
   workExample: '/public/v1/quotes/:token/work/:documentId',
+  /**
+   * GET: one web-sized copy (WebP) of a picture the page shows: its hero, a gallery example or
+   * video poster, the handyman's face or one of his scenes, or a team member's face. `:sha256` is
+   * the copy's own hash, so the address names one set of bytes for ever: answered with the bytes,
+   * cacheable for a year and immutable, with that hash as its ETag. 404 when the picture is not on
+   * this page or the copy is not one of its own.
+   */
+  pageImage: '/public/v1/quotes/:token/images/:documentId/:sha256.webp',
   /** GET: the page's hero image. Redirects to a short-lived signed read; 404 while none is set. */
   heroImage: '/public/v1/quotes/:token/hero',
   /**
@@ -2358,9 +2429,16 @@ export const QUOTE_PAGE_ROUTES = {
   customerMedia: '/public/v1/quotes/:token/media/:documentId',
   /**
    * GET: one scene of the handyman who holds the job (`HANDYMAN_SCENE_SLOTS`). Redirects to a
-   * short-lived signed read of it; 404 when he has none in that slot.
+   * short-lived signed read of it; 404 when he has none in that slot. The page's `skin.scenes` point
+   * here while a scene has no web-sized copy.
    */
   handymanScene: '/public/v1/quotes/:token/scene/:slot',
+  /**
+   * GET: one team member's photo. Redirects to a short-lived signed read of it; 404 when the photo
+   * is not on the team. The page's `team[].photoUrl` points here while the photo has no web-sized
+   * copy.
+   */
+  teamPhoto: '/public/v1/quotes/:token/team/:documentId',
   /** POST: the customer has the page open. The first one starts the price lock. Answers the view. */
   open: '/public/v1/quotes/:token/open',
   /** POST a `QuoteCheckoutRequest`: hold the date and start the payment. Answers `QuoteCheckoutStarted`. */
@@ -2408,26 +2486,6 @@ export const QuoteServiceAddressRequest = z.strictObject({
   postcode: z.string().trim().max(10).regex(FULL_UK_POSTCODE),
 });
 export type QuoteServiceAddressRequest = z.infer<typeof QuoteServiceAddressRequest>;
-
-/**
- * Why the quote page did not record a service address.
- *
- *   invalid           the address is not a line, a town and a full UK postcode
- *   address_outside_quote  the postcode is in a different area from the one the quote was priced for
- *   address_on_record a different full address is already on record: the customer messages us
- *   quote_expired     the price is no longer held: refresh the quote first
- *   quote_changed     there is no quote to book on this link just now
- *   already_accepted  it is already paid for
- */
-export const QUOTE_SERVICE_ADDRESS_REFUSALS = [
-  'invalid',
-  'address_outside_quote',
-  'address_on_record',
-  'quote_expired',
-  'quote_changed',
-  'already_accepted',
-] as const;
-export type QuoteServiceAddressRefusal = (typeof QUOTE_SERVICE_ADDRESS_REFUSALS)[number];
 
 /** Where a quote link points: the address that is sent, with the link preview in its head. */
 export const quoteLinkPath = (token: string): string => `/q/${encodeURIComponent(token)}`;
@@ -3286,6 +3344,11 @@ export const API_ROUTES = {
        * "one tap to release or answer", two actions).
        */
       reply: z.literal(true).optional(),
+      /**
+       * Approving a `quote_review` card sends its price: the version the approver saw, refused once
+       * another has replaced it.
+       */
+      versionId: id.optional(),
       /** What to refund when a complaint is closed as a refund. */
       amountPence: z.number().int().positive().optional(),
       /**
@@ -3295,6 +3358,17 @@ export const API_ROUTES = {
       refundReason: z.enum(REFUND_REASONS).optional(),
     }),
     response: ExceptionActionResult,
+  },
+  /**
+   * Ben changes the lines of a price held for his check (`quote_review`): the new price is held again
+   * and nothing is sent.
+   */
+  deskHeldPriceChange: {
+    path: '/v1/desk/exceptions/:exceptionId/price',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z.strictObject({ versionId: id, lines: QuoteEditRequest.shape.lines.min(1) }),
+    response: z.object({ versionId: id, totalPence: z.number().int().nonnegative() }),
   },
   /** Read-only exact identifier lookup; the body keeps phone and email out of HTTP URLs and spans. */
   deskErasurePerson: {
@@ -3678,6 +3752,38 @@ export const API_ROUTES = {
     method: 'POST',
     anyOf: ['showcase.manage'],
     body: WorkGalleryRequest,
+    response: QuoteShowcaseView,
+  },
+  /** Ask to upload one team member's photo: a signed URL bound to its type, size and sha256. */
+  deskTeamPhoto: {
+    path: '/v1/desk/quote-showcase/team',
+    method: 'POST',
+    anyOf: ['showcase.manage'],
+    body: TeamPhotoUploadRequest,
+    response: WorkExampleUploadView,
+  },
+  /** The photo's bytes are in the store: check them and add the person to the end of the team. */
+  deskTeamMemberStored: {
+    path: '/v1/desk/quote-showcase/team/:documentId/stored',
+    method: 'POST',
+    anyOf: ['showcase.manage'],
+    body: TeamMemberStoredRequest,
+    response: QuoteShowcaseView,
+  },
+  /** The team's order, names and roles as they should now stand: reorder, rename or remove. */
+  deskTeam: {
+    path: '/v1/desk/quote-showcase/team-order',
+    method: 'POST',
+    anyOf: ['showcase.manage'],
+    body: TeamRequest,
+    response: QuoteShowcaseView,
+  },
+  /** The page's Wistia videos as they should now stand; an empty list hides them. */
+  deskQuoteVideos: {
+    path: '/v1/desk/quote-showcase/videos',
+    method: 'POST',
+    anyOf: ['showcase.manage'],
+    body: QuoteVideosRequest,
     response: QuoteShowcaseView,
   },
   /** Ben sends a handyman a new sign-in invitation, withdrawing any he has not accepted. */

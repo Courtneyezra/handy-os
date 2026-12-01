@@ -15,7 +15,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import {
-  areaWords,
+  areaSummaryWords,
   cancellationWords,
   DATE_CHANGE_FEE_PENCE,
   DATE_CHANGE_FREE_HOURS,
@@ -38,7 +38,7 @@ import { REISSUE_UPLIFT_BPS } from '@handy-os/domain';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, asc, desc, eq, ne } from 'drizzle-orm';
 import { OFFICE_HOURS } from './uk-clock';
-import { readCancellationPolicy, readServiceArea } from './business-policy';
+import { readCancellationPolicy, readServiceAreas } from './business-policy';
 
 const { knowledgeBaseEntries: entries, knowledgeBaseVersions: versions } = schema;
 
@@ -159,10 +159,6 @@ export async function knowledgeEntry(scope: BusinessScope, entryId: string): Pro
   return (await listKnowledgeBase(scope)).find((entry) => entry.id === entryId) ?? null;
 }
 
-/** The area we cover until the business sets its districts (the old website's copy; ruling 267's seed). */
-export const AREA_SUMMARY_DEFAULT =
-  'Nottingham, Derby and the surrounding areas, within about 20 miles, including Beeston, West Bridgford, Arnold, Carlton, Hucknall, Allestree and Mickleover';
-
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const clock = (hour: number) => (hour === 12 ? '12pm' : hour > 12 ? `${hour - 12}pm` : `${hour}am`);
 const pounds = (pence: number) => `£${pence % 100 ? (pence / 100).toFixed(2) : pence / 100}`;
@@ -193,10 +189,9 @@ async function insuranceCover(scope: BusinessScope, now: Date): Promise<string |
   return `${policy.data.limits.join(' and ')}, underwritten by ${policy.data.insurer}`;
 }
 
-/** The area in words: the business's districts once it has set them, the website's copy until then. */
+/** The area in words, from the same areas the coverage check reads (Nottingham and Derby until set). */
 async function areaSummary(scope: BusinessScope): Promise<string> {
-  const districts = await readServiceArea(scope);
-  return districts ? areaWords(districts) : AREA_SUMMARY_DEFAULT;
+  return areaSummaryWords(await readServiceAreas(scope));
 }
 
 /** Each token's value now (`KB_TOKENS`); null where it has none yet. */
@@ -409,18 +404,133 @@ export async function createKnowledgeEntry(
 export const KNOWLEDGE_GAP_SOURCE = "a customer's question the knowledge base could not answer";
 
 /**
- * A business question no approved entry answers, put on Ben's knowledge-gaps list (ruling 277): a
- * draft entry with the customer's words as its question and no words yet, for him to write and
- * approve. Nothing is held. A question already on the list, as a draft or an entry, is not added again.
+ * The topics a knowledge gap is keyed on (the founder, 26 Nov 2026): a gap is the business question,
+ * never the customer's raw words. The list had filled with entries keyed on whatever was said
+ * ("de23_8ql", "getting_new_vinyl_put_in", "the_panel_should_arrive_thursday"). Each topic asks its
+ * question in the seed's own words where the seed has one, so a gap on a topic the seed already
+ * drafts is that entry and adds nothing.
  */
-export async function recordKnowledgeGap(
+export const KNOWLEDGE_GAP_TOPICS: readonly { topic: KbTopic; question: string; match: RegExp }[] = [
+  {
+    topic: 'other',
+    question: 'Am I talking to a bot or a real person?',
+    match: /\b(?:bot|robot|ai|a\.i\.|automated|real (?:person|human)|human being)\b/i,
+  },
+  {
+    topic: 'services',
+    question: 'Are your handymen qualified?',
+    match:
+      /\b(?:qualif\w*|certif\w*|accredit\w*|licen[cs]\w*|trained|dbs|vetted|background check\w*|experienced)\b/i,
+  },
+  {
+    topic: 'insurance',
+    question: 'Are you insured?',
+    match: /\b(?:insur\w*|public liability|liability cover)\b/i,
+  },
+  {
+    topic: 'guarantee',
+    question: 'Do you guarantee your work?',
+    match: /\b(?:guarantee\w*|warrant(?:y|ies)|come back if|put it right)\b/i,
+  },
+  {
+    topic: 'coverage',
+    question: 'Which areas do you cover?',
+    match:
+      /\b(?:(?:do|does|whether) (?:you|we) (?:cover|come (?:out )?to|go to|work in|travel)|cover (?:my|our|the|this) area|areas? (?:do )?you cover|how far)\b/i,
+  },
+  {
+    topic: 'hours',
+    question: 'What days and hours do you work? Do you work weekends?',
+    match:
+      /\b(?:weekends?|saturdays?|sundays?|evenings?|opening hours|what (?:time|hours) do you|bank holiday)\b/i,
+  },
+  {
+    topic: 'lead_time',
+    question: 'How soon can you come?',
+    match:
+      /\b(?:how soon|earliest|how quickly|how long (?:until|before|till)|when (?:can|could) you (?:come|start|do))\b/i,
+  },
+  {
+    topic: 'deposit_refund',
+    question: 'Do I get my deposit back if I cancel?',
+    match: /\b(?:cancel\w*|refund\w*|deposit back)\b/i,
+  },
+  {
+    topic: 'payment',
+    question: 'How and when do I pay?',
+    match: /\b(?:pay(?:ment)?s?|deposit|card|cash|bank transfer|invoice|vat|klarna|finance|instal\w*)\b/i,
+  },
+  {
+    topic: 'materials',
+    question: 'Do I need to buy the parts, or do you bring them?',
+    match: /\b(?:materials?|parts?|supply|supplies|bring (?:the|your own)|buy (?:the|it))\b/i,
+  },
+  {
+    topic: 'pricing',
+    question: 'How does your pricing work?',
+    match: /\b(?:hourly rate|day rate|call[- ]?out|how do you (?:price|charge)|pricing|free quote)\b/i,
+  },
+  {
+    topic: 'other',
+    question: 'Do you tidy up afterwards?',
+    match: /\b(?:tidy|clean up|rubbish|waste|debris|take (?:it )?away)\b/i,
+  },
+];
+
+/**
+ * The business question a gap is about, from the customer's words and the agent's note, in the
+ * topic's own question; null where neither asks the business anything (a postcode, a job's details, a
+ * delivery day): no gap at all.
+ */
+export function knowledgeGapTopic(input: {
+  question: string;
+  note?: string;
+}): { topic: KbTopic; question: string } | null {
+  for (const text of [input.question, input.note ?? '']) {
+    const found = KNOWLEDGE_GAP_TOPICS.find((t) => t.match.test(text));
+    if (found) return { topic: found.topic, question: found.question };
+  }
+  return null;
+}
+
+/** A review item for Ben in his own words (the seed's staff-change note): no customer gap, so not keyed on a topic. */
+async function recordReviewItem(
   scope: BusinessScope,
   input: { question: string },
   by: Actor,
+  at: Date,
+): Promise<void> {
+  const question = input.question.trim().slice(0, 300);
+  const same = (
+    await scope.tx
+      .select({ question: entries.question })
+      .from(entries)
+      .where(and(eq(entries.businessId, scope.businessId), ne(entries.status, 'retired')))
+  ).some((row) => row.question.trim().toLowerCase() === question.toLowerCase());
+  if (same) return;
+  await createKnowledgeEntry(
+    scope,
+    { topic: 'other', question, words: '', source: KNOWLEDGE_GAP_SOURCE },
+    by,
+    at,
+  );
+}
+
+/**
+ * A business question no approved entry answers, put on Ben's knowledge-gaps list (ruling 277): a
+ * draft entry asking the topic's question, keyed on it, with no words yet, for him to write and
+ * approve. Nothing is held. A question on no topic (a postcode, a job's details) is no gap and adds
+ * nothing (the founder, 26 Nov 2026), nor is one already on the list, as a draft or an entry.
+ */
+export async function recordKnowledgeGap(
+  scope: BusinessScope,
+  input: { question: string; note?: string },
+  by: Actor,
   at: Date = new Date(),
 ): Promise<{ added: boolean }> {
-  const question = input.question.trim().slice(0, 300);
-  if (!question) return { added: false };
+  const gap = knowledgeGapTopic(input);
+  if (!gap) return { added: false };
+  const question = gap.question;
   const same = (
     await scope.tx
       .select({ question: entries.question })
@@ -430,7 +540,7 @@ export async function recordKnowledgeGap(
   if (same) return { added: false };
   await createKnowledgeEntry(
     scope,
-    { topic: 'other', question, words: '', source: KNOWLEDGE_GAP_SOURCE },
+    { topic: gap.topic, question, words: '', source: KNOWLEDGE_GAP_SOURCE },
     by,
     at,
   );
@@ -677,7 +787,7 @@ export async function loadKnowledgeBaseSeed(
           "You pay a deposit by card to book your day when you accept your quote, and the balance once the job's done. The deposit covers the materials and part of the labour, and the exact figure is on your quote." &&
         changes.every((event) => event.type === 'knowledge_base_entry.created');
       if (!untouched) {
-        await recordKnowledgeGap(
+        await recordReviewItem(
           scope,
           {
             question:

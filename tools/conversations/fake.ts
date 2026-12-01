@@ -25,6 +25,7 @@ import {
   COMMUNICATION_SYSTEM,
   EXTRACTION_SYSTEM,
   QUOTE_AGENT_SYSTEM,
+  QUOTE_MESSAGE_SYSTEM,
   emptyRecord,
   tracedModelClient,
   jobWords,
@@ -32,9 +33,10 @@ import {
   type AgentMessage,
   type ModelClient,
 } from '@handy-os/agents';
-import { FakeModelClient, composerWrites, routerReading, callRepliesRead } from '@handy-os/agents/testing';
+import { FakeModelClient, composerWrites, routerReading, callReplySource } from '@handy-os/agents/testing';
 import { qualifiedStop } from '@handy-os/comms';
 import { RE_BUSINESS_CLAIM, isQuestion, regulatedMatch, sentencesOf } from '@handy-os/desk';
+import { instantPriceLine } from '@handy-os/quoting';
 import { createFakeModel } from '@handy-os/quoting/testing';
 import { metered } from '../v1/scripted-production';
 import { JUDGE_SYSTEM } from './judge';
@@ -46,6 +48,8 @@ import {
   fillInvitation,
   fillLink,
   fillTwoPrices,
+  fillPage,
+  fillPricedBy,
   jobsIn,
   lineCategoryOf,
   planTurn,
@@ -65,16 +69,7 @@ import {
 export const FAKE_UNPLAYABLE: Record<string, string> = {
   '102-greeting-only':
     'product: ruling 281\'s one follow-up 2 hours after our reply to a bare hello is not built (nothing sends "Hi, just checking in"), so the branch\'s turn 3 fails says_any "checking in" and asks_question',
-  '115-web-form-lead':
-    "product: a web form lead the desk reaches itself raises no call task (the founder, 13 and 14 Nov 2026: a form enquiry is not Ben's), so the scenario's turn 1 call_task_raised is out of date; the acknowledgement template itself is now staged by the lead turn (acknowledgeByCode, packages/agents/src/turn/loop.ts), and the scenario has not been replayed on the scripted desk since",
-  '129-call-request-in-hours':
-    'product: a call asked for with no offer standing is never rung (ringNow runs only on an answer to a standing offer, packages/agents/src/desk.ts), so turn 1 call_placed fails; harness: its call-ended and missed-bridge events are not playable',
   '133-missed-call': 'harness: a missed inbound call is not playable',
-  '139-returning-open-quote':
-    "product: a revision of a sent quote is not built: in the quoted state the lead agent has no update_brief or transition (packages/agents/src/turn/state-config.json), and beneath that the price writer refuses any draft under a version the handyman approved (draftAgentQuote, packages/quoting/src/price-writer.ts: one current version per quote), so ruling 243's revision, kept beside the payable original until Ben sends it, has nowhere to land; the handle is never recorded, no revised draft is made, and the runner's approval finds only the approved original (turn 3 errors; has_quote_link, quote_lines:2, names_handyman)",
-  '142-question-about-sent-quote':
-    'harness: the setup\'s deposit (£128.50) is not built (OpenCase in history.ts has no deposit, which is pricing.deposit_percent of the total, and £128.50 of £265.00 is no whole percent), so read_quote reads £80.00 and turn 3\'s says_any "£128.50" cannot pass',
-
   '166-two-live-jobs-which-job':
     'harness: the setup has two prior cases, and the runner builds one (unbuildable, history.ts)',
 };
@@ -190,14 +185,17 @@ const wordsOf = (text: string) => text.toLowerCase().match(/[a-z£0-9]{3,}/g) ??
 
 /**
  * A sample that states a business fact cites an entry of the knowledge base the lead is shown, as the
- * lead's guard asks (ruling 267): the one whose words it says as they stand, else the one whose
- * words are closest to the sample's. A sample that says an entry's words as they stand cites it,
- * claim or not ("within a few days"): the guard reads approved words as the business's, not as an
- * undiaried date. The citation is taken out before the customer reads it.
+ * lead's guard asks (ruling 267): the one a sentence of which it says as it stands, else the one
+ * whose words are closest to the sample's. A sample that says an entry's sentence as it stands cites
+ * it, claim or not ("within a few days"): the guard reads approved words as the business's, not as an
+ * undiaried date, and accepts any whole sentence of a cited entry, so a reply need not say all of it.
+ * The citation is taken out before the customer reads it.
  */
 function cited(text: string, system: string): string {
   const entries = entriesOf(system);
-  const quoted = entries.find((entry) => entry.words.length > 20 && text.includes(entry.words));
+  const quoted = entries.find((entry) =>
+    sentencesOf(entry.words).some((sentence) => sentence.length > 20 && text.includes(sentence)),
+  );
   if (quoted) return `${text} [kb:${quoted.key}]`;
   const claims = sentencesOf(text).some((s) => !isQuestion(s) && RE_BUSINESS_CLAIM.test(s));
   // The entry whose line shares the most words with the sample.
@@ -254,7 +252,11 @@ export function communicationReading(user: string, expect: TurnExpect | null) {
   // A turn that expects the quote re-priced for a change to its work is read as that change.
   const reading = (kind: string, confidence = 0.99) => ({
     communication: { kind, confidence },
-    scopeAmendment: kinds.has('quote_stands') || kinds.has('quote_updated'),
+    scopeAmendment:
+      kinds.has('quote_stands') ||
+      kinds.has('quote_updated') ||
+      kinds.has('requote_asked') ||
+      kinds.has('quote_revising'),
   });
   // A stop of the messages themselves, never of a leak or a tap ("I can't stop it").
   const withdraws =
@@ -284,6 +286,41 @@ export function communicationReading(user: string, expect: TurnExpect | null) {
 /** The customer asking us to phone them, or to talk to Ben or a person (a voice, not a chat). */
 const RE_ASKS_FOR_CALL =
   /\b(?:(?:ring|call|phone) me\b|give me a (?:quick )?(?:ring|call|bell)|(?:speak|talk) (?:to|with) (?:ben|someone|somebody|a (?:real )?person|a human)\b)/i;
+
+/** A time for a call as a customer types one: "at 3", "About 9", "after 5pm", "tomorrow morning", "Tuesday at 10:30", "the first one". */
+const RE_CALL_TIME =
+  /\b(?:(?:today|tomorrow|tonight|(?:mon|tues|wednes|thurs|fri|satur|sun)day)(?: (?:morning|afternoon|evening))?(?: (?:at|about|around) \d{1,2}(?:[:.]\d{2})?(?: ?[ap]m)?)?|(?:at|about|around|after) \d{1,2}(?:[:.]\d{2})?(?: ?[ap]m)?|\d{1,2}(?:[:.]\d{2})? ?[ap]m|\d{1,2}[:.]\d{2}|the (?:first|second|third|last) one)\b/i;
+const RE_CALL_WORD = /\b(?:call\w*|ring\w*|phon\w*|bell|buzz)\b/i;
+/** The words around a time that say nothing more ("Yes, after 5 please", "That's fine, about 9"). */
+const RE_TIME_FILLER =
+  /^(?:yes|yeah|yep|ok|okay|please|that|that's|would|be|is|fine|good|great|lovely|suits|works|then|go|on|but|or|maybe|perfect|cheers|thanks)$/i;
+
+/**
+ * The call-reply reader's reading, as its instructions ask of the model (CALL_REPLY_SYSTEM in
+ * @handy-os/agents): a call wanted at a time the marked message states for it is `at_time`, with
+ * the time in the customer's own words ("Could you ring me at 3 instead?" is at 3). The time counts
+ * only in a sentence about the call, or, while an offer stands, in a message that says little but
+ * the time ("About 9?", "Yes, after 5 please"): "I'll send the photos tomorrow" is no call time.
+ * Anything else reads as `not_an_answer`, which the desk's own plain-words reading and its fallback
+ * for a call asked for then decide (`readCallReply`).
+ */
+export function callReplyReading(said: string, user: string): { answer: string; time: string } {
+  let offer = '';
+  try {
+    offer = String((JSON.parse(user) as { offer?: unknown }).offer ?? '');
+  } catch {
+    // An unreadable request is read as no offer standing.
+  }
+  const offered = /^(?:now|morning):/.test(offer);
+  const timeOnly =
+    offered &&
+    (said.replace(RE_CALL_TIME, ' ').match(/[a-z']+/gi) ?? []).every((word) => RE_TIME_FILLER.test(word));
+  const timed = sentencesOf(said)
+    .filter((s) => RE_CALL_WORD.test(s) || timeOnly)
+    .map((s) => RE_CALL_TIME.exec(s)?.[0])
+    .find(Boolean);
+  return timed ? { answer: 'at_time', time: timed } : { answer: 'not_an_answer', time: '' };
+}
 
 /**
  * The turn router's reading, as an ideal one reads the words: a turn that asks us to phone them is
@@ -326,13 +363,24 @@ function repricedQty(user: string): number {
   return word < 0 ? 1 : word + 2;
 }
 
-/** The lines the job list names, from the intake's "Job type: ..." line: one per job. */
+/**
+ * The jobs the newest turn of a re-price adds to the quote ("Could you also put a new handle on the
+ * back door?"): work its words name that the job list does not. None when it is no re-price.
+ */
+function repricedJobs(user: string, listed: readonly string[]): string[] {
+  if (!user.includes('The customer already has a quote for this work')) return [];
+  const newest = /^>> customer: (.*)$/m.exec(user)?.[1] ?? '';
+  return jobsIn(newest).filter((job) => !listed.some((j) => j.toLowerCase() === job));
+}
+
+/** The lines the job list names, from the intake's "Job type: ..." line, and a re-price's added jobs: one per job. */
 function intakeLines(user: string) {
   const jobType = /Job type: (.*?)\. Location:/.exec(user)?.[1] ?? '';
-  const jobs = jobType
+  const listed = jobType
     .split(';')
     .map((j) => j.trim())
     .filter((j) => j && j !== 'unknown');
+  const jobs = [...listed, ...repricedJobs(user, listed)];
   const qty = repricedQty(user);
   return {
     lines: (jobs.length ? jobs : ['the job described']).map((job) => ({
@@ -419,6 +467,55 @@ function lastRound(messages: AgentMessage[]): Round[] {
   });
 }
 
+/** What the quote message composer is handed (`QUOTE_MESSAGE_SYSTEM` in @handy-os/agents). */
+export interface IdealQuoteFacts {
+  firstName: string | null;
+  job: string | null;
+  instant: boolean;
+  /** When an instant price can be done, in its page's words (`instantWhenWords` in @handy-os/quoting). */
+  when: string | null;
+  updated: boolean;
+  link: string;
+  callLine: string | null;
+  answer: string | null;
+}
+
+/**
+ * A sentence of the desk's words on the turn that answers nothing (`QUOTE_MESSAGE_SYSTEM`, step 1): a
+ * thanks, "that's everything we need", a word on its own. The framework drops it from the quote message.
+ */
+const RE_NO_ANSWER =
+  /^(?:(?:lovely|great|perfect|brilliant|super|ok|okay|right|thanks|thank you|cheers|no worries)\b[\s,!]*)*(?:(?:that'?s|that is|we'?ve got|we have) (?:everything|all) we need\b[^.?!]*|thanks\b[^.?!]*|that helps\b[^.?!]*)?[.!]?$/i;
+
+/** What the framework keeps of the desk's words on the turn: only what answers her, or null. */
+const keptAnswer = (answer: string | null): string | null =>
+  sentencesOf((answer ?? '').replace(/\s*\n\s*/g, ' '))
+    .map((sentence) => sentence.trim())
+    .filter((sentence) => sentence && !RE_NO_ANSWER.test(sentence))
+    .join(' ') || null;
+
+/** The quote message an ideal composer writes to the framework: the fake desk's, so a fake run proves the path. */
+export function idealQuoteMessage(f: IdealQuoteFacts): string {
+  const state = f.updated ? 'has been updated, on the same link' : 'is ready';
+  const answer = keptAnswer(f.answer);
+  return [
+    `Hi ${f.firstName ?? 'there'} 👋`,
+    // What the desk had answered on the turn rides in, as the framework keeps an answer to her
+    // question; a thanks or "that's everything we need" is dropped.
+    ...(answer ? [answer] : []),
+    f.job ? `Your quote for the *${f.job}* ${state}.` : `Your quote ${state}.`,
+    ...(f.instant
+      ? [
+          instantPriceLine(f.when),
+          "Our handymen may also look at your photos between jobs and send their own price. We'll message you if they do.",
+        ]
+      : []),
+    `👉 See your quote: ${f.link}`,
+    ...(f.callLine ? [f.callLine] : []),
+    'Handy Services',
+  ].join('\n\n');
+}
+
 /**
  * The scripted models for one scenario or one persona: their state is this call's own, never the
  * module's, so lanes played at once never share it. `scenario` is optional: the turn the runner is
@@ -441,6 +538,10 @@ export function scriptedClient(scenario?: Scenario): {
     link: string | null;
     /** The sentence read_quote wrote for a quote that shows two prices, for the reply's `[two prices]` slot. */
     twoPrices?: string | null;
+    /** The sentence read_quote gave for who priced the quote, for the reply's `[priced by]` slot. */
+    pricedBy?: string | null;
+    /** The sentences read_quote wrote from the customer's quote page, for the reply's `[page:<key>]` slots. */
+    page?: Record<string, string> | null;
     /** The approved call invitation offer_call handed back, for the reply's `[call]` slot. */
     invitation: string | null;
   } | null = null;
@@ -469,7 +570,7 @@ export function scriptedClient(scenario?: Scenario): {
       // The reply waits for what it carries: the quote's link, or the call offer's approved wording.
       const readsFirst =
         (plan.tools.some((t) => t.name === 'read_quote') &&
-          /\[link\]|\[two prices\]/i.test(plan.reply ?? '')) ||
+          /\[link\]|\[two prices\]|\[priced by\]|\[page:/i.test(plan.reply ?? '')) ||
         RE_CALL_SLOT.test(plan.reply ?? '') ||
         (plan.reply ?? '').startsWith(AREA_SLOT);
       const tools = [...plan.tools];
@@ -494,9 +595,16 @@ export function scriptedClient(scenario?: Scenario): {
     const quote = round.find((r) => r.name === 'read_quote' && !r.refused);
     if (quote)
       try {
-        const read = JSON.parse(quote.result) as { link?: string | null; twoPricesSentence?: string | null };
+        const read = JSON.parse(quote.result) as {
+          link?: string | null;
+          twoPricesSentence?: string | null;
+          pricedBySentence?: string | null;
+          pageSentences?: Record<string, string>;
+        };
         state.link = read.link ?? null;
         state.twoPrices = read.twoPricesSentence ?? null;
+        state.pricedBy = read.pricedBySentence ?? null;
+        state.page = read.pageSentences ?? null;
       } catch {
         state.link = null;
       }
@@ -518,7 +626,13 @@ export function scriptedClient(scenario?: Scenario): {
     const sentAlready = round.some((r) => r.name === 'send_message' && !r.refused);
     if (!sentAlready && state.reply) {
       let next = fillInvitation(
-        fillTwoPrices(fillLink(state.reply, state.link), state.twoPrices ?? null),
+        fillPage(
+          fillPricedBy(
+            fillTwoPrices(fillLink(state.reply, state.link), state.twoPrices ?? null),
+            state.pricedBy ?? null,
+          ),
+          state.page ?? null,
+        ),
         state.invitation,
       );
       if (refusedSend)
@@ -559,15 +673,17 @@ export function scriptedClient(scenario?: Scenario): {
   };
 
   const fake = new FakeModelClient({
-    router: callRepliesRead({}, (call) =>
-      call.system === CASE_ROUTER_SYSTEM
+    router: (call) => {
+      const said = callReplySource(call);
+      if (said !== null) return callReplyReading(said, call.user);
+      return call.system === CASE_ROUTER_SYSTEM
         ? caseReading(call.user, expect)
         : call.system === JUDGE_SYSTEM
           ? FAKE_JUDGE
           : call.system === COMMUNICATION_SYSTEM
             ? communicationReading(call.user, expect)
-            : turnReading(call.user),
-    ),
+            : turnReading(call.user);
+    },
     lead,
     specialist: (call) => {
       if (call.system === EXTRACTION_SYSTEM)
@@ -582,7 +698,10 @@ export function scriptedClient(scenario?: Scenario): {
         return quoteAgentDraft(call.user, !!expect?.checks.some((c) => c.kind === 'fixed_price_cover'));
       return { category: null };
     },
-    composer: () => composerWrites(expect?.sample.join('\n\n') || 'Thanks for your message.'),
+    composer: (call) =>
+      call.system === QUOTE_MESSAGE_SYSTEM
+        ? { message: idealQuoteMessage(JSON.parse(call.user) as IdealQuoteFacts) }
+        : composerWrites(expect?.sample.join('\n\n') || 'Thanks for your message.'),
   });
   const client = metered(fake, async (call) => {
     // Quoting's public fake answers the pricing engine's own requests, parsed with the requested schema.

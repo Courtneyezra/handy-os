@@ -14,7 +14,8 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
-  areaWords,
+  areaSummaryWords,
+  districtWords,
   callRuleWords,
   cancellationWords,
   emojiRuleWords,
@@ -36,12 +37,12 @@ import {
   readCancellationPolicy,
   readHouseRules,
   readRefundLimit,
-  readServiceArea,
+  readServiceAreas,
   refundedOnJob,
   setCancellationPolicy,
   setHouseRule,
   setRefundLimit,
-  setServiceArea,
+  setServiceAreas,
   type CosignSigner,
 } from '@handy-os/desk';
 import { depositFor, loadPaymentTerms, paymentPlan, paymentTermsOf, pricedLine } from '@handy-os/money';
@@ -52,6 +53,7 @@ import {
   serviceOptionPence,
   PRICE_FACTOR_PIPELINE,
   replayPriceFactors,
+  serviceAreaProblems,
   type PriceFactorBasis,
 } from '@handy-os/domain';
 import {
@@ -59,10 +61,12 @@ import {
   loadFlexConfig,
   loadPriceCard,
   loadPricingSettings,
+  loadReviewLinePence,
   loadServiceOptionsConfig,
   loadWelcomeGiftConfig,
   setPricingSetting,
   setQuotingSetting,
+  tvMountMinimumPence,
 } from '@handy-os/quoting';
 import { and, desc, eq, gte, sql } from 'drizzle-orm';
 import { loadJobs } from './views/jobs';
@@ -146,6 +150,7 @@ const priceCard: Editable<'price_card'> = {
       hourlyPence: card.hourlyPence,
       minimumChargePence: card.minimumChargePence,
       materialsMarkupPercent: card.materialsMarkupBps / 100,
+      tvMountMinimumPence: tvMountMinimumPence(card),
       emergency: emergency
         ? { hourlyPence: emergency.hourlyPence, minimumChargePence: emergency.minimumChargePence }
         : null,
@@ -166,6 +171,11 @@ const priceCard: Editable<'price_card'> = {
       ...changed('Hourly rate', pounds(before.hourlyPence), pounds(after.hourlyPence)),
       ...changed('Minimum charge', pounds(before.minimumChargePence), pounds(after.minimumChargePence)),
       ...changed('Materials markup', `${before.materialsMarkupPercent}%`, `${after.materialsMarkupPercent}%`),
+      ...changed(
+        'TV mounting minimum',
+        pounds(before.tvMountMinimumPence),
+        pounds(after.tvMountMinimumPence),
+      ),
       ...changed('Emergency rate', rate(before.emergency), rate(after.emergency)),
     ];
   },
@@ -175,6 +185,12 @@ const priceCard: Editable<'price_card'> = {
       beforePence: replayPriceFactors(basis).totalPence,
       afterPence: replayPriceFactors({
         ...basis,
+        // A basis holds each line's minimum as it was priced, so the new one is put on the line.
+        lines: basis.lines.map((line) =>
+          line.category === 'tv_mounting'
+            ? { ...line, categoryMinimumPence: edit.tvMountMinimumPence }
+            : line,
+        ),
         card: {
           ...basis.card,
           hourlyPence: edit.hourlyPence,
@@ -202,6 +218,20 @@ const priceCard: Editable<'price_card'> = {
         afterPence: workedPrice(edit),
       });
     }
+    if (edit.tvMountMinimumPence !== current.tvMountMinimumPence) {
+      const card = await loadPriceCard(scope);
+      const oneHour = (value: FounderSettingEdit<'price_card'>) =>
+        Math.max(
+          labourAtRate(60, card.categoryHourlyPence.tv_mounting ?? value.hourlyPence),
+          value.tvMountMinimumPence,
+          value.minimumChargePence,
+        );
+      quotes.push({
+        title: 'TV mounting: one hour of labour',
+        beforePence: oneHour(current),
+        afterPence: oneHour(edit),
+      });
+    }
     if (edit.emergency) {
       const before = current.emergency ?? current;
       quotes.push({
@@ -224,14 +254,21 @@ const priceCard: Editable<'price_card'> = {
   },
   async apply(scope, edit, by, reason) {
     const card = await loadPriceCard(scope);
-    if (card.hourlyPence !== edit.hourlyPence || card.minimumChargePence !== edit.minimumChargePence) {
+    const tvMoved = tvMountMinimumPence(card) !== edit.tvMountMinimumPence;
+    if (
+      card.hourlyPence !== edit.hourlyPence ||
+      card.minimumChargePence !== edit.minimumChargePence ||
+      tvMoved
+    ) {
       // The markup is the business's one markup, not the card's: the card names its labour only.
       await setQuotingSetting(
         scope,
         'quoting.price_card',
         {
           categoryHourlyPence: card.categoryHourlyPence,
-          categoryMinimumPence: card.categoryMinimumPence,
+          categoryMinimumPence: tvMoved
+            ? { ...card.categoryMinimumPence, tv_mounting: edit.tvMountMinimumPence }
+            : card.categoryMinimumPence,
           areas: card.areas,
           version: card.version + 1,
           hourlyPence: edit.hourlyPence,
@@ -525,6 +562,40 @@ const refundLimit: Editable<'refund_limit'> = {
   },
 };
 
+const reviewLine: Editable<'review_line'> = {
+  async current(scope) {
+    return { pence: await loadReviewLinePence(scope) };
+  },
+  check: () => [],
+  changes: (before, after) =>
+    changed('Prices checked before they go, from', pounds(before.pence), pounds(after.pence)),
+  async effects(scope, edit) {
+    const rows = await scope.tx
+      .selectDistinctOn([quoteVersions.quoteId], {
+        totalPence: quoteVersions.totalPence,
+        createdAt: quoteVersions.createdAt,
+      })
+      .from(quoteVersions)
+      .where(eq(quoteVersions.businessId, scope.businessId))
+      .orderBy(quoteVersions.quoteId, desc(quoteVersions.versionNo));
+    const recent = rows.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).slice(0, RECENT_QUOTES);
+    const current = await loadReviewLinePence(scope);
+    const over = (line: number) => recent.filter((row) => row.totalPence >= line).length;
+    return {
+      quotes: [],
+      notes: [
+        recent.length
+          ? `Quotes at or above this price: ${over(edit.pence)} of the last ${recent.length} (${over(current)} at the current line). A big or complex job is also checked whatever its price.`
+          : 'There is no quote yet to compare. A big or complex job is also checked whatever its price.',
+        'A price already waiting for a check keeps waiting until it is sent or redrafted.',
+      ],
+    };
+  },
+  async apply(scope, edit, by, reason) {
+    await setQuotingSetting(scope, 'quoting.review_line_pence', edit.pence, by, reason);
+  },
+};
+
 /** The worked job the deposit and pay share are shown on: £200 of labour and £40 of materials. */
 const WORKED_JOB = [pricedLine('carpentry', 'labour', 20_000), pricedLine('carpentry', 'materials', 4_000)];
 const percentOf = (bps: number) => Math.round(bps) / 100;
@@ -591,28 +662,53 @@ const payShare: Editable<'pay_share'> = {
   },
 };
 
+/** An area in a line of the preview: its districts, then its places. */
+const areaLine = (area: { districts: readonly string[]; places: readonly string[] }) =>
+  `${districtWords(area.districts)}${area.places.length ? `; ${area.places.join(', ')}` : ''}`;
+
 const serviceArea: Editable<'service_area'> = {
   async current(scope) {
-    return { districts: (await readServiceArea(scope)) ?? [] };
+    return { areas: await readServiceAreas(scope) };
   },
-  check: () => [],
-  changes: (before, after) =>
-    changed(
-      'Districts',
-      before.districts.length ? [...before.districts].sort().join(', ') : 'not set',
-      [...after.districts].sort().join(', '),
-    ),
+  check: (edit) => serviceAreaProblems(edit.areas),
+  changes: (before, after) => {
+    const names = [...new Set([...before.areas, ...after.areas].map((area) => area.name))];
+    return names.flatMap((name) => {
+      const was = before.areas.find((area) => area.name === name);
+      const now = after.areas.find((area) => area.name === name);
+      if (!was || !now)
+        return changed(name, was ? areaLine(was) : 'not covered', now ? areaLine(now) : 'removed');
+      // An area kept: its districts as a whole, its places as what was added and taken out.
+      const added = now.places.filter((place) => !was.places.includes(place));
+      const dropped = was.places.filter((place) => !now.places.includes(place));
+      const count = (n: number) => `${n} ${n === 1 ? 'place' : 'places'}`;
+      return [
+        ...changed(`${name} districts`, districtWords(was.districts), districtWords(now.districts)),
+        ...(added.length || dropped.length
+          ? changed(
+              `${name} places`,
+              count(was.places.length),
+              [
+                count(now.places.length),
+                ...(added.length ? [`added ${added.join(', ')}`] : []),
+                ...(dropped.length ? [`taken out ${dropped.join(', ')}`] : []),
+              ].join('; '),
+            )
+          : []),
+      ];
+    });
+  },
   async effects(_scope, edit) {
     return {
       quotes: [],
       notes: [
-        `Customers asking where we work are told: we cover ${areaWords(edit.districts)}.`,
-        'Addresses outside these districts receive no quote; Ben approves the close. Each handyman’s radius is an additional matching constraint.',
+        `Customers asking where we work are told: we cover ${areaSummaryWords(edit.areas)}.`,
+        'A postcode, district or place on these lists is answered as covered; a postcode in a district not listed gets the honest no and no quote. Each handyman’s radius is an additional matching constraint.',
       ],
     };
   },
   async apply(scope, edit, by, reason, cosignedBy) {
-    await setServiceArea(scope, edit.districts, { by, reason, cosignedBy });
+    await setServiceAreas(scope, edit.areas, { by, reason, cosignedBy });
   },
 };
 
@@ -732,6 +828,7 @@ const EDITABLE: { [K in FounderSettingEditId]: Editable<K> } = {
   welcome_gift: welcomeGift,
   service_options: serviceOptions,
   refund_limit: refundLimit,
+  review_line: reviewLine,
   deposit,
   pay_share: payShare,
   service_area: serviceArea,

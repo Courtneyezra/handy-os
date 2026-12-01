@@ -21,6 +21,8 @@ import type {
   HouseRules,
 } from '@handy-os/contracts';
 import type { ApprovedKnowledge, HandymanRoster } from '@handy-os/desk';
+import type { Coverage } from '@handy-os/domain';
+import type { QuotePricedBy } from '@handy-os/quoting';
 import type { z } from 'zod';
 import type { ProductLinkRead } from '../../product-links';
 
@@ -87,6 +89,8 @@ export interface LeadBrief {
 export interface LeadQuoteRef {
   ref: string;
   status: 'draft' | 'sent' | 'accepted' | 'declined';
+  /** No quote has gone to them: the price waits for a person's check (ruling 159). */
+  checking?: true;
   /**
    * Where the customer's quote link stands, as her page would answer her (`quoteLinkStandingOf` in
    * @handy-os/quoting), read on every turn with the turn being answered left out:
@@ -99,9 +103,17 @@ export interface LeadQuoteRef {
   /**
    * What became of a change to the work the customer made on this turn, once the quote was re-priced
    * for it: `unchanged` the price stands and the link is open as it was; `updated` there is a new
-   * price and her updated quote is on its way to her here.
+   * price and her updated quote goes to her as this turn's reply. `confirm`: she asked about a
+   * change and nothing is re-priced until she says yes (the founder, 26 Nov 2026): the reply answers
+   * her and asks once whether to update her quote, or says it stands where the change moves nothing.
    */
-  change?: 'unchanged' | 'updated';
+  change?: 'unchanged' | 'updated' | 'confirm';
+  /**
+   * A revision of her quote, for a change she asked for, waits for her handyman to approve it (the
+   * captain, 30 Nov 2026). Her link stays open for the quote as it was, and the revised quote's link
+   * is sent to her here once he has approved it, so it may be said to be coming.
+   */
+  revising?: boolean;
 }
 
 export type QuoteLinkState = 'open' | 'expired' | 'repricing' | 'frozen' | 'accepted';
@@ -203,6 +215,17 @@ export interface LeadCase {
   humanHoldsThread: boolean;
   /** Ben marked the case scoped: the gate passes on what the brief holds (PRD.md requirement 12). */
   benMarkedScoped?: boolean;
+  /**
+   * The customer's latest message is a complaint the desk has already put on Ben's desk (the founder,
+   * 26 Nov 2026): the reply answers it warmly and nothing hands it over again.
+   */
+  complaintCarded?: boolean;
+  /**
+   * The complaint is about work a handyman did, and went to him rather than Ben's desk (the founder,
+   * 26 Nov 2026): the reply says the handyman who did the job has it and will be in touch, by his
+   * first name when she knows it from his acceptance (ruling 276).
+   */
+  complaintWithHandyman?: { firstName: string | null };
 }
 
 /** What starts a turn: a customer's message, a nudge falling due with no reply, or Ben marking the case scoped. */
@@ -234,6 +257,40 @@ export interface QuoteSummary {
    * carries no such line.
    */
   fixedPriceCover?: { coverPence: number; totalWithCoverPence: number; depositWithCoverPence: number };
+  /**
+   * What the customer's own quote page shows, read from what decides it (the founder, 26 Nov 2026:
+   * the desk said things the page does not show, Flex and Relax dates on an instant page among them).
+   * Absent where the host does not read it; the desk then names no page option at all.
+   */
+  page?: QuotePageFacts;
+  /**
+   * Who priced the version the link shows, as the customer may be told (`quotePricedBy`). Null, or
+   * absent where the host does not read it: no fixed sentence says it.
+   */
+  pricedBy?: QuotePricedBy | null;
+}
+
+/**
+ * The quote page as the customer sees it. `instant`: Handy's fixed price, booked now with no day of her
+ * own to pick: done within the window (`windowDays`) while the first day it offers (`firstDay`) is
+ * inside it, otherwise from that day, and with no day at all, none to book online. `guide`: Handy's
+ * guide range and the handymen's own prices to pick from. `full`: the quote page with its own dates,
+ * and the date options it offers (`dateOptions`, the tiers in `FLEX_TIERS`: Flex and Relax only
+ * where the quote carries them).
+ */
+export interface QuotePageFacts {
+  kind: 'instant' | 'guide' | 'full';
+  /** The days the instant page promises the job is done within; null where it makes no such promise. */
+  windowDays: number | null;
+  /** The first day the instant page offers to book, `YYYY-MM-DD`; null where it offers none, and on other pages. */
+  firstDay: string | null;
+  dateOptions: readonly ('pick_a_day' | 'flex' | 'relax' | 'priority')[];
+  /** Handy's price on a scope the quote agent was unsure of: fixed only after a photo check. */
+  checkFirst: boolean;
+  /** What paying in full takes off, as a whole percent; null where the page offers no saving. */
+  payInFullPercent: number | null;
+  /** The months the page's guarantee runs for (`Protection.tsx`). */
+  guaranteeMonths: number;
 }
 
 /** A day the diary has room on, with why it suits. */
@@ -255,10 +312,21 @@ export interface FactAnswer {
   answer: string;
 }
 
+/** What the coverage check found, and the line it gives for a postcode outside the area. */
+export interface AreaCheck extends Coverage {
+  outOfAreaLine: string | null;
+}
+
 /** The wait line a ready case's reply carries, and the promise its words make. */
 export interface QuoteWaitLine {
-  promise: 'within_the_hour' | 'when_open' | 'no_handyman';
+  promise: 'within_the_hour' | 'when_open' | 'no_handyman' | 'review';
   line: string;
+}
+
+/** What became of sending the quote as the turn's reply (`LeadPorts.deliverQuote`). */
+export interface QuoteDelivery {
+  outcome: 'sent' | 'not_sendable' | 'refused' | 'retry' | 'exhausted';
+  sent: { turnId: string; channel: string; body: string } | null;
 }
 
 /** The services the tools read through. A port left unset refuses its tool with the reason. */
@@ -270,6 +338,12 @@ export interface LeadPorts {
   }): Promise<PresentationDirectives> | PresentationDirectives;
 
   serviceArea?(postcode: string): Promise<boolean>;
+  /**
+   * The service area's one coverage check (@handy-os/desk `checkServiceArea`): whether a full postcode,
+   * an outward code or a place name is covered, in which area, and, for a postcode outside it, the
+   * honest line (`outOfAreaWords`).
+   */
+  checkArea?(place: string): Promise<AreaCheck>;
   /** The honest line for a postcode outside the service area (`outOfAreaWords`); null when it is inside or no area is set. */
   outOfAreaLine?(postcode: string): Promise<string | null>;
   /** Whether the matcher finds an eligible handyman for the drafted job. */
@@ -281,6 +355,15 @@ export interface LeadPorts {
    * false). Null when there is nothing to wait for: the quote sends itself, and the reply stands.
    */
   quoteWait?(input: { versionId: string; covered: boolean }): Promise<QuoteWaitLine | null>;
+  /**
+   * Sends the job's approved quote whose link has not gone, now, as this turn's reply (the founder,
+   * 26 Nov 2026: the quote message is the lead's own reply on the turn it goes, composed to the
+   * framework, and nothing else is sent beside it). `answer` is what the lead had written on the
+   * turn, its promises of the quote taken out. Null when no approved quote waits to go (a draft a
+   * handyman has to price): the turn's reply goes as written. `sent` carries the outbound turn when
+   * this call sent it; an outcome of `sent` with no `sent` means it had gone already.
+   */
+  deliverQuote?(input: { answer: string | null }): Promise<QuoteDelivery | null>;
   /**
    * A postcode the brief has just recorded inside the service area: where the postcode directory
    * does not place it, nobody can be offered the job, so Ben has the directory-gap card now rather
@@ -407,6 +490,18 @@ export interface LeadToolState {
    * say the quote's two prices (null where the customer left a line out, so no total is said).
    */
   quoteCover?: { coverPence: number; sentence: string | null } | null;
+  /**
+   * The sentences `read_quote` wrote from what the customer's own quote page shows (`pageSentences`),
+   * each of which a reply may say verbatim: the page's dates, its guarantee, its fixed price, the
+   * pay-in-full saving and what the Fixed-price guarantee line gives. Empty until read this turn.
+   */
+  quotePageSentences?: string[];
+  /**
+   * The sentence that says who priced the quote, where `read_quote` ran on this turn and they asked.
+   * Null once it ran with none to give; undefined while the quote is unread, which holds the reply to
+   * that question until it is read.
+   */
+  pricedBySentence?: string | null;
   quoteLines?: { label: string; pence: number }[];
   quoteLink: string | null;
   /** The ladder levels this turn read, once each (`ladderLevel`). */
@@ -420,6 +515,8 @@ export interface LeadToolState {
    * (Q6a): the reply says it as written, with no call offer, no promise to check and no quote.
    */
   outOfAreaLine?: string;
+  /** The lines `check_area` gave on this turn: the business's own words from its area setting. */
+  areaLines?: string[];
   /** Set when this turn's move to ready found nobody the job could be offered to at its postcode. */
   uncovered?: boolean;
 }

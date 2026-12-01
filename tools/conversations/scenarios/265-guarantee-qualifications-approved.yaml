@@ -1,0 +1,33 @@
+# 265-guarantee-qualifications-approved: drafted 26 Nov 2026 from production conversations, retold with invented
+# details. "Are your guys fully qualified?" and "guarantee on work completed?" got "Sorry, we don't have that detail to
+# hand": the entries were drafts. Once the founder approves them (docs/knowledge-base-drafts.md), the desk answers both
+# in their approved words.
+id: 265-guarantee-qualifications-approved
+title: Qualifications and the guarantee, answered once their entries are approved
+rulings: [140, 267, 269, 277, founder-26nov]
+sources: ['live:desk-review-2026-11-26']
+setup:
+  clock: '2026-11-26T10:15:00Z'
+  customer: {name: Pat Example, phone: '+447700900224'}
+  open_cases:
+  - kind: case
+    stage: chat_scoping
+    job: two shelves on a living room wall
+    postcode: NG5 1AA
+  handyman_claimed: false
+  knowledge_base:
+    approve: [guarantee, qualifications]
+turns:
+- customer: ['Before we go on, are your guys fully qualified?']
+  media: []
+  expect:
+    sample: ['Every handyman we send is ID-checked, insured and backed by our 12-month guarantee, and everyone we send is DBS checked.']
+    checks: ['says_any:"ID-checked"', no_escalation, not_dropped, 'no_phrase:"to hand"']
+- customer: ['And is there a guarantee on work completed?']
+  media: []
+  expect:
+    sample: ['Yes. If anything we did isn''t right, we come back and put it right at no charge within 12 months.']
+    checks: ['says_any:"12 months"', no_escalation, not_dropped, 'no_phrase:"to hand"']
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack]
+global_critical: [no_price, no_invented_date, no_commitment]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. Asked about qualifications and the guarantee, it answers both in the approved words, plainly, with no fuss and nothing handed to Ben.

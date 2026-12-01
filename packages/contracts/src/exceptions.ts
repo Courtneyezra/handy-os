@@ -77,6 +77,34 @@ export const UNASSIGNED_REASONS = [
 export type UnassignedReason = (typeof UNASSIGNED_REASONS)[number];
 
 /**
+ * Where a quote on a `quote_not_sent` card stands:
+ *
+ *   ready          it can be sent as it is
+ *   not_gone       it is approved, and its link has not reached the customer
+ *   undeliverable  its link was refused or every try failed, and the same version is not tried again
+ *   no_address     there is no phone number or email address to send it to
+ *   nobody_fits    no handyman holds the job and no vetted one covers its trades, accreditations and
+ *                  area (`eligibleForJob`, as the price writer asks), so nobody could be booked
+ *   sent_back      the handyman sent it back to the desk
+ *   work_changed   the job's work changed after it was priced
+ *   job_ended      the job is finished or closed
+ *
+ * Only `ready` and `not_gone` can be sent; every one can be closed without sending.
+ */
+export const UNSENT_QUOTE_STATES = [
+  'ready',
+  'not_gone',
+  'undeliverable',
+  'no_address',
+  'nobody_fits',
+  'sent_back',
+  'work_changed',
+  'job_ended',
+] as const;
+export type UnsentQuoteState = (typeof UNSENT_QUOTE_STATES)[number];
+export const SENDABLE_UNSENT_QUOTE_STATES: readonly UnsentQuoteState[] = ['ready', 'not_gone'];
+
+/**
  * How much is at stake, highest first. A complaint outranks a receipt. Two of the same urgency
  * are ordered by how long they have waited.
  */
@@ -110,6 +138,20 @@ export const VISIT_REASONS = [
   'other',
 ] as const;
 export type VisitReason = (typeof VISIT_REASONS)[number];
+
+/**
+ * Why Handy's own price is checked before it goes (`quote_review`; `reviewReasons` in
+ * @handy-os/domain, which holds the same words).
+ */
+export const QUOTE_REVIEW_REASONS = [
+  'over_money_line',
+  'many_lines',
+  'two_days',
+  'survey_needed',
+  'many_jobs',
+  'unmeasured_area',
+] as const;
+export type QuoteReviewReason = (typeof QUOTE_REVIEW_REASONS)[number];
 
 /** Who the exception is with. `founder` is above Ben's limit; he sees it and does not decide it. */
 export const EXCEPTION_ASSIGNEES = ['desk', 'founder'] as const;
@@ -246,6 +288,8 @@ export const CommunicationRecovery = z.strictObject({
     'unresolved_hold',
     'model_failure',
     'inbound_exhausted',
+    /** A message that never became a turn: its words are on its `inbound_receipts` row. */
+    'inbound_not_recorded',
     'delivery_unknown',
     'delivery_failed',
     'customer_waiting',
@@ -410,7 +454,24 @@ export const EXCEPTION_CONTEXT = {
      * message they were sent and when, so the card can say how long they have waited.
      */
     quoteWait: z.strictObject({ turnId: id, waitingSince: z.iso.datetime() }).optional(),
+    /**
+     * A quote drafted and never sent (`quote_not_sent`): which version, when it was drafted, and who
+     * pressed Send on the card, so a link that goes on a later retry is recorded as their decision.
+     * `undeliverable`: that Send found the gate will not carry this version's link.
+     */
+    unsentQuote: z
+      .strictObject({
+        versionId: id,
+        draftedAt: z.iso.datetime(),
+        chosenBy: id.optional(),
+        undeliverable: z.literal(true).optional(),
+      })
+      .optional(),
     reviewDueAt: z.iso.datetime().optional(),
+    /** A big or complex price waiting for Ben before it goes (`quote_review`): the draft, and why. */
+    review: z
+      .strictObject({ quoteVersionId: id, reasons: z.array(z.enum(QUOTE_REVIEW_REASONS)).min(1) })
+      .optional(),
     completionId: id.optional(),
     failures: z.array(z.string().regex(/^[a-z_]+(?::[0-9a-f-]+)?$/)).optional(),
     callback: z.strictObject({ startsAt: z.iso.datetime(), endsAt: z.iso.datetime() }).optional(),
@@ -437,6 +498,13 @@ export const EXCEPTION_CONTEXT = {
 export type ExceptionContext<K extends ExceptionKind = ExceptionKind> = z.infer<
   (typeof EXCEPTION_CONTEXT)[K]
 >;
+
+/**
+ * How long a draft quote may stand unsent before the desk puts it to Ben (`quote_not_sent`). A draft
+ * is normally sent as it is written; this leaves one that waits on a handyman or on the customer's
+ * answers time to move.
+ */
+export const QUOTE_UNSENT_AFTER_HOURS = 48;
 
 /**
  * Ben decides refunds on a job up to this, all of them together, until the business sets its own
@@ -484,6 +552,10 @@ export const exceptionKey = {
   quoteWait: (jobId: string) => `quote_wait:${jobId}`,
   /** The handyman needs to see a job before he quotes it: one card per job. */
   visitNeeded: (jobId: string) => `visit_needed:${jobId}`,
+  /** A quote drafted and never sent: one card per quote version, Ben's to send or close. */
+  quoteNotSent: (versionId: string) => `quote_not_sent:${versionId}`,
+  /** A big or complex price waiting for Ben's check before it goes: one card per job. */
+  quoteReview: (jobId: string) => `quote_review:${jobId}`,
   /** One card per hold item (or per turn, before a case holds it). */
   escalation: (subjectId: string) => `escalation:${subjectId}`,
   /** One card per job and payment stage: a later failure of the same stage is the same card. */
@@ -500,6 +572,8 @@ export const exceptionKey = {
   /** A booked customer calling the job off: one card per job, his to settle the deposit (ruling 139). */
   bookingChange: (jobId: string) => `booking_change:${jobId}`,
   bookingCancelled: (jobId: string) => `booking_cancelled:${jobId}`,
+  /** A complaint about work done, passed to the handyman who did it: Ben is told once per message. */
+  complaintWithHandyman: (turnId: string) => `complaint_with_handyman:${turnId}`,
   /** A job sold at once on an unsure scope was paid for: its photos are checked before a handyman goes. */
   checkFirst: (jobId: string) => `check_first:${jobId}`,
 } as const;

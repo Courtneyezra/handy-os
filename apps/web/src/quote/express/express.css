@@ -110,7 +110,7 @@
   background: var(--ex-wash);
 }
 
-/* What is about to arrive: Handy AI's price ready, then the handymen's on their way. */
+/* What is about to arrive: Handy's price ready, then the handymen's on their way. */
 .ex-skel-ai,
 .ex-skel-lobby {
   display: flex;
@@ -137,11 +137,13 @@
   height: 44px;
   border-radius: 50%;
   border: 2px solid var(--quote-yellow);
-  overflow: hidden;
-}
-.ex-skel-face img {
-  width: 100%;
-  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #1d2d3d;
+  color: var(--white);
+  font-size: 16px;
+  font-weight: 800;
 }
 .ex-skel-words {
   flex: 1;
@@ -530,8 +532,14 @@
   margin: 12px 0 0;
   font-size: 14px;
   line-height: 1.4;
-  color: inherit;
+  /* Both places it shows are dark: inherited, the price card's ink was the page's dark slate. */
+  color: var(--slate-200);
   text-align: center;
+}
+.ex-nodays a {
+  color: var(--ex-green-text);
+  font-weight: 700;
+  text-decoration: underline;
 }
 .ex-strip {
   margin-top: 16px;
@@ -758,6 +766,9 @@
 }
 .ex-book:disabled {
   opacity: 0.6;
+}
+a.ex-book {
+  text-decoration: none;
 }
 .ex-wallet-slot {
   width: 100%;
@@ -1596,6 +1607,11 @@
   color: var(--slate-400);
 }
 .ex-field input {
+  /* A text field's own width (its size, in this font) is wider than a phone's sheet: left to it,
+     the sheet's grid column grows past the screen and every card on the sheet is cut off. */
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   min-height: 48px;
   padding: 10px 14px;
   border-radius: 12px;

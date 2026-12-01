@@ -23,7 +23,14 @@ import { COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import { FakeModelClient, callRepliesRead, routerReading } from '@handy-os/agents/testing';
 import { conversationOf, receiveMessage, readHandymanThread, leadOwnsQuote } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
-import { GATE_TAXONOMY, KNOWLEDGE_BASE_SEED, partyActor, systemActor } from '@handy-os/contracts';
+import {
+  areaSummaryWords,
+  DEFAULT_SERVICE_AREAS,
+  GATE_TAXONOMY,
+  KNOWLEDGE_BASE_SEED,
+  partyActor,
+  systemActor,
+} from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 import {
@@ -42,8 +49,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import {
-  AREA_SUMMARY_DEFAULT,
-  setServiceArea,
+  setServiceAreas,
   approveKnowledgeEntry,
   listKnowledgeBase,
   markKnowledgeFactChecked,
@@ -61,6 +67,7 @@ import {
   takeThread,
 } from '@handy-os/desk';
 import { setStandingDay, setTypedDay, addDays, ukDay } from '@handy-os/scheduling';
+import { vetHandyman } from '@handy-os/orchestration';
 import { deskFor, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
 import type { LeadNudges, LeadNudgesInput } from './dbos/lead-nudges';
 import { leadAgentFor, leadNudgeDue } from './lead-agent';
@@ -228,6 +235,28 @@ describe('the lead agent in the worker', () => {
     expect(facts.findLast((f) => f.key === 'brief_note:room')).toMatchObject({ value: '"kitchen"' });
   });
 
+  // A company marks a commercial customer on Ben's desk (ruling 159), and the lead agent's turn is the
+  // one production takes.
+  it('keeps the company a customer names on their conversation', async () => {
+    const phone = mobile();
+    const client = new FakeModelClient({
+      router: (call) =>
+        call.system === COMMUNICATION_SYSTEM
+          ? { communication: { kind: 'none', confidence: 1 } }
+          : routerReading({ companyName: 'Example Joinery Ltd' }),
+      lead: ({ messages }) =>
+        messages?.at(-1)?.role === 'tool_results'
+          ? final
+          : { tools: [{ name: 'send_message', input: { text: 'Is it a mixer tap?', template: null } }] },
+    });
+    await writesIn(phone, 'This is Example Joinery Ltd, our kitchen tap drips. NG9 2AB');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, worker(client));
+    const caseFileId = await openCaseOf(phone);
+    const stored = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, caseFileId));
+    expect(stored!.file.parties.map((party) => party.companyName)).toEqual(['Example Joinery Ltd']);
+  });
+
   it('shows the agent every approved knowledge-base entry and never a draft', async () => {
     const by = systemActor('test');
     const approved = await withBusiness(t.db, business, async (scope) => {
@@ -242,7 +271,9 @@ describe('the lead agent in the worker', () => {
     await workDeskQueue(t.db, business, worker(client));
     const system = leadCalls(client).find((c) => c.role === 'lead')!.system;
     // Its {area_summary} is filled in from the current value.
-    expect(system).toContain(`[kb:area_covered] ${approved.question} We cover ${AREA_SUMMARY_DEFAULT}.`);
+    expect(system).toContain(
+      `[kb:area_covered] ${approved.question} We cover ${areaSummaryWords(DEFAULT_SERVICE_AREAS)}.`,
+    );
     const materials = KNOWLEDGE_BASE_SEED.entries.find((e) => e.key === 'materials')!;
     expect(system).toContain(`[kb:materials] ${materials.question} ${materials.words}`);
     const drafts = (await withBusiness(t.db, business, listKnowledgeBase)).filter(
@@ -392,7 +423,9 @@ describe('the lead agent in the worker', () => {
 
   it('blocks NG2 quoting when the saved business area is NG1 and proposes closure for Ben', async () => {
     await withBusiness(t.db, areaBusiness, (scope) =>
-      setServiceArea(scope, ['NG1'], { by: systemActor('test') }),
+      setServiceAreas(scope, [{ name: 'Nottingham', districts: ['NG1'], places: [] }], {
+        by: systemActor('test'),
+      }),
     );
     const stored = await withBusiness(t.db, areaBusiness, (scope) =>
       loadCaseFile(scope, areaBusiness.caseFileId),
@@ -461,7 +494,14 @@ describe('the lead agent in the worker', () => {
   // directory. Ben's card (nobody to offer) comes when the postcode lands, not only at quoting.
   it('raises the directory-gap card once when an in-area postcode the directory does not place lands', async () => {
     await withBusiness(t.db, areaBusiness, (scope) =>
-      setServiceArea(scope, ['NG1', 'DE22'], { by: systemActor('test') }),
+      setServiceAreas(
+        scope,
+        [
+          { name: 'Nottingham', districts: ['NG1'], places: [] },
+          { name: 'Derby', districts: ['DE22'], places: ['Allestree'] },
+        ],
+        { by: systemActor('test') },
+      ),
     );
     const stored = await withBusiness(t.db, areaBusiness, (scope) =>
       loadCaseFile(scope, areaBusiness.caseFileId),
@@ -513,6 +553,71 @@ describe('the lead agent in the worker', () => {
       raiseUnassigned(scope, { jobId, reason: 'nobody_to_offer', by: systemActor('test') }),
     );
     expect(await cards()).toHaveLength(1);
+  });
+
+  // The fix asked for on 30 Nov 2026: with nobody eligible the job has Ben's `nobody_to_offer` card,
+  // so the reply says the desk will come back to her and promises no price.
+  it('raises the card as a postcode lands on a job no handyman is eligible for, directory or not', async () => {
+    const vet = (approved: boolean, at: Date) =>
+      withBusiness(t.db, areaBusiness, (scope) =>
+        vetHandyman(
+          scope,
+          {
+            partyId: areaBusiness.parties.contractor,
+            approved,
+            insuredUntil: '2027-10-01',
+            by: systemActor('test'),
+          },
+          at,
+        ),
+      );
+    await withBusiness(t.db, areaBusiness, (scope) =>
+      setServiceAreas(scope, [{ name: 'Nottingham', districts: ['NG1'], places: [] }], {
+        by: systemActor('test'),
+      }),
+    );
+    const stored = await withBusiness(t.db, areaBusiness, (scope) =>
+      loadCaseFile(scope, areaBusiness.caseFileId),
+    );
+    if (!stored) throw new Error('missing seed case');
+    const { jobId } = await withBusiness(t.db, areaBusiness, (scope) =>
+      openEnquiryJob(scope, { customerPartyId: areaBusiness.parties.customer, by: systemActor('test') }),
+    );
+    const c = leadCaseOf(
+      stored.file,
+      stored.file.turns.find((turn) => turn.direction === 'inbound')!,
+      stored.file.parties[0]!,
+      { now: now(), jobId },
+    );
+    const ports = leadAgentFor(t.db, areaBusiness, now).ports(stored.file, c);
+    const ctx: LeadToolContext = {
+      leadCase: c,
+      config: stateConfigMap().get('chat_scoping')!,
+      ports,
+      state: { reply: null, slots: [], quotePence: [], quoteLink: null },
+      effects: [],
+      now: now(),
+    };
+    const record = () =>
+      runLeadTool(
+        'update_brief',
+        {
+          category: null,
+          fields: [{ key: 'postcode', value: 'NG1 1AA', confidence: 1, evidence_message: 1 }],
+        },
+        ctx.config.tools,
+        ctx,
+      );
+    await record();
+    expect(await ports.coverage!()).toBe(true);
+    // A vetting's event is keyed by its instant: two need two, and neither may be after the clock.
+    await vet(false, new Date(now().getTime() - 1));
+    try {
+      await record();
+      expect(await ports.coverage!()).toBe(false);
+    } finally {
+      await vet(true, now());
+    }
   });
 
   it('reads stored case notes only for a proven contact', async () => {
@@ -1161,8 +1266,11 @@ it('reads only the last approved and sent figures when a draft replaces it mid-t
     expect(draft?.current?.totalPence).not.toBe(sent!.totalPence);
     const read = await runLeadTool('read_quote', { quote_ref: null }, ctx.config.tools, ctx);
     expect(read.refused).toBeUndefined();
-    // The figures are the sent version's; a lapsed price lock adds only its note.
-    expect(read.result).toMatchObject(sent!);
+    // The figures are the sent version's; a lapsed price lock adds only its note. Who priced it is
+    // handed over only to a customer who asks, and nobody here has.
+    const figures = { ...sent! };
+    delete figures.pricedBy;
+    expect(read.result).toMatchObject(figures);
     const text = (read.result as { paymentSentence: string }).paymentSentence;
     expect(
       (await runLeadTool('send_message', { text, template: null }, ctx.config.tools, ctx)).refused,

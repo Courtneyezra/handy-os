@@ -17,7 +17,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { and, eq } from 'drizzle-orm';
-import { openException, resolveException } from '@handy-os/desk';
+import { openException, resolveException, transitionJobStage } from '@handy-os/desk';
 import { contributionSales, loadVatAccounting, pricedLine } from '@handy-os/money';
 import { replayPriceFactors, type PriceFactorBasis } from '@handy-os/domain';
 import { setTypedDay } from '@handy-os/scheduling';
@@ -36,6 +36,8 @@ import {
   recordQuoteClarification,
   sendQuoteBack,
   flagVisitNeeded,
+  revisableVersion,
+  withdrawRevision,
   StaleQuoteVersionError,
   type AgentDraftInput,
 } from './price-writer';
@@ -55,7 +57,7 @@ import {
   QuoteEconomicsError,
   type PreparedEconomics,
 } from './economics';
-import { recordQuoteOpened } from './quote-links';
+import { quoteLinkStandingOf, recordQuoteOpened } from './quote-links';
 
 const TEST = systemActor('test');
 let t: TestDatabase;
@@ -396,6 +398,45 @@ describe('the quote agent’s draft', () => {
       byPartyId: seeded.first.parties.operator,
     });
     expect(approved.status).toBe('approved');
+  });
+
+  // The captain's choice at review: a mount keeps its £120, its cable time is charged on top.
+  it('keeps a mount’s extra time charged on top when he changes the line’s time', async () => {
+    // The other business: a later test counts the first's approved TV quotes.
+    const business = seeded.second;
+    const jobId = await newJob(business);
+    const draft = await draftAgentQuote(
+      t.db,
+      business,
+      draftInput(jobId, {
+        pricedForPartyId: business.parties.contractor,
+        lines: [
+          {
+            lineKey: 'line-1',
+            description: 'Wall mount a TV; hide the cables',
+            category: 'tv_mounting',
+            minutes: 90,
+            extraMinutes: 30,
+            materials: [],
+            confidence: 0.9,
+            assumptions: [],
+          },
+        ],
+        openQuestions: [],
+      }),
+    );
+    const first = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, draft.versionId));
+    // £120 for the hour of mounting and £33.50 of cables, in whole pounds.
+    expect(first?.totalPence).toBe(15_400);
+    const approved = await approveOrEditQuote(t.db, business, {
+      versionId: draft.versionId,
+      byPartyId: business.parties.contractor,
+      edit: { lines: [{ lineKey: 'line-1', minutes: 105 }] },
+    });
+    // 75 minutes of mounting is £83.75, still held at £120; without the extras 105 minutes is £120.
+    expect(approved.totalPence).toBe(15_400);
+    const prior = await withBusiness(t.db, business, (scope) => priorAttempt(scope, jobId));
+    expect(prior?.lines[0]).toMatchObject({ extraMinutes: 30 });
   });
 
   it('redrafts after his clarification as a new version carrying a diff against the first', async () => {
@@ -1123,6 +1164,177 @@ describe('the quote agent’s draft', () => {
     expect(flex.baseTotalPence).toBe(14600);
     expect(flex.tiers.find((o) => o.tier === 'flex')!.days).toEqual(ranked);
     expect(edited.pricedFor).toBe(partyActor(seeded.first.parties.contractor));
+  });
+});
+
+describe('a change to the work on a quote her handyman approved (the captain, 30 Nov 2026)', () => {
+  const business = () => seeded.first;
+  const statusesOf = async (jobId: string) =>
+    (
+      await t.admin<{ id: string; status: string }>(
+        `select v.id, v.status from quote_versions v
+           join quotes q on q.business_id = v.business_id and q.id = v.quote_id
+          where q.job_id = $1 order by v.version_no`,
+        [jobId],
+      )
+    ).map((v) => [v.id, v.status]);
+  const inScope = <T>(work: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, business(), work);
+
+  async function approvedQuote() {
+    const jobId = await newJob(business());
+    const drafted = await draftAgentQuote(t.db, business(), draftInput(jobId, { openQuestions: [] }));
+    await approveOrEditQuote(t.db, business(), {
+      versionId: drafted.versionId,
+      byPartyId: business().parties.contractor,
+    });
+    return { jobId, approvedId: drafted.versionId };
+  }
+
+  /** The customer's change: a back door handle added to the same visit. */
+  const withHandle = (jobId: string, sourceVersionId: string, attempt: string, minutes = 30) =>
+    draftInput(jobId, {
+      openQuestions: [],
+      lines: [
+        draftInput(jobId).lines[0]!,
+        {
+          lineKey: 'line-2',
+          description: 'Fit the back door handle',
+          category: 'door_fitting',
+          minutes,
+          materials: [],
+          confidence: 0.9,
+          assumptions: ['The customer has the handle'],
+        },
+      ],
+      sourceVersionId,
+      attemptKey: `test:${jobId}:${attempt}`,
+      keepIfUnchanged: true,
+    });
+
+  it('is drafted beside his approved version, which stays the one she can book until he approves it', async () => {
+    const { jobId, approvedId } = await approvedQuote();
+    expect(await inScope((scope) => revisableVersion(scope, jobId))).toEqual({
+      approvedVersionId: approvedId,
+      revisionId: null,
+    });
+
+    const revision = await draftAgentQuote(t.db, business(), withHandle(jobId, approvedId, 'change-1'));
+
+    expect(revision).toMatchObject({ created: true });
+    const drafted = (await inScope((scope) => loadQuoteVersion(scope, revision.versionId)))!;
+    expect(drafted).toMatchObject({ status: 'revision', supersedesVersionId: approvedId, approvedBy: null });
+    expect(drafted.diff).toMatchObject({
+      added: [{ lineKey: 'line-2', description: 'Fit the back door handle' }],
+      removed: [],
+    });
+    expect(await statusesOf(jobId)).toEqual([
+      [approvedId, 'approved'],
+      [revision.versionId, 'revision'],
+    ]);
+    // Ruling 243: the old link stays payable until the new one goes.
+    expect(await inScope((scope) => quoteLinkStandingOf(scope, jobId))).toEqual({
+      standing: 'open',
+      versionId: approvedId,
+    });
+    expect(await inScope((scope) => revisableVersion(scope, jobId))).toEqual({
+      approvedVersionId: approvedId,
+      revisionId: revision.versionId,
+    });
+
+    const decision = await approveOrEditQuote(t.db, business(), {
+      versionId: revision.versionId,
+      byPartyId: business().parties.contractor,
+    });
+
+    expect(decision.status).toBe('approved');
+    expect(await statusesOf(jobId)).toEqual([
+      [approvedId, 'superseded'],
+      [revision.versionId, 'approved'],
+    ]);
+    expect(await inScope((scope) => quoteLinkStandingOf(scope, jobId))).toEqual({
+      standing: 'open',
+      versionId: revision.versionId,
+    });
+  });
+
+  it('writes nothing when the change charges what his approved version charges', async () => {
+    const { jobId, approvedId } = await approvedQuote();
+    const input = draftInput(jobId, { openQuestions: [] });
+
+    const again = await draftAgentQuote(t.db, business(), {
+      ...input,
+      lines: input.lines.map((line) => ({ ...line, description: `${line.description} (same tap)` })),
+      sourceVersionId: approvedId,
+      attemptKey: `test:${jobId}:same`,
+      keepIfUnchanged: true,
+    });
+
+    expect(again).toMatchObject({ versionId: approvedId, created: false, unchanged: true });
+    expect(await statusesOf(jobId)).toEqual([[approvedId, 'approved']]);
+  });
+
+  it('replaces only the revision already waiting when she changes the work again', async () => {
+    const { jobId, approvedId } = await approvedQuote();
+    const first = await draftAgentQuote(t.db, business(), withHandle(jobId, approvedId, 'change-1'));
+
+    const second = await draftAgentQuote(
+      t.db,
+      business(),
+      withHandle(jobId, first.versionId, 'change-2', 45),
+    );
+
+    expect(await statusesOf(jobId)).toEqual([
+      [approvedId, 'approved'],
+      [first.versionId, 'superseded'],
+      [second.versionId, 'revision'],
+    ]);
+    // Its diff is against what he approved, not against the revision it replaced.
+    expect(await inScope((scope) => loadQuoteVersion(scope, second.versionId))).toMatchObject({
+      supersedesVersionId: approvedId,
+    });
+    await expect(
+      draftAgentQuote(t.db, business(), withHandle(jobId, first.versionId, 'change-3', 60)),
+    ).rejects.toBeInstanceOf(StaleQuoteVersionError);
+  });
+
+  it('cannot replace the price she booked: his approval is refused, and the revision is withdrawn', async () => {
+    const { jobId, approvedId } = await approvedQuote();
+    const revision = await draftAgentQuote(t.db, business(), withHandle(jobId, approvedId, 'change-1'));
+    await inScope(async (scope) => {
+      for (const to of ['quoted', 'accepted'] as const) {
+        const [job] = await scope.tx
+          .select({ stage: schema.jobs.stage })
+          .from(schema.jobs)
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+        if (job!.stage !== to) await transitionJobStage(scope, { jobId, to, by: TEST, evidence: 'test' });
+      }
+    });
+
+    await expect(
+      approveOrEditQuote(t.db, business(), {
+        versionId: revision.versionId,
+        byPartyId: business().parties.contractor,
+      }),
+    ).rejects.toBeInstanceOf(StaleQuoteVersionError);
+    expect(await statusesOf(jobId)).toEqual([
+      [approvedId, 'approved'],
+      [revision.versionId, 'revision'],
+    ]);
+    expect(await inScope((scope) => revisableVersion(scope, jobId))).toBeNull();
+
+    await inScope((scope) => withdrawRevision(scope, { jobId, by: TEST, at: new Date() }));
+
+    expect(await statusesOf(jobId)).toEqual([
+      [approvedId, 'approved'],
+      [revision.versionId, 'superseded'],
+    ]);
+  });
+
+  it('names no version to revise before he has approved one, or for a job that is not hers', async () => {
+    const jobId = await newJob(business());
+    await draftAgentQuote(t.db, business(), draftInput(jobId, { openQuestions: [] }));
+    expect(await inScope((scope) => revisableVersion(scope, jobId))).toBeNull();
+    expect(await inScope((scope) => revisableVersion(scope, randomUUID()))).toBeNull();
   });
 });
 

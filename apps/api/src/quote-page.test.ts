@@ -52,9 +52,14 @@ import {
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { addValidatedCompletion, addCompletionPhoto, TEST } from '@handy-os/money/testing';
 import {
+  arrangeTeam,
   arrangeWorkGallery,
+  confirmTeamMember,
   confirmWorkExample,
+  prepareTeamPhoto,
   prepareWorkExample,
+  setQuoteVideos,
+  TeamError,
   setBusinessReviews,
   setHeroImage,
   confirmProfilePhoto,
@@ -98,7 +103,8 @@ import {
   seedQuoteFixture,
   type QuoteFixture,
 } from './quote-fixtures';
-import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
+import { samplePhoto, sampleVideo } from '@handy-os/orchestration/testing';
+import { createQuotePageRoutes, PAGE_IMAGE_CACHE_CONTROL, PAYMENT_SIGNATURE_HEADER } from './quote-page';
 import { PREVIEW_HEIGHT, PREVIEW_WIDTH } from './quote-preview';
 import { exceptionsQueue } from './views/desk';
 import { resolveDeskException } from './actions/exceptions';
@@ -427,6 +433,60 @@ describe('the quote behind a link', () => {
     expect(Number(changes[0]!.n)).toBeGreaterThanOrEqual(4);
   });
 
+  it('shows his scenes as web-sized copies, the one heading the page with both of the hero’s sizes', async () => {
+    const photos = memoryObjectStore({ durability: 'stored' });
+    routes = createQuotePageRoutes({
+      db: t.db,
+      payments,
+      documents,
+      photos,
+      paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
+      publicBaseUrl: `${API}/`,
+      webBaseUrl: WEB,
+      now: () => now,
+      onError: (error) => errors.push(error),
+    });
+    const { token, handyman } = await quoted();
+    const upload = async (slot: HandymanSceneSlot, bytes: Uint8Array) =>
+      withBusiness(t.db, seeded.first, async (scope) => {
+        const by = systemActor('test');
+        const sha256 = createHash('sha256').update(bytes).digest('hex');
+        const asked = await prepareProfilePhoto(
+          scope,
+          { partyId: handyman, contentType: 'image/jpeg', byteLength: bytes.byteLength, sha256, by },
+          photos,
+        );
+        await photos.receive(asked.url.split('/').at(-1)!, bytes, 'image/jpeg');
+        await confirmProfilePhoto(
+          scope,
+          { partyId: handyman, documentId: asked.documentId, slot, by },
+          photos,
+        );
+        return asked.documentId;
+      });
+    // Photos as a phone takes them, each a different size so each is its own file.
+    const bannerId = await upload('banner', await samplePhoto(2400, 1350));
+    const guaranteeId = await upload('guarantee', await samplePhoto(2000, 1500));
+
+    const view = await page(token);
+    const images = `${API}${path('view', token)}/images`;
+    const srcSet = view.heroImageSrcSet!.split(', ').map((entry) => entry.split(' '));
+    expect(srcSet.map(([, width]) => width)).toEqual(['800w', '1600w']);
+    expect(view.heroImageUrl).toBe(srcSet[1]![0]);
+    expect(view.heroImageUrl).toMatch(new RegExp(`^${images}/${bannerId}/[a-f0-9]{64}\\.webp$`));
+    // In the body of the page a scene is its 800 pixel copy: the banner's is the hero's smaller one.
+    expect(view.skin?.scenes?.banner).toBe(srcSet[0]![0]);
+    expect(view.skin?.scenes?.guarantee).toMatch(
+      new RegExp(`^${images}/${guaranteeId}/[a-f0-9]{64}\\.webp$`),
+    );
+    for (const url of [view.heroImageUrl!, view.skin!.scenes!.banner!, view.skin!.scenes!.guarantee!]) {
+      const copy = await routes(new Request(url));
+      expect(copy.status).toBe(200);
+      expect(copy.headers.get('content-type')).toBe('image/webp');
+      expect(copy.headers.get('cache-control')).toBe(PAGE_IMAGE_CACHE_CONTROL);
+    }
+  });
+
   it('shows the business’s Google reviews and its example work, each hidden until the business sets it', async () => {
     const photos = memoryObjectStore({ durability: 'stored' });
     routes = createQuotePageRoutes({
@@ -537,6 +597,328 @@ describe('the quote behind a link', () => {
       });
     });
     expect((await page(token)).customerFirstName).toBeNull();
+  });
+
+  it('shows web-sized copies of its photos from addresses a browser keeps, the original only for an old upload', async () => {
+    const photos = memoryObjectStore({ durability: 'stored' });
+    routes = createQuotePageRoutes({
+      db: t.db,
+      payments,
+      documents,
+      photos,
+      paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
+      publicBaseUrl: `${API}/`,
+      webBaseUrl: WEB,
+      now: () => now,
+      onError: (error) => errors.push(error),
+    });
+    const { token, handyman } = await quoted();
+    const by = systemActor('test');
+    const upload = async (bytes: Uint8Array) =>
+      withBusiness(t.db, seeded.first, async (scope) => {
+        const sha256 = createHash('sha256').update(bytes).digest('hex');
+        const asked = await prepareWorkExample(
+          scope,
+          { contentType: 'image/jpeg', byteLength: bytes.byteLength, sha256, by },
+          photos,
+        );
+        await photos.receive(asked.url.split('/').at(-1)!, bytes, 'image/jpeg');
+        await confirmWorkExample(scope, { documentId: asked.documentId, caption: 'A new fence', by }, photos);
+        return asked.documentId;
+      });
+    // A photo as a phone takes it: far larger than any screen it is shown on.
+    const original = await samplePhoto(2400, 1600);
+    const heroId = await upload(original);
+    // An upload from before copies were made: its bytes are no photo the encoder can read, so it
+    // keeps none, and the page shows its original through the address it always had.
+    const oldId = await upload(new TextEncoder().encode('an old upload'));
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await setHeroImage(scope, { documentId: heroId, by }, photos);
+      await setContractorProfile(
+        scope,
+        { partyId: handyman, skills: ['shelving'], radiusMiles: 10, by },
+        minutesOn(1),
+      );
+      const face = await samplePhoto(1200, 1200);
+      const sha256 = createHash('sha256').update(face).digest('hex');
+      const asked = await prepareProfilePhoto(
+        scope,
+        { partyId: handyman, contentType: 'image/jpeg', byteLength: face.byteLength, sha256, by },
+        photos,
+      );
+      await photos.receive(asked.url.split('/').at(-1)!, face, 'image/jpeg');
+      await confirmProfilePhoto(scope, { partyId: handyman, documentId: asked.documentId, by }, photos);
+    });
+
+    const view = await page(token);
+    const images = `${API}${path('view', token)}/images`;
+    const copy = /\/images\/([0-9a-f-]{36})\/([a-f0-9]{64})\.webp$/;
+    // The hero: its largest copy, and both by width for the browser to choose from.
+    expect(view.heroImageUrl).toMatch(new RegExp(`^${images}/${heroId}/[a-f0-9]{64}\\.webp$`));
+    const srcSet = view.heroImageSrcSet!.split(', ').map((entry) => entry.split(' '));
+    expect(srcSet.map(([, width]) => width)).toEqual(['800w', '1600w']);
+    expect(srcSet[1]![0]).toBe(view.heroImageUrl);
+    // A gallery photo with copies, its small one; the old upload, its original's address.
+    expect(view.workGallery).toEqual([
+      {
+        url: expect.stringMatching(new RegExp(`^${images}/${heroId}/`)),
+        media: 'photo',
+        caption: 'A new fence',
+      },
+      { url: `${API}${path('view', token)}/work/${oldId}`, media: 'photo', caption: 'A new fence' },
+    ]);
+    expect(view.skin?.photoUrl).toMatch(copy);
+    expect((await get(path('view', token) + `/work/${oldId}`)).status).toBe(302);
+
+    // Each copy is a WebP no wider than its size, a small part of the original's bytes.
+    const read = async (url: string, headers: Record<string, string> = {}) =>
+      routes(new Request(url, { headers }));
+    const hero = await read(view.heroImageUrl!);
+    expect(hero.status).toBe(200);
+    expect(hero.headers.get('content-type')).toBe('image/webp');
+    expect(hero.headers.get('cache-control')).toBe(PAGE_IMAGE_CACHE_CONTROL);
+    const sha = copy.exec(view.heroImageUrl!)![2]!;
+    expect(hero.headers.get('etag')).toBe(`"${sha}"`);
+    const heroBytes = new Uint8Array(await hero.arrayBuffer());
+    expect(createHash('sha256').update(heroBytes).digest('hex')).toBe(sha);
+    expect(heroBytes.byteLength).toBeLessThan(original.byteLength / 2);
+    expect(Buffer.from(heroBytes.subarray(8, 12)).toString('latin1')).toBe('WEBP');
+    const small = await read(srcSet[0]![0]!);
+    expect((await small.arrayBuffer()).byteLength).toBeLessThan(heroBytes.byteLength);
+    for (const url of [view.workGallery![0]!.url, view.skin!.photoUrl!])
+      expect((await read(url)).headers.get('cache-control')).toBe(PAGE_IMAGE_CACHE_CONTROL);
+
+    // A browser that asks again with the hash it holds is told it is still right, with no body.
+    const again = await read(view.heroImageUrl!, { 'if-none-match': `"${sha}"` });
+    expect(again.status).toBe(304);
+    expect(again.headers.get('etag')).toBe(`"${sha}"`);
+    expect(again.headers.get('cache-control')).toBe(PAGE_IMAGE_CACHE_CONTROL);
+    expect(await again.text()).toBe('');
+
+    // A hash that is not one of the photo's copies, a photo not on the page, a token that is no
+    // link's: nothing is served.
+    const [, , heroSha] = copy.exec(view.heroImageUrl!)!;
+    expect((await read(`${images}/${heroId}/${'0'.repeat(64)}.webp`)).status).toBe(404);
+    expect((await read(`${images}/${randomUUID()}/${heroSha}.webp`)).status).toBe(404);
+    expect((await read(`${images}/${oldId}/${heroSha}.webp`)).status).toBe(404);
+    expect((await read(view.heroImageUrl!.replace(`/quotes/${token}/`, `/quotes/${token}x/`))).status).toBe(
+      404,
+    );
+  });
+
+  it('gives a gallery video its poster at the page’s cacheable image address', async () => {
+    const photos = memoryObjectStore({ durability: 'stored' });
+    routes = createQuotePageRoutes({
+      db: t.db,
+      payments,
+      documents,
+      photos,
+      paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
+      publicBaseUrl: `${API}/`,
+      webBaseUrl: WEB,
+      now: () => now,
+      onError: (error) => errors.push(error),
+    });
+    const { token } = await quoted();
+    const by = systemActor('test');
+    const clip = await sampleVideo(360, 640, 1);
+    expect(clip, 'ffmpeg must be installed to make a sample clip').not.toBeNull();
+    const upload = async (bytes: Uint8Array, caption: string) =>
+      withBusiness(t.db, seeded.first, async (scope) => {
+        const sha256 = createHash('sha256').update(bytes).digest('hex');
+        const asked = await prepareWorkExample(
+          scope,
+          { contentType: 'video/mp4', byteLength: bytes.byteLength, sha256, by },
+          photos,
+        );
+        await photos.receive(asked.url.split('/').at(-1)!, bytes, 'video/mp4');
+        await confirmWorkExample(scope, { documentId: asked.documentId, caption, real: true, by }, photos);
+        return asked.documentId;
+      });
+    const reelId = await upload(clip!, 'Laying a new floor');
+    // A clip ffmpeg cannot read keeps no poster: the page paints a dark card for it.
+    const darkId = await upload(new TextEncoder().encode('not a clip'), 'Plastering a ceiling');
+
+    const view = await page(token);
+    const base = `${API}${path('view', token)}`;
+    expect(view.workGallery).toEqual([
+      {
+        url: `${base}/work/${reelId}`,
+        media: 'video',
+        caption: 'Laying a new floor',
+        real: true,
+        posterUrl: expect.stringMatching(new RegExp(`^${base}/images/${reelId}/[a-f0-9]{64}\\.webp$`)),
+      },
+      { url: `${base}/work/${darkId}`, media: 'video', caption: 'Plastering a ceiling', real: true },
+    ]);
+    const poster = await routes(new Request(view.workGallery![0]!.posterUrl!));
+    expect(poster.status).toBe(200);
+    expect(poster.headers.get('content-type')).toBe('image/webp');
+    expect(poster.headers.get('cache-control')).toBe(PAGE_IMAGE_CACHE_CONTROL);
+    expect(Buffer.from(new Uint8Array(await poster.arrayBuffer()).subarray(8, 12)).toString('latin1')).toBe(
+      'WEBP',
+    );
+  });
+
+  it('shows the business’s team on the price card in its order, hidden while empty, and never across businesses', async () => {
+    const photos = memoryObjectStore({ durability: 'stored' });
+    routes = createQuotePageRoutes({
+      db: t.db,
+      payments,
+      documents,
+      photos,
+      paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
+      publicBaseUrl: `${API}/`,
+      webBaseUrl: WEB,
+      now: () => now,
+      onError: (error) => errors.push(error),
+    });
+    const { token } = await quoted();
+    // Nobody on the team: the page carries no strip at all.
+    expect((await page(token)).team).toBeUndefined();
+
+    /** Upload an invented person's photo and add them, as the desk does. */
+    const add = (
+      business: typeof seeded.first,
+      firstName: string,
+      role: string,
+      bytes: Uint8Array = new TextEncoder().encode(`a portrait of ${firstName}`),
+    ) =>
+      withBusiness(t.db, business, async (scope) => {
+        const sha256 = createHash('sha256').update(bytes).digest('hex');
+        const asked = await prepareTeamPhoto(
+          scope,
+          { contentType: 'image/jpeg', byteLength: bytes.byteLength, sha256, by: systemActor('test') },
+          photos,
+        );
+        await photos.receive(asked.url.split('/').at(-1)!, bytes, 'image/jpeg');
+        await confirmTeamMember(
+          scope,
+          { documentId: asked.documentId, firstName, role, by: systemActor('test') },
+          photos,
+        );
+        return asked.documentId;
+      });
+    const ada = await add(seeded.first, 'Ada', 'Carpentry');
+    const bo = await add(seeded.first, 'Bo', 'Plastering');
+    const cy = await add(seeded.first, 'Cy', 'Runs the desk');
+    const photoAddress = (id: string) => `${path('view', token)}/team/${id}`;
+    const shown = await page(token);
+    expect(shown.team).toEqual([
+      { firstName: 'Ada', role: 'Carpentry', photoUrl: `${API}${photoAddress(ada)}` },
+      { firstName: 'Bo', role: 'Plastering', photoUrl: `${API}${photoAddress(bo)}` },
+      { firstName: 'Cy', role: 'Runs the desk', photoUrl: `${API}${photoAddress(cy)}` },
+    ]);
+    // A person carries a name, a role and a photo, and nothing else: no rating, no job count, no check.
+    expect(Object.keys(shown.team![0]!).sort()).toEqual(['firstName', 'photoUrl', 'role']);
+    // The photo is served through the link's own address, never a bucket's.
+    const redirected = await get(photoAddress(bo));
+    expect(redirected.status).toBe(302);
+    const read = new URL(redirected.headers.get('location')!);
+    const granted = await photos.readGranted(read.pathname.split('/').at(-1)!);
+    expect(granted && new TextDecoder().decode(granted.bytes)).toBe('a portrait of Bo');
+    expect((await get(`${path('view', token)}/team/${randomUUID()}`)).status).toBe(404);
+
+    // A face the encoder can read is shown as its small copy, at a cacheable address of its own.
+    const di = await add(seeded.first, 'Di', 'Electrics', await samplePhoto(1200, 1200));
+    const face = (await page(token)).team!.find((member) => member.firstName === 'Di')!;
+    expect(face.photoUrl).toMatch(
+      new RegExp(`^${API}${path('view', token)}/images/${di}/[a-f0-9]{64}\\.webp$`),
+    );
+    const copy = await routes(new Request(face.photoUrl));
+    expect(copy.status).toBe(200);
+    expect(copy.headers.get('content-type')).toBe('image/webp');
+    expect(copy.headers.get('cache-control')).toBe(PAGE_IMAGE_CACHE_CONTROL);
+
+    // Reordered and renamed, the order is the business's; one left out is gone from the card.
+    await withBusiness(t.db, seeded.first, (scope) =>
+      arrangeTeam(scope, {
+        members: [
+          { documentId: cy, firstName: 'Cy', role: 'Office' },
+          { documentId: ada, firstName: 'Ada', role: 'Carpentry' },
+        ],
+        by: systemActor('test'),
+      }),
+    );
+    expect((await page(token)).team?.map((member) => `${member.firstName}:${member.role}`)).toEqual([
+      'Cy:Office',
+      'Ada:Carpentry',
+    ]);
+    expect((await get(photoAddress(bo))).status).toBe(404);
+    // Off the team, the copy of a face is no longer served either.
+    expect((await routes(new Request(face.photoUrl))).status).toBe(404);
+    // A person comes in only by upload: naming one not on the team is refused.
+    await expect(
+      withBusiness(t.db, seeded.first, (scope) =>
+        arrangeTeam(scope, {
+          members: [{ documentId: bo, firstName: 'Bo', role: 'Plastering' }],
+          by: systemActor('test'),
+        }),
+      ),
+    ).rejects.toBeInstanceOf(TeamError);
+
+    // The other business sees none of it: its own link carries no team, its own team cannot name
+    // this business's photo, and this business's photo is not served through its link.
+    const theirs = await seedQuoteFixture(t.db, seeded.second, {
+      handyman: await seedFixtureHandyman(t.db, seeded.second, 'Pat Placeholder', NOW),
+    });
+    expect((await page(theirs.token)).team).toBeUndefined();
+    expect((await get(`${path('view', theirs.token)}/team/${ada}`)).status).toBe(404);
+    await expect(
+      withBusiness(t.db, seeded.second, (scope) =>
+        arrangeTeam(scope, {
+          members: [{ documentId: ada, firstName: 'Ada', role: 'Carpentry' }],
+          by: systemActor('test'),
+        }),
+      ),
+    ).rejects.toBeInstanceOf(TeamError);
+    const dee = await add(seeded.second, 'Dee', 'Tiling');
+    expect((await page(theirs.token)).team?.map((member) => member.firstName)).toEqual(['Dee']);
+    expect((await page(token)).team?.map((member) => member.firstName)).toEqual(['Cy', 'Ada']);
+    expect((await get(`${path('view', token)}/team/${dee}`)).status).toBe(404);
+
+    // Everyone removed: the strip is hidden again.
+    await withBusiness(t.db, seeded.first, (scope) =>
+      arrangeTeam(scope, { members: [], by: systemActor('test') }),
+    );
+    expect((await page(token)).team).toBeUndefined();
+  });
+
+  it('carries the business’s Wistia videos with a poster, Wistia’s swatch where it set none', async () => {
+    const { token } = await quoted();
+    expect((await page(token)).videos).toBeUndefined();
+    const testimonial = {
+      wistiaId: 'tst0video1',
+      aspect: 1.3333333333333333,
+      posterUrl:
+        'https://embed-ssl.wistia.com/deliveries/0000000000000000000000000000poster.jpg?image_crop_resized=1280x720',
+      previewUrl: 'https://embed-ssl.wistia.com/deliveries/000000000000000000000000000000000preview.mp4',
+      caption: 'A customer on their new kitchen',
+    };
+    const floor = { wistiaId: 'flr0video2', aspect: 1, caption: 'A floor brought back to life' };
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setQuoteVideos(scope, [testimonial, floor], systemActor('test')),
+    );
+    expect((await page(token)).videos).toEqual([
+      testimonial,
+      { ...floor, posterUrl: 'https://fast.wistia.com/embed/medias/flr0video2/swatch' },
+    ]);
+    // A poster from anywhere but Wistia, or a media id that is not one, is refused.
+    for (const bad of [
+      { ...floor, posterUrl: 'https://images.example.invalid/still.jpg' },
+      { ...floor, wistiaId: 'not an id' },
+      { ...floor, aspect: 0 },
+    ])
+      await expect(
+        withBusiness(t.db, seeded.first, (scope) => setQuoteVideos(scope, [bad], systemActor('test'))),
+      ).rejects.toThrow();
+    // Cleared, and the other business never carried them.
+    const theirs = await seedQuoteFixture(t.db, seeded.second, {
+      handyman: await seedFixtureHandyman(t.db, seeded.second, 'Pat Placeholder', NOW),
+    });
+    expect((await page(theirs.token)).videos).toBeUndefined();
+    await withBusiness(t.db, seeded.first, (scope) => setQuoteVideos(scope, [], systemActor('test')));
+    expect((await page(token)).videos).toBeUndefined();
   });
 
   it('shows the approved quote to whoever holds the link, and reading it starts no clock', async () => {
@@ -1046,6 +1428,32 @@ describe('book and pay in one step', () => {
     const second = await checkout(token, { day: THU, slot: 'pm', paymentOption: 'pay_in_full' });
     expect(second).toMatchObject({ amountPence: 19_788, holdExpiresAt: minutesOn(35).toISOString() });
     expect(second.payUrl).not.toBe(first.payUrl);
+  });
+
+  // Intent: a customer who leaves the card page without paying returns to their quote told nothing
+  // was taken. The page reads `?paid=1` as a payment to confirm, so leaving goes to `?paid=0`.
+  it('sends a customer who leaves the card page back to the quote as not paid, and one who pays as paid', async () => {
+    const { token } = await quoted();
+    const asked: Parameters<PaymentProvider['requestPayment']>[0][] = [];
+    routes = createQuotePageRoutes({
+      db: t.db,
+      payments: {
+        ...payments,
+        requestPayment: (request) => {
+          asked.push(request);
+          return payments.requestPayment(request);
+        },
+      },
+      documents,
+      paymentWebhookSecretFor: () => SECRET,
+      publicBaseUrl: API,
+      webBaseUrl: WEB,
+      now: () => now,
+    });
+    await checkout(token, DEPOSIT);
+    expect(asked.map(({ returnUrl, cancelUrl }) => ({ returnUrl, cancelUrl }))).toEqual([
+      { returnUrl: `${WEB}/quote/${token}?paid=1`, cancelUrl: `${WEB}/quote/${token}?paid=0` },
+    ]);
   });
 
   it('lets the customer cancel a payment in progress, and choose again at the price still held', async () => {
@@ -1876,7 +2284,9 @@ describe('the payment provider’s webhook', () => {
     expect(await t.admin(`select 1 from payments where provider_reference = $1`, [reference])).toEqual([]);
   });
 
-  it('texts the customer the date and the handyman’s name once the date is booked', async () => {
+  // Intent: a paid booking tells the customer its day, the window to expect and who is coming, on
+  // WhatsApp while their 24-hour window is open.
+  it('tells the customer the day, the arrival window and the handyman’s name once booked', async () => {
     const { token } = await quoted();
     const started = await checkout(token, DEPOSIT);
     const providers = texting;
@@ -1907,22 +2317,23 @@ describe('the payment provider’s webhook', () => {
     expect(await (await deliver()).json()).toEqual({ ok: true, outcome: 'booked' });
     expect(providers.messaging.sent).toEqual([
       expect.objectContaining({
-        channel: 'sms',
+        channel: 'whatsapp',
         to: seeded.first.customerPhone,
-        body: "You're booked with Sam Sample on Wednesday 7 October 2026. We'll message you when he sets off.",
+        body: "Hi Test, you're booked with Sam on Wednesday 7 October 2026, arriving between 9am and 1pm. We'll message you when he sets off.",
       }),
     ]);
-    // The same payment again books nothing new and texts nothing again.
+    // The same payment again books nothing new and sends nothing again.
     expect(await (await deliver()).json()).toEqual({ ok: true, outcome: 'already_settled' });
     expect(providers.messaging.sent).toHaveLength(1);
     expect(errors).toEqual([]);
   });
 
-  it('tries the booking text again, once, when it did not go after the payment', async () => {
+  // Intent: a confirmation that did not go after the payment is not lost, and goes once.
+  it('tries the booking confirmation again, once, when it did not go after the payment', async () => {
     const { token } = await quoted();
     const started = await checkout(token, DEPOSIT);
     const down = createFakeProviders('down-');
-    down.messaging.failNext('sms', seeded.first.customerPhone, 30008);
+    down.messaging.failNext('whatsapp', seeded.first.customerPhone, 30008);
     const telling = createQuotePageRoutes({
       db: t.db,
       payments,
@@ -1962,9 +2373,9 @@ describe('the payment provider’s webhook', () => {
     expect(await retry()).toBe('sent');
     expect(up.messaging.sent).toEqual([
       expect.objectContaining({
-        channel: 'sms',
+        channel: 'whatsapp',
         to: seeded.first.customerPhone,
-        body: expect.stringMatching(/^You're booked with /),
+        body: expect.stringMatching(/^Hi Test, you're booked with Sam on /),
       }),
     ]);
     // Run again, as a queue may: it has gone, so nothing goes twice.

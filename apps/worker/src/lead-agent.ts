@@ -19,17 +19,20 @@ import {
   type LeadGateRecord,
   type LeadPorts,
   type ProductLinkReader,
+  type QuotePageFacts,
   type QuoteSummary,
 } from '@handy-os/agents';
 import {
   exceptionKey,
   GATE_TAXONOMY,
+  HANDY_AI_WINDOW_DAYS,
   KNOWLEDGE_BASE_SEED,
+  QUOTE_GUARANTEE_MONTHS,
   outOfAreaWords,
   systemActor,
   type LeadState,
 } from '@handy-os/contracts';
-import { attributeTurnToJob, liveAssigneeOf, readHandymanThread } from '@handy-os/comms';
+import { attributeTurnToJob, liveAssigneeOf, readHandymanThread, type Providers } from '@handy-os/comms';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import {
   approvedKnowledge,
@@ -39,7 +42,8 @@ import {
   recordKnowledgeGap,
   isInServiceArea,
   readHouseRules,
-  readServiceArea,
+  checkServiceArea,
+  readServiceAreas,
   autonomyLevel,
   loadKnowledgeBaseSeed,
   isAgentTurn,
@@ -61,16 +65,31 @@ import {
   transitionJobStage,
   type EnquiryLocation,
 } from '@handy-os/desk';
-import { quoteWaitFor, startQuoteWait } from '@handy-os/orchestration';
 import {
+  instantPageStart,
+  nobodyEligible,
+  quotePicksView,
+  quoteWaitFor,
+  startQuoteWait,
+} from '@handy-os/orchestration';
+import {
+  flexOptionsOf,
+  quotePaymentTerms,
   instantFastTrackPrice,
   onSiteMinutes,
+  quotePricedBy,
   loadPriceLock,
   loadQuoteForJob,
   loadQuoteVersion,
   lastSentQuote,
+  revisableVersion,
   quoteLink,
   quoteLinkStandingOf,
+  type QuoteVersionView,
+  deliverQuoteNow,
+  jobAwaitsReview,
+  unsentApprovedVersion,
+  type QuoteMessageComposer,
 } from '@handy-os/quoting';
 import {
   quoteDiary,
@@ -188,6 +207,7 @@ async function readQuote(
     // Handy's price as the quote page sells it: with the Fixed-price guarantee line where the scope
     // was unsure, so the desk can say both prices the customer sees (the standard one and the total).
     const instant = await instantFastTrackPrice(scope, version);
+    const page = await quotePageFacts(scope, quote.jobId, version, now);
     const booking = await loadJobBooking(scope, quote.jobId);
     const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;
     const diary = assigned
@@ -227,8 +247,55 @@ async function readQuote(
         : {}),
       link: link && typeof origin?.value === 'string' ? quoteLink(link.token, origin.value) : null,
       ...(reissued ? { expired: { canRefresh: reissued.kind === null } } : {}),
+      page,
+      pricedBy: quotePricedBy(version),
     };
   });
+}
+
+/**
+ * What the customer's own quote page shows, read from what decides it (the founder, 26 Nov 2026):
+ * Handy's fixed price within its window, from its first day or with no day to book online
+ * (`instantPageStart`, the page's own days); Handy's guide and the handymen's prices; or the quote
+ * page with its own dates and the date tiers this version offers. Then the pay-in-full saving its
+ * payment terms give, and the page's guarantee. Customer picks' page (`quotePicksView`) stands until a
+ * person approved the price or a handyman holds the job, when the page is the ordinary quote page.
+ */
+async function quotePageFacts(
+  scope: BusinessScope,
+  jobId: string,
+  version: QuoteVersionView,
+  now: Date,
+): Promise<QuotePageFacts> {
+  const picks = await quotePicksView(scope, jobId, now);
+  const terms = await quotePaymentTerms(scope, version.pricing);
+  const payInFullPercent =
+    terms.payInFullDiscountBps > 0 ? Math.round(terms.payInFullDiscountBps / 100) : null;
+  if (picks && !picks.held) {
+    const start = picks.mode === 'instant' ? await instantPageStart(scope, jobId, version, now) : null;
+    return {
+      kind: picks.mode === 'instant' ? 'instant' : 'guide',
+      windowDays: start?.withinWindow ? HANDY_AI_WINDOW_DAYS : null,
+      firstDay: start?.day ?? null,
+      dateOptions: [],
+      checkFirst: Boolean(picks.instant?.checkFirst),
+      payInFullPercent,
+      guaranteeMonths: QUOTE_GUARANTEE_MONTHS,
+    };
+  }
+  // The tiers the page offers (apps/api's `tiersOnPage`): Priority only with a day in its reach.
+  const tiers = (flexOptionsOf(version.flexOptions)?.tiers ?? []).filter(
+    (tier) => !tier.premium || tier.days.length > 0,
+  );
+  return {
+    kind: 'full',
+    windowDays: null,
+    firstDay: null,
+    dateOptions: tiers.map((tier) => tier.tier),
+    checkFirst: false,
+    payInFullPercent,
+    guaranteeMonths: QUOTE_GUARANTEE_MONTHS,
+  };
 }
 
 /**
@@ -325,6 +392,12 @@ export function leadAgentFor(
    * behind it (`listed` false), no postcode is judged unplaced when it lands.
    */
   locatePostcode?: ((postcode: string) => EnquiryLocation | null) & { readonly listed?: boolean },
+  /**
+   * How the turn sends the quote as its own reply when it goes on that turn (`LeadPorts.deliverQuote`):
+   * the gate's providers, the customer's web origin and the quote message's composer. Absent, the
+   * quote goes by its queued send and the turn's reply goes as written.
+   */
+  quoteDelivery?: { providers: Providers; publicSiteOrigin?: string; compose?: QuoteMessageComposer },
 ): LeadDeskDeps {
   return {
     ...(nudges
@@ -475,6 +548,9 @@ export function leadAgentFor(
                 : sent
                   ? 'quoted'
                   : leadCase.state;
+        // A revision waiting for her handyman is read past the pending-input fence `loadQuoteForJob`
+        // keeps: her message being answered does not hide that the new link is still to come.
+        const revising = !!(await revisableVersion(scope, jobId))?.revisionId;
         // Only an accepted job carries a handyman's name into the case (ruling 276).
         const accepted = (await handymenOf(scope, jobId)).accepted;
         // Where her link stands, as her page would answer her once this turn's reply has gone: the
@@ -499,6 +575,7 @@ export function leadAgentFor(
               ...(leadCase.answering ? earlier.map((turn) => turn.id) : []),
             ])
           : null;
+        const checking = !!quote && !sent && (await jobAwaitsReview(scope, jobId));
         return {
           ...leadCase,
           state,
@@ -509,6 +586,8 @@ export function leadAgentFor(
                 ref: quote.quoteId,
                 status: state === 'booked' || state === 'post_job' ? 'accepted' : sent ? 'sent' : 'draft',
                 ...(link && link.standing !== 'none' && sent ? { link: link.standing } : {}),
+                ...(revising && sent ? { revising: true } : {}),
+                ...(checking ? { checking: true as const } : {}),
               }
             : leadCase.quote,
         };
@@ -519,17 +598,30 @@ export function leadAgentFor(
         serviceArea: (postcode) => withBusiness(db, context, (scope) => isInServiceArea(scope, postcode)),
         outOfAreaLine: (postcode) =>
           withBusiness(db, context, async (scope) => {
-            const districts = await readServiceArea(scope);
-            if (districts === null || (await isInServiceArea(scope, postcode))) return null;
-            return outOfAreaWords(districtOf(postcode), districts);
+            if (await isInServiceArea(scope, postcode)) return null;
+            return outOfAreaWords(districtOf(postcode), await readServiceAreas(scope));
           }),
-        // An in-area postcode the directory does not place: nobody can be offered the job, so Ben has
-        // the card the offer chain would raise at quoting (nobody to offer) when the postcode lands,
-        // once a job. The chain's card has the same key, so it stays one card (golden 121's branch).
+        checkArea: (place) =>
+          withBusiness(db, context, async (scope) => {
+            const found = await checkServiceArea(scope, place);
+            return {
+              ...found,
+              outOfAreaLine:
+                found.status === 'not_covered' && found.matched
+                  ? outOfAreaWords(found.matched.value, await readServiceAreas(scope))
+                  : null,
+            };
+          }),
+        // Nobody can be offered the job, because the directory does not place its in-area postcode or
+        // because no handyman is eligible for it: Ben has his `nobody_to_offer` card as the postcode
+        // lands, once a job (golden 121's branch).
         postcodeLanded: async (postcode) => {
           const jobId = c.jobId;
-          if (!jobId || !locatePostcode || locatePostcode.listed === false) return;
-          if (locatePostcode(fullPostcodeIn(postcode) ?? '')) return;
+          if (!jobId) return;
+          const unplaced =
+            !!locatePostcode &&
+            locatePostcode.listed !== false &&
+            !locatePostcode(fullPostcodeIn(postcode) ?? '');
           await withBusiness(db, context, async (scope) => {
             await assertCurrent?.(scope);
             if (!(await isInServiceArea(scope, postcode))) return;
@@ -544,6 +636,7 @@ export function leadAgentFor(
               )
               .limit(1);
             if (raised) return;
+            if (!unplaced && !(await nobodyEligible(scope, jobId, now()))) return;
             await raiseUnassigned(scope, {
               jobId,
               reason: 'nobody_to_offer',
@@ -554,8 +647,9 @@ export function leadAgentFor(
         },
         // Under customer picks Handy's own price goes out whoever is free to do the job, and picks
         // raises its own cards if nobody offers or claims it. The one draft that waits is a job
-        // Ben has to place first (`nobody_to_offer`, above): he has that card already, so the reply
-        // promises no time and nothing more is held for him.
+        // Ben has to place first (`nobody_to_offer`: raised above, or by the price writer when no
+        // handyman is vetted): he has that card already, so the reply promises no time and nothing
+        // more is held for him.
         coverage: async () =>
           !!c.jobId &&
           (
@@ -571,6 +665,34 @@ export function leadAgentFor(
                 quoteWaitFor(scope, { jobId: c.jobId!, versionId, covered }, now()),
               )
             : null,
+        // The approved quote that has not gone, sent now as the turn's reply through the one
+        // delivery path (@handy-os/quoting `deliverQuoteNow`): composed, retried, keyed by version.
+        ...(quoteDelivery
+          ? {
+              deliverQuote: async ({ answer }) => {
+                const jobId = c.jobId;
+                if (!jobId) return null;
+                const standing = await withBusiness(db, context, async (scope) => {
+                  await assertCurrent?.(scope);
+                  return unsentApprovedVersion(scope, jobId);
+                });
+                if (!standing) return null;
+                return deliverQuoteNow(db, context, {
+                  providers: quoteDelivery.providers,
+                  ...(quoteDelivery.publicSiteOrigin
+                    ? { publicSiteOrigin: quoteDelivery.publicSiteOrigin }
+                    : {}),
+                  ...(quoteDelivery.compose ? { compose: quoteDelivery.compose } : {}),
+                  pageStart: instantPageStart,
+                  now: now(),
+                  jobId,
+                  quoteId: standing.quoteId,
+                  versionId: standing.versionId,
+                  answer,
+                });
+              },
+            }
+          : {}),
         transitionStage: async (to) => {
           if (!c.jobId) throw new Error('the case has no job to transition');
           await withBusiness(db, context, async (scope) => {
@@ -590,9 +712,9 @@ export function leadAgentFor(
             autonomyLevel(scope, action, await caseSegment(scope, file.id)),
           ),
         knowledge: () => withBusiness(db, context, approvedKnowledge),
-        knowledgeGap: ({ question }) =>
+        knowledgeGap: ({ question, note }) =>
           withBusiness(db, context, (scope) =>
-            recordKnowledgeGap(scope, { question }, systemActor('lead'), now()).then(() => undefined),
+            recordKnowledgeGap(scope, { question, note }, systemActor('lead'), now()).then(() => undefined),
           ),
         readProductLink: readLink,
         readQuote: (ref) => readQuote(db, context, ref, now()),

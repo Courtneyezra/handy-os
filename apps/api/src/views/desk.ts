@@ -26,7 +26,15 @@ import {
   type UnassignedReason,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { addressesOfParty, findPartyByAddress, parseAddress, optOutBarring } from '@handy-os/identity';
+import {
+  addressesOfParty,
+  can,
+  findPartyByAddress,
+  parseAddress,
+  optOutBarring,
+  phonesOfParties,
+  type Principal,
+} from '@handy-os/identity';
 import {
   listOpenExceptions,
   readCommunicationRecovery,
@@ -37,9 +45,16 @@ import {
   type CaseFile,
   type OpenException,
 } from '@handy-os/desk';
+import {
+  instantFastTrackPrice,
+  keepAnEyeOf,
+  loadCurrentQuoteVersions,
+  loadQuoteVersion,
+} from '@handy-os/quoting';
 import { and, count, desc, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
-import { signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
+import { readUnsentQuote, signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
 import { absoluteObjectUrl } from '../object-url';
+import { openQuestionsOf } from './quotes';
 import { speedToLead } from './speed-to-lead';
 import { loadJobs, OPEN_STAGES } from './jobs';
 import { loadOfferTrails } from './offers';
@@ -114,7 +129,7 @@ async function conversationCustomers(
 }
 
 /** Open rows of the exceptions table, as the cards Ben's screen reads. */
-export const storedExceptions: ExceptionSource = async (scope) => {
+export const storedExceptions: ExceptionSource = async (scope, now) => {
   const open = await listOpenExceptions(scope);
   const leadFlags = open.filter((row) => row.kind === 'held' && row.reason === 'lead_flag');
   const flagConversations = leadFlags.flatMap((row) => (row.conversationId ? [row.conversationId] : []));
@@ -220,6 +235,27 @@ export const storedExceptions: ExceptionSource = async (scope) => {
       .limit(1);
     if (call?.body.trim()) callWords.set(row.key, call.body);
   }
+  // A held price card's draft, priced as the customer would pay it booking now.
+  const reviews = new Map<string, NonNullable<Extract<ExceptionItem, { kind: 'held' }>['review']>>();
+  for (const row of open) {
+    if (row.kind !== 'held' || !row.context.review) continue;
+    const { quoteVersionId, reasons } = row.context.review;
+    const version = await loadQuoteVersion(scope, quoteVersionId);
+    if (!version) continue;
+    reviews.set(row.key, {
+      versionId: quoteVersionId,
+      reasons,
+      totalPence: (await instantFastTrackPrice(scope, version)).totalPence,
+      lines: version.lines
+        .filter((line) => line.status !== 'declined')
+        .map((line) => ({
+          lineKey: line.lineKey,
+          description: line.description,
+          minutes: line.minutes,
+          pence: line.linePence,
+        })),
+    });
+  }
   // A visit card's why, and the wording of the line the handyman could not price unseen.
   const visits = new Map<string, NonNullable<Extract<ExceptionItem, { kind: 'held' }>['visit']>>();
   for (const row of open) {
@@ -238,6 +274,40 @@ export const storedExceptions: ExceptionSource = async (scope) => {
           )
       : [];
     visits.set(row.key, { why, ...(line ? { lineDescription: line.description } : {}) });
+  }
+  // A quote card shows the quote as it stands now, so Ben decides on what would go.
+  const unsentQuotes = new Map<
+    string,
+    NonNullable<Extract<ExceptionItem, { kind: 'held' }>['unsentQuote']>
+  >();
+  for (const row of open) {
+    if (row.kind !== 'held' || !row.context.unsentQuote) continue;
+    const standing = await readUnsentQuote(scope, row.context.unsentQuote.versionId, now);
+    if (!standing) continue;
+    const [lead] = await scope.tx
+      .select({ name: parties.displayName })
+      .from(assignments)
+      .innerJoin(
+        parties,
+        and(eq(parties.businessId, assignments.businessId), eq(parties.id, assignments.contractorPartyId)),
+      )
+      .where(
+        and(
+          eq(assignments.businessId, scope.businessId),
+          eq(assignments.jobId, standing.version.jobId),
+          eq(assignments.role, 'lead'),
+          isNull(assignments.releasedAt),
+        ),
+      );
+    const openQuestions = openQuestionsOf(standing.version.openQuestions);
+    unsentQuotes.set(row.key, {
+      draftedAt: row.context.unsentQuote.draftedAt,
+      state: standing.state,
+      totalPence: standing.version.totalPence,
+      lines: standing.version.lines.map((line) => ({ description: line.description, pence: line.linePence })),
+      ...(openQuestions.length ? { openQuestions: openQuestions.map(({ question }) => question) } : {}),
+      ...(lead ? { handymanName: lead.name } : {}),
+    });
   }
   const jobIds = open.flatMap((row) => (row.jobId ? [row.jobId] : []));
   const records = await loadJobs(scope, jobIds);
@@ -348,6 +418,8 @@ export const storedExceptions: ExceptionSource = async (scope) => {
             ...(callTasks.get(item.id) ? { callTask: callTasks.get(item.id) } : {}),
             ...(callWords.get(item.id) ? { callWords: callWords.get(item.id) } : {}),
             ...(visits.get(item.id) ? { visit: visits.get(item.id) } : {}),
+            ...(unsentQuotes.get(item.id) ? { unsentQuote: unsentQuotes.get(item.id) } : {}),
+            ...(reviews.get(item.id) ? { review: reviews.get(item.id) } : {}),
             ...(leadFlagNotes.has(item.id) ? { leadFlagNotes: leadFlagNotes.get(item.id) } : {}),
           }
         : item.kind === 'outside_guardrails' && markedLines.has(item.id)
@@ -745,8 +817,11 @@ export async function withReceiptPhotos(
 /** How many jobs the desk's list carries at most. It is a list to look through, not a report. */
 const DESK_JOBS_LIMIT = 200;
 
-/** Active and finished jobs in the business, newest first, with who holds them. */
-export async function deskJobs(scope: BusinessScope): Promise<DeskJobsView> {
+/**
+ * Active and finished jobs in the business, newest first, with who holds them. The customer's own
+ * number is on each card only for a viewer who may see it.
+ */
+export async function deskJobs(scope: BusinessScope, principal: Principal): Promise<DeskJobsView> {
   const open = await scope.tx
     .select({ jobId: jobs.id })
     .from(jobs)
@@ -775,10 +850,27 @@ export async function deskJobs(scope: BusinessScope): Promise<DeskJobsView> {
       ),
     );
   const leadOf = new Map(leads.map((row) => [row.jobId, row.name]));
+  const phones = can(principal, 'customers.see_contact')
+    ? await phonesOfParties(
+        scope,
+        [...records.values()].map((record) => record.customerPartyId),
+      )
+    : new Map<string, string>();
+  const openJobs = [...records.values()].filter((record) => record.open);
+  const eyes = await keepAnEyeOf(
+    scope,
+    openJobs.map((record) => ({ jobId: record.card.jobId, customerPartyId: record.customerPartyId })),
+    await loadCurrentQuoteVersions(
+      scope,
+      openJobs.map((record) => record.card.jobId),
+    ),
+  );
 
   return {
     jobs: jobIds.flatMap((jobId) => {
       const record = records.get(jobId);
+      const customerPhone = record && phones.get(record.customerPartyId);
+      const keepAnEye = eyes.get(jobId);
       return record
         ? [
             {
@@ -786,6 +878,8 @@ export async function deskJobs(scope: BusinessScope): Promise<DeskJobsView> {
               customerName: record.customerName,
               customerPartyId: record.customerPartyId,
               leadName: leadOf.get(jobId) ?? null,
+              ...(customerPhone ? { customerPhone } : {}),
+              ...(keepAnEye ? { keepAnEye } : {}),
             },
           ]
         : [];

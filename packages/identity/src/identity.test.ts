@@ -21,6 +21,7 @@ import {
 } from '@handy-os/db/testing';
 import { authenticate, createStubAuthProvider, type AuthIdentity } from './auth';
 import { linkLogin } from './logins';
+import { addIdentifier, createParty, phonesOfParties } from './parties';
 import { can, PermissionDeniedError, requireCapability, type Principal } from './permissions';
 import { assignRole, loadPrincipal, revokeRole } from './roles';
 
@@ -61,6 +62,7 @@ describe('roles and permissions as data', () => {
     expect(granted('operator').sort()).toEqual([
       'approvals.decide',
       'contacts.lift_stop',
+      'customers.see_contact',
       'data.erase',
       'desk.reply',
       'desk.view_all',
@@ -72,6 +74,15 @@ describe('roles and permissions as data', () => {
       'knowledge.edit',
       'showcase.manage',
       'threads.hold',
+    ]);
+  });
+
+  // Intent (the ask for the desk's call-back number): the office sees it, and nobody else ever does.
+  it('only the office may see a customer’s own number', () => {
+    expect(ROLES.filter((role) => can(principal(role), 'customers.see_contact')).sort()).toEqual([
+      'admin',
+      'operator',
+      'owner',
     ]);
   });
 
@@ -98,6 +109,7 @@ describe('roles and permissions as data', () => {
       'handymen.manage',
       'showcase.manage',
       'feed.manage',
+      'customers.see_contact',
     ];
     for (const capability of office) expect(can(principal('contractor'), capability), capability).toBe(false);
     expect(granted('contractor')).toEqual(
@@ -231,6 +243,51 @@ describe('role assignments', () => {
         seeded.second.parties.customer,
       ]),
     ).toEqual([]);
+  });
+});
+
+// Intent (the ask for the desk's call-back number): of a customer's numbers it shows the one
+// proven most recently, and the first they gave while none is proven.
+describe('the number to ring a customer back on', () => {
+  const by = partyActor(randomUUID());
+
+  /** A new customer given these addresses one after another, each in its own transaction. */
+  async function customer(...given: Array<{ phone?: string; email?: string; provenAt?: string }>) {
+    const partyId = await withBusiness(t.db, seeded.first, (scope) =>
+      createParty(scope, { createdFrom: 'whatsapp', by }),
+    );
+    for (const { phone, email, provenAt } of given)
+      await withBusiness(t.db, seeded.first, (scope) =>
+        addIdentifier(scope, {
+          partyId,
+          address: phone ? { kind: 'phone_e164', value: phone } : { kind: 'email', value: email! },
+          source: 'whatsapp',
+          ...(provenAt ? { provenOn: 'whatsapp' as const, at: new Date(provenAt) } : {}),
+          by,
+        }),
+      );
+    return partyId;
+  }
+
+  it('is the one proven most recently, else the first given; a customer with no number has none', async () => {
+    const provenTwice = await customer(
+      { phone: '+447700900901', provenAt: '2026-10-01T09:00:00Z' },
+      { phone: '+447700900902', provenAt: '2026-10-05T09:00:00Z' },
+    );
+    const provenLater = await customer(
+      { phone: '+447700900903' },
+      { phone: '+447700900904', provenAt: '2026-10-01T09:00:00Z' },
+    );
+    const neverProven = await customer({ phone: '+447700900905' }, { phone: '+447700900906' });
+    const emailOnly = await customer({ email: 'email.only@example.invalid' });
+    const phones = await withBusiness(t.db, seeded.first, (scope) =>
+      phonesOfParties(scope, [provenTwice, provenLater, neverProven, emailOnly]),
+    );
+    expect(Object.fromEntries(phones)).toEqual({
+      [provenTwice]: '+447700900902',
+      [provenLater]: '+447700900904',
+      [neverProven]: '+447700900905',
+    });
   });
 });
 

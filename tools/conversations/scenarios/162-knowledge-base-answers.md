@@ -22,7 +22,7 @@ Checks: the signed insurance entry (rulings 140, 168), its £2 million cover as 
 Checks: the hours entry is a draft, so the knowledge base can't answer yet: an honest answer from the desk (rulings 273, 277), no invented fact, nothing for Ben; never “we work weekends”, “we'll check” or “get back to you”; no citation marker.
 
 **Customer:** Do you cover West Bridgford? My mum might need something doing too
-> We cover Nottingham, Derby and the surrounding areas, within about 20 miles, including Beeston, West Bridgford, Arnold, Carlton, Hucknall, Allestree and Mickleover.
+> We cover Nottingham, Derby and the surrounding areas, including Beeston, Allestree, West Bridgford, Mickleover, Arnold, Littleover, Carlton and Darley Abbey.
 > Just tell us what your mum needs doing and we'll add it to the visit.
 
 Checks: from the signed areas entry; nothing for Ben; no citation marker.

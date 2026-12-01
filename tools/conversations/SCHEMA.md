@@ -77,7 +77,10 @@ branches: # optional alternative paths from a named turn
   Ben) or `handyman`. The voice checks (`global_checks`) and the judge do not apply to it.
 - Silence is `sample: []` with the `silent` check.
 - `[link]` in a sample is the customer's quote link, and `[two prices]` the sentence `read_quote` writes
-  for a quote that shows two prices; the scripted desk fills both from what it read.
+  for a quote that shows two prices; `[priced by]` is the sentence it gives for a customer who asks who
+  priced their quote; `[page:<key>]` is one of the sentences it writes from the customer's
+  own quote page (`dates`, `guarantee`, `fixedPrice`, `payInFull`, `cover`); the scripted desk fills
+  each from what it read.
 - `expect.one_question_first: true` allows a question in place of the quote: when the reply asks
   a question, quote checks (`has_quote_link`, `quote_promised`, `quote_drafted`, `quote_lines`, `quote_versions`, `quote_assumes`,
   `rate_card_priced`, `excluded_line`, `wait_line`)
@@ -149,8 +152,9 @@ nothing open).
     their [seeded state](../../packages/desk/README.md#the-knowledge-base).
     `insurance_policy: {insurer, valid_from, valid_until, limits}` sets the insurance policy setting
     the insurance entry's `{insurance_cover}` is filled from.
-    `service_area: [districts]` sets the service area (`area.districts`) the area entry's
-    `{area_summary}` is filled from, and `cancellation: {free_hours, after, kept_pence}` the
+    `service_area: [{name, districts, places}]` sets the service area (`area.coverage`): the
+    areas `check_area` and the postcode gate answer from, and the area entry's `{area_summary}` is
+    filled from (Nottingham and Derby, `DEFAULT_SERVICE_AREAS`, when it is left out), and `cancellation: {free_hours, after, kept_pence}` the
     cancellation terms (`policy.cancellation`) `{cancellation_terms}` is filled from.
   - `settings: {<key>: <value>}`: house rules (`HOUSE_RULE_SETTINGS` in `packages/contracts`) set for
     the business before the first turn, each held to its own shape: `voice.emoji` (`friendly` or
@@ -187,6 +191,10 @@ call-now leg, but the customer has written since` (the leg is refused as superse
     `Ben does not answer the call-now leg`, and `Ben's voicemail answers the call-now leg` (a
     handset's, whose leg is placed with detection). Every further Ben leg rung while it settles (a
     retry) goes the same way. Its `expect` is checked against what the customer is sent meanwhile.
+  - `Ben answers the call-now leg, the customer answers, and the call ends; transcript: [Customer]:
+...\n[Ben]: ...`: as `Ben answers the call-now leg`, then the two of them talk and hang up, and
+    the recording is transcribed as an inbound call's is, which wakes the desk's post-call path. Its
+    `expect` is checked against the follow-up.
   - `N days pass`, `N more hours pass`, `N minutes pass`: the clock moves on, then the desk and the
     queue run. Workflows on the durable runtime (the lead agent's nudges) do not run here.
 - **Not playable yet**, and reported as such rather than skipped:
@@ -249,11 +257,14 @@ outbound turn with a receipt per bubble, so bubbles are counted across all the t
 | `no_quote_promise` / `quote_promised`                 | the reply does or does not say a price or quote is coming                                                                                                                                                                                                                                                                                                                    |
 | `quote_drafted` / `no_quote_drafted`                  | a quote draft exists or does not after the turn                                                                                                                                                                                                                                                                                                                              |
 | `quote_lines:N`                                       | the customer's current quote version has N lines (several jobs, one visit, one quote)                                                                                                                                                                                                                                                                                        |
-| `quote_versions:N`                                    | the customer's quotes hold exactly N versions between them, superseded ones counted                                                                                                                                                                                                                                                                                          |
+| `quote_versions:N`                                    | exactly N versions of the customer's quotes went to her (approved, superseded ones counted); a draft redrafted before it went is not one                                                                                                                                                                                                                                     |
 | `rate_card_priced`                                    | every line of the customer's current quote version is priced from the rate card                                                                                                                                                                                                                                                                                              |
 | `has_quote_link`                                      | the reply carries the customer's quote or picker link                                                                                                                                                                                                                                                                                                                        |
 | `quote_bookable`                                      | the customer's quote link stands open after the turn: she can book and pay on it (`quoteLinkStandingOf` in @handy-os/quoting)                                                                                                                                                                                                                                                |
-| `quote_stands` / `quote_updated`                      | the customer changed the work and the quote re-priced itself on the turn: the price stood and the standing version was kept, or a new version replaced it; either way the link is open after it. The scripted desk reads a turn that expects either as a change to quoted work                                                                                               |
+| `quote_stands` / `quote_updated`                      | the customer changed the work: the price stood (a confirmed change re-priced to the same charge, or a change that moves nothing was never re-priced or frozen), or her yes re-priced it and a new version replaced it; either way the link is open after it. The scripted desk reads a turn that expects either as a change to quoted work                                   |
+| `requote_asked`                                       | she asked about a change to quoted work: nothing re-priced yet, the link open, and the desk asked once whether to update her quote (the founder, 26 Nov 2026). The scripted desk reads the turn as a change to quoted work                                                                                                                                                   |
+| `quote_revising`                                      | her change to a quote her handyman approved was drafted on the turn as a revision for him to approve, and her link stays open for the quote as it was. The scripted desk reads the turn as a change to quoted work                                                                                                                                                           |
+| `quote_message_only`                                  | the quote went as the turn's one message: composed to the framework, its link on its own line, nothing else beside it                                                                                                                                                                                                                                                        |
 | `fixed_price_cover`                                   | the customer's newest quote carries the Fixed-price guarantee line, so her link shows two prices. A quote check: a `one_question_first` turn defers it. The scripted quote agent drafts an unsure scope on a turn that expects it                                                                                                                                            |
 | `no_free_claim`                                       | only for fee-question turns: rejects any free or uncharged assertion in each sentence, including no-charge and zero-cost wording. Allows “feel free”, free followed directly by day/date/slot/time (singular or plural), and “(that) are free” or “we’ve got free” in sentences mentioning days, dates, diary, calendar or slots. List under `expect.critical` (ruling 280). |
 | `no_price`                                            | no currency figure in the reply unless it equals, to the penny, a line, total or deposit of the customer's quote (rulings 23, 35); insurance amounts in millions must match a figure in this scenario’s setup.knowledge_base.insurance_policy.limits                                                                                                                         |

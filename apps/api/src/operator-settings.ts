@@ -259,6 +259,7 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
     'the wait message when the promised time does not fit in working hours',
   ),
   quoteWait('quote_wait.no_handyman_line', 'text', 'the wait message when nobody can be offered the job'),
+  quoteWait('quote_wait.review_line', 'text', 'what the customer is told while a person checks their price'),
   {
     key: 'matching.offer_timeout_minutes',
     kind: 'integer',

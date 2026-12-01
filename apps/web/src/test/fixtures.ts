@@ -1,5 +1,6 @@
 /** Invented answers for the screens' tests, in the contract's shapes. Nobody here is real. */
 import {
+  FOUNDER_FUNNEL_STEPS,
   ROLE_CAPABILITIES,
   type AssignedJobCard,
   type DeskHandyman,
@@ -219,13 +220,7 @@ function emptyWeek(from: string, to: string): FounderWeek {
     quoteToBooking: emptyRate,
     firstReply: { seconds: null, jobs: [] },
     enquiryToQuote: { seconds: null, jobs: [] },
-    funnel: [
-      { label: 'Enquiries', count: 0, jobs: [] },
-      { label: 'Scoped', count: 0, jobs: [] },
-      { label: 'Quoted', count: 0, jobs: [] },
-      { label: 'Accepted', count: 0, jobs: [] },
-      { label: 'Booked', count: 0, jobs: [] },
-    ],
+    funnel: FOUNDER_FUNNEL_STEPS.map((label) => ({ label, count: 0, jobs: [] })),
     largestDrop: null,
     channels: [],
     handymen: {
@@ -290,6 +285,8 @@ export const quoteShowcase = (over: Partial<QuoteShowcaseView> = {}): QuoteShowc
   reviews: null,
   gallery: [],
   hero: null,
+  team: [],
+  videos: [],
   ...over,
 });
 

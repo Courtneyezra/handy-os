@@ -16,7 +16,8 @@
  * would ask nothing more lets go what cannot be had and moves the case to ready. The question budget
  * never holds back the postcode, which ready needs: with the budget spent and no postcode yet, what is
  * still open is let go unless ready requires it (`questionRequiredForReady`); an unanswered required
- * question stays open for a reminder. Otherwise the postcode is the step. The postcode ask
+ * question stays open for a reminder. A spent budget makes the call the step only where code can tell
+ * it helps (`callHelps`). Otherwise the postcode is the step. The postcode ask
  * invites whose place it is only while the case does not say; code decides that, not the lead.
  *
  * Null outside scoping, before the job has a category (finding out what it is stays the lead's), and
@@ -33,6 +34,7 @@ import {
   RE_MEDIA_ASK,
   briefHasPostcode,
   callDue,
+  callWantedFirst,
   caseQuestionBudget,
   jobDetailAsks,
   photoDue,
@@ -40,6 +42,7 @@ import {
   questionAfterPostcode,
   questionRequiredForReady,
   reopenUnaskable,
+  rulesOf,
   scopingStillNeeded,
   unansweredQuestions,
 } from '../tools/lead/tools';
@@ -50,7 +53,8 @@ export { callDue, photoDue } from '../tools/lead/tools';
 
 export type NextStep =
   | { kind: 'offer_call' }
-  | { kind: 'ask_video' }
+  /** `shots`: what to film for this job, in plain words (`videoShots`). */
+  | { kind: 'ask_video'; shots: string }
   /** `letGo`: the question budget is spent, so a question their message does not answer is let go, never reminded. */
   | { kind: 'settle'; question: OpenQuestion; then: NextStep; letGo?: boolean }
   | { kind: 'ask_field'; field: Pick<GateMissingField, 'key' | 'label'> }
@@ -61,9 +65,50 @@ export type NextStep =
   | { kind: 'let_go_ready'; keys: string[] }
   | { kind: 'ready' };
 
+/**
+ * What to film for each kind of work, in plain words a customer can follow (the founder, 26 Nov 2026:
+ * "a quick video of the wall it's going on, talking us through it" left a customer mounting a TV
+ * unsure what we wanted). Named for the job, so the ask says what to show and not only "the job".
+ */
+export const VIDEO_SHOTS: Readonly<Record<string, string>> = {
+  tap_replacement: 'the tap, and the pipes under the sink with the cupboard cleared',
+  shelving: 'the wall the shelves are going on, from far enough back to see all of it',
+  fence_repair: 'the damaged panels and the posts either side, from both sides if you can',
+  decking: 'the whole area, then the boards and the frame underneath close up',
+  door_repair: 'the door opening and closing, and close up where it catches or is broken',
+  extractor_fan: 'the fan and the wall or ceiling around it, and where it switches on',
+  plaster_repair: 'the damaged patch close up, then from further back so we can see the size',
+  sealant: 'the whole run of sealant, close up along its length',
+  tv_mounting:
+    "the wall it's going on, from far enough back to see the whole wall, and the sockets and any cables near it",
+  flat_pack: "the boxes with their labels, and the space it's going in",
+  painting: 'each room or wall to be painted, slowly all the way round',
+  curtain_poles: 'the window and the wall above it, end to end',
+  garden_building:
+    "the base it's going on, from far enough back to see all of it, and the boxes if you have them",
+  door_fitting: 'the door frame, and the old door if there is one',
+};
+
+/** The shots for the case's job, or a plain fallback for work with none named. */
+export function videoShots(c: Pick<LeadCase, 'brief'>): string {
+  return VIDEO_SHOTS[c.brief.category ?? ''] ?? 'the job and the area around it';
+}
+
 /** A call can still be offered on this case: for the budget's end, not only when call-first makes it due. */
 const callStillOffered = (c: LeadCase) =>
   !!c.callFirst && !c.callOffered && !c.prefersText && !c.spokeToPerson && !c.callDeclined;
+
+const RE_STRUGGLING =
+  /\b(?:hard|difficult|tricky) to (?:explain|describe|put into words)\b|\b(?:not sure|don['’]?t know|no idea) how to (?:explain|describe|put it)\b|\bcan(?:['’]?t|not) (?:really |quite )?(?:explain|describe) (?:it|this|properly|what)\b|\beasier to (?:explain|talk it through) (?:on|over) the phone\b/i;
+
+/**
+ * A call code can tell will help (ruling 270): the house rules' call-first jobs, or a customer who
+ * says they cannot explain it. A job hard to judge or likely a large one is the lead's to read, and
+ * a house that offers calls only on request gets none from here.
+ */
+const callHelps = (c: LeadCase) =>
+  rulesOf(c).callOffer !== 'on_request' &&
+  (callWantedFirst(c) || c.thread.some((m) => m.from === 'customer' && RE_STRUGGLING.test(m.text)));
 
 /** The case's next step, or null where the lead keeps the choice. */
 export function nextStep(c: LeadCase, trigger: LeadTrigger, config: StateConfigEntry): NextStep | null {
@@ -85,7 +130,7 @@ export function nextStep(c: LeadCase, trigger: LeadTrigger, config: StateConfigE
   // or the one question after the postcode is answered (ruling 268), the quote is drafted without it.
   const quoteNext =
     (briefHasPostcode(c) && scopingStillNeeded(c).length === 0) || !!questionAfterPostcode(c)?.answered;
-  if (photoDue(c) && !quoteNext) return { kind: 'ask_video' };
+  if (photoDue(c) && !quoteNext) return { kind: 'ask_video', shots: videoShots(c) };
   const settled = afterQuestions(c, config);
   const open = unansweredQuestions(c)[0];
   if (!open) return settled;
@@ -101,7 +146,7 @@ function afterQuestions(c: LeadCase, config: StateConfigEntry): NextStep {
   if (needed.length) {
     if (afterPostcode?.answered) return { kind: 'let_go_ready', keys: needed.map((f) => f.key) };
     if (budgetSpent) {
-      if (callStillOffered(c)) return { kind: 'offer_call' };
+      if (callStillOffered(c) && callHelps(c)) return { kind: 'offer_call' };
       // Ready needs the postcode, which the budget never holds back (the sweep of 5 Nov 2026, s015).
       const keys = needed.map((f) => f.key);
       return briefHasPostcode(c)
@@ -130,7 +175,7 @@ export function nextStepWords(step: NextStep): string {
     case 'offer_call':
       return "offer the call with offer_call, its invitation as the reply's last bubble, with no question about the job beside it";
     case 'ask_video':
-      return 'ask once for a short video with them talking us through it (a photo only for a label, a serial plate or a single measurement), as a light request, in a reply that asks nothing else';
+      return `ask once for a short video of ${step.shots}, with them talking us through it, and say it's so we can price it without a visit (a photo only for a label, a serial plate or a single measurement), as a light request, in a reply that asks nothing else`;
     case 'settle':
       return step.letGo
         ? `the question budget is spent, so ${step.question.id} (${JSON.stringify(step.question.text)}) is not asked again: record what their messages say of it, or its detail as "${NOT_KNOWN}" at confidence 0.9 from the customer's latest message, settle it with update_brief settled_questions, then ${nextStepWords(step.then)}`

@@ -201,3 +201,34 @@ describe('the hidden price detail', () => {
     ).toMatch(/Scoping still needs: nothing the gate asks for\. No hidden detail is left to ask about\./);
   });
 });
+
+// The founder, 26 Nov 2026: a bath panel job (a frame and an MDF panel) was asked whether the bath's
+// water supply had a working isolation valve. A category's questions are asked only of work in scope.
+describe('a small job that is not work on the water', () => {
+  const odd = (job: string) =>
+    leadCase({
+      thread: thread(['customer', job]),
+      brief: {
+        category: 'odd_jobs',
+        fields: { job_type: { value: job, confidence: 0.95, evidence: 1 } },
+        questions: [],
+      },
+    });
+
+  const valve = (job: string) =>
+    hiddenDetailsOpen(odd(job)).some((d) => d.field.key.startsWith('isolation_valve'));
+
+  it.each(['fit a new bath panel', 'box in the bath side', 'replace the shower screen'])(
+    'has no water valve to ask about: %s',
+    (job) => {
+      expect(valve(job)).toBe(false);
+    },
+  );
+
+  it.each(['replace the bath taps', 'fix a leaking shower'])(
+    'still asks it of work on the water: %s',
+    (job) => {
+      expect(valve(job)).toBe(true);
+    },
+  );
+});

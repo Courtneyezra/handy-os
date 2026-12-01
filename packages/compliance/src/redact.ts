@@ -28,6 +28,7 @@ const {
   jobCompletions,
   objectives,
   feedPosts,
+  inboundReceipts,
 } = schema;
 
 /** The name an erased person is shown under. */
@@ -60,6 +61,7 @@ async function record(
     | 'exception.redacted'
     | 'agent.rationale_redacted'
     | 'feed_post.redacted'
+    | 'inbound_receipt.redacted'
   >,
   subjectId: string,
   how: Redaction,
@@ -282,6 +284,28 @@ export async function redactTurn(scope: BusinessScope, turnId: string, how: Reda
     .returning({ id: turns.id });
   if (!row) return false;
   await record(scope, 'turn.redacted', row.id, how);
+  return true;
+}
+
+/** A message kept because intake failed loses its sender, words, profile name and attachments. */
+export async function redactInboundReceipt(
+  scope: BusinessScope,
+  receiptId: string,
+  how: Redaction,
+): Promise<boolean> {
+  const [row] = await scope.tx
+    .update(inboundReceipts)
+    .set({ sender: null, body: '', profileName: null, media: [], redactedAt: how.now })
+    .where(
+      and(
+        eq(inboundReceipts.businessId, scope.businessId),
+        eq(inboundReceipts.id, receiptId),
+        isNull(inboundReceipts.redactedAt),
+      ),
+    )
+    .returning({ id: inboundReceipts.id });
+  if (!row) return false;
+  await record(scope, 'inbound_receipt.redacted', row.id, how);
   return true;
 }
 

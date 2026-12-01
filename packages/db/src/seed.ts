@@ -1621,6 +1621,22 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       { jobId, contractorPartyId: parties.contractor, kind: 'claimable', subjectId: claimId },
       { jobId },
     );
+    // A text intake first failed on and then took in from the queue: its content is gone.
+    const receiptId = randomUUID();
+    await tx.insert(s.inboundReceipts).values({
+      id: receiptId,
+      businessId,
+      channel: 'sms',
+      providerMessageId: `SM${receiptId.replaceAll('-', '')}`,
+      recipient: businessPhone,
+      status: 'recorded',
+      failure: 'DatabaseError',
+      receivedAt: paidAt,
+      settledAt: paidAt,
+      redactedAt: paidAt,
+    });
+    await record('inbound_receipt.kept', receiptId, { channel: 'sms' });
+    await record('inbound_receipt.settled', receiptId, { status: 'recorded' });
     const offerHoldId = randomUUID();
     const pickOfferedAt = new Date('2026-10-03T10:00:00Z');
     await tx.insert(s.bookings).values({
