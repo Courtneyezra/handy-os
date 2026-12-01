@@ -5,7 +5,7 @@
  */
 import { isUuid, type CustomerTimeframe } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { onSiteMinutes, ownPriceOf } from '@handy-os/quoting';
+import { longestPickMinutes, onSiteMinutes, ownPriceOf } from '@handy-os/quoting';
 import { and, desc, eq, ne } from 'drizzle-orm';
 import { loadJobBooking } from './bookings';
 import type { LatLng } from './distance';
@@ -28,6 +28,11 @@ export interface JobNeeds {
   accreditations: string[];
   /** The work in minutes, as estimated so far. */
   minutes: number;
+  /**
+   * The most the work may come to: until the job is booked she may keep either option of an
+   * either-or pair, so a day held for it before then is sized for the longer.
+   */
+  longestMinutes: number;
   /** Where the work is. Null while the enquiry has not said, or the address has not been placed. */
   location: LatLng | null;
   /** True when `location` is the centre of the postcode district, not the postcode's own point. */
@@ -37,6 +42,7 @@ export interface JobNeeds {
 /**
  * Non-cancelled tasks own skills, accreditations and duration. With none, the latest quote version
  * supplies skills from categories and duration via onSiteMinutes; it supplies no accreditations.
+ * Until the job is booked the categories are those of both options of an either-or pair.
  * Tasks that name no skill at all (the ones a booking makes from the quote's lines) keep their own
  * duration and leave the skills to the quote, so a booked job the desk moves can still be matched.
  * Matching and day planning share this fallback so a new lead's work still consumes capacity.
@@ -67,6 +73,7 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
     );
   let categories: string[] = [];
   let quoteMinutes = 0;
+  let longestQuoteMinutes = 0;
   // The tasks a booking makes from the quote's lines name no skill: the quote still says what the work is.
   const unskilled = work.every((task) => task.requiredSkills.length === 0);
   if (unskilled) {
@@ -96,27 +103,28 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
             status: quoteLines.status,
             minutes: quoteLines.minutes,
             allowanceMinutes: quoteLines.allowanceMinutes,
+            eitherOr: quoteLines.eitherOr,
+            spare: quoteLines.spare,
           })
           .from(quoteLines)
-          .where(
-            and(
-              eq(quoteLines.businessId, scope.businessId),
-              eq(quoteLines.quoteVersionId, version.id),
-              eq(quoteLines.spare, false),
-            ),
-          );
-        const kept = booked ? lines.filter((line) => line.status !== 'declined') : lines;
-        categories = kept.map((line) => line.category.replace(/_minor$/, ''));
+          .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.quoteVersionId, version.id)));
+        const counted = lines.filter((line) => !line.spare);
+        const kept = booked ? counted.filter((line) => line.status !== 'declined') : counted;
+        const open = booked ? [] : lines.filter((line) => line.spare && line.status !== 'declined');
+        categories = [...kept, ...open].map((line) => line.category.replace(/_minor$/, ''));
         quoteMinutes = onSiteMinutes(kept);
+        longestQuoteMinutes = longestPickMinutes(kept, open);
       }
     }
   }
   const distinct = (values: string[]) => [...new Set(values.map(normaliseSkill).filter(Boolean))].sort();
+  const taskMinutes = work.reduce((sum, t) => sum + (t.estimatedMinutes ?? 0), 0);
   return {
     customerTimeframe: job.customerTimeframe,
     skills: distinct(unskilled ? categories : work.flatMap((t) => t.requiredSkills)),
     accreditations: distinct(work.flatMap((t) => t.requiredAccreditations)),
-    minutes: work.length ? work.reduce((sum, t) => sum + (t.estimatedMinutes ?? 0), 0) : quoteMinutes,
+    minutes: work.length ? taskMinutes : quoteMinutes,
+    longestMinutes: work.length ? taskMinutes : longestQuoteMinutes,
     location:
       job.latitude !== null && job.longitude !== null
         ? { latitude: job.latitude, longitude: job.longitude }

@@ -152,8 +152,11 @@ export async function seedQuoteFixture(
       now?: Date;
       /** The tap line's "What we'll do", as the quote agent drafts it. Absent drafts none. */
       steps?: string[];
-      /** A second way of doing the door, either-or with the third line: the customer keeps one. */
-      doorOption?: boolean;
+      /**
+       * A second way of doing the door, either-or with the third line: the customer keeps one. Naming
+       * a category makes it another trade's work.
+       */
+      doorOption?: boolean | { category: 'carpentry' };
       /** The back door alone, without the tap and the shelves. */
       doorOnly?: boolean;
     };
@@ -228,7 +231,14 @@ export async function seedQuoteFixture(
                     ...(options.choice!.steps ? { scopeSteps: options.choice!.steps } : {}),
                   },
             ),
-            ...(options.choice.doorOption ? [DOOR_OPTION] : []),
+            ...(options.choice.doorOption
+              ? [
+                  {
+                    ...DOOR_OPTION,
+                    ...(typeof options.choice.doorOption === 'object' ? options.choice.doorOption : {}),
+                  },
+                ]
+              : []),
           ],
           openQuestions: [],
           explanation: options.choice.explanation,

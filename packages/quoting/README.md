@@ -429,7 +429,7 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
   refused (`QuoteEditRejectedError`). Both rows share `quote_lines.either_or`, and the one not
   counted is `spare`: it is in no total, deposit, pay or task, and the database allows one counted
   row per pair. The version's views list counted lines in `lines` and the others in
-  `alternatives`; the pay and diary reads take `lines`.
+  `alternatives`; the pay reads take `lines`.
   - `decideQuoteLines` takes the pair's pick from the declines: declining the counted line alone
     keeps the other, whose row is then counted, and records `quote.version_option_kept`; declining
     both is refused.
@@ -449,8 +449,15 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
   - A price edit keeps the pair. Extra work, and an edit once the customer has answered, leave the
     option not kept behind. An own price moves the option by the same share as its partner's labour.
   - A quote with a pair takes no commercial pricing experiment (`either_or`).
-  - Offered days fit the longer pick (`longestPickMinutes`). A reissue takes its step on each pick's
-    own price, so the pick kept is the lapsed price of that pick, stepped.
+  - A date's priced days and an own price's days fit the longer pick (`longestPickMinutes`). Until
+    the job is booked, so do the days a handyman may offer and the day his offer holds
+    (`jobNeeds`' `longestMinutes` in `@handy-os/scheduling`, which also asks the skills of both
+    options). Booking that offer takes the part of the day the kept work needs, so the shorter pick
+    can book a morning of a day held whole. Handy's price's days are for the pick the page shows, and
+    the page reads them again when she picks the other. Proved by
+    `apps/api/src/picks-kept-lines.test.ts` and `apps/api/src/instant-days-parity.test.ts`.
+  - A reissue takes its step on each pick's own price, so the pick kept is the lapsed price of that
+    pick, stepped.
   - Proved by `src/decide-quote-lines.test.ts`.
 - **A new version says what changed.** Every version that supersedes another stores a `diff` against
   it, line by line (`diffQuoteVersions` in `@handy-os/domain`): lines added, removed and changed,

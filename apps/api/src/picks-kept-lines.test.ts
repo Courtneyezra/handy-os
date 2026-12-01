@@ -3,6 +3,8 @@
  * Her checkout on his price charges only those lines, at his price, and her declined line is recorded
  * as declined, exactly as on any checkout. Of an either-or pair, Handy's price and his offer are on
  * the option she keeps, and he times both; once she keeps one, the Feed shows and counts that one.
+ * A day he is offered, and a day his offer holds, can be booked whichever of the two she keeps, and
+ * only a handyman who can do both may offer.
  * Invented people; the fake payment provider; no model.
  */
 import { randomUUID } from 'node:crypto';
@@ -20,6 +22,7 @@ import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/mo
 import {
   addFeedComment,
   feedMine,
+  feedPicksOf,
   listFeedComments,
   makeOffer,
   memoryObjectStore,
@@ -32,7 +35,7 @@ import {
   vetHandyman,
 } from '@handy-os/orchestration';
 import { judgeInstantPrice, listOwnPrices, loadQuoteForJob, loadQuoteVersion } from '@handy-os/quoting';
-import { addDays, ukDay } from '@handy-os/scheduling';
+import { addDays, setTypedDay, ukDay } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
 import { createQuotePageRoutes } from './quote-page';
@@ -106,7 +109,11 @@ async function onSale(sam: string, quote: Partial<Parameters<typeof seedQuoteFix
 }
 
 /** Sam's offer on it, 5% over Handy's price, whole pounds, on a day his diary has free. */
-async function offered(sam: string, quote: Partial<Parameters<typeof seedQuoteFixture>[2]> = {}) {
+async function offered(
+  sam: string,
+  quote: Partial<Parameters<typeof seedQuoteFixture>[2]> = {},
+  partMinutes?: number[],
+) {
   const { fixture, handy, pricePence } = await onSale(sam, quote);
   await withBusiness(t.db, business, (scope) =>
     makeOffer(
@@ -118,6 +125,7 @@ async function offered(sam: string, quote: Partial<Parameters<typeof seedQuoteFi
         day: addDays(ukDay(NOW), 2),
         slot: 'am',
         extra: 'Bleed the radiators',
+        ...(partMinutes ? { partMinutes } : {}),
       },
       NOW,
     ),
@@ -441,4 +449,85 @@ it('names the option she keeps where the post and his list of offers are titled 
   ]);
   const mine = await withBusiness(t.db, business, (scope) => feedMine(scope, sam, NOW));
   expect(mine.items.find((item) => item.postId === postId)?.title).toBe('Rehang the back door on new hinges');
+}, 120_000);
+
+/**
+ * The two-way door with a 105 minute tap: the counted lines come to a half day exactly (240 minutes),
+ * and keeping the other way of the door takes 15 minutes more.
+ */
+const PAST_A_HALF_DAY = {
+  threeLines: true,
+  tapMinutes: 105,
+  choice: { explanation: 'A tap, shelves and a door, one of two ways.', now: NOW, doorOption: true },
+};
+
+const heldFor = (jobId: string) =>
+  t.admin<{ slot: string; minutes: number }>(
+    `select slot, minutes from bookings where business_id = $1 and job_id = $2 and status = 'held'`,
+    [business.businessId, jobId],
+  );
+
+// A bug: an offer her page showed as bookable was refused at checkout as unavailable, because the
+// part of the day held did not suit the time of the way she kept.
+it.each([
+  ['the longer way, on an offer sent with no times of his own', 'line_3', undefined, 'full_day', 255],
+  ['the shorter way, on a day his own times hold whole', 'line_4', [105, 90, 45, 60], 'am', 240],
+])(
+  'books %s',
+  async (_way, passedOver, partMinutes, slot, minutes) => {
+    const { fixture, book } = await offered(await vettedSam(), PAST_A_HALF_DAY, partMinutes);
+    expect(await heldFor(fixture.jobId)).toEqual([{ slot: 'full_day', minutes: 255 }]);
+
+    await book([passedOver]);
+
+    expect(await heldFor(fixture.jobId)).toEqual([{ slot, minutes }]);
+  },
+  120_000,
+);
+
+it('offers him no half day for a job whose longer way needs a whole one', async () => {
+  const sam = await vettedSam();
+  const { fixture } = await onSale(sam, PAST_A_HALF_DAY);
+  // Tomorrow he works the morning only.
+  const tomorrow = addDays(ukDay(NOW), 1);
+  await withBusiness(t.db, business, (scope) =>
+    setTypedDay(
+      scope,
+      { partyId: sam, day: tomorrow, isAvailable: true, startTime: '09:00', endTime: '13:00', by: BY },
+      NOW,
+    ),
+  );
+
+  const picks = await withBusiness(t.db, business, (scope) =>
+    feedPicksOf(scope, { jobId: fixture.jobId, postedAt: NOW }, { partyId: sam, plays: true }, NOW),
+  );
+
+  expect(picks!.days![0]).toEqual({ day: addDays(ukDay(NOW), 2), slot: 'full_day' });
+}, 120_000);
+
+it('takes no offer from a handyman who cannot do one of the two ways', async () => {
+  const sam = await vettedSam();
+  const { fixture, pricePence } = await onSale(sam, {
+    choice: {
+      explanation: 'A door, one of two ways.',
+      now: NOW,
+      doorOnly: true,
+      doorOption: { category: 'carpentry' },
+    },
+  });
+  const offer = withBusiness(t.db, business, (scope) =>
+    makeOffer(
+      scope,
+      {
+        jobId: fixture.jobId,
+        contractorPartyId: sam,
+        pricePence,
+        day: addDays(ukDay(NOW), 2),
+        slot: 'am',
+        extra: 'Bleed the radiators',
+      },
+      NOW,
+    ),
+  );
+  await expect(offer).rejects.toMatchObject({ refusal: 'not_eligible' });
 }, 120_000);

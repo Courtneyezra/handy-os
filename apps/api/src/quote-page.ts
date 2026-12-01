@@ -161,6 +161,7 @@ import {
   quotePicksView,
   closeInstantCheckout,
   instantCheckoutTakes,
+  slotFor,
   startInstantBooking,
 } from '@handy-os/orchestration';
 import {
@@ -1426,6 +1427,11 @@ async function startCheckout(
    * honoured and recorded exactly as on any checkout.
    */
   instant = false,
+  /**
+   * Customer picks: a named offer, whose held day is sized for the most work she could keep. The part
+   * of the day booked is the one the work she keeps takes.
+   */
+  namedOffer = false,
 ) {
   const standing = await standingOf(scope, token);
   if (!standing) return null;
@@ -1470,7 +1476,7 @@ async function startCheckout(
     scope,
     choices,
     version,
-    request,
+    namedOffer && request.slot ? { ...request, slot: slotFor(request.slot, minutes) } : request,
     dates,
     addDays(ukDay(now), 1),
     nextWorkingDay,
@@ -2184,6 +2190,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         now,
         choices,
         payments.name === 'stripe',
+        false,
+        true,
       );
     });
   }
