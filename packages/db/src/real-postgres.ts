@@ -23,12 +23,20 @@ export interface RealPostgres extends TestDatabase {
   pool: Pool;
 }
 
-export async function realPostgres(databaseName = 'handy_test'): Promise<RealPostgres> {
-  refuseProductionHost('the real test Postgres');
-  const base = join(process.cwd(), 'eval-results', 'postgres');
-  await mkdir(base, { recursive: true });
-  const dir = await mkdtemp(join(base, 'cluster-'));
-  const port = await new Promise<number>((resolve, reject) => {
+/**
+ * How many ports one start tries. The helper probes a free port and closes it before the server
+ * binds it, so another cluster starting at the same moment, or an outbound connection, can take it
+ * in between; the server then exits before it is ready.
+ */
+export const START_ATTEMPTS = 5;
+/** The server's last log lines a failed start carries: its FATAL line and what led to it. */
+const LOG_LINES_KEPT = 30;
+/** What PostgreSQL logs, under the English messages the package forces, when its port is taken. */
+const PORT_TAKEN = 'could not create any TCP/IP sockets';
+
+/** A loopback port nothing listens on at the moment of asking. */
+export function freeLoopbackPort(): Promise<number> {
+  return new Promise<number>((resolve, reject) => {
     const server = createServer();
     server.on('error', reject);
     server.listen(0, '127.0.0.1', () => {
@@ -37,26 +45,71 @@ export async function realPostgres(databaseName = 'handy_test'): Promise<RealPos
       server.close(() => resolve(address.port));
     });
   });
+}
+
+/**
+ * @param choosePort where each start attempt's port comes from; a test passes a port another
+ * listener holds.
+ */
+export async function realPostgres(
+  databaseName = 'handy_test',
+  choosePort: () => Promise<number> = freeLoopbackPort,
+): Promise<RealPostgres> {
+  refuseProductionHost('the real test Postgres');
+  const base = join(process.cwd(), 'eval-results', 'postgres');
+  await mkdir(base, { recursive: true });
+  const dir = await mkdtemp(join(base, 'cluster-'));
   // Loaded only here: on import the package hooks `beforeExit` to call `process.exit(0)`, which
   // would turn a failed run into a passing one in any process that merely imports this module, as
   // the test runner's global setup does.
   const { default: EmbeddedPostgres } = await import('embedded-postgres');
-  const pg = new EmbeddedPostgres({
+  // One instance moves to a new port rather than a new instance per attempt: the package stops
+  // every instance it ever made when the process exits, and stopping one whose server already
+  // exited waits for an exit event that never comes.
+  class Cluster extends EmbeddedPostgres {
+    listenOn(port: number) {
+      this.options.port = port;
+    }
+  }
+  // The package rejects a start whose server exits early with no reason, so the server's own log
+  // is the only record of why.
+  const log: string[] = [];
+  const record = (message: unknown) => {
+    log.push(
+      ...String(message)
+        .split('\n')
+        .filter((line) => line.trim() !== ''),
+    );
+    log.splice(0, log.length - LOG_LINES_KEPT);
+  };
+  const pg = new Cluster({
     databaseDir: dir,
-    port,
     user: 'postgres',
     password: 'fixture-only',
     persistent: true,
     createPostgresUser: false,
     postgresFlags: ['-h', '127.0.0.1', '-c', 'unix_socket_directories='],
-    onLog: () => {},
-    onError: () => {},
+    onLog: record,
+    onError: record,
   });
   let started = false;
+  let port = 0;
   try {
-    await pg.initialise();
-    await pg.start();
-    started = true;
+    await pg.initialise().catch((reason: unknown) => {
+      throw startFailure('set up its data directory', reason, log);
+    });
+    for (let attempt = 1; !started; attempt++) {
+      port = await choosePort();
+      pg.listenOn(port);
+      log.length = 0;
+      try {
+        await pg.start();
+        started = true;
+      } catch (reason) {
+        if (attempt < START_ATTEMPTS && log.some((line) => line.includes(PORT_TAKEN))) continue;
+        throw startFailure(`start on port ${port} (attempt ${attempt} of ${START_ATTEMPTS})`, reason, log);
+      }
+    }
     await pg.createDatabase(databaseName);
     const url = `postgres://postgres:fixture-only@127.0.0.1:${port}/${databaseName}`;
     await runMigrations(url);
@@ -94,4 +147,15 @@ export async function realPostgres(databaseName = 'handy_test'): Promise<RealPos
     await rm(dir, { recursive: true, force: true });
     throw error;
   }
+}
+
+function startFailure(step: string, reason: unknown, log: readonly string[]): Error {
+  const why =
+    reason instanceof Error
+      ? reason.message
+      : reason === undefined
+        ? 'the server exited before it was ready'
+        : String(reason);
+  const said = log.length ? `Its last log lines:\n${log.join('\n')}` : 'It logged nothing.';
+  return new Error(`The test Postgres could not ${step}: ${why}\n${said}`, { cause: reason });
 }
