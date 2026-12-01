@@ -9,6 +9,7 @@ import {
   resolveApprovedTemplate,
   sendMessage,
   sendResultOf,
+  unrecordedInboundSince,
   type GateDeps,
   type OutboundMessage,
   type PreparedThrough,
@@ -312,6 +313,8 @@ async function followUpDue(
     )
     .limit(1);
   if (wroteSince) return null;
+  // A message of theirs that intake kept but could not record is not among the turns above.
+  if (await unrecordedInboundSince(scope, partyId, anchor.at)) return null;
 
   if ((await optOutsOfParty(scope, partyId)).some((optOut) => optOut.scope !== 'call')) return null;
   const conversation = await conversationOf(scope, partyId);
