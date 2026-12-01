@@ -1,15 +1,19 @@
 /**
  * The founder's week and month, counted from the rows and the event record.
  *
- * A week is the last Monday-to-Sunday that has closed, in London. A job counts as having reached a
- * stage only when an event had said so before that week ended, so the week does not change once it
- * has closed. A figure this record cannot count is marked unavailable rather than guessed. Reviews
- * and rework are not on record. The refunds are the open ones with the founder: past £250 on the
- * job, or moved there by Ben. The no-media cohort uses each job's first successful quote delivery,
- * rather than approval, so failed sends and later versions do not inflate it.
+ * A week is the last Monday-to-Sunday that has closed, in London. A job counts at a funnel step only
+ * from a record made before that week ended, so the week does not change once it has closed. Each
+ * step is counted from its own record, never inferred from a later one: a quote link delivered, the
+ * customer's page opened and Book tapped, a checkout paid, a booking confirmed. Only Scoped also
+ * reads the job's stages, which sending a quote does not move. A figure this record cannot count is
+ * marked unavailable rather than guessed. Reviews and rework are not on record. The refunds are the
+ * open ones with the founder: past £250 on the job, or moved there by Ben. Quote sent and the
+ * no-media cohort use each job's first successful quote delivery, rather than approval, so failed
+ * sends and later versions do not inflate them.
  */
 import {
   CHANNELS,
+  FOUNDER_FUNNEL_STEPS,
   JOB_STAGES,
   ROLES,
   roleGrants,
@@ -29,28 +33,10 @@ import { lastClosedMonth, lastClosedWeek, previousMonth, previousWeek, type Date
 
 const { events, exceptions, jobs, offers, parties, quoteVersions, quotes, roleAssignments } = schema;
 
-const STAGE_RANK: Record<JobStage, number> = {
-  enquiry: 0,
-  scoping: 1,
-  chat_scoping: 1,
-  quoted: 2,
-  accepted: 3,
-  scheduled: 4,
-  in_progress: 5,
-  verifying: 6,
-  done: 7,
-  closed: 8,
-  cancelled: -1,
-  not_serviceable: -1,
-};
+/** A job whose record shows only these stages was never taken up for scoping. */
+const NOT_SCOPED: ReadonlySet<JobStage> = new Set(['enquiry', 'cancelled', 'not_serviceable']);
 
-const FUNNEL: ReadonlyArray<{ label: string; atLeast: number }> = [
-  { label: 'Enquiries', atLeast: 0 },
-  { label: 'Scoped', atLeast: 1 },
-  { label: 'Quoted', atLeast: 2 },
-  { label: 'Accepted', atLeast: 3 },
-  { label: 'Booked', atLeast: 4 },
-];
+type FunnelStep = (typeof FOUNDER_FUNNEL_STEPS)[number];
 
 const isStage = (value: unknown): value is JobStage =>
   typeof value === 'string' && (JOB_STAGES as readonly string[]).includes(value);
@@ -95,21 +81,11 @@ function stageFrom(payload: unknown, key: string): JobStage | null {
   return isStage(value) ? value : null;
 }
 
-/** The furthest stage each job had reached before the week ended. Missing events stay at -1. */
-async function ranksAt(
-  scope: BusinessScope,
-  jobIds: readonly string[],
-  end: Date,
-): Promise<Map<string, number>> {
-  const ranks = new Map<string, number>(jobIds.map((jobId) => [jobId, -1]));
-  if (!jobIds.length) return ranks;
+/** The jobs whose stage record shows them taken into scoping, or further, before `end`. */
+async function scopedByStage(scope: BusinessScope, jobIds: readonly string[], end: Date): Promise<string[]> {
+  if (!jobIds.length) return [];
   const rows = await scope.tx
-    .select({
-      subjectId: events.subjectId,
-      type: events.type,
-      payload: events.payload,
-      occurredAt: events.occurredAt,
-    })
+    .select({ subjectId: events.subjectId, type: events.type, payload: events.payload })
     .from(events)
     .where(
       and(
@@ -119,15 +95,108 @@ async function ranksAt(
         inArray(events.type, ['job.created', 'job.stage_changed']),
         lt(events.occurredAt, end),
       ),
+    );
+  return rows.flatMap((row) => {
+    const stage = stageFrom(row.payload, row.type === 'job.created' ? 'stage' : 'to');
+    return stage && !NOT_SCOPED.has(stage) ? [row.subjectId] : [];
+  });
+}
+
+/** When each job's quote link first went to the customer, for every job where one had before `end`. */
+async function firstQuoteSends(scope: BusinessScope, end: Date): Promise<Map<string, Date>> {
+  const delivery = aliasedTable(events, 'quote_delivery');
+  const deliveries = await scope.tx
+    .select({ jobId: quotes.jobId, at: delivery.occurredAt })
+    .from(quoteVersions)
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
     )
-    .orderBy(events.occurredAt);
-  for (const row of rows) {
-    const stage = row.type === 'job.created' ? stageFrom(row.payload, 'stage') : stageFrom(row.payload, 'to');
-    if (!stage || stage === 'cancelled') continue;
-    const next = STAGE_RANK[stage];
-    ranks.set(row.subjectId, Math.max(ranks.get(row.subjectId) ?? -1, next));
+    .innerJoin(
+      events,
+      and(
+        eq(events.businessId, quoteVersions.businessId),
+        eq(events.type, 'turn.recorded'),
+        quoteLinkKeyIn(events.idempotencyKey, sql`${quoteVersions.id}::text`),
+      ),
+    )
+    .innerJoin(
+      schema.turns,
+      and(eq(schema.turns.businessId, events.businessId), eq(schema.turns.id, events.subjectId)),
+    )
+    .innerJoin(
+      delivery,
+      and(
+        eq(delivery.businessId, events.businessId),
+        eq(delivery.subjectId, events.subjectId),
+        inArray(delivery.type, ['turn.sent', 'turn.delivered']),
+      ),
+    )
+    .where(
+      and(
+        eq(quoteVersions.businessId, scope.businessId),
+        lt(delivery.occurredAt, end),
+        inArray(schema.turns.status, ['sent', 'delivered']),
+      ),
+    );
+  const first = new Map<string, Date>();
+  for (const row of deliveries) {
+    const have = first.get(row.jobId);
+    if (!have || row.at < have) first.set(row.jobId, row.at);
   }
-  return ranks;
+  return first;
+}
+
+/** The jobs whose customer had opened a version of the quote, and tapped Book on one, before `end`. */
+async function quotePageSteps(scope: BusinessScope, jobIds: readonly string[], end: Date) {
+  const opened = new Set<string>();
+  const tapped = new Set<string>();
+  if (!jobIds.length) return { opened, tapped };
+  const name = sql<string>`${events.payload} ->> 'name'`;
+  const rows = await scope.tx
+    .select({ jobId: quotes.jobId, name })
+    .from(events)
+    .innerJoin(
+      quoteVersions,
+      and(eq(quoteVersions.businessId, events.businessId), eq(quoteVersions.id, events.subjectId)),
+    )
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    )
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'quote_page.interaction'),
+        inArray(quotes.jobId, [...jobIds]),
+        inArray(name, ['quote_opened', 'book_tapped']),
+        lt(events.occurredAt, end),
+      ),
+    );
+  for (const row of rows) (row.name === 'quote_opened' ? opened : tapped).add(row.jobId);
+  return { opened, tapped };
+}
+
+/** The jobs with a paid checkout, and with a confirmed booking, before `end`. */
+async function checkoutSteps(scope: BusinessScope, jobIds: readonly string[], end: Date) {
+  const paid = new Set<string>();
+  const booked = new Set<string>();
+  if (!jobIds.length) return { paid, booked };
+  const rows = await scope.tx
+    .select({ jobId: events.jobId, type: events.type })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        inArray(events.jobId, [...jobIds]),
+        inArray(events.type, ['checkout.paid', 'booking.confirmed']),
+        lt(events.occurredAt, end),
+      ),
+    );
+  for (const row of rows) {
+    if (row.jobId) (row.type === 'checkout.paid' ? paid : booked).add(row.jobId);
+  }
+  return { paid, booked };
 }
 
 async function weekStats(scope: BusinessScope, window: DateWindow): Promise<FounderWeek> {
@@ -143,7 +212,10 @@ async function weekStats(scope: BusinessScope, window: DateWindow): Promise<Foun
     );
   const cohortIds = cohort.map((row) => row.id);
   const createdAt = new Map(cohort.map((row) => [row.id, row.createdAt]));
-  const ranks = await ranksAt(scope, cohortIds, window.end);
+  const scoped = await scopedByStage(scope, cohortIds, window.end);
+  const sends = await firstQuoteSends(scope, window.end);
+  const page = await quotePageSteps(scope, cohortIds, window.end);
+  const checkout = await checkoutSteps(scope, cohortIds, window.end);
 
   const turnRows = cohortIds.length
     ? await scope.tx
@@ -223,12 +295,22 @@ async function weekStats(scope: BusinessScope, window: DateWindow): Promise<Foun
     ...raisedJobIds,
   ]);
 
-  const reached = (atLeast: number) =>
-    cohortIds.filter((jobId) => atLeast === 0 || (ranks.get(jobId) ?? -1) >= atLeast);
-  const funnel = FUNNEL.map((step) => {
-    const ids = reached(step.atLeast);
-    return { label: step.label, count: ids.length, jobs: refs(ids, records) };
-  });
+  const reached: Record<FunnelStep, ReadonlySet<string>> = {
+    Enquiries: new Set(cohortIds),
+    // A quote that went out was scoped, whether or not anything moved the job's stage.
+    Scoped: new Set([...scoped, ...sends.keys()]),
+    'Quote sent': new Set(sends.keys()),
+    Opened: page.opened,
+    'Book tapped': page.tapped,
+    Accepted: checkout.paid,
+    Booked: checkout.booked,
+  };
+  const funnelOf = (jobIds: readonly string[]) =>
+    FOUNDER_FUNNEL_STEPS.map((label) => {
+      const ids = jobIds.filter((jobId) => reached[label].has(jobId));
+      return { label, count: ids.length, jobs: refs(ids, records) };
+    });
+  const funnel = funnelOf(cohortIds);
   let largestDrop: FounderWeek['largestDrop'] = null;
   for (let index = 1; index < funnel.length; index += 1) {
     const earlier = new Set(funnel[index - 1]!.jobs.map((job) => job.jobId));
@@ -282,14 +364,11 @@ async function weekStats(scope: BusinessScope, window: DateWindow): Promise<Foun
     quoteJobs.push(jobId);
   }
 
-  const byChannel = new Map<Channel, { enquiries: string[]; booked: string[] }>();
+  const byChannel = new Map<Channel, string[]>();
   for (const jobId of cohortIds) {
     const inbound = firstInbound.get(jobId);
     if (!inbound) continue;
-    const bucket = byChannel.get(inbound.channel) ?? { enquiries: [], booked: [] };
-    bucket.enquiries.push(jobId);
-    if ((ranks.get(jobId) ?? -1) >= STAGE_RANK.scheduled) bucket.booked.push(jobId);
-    byChannel.set(inbound.channel, bucket);
+    byChannel.set(inbound.channel, [...(byChannel.get(inbound.channel) ?? []), jobId]);
   }
 
   const firstOffers = new Map<string, (typeof offerRows)[number]>();
@@ -311,81 +390,31 @@ async function weekStats(scope: BusinessScope, window: DateWindow): Promise<Foun
   }
   const drafted = approved.filter((row) => row.supersedesVersionId === null);
 
-  const delivery = aliasedTable(events, 'quote_delivery');
-  const deliveries = await scope.tx
-    .select({ jobId: quotes.jobId, at: delivery.occurredAt })
-    .from(quoteVersions)
-    .innerJoin(
-      quotes,
-      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
-    )
-    .innerJoin(
-      events,
-      and(
-        eq(events.businessId, quoteVersions.businessId),
-        eq(events.type, 'turn.recorded'),
-        quoteLinkKeyIn(events.idempotencyKey, sql`${quoteVersions.id}::text`),
-      ),
-    )
-    .innerJoin(
-      schema.turns,
-      and(eq(schema.turns.businessId, events.businessId), eq(schema.turns.id, events.subjectId)),
-    )
-    .innerJoin(
-      delivery,
-      and(
-        eq(delivery.businessId, events.businessId),
-        eq(delivery.subjectId, events.subjectId),
-        inArray(delivery.type, ['turn.sent', 'turn.delivered']),
-      ),
-    )
-    .where(
-      and(
-        eq(quoteVersions.businessId, scope.businessId),
-        lt(delivery.occurredAt, window.end),
-        inArray(schema.turns.status, ['sent', 'delivered']),
-      ),
-    );
-  const firstSent = new Map<string, Date>();
-  for (const row of deliveries) {
-    const have = firstSent.get(row.jobId);
-    if (!have || row.at < have) firstSent.set(row.jobId, row.at);
-  }
-  for (const [jobId, at] of firstSent) {
-    if (at < window.start) firstSent.delete(jobId);
-  }
-  const media = await customerMediaTimes(scope, [...firstSent.keys()]);
-  const withoutMedia = [...firstSent].flatMap(([jobId, sentAt]) =>
+  const sentThisWeek = new Map([...sends].filter(([, at]) => at >= window.start));
+  const media = await customerMediaTimes(scope, [...sentThisWeek.keys()]);
+  const withoutMedia = [...sentThisWeek].flatMap(([jobId, sentAt]) =>
     (media.get(jobId) ?? []).some((at) => at <= sentAt) ? [] : [jobId],
   );
-  const quotedIds = reached(STAGE_RANK.quoted);
-  const bookedIds = reached(STAGE_RANK.scheduled);
+  const sentIds = cohortIds.filter((jobId) => reached['Quote sent'].has(jobId));
+  const sentAndBooked = sentIds.filter((jobId) => reached.Booked.has(jobId));
 
   return {
     from: window.from,
     to: window.to,
     enquiries: { count: cohortIds.length, jobs: refs(cohortIds, records) },
     quoteToBooking: {
-      rate: rateOf(bookedIds.length, quotedIds.length),
-      numerator: bookedIds.length,
-      denominator: quotedIds.length,
-      jobs: refs(bookedIds, records),
+      rate: rateOf(sentAndBooked.length, sentIds.length),
+      numerator: sentAndBooked.length,
+      denominator: sentIds.length,
+      jobs: refs(sentAndBooked, records),
     },
     firstReply: { seconds: medianSeconds(replySamples), jobs: refs(replyJobs, records) },
     enquiryToQuote: { seconds: medianSeconds(quoteSamples), jobs: refs(quoteJobs, records) },
     funnel,
     largestDrop,
     channels: CHANNELS.flatMap((channel) => {
-      const bucket = byChannel.get(channel);
-      if (!bucket?.enquiries.length) return [];
-      return [
-        {
-          channel,
-          enquiries: bucket.enquiries.length,
-          booked: bucket.booked.length,
-          jobs: refs(bucket.enquiries, records),
-        },
-      ];
+      const ids = byChannel.get(channel);
+      return ids ? [{ channel, funnel: funnelOf(ids) }] : [];
     }),
     handymen: {
       firstTook: {
@@ -408,9 +437,9 @@ async function weekStats(scope: BusinessScope, window: DateWindow): Promise<Foun
         ),
       },
       sentWithoutMedia: {
-        rate: rateOf(withoutMedia.length, firstSent.size),
+        rate: rateOf(withoutMedia.length, sentThisWeek.size),
         numerator: withoutMedia.length,
-        denominator: firstSent.size,
+        denominator: sentThisWeek.size,
         jobs: refs(withoutMedia, records),
       },
       neededBen: {

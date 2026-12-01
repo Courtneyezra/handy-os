@@ -3945,13 +3945,15 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
       count: 1,
       jobs: [{ title: 'Fit a new kitchen worktop' }],
     });
-    expect(view.week.funnel.map((row) => row.count)).toEqual([1, 0, 0, 0, 0]);
+    expect(view.week.funnel.map((row) => row.count)).toEqual([1, 0, 0, 0, 0, 0, 0]);
     expect(view.week.largestDrop).toMatchObject({ from: 'Enquiries', to: 'Scoped', count: 1 });
     expect(view.week.quoteToBooking.rate).toBeNull();
     expect(view.week.funnel.map((row) => row.label)).toEqual([
       'Enquiries',
       'Scoped',
-      'Quoted',
+      'Quote sent',
+      'Opened',
+      'Book tapped',
       'Accepted',
       'Booked',
     ]);
