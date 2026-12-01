@@ -438,7 +438,7 @@ describe('a quote that goes quiet', () => {
       [business.businessId, customer.jobId],
     );
     expect(turn!.body).toBe(
-      `Hi Alex, if you still need your job doing, your quote is on this link: ${customer.link}\nAny questions, just reply here. Reply STOP and we won't message you again.`,
+      `Hi Alex, if you still need your job doing, your quote is on this link: ${customer.link} Any questions, just reply here. Reply STOP and we won't message you again.`,
     );
     await configureReminder(false);
   });
