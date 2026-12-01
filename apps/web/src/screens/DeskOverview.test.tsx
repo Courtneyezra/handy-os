@@ -1,11 +1,21 @@
 // @vitest-environment jsdom
-/** Ben's one screen: what needs him in the order he works it, the agents' status, and his team's week. */
-import type { ExceptionItem, HomeHandyman, HomeQuietQuote } from '@handy-os/contracts';
-import { screen, within } from '@testing-library/react';
+/**
+ * Ben's one screen: what needs him one card at a time in the order he works it, the jobs, the team's
+ * week and what the desk did. The layout is ruling 288's redesign (one column on a phone, ruling 98);
+ * one customer's cards fold into one stack (the founder's instruction of 23 Nov 2026).
+ */
+import {
+  API_ROUTES,
+  type DeskHomeView,
+  type ExceptionItem,
+  type HomeHandyman,
+  type HomeQuietQuote,
+} from '@handy-os/contracts';
+import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
-import { emptyDeskHome, job, meAs, minutesAgo, unassigned, uuid } from '../test/fixtures';
-import { answer, renderApp } from '../test/harness';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { emptyDeskHome, job, meAs, minutesAgo, trail, unassigned, uuid } from '../test/fixtures';
+import { answer, renderApp, type Answers } from '../test/harness';
 import { stacksOf } from './DeskOverview';
 
 const ME = answer('me', meAs('operator', 'Test Operator'));
@@ -186,123 +196,284 @@ describe('stacksOf by customer', () => {
   });
 });
 
-describe('the overview', () => {
+const queueOf = (items: ExceptionItem[]) => answer('deskExceptions', { items });
+
+const open = (items: ExceptionItem[], more: Answers = {}, home: DeskHomeView = emptyDeskHome()) => {
+  const answers: Answers = {
+    ...ME,
+    ...queueOf(items),
+    ...answer('deskHome', home),
+    ...answer('settingProposals', { proposals: [] }),
+    ...more,
+  };
+  return { ...renderApp({ at: '/desk', answers }), answers };
+};
+
+/** The one card in front of Ben. */
+const card = () => screen.findByRole('region', { name: 'Needs you' });
+const headingOf = (region: HTMLElement) => within(region).getByRole('heading', { level: 2 }).textContent;
+const waitingRows = async () =>
+  within(await screen.findByRole('list', { name: 'Waiting on you' })).getAllByRole('button');
+const pager = () => screen.getByRole('group', { name: 'Cards' });
+
+const reassignPath = (exceptionId: string) =>
+  API_ROUTES.reassignException.path.replace(':exceptionId', encodeURIComponent(exceptionId));
+const reoffer = (item: ExceptionItem) =>
+  answer('reassignException', { id: item.id, outcome: 'escalated' }, { exceptionId: item.id });
+
+const nobody = unassigned(20, 90, [trail(1)]);
+
+beforeEach(() => localStorage.clear());
+afterEach(() => vi.unstubAllGlobals());
+
+describe('the jobs panel', () => {
   it('shows one row for a customer with cards on two jobs, under her name', async () => {
-    renderApp({
-      at: '/desk',
-      answers: {
-        ...ME,
-        ...answer('deskExceptions', {
-          items: [
-            { ...complaint(1, 40, 10), customerPartyId: uuid(500) },
-            { ...unsent(2, 15 * 60, 11), customerPartyId: uuid(500) },
-          ],
-        }),
-        ...answer('deskHome', emptyDeskHome()),
-      },
-    });
-    const lane = await screen.findByRole('region', { name: 'Needs you' });
-    const replies = within(lane).getByRole('list', { name: 'Customers waiting on a reply' });
-    const [row, ...more] = within(replies).getAllByRole('button');
+    open([
+      { ...complaint(1, 40, 10), customerPartyId: uuid(500) },
+      { ...unsent(2, 15 * 60, 11), customerPartyId: uuid(500) },
+    ]);
+    const [row, ...more] = await waitingRows();
     expect(more).toEqual([]);
     expect(row).toHaveTextContent('Test Customer');
-    expect(row).toHaveTextContent('+1 older card');
+    expect(await card()).toHaveTextContent('1 older card for this customer');
   });
 
-  it('shows what needs Ben grouped in the order he works, a job’s cards folded into one row', async () => {
-    renderApp({
-      at: '/desk',
-      answers: {
-        ...ME,
-        ...answer('deskExceptions', {
-          items: [unassigned(20, 90, []), unsent(2, 15 * 60, 10), call, complaint(1, 40, 10)],
-        }),
-        ...answer('deskHome', emptyDeskHome()),
-      },
-    });
-    expect(await screen.findByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
-    const lane = await screen.findByRole('region', { name: 'Needs you' });
-    const groups = within(lane)
-      .getAllByRole('heading', { level: 3 })
-      .map((heading) => heading.textContent);
-    expect(groups).toEqual([
-      'Customers waiting on a reply · 1',
-      'Calls to make or write up · 1',
-      'Jobs nobody can take · 1',
+  it('lists what needs Ben in the order he works, a job’s cards in one row, each with its kind', async () => {
+    open([nobody, unsent(2, 15 * 60, 10), call, complaint(1, 40, 10)]);
+    const rows = await waitingRows();
+    expect(rows.map((row) => row.textContent)).toEqual([
+      'Fit a new kitchen worktopcomplaint40 min',
+      'Clear and refix the guttercall35 min',
+      'Repair the garden fencenobody1h',
     ]);
-    const replies = within(lane).getByRole('list', { name: 'Customers waiting on a reply' });
-    expect(within(replies).getAllByRole('button')).toHaveLength(1);
-    expect(replies).toHaveTextContent('+1 older card');
+    expect(screen.getByRole('region', { name: 'Jobs' })).toHaveTextContent('3 waiting on you');
   });
 
-  it('opens a row as a card over the lanes, with what needs deciding and its buttons first', async () => {
-    renderApp({
-      at: '/desk',
-      answers: {
-        ...ME,
-        ...answer('deskExceptions', { items: [unassigned(20, 90, []), call] }),
-        ...answer('deskHome', emptyDeskHome()),
-      },
-    });
-    await userEvent.click(await screen.findByRole('button', { name: /Replace a cracked window pane/ }));
-    const card = await screen.findByRole('dialog', { name: 'Needs you' });
-    expect(within(card).getByRole('button', { name: 'Give it to this handyman' })).toBeVisible();
-    expect(within(card).getByRole('button', { name: 'Offer it round again' })).toBeVisible();
-    await userEvent.click(within(card).getByRole('button', { name: 'Close' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
-  });
-
-  it('counts what the agents have in hand, opens a count’s jobs, and leaves out what is on Ben’s list', async () => {
+  it('folds what moves on its own and the booked week to counts, leaving out what is on Ben’s list', async () => {
     const home = emptyDeskHome();
+    const live = (n: number, title: string, over: object = {}) => ({
+      jobId: uuid(n),
+      title,
+      district: 'NG1',
+      holder: 'Test Handyman',
+      turn: 'handyman' as const,
+      stuck: false,
+      ...over,
+    });
     home.flow = home.flow.map((segment) =>
       segment.stage === 'quote'
         ? {
             ...segment,
             count: 2,
             jobs: [
-              {
-                jobId: uuid(40),
-                title: 'Hang a mirror',
-                district: 'NG1',
-                holder: 'Test Handyman',
-                turn: 'handyman',
-                stuck: false,
-              },
-              {
-                jobId: uuid(41),
-                title: 'Fix the flush',
-                district: 'NG2',
-                holder: null,
-                turn: 'you',
-                stuck: true,
-              },
+              live(40, 'Hang a mirror'),
+              live(41, 'Fix the flush', { holder: null, turn: 'you', stuck: true }),
             ],
           }
-        : segment,
+        : segment.stage === 'booked'
+          ? { ...segment, count: 1, jobs: [live(42, 'Paint the hall')] }
+          : segment,
     );
-    renderApp({
-      at: '/desk',
-      answers: { ...ME, ...answer('deskExceptions', { items: [] }), ...answer('deskHome', home) },
-    });
-    const lane = await screen.findByRole('region', { name: 'Agent status' });
-    const count = within(lane).getByRole('button', { name: /1 with a handyman/ });
-    expect(count).toHaveAttribute('aria-expanded', 'false');
-    expect(within(lane).queryByText('Hang a mirror')).toBeNull();
-    await userEvent.click(count);
-    expect(within(lane).getByRole('button', { name: /Hang a mirror/ })).toHaveTextContent(
+    open([], {}, home);
+    const jobs = await screen.findByRole('region', { name: 'Jobs' });
+    const moving = await within(jobs).findByRole('button', { name: /Moving on its own\s*1/ });
+    expect(moving).toHaveAttribute('aria-expanded', 'false');
+    expect(within(jobs).queryByText('Hang a mirror')).toBeNull();
+    await userEvent.click(moving);
+    expect(within(jobs).getByRole('button', { name: /Hang a mirror/ })).toHaveTextContent(
       'Test Handyman to approve the quote',
     );
-    expect(within(lane).queryByText('Fix the flush')).toBeNull();
-    expect(await screen.findByText('Nothing needs you.')).toBeVisible();
+    expect(within(jobs).queryByText('Fix the flush')).toBeNull();
+    expect(within(jobs).queryByText('Paint the hall')).toBeNull();
+    await userEvent.click(within(jobs).getByRole('button', { name: /Booked · this week\s*1/ }));
+    expect(within(jobs).getByRole('button', { name: /Paint the hall/ })).toBeVisible();
+    expect(within(jobs).getByText('Nothing needs you.')).toBeVisible();
   });
 
-  it('shows each handyman’s week, flags one with no days left, and opens his card', async () => {
+  it('keeps the nudge on a job waiting on a handyman', async () => {
+    const home = emptyDeskHome({
+      proposals: [
+        {
+          kind: 'nudge',
+          jobId: uuid(43),
+          title: 'Fix the gate latch',
+          district: 'NG5',
+          handyman: { partyId: uuid(51), name: 'Craig Example' },
+          waitingSince: minutesAgo(50),
+        },
+      ],
+    });
+    const { calls } = open([], answer('deskNudgeHandyman', { queued: true }, { jobId: uuid(43) }), home);
+    await userEvent.click(await screen.findByRole('button', { name: /Moving on its own\s*1/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Nudge Craig' }));
+    expect(await screen.findByText('Nudged.')).toBeVisible();
+    expect(calls).toContainEqual(
+      expect.objectContaining({
+        method: 'POST',
+        path: API_ROUTES.deskNudgeHandyman.path.replace(':jobId', uuid(43)),
+      }),
+    );
+  });
+});
+
+describe('the card stack', () => {
+  it('puts up one card at a time, the first in Ben’s order, and pages round them', async () => {
+    open([nobody, complaint(1, 40, 10)]);
+    expect(headingOf(await card())).toBe('Fit a new kitchen worktop');
+    expect(screen.getAllByRole('region', { name: 'Needs you' })).toHaveLength(1);
+    expect(pager()).toHaveTextContent('1 / 2');
+    const next = within(pager()).getByRole('button', { name: 'Next card' });
+    await userEvent.click(next);
+    expect(headingOf(await card())).toBe('Repair the garden fence');
+    expect(pager()).toHaveTextContent('2 / 2');
+    await userEvent.click(next);
+    expect(pager()).toHaveTextContent('1 / 2');
+    await userEvent.click(within(pager()).getByRole('button', { name: 'Previous card' }));
+    expect(headingOf(await card())).toBe('Repair the garden fence');
+  });
+
+  it('opens a row’s card on the stage, its buttons posting the routes they always posted', async () => {
+    const { calls } = open([complaint(1, 40, 10), nobody], reoffer(nobody));
+    await userEvent.click(await screen.findByRole('button', { name: /Repair the garden fence/ }));
+    const shown = await card();
+    expect(headingOf(shown)).toBe('Repair the garden fence');
+    expect(shown).toHaveFocus();
+    const assign = within(shown).getByRole('button', { name: 'Give it to this handyman' });
+    expect(assign).toBeDisabled();
+    await userEvent.selectOptions(within(shown).getByLabelText('Handyman'), uuid(901));
+    await userEvent.click(assign);
+    await userEvent.click(within(shown).getByRole('button', { name: 'Offer it round again' }));
+    expect(calls.filter((one) => one.method === 'POST').map(({ path, body }) => ({ path, body }))).toEqual([
+      { path: reassignPath(nobody.id), body: { contractorPartyId: uuid(901) } },
+      { path: reassignPath(nobody.id), body: { reoffer: true } },
+    ]);
+  });
+
+  it('puts a card aside, brings up the next, and brings it back from its row', async () => {
+    const { calls } = open([complaint(1, 40, 10), nobody]);
+    await userEvent.click(within(await card()).getByRole('button', { name: 'Put aside' }));
+    expect(headingOf(await card())).toBe('Repair the garden fence');
+    expect(screen.queryByRole('group', { name: 'Cards' })).toBeNull();
+    // Putting a card away decides nothing, and its row stays.
+    expect(calls.every((one) => one.method === 'GET')).toBe(true);
+    const rows = await waitingRows();
+    expect(rows).toHaveLength(2);
+    await userEvent.click(rows[0]!);
+    expect(headingOf(await card())).toBe('Fit a new kitchen worktop');
+    expect(pager()).toHaveTextContent('1 / 2');
+  });
+
+  it('keeps the card Ben is on when something new arrives ahead of it, and marks the new one', async () => {
+    const { answers } = open([nobody], reoffer(nobody));
+    const before = await card();
+    Object.assign(answers, queueOf([call, nobody]));
+    // Acting on a card reads the queue again.
+    await userEvent.click(within(before).getByRole('button', { name: 'Offer it round again' }));
+    const fresh = await screen.findByRole('button', { name: '1 new' });
+    expect(headingOf(await card())).toBe('Repair the garden fence');
+    expect(pager()).toHaveTextContent('2 / 2');
+    await userEvent.click(fresh);
+    expect(headingOf(await card())).toBe('Clear and refix the gutter');
+    expect(screen.queryByRole('button', { name: '1 new' })).toBeNull();
+  });
+
+  it('holds a resolved card’s place until Ben moves on, then shows the brief', async () => {
+    const { answers } = open([nobody], reoffer(nobody));
+    const before = await card();
+    Object.assign(answers, queueOf([]));
+    await userEvent.click(within(before).getByRole('button', { name: 'Offer it round again' }));
+    expect(await screen.findByText('Done. Nothing more needs you here.')).toBeVisible();
+    expect(headingOf(await card())).toBe('Repair the garden fence');
+    await userEvent.click(screen.getByRole('button', { name: 'Show the morning brief' }));
+    expect(screen.getByRole('region', { name: "This morning's brief" })).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Needs you' })).toBeNull();
+  });
+
+  it('shows the morning brief when no card is up', async () => {
+    open(
+      [],
+      answer('deskBrief', {
+        available: true,
+        day: '2026-10-06',
+        needsYou: 0,
+        runningFine: 37,
+        lines: [],
+        overnight: { enquiries: 3, scoped: 3, waiting: 0 },
+        today: { jobs: 2, everyOneHasAHandyman: true },
+        items: [],
+      }),
+    );
+    const brief = await screen.findByRole('region', { name: "This morning's brief" });
+    expect(await within(brief).findByRole('heading', { name: 'Morning, Test' })).toBeVisible();
+    expect(within(brief).getByRole('img', { name: '100% of the work is running without you' })).toBeVisible();
+    expect(brief).toHaveTextContent(
+      '3 new enquiries overnight, all handled. 2 jobs on today, all covered. Nothing needs you right now.',
+    );
+  });
+
+  it('opens the conversation beside the card, and Escape shuts it without putting the card aside', async () => {
+    const worktop = complaint(1, 40, 10);
+    const conversationId = uuid(61);
+    const thread = {
+      conversationId,
+      jobId: worktop.job!.jobId,
+      control: 'desk' as const,
+      held: false,
+      by: null,
+      since: null,
+      partyId: uuid(500),
+      stop: null,
+    };
+    const { calls } = open([worktop], {
+      ...answer('deskJobThread', thread, { jobId: worktop.job!.jobId }),
+      ...answer(
+        'deskThread',
+        {
+          ...thread,
+          messages: [
+            {
+              id: 'turn-worktop',
+              at: minutesAgo(40),
+              direction: 'inbound',
+              body: 'The invented worktop has a chip in it.',
+            },
+          ],
+        },
+        { conversationId },
+      ),
+      ...answer(
+        'deskTakeThread',
+        { ...thread, control: 'human', held: true, by: 'Test Operator', since: minutesAgo(0), changed: true },
+        { conversationId },
+      ),
+    });
+    const toggle = within(await card()).getByRole('button', { name: 'Open conversation' });
+    expect(screen.queryByRole('complementary')).toBeNull();
+    await userEvent.click(toggle);
+    const side = screen.getByRole('complementary', { name: 'Conversation with Test Customer' });
+    expect(await within(side).findByText('The invented worktop has a chip in it.')).toBeVisible();
+    expect(await card()).toBeVisible();
+    await userEvent.click(within(side).getByRole('button', { name: 'Take over' }));
+    expect(calls).toContainEqual(
+      expect.objectContaining({
+        method: 'POST',
+        path: API_ROUTES.deskTakeThread.path.replace(':conversationId', conversationId),
+      }),
+    );
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(headingOf(await card())).toBe('Fit a new kitchen worktop');
+  });
+});
+
+describe('the team panel', () => {
+  it('shows each handyman’s week, flags one with no days left, and opens his card over the pile', async () => {
     const team: HomeHandyman[] = [
       {
         partyId: uuid(50),
         name: 'Test Handyman',
         week: week([false, false, false, false, false]),
-        bookedPercent: 0,
+        bookedPercent: 40,
         bookedPence: 0,
         customers: [],
       },
@@ -316,22 +487,83 @@ describe('the overview', () => {
         customers: [],
       },
     ];
-    renderApp({
-      at: '/desk',
-      answers: {
-        ...ME,
-        ...answer('deskExceptions', { items: [] }),
-        ...answer('deskHome', emptyDeskHome({ team })),
-      },
-    });
-    const lane = await screen.findByRole('region', { name: 'Team this week' });
-    expect(within(lane).getByRole('list', { name: 'Craig Example’s week' })).toBeVisible();
-    expect(within(lane).getAllByLabelText('Mon: gone')).toHaveLength(2);
-    const craig = within(lane).getByRole('button', { name: /Craig Example/ });
+    open([nobody], {}, emptyDeskHome({ team }));
+    const panel = await screen.findByRole('region', { name: 'Team this week' });
+    expect(await within(panel).findByRole('list', { name: 'Craig Example’s week' })).toBeVisible();
+    expect(within(panel).getAllByLabelText('Mon: gone')).toHaveLength(2);
+    expect(panel).toHaveTextContent('1 working this week');
+    expect(within(panel).getByRole('button', { name: /Test Handyman/ })).toHaveTextContent('40%');
+    const craig = within(panel).getByRole('button', { name: /Craig Example/ });
     expect(craig).toHaveTextContent('No working days left this week');
     await userEvent.click(craig);
-    const card = await screen.findByRole('dialog', { name: 'Handyman' });
-    expect(within(card).getByRole('tab', { name: /Diary/ })).toBeVisible();
+    const note = await screen.findByRole('region', { name: 'Handyman' });
+    expect(within(note).getByRole('tab', { name: /Diary/ })).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Needs you' })).toBeNull();
+    await userEvent.click(within(note).getByRole('button', { name: 'Close' }));
+    expect(headingOf(await card())).toBe('Repair the garden fence');
+  });
+});
+
+describe('on a phone', () => {
+  // One column at a time (ruling 98): the card first, each panel behind its header.
+  beforeEach(() =>
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(max-width: 899.98px)',
+      addEventListener() {},
+      removeEventListener() {},
+    })),
+  );
+
+  it('shows the card first and opens one panel at a time in its place', async () => {
+    open([complaint(1, 40, 10), nobody]);
+    expect(headingOf(await card())).toBe('Fit a new kitchen worktop');
+    expect(screen.queryByRole('region', { name: 'Jobs' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Team this week' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /^Jobs\s*2 waiting/ }));
+    expect(screen.getByRole('region', { name: 'Jobs' })).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Needs you' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Team this week' })).toBeNull();
+    await userEvent.click((await waitingRows())[1]!);
+    expect(headingOf(await card())).toBe('Repair the garden fence');
+    expect(screen.queryByRole('region', { name: 'Jobs' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /^Activity/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Back to cards' }));
+    expect(headingOf(await card())).toBe('Repair the garden fence');
+  });
+});
+
+describe('the top bar', () => {
+  const hrefs = (group: HTMLElement) =>
+    within(group)
+      .getAllByRole('link', { hidden: true })
+      .map((link) => link.getAttribute('href'))
+      .sort();
+
+  it('holds every page the other desk pages’ More menu holds', async () => {
+    const owner = answer('me', meAs('owner', 'Test Owner'));
+    renderApp({ at: '/desk/activity', answers: { ...owner, ...answer('deskHome', emptyDeskHome()) } });
+    const elsewhere = hrefs(await screen.findByRole('group', { name: 'More', hidden: true }));
+    cleanup();
+    open([], owner);
+    await userEvent.click(await screen.findByLabelText('More pages'));
+    const here = screen.getByRole('group', { name: 'More' });
+    expect(elsewhere.length).toBeGreaterThan(3);
+    expect(hrefs(here)).toEqual(elsewhere);
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  });
+
+  it('is dark until Ben asks for light colours, and remembers which', async () => {
+    const first = open([]);
+    await screen.findByRole('heading', { level: 1, name: 'Today' });
+    const theme = () => document.querySelector('.hs-bens-desk')!.getAttribute('data-theme');
+    expect(theme()).toBe('dark');
+    await userEvent.click(screen.getByLabelText('More pages'));
+    await userEvent.click(screen.getByRole('button', { name: 'Light colours' }));
+    expect(theme()).toBe('light');
+    first.unmount();
+    open([]);
+    await screen.findByRole('heading', { level: 1, name: 'Today' });
+    expect(theme()).toBe('light');
   });
 });
 
@@ -401,7 +633,7 @@ describe('the quiet quotes', () => {
     expect(await screen.findByText('Nothing needs you.')).toBeVisible();
 
     await userEvent.click(rows[0]!);
-    expect(await screen.findByRole('dialog', { name: 'Job' })).toBeVisible();
+    expect(await screen.findByRole('region', { name: 'Job' })).toBeVisible();
   });
 
   it('are not shown when there are none', async () => {
