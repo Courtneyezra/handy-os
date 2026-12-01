@@ -128,6 +128,10 @@ async function conversationCustomers(
   return new Map(rows.map((row) => [row.id, { name: row.name, partyId: row.partyId }]));
 }
 
+/** An either-or option says so on Ben's cards, as on the handyman's screen: no total adds it. */
+const namedOnCard = ({ description, spare }: { description: string; spare: boolean }) =>
+  spare ? `Or: ${description}` : description;
+
 /** Open rows of the exceptions table, as the cards Ben's screen reads. */
 export const storedExceptions: ExceptionSource = async (scope, now) => {
   const open = await listOpenExceptions(scope);
@@ -263,7 +267,7 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
     const { quoteVersionId, lineKey, why } = row.context.visit;
     const [line] = lineKey
       ? await scope.tx
-          .select({ description: schema.quoteLines.description })
+          .select({ description: schema.quoteLines.description, spare: schema.quoteLines.spare })
           .from(schema.quoteLines)
           .where(
             and(
@@ -273,7 +277,7 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
             ),
           )
       : [];
-    visits.set(row.key, { why, ...(line ? { lineDescription: line.description } : {}) });
+    visits.set(row.key, { why, ...(line ? { lineDescription: namedOnCard(line) } : {}) });
   }
   // A quote card shows the quote as it stands now, so Ben decides on what would go.
   const unsentQuotes = new Map<
@@ -304,7 +308,16 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
       draftedAt: row.context.unsentQuote.draftedAt,
       state: standing.state,
       totalPence: standing.version.totalPence,
-      lines: standing.version.lines.map((line) => ({ description: line.description, pence: line.linePence })),
+      // The open either-or options follow the lines: he sends or approves them with the quote.
+      lines: [
+        ...standing.version.lines.map((line) => ({ description: line.description, pence: line.linePence })),
+        ...standing.version.alternatives
+          .filter((option) => option.status !== 'declined')
+          .map((option) => ({
+            description: namedOnCard({ ...option, spare: true }),
+            pence: option.linePence,
+          })),
+      ],
       ...(openQuestions.length ? { openQuestions: openQuestions.map(({ question }) => question) } : {}),
       ...(lead ? { handymanName: lead.name } : {}),
     });
@@ -363,7 +376,6 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
     for (const row of rows) names.set(row.id, row.name);
   }
   // The lines that left the handyman's envelope, as the held quote words them, in the quote's order.
-  // An either-or option says so: it is not part of the quote's total.
   const markedLines = new Map<string, string[]>();
   for (const row of open) {
     if (row.kind !== 'outside_guardrails' || !row.context.lineKeys?.length) continue;
@@ -378,11 +390,7 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
         ),
       )
       .orderBy(quoteLines.position);
-    if (lines.length)
-      markedLines.set(
-        row.key,
-        lines.map((line) => (line.spare ? `Or: ${line.description}` : line.description)),
-      );
+    if (lines.length) markedLines.set(row.key, lines.map(namedOnCard));
   }
   return open
     .flatMap((row) => {

@@ -443,6 +443,9 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
     line's do. No total and none of the pay he is shown adds it. On the Feed it is a part after the
     line it would replace, so an own price carries a time for it, until the customer keeps one of the
     two (`packages/orchestration/README.md`).
+  - Where Ben's card names a line (out of bounds, a visit needed, a quote never sent) an option reads
+    "Or: …". The unsent quote's card lists each open one after the lines, with its price. Proved by
+    `apps/api/src/quote-choice.test.ts` and `apps/api/src/unsent-quotes.test.ts`.
   - A price edit keeps the pair. Extra work, and an edit once the customer has answered, leave the
     option not kept behind. An own price moves the option by the same share as its partner's labour.
   - A quote with a pair takes no commercial pricing experiment (`either_or`).

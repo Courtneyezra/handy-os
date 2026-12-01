@@ -42,6 +42,7 @@ import {
   decideQuoteLines,
   approveOrEditQuote,
   draftAgentQuote,
+  flagVisitNeeded,
   loadQuoteForJob,
   loadQuoteVersion,
   payOf,
@@ -997,6 +998,31 @@ describe('an either-or pair on the quote page', () => {
       (item) => item.kind === 'outside_guardrails' && item.job?.jobId === fixture.jobId,
     );
     expect(card).toMatchObject({ lines: ['Or: Rehang the back door on new hinges'] });
+  });
+
+  // Review of the either-or change: his visit card names the option as the handyman's screen does.
+  it('names the option as one on Ben’s card when the handyman must see it first', async () => {
+    const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+    const fixture = await seedQuoteFixture(t.db, business, {
+      handyman,
+      threeLines: true,
+      choice: { explanation: 'A tap, shelves and a door, one of two ways.', now: NOW, doorOption: true },
+      approve: false,
+    });
+    const view = (await withBusiness(t.db, business, (scope) =>
+      quoteForHandyman(scope, handyman, fixture.jobId),
+    ))!;
+    await flagVisitNeeded(t.db, business, {
+      versionId: view.versionId,
+      byPartyId: handyman,
+      why: 'needs_measuring',
+      lineKey: 'line_4',
+    });
+    const queue = await withBusiness(t.db, business, (scope) => exceptionsQueue(scope, NOW));
+    const card = queue.items.find(
+      (item) => item.kind === 'held' && item.reason === 'visit_needed' && item.job?.jobId === fixture.jobId,
+    );
+    expect(card).toMatchObject({ visit: { lineDescription: 'Or: Rehang the back door on new hinges' } });
   });
 
   it('shows him a shelf price photo on the option as one, with its receipt owed', async () => {
