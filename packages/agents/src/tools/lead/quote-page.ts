@@ -16,7 +16,7 @@ import type { QuotePageFacts } from './types';
 
 /** The sentences a reply may say of the page, by what each is about. */
 export interface QuotePageSentences {
-  /** How the day is settled on this page: the instant window, the page's own dates and options, or the guide. */
+  /** How the day is settled on this page: the instant window or first day, the page's own dates and options, or the guide. */
   dates: string;
   /** The page's guarantee, in its own words. */
   guarantee: string;
@@ -26,9 +26,26 @@ export interface QuotePageSentences {
   payInFull?: string;
 }
 
+/** A day as the page writes it: "Wed 14 Oct" (apps/web's WeekWindow.tsx). */
+const DAY_WORDS = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'UTC',
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+});
+
 const datesOf = (page: QuotePageFacts): string => {
-  if (page.kind === 'instant')
-    return `Book it on your link and it's done within ${page.windowDays ?? 7} days, and we confirm the day with you.`;
+  // ChooseHandyman.tsx: "Book and done within 7 days" only while the first day is inside the week,
+  // otherwise "Book now, earliest start Wed 14 Oct", and with no day "No dates online yet: message us
+  // to book"; express/choice.ts: "We have no dates to show online just now. Message us and we will
+  // find you one."
+  if (page.kind === 'instant') {
+    if (page.windowDays && page.firstDay)
+      return `Book it on your link and it's done within ${page.windowDays} days, and we confirm the day with you.`;
+    if (page.firstDay)
+      return `Book it on your link: the earliest start is ${DAY_WORDS.format(new Date(`${page.firstDay}T12:00:00Z`))}, and we confirm the day with you.`;
+    return 'Your link has no dates to show online just now, so we will find you one here.';
+  }
   if (page.kind === 'guide')
     return "Your link shows Handy's guide for this job, and our handymen's own prices to pick from as they come in.";
   const cheaper = [

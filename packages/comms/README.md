@@ -49,7 +49,7 @@ receipts, indexed by bubble. The reply is delivered only when every bubble is de
 bubble refused, no longer authorized, or reported failed leaves the reply incomplete and raises
 Ben's usual delivery exception. If settlement observes incompleteness, `sendMessage` returns
 `failed`, so the desk does not record a complete reply or an unsent call offer. Only the first
-bubble's failure can trigger the existing policy-controlled SMS fallback of the whole body;
+bubble's failure can trigger the existing policy-controlled SMS or email fallback of the whole body;
 later failures do not resend it. Proved by `src/gate.test.ts` and
 [`desk-turn.test.ts`](../agents/src/turn/desk-turn.test.ts).
 
@@ -128,7 +128,8 @@ job's masked number (`src/handyman-assigned-notice.ts`). Inside her window it go
 text; once the window has shut it goes as the proposed utility template `handyman_assigned_v1`
 (`PROPOSED_TEMPLATES`, which needs Twilio approval and its ContentSid configured). Until then the
 shut window is a quiet recorded skip, with the unapproved template shown on the ops console;
-no card is raised. A send with no channel provider or another refusal raises a `message_unsent` card.
+no card is raised. A send with no channel provider or another refusal raises a `message_unsent` card,
+as does one to a [number WhatsApp has refused](#a-number-whatsapp-has-refused-srcsms-policyts).
 Nothing is sent, and nothing raised, when the assignment was released or the job has ended, while
 Ben has taken her over, after her stop, or when she has no phone number. A handyman with no first
 name on record, or whose personal data was erased, is never stood in for: the skip is recorded as
@@ -157,6 +158,32 @@ fixtures `spam-verification-code` and `spam-parcel` (`tools/evals/agents.test.ts
 Call facts and Ben’s call list judge handyman control on the bridge’s selected job. A separate live
 job does not hide or block an enquiry call; calls without a selected job retain the customer-wide
 restriction. Proved by `apps/worker/src/call-first.test.ts` (tap callback beside an assigned fence job).
+
+## A number WhatsApp has refused (`src/sms-policy.ts`)
+
+Once WhatsApp reports that a number is not one it can reach, the gate stops asking it.
+`notOnWhatsApp` reads the refusal from the event record, whether the send that met it failed, went
+by SMS at once, or was reported failed later. It stands until a WhatsApp arrives from that number or
+one is delivered to it, a late delivery receipt included. Until then a send asked of WhatsApp goes
+another way:
+
+- approved copy goes by SMS to a mobile, and a handyman's words only from the job's masked number;
+- the words of `agent.desk` and `system.case_router`, which never go by SMS to a number that has
+  never texted (ruling 34), go by email where the customer gave an address, approved copy that no
+  text can carry among them;
+- anything else is recorded as a failed send, which raises Ben's `message_unsent` card, and no
+  provider is asked. A person's own words that would meet a shut window are refused as
+  `window_shut` instead, so they are told at once.
+
+The send that first meets the refusal, in the provider's answer or in a later delivery report, takes
+the same route on the same turn. An unknown outcome never moves to another channel. The quote link
+is sent as SMS only to a refused number or one that has texted; where a delivery report refuses a
+link that could not move on its own turn, it is
+[queued again](../quoting/README.md). A form lead's reply is planned by email where their
+number is refused and they left an address (`formReachOf` in `@handy-os/desk`). Proved by
+`src/sms-policy.test.ts`, the quote delivery tests in
+[`price-writer.test.ts`](../quoting/src/price-writer.test.ts) and
+[`webhooks.test.ts`](../../apps/api/src/webhooks.test.ts).
 
 ## Masked numbers (WP6)
 

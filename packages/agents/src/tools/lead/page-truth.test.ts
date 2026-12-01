@@ -26,6 +26,7 @@ const summary = (page: QuotePageFacts, cover = false): QuoteSummary => ({
 const INSTANT: QuotePageFacts = {
   kind: 'instant',
   windowDays: 7,
+  firstDay: '2026-10-08',
   dateOptions: [],
   checkFirst: true,
   payInFullPercent: 3,
@@ -120,6 +121,27 @@ describe("read_quote and the customer's own page", () => {
         )
       ).refused,
     ).toMatch(/ruling 140/);
+  });
+
+  // The instant page names its first day past the week, or says it has no dates online (30 Nov 2026):
+  // the desk's sentence for it, a named day included, goes through as the page's own words.
+  it("lets the instant page's dates sentence through verbatim, whatever the page says of its days", async () => {
+    for (const page of [
+      INSTANT,
+      { ...INSTANT, windowDays: null, firstDay: '2026-10-14' },
+      { ...INSTANT, windowDays: null, firstDay: null },
+    ]) {
+      const { ctx } = context(page);
+      const said = (await read(ctx)).result as { pageSentences: Record<string, string> };
+      expect((await send(ctx, said.pageSentences.dates!)).refused).toBeUndefined();
+    }
+  });
+
+  it('tells the lead to hand a booking on an instant page with no dates online to Ben', async () => {
+    const { ctx } = context({ ...INSTANT, windowDays: null, firstDay: null });
+    const result = (await read(ctx)).result as { note: string };
+    expect(result.note).toMatch(/name no day, date or time frame/);
+    expect(result.note).toMatch(/flag_human with customer_request so Ben finds them a day/);
   });
 
   it('still refuses a sent quote said to be on its way beside the page sentences', async () => {

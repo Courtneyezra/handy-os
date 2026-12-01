@@ -63,6 +63,7 @@ import {
   turnWords,
   unendedJob,
   liveAssigneeOf,
+  notOnWhatsApp,
 } from '@handy-os/comms';
 import { DESK_INBOUND_TOPIC, knownName, systemActor, type Actor, type Channel } from '@handy-os/contracts';
 import {
@@ -124,7 +125,7 @@ import {
   formReachOf,
 } from '@handy-os/desk';
 import { loadQuoteForJob, reviewQuoteScope, scopeReviewLineTitles, lastSentQuote } from '@handy-os/quoting';
-import { repricesItself } from './quote-reprice';
+import { repricesItself, revisesForHandyman } from './quote-reprice';
 import { addressesOfParty, can, isUkNonMobile, loadPrincipal } from '@handy-os/identity';
 import { and, asc, desc, eq, exists, inArray, not, sql } from 'drizzle-orm';
 import { plainAcknowledgement, emergencyIn, type Emergency, type OpenCase } from '@handy-os/agents';
@@ -1281,9 +1282,15 @@ async function reviewHandoff(
     (quote
       ? restrictedScopeReview(turnWords(row), await scopeReviewLineTitles(scope, jobId, quote.quoteId))
       : null);
-  // A change only the router read, on a job whose standing price is Handy's own: nothing is held
-  // here. The desk re-prices it on its turn (./quote-reprice.ts) and holds it only if that fails.
-  if (!restricted && deskReprices && (await repricesItself(scope, jobId))) return;
+  // A change only the router read, on a job whose standing price is Handy's own, or whose quote the
+  // handyman who holds it approved: nothing is held here. The desk re-prices it, or drafts its
+  // revision for him, on its turn (./quote-reprice.ts) and holds it only if that fails.
+  if (
+    !restricted &&
+    deskReprices &&
+    ((await repricesItself(scope, jobId)) || (await revisesForHandyman(scope, jobId)))
+  )
+    return;
   const evidence = restricted ?? ((await requiresScopeReview(scope, [row.id])) ? 'uncertain' : null);
   if (evidence && quote && !(await lastSentQuote(scope, quote.quoteId))) {
     const [version] = await scope.tx
@@ -1781,6 +1788,7 @@ function carries(party: Party, kind: Channel, address: string, lastInboundAt: st
  * one proof the record holds that the number is on WhatsApp, with the window as their last message
  * left it. Where that window has shut the gate refuses free text, which never goes by SMS instead
  * (ruling 34), so the turn is held for a person. SMS must pass the approved-copy and availability policy at the gate.
+ * A number WhatsApp has refused is marked, so the reply is planned by email where they left one.
  */
 async function reachOf(scope: BusinessScope, party: Party, channel: Channel, address: string): Promise<void> {
   carries(party, channel, address);
@@ -1803,6 +1811,8 @@ async function reachOf(scope: BusinessScope, party: Party, channel: Channel, add
       .limit(1);
     if (last) carries(party, 'whatsapp', held.value, last.at.toISOString());
     if (!isUkNonMobile(held.value)) carries(party, 'sms', held.value);
+    const refused = await notOnWhatsApp(scope, held.identifierId);
+    for (const reached of party.channels) if (reached.address === held.value) reached.notOnWhatsApp = refused;
   }
 }
 
@@ -1865,9 +1875,16 @@ export async function reviewCommunicationScope(
     const stage = standing.file.stage;
     const gateReopen = standing.file.gateReopen;
     if (!standing.file.turns.some((turn) => turn.id === row.id)) land(standing.file, from.partyId, row, []);
-    // The desk reads this message next unless a handyman holds the job: then it is his, and a
-    // change to its work is held for a person as before.
-    await reviewHandoff(scope, row, jobId, standing.file, at, !(await liveAssigneeOf(scope, jobId)));
+    // The desk reads this message next unless it is routed to the handyman who holds the job, as
+    // production's `routeOf` routes it, or a person holds the thread: then a change to its work is
+    // held for a person as before. The desk answers about a quote whose link it sent while a
+    // handyman holds the job, and drafts his revision of it (the captain, 30 Nov 2026).
+    const deskReads =
+      !(await liveAssigneeOf(scope, jobId)) ||
+      ((await conversationControl(scope, row.conversationId)).control !== 'human' &&
+        (!(await liveJobsOf(scope, from.partyId)).some((job) => job.jobId === jobId) ||
+          (await leadOwnsQuote(scope, jobId))));
+    await reviewHandoff(scope, row, jobId, standing.file, at, deskReads);
     if (standing.file.scopeReviewTurnId === turnId)
       supersedePricedScopeRequests(
         standing.file,

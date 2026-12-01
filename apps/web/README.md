@@ -489,7 +489,8 @@ The page only reads; nothing on it starts a run. The
 side on a desk and stack on a phone:
 
 - **Needs you**: what waits on him, grouped in the order he works it: customers waiting on a reply,
-  calls to make or write up, jobs nobody can take, then everything else. One customer's cards
+  calls to make or write up, [quotes not sent](../../packages/orchestration/README.md#a-quote-never-sent),
+  jobs nobody can take, then everything else. One customer's cards
   fold into one row, across her jobs and conversations (a card that names no customer folds by its
   job, then its conversation), in the lane of its most urgent card, newest first, with a count of the older ones. A row opens a slim card in
   place: what happened, why it stopped, then buttons that say what they do ("Close, nothing sent",

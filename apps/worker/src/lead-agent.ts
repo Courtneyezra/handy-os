@@ -65,7 +65,13 @@ import {
   transitionJobStage,
   type EnquiryLocation,
 } from '@handy-os/desk';
-import { nobodyEligible, quotePicksView, quoteWaitFor, startQuoteWait } from '@handy-os/orchestration';
+import {
+  instantPageStart,
+  nobodyEligible,
+  quotePicksView,
+  quoteWaitFor,
+  startQuoteWait,
+} from '@handy-os/orchestration';
 import {
   flexOptionsOf,
   quotePaymentTerms,
@@ -75,6 +81,7 @@ import {
   loadQuoteForJob,
   loadQuoteVersion,
   lastSentQuote,
+  revisableVersion,
   quoteLink,
   quoteLinkStandingOf,
   type QuoteVersionView,
@@ -245,9 +252,10 @@ async function readQuote(
 
 /**
  * What the customer's own quote page shows, read from what decides it (the founder, 26 Nov 2026): Handy
- * AI's instant price within its window, Handy's guide and the handymen's prices, or the quote page with
- * its own dates and the date tiers this version offers; the pay-in-full saving its payment terms give;
- * the page's guarantee. Customer picks' page (`quotePicksView`) stands until a person approved the price
+ * AI's instant price within its window, from its first day or with no day to book online
+ * (`instantPageStart`, the page's own days); Handy's guide and the handymen's prices; or the quote
+ * page with its own dates and the date tiers this version offers. Then the pay-in-full saving its
+ * payment terms give, and the page's guarantee. Customer picks' page (`quotePicksView`) stands until a person approved the price
  * or a handyman holds the job, when the page is the ordinary quote page.
  */
 async function quotePageFacts(
@@ -260,15 +268,18 @@ async function quotePageFacts(
   const terms = await quotePaymentTerms(scope, version.pricing);
   const payInFullPercent =
     terms.payInFullDiscountBps > 0 ? Math.round(terms.payInFullDiscountBps / 100) : null;
-  if (picks && !picks.held)
+  if (picks && !picks.held) {
+    const start = picks.mode === 'instant' ? await instantPageStart(scope, jobId, version, now) : null;
     return {
       kind: picks.mode === 'instant' ? 'instant' : 'guide',
-      windowDays: picks.mode === 'instant' ? HANDY_AI_WINDOW_DAYS : null,
+      windowDays: start?.withinWindow ? HANDY_AI_WINDOW_DAYS : null,
+      firstDay: start?.day ?? null,
       dateOptions: [],
       checkFirst: Boolean(picks.instant?.checkFirst),
       payInFullPercent,
       guaranteeMonths: QUOTE_GUARANTEE_MONTHS,
     };
+  }
   // The tiers the page offers (apps/api's `tiersOnPage`): Priority only with a day in its reach.
   const tiers = (flexOptionsOf(version.flexOptions)?.tiers ?? []).filter(
     (tier) => !tier.premium || tier.days.length > 0,
@@ -276,6 +287,7 @@ async function quotePageFacts(
   return {
     kind: 'full',
     windowDays: null,
+    firstDay: null,
     dateOptions: tiers.map((tier) => tier.tier),
     checkFirst: false,
     payInFullPercent,
@@ -533,6 +545,9 @@ export function leadAgentFor(
                 : sent
                   ? 'quoted'
                   : leadCase.state;
+        // A revision waiting for her handyman is read past the pending-input fence `loadQuoteForJob`
+        // keeps: her message being answered does not hide that the new link is still to come.
+        const revising = !!(await revisableVersion(scope, jobId))?.revisionId;
         // Only an accepted job carries a handyman's name into the case (ruling 276).
         const accepted = (await handymenOf(scope, jobId)).accepted;
         // Where her link stands, as her page would answer her once this turn's reply has gone: the
@@ -567,6 +582,7 @@ export function leadAgentFor(
                 ref: quote.quoteId,
                 status: state === 'booked' || state === 'post_job' ? 'accepted' : sent ? 'sent' : 'draft',
                 ...(link && link.standing !== 'none' && sent ? { link: link.standing } : {}),
+                ...(revising && sent ? { revising: true } : {}),
               }
             : leadCase.quote,
         };

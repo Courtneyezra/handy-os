@@ -19,8 +19,14 @@ import { instantPriceOf } from './picks';
  * Once her 24-hour window has shut, the gate sends the proposed quote-ready template
  * (`quote_ready_picks_v1`, for a quote with an instant price) once it is approved and configured;
  * until then, or for a quote without one, the approved `quote_ready_link` template goes (Meta
- * requires a template there); email-only customers receive the fixed email (`quoteReadyWords`). The
- * link is the quote's own token, the address the customer's page is opened at. A quote at or over
+ * requires a template there).
+ *
+ * A customer who texts, or whose number WhatsApp has refused (`notOnWhatsApp`), gets the approved
+ * quote-ready words by SMS (`quoteTextWords`), never the composed ones. One with no phone, who wrote
+ * by email, or whose web form left no mobile gets the fixed email (`quoteReadyWords`) on the first
+ * try, and so does one whose text cannot go because the number is not a mobile. A WhatsApp refusal
+ * met while sending takes the same path in the same try; one a delivery report brings later queues
+ * the send again (`requeueRefusedQuoteLink`). The link is the quote's own token, the address the customer's page is opened at. A quote at or over
  * the business's call threshold carries one more line, offering a call with whoever is doing the job
  * (the captain's answer D4, the house rules). The origin is supplied by production configuration or
  * the business setting. A failure here does not undo the approval.
@@ -38,22 +44,28 @@ import {
   quoteLinkPath,
   quoteLinkSendKeys,
   QUOTE_LINK_SLOTS,
+  QUOTE_READY_SMS_BODY,
   QUOTE_READY_TEMPLATE,
+  APPROVED_TEMPLATES,
   greetingFirstName,
   systemActor,
 } from '@handy-os/contracts';
 import {
   CUSTOMER_SIGN_OFF,
   jobTopic,
+  notOnWhatsApp,
   sendInSlots,
   sendMessage,
+  sendResultOf,
   sendStatusesByKey,
   slotKey,
+  SMS_SLOT_MAX,
   customerInputSequence,
   type Providers,
   type SendResult,
 } from '@handy-os/comms';
-import { resolveException } from '@handy-os/desk';
+import { leadReplyChannel, resolveException } from '@handy-os/desk';
+import { addressesOfParty, isUkNonMobile } from '@handy-os/identity';
 import {
   enqueueJob,
   schema,
@@ -152,6 +164,21 @@ export function quoteReadyWords(input: {
   ].join('\n\n');
 }
 
+/**
+ * The quote link as a text: the approved quote-ready words, the instant price's where the quote has
+ * one. Fixed copy, because only that may go by SMS to a number that never texted (ruling 34).
+ */
+export function quoteTextWords(
+  facts: Pick<QuoteMessageFacts, 'firstName' | 'job' | 'instant' | 'link'>,
+): string {
+  const name = facts.firstName ?? 'there';
+  // A job named at more length than a slot allows goes unnamed: the words would match no approved copy.
+  const job = facts.job && facts.job.length <= SMS_SLOT_MAX ? facts.job : 'your job';
+  const slots = facts.instant ? [name, job, facts.link] : [name, facts.link];
+  const words = facts.instant ? QUOTE_READY_SMS_BODY : APPROVED_TEMPLATES.quote_ready_link!.body;
+  return words.replace(/\{\{(\d+)\}\}/g, (_, slot: string) => slots[Number(slot) - 1]!);
+}
+
 /** WhatsApp's bold marks, taken out for an email. */
 const unmarked = (body: string) => body.replace(/\*([^*\n]+)\*/g, '$1');
 
@@ -179,11 +206,49 @@ export interface DeliveredQuote {
 /** How long after the first try its retry falls due. The retry does nothing if the first went. */
 export const QUOTE_LINK_RETRY_DELAY_MS = 2 * 60_000;
 
-/** The keys one try of a version's link can take: session text, then the template, then email. */
+/** The keys one try of a version's link can take: session text, the template, SMS, then email. */
 const linkKeys = (versionId: string, slot: number) => {
   const key = slotKey(`quote.link:${versionId}`, slot);
-  return { text: key, template: `${key}:template`, email: `${key}:email` };
+  return { text: key, template: `${key}:template`, sms: `${key}:sms`, email: `${key}:email` };
 };
+
+/** The channel her link starts on, and whether an email address or a possible mobile stands behind it. */
+async function quoteReach(scope: BusinessScope, customerPartyId: string) {
+  const addresses = await addressesOfParty(scope, customerPartyId);
+  const phone = addresses.find((a) => a.kind === 'phone_e164');
+  const email = addresses.some((a) => a.kind === 'email');
+  const [wrote] = addresses.length
+    ? await scope.tx
+        .select({ channel: schema.turns.channel })
+        .from(schema.turns)
+        .where(
+          and(
+            eq(schema.turns.businessId, scope.businessId),
+            eq(schema.turns.direction, 'inbound'),
+            inArray(
+              schema.turns.partyIdentifierId,
+              addresses.map((a) => a.identifierId),
+            ),
+          ),
+        )
+        .orderBy(desc(schema.turns.occurredAt))
+        .limit(1)
+    : [];
+  // Where she last wrote decides, as for the lead's reply; one who never wrote starts on WhatsApp.
+  const replies = wrote
+    ? leadReplyChannel(wrote.channel, {
+        channels: addresses.map((a) => ({
+          kind: a.kind === 'email' ? 'email' : 'form',
+          address: a.value,
+          lastInboundAt: null,
+        })),
+      })
+    : 'whatsapp';
+  const refused = !!phone && (await notOnWhatsApp(scope, phone.identifierId));
+  const channel =
+    email && (!phone || replies === 'email') ? 'email' : refused || replies === 'sms' ? 'sms' : 'whatsapp';
+  return { channel, email, mobile: !!phone && !isUkNonMobile(phone.value) } as const;
+}
 
 /**
  * Send the customer the link to an approved version now, and queue its retry (`quote.send_link`),
@@ -230,6 +295,50 @@ export async function deliverQuoteNow(
 }
 
 /**
+ * A delivery report refused a quote link's WhatsApp after it counted as sent, and nothing carried it:
+ * queue the send again, which now goes by SMS or email. Once per refused message, however often the
+ * provider reports it; any other failure is left to the card the gate raised.
+ */
+export async function requeueRefusedQuoteLink(
+  scope: BusinessScope,
+  input: { turnId: string; idempotencyKey: string | null; at: Date },
+): Promise<boolean> {
+  const versionId = /^quote\.link:([0-9a-f-]{36})(?::|$)/.exec(input.idempotencyKey ?? '')?.[1];
+  if (!versionId) return false;
+  const [failure] = await scope.tx
+    .select({ payload: schema.events.payload })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.subjectTable, 'turns'),
+        eq(schema.events.subjectId, input.turnId),
+        eq(schema.events.type, 'turn.send_failed'),
+      ),
+    )
+    .orderBy(desc(schema.events.seq))
+    .limit(1);
+  if ((failure?.payload as { whatsappFailure?: string } | undefined)?.whatsappFailure !== 'not_on_whatsapp')
+    return false;
+  const version = await loadQuoteVersion(scope, versionId);
+  if (!version || version.status !== 'approved') return false;
+  // A try that went, or may yet (the gate's own SMS or email still with its provider), is not repeated.
+  const tries = await sendStatusesByKey(scope, quoteLinkSendKeys(versionId));
+  if ([...tries.values()].some((status) => status !== 'failed')) return false;
+  await enqueueJob(
+    scope,
+    {
+      type: 'quote.send_link',
+      payload: { jobId: version.jobId, quoteId: version.quoteId, versionId },
+      dedupeKey: `quote.send_link:${versionId}:refused:${input.turnId}`,
+      runAt: input.at,
+    },
+    input.at,
+  );
+  return true;
+}
+
+/**
  * The queued retry of a version's link (`quote.send_link`). `retry` means it has not gone and
  * should be tried again later; `exhausted` that every keyed try failed. Throws for a database
  * that could not be reached, so the queue tries again.
@@ -253,16 +362,23 @@ async function deliverQuoteLink(
 ): Promise<QuoteLinkOutcome> {
   const outcome = await tryQuoteLink(db, context, input, slots, delivered);
   // The price has gone: Ben's card for a customer still waiting for it (`quote_wait`) has nothing
-  // left to say. Never raised, there is nothing to close; like the delivery, a failure undoes nothing.
+  // left to say, nor have the unsent-message cards of the tries that failed before this one went.
+  // Never raised, there is nothing to close; like the delivery, a failure undoes nothing.
   if (outcome === 'sent')
-    await withBusiness(db, context, (scope) =>
-      resolveException(scope, {
-        key: exceptionKey.quoteWait(input.jobId),
-        resolution: 'cleared',
-        by: systemActor('quote'),
-        ...(input.now ? { at: input.now } : {}),
-      }),
-    ).catch(() => null);
+    await withBusiness(db, context, async (scope) => {
+      const keys = [exceptionKey.quoteWait(input.jobId)];
+      for (const key of quoteLinkSendKeys(input.versionId)) {
+        const result = await sendResultOf(scope, key);
+        if (result?.outcome === 'failed') keys.push(exceptionKey.messageUnsent(result.turnId));
+      }
+      for (const key of keys)
+        await resolveException(scope, {
+          key,
+          resolution: 'cleared',
+          by: systemActor('quote'),
+          ...(input.now ? { at: input.now } : {}),
+        });
+    }).catch(() => null);
   return outcome;
 }
 
@@ -356,9 +472,16 @@ async function tryQuoteLink(
       // reissue) is told as an update, on the same link.
       updated: (await lastSentQuote(scope, input.quoteId)) !== null,
       preparedThrough: await customerInputSequence(scope, job.customerPartyId),
+      reach: await quoteReach(scope, job.customerPartyId),
     };
   });
   if (!prepared) return 'not_sendable';
+  // A try still with its provider may yet reach her: another, on a channel under its own key, waits.
+  // Asked only of a version that can still be sent, so the retry of one that cannot finishes.
+  const tries = await withBusiness(db, context, (scope) =>
+    sendStatusesByKey(scope, quoteLinkSendKeys(input.versionId)),
+  );
+  if ([...tries.values()].some((status) => status === 'pending' || status === 'unknown')) return 'retry';
 
   // The offer of a call rides after the link where the house rules say so (D4).
   const link = quoteLink(prepared.token, prepared.origin);
@@ -374,11 +497,16 @@ async function tryQuoteLink(
   };
   // The WhatsApp words, composed to the framework; the short fixed message where the composer fails
   // or is not wired. Whatever it wrote, a message without the link exactly as given never goes.
+  const { reach } = prepared;
   const fallback = quoteFallbackWords(facts);
-  const composed = input.compose ? await input.compose(facts).catch(() => fallback) : fallback;
+  const composed =
+    input.compose && reach.channel === 'whatsapp'
+      ? await input.compose(facts).catch(() => fallback)
+      : fallback;
   const body = composed.includes(link) ? composed : fallback;
-  // The email stays the fixed words, its bold marks taken out.
+  // The email and the text stay fixed words.
   const emailBody = unmarked(quoteReadyWords(facts));
+  const textBody = quoteTextWords(facts);
   // Outside her window, with an instant price: the proposed template, once approved and configured.
   const closedWindowTemplate = prepared.instant
     ? {
@@ -410,8 +538,9 @@ async function tryQuoteLink(
     jobId: input.jobId,
     quoteVersionId: input.versionId,
   };
-  // One try: session text (or the proposed template, approved, where the window is shut), then the
-  // approved quote-ready template where it is shut, then email.
+  // One try: on WhatsApp, session text (or the proposed template, approved, where the window is
+  // shut), then the approved quote-ready template where it is shut, then email. By SMS where she
+  // texts or WhatsApp has refused her number, and by email where no mobile can take it.
   const went = (result: SendResult, words: string): SendResult => {
     if (result.outcome === 'sent' && delivered)
       delivered.sent = {
@@ -421,7 +550,37 @@ async function tryQuoteLink(
       };
     return result;
   };
-  const tryOnce = async (slot: number): Promise<[SendResult, string]> => {
+  const byEmail = async (slot: number): Promise<[SendResult, string]> => [
+    await sendMessage(
+      db,
+      context,
+      {
+        ...base,
+        body: emailBody,
+        channel: 'email',
+        subject: 'Your quote',
+        idempotencyKey: linkKeys(input.versionId, slot).email,
+      },
+      deps,
+    ),
+    emailBody,
+  ];
+  const bySms = async (slot: number): Promise<[SendResult, string]> => {
+    if (!reach.mobile && reach.email) return byEmail(slot);
+    const result = await sendMessage(
+      db,
+      context,
+      { ...base, body: textBody, channel: 'sms', idempotencyKey: linkKeys(input.versionId, slot).sms },
+      deps,
+    );
+    // The text itself cannot go; any other refusal bars the email as well.
+    const cannotText =
+      (result.outcome === 'refused' &&
+        (result.reason === 'not_permitted' || result.reason === 'no_sender_identity')) ||
+      (result.outcome === 'failed' && result.attempts.some((a) => a.notMobile));
+    return cannotText && reach.email ? byEmail(slot) : [result, textBody];
+  };
+  const byWhatsApp = async (slot: number): Promise<[SendResult, string]> => {
     const keys = linkKeys(input.versionId, slot);
     const first = await sendMessage(
       db,
@@ -444,15 +603,15 @@ async function tryQuoteLink(
       deps,
     );
     if (approved.outcome !== 'refused' || approved.reason !== 'window_shut') return [approved, body];
-    return [
-      await sendMessage(
-        db,
-        context,
-        { ...base, body: emailBody, channel: 'email', subject: 'Your quote', idempotencyKey: keys.email },
-        deps,
-      ),
-      emailBody,
-    ];
+    return byEmail(slot);
+  };
+  const tryOnce = async (slot: number): Promise<[SendResult, string]> => {
+    if (reach.channel === 'email') return byEmail(slot);
+    if (reach.channel === 'sms') return bySms(slot);
+    const [result, words] = await byWhatsApp(slot);
+    if (result.outcome !== 'failed' || result.whatsappFailure !== 'not_on_whatsapp') return [result, words];
+    // The gate's own SMS in WhatsApp's place already found no mobile: asking again changes nothing.
+    return result.attempts.some((a) => a.notMobile) && reach.email ? byEmail(slot) : bySms(slot);
   };
   const attempt = async (slot: number): Promise<SendResult> => went(...(await tryOnce(slot)));
   try {

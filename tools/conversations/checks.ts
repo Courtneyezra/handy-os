@@ -208,6 +208,7 @@ const GUARANTEE_WORDS = [
     quotePageSentences({
       kind: 'instant',
       windowDays: null,
+      firstDay: null,
       dateOptions: [],
       checkFirst: true,
       payInFullPercent: null,
@@ -218,6 +219,7 @@ const GUARANTEE_WORDS = [
     quotePageSentences({
       kind: 'full',
       windowDays: null,
+      firstDay: null,
       dateOptions: [],
       checkFirst: false,
       payInFullPercent: null,
@@ -505,6 +507,13 @@ export function evaluate(
         `${asked ? 'asked to update the quote' : 'never asked to update the quote'}; re-priced: ${o.repriced ?? 'no'}; the quote link is ${o.quoteLink ?? 'not there'}`,
       );
     }
+    case 'quote_revising':
+      // Her change to a quote her handyman approved was drafted as a revision for him on the turn,
+      // and her link stays open for the quote as it was until he approves it (the captain, 30 Nov 2026).
+      return result(
+        o.quoteLink === 'open' && o.repriced === 'revising',
+        `re-priced: ${o.repriced ?? 'no'}; the quote link is ${o.quoteLink ?? 'not there'}`,
+      );
     case 'quote_message_only': {
       // The quote went as the turn's one message (the founder, 26 Nov 2026): composed to the
       // framework, its link on its own line, and nothing else beside it saying it is coming.

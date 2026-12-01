@@ -970,7 +970,7 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({
       channel: z.enum(MESSAGE_CHANNELS),
-      /** Set when WhatsApp did not carry it and SMS did, with why. */
+      /** Set when WhatsApp did not carry it and SMS or email did, with why. */
       fellBackFrom: z.enum(MESSAGE_CHANNELS).optional(),
       whatsappFailure: z.enum(WHATSAPP_FAILURES).optional(),
       /** The provider's error codes, in the order the attempts failed. */

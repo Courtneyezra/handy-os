@@ -11,7 +11,7 @@ This repository replaces `handyservices-app`. It is being built in phases; **thi
 foundations**. What exists is the scaffold, the core data model, the event record, roles, the
 specification, the channel layer, the ledger with the money rules, the pricing engine with quote
 versions, the customer's quote page with book-and-pay through the payment provider, Ben's desk
-with the 8am brief, and the founder's week and settings. The handyman approves or edits a quote and sets its time freely; the desk decides only a quote he passes to it or a line nothing estimated.
+with the 8am brief, and the founder's week and settings. The handyman approves or edits a quote and sets its time freely; the desk decides only a quote he passes to it, a line nothing estimated, or a draft still unsent after two days.
 Ben resolves and reassigns from his exceptions queue, and decides what becomes of a held
 message. A job posts itself to the handymen's Feed, the first tab of the handyman app, as soon as it has a quote: they
 time it blind on the tape, see each other's times, and see the real time once it is finished; Ben posts tips and staged jobs and takes posts

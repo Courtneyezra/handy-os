@@ -82,6 +82,7 @@ import {
   ClerkWebhookVerificationError,
   verifyClerkWebhook,
 } from '@handy-os/identity';
+import { requeueRefusedQuoteLink } from '@handy-os/quoting';
 import { noteBalanceNoticeUnreached } from '@handy-os/money';
 import type { Auth } from './auth';
 /** One business's provider secrets. Where they are kept is the host's concern; they are never in the database. */
@@ -440,15 +441,15 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
         },
         { providers: deps.providersFor(businessId), now: deps.now },
       );
-      // A balance notice that now reached the customer on no channel puts its invoice on the operator's list.
+      // A balance notice that now reached the customer on no channel puts its invoice on the operator's
+      // list; a quote link WhatsApp refused is queued to go another way.
       if (outcome.outcome === 'failed' || (outcome.outcome === 'unchanged' && outcome.idempotencyKey))
-        await withBusiness(deps.db, context, (scope) =>
-          noteBalanceNoticeUnreached(scope, {
-            idempotencyKey: outcome.idempotencyKey ?? null,
-            by: systemActor('invoice'),
-            at: deps.now?.() ?? new Date(),
-          }),
-        );
+        await withBusiness(deps.db, context, async (scope) => {
+          const at = deps.now?.() ?? new Date();
+          const idempotencyKey = outcome.idempotencyKey ?? null;
+          await noteBalanceNoticeUnreached(scope, { idempotencyKey, by: systemActor('invoice'), at });
+          await requeueRefusedQuoteLink(scope, { turnId: outcome.turnId, idempotencyKey, at });
+        });
       return empty();
     }
     if (route === 'voice-status') {

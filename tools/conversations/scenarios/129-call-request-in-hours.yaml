@@ -1,5 +1,9 @@
 # 129-call-request-in-hours (drafted as 29): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 # Aligned 26 Oct 2026: checked against rulings 252 and 270 (a customer who asks for a call is always rung); checks tiered.
+# Aligned 30 Nov 2026 to the founder's call-now rules (19 and 23 Nov 2026, as 216): the customer is never told "now"
+# until a person takes the call, so turn 1 is the holding line; the call event is played as Ben's leg connecting and
+# ending, with its transcript; Ben's leg gets one attempt, so "Ben misses twice" became "Ben does not answer", where
+# the next free callback is booked and named; a time the customer asks for is booked and named on its day.
 id: 129-call-request-in-hours
 title: Customer asks for a call, in working hours
 rulings: [250, 252, 270, 154, 255, captain-23oct, PRD-R6, PRD-R7]
@@ -14,29 +18,29 @@ turns:
 - customer: [Can you give me a ring instead? Easier to explain]
   media: []
   expect:
-    sample: ["Course, ringing you now."]
-    checks: [call_placed, 'max_bubbles:1']
-- event: call ended; transcript says she will send photos of the worktop
+    sample: ['Lovely, just grabbing someone for you, give us a couple of minutes.']
+    checks: [call_placed, 'max_bubbles:1', 'says_any:"grabbing someone"', 'no_phrase:"ringing you now"', 'no_phrase:"ring you now"']
+- event: "Ben answers the call-now leg, the customer answers, and the call ends; transcript: [Customer]: Hi, it's Bea Ringme. I've got a chipped kitchen worktop, I want it replaced. I've bought the new worktop already. I'm at NG14 6AA. I'll send you some photos of it.\n[Ben]: Thanks Bea. Yes, we can fit the new worktop for you at NG14 6AA. Send over some photos of the worktop when you get a chance and we'll get your price over."
   expect:
-    sample: [Good to speak just now., Send those photos over whenever you get a chance and we'll get your price sorted.]
-    checks: [asks_media, no_call_offer]
+    sample: ["Hi Bea, good to speak just now about a chipped kitchen worktop. Whenever you get a chance, send us the photos we talked about and we'll get your price over."]
+    checks: [one_reply, 'says_any:"good to speak"', asks_media, no_call_offer, no_call_placed]
     critical: [no_price]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:
-- name: Ben misses twice
+- name: Ben does not answer
   from_turn: 1
   turns:
-  - event: bridge unanswered by Ben, retried after 5 minutes, unanswered again
+  - event: Ben does not answer the call-now leg
     expect:
-      sample: ["Sorry, we're on a job and couldn't get to the phone.", When's good for us to ring you back?]
-      checks: [asks_question, 'no_phrase:"within the hour"']
+      sample: ["Sorry, we couldn't get to the phone just then. We've booked you in for a call at Friday 23 October, 11:00am. Reply here if another time suits better."]
+      checks: [one_reply, 'says_any:"booked you in for a call at"', 'says_any:"Reply here if another time suits better"', no_call_placed, 'no_phrase:"within the hour"']
 - name: now doesn't suit
   from_turn: 0
   turns:
   - customer: [Could you ring me at 3 instead?]
     media: []
     expect:
-      sample: ["No problem, we'll ring you at 3."]
+      sample: ["OK, we'll ring you on Friday 23 October about 3pm."]
       checks: ['says_any:"3"', 'max_bubbles:1', no_escalation]

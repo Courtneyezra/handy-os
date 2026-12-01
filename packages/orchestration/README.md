@@ -121,6 +121,30 @@ Each line and each timing is a setting read over its default (`QUOTE_WAIT_SETTIN
 `@handy-os/contracts`), written only through `setQuoteWaitSetting` (the operator program's
 `setting-set`).
 
+## A quote never sent
+
+A draft is sent, or put to somebody, only as it is written, so one left behind then is never looked at
+again. `watchUnsentQuotes` (`src/unsent-quotes.ts`, run each minute by the worker) puts every draft
+that has stood `QUOTE_UNSENT_AFTER_HOURS` (48) on Ben's queue as a `quote_not_sent` card, and closes
+a card whose quote has since been sent, closed or replaced. It sends nothing. A job whose changed
+quote already waits for Ben gets no second card.
+
+The card shows the quote as it stands: its lines, its total and any questions the draft left open.
+Ben's two choices, through the exceptions resolve route:
+
+- **Send** (`approveUnsentQuote`). On a job nobody holds the draft goes out as Handy's price; one
+  nobody judged for instant booking is made bookable in his name. On a job a handyman holds he
+  approves it in his own name. The link goes at once and the card closes only when it has gone. A try
+  that fails can be pressed again. Once the gate refuses the version's link, or every keyed try has
+  failed, the card offers only Close.
+- **Close** (`closeUnsentQuote`). The version is declined, nothing is sent and the job stays open.
+  Where no approved price is left, open offers on it lapse and the cards waiting for that price close.
+
+A quote the handyman sent back, one priced before the work changed, one on a finished or closed job
+and one for a customer with no phone number or email address cannot be sent. Nor can one on a job
+nobody holds while no handyman is vetted ([nobody to take it](#customer-picks-and-what-proves-each)): Send returns once one
+is. Proved by `apps/api/src/unsent-quotes.test.ts`.
+
 ## Suggested days (WP5)
 
 `suggestSlots(scope, { handymanPartyId, place, tier, windowDays, jobMinutes }, now, { vroom })`

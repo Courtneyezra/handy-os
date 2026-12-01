@@ -5,6 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { customerInputSequence, deliveryReported, receiveMessage, sendMessage } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import {
   APPROVED_TEMPLATES,
@@ -25,7 +26,7 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { assignRole, PermissionDeniedError } from '@handy-os/identity';
+import { addIdentifier, assignRole, createParty, PermissionDeniedError } from '@handy-os/identity';
 import { and, eq, sql } from 'drizzle-orm';
 import type { IntakeLine } from './estimator';
 import {
@@ -35,6 +36,7 @@ import {
   quoteLink,
   lastSentQuote,
   quoteReadyWords,
+  requeueRefusedQuoteLink,
   retryApprovedQuoteLink,
 } from './deliver-quote';
 import { overrideInstantPrice } from './picks';
@@ -70,14 +72,18 @@ beforeAll(async () => {
 afterAll(() => t.close());
 
 /** A fresh job in a business, assigned to its seeded handyman unless told otherwise. */
-async function newJob(business: SeededBusiness, options: { assigned?: boolean } = {}): Promise<string> {
+async function newJob(
+  business: SeededBusiness,
+  options: { assigned?: boolean; customerPartyId?: string; title?: string } = {},
+): Promise<string> {
+  const customerPartyId = options.customerPartyId ?? business.parties.customer;
   return withBusiness(t.db, business, async (scope) => {
     const objectiveId = randomUUID();
     await scope.tx.insert(schema.objectives).values({
       id: objectiveId,
       businessId: scope.businessId,
-      title: 'Tap and shelves',
-      requestedByPartyId: business.parties.customer,
+      title: options.title ?? 'Tap and shelves',
+      requestedByPartyId: customerPartyId,
     });
     await appendEvent(scope, {
       type: 'objective.created',
@@ -91,7 +97,7 @@ async function newJob(business: SeededBusiness, options: { assigned?: boolean } 
       id: jobId,
       businessId: scope.businessId,
       objectiveId,
-      customerPartyId: business.parties.customer,
+      customerPartyId,
       stage: 'scoping',
     });
     await appendEvent(scope, {
@@ -182,8 +188,12 @@ const goodRunner = () =>
 const goodModel = () => createFakeModel({ priceFor: (id) => (id === 'line_1' ? 9_000 : 12_000) });
 
 /** A job with the engine's draft on it: tap 90 + shelves 120 labour, 8% off the labour, one cartridge. */
-async function draftedJob(business: SeededBusiness = seeded.first, llm: FakeModel = goodModel()) {
-  const jobId = await newJob(business);
+async function draftedJob(
+  business: SeededBusiness = seeded.first,
+  llm: FakeModel = goodModel(),
+  job: Parameters<typeof newJob>[1] = {},
+) {
+  const jobId = await newJob(business, job);
   const drafted = await draftQuoteFromIntake(
     t.db,
     business,
@@ -2080,6 +2090,266 @@ describe('sending the approved quote', () => {
     expect(await deliverApprovedQuote(t.db, seeded.first, input)).toBe(true);
     expect(providers.email.sent).toHaveLength(0);
     expect(providers.messaging.sent).toHaveLength(1);
+  });
+});
+
+describe('sending the approved quote where WhatsApp cannot take it', () => {
+  const ORIGIN = 'https://quotes.example.invalid';
+  const business = () => seeded.first;
+  let serial = 600;
+
+  /** A customer of the test's own, so a refusal of her number reaches no other test. */
+  async function customerWho(wrote: 'whatsapp' | 'sms' | null) {
+    const phone = wrote ? `+447700900${serial++}` : null;
+    const email = `quote.customer${serial++}@example.invalid`;
+    let partyId: string;
+    if (phone && wrote) {
+      const arrived = await receiveMessage(
+        t.db,
+        business(),
+        {
+          channel: wrote,
+          from: wrote === 'whatsapp' ? `whatsapp:${phone}` : phone,
+          to: wrote === 'whatsapp' ? `whatsapp:${business().businessPhone}` : business().businessPhone,
+          body: 'Can you fix my tap?',
+          providerMessageId: randomUUID(),
+        },
+        { now: () => new Date() },
+      );
+      if (arrived.outcome !== 'recorded') throw new Error(arrived.outcome);
+      partyId = arrived.partyId;
+    } else
+      partyId = await withBusiness(t.db, business(), (scope) =>
+        createParty(scope, { displayName: 'Test Person', createdFrom: 'staff', by: TEST }),
+      );
+    await withBusiness(t.db, business(), (scope) =>
+      addIdentifier(scope, { partyId, address: { kind: 'email', value: email }, source: 'staff', by: TEST }),
+    );
+    return { partyId, phone: phone!, email };
+  }
+
+  /** Her job's quote, approved and ready to send, with every send recorded by one set of fakes. */
+  async function approvedFor(customerPartyId: string, job: { title?: string; instant?: boolean } = {}) {
+    const drafted = await draftedJob(business(), goodModel(), { customerPartyId, title: job.title });
+    const { jobId, quoteId } = drafted;
+    if (job.instant)
+      await withBusiness(t.db, business(), (scope) =>
+        overrideInstantPrice(scope, { jobId, instant: true, by: TEST }),
+      );
+    const { versionId } = await approveOrEditQuote(t.db, business(), {
+      versionId: drafted.versionId,
+      byPartyId: business().parties.contractor,
+    });
+    const providers = createFakeProviders(`reach-${serial++}-`);
+    const composed: QuoteMessageFacts[] = [];
+    const input = {
+      providers,
+      jobId,
+      quoteId,
+      versionId,
+      publicSiteOrigin: ORIGIN,
+      compose: async (facts: QuoteMessageFacts) => {
+        composed.push(facts);
+        return `Composed for WhatsApp: *${facts.link}*`;
+      },
+    };
+    const link = async () => {
+      const [row] = await t.admin<{ token: string }>(
+        `select token from quote_links where business_id = $1 and quote_id = $2`,
+        [business().businessId, quoteId],
+      );
+      return `${ORIGIN}/q/${row!.token}`;
+    };
+    const wires = () => providers.messaging.sent.map((m) => [m.channel, m.body]);
+    const unsent = () =>
+      t.admin(
+        `select e.public_key from exceptions e where e.business_id = $1 and e.job_id = $2
+         and e.reason = 'message_unsent' and e.resolved_at is null`,
+        [business().businessId, jobId],
+      );
+    return {
+      input,
+      versionId,
+      providers,
+      composed,
+      link,
+      wires,
+      unsent,
+      deliver: () => deliverQuoteNow(t.db, business(), { ...input, now: new Date() }),
+      retry: () => retryApprovedQuoteLink(t.db, business(), { ...input, now: new Date() }),
+    };
+  }
+
+  /** `quote_ready_link` as a text to someone whose name nobody knows. */
+  const quoteText = (link: string) =>
+    `Hi there, your quote is ready. Everything is on the link, the itemised price and the booking: ${link}. Any questions, just reply here.`;
+
+  /** Intent: a customer who texts gets her quote link by SMS, as approved fixed copy (ruling 34). */
+  it('texts the approved quote-ready words to a customer who texts, never composed ones', async () => {
+    const her = await customerWho('sms');
+    const quote = await approvedFor(her.partyId);
+    expect(await quote.deliver()).toMatchObject({ outcome: 'sent' });
+    expect(quote.wires()).toEqual([['sms', quoteText(await quote.link())]]);
+    expect(quote.providers.email.sent).toEqual([]);
+    expect(quote.composed).toEqual([]);
+  });
+
+  /**
+   * Intent: the quote link goes by SMS as approved fixed copy, which holds for a job named at more
+   * length than approved copy takes in one slot.
+   */
+  it('texts an instant quote whose job name is too long for approved copy, leaving the job unnamed', async () => {
+    const her = await customerWho('sms');
+    // Ten words, so still named on WhatsApp, and longer than 120 characters.
+    const title =
+      'Redecorate, replaster throughout downstairs-hallway, kitchen-diner/utility-room, cloakroom/shower-room and understairs-storage-cupboard including skirtings';
+    const quote = await approvedFor(her.partyId, { title, instant: true });
+    expect(await quote.deliver()).toMatchObject({ outcome: 'sent' });
+    expect(quote.wires()).toEqual([
+      [
+        'sms',
+        `Hi there, your quote for your job is ready. It has an instant fixed price you can book now, and our handymen may add their own prices between jobs. See your quote: ${await quote.link()}`,
+      ],
+    ]);
+  });
+
+  /** Intent: a customer with only an email gets the plain email copy first time. */
+  it('emails a customer with only an email the plain copy on the first try', async () => {
+    const her = await customerWho(null);
+    const quote = await approvedFor(her.partyId);
+    expect(await quote.deliver()).toMatchObject({ outcome: 'sent' });
+    expect(quote.providers.email.sent).toHaveLength(1);
+    const [letter] = quote.providers.email.sent;
+    expect(letter).toMatchObject({ to: her.email, subject: 'Your quote' });
+    expect(letter!.text).toContain(`See your quote: ${await quote.link()}`);
+    expect(letter!.text).not.toMatch(/\*|Composed/);
+    expect(quote.wires()).toEqual([]);
+    expect(quote.composed).toEqual([]);
+  });
+
+  /**
+   * Intent: once WhatsApp refuses her number the link goes by SMS as approved copy, or by email where
+   * there is no usable mobile, in the same try, and nothing is left unsent for Ben.
+   */
+  it.each(['mobile', 'landline'] as const)(
+    'sends the link another way when WhatsApp refuses her number at once (%s)',
+    async (line) => {
+      const her = await customerWho('whatsapp');
+      const quote = await approvedFor(her.partyId);
+      quote.providers.messaging.failNext('whatsapp', her.phone, 63003);
+      quote.providers.messaging.lineTypes.set(her.phone, line);
+      expect(await quote.deliver()).toMatchObject({ outcome: 'sent' });
+      const link = await quote.link();
+      expect(quote.wires()).toEqual(line === 'mobile' ? [['sms', quoteText(link)]] : []);
+      expect(quote.providers.email.sent.map((m) => [m.to, m.text.includes(link)])).toEqual(
+        line === 'mobile' ? [] : [[her.email, true]],
+      );
+      expect(await quote.unsent()).toEqual([]);
+      expect(await quote.retry()).toBe('sent');
+      expect(quote.wires().length + quote.providers.email.sent.length).toBe(1);
+    },
+  );
+
+  /** Intent: a refusal that arrives after WhatsApp accepted the message still gets her the link, once. */
+  it('queues the link again when a delivery report refuses it later, and sends it by text once', async () => {
+    const her = await customerWho('whatsapp');
+    const quote = await approvedFor(her.partyId);
+    expect(await quote.deliver()).toMatchObject({ outcome: 'sent' });
+    const [accepted] = quote.providers.messaging.sent;
+    const report = await deliveryReported(
+      t.db,
+      business(),
+      { deliveryId: accepted!.id, status: 'failed', code: 63003 },
+      { providers: quote.providers },
+    );
+    if (report.outcome !== 'failed') throw new Error(report.outcome);
+    const requeue = () =>
+      withBusiness(t.db, business(), (scope) =>
+        requeueRefusedQuoteLink(scope, {
+          turnId: report.turnId,
+          idempotencyKey: report.idempotencyKey,
+          at: new Date(),
+        }),
+      );
+    const queued = () =>
+      t.admin<{ payload: { versionId: string } }>(
+        `select payload from queue.jobs where type = 'quote.send_link' and dedupe_key = $1`,
+        [`quote.send_link:${quote.versionId}:refused:${report.turnId}`],
+      );
+    // The provider repeats its report: one piece of work.
+    expect(await requeue()).toBe(true);
+    await requeue();
+    expect((await queued()).map((row) => row.payload.versionId)).toEqual([quote.versionId]);
+    expect(await quote.retry()).toBe('sent');
+    expect(quote.wires()).toEqual([
+      ['whatsapp', `Composed for WhatsApp: *${await quote.link()}*`],
+      ['sms', quoteText(await quote.link())],
+    ]);
+    expect(await quote.unsent()).toEqual([]);
+    expect(await requeue()).toBe(false);
+  });
+
+  /** Intent: only a WhatsApp refusal of her number sends the link another way (ruling 250: WhatsApp, else SMS). */
+  it('leaves a failure that is no refusal of her number to Ben’s card', async () => {
+    const her = await customerWho('whatsapp');
+    const quote = await approvedFor(her.partyId);
+    await quote.deliver();
+    const report = await deliveryReported(
+      t.db,
+      business(),
+      { deliveryId: quote.providers.messaging.sent[0]!.id, status: 'failed', code: 63016 },
+      { providers: quote.providers },
+    );
+    if (report.outcome !== 'failed') throw new Error(report.outcome);
+    expect(
+      await withBusiness(t.db, business(), (scope) =>
+        requeueRefusedQuoteLink(scope, {
+          turnId: report.turnId,
+          idempotencyKey: report.idempotencyKey,
+          at: new Date(),
+        }),
+      ),
+    ).toBe(false);
+    expect(await quote.unsent()).toHaveLength(1);
+  });
+
+  /**
+   * Intent: she gets the link once; a try whose outcome nobody knows is never repeated another way.
+   * Once a later version replaces it, its queued retry finishes instead of running out its attempts.
+   */
+  it('does not text the link while an earlier try may still reach her', async () => {
+    const her = await customerWho('whatsapp');
+    const quote = await approvedFor(her.partyId);
+    const whatsapp = quote.providers.messaging.sendWhatsApp;
+    quote.providers.messaging.sendWhatsApp = () => Promise.reject(new Error('socket hang up'));
+    expect(await quote.deliver()).toMatchObject({ outcome: 'retry' });
+    quote.providers.messaging.sendWhatsApp = whatsapp;
+    // Another message to her number is then refused.
+    quote.providers.messaging.failNext('whatsapp', her.phone, 63003);
+    await sendMessage(
+      t.db,
+      business(),
+      {
+        sender: 'desk.human_reply',
+        approver: partyActor(business().parties.operator),
+        toPartyId: her.partyId,
+        body: 'Did that come through?',
+        preparedThrough: await withBusiness(t.db, business(), (scope) =>
+          customerInputSequence(scope, her.partyId),
+        ),
+        idempotencyKey: randomUUID(),
+      },
+      { providers: quote.providers },
+    );
+    expect(await quote.retry()).toBe('retry');
+    await approveOrEditQuote(t.db, business(), {
+      versionId: quote.versionId,
+      byPartyId: business().parties.operator,
+      edit: { lines: [{ lineKey: 'line_1', minutes: 90 }] },
+    });
+    expect(await quote.retry()).toBe('not_sendable');
+    expect(quote.wires()).toEqual([]);
+    expect(quote.providers.email.sent).toEqual([]);
   });
 });
 

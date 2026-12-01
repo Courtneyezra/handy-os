@@ -30,6 +30,8 @@ import type { WalletLoader } from './wallet';
 export interface QuoteRouterProps {
   client: QuoteClient;
   returnedFromPaying: boolean;
+  /** Back from the card page by its back link: nothing was paid there. */
+  leftPaying?: boolean;
   onPay: (payUrl: string) => void;
   /** A first visit to this link on this browser. */
   firstVisit: boolean;
@@ -61,6 +63,7 @@ export function giftOnVisit(view: QuotePageView, stored: string | null): string 
 export function QuoteRouter({
   client,
   returnedFromPaying,
+  leftPaying = false,
   onPay,
   firstVisit,
   onSeen,
@@ -75,10 +78,10 @@ export function QuoteRouter({
   const [walletFailure, setWalletFailure] = useState<number | null>(null);
   const lastOpen = useRef<QuotePageView | null>(null);
   const mountedAt = useRef(Date.now());
-  // Only the first open of the link plays the reveal: never a return from paying, never a link
-  // opened before, and once per visit (it is decided once, when the page mounts).
+  // Only the first open of the link plays the reveal: never a return from the card page, never a
+  // link opened before, and once per visit (it is decided once, when the page mounts).
   const [staged] = useState<SkeletonReveal | null>(() =>
-    firstVisit && !returnedFromPaying
+    firstVisit && !returnedFromPaying && !leftPaying
       ? reveal !== undefined
         ? reveal
         : prefersReducedMotion()
@@ -113,11 +116,12 @@ export function QuoteRouter({
   useEffect(() => {
     if (!loaded) return;
     track({ name: 'quote_opened' });
-    // Back from the payment page, whichever way: it says nothing about whether the money was taken.
+    // Back from paying: it says nothing about whether the money has landed yet.
     if (returnedFromPaying) track({ name: 'payment_returned' });
+    if (leftPaying) track({ name: 'payment_left' });
     track({ name: 'skeleton_ms', ms: Math.max(0, Date.now() - mountedAt.current) });
     onSeen();
-  }, [loaded, track, onSeen, returnedFromPaying]);
+  }, [loaded, track, onSeen, returnedFromPaying, leftPaying]);
 
   // A payment that has not been confirmed in the time the page keeps asking is said plainly.
   const confirming = paidAt !== null && view?.state === 'open';
@@ -224,6 +228,7 @@ export function QuoteRouter({
         <QuotePage
           client={client}
           returnedFromPaying={returnedFromPaying}
+          leftPaying={leftPaying}
           onPay={onPay}
           {...(express ? {} : live)}
           track={track}
@@ -249,6 +254,7 @@ export function QuoteRouter({
         onWalletPaid={walletPaid}
         onWalletActive={walletActivity}
         onWalletFailed={walletFailed}
+        leftPaying={leftPaying}
         picks={picks}
         {...(pace ? { pace } : {})}
       />

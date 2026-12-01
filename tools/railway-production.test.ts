@@ -64,9 +64,11 @@ describe('production on Railway', () => {
     }
   });
 
-  it('releases api, worker and web from main only once the checks on the commit pass', async () => {
+  // vroom included: the captain kept production's route planner connected and waiting for checks
+  // (30 Nov 2026), so applying this file must not disconnect it.
+  it('releases all four services from main only once the checks on the commit pass', async () => {
     const all = await services();
-    for (const name of ['api', 'worker', 'web']) {
+    for (const name of ['api', 'worker', 'web', 'vroom']) {
       expect(all[name]?.source, name).toEqual({
         type: 'github',
         repo: 'Courtneyezra/handy-os',
@@ -74,8 +76,6 @@ describe('production on Railway', () => {
         checkSuites: true,
       });
     }
-    // vroom is deployed by hand when deploy/vroom changes, as it is on staging.
-    expect(all.vroom?.source, 'vroom').toBeUndefined();
   });
 
   it('builds and runs each service exactly as staging does', async () => {

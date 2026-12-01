@@ -234,7 +234,9 @@ export function createStripePaymentProvider(options: {
           mode: 'payment',
           allowed_payment_method_types: ['card'],
           success_url: request.returnUrl ?? options.returnUrl,
-          cancel_url: request.returnUrl ?? options.returnUrl,
+          // The return address tells the page the customer paid, so leaving unpaid never goes there.
+          // Without an address of its own, Checkout shows no back link at all.
+          ...(request.cancelUrl ? { cancel_url: request.cancelUrl } : {}),
           ...(request.expiresAt ? { expires_at: seconds(request.expiresAt) } : {}),
           metadata,
           payment_intent_data: { metadata },

@@ -24,6 +24,13 @@
  *   work is no longer what that price was for. The outcome is recorded once a turn on the decision
  *   log (`quote.reprice_*`), so a retried turn re-prices nothing twice.
  *
+ * A quote the handyman who holds the job approved is revised instead (the captain, 30 Nov 2026):
+ * `revises` says a change on it is drafted at once, `begin` answers with the version to revise from
+ * (the revision already waiting for him, else his approved version), and the price writer writes the
+ * new version beside his approved one (`revisableVersion`, `draftAgentQuote` in @handy-os/quoting).
+ * His approved version stays hers to book; the revision goes to him to approve, and its link goes
+ * once he has (`settle` answers `revising`). Nothing on the Feed changes until then.
+ *
  * A re-price that fails, or a change this file answers null for, is held as before, and Ben's card
  * for it is `quote_frozen` (@handy-os/desk `raiseConversationHolds`).
  */
@@ -33,7 +40,7 @@ import { loadCaseFile, recordAgentDecision, recordScopeAmendment } from '@handy-
 import { holdForWhichJob } from '@handy-os/comms';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { lapseOffersOfRepricedJob, reviseJobPost } from '@handy-os/orchestration';
-import { loadQuoteVersion, repriceableVersion } from '@handy-os/quoting';
+import { loadQuoteVersion, repriceableVersion, revisableVersion } from '@handy-os/quoting';
 import type { RepriceOutcome } from '@handy-os/agents';
 import { and, eq } from 'drizzle-orm';
 
@@ -59,7 +66,9 @@ async function settledOnTurn(scope: BusinessScope, turnId: string): Promise<Repr
       ? 'updated'
       : action === 'quote.reprice_repricing'
         ? 'repricing'
-        : null;
+        : action === 'quote.reprice_revising'
+          ? 'revising'
+          : null;
 }
 
 /** Whether the version was redrafted from its source after this turn arrived: an earlier attempt of the turn wrote it. */
@@ -90,6 +99,32 @@ async function redraftedSince(
   return !!arrived && !!drafted && drafted.seq > arrived.seq;
 }
 
+/** Whether this version was written after this turn arrived: an earlier attempt of the turn wrote it. */
+async function writtenSince(scope: BusinessScope, input: { turnId: string; versionId: string }) {
+  const { events } = schema;
+  const [arrived] = await scope.tx
+    .select({ seq: events.seq })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectId, input.turnId),
+        eq(events.type, 'turn.recorded'),
+      ),
+    );
+  const [written] = await scope.tx
+    .select({ seq: events.seq })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectId, input.versionId),
+        eq(events.type, 'quote.version_drafted'),
+      ),
+    );
+  return !!arrived && !!written && written.seq > arrived.seq;
+}
+
 async function settle(
   scope: BusinessScope,
   input: {
@@ -106,11 +141,15 @@ async function settle(
   if (settled) return settled;
   let outcome: RepriceOutcome = 'unchanged';
   if (!input.unchanged) {
-    // The offers that stood were priced for the old work; the Feed shows the work as it now is.
-    await lapseOffersOfRepricedJob(scope, input.jobId, now);
-    await reviseJobPost(scope, { jobId: input.jobId, versionId: input.versionId, by: REPRICE, now });
     const version = await loadQuoteVersion(scope, input.versionId);
-    outcome = version?.status === 'approved' ? 'updated' : 'repricing';
+    // A revision is not the quote until its handyman approves it: the job stays as it is meanwhile.
+    if (version?.status === 'revision') outcome = 'revising';
+    else {
+      // The offers that stood were priced for the old work; the Feed shows the work as it now is.
+      await lapseOffersOfRepricedJob(scope, input.jobId, now);
+      await reviseJobPost(scope, { jobId: input.jobId, versionId: input.versionId, by: REPRICE, now });
+      outcome = version?.status === 'approved' ? 'updated' : 'repricing';
+    }
   }
   await recordAgentDecision(scope, {
     caseFileId: input.caseFileId,
@@ -123,7 +162,9 @@ async function settle(
     rationale:
       outcome === 'unchanged'
         ? 'the change re-priced to the same charge: the standing quote stays open'
-        : 'the change re-priced to a different charge: a new version replaced the standing quote',
+        : outcome === 'revising'
+          ? 'the change re-priced to a different charge: a revision waits for the handyman, and the approved quote stays open'
+          : 'the change re-priced to a different charge: a new version replaced the standing quote',
     at: now,
     idempotencyKey: receiptKey(input.turnId),
   });
@@ -133,6 +174,11 @@ async function settle(
 /** Whether the desk would re-price a change on this job itself: Handy's own price stands on it. */
 export async function repricesItself(scope: BusinessScope, jobId: string): Promise<boolean> {
   return (await repriceableVersion(scope, jobId)) !== null;
+}
+
+/** Whether a change on this job would be drafted as a revision for the handyman who approved its quote. */
+export async function revisesForHandyman(scope: BusinessScope, jobId: string): Promise<boolean> {
+  return (await revisableVersion(scope, jobId)) !== null;
 }
 
 /** The host's side of the desk's re-price (`DeskDeps.reprice` in @handy-os/agents). */
@@ -155,6 +201,12 @@ export function scopeReprice(
         if (!stored?.jobId || !(await deps.amendable(scope, stored.jobId))) return false;
         return repricesItself(scope, stored.jobId);
       }),
+    revises: (file: CaseFile) =>
+      withBusiness(db, context, async (scope) => {
+        const stored = await loadCaseFile(scope, file.id);
+        if (!stored?.jobId || !(await deps.amendable(scope, stored.jobId))) return false;
+        return revisesForHandyman(scope, stored.jobId);
+      }),
     begin: (file: CaseFile, turn: Turn) =>
       withBusiness(db, context, async (scope) => {
         await deps.assertCurrent?.(scope);
@@ -165,11 +217,35 @@ export function scopeReprice(
         if (settled) return { settled };
         if (!(await deps.amendable(scope, jobId))) return null;
         const standing = await repriceableVersion(scope, jobId);
-        if (!standing) return null;
+        const revisable = standing ? null : await revisableVersion(scope, jobId);
+        if (!standing && !revisable) return null;
         const turnIds = turn.burst ?? [turn.id];
         await recordScopeAmendment(scope, turnIds);
         // A message that could be about more than one job is placed on one by a person first.
         if (await holdForWhichJob(scope, { turnIds, by: REPRICE })) return null;
+        if (revisable) {
+          // An earlier attempt of this turn wrote the revision and failed before it settled.
+          if (
+            revisable.revisionId &&
+            (await writtenSince(scope, { turnId: turn.id, versionId: revisable.revisionId }))
+          )
+            return {
+              settled: await settle(
+                scope,
+                {
+                  caseFileId: file.id,
+                  jobId,
+                  turnId: turn.id,
+                  sourceVersionId: revisable.approvedVersionId,
+                  versionId: revisable.revisionId,
+                  unchanged: false,
+                },
+                now(),
+              ),
+            };
+          return { sourceVersionId: revisable.revisionId ?? revisable.approvedVersionId };
+        }
+        if (!standing) return null;
         // An earlier attempt of this turn wrote the new version and failed before it settled.
         if (
           standing.supersedesVersionId &&

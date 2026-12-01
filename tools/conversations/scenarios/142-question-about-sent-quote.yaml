@@ -1,4 +1,8 @@
 # 142-question-about-sent-quote (drafted as 42): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied; F5 resolved by ruling 274, 26 Oct.
+# Aligned 30 Nov 2026 to the captain's deposit rule of 4 Nov 2026 (all the materials plus a share of the labour, 30% by
+# default, rounded to the nearest pound): the quote's lines carry no materials, so its deposit is 30% of £265.00,
+# £79.50, rounded to £80.00, not the £128.50 drafted, which no setup field can set. Figures are read back only as
+# read_quote's payment sentence (since 5 Nov 2026), so turn 3 says it with the link.
 id: 142-question-about-sent-quote
 title: Questions about what the quote covers
 rulings: [7, 23, 77, 140, 11, 35, 267, 274, 277, PRD-R10, PRD-N5]
@@ -14,7 +18,6 @@ setup:
     lines:
     - {title: Replace kitchen mixer tap, detail: 'Supply a single lever mixer like the old one, fit it and take the old one away', price: £145.00}
     - {title: Regrout bottom three rows of shower tiles, price: £120.00}
-    deposit: £128.50
   handyman_claimed: false
   # How to pay is a business fact: it comes from Ben's approved knowledge-base entry (ruling 267).
   knowledge_base:
@@ -35,8 +38,8 @@ turns:
 - customer: ['How much is the deposit?']
   media: []
   expect:
-    sample: ['It''s £128.50, and you pay it on the link when you pick your day: [link]']
-    checks: ['says_any:"£128.50"', has_quote_link, no_escalation]
+    sample: ['Your quote total is £265.00, with a deposit of £80.00 and a balance of £185.00.', 'You can pick your day on the link: [link]']
+    checks: ['says_any:"£80.00"', has_quote_link, no_escalation]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

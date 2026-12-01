@@ -1473,10 +1473,12 @@ const RE_REQUOTE_DONE =
  */
 export function quoteGoneRefusal(quote: LeadQuoteRef | null | undefined, text: string): string | null {
   if (!quote) return null;
-  // While it is being re-priced, the new price really is to come, and may be said so.
+  // While it is being re-priced, or its revision waits for the handyman, the new price really is to
+  // come, and may be said so.
   if (
     (quote.status === 'sent' || quote.status === 'accepted') &&
     quote.link !== 'repricing' &&
+    !quote.revising &&
     RE_QUOTE_COMING.test(text)
   )
     return 'their quote has already been sent to them: never say it is coming, on its way, following or due within the hour. Answer what they asked; if they want the link again, read it with read_quote';
@@ -2238,7 +2240,9 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
     ctx.state.quotePageSentences = pageSentences ? pageSentenceList(pageSentences) : [];
     const pageNote = summary.page
       ? summary.page.kind === 'instant'
-        ? " Their page is Handy AI's instant price: done within the window in pageSentences.dates, with no day of their own to pick and no Flex or Relax dates; the only saving on it is paying in full (pageSentences.payInFull)."
+        ? summary.page.firstDay
+          ? " Their page is Handy AI's instant price: when it is done is only what pageSentences.dates says, with no day of their own to pick and no Flex or Relax dates; the only saving on it is paying in full (pageSentences.payInFull)."
+          : " Their page is Handy AI's instant price with no dates to book online yet (pageSentences.dates): name no day, date or time frame, and when they want to book, flag_human with customer_request so Ben finds them a day. It has no Flex or Relax dates; the only saving on it is paying in full (pageSentences.payInFull)."
         : summary.page.kind === 'guide'
           ? " Their page is Handy's guide and the handymen's own prices: name no date option and no saving."
           : summary.page.dateOptions.some((t) => t === 'flex' || t === 'relax')

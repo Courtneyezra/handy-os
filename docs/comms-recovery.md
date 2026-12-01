@@ -140,7 +140,7 @@ calls or production writes were used for the recovery checks.
 The delivery gate now calls the shared producer with `sourceId: delivery:<turn id>` and
 `failureKind: delivery_unknown`. `sent` means provider acceptance; `delivered` requires a provider
 receipt. `unknown` preserves uncertainty after transport or settlement loss. It is not confirmed
-failure and never authorizes automatic replay or SMS fallback. A retry with the same stable key
+failure and never authorizes automatic replay or SMS or email fallback. A retry with the same stable key
 returns the local record without another provider attempt; this is not exactly-once delivery.
 
 A delivery receipt that arrives after the card was raised closes it: when the turn becomes
@@ -190,12 +190,15 @@ The signed-callback tests in `apps/api/src/fallback-currentness.test.ts` disting
 an approved invoice producer's single SMS fallback from quote, desk-reply and
 approval copy without an approved SMS template. Those messages retain their original
 words on the failed outbound turn and one desk-owned `message_unsent` exception,
-including after duplicate callbacks and caller replay. Policy refusal alone does
+including after duplicate callbacks and caller replay. A report that WhatsApp
+[refuses the number](../packages/comms/README.md#a-number-whatsapp-has-refused-srcsms-policyts)
+differs: a desk reply moves to the customer's email where they gave one, and a quote
+link is queued to be sent again by SMS or email. Policy refusal alone does
 not prove that a currentness check ran. A later `delivered` receipt for that same
 turn closes its `message_unsent` card with the receipt; nothing else closes one
 by rule.
 
-Eligible delayed SMS fallback applies the
+Eligible delayed SMS or email fallback applies the
 [automated send currentness policy and sender exemptions](../packages/comms/README.md#automated-send-currentness-srcgatets)
 and rechecks job scope version,
 quote version (for quote links and approval notices), ownership and consent before
@@ -207,7 +210,7 @@ There is no migration or configuration addition. Older consequential sends witho
 this provenance require review if their WhatsApp later fails. Before rolling back
 to a gate that lacks these checks, drain delayed callback/fallback work or keep the
 guarded gate serving callback routes until those sends have settled. Stopping only
-the worker does not prevent callback-triggered SMS. Keep
+the worker does not prevent callback-triggered SMS or email. Keep
 unknown/pending sends and their recovery work for reconciliation, not replay.
 
 ## Currentness consumer inventory

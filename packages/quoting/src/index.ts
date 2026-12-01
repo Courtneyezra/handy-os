@@ -116,6 +116,7 @@ export {
   type QuoteLinkOutcome,
   quoteLinkWasSent,
   quoteLinksWereSent,
+  requeueRefusedQuoteLink,
   lastSentQuote,
   quoteLink,
   type DeliverQuoteInput,
@@ -129,6 +130,7 @@ export {
   PICKS_APPROVER,
   decideHeldQuote,
   declineOfferedQuote,
+  declineUnsentQuote,
   declineOfferedWithin,
   draftQuote,
   keptLinesPriced,
@@ -298,6 +300,8 @@ export {
   draftAgentQuote,
   sameCharge,
   repriceableVersion,
+  revisableVersion,
+  withdrawRevision,
   storedAgentDraft,
   decideQuoteLines,
   redactQuoteVersionWords,
@@ -348,7 +352,7 @@ export {
   type FlexOption,
   type FlexOptions,
 } from './flex-options';
-export { priorityReachEnds } from './date-tiers';
+export { priorityReachEnds, tierDays, type TierDaysRule } from './date-tiers';
 export {
   DEFAULT_FLEX_CONFIG,
   DEFAULT_PRICE_CARD,

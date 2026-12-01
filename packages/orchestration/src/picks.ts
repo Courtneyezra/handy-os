@@ -48,6 +48,7 @@ import {
   CLAIM_DROP_BAR_WITHIN_HOURS,
   exceptionKey,
   greetingFirstName,
+  HANDY_AI_WINDOW_DAYS,
   isUuid,
   JOB_BEN_OWNS_MINUTES,
   JOB_NO_OFFER_ALERT_MINUTES,
@@ -76,14 +77,20 @@ import {
 } from '@handy-os/desk';
 import {
   adoptOwnPrice,
+  flexOptionsOf,
   guideRangeOf,
   instantFastTrackPrice,
   loadQuoteVersion,
   instantPriceOf,
+  onSiteMinutes,
   ownPricePayByPound,
   PICKS_APPROVER,
+  priorityReachEnds,
   proposeOwnPrice,
+  routeBanded,
+  tierDays,
   type OwnMaterialsLine,
+  type QuoteVersionView,
   withdrawOwnPrice,
 } from '@handy-os/quoting';
 import {
@@ -103,7 +110,12 @@ import {
   ukDay,
   vettedHandymen,
 } from '@handy-os/scheduling';
-import { OWN_TIMES_SIZE_DIARY_HOLD, ownLabourPencePerMinute } from '@handy-os/domain';
+import {
+  customerWindow,
+  OWN_TIMES_SIZE_DIARY_HOLD,
+  ownLabourPencePerMinute,
+  routeBandLabel,
+} from '@handy-os/domain';
 import { and, asc, count, desc, eq, gt, inArray, isNull, ne } from 'drizzle-orm';
 import { assignLead, releaseLead } from './assignments';
 import { distanceMiles } from './distance';
@@ -467,6 +479,25 @@ export async function startPicksClocks(scope: BusinessScope, jobId: string, now:
       dedupeKey: `picks.ben_owns:${jobId}`,
       runAt: new Date(at.getTime() + JOB_BEN_OWNS_MINUTES * MINUTE),
     },
+    now,
+  );
+}
+
+/**
+ * A price that stood unsent has just gone to the customer: eligible handymen hear the job is open for
+ * offers. A job never posted to the Feed is posted now, which starts its clocks. A posted one gets the
+ * alert only, because clocks counted from its old posting would all fall due at once.
+ */
+export async function openSentJobForOffers(scope: BusinessScope, jobId: string, now: Date): Promise<void> {
+  const job = await lockJob(scope, jobId);
+  if (!job || job.closedAt || !isOpenStage(job.stage) || (await leadOf(scope, jobId))) return;
+  if (await openedAt(scope, jobId)) {
+    await enqueueAlert(scope, { jobId, kind: 'offers', subjectId: jobId }, now);
+    return;
+  }
+  await enqueueJob(
+    scope,
+    { type: 'feed.post_job', payload: { jobId }, dedupeKey: `feed.post_job:unsent_quote:${jobId}` },
     now,
   );
 }
@@ -1081,6 +1112,60 @@ export async function instantDays(
 ): Promise<Array<{ day: string; slots: DiarySlot[] }>> {
   const minutes = Math.max((await jobNeeds(scope, jobId)).minutes, 1);
   return (await picksDiary(scope, jobId, minutes, now)).dates;
+}
+
+/**
+ * When Handy's price's page says the job can start: the first day it offers to book, and whether that
+ * day keeps Handy AI's promise of done within `HANDY_AI_WINDOW_DAYS` (tomorrow to a week today), as
+ * the page words it (apps/web's `handyAiWindow`); null when it offers no day. The page's days are its
+ * calendar's: the eligible handymen's days for the lines she keeps, kept to her window, and where the
+ * version carries date tiers, only the days Flex and Pick a Day offer of them (`tierDays`; Priority's
+ * reach is no calendar day), worked out as apps/api's view and apps/web's `calendarDays` do. What the
+ * desk says of the page's dates reads this.
+ */
+export async function instantPageStart(
+  scope: BusinessScope,
+  jobId: string,
+  version: QuoteVersionView,
+  now: Date,
+): Promise<{ day: string; withinWindow: boolean } | null> {
+  const kept = version.lines.filter((line) => line.status !== 'declined');
+  const diary = await picksDiary(scope, jobId, onSiteMinutes(kept), now);
+  const [job] = await scope.tx
+    .select({ timeframe: jobs.customerTimeframe })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  const window = customerWindow(job?.timeframe ?? null, ukDay(now));
+  const inside = (day: string | null) => day !== null && (window.whole || day <= window.through);
+  const dates = diary.dates.filter((date) => inside(date.day));
+  // Each tier as the page reads it (apps/api's `recordedQuoteChoices.tiersOf`): Pick a Day's bands
+  // count only once the version has priced one.
+  const tiers = (flexOptionsOf(version.flexOptions)?.tiers ?? []).map(({ routeBands, days, ...option }) => {
+    const banded = routeBanded({ routeBands, pricedBands: option.pricedBands });
+    return {
+      ...option,
+      ...(banded ? { routeBands } : {}),
+      days: days.map(({ date, routeReason, band }) => ({
+        date,
+        routeReason,
+        ...(banded && band ? { band: { ...band, label: routeBandLabel(band) } } : {}),
+      })),
+    };
+  });
+  const firstDay = addDays(ukDay(now), 1);
+  const priorityEnds = priorityReachEnds(
+    tiers,
+    firstDay,
+    inside(diary.nextWorkingDay) ? diary.nextWorkingDay : null,
+  );
+  const offered = tiers.length
+    ? tiers
+        .filter((tier) => tier.tier === 'flex' || tier.tier === 'pick_a_day')
+        .flatMap((tier) => tierDays(tier, dates, firstDay, priorityEnds).map((date) => date.day))
+    : dates.map((date) => date.day);
+  const [day] = offered.sort();
+  if (!day) return null;
+  return { day, withinWindow: day <= addDays(ukDay(now), HANDY_AI_WINDOW_DAYS) };
 }
 
 /**

@@ -64,6 +64,30 @@ describe('stacksOf', () => {
   });
 });
 
+// The ask: Ben decides each quote left in draft, so Needs you lists them together.
+describe('stacksOf with a quote never sent', () => {
+  it('puts the customer under quotes not sent, with the card an offer left on the same job', () => {
+    const offered = unassigned(20, 90, []);
+    const draft: ExceptionItem = {
+      id: `quote_not_sent:${uuid(5)}`,
+      kind: 'held',
+      job: offered.job,
+      customerName: 'Test Customer',
+      since: minutesAgo(1),
+      urgency: 30,
+      assignee: 'desk',
+      reason: 'quote_not_sent',
+    };
+    const stacks = stacksOf([offered, draft]);
+    expect(stacks.quotes.map((stack) => stack.items.map((item) => item.id))).toEqual([
+      [draft.id, offered.id],
+    ]);
+    expect(stacks.nobody).toEqual([]);
+    expect(stacks.other).toEqual([]);
+    expect(stacksOf([draft]).quotes).toHaveLength(1);
+  });
+});
+
 describe('stacksOf by customer', () => {
   const of = (item: ExceptionItem, customer: number): ExceptionItem => ({
     ...item,

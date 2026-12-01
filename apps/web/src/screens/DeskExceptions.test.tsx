@@ -749,6 +749,71 @@ describe('the exceptions queue', () => {
     ).toBeInTheDocument();
   });
 
+  // The ask: Ben decides each quote left in draft, sending it or closing it.
+  const unsentQuote: ExceptionItem = {
+    ...held,
+    id: 'quote_not_sent:version-1',
+    reason: 'quote_not_sent',
+    unsentQuote: {
+      draftedAt: '2026-09-19T14:05:00.000Z',
+      state: 'ready',
+      totalPence: 9500,
+      lines: [{ description: 'Put up three shelves', pence: 9500 }],
+      openQuestions: ['Are the walls brick or plasterboard?'],
+    },
+  };
+  const unsentAnswers = (item: ExceptionItem) => ({
+    ...ME,
+    ...answer('deskExceptions', { items: [item] }),
+    ...answer('resolveException', { id: item.id, outcome: 'resolved' }, { exceptionId: item.id }),
+  });
+
+  it.each([
+    ['Send quote', 'sent'],
+    ['Close without sending', 'declined'],
+  ])('shows a quote never sent with its price, and %s is Ben’s to press', async (label, resolution) => {
+    const { calls } = renderApp({ answers: unsentAnswers(unsentQuote) });
+    expect(
+      await screen.findByText('This quote was drafted on 19 September and has not been sent.'),
+    ).toBeVisible();
+    expect(screen.getByText('Put up three shelves: £95.00')).toBeVisible();
+    expect(screen.getByText('Are the walls brick or plasterboard?')).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: label }));
+    expect(calls.filter((call) => call.method === 'POST')).toEqual([
+      expect.objectContaining({
+        path: pathOf('resolveException', { exceptionId: unsentQuote.id }),
+        body: { resolution },
+      }),
+    ]);
+  });
+
+  it('offers only Close for a quote that cannot go as it is, and says why', async () => {
+    const changed: ExceptionItem = {
+      ...unsentQuote,
+      unsentQuote: { ...unsentQuote.unsentQuote!, state: 'work_changed' },
+    };
+    renderApp({ answers: unsentAnswers(changed) });
+    expect(
+      await screen.findByText('The work changed after it was priced, so it cannot be sent as it is.'),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Close without sending' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /send quote|try sending/i })).toBeNull();
+  });
+
+  it('says a quote’s link has not reached the customer when sending it fails', async () => {
+    renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [unsentQuote] }),
+        [pathOf('resolveException', { exceptionId: unsentQuote.id })]: refusal(502, 'send_failed'),
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Send quote' }));
+    expect(
+      await screen.findByText('The link has not reached the customer. The card stays here until it does.'),
+    ).toBeVisible();
+  });
+
   it('says when a decision did not save', async () => {
     renderApp({
       answers: {

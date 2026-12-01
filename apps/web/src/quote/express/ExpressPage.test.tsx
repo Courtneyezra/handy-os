@@ -60,6 +60,8 @@ function show(
     wallet?: FakeWallet;
     firstVisit?: boolean;
     returned?: boolean;
+    /** Back from the card page by its back link. */
+    left?: boolean;
     storedGift?: string | null;
     pace?: typeof FAST;
     api?: FakeApi;
@@ -79,6 +81,7 @@ function show(
       <QuoteRouter
         client={api.client}
         returnedFromPaying={options.returned ?? false}
+        leftPaying={options.left ?? false}
         onPay={(url) => paid.push(url)}
         firstVisit={options.firstVisit ?? false}
         onSeen={() => undefined}
@@ -1320,6 +1323,49 @@ describe('the card path', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('That time was just taken');
     await waitFor(() => expect(api.views).toBeGreaterThan(0));
   });
+
+  // Intent: a customer who leaves the card page without paying returns to their quote, told nothing
+  // was taken, and can pay again at once.
+  it.each(['express', 'live'] as const)(
+    'brings a customer back from the card page unpaid to the payment to finish, on the %s page',
+    async (arm) => {
+      const scrolled: Element[] = [];
+      // jsdom draws nothing, so it has no scrollIntoView of its own.
+      Element.prototype.scrollIntoView = function (this: Element) {
+        scrolled.push(this);
+      };
+      try {
+        const left = expressView(
+          {
+            welcomeGift: undefined,
+            checkout: {
+              day: '2026-10-14',
+              slot: 'am',
+              paymentOption: 'deposit_then_balance',
+              amountPence: 5400,
+              payUrl: PAY_URL,
+              holdExpiresAt: '2026-10-06T10:15:00Z',
+            },
+          },
+          { variation: { page: arm } },
+        );
+        show(left, { left: true });
+        const payment = await screen.findByRole('region', { name: 'Your payment' });
+        expect(within(payment).getByRole('status')).toHaveTextContent('Nothing was taken');
+        expect(payment).toHaveTextContent(
+          'You left the card page before paying. Wed 14 Oct, morning is held for you until 11:15, so you can finish paying now.',
+        );
+        expect(within(payment).getByRole('link', { name: 'Finish paying £54' })).toHaveAttribute(
+          'href',
+          PAY_URL,
+        );
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(scrolled).toEqual([payment]);
+      } finally {
+        delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+      }
+    },
+  );
 });
 
 describe('paying before the address (the founder\u2019s decision of 23 Nov 2026)', () => {
@@ -1419,6 +1465,7 @@ describe('the record from Book to payment', () => {
     'payment_resumed',
     'payment_cancel_tapped',
     'payment_returned',
+    'payment_left',
     'payment_unconfirmed',
     'page_error',
   ]);
@@ -1590,6 +1637,12 @@ describe('the record from Book to payment', () => {
       cleanup();
       vi.useRealTimers();
     }
+  });
+
+  it('has a return from the card page by its back link, without paying', async () => {
+    const { api } = show(IN_PROGRESS, { left: true });
+    await screen.findByRole('region', { name: 'Your payment' });
+    await waitFor(() => expect(steps(api)).toEqual([{ name: 'payment_waiting' }, { name: 'payment_left' }]));
   });
 
   it('has the pay button on the page that was live before, and a checkout that got no answer', async () => {

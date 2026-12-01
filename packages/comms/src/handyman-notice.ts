@@ -17,7 +17,7 @@
  */
 import { systemActor, type HandymanNotifyKind } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { hasPendingQuoteInput, raiseMessageUnsent } from '@handy-os/desk';
 import { sendMessage, type GateDeps, type SendResult } from './gate';
 
@@ -347,7 +347,7 @@ export async function notifyHandyman(
           eq(jobs.businessId, scope.businessId),
           eq(jobs.id, notice.jobId),
           eq(schema.quoteVersions.id, notice.quoteVersionId),
-          eq(schema.quoteVersions.status, 'draft'),
+          inArray(schema.quoteVersions.status, ['draft', 'revision']),
           eq(schema.quoteVersions.scopeVersion, jobs.scopeVersion),
         ),
       )

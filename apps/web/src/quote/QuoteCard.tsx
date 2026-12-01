@@ -108,6 +108,8 @@ export interface QuoteCardProps {
   quote: Quote;
   client: QuoteClient;
   waitingForPayment: boolean;
+  /** Back from the card page by its back link: nothing was paid there. */
+  leftPaying?: boolean;
   onPay: (payUrl: string) => void;
   onChanged: () => void;
   declined: string[];
@@ -127,6 +129,7 @@ export function QuoteCard({
   quote,
   client,
   waitingForPayment,
+  leftPaying = false,
   onPay,
   onChanged,
   declined,
@@ -532,7 +535,13 @@ export function QuoteCard({
           <div className="space-y-6 md:col-span-3">
             {checking}
             {view.checkout ? (
-              <Waiting checkout={view.checkout} client={client} onChanged={onChanged} track={track} />
+              <Waiting
+                checkout={view.checkout}
+                client={client}
+                onChanged={onChanged}
+                track={track}
+                left={leftPaying}
+              />
             ) : (
               <>
                 <div ref={dateSectionRef} className="scroll-mt-24">
@@ -1687,13 +1696,23 @@ export function Waiting({
   client,
   onChanged,
   track,
+  left = false,
 }: {
   checkout: NonNullable<QuotePageView['checkout']>;
   client: QuoteClient;
   onChanged: () => void;
   track?: Track | undefined;
+  /** The customer is back from the card page by its back link, so nothing was paid there. */
+  left?: boolean;
 }) {
   const queries = useQueryClient();
+  const section = useRef<HTMLElement>(null);
+  const leftCardPage = left && !checkout.wallet;
+  // Paying again is what comes next, and this sits below the price with no booking bar while a
+  // payment is open, so it is brought into view.
+  useEffect(() => {
+    if (leftCardPage) section.current?.scrollIntoView?.({ block: 'center' });
+  }, [leftCardPage]);
   useEffect(() => track?.({ name: 'payment_waiting' }), [track]);
   const cancel = useMutation({
     mutationFn: () => client.cancel(),
@@ -1704,18 +1723,30 @@ export function Waiting({
     },
   });
   return (
-    <section aria-label="Your payment" className="space-y-4">
-      <h2 className="text-sm font-bold uppercase tracking-wide flex items-center gap-2 text-white">
+    <section ref={section} aria-label="Your payment" className="space-y-4">
+      <h2
+        className="text-sm font-bold uppercase tracking-wide flex items-center gap-2 text-white"
+        {...(leftCardPage ? { role: 'status' } : {})}
+      >
         <Lock className="w-4 h-4 text-[#7DB00E]" aria-hidden="true" />
-        Payment in progress
+        {leftCardPage ? 'Nothing was taken' : 'Payment in progress'}
       </h2>
       <div className="rounded-xl p-4 space-y-3 bg-white/5">
-        <p className="text-sm leading-relaxed text-slate-200">
-          Your payment for{' '}
-          <span className="font-bold text-white">{bookingLabel([checkout.day], checkout.slot)}</span> is under
-          way. It stays open until {clockLabel(checkout.holdExpiresAt)}; after that, or if you cancel it, you
-          can choose again at the same price.
-        </p>
+        {leftCardPage ? (
+          <p className="text-sm leading-relaxed text-slate-200">
+            You left the card page before paying.{' '}
+            <span className="font-bold text-white">{bookingLabel([checkout.day], checkout.slot)}</span> is
+            held for you until {clockLabel(checkout.holdExpiresAt)}, so you can finish paying now. After that,
+            or if you cancel, you can choose again at the same price.
+          </p>
+        ) : (
+          <p className="text-sm leading-relaxed text-slate-200">
+            Your payment for{' '}
+            <span className="font-bold text-white">{bookingLabel([checkout.day], checkout.slot)}</span> is
+            under way. It stays open until {clockLabel(checkout.holdExpiresAt)}; after that, or if you cancel
+            it, you can choose again at the same price.
+          </p>
+        )}
         {/* A wallet payment has no pay page to go back to: it is confirmed, or cancelled here. */}
         {!checkout.wallet && (
           <a

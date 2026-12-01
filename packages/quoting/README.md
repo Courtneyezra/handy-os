@@ -270,9 +270,11 @@ except for an agent draft [awaiting customer answers](#the-quote-agents-draft-wp
 (outside the envelope) waits for Ben. So does any draft while the job's `nobody_to_offer` card is
 open; the price writer raises that card when no handyman is vetted (`vettedHandymen` in
 `@handy-os/scheduling`), so no customer is sent a page nobody can be booked from, and Ben assigning a
-handyman from it sends the draft. A draft on a job a handyman already holds (a requote of his booked
-job) is sent to him to approve instead. Proved by `src/picks.test.ts` and
-`apps/api/src/picks-journeys.test.ts` (nobody vetted).
+handyman from it sends the draft. A draft still unsent after two days reaches his queue, and
+`declineUnsentQuote` is how he closes one
+([a quote never sent](../orchestration/README.md#a-quote-never-sent)). A draft on a job a handyman
+already holds (a requote of his booked job) is sent to him to approve instead. Proved by
+`src/picks.test.ts` and `apps/api/src/picks-journeys.test.ts` (nobody vetted).
 
 On approval, by the handyman, Ben or the [catalogue gate](../../docs/sku-auto-send.md), `deliverApprovedQuote` attempts to send the
 quote link through the outbound gate. A failed or blocked send leaves the approval intact.
@@ -726,6 +728,19 @@ may supply `publicSiteOrigin` or use the business setting `app.public_origin`. T
 precedence and must be HTTP(S), without credentials, a path, query or fragment. Missing or invalid
 configuration returns `false` without sending or undoing approval. Within the WhatsApp session the
 link goes as free text; outside it the outbound gate resolves the approved `quote_ready_link` template.
+
+A customer who texts, or whose number
+[WhatsApp has refused](../comms/README.md#a-number-whatsapp-has-refused-srcsms-policyts), gets the
+approved quote-ready words by SMS (`quoteTextWords`), with no composed words, call line or update
+wording, and a job named at more length than a slot holds is called "your job". What the lead
+wrote on that turn as an answer goes as [the desk's own reply](../agents/README.md) instead. One
+with only an email, who last wrote by email or by a form that left no mobile, gets the fixed email
+on the first try, and so does one whose text cannot go because the number is not a mobile. A
+delivery report that refuses the number after the link counted as sent queues it again
+(`requeueRefusedQuoteLink`). No second channel is tried while an earlier try is pending or unknown.
+Proved by
+`src/price-writer.test.ts` ("sending the approved quote where WhatsApp cannot take it") and, for the
+delivery report, [`webhooks.test.ts`](../../apps/api/src/webhooks.test.ts).
 
 Where the engine came from, and what changed on the way: `docs/pricing-provenance.md`.
 

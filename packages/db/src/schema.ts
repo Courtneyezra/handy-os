@@ -1620,6 +1620,10 @@ export const quoteVersions = pgTable(
     uniqueIndex('quote_versions_offered_key')
       .on(t.businessId, t.quoteId)
       .where(sql`${t.status} = 'offered'`),
+    // One revision waiting for the handyman at a time; the approved version stands beside it.
+    uniqueIndex('quote_versions_revision_key')
+      .on(t.businessId, t.quoteId)
+      .where(sql`${t.status} = 'revision'`),
     oneOf('quote_versions_status_check', t.status, QUOTE_VERSION_STATUSES),
     oneOf('quote_versions_envelope_check', t.envelopeCheck, ENVELOPE_CHECKS),
     oneOf('quote_versions_reissue_kind_check', t.reissueKind, QUOTE_REISSUE_KINDS),
@@ -1644,7 +1648,7 @@ export const quoteVersions = pgTable(
     ),
     check(
       'quote_versions_status_approver_check',
-      sql`(${t.status} <> 'approved' or ${t.approvedBy} is not null) and (${t.status} <> 'declined' or ${t.declinedBy} is not null) and (${t.status} not in ('draft', 'held') or ${t.approvedBy} is null)`,
+      sql`(${t.status} <> 'approved' or ${t.approvedBy} is not null) and (${t.status} <> 'declined' or ${t.declinedBy} is not null) and (${t.status} not in ('draft', 'held', 'revision') or ${t.approvedBy} is null)`,
     ),
     // A held quote records either a time-envelope breach or a failed final contribution check.
     check(
