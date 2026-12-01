@@ -103,6 +103,29 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   came. Proved by `src/quoting/quote-agent.test.ts`.
 - **A redraft keeps a line's key** for the same work, so the version it becomes carries a diff
   against the first. Proved by `src/quoting/quote-agent.test.ts`.
+- **A TV mount is one line.** Cable work and the bracket the model draws apart are added to the
+  line that mounts the TV: their time, materials, notes and scope steps. A socket, aerial or network
+  cable run keeps its own line, as does cable work on a quote that mounts no TV. Proved by
+  `src/quoting/quote-agent.test.ts`.
+- **A TV mount's extras are charged on top of its minimum.** The line records the minutes spent on
+  cable work or on taking down an old mount or bracket: those of the lines folded into it, plus what
+  the model says its own line holds. Hanging the TV and fitting its bracket are the mount. A redraft
+  told nothing keeps the earlier minutes, unless it lists the extras again as their own lines, and
+  the mount always keeps at least a quarter hour. Proved by `src/quoting/quote-agent.test.ts`.
+- **Counted items are the time for one times the count.** For two or more identical items on a line
+  the model gives the count and the minutes one takes, and the line is priced as their product; with
+  no time for one, its hours stand. Where the model gives no count, the intake's stands, or else an
+  earlier draft's. The version records the count, so a redraft is told it. Proved by
+  `src/quoting/quote-agent.test.ts`.
+- **A material we say we supply is priced or asked.** A line whose words, or whose job as the
+  customer described it, say we supply a material and that carries no charged material is left with
+  an unresolved note and an open question. Proved by `src/quoting/quote-agent.test.ts`.
+- **Some words settle the category.** A TV mount the model called general fixing, other or minor
+  electrical prices as TV mounting; a battery-powered device it called minor electrical prices as
+  general fixing; floorboards it called general fixing or other price as carpentry. The rules for
+  these four are `quote-line-rules.ts` in `@handy-os/domain`. They are the quote agent's: the
+  engine's drafter, which drafts when the agent cannot, applies none of them. Proved by
+  `packages/domain/src/quote-line-rules.test.ts`.
 - **High-impact open questions reopen the gate.** The [domain gate guide](../domain/README.md#the-scoping-gate-srcgatets)
   owns the field rules and the open-answer exception. A draft asked for once the case passed the gate
   waits for the customer when its questions reopen it (`reopensGate`); the lead agent's turn puts

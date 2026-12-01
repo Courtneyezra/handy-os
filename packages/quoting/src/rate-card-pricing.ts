@@ -34,6 +34,8 @@ export interface RateCardLine {
   description: string;
   category: JobCategory;
   minutes: number;
+  /** Of `minutes`, the extras charged on top of the category minimum (`FactorLineInput`). */
+  extraMinutes?: number;
   materials: PricedMaterial[];
 }
 
@@ -82,6 +84,12 @@ export const LEGACY_RATE_CARD_FACTORS: RateCardFactors = {
   inputs: NO_FACTOR_INPUTS,
 };
 
+/** One lookup, so the minimum the founder sees is the one a line is priced at. */
+const categoryMinimumOf = (card: PriceCard, category: JobCategory): number =>
+  card.categoryMinimumPence[category] ?? CATEGORY_RATES[category].min;
+
+export const tvMountMinimumPence = (card: PriceCard): number => categoryMinimumOf(card, 'tv_mounting');
+
 export function priceLinesAtPriceCard(
   lines: readonly RateCardLine[],
   card: PriceCard,
@@ -91,6 +99,7 @@ export function priceLinesAtPriceCard(
     key: line.lineId,
     category: line.category,
     minutes: line.minutes,
+    ...(line.extraMinutes ? { extraMinutes: line.extraMinutes } : {}),
     materials: line.materials.map((m) => ({
       ref: m.skuCode ?? m.name,
       quantity: m.quantity,
@@ -98,8 +107,7 @@ export function priceLinesAtPriceCard(
       ...(m.receiptDocumentId ? { atCost: true } : {}),
       ...(m.customerSupplies ? { customerSupplies: true } : {}),
     })),
-    categoryMinimumPence:
-      card.categoryMinimumPence[line.category] ?? CATEGORY_RATES[line.category]?.min ?? null,
+    categoryMinimumPence: categoryMinimumOf(card, line.category),
   }));
   const price = priceWithFactors(input, card, factors.config, factors.inputs);
   const cardVersion = `card:v${card.version}:${settingsVersionOf(card)}`;

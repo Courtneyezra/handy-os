@@ -14,7 +14,7 @@
  *
  *   base         rate_card_labour   each line's minutes at the price card's rate for its category
  *                area_rate          the rate for the area the work is in (a hook, off)
- *                category_floor     a line's labour at least its category's minimum
+ *                category_floor     a line's labour at least its category's minimum, its extras on top
  *                minimum_margin     and at least the least an hour the business works for
  *                job_context        the account or contract the job is booked under (a hook, off)
  *   line         materials_markup   price-list materials at the card's markup; a receipt at cost
@@ -288,6 +288,11 @@ export interface FactorLineInput {
   key: string;
   category: string;
   minutes: number;
+  /**
+   * How many of `minutes` are extras on the line's main work (a TV mount's cable work): the category
+   * minimum holds the rest, and these are charged at the line's rate on top of it.
+   */
+  extraMinutes?: number;
   materials: readonly RateCardMaterial[];
   /** The category's minimum, as read when the quote was priced: the card's, else the market's. */
   categoryMinimumPence: number | null;
@@ -501,11 +506,20 @@ export function priceWithFactors(
   if (config.category_floor.enabled) {
     onLabour(
       'category_floor',
-      { categoryMinimumPence: input.map((l) => l.categoryMinimumPence) },
+      {
+        categoryMinimumPence: input.map((l) => l.categoryMinimumPence),
+        ...(input.some((l) => l.extraMinutes) ? { extraMinutes: input.map((l) => l.extraMinutes ?? 0) } : {}),
+      },
       // A line with no time is materials alone (a receipt above what the quote allowed): it has no
       // labour for a minimum to hold up.
-      (line, i) =>
-        input[i]!.minutes > 0 ? Math.max(0, (input[i]!.categoryMinimumPence ?? 0) - line.labourPence) : 0,
+      (_, i) => {
+        const { minutes, extraMinutes = 0, category, categoryMinimumPence } = input[i]!;
+        if (minutes <= 0) return 0;
+        // An edit can take a line's time below its recorded extras.
+        const held = minutes - Math.min(extraMinutes, minutes);
+        const rate = lineHourlyPence(card, category, factorInputs.area);
+        return Math.max(0, (categoryMinimumPence ?? 0) - labourAtRate(held, rate));
+      },
       (d) =>
         d
           ? `Category floor: labour raised by ${formatPence(d)} to each category's minimum`

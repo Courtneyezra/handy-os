@@ -37,6 +37,8 @@ export interface IntakeLine {
   title: string;
   detail?: string | null;
   category?: string | null;
+  /** How many identical items the customer asked for, where more than one. */
+  quantity?: number;
   assumptions?: string[];
   /** What the line does not include, in the customer's or the intake's words. */
   notIncluded?: string[];

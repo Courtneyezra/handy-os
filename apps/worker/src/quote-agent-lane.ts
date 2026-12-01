@@ -445,6 +445,7 @@ export async function draftWithQuoteAgent(
         category: line.category,
         assumptions: line.assumptions,
         notIncluded: line.notIncluded,
+        quantity: line.quantity,
       })),
       ...(job.mediaAnalysis.length ? { mediaAnalysis: job.mediaAnalysis } : {}),
       handyman: job.handyman ?? '',
@@ -481,14 +482,21 @@ export async function draftWithQuoteAgent(
         category: line.category,
         notIncluded: line.notIncluded,
         minutes: line.minutes,
+        unitCount: line.unitCount,
+        ...(line.extraMinutes ? { extraMinutes: line.extraMinutes } : {}),
         materials: line.materials,
         allowances: line.allowances,
         unresolved: line.unresolved,
         confidence: line.confidence,
         assumptions: line.assumptions,
-        reviewNote: intakeLines.find(
-          (source, index) => (source.lineKey ?? `intake-${index + 1}`) === line.lineKey,
-        )?.reviewNote,
+        reviewNote:
+          intakeLines
+            .filter((source, index) =>
+              [line.lineKey, ...(line.foldedKeys ?? [])].includes(source.lineKey ?? `intake-${index + 1}`),
+            )
+            .map((source) => source.reviewNote)
+            .filter(Boolean)
+            .join('; ') || undefined,
         scopeSteps: line.scopeSteps,
       })),
       openQuestions: draft.openQuestions,
