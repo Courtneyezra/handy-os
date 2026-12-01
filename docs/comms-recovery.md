@@ -57,7 +57,10 @@ conversation remains under human control throughout recovery.
 A turn the lead agent's model could not answer, and a ready case whose price draft the model could
 not write, are held and run again 2, 10 and 30 minutes on (`case.model_retry` and
 `case.draft_retry`, `packages/desk/src/model-retry.ts`). The customer has the holding line if nothing
-else was sent. A draft run repeats the draft alone and reads no question the customer asked. So where
+else was sent. A turn is not run again once the customer has written since and that newer message has
+been answered, since a reply then would be a second one to a message the conversation has moved past.
+The questions on it are named on a `lead_flag` card that holds nothing
+(`apps/worker/src/rerun-turn.test.ts`). A draft run repeats the draft alone and reads no question the customer asked. So where
 a draft is to be run again and no words of the assistant's replied, each question on their message
 other than one asking only the price or for a quote is named at once on a `lead_flag` card that holds
 nothing. Ben's card comes at once when running again cannot cure the failure: an error that is not
