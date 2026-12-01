@@ -48,7 +48,13 @@ import { closeFile, OPT_OUT_HOLD, releaseItem, SCOPE_CHANGED_HOLD } from './case
 import { missingFor } from './hold-reasons';
 import { transitionJobStage } from './transition';
 import { loadCaseFile, saveCaseFile } from './database-store';
-import { LEAD_TURN_FAILED_HOLD, modelFailureIsTransient, scheduleModelRetry } from './model-retry';
+import {
+  DRAFT_START_HOLD,
+  LEAD_TURN_FAILED_HOLD,
+  modelFailureIsTransient,
+  scheduleDraftRetry,
+  scheduleModelRetry,
+} from './model-retry';
 import { BEN } from './guards';
 import { readRefundLimit } from './refund-limit';
 
@@ -1284,6 +1290,24 @@ function poundsAsked(asked: string): number | null {
   return amount !== undefined && Number.isSafeInteger(amount) && amount > 0 ? amount : null;
 }
 
+/** Whether an undrafted item has had its card, open or closed, under either of its two kinds. */
+async function draftCarded(scope: BusinessScope, itemId: string): Promise<boolean> {
+  const [row] = await scope.tx
+    .select({ id: exceptions.id })
+    .from(exceptions)
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        inArray(exceptions.publicKey, [
+          `held:communication:model_failure:${itemId}`,
+          `held:communication:unresolved_hold:${itemId}`,
+        ]),
+      ),
+    )
+    .limit(1);
+  return !!row;
+}
+
 async function alreadyResolved(scope: BusinessScope, key: string): Promise<boolean> {
   const [row] = await scope.tx
     .select({ id: exceptions.id })
@@ -1580,6 +1604,10 @@ export async function raiseConversationHolds(
     modelFailureTurnIds?: readonly string[];
     /** How many times the retry rule has already run each turn again, by turn id (`modelRetriesOf`). */
     modelRetries?: ReadonlyMap<string, number>;
+    /** The same for the draft's own rule (`draftRetriesOf`). */
+    draftRetries?: ReadonlyMap<string, number>;
+    /** Whether the draft owed to a turn is past running again (`draftSuperseded`). */
+    draftSuperseded?: (turnId: string) => boolean;
     released?: readonly { itemId?: string; reason: string }[];
     by: Actor;
     at?: Date;
@@ -1719,6 +1747,50 @@ export async function raiseConversationHolds(
           },
           input.at ?? new Date(),
         );
+      // A draft that did not start is run again on the same schedule while a retry can help. Ben has
+      // its card at once otherwise, and the customer the holding line unless something else went. An
+      // item with a card already is left alone, so no later save sends a line about an old failure.
+      if (item.turnId && item.reason?.startsWith(DRAFT_START_HOLD)) {
+        if (await draftCarded(scope, item.id)) continue;
+        const status = item.modelFailure?.status;
+        const curable = !!item.modelFailure && modelFailureIsTransient(status);
+        if (
+          curable &&
+          input.caseFileId &&
+          !input.draftSuperseded?.(item.turnId) &&
+          (await scheduleDraftRetry(scope, {
+            caseFileId: input.caseFileId,
+            itemId: item.id,
+            turnId: item.turnId,
+            retries: input.draftRetries?.get(item.turnId) ?? 0,
+            at: input.at ?? new Date(),
+          }))
+        ) {
+          await holdingLine();
+          continue;
+        }
+        await holdingLine();
+        await raiseCommunicationRecovery(scope, {
+          jobId: input.jobId,
+          conversationId: input.conversationId,
+          sourceId: item.id,
+          failureKind: modelFailure || item.modelFailure ? 'model_failure' : 'unresolved_hold',
+          turnId: item.turnId,
+          caseFileId: input.caseFileId,
+          itemId: item.id,
+          by: input.by,
+          at: item.since ? new Date(item.since) : input.at,
+        });
+        if (item.modelFailure && !curable)
+          await raiseDeskModelUnavailable(scope, {
+            conversationId: input.conversationId,
+            status: status!,
+            ...(item.since ? { refusedAt: new Date(item.since) } : {}),
+            by: input.by,
+            at: input.at,
+          });
+        continue;
+      }
       // A turn the model failed is run again by itself at 2, 10 and 30 minutes. While a retry is still
       // to come, Ben has no card: the customer gets the signed holding line once and engineering is
       // paged (answer 288 (5), revisiting 170). The card comes only once the retries are spent. The

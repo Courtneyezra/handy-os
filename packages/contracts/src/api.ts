@@ -31,6 +31,7 @@ import {
   UNASSIGNED_REASONS,
   UNSENT_QUOTE_STATES,
   VISIT_REASONS,
+  QUOTE_REVIEW_REASONS,
 } from './exceptions';
 import {
   CancellationPolicy,
@@ -123,6 +124,7 @@ const id = z.uuid();
 /** A moment, as ISO 8601 in UTC. */
 const at = z.iso.datetime();
 const minutes = z.number().int().nonnegative();
+const pence = z.number().int().nonnegative();
 const count = z.number().int().nonnegative();
 
 /** What every refusal answers with. The word says what kind of refusal, never why in detail. */
@@ -924,6 +926,16 @@ export const HeldException = z.object({
    * Absent once the quote is sent or closed.
    */
   unsentQuote: UnsentQuote.optional(),
+  /** A big or complex price waiting for Ben before it goes (`quote_review`): why, and the draft. */
+  review: z
+    .object({
+      versionId: id,
+      reasons: z.array(z.enum(QUOTE_REVIEW_REASONS)),
+      /** What the customer pays booking this price now. */
+      totalPence: pence,
+      lines: z.array(z.object({ lineKey: z.string(), description: z.string(), minutes, pence })),
+    })
+    .optional(),
   /** What was said on the call a call card is about (`withheld_call`, `call_on_handyman_job`), once transcribed. */
   callWords: z.string().optional(),
   leadFlagNotes: z.array(z.string()).optional(),
@@ -1030,7 +1042,13 @@ export const BenCallsView = z.object({
 
 // ---------------------------------------------------------------- the desk's jobs
 
+/** What marks a job as one for Ben to keep an eye on (ruling 159): a badge, never a notification (ruling 251). */
+export const KEEP_AN_EYE_REASONS = ['big', 'complex', 'commercial'] as const;
+export type KeepAnEyeReason = (typeof KEEP_AN_EYE_REASONS)[number];
+
 export const DeskJobCard = JobCard.extend({
+  /** Absent when nothing marks the job, and on a finished one. */
+  keepAnEye: z.array(z.enum(KEEP_AN_EYE_REASONS)).min(1).optional(),
   customerName: z.string(),
   /** Whose job it is: the person a verified erasure request is carried out for. */
   customerPartyId: id,
@@ -1406,8 +1424,19 @@ const Typical = z.object({
   jobs: z.array(JobRef),
 });
 
+/** The founder funnel's steps, in the order a job meets them. */
+export const FOUNDER_FUNNEL_STEPS = [
+  'Enquiries',
+  'Scoped',
+  'Quote sent',
+  'Opened',
+  'Book tapped',
+  'Accepted',
+  'Booked',
+] as const;
+
 const FunnelRow = z.object({
-  label: z.string(),
+  label: z.enum(FOUNDER_FUNNEL_STEPS),
   count: z.number().int().nonnegative(),
   jobs: z.array(JobRef),
 });
@@ -1421,6 +1450,7 @@ export const FounderWeek = z.object({
   from: z.iso.date(),
   to: z.iso.date(),
   enquiries: Count,
+  /** Of the week's jobs whose quote was sent, how many were booked. */
   quoteToBooking: Rate,
   firstReply: Typical,
   enquiryToQuote: Typical,
@@ -1433,14 +1463,8 @@ export const FounderWeek = z.object({
       jobs: z.array(JobRef),
     })
     .nullable(),
-  channels: z.array(
-    z.object({
-      channel: z.enum(CHANNELS),
-      enquiries: z.number().int().nonnegative(),
-      booked: z.number().int().nonnegative(),
-      jobs: z.array(JobRef),
-    }),
-  ),
+  /** The same steps for the jobs whose first inbound message came on each channel. */
+  channels: z.array(z.object({ channel: z.enum(CHANNELS), funnel: z.array(FunnelRow) })),
   handymen: z.object({
     firstTook: Rate,
     typicalAnswer: Typical,
@@ -1557,6 +1581,8 @@ export const FOUNDER_SETTING_EDITS = {
     hourlyPence: z.number().int().min(2_500).max(15_000),
     minimumChargePence: pounds(50_000),
     materialsMarkupPercent: z.number().int().min(0).max(60),
+    /** The least a TV mounting line's labour is charged: the card's minimum for that category. */
+    tvMountMinimumPence: pounds(50_000),
     emergency: z
       .strictObject({
         hourlyPence: z.number().int().min(2_500).max(30_000),
@@ -1599,6 +1625,7 @@ export const FOUNDER_SETTING_EDITS = {
       .min(1),
   }),
   refund_limit: z.strictObject({ pence: z.number().int().min(0).max(100_000) }),
+  review_line: z.strictObject({ pence: z.number().int().min(10_000).max(1_000_000) }),
   deposit: z.strictObject({
     labourPercent: z.number().int().min(0).max(50),
     payInFullPercent: z.number().int().min(0).max(10),
@@ -1680,7 +1707,6 @@ export type CustomerVisit = (typeof CUSTOMER_VISITS)[number];
 export const QUOTE_CONCERN_REASONS = ['not_happy', 'not_right'] as const;
 export type QuoteConcernReason = (typeof QUOTE_CONCERN_REASONS)[number];
 
-const pence = z.number().int().nonnegative();
 const day = z.iso.date();
 const slot = z.enum(DIARY_SLOTS);
 
@@ -3387,6 +3413,11 @@ export const API_ROUTES = {
        * "one tap to release or answer", two actions).
        */
       reply: z.literal(true).optional(),
+      /**
+       * Approving a `quote_review` card sends its price: the version the approver saw, refused once
+       * another has replaced it.
+       */
+      versionId: id.optional(),
       /** What to refund when a complaint is closed as a refund. */
       amountPence: z.number().int().positive().optional(),
       /**
@@ -3396,6 +3427,17 @@ export const API_ROUTES = {
       refundReason: z.enum(REFUND_REASONS).optional(),
     }),
     response: ExceptionActionResult,
+  },
+  /**
+   * Ben changes the lines of a price held for his check (`quote_review`): the new price is held again
+   * and nothing is sent.
+   */
+  deskHeldPriceChange: {
+    path: '/v1/desk/exceptions/:exceptionId/price',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z.strictObject({ versionId: id, lines: QuoteEditRequest.shape.lines.min(1) }),
+    response: z.object({ versionId: id, totalPence: z.number().int().nonnegative() }),
   },
   /** Read-only exact identifier lookup; the body keeps phone and email out of HTTP URLs and spans. */
   deskErasurePerson: {

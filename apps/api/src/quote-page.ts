@@ -332,8 +332,8 @@ export interface QuotePageDeps {
   /** Told of a failure behind a route. It is given the route and the error, never a body. */
   onError?: (error: unknown, route: string) => void;
   /**
-   * Texts the customer once a date is booked. Absent, the booking still stands and nothing is sent.
-   * JOB_NOTICE_CHANNEL is SMS: the date and the handyman's name.
+   * Sends the customer's confirmation as soon as a date is booked: the day, the arrival window and
+   * the handyman's name. Absent, the worker's queued send is the first.
    */
   notices?: GateDeps | null;
   /**
@@ -2441,6 +2441,10 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           bookingId: settledBookingId,
           by: PROVIDER_ACTOR,
           declinedLineKeys,
+          // Her confirmation goes after the commit below; the queued one is its retry.
+          ...(deps.notices
+            ? { confirmationDueAt: new Date(now.getTime() + BOOKING_CONFIRMATION_RETRY_DELAY_MS) }
+            : {}),
           ...(gift
             ? {
                 extraTasks: [
@@ -2473,18 +2477,6 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
               type: 'handyman.notify',
               payload: { jobId: settled.jobId, contractorPartyId, kind: 'booked', subjectId: bookingId },
               dedupeKey: `handyman.booked:${bookingId}`,
-            },
-            now,
-          );
-        // Her confirmation goes after the commit; this is its retry, in case it does not go then.
-        if (deps.notices)
-          await enqueueJob(
-            scope,
-            {
-              type: 'booking.confirm_notice',
-              payload: { bookingId },
-              dedupeKey: `booking.confirm_notice:${bookingId}`,
-              runAt: new Date(now.getTime() + BOOKING_CONFIRMATION_RETRY_DELAY_MS),
             },
             now,
           );

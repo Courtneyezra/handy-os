@@ -895,7 +895,10 @@ export function ExpressPage({
               theme={variation.barTheme}
               busy={picks.busy}
               problem={picks.problem}
-              onBook={() => setPickReview(true)}
+              onBook={() => {
+                track({ name: 'book_tapped' });
+                setPickReview(true);
+              }}
             />
           )}
           {pickReviewShown && pick && picks?.day && (

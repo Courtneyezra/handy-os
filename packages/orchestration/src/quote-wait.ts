@@ -15,14 +15,16 @@
  *                    link still goes at once, at any hour.
  *   no_handyman      the job waits for Ben to place it (his `nobody_to_offer` card): he comes back
  *                    to the customer, and nothing more is promised.
+ *   review           the price is big or complex and held for Ben's check (his `quote_review` card):
+ *                    a no-promise line, whatever the hour (rulings 159 and 273).
  *
  * `quoteWaitFor` makes that decision in code; no model chooses the line or writes it. Each line is a
  * setting read over its default (`QUOTE_WAIT_SETTINGS` in @handy-os/contracts).
  *
- * Once the wait message has gone (`startQuoteWait`), two clocks run from it, in working minutes on
+ * Once a wait message that promises a price has gone (`startQuoteWait`), two clocks run from it, in working minutes on
  * the offer clock, so neither falls due overnight. They are kept for the requote of a job a handyman
  * holds (the founder, 24 Nov 2026). The desk's turn puts them on the queue behind every wait line but
- * `no_handyman`, so a new job under picks has them too: there they settle as `quote_sent` when
+ * `no_handyman` and `review`, so a new job under picks has them too: there they settle as `quote_sent` when
  * Handy's link goes, and say or raise something only if that link has still not gone.
  *
  *   quote.wait_update  after `updateMinutes` (45) with no quote sent, the customer gets one fixed
@@ -70,7 +72,14 @@ import {
 } from '@handy-os/db';
 import { caseFileOfJob, firstNameOf, openException, raiseException } from '@handy-os/desk';
 import { optOutsOfParty } from '@handy-os/identity';
-import { lastSentQuote, loadQuoteVersion, PICKS_APPROVER, quoteLinkWasSent } from '@handy-os/quoting';
+import {
+  awaitsRelease,
+  jobAwaitsReview,
+  lastSentQuote,
+  loadQuoteVersion,
+  PICKS_APPROVER,
+  quoteLinkWasSent,
+} from '@handy-os/quoting';
 import { addWorkingMinutes, isWithinClock, workingMillisBetween } from '@handy-os/scheduling';
 import { and, eq, gte, inArray, isNull } from 'drizzle-orm';
 import { DEFAULT_OFFER_CLOCK } from './settings';
@@ -119,7 +128,7 @@ export async function setQuoteWaitSetting(
   return { changed };
 }
 
-export type QuoteWaitPromise = 'within_the_hour' | 'when_open' | 'no_handyman';
+export type QuoteWaitPromise = 'within_the_hour' | 'when_open' | 'no_handyman' | 'review';
 
 /** What the desk's reply tells the customer about the wait, and which promise the words make. */
 export interface QuoteWaitWords {
@@ -138,8 +147,10 @@ export async function quoteWaitFor(
   now: Date,
 ): Promise<QuoteWaitWords | null> {
   const wait = await readQuoteWaitSettings(scope);
-  if (!input.covered) return { promise: 'no_handyman', line: wait.noHandymanLine };
   const version = await loadQuoteVersion(scope, input.versionId);
+  if (version?.jobId === input.jobId && awaitsRelease(version))
+    return { promise: 'review', line: wait.reviewLine };
+  if (!input.covered) return { promise: 'no_handyman', line: wait.noHandymanLine };
   // A draft waits on the handyman who holds the job. Handy's own price, approved by the system for
   // customer picks, is still to go until its link has: where the desk's turn sends it as its own
   // reply (the founder, 26 Nov 2026), this line never goes beside it (`deliverQuote` in
@@ -322,7 +333,8 @@ async function withBen(scope: BusinessScope, jobId: string): Promise<boolean> {
       // A job held for a handyman's days is watched, not Ben's yet: the customer's wait still reaches him.
       (row.kind === 'unassigned' && row.reason !== 'awaiting_handyman_days') ||
       row.kind === 'outside_guardrails' ||
-      (row.kind === 'held' && ['visit_needed', 'quote_needs_review', 'quote_economics'].includes(row.reason)),
+      (row.kind === 'held' &&
+        ['visit_needed', 'quote_needs_review', 'quote_economics', 'quote_review'].includes(row.reason)),
   );
 }
 
@@ -353,6 +365,8 @@ export async function sendQuoteWaitUpdate(
       return { settled: 'held_for_ben' as const };
     if (((await caseFileOfJob(scope, input.jobId))?.file.held.length ?? 0) > 0)
       return { settled: 'held_for_ben' as const };
+    // A redraft held for its check after the wait message went: "nearly there" would not be true.
+    if (await jobAwaitsReview(scope, input.jobId)) return { settled: 'held_for_ben' as const };
     if ((await optOutsOfParty(scope, wait.customerPartyId)).some((optOut) => optOut.scope === 'all'))
       return { settled: 'opted_out' as const };
     const [customer] = await scope.tx

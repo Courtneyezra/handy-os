@@ -30,7 +30,9 @@ for its size and whether the base is level and big enough rather than furniture 
 the first matching taxonomy category supplies the job's fields. Assembly includes `assemble`, `put together`, `flat pack` and `flat-pack`: assembling
 a TV stand or shelves needs furniture details rather than mounting fields. `build fence` and
 `build decking` keep their construction fields; TV mounting and putting up shelves keep mounting
-fields. These cases are proved by `packages/evals/src/gate-taxonomy.test.ts`.
+fields. Floorboard, skirting, architrave and panelling work is carpentry and joinery, not odd jobs;
+boxing in pipework stays a job no category matches. These cases are proved by
+`packages/evals/src/gate-taxonomy.test.ts`.
 Unmatched jobs need their own `job_details`. Stored field keys distinguish the normalized
 job text and its occurrence, so identical jobs cannot share evidence. Removing an occurrence drops
 facts whose ownership is uncertain; moving from one job to a list drops unscoped category facts.
@@ -74,6 +76,25 @@ key, including an unmet earlier reopen. Reserved brief keys `detail`, `service_a
 `customer_timeframe` use a question-id key instead, so later notes remain writable.
 Distinct questions therefore remain independently required;
 `src/gate.test.ts` covers colliding bedroom and bathroom door questions.
+
+## The check on a big or complex price (`src/review-hold.ts`)
+
+`reviewReasons` says why a person checks Handy's price before the customer gets it (ruling 159), and
+returns nothing for a price that sells at once. It reads only the job and its price.
+
+| A price is checked when                                                      | Reason            |
+| ---------------------------------------------------------------------------- | ----------------- |
+| What the customer would pay is at or over the money line                     | `over_money_line` |
+| It has 5 lines or more                                                       | `many_lines`      |
+| The time on site is longer than one working day                              | `two_days`        |
+| Somebody must see the job on site first                                      | `survey_needed`   |
+| The customer asked for 5 separate jobs or more                               | `many_jobs`       |
+| Flooring or tiling has no area in the lines or in anything the customer said | `unmeasured_area` |
+
+One named tile or floorboard is a repair, not area work. A measurement in millimetres alone sizes a
+tile, not a floor, so it does not count. What happens to a checked price is
+[the quoting package's](../quoting/README.md#a-price-checked-before-it-goes). Proved by
+`src/review-hold.test.ts`.
 
 ## Gate precision (`src/gate-precision.ts`)
 

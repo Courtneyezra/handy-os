@@ -77,6 +77,7 @@ import {
   quotePaymentTerms,
   instantFastTrackPrice,
   onSiteMinutes,
+  quotePricedBy,
   loadPriceLock,
   loadQuoteForJob,
   loadQuoteVersion,
@@ -86,6 +87,7 @@ import {
   quoteLinkStandingOf,
   type QuoteVersionView,
   deliverQuoteNow,
+  jobAwaitsReview,
   unsentApprovedVersion,
   type QuoteMessageComposer,
 } from '@handy-os/quoting';
@@ -246,17 +248,18 @@ async function readQuote(
       link: link && typeof origin?.value === 'string' ? quoteLink(link.token, origin.value) : null,
       ...(reissued ? { expired: { canRefresh: reissued.kind === null } } : {}),
       page,
+      pricedBy: quotePricedBy(version),
     };
   });
 }
 
 /**
- * What the customer's own quote page shows, read from what decides it (the founder, 26 Nov 2026): Handy
- * AI's instant price within its window, from its first day or with no day to book online
+ * What the customer's own quote page shows, read from what decides it (the founder, 26 Nov 2026):
+ * Handy's fixed price within its window, from its first day or with no day to book online
  * (`instantPageStart`, the page's own days); Handy's guide and the handymen's prices; or the quote
  * page with its own dates and the date tiers this version offers. Then the pay-in-full saving its
- * payment terms give, and the page's guarantee. Customer picks' page (`quotePicksView`) stands until a person approved the price
- * or a handyman holds the job, when the page is the ordinary quote page.
+ * payment terms give, and the page's guarantee. Customer picks' page (`quotePicksView`) stands until a
+ * person approved the price or a handyman holds the job, when the page is the ordinary quote page.
  */
 async function quotePageFacts(
   scope: BusinessScope,
@@ -572,6 +575,7 @@ export function leadAgentFor(
               ...(leadCase.answering ? earlier.map((turn) => turn.id) : []),
             ])
           : null;
+        const checking = !!quote && !sent && (await jobAwaitsReview(scope, jobId));
         return {
           ...leadCase,
           state,
@@ -583,6 +587,7 @@ export function leadAgentFor(
                 status: state === 'booked' || state === 'post_job' ? 'accepted' : sent ? 'sent' : 'draft',
                 ...(link && link.standing !== 'none' && sent ? { link: link.standing } : {}),
                 ...(revising && sent ? { revising: true } : {}),
+                ...(checking ? { checking: true as const } : {}),
               }
             : leadCase.quote,
         };
@@ -678,6 +683,7 @@ export function leadAgentFor(
                     ? { publicSiteOrigin: quoteDelivery.publicSiteOrigin }
                     : {}),
                   ...(quoteDelivery.compose ? { compose: quoteDelivery.compose } : {}),
+                  pageStart: instantPageStart,
                   now: now(),
                   jobId,
                   quoteId: standing.quoteId,

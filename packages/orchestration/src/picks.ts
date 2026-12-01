@@ -82,11 +82,13 @@ import {
   instantFastTrackPrice,
   loadQuoteVersion,
   instantPriceOf,
+  jobAwaitsReview,
   onSiteMinutes,
   ownPricePayByPound,
   PICKS_APPROVER,
   priorityReachEnds,
   proposeOwnPrice,
+  reviewReleasedAt,
   routeBanded,
   tierDays,
   type OwnMaterialsLine,
@@ -404,8 +406,12 @@ async function openedAt(scope: BusinessScope, jobId: string): Promise<Date | nul
     .select({ postedAt: feedPosts.postedAt })
     .from(feedPosts)
     .where(and(eq(feedPosts.businessId, scope.businessId), eq(feedPosts.jobId, jobId)));
-  return post?.postedAt ?? null;
+  return post ? laterOf(post.postedAt, await reviewReleasedAt(scope, jobId)) : null;
 }
+
+/** A price held for review opens to offers when it is passed, however long ago the job was posted. */
+const laterOf = (postedAt: Date, releasedAt: Date | null): Date =>
+  releasedAt && releasedAt > postedAt ? releasedAt : postedAt;
 
 const isOpenStage = (stage: string) => (OPEN_STAGES as readonly string[]).includes(stage);
 
@@ -432,6 +438,8 @@ export async function startPicksClocks(scope: BusinessScope, jobId: string, now:
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
   // A job already booked or finished when it was posted has nothing to pick.
   if (!job || job.closedAt || !isOpenStage(job.stage)) return;
+  // Nothing opens while the price waits for its check: its release starts these.
+  if (await jobAwaitsReview(scope, jobId)) return;
   const at = (await openedAt(scope, jobId)) ?? now;
   // Eligible handymen hear the job is open for offers, up to five such alerts each a day.
   await enqueueAlert(scope, { jobId, kind: 'offers', subjectId: jobId }, now);
@@ -490,6 +498,7 @@ export async function openSentJobForOffers(scope: BusinessScope, jobId: string, 
 async function stillUnpicked(scope: BusinessScope, jobId: string, now: Date): Promise<boolean> {
   const job = await lockJob(scope, jobId);
   if (!job || job.closedAt || !isOpenStage(job.stage)) return false;
+  if (await jobAwaitsReview(scope, jobId)) return false;
   if (await leadOf(scope, jobId)) return false;
   if (await liveClaimOf(scope, jobId)) return false;
   return (await standingOffers(scope, jobId, now)).length === 0;
@@ -1379,8 +1388,11 @@ export async function claimJob(
     if (error instanceof SlotUnavailableError) throw new PicksRefusal('day_unavailable');
     throw error;
   }
-  // The customer hears his name: the same notice as any handyman taking her job (ruling 276).
-  await assignLead(scope, { jobId: input.jobId, contractorPartyId: input.contractorPartyId, by }, now);
+  // The customer hears his name once: from the booking's confirmation when this claim books her day,
+  // otherwise from the notice for any handyman taking her job (ruling 276).
+  await assignLead(scope, { jobId: input.jobId, contractorPartyId: input.contractorPartyId, by }, now, {
+    tellCustomer: standing?.status === 'confirmed',
+  });
   if (standing?.status !== 'confirmed') {
     const confirmed = await confirmBooking(scope, { bookingId, by }, now);
     if (!confirmed.booked) throw new PicksRefusal('day_unavailable');
@@ -1544,7 +1556,7 @@ export async function feedPicksOf(
     .select({ stage: jobs.stage, closedAt: jobs.closedAt })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
-  if (!job) return null;
+  if (!job || (await jobAwaitsReview(scope, jobId))) return null;
   const claim = await liveClaimOf(scope, jobId);
   const mineRows = await scope.tx
     .select()
@@ -1575,7 +1587,7 @@ export async function feedPicksOf(
   const awaiting = claimable && !(await serviceAddressOf(scope, jobId));
   const eligible =
     reader.plays && (await eligibleHandymen(scope, jobId, now)).some((h) => h.partyId === reader.partyId);
-  const opened = post.postedAt;
+  const opened = laterOf(post.postedAt, await reviewReleasedAt(scope, jobId));
 
   let yourOffer: FeedPicksView['yourOffer'] = null;
   if (mine) {
@@ -1785,6 +1797,7 @@ export async function quotePicksView(
   now: Date,
   photos?: { store: ObjectStore; link: (signed: string) => string },
 ): Promise<QuotePicksView | null> {
+  if (await jobAwaitsReview(scope, jobId)) return null;
   const guide = await guideRangeOf(scope, jobId);
   if (!guide) return null;
   const sale = await instantPriceOf(scope, jobId);

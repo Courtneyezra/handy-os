@@ -69,6 +69,7 @@ function initialForm(id: FounderSettingEditId, edit: unknown): Form {
     fields.hourly = asPounds(e.hourlyPence);
     fields.minimum = asPounds(e.minimumChargePence);
     fields.markup = String(e.materialsMarkupPercent);
+    fields.tvMinimum = asPounds(e.tvMountMinimumPence);
     flags.emergency = e.emergency !== null;
     fields.emergencyHourly = e.emergency ? asPounds(e.emergency.hourlyPence) : '';
     fields.emergencyMinimum = e.emergency ? asPounds(e.emergency.minimumChargePence) : '';
@@ -119,6 +120,8 @@ function initialForm(id: FounderSettingEditId, edit: unknown): Form {
     fields.threshold = asPounds(e.thresholdPence);
   } else if (id === 'quote_call') {
     flags.enabled = (edit as FounderSettingEdit<'quote_call'>).enabled;
+  } else if (id === 'review_line') {
+    fields.line = asPounds((edit as FounderSettingEdit<'review_line'>).pence);
   } else {
     fields.limit = asPounds((edit as FounderSettingEdit<'refund_limit'>).pence);
   }
@@ -130,10 +133,11 @@ function valueOf(id: FounderSettingEditId, edit: unknown, { fields, flags }: For
   const all = <T,>(value: T, parts: readonly (number | null)[]) =>
     parts.some((p) => p === null) ? null : value;
   if (id === 'price_card') {
-    const [hourly, minimum, markup] = [
+    const [hourly, minimum, markup, tvMinimum] = [
       toPence(fields.hourly!),
       toPence(fields.minimum!),
       toWhole(fields.markup!),
+      toPence(fields.tvMinimum!),
     ];
     const emergency = flags.emergency
       ? {
@@ -142,8 +146,14 @@ function valueOf(id: FounderSettingEditId, edit: unknown, { fields, flags }: For
         }
       : null;
     return all(
-      { hourlyPence: hourly, minimumChargePence: minimum, materialsMarkupPercent: markup, emergency },
-      [hourly, minimum, markup, emergency?.hourlyPence ?? 0, emergency?.minimumChargePence ?? 0],
+      {
+        hourlyPence: hourly,
+        minimumChargePence: minimum,
+        materialsMarkupPercent: markup,
+        tvMountMinimumPence: tvMinimum,
+        emergency,
+      },
+      [hourly, minimum, markup, tvMinimum, emergency?.hourlyPence ?? 0, emergency?.minimumChargePence ?? 0],
     );
   }
   if (id === 'date_options') {
@@ -213,6 +223,10 @@ function valueOf(id: FounderSettingEditId, edit: unknown, { fields, flags }: For
     return all({ policy: fields.policy, thresholdPence: threshold }, [threshold]);
   }
   if (id === 'quote_call') return { enabled: flags.enabled ?? false };
+  if (id === 'review_line') {
+    const line = toPence(fields.line!);
+    return all({ pence: line }, [line]);
+  }
   const limit = toPence(fields.limit!);
   return all({ pence: limit }, [limit]);
 }
@@ -339,6 +353,12 @@ function Fields({
         <Amount label="Hourly rate" unit="£" value={form.fields.hourly!} onChange={field('hourly')} />
         <Amount label="Minimum charge" unit="£" value={form.fields.minimum!} onChange={field('minimum')} />
         <Amount label="Materials markup" unit="%" value={form.fields.markup!} onChange={field('markup')} />
+        <Amount
+          label="TV mounting minimum"
+          unit="£"
+          value={form.fields.tvMinimum!}
+          onChange={field('tvMinimum')}
+        />
         {flag('emergency', 'Set an emergency rate')}
         {form.flags.emergency ? (
           <>
@@ -581,6 +601,15 @@ function Fields({
         />
         <span>Big quotes offer a call with whoever is doing the job</span>
       </label>
+    );
+  if (id === 'review_line')
+    return (
+      <Amount
+        label="Check a price before it goes from"
+        unit="£"
+        value={form.fields.line!}
+        onChange={field('line')}
+      />
     );
   return (
     <Amount label="Ben may refund on a job" unit="£" value={form.fields.limit!} onChange={field('limit')} />

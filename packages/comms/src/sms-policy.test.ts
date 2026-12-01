@@ -200,9 +200,15 @@ it.each(['agent.desk', 'system.case_router'] as const)(
 );
 
 it.each([
+  // Intent: a booking's confirmation and day-before reminder go by SMS until their WhatsApp
+  // templates are approved, so their fixed lines are approved SMS copy.
   [
     'system.notification',
-    "You're booked with Test Handyman on Tuesday 6 October. We'll message you when he sets off.",
+    "Hi Test, you're booked with Sam on Tuesday 6 October 2026, arriving between 9am and 1pm. We'll message you when he sets off.",
+  ],
+  [
+    'system.notification',
+    "Hi Test, a reminder that you're booked with Sam tomorrow, Tuesday 6 October 2026, arriving from 9am. We'll message you when he sets off.",
   ],
   ['system.notification', 'Test Handyman is on the way.'],
   ['system.notification', 'Test Handyman has arrived.'],

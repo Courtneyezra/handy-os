@@ -27,6 +27,7 @@ import { Eyebrow } from '../ui/chrome';
 import { Failed, Loading } from '../ui/states';
 import { SettingProposalCard } from './SettingProposal';
 import { jobHref } from './HandymanWork';
+import { HeldPriceChange, HeldPriceFacts } from './HeldPrice';
 import { JobFacts } from './JobFacts';
 import { MarkScoped } from './MarkScoped';
 import { VISIT_WHY_WORDS } from './handymanWords';
@@ -410,6 +411,16 @@ function contextOf(item: ExceptionItem, now: Date): Context {
       };
     case 'held':
       if (item.reason === 'quote_not_sent') return unsentQuoteContext(item.unsentQuote);
+      if (item.reason === 'quote_review' && item.review)
+        return {
+          happened: <HeldPriceFacts review={item.review} />,
+          stopped:
+            'No price has gone to the customer: they were told we will have a look. It goes when you send it.',
+          options: [
+            'Send the price as it stands',
+            'Change a line’s time or take a line off, read the new price, then send it',
+          ],
+        };
       if (item.reason === 'quote_economics')
         return {
           happened: (
@@ -800,7 +811,8 @@ function unsentQuoteContext(quote: UnsentQuote | undefined): Context {
     not_gone: 'It is approved, and its link has not reached the customer.',
     undeliverable: 'The message could not be delivered and will not be tried again, so it cannot be sent.',
     no_address: 'There is no phone number or email address for the customer, so it cannot be sent yet.',
-    nobody_vetted: 'No handyman is approved and insured, so nobody could be booked. It cannot be sent yet.',
+    nobody_fits:
+      'No approved, insured handyman covers this job’s trades, accreditations and area, so nobody could be booked. It cannot be sent yet.',
     sent_back: 'The handyman sent it back to be redrafted, so it cannot be sent as it is.',
     work_changed: 'The work changed after it was priced, so it cannot be sent as it is.',
     job_ended: 'The job is finished or closed, so it cannot be sent.',
@@ -1027,7 +1039,12 @@ interface Action {
   label: string;
   key: 'resolveException' | 'reassignException';
   body:
-    | { resolution: ExceptionResolution | 'confirm_opt_out' | 'decline_opt_out'; reply?: true }
+    | {
+        resolution: ExceptionResolution | 'confirm_opt_out' | 'decline_opt_out';
+        reply?: true;
+        /** The held price he was shown: a version replaced since is refused. */
+        versionId?: string;
+      }
     | { to: 'desk' }
     | { reoffer: true }
     | Record<string, never>;
@@ -1149,6 +1166,17 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
       { label: 'Do not send it', key: 'resolveException', body: { resolution: 'declined' }, needs: 'note' },
     ];
   if (item.kind === 'held' && item.recovery?.failureKind === 'unresolved_hold') return closeOrAnswer(true);
+  // No close: a held price ends only by being sent or changed, or the customer would get none.
+  if (item.kind === 'held' && item.reason === 'quote_review')
+    return item.review
+      ? [
+          {
+            label: `Send at ${poundsLabel(item.review.totalPence)}`,
+            key: 'resolveException',
+            body: { resolution: 'approved', versionId: item.review.versionId },
+          },
+        ]
+      : [];
   if (item.kind === 'held') return [{ ...done(item), needs: 'note' }];
   if (item.kind === 'escalation') return closeOrAnswer(false);
   if (item.kind === 'outside_guardrails') {
@@ -1272,11 +1300,13 @@ export function ExceptionCard({
   const label =
     item.kind === 'held' && item.recovery?.failureKind === 'customer_waiting'
       ? 'Customer waiting: no reply sent'
-      : item.kind === 'held' && item.reason === 'quote_frozen'
-        ? QUOTE_FROZEN_LABEL
-        : item.kind === 'held'
-          ? `${kind.label}: ${wordsOf(item.reason).toLowerCase()}`
-          : exceptionLabel(item);
+      : item.kind === 'held' && item.reason === 'quote_review'
+        ? 'Price to check before it goes'
+        : item.kind === 'held' && item.reason === 'quote_frozen'
+          ? QUOTE_FROZEN_LABEL
+          : item.kind === 'held'
+            ? `${kind.label}: ${wordsOf(item.reason).toLowerCase()}`
+            : exceptionLabel(item);
   const threadId =
     item.conversationId ??
     (item.kind === 'held' ? (item.recovery?.conversationId ?? item.callTask?.conversationId) : undefined);
@@ -1330,6 +1360,9 @@ export function ExceptionCard({
             ))}
           </select>
         </label>
+      )}
+      {item.kind === 'held' && item.review && item.assignee !== 'founder' && (
+        <HeldPriceChange key={item.review.versionId} exceptionId={item.id} review={item.review} />
       )}
       {offersRefund && <RefundReasonPicker value={refundReason} onChange={setRefundReason} />}
       {item.kind === 'anomaly' && item.payoutId && item.assignee !== 'founder' && (

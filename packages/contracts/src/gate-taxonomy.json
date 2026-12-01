@@ -1,7 +1,7 @@
 {
-  "version": 11,
+  "version": 12,
   "status": "draft",
-  "note": "DRAFT for Ben to confirm (PRD.md section 11): every field and threshold is the WP4 starting assumption. odd_jobs holds small jobs for one visit; 4 scopes each listed job by its kind, 5 asks details of a job of no kind, 6 adds the bib tap, other and not_known, 7 adds each job's hidden price detail, 8 assumes a solid wall for curtain poles and blinds, 11 words walls as solid or plasterboard, assumes plasterboard in a new build and trade-only details, and adds garden buildings. A change bumps version and runs the gate suite.",
+  "note": "DRAFT for Ben to confirm (PRD.md section 11): every field and threshold is the WP4 starting assumption. odd_jobs holds small jobs for one visit; 4 scopes each listed job by its kind, 5 asks details of a job of no kind, 6 adds the bib tap, other and not_known, 7 adds each job's hidden price detail, 8 assumes a solid wall for curtain poles and blinds, 11 words walls as solid or plasterboard, assumes plasterboard in a new build and trade-only details, and adds garden buildings, 12 carpentry and joinery. A change bumps version and runs the gate suite.",
   "question_budget": 5,
   "reopen_impacts": ["high"],
   "reopen_min_confidence": 0.7,
@@ -554,6 +554,33 @@
           "min_confidence": 0.7,
           "optional": true,
           "ask_match": "\\bfire[- ]?(?:door|rated|check)\\b|\\bself[- ]?clos\\w*"
+        }
+      ]
+    },
+    {
+      "id": "carpentry_joinery",
+      "label": "Carpentry and joinery: floorboards, skirting, panelling",
+      "job_category": "carpentry",
+      "job_match": "\\bfloor ?boards?\\b|\\bskirting\\b|\\barchitraves?\\b|\\bpanell?ing\\b|\\bjoinery\\b|\\bcarpentry\\b",
+      "list_fields": ["work_size"],
+      "fields": [
+        {
+          "key": "job_type",
+          "label": "What woodwork needs doing, and where",
+          "evidence": "answer",
+          "min_confidence": 0.8
+        },
+        {
+          "key": "work_size",
+          "label": "How much: how many boards, or the length or area",
+          "evidence": "measurement",
+          "min_confidence": 0.7
+        },
+        {
+          "key": "customer_supplies_materials",
+          "label": "Whether the customer supplies the materials",
+          "evidence": "answer",
+          "min_confidence": 0.7
         }
       ]
     },

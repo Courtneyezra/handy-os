@@ -92,7 +92,7 @@ import {
   setQuotingSetting,
 } from '@handy-os/quoting';
 import { payoutLines, pricedLinesOfQuote } from '@handy-os/money';
-import { addDays, holdOfferSlot, quoteDiary, ukDay } from '@handy-os/scheduling';
+import { addDays, holdOfferSlot, quoteDiary, retryBookingConfirmation, ukDay } from '@handy-os/scheduling';
 import { and, eq, type AnyColumn } from 'drizzle-orm';
 import { createApp } from './app';
 import { PAYMENT_SIGNATURE_HEADER } from './quote-page';
@@ -236,6 +236,9 @@ function picksDoor(
     return path;
   };
 
+  const isThisJobs = async (bookingId: string) =>
+    (await t.admin('select 1 from bookings where id = $1 and job_id = $2', [bookingId, jobId])).length > 0;
+
   /** The worker's turn: every piece of queue work this door plays whose time has come, once each. */
   async function runQueue(): Promise<void> {
     for (let round = 0; round < 5; round += 1) {
@@ -312,6 +315,10 @@ function picksDoor(
             break;
           case 'customer.handyman_assigned':
             await notifyCustomerOfHandyman(t.db, business, p.assignmentId!, { providers, now: () => now });
+            break;
+          case 'booking.confirm_notice':
+            if (!(await isThisJobs(p.bookingId!))) break;
+            await retryBookingConfirmation(t.db, business, p.bookingId!, { providers, now: () => now });
             break;
           default:
             break;
@@ -920,6 +927,37 @@ for (const id of PICKS_JOURNEYS)
     });
     expect(failures).toEqual([]);
   }, 300_000);
+
+/**
+ * A claim that books her day is the moment her dated confirmation falls due and the moment she would
+ * be told his name (ruling 276). Intent: she gets one message there, not two.
+ */
+describe('a claim that books her day', () => {
+  it('sends her one message: the confirmation with his name, the day and the arrival window', async () => {
+    const { journeys } = loadJourneys();
+    const journey = journeys.find((j) => j.id === 'instant-booking-claimed')!;
+    const door = picksDoor();
+    await door.prepare(journey);
+    const { quotePath, publicPost, pay, runQueue, claim, toHer } = door.probe();
+    await runQueue();
+    await publicPost(quotePath('open'));
+    const started = await publicPost(quotePath('bookInstant'), {
+      day: '2026-11-25',
+      slot: 'am',
+      paymentOption: 'deposit_then_balance',
+    });
+    await pay(started);
+    await runQueue();
+    const before = toHer().length;
+
+    expect((await claim('Dev')).status).toBe(200);
+    await runQueue();
+
+    expect(toHer().slice(before)).toEqual([
+      "Hi Hannah, you're booked with Dev on Wednesday 25 November 2026, arriving between 9am and 1pm. We'll message you when he sets off.",
+    ]);
+  }, 300_000);
+});
 
 /**
  * Fast-track (the founder's decision of 22 Nov 2026): Handy's instant price sold with a premium for

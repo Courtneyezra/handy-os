@@ -29,6 +29,8 @@
  *                        Handy's instant price. Off with 1000 when unset
  *   quoting.fixed_price_cover_percent  the fixed-price guarantee on an unsure scope, in whole percent
  *                        of Handy's price. 15 when unset
+ *   quoting.review_line_pence  a price of this much or more is checked by a person before the customer
+ *                        gets it (`reviewReasons` in @handy-os/domain). £500 when unset
  *   quoting.work_gallery the quote page's gallery of example work (`work_example` documents), in
  *                        order, with captions. Empty when unset
  *   quoting.team         the people the price card shows (`team_photo` documents), in order, each a
@@ -535,8 +537,9 @@ const PriceCardSettingSchema = PriceCardObject.extend(legacyMarkup);
  * (`CATEGORY_RATES`) plus £32 of differentiator value, the least EVE put on a target segment, and
  * never under EVE's £60 an hour floor. The minimum departs from EVE on the founder's decision of
  * 14 Nov 2026: every category is charged at least £95, and a category whose EVE minimum is higher
- * keeps it (bathroom fitting £150, kitchen fitting £200). EVE's own minimums of £55 to £80 could not
- * carry EVE's visit pay. Minor plumbing and minor electrical are charged at least £102, the least
+ * keeps it (bathroom fitting £150, kitchen fitting £200). A TV mount is charged at least £120, the
+ * founder's decision of November 2026. EVE's own minimums of £55 to £80 could not carry EVE's visit
+ * pay. Minor plumbing and minor electrical are charged at least £102, the least
  * that carries a specialist's £60 visit in every VAT position of Handy's with the handyman not VAT
  * registered, as an unprofiled handyman is assumed to be; their hourly rates stay EVE's, because
  * no higher rate helps (the same day's decisions, and the doc's finding). The customer pays these figures with the VAT inside them. Where the card
@@ -547,7 +550,7 @@ const PriceCardSettingSchema = PriceCardObject.extend(legacyMarkup);
  * own with the quoting.price_card setting.
  */
 export const DEFAULT_PRICE_CARD: PriceCard = {
-  version: 3,
+  version: 4,
   hourlyPence: 6700,
   minimumChargePence: 9500,
   materialsMarkupBps: DEFAULT_PRICING_SETTINGS.materialsMarginPercent * 100,
@@ -580,7 +583,7 @@ export const DEFAULT_PRICE_CARD: PriceCard = {
   categoryMinimumPence: {
     general_fixing: 9500,
     flat_pack: 9500,
-    tv_mounting: 9500,
+    tv_mounting: 12000,
     carpentry: 9500,
     curtain_blinds: 9500,
     door_fitting: 9500,
@@ -659,6 +662,8 @@ const QUOTING_SETTINGS = {
   'quoting.fast_track': FastTrackConfigSchema,
   // Handy AI always bookable (22 Nov 2026): the guarantee on an unsure scope, whole percent of Handy's price.
   'quoting.fixed_price_cover_percent': z.number().int().min(0).max(50),
+  // The founder's ruling 159: a price of this much or more is checked before it goes.
+  'quoting.review_line_pence': z.number().int().min(10_000).max(1_000_000),
 } as const;
 export type QuotingSettingKey = keyof typeof QUOTING_SETTINGS;
 export const QUOTING_SETTING_KEYS = Object.keys(QUOTING_SETTINGS) as QuotingSettingKey[];
@@ -753,6 +758,10 @@ export const loadPriceBandPercent = async (scope: BusinessScope): Promise<number
 export const DEFAULT_FIXED_PRICE_COVER_PERCENT = 15;
 export const loadFixedPriceCoverPercent = async (scope: BusinessScope): Promise<number> =>
   (await read(scope, 'quoting.fixed_price_cover_percent')) ?? DEFAULT_FIXED_PRICE_COVER_PERCENT;
+
+export const DEFAULT_REVIEW_LINE_PENCE = 50_000;
+export const loadReviewLinePence = async (scope: BusinessScope): Promise<number> =>
+  (await read(scope, 'quoting.review_line_pence')) ?? DEFAULT_REVIEW_LINE_PENCE;
 
 /** Fast-track as it stands: `DEFAULT_FAST_TRACK_CONFIG` (off) when unset or invalid. */
 export const loadFastTrackConfig = async (scope: BusinessScope): Promise<FastTrackConfig> =>

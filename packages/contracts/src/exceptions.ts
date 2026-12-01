@@ -83,7 +83,8 @@ export type UnassignedReason = (typeof UNASSIGNED_REASONS)[number];
  *   not_gone       it is approved, and its link has not reached the customer
  *   undeliverable  its link was refused or every try failed, and the same version is not tried again
  *   no_address     there is no phone number or email address to send it to
- *   nobody_vetted  no handyman holds the job and none is approved and insured, so nobody could be booked
+ *   nobody_fits    no handyman holds the job and no vetted one covers its trades, accreditations and
+ *                  area (`eligibleForJob`, as the price writer asks), so nobody could be booked
  *   sent_back      the handyman sent it back to the desk
  *   work_changed   the job's work changed after it was priced
  *   job_ended      the job is finished or closed
@@ -95,7 +96,7 @@ export const UNSENT_QUOTE_STATES = [
   'not_gone',
   'undeliverable',
   'no_address',
-  'nobody_vetted',
+  'nobody_fits',
   'sent_back',
   'work_changed',
   'job_ended',
@@ -137,6 +138,20 @@ export const VISIT_REASONS = [
   'other',
 ] as const;
 export type VisitReason = (typeof VISIT_REASONS)[number];
+
+/**
+ * Why Handy's own price is checked before it goes (`quote_review`; `reviewReasons` in
+ * @handy-os/domain, which holds the same words).
+ */
+export const QUOTE_REVIEW_REASONS = [
+  'over_money_line',
+  'many_lines',
+  'two_days',
+  'survey_needed',
+  'many_jobs',
+  'unmeasured_area',
+] as const;
+export type QuoteReviewReason = (typeof QUOTE_REVIEW_REASONS)[number];
 
 /** Who the exception is with. `founder` is above Ben's limit; he sees it and does not decide it. */
 export const EXCEPTION_ASSIGNEES = ['desk', 'founder'] as const;
@@ -273,6 +288,8 @@ export const CommunicationRecovery = z.strictObject({
     'unresolved_hold',
     'model_failure',
     'inbound_exhausted',
+    /** A message that never became a turn: its words are on its `inbound_receipts` row. */
+    'inbound_not_recorded',
     'delivery_unknown',
     'delivery_failed',
     'customer_waiting',
@@ -451,6 +468,10 @@ export const EXCEPTION_CONTEXT = {
       })
       .optional(),
     reviewDueAt: z.iso.datetime().optional(),
+    /** A big or complex price waiting for Ben before it goes (`quote_review`): the draft, and why. */
+    review: z
+      .strictObject({ quoteVersionId: id, reasons: z.array(z.enum(QUOTE_REVIEW_REASONS)).min(1) })
+      .optional(),
     completionId: id.optional(),
     failures: z.array(z.string().regex(/^[a-z_]+(?::[0-9a-f-]+)?$/)).optional(),
     callback: z.strictObject({ startsAt: z.iso.datetime(), endsAt: z.iso.datetime() }).optional(),
@@ -533,6 +554,8 @@ export const exceptionKey = {
   visitNeeded: (jobId: string) => `visit_needed:${jobId}`,
   /** A quote drafted and never sent: one card per quote version, Ben's to send or close. */
   quoteNotSent: (versionId: string) => `quote_not_sent:${versionId}`,
+  /** A big or complex price waiting for Ben's check before it goes: one card per job. */
+  quoteReview: (jobId: string) => `quote_review:${jobId}`,
   /** One card per hold item (or per turn, before a case holds it). */
   escalation: (subjectId: string) => `escalation:${subjectId}`,
   /** One card per job and payment stage: a later failure of the same stage is the same card. */

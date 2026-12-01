@@ -22,6 +22,7 @@ import type {
 } from '@handy-os/contracts';
 import type { ApprovedKnowledge, HandymanRoster } from '@handy-os/desk';
 import type { Coverage } from '@handy-os/domain';
+import type { QuotePricedBy } from '@handy-os/quoting';
 import type { z } from 'zod';
 import type { ProductLinkRead } from '../../product-links';
 
@@ -88,6 +89,8 @@ export interface LeadBrief {
 export interface LeadQuoteRef {
   ref: string;
   status: 'draft' | 'sent' | 'accepted' | 'declined';
+  /** No quote has gone to them: the price waits for a person's check (ruling 159). */
+  checking?: true;
   /**
    * Where the customer's quote link stands, as her page would answer her (`quoteLinkStandingOf` in
    * @handy-os/quoting), read on every turn with the turn being answered left out:
@@ -260,10 +263,15 @@ export interface QuoteSummary {
    * Absent where the host does not read it; the desk then names no page option at all.
    */
   page?: QuotePageFacts;
+  /**
+   * Who priced the version the link shows, as the customer may be told (`quotePricedBy`). Null, or
+   * absent where the host does not read it: no fixed sentence says it.
+   */
+  pricedBy?: QuotePricedBy | null;
 }
 
 /**
- * The quote page as the customer sees it. `instant`: Handy AI's price, booked now with no day of her
+ * The quote page as the customer sees it. `instant`: Handy's fixed price, booked now with no day of her
  * own to pick: done within the window (`windowDays`) while the first day it offers (`firstDay`) is
  * inside it, otherwise from that day, and with no day at all, none to book online. `guide`: Handy's
  * guide range and the handymen's own prices to pick from. `full`: the quote page with its own dates,
@@ -277,7 +285,7 @@ export interface QuotePageFacts {
   /** The first day the instant page offers to book, `YYYY-MM-DD`; null where it offers none, and on other pages. */
   firstDay: string | null;
   dateOptions: readonly ('pick_a_day' | 'flex' | 'relax' | 'priority')[];
-  /** Handy AI's price on a scope the quote agent was unsure of: confirmed after a photo check. */
+  /** Handy's price on a scope the quote agent was unsure of: fixed only after a photo check. */
   checkFirst: boolean;
   /** What paying in full takes off, as a whole percent; null where the page offers no saving. */
   payInFullPercent: number | null;
@@ -311,7 +319,7 @@ export interface AreaCheck extends Coverage {
 
 /** The wait line a ready case's reply carries, and the promise its words make. */
 export interface QuoteWaitLine {
-  promise: 'within_the_hour' | 'when_open' | 'no_handyman';
+  promise: 'within_the_hour' | 'when_open' | 'no_handyman' | 'review';
   line: string;
 }
 
@@ -488,6 +496,12 @@ export interface LeadToolState {
    * pay-in-full saving and what the Fixed-price guarantee line gives. Empty until read this turn.
    */
   quotePageSentences?: string[];
+  /**
+   * The sentence that says who priced the quote, where `read_quote` ran on this turn and they asked.
+   * Null once it ran with none to give; undefined while the quote is unread, which holds the reply to
+   * that question until it is read.
+   */
+  pricedBySentence?: string | null;
   quoteLines?: { label: string; pence: number }[];
   quoteLink: string | null;
   /** The ladder levels this turn read, once each (`ladderLevel`). */

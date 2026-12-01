@@ -119,6 +119,18 @@ describe('instant price and named offers', () => {
     expect(client.fake.offerBookings).toEqual([]);
   });
 
+  // Intent: the founder's week counts Book tapped from what the page records.
+  it('records a Book tap from a named handyman’s bar', async () => {
+    const page = expressView();
+    const { api } = show(picksView({ offers: [DEV] }), page);
+    await screen.findByText('Dev');
+    fireEvent.click(card(/^Dev/));
+    const tapped = () => api.interactions.filter((i) => i.name === 'book_tapped');
+    expect(tapped()).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Book Dev' }));
+    expect(tapped()).toEqual([{ name: 'book_tapped', versionId: page.quote!.versionId }]);
+  });
+
   it('opens why to trust the instant price from its card, with no figures', async () => {
     show(picksView());
     const toggle = await screen.findByRole('button', { name: 'Why this price?' });
@@ -466,6 +478,58 @@ describe('Handy’s price is booked only on days the booking accepts', () => {
     const booked = client.fake.instantBookings[0]!;
     expect(outlined(window)).toEqual(carried(booked).map((day) => String(Number(day.slice(8)))));
     expect(carried(booked)).toEqual(['2026-10-14']);
+  });
+
+  // A bug fixed: the page sent Pick a Day and Priority without the day picked, and the booking
+  // refuses either tier without one (409 tier_unavailable).
+  /** The quote's own tiers, with no days offered on those named. */
+  const withoutDays = (...emptied: string[]) => {
+    const page = expressView();
+    return expressView({
+      quote: {
+        ...page.quote!,
+        dateTiers: page.quote!.dateTiers.map((tier) =>
+          emptied.includes(tier.tier) ? { ...tier, days: [] } : tier,
+        ),
+      },
+    });
+  };
+
+  it('books Pick a Day with the day and part of the day picked', async () => {
+    // Flex suggests no nearby day, so the page opens on Pick a Day's first day.
+    const { client, paid } = show(picksView(), withoutDays('flex'));
+    await screen.findByRole('button', { name: INSTANT });
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Book/ })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: /^Book/ }));
+    const review = await screen.findByRole('dialog', { name: 'Review and pay' });
+    fireEvent.click(within(review).getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }));
+    await waitFor(() => expect(paid).toEqual(['https://pay.example.invalid/instant']));
+    expect(client.fake.instantBookings).toEqual([
+      { paymentOption: 'deposit_then_balance', tier: 'pick_a_day', day: '2026-10-12', slot: 'am' },
+    ]);
+  });
+
+  it('books Priority with its day, the part of the day and the early start she ticked', async () => {
+    // Only Priority's day is on offer: the page chooses nothing, and she opens the choices herself.
+    const { client, paid } = show(picksView(), withoutDays('flex', 'pick_a_day'));
+    await screen.findByRole('button', { name: INSTANT });
+    const bar = () => screen.getByRole('region', { name: 'Book and pay' });
+    fireEvent.click(await within(bar()).findByRole('button', { name: 'Change' }));
+    fireEvent.click(screen.getByRole('button', { name: /Priority/ }));
+    fireEvent.click(await screen.findByRole('checkbox'));
+    fireEvent.click(within(bar()).getByRole('button', { name: /^Book/ }));
+    const review = await screen.findByRole('dialog', { name: 'Review and pay' });
+    fireEvent.click(within(review).getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }));
+    await waitFor(() => expect(paid).toEqual(['https://pay.example.invalid/instant']));
+    expect(client.fake.instantBookings).toEqual([
+      {
+        paymentOption: 'deposit_then_balance',
+        tier: 'priority',
+        day: '2026-10-07',
+        slot: 'am',
+        startWithinCancellationPeriod: true,
+      },
+    ]);
   });
 
   it('with no day on offer, promises nothing, sends nothing, and offers a message instead', async () => {

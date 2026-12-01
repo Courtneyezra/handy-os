@@ -1,5 +1,6 @@
 import { welcomeGiftOffer } from './welcome-gift';
 import { reviewSkuDraft } from './sku-auto-send';
+import { awaitsRelease, quoteReviewReasons, reviewOf, type QuoteReview } from './review';
 import { assertCommercialSelection, monitorCommercialPricing } from './commercial-policy';
 /**
  * THE ONE PRICE WRITER. A price is stored in exactly this file. Every price it stores is one the
@@ -18,6 +19,10 @@ import { assertCommercialSelection, monitorCommercialPricing } from './commercia
  *                         they accept it
  *   decideHeldQuote       the operator approves or declines a held version, and closes that exception
  *   declineUnsentQuote    the operator closes a quote that never reached the customer, sending nothing
+ *   reviseHeldPrice       the operator changes a price held for its check (ruling 159); the engine
+ *                         recalculates and the result is held again
+ *   releaseHeldPrice      the operator passes a held price: the system approves it and it is sent
+ *   passUnheldPrice       the operator's Send of an unsent draft counts as its check
  *   acceptOfferedQuote    the customer accepts extra work; that version then replaces the one that stood
  *   declineOfferedQuote   the customer declines extra work; the quote that stood is untouched
  *   reissueQuote          a version whose price lock lapsed is issued again when someone asks:
@@ -1226,6 +1231,10 @@ async function supersede(
   by: { versionId: string; actor: Actor; jobId: string; at?: Date; acceptedByCustomer?: boolean },
 ) {
   await clearQuoteEconomics(scope, by.jobId, version.id, by.actor);
+  // A held price that is replaced is no longer the one to check. Read before its status changes.
+  // Here and not in `writeVersion`: a redraft replaces a draft without naming it as its source.
+  const replaced = await loadQuoteVersion(scope, version.id);
+  if (replaced && awaitsRelease(replaced)) await clearReview(scope, by.jobId, by.actor, 'cleared');
   await scope.tx
     .update(quoteVersions)
     .set({ status: 'superseded' })
@@ -1614,6 +1623,10 @@ export interface AgentDraftLine {
   description: string;
   category: JobCategory;
   minutes: number;
+  /** How many identical items the line's time covers; null or absent for a line that is not counted. */
+  unitCount?: number | null;
+  /** Of `minutes`, a TV mount's time on its extras, charged on top of its category's minimum. */
+  extraMinutes?: number;
   /**
    * Price-list items, cited as `sku:<code>`. An item not on the list is refused. One the customer
    * supplies stays on the line and is charged at nothing.
@@ -1668,6 +1681,8 @@ export interface AgentDraftInput {
    */
   scopeConfident?: boolean | null;
   scopeNote?: string | null;
+  /** The job must be seen on site before it can be priced or done safely: the price is checked first. */
+  surveyNeeded?: boolean;
   /**
    * A re-price after the customer changed the work on a quote she already has (the founder,
    * 24 Nov 2026): when the redraft charges exactly what Handy's standing price charges
@@ -1923,6 +1938,7 @@ export async function draftAgentQuote(
       description: line.description,
       category: line.category,
       minutes: line.minutes,
+      ...(line.extraMinutes ? { extraMinutes: line.extraMinutes } : {}),
       materials,
     }));
     const neutralFlex = factorInputs.commercial?.neutralDateConfig ?? (await loadFlexConfig(scope));
@@ -2042,6 +2058,7 @@ export async function draftAgentQuote(
           factors: totals.factors,
           factorBasis: totals.factorBasis,
           lineConfidence: Object.fromEntries(input.lines.map((l) => [l.lineKey, l.confidence])),
+          ...(input.surveyNeeded ? { surveyNeeded: true } : {}),
         },
         messaging: input.headline
           ? {
@@ -2063,7 +2080,7 @@ export async function draftAgentQuote(
           facts: {
             lineKey: line.lineKey,
             skuId: null,
-            unitCount: null,
+            unitCount: line.unitCount ?? null,
             selectedTier: null,
             minutes: line.minutes,
             // The agent's time is the estimate his steps are measured from.
@@ -2827,6 +2844,8 @@ async function priceEdit(
   const base = await loadDecisionVersion(scope, input.versionId);
   const editor = await authorise(scope, input.byPartyId, base.jobId);
   await assertQuoteScopeCurrent(scope, base);
+  if (editor !== 'operator' && awaitsRelease(base))
+    throw new QuoteEditRejectedError(['Ben is checking this price before it goes.']);
   if (base.approvedBy === 'agent:sku-auto-send' && editor === 'handyman' && input.kind !== 'extra_work')
     throw new QuoteEditRejectedError(['This is a fixed-scope, fixed-pay offer. Accept or decline the job.']);
   if (base.status === 'draft' && base.clarification != null)
@@ -2982,13 +3001,19 @@ async function priceEdit(
   const totals =
     record.engine === 'rate_card' && (record.factorBasis || record.rateCard)
       ? priceLinesAtPriceCard(
-          pricingLines.map((l) => ({
-            lineId: l.reprice.lineId,
-            description: l.reprice.description,
-            category: l.reprice.category,
-            minutes: l.reprice.timeEstimateMinutes,
-            materials: l.reprice.materials,
-          })),
+          pricingLines.map((l) => {
+            const priced = (record.factorBasis as PriceFactorBasis | undefined)?.lines.find(
+              (line) => line.key === l.reprice.lineId && line.category === l.reprice.category,
+            );
+            return {
+              lineId: l.reprice.lineId,
+              description: l.reprice.description,
+              category: l.reprice.category,
+              minutes: l.reprice.timeEstimateMinutes,
+              ...(priced?.extraMinutes ? { extraMinutes: priced.extraMinutes } : {}),
+              materials: l.reprice.materials,
+            };
+          }),
           record.factorBasis?.card ?? priceCardOfRateCard(record.rateCard!),
           record.factorBasis
             ? { config: record.factorBasis.config, inputs: record.factorBasis.inputs }
@@ -3351,12 +3376,30 @@ export async function approveOrEditQuote(
   return withQuoteEconomics(db, context, (scope) => approveOrEditInScope(scope, input, now));
 }
 
+/** A change to a price held for review leaves a draft, which no other decision does. */
+type SystemDraftDecision = Omit<QuoteDecision, 'status'> & { status: 'draft' };
+
+async function approveOrEditInScope(
+  scope: BusinessScope,
+  input: ApproveOrEditInput,
+  now: Date,
+  heldApproval: boolean,
+  asSystemDraft: true,
+): Promise<SystemDraftDecision>;
+async function approveOrEditInScope(
+  scope: BusinessScope,
+  input: ApproveOrEditInput,
+  now: Date,
+  heldApproval?: boolean,
+): Promise<QuoteDecision>;
 async function approveOrEditInScope(
   scope: BusinessScope,
   input: ApproveOrEditInput,
   now: Date,
   heldApproval = false,
-): Promise<QuoteDecision> {
+  // A change to a price held for review: the result stays the system's draft (`reviseHeldPrice`).
+  asSystemDraft = false,
+): Promise<QuoteDecision | SystemDraftDecision> {
   const {
     base,
     editor,
@@ -3394,6 +3437,19 @@ async function approveOrEditInScope(
         }
       : decisionOf(input, editor, envelope);
 
+  if (asSystemDraft && failedNewMoney)
+    throw new QuoteEditRejectedError(['With these changes the price no longer covers its costs.']);
+  if (asSystemDraft && !plan.changed)
+    return {
+      quoteId: base.quoteId,
+      jobId: base.jobId,
+      versionId: base.id,
+      versionNo: base.versionNo,
+      status: 'draft',
+      envelope,
+      totalPence: base.totalPence,
+      depositPence: base.depositPence,
+    };
   // Nothing changed and it is his to approve: the version that stands is approved as it stands.
   if (!plan.changed && approves) {
     const approvedOptions = flexOptionsOf(base.flexOptions);
@@ -3417,6 +3473,7 @@ async function approveOrEditInScope(
         await supersede(scope, current, { versionId: base.id, actor: by, jobId: base.jobId, at: now });
     }
     await clearQuoteEconomics(scope, base.jobId, base.id, by);
+    if (awaitsRelease(base)) await clearReview(scope, base.jobId, by, 'approved');
     await scope.tx
       .update(quoteVersions)
       .set({
@@ -3500,13 +3557,13 @@ async function approveOrEditInScope(
     quoteId: base.quoteId,
     jobId: base.jobId,
     versionNo,
-    status: written,
+    status: asSystemDraft ? 'draft' : written,
     supersedesVersionId: base.id,
     scopeVersion: base.scopeVersion,
     createdBy: by,
     at: now,
     // He stood behind an offer. A held version has nobody behind it until the operator decides.
-    approvedBy: written === 'held' ? null : by,
+    approvedBy: written === 'held' || asSystemDraft ? null : by,
     envelope,
     engineTotalPence: base.engineTotalPence,
     totals,
@@ -3564,7 +3621,7 @@ async function approveOrEditInScope(
     jobId: base.jobId,
     versionId,
     versionNo,
-    status: written,
+    status: asSystemDraft ? 'draft' : written,
     envelope,
     totalPence: totals.finalPricePence,
     depositPence,
@@ -3579,6 +3636,8 @@ export const PICKS_APPROVER = agentActor('picks');
  * approving it (the founder's decision, 21 Nov 2026). Whether the page offers it to book now (checked
  * first, with the fixed-price guarantee on top, on an unsure scope) or shows only the guide range and named
  * offers is `instantPriceOf`'s, read when the page is opened. A held version (outside the envelope) is not approved here: Ben decides it.
+ * A big or complex draft (`quoteReviewReasons`) is held for him instead and stays a draft until he
+ * passes it (`releaseHeldPrice`), changing its lines first if he likes (`reviseHeldPrice`).
  * True when the draft is approved (or already was, by this path).
  */
 export async function approveForPicks(scope: BusinessScope, versionId: string, now = new Date()) {
@@ -3597,6 +3656,15 @@ export async function approveForPicks(scope: BusinessScope, versionId: string, n
   if (current.status === 'approved') return current.approvedBy === PICKS_APPROVER;
   if (current.status !== 'draft' || current.clarification != null) return false;
   await assertQuoteScopeCurrent(scope, current);
+  // A held price keeps waiting even where the money line has moved since.
+  if (awaitsRelease(current)) return false;
+  if (!reviewOf(current.pricing)) {
+    const reasons = await quoteReviewReasons(scope, current);
+    if (reasons.length) {
+      await holdForReview(scope, current, reasons, now);
+      return false;
+    }
+  }
   const { settings } = await loadPricingSettings(scope);
   await scope.tx
     .update(quoteVersions)
@@ -3630,6 +3698,158 @@ export async function approveForPicks(scope: BusinessScope, versionId: string, n
   });
   // Its lines stay proposed: no handyman stood behind them. Whoever is picked does the job as priced.
   return true;
+}
+
+async function markReview(scope: BusinessScope, version: QuoteVersionView, review: QuoteReview) {
+  await scope.tx
+    .update(quoteVersions)
+    .set({ pricing: { ...(version.pricing as Record<string, unknown>), review } })
+    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, version.id)));
+}
+
+async function holdForReview(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+  reasons: QuoteReview['reasons'],
+  now: Date,
+) {
+  await markReview(scope, version, { reasons, heldAt: now.toISOString() });
+  await appendEvent(scope, {
+    type: 'quote.version_held_for_review',
+    actor: PICKS_APPROVER,
+    subjectId: version.id,
+    jobId: version.jobId,
+    payload: {
+      quoteId: version.quoteId,
+      versionNo: version.versionNo,
+      totalPence: version.totalPence,
+      reasons,
+    },
+    idempotencyKey: `quote.version_held_for_review:${version.id}`,
+    occurredAt: now,
+  });
+  // Only the held price's card decides it: a card for a quote left unsent would offer to close it.
+  await resolveException(scope, {
+    key: exceptionKey.quoteNotSent(version.id),
+    resolution: 'cleared',
+    by: PICKS_APPROVER,
+    at: now,
+  });
+  await raiseException(scope, {
+    kind: 'held',
+    reason: 'quote_review',
+    jobId: version.jobId,
+    key: exceptionKey.quoteReview(version.jobId),
+    context: { review: { quoteVersionId: version.id, reasons } },
+    by: PICKS_APPROVER,
+    at: now,
+  });
+}
+
+/** A person passed this price: the version says who, and the record keeps it. */
+async function recordRelease(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+  review: QuoteReview,
+  by: Actor,
+  now: Date,
+) {
+  await markReview(scope, version, { ...review, releasedAt: now.toISOString(), releasedBy: by });
+  await appendEvent(scope, {
+    type: 'quote.version_review_released',
+    actor: by,
+    subjectId: version.id,
+    jobId: version.jobId,
+    payload: { quoteId: version.quoteId, versionNo: version.versionNo },
+    idempotencyKey: `quote.version_review_released:${version.id}`,
+    occurredAt: now,
+  });
+}
+
+/**
+ * The operator's Send of a draft that never reached the customer is its check too: a big or complex
+ * one that was never held is passed in their name, so `sendHandyPrice` sends it and does not hold it
+ * for the same person. Any other draft is left as it is.
+ */
+export async function passUnheldPrice(
+  scope: BusinessScope,
+  versionId: string,
+  byPartyId: string,
+  now: Date,
+): Promise<void> {
+  const version = await loadForCheck(scope, versionId, byPartyId);
+  if (version.status !== 'draft' || reviewOf(version.pricing)) return;
+  const reasons = await quoteReviewReasons(scope, version);
+  if (!reasons.length) return;
+  const review = { reasons, heldAt: now.toISOString() };
+  await recordRelease(scope, version, review, partyActor(byPartyId), now);
+}
+
+/** Close the job's review card: the price it asked about has gone, or no longer stands. */
+const clearReview = (scope: BusinessScope, jobId: string, by: Actor, resolution: 'approved' | 'cleared') =>
+  resolveException(scope, { key: exceptionKey.quoteReview(jobId), resolution, by });
+
+/** A version whose check a person is passing; anyone without the operator's approval is refused. */
+async function loadForCheck(scope: BusinessScope, versionId: string, byPartyId: string) {
+  const version = await loadDecisionVersion(scope, versionId);
+  const principal = isUuid(byPartyId) ? await loadPrincipal(scope, byPartyId) : null;
+  if (!principal || !can(principal, 'approvals.decide'))
+    throw new PermissionDeniedError(byPartyId, 'approvals.decide');
+  return version;
+}
+
+/** The held draft the operator is deciding on; any other version is refused. */
+async function loadHeldForReview(scope: BusinessScope, versionId: string, byPartyId: string) {
+  const version = await loadForCheck(scope, versionId, byPartyId);
+  if (!awaitsRelease(version)) throw new QuoteEditRejectedError(['This price is not waiting for a check.']);
+  return version;
+}
+
+/**
+ * The operator passes a price held for review as it stands: the system approves it as Handy's own
+ * price and sends it, as any other. An approval in their own name would take the price off customer
+ * picks' page. `after` runs in the same transaction.
+ */
+export async function releaseHeldPrice(
+  db: Database,
+  context: BusinessContext,
+  input: { versionId: string; byPartyId: string },
+  now: Date = new Date(),
+  after?: (scope: BusinessScope, jobId: string) => Promise<void>,
+): Promise<{ jobId: string; versionId: string }> {
+  return withQuoteEconomics(db, context, async (scope) => {
+    const version = await loadHeldForReview(scope, input.versionId, input.byPartyId);
+    const by = partyActor(input.byPartyId);
+    await recordRelease(scope, version, reviewOf(version.pricing)!, by, now);
+    await clearReview(scope, version.jobId, by, 'approved');
+    if (!(await sendHandyPrice(scope, version.id, now)))
+      throw new QuoteEditRejectedError(['This price can no longer be sent: it needs a redraft.']);
+    await after?.(scope, version.jobId);
+    return { jobId: version.jobId, versionId: version.id };
+  });
+}
+
+/**
+ * The operator changes the lines of a price held for review. The result is a new draft of Handy's
+ * own, held again: the operator sees its price before `releaseHeldPrice` sends it, even where the
+ * change takes it under the money line. A change that moves nothing leaves the draft as it was.
+ */
+export async function reviseHeldPrice(
+  db: Database,
+  context: BusinessContext,
+  input: { versionId: string; byPartyId: string; edit: unknown },
+  now: Date = new Date(),
+): Promise<{ jobId: string; versionId: string; totalPence: number }> {
+  return withQuoteEconomics(db, context, async (scope) => {
+    const held = await loadHeldForReview(scope, input.versionId, input.byPartyId);
+    const written = await approveOrEditInScope(scope, input, now, false, true);
+    if (written.versionId !== held.id) {
+      const next = (await loadQuoteVersion(scope, written.versionId))!;
+      const reasons = await quoteReviewReasons(scope, next);
+      await holdForReview(scope, next, reasons.length ? reasons : reviewOf(held.pricing)!.reasons, now);
+    }
+    return { jobId: held.jobId, versionId: written.versionId, totalPence: written.totalPence };
+  });
 }
 
 /**
@@ -5500,8 +5720,13 @@ async function handyPriceOfJob(scope: BusinessScope, jobId: string, lock = true)
     .from(quotes)
     .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, jobId)));
   const current = quote ? (await liveVersions(scope, quote.id)).current : null;
-  const base = current ? await loadQuoteVersion(scope, current.id) : null;
-  return { stage: job.stage, quoteId: quote?.id ?? null, base };
+  const found = current ? await loadQuoteVersion(scope, current.id) : null;
+  // No handyman prices from, or against, a price still to be checked.
+  const unchecked =
+    found?.status === 'draft' &&
+    !reviewOf(found.pricing)?.releasedAt &&
+    (awaitsRelease(found) || (await quoteReviewReasons(scope, found)).length > 0);
+  return { stage: job.stage, quoteId: quote?.id ?? null, base: unchecked ? null : found };
 }
 
 async function proposedVersions(scope: BusinessScope, quoteId: string) {
@@ -5543,7 +5768,7 @@ function ownPriceRecord(
   // His version inherits Handy's pricing record but not its approval's authorization or pay basis.
   const inherited = Object.fromEntries(
     Object.entries(base.pricing as Record<string, unknown>).filter(
-      ([key]) => !['autoSend', 'picksSend', 'payRateCard', 'payTiers'].includes(key),
+      ([key]) => !['autoSend', 'picksSend', 'payRateCard', 'payTiers', 'review'].includes(key),
     ),
   );
   const pricing: Record<string, unknown> = {

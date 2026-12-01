@@ -301,7 +301,7 @@ async function readRoute(
     moneyToService: money.moneyToService,
     ...(money.moneyBeforeQuote && !sendNothing ? { moneyBeforeQuote: true } : {}),
     sendNothing,
-    // Read for the soft flag alone (keep-an-eye.ts), and never on a turn nothing is sent on.
+    // Never kept from a turn nothing is sent on.
     companyName: (!sendNothing && reading?.companyName?.trim().slice(0, 80).trim()) || null,
     fallback: !reading,
     fallbackNamed,

@@ -14,7 +14,8 @@ describe("orchestration's settings", () => {
       FREE_EXTRAS_SETTING,
       ...QUOTE_WAIT_SETTING_KEYS,
     ];
-    expect(QUOTE_WAIT_SETTING_KEYS).toHaveLength(7);
+    // The held-price line is the founder's to word, with the other wait lines.
+    expect(QUOTE_WAIT_SETTING_KEYS).toContain('quote_wait.review_line');
     expect(keys.filter((key) => !isRegisteredSettingKey(key))).toEqual([]);
   });
 });

@@ -659,14 +659,16 @@ async function letGo(
 
 /**
  * A turn the queue has given up on takes off the conversation the burst its last pass held (`holder`,
- * when it got that far) and every burst of the person's that a failed pass let go of, so no stale
- * burst outlives a give-up and the person's next turn is answered on its own. The turn stays on the
+ * when it got that far) and every burst of the person's that a failed pass let go of, or still held
+ * when its lease ran out, so no stale burst outlives a give-up and the person's next turn is answered
+ * on its own. The turn stays on the
  * conversation, unanswered, for a person to pick up.
  */
 export async function dropBurstOf(
   scope: BusinessScope,
   turnId: string,
   holder: string | null,
+  at: Date,
 ): Promise<void> {
   const [from] = await scope.tx
     .select({ partyId: partyIdentifiers.partyId })
@@ -681,7 +683,9 @@ export async function dropBurstOf(
     .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
   if (!from) return;
   for (const held of await openCaseFilesOf(scope, from.partyId, true)) {
-    const stale = (w: TurnWait) => w.partyId === from.partyId && (w.holder === holder || !w.handedAt);
+    const stale = (w: TurnWait) =>
+      w.partyId === from.partyId &&
+      (w.holder === holder || !w.handedAt || Date.parse(w.handedAt) + DESK_PASS_LEASE_MS <= at.getTime());
     if (!(held.file.waits ?? []).some(stale)) continue;
     held.file.waits = (held.file.waits ?? []).filter((w) => !stale(w));
     await saveCaseFile(scope, held, { by: DESK_INTAKE });

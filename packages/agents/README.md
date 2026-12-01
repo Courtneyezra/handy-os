@@ -103,6 +103,29 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   came. Proved by `src/quoting/quote-agent.test.ts`.
 - **A redraft keeps a line's key** for the same work, so the version it becomes carries a diff
   against the first. Proved by `src/quoting/quote-agent.test.ts`.
+- **A TV mount is one line.** Cable work and the bracket the model draws apart are added to the
+  line that mounts the TV: their time, materials, notes and scope steps. A socket, aerial or network
+  cable run keeps its own line, as does cable work on a quote that mounts no TV. Proved by
+  `src/quoting/quote-agent.test.ts`.
+- **A TV mount's extras are charged on top of its minimum.** The line records the minutes spent on
+  cable work or on taking down an old mount or bracket: those of the lines folded into it, plus what
+  the model says its own line holds. Hanging the TV and fitting its bracket are the mount. A redraft
+  told nothing keeps the earlier minutes, unless it lists the extras again as their own lines, and
+  the mount always keeps at least a quarter hour. Proved by `src/quoting/quote-agent.test.ts`.
+- **Counted items are the time for one times the count.** For two or more identical items on a line
+  the model gives the count and the minutes one takes, and the line is priced as their product; with
+  no time for one, its hours stand. Where the model gives no count, the intake's stands, or else an
+  earlier draft's. The version records the count, so a redraft is told it. Proved by
+  `src/quoting/quote-agent.test.ts`.
+- **A material we say we supply is priced or asked.** A line whose words, or whose job as the
+  customer described it, say we supply a material and that carries no charged material is left with
+  an unresolved note and an open question. Proved by `src/quoting/quote-agent.test.ts`.
+- **Some words settle the category.** A TV mount the model called general fixing, other or minor
+  electrical prices as TV mounting; a battery-powered device it called minor electrical prices as
+  general fixing; floorboards it called general fixing or other price as carpentry. The rules for
+  these four are `quote-line-rules.ts` in `@handy-os/domain`. They are the quote agent's: the
+  engine's drafter, which drafts when the agent cannot, applies none of them. Proved by
+  `packages/domain/src/quote-line-rules.test.ts`.
 - **High-impact open questions reopen the gate.** The [domain gate guide](../domain/README.md#the-scoping-gate-srcgatets)
   owns the field rules and the open-answer exception. A draft asked for once the case passed the gate
   waits for the customer when its questions reopen it (`reopensGate`); the lead agent's turn puts
@@ -164,6 +187,9 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   the first reply, even if the opening message describes the job, or beside another question. Where a call
   is offered, it comes first: the media ask follows a declined or unanswered offer, never accompanies it (rulings 250,
   266, 270). Never insist when the customer hesitates or refuses (ruling 3).
+  A reminder of the post-call follow-up that falls due while the WhatsApp window is shut is the
+  approved `video_request` template, sent as it is with no model call, under the ladder's `nudge`
+  level and the one-reminder limit below (`postCallReminder` in `src/turn/desk-turn.ts`).
   Ben's media requests, including the automatic post-call follow-up, count toward the same ask
   and reminder limits as the agent's (`mediaAsksIn`); they also count when deciding whether the
   customer has declined or promised media.
@@ -620,7 +646,8 @@ below names the test or journey that proves it.
   and quoter reopen behavior. The [domain gate contract](../domain/README.md#the-scoping-gate-srcgatets)
   owns field thresholds and the description fallback. The transition tool also requires
   the conversation’s job type and location; a refused conversation move is held for a person. A ready case
-  whose quote is deferred or unavailable lands on Ben's list. The quote-promise handling above
+  whose quote is deferred or unavailable lands on Ben's list; a draft the model could not write is
+  [run again by itself](../../docs/comms-recovery.md#work-that-is-run-again-by-itself) first. The quote-promise handling above
   owns suppression of promises when drafting cannot proceed. A photo already held for customer-media review adds no
   second lead media-review card. Proved by
   [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), including postcode-only tap briefs,
@@ -641,6 +668,19 @@ below names the test or journey that proves it.
   N+1 fixture `n1-quote-question-reads-quote` through the binding
   ([`lead.test.ts`](../../tools/evals/lead.test.ts)) and the guards in
   [`tools.test.ts`](src/tools/lead/tools.test.ts). The `customer-asks-about-a-sent-quote` journey in `apps/worker/src/v1-journeys.test.ts` proves the production intake and both outbound ownership checks let the lead answer on a sent quote, while booked work remains with its handyman.
+- **Who priced it.** Asked who or what priced their quote (`asksWhoPriced` in
+  [`own-to-answer.ts`](src/tools/lead/own-to-answer.ts)), the reply carries a fixed sentence
+  chosen by who approved the version their link shows (`quotePricedBy`, @handy-os/quoting):
+  Handy's price approved by the system, a handyman's own price, or a price a handyman or Ben
+  approved. `read_quote` returns it as `pricedBySentence` only on a turn that asks, and
+  `send_message` refuses a reply without it, word for word; `flag_human` and `escalate` refuse to
+  hand the question over. The question counts across all their messages since our last one. A contact
+  not proven on the channel cannot have the quote read, so `escalate` for `identity` stays open. A price written by hand, imported, or changed from a handyman's own has no
+  true sentence: the field is null, the lead says it has no detail to hand and flags
+  `fact_not_approved`. Both readers match known sentence shapes, so a question worded some other
+  way relies on the instructions. Proved by [`who-priced.test.ts`](src/tools/lead/who-priced.test.ts),
+  [`own-to-answer.test.ts`](src/tools/lead/own-to-answer.test.ts) and, over the database,
+  [`lead-agent-who-priced.test.ts`](../../apps/worker/src/lead-agent-who-priced.test.ts).
 - **Scoping vocabulary.** The model-facing case lists the category's required keys, evidence types
   and confidence thresholds from `GATE_TAXONOMY`; an unclassified or legacy category receives the
   taxonomy so the agent can choose a category. The provider-facing `update_brief` schema is the one
@@ -740,12 +780,16 @@ back to the frozen link.
   lead's rides in it (a new web form's first turn, where the shut WhatsApp window lets the lead stage
   only the approved acknowledgement), each question the case router read in her message, other than
   one asking only the price or for a quote, is named on a `lead_flag` card on Ben's desk that holds
-  nothing (`unansweredBesideQuote` in [`desk-turn.ts`](src/turn/desk-turn.ts)). The words are
+  nothing (`unansweredNote` in [`desk-turn.ts`](src/turn/desk-turn.ts)). A price held for its check
+  goes later in those fixed words, so the same card is raised when only the acknowledgement or the
+  review line answered the turn. The words are
   composed to the founder's framework and checked in code (`quoteMessageProblems`: greeting by first
-  name, people first and the instant price only for an instant version, the link exactly as given on
-  its own line, the call line only where the house rule says so, 👋 👉 ⭐ only, signed Handy
-  Services, never a figure, a timing or that the quote is coming), written again up to three times
-  with the reasons, then the short fixed message. Once a
+  name, people first and the instant price only for an instant version, when it can be done only as
+  its quote page says it (done within 7 days only while the page's first day is inside the week, else
+  that earliest start, or no dates online yet; read through `instantPageStart` in
+  @handy-os/orchestration), the link exactly as given on its own line, the call line only where the
+  house rule says so, 👋 👉 ⭐ only, signed Handy Services, never a figure, a timing or that the quote
+  is coming), written again up to three times with the reasons, then the short fixed message. Once a
   version has gone, `send_message` refuses "coming", "on its way" or "within the hour"
   (`quoteGoneRefusal`), and the wait line goes only while a draft waits on a handyman and nothing has
   been sent (`quoteWaitFor`). Proved by `quote-message.test.ts`, `requote.test.ts`,
@@ -757,6 +801,12 @@ back to the frozen link.
   person is checking it also refuses "shortly", "soon" and the like. Proved by
   [`tools.test.ts`](src/tools/lead/tools.test.ts) ("the state of the customer's quote link") and the
   golden conversations 217 and 218.
+- **A price a person is checking promises no time** (rulings 159 and 273). On the turn that makes a
+  [held price](../quoting/README.md#a-price-checked-before-it-goes) the reply loses its words about
+  the quote and says the fixed `quote_wait.review_line`, and no wait clock starts. While it waits the
+  lead is told so (`LeadQuoteRef.checking`) and any sentence saying when the quote is coming is taken
+  out of its reply. Proved by [`desk-turn.test.ts`](src/turn/desk-turn.test.ts) and
+  [`tools.test.ts`](src/tools/lead/tools.test.ts).
 
 ## Identity: a second factor before money and history (design note, not built)
 

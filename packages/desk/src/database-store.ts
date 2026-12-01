@@ -33,7 +33,7 @@ import { contextReadPayload, type CustomerContextBlock } from './customer-contex
 import { pictureOf } from './customer-picture';
 import { projectEnquiry } from './enquiry-projection';
 import { raiseConversationHolds, resolveException } from './exceptions';
-import { modelRetriesOf } from './model-retry';
+import { draftRetriesOf, draftSuperseded, modelRetriesOf } from './model-retry';
 import { transitionJobStage } from './transition';
 
 const { caseFiles, events, invoices, jobs, objectives } = schema;
@@ -362,6 +362,8 @@ export async function saveCaseFile(
       .filter((run) => run.failures?.length)
       .flatMap((run) => (run.turnId ? [run.turnId] : [])),
     modelRetries: modelRetriesOf(file),
+    draftRetries: draftRetriesOf(file),
+    draftSuperseded: (turnId) => draftSuperseded(file, turnId),
     released: file.releases,
     by: about.by,
     at: about.now,

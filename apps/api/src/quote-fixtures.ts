@@ -8,7 +8,7 @@
  * by the job's handyman through the one price writer.
  */
 import { randomUUID } from 'node:crypto';
-import { systemActor } from '@handy-os/contracts';
+import { systemActor, type JobStage } from '@handy-os/contracts';
 import { appendEvent, schema as s, withBusiness, type Database } from '@handy-os/db';
 import type { SeededBusiness } from '@handy-os/db/testing';
 import { setContractorProfile } from '@handy-os/orchestration';
@@ -128,6 +128,8 @@ export async function seedQuoteFixture(
     customer?: string;
     title?: string;
     approve?: boolean;
+    /** The stage the job stands at, `quoted` unless given. The desk opens a job at `enquiry`. */
+    stage?: JobStage;
     /**
      * False: nobody holds the job, as under customer picks. The draft is then neither approved by a
      * handyman nor offered to one: the system approves it (customer picks) and its link
@@ -175,13 +177,13 @@ export async function seedQuoteFixture(
       objectiveId,
       propertyId: seeded.propertyId,
       customerPartyId: options.customer ?? seeded.parties.customer,
-      stage: 'quoted',
+      stage: options.stage ?? 'quoted',
     });
     await appendEvent(scope, {
       type: 'job.created',
       actor: FIXTURES,
       subjectId: id,
-      payload: { objectiveId, stage: 'quoted' },
+      payload: { objectiveId, stage: options.stage ?? 'quoted' },
       idempotencyKey: `fixtures:job.created:${id}`,
       jobId: id,
     });

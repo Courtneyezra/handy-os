@@ -1,5 +1,5 @@
 /**
- * The founder’s settings, read only: the eighteen taste and policy settings of the settings design
+ * The founder’s settings, read only: the taste and policy settings of the settings design
  * (`FOUNDER_SETTINGS` in @handy-os/contracts), each as the system runs on it today, in plain words,
  * with its last change. A setting the business has not set shows its default; one still fixed in code
  * says so, and shows the value the code holds. Nothing here writes.
@@ -34,8 +34,10 @@ import {
   loadFlexConfig,
   loadPriceCard,
   loadPricingSettings,
+  loadReviewLinePence,
   loadServiceOptionsConfig,
   loadWelcomeGiftConfig,
+  tvMountMinimumPence,
 } from '@handy-os/quoting';
 import { CONTACT_HOURS, OFFICE_HOURS, type WorkingClock } from '@handy-os/scheduling';
 import { and, count, eq, inArray, like, or } from 'drizzle-orm';
@@ -153,6 +155,7 @@ async function statements(
         { label: 'Hourly rate', value: pounds(card.hourlyPence) },
         { label: 'Minimum charge', value: pounds(card.minimumChargePence) },
         { label: 'Materials markup', value: bpsPercent(card.materialsMarkupBps) },
+        { label: 'TV mounting minimum', value: pounds(tvMountMinimumPence(card)) },
         {
           label: 'Emergency rate',
           value: emergency
@@ -165,6 +168,9 @@ async function statements(
             : [{ label: `Hourly: ${category.replaceAll('_', ' ')}`, value: pounds(pence) }],
         ),
       ],
+    },
+    review_line: {
+      summary: `Prices of ${pounds(await loadReviewLinePence(scope))} or more, and complex jobs, are checked before they go`,
     },
     date_options: {
       summary: flex.tiers.map((tier) => tier.label).join(', '),

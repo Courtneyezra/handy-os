@@ -16,6 +16,7 @@ interface Fixture {
     guide: { token: string };
     unsure: { token: string };
     noDays: { token: string };
+    tiered: { token: string };
   };
 }
 
@@ -100,6 +101,43 @@ test('Handy’s price booked at once as the first available handyman', async ({ 
   await expect(booked).toContainText('Done within 7 days');
   await expect(booked).toContainText('Your handyman confirms the day');
   await shot(page, info, 'picks-01b-instant-booked');
+});
+
+// A bug fixed: on a quote with date tiers the page sent Pick a Day without its day, and the
+// booking refused it ("Those dates are no longer on offer").
+test('Handy’s price on a quote with date tiers, booked on the Pick a Day day the sheet shows', async ({
+  page,
+  request,
+}, info) => {
+  const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;
+  await fixtureClock(page);
+  await page.goto(`/quote/${fixture.customerPage.tiered.token}`);
+  await expect(handymen(page).getByRole('button', { name: /^Handy’s fixed price, / })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await bookBar(page).getByRole('button', { name: /^Book/ }).tap();
+  const review = page.getByRole('dialog', { name: 'Review and pay' });
+  const visit = review.getByRole('region', { name: 'Your visit' });
+  // Safari's engine writes the en-GB day with a comma ("Sat, 10 Oct"); Chromium writes none.
+  await expect(visit).toContainText(/\w{3},? \d{1,2} Oct/);
+  const shown = /(\w{3}),? (\d{1,2}) Oct/.exec(await visit.innerText())!;
+  await shot(page, info, 'picks-01d-tiered-review');
+  const booking = page.waitForResponse(
+    (r) => r.url().endsWith('/picks/instant') && r.request().method() === 'POST',
+  );
+  await review.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
+  const answer = await booking;
+  // The day she was shown is the day booked, at Pick a Day.
+  expect(answer.request().postDataJSON()).toMatchObject({
+    tier: 'pick_a_day',
+    day: `2026-10-${shown[2]!.padStart(2, '0')}`,
+  });
+  expect(answer.status()).toBe(200);
+  await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
+  const booked = page.getByRole('region', { name: /^You’re booked/ });
+  await expect(booked).toContainText('Handy’s fixed price');
+  await shot(page, info, 'picks-01e-tiered-booked');
 });
 
 test('the same job sold fast-track: the fast-track price, and waiting saves', async ({

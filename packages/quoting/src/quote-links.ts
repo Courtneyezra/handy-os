@@ -15,6 +15,7 @@ import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { priceLockExpiry, priceLockState, type PriceLockState } from '@handy-os/domain';
 import { hasPendingQuoteInput, quoteHeldForPerson } from '@handy-os/desk';
 import { and, desc, eq } from 'drizzle-orm';
+import { awaitsRelease } from './review';
 
 const { quoteLinks, quotePriceLocks, quotes } = schema;
 
@@ -223,6 +224,7 @@ export async function quoteLinkStandingOf(
       scopeVersion: quoteVersions.scopeVersion,
       versionNo: quoteVersions.versionNo,
       approvedAt: quoteVersions.approvedAt,
+      pricing: quoteVersions.pricing,
     })
     .from(quoteVersions)
     .innerJoin(
@@ -252,7 +254,11 @@ export async function quoteLinkStandingOf(
       (!approved || version.versionNo > approved.versionNo),
   );
   return {
-    standing: redraft && !(await quoteHeldForPerson(scope, jobId)) ? 'repricing' : 'frozen',
+    // A re-price held for its check is with a person too: no new link is on its way by itself.
+    standing:
+      redraft && !awaitsRelease(redraft) && !(await quoteHeldForPerson(scope, jobId))
+        ? 'repricing'
+        : 'frozen',
     versionId: approved?.id ?? redraft?.id ?? null,
   };
 }

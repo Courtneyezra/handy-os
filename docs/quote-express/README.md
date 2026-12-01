@@ -60,7 +60,7 @@ version attribution and deduplication. The event meanings from section 6 are:
 | `addon_toggled`      | An add-on is added or removed                                                 | `id`                                          |
 | `pay_option`         | Deposit or in full is chosen                                                  | `deposit` or `full`                           |
 | `nudge_shown`        | The hesitation nudge appears                                                  |                                               |
-| `book_tapped`        | Book on the sticky bar                                                        |                                               |
+| `book_tapped`        | Book on a sticky bar, a named handyman’s too; the old page’s pay button       |                                               |
 | `wallet_shown`       | The wallet's button is shown, ready, on Review and pay                        | `apple` or `google`. `card` is no longer sent |
 | `wallet_day_changed` | Not sent while the wallet offers no visit day                                 |                                               |
 | `paid`               | The payment lands. Written by the API's webhook, never accepted from the page | `amount`, and `deposit` or `full`             |
@@ -91,8 +91,7 @@ the record says what has happened on a quote, not how many times.
 | `refused`               | A route on the way to paying answers no, or fails. Written by the API                                                     | `at`: the step; `reason`: the refusal’s code or the failure |
 | `card_declined`         | The provider says a card attempt was declined. Written by the webhook                                                     | `reason`: a closed word                                     |
 
-Not recorded: a report from a page that is offline, which is dropped, Book on a named handyman’s
-card or on the page that was live before, which send no `book_tapped`, and a return from the card
+Not recorded: a report from a page that is offline, which is dropped, and a return from the card
 page by the browser’s own back button, which comes back to the quote without either address.
 
 `booking_rescheduled` is not recorded here: the handover reads it later from the booking's own

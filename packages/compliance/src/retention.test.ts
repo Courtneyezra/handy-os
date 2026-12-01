@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
+import { keepInboundForRetry } from '@handy-os/comms';
 import { appendEvent, readSettingHistory, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -159,6 +160,40 @@ describe('a retention pass', () => {
       [seeded.first.businessId],
     );
     expect(new Set(reasons.map((r) => r.payload.reason))).toEqual(new Set(['retention']));
+  });
+
+  // A message intake failed on is now kept with its words, so they must age out as a conversation's
+  // words do.
+  it('removes a kept message that never became a turn once the conversation period runs out', async () => {
+    const providerMessageId = `SM${randomUUID().replaceAll('-', '')}`;
+    await keepInboundForRetry(
+      t.db,
+      seeded.second,
+      {
+        channel: 'sms',
+        from: '+447700900879',
+        to: seeded.second.businessPhone,
+        body: 'The shed roof felt has torn off',
+        providerMessageId,
+      },
+      new Error('could not extend file'),
+      { now: () => recorded },
+    );
+    const sweep = (days: number) =>
+      sweepRetention(t.db, seeded.second, {
+        files,
+        now: new Date(recorded.getTime() + days * DAY),
+        policy: on,
+      });
+    const kept = () =>
+      t.admin('select sender, body from inbound_receipts where provider_message_id = $1', [
+        providerMessageId,
+      ]);
+
+    await sweep(DEFAULT_RETENTION_DAYS.conversation - 1);
+    expect(await kept()).toEqual([{ sender: '+447700900879', body: 'The shed roof felt has torn off' }]);
+    await sweep(DEFAULT_RETENTION_DAYS.conversation + 1);
+    expect(await kept()).toEqual([{ sender: null, body: '' }]);
   });
 
   it('expires open-case transcripts and amendments in bounded batches without revisiting cleared files', async () => {

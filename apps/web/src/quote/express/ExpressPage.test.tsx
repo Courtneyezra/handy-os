@@ -1772,8 +1772,10 @@ describe('the record from Book to payment', () => {
     await screen.findByRole('heading', { name: 'When suits you?' });
     await user.click(screen.getByRole('button', { name: /Wed 14 Oct/ }));
     await user.click(await screen.findByRole('button', { name: /· pay £/ }));
+    // Its pay button is that page's Book too: the founder's week counts Book tapped from it.
     await waitFor(() =>
       expect(steps(api)).toEqual([
+        { name: 'book_tapped' },
         { name: 'pay_tapped', method: 'card' },
         { name: 'page_error', at: 'checkout', reason: 'unreachable' },
       ]),
@@ -2005,6 +2007,36 @@ describe('the page that was live before (A/B test 1)', () => {
     await waitFor(() =>
       expect(api.interactions).toContainEqual(expect.objectContaining({ name: 'quote_opened' })),
     );
+  });
+
+  // Intent: the founder's week counts Book tapped from what the page records.
+  it('records a Book tap from its sticky bar', async () => {
+    // The bar appears once the price card has scrolled off the top. jsdom lays nothing out and
+    // cannot scroll, so both are stood in for.
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+      top: -1,
+      bottom: 0,
+      left: 0,
+      right: 0,
+      width: 0,
+      height: 0,
+      x: 0,
+      y: -1,
+    } as DOMRect);
+    Element.prototype.scrollIntoView = () => undefined;
+    try {
+      const { api } = show(expressView({ welcomeGift: undefined }, { variation: { page: 'live' } }));
+      await screen.findByRole('heading', { name: 'When suits you?' });
+      fireEvent.scroll(window);
+      const action = await screen.findByRole('button', { name: 'Approve and pay' });
+      const tapped = () => api.interactions.filter((i) => i.name === 'book_tapped');
+      expect(tapped()).toEqual([]);
+      fireEvent.click(action);
+      expect(tapped()).toHaveLength(1);
+    } finally {
+      rect.mockRestore();
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
   });
 
   it('still shows an expired quote, which was not redesigned', async () => {

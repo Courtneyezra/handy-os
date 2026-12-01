@@ -20,6 +20,7 @@ export {
   onOfficeAnswered,
   onCustomerAnswered,
   onCustomerMachine,
+  onOfficeMachine,
   onCustomerDialEnded,
   onInboundDialEnded,
   placeAssignedCall,
@@ -178,6 +179,12 @@ export {
   type InboundOutcome,
   type InboundRefusal,
 } from './inbound';
+export {
+  escalateInboundReceiptInScope,
+  keepInboundForRetry,
+  retryInboundReceipt,
+  INBOUND_RETRY_DELAY_MS,
+} from './inbound-receipts';
 export {
   HANDYMAN_ASSIGNED_TEMPLATE,
   handymanAssignedWords,

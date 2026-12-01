@@ -3,10 +3,10 @@
  */
 /**
  * What a numbered variable holds. A missing name, job or time reads as a neutral word ("there",
- * "your job", "shortly"); a missing link or handyman refuses the send, because there is no honest
- * stand-in for either.
+ * "your job", "shortly"); a missing link, handyman, visit day or arrival window refuses the send,
+ * because there is no honest stand-in for any of them.
  */
-export type TemplateVariableKind = 'name' | 'job' | 'link' | 'time' | 'handyman';
+export type TemplateVariableKind = 'name' | 'job' | 'link' | 'time' | 'handyman' | 'day' | 'arrival';
 
 export interface ApprovedTemplate {
   id: string;
@@ -201,6 +201,10 @@ export const QUOTE_READY_TEMPLATE = 'quote_ready_picks_v1';
 export const PRICE_ARRIVED_TEMPLATE = 'handyman_price_arrived_v1';
 /** The video ask after a call that named the job, carrying it (`PROPOSED_TEMPLATES`). */
 export const VIDEO_REQUEST_JOB_TEMPLATE = 'video_request_job_v1';
+/** The proposed utility copy of a booking's confirmation, with its day (`PROPOSED_TEMPLATES`). */
+export const BOOKING_CONFIRMATION_TEMPLATE = 'booking_confirmation_v1';
+/** The proposed utility copy of the reminder the day before a visit (`PROPOSED_TEMPLATES`). */
+export const BOOKING_REMINDER_TEMPLATE = 'booking_reminder_v1';
 
 /**
  * A button on a template: a URL button whose address ends in one of the template's numbered
@@ -231,9 +235,12 @@ export interface TemplateUrlButton {
  *   quote_ready_picks_v1     the customer's quote is ready: the instant price, and handymen's own prices may follow
  *   handyman_price_arrived_v1 a named handyman has sent his own price for the customer's job
  *   video_request_job_v1     the video ask after a call that named the job, carrying it
+ *   booking_confirmation_v1  the customer is booked: who is coming, the day and the arrival window
+ *   booking_reminder_v1      the same, the evening before each booked day
  *
  * Each is sent only while the customer's WhatsApp window is shut: inside it, the same meaning goes
  * as free text (the call bridge: the captain, 23 Oct 2026; the photo ask: the handyman's quick reply).
+ * The two booking messages also go by text, in the same words, until their template is configured.
  */
 export const PROPOSED_TEMPLATES: Readonly<
   Record<
@@ -354,6 +361,25 @@ export const PROPOSED_TEMPLATES: Readonly<
     body: "Hi {{1}}, it's Ben from Handy Services. I tried to give you a ring just now about {{2}}. Reply here with a time that suits for a call, or send me a few photos or a quick video of the job and I'll get it priced up.",
     category: 'utility',
     variables: { '1': 'name', '2': 'job' },
+  },
+  /**
+   * The customer is booked: {{1}} her first name, {{2}} the handyman's first name, {{3}} the first
+   * booked day, {{4}} the arrival window of the slot she chose. Inside her window, and by text, the
+   * same words go. Needs Meta's approval: not submitted.
+   */
+  [BOOKING_CONFIRMATION_TEMPLATE]: {
+    body: "Hi {{1}}, you're booked with {{2}} on {{3}}, arriving {{4}}. We'll message you when he sets off.",
+    category: 'utility',
+    variables: { '1': 'name', '2': 'handyman', '3': 'day', '4': 'arrival' },
+  },
+  /**
+   * The evening before a booked day, with the confirmation's four slots. "Tomorrow" is why it is
+   * only ever sent on the day before. Needs Meta's approval: not submitted.
+   */
+  [BOOKING_REMINDER_TEMPLATE]: {
+    body: "Hi {{1}}, a reminder that you're booked with {{2}} tomorrow, {{3}}, arriving {{4}}. We'll message you when he sets off.",
+    category: 'utility',
+    variables: { '1': 'name', '2': 'handyman', '3': 'day', '4': 'arrival' },
   },
 };
 

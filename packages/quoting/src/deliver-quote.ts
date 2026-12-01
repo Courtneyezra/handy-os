@@ -1,6 +1,6 @@
 import { assessSkuAutoSend } from './sku-auto-send';
 import { assertQuoteScopeCurrent, StaleQuoteScopeError } from './price-writer';
-import { loadQuoteVersion } from './quotes';
+import { loadQuoteVersion, type QuoteVersionView } from './quotes';
 import { instantPriceOf } from './picks';
 /**
  * Send the customer the link to a quote that has been approved: the one way a quote reaches her.
@@ -14,7 +14,9 @@ import { instantPriceOf } from './picks';
  * message goes instead (`quoteFallbackWords`: the greeting, the link and the sign-off), never a hold.
  *
  * The words lead with a fixed price she can book now, with no visit needed, then that our handymen
- * may also send their own price (the founder, 27 Nov 2026). The body carries the link and no price, and never a handyman's timing. A version that
+ * may also send their own price (the founder, 27 Nov 2026). When it can be done is said as her quote
+ * page says it, from the page's first day (`instantWhenWords`): done within 7 days only while that day
+ * is inside the week. The body carries the link and no price, and never a handyman's timing. A version that
  * replaces one she was already sent is told as an update (a re-price after she changed the work).
  * Once her 24-hour window has shut, the gate sends the proposed quote-ready template
  * (`quote_ready_picks_v1`, for a quote with an instant price) once it is approved and configured;
@@ -38,6 +40,7 @@ import { instantPriceOf } from './picks';
  */
 import {
   exceptionKey,
+  HANDY_AI_WINDOW_DAYS,
   HOUSE_RULE_SETTINGS,
   houseRulesFrom,
   QUOTE_CALL_LINE,
@@ -101,6 +104,12 @@ export interface QuoteMessageFacts {
   job: string | null;
   /** The version carries an instant fixed price she can book now. */
   instant: boolean;
+  /**
+   * With an instant price, when its page says the job can start (`InstantPageStart`): the words say
+   * done within the week only when the page does. Absent where the page's days were not read: the
+   * words then name no time for it.
+   */
+  start?: InstantPageStart;
   link: string;
   /** The house rules' call line (D4), to ride after the link, or null. */
   callLine: string | null;
@@ -116,6 +125,58 @@ export interface QuoteMessageFacts {
 
 /** Writes the WhatsApp quote message to the framework (`quoteMessageComposer` in @handy-os/agents). */
 export type QuoteMessageComposer = (facts: QuoteMessageFacts) => Promise<string>;
+
+/**
+ * When an instant price's page says the job can start (`instantPageStart` in
+ * @handy-os/orchestration): the first day it offers to book, and whether that day keeps the promise
+ * of done within `HANDY_AI_WINDOW_DAYS`; null when it offers no day.
+ */
+export type InstantPageStart = { day: string; withinWindow: boolean } | null;
+
+/** Reads an instant price's page start for a version (`instantPageStart` in @handy-os/orchestration). */
+export type InstantPageStartReader = (
+  scope: BusinessScope,
+  jobId: string,
+  version: QuoteVersionView,
+  now: Date,
+) => Promise<InstantPageStart>;
+
+const DAY_WORDS = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'UTC',
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+});
+
+/** A day as the page writes it: "Mon 19 Oct" (apps/web's WeekWindow.tsx). */
+export const pageDayWords = (day: string): string => DAY_WORDS.format(new Date(`${day}T12:00:00Z`));
+
+/** The page's words for a version with no day to book online (apps/web's ChooseHandyman.tsx). */
+export const NO_DATES_ONLINE = 'no dates online yet';
+
+/**
+ * When an instant price's job is done, in the page's words (apps/web's ChooseHandyman.tsx): "done
+ * within 7 days" only while its first day is inside the week, else "earliest start Mon 19 Oct", or
+ * `NO_DATES_ONLINE` when it offers no day. Null where the page's days were not read.
+ */
+export function instantWhenWords(start: InstantPageStart | undefined): string | null {
+  if (start === undefined) return null;
+  if (!start) return NO_DATES_ONLINE;
+  if (start.withinWindow) return `done within ${HANDY_AI_WINDOW_DAYS} days`;
+  return `earliest start ${pageDayWords(start.day)}`;
+}
+
+/**
+ * The fixed words' line for an instant price: the fixed price, when it can be done in the page's words
+ * (`instantWhenWords`), and that no visit is needed. With no day online it cannot be booked there, so
+ * it says to message us, as the page does (apps/web's express/choice.ts).
+ */
+export function instantPriceLine(when: string | null): string {
+  if (when === null) return "It's a *fixed price* you can book now. No visit needed.";
+  if (when === NO_DATES_ONLINE)
+    return "It's a *fixed price*, no visit needed. We have no dates to show online just now: message us and we will find you one.";
+  return `It's a *fixed price* you can book now, ${when}. No visit needed.`;
+}
 
 /**
  * The short fixed quote message (the founder, 26 Nov 2026): the greeting, the link and the sign-off,
@@ -143,6 +204,8 @@ export function quoteReadyWords(input: {
   firstName: string | null;
   job: string | null;
   instant: boolean;
+  /** When the instant price's page says the job can start (`QuoteMessageFacts.start`). */
+  start?: InstantPageStart;
   link: string;
   callLine: string | null;
   /** An earlier version of this quote already went to her: this one replaces it, and the words say so. */
@@ -154,7 +217,7 @@ export function quoteReadyWords(input: {
     input.job ? `Your quote for the *${input.job}* ${state}.` : `Your quote ${state}.`,
     ...(input.instant
       ? [
-          "It's a *fixed price* you can book now, done within 7 days. No visit needed.",
+          instantPriceLine(instantWhenWords(input.start)),
           "Our handymen may also look at your photos between jobs and send their own price. We'll message you if they do.",
         ]
       : []),
@@ -192,6 +255,11 @@ export interface DeliverQuoteInput {
   jobId: string;
   /** Writes the WhatsApp words to the framework. Absent, the short fixed message goes. */
   compose?: QuoteMessageComposer;
+  /**
+   * Reads when an instant price's page says the job can start (`instantPageStart` in
+   * @handy-os/orchestration), so the words promise only what the page does. Absent, they name no time.
+   */
+  pageStart?: InstantPageStartReader;
   /** The lead's own words on the turn the quote goes as its reply (`QuoteMessageFacts.answer`). */
   answer?: string | null;
 }
@@ -460,6 +528,7 @@ async function tryQuoteLink(
         ).map((row) => [row.key, row.value]),
       ),
     );
+    const instant = (await instantPriceOf(scope, input.jobId)).instant;
     return {
       callLine: rules.quoteCallLine && version.totalPence >= rules.callThresholdPence,
       customerPartyId: job.customerPartyId,
@@ -467,7 +536,11 @@ async function tryQuoteLink(
       origin,
       name: customer?.name ?? '',
       job: jobTopic(objective?.title),
-      instant: (await instantPriceOf(scope, input.jobId)).instant,
+      instant,
+      start:
+        instant && input.pageStart
+          ? await input.pageStart(scope, input.jobId, version, input.now ?? new Date())
+          : undefined,
       // A version that replaces one she was already sent (a re-price after she changed the work, a
       // reissue) is told as an update, on the same link.
       updated: (await lastSentQuote(scope, input.quoteId)) !== null,
@@ -490,6 +563,7 @@ async function tryQuoteLink(
     firstName,
     job: prepared.job,
     instant: prepared.instant,
+    ...(prepared.start !== undefined ? { start: prepared.start } : {}),
     link,
     callLine: prepared.callLine ? QUOTE_CALL_LINE : null,
     updated: prepared.updated,

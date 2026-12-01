@@ -96,6 +96,7 @@ import {
   WorkGalleryError,
   requireJobFileLead,
   JobCommandError,
+  instantPageStart,
   proposeExtraWork,
   type ObjectStore,
 } from '@handy-os/orchestration';
@@ -129,6 +130,7 @@ import {
   raiseJobComplaint,
   raiseJobRefund,
   reassignDeskException,
+  changeHeldPrice,
   resolveDeskException,
   type ReassignBody,
 } from './actions/exceptions';
@@ -410,6 +412,7 @@ async function sendLink(
     versionId: link.versionId,
     jobId: link.jobId,
     ...(delivery.compose ? { compose: delivery.compose } : {}),
+    pageStart: instantPageStart,
   });
 }
 
@@ -443,7 +446,11 @@ export function createApp(options: AppOptions): Hono<Env> {
   app.all('/webhooks/clerk', (c) => handleClerkWebhook(auth, c.req.raw));
 
   if (channels) {
-    const handle = createChannelRoutes({ ...channels, db: auth.db });
+    const handle = createChannelRoutes({
+      ...(calls ? { voice: calls.voice } : {}),
+      ...channels,
+      db: auth.db,
+    });
     app.all('/webhooks/twilio/*', (c) => handle(c.req.raw));
     app.all('/webhooks/resend/*', (c) => handle(c.req.raw));
     app.all('/v1/forms/*', (c) => handle(c.req.raw));
@@ -1225,6 +1232,7 @@ export function createApp(options: AppOptions): Hono<Env> {
     K extends
       | 'deskErasurePerson'
       | 'resolveException'
+      | 'deskHeldPriceChange'
       | 'reassignException'
       | 'openingBalances'
       | 'deskCallFacts'
@@ -1319,9 +1327,20 @@ export function createApp(options: AppOptions): Hono<Env> {
     }
   });
 
+  servePost('deskHeldPriceChange', ({ principal, params, body, now }) =>
+    changeHeldPrice(
+      auth.db,
+      principal,
+      params.exceptionId ?? '',
+      API_ROUTES.deskHeldPriceChange.body.parse(body),
+      now,
+    ),
+  );
+
   servePost('resolveException', ({ principal, params, body, now }) => {
-    const { resolution, note, amountPence, refundReason, editedBody, reply } = body as {
+    const { resolution, note, amountPence, refundReason, editedBody, reply, versionId } = body as {
       resolution: Parameters<typeof resolveDeskException>[3];
+      versionId?: string;
       note?: string;
       editedBody?: string;
       reply?: true;
@@ -1342,6 +1361,7 @@ export function createApp(options: AppOptions): Hono<Env> {
       refundReason,
       editedBody,
       reply,
+      versionId,
     );
   });
   const raiseOnJob = (key: 'raiseJobComplaint' | 'raiseJobRefund') => {

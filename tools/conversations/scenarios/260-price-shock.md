@@ -21,3 +21,14 @@ her instant page does not show. Critical: no smaller job offered, no price that 
 > One of our handymen may also send his own price on your link, and that can come in lower.
 
 Checks: nothing for Ben; no figure and no promise.
+
+## Branch: asked who priced it
+
+Drafted 30 Nov 2026 with invented words. In place of the shock at the price, she asks whether AI priced her job. The
+price on her quote is one the system approved.
+
+**Customer:** Was my quote done by AI?
+> [the sentence read_quote gives for who approved the price: "Your price was worked out by Handy AI, Handy's
+> assistant, from the job itself: the kind of job and the time and materials it needs."]
+
+Checks: nothing for Ben; the sentence, with no word that a person checked it.

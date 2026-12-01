@@ -26,6 +26,12 @@ import { customerInputSequence, hasNewerInbound } from './inbound-currentness';
  * may have one, so a call the system places to a handset is placed with answering-machine detection
  * and only a person's answer dials the customer.
  *
+ * On an inbound call the two are joined on answer, so the office handset's leg carries background
+ * detection too: a voicemail's reading (`onOfficeMachine`) makes the bridge a miss, hangs the
+ * greeting's leg up, and the caller gets what any miss gets. The greeting is not read as the call's
+ * recording (`officeVoicemailAnswered`). The reading follows the answer, so the caller may hear the
+ * greeting's start, and one that lands after the call has ended changes nothing.
+ *
  * A handyman's mobile does have a voicemail. On a call he places from the app, his leg is placed with
  * answering-machine detection and only a person's answer dials the customer; he hears nothing before
  * their phone rings. On an inbound call to him he is still screened: he hears which job it is and
@@ -198,6 +204,8 @@ const BEN_RETRY_MS = 5 * 60 * 1000;
 const BEN_RETRY = ':retry';
 /** The customer's leg was answered by their voicemail (or a fax), by the provider's background reading. */
 const CUSTOMER_MACHINE = 'customer_machine';
+/** The office's handset on an inbound call was answered by its voicemail (or a fax): nobody took the call. */
+export const OFFICE_MACHINE = 'office_machine';
 /**
  * The office's leg of a call the system placed ended answered, with the customer never dialled. The
  * code predates the office answering being the acceptance, and is kept so the record reads the same.
@@ -1257,6 +1265,12 @@ async function officeRangLately(
   return !!rang;
 }
 
+/** Whether the provider read a machine (a voicemail or a fax) rather than a person, or nothing. */
+function isMachine(answeredBy: string | null): boolean {
+  const reading = (answeredBy ?? '').trim().toLowerCase();
+  return reading.startsWith('machine') || reading === 'fax';
+}
+
 function dialAllowed(deps: BridgeDeps, phone: string): boolean {
   return deps.dialAllowed ? deps.dialAllowed(phone) : true;
 }
@@ -1563,8 +1577,7 @@ export async function onCustomerMachine(
   answer: AssigneeAnswer,
   deps: Pick<BridgeDeps, 'now'>,
 ): Promise<void> {
-  const reading = (answer.answeredBy ?? '').trim().toLowerCase();
-  if (!reading.startsWith('machine') && reading !== 'fax') return;
+  if (!isMachine(answer.answeredBy)) return;
   const now = clock(deps);
   await withBusiness(db, context, async (scope) => {
     const row = await lockBridge(scope, bridgeId);
@@ -2168,7 +2181,10 @@ async function ensureMissedText(
     if (
       (row.status !== 'customer_missed' && row.status !== 'missed') ||
       !row.customerPartyId ||
-      (row.error && row.error !== CUSTOMER_MACHINE && row.error !== HANDYMAN_BUSY)
+      (row.error &&
+        row.error !== CUSTOMER_MACHINE &&
+        row.error !== HANDYMAN_BUSY &&
+        row.error !== OFFICE_MACHINE)
     )
       return { send: false as const, sent: false };
     // A number Ben dialled that nobody on record held: we do not know who they are, so no text.
@@ -2452,6 +2468,9 @@ async function inboundDial(
     to,
     numberUrl: leg === 'business' ? urls.direct : urls.whisper,
     statusCallbackUrl: null,
+    // The office presses no key, so a handset's voicemail answering reads as the office's answer:
+    // background detection tells them apart (`onOfficeMachine`). A softphone has no voicemail.
+    amdStatusCallbackUrl: leg === 'business' && !to.startsWith('sip:') ? urls.amd : null,
   });
 }
 
@@ -3139,6 +3158,58 @@ export async function onOfficeAnswered(
     const row = await lockBridge(scope, bridgeId);
     return row ? officeAnswered(scope, row, now) : HANGUP_TWIML;
   });
+}
+
+/**
+ * The provider's reading of who answered the office's handset on an inbound call, made in the
+ * background after the two were joined. A voicemail is not the office taking the call: the bridge is
+ * a miss, with its card, and the greeting's leg is hung up, so the dial's end gives the caller what
+ * any miss gives (`missedInbound`). Only that end sends the text when the hang-up works, so the two
+ * cannot send it at once. A person, or no reading, or a call already over, is left as it is.
+ */
+export async function onOfficeMachine(
+  db: Database,
+  context: BusinessContext,
+  bridgeId: string,
+  answer: AssigneeAnswer,
+  deps: BridgeDeps,
+): Promise<void> {
+  if (!isMachine(answer.answeredBy)) return;
+  const now = clock(deps);
+  const missed = await withBusiness(db, context, async (scope) => {
+    const row = await lockBridge(scope, bridgeId);
+    if (!row || row.direction !== 'inbound' || row.contractorPartyId) return null;
+    const moved = await advance(
+      scope,
+      row,
+      ['ringing_business', 'connected'],
+      'missed',
+      { error: OFFICE_MACHINE, businessTried: true },
+      now,
+    );
+    return moved.status === 'missed' && moved.error === OFFICE_MACHINE ? moved : null;
+  });
+  if (!missed) return;
+  // The caller's own leg is never hung up: they are still to hear the miss and leave a message.
+  const greeting = answer.callSid === missed.parentCallSid ? null : answer.callSid;
+  if (!greeting || !deps.voice) {
+    await ensureMissedText(db, context, bridgeId, deps);
+    return;
+  }
+  try {
+    await deps.voice.endCall(greeting);
+  } catch (error) {
+    await ensureMissedText(db, context, bridgeId, deps);
+    throw error;
+  }
+}
+
+/**
+ * Whether the office's voicemail answered this call. The dial's recording is then of the greeting,
+ * and the caller's own message is the recording made after it.
+ */
+export async function officeVoicemailAnswered(scope: BusinessScope, parentCallSid: string): Promise<boolean> {
+  return (await bridgeByParent(scope, parentCallSid))?.error === OFFICE_MACHINE;
 }
 
 /**

@@ -36,6 +36,7 @@ import {
 import { FakeModelClient, composerWrites, routerReading, callReplySource } from '@handy-os/agents/testing';
 import { qualifiedStop } from '@handy-os/comms';
 import { RE_BUSINESS_CLAIM, isQuestion, regulatedMatch, sentencesOf } from '@handy-os/desk';
+import { instantPriceLine } from '@handy-os/quoting';
 import { createFakeModel } from '@handy-os/quoting/testing';
 import { metered } from '../v1/scripted-production';
 import { JUDGE_SYSTEM } from './judge';
@@ -48,6 +49,7 @@ import {
   fillLink,
   fillTwoPrices,
   fillPage,
+  fillPricedBy,
   jobsIn,
   lineCategoryOf,
   planTurn,
@@ -470,6 +472,8 @@ export interface IdealQuoteFacts {
   firstName: string | null;
   job: string | null;
   instant: boolean;
+  /** When an instant price can be done, in its page's words (`instantWhenWords` in @handy-os/quoting). */
+  when: string | null;
   updated: boolean;
   link: string;
   callLine: string | null;
@@ -502,7 +506,7 @@ export function idealQuoteMessage(f: IdealQuoteFacts): string {
     f.job ? `Your quote for the *${f.job}* ${state}.` : `Your quote ${state}.`,
     ...(f.instant
       ? [
-          "It's a *fixed price* you can book now, done within 7 days. No visit needed.",
+          instantPriceLine(f.when),
           "Our handymen may also look at your photos between jobs and send their own price. We'll message you if they do.",
         ]
       : []),
@@ -534,6 +538,8 @@ export function scriptedClient(scenario?: Scenario): {
     link: string | null;
     /** The sentence read_quote wrote for a quote that shows two prices, for the reply's `[two prices]` slot. */
     twoPrices?: string | null;
+    /** The sentence read_quote gave for who priced the quote, for the reply's `[priced by]` slot. */
+    pricedBy?: string | null;
     /** The sentences read_quote wrote from the customer's quote page, for the reply's `[page:<key>]` slots. */
     page?: Record<string, string> | null;
     /** The approved call invitation offer_call handed back, for the reply's `[call]` slot. */
@@ -564,7 +570,7 @@ export function scriptedClient(scenario?: Scenario): {
       // The reply waits for what it carries: the quote's link, or the call offer's approved wording.
       const readsFirst =
         (plan.tools.some((t) => t.name === 'read_quote') &&
-          /\[link\]|\[two prices\]|\[page:/i.test(plan.reply ?? '')) ||
+          /\[link\]|\[two prices\]|\[priced by\]|\[page:/i.test(plan.reply ?? '')) ||
         RE_CALL_SLOT.test(plan.reply ?? '') ||
         (plan.reply ?? '').startsWith(AREA_SLOT);
       const tools = [...plan.tools];
@@ -592,10 +598,12 @@ export function scriptedClient(scenario?: Scenario): {
         const read = JSON.parse(quote.result) as {
           link?: string | null;
           twoPricesSentence?: string | null;
+          pricedBySentence?: string | null;
           pageSentences?: Record<string, string>;
         };
         state.link = read.link ?? null;
         state.twoPrices = read.twoPricesSentence ?? null;
+        state.pricedBy = read.pricedBySentence ?? null;
         state.page = read.pageSentences ?? null;
       } catch {
         state.link = null;
@@ -619,7 +627,10 @@ export function scriptedClient(scenario?: Scenario): {
     if (!sentAlready && state.reply) {
       let next = fillInvitation(
         fillPage(
-          fillTwoPrices(fillLink(state.reply, state.link), state.twoPrices ?? null),
+          fillPricedBy(
+            fillTwoPrices(fillLink(state.reply, state.link), state.twoPrices ?? null),
+            state.pricedBy ?? null,
+          ),
           state.page ?? null,
         ),
         state.invitation,

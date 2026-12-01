@@ -890,8 +890,11 @@ and each one is asked once.
 - **Purpose.** Show whether the week worked, in a minute, with every figure traceable.
 - **Who.** The founder. The same figures are what an investor would be shown.
 - **Shown.** The week. Enquiries, quote-to-booking rate, and response times (first reply, and enquiry
-  to quote), each against the week before. The funnel from enquiry to scoped, quoted, accepted, booked,
-  with the largest drop named. The same counts by channel. Handymen: the share of offers the first
+  to quote), each against the week before. The funnel from enquiry to scoped, quote sent, opened, Book
+  tapped, accepted, booked, with the largest drop named. The same steps by channel. Each step is counted from
+  what happened by the week's end: the quote link delivered, the customer's page opened and Book tapped, a
+  payment made and a booking confirmed. Scoped is a job moved past enquiry or sent a quote. Quote-to-booking
+  counts from quote sent. Handymen: the share of offers the first
   handyman took, how long offers take to answer, how many quotes went as drafted, how many went with
   no photos or video from the customer, how many things needed Ben. The no-media rate counts each
   job once, at its first successful quote delivery in the period, against customer media recorded by
@@ -1076,6 +1079,11 @@ including its variables, retain their punctuation.
   handyman themselves, it goes to Ben silently for repricing instead; an approved desk draft
   does not count as their own offer. Payment terms, including instalments, payment plans and
   deposits, still go to Ben.
+- Asked who or what priced a quote they have been sent, the customer gets one fixed sentence chosen
+  by who approved its price: it names Handy AI for a price the system or a person approved from the
+  job, and says a handyman's own price is theirs. Where no sentence would be true, the desk says it
+  does not have that detail to hand (the founder, 30 Nov 2026: "say AI only when asked"; the
+  [lead-agent guide](packages/agents/README.md) owns the cases).
 - Business questions use only approved knowledge-base words. When no approved answer exists, the
   desk says it does not have that detail to hand, promises no later reply, and offers a quick call
   only if one is still due under the call policy below. Scoping continues without a hold; the
@@ -1157,14 +1165,20 @@ including its variables, retain their punctuation.
   in Ben's transcript selects `post_call_followup_v1`; a video request selects `1_contact_generic`
   and takes precedence if both are requested. Without evidence of either request, including
   Ben-confirmed facts without a transcript, `video_request` asks for evidence without claiming
-  it was discussed. Inside the customer's 24-hour WhatsApp window (their own last WhatsApp
-  message under a day old; a phone call does not open it) the acknowledgement, and each
-  missed-call message, speaks for the business as "we" with the same meaning; the approved
+  it was discussed. An answered inbound call with no transcript (recording off, or none 15 minutes
+  after it ended) gets that `video_request` too, while its case is still being scoped, only one
+  case could be the one they rang about and the caller has not written or rung since. A follow-up
+  that goes is reminded as a written ask is;
+  with the window shut, the reminder is the approved `video_request`, sent once. Inside the
+  customer's 24-hour WhatsApp window (their own last WhatsApp message under a day old; a phone
+  call does not open it) the acknowledgement, and each missed-call message, speaks for the business as "we" with the same meaning; the approved
   template only when the window is shut (the captain, 23 Oct 2026).
   These acknowledgements have no SMS fallback, including delivery failures.
   Only a human Ben follow-up after the call suppresses that acknowledgement; automated replies
   do not. Missing or failed transcripts, uncertain or unsuitable work, and blocked follow-up
-  remain visible in Ben's exceptions queue. An eligible uncertain inbound call still gets a generic
+  remain visible in Ben's exceptions queue. A voicemail that answers the office handset on an
+  inbound call makes it a missed call: the greeting is hung up and is not read as the caller's
+  message. An eligible uncertain inbound call still gets a generic
   media request; its evidenced facts remain available to the customer's next chat reply while
   Ben's fit confirmation waits (see the [worker guide](apps/worker/README.md)).
   Ben's confirmed facts can resume the handoff without

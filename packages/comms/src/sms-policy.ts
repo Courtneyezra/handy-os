@@ -1,6 +1,8 @@
 import { unresolvedJobHolds } from './live-jobs';
 import {
   APPROVED_TEMPLATES,
+  BOOKING_CONFIRMATION_TEMPLATE,
+  BOOKING_REMINDER_TEMPLATE,
   HANDYMAN_INVITATION_TEMPLATE,
   HANDYMAN_MISSED_CALL_TEMPLATE,
   PROPOSED_TEMPLATES,
@@ -63,10 +65,15 @@ export const APPROVED_SMS_TEMPLATES = {
     sender: 'system.opt_out_confirmation',
     matches: (body: string) => STOP_LINES.includes(body),
   },
-  booking_confirmation: fixedSms(
-    'system.notification',
-    /^You're booked with .+ on .+\. We'll message you when he sets off\.$/,
-  ),
+  /** A booking's confirmation and its day-before reminder, in the words their WhatsApp templates carry. */
+  booking_confirmation: {
+    sender: 'system.notification',
+    matches: (body: string) => renderedFrom(PROPOSED_TEMPLATES[BOOKING_CONFIRMATION_TEMPLATE]!.body, body),
+  },
+  booking_reminder: {
+    sender: 'system.notification',
+    matches: (body: string) => renderedFrom(PROPOSED_TEMPLATES[BOOKING_REMINDER_TEMPLATE]!.body, body),
+  },
   on_the_way: fixedSms('system.notification', /^.+ is on the way\.$/),
   arrived: fixedSms('system.notification', /^.+ has arrived\.$/),
   finished: fixedSms('system.notification', /^.+ has finished the work\.$/),

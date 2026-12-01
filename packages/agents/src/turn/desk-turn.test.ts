@@ -20,6 +20,7 @@ import {
   recordRungNow,
   ringUsLineText,
   customerVisibleFacts,
+  DRAFT_START_HOLD,
 } from '@handy-os/desk';
 import { DRAMA_PHONE, openConversation } from '@handy-os/desk/testing';
 import { StubDoor, callRepliesRead, routerReading, scopingReading, type StubDoorOptions } from '../testing';
@@ -29,6 +30,7 @@ import { stateConfigMap } from './config';
 import { gateBriefOf, leadCaseOf, leadThreadOf, recordLeadBrief } from './desk-case';
 import type { LeadBrief, LeadCase, LeadPorts } from '../tools/lead/types';
 import {
+  DraftModelError,
   quietToClose,
   withoutQuotePromise,
   withQuoteWait,
@@ -3388,6 +3390,51 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
     expect(started).toEqual([]);
   });
 
+  // "Ben checks Handy's price first, then the link goes out" (the founder, on HAO-31's plan), told with
+  // no time to it (ruling 273).
+  it.each([true, false])(
+    'says only that we will look while a person checks the price, and starts no clock (a handyman covers it: %s)',
+    async (covered) => {
+      const { door, started } = waitDoor(
+        [
+          { tools: [send('Is it an internal door?')] },
+          final(),
+          { tools: [scoped, ready, send(PROMISE)] },
+          final(),
+        ],
+        async () => ({ promise: 'review', line: 'Let us have a look at it.' }),
+        {},
+        covered,
+      );
+      const first = await door.message({ from: DRAMA_PHONE, text: 'Can you fit some doors?' });
+      first.file.contactJobId = 'job-1';
+      const { received, file } = await door.message({ from: DRAMA_PHONE, text: ASKED });
+      expect(received).toEqual(['Lovely, thanks for confirming.', 'Let us have a look at it.']);
+      expect(file.held).toEqual([]);
+      expect(started).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["Yes, we hang fire doors. We'll get your price over shortly.", ['Yes, we hang fire doors.']],
+    ["We'll get your price over shortly.", ['Let us have a look at it.']],
+  ])('takes the time out of a later reply while the price is still checked: %j', async (reply, told) => {
+    const { door } = leadDoor([{ tools: [send(reply)] }, final()], {
+      enrich: (_file, c) => ({ ...c, quote: { ref: 'quote-held', status: 'draft', checking: true } }),
+    });
+    const held = openConversation({
+      text: 'Can you fit some doors?',
+      personId: door.personOf(DRAMA_PHONE),
+      at: '2026-10-20T09:30:00Z',
+    });
+    // A held price leaves the case ready, waiting for its quote.
+    held.file.stage = 'ready';
+    door.store.put(held.file);
+    const { received, file } = await door.message({ from: DRAMA_PHONE, text: 'Do you do fire doors?' });
+    expect(received).toEqual(told);
+    expect(file.held).toEqual([]);
+  });
+
   it('says the line where the reply said when, keeps the rest, and never adds a bubble to a full reply', () => {
     expect(
       withQuoteWait(
@@ -3783,19 +3830,29 @@ describe('a question on a new web form that is quoted on its first turn', () => 
   const ready = { name: 'transition', input: { to_stage: 'ready' } };
   const acknowledge = { name: 'send_message', input: { text: '', template: 'web_enquiry_ack_context' } };
 
-  const quotedForm = (steps: Step[]) => {
+  const quotedForm = (
+    steps: Step[],
+    draftFailures: Error[] = [],
+    held?: { promise: 'review'; line: string },
+  ) => {
     const answers: Array<string | null> = [];
     const cards: string[] = [];
     const made = leadDoor(
       steps,
       {
-        onReady: async () => ({ versionId: 'version-1', openQuestions: [], awaitingAnswers: false }),
+        onReady: async () => {
+          const failure = draftFailures.shift();
+          if (failure) throw failure;
+          return { versionId: 'version-1', openQuestions: [], awaitingAnswers: false };
+        },
         ports: () => ({
           knowledge: () => [],
           coverage: async () => true,
-          quoteWait: async () => null,
+          quoteWait: async () => held ?? null,
           deliverQuote: async ({ answer }) => {
             answers.push(answer);
+            // The host offers no delivery of a price nobody has approved (`unsentApprovedVersion`).
+            if (held) return null;
             return {
               outcome: 'sent',
               sent: { turnId: 'quote-turn', channel: 'whatsapp', body: QUOTE_WORDS },
@@ -3826,6 +3883,69 @@ describe('a question on a new web form that is quoted on its first turn', () => 
     expect(door.gate.sent).toEqual([]);
     const form = file.turns.find((t) => t.direction === 'inbound')!;
     expect(cards).toEqual([form.id]);
+    const notes = file.facts.filter((f) => f.key === LEAD_FLAG_FACT).map((f) => f.value);
+    expect(notes).toEqual([expect.stringContaining(`"${QUESTION}"`)]);
+    expect(file.held).toEqual([]);
+  });
+
+  // The same where the draft model fails: Ben's draft card waits for the retries, and a retried
+  // draft's quote goes with no reading of the question. Words of the lead's that went are its reply,
+  // and a refusal no retry cures raises the draft card at once, so neither needs a second card.
+  const answering = { name: 'send_message', input: { text: 'Yes, we can fit them.', template: null } };
+  const onWhatsApp = ENQUIRY.replace('\n\nPostcode: NG7 4DU', ' I am in NG7 4DU.');
+  it.each([
+    ['a form acknowledged by template, 503', 'form', [scoped, ready, acknowledge], 503, 1],
+    ['a message sent nothing, 503', 'whatsapp', [scoped, ready], 503, 1],
+    ['a message the lead replied to, 503', 'whatsapp', [scoped, ready, answering], 503, 0],
+    ['a form no retry can draft, 402', 'form', [scoped, ready, acknowledge], 402, 0],
+  ] as const)(
+    'names the question on Ben’s desk while the draft is retried, only where nothing replied: %s',
+    async (_what, channel, tools, status, expected) => {
+      const failed = new DraftModelError(`the gateway answered ${status}`, { status });
+      const { door, answers, cards } = quotedForm([{ tools: [...tools] }, final()], [failed]);
+      const { file } = await door.message({
+        from: DRAMA_PHONE,
+        channel,
+        text: channel === 'form' ? ENQUIRY : onWhatsApp,
+        questions: [QUESTION],
+      });
+      expect(answers).toEqual([]);
+      const [item, ...others] = file.held;
+      expect(others).toEqual([]);
+      expect(item!.reason).toContain(DRAFT_START_HOLD);
+      const asked = file.turns.find((t) => t.direction === 'inbound')!;
+      expect(cards).toEqual(Array(expected).fill(asked.id));
+      const notes = () => file.facts.filter((f) => f.key === LEAD_FLAG_FACT).map((f) => f.value);
+      expect(notes()).toEqual(Array(expected).fill(expect.stringContaining(`"${QUESTION}"`)));
+      if (!expected) return;
+
+      // The retry, released by the rule as the queue's `case.draft_retry` releases it.
+      const person = item!.approver.kind === 'human' ? item!.approver : item!.approver.then;
+      item!.approver = { kind: 'rules', id: 'draft-retry', then: person };
+      const released = releaseItem(file, item!.id, item!.approver, 'Draft run again by itself');
+      if (!released.ok) throw new Error(released.reason);
+      await door.desk.released(file, item!.id);
+      expect(answers).toEqual([null]);
+      expect(cards).toEqual([asked.id]);
+      expect(notes()).toHaveLength(1);
+      expect(file.held).toEqual([]);
+    },
+  );
+
+  // Ruling 159 holds a big price back: it goes later in its fixed words, with nothing beside it.
+  it('puts the question on Ben’s desk when the price waits for its check', async () => {
+    const { door, cards } = quotedForm([{ tools: [scoped, ready, acknowledge] }, final()], [], {
+      promise: 'review',
+      line: 'Let us have a look at it.',
+    });
+    const { file } = await door.message({
+      from: DRAMA_PHONE,
+      channel: 'form',
+      text: ENQUIRY,
+      questions: [QUESTION],
+    });
+    expect(door.gate.sent.map((message) => message.template?.id)).toEqual(['web_enquiry_ack_context']);
+    expect(cards).toEqual([file.turns.find((t) => t.direction === 'inbound')!.id]);
     const notes = file.facts.filter((f) => f.key === LEAD_FLAG_FACT).map((f) => f.value);
     expect(notes).toEqual([expect.stringContaining(`"${QUESTION}"`)]);
     expect(file.held).toEqual([]);

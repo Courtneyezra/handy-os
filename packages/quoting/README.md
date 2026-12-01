@@ -172,7 +172,7 @@ the approved default as an explicitly labelled, failing forecast and raises a no
 price card and pay tiers (`DEFAULT_PRICE_CARD`, `DEFAULT_PAY_TIERS`) are the old app's EVE hourly
 rates and EVE pay, with the founder's decisions of 14 Nov 2026 (a £95 minimum charge, £102 for
 minor plumbing and electrical, published Flex and Relax depths, and an unprofiled handyman costed
-as not VAT registered). Every standard price then clears the floor, but **not every discount
+as not VAT registered) and of November 2026 (a £120 minimum for a TV mount). Every standard price then clears the floor, but **not every discount
 does**: with the handyman not VAT registered 281 of 5,760 cases tested fall short, nearly all Flex
 and Relax on skilled and specialist work, which the gate withdraws. With him on record as VAT
 registered 724 fall short, and minor plumbing and electrical are held on the Flat Rate Scheme.
@@ -290,6 +290,41 @@ share is taken of the labour net of VAT: the VAT is Handy's as the seller. A rec
 For the share preserved at approval and used for payment, see
 [the money guide](../money/README.md#the-balance-invoice).
 
+## A price checked before it goes
+
+The founder's ruling 159 names the jobs a person looks at: Handy's own price for a big or complex
+job waits for Ben, who checks it before the link goes. `reviewReasons` in
+[`@handy-os/domain`](../domain/README.md#the-check-on-a-big-or-complex-price-srcreview-holdts) is the
+rule; `quoteReviewReasons` (`src/review.ts`) reads the draft and its job for it. The money line is the
+`quoting.review_line_pence` setting (£500 when unset), measured on what the customer would pay
+booking the price now, and the founder changes it on **Settings**.
+
+- `approveForPicks` holds such a draft: it stays a `draft`, keeps why under `pricing.review`, records
+  `quote.version_held_for_review` and raises Ben's one `quote_review` card for the job. A held price
+  keeps waiting if the money line moves afterwards. No handyman can price from it or change it.
+- `releaseHeldPrice` is Ben passing the version he saw: it records
+  `quote.version_review_released`, the system approves it as Handy's own price (`agent:picks`) and
+  the link is queued, as for any other.
+- `passUnheldPrice` records the same release when Ben sends a
+  [quote left unsent](../orchestration/README.md#a-quote-never-sent) that is big or complex and was
+  never held. A held price has its own card and none for being unsent.
+- A price he released or passed counts as checked by a person for a customer who asks who priced it
+  (`quotePricedBy`).
+- `reviseHeldPrice` is Ben changing a line's time or removing a line: the price writer writes a new
+  draft and holds that one, even under the money line, so he reads its price before he sends it.
+- A redraft replaces a held price and closes its card. Ben cannot close the card by hand: he sends
+  the price or changes it. A job that ends, such as one closed as work Handy does not do, takes the
+  card away.
+- A re-issue of a lapsed price already approved is not checked again.
+- Ben's own manual price (`startManualQuote`) is not checked: he set it, so it is bookable at once.
+  It still carries the badge where it qualifies.
+- `keepAnEyeOf` reads which open jobs carry Ben's keep-an-eye badge: **big** (the money line),
+  **complex** (any other reason) or **commercial** (a landlord, a managing agent or business
+  premises as the desk reads the job's place, or a company the customer has named). Commercial alone
+  holds nothing and notifies nobody (ruling 251).
+
+Proved by `src/review.test.ts` and `apps/api/src/held-price.test.ts`.
+
 ## The quote agent's draft (WP5)
 
 A scoped job's draft is the quote agent's (`packages/agents/src/quoting/quote-agent.ts`) unless
@@ -318,7 +353,13 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
   plus each price-list material at cost with the card's markup, then the business's rules run in a
   fixed order, and the job is topped up to the card's minimum charge.
   - The card is the `quoting.price_card` setting (`DEFAULT_PRICE_CARD` when unset): versioned, an
-    hourly rate and a minimum per category, and a per-area hook that is off.
+    hourly rate and a minimum per category, and a per-area hook that is off. A stored card is read
+    as it was saved, so a new default minimum reaches it only when the founder saves it in settings
+    (`tvMountMinimumPence` for TV mounting).
+  - A line can record minutes of extras (a TV mount's cable work). The category floor holds the
+    rest of its time and the extras are charged on top at its rate. An edit of the quote keeps the
+    recorded minutes while the line keeps its category, up to the line's new time. Proved by
+    `src/agent-quote.test.ts`.
   - The rules are `quoting.price_factors` over `DEFAULT_PRICE_FACTORS`: the category floor, the
     time block (4 hours on site 5% off labour, 8 hours 10%) and whole pounds are on; the legacy
     hourly revenue guard (`minimum_margin`), the structural costs, the returning-customer cap, the

@@ -235,6 +235,28 @@ describe('the lead agent in the worker', () => {
     expect(facts.findLast((f) => f.key === 'brief_note:room')).toMatchObject({ value: '"kitchen"' });
   });
 
+  // A company marks a commercial customer on Ben's desk (ruling 159), and the lead agent's turn is the
+  // one production takes.
+  it('keeps the company a customer names on their conversation', async () => {
+    const phone = mobile();
+    const client = new FakeModelClient({
+      router: (call) =>
+        call.system === COMMUNICATION_SYSTEM
+          ? { communication: { kind: 'none', confidence: 1 } }
+          : routerReading({ companyName: 'Example Joinery Ltd' }),
+      lead: ({ messages }) =>
+        messages?.at(-1)?.role === 'tool_results'
+          ? final
+          : { tools: [{ name: 'send_message', input: { text: 'Is it a mixer tap?', template: null } }] },
+    });
+    await writesIn(phone, 'This is Example Joinery Ltd, our kitchen tap drips. NG9 2AB');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, worker(client));
+    const caseFileId = await openCaseOf(phone);
+    const stored = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, caseFileId));
+    expect(stored!.file.parties.map((party) => party.companyName)).toEqual(['Example Joinery Ltd']);
+  });
+
   it('shows the agent every approved knowledge-base entry and never a draft', async () => {
     const by = systemActor('test');
     const approved = await withBusiness(t.db, business, async (scope) => {
@@ -1244,8 +1266,11 @@ it('reads only the last approved and sent figures when a draft replaces it mid-t
     expect(draft?.current?.totalPence).not.toBe(sent!.totalPence);
     const read = await runLeadTool('read_quote', { quote_ref: null }, ctx.config.tools, ctx);
     expect(read.refused).toBeUndefined();
-    // The figures are the sent version's; a lapsed price lock adds only its note.
-    expect(read.result).toMatchObject(sent!);
+    // The figures are the sent version's; a lapsed price lock adds only its note. Who priced it is
+    // handed over only to a customer who asks, and nobody here has.
+    const figures = { ...sent! };
+    delete figures.pricedBy;
+    expect(read.result).toMatchObject(figures);
     const text = (read.result as { paymentSentence: string }).paymentSentence;
     expect(
       (await runLeadTool('send_message', { text, template: null }, ctx.config.tools, ctx)).refused,

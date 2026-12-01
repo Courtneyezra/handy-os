@@ -18,7 +18,7 @@
           "checkpoints": [
             {
               "id": "visible",
-              "title": "Ben can see the call needing reconciliation and no follow-up was sent",
+              "title": "Ben can see the call needing reconciliation, and no follow-up goes while its words are awaited",
               "replied": false,
               "forBen": true
             }
