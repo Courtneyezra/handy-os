@@ -585,7 +585,7 @@ const reviewLine: Editable<'review_line'> = {
       quotes: [],
       notes: [
         recent.length
-          ? `${over(edit.pence)} of the last ${recent.length} quotes were at or above this price (${over(current)} at the current line). A big or complex job is also checked whatever its price.`
+          ? `Quotes at or above this price: ${over(edit.pence)} of the last ${recent.length} (${over(current)} at the current line). A big or complex job is also checked whatever its price.`
           : 'There is no quote yet to compare. A big or complex job is also checked whatever its price.',
         'A price already waiting for a check keeps waiting until it is sent or redrafted.',
       ],

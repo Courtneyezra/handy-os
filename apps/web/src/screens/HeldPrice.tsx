@@ -50,7 +50,7 @@ export function HeldPriceChange({ exceptionId, review }: { exceptionId: string; 
       : [];
   });
   return (
-    <details>
+    <details className="dv-more">
       <summary>Change the price</summary>
       <div className="hs-stack">
         {review.lines.map((line) => (
