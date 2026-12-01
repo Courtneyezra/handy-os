@@ -32,6 +32,13 @@ const {
   availabilityExceptions,
 } = schema;
 const string = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+// A full postcode is read however the old app's users spaced or punctuated it. A district counts too.
+const asPostcode = (value: unknown): string | null => {
+  const text = string(value).toUpperCase();
+  const full = /^([A-Z]{1,2}\d[A-Z\d]?)(\d[A-Z]{2})$/.exec(text.replace(/[^A-Z0-9]/g, ''));
+  if (full) return `${full[1]} ${full[2]}`;
+  return /^[A-Z]{1,2}\d[A-Z\d]?$/.test(text) ? text : null;
+};
 function list(value: unknown): string[] {
   if (value == null) return [];
   if (!Array.isArray(value) || !value.every((item) => typeof item === 'string'))
@@ -267,7 +274,10 @@ export async function importSnapshot(
       await run('service_properties', async (r) => {
         const id = stable(scope.businessId, `property:${r.id}`);
         const dedupeKey = string(r.dedupe_key);
-        if (!dedupeKey || !string(r.address)) throw new Skip('property has no address or dedupe key');
+        const street = string(r.address);
+        const standing = street ? null : asPostcode(r.postcode);
+        if (!dedupeKey || !(street || standing))
+          throw new Skip('property has no address or postcode, or no dedupe key');
         const [held] = await scope.tx
           .select({ id: properties.id })
           .from(properties)
@@ -297,8 +307,10 @@ export async function importSnapshot(
           longitude,
           businessId: scope.businessId,
           dedupeKey,
-          address: { line1: string(r.address) },
-          postcode: string(r.postcode) || null,
+          // Never left empty: Handy OS completes an empty address in place, and several customers can
+          // share one old postcode record.
+          address: { line1: street || standing },
+          postcode: standing ?? (string(r.postcode) || null),
           placeId: string(r.place_id) || null,
           accessNotes: string(r.access_notes) || null,
           ownerPartyId: ids.get(key('service_clients', string(r.client_id))) ?? null,
@@ -538,14 +550,32 @@ export async function importSnapshot(
         let propertyId = ids.get(key('service_properties', string(r.property_id))) ?? null;
         if (r.property_id && !propertyId) throw new Skip('linked property was not imported');
         const rawAddress = string(r.address) || string(r.customer_address);
-        if (!propertyId && rawAddress) {
+        const ownStreet = asPostcode(rawAddress) ? '' : rawAddress;
+        const ownPostcode = asPostcode(r.postcode) ?? asPostcode(rawAddress);
+        const linked = snapshot.service_properties.find((p) => p.id === r.property_id);
+        const linkedPostcode = asPostcode(linked?.postcode);
+        const elsewhere = Boolean(ownPostcode) && ownPostcode !== linkedPostcode;
+        let point: { latitude: number | null; longitude: number | null } | undefined;
+        // A postcode-only record says less than a row's own street, and may be another postcode's.
+        if (propertyId && linked && !string(linked.address) && (ownStreet || elsewhere)) {
+          if (!elsewhere)
+            [point] = await scope.tx
+              .select({ latitude: properties.latitude, longitude: properties.longitude })
+              .from(properties)
+              .where(and(eq(properties.businessId, scope.businessId), eq(properties.id, propertyId)));
+          propertyId = null;
+        }
+        const line1 = ownStreet || ownPostcode;
+        if (!propertyId && line1) {
           propertyId = stable(scope.businessId, `property:${key(table, r.id)}`);
           await scope.tx.insert(properties).values({
+            ...point,
             id: propertyId,
             businessId: scope.businessId,
             dedupeKey: `cutover:${key(table, r.id)}`,
-            address: { line1: rawAddress },
-            postcode: string(r.postcode) || null,
+            address: { line1 },
+            // Invoices hold no postcode of their own.
+            postcode: ownStreet ? string(r.postcode) || linkedPostcode : ownPostcode,
             ownerPartyId: partyId,
           });
           await appendEvent(scope, {
@@ -626,7 +656,35 @@ export async function importSnapshot(
           (other) =>
             other.id !== invoice.id && other.quote_id === invoice.quote_id && string(other.status) === 'paid',
         );
+      // A moved quote carries no deposit, so Handy OS would ask for it again, and an opening invoice
+      // would stand in the way of the job's real one. A rerun cannot repair a row once imported.
+      const heldDeposits = new Map(
+        snapshot.personalized_quotes
+          .filter((q) => q.deposit_paid_at && !q.completed_at && !q.refunded_at)
+          .map((q) => {
+            const bookings = snapshot.contractor_booking_requests.filter((b) => b.quote_id === q.id);
+            const state = bookings.some((b) => b.status === 'completed')
+              ? 'booking marked completed'
+              : q.selected_date ||
+                  bookings.some(
+                    (b) =>
+                      b.status === 'accepted' &&
+                      Boolean(
+                        b.scheduled_date || (Array.isArray(b.scheduled_dates) && b.scheduled_dates.length),
+                      ),
+                  )
+                ? 'day booked'
+                : 'no day booked';
+            return [q.id, state] as const;
+          }),
+      );
+      const refuseHeldDepositRow = (quoteId: unknown): void => {
+        const state = heldDeposits.get(string(quoteId));
+        if (state) throw new Skip(`its quote has a paid deposit and is not finished, ${state}; held back`);
+      };
       await run('personalized_quotes', async (r) => {
+        const held = heldDeposits.get(r.id);
+        if (held) throw new Skip(`deposit paid, quote not finished, ${held}; held back`);
         const referenced =
           snapshot.contractor_booking_requests.some((b) => b.quote_id === r.id && upcoming(b)) ||
           snapshot.invoices.some(
@@ -706,6 +764,7 @@ export async function importSnapshot(
       });
       await run('contractor_booking_requests', async (r) => {
         if (r.status !== 'accepted') throw new Skip('booking is not accepted');
+        refuseHeldDepositRow(r.quote_id);
         const contractorPartyId = ids.get(
           key('handyman_profiles', string(r.assigned_contractor_id) || string(r.contractor_id)),
         );
@@ -789,6 +848,7 @@ export async function importSnapshot(
           ids.set(key('invoices', r.id), stable(scope.businessId, `invoice:${r.id}`));
           return 'existing';
         }
+        refuseHeldDepositRow(r.quote_id);
         if (hasPaidTwin(r))
           throw new Skip('another invoice on this quote is marked paid; manual reconciliation required');
         const jobId =
