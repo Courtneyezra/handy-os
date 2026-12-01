@@ -10,7 +10,7 @@ export const SOURCE_COLUMNS = {
   contractor_availability_dates: 'id, contractor_id, date, is_available, start_time, end_time',
   comms_opt_outs: 'id, phone_key, email_key, e164, scope, created_at, revoked_at',
   personalized_quotes:
-    'id, client_id, property_id, address, postcode, customer_name, phone, email, job_description, base_price, materials_cost_with_markup_pence, deposit_amount_pence, is_draft, expires_at, completed_at, refunded_at, rejection_reason, pricing_line_items, deferred_line_items',
+    'id, client_id, property_id, address, postcode, customer_name, phone, email, job_description, base_price, materials_cost_with_markup_pence, deposit_amount_pence, is_draft, expires_at, completed_at, refunded_at, rejection_reason, pricing_line_items, deferred_line_items, deposit_paid_at, selected_date',
   contractor_booking_requests:
     'id, quote_id, property_id, contractor_id, assigned_contractor_id, customer_name, customer_phone, customer_email, description, status, scheduled_date, scheduled_slot, scheduled_dates, duration_days',
   invoices:
@@ -26,7 +26,7 @@ export const SOURCE_NAIVE_TIMESTAMPS: Partial<Record<keyof typeof SOURCE_COLUMNS
   service_clients: ['archived_at'],
   contractor_availability_dates: ['date'],
   comms_opt_outs: ['created_at', 'revoked_at'],
-  personalized_quotes: ['expires_at', 'completed_at', 'refunded_at'],
+  personalized_quotes: ['expires_at', 'completed_at', 'refunded_at', 'deposit_paid_at', 'selected_date'],
   contractor_booking_requests: ['scheduled_date'],
   invoices: ['due_date', 'created_at'],
 };
