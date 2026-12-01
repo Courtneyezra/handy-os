@@ -2,7 +2,7 @@ import { customerInputSequence } from '@handy-os/comms';
 /** Real backend sessions and pg_blocking_pids prove lock contention, rather than interleaved mocks. */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import {
   placeBenCall,
   receiveMessage,
@@ -43,12 +43,16 @@ const latch = () => {
   });
   return { promise, release };
 };
-async function contended() {
+/** Until a session waits on a lock: any lock, or one held by the backend `blocker`. */
+async function contended(blocker?: number) {
   await expect
     .poll(
       async () => {
         const rows = await t.admin<{ waiting: number }>(
-          'select count(*)::integer waiting from pg_stat_activity where datname=current_database() and cardinality(pg_blocking_pids(pid))>0',
+          blocker === undefined
+            ? 'select count(*)::integer waiting from pg_stat_activity where datname=current_database() and cardinality(pg_blocking_pids(pid))>0'
+            : 'select count(*)::integer waiting from pg_stat_activity where datname=current_database() and $1=any(pg_blocking_pids(pid))',
+          blocker === undefined ? [] : [blocker],
         );
         return rows[0]!.waiting;
       },
@@ -376,25 +380,15 @@ it('placing a paid unclaimed job books its day without deadlocking against a sen
 });
 
 /**
- * The same order on a booked job Ben moves to another handyman: releasing the lead holds the customer's
- * row, and putting the job back on the Feed must not ask for a job lock a settling send's share lock
- * refuses.
+ * The same order on a booked job Ben moves to another handyman, with the gate's own send: the move holds
+ * the job and the customer (as releasing the lead does) while the handyman's message settles, its
+ * turn.sent row share-locking the job and waiting on the customer. Putting the job back on the Feed must
+ * not ask for a job lock that share lock refuses, or Postgres kills one side: Ben's move fails, or the
+ * message has gone out with its result unrecorded.
  */
 it('moving a booked job to another handyman never deadlocks against a send settling on it', async () => {
   const f = await fixture();
   await inside(f.answer);
-  const sent = await sendHandymanMessage(
-    t.db,
-    business,
-    {
-      jobId: f.jobId,
-      contractorPartyId: f.handyman,
-      text: 'I can help with your tap.',
-      idempotencyKey: 'settle-move',
-    },
-    { providers: createFakeProviders(randomUUID()), now: () => NOW },
-  );
-  if (sent.outcome !== 'sent') throw new Error('No send to settle');
   await inside(async (scope) => {
     const by = partyActor(f.handyman);
     const { bookingId } = await holdSlot(
@@ -410,35 +404,80 @@ it('moving a booked job to another handyman never deadlocks against a send settl
       evidence: `booking:${bookingId}`,
     });
   });
+  const providers = createFakeProviders(randomUUID());
+  const delivering = latch(),
+    delivered = latch();
+  const deliver = providers.messaging.sendWhatsApp.bind(providers.messaging);
+  providers.messaging.sendWhatsApp = async (message) => {
+    delivering.release();
+    await delivered.promise;
+    return deliver(message);
+  };
+  const sending = sendHandymanMessage(
+    t.db,
+    business,
+    {
+      jobId: f.jobId,
+      contractorPartyId: f.handyman,
+      text: 'I can help with your tap.',
+      idempotencyKey: 'settle-move',
+    },
+    { providers, now: () => NOW },
+  );
+  await delivering.promise;
+  // The settlement's first lock is its turn's row: held here, it starts only once the move holds the
+  // job and the customer, so it reaches the customer second whichever session the scheduler runs first.
+  const turnHeld = latch(),
+    settleMayStart = latch();
+  const holdingTurn = inside(async (scope) => {
+    const [turn] = await scope.tx
+      .select({ id: schema.turns.id })
+      .from(schema.turns)
+      .where(
+        and(
+          eq(schema.turns.businessId, scope.businessId),
+          eq(schema.turns.jobId, f.jobId),
+          eq(schema.turns.direction, 'outbound'),
+          eq(schema.turns.status, 'pending'),
+        ),
+      )
+      .for('update');
+    if (!turn) throw new Error('No send in flight');
+    turnHeld.release();
+    await settleMayStart.promise;
+    return turn.id;
+  });
+  await turnHeld.promise;
   const held = latch(),
     release = latch();
+  let mover = 0;
   const moving = inside(async (scope) => {
+    const self = await scope.tx.execute(sql`select pg_backend_pid() as pid`);
+    mover = (self as { rows: { pid: number }[] }).rows[0]!.pid;
+    // The provider call holds the job and the customer: the move takes them once it has finished.
     await lockContact(scope, f);
     held.release();
     await release.promise;
     const by = (await loadPrincipal(scope, business.parties.operator))!;
     return moveBookedJob(scope, { jobId: f.jobId, to: 'handyman', reason: 'desk', by }, NOW);
   });
+  delivered.release();
   await held.promise;
-  const settling = inside((scope) =>
-    appendEvent(scope, {
-      type: 'turn.sent',
-      actor: partyActor(f.handyman),
-      subjectId: sent.turnId,
-      payload: { channel: 'whatsapp', providerCodes: [] },
-      idempotencyKey: `turn.sent:${sent.turnId}:settling-behind-move`,
-      channel: 'whatsapp',
-      jobId: f.jobId,
-      partyId: f.customer,
-    }),
-  );
+  settleMayStart.release();
+  const turnId = await holdingTurn;
   try {
-    await contended();
+    await contended(mover);
   } finally {
     release.release();
   }
   expect(await moving).toMatchObject({ to: 'handyman', claimId: expect.any(String) });
-  await settling;
+  expect(await sending).toMatchObject({ outcome: 'sent' });
+  expect(
+    await t.admin(
+      "select count(*)::integer n from events where business_id=$1 and type='turn.sent' and subject_id=$2",
+      [business.businessId, turnId],
+    ),
+  ).toEqual([{ n: 1 }]);
 });
 
 it('transfer wins over stale AI delivery and concurrent delivery callbacks settle only once', async () => {
