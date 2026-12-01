@@ -199,7 +199,7 @@ export function QuoteRouter({
         onClose={() => setBookedShown(false)}
       />
     ) : null;
-  // Handy's price paid for and no handyman holds the day yet: booked, with the first available handyman.
+  // Handy's price paid for and no handyman has taken the job yet: booked, with the first available handyman.
   if (
     view?.state === 'accepted' &&
     picks?.view.booked &&

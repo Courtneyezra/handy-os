@@ -192,6 +192,8 @@ export interface FakePaymentProvider extends PaymentProvider {
   failRefunds(reason: string | null): void;
   /** The webhook a real provider would post about a payment as it stands, signed with the business's secret. */
   webhookFor(reference: string, secret: string, at?: Date): { rawBody: string; signature: string };
+  /** The payment's session runs out unpaid, and the webhook a real provider would post to say so. */
+  expiryWebhookFor(reference: string, secret: string, at?: Date): { rawBody: string; signature: string };
 }
 
 /** How far a webhook's timestamp may be from now. Older is a replay. */
@@ -228,7 +230,10 @@ function readFakeWebhook(delivery: WebhookDelivery): PaymentEvent | 'ignored' | 
   if (
     typeof id !== 'string' ||
     !id ||
-    (type !== 'payment.succeeded' && type !== 'payment.failed' && type !== 'payment.declined') ||
+    (type !== 'payment.succeeded' &&
+      type !== 'payment.failed' &&
+      type !== 'payment.expired' &&
+      type !== 'payment.declined') ||
     typeof reference !== 'string' ||
     !reference ||
     typeof amountPence !== 'number' ||
@@ -370,6 +375,20 @@ export function createFakePaymentProvider(
         reference,
         amountPence: payment.amountPence,
         occurredAt: (payment.succeededAt ?? at).toISOString(),
+      });
+      return { rawBody, signature: signFakeWebhook(secret, rawBody, at) };
+    },
+    expiryWebhookFor(reference, secret, at = now()) {
+      const payment = known(reference);
+      if (payment.status === 'pending') update(reference, { status: 'cancelled' });
+      else if (payment.status !== 'cancelled')
+        throw new Error(`payment ${reference} is ${payment.status}: it did not expire`);
+      const rawBody = JSON.stringify({
+        id: `fake_evt_${reference}_expired`,
+        type: 'payment.expired',
+        reference,
+        amountPence: payment.amountPence,
+        occurredAt: at.toISOString(),
       });
       return { rawBody, signature: signFakeWebhook(secret, rawBody, at) };
     },

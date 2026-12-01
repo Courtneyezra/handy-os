@@ -41,7 +41,7 @@ test('Ben opens a handyman’s calendar and taps a day through morning, afternoo
   await page.screenshot({ path: `${evidence}/full-day-saved.png`, fullPage: true });
 });
 
-test('a date closed after the quote opens is refused at checkout, then a restored afternoon books on payment', async ({
+test('a date closed after the quote opens is refused at checkout, then a restored afternoon books, which Ben can read before shutting it', async ({
   page,
   request,
 }) => {
@@ -132,4 +132,27 @@ test('a date closed after the quote opens is refused at checkout, then a restore
       2,
     ),
   );
+
+  // Ben must be able to read the question: its card sits in the calendar and takes the calendar's white words.
+  await page.goto(`/desk/handymen/${partyId}/availability`);
+  const shown = new Date(`${date.day}T12:00:00Z`).toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  });
+  const booking = page
+    .getByRole('list', { name: 'Calendar' })
+    .getByRole('button', { name: new RegExp(`\\b${shown}, `) });
+  for (const kind of ['morning', 'afternoon']) {
+    await booking.click();
+    await expect(booking).toHaveAccessibleName(new RegExp(`, ${kind}$`));
+    await expect(page.getByRole('status')).toHaveText('Saved.');
+  }
+  await booking.click();
+  const question = page.getByRole('group', { name: 'Handy work on those days' });
+  const white = 'rgb(255, 255, 255)';
+  await expect(question.getByText('That shuts a day with Handy work on it.')).toHaveCSS('color', white);
+  await expect(question).not.toHaveCSS('background-color', white);
+  await question.screenshot({ path: `${evidence}/shut-booked-day.png` });
+  await question.getByRole('button', { name: 'Change nothing' }).click();
 });
