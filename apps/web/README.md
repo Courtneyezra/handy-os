@@ -100,7 +100,7 @@ tracker and the web form:
   are owned by [the quoting guide](../../packages/quoting/README.md#the-handymans-envelope). Proved
   by `QuoteApproval.test.tsx` and the iPhone journeys. An either-or option is a line under the one it
   would replace, named "Or: …", which he times, ticks and passes to Ben like any other; a one-line
-  note says the pay shown leaves it out.
+  note says the pay shown leaves it out, and its sheets and the line pickers name it the same way.
   On quote check, returned receipt costs appear wherever materials
   are shown; catalogue costs are unavailable. **Not on the list? Add it with a price photo** takes the
   material, how many, a photo of the shelf price or the web page (uploaded as `price_photo`, before

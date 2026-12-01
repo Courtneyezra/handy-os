@@ -185,6 +185,51 @@ describe('checking a quote', () => {
     );
   });
 
+  // The same choice: an option read in a sheet or a line picker is still told apart from the line
+  // it would replace.
+  it('names the either-or option as one in its sheets and the line pickers', async () => {
+    const quote = handymanQuote(JOB);
+    const option = {
+      ...quote.lines[0]!,
+      lineKey: 'line_9',
+      description: 'Replace the whole tap',
+      insteadOfLineKey: quote.lines[0]!.lineKey,
+    };
+    renderApp({
+      at: `/jobs/${JOB}/quote`,
+      answers: {
+        ...ME,
+        ...answer('handymanQuote', { ...quote, alternatives: [option] }, { jobId: JOB }),
+        ...PREVIEW(),
+      },
+    });
+    await setTime(TAP, 3);
+    // Two hours is far from the usual time, so he is asked about the option.
+    await setTime('Or: Replace the whole tap', 8);
+    const ask = await screen.findByRole('dialog', { name: "What's different?" });
+    expect(within(ask).getByText('Or: Replace the whole tap')).toBeInTheDocument();
+    await userEvent.click(within(ask).getByRole('button', { name: /^Nothing, use the usual time/ }));
+    await userEvent.click(
+      screen.getByRole('button', { name: /^Details and materials for Or: Replace the whole tap/ }),
+    );
+    const details = screen.getByRole('dialog', { name: 'Or: Replace the whole tap' });
+    await userEvent.click(within(details).getByRole('button', { name: 'Done' }));
+    for (const [action, title] of [
+      ['Send back with a note', "What's wrong?"],
+      ['Need to see it first?', 'Need to see it first?'],
+    ] as const) {
+      await userEvent.click(screen.getByRole('button', { name: 'More' }));
+      await userEvent.click(screen.getByRole('button', { name: action }));
+      const sheet = screen.getByRole('dialog', { name: title });
+      expect(
+        within(within(sheet).getByLabelText('Which line'))
+          .getAllByRole('option')
+          .map((item) => item.textContent),
+      ).toEqual([TAP, 'Or: Replace the whole tap', expect.stringMatching(/^The whole/)]);
+      await userEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+    }
+  });
+
   it('sends only the lines whose time or materials changed, with his pay from the engine', async () => {
     const quote = twoLines();
     const { calls } = renderApp({

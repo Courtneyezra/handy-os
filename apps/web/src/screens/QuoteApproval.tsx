@@ -308,6 +308,7 @@ function SendBackSheet({
   jobId,
   versionId,
   lines,
+  nameOf,
   ask,
   onClose,
   onVisit,
@@ -315,6 +316,7 @@ function SendBackSheet({
   jobId: string;
   versionId: string;
   lines: readonly DraftLine[];
+  nameOf: (line: DraftLine) => string;
   ask: SendBackAsk;
   onClose: () => void;
   /** He cannot say what is wrong without seeing the job: tell Ben instead. */
@@ -344,7 +346,7 @@ function SendBackSheet({
         <select className="hs-field" value={lineKey} onChange={(event) => setLineKey(event.target.value)}>
           {lines.map((line) => (
             <option key={line.lineKey} value={line.lineKey}>
-              {line.description}
+              {nameOf(line)}
             </option>
           ))}
           <option value="">The whole quote</option>
@@ -393,12 +395,14 @@ function VisitSheet({
   jobId,
   versionId,
   lines,
+  nameOf,
   lineKey: initialLine,
   onClose,
 }: {
   jobId: string;
   versionId: string;
   lines: readonly DraftLine[];
+  nameOf: (line: DraftLine) => string;
   lineKey?: string;
   onClose: () => void;
 }) {
@@ -419,7 +423,7 @@ function VisitSheet({
         <select className="hs-field" value={lineKey} onChange={(event) => setLineKey(event.target.value)}>
           {lines.map((line) => (
             <option key={line.lineKey} value={line.lineKey}>
-              {line.description}
+              {nameOf(line)}
             </option>
           ))}
           <option value="">The whole job</option>
@@ -720,6 +724,7 @@ function MaterialsEditor({
 /** One line's details: what it assumes, what will be done, what is not included, its materials. */
 function LineSheet({
   line,
+  name,
   locked,
   catalogue,
   onChange,
@@ -728,6 +733,7 @@ function LineSheet({
   onClose,
 }: {
   line: DraftLine;
+  name: string;
   locked: boolean;
   catalogue: HandymanQuoteView['catalogue'];
   onChange: (line: DraftLine) => void;
@@ -736,7 +742,7 @@ function LineSheet({
   onClose: () => void;
 }) {
   return (
-    <Sheet title={line.description} onClose={onClose}>
+    <Sheet title={name} onClose={onClose}>
       {(line.changedInRedraft || line.confidence === 'low' || line.confidence === 'medium') && (
         <p className="hq-chips">
           {line.changedInRedraft && <span className="hq-chip changed">Changed in the redraft</span>}
@@ -807,16 +813,18 @@ function LineSheet({
 /** "What's different?": one row of six icons. */
 function DifferenceSheet({
   line,
+  name,
   onPick,
   onClose,
 }: {
   line: DraftLine;
+  name: string;
   onPick: (reason: TimeChangeReason | 'usual') => void;
   onClose: () => void;
 }) {
   return (
     <Sheet title="What's different?" onClose={onClose}>
-      <p className="hs-tiny">{line.description}</p>
+      <p className="hs-tiny">{name}</p>
       <div className="hq-differences" role="group" aria-label="What is different about this job">
         {DIFFERENCES.map((item) => (
           <button
@@ -1449,6 +1457,7 @@ function PersistedQuoteCheck({
       {detailsLine && (
         <LineSheet
           line={detailsLine}
+          name={nameOf(detailsLine)}
           locked={locked}
           catalogue={view.catalogue}
           onChange={update}
@@ -1460,6 +1469,7 @@ function PersistedQuoteCheck({
       {askingLine && (
         <DifferenceSheet
           line={askingLine}
+          name={nameOf(askingLine)}
           onPick={(reason) => pickDifference(askingLine.lineKey, reason)}
           onClose={() => setAsking(null)}
         />
@@ -1469,6 +1479,7 @@ function PersistedQuoteCheck({
           jobId={jobId}
           versionId={view.versionId}
           lines={drafts}
+          nameOf={nameOf}
           ask={sendBack}
           onClose={() => setSendBack(null)}
           onVisit={(lineKey) => {
@@ -1482,6 +1493,7 @@ function PersistedQuoteCheck({
           jobId={jobId}
           versionId={view.versionId}
           lines={drafts}
+          nameOf={nameOf}
           {...(visitFor.lineKey ? { lineKey: visitFor.lineKey } : {})}
           onClose={() => setVisitFor(null)}
         />
