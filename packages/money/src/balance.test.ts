@@ -1021,13 +1021,14 @@ describe('accepted extra work on the invoice', () => {
   });
 });
 
+// Intent: docs/cutover.md, "Opening invoice payment links".
 describe('collecting opening invoices', () => {
-  const opening = (customerPartyId = seeded.first.parties.customer) =>
+  const opening = (customerPartyId = seeded.first.parties.customer, dueOn = '2026-09-14') =>
     first(async (scope) => {
       const prepared = await readyJob(scope, 'deposit_then_balance', REPAIR_LINES, customerPartyId);
       await scope.tx
         .update(schema.invoices)
-        .set({ balancePresentedAt: new Date('2026-09-01T00:00:00Z'), balanceDueOn: '2026-09-14' })
+        .set({ balancePresentedAt: new Date('2026-09-01T00:00:00Z'), balanceDueOn: dueOn })
         .where(
           and(
             eq(schema.invoices.businessId, scope.businessId),
@@ -1390,7 +1391,6 @@ describe('collecting opening invoices', () => {
     expect(requests()).toBe(1);
     expect(sent.notices[0]?.body).toContain('Pay here:');
     const view = await first((scope) => balanceInvoice(scope, invoiceId));
-    expect(view.dueOn).toBe('2026-09-14');
     expect(view.presentedAt).toEqual(at);
     expect(
       (await first((scope) => balanceExceptions(scope, at))).some((r) => r.invoiceId === invoiceId),
@@ -1427,6 +1427,57 @@ describe('collecting opening invoices', () => {
     );
     expect((await first((scope) => balanceInvoice(scope, invoiceId))).balancePence).toBe(0);
   });
+
+  // An old invoice marked sent is no proof the customer received it, so a date they may never have
+  // seen must not make Handy OS's first request, or the reminder after it, read as overdue.
+  it.each([
+    { old: 'had passed', earlier: '2026-09-14', dueOn: '2026-10-26', words: '26 October 2026' },
+    { old: 'fell inside the term', earlier: '2026-10-20', dueOn: '2026-10-26', words: '26 October 2026' },
+    { old: 'is later than the term', earlier: '2026-11-30', dueOn: '2026-11-30', words: '30 November 2026' },
+  ])(
+    'asks for an opening balance whose old due date $old with the full term or longer',
+    async ({ earlier, dueOn, words }) => {
+      await first(async (scope) => {
+        for (const consent of await optOutsOfParty(scope, seeded.first.parties.customer))
+          await liftOptOut(scope, { consentId: consent.consentId, by: TEST });
+      });
+      const invoiceId = (await opening(seeded.first.parties.customer, earlier)).invoice.invoiceId;
+      const { provider, requests } = countingProvider();
+      const sent = recording();
+      const link = (linkedAt: Date) =>
+        requestOpeningBalances(
+          t.db,
+          seeded.first,
+          { invoiceId, by: TEST, dryRun: false },
+          { provider, deliver: sent.deliver, at: linkedAt },
+        );
+      await link(at);
+      expect((await first((scope) => balanceInvoice(scope, invoiceId))).dueOn).toBe(dueOn);
+      expect(sent.notices[0]?.body).toContain(`is due by ${words}.`);
+      const [presented] = await first((scope) =>
+        scope.tx
+          .select({ payload: schema.events.payload })
+          .from(schema.events)
+          .where(
+            and(eq(schema.events.subjectId, invoiceId), eq(schema.events.type, 'invoice.balance_presented')),
+          ),
+      );
+      expect(presented?.payload).toMatchObject({ dueOn });
+
+      const reminded = recording();
+      await runInvoiceReminder(
+        t.db,
+        seeded.first,
+        { invoiceId, step: 7, now: new Date(at.getTime() + 7 * DAY) },
+        { deliver: reminded.deliver },
+      );
+      expect(reminded.notices[0]?.body).toMatch(/^Friendly reminder\./);
+
+      expect(await link(new Date(at.getTime() + 20 * DAY))).toMatchObject([{ outcome: 'already_linked' }]);
+      expect((await first((scope) => balanceInvoice(scope, invoiceId))).dueOn).toBe(dueOn);
+      expect(requests()).toBe(1);
+    },
+  );
 
   it('escalates a linked opening invoice from day 7 after STOP and resumes after lifting it', async () => {
     const prepared = await opening();

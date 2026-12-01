@@ -1,6 +1,7 @@
 // The old schema's timestamps carry no zone. Run far from UTC and London so a reading that leans on
 // the process's zone fails here, not only on a developer's machine.
 process.env.TZ = 'Asia/Ho_Chi_Minh';
+// Intent: the import rules in docs/cutover.md. The rows are invented, as the project requires.
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -577,13 +578,50 @@ describe('synthetic old-schema cutover', () => {
     const [invoice] = await target.admin<{ id: string; balance_due_on: string }>(
       'select id, balance_due_on::text from invoices where total_gross_pence = 3000',
     );
-    expect(invoice!.balance_due_on).toBe('2026-10-07');
+    expect(invoice!.balance_due_on).toBe('2026-10-21');
     const exceptions = await withBusiness(target.db, options, (scope) =>
       balanceExceptions(scope, options.cutoverAt),
     );
     expect(exceptions).toContainEqual(
       expect.objectContaining({ invoiceId: invoice!.id, reason: 'no_payment_link', balancePence: 3000 }),
     );
+  });
+  // The old app marked an invoice sent when the send was refused or failed, so neither that status
+  // nor the due date beside it shows the customer was ever told.
+  it('gives a balance the old app marked sent the full term unless its old date is later', async () => {
+    const changed = structuredClone(snapshot);
+    const marked = (id: string, status: string, due: string, pence: number) => ({
+      id,
+      invoice_number: id.toUpperCase(),
+      customer_name: 'Synthetic marked customer',
+      customer_phone: '+447700900720',
+      total_amount: pence,
+      deposit_paid: 0,
+      balance_due: pence,
+      status,
+      due_date: new Date(due),
+    });
+    changed.invoices.push(
+      marked('invoice-lapsed', 'overdue', '2026-09-01T00:00:00Z', 3100),
+      marked('invoice-soon', 'sent', '2026-10-12T00:00:00Z', 3200),
+      marked('invoice-later', 'sent', '2026-11-30T00:00:00Z', 3300),
+    );
+    const preview = await importSnapshot(target.db, changed, options);
+    await importSnapshot(target.db, changed, {
+      ...options,
+      dryRun: false,
+      expectedFingerprint: preview.fingerprint,
+    });
+    expect(
+      await target.admin(
+        `select total_gross_pence as pence, balance_due_on::text as due from invoices
+         where total_gross_pence in (3100, 3200, 3300) order by 1`,
+      ),
+    ).toEqual([
+      { pence: 3100, due: '2026-10-21' },
+      { pence: 3200, due: '2026-10-21' },
+      { pence: 3300, due: '2026-11-30' },
+    ]);
   });
   it('collects a real imported opening invoice with the normal provider reference and no new sale', async () => {
     const [invoice] = await target.admin<{ id: string; job_id: string }>(
