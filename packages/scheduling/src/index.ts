@@ -135,7 +135,17 @@ export {
   sendBookingReminder,
   type ReminderRunOutcome,
 } from './reminders';
-export { addDays, isDay, UK_TIMEZONE, ukDateWords, ukDay, ukParts, weekdayOf, type UkParts } from './uk-time';
+export {
+  addDays,
+  isDay,
+  UK_TIMEZONE,
+  ukDateWords,
+  ukDay,
+  ukInstant,
+  ukParts,
+  weekdayOf,
+  type UkParts,
+} from './uk-time';
 export { distanceMiles, type LatLng } from './distance';
 export { JobNotFoundError, jobNeeds, normaliseSkill, type JobNeeds } from './job-needs';
 export { eligibleForJob, vettedHandymen, type EligibleHandyman, type VettedHandyman } from './vetting';

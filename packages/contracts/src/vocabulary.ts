@@ -602,6 +602,20 @@ export const QUOTE_LINE_STATUSES = ['proposed', 'approved_by_handyman', 'accepte
 export type QuoteLineStatus = (typeof QUOTE_LINE_STATUSES)[number];
 
 /**
+ * The follow-ups a customer may get after a quote link: two in our own words inside WhatsApp's 24
+ * hours, and a day-3 reminder by a marketing template (the founder's cadence, 30 Nov 2026).
+ */
+export const QUOTE_FOLLOW_UP_STEPS = ['first', 'second', 'day_three'] as const;
+export type QuoteFollowUpStep = (typeof QUOTE_FOLLOW_UP_STEPS)[number];
+
+/**
+ * Which words a follow-up used. The first follow-up's go by how far the customer got on the quote
+ * page: never opened it, opened it, or tapped Book and has not paid. Each of the others has one.
+ */
+export const QUOTE_FOLLOW_UP_LINES = ['unopened', 'opened', 'book', 'second', 'day_three'] as const;
+export type QuoteFollowUpLine = (typeof QUOTE_FOLLOW_UP_LINES)[number];
+
+/**
  * The date tiers a quote offers (PRD requirement 21): Pick a Day at full price, Flex and Relax with
  * a discount, and Priority, the next working day or within 48 hours, at a published premium on
  * labour (call C3a, 22 Oct 2026). Their windows, discounts and premium are config

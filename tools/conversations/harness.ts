@@ -423,6 +423,7 @@ async function preparePlay(
         payments,
         comms: { providers, now },
         invoicePdf: { documents, publicBaseUrl: ORIGIN },
+        webBaseUrl: ORIGIN,
         completionEvidence: documents,
         bridge,
         recordings,

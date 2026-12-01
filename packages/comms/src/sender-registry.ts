@@ -36,7 +36,7 @@ export interface SenderEntry {
   passesDoNotContact?: true;
   /** Balance notices retain SMS delivery after any definite WhatsApp failure. */
   smsWhenWhatsAppFails?: true;
-  /** Cutover collection never contacts a customer with any live opt-out. */
+  /** Never contacts a customer with a live opt-out of any message: marketing-only counts too. */
   respectsEveryOptOut?: true;
   /**
    * Goes while a stop has handed the conversation to a person (`control: human`); never past a
@@ -202,6 +202,19 @@ export const SENDER_REGISTRY = {
     actor: { is: 'system', name: 'greeting_followup' },
     purpose: 'service_reply',
     kind: 'operational',
+  },
+  /**
+   * The two follow-ups to a customer who has a quote link and has not booked, in fixed words, inside
+   * WhatsApp's window or by email: part of answering their own enquiry, so a service reply. Any stop
+   * ends them, a marketing-only one included. The day-3 reminder is marketing and goes as
+   * `system.lead_followup`.
+   */
+  'system.quote_followup': {
+    what: 'up to two fixed follow-ups to a customer who has a quote link and has not booked',
+    actor: { is: 'system', name: 'quote_followup' },
+    purpose: 'service_reply',
+    kind: 'operational',
+    respectsEveryOptOut: true,
   },
   /**
    * The one update to a customer who was told a handyman's price was on its way and has not had it

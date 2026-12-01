@@ -346,7 +346,9 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
 - **Waiting.** The holding line, while a handyman accepts and approves. No second chase. If she goes
   quiet on her own, the lead agent follows the state's configured nudge schedule; a reply cancels
   the remaining nudges. The [worker guide](apps/worker/README.md#the-lead-agents-nudge-schedule-wp3)
-  owns durable scheduling and recovery.
+  owns durable scheduling and recovery. Once her quote link has gone, the quoted stage has no nudge:
+  the [quote follow-ups](apps/worker/README.md#follow-ups-to-a-quote-nobody-has-booked) send her two
+  fixed lines inside a day and an approved reminder on day 3.
 - **Further states.** Stop follows the [communication preference policy](#notification-and-message-tone). Emergency:
   see the [emergency call rules](#notification-and-message-tone).
   Complaint about work done: it goes to the handyman who did the job, who is told and deals with it,
