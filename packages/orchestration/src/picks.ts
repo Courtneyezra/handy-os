@@ -1355,8 +1355,11 @@ export async function claimJob(
     if (error instanceof SlotUnavailableError) throw new PicksRefusal('day_unavailable');
     throw error;
   }
-  // The customer hears his name: the same notice as any handyman taking her job (ruling 276).
-  await assignLead(scope, { jobId: input.jobId, contractorPartyId: input.contractorPartyId, by }, now);
+  // The customer hears his name once: from the booking's confirmation when this claim books her day,
+  // otherwise from the notice for any handyman taking her job (ruling 276).
+  await assignLead(scope, { jobId: input.jobId, contractorPartyId: input.contractorPartyId, by }, now, {
+    tellCustomer: standing?.status === 'confirmed',
+  });
   if (standing?.status !== 'confirmed') {
     const confirmed = await confirmBooking(scope, { bookingId, by }, now);
     if (!confirmed.booked) throw new PicksRefusal('day_unavailable');

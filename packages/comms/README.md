@@ -122,7 +122,9 @@ a fresh attempt. Proved by `src/handyman-thread.test.ts`.
 
 When a handyman takes a job, by accepting it or by Ben placing it with him, the customer is told his
 first name once for that assignment (ruling 276): "Good news, Dave's taking your job and will be in
-touch shortly." `assign` queues `customer.handyman_assigned`, and the worker sends it through
+touch shortly." A claim that books the customer's day sends no such notice: the booking's
+[confirmation](../scheduling/README.md#the-customers-dated-messages-srcnoticests-srcremindersts)
+names him. Otherwise `assign` queues `customer.handyman_assigned`, and the worker sends it through
 the gate as `system.notification` on WhatsApp only, while his texts and calls reach her from the
 job's masked number (`src/handyman-assigned-notice.ts`). Inside her window it goes as free
 text; once the window has shut it goes as the proposed utility template `handyman_assigned_v1`

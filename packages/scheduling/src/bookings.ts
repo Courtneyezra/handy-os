@@ -19,7 +19,7 @@ import {
   type BookingMoveReason,
   type BookingReleaseReason,
 } from '@handy-os/contracts';
-import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { loadQuoteForJob, onSiteMinutes } from '@handy-os/quoting';
 import { and, eq, gt, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 import { dayFits, daysNeeded, MULTI_DAY_SLACK_DAYS, workingDaysFrom, type DayCapacity } from './capacity';
@@ -821,7 +821,7 @@ export interface ExtraTask {
  * the answer names any of its days the diary has shut since (`closedDays`; captain, 25 Oct 2026: it
  * still books, and Ben moves it). One that has run out is booked if the diary can still take the
  * work there; if somebody else has the day by now it is given up, and the answer says the job has
- * no date.
+ * no date. Booking it queues the customer's confirmation.
  */
 export async function confirmBooking(
   scope: BusinessScope,
@@ -830,6 +830,11 @@ export async function confirmBooking(
     by: Actor;
     declinedLineKeys?: readonly string[];
     extraTasks?: readonly ExtraTask[];
+    /**
+     * When the queued confirmation to the customer falls due. At once, unless the caller sends it
+     * itself after its commit and the queued one is only the retry.
+     */
+    confirmationDueAt?: Date;
   },
   now: Date = new Date(),
 ): Promise<ConfirmedBooking> {
@@ -904,6 +909,17 @@ export async function confirmBooking(
     partyId: booking.contractorPartyId,
   });
   await createLineTasks(scope, booking, input.by, now, input.declinedLineKeys ?? [], input.extraTasks ?? []);
+  // Queued here so that every way of booking a visit tells her its day.
+  await enqueueJob(
+    scope,
+    {
+      type: 'booking.confirm_notice',
+      payload: { bookingId: booking.id },
+      dedupeKey: `booking.confirm_notice:${booking.id}`,
+      runAt: input.confirmationDueAt ?? now,
+    },
+    now,
+  );
   // A hold still running is booked as it stands; say whether the diary has shut any of its days since.
   return { ...answer, booked: true, closedDays: await closedDaysOf(scope, booking, now) };
 }
