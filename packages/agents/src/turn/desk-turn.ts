@@ -1074,6 +1074,7 @@ async function leadTurn(
     return { result: null, sent: null, held: false, note: 'the current state has no matching nudge' };
   }
   if (
+    config &&
     hooks.nudge &&
     !leadCase.window.open &&
     leadCase.state === 'chat_scoping' &&
