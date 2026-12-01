@@ -1,0 +1,1 @@
+ALTER TABLE "job_claims" ADD COLUMN "early_start_request" jsonb;

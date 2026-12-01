@@ -1536,6 +1536,7 @@ async function startCheckout(
                 by,
                 minutes,
                 holdMinutes: (windowEnds - now.getTime()) / 60_000,
+                ...(priority ? { earlyStartRequest: EARLY_START_REQUEST } : {}),
               },
               now,
             )
