@@ -780,7 +780,9 @@ back to the frozen link.
   lead's rides in it (a new web form's first turn, where the shut WhatsApp window lets the lead stage
   only the approved acknowledgement), each question the case router read in her message, other than
   one asking only the price or for a quote, is named on a `lead_flag` card on Ben's desk that holds
-  nothing (`unansweredNote` in [`desk-turn.ts`](src/turn/desk-turn.ts)). The words are
+  nothing (`unansweredNote` in [`desk-turn.ts`](src/turn/desk-turn.ts)). A price held for its check
+  goes later in those fixed words, so the same card is raised when only the acknowledgement or the
+  review line answered the turn. The words are
   composed to the founder's framework and checked in code (`quoteMessageProblems`: greeting by first
   name, people first and the instant price only for an instant version, when it can be done only as
   its quote page says it (done within 7 days only while the page's first day is inside the week, else

@@ -709,10 +709,10 @@ const askedOnlyThePrice = (question: string): boolean =>
 
 /**
  * The flag Ben gets for what else the customer asked on the turn, which nothing we sent answered:
- * the quote went in its fixed words, or its draft waits to be run again. A new web form's first turn
- * is the usual case of the first: the WhatsApp window is shut, so the lead may stage only the
- * approved acknowledgement, and no words of its own ride in the quote. The case router's reading
- * names the questions (`DeskHooks.questions`).
+ * the quote went in its fixed words or waits to go in them, or its draft waits to be run again. A new
+ * web form's first turn is the usual case of the first two: the WhatsApp window is shut, so the lead
+ * may stage only the approved acknowledgement, and no words of its own ride in the quote. The case
+ * router's reading names the questions (`DeskHooks.questions`).
  */
 const unansweredNote = (since: string, questions: readonly string[] = []): string | null => {
   const open = questions.filter((question) => !askedOnlyThePrice(question));
@@ -1636,6 +1636,14 @@ async function leadTurn(
         rethrowObsoleteWork(error);
         hooks.log(`lead agent: the quote wait's clocks did not start (${messageOf(error)})`);
       });
+  // A held price goes later, in its fixed words: what only the approved words answered now is Ben's.
+  if (trigger === 'inbound' && wait?.promise === 'review' && (template || words === wait.line)) {
+    const unanswered = unansweredNote(
+      'The price waits for its check and goes in its approved words, so',
+      hooks.questions,
+    );
+    if (unanswered) flags.push(unanswered);
+  }
   if (hooks.nudge) {
     const outbound = file.turns.find((t) => t.id === sent.turnId);
     if (outbound) outbound.nudgeFromTurnId = hooks.nudge.fromTurnId;

@@ -3830,7 +3830,11 @@ describe('a question on a new web form that is quoted on its first turn', () => 
   const ready = { name: 'transition', input: { to_stage: 'ready' } };
   const acknowledge = { name: 'send_message', input: { text: '', template: 'web_enquiry_ack_context' } };
 
-  const quotedForm = (steps: Step[], draftFailures: Error[] = []) => {
+  const quotedForm = (
+    steps: Step[],
+    draftFailures: Error[] = [],
+    held?: { promise: 'review'; line: string },
+  ) => {
     const answers: Array<string | null> = [];
     const cards: string[] = [];
     const made = leadDoor(
@@ -3844,9 +3848,11 @@ describe('a question on a new web form that is quoted on its first turn', () => 
         ports: () => ({
           knowledge: () => [],
           coverage: async () => true,
-          quoteWait: async () => null,
+          quoteWait: async () => held ?? null,
           deliverQuote: async ({ answer }) => {
             answers.push(answer);
+            // The host offers no delivery of a price nobody has approved (`unsentApprovedVersion`).
+            if (held) return null;
             return {
               outcome: 'sent',
               sent: { turnId: 'quote-turn', channel: 'whatsapp', body: QUOTE_WORDS },
@@ -3925,6 +3931,25 @@ describe('a question on a new web form that is quoted on its first turn', () => 
       expect(file.held).toEqual([]);
     },
   );
+
+  // Ruling 159 holds a big price back: it goes later in its fixed words, with nothing beside it.
+  it('puts the question on Ben’s desk when the price waits for its check', async () => {
+    const { door, cards } = quotedForm([{ tools: [scoped, ready, acknowledge] }, final()], [], {
+      promise: 'review',
+      line: 'Let us have a look at it.',
+    });
+    const { file } = await door.message({
+      from: DRAMA_PHONE,
+      channel: 'form',
+      text: ENQUIRY,
+      questions: [QUESTION],
+    });
+    expect(door.gate.sent.map((message) => message.template?.id)).toEqual(['web_enquiry_ack_context']);
+    expect(cards).toEqual([file.turns.find((t) => t.direction === 'inbound')!.id]);
+    const notes = file.facts.filter((f) => f.key === LEAD_FLAG_FACT).map((f) => f.value);
+    expect(notes).toEqual([expect.stringContaining(`"${QUESTION}"`)]);
+    expect(file.held).toEqual([]);
+  });
 
   it('puts nothing on Ben’s desk when the form asked only the price, which the quote answers', async () => {
     const { door, answers, cards } = quotedForm([{ tools: [scoped, ready, acknowledge] }, final()]);
