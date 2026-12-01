@@ -387,9 +387,10 @@ tracker and the web form:
   [the page's tests](src/privacy/PrivacyPage.test.tsx) and the iPhone lane; the production steps are
   in [the deploy guide](../../docs/deploy.md#the-privacy-notice).
 - **The founder's week** (`/founder`), for whoever may manage the business: the last closed week and
-  month against the one before. A figure this record cannot count says it is not available. A refund
-  that takes the job past Ben's configured limit, or one Ben moved there, is listed there; paying it stays with
-  the provider.
+  month against the one before. The week's funnel, and the same one for each channel, runs Enquiries,
+  Scoped, Quote sent, Opened, Book tapped, Accepted and Booked. A figure this record cannot count says
+  it is not available. A refund that takes the job past Ben's configured limit, or one Ben moved
+  there, is listed there; paying it stays with the provider.
 
 **Stuck work** (`/desk/queue`) lists exhausted queued work, newest first, with its attempt counts,
 last error and payload identifiers. It offers no retry action. The

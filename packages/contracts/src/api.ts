@@ -1401,8 +1401,19 @@ const Typical = z.object({
   jobs: z.array(JobRef),
 });
 
+/** The founder funnel's steps, in the order a job meets them. */
+export const FOUNDER_FUNNEL_STEPS = [
+  'Enquiries',
+  'Scoped',
+  'Quote sent',
+  'Opened',
+  'Book tapped',
+  'Accepted',
+  'Booked',
+] as const;
+
 const FunnelRow = z.object({
-  label: z.string(),
+  label: z.enum(FOUNDER_FUNNEL_STEPS),
   count: z.number().int().nonnegative(),
   jobs: z.array(JobRef),
 });
@@ -1416,6 +1427,7 @@ export const FounderWeek = z.object({
   from: z.iso.date(),
   to: z.iso.date(),
   enquiries: Count,
+  /** Of the week's jobs whose quote was sent, how many were booked. */
   quoteToBooking: Rate,
   firstReply: Typical,
   enquiryToQuote: Typical,
@@ -1428,14 +1440,8 @@ export const FounderWeek = z.object({
       jobs: z.array(JobRef),
     })
     .nullable(),
-  channels: z.array(
-    z.object({
-      channel: z.enum(CHANNELS),
-      enquiries: z.number().int().nonnegative(),
-      booked: z.number().int().nonnegative(),
-      jobs: z.array(JobRef),
-    }),
-  ),
+  /** The same steps for the jobs whose first inbound message came on each channel. */
+  channels: z.array(z.object({ channel: z.enum(CHANNELS), funnel: z.array(FunnelRow) })),
   handymen: z.object({
     firstTook: Rate,
     typicalAnswer: Typical,

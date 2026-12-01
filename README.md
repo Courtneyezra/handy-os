@@ -890,8 +890,11 @@ and each one is asked once.
 - **Purpose.** Show whether the week worked, in a minute, with every figure traceable.
 - **Who.** The founder. The same figures are what an investor would be shown.
 - **Shown.** The week. Enquiries, quote-to-booking rate, and response times (first reply, and enquiry
-  to quote), each against the week before. The funnel from enquiry to scoped, quoted, accepted, booked,
-  with the largest drop named. The same counts by channel. Handymen: the share of offers the first
+  to quote), each against the week before. The funnel from enquiry to scoped, quote sent, opened, Book
+  tapped, accepted, booked, with the largest drop named. The same steps by channel. Each step is counted from
+  what happened by the week's end: the quote link delivered, the customer's page opened and Book tapped, a
+  payment made and a booking confirmed. Scoped is a job moved past enquiry or sent a quote. Quote-to-booking
+  counts from quote sent. Handymen: the share of offers the first
   handyman took, how long offers take to answer, how many quotes went as drafted, how many went with
   no photos or video from the customer, how many things needed Ben. The no-media rate counts each
   job once, at its first successful quote delivery in the period, against customer media recorded by
