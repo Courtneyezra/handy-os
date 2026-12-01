@@ -316,7 +316,7 @@ export interface PriceParts {
   routeBandPence: number;
   /** What the fast-track booking adds as its own line, on Handy's instant price sold fast-track. */
   fastTrackPence?: number;
-  /** What the fixed-price guarantee adds as its own line, on Handy AI's price for an unsure scope. */
+  /** What the fixed-price guarantee adds as its own line, on the instant price for an unsure scope. */
   fixedPriceCoverPence?: number;
   tierLabel: string | null;
   giftLabel: string | null;

@@ -110,7 +110,7 @@
   background: var(--ex-wash);
 }
 
-/* What is about to arrive: Handy AI's price ready, then the handymen's on their way. */
+/* What is about to arrive: Handy's price ready, then the handymen's on their way. */
 .ex-skel-ai,
 .ex-skel-lobby {
   display: flex;
@@ -137,11 +137,13 @@
   height: 44px;
   border-radius: 50%;
   border: 2px solid var(--quote-yellow);
-  overflow: hidden;
-}
-.ex-skel-face img {
-  width: 100%;
-  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #1d2d3d;
+  color: var(--white);
+  font-size: 16px;
+  font-weight: 800;
 }
 .ex-skel-words {
   flex: 1;

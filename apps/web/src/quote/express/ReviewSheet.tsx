@@ -77,7 +77,7 @@ export function ReviewSheet({
   walletUsable: boolean;
   /** Who she is booking, at the top: Handy's instant price on a customer-picks page. */
   profile?: ReactNode;
-  /** The visit in place of a day and Change: Handy AI's seven-day window, which she does not pick from. */
+  /** The visit in place of a day and Change: the instant price's seven-day window, which she does not pick from. */
   visit?: { top: string; num: string; when: string; sub: string } | null;
 }) {
   useEffect(() => {

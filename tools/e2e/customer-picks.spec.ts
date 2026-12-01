@@ -80,9 +80,9 @@ test('Handy’s price booked at once as the first available handyman', async ({ 
   await page.goto(`/quote/${fixture.customerPage.instant.token}`);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   const price = page.getByRole('region', { name: 'Your price' });
-  await expect(price.getByRole('button', { name: /^Handy AI/ })).toBeVisible();
+  await expect(price.getByRole('button', { name: /^Handy’s fixed price, / })).toBeVisible();
   await expect(price.getByRole('heading', { name: 'How would you like it done?' })).toBeVisible();
-  await expect(handymen(page).getByRole('button', { name: /^Handy AI/ })).toHaveAttribute(
+  await expect(handymen(page).getByRole('button', { name: /^Handy’s fixed price, / })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
@@ -96,7 +96,7 @@ test('Handy’s price booked at once as the first available handyman', async ({ 
   await review.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
   const booked = page.getByRole('region', { name: /^You’re booked/ });
-  await expect(booked).toContainText('Handy AI');
+  await expect(booked).toContainText('Handy’s fixed price');
   await expect(booked).toContainText('Done within 7 days');
   await expect(booked).toContainText('Your handyman confirms the day');
   await shot(page, info, 'picks-01b-instant-booked');
@@ -109,12 +109,12 @@ test('the same job sold fast-track: the fast-track price, and waiting saves', as
   const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;
   await fixtureClock(page);
   await page.goto(`/quote/${fixture.customerPage.fastTrack.token}`);
-  const fast = handymen(page).getByRole('button', { name: /^Handy AI/ });
+  const fast = handymen(page).getByRole('button', { name: /^Handy’s fixed price, / });
   await expect(fast).toBeVisible();
-  await expect(fast).toContainText('Completed by Handymen');
+  await expect(fast).toContainText('Vetted local handymen');
   expect(await request.post('/__e2e/customer-picks/fastTrack/arrive').then((r) => r.text())).toContain('ok');
   await expect(handymen(page).locator('.pk-pick')).toHaveCount(3, { timeout: 15_000 });
-  // The handymen's prices sit in one panel under Handy AI's card. It carries no printed heading
+  // The handymen's prices sit in one panel under the instant price's card. It carries no printed heading
   // (the quote page since #279): its name is the panel's own, read by a screen reader.
   await expect(handymen(page).getByRole('list', { name: 'Prices from the Handy team' })).toBeVisible();
   await handymen(page).scrollIntoViewIfNeeded();
@@ -126,7 +126,7 @@ test('named offers arrive, and booking the picked handyman books him', async ({ 
   await fixtureClock(page);
   await page.goto(`/quote/${fixture.customerPage.offers.token}`);
   const price = page.getByRole('region', { name: 'Your price' });
-  await expect(price.getByRole('button', { name: /^Handy AI/ })).toBeVisible();
+  await expect(price.getByRole('button', { name: /^Handy’s fixed price, / })).toBeVisible();
   await expect(handymen(page).locator('.pk-pick')).toHaveCount(1);
 
   expect(await request.post('/__e2e/customer-picks/offers/arrive').then((r) => r.text())).toContain('ok');
@@ -141,7 +141,7 @@ test('named offers arrive, and booking the picked handyman books him', async ({ 
         ),
       )
   ).map((name) => name.split(',')[0]);
-  expect(names).toEqual(['Handy AI priced', 'Joel', 'Dev']);
+  expect(names).toEqual(['Handy’s fixed price', 'Joel', 'Dev']);
   const joel = handymen(page).getByRole('button', { name: /^Joel/ });
   // His name line carries his stars; a new handyman's read "★ New", with no chip.
   await expect(joel).toContainText('★ New');
@@ -223,7 +223,7 @@ test('Handy’s price with no day on any diary: no week promised, no dead end, a
   const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;
   await fixtureClock(page);
   await page.goto(`/quote/${fixture.customerPage.noDays.token}`);
-  const ai = handymen(page).getByRole('button', { name: /^Handy AI/ });
+  const ai = handymen(page).getByRole('button', { name: /^Handy’s fixed price, / });
   await expect(ai).toContainText('No dates online yet: message us to book');
   // The phone's next seven days are never offered as the diary's: nothing promises a week.
   await expect(page.getByText(/within 7 days/i)).toHaveCount(0);
