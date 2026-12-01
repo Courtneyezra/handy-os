@@ -64,7 +64,6 @@ import {
   slotKey,
   SMS_SLOT_MAX,
   customerInputSequence,
-  sendResultOf,
   type Providers,
   type SendResult,
 } from '@handy-os/comms';
