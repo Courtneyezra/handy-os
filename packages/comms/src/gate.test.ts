@@ -111,6 +111,21 @@ async function receiveSms(phone: string) {
   );
 }
 
+async function receiveWhatsApp(phone: string) {
+  return receiveMessage(
+    t.db,
+    seeded.first,
+    {
+      channel: 'whatsapp',
+      from: `whatsapp:${phone}`,
+      to: `whatsapp:${seeded.first.businessPhone}`,
+      body: 'Hello again',
+      providerMessageId: randomUUID(),
+    },
+    { now: () => NOW },
+  );
+}
+
 async function identifierOf(value: string, business: SeededBusiness = seeded.first) {
   const [row] = await t.admin<{ id: string }>(
     `select id from party_identifiers where business_id = $1 and value = $2`,
@@ -1399,6 +1414,8 @@ describe('which channel a message leaves by', () => {
       "I've arrived.",
       'Which door should I use?',
     ]) {
+      // A refused number is not asked again until they write on WhatsApp, so each preset follows one.
+      await receiveWhatsApp(customer.phone);
       const message = await reply(customer.partyId, {
         sender: 'contractor.message',
         approver: partyActor(seeded.first.parties.contractor),
@@ -1792,7 +1809,9 @@ describe('what the provider reports afterwards', () => {
     expect(await report(sent.deliveryId, 'failed', 63024)).toMatchObject({ outcome: 'fell_back' });
     expect(await cardFor(sent.turnId)).toEqual([]);
 
-    const stayed = await send(await reply(next.partyId, { jobId }));
+    // Someone else: WhatsApp is not asked the number it refused above.
+    const other = await whatsappCustomer();
+    const stayed = await send(await reply(other.partyId, { jobId }));
     if (stayed.outcome !== 'sent' || !stayed.deliveryId)
       throw new Error(`the send did not go: ${stayed.outcome}`);
     expect(await report(stayed.deliveryId, 'failed', 63016)).toMatchObject({ outcome: 'failed' });

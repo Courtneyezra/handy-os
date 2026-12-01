@@ -158,6 +158,7 @@ export {
   type SendAttempt,
   type SendResult,
 } from './gate';
+export { notOnWhatsApp, SMS_SLOT_MAX } from './sms-policy';
 export {
   receiveEmail,
   receiveForm,

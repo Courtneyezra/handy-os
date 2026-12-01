@@ -889,12 +889,12 @@ describe("the assigned handyman's message", () => {
       ),
     );
     try {
-      providers.messaging.failNext('whatsapp', unreachable.phone, 63003);
-      const fell = await send({
+      // Intent: once WhatsApp refuses her number it is not asked again; the masked number texts her.
+      const straight = await send({
         jobId: unreachable.jobId,
         text: 'Morning, the isolator is under the sink, again.',
       });
-      expect(fell).toMatchObject({ outcome: 'sent', channel: 'sms', fellBackToSms: true });
+      expect(straight).toMatchObject({ outcome: 'sent', channel: 'sms', fellBackToSms: false });
       expect(wiresTo(unreachable.phone)).toEqual([
         expect.objectContaining({
           channel: 'sms',
@@ -902,6 +902,21 @@ describe("the assigned handyman's message", () => {
           to: unreachable.phone,
           body: 'Morning, the isolator is under the sink, again.',
         }),
+      ]);
+
+      const refusedNow = await wroteOnWhatsApp();
+      await withBusiness(t.db, business(), (scope) =>
+        openJobMaskedSession(
+          scope,
+          { jobId: refusedNow.jobId, contractorPartyId: contractor(), by: TEST },
+          openedAt,
+        ),
+      );
+      providers.messaging.failNext('whatsapp', refusedNow.phone, 63003);
+      const fell = await send({ jobId: refusedNow.jobId, text: 'Morning, I am outside.' });
+      expect(fell).toMatchObject({ outcome: 'sent', channel: 'sms', fellBackToSms: true });
+      expect(wiresTo(refusedNow.phone)).toEqual([
+        expect.objectContaining({ channel: 'sms', from: POOL, body: 'Morning, I am outside.' }),
       ]);
     } finally {
       await setTestSetting(t.db, business(), 'call.pool_numbers', []);

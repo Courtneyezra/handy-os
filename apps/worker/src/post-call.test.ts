@@ -951,10 +951,7 @@ describe('post-call template selection and delivery', () => {
   it.each(['post_call_followup_v1', '1_contact_generic', 'video_request'])(
     'falls back to its approved copy by SMS, never free text, for a mobile not on WhatsApp (%s)',
     async (purpose) => {
-      const call = await inbound();
-      const broken = createFakeProviders(randomUUID());
-      broken.messaging.failNext('whatsapp', call.phone, 63024);
-      const input = {
+      const askFor = async (call: Awaited<ReturnType<typeof inbound>>) => ({
         preparedThrough: await withBusiness(t.db, seeded.first, (scope) =>
           customerInputSequence(scope, call.customer_party_id),
         ),
@@ -964,9 +961,14 @@ describe('post-call template selection and delivery', () => {
         body: 'Unapproved copy must not leave.',
         template: { id: purpose, variables: { '1': 'Unknown', '2': 'Unknown' } },
         idempotencyKey: randomUUID(),
-      };
+      });
+      const call = await inbound();
+      const broken = createFakeProviders(randomUUID());
+      broken.messaging.failNext('whatsapp', call.phone, 63024);
       // The captain, 26 Oct 2026: a UK mobile not on WhatsApp gets the same approved words by SMS.
-      expect(await sendMessage(t.db, seeded.first, input, { providers: broken, now })).toMatchObject({
+      expect(
+        await sendMessage(t.db, seeded.first, await askFor(call), { providers: broken, now }),
+      ).toMatchObject({
         outcome: 'sent',
         channel: 'sms',
       });
@@ -974,13 +976,19 @@ describe('post-call template selection and delivery', () => {
       expect(broken.messaging.sent[0]).toMatchObject({ channel: 'sms' });
       expect(broken.messaging.sent[0]?.body).toMatch(/^Hi there,/);
       expect(broken.messaging.sent[0]?.body).not.toContain('Unapproved copy');
-      const healthy = createFakeProviders(randomUUID());
-      const result = await sendMessage(
+      // Another caller: the first one's number is now remembered as refused, and WhatsApp is not asked.
+      // The office takes one call at a time, so the first call ends before this one rings.
+      await onInboundDialEnded(
         t.db,
         seeded.first,
-        { ...input, idempotencyKey: randomUUID() },
-        { providers: healthy, now },
+        call.id,
+        'business',
+        { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
+        call.deps,
       );
+      const input = await askFor(await inbound());
+      const healthy = createFakeProviders(randomUUID());
+      const result = await sendMessage(t.db, seeded.first, input, { providers: healthy, now });
       if (result.outcome !== 'sent') throw new Error('expected template acknowledgement');
       expect(healthy.messaging.sent).toHaveLength(1);
       expect(healthy.messaging.sent[0]?.body).toMatch(/^Hi there,/);

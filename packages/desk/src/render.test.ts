@@ -66,6 +66,25 @@ describe('formReach: how a web form lead is first reached', () => {
     expect(formReachOf([])).toBe('ben');
   });
 
+  /** Intent: once WhatsApp refuses a number the system stops trying WhatsApp there, and their email stands in. */
+  it('reaches a lead whose mobile WhatsApp has refused by email, where they left one and no other mobile', () => {
+    const left = ['+447700900942', 'sam@example.invalid'];
+    expect(formReachOf(left, ['+447700900942'])).toBe('email');
+    expect(formReachOf([...left, '+447700900943'], ['+447700900942'])).toBe('whatsapp');
+    // With no email the reply is still prepared for the number: the gate records it unsent, for Ben.
+    expect(formReachOf(['+447700900942'], ['+447700900942'])).toBe('whatsapp');
+    const { party } = fixture();
+    const refused: Party = {
+      ...party,
+      channels: [
+        { kind: 'form', address: '+447700900942', lastInboundAt: null, notOnWhatsApp: true },
+        { kind: 'email', address: 'sam@example.invalid', lastInboundAt: null },
+      ],
+    };
+    expect(formReach(refused)).toBe('email');
+    expect(leadReplyChannel('form', refused)).toBe('email');
+  });
+
   it("replies to a form by email only where that is the lead's reach; a text or an email is answered where it came", () => {
     const { party } = fixture();
     const landlineAndEmail: Party = {
@@ -541,6 +560,19 @@ describe('renderEmail', () => {
       { text: 'Sam,\nThe part is £40 plus fitting.\nI can do Thursday.', gapMs: 0 },
     ]);
     expect(renderEmail(' \n ', { asTyped: true }).ok).toBe(false);
+  });
+
+  /** Intent: approved piece 2, the desk's words that go by email carry none of WhatsApp's formatting. */
+  it("takes WhatsApp's bold marks off a composed letter, keeping a size's asterisks and a person's own words", () => {
+    const composed = renderEmail('Which *room* are the doors in?\n\nIs the timber 4*2 or 6*2?', {
+      name: 'Sam Jones',
+    });
+    expect(composed.bubbles[0]!.text).toBe(
+      'Hi Sam,\n\nWhich room are the doors in?\n\nIs the timber 4*2 or 6*2?\n\nThanks,\nBen\nHandy Services',
+    );
+    expect(renderEmail('Which *room* is it?', { asTyped: true }).bubbles[0]!.text).toBe(
+      'Which *room* is it?',
+    );
   });
 
   it('greets by the first name alone, and by nobody when there is no name', () => {

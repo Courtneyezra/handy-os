@@ -532,8 +532,110 @@ const flagBeside = (effect: LeadEffect): effect is Extract<LeadEffect, { kind: '
     effect.reason === 'fact_not_approved');
 
 /**
- * The quote went as the turn's reply (`LeadPorts.deliverQuote`): nothing else is sent, and the
- * state's nudges start from it as from any reply to the customer's turn.
+ * The last word on a handyman's name before the lead's words leave (ruling 276): whatever the turn
+ * put together, words naming a handyman who has not accepted this job are held for Ben, never sent.
+ * An open offer is not an acceptance. Returns why they are held, ending on `unsent`.
+ */
+async function handymanNameHold(
+  file: CaseFile,
+  party: Party,
+  lead: LeadDeskDeps,
+  leadCase: LeadCase,
+  words: string,
+  unsent?: string,
+): Promise<string | null> {
+  const roster = await lead.ports(file, leadCase).handymen?.();
+  if (!roster) return null;
+  const named = unacceptedHandymanNamed(words, { ...roster, customer: roster.customer ?? party.name });
+  return named ? unacceptedHandymanHold(named, roster, unsent) : null;
+}
+
+/** What a reply of the lead's that went leaves on the case: its presentation receipt and any call it offered. */
+function recordReplyWent(
+  file: CaseFile,
+  party: Party,
+  hooks: DeskHooks,
+  result: LeadTurnResult,
+  sent: { turnId: string; bubbles: RenderedBubble[] },
+): void {
+  const receipt = file.context?.presentations?.find((r) => r.id === `presentation:${hooks.runId}`);
+  if (receipt) receipt.replyTurnId = sent.turnId;
+  const offer = result.effects.find((e) => e.kind === 'offer_call');
+  if (
+    offer?.kind === 'offer_call' &&
+    sent.bubbles.some((b) => sentencesOf(b.text).some((s) => isCallInvitation(s, offer.when)))
+  ) {
+    recordOffer(file, {
+      at: hooks.now,
+      turnId: sent.turnId,
+      nowOffered: offer.when === 'now',
+      slots: [],
+      // The morning the invitation named: a yes books its first free slot.
+      ...(offer.when === 'next_working_morning' ? { morningOf: nextCallMorning(hooks.now).day } : {}),
+    });
+    party.callOffered = true;
+  }
+}
+
+/**
+ * The lead's answer, sent on its own where the quote went by text or email. It is the desk's own
+ * reply, so the gate decides how it reaches them (never as a text to a number that never texted,
+ * ruling 34), and one that cannot go is Ben's.
+ */
+async function answerBesideQuote(
+  file: CaseFile,
+  turn: Turn,
+  party: Party,
+  lead: LeadDeskDeps,
+  leadCase: LeadCase,
+  hooks: DeskHooks,
+  key: string,
+  answer: string,
+  result: LeadTurnResult,
+  quoted: LeadDeskOutcome,
+): Promise<LeadDeskOutcome> {
+  const unsent = (kind: 'send_refused' | 'reply_not_rendered', why: string): LeadDeskOutcome => {
+    hooks.hold(kind, why);
+    return {
+      ...quoted,
+      // The quote alone answers nothing they asked, so no request is closed as answered by it.
+      result: {
+        ...result,
+        requestOutcomes: result.requestOutcomes?.filter(
+          (o) => o.outcome === 'human' || o.outcome === 'action',
+        ),
+      },
+      held: true,
+      note: `lead agent: the quote went; ${why}`,
+    };
+  };
+  const channel: ReplyChannel = leadReplyChannel(turn.channel, party);
+  const rendered = render(channel, answer, { name: party.name });
+  if (!rendered.ok)
+    return unsent(
+      'reply_not_rendered',
+      `the lead's answer beside the quote could not be rendered (${rendered.reason})`,
+    );
+  const named = await handymanNameHold(
+    file,
+    party,
+    lead,
+    leadCase,
+    answer,
+    'the quote went and this answer did not',
+  );
+  if (named) return unsent('send_refused', named);
+  const window = windowOf(party, channel, hooks.now);
+  const sent = await hooks.send({ channel, window, bubbles: rendered.bubbles, key, template: null });
+  if (!sent.ok)
+    return unsent('send_refused', `the lead agent's answer beside the quote was not sent: ${sent.reason}`);
+  recordReplyWent(file, party, hooks, result, sent);
+  return { ...quoted, sent: { ...sent, window } };
+}
+
+/**
+ * The quote went as the turn's reply (`LeadPorts.deliverQuote`): it is kept on the conversation and
+ * the state's nudges start from it, as from any reply to the customer's turn.
  */
 async function quoteWentAsReply(
   file: CaseFile,
@@ -1101,12 +1203,20 @@ async function leadTurn(
     }
   }
   await flush();
+  // A scoped turn answers no new message: its key is Ben's mark, so a later mark sends again.
+  const key = hooks.nudge
+    ? `${hooks.nudge.fromTurnId}:lead:nudge:${hooks.nudge.nudge}`
+    : trigger === 'released'
+      ? hooks.runId
+      : trigger === 'scoped'
+        ? `${turn.id}:lead:scoped:${scopedAt ?? 'unmarked'}`
+        : `${turn.id}:lead`;
   // The quote goes on this turn: the case moved to ready and Handy's price was approved, or her
   // confirmed change re-priced it. The quote message, composed to the framework, is the turn's one
   // reply (the founder, 26 Nov 2026: the quote went, then "Your price is on its way" in the same
-  // second). What the lead wrote rides into it only as an answer to her question, its promises of
-  // the quote taken out. A quote that could not go now falls back to the reply as written, and its
-  // queued send tries again.
+  // second). What the lead wrote goes only as an answer to her question, its promises of the quote
+  // taken out. A quote that could not go now falls back to the reply as written, and its queued send
+  // tries again.
   const readied = result.effects.some((e) => e.kind === 'transition' && e.to === 'ready');
   const deliver =
     (readied && !undrafted && !uncovered) || hooks.repriced === 'updated'
@@ -1122,8 +1232,14 @@ async function leadTurn(
       hooks.log(`lead agent: the quote was not sent as the reply (${messageOf(error)})`);
       return null;
     });
-    if (delivery?.outcome === 'sent')
-      return quoteWentAsReply(file, turn, party, lead, hooks, trigger, result, held, delivery);
+    if (delivery?.outcome === 'sent') {
+      const quoted = await quoteWentAsReply(file, turn, party, lead, hooks, trigger, result, held, delivery);
+      // Only the composed WhatsApp message carries the answer: the text and the email are fixed words.
+      const fixed = delivery.sent?.channel === 'sms' || delivery.sent?.channel === 'email';
+      return staged && fixed
+        ? answerBesideQuote(file, turn, party, lead, leadCase, hooks, key, staged, result, quoted)
+        : quoted;
+    }
   }
   if (!result.reply) {
     const refused = result.toolCalls.findLast((c) => c.name === 'send_message' && c.refused);
@@ -1198,26 +1314,11 @@ async function leadTurn(
     return { result, sent: null, held: true, note: 'lead agent: the reply could not be rendered' };
   }
   const bubbles: RenderedBubble[] = template ? [{ text: words, gapMs: 0 }] : rendered!.bubbles;
-  // The last word on a handyman's name before anything leaves (ruling 276): whatever the turn put
-  // together, a reply naming a handyman who has not accepted this job is held for Ben, never sent.
-  // An open offer is not an acceptance.
-  const roster = await lead.ports(file, leadCase).handymen?.();
-  const named = roster
-    ? unacceptedHandymanNamed(words, { ...roster, customer: roster.customer ?? party.name })
-    : null;
+  const named = await handymanNameHold(file, party, lead, leadCase, words);
   if (named) {
-    const why = unacceptedHandymanHold(named, roster!);
-    hooks.hold('send_refused', why);
-    return { result, sent: null, held: true, note: `lead agent: ${why}` };
+    hooks.hold('send_refused', named);
+    return { result, sent: null, held: true, note: `lead agent: ${named}` };
   }
-  // A scoped turn answers no new message: its key is Ben's mark, so a later mark sends again.
-  const key = hooks.nudge
-    ? `${hooks.nudge.fromTurnId}:lead:nudge:${hooks.nudge.nudge}`
-    : trigger === 'released'
-      ? hooks.runId
-      : trigger === 'scoped'
-        ? `${turn.id}:lead:scoped:${scopedAt ?? 'unmarked'}`
-        : `${turn.id}:lead`;
   if (result.replyAutonomy === 'approve') {
     const offer = result.effects.find((e) => e.kind === 'offer_call');
     hooks.hold(
@@ -1263,27 +1364,11 @@ async function leadTurn(
         rethrowObsoleteWork(error);
         hooks.log(`lead agent: the quote wait's clocks did not start (${messageOf(error)})`);
       });
-  const receipt = file.context?.presentations?.find((r) => r.id === `presentation:${hooks.runId}`);
-  if (receipt) receipt.replyTurnId = sent.turnId;
   if (hooks.nudge) {
     const outbound = file.turns.find((t) => t.id === sent.turnId);
     if (outbound) outbound.nudgeFromTurnId = hooks.nudge.fromTurnId;
   }
-  const offer = result.effects.find((e) => e.kind === 'offer_call');
-  if (
-    offer?.kind === 'offer_call' &&
-    sent.bubbles.some((b) => sentencesOf(b.text).some((s) => isCallInvitation(s, offer.when)))
-  ) {
-    recordOffer(file, {
-      at: hooks.now,
-      turnId: sent.turnId,
-      nowOffered: offer.when === 'now',
-      slots: [],
-      // The morning the invitation named: a yes books its first free slot.
-      ...(offer.when === 'next_working_morning' ? { morningOf: nextCallMorning(hooks.now).day } : {}),
-    });
-    party.callOffered = true;
-  }
+  recordReplyWent(file, party, hooks, result, sent);
   // A reply to the customer's turn waits on them, so the state's nudges start; a nudge starts none.
   const current = leadCaseOf(file, turn, party, {
     now: hooks.now,

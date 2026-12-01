@@ -88,10 +88,14 @@ export function unacceptedHandymanNamed(text: string, roster: HandymanRoster): s
   return null;
 }
 
-/** The hold's reason, as Ben reads it on his card: who was named, and that nothing was sent. */
-export function unacceptedHandymanHold(named: string, roster: HandymanRoster): string {
+/** The hold's reason, as Ben reads it on his card: who was named, and what did not go. */
+export function unacceptedHandymanHold(
+  named: string,
+  roster: HandymanRoster,
+  unsent = 'nothing was sent',
+): string {
   const accepted = firstNameOf(roster.accepted);
   return accepted
-    ? `the reply named ${named} as a handyman, but ${accepted} is the one who accepted this job (ruling 276); nothing was sent`
-    : `the reply named ${named} as a handyman before any handyman accepted this job: an open offer is not an acceptance (ruling 276); nothing was sent`;
+    ? `the reply named ${named} as a handyman, but ${accepted} is the one who accepted this job (ruling 276); ${unsent}`
+    : `the reply named ${named} as a handyman before any handyman accepted this job: an open offer is not an acceptance (ruling 276); ${unsent}`;
 }

@@ -63,6 +63,7 @@ import {
   turnWords,
   unendedJob,
   liveAssigneeOf,
+  notOnWhatsApp,
 } from '@handy-os/comms';
 import { DESK_INBOUND_TOPIC, knownName, systemActor, type Actor, type Channel } from '@handy-os/contracts';
 import {
@@ -1781,6 +1782,7 @@ function carries(party: Party, kind: Channel, address: string, lastInboundAt: st
  * one proof the record holds that the number is on WhatsApp, with the window as their last message
  * left it. Where that window has shut the gate refuses free text, which never goes by SMS instead
  * (ruling 34), so the turn is held for a person. SMS must pass the approved-copy and availability policy at the gate.
+ * A number WhatsApp has refused is marked, so the reply is planned by email where they left one.
  */
 async function reachOf(scope: BusinessScope, party: Party, channel: Channel, address: string): Promise<void> {
   carries(party, channel, address);
@@ -1803,6 +1805,8 @@ async function reachOf(scope: BusinessScope, party: Party, channel: Channel, add
       .limit(1);
     if (last) carries(party, 'whatsapp', held.value, last.at.toISOString());
     if (!isUkNonMobile(held.value)) carries(party, 'sms', held.value);
+    const refused = await notOnWhatsApp(scope, held.identifierId);
+    for (const reached of party.channels) if (reached.address === held.value) reached.notOnWhatsApp = refused;
   }
 }
 

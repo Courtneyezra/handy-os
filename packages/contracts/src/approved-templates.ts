@@ -356,3 +356,12 @@ export const PROPOSED_TEMPLATES: Readonly<
     variables: { '1': 'name', '2': 'job' },
   },
 };
+
+/**
+ * The instant price's quote-ready copy as a text message. The WhatsApp template carries the link on
+ * its button and a text has no buttons, so the button's words are written out with the link ({{3}},
+ * the whole address) after them: the words alone, with nothing to open, never go by text.
+ */
+export const QUOTE_READY_SMS_BODY = `${PROPOSED_TEMPLATES[QUOTE_READY_TEMPLATE]!.body} ${
+  PROPOSED_TEMPLATES[QUOTE_READY_TEMPLATE]!.buttons![0]!.text
+}: {{3}}`;
