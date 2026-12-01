@@ -214,9 +214,10 @@ it('lists an either-or option after the lines, and takes his change to its time'
 // Either-or quote lines meet "Ben checks Handy's price first": a price can wait for its option alone.
 it('gives what keeping the dearer option costs beside a price that waits for that option', async () => {
   const { key } = await heldPrice({ minutes: [90], option: { insteadOf: 'line-1', minutes: 440 } });
-  // Carpentry is £72 an hour on the price card: £108 for the counted 90 minutes, £528 for the 440.
+  // Carpentry is £72 an hour on the price card: £108 for the counted 90 minutes. The 440 come to £528,
+  // less 5% off labour for four hours or more (£26 in whole pounds).
   expect(await cardOf(key)).toMatchObject({
-    review: { reasons: ['over_money_line'], totalPence: 10_800, dearestTotalPence: 52_800 },
+    review: { reasons: ['over_money_line'], totalPence: 10_800, dearestTotalPence: 50_200 },
   });
 });
 

@@ -1841,17 +1841,17 @@ it('gives what an either-or price can come to beside the price it sends', async 
       versionId: '20000000-0000-4000-8000-000000000001',
       reasons: ['over_money_line'],
       totalPence: 10_800,
-      dearestTotalPence: 52_800,
+      dearestTotalPence: 50_200,
       lines: [
         { lineKey: 'line-1', description: 'Rehang the kitchen door', minutes: 90, pence: 10_800 },
-        { lineKey: 'line-2', description: 'Or: Replace the kitchen door', minutes: 440, pence: 52_800 },
+        { lineKey: 'line-2', description: 'Or: Replace the kitchen door', minutes: 440, pence: 50_200 },
       ],
     },
   };
   renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [eitherOr] }) } });
   expect(
     await screen.findByText(
-      'The customer would pay £108.00, or up to £528.00 depending on the either-or choice. Why it is checked: at or over the price check line.',
+      'The customer would pay £108.00, or up to £502.00 depending on the either-or choice. Why it is checked: at or over the price check line.',
     ),
   ).toBeVisible();
   expect(screen.getByRole('button', { name: 'Send at £108.00' })).toBeEnabled();
