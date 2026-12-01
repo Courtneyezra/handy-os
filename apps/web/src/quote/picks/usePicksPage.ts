@@ -120,13 +120,16 @@ export function viewAs(view: QuotePageView, offer: PickOffer | null): QuotePageV
  */
 export function payingThrough(client: QuoteClient, instantOffered: boolean): QuoteClient {
   if (!instantOffered || !client.bookInstant) return client;
-  // Her kept lines and her tier or day are charged, as on the old checkout.
+  // Her kept lines, her tier and its days are charged, as on the old checkout. Pick a Day and
+  // Priority carry a day and its part beside the tier: the booking refuses either without them.
   const instant = (request: QuoteCheckoutRequest) => {
     const { day, slot, tier, days, declined, startWithinCancellationPeriod, paymentOption } = request;
     if (!tier && !(day && slot)) throw new QuoteFailure(422, 'slot_unavailable');
     return {
       paymentOption,
-      ...(tier ? { tier, ...(days ? { days } : {}) } : { day, slot }),
+      ...(tier ? { tier } : {}),
+      ...(days ? { days } : {}),
+      ...(day && slot ? { day, slot } : {}),
       ...(declined?.length ? { declined } : {}),
       ...(startWithinCancellationPeriod ? { startWithinCancellationPeriod } : {}),
     };
