@@ -86,6 +86,10 @@ export const QUEUE_REGISTRY = {
   'case.released': { payload: z.strictObject({ caseFileId: id, itemId: z.string().min(1) }) },
   /** A turn held because the model could not answer, run again by itself a few minutes later (desk/model-retry.ts). */
   'case.model_retry': { payload: z.strictObject({ caseFileId: id, itemId: z.string().min(1) }) },
+  /** The price draft of a ready case the model did not write, run again by itself the same way. */
+  'case.draft_retry': { payload: z.strictObject({ caseFileId: id, itemId: z.string().min(1) }) },
+  /** Take in again a message whose intake failed. Dead after five tries, which cards Ben. */
+  'inbound.message.retry': { payload: z.strictObject({ receiptId: id }), maxAttempts: 5 },
   /**
    * A customer's turn the system is still retrying, or gave up on: the customer gets the signed
    * holding line once and engineering is paged, while Ben is carded only once the retries are spent

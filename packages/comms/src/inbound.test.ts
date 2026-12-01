@@ -7,12 +7,13 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
-import { listOpenExceptions, resolveException } from '@handy-os/desk';
+import { listOpenExceptions, readCommunicationRecovery, resolveException } from '@handy-os/desk';
 import { eq } from 'drizzle-orm';
 import { optOutBarring, recordMarketingConsent, hasMarketingConsent, recordOptOut } from '@handy-os/identity';
 import {
   createTestDatabase,
   failure,
+  refuseInserts,
   seedTestBusinesses,
   type SeededBusiness,
   type SeededBusinesses,
@@ -37,6 +38,7 @@ import {
   recordCallStatus,
   type InboundMessage,
 } from './inbound';
+import { escalateInboundReceiptInScope, keepInboundForRetry, retryInboundReceipt } from './inbound-receipts';
 import { createFakeProviders, type FakeProviders } from './providers/fakes';
 import type { ReceivedEmail } from './providers/types';
 
@@ -285,6 +287,147 @@ describe('an inbound WhatsApp or SMS', () => {
       expect(await failure(insert('phone_e164', phone)), phone).toMatch(/party_identifiers_phone_check/);
     expect(await failure(insert('email', 'Karen@Example.invalid'))).toMatch(/party_identifiers_email_check/);
     expect(await failure(insert('email', 'not-an-address'))).toMatch(/party_identifiers_email_check/);
+  });
+});
+
+// A bug fix for lost messages: one intake failed on is taken in again from the queue, and Ben is
+// carded if it never is.
+describe('a message intake could not take in', () => {
+  const diskFull = Object.assign(new Error('could not extend file'), { name: 'DatabaseError' });
+  const later = (ms: number) => () => new Date(NOW.getTime() + ms);
+  const keep = async (message: InboundMessage) => {
+    await keepInboundForRetry(t.db, seeded.first, message, diskFull, { now });
+    const [row] = await t.admin<{ id: string }>(
+      `select id from inbound_receipts where provider_message_id = $1`,
+      [message.providerMessageId],
+    );
+    return row!.id;
+  };
+  const receiptRow = async (id: string) =>
+    (
+      await t.admin(
+        `select status, sender, body, profile_name, redacted_at is not null as removed
+           from inbound_receipts where id = $1`,
+        [id],
+      )
+    )[0];
+  const turnsOf = (providerMessageId: string) =>
+    t.admin(`select body, occurred_at, status from turns where delivery_id = $1`, [providerMessageId]);
+  const cardsFor = (receiptId: string) =>
+    withBusiness(t.db, seeded.first, async (scope) => {
+      const rows = (await listOpenExceptions(scope)).filter(
+        (row) => row.kind === 'held' && row.context.recovery?.sourceId === receiptId,
+      );
+      return Promise.all(
+        rows.map(async (row) => ({
+          conversationId: row.kind === 'held' ? row.conversationId : null,
+          recovery: row.kind === 'held' ? await readCommunicationRecovery(scope, row) : undefined,
+        })),
+      );
+    });
+  const escalate = (receiptId: string) =>
+    withBusiness(t.db, seeded.first, (scope) =>
+      escalateInboundReceiptInScope(scope, { receiptId, attempts: 5, at: later(8 * 60_000)() }),
+    );
+
+  it('is recorded once, at the time it arrived, and its kept words are then removed', async () => {
+    const message = whatsapp(mobile(), {
+      body: 'The loft hatch will not close.',
+      profileName: 'Karen Doyle',
+    });
+    const id = await keep(message);
+    expect(await keep(message)).toBe(id);
+
+    expect(await retryInboundReceipt(t.db, seeded.first, id, { now: later(30_000) })).toMatchObject({
+      outcome: 'recorded',
+    });
+    expect(await retryInboundReceipt(t.db, seeded.first, id, { now: later(60_000) })).toBe('skipped');
+
+    expect(await turnsOf(message.providerMessageId)).toEqual([
+      { body: 'The loft hatch will not close.', occurred_at: NOW, status: 'received' },
+    ]);
+    expect(await receiptRow(id)).toEqual({
+      status: 'recorded',
+      sender: null,
+      body: '',
+      profile_name: null,
+      removed: true,
+    });
+    expect(await cardsFor(id)).toEqual([]);
+  });
+
+  it('stays kept with its words when a try fails again', async () => {
+    const phone = mobile();
+    const message = whatsapp(phone, { body: 'The side gate hinge has sheared.' });
+    const id = await keep(message);
+    const lift = await refuseInserts(t, 'turns', `new.body = 'The side gate hinge has sheared.'`);
+    try {
+      expect(await failure(retryInboundReceipt(t.db, seeded.first, id, { now: later(30_000) }))).toContain(
+        'No space left on device',
+      );
+    } finally {
+      await lift();
+    }
+    expect(await turnsOf(message.providerMessageId)).toEqual([]);
+    expect(await receiptRow(id)).toMatchObject({
+      status: 'pending',
+      sender: phone,
+      body: 'The side gate hinge has sheared.',
+    });
+  });
+
+  it('after its last try, opens the conversation and gives Ben one card holding the words', async () => {
+    const phone = mobile();
+    const message: InboundMessage = {
+      ...whatsapp(phone, {
+        body: 'Water is coming through the kitchen ceiling.',
+        profileName: 'Karen Doyle',
+      }),
+      channel: 'sms',
+      from: phone,
+      to: seeded.first.businessPhone,
+    };
+    const id = await keep(message);
+    await escalate(id);
+    await escalate(id);
+
+    const cards = await cardsFor(id);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]!.recovery).toMatchObject({
+      failureKind: 'inbound_not_recorded',
+      attempts: 5,
+      originalMessage: 'Water is coming through the kitchen ceiling.',
+      request: 'Water is coming through the kitchen ceiling.',
+      reason: 'This text message could not be recorded, so it is not on the conversation.',
+      evidence: ['DatabaseError'],
+    });
+    expect(
+      await t.admin(
+        `select p.display_name, i.value from conversations c
+           join parties p on p.business_id = c.business_id and p.id = c.party_id
+           join party_identifiers i on i.business_id = p.business_id and i.party_id = p.id
+          where c.id = $1`,
+        [cards[0]!.conversationId],
+      ),
+    ).toEqual([{ display_name: 'Karen Doyle', value: phone }]);
+    expect(await turnsOf(message.providerMessageId)).toEqual([]);
+    expect(await receiptRow(id)).toMatchObject({ status: 'failed', sender: phone, removed: false });
+    // A try the queue still held finds the card raised and takes nothing in.
+    expect(await retryInboundReceipt(t.db, seeded.first, id, { now: later(9 * 60_000) })).toBe('skipped');
+  });
+
+  it('still stops contact when the message it could not record was a STOP', async () => {
+    const phone = mobile();
+    const id = await keep(whatsapp(phone, { body: 'STOP' }));
+    await escalate(id);
+    expect(
+      await t.admin(
+        `select c.kind, c.scope, c.recorded_from_turn_id from consents c
+           join party_identifiers i on i.business_id = c.business_id and i.id = c.party_identifier_id
+          where i.value = $1`,
+        [phone],
+      ),
+    ).toEqual([{ kind: 'opt_out', scope: 'all', recorded_from_turn_id: null }]);
   });
 });
 

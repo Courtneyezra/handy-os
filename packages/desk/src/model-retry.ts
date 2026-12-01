@@ -19,6 +19,11 @@
  * of credit, a bad key, a request the provider will not take. The turn is held once, the customer
  * has the holding line, Ben has the card, and the business has its one alert that the desk cannot
  * answer (exceptions.ts `raiseDeskModelUnavailable`).
+ *
+ * A ready case whose price draft did not start is run again the same way (`case.draft_retry`), with
+ * its own count, except that only the draft is run again: the customer's turn was read and recorded.
+ * Her next message, or a quote on the case, ends it: the card goes to Ben instead
+ * (`draftSuperseded`).
  */
 import { systemActor } from '@handy-os/contracts';
 import { enqueueJob, type BusinessScope } from '@handy-os/db';
@@ -33,14 +38,32 @@ import { loadCaseFile, saveCaseFile } from './database-store';
  */
 export const LEAD_TURN_FAILED_HOLD = "the lead agent's turn failed ";
 
+/** How the turn loop opens the hold it leaves when a ready case's price draft did not start. */
+export const DRAFT_START_HOLD = 'the case is ready to quote and the draft did not start ';
+
 /** How many times one customer turn is run again by itself before the card is left for Ben. */
 export const MODEL_RETRY_LIMIT = 3;
 
 /** The wait before each automatic run: a little longer each time the model fails the same turn. */
 export const MODEL_RETRY_DELAYS_MS = [2 * 60 * 1000, 10 * 60 * 1000, 30 * 60 * 1000] as const;
 
-/** The rule that releases the item, recorded as the release's approver so it never reads as Ben's. */
-const RULE_ID = 'model-retry';
+/**
+ * The rule that releases an item, recorded as the release's approver so it never reads as Ben's.
+ * Each rule counts its own runs of a turn.
+ */
+const RULES = {
+  turn: {
+    id: 'model-retry',
+    job: 'case.model_retry',
+    words: 'Run again by itself after the model could not answer',
+  },
+  draft: {
+    id: 'draft-retry',
+    job: 'case.draft_retry',
+    words: 'Draft run again by itself after the model could not write it',
+  },
+} as const;
+type Rule = (typeof RULES)[keyof typeof RULES];
 
 /**
  * Whether a model failure with this HTTP status may pass if the turn is run again. No status (a
@@ -55,53 +78,78 @@ export function modelFailureIsTransient(status: number | null | undefined): bool
   return status < 400 || status >= 500;
 }
 
-const byRule = (release: HoldRelease): boolean =>
-  release.approver.kind === 'rules' && release.approver.id === RULE_ID;
+const byRule = (release: HoldRelease, rule: Rule): boolean =>
+  release.approver.kind === 'rules' && release.approver.id === rule.id;
+
+/** Whether a release asks for the draft alone to be run again, with no turn to answer. */
+export const isDraftRetry = (release: HoldRelease): boolean => byRule(release, RULES.draft);
 
 /** Each rule's release with the turn it ran again: kept on the release, or read from the flag its item was raised with. */
 function ruleReleases(
   file: Pick<CaseFile, 'releases' | 'flags'>,
+  rule: Rule,
 ): { release: HoldRelease; turnId: string | null }[] {
   const turnOfItem = new Map<string, string | null>();
   for (const flag of file.flags)
     if (flag.itemId && !turnOfItem.has(flag.itemId)) turnOfItem.set(flag.itemId, flag.turnId);
-  return file.releases.filter(byRule).map((release) => ({
-    release,
-    turnId:
-      release.turnId !== undefined
-        ? release.turnId
-        : ((release.itemId ? turnOfItem.get(release.itemId) : null) ?? null),
-  }));
+  return file.releases
+    .filter((release) => byRule(release, rule))
+    .map((release) => ({
+      release,
+      turnId:
+        release.turnId !== undefined
+          ? release.turnId
+          : ((release.itemId ? turnOfItem.get(release.itemId) : null) ?? null),
+    }));
 }
 
 /**
- * How many times each customer turn on the file has been run again by this rule, by turn id: the
+ * How many times each customer turn on the file has been run again by a rule, by turn id: the
  * rule's releases, each counted against the turn its item was held on. Read from the file's own
  * history, so it holds whatever id the held item has now.
  */
-export function modelRetriesOf(file: Pick<CaseFile, 'releases' | 'flags'>): Map<string, number> {
+function runsOf(file: Pick<CaseFile, 'releases' | 'flags'>, rule: Rule): Map<string, number> {
   const runs = new Map<string, number>();
-  for (const { turnId } of ruleReleases(file)) if (turnId) runs.set(turnId, (runs.get(turnId) ?? 0) + 1);
+  for (const { turnId } of ruleReleases(file, rule))
+    if (turnId) runs.set(turnId, (runs.get(turnId) ?? 0) + 1);
   return runs;
 }
 
+export const modelRetriesOf = (file: Pick<CaseFile, 'releases' | 'flags'>) => runsOf(file, RULES.turn);
+export const draftRetriesOf = (file: Pick<CaseFile, 'releases' | 'flags'>) => runsOf(file, RULES.draft);
+
 /**
- * Queue the automatic run for a held item whose turn the model failed. `retries` is how many times
- * the rule has already run that turn again; at the limit nothing is queued. Once per turn and run:
- * the key is the turn's and the run's number, so no new held item can queue one more.
+ * Whether the draft owed to a turn is no longer the desk's to run again by itself: the case has a
+ * quote, or the customer has written since, and that message is read on its own.
  */
-export async function scheduleModelRetry(
-  scope: BusinessScope,
-  input: { caseFileId: string; itemId: string; turnId: string; retries: number; at: Date },
-): Promise<boolean> {
+export function draftSuperseded(file: Pick<CaseFile, 'job' | 'turns'>, turnId: string): boolean {
+  if (file.job.quoteRef) return true;
+  const at = file.turns.findIndex((turn) => turn.id === turnId);
+  return file.turns.slice(at + 1).some((turn) => turn.direction === 'inbound');
+}
+
+interface RetryInput {
+  caseFileId: string;
+  itemId: string;
+  turnId: string;
+  /** How many times the rule has already run this turn again. */
+  retries: number;
+  at: Date;
+}
+
+/**
+ * Queue a rule's next run of a held item; at the limit nothing is queued. Once per turn and run: the
+ * key is the turn's and the run's number, so no new held item can queue one more.
+ */
+async function scheduleRetry(scope: BusinessScope, rule: Rule, input: RetryInput): Promise<boolean> {
   if (input.retries < 0 || input.retries >= MODEL_RETRY_LIMIT) return false;
   const delay = MODEL_RETRY_DELAYS_MS[input.retries] ?? MODEL_RETRY_DELAYS_MS.at(-1)!;
   await enqueueJob(
     scope,
     {
-      type: 'case.model_retry',
+      type: rule.job,
       payload: { caseFileId: input.caseFileId, itemId: input.itemId },
-      dedupeKey: `case.model_retry:${input.turnId}:${input.retries + 1}`,
+      dedupeKey: `${rule.job}:${input.turnId}:${input.retries + 1}`,
       runAt: new Date(input.at.getTime() + delay),
     },
     input.at,
@@ -109,14 +157,22 @@ export async function scheduleModelRetry(
   return true;
 }
 
+/** Queue the automatic run of a turn the model failed. */
+export const scheduleModelRetry = (scope: BusinessScope, input: RetryInput) =>
+  scheduleRetry(scope, RULES.turn, input);
+
+/** Queue the automatic run of a draft the model did not write. */
+export const scheduleDraftRetry = (scope: BusinessScope, input: RetryInput) =>
+  scheduleRetry(scope, RULES.draft, input);
+
 /**
- * Drop the rule's releases of one turn beyond the newest `MODEL_RETRY_LIMIT`. A turn is released by
- * the rule at most that many times, so there is something to drop only on a file that looped before
+ * Drop a rule's releases of one turn beyond the newest `MODEL_RETRY_LIMIT`. A turn is released by
+ * a rule at most that many times, so there is something to drop only on a file that looped before
  * the limit was counted a turn: hundreds of entries, read again on every save. What stays still says
  * the turn's runs are spent. No person's release is ever dropped.
  */
-function capRuleReleases(file: CaseFile, turnId: string): void {
-  const ofTurn = ruleReleases(file)
+function capRuleReleases(file: CaseFile, rule: Rule, turnId: string): void {
+  const ofTurn = ruleReleases(file, rule)
     .filter((r) => r.turnId === turnId)
     .map((r) => r.release);
   if (ofTurn.length <= MODEL_RETRY_LIMIT) return;
@@ -125,15 +181,17 @@ function capRuleReleases(file: CaseFile, turnId: string): void {
 }
 
 /**
- * Release a held item by rule so its turn can run again. Refuses (returns false) when the item is no
+ * Release a held item by rule so it can be run again. Refuses (returns false) when the item is no
  * longer held for another reason: a person answered it, or the customer's next message moved the case on.
  *
  * Refuses too when the turn's runs are already spent, which only a job queued before the limit was
- * counted a turn can find: the item stays held, the rule's surplus releases are dropped, and the
- * file is saved once, which leaves Ben the card (`raiseConversationHolds`). No model is called.
+ * counted a turn can find, and when a draft is superseded: the item stays held, any surplus releases
+ * are dropped, and the file is saved once, which leaves Ben the card (`raiseConversationHolds`). No
+ * model is called.
  */
-export async function releaseForModelRetry(
+async function releaseByRule(
   scope: BusinessScope,
+  rule: Rule,
   input: { caseFileId: string; itemId: string; at: Date },
 ): Promise<boolean> {
   const stored = await loadCaseFile(scope, input.caseFileId);
@@ -141,19 +199,21 @@ export async function releaseForModelRetry(
   const { file } = stored;
   const item = file.held.find((i) => i.id === input.itemId);
   // Released by this rule already: the queue is running the job again after the run itself failed.
-  if (!item) return file.releases.some((r) => r.itemId === input.itemId && byRule(r));
-  if (item.turnId && (modelRetriesOf(file).get(item.turnId) ?? 0) >= MODEL_RETRY_LIMIT) {
-    capRuleReleases(file, item.turnId);
-    await saveCaseFile(scope, stored, { by: systemActor(RULE_ID), now: input.at });
+  if (!item) return file.releases.some((r) => r.itemId === input.itemId && byRule(r, rule));
+  const spent = !!item.turnId && (runsOf(file, rule).get(item.turnId) ?? 0) >= MODEL_RETRY_LIMIT;
+  const overtaken = rule === RULES.draft && !!item.turnId && draftSuperseded(file, item.turnId);
+  if (spent || overtaken) {
+    if (spent) capRuleReleases(file, rule, item.turnId!);
+    await saveCaseFile(scope, stored, { by: systemActor(rule.id), now: input.at });
     return false;
   }
   const human = item.approver.kind === 'human' ? item.approver : item.approver.then;
-  const approver: ApproverSlot = { kind: 'rules', id: RULE_ID, then: human };
+  const approver: ApproverSlot = { kind: 'rules', id: rule.id, then: human };
   const release: HoldRelease = {
     itemId: item.id,
     turnId: item.turnId,
     approver,
-    words: 'Run again by itself after the model could not answer',
+    words: rule.words,
     at: input.at.toISOString(),
     reason: item.reason,
     asked: item.asked,
@@ -162,6 +222,16 @@ export async function releaseForModelRetry(
   };
   file.releases.push(release);
   file.held = file.held.filter((i) => i.id !== item.id);
-  await saveCaseFile(scope, stored, { by: systemActor(RULE_ID), now: input.at });
+  await saveCaseFile(scope, stored, { by: systemActor(rule.id), now: input.at });
   return true;
 }
+
+export const releaseForModelRetry = (
+  scope: BusinessScope,
+  input: { caseFileId: string; itemId: string; at: Date },
+) => releaseByRule(scope, RULES.turn, input);
+
+export const releaseForDraftRetry = (
+  scope: BusinessScope,
+  input: { caseFileId: string; itemId: string; at: Date },
+) => releaseByRule(scope, RULES.draft, input);

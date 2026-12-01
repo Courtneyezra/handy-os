@@ -1,7 +1,11 @@
-/** An error safe to print: a database URL's user and password are not part of the message. */
+/**
+ * An error safe to print or to store on a queue row. A database URL's user and password are not part
+ * of it, nor are the values a failed query carried: the query layer appends them after `params:`,
+ * they can be a person's words, and neither a log nor the queue is reached by erasure or retention.
+ */
 export function publicMessage(error: unknown): string {
   const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
-  return message.replace(/postgres(?:ql)?:\/\/\S+/gi, 'postgres://redacted');
+  return message.replace(/\nparams: [\s\S]*/, '').replace(/postgres(?:ql)?:\/\/\S+/gi, 'postgres://redacted');
 }
 
 /** Print the error as `publicMessage` makes it safe, and end the process. */

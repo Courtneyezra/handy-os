@@ -503,7 +503,15 @@ async function quoteThrough(
     maxTokens: 1500,
   });
   calls.push(res.record);
-  if (!res.output) return failed(res.error ?? 'the intake model returned nothing');
+  if (!res.output) {
+    const unwritten = failed(res.error ?? 'the intake model returned nothing');
+    // A refusal is the model declining, which the same call would do again.
+    if (res.refused) return unwritten;
+    return {
+      ...unwritten,
+      modelFailure: { status: res.failure === 'provider' ? (res.status ?? null) : null },
+    };
+  }
 
   const named = await jobsFromTool(conn, file);
   let out = clampIntake(withoutRegulatedWork(res.output, named));

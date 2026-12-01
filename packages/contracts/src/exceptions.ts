@@ -274,6 +274,8 @@ export const CommunicationRecovery = z.strictObject({
     'unresolved_hold',
     'model_failure',
     'inbound_exhausted',
+    /** A message that never became a turn: its words are on its `inbound_receipts` row. */
+    'inbound_not_recorded',
     'delivery_unknown',
     'delivery_failed',
     'customer_waiting',

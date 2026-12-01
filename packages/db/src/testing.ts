@@ -83,6 +83,27 @@ export async function snapshotTestDatabase(database: TestDatabase): Promise<() =
 }
 
 /**
+ * Make the database refuse a table's inserts as a full disk does, inside the writer's own
+ * transaction, until the returned call lifts it. `when` is a condition on `new`: the inserts of one
+ * test, in a file whose database they all share.
+ */
+export async function refuseInserts(
+  database: TestDatabase,
+  table: string,
+  when: string,
+): Promise<() => Promise<void>> {
+  const name = `test_refusal_${randomUUID().replaceAll('-', '')}`;
+  await database.admin(`CREATE FUNCTION ${name}() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'could not extend file: No space left on device' USING ERRCODE = 'disk_full'; END $$`);
+  await database.admin(
+    `CREATE TRIGGER ${name} BEFORE INSERT ON ${table} FOR EACH ROW WHEN (${when}) EXECUTE FUNCTION ${name}()`,
+  );
+  return async () => {
+    await database.admin(`DROP FUNCTION ${name}() CASCADE`);
+  };
+}
+
+/**
  * Why a promise was rejected, as one string: the error's message and every cause under it. Drizzle
  * wraps the database's own error ("violates row-level security policy") as the cause of its
  * "Failed query", so a test that reads only the top message never sees the reason.

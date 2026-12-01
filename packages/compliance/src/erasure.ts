@@ -71,6 +71,7 @@ import {
   redactProperty,
   redactQuoteWords,
   redactTurn,
+  redactInboundReceipt,
   type Redaction,
 } from './redact';
 
@@ -93,6 +94,7 @@ const {
   objectives,
   parties,
   partyIdentifiers,
+  inboundReceipts,
   properties,
   quoteVersions,
   quotes,
@@ -381,7 +383,7 @@ async function completeRequest(
   const ids = (rows: Array<{ id: string }>) => rows.map((row) => row.id);
 
   const identifiers = await tx
-    .select({ id: partyIdentifiers.id })
+    .select({ id: partyIdentifiers.id, value: partyIdentifiers.value })
     .from(partyIdentifiers)
     .where(and(eq(partyIdentifiers.businessId, businessId), inArray(partyIdentifiers.partyId, partyIds)));
   const identifierIds = ids(identifiers);
@@ -452,6 +454,24 @@ async function completeRequest(
         .where(and(eq(turns.businessId, businessId), isNull(turns.redactedAt), turnsOf))
     : [];
   await count('turns', ids(theirTurns), (id) => redactTurn(scope, id, how));
+
+  // Messages from their numbers that never became turns. Read before the numbers are erased below.
+  const unrecorded = identifiers.length
+    ? await tx
+        .select({ id: inboundReceipts.id })
+        .from(inboundReceipts)
+        .where(
+          and(
+            eq(inboundReceipts.businessId, businessId),
+            isNull(inboundReceipts.redactedAt),
+            inArray(
+              inboundReceipts.sender,
+              identifiers.map((row) => row.value),
+            ),
+          ),
+        )
+    : [];
+  await count('inbound_receipts', ids(unrecorded), (id) => redactInboundReceipt(scope, id, how));
 
   const files = await tx
     .select({ id: caseFiles.id })

@@ -646,7 +646,8 @@ below names the test or journey that proves it.
   and quoter reopen behavior. The [domain gate contract](../domain/README.md#the-scoping-gate-srcgatets)
   owns field thresholds and the description fallback. The transition tool also requires
   the conversation’s job type and location; a refused conversation move is held for a person. A ready case
-  whose quote is deferred or unavailable lands on Ben's list. The quote-promise handling above
+  whose quote is deferred or unavailable lands on Ben's list; a draft the model could not write is
+  [run again by itself](../../docs/comms-recovery.md#work-that-is-run-again-by-itself) first. The quote-promise handling above
   owns suppression of promises when drafting cannot proceed. A photo already held for customer-media review adds no
   second lead media-review card. Proved by
   [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), including postcode-only tap briefs,
@@ -779,7 +780,7 @@ back to the frozen link.
   lead's rides in it (a new web form's first turn, where the shut WhatsApp window lets the lead stage
   only the approved acknowledgement), each question the case router read in her message, other than
   one asking only the price or for a quote, is named on a `lead_flag` card on Ben's desk that holds
-  nothing (`unansweredBesideQuote` in [`desk-turn.ts`](src/turn/desk-turn.ts)). The words are
+  nothing (`unansweredNote` in [`desk-turn.ts`](src/turn/desk-turn.ts)). The words are
   composed to the founder's framework and checked in code (`quoteMessageProblems`: greeting by first
   name, people first and the instant price only for an instant version, when it can be done only as
   its quote page says it (done within 7 days only while the page's first day is inside the week, else
