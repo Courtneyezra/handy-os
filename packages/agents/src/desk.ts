@@ -117,6 +117,7 @@ import {
   isCallOfferLine,
   isModelRetry,
   isReady,
+  newerMessageAnswered,
   questionsOf,
   scopedReady,
   recordedScope,
@@ -508,6 +509,13 @@ export const REGULATED_NOTICE_FACT = 'ben_notified:regulated_work';
 export const LEAD_FLAG_FACT = 'ben_notified:lead_flag';
 /** A router notice the conversation went on past: a marker on the case, not a card (the founder's decision of 18 Nov 2026). */
 export const ROUTER_NOTICE_FACT = 'ben_notified:router_notice';
+
+/**
+ * Ben's note on a turn the model failed that the model-retry rule does not run again, because the
+ * customer's newer message was answered first (`Desk.released`).
+ */
+const overtakenNote = (questions: readonly string[]): string =>
+  `The desk could not answer this message and replied to the customer's next one, so check that reply answered what they asked here: ${questions.map((question) => `"${question}"`).join(', ')}`;
 
 const OPT_OUT_HELD =
   'the opt-out hold stands: no specialist read this turn, no reply was composed and nothing was sent, until a person releases it';
@@ -4232,11 +4240,27 @@ export class Desk implements DeskLike {
     if (hold?.held) return undrafted(threadHeldNote(hold.by));
     if (redraft && (file.stage !== 'ready' || !original || draftSuperseded(file, original.id)))
       return undrafted('the case moved on before the draft could run');
-    const source = original ?? file.turns.findLast((t) => t.direction === 'inbound');
-    if (!source) throw new Error('the released question has no customer turn');
     // A turn the model failed has had no answer from anyone: it is run again as the customer's own,
     // where a person's release asks only what was held.
     const rerun = isModelRetry(release);
+    // Unless the customer wrote again and was answered, with this message in the thread: a reply to it
+    // now would be a second reply to a message the conversation has moved past. What they asked in it
+    // is Ben's to check against that reply.
+    if (rerun && original && newerMessageAnswered(file, original.id)) {
+      const questions = questionsOf(file, original.id);
+      let decision: 'none' | 'hold' = 'none';
+      if (questions.length) {
+        const why = overtakenNote(questions);
+        if (!(await this.leadFlag(file, original, why))) {
+          this.holdFor(file, 'lead_flag', why, { turn: original });
+          decision = 'hold';
+        }
+      }
+      const note = 'not run again: the customer has written since and been answered';
+      return this.nothing(file, party.personId, runId, [], note, decision);
+    }
+    const source = original ?? file.turns.findLast((t) => t.direction === 'inbound');
+    if (!source) throw new Error('the released question has no customer turn');
     // The messages the failed run read as one turn carry its run id. A `routed:` mark is shared by
     // every message passed to that handyman, so it names no one run.
     const together =
@@ -4616,31 +4640,7 @@ export class Desk implements DeskLike {
             holds.push(item);
           }
         },
-        card: async (why) => {
-          if (!this.deps.leadFlagCard) return false;
-          try {
-            await this.deps.leadFlagCard(file, turn);
-          } catch (error) {
-            rethrowObsoleteWork(error);
-            this.log(`lead flag: no card for conversation ${file.id} (${messageOf(error)}); held instead`);
-            return false;
-          }
-          const fact = recordFact(
-            file,
-            {
-              key: LEAD_FLAG_FACT,
-              value: why,
-              source: { kind: 'thread', turnId: turn.id },
-              by: DESK_APPROVER,
-            },
-            this.fileDeps(),
-          );
-          if (!fact.ok) {
-            this.log(`lead flag: the note was not kept on the case file (${fact.reason})`);
-            return false;
-          }
-          return true;
-        },
+        card: (why) => this.leadFlag(file, turn, why),
         log: (line) => this.log(line),
       },
       trigger,
@@ -4959,6 +4959,36 @@ export class Desk implements DeskLike {
   }
 
   // ---------------------------------------------------------------- holds
+
+  /**
+   * Puts a note for Ben on his desk as a card that holds nothing, the note kept on the case file under
+   * the turn. False when no card could go or the note could not be kept: the caller holds it instead.
+   */
+  private async leadFlag(file: CaseFile, turn: Turn, why: string): Promise<boolean> {
+    if (!this.deps.leadFlagCard) return false;
+    try {
+      await this.deps.leadFlagCard(file, turn);
+    } catch (error) {
+      rethrowObsoleteWork(error);
+      this.log(`lead flag: no card for conversation ${file.id} (${messageOf(error)}); held instead`);
+      return false;
+    }
+    const fact = recordFact(
+      file,
+      {
+        key: LEAD_FLAG_FACT,
+        value: why,
+        source: { kind: 'thread', turnId: turn.id },
+        by: DESK_APPROVER,
+      },
+      this.fileDeps(),
+    );
+    if (!fact.ok) {
+      this.log(`lead flag: the note was not kept on the case file (${fact.reason})`);
+      return false;
+    }
+    return true;
+  }
 
   /**
    * Holds one item for a person: the approver for its exception, what was asked (the raise site's

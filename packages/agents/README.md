@@ -666,8 +666,10 @@ below names the test or journey that proves it.
   customer input during release. A release by the model-retry rule carries nobody's answer, so that
   turn is run again as the customer's own (`DeskHooks.rerun`): every message the failed run read
   and the case router's questions for it, and never the `answer_ready_reopen_v1` template. Its
-  decisions and any send go under the release's run id, apart from the first run's. Proved, with the
-  desk queue's replay of a turn that asked something, by the worker's
+  decisions and any send go under the release's run id, apart from the first run's. Once the customer
+  has written again and been answered (`newerMessageAnswered`), the turn is not run again and nothing
+  is sent: the case router's questions for it go on Ben's desk as a card that holds nothing. Proved,
+  with the desk queue's replay of a turn that asked something, by the worker's
   [`rerun-turn.test.ts`](../../apps/worker/src/rerun-turn.test.ts). The run is also shown the ask
   the failed run handed to a person, and keeps the router's reading that the turn asked nothing
   (`HoldRelease.asksNothing`), so its reply times the quote's follow-ups again only when it answers

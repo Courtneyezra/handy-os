@@ -9,6 +9,11 @@
  * card is cleared with it (`raiseConversationHolds`). No person answered anything, so the desk runs it
  * as the customer's own turn, where a person's release answers the one question held.
  *
+ * A turn the customer has written past, and been answered on, is not run again (`newerMessageAnswered`):
+ * that reply was written with the failed message in the thread, so running it again would send a second
+ * reply to a message the conversation has moved past. The questions the case router read in it go to Ben
+ * instead, on a card that holds nothing (the desk's `released`).
+ *
  * The retries are bounded a customer's turn: after `MODEL_RETRY_LIMIT` automatic runs of the same
  * turn, nothing more is scheduled and the card stays for Ben. The count is of the TURN, never of the
  * held item: each run that fails holds a new item under a new id, so a limit counted an item was
@@ -28,7 +33,7 @@
  */
 import { systemActor } from '@handy-os/contracts';
 import { enqueueJob, type BusinessScope } from '@handy-os/db';
-import type { ApproverSlot, CaseFile, HoldRelease } from './case-file';
+import { coveredByReply, type ApproverSlot, type CaseFile, type HoldRelease } from './case-file';
 import { loadCaseFile, saveCaseFile } from './database-store';
 
 /**
@@ -123,6 +128,20 @@ export const modelRetriesOf = (file: Pick<CaseFile, 'releases' | 'flags'>) => ru
 export const draftRetriesOf = (file: Pick<CaseFile, 'releases' | 'flags'>) => runsOf(file, RULES.draft);
 
 /**
+ * Whether the customer has written since a turn and a reply has answered that newer message: the
+ * desk's reply to it, or a person's own words after it. A reply to the turn itself does not count, so a
+ * turn whose reply went before a later pass of it failed is still run again.
+ */
+export function newerMessageAnswered(file: CaseFile, turnId: string): boolean {
+  const at = file.turns.findIndex((turn) => turn.id === turnId);
+  if (at < 0) return false;
+  const { partyId } = file.turns[at]!;
+  return file.turns
+    .slice(at + 1)
+    .some((turn) => turn.direction === 'inbound' && turn.partyId === partyId && coveredByReply(file, turn));
+}
+
+/**
  * Whether the draft owed to a turn is no longer the desk's to run again by itself: the case has a
  * quote, or the customer has written since, and that message is read on its own.
  */
@@ -186,7 +205,8 @@ function capRuleReleases(file: CaseFile, rule: Rule, turnId: string): void {
 
 /**
  * Release a held item by rule so it can be run again. Refuses (returns false) when the item is no
- * longer held for another reason: a person answered it, or the customer's next message moved the case on.
+ * longer held: a person answered it. Whether the customer's newer message has overtaken the turn is the
+ * desk's to read as it runs (`newerMessageAnswered`), since the customer may write while the run waits.
  *
  * Refuses too when the turn's runs are already spent, which only a job queued before the limit was
  * counted a turn can find, and when a draft is superseded: the item stays held, any surplus releases
