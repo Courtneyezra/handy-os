@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** Ben's one screen: what needs him in the order he works it, the agents' status, and his team's week. */
-import type { ExceptionItem, HomeHandyman } from '@handy-os/contracts';
+import type { ExceptionItem, HomeHandyman, HomeQuietQuote } from '@handy-os/contracts';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -332,5 +332,81 @@ describe('the overview', () => {
     await userEvent.click(craig);
     const card = await screen.findByRole('dialog', { name: 'Handyman' });
     expect(within(card).getByRole('tab', { name: /Diary/ })).toBeVisible();
+  });
+});
+
+// The approved plan for Ben's view (quote follow-ups part 2): a quiet quote is a watched row that
+// says how far they got and which follow-ups went, with nothing to decide.
+describe('the quiet quotes', () => {
+  const quiet = (
+    n: number,
+    title: string,
+    over: Pick<HomeQuietQuote, 'reach' | 'stop' | 'followUps'>,
+  ): HomeQuietQuote => ({
+    jobId: uuid(n),
+    title,
+    district: 'NG1',
+    quotedAt: '2026-10-05T09:00:00.000Z',
+    ...over,
+  });
+  const show = (quietQuotes: HomeQuietQuote[]) =>
+    renderApp({
+      at: '/desk',
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [] }),
+        ...answer('deskHome', emptyDeskHome({ quietQuotes })),
+      },
+    });
+
+  it('are watched rows saying how far each got and which follow-ups went, beside nothing to do', async () => {
+    show([
+      quiet(60, 'Shelf fitting', { reach: 'book', stop: null, followUps: ['first', 'second'] }),
+      quiet(61, 'Bathroom sealant', {
+        reach: 'book',
+        stop: { step: 'card_declined', reason: 'insufficient_funds' },
+        followUps: ['second', 'day_three'],
+      }),
+      quiet(62, 'Fence panel repair', { reach: 'unopened', stop: null, followUps: [] }),
+      quiet(63, 'Dripping tap', {
+        reach: 'book',
+        stop: { step: 'book_blocked', reason: 'early_start' },
+        followUps: ['first'],
+      }),
+      quiet(64, 'Curtain rail', {
+        reach: 'opened',
+        stop: null,
+        followUps: ['first', 'second', 'day_three'],
+      }),
+      quiet(65, 'Door handle', {
+        reach: 'book',
+        stop: { step: 'card_declined', reason: 'declined' },
+        followUps: ['day_three'],
+      }),
+    ]);
+    const watched = await screen.findByRole('region', { name: 'Quiet quotes' });
+    const rows = within(watched).getAllByRole('button');
+    const said = [
+      "Tapped Book, didn't pay · Follow-ups 1 and 2 sent",
+      'Card declined: not enough funds · Follow-up 2 and the day-3 reminder sent',
+      'Never opened · No follow-ups sent',
+      'Stopped: early start not agreed · Follow-up 1 sent',
+      'Opened, not booked · Follow-ups 1 and 2 and the day-3 reminder sent',
+      'Card declined · The day-3 reminder sent',
+    ];
+    expect(rows).toHaveLength(said.length);
+    for (const [index, words] of said.entries()) expect(rows[index]).toHaveTextContent(words);
+    expect(rows[0]).toHaveTextContent('WatchShelf fittingNG1 · Quoted Mon 5 Oct, 10:00');
+    expect(watched).toHaveTextContent('Clears when they book or reply, or after 7 days.');
+    expect(await screen.findByText('Nothing needs you.')).toBeVisible();
+
+    await userEvent.click(rows[0]!);
+    expect(await screen.findByRole('dialog', { name: 'Job' })).toBeVisible();
+  });
+
+  it('are not shown when there are none', async () => {
+    show([]);
+    expect(await screen.findByRole('region', { name: 'Team this week' })).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Quiet quotes' })).toBeNull();
   });
 });

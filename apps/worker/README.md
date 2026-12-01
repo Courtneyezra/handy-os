@@ -104,7 +104,8 @@ stops them. The quoted stage has no nudge.
 
 [`quote-follow-up.ts`](src/quote-follow-up.ts) owns the checks and the send, the times are in
 @handy-os/quoting's `follow-up-times.ts`, and [`quote-follow-up.test.ts`](src/quote-follow-up.test.ts)
-proves them.
+proves them. What the record holds about the quote (`follow-up-record.ts`) is read the same way by
+[Ben's quiet-quote watch](../api/README.md#bens-home-read).
 
 ## The case router at the intake (WP1)
 

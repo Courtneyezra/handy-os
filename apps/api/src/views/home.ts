@@ -3,9 +3,10 @@
  *
  * The home is one card: how many things need him, one flow bar of the live jobs by stage (New,
  * Chatting, Quote, Sent, Booked, `FLOW_STAGES`) with the stuck ones counted, and the fixed actions
- * and queue items that need him. The same read carries the team board (each handyman's Monday to
- * Friday, the customer price booked this week, and his live customers, with the jobs nobody holds
- * apart) and what the system did on its own, which sit one tap away.
+ * and queue items that need him. Beside it are the quotes that have gone quiet (`quote_quiet`),
+ * watched for him with nothing to decide. The same read carries the team board (each handyman's
+ * Monday to Friday, the customer price booked this week, and his live customers, with the jobs nobody
+ * holds apart) and what the system did on its own, which sit one tap away.
  *
  * It decides nothing and sends nothing. Every proposal is a fixed rule over the rows, never a model:
  *
@@ -15,9 +16,9 @@
  *                 `HOME_NUDGE_AFTER_MINUTES`, the same test his Messages tab makes
  *
  * The queue is `exceptionsQueue` (./desk.ts), the same list the Needs me tab reads; a watch
- * (`WATCH_HOLD_REASONS`) marks a row amber and never counts as needing him. A day off is read through
- * the one resolver (`capacityOverDays`). What leaves here about a customer is a job's title and its
- * postcode district: no name, no number, no door.
+ * (`WATCH_HOLD_REASONS`, or a quiet quote) marks a row amber and never counts as needing him. A day
+ * off is read through the one resolver (`capacityOverDays`). What leaves here about a customer is a
+ * job's title and its postcode district: no name, no number, no door.
  */
 import { readHandymanThread } from '@handy-os/comms';
 import {
@@ -26,6 +27,7 @@ import {
   HOME_NUDGE_AFTER_MINUTES,
   isUuid,
   isWatchItem,
+  QUOTE_QUIET_WATCH_DAYS,
   type DeskHomeView,
   type FlowStage,
   type HomeFlowJob,
@@ -40,12 +42,18 @@ import {
   type HomeHandyman,
   type HomeJudgement,
   type HomeProposal,
+  type HomeQuietQuote,
   type JobStage,
   type ProgressStep,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { postcodeDistrict } from '@handy-os/domain';
-import { loadCurrentQuoteVersions, quoteLinksWereSent } from '@handy-os/quoting';
+import {
+  loadCurrentQuoteVersions,
+  quoteLinksWereSent,
+  quoteQuietness,
+  unbookedQuotesSent,
+} from '@handy-os/quoting';
 import { capacityOverDays } from '@handy-os/scheduling';
 import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { exceptionsQueue, loadHandymen, type ExceptionSource } from './desk';
@@ -551,6 +559,35 @@ function turnOf(stage: FlowStage, stuck: boolean, held: boolean, offered: boolea
   }
 }
 
+/** The unbooked quotes gone quiet in the days one is watched for, newest quote first. */
+async function quietQuotesOf(
+  scope: BusinessScope,
+  now: Date,
+  live: ReadonlyMap<string, LiveJob>,
+): Promise<HomeQuietQuote[]> {
+  const recent = await unbookedQuotesSent(scope, {
+    from: new Date(now.getTime() - QUOTE_QUIET_WATCH_DAYS * 86_400_000 + 1),
+    until: new Date(now.getTime() + 1),
+  });
+  const out: HomeQuietQuote[] = [];
+  for (const quote of recent) {
+    const job = live.get(quote.jobId);
+    if (!job) continue;
+    const { quiet, followUps } = await quoteQuietness(scope, quote, now);
+    if (!quiet) continue;
+    out.push({
+      jobId: quote.jobId,
+      title: job.title,
+      district: job.district,
+      quotedAt: quote.sentAt.toISOString(),
+      reach: quote.reach,
+      stop: quote.stop,
+      followUps,
+    });
+  }
+  return out;
+}
+
 export async function deskHome(
   scope: BusinessScope,
   now: Date,
@@ -645,6 +682,9 @@ export async function deskHome(
     assignee: item.assignee,
   }));
 
+  const quietQuotes = await quietQuotesOf(scope, now, liveById);
+  const quiet = new Set(quietQuotes.map((quote) => quote.jobId));
+
   // Each live job's flag: its most urgent queue item in red, else a watch in amber.
   const flagOf = (jobId: string): HomeFlag | null => {
     const red = decided.find((item) => item.job?.jobId === jobId);
@@ -656,6 +696,7 @@ export async function deskHome(
         watch: watched.kind === 'unassigned' ? 'awaiting_handyman_days' : 'late_start',
       };
     if (waiting.has(jobId)) return { tone: 'amber', watch: 'customer_waiting' };
+    if (quiet.has(jobId)) return { tone: 'amber', watch: 'quote_quiet' };
     return null;
   };
   const rowOf = (job: LiveJob): HomeCustomer => ({
@@ -778,6 +819,7 @@ export async function deskHome(
     },
     proposals,
     judgement,
+    quietQuotes,
     done: await doneForYou(scope, now, names),
     team,
     unheld,

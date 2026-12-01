@@ -3,7 +3,8 @@
  *
  *   1. Needs you: what waits on him, in order: customers waiting on a reply, calls to make or write
  *      up, quotes not sent, jobs nobody can take, then the rest. One customer's cards fold into one stack, whatever
- *      jobs and conversations they are about (the founder's instruction of 23 Nov 2026).
+ *      jobs and conversations they are about (the founder's instruction of 23 Nov 2026). Under it,
+ *      the quotes gone quiet are watched, with nothing to decide.
  *   2. Moving on its own: work with a handyman or a customer, which the desk chases by itself.
  *   3. Team this week: each handyman's week in the handyman app's colours, his calendar opening in
  *      place to change his days.
@@ -30,6 +31,7 @@ import { longDateLabel, plural, spanLabel, wordsOf } from '../lib/format';
 import { Failed, Loading } from '../ui/states';
 import { DeskCard, type DeskCardTarget } from './DeskCard';
 import { CALL_CARDS, exceptionLabel, OpeningInvoices, SettingsToCosign } from './DeskExceptions';
+import { QuietQuotes } from './DeskQuietQuotes';
 import { DeskTabs } from './DeskTabs';
 import './desk-overview.css';
 
@@ -606,7 +608,10 @@ export function DeskOverview() {
       <BriefStrip />
       {home.data && <MovingLane view={home.data} now={now} onOpen={setCard} />}
       <div className="dv-lanes dv-two">
-        <NeedsLane now={now} onOpen={setCard} />
+        <div className="dv-column">
+          <NeedsLane now={now} onOpen={setCard} />
+          {home.data && <QuietQuotes quotes={home.data.quietQuotes} onOpen={setCard} />}
+        </div>
         {home.isPending ? (
           <Loading label="Loading your desk" />
         ) : home.isError ? (

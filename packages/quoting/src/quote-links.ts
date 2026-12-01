@@ -10,7 +10,7 @@
  * no lock and does not lapse. Nothing here writes a price; the one price writer is price-writer.ts.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
-import { isUuid, type Actor } from '@handy-os/contracts';
+import { isUuid, type Actor, type JobStage } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { priceLockExpiry, priceLockState, type PriceLockState } from '@handy-os/domain';
 import { hasPendingQuoteInput, quoteHeldForPerson } from '@handy-os/desk';
@@ -198,7 +198,8 @@ export async function findQuoteLinkForJob(scope: BusinessScope, jobId: string): 
  */
 export type QuoteLinkStanding = 'open' | 'expired' | 'repricing' | 'frozen' | 'accepted' | 'none';
 
-const BEFORE_BOOKING = ['enquiry', 'scoping', 'quoted'];
+/** The job stages in which a quote is still to be booked. */
+export const BEFORE_BOOKING: readonly JobStage[] = ['enquiry', 'scoping', 'quoted'];
 
 /**
  * A job's quote link as it stands at `now`. `answering` names the customer turns the desk is

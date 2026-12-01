@@ -20,7 +20,6 @@ import {
   systemActor,
   type QuoteFollowUpLine,
   type QuoteFollowUpStep,
-  type QuotePageInteractionName,
 } from '@handy-os/contracts';
 import {
   appendEvent,
@@ -33,6 +32,7 @@ import {
 import { quoteFollowUpWords, upgradeCaseFile, type CaseFile } from '@handy-os/desk';
 import { addressesOfParty, optOutsOfParty } from '@handy-os/identity';
 import {
+  customerWroteAfter,
   dayThreeFollowUpDue,
   findQuoteLinkForJob,
   firstFollowUpDue,
@@ -42,8 +42,11 @@ import {
   nextSociable,
   publicSiteOriginOf,
   quoteFollowUpJobKey,
+  quoteFollowUpsSent,
   quoteLink,
   quoteLinkStandingOf,
+  quotePageStepsOf,
+  quoteReachOf,
   RECENT_MESSAGE_FROM_US_MS,
   RECENT_PAGE_STEP_MS,
   revisableVersion,
@@ -54,27 +57,6 @@ import { LostQueueClaimError } from './claim';
 import type { QueueWork } from './queue';
 
 const { caseFiles, conversations, events, jobs, parties, turns } = schema;
-
-/** A tap on Book, or any step after it: where a customer who has not paid stopped. */
-const BOOKING_STEPS: ReadonlySet<QuotePageInteractionName> = new Set([
-  'book_tapped',
-  'book_blocked',
-  'wallet_shown',
-  'wallet_day_changed',
-  'review_shown',
-  'review_left',
-  'address_asked',
-  'address_invalid',
-  'address_saved',
-  'pay_tapped',
-  'wallet_cancelled',
-  'payment_waiting',
-  'payment_resumed',
-  'payment_cancel_tapped',
-  'payment_returned',
-  'payment_unconfirmed',
-  'card_declined',
-]);
 
 export interface QuoteFollowUpDeps {
   gate: GateDeps;
@@ -175,47 +157,8 @@ async function recordFollowUp(
   });
 }
 
-/** What the customer has done on the quote page for this version. */
-async function pageStepsOf(scope: BusinessScope, versionId: string) {
-  const rows = await scope.tx
-    .select({ payload: events.payload, at: events.occurredAt })
-    .from(events)
-    .where(
-      and(
-        eq(events.businessId, scope.businessId),
-        eq(events.type, 'quote_page.interaction'),
-        eq(events.subjectId, versionId),
-      ),
-    )
-    .orderBy(desc(events.occurredAt));
-  const names = new Set(rows.map((row) => (row.payload as { name: QuotePageInteractionName }).name));
-  return { names, lastAt: rows[0]?.at ?? null };
-}
-
 async function firstLineOf(scope: BusinessScope, versionId: string): Promise<QuoteFollowUpLine> {
-  const { names } = await pageStepsOf(scope, versionId);
-  if ([...names].some((name) => BOOKING_STEPS.has(name))) return 'book';
-  return names.has('quote_opened') ? 'opened' : 'unopened';
-}
-
-/** The follow-ups that have gone for a version, whichever message each was timed from. */
-async function followUpsSent(scope: BusinessScope, jobId: string, versionId: string) {
-  const rows = await scope.tx
-    .select({ payload: events.payload, at: events.occurredAt })
-    .from(events)
-    .where(
-      and(
-        eq(events.businessId, scope.businessId),
-        eq(events.type, 'quote.followed_up'),
-        eq(events.jobId, jobId),
-      ),
-    );
-  return new Map(
-    rows
-      .map((row) => ({ ...(row.payload as { quoteVersionId: string; step: QuoteFollowUpStep }), at: row.at }))
-      .filter((row) => row.quoteVersionId === versionId)
-      .map((row) => [row.step, row.at]),
-  );
+  return quoteReachOf((await quotePageStepsOf(scope, versionId)).names);
 }
 
 /** The customer's latest run of messages, whatever we have said since. */
@@ -277,7 +220,7 @@ async function followUpDue(
 
   // At most one of each for a version, and no first after the second: it would ask whether the quote
   // came through after we have said it is still there.
-  const sent = await followUpsSent(scope, jobId, versionId);
+  const sent = await quoteFollowUpsSent(scope, jobId, versionId);
   if (sent.has(step) || (step === 'first' && sent.has('second'))) return null;
 
   const [job] = await scope.tx
@@ -291,28 +234,10 @@ async function followUpDue(
   if (!stands || quote.versionId !== versionId) return null;
   // The quote on the link can still be booked, but a change they asked for waits for the handyman.
   if ((await revisableVersion(scope, jobId))?.revisionId) return null;
-  const page = await pageStepsOf(scope, versionId);
+  const page = await quotePageStepsOf(scope, versionId);
   if (page.names.has('paid')) return null;
 
-  const [wroteSince] = await scope.tx
-    .select({ id: turns.id })
-    .from(events)
-    .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
-    .innerJoin(
-      conversations,
-      and(eq(conversations.businessId, turns.businessId), eq(conversations.id, turns.conversationId)),
-    )
-    .where(
-      and(
-        eq(events.businessId, scope.businessId),
-        eq(events.type, 'turn.recorded'),
-        gt(events.seq, anchor.seq),
-        eq(turns.direction, 'inbound'),
-        eq(conversations.partyId, partyId),
-      ),
-    )
-    .limit(1);
-  if (wroteSince) return null;
+  if (await customerWroteAfter(scope, partyId, anchor.seq)) return null;
   // A message of theirs that intake kept but could not record is not among the turns above.
   if (await unrecordedInboundSince(scope, partyId, anchor.at)) return null;
 
@@ -365,7 +290,7 @@ async function followUpDue(
     // When the first went, or when it is still to go; one that never went holds nothing back.
     at = secondFollowUpDue(
       anchor.at,
-      sent.get('first') ?? (first.getTime() > now.getTime() ? first : null),
+      sent.get('first')?.at ?? (first.getTime() > now.getTime() ? first : null),
       windowEndsAt,
     );
   } else at = dayThreeFollowUpDue(anchor.at);
