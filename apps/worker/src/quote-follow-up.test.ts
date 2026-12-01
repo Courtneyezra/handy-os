@@ -777,7 +777,8 @@ describe('a quote with a change waiting for the handyman', () => {
     const customer = await quotedCustomer({ approve: handymanApprovedQuote });
     await configureReminder(true);
     await runUntil(at(customer.day, '11:00'));
-    await writesIn(customer.phone, 'Can you look at the other tap too? Are you insured?');
+    const asked = 'Can you look at the other tap too? Are you insured?';
+    const arrived = await writesIn(customer.phone, asked);
     clock += 2 * MINUTE;
     await draftAgentQuote(
       t.db,
@@ -790,9 +791,23 @@ describe('a quote with a change waiting for the handyman', () => {
       now(),
     );
     const answer = await weSay(customer, 'Yes, we are insured. Your updated quote is on its way.');
-    await withBusiness(t.db, business, (scope) =>
-      requeueQuoteFollowUps(scope, { jobId: customer.jobId, anchorTurnId: answer.turnId }, now()),
+    // With their message covered by the reply, the quote on the link stands open beside the change.
+    const { file } = openConversation(
+      { personId: customer.partyId, text: asked },
+      { newId: () => randomUUID() },
     );
+    file.turns[0]!.id = arrived.turnId;
+    file.turns.push({ ...file.turns[0]!, id: answer.turnId, direction: 'outbound' });
+    await withBusiness(t.db, business, async (scope) => {
+      await createCaseFile(scope, {
+        file,
+        conversationId: (await conversationOf(scope, customer.partyId))!.conversationId,
+        partyId: customer.partyId,
+        jobId: customer.jobId,
+        by: systemActor('test'),
+      });
+      await requeueQuoteFollowUps(scope, { jobId: customer.jobId, anchorTurnId: answer.turnId }, now());
+    });
     await runUntil(at(customer.day, '12:00', 6));
     await configureReminder(false);
     expect(await followedUp(customer)).toEqual([]);
