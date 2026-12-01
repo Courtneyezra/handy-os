@@ -314,9 +314,9 @@ booking the price now, and the founder changes it on **Settings**.
 - Ben's own manual price (`startManualQuote`) is not checked: he set it, so it is bookable at once.
   It still carries the badge where it qualifies.
 - `keepAnEyeOf` reads which open jobs carry Ben's keep-an-eye badge: **big** (the money line),
-  **complex** (any other reason) or **commercial** (a managing agent or business premises as the desk
-  reads the job's place, or a company the customer has named). Commercial alone holds nothing and
-  notifies nobody (ruling 251).
+  **complex** (any other reason) or **commercial** (a landlord, a managing agent or business
+  premises as the desk reads the job's place, or a company the customer has named). Commercial alone
+  holds nothing and notifies nobody (ruling 251).
 
 Proved by `src/review.test.ts` and `apps/api/src/held-price.test.ts`.
 

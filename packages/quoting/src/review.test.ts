@@ -115,7 +115,10 @@ async function converse(
   jobId: string,
   customer: string,
   text: string,
-  read: { companyName?: string; place?: 'managing_agent' | 'business_premises' | 'landlord' } = {},
+  read: {
+    companyName?: string;
+    place?: 'own_home' | 'landlord' | 'managing_agent' | 'business_premises';
+  } = {},
 ) {
   const { file } = openConversation(
     { personId: customer, text },
@@ -421,8 +424,10 @@ describe('the keep-an-eye badge', () => {
     return { jobId, customer, versionId };
   }
 
+  // The founder's later answer on ruling 159: every landlord is badged, company or not.
   it.each([
     ['a company they named', { companyName: 'Example Joinery Ltd' }],
+    ['a landlord naming no company', { place: 'landlord' }],
     ['a managing agent', { place: 'managing_agent' }],
     ['business premises', { place: 'business_premises' }],
   ] as const)('marks %s as commercial, selling at once with no card', async (_name, read) => {
@@ -432,11 +437,8 @@ describe('the keep-an-eye badge', () => {
     expect((await inBusiness(listOpenExceptions)).filter((row) => row.jobId === jobId)).toEqual([]);
   });
 
-  it.each([
-    ['a homeowner', {}],
-    ['a private landlord naming no company', { place: 'landlord' }],
-  ] as const)('leaves %s unmarked', async (_name, read) => {
-    const { jobId, customer } = await sold(read);
+  it('leaves a homeowner unmarked', async () => {
+    const { jobId, customer } = await sold({ place: 'own_home' });
     expect(await badgeOf(jobId, customer)).toBeUndefined();
   });
 

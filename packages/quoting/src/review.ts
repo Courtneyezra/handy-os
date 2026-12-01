@@ -119,13 +119,14 @@ export async function reviewReleasedAt(scope: BusinessScope, jobId: string): Pro
   return released ? new Date(released) : null;
 }
 
-const BUSINESS_PROPERTIES: ReadonlySet<string> = new Set(['managing_agent', 'business_premises']);
+/** Every landlord counts, naming a company or not: the founder's later answer on ruling 159. */
+const COMMERCIAL_PLACES: ReadonlySet<string> = new Set(['landlord', 'managing_agent', 'business_premises']);
 
 /**
  * Which of these jobs a person should keep an eye on, and why (ruling 159). Big and complex are
  * read from the job's current price. Commercial is the desk's reading of this job's place (a
- * managing agent or business premises), or a company the customer named in any conversation, so a
- * private landlord counts only by naming one. A job with no reason has no entry.
+ * landlord, a managing agent or business premises), or a company the customer named in any
+ * conversation. A job with no reason has no entry.
  */
 export async function keepAnEyeOf(
   scope: BusinessScope,
@@ -157,11 +158,11 @@ export async function keepAnEyeOf(
     // Newest first, as `caseFileOfJob` picks a job's conversation.
     .orderBy(desc(caseFiles.isOpen), desc(caseFiles.openedAt), desc(caseFiles.createdAt));
   const turnsOf = new Map<string, CaseFile['turns']>();
-  const businessPlaces = new Set<string>();
+  const commercialPlaces = new Set<string>();
   for (const conversation of onJobs) {
     const jobId = conversation.jobId!;
     if (!turnsOf.has(jobId)) turnsOf.set(jobId, conversation.turns ?? []);
-    if (conversation.place && BUSINESS_PROPERTIES.has(conversation.place)) businessPlaces.add(jobId);
+    if (conversation.place && COMMERCIAL_PLACES.has(conversation.place)) commercialPlaces.add(jobId);
   }
   const ofCustomers = await scope.tx
     .select({
@@ -199,7 +200,7 @@ export async function keepAnEyeOf(
     const reasons: KeepAnEyeReason[] = [];
     if (priced.includes('over_money_line')) reasons.push('big');
     if (priced.some((reason) => reason !== 'over_money_line')) reasons.push('complex');
-    if (businessPlaces.has(jobId) || companies.has(customerPartyId)) reasons.push('commercial');
+    if (commercialPlaces.has(jobId) || companies.has(customerPartyId)) reasons.push('commercial');
     if (reasons.length) out.set(jobId, reasons);
   }
   return out;
