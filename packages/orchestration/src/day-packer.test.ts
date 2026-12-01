@@ -22,13 +22,13 @@ import {
   openDays,
   setStandingDay,
   setTypedDay,
+  type LatLng,
   type SlotType,
 } from '@handy-os/scheduling';
 import { suggestedDay } from './day';
 import { suggestSlots, type SuggestSlotsInput } from './suggest-slots';
 import { addTestHandyman, addTestJob } from './testing';
 import { estimateTravelTime } from './travel';
-import type { LatLng } from './distance';
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;

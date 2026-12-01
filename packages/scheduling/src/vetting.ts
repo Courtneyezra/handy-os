@@ -1,11 +1,14 @@
 /**
  * Who Ben has cleared to take work: approved, insured on the day, and still working with the
- * business. Customer picks matches jobs from this list, and whoever would promise a customer a
- * handyman (a price going out, the morning brief) asks it first.
+ * business. The morning brief reads this list. Who is eligible for one job is the same list narrowed
+ * by what the job needs (`eligibleForJob`): customer picks matches jobs by it, and the price writer
+ * asks it before a customer is sent a price, since her page's days are those handymen's.
  */
 import { ROLES, roleGrants } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { distanceMiles } from './distance';
+import { jobNeeds, normaliseSkill } from './job-needs';
 import { ukDay } from './uk-time';
 
 const { contractorProfiles, parties, roleAssignments } = schema;
@@ -66,4 +69,40 @@ export async function vettedHandymen(scope: BusinessScope, now: Date): Promise<V
       ? [{ ...row, insuredUntil }]
       : [],
   );
+}
+
+export interface EligibleHandyman extends VettedHandyman {
+  /** How far the job is from his base, in miles; null for a job with no place yet. */
+  miles: number | null;
+}
+
+/**
+ * The vetted handymen who may take this job: covering every skill and accreditation it needs
+ * (`jobNeeds`), with it inside the radius he works from his base. A job with no place yet is matched
+ * on skills alone; a handyman with no base is never inside a radius.
+ */
+export async function eligibleForJob(
+  scope: BusinessScope,
+  jobId: string,
+  now: Date,
+): Promise<EligibleHandyman[]> {
+  const needs = await jobNeeds(scope, jobId);
+  const out: EligibleHandyman[] = [];
+  for (const handyman of await vettedHandymen(scope, now)) {
+    const has = new Set(handyman.skills.map(normaliseSkill));
+    if (!needs.skills.every((skill) => has.has(skill))) continue;
+    const accredited = new Set(handyman.accreditations.map(normaliseSkill));
+    if (!needs.accreditations.every((a) => accredited.has(a))) continue;
+    let miles: number | null = null;
+    if (needs.location) {
+      if (handyman.baseLatitude === null || handyman.baseLongitude === null) continue;
+      miles = distanceMiles(
+        { latitude: handyman.baseLatitude, longitude: handyman.baseLongitude },
+        needs.location,
+      );
+      if (miles > handyman.radiusMiles) continue;
+    }
+    out.push({ ...handyman, miles });
+  }
+  return out;
 }

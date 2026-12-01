@@ -275,8 +275,9 @@ describe('what the desk says of the page’s first day', () => {
 
   it('skips the days Priority keeps, which the page’s calendar does not offer', async () => {
     // Priority's reach is tomorrow and the day after (Thursday 8 and Friday 9 October): Pick a Day's
-    // days, the calendar's, begin on the Monday after them.
-    await handyman('Bea Weekday', ['glazing'], [1, 2, 3, 4, 5]);
+    // days, the calendar's, begin on the Monday after them. Bea also does the draft's own trades: its
+    // price is written before the glazing task lands, so its lines are what the job needs then.
+    await handyman('Bea Weekday', ['glazing', 'plumbing', 'shelving', 'door_fitting'], [1, 2, 3, 4, 5]);
     const token = await instantQuote('Glazing job', 'glazing', true);
     const page = await pageOf(token);
     expect(page.dates[0]?.day).toBe('2026-10-08');

@@ -36,6 +36,12 @@ const BY = systemActor('e2e-picks');
 const BEESTON = { latitude: 52.9254, longitude: -1.2155 };
 const LONDON = { latitude: 51.5072, longitude: -0.1276 };
 const SKILLS = ['plumbing', 'shelving'];
+/**
+ * Ben vetted the cast the week before. A draft is priced at the frozen `Date` (the fixture clock's
+ * start), which `now()` has already ticked past: a handyman approved at `now()` is not yet vetted when
+ * the draft lands, so nobody would cover the job and its price would wait on Ben's card.
+ */
+const VETTED_ON = new Date('2026-10-01T09:00:00Z');
 /** The skill only Sam has: the `noDays` job needs it. */
 const GAS = 'gas_fitting';
 
@@ -71,7 +77,7 @@ export async function seedCustomerPicksFixtures(
     });
     cast.set(member.name.split(' ')[0]!, partyId);
     await withBusiness(db, business, (scope) =>
-      vetHandyman(scope, { partyId, approved: true, insuredUntil: '2027-11-01', by: BY }, now()),
+      vetHandyman(scope, { partyId, approved: true, insuredUntil: '2027-11-01', by: BY }, VETTED_ON),
     );
   }
   // The job is in Beeston.
@@ -110,7 +116,7 @@ export async function seedCustomerPicksFixtures(
   });
   cast.set('Sam', sam);
   await withBusiness(db, business, (scope) =>
-    vetHandyman(scope, { partyId: sam, approved: true, insuredUntil: '2027-11-01', by: BY }, now()),
+    vetHandyman(scope, { partyId: sam, approved: true, insuredUntil: '2027-11-01', by: BY }, VETTED_ON),
   );
 
   const jobs = new Map<CustomerPicksName, string>();

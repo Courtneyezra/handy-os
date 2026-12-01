@@ -119,7 +119,7 @@ import {
   pricedLinesOfQuote,
   type PaymentTerms,
 } from '@handy-os/money';
-import { dayCapacity, dayFits, SLOT_CAPACITY_MIN, vettedHandymen } from '@handy-os/scheduling';
+import { dayCapacity, dayFits, eligibleForJob, SLOT_CAPACITY_MIN } from '@handy-os/scheduling';
 import { and, eq, inArray, isNull, max } from 'drizzle-orm';
 import { z } from 'zod';
 import { reprice, SkuResolutionError, UnknownMaterialError } from './engine';
@@ -2555,8 +2555,9 @@ export async function startManualQuote(
 /**
  * A draft has landed. On a job nobody holds (customer picks), Handy's price goes out now: the system
  * approves it and its link is queued through the quote-link sender and the one gate. It waits for Ben
- * instead while his `nobody_to_offer` card is open, which this raises when no handyman is vetted. On
- * a job a handyman already holds (a requote of his booked job), he is asked to approve it.
+ * instead while his `nobody_to_offer` card is open, which this raises when no vetted handyman fits
+ * the job's trade, accreditations and area (`eligibleForJob`). On a job a handyman already holds (a
+ * requote of his booked job), he is asked to approve it.
  */
 async function notifyDraft(scope: BusinessScope, jobId: string, versionId: string, now = new Date()) {
   const leadId = await liveLeadPartyId(scope, jobId);
@@ -2571,8 +2572,8 @@ async function notifyDraft(scope: BusinessScope, jobId: string, versionId: strin
   // The draft goes when Ben places the job (`sendHandyPrice`).
   const card = await openException(scope, exceptionKey.unassigned(jobId));
   if (card?.reason === 'nobody_to_offer') return;
-  // Her page would offer a booking that nobody can take.
-  if (!(await vettedHandymen(scope, now)).length) {
+  // Her page's days are the eligible handymen's: with none, it would offer no day to book.
+  if (!(await eligibleForJob(scope, jobId, now)).length) {
     await raiseUnassigned(scope, { jobId, reason: 'nobody_to_offer', by: PRICING_ENGINE, at: now });
     return;
   }

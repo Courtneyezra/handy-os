@@ -1,7 +1,7 @@
 /**
  * Straight-line distance, for "is this job inside his area". Lifted from handyservices-app
  * (`server/contractor-matcher.ts`). It is not travel time. Road minutes are `driveMinutes`
- * in `travel.ts`.
+ * in @handy-os/orchestration's `travel.ts`.
  */
 export interface LatLng {
   latitude: number;

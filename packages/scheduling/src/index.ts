@@ -14,6 +14,9 @@
  * (`recordImportedBooking`) is written straight in as confirmed, and a cutover standing day
  * (`importStandingDay`) is stored without a vouch until someone gives one. Customer notices use
  * `sendJobNotice` (SMS).
+ *
+ * Who may take a job is read here too (`eligibleForJob`): the handymen Ben has vetted, narrowed by
+ * what the job needs (`jobNeeds`), so customer picks and the price writer judge a job alike.
  */
 export {
   blockDate,
@@ -122,7 +125,9 @@ export {
   type JobNotice,
 } from './notices';
 export { addDays, isDay, UK_TIMEZONE, ukDateWords, ukDay, ukParts, weekdayOf, type UkParts } from './uk-time';
-export { vettedHandymen, type VettedHandyman } from './vetting';
+export { distanceMiles, type LatLng } from './distance';
+export { JobNotFoundError, jobNeeds, normaliseSkill, type JobNeeds } from './job-needs';
+export { eligibleForJob, vettedHandymen, type EligibleHandyman, type VettedHandyman } from './vetting';
 export {
   addWorkingMinutes,
   CONTACT_HOURS,

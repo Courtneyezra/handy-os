@@ -432,8 +432,6 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
                 throw new Error(`the quote door cannot observe ${unobserved.join(', ')} in ${journey.id}`);
             }
         handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
-        // Customer picks: nobody holds the job; Handy's price goes out with no handyman approving it.
-        fixture = await seedQuoteFixture(t.db, business, { handyman, lead: false });
         await withBusiness(t.db, business, async (scope) => {
           const [property] = await scope.tx
             .select({ latitude: schema.properties.latitude, longitude: schema.properties.longitude })
@@ -444,7 +442,8 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
                 eq(schema.properties.id, business.propertyId),
               ),
             );
-          // Sam is approved by Ben, insured, does the job's trades and lives round it.
+          // Sam is approved by Ben, insured, does the job's trades and lives round it: the price
+          // goes to her only when someone can take the job.
           await setContractorProfile(
             scope,
             {
@@ -464,6 +463,10 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
             { partyId: handyman, approved: true, insuredUntil: '2027-11-01', by: BY },
             NOW,
           );
+        });
+        // Customer picks: nobody holds the job; Handy's price goes out with no handyman approving it.
+        fixture = await seedQuoteFixture(t.db, business, { handyman, lead: false });
+        await withBusiness(t.db, business, async (scope) => {
           await judgeInstantPrice(scope, {
             quoteId: fixture.quoteId,
             jobId: fixture.jobId,

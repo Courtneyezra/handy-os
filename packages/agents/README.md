@@ -398,7 +398,7 @@ below names the test or journey that proves it.
   own price goes out whoever is free to do the job, and picks raises its own `unassigned` cards
   when nobody offers or claims it. After drafting, the worker's coverage port is false only while
   the job waits for Ben to place it (an open `nobody_to_offer` card: an unplaced postcode, a job
-  nobody is eligible for, or a draft with no handyman vetted): the reply then says the desk
+  nobody is eligible for, or a draft no vetted handyman fits): the reply then says the desk
   will come back to the customer and promises no time, and nothing more is held for him, since
   that card is the one signal (the founder's instruction of 23 Nov 2026). Extraction that returns the case to scoping or a draft that cannot
   proceed strips the quote promise; if nothing remains, the turn is held for Ben rather than

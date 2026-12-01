@@ -11,11 +11,11 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { revokeRole } from '@handy-os/identity';
-import { vettedHandymen } from '@handy-os/scheduling';
+import { eligibleForJob, vettedHandymen } from '@handy-os/scheduling';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { assignLead } from './assignments';
 import { nobodyEligible, vetHandyman } from './picks';
-import { addTestHandyman, addTestJob } from './testing';
+import { addTestHandyman, addTestJob, milesNorth, type TestJob } from './testing';
 
 /** 00:30 on 16 June in the UK, still the 15th in UTC. */
 const NOW = new Date('2026-06-15T23:30:00Z');
@@ -84,5 +84,35 @@ describe('nobodyEligible', () => {
       assignLead(scope, { jobId: held, contractorPartyId: lastDay, by: BY }, NOW),
     );
     expect(await nobody(held)).toBe(false);
+  });
+});
+
+describe('eligibleForJob', () => {
+  const eligible = async (job: Omit<TestJob, 'customerPartyId'>) => {
+    const jobId = await addTestJob(t.db, business, { customerPartyId: business.parties.customer, ...job });
+    const names = await withBusiness(t.db, business, (scope) => eligibleForJob(scope, jobId, NOW));
+    return names.map((h) => [h.name, h.miles]);
+  };
+
+  it('keeps a vetted handyman whose trade the job is, inside his radius', async () => {
+    expect(await eligible({ skills: ['Plumbing'], location: milesNorth(4) })).toEqual([
+      ['Last Day', expect.closeTo(4, 1)],
+    ]);
+  });
+
+  it('drops him for a trade he does not do', async () => {
+    expect(await eligible({ skills: ['plumbing', 'tiling'] })).toEqual([]);
+  });
+
+  it('drops him for an accreditation he does not hold', async () => {
+    expect(await eligible({ skills: ['plumbing'], accreditations: ['gas_safe'] })).toEqual([]);
+  });
+
+  it('drops him for a job outside his radius', async () => {
+    expect(await eligible({ skills: ['plumbing'], location: milesNorth(15) })).toEqual([]);
+  });
+
+  it('keeps him, at no distance, for a job whose address is not placed yet', async () => {
+    expect(await eligible({ skills: ['plumbing'], location: null })).toEqual([['Last Day', null]]);
   });
 });
