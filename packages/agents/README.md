@@ -164,6 +164,9 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   the first reply, even if the opening message describes the job, or beside another question. Where a call
   is offered, it comes first: the media ask follows a declined or unanswered offer, never accompanies it (rulings 250,
   266, 270). Never insist when the customer hesitates or refuses (ruling 3).
+  A reminder of the post-call follow-up that falls due while the WhatsApp window is shut is the
+  approved `video_request` template, sent as it is with no model call, under the ladder's `nudge`
+  level and the one-reminder limit below (`postCallReminder` in `src/turn/desk-turn.ts`).
   Ben's media requests, including the automatic post-call follow-up, count toward the same ask
   and reminder limits as the agent's (`mediaAsksIn`); they also count when deciding whether the
   customer has declined or promised media.
