@@ -311,6 +311,24 @@ describe('the exceptions queue', () => {
     expect(within(card!).getByRole('button', { name: 'Offer it round again' })).toBeVisible();
   });
 
+  // The founder's ruling: Ben's unclaimed alert says the job was paid as Priority.
+  it('says an unclaimed job was paid as Priority and is due sooner', async () => {
+    renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [unassigned(9, 30, [], 'unclaimed_priority')] }),
+      },
+    });
+    const [card] = await findCards();
+    expect(part(card!, 'What happened')).toHaveTextContent(
+      'Paid as Priority, and no handyman has claimed it.',
+    );
+    expect(part(card!, 'Why it stopped')).toHaveTextContent(
+      'Priority is due sooner than a standard job. It came to you 10:30.',
+    );
+    expect(card!).not.toHaveTextContent('no handyman to offer it to');
+  });
+
   it('says there was nobody to offer a job to, when there was not', async () => {
     renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [unassigned(5, 180, [])] }) } });
     const [card] = await findCards();

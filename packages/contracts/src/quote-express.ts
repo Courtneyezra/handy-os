@@ -88,7 +88,7 @@ export const QUOTE_PAGE_INTERACTIONS = [
 ] as const;
 export type QuotePageInteractionName = (typeof QUOTE_PAGE_INTERACTIONS)[number];
 
-export const QUOTE_DAY_CHANGE_SOURCES = ['strip', 'panel', 'wallet'] as const;
+export const QUOTE_DAY_CHANGE_SOURCES = ['strip', 'panel', 'card', 'wallet'] as const;
 export const QUOTE_PAY_MODES = ['deposit', 'full'] as const;
 export const QUOTE_WALLET_KINDS = ['apple', 'google', 'card'] as const;
 export type QuoteWalletKind = (typeof QUOTE_WALLET_KINDS)[number];

@@ -26,7 +26,8 @@ type PlainDay = QuotePageView['dates'][number];
  *   none      nothing yet: Book asks for a day first
  *   nearby    up to a few days the handyman is already nearby; he confirms one (the Flex tier)
  *   day       one exact day and part of it (Pick a Day, or the quote's one price where it has no tiers)
- *   priority  the next working day or within 48 hours, at its published premium
+ *   priority  a day inside the next working day or 48 hours, at its published premium
+ *   priority_48h  Priority on Handy's price: the same promise and premium, with no day picked
  *   relax     no day: the business picks one in its window (the Relax tier)
  */
 export type VisitChoice =
@@ -34,6 +35,7 @@ export type VisitChoice =
   | { kind: 'nearby'; days: string[] }
   | { kind: 'day'; day: string; slot: DiarySlot }
   | { kind: 'priority'; day: string; slot: DiarySlot }
+  | { kind: 'priority_48h' }
   | { kind: 'relax' };
 
 const NONE: VisitChoice = { kind: 'none' };
@@ -50,6 +52,7 @@ export function tierOfChoice(choice: VisitChoice, tiers: readonly Tier[]): FlexT
     case 'day':
       return 'pick_a_day';
     case 'priority':
+    case 'priority_48h':
       return 'priority';
     case 'relax':
       return 'relax';
@@ -121,6 +124,9 @@ export function validChoice(
       if (kept.length === choice.days.length) return choice;
       return kept.length ? { kind: 'nearby', days: kept } : NONE;
     }
+    case 'priority_48h':
+      // Chosen on Handy's price card, where she picks no day: back to what the page would choose.
+      return tierNamed(tiers, 'priority')?.days.length ? choice : defaultChoice(tiers, dates);
     default: {
       const day = daysFor(choice.kind, tiers, dates).find((d) => d.day === choice.day);
       if (!day) return NONE;
@@ -247,7 +253,7 @@ export function checkoutRequestFor(
     ...(choice.kind === 'nearby' ? { days: [...choice.days].sort() } : {}),
     ...(extras.declined.length ? { declined: [...extras.declined] } : {}),
     ...(extras.gift ? { gift: extras.gift } : {}),
-    ...(choice.kind === 'priority' ? { startWithinCancellationPeriod: true as const } : {}),
+    ...(tier === 'priority' ? { startWithinCancellationPeriod: true as const } : {}),
     ...(extras.options.length ? { options: [...extras.options] } : {}),
   };
 }
@@ -271,6 +277,8 @@ export function choiceShort(choice: VisitChoice): string {
       return shortDay(choice.day);
     case 'priority':
       return `Priority · ${shortDay(choice.day)}`;
+    case 'priority_48h':
+      return 'Within 48 hours';
     case 'relax':
       return 'We pick the day';
     default:
@@ -290,6 +298,8 @@ export function choiceLong(choice: VisitChoice, handymanName: string | null): st
       return `${longDay(choice.day)} · ${SLOT_LABELS[choice.slot].name.toLowerCase()}, ${SLOT_LABELS[choice.slot].hours}`;
     case 'priority':
       return `Priority · ${longDay(choice.day)}, ${SLOT_LABELS[choice.slot].name.toLowerCase()}`;
+    case 'priority_48h':
+      return 'Priority · within 48 hours';
     case 'relax':
       return 'We pick the day and tell you ahead';
     default:

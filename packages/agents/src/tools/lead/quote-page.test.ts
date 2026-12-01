@@ -50,6 +50,20 @@ describe("what the customer's quote page shows, as the desk may say it", () => {
     ).toBe("On your link you pick your day, and Flex (a few days when we're nearby) comes in cheaper.");
   });
 
+  // Ruling 284 asks for confirmed room before Priority is offered: the page offering it is that room.
+  it('names Priority only where the instant page offers it and has a day to show', () => {
+    const offered = { dateOptions: ['priority'] as QuotePageFacts['dateOptions'] };
+    expect(quotePageSentences(page(offered)).priority).toBe(
+      'Your link also has Priority: done within 48 hours with no day to pick, at the higher price shown there.',
+    );
+    expect(quotePageSentences(page()).priority).toBeUndefined();
+    expect(
+      quotePageSentences(page({ ...offered, windowDays: null, firstDay: null })).priority,
+    ).toBeUndefined();
+    // The full page names Priority among its own dates, not as a faster Handy's price.
+    expect(quotePageSentences(page({ ...offered, kind: 'full' })).priority).toBeUndefined();
+  });
+
   it("says the page's 12-month guarantee in its own words", () => {
     expect(quotePageSentences(page()).guarantee).toMatch(
       /12-month guarantee: if the work is not right, tell us and we will put it right at no charge within 12 months of the job\.$/,

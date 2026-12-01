@@ -570,6 +570,7 @@ function PicksBar({ post }: { post: FeedPostView }) {
     return (
       <div className="hp-bar won" role="status" aria-label="Booked">
         <p>
+          {picks.priority && <span className="hp-paid">Priority</span>}
           <b>You claimed it.</b> Booked for {dayOf(picks.yourClaim.day)}, {SLOT_WORDS[picks.yourClaim.slot]} ·{' '}
           {pounds(picks.handyPayPence)} for you
         </p>
