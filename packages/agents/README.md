@@ -105,8 +105,9 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   against the first. Proved by `src/quoting/quote-agent.test.ts`.
 - **A TV mount is one line.** Cable work and the bracket the model draws apart are added to the
   line that mounts the TV: their time, materials, notes and scope steps. A socket, aerial or network
-  cable run keeps its own line, as does cable work on a quote that mounts no TV. Proved by
-  `src/quoting/quote-agent.test.ts`.
+  cable run keeps its own line, as does cable work on a quote that mounts no TV. Cable work or a
+  bracket offered either way stays as its own either-or lines, and a mount offered either way
+  carries the extras on both. Proved by `src/quoting/quote-agent.test.ts`.
 - **A TV mount's extras are charged on top of its minimum.** The line records the minutes spent on
   cable work or on taking down an old mount or bracket: those of the lines folded into it, plus what
   the model says its own line holds. Hanging the TV and fitting its bracket are the mount. A redraft

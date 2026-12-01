@@ -250,7 +250,14 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
       versionId: quoteVersionId,
       reasons,
       totalPence: (await instantFastTrackPrice(scope, version)).totalPence,
-      lines: version.lines
+      // The open either-or options follow the lines: his pass sends them too, and he may change them.
+      lines: [
+        ...version.lines,
+        ...version.alternatives.map((option) => ({
+          ...option,
+          description: namedOnCard({ ...option, spare: true }),
+        })),
+      ]
         .filter((line) => line.status !== 'declined')
         .map((line) => ({
           lineKey: line.lineKey,

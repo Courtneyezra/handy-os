@@ -807,6 +807,51 @@ describe('the pricing rules a draft is settled by', () => {
     });
   });
 
+  // Either-or quote lines: the customer keeps one mount, and the cable work goes whichever it is.
+  it('puts a mount’s extras on both of its either-or options', () => {
+    const settled = settleDraft(
+      answer([
+        line('Wall mount TV on a tilting bracket', 'tv_mounting', 1, {
+          instead_of: 'Wall mount TV on a flat bracket',
+        }),
+        line('Wall mount TV on a flat bracket', 'tv_mounting', 1),
+        line('Hide TV cables in trunking', 'general_fixing', 0.5, {
+          materials: [{ ref: FIXINGS.ref, quantity: 1 }],
+        }),
+        line('Tidy TV cables behind the unit', 'general_fixing', 0.25, {
+          materials: [{ ref: FIXINGS.ref, quantity: 1 }],
+        }),
+      ]),
+      [FIXINGS],
+      null,
+    );
+    expect(
+      settled.lines.map((l) => [l.lineKey, l.insteadOf, l.minutes, l.extraMinutes, l.materials]),
+    ).toEqual([
+      ['line-1', 'line-2', 105, 45, [{ ref: FIXINGS.ref, quantity: 2 }]],
+      ['line-2', undefined, 105, 45, [{ ref: FIXINGS.ref, quantity: 2 }]],
+    ]);
+  });
+
+  it('keeps cable work offered either way as its own either-or lines', () => {
+    const settled = settleDraft(
+      answer([
+        line('Wall mount 55in TV', 'tv_mounting', 1),
+        line('Hide TV cables in trunking', 'general_fixing', 0.5),
+        line('Chase TV cables into the wall', 'general_fixing', 2, {
+          instead_of: 'Hide TV cables in trunking',
+        }),
+      ]),
+      [],
+      null,
+    );
+    expect(settled.lines.map((l) => [l.description, l.insteadOf, l.minutes])).toEqual([
+      ['Wall mount 55in TV', undefined, 60],
+      ['Hide TV cables in trunking', undefined, 30],
+      ['Chase TV cables into the wall', 'line-2', 120],
+    ]);
+  });
+
   // The captain's choice at review: cable time is charged on top of a mount's £120.
   it.each([
     ['the model’s own figure on a one-line mount', 'Wall mount TV and hide cables', 'tv_mounting', 30, 30],

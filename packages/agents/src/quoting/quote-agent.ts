@@ -450,20 +450,34 @@ function userPrompt(
 
 /**
  * A TV mount's cable work and bracket put on its own line (`tvExtraLines`), under the mount's key.
- * `inherited` names the lines whose extra time came from the earlier draft.
+ * A line of an either-or pair is never folded away: the customer keeps it or the other. A mount's
+ * extras go on its either-or option too, so keeping that one keeps them. `inherited` names the lines
+ * whose extra time came from the earlier draft.
  */
 function foldTvExtras(lines: DraftLine[], inherited: Set<string>): DraftLine[] {
-  const extras = tvExtraLines(lines);
-  for (const [from, into] of extras) {
-    const extra = lines[from]!;
-    const mount = lines[into]!;
+  const counted = lines.filter((line) => !line.insteadOf);
+  const unpaired = (line: DraftLine) => !lines.some((option) => option.insteadOf === line.lineKey);
+  const folds = [...tvExtraLines(counted)]
+    .map(([from, into]) => ({ extra: counted[from]!, mount: counted[into]! }))
+    .filter(({ extra }) => unpaired(extra))
+    .flatMap(({ extra, mount }) =>
+      [mount, ...lines.filter((option) => option.insteadOf === mount.lineKey)].map((into) => ({
+        extra,
+        mount: into,
+      })),
+    );
+  for (const { extra, mount } of folds) {
     mount.description = clamp(
       // "Hide cables" joins in lower case; "TV bracket" keeps its capitals.
       `${mount.description}; ${extra.description.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}`,
       120,
     );
     mount.minutes += extra.minutes;
-    if (chargedOnTopOfTvMount(extra.description)) {
+    if (
+      chargedOnTopOfTvMount(extra.description) &&
+      mount.category === 'tv_mounting' &&
+      mountsTv(mount.description)
+    ) {
       // A redraft that lists the extras as lines has restated them: adding the earlier figure
       // would charge them twice.
       if (inherited.delete(mount.lineKey)) delete mount.extraMinutes;
@@ -476,16 +490,17 @@ function foldTvExtras(lines: DraftLine[], inherited: Set<string>): DraftLine[] {
         (m) => m.ref === material.ref && !m.customerSupplies === !material.customerSupplies,
       );
       if (same) same.quantity += material.quantity;
-      else mount.materials.push(material);
+      else mount.materials.push({ ...material });
     }
-    mount.allowances.push(...extra.allowances);
+    mount.allowances.push(...extra.allowances.map((allowance) => ({ ...allowance })));
     mount.unresolved = clamp([mount.unresolved, extra.unresolved].filter(Boolean).join('; '), 300) || null;
     mount.confidence = Math.min(mount.confidence, extra.confidence);
     mount.assumptions = [...new Set([...mount.assumptions, ...extra.assumptions])];
     mount.notIncluded = [...new Set([...mount.notIncluded, ...extra.notIncluded])];
     mount.scopeSteps = [...new Set([...mount.scopeSteps, ...extra.scopeSteps])].slice(0, MAX_SCOPE_STEPS);
   }
-  return lines.filter((_, i) => !extras.has(i));
+  const folded = new Set(folds.map(({ extra }) => extra));
+  return lines.filter((line) => !folded.has(line));
 }
 
 /** The model's answer made safe: every ref checked against the catalogue, every key against the prior attempt. */

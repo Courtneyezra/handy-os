@@ -439,6 +439,52 @@ describe('the quote agent’s draft', () => {
     expect(prior?.lines[0]).toMatchObject({ extraMinutes: 30 });
   });
 
+  // The same choice where the quote offers two mounts, the customer keeping one (either-or lines).
+  it('keeps an either-or mount’s extra time charged on top through his approval and a redraft', async () => {
+    const business = seeded.second;
+    const jobId = await newJob(business);
+    const mount = (lineKey: string, description: string) => ({
+      lineKey,
+      description,
+      category: 'tv_mounting' as const,
+      minutes: 90,
+      extraMinutes: 30,
+      materials: [],
+      confidence: 0.9,
+      assumptions: [],
+    });
+    const draft = await draftAgentQuote(
+      t.db,
+      business,
+      draftInput(jobId, {
+        pricedForPartyId: business.parties.contractor,
+        lines: [
+          mount('line-1', 'Wall mount a TV; hide the cables'),
+          {
+            ...mount('line-2', 'Wall mount a TV on a tilting arm; hide the cables'),
+            insteadOf: 'line-1',
+          },
+        ],
+        openQuestions: [],
+      }),
+    );
+    const read = () => withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, draft.versionId));
+    // As above: £120 for the hour of mounting and £33.50 of cables, in whole pounds.
+    expect((await read())?.alternatives.map((line) => line.linePence)).toEqual([15_400]);
+    const approved = await approveOrEditQuote(t.db, business, {
+      versionId: draft.versionId,
+      byPartyId: business.parties.contractor,
+      edit: { lines: [{ lineKey: 'line-1', minutes: 105 }] },
+    });
+    const next = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, approved.versionId));
+    expect(next?.alternatives.map((line) => line.linePence)).toEqual([15_400]);
+    const prior = await withBusiness(t.db, business, (scope) => priorAttempt(scope, jobId));
+    expect(prior?.lines.map((line) => [line.lineKey, line.extraMinutes])).toEqual([
+      ['line-1', 30],
+      ['line-2', 30],
+    ]);
+  });
+
   it('redrafts after his clarification as a new version carrying a diff against the first', async () => {
     const jobId = await newJob(seeded.first);
     const v1 = await draftAgentQuote(t.db, seeded.first, draftInput(jobId));

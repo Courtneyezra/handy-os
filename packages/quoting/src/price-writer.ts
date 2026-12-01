@@ -3175,6 +3175,27 @@ async function priceEdit(
     }
   }
 
+  // A line's time on its extras is priced apart (a TV mount's), and the record alone holds it, for a
+  // counted line and for an either-or option alike.
+  const recorded = record.factorBasis as PriceFactorBasis | undefined;
+  const recordedLines = [
+    ...(recorded?.lines ?? []),
+    ...(recorded?.alternatives ?? []).map((alternative) => alternative.line),
+  ];
+  const asRateLine = ({ reprice: line }: PlannedLine) => {
+    const extraMinutes = recordedLines.find(
+      (priced) => priced.key === line.lineId && priced.category === line.category,
+    )?.extraMinutes;
+    return {
+      lineId: line.lineId,
+      description: line.description,
+      category: line.category,
+      minutes: line.timeEstimateMinutes,
+      ...(extraMinutes ? { extraMinutes } : {}),
+      materials: line.materials,
+    };
+  };
+
   // A rate-card version uses its assignee’s card; anything else uses the engine.
   const toPrice = preservedLines.length
     ? plan.lines.filter((line) => !preservedLines.some((old) => old.lineKey === line.facts.lineKey))
@@ -3183,19 +3204,7 @@ async function priceEdit(
   const totals =
     record.engine === 'rate_card' && (record.factorBasis || record.rateCard)
       ? priceLinesAtPriceCard(
-          pricingLines.map((l) => {
-            const priced = (record.factorBasis as PriceFactorBasis | undefined)?.lines.find(
-              (line) => line.key === l.reprice.lineId && line.category === l.reprice.category,
-            );
-            return {
-              lineId: l.reprice.lineId,
-              description: l.reprice.description,
-              category: l.reprice.category,
-              minutes: l.reprice.timeEstimateMinutes,
-              ...(priced?.extraMinutes ? { extraMinutes: priced.extraMinutes } : {}),
-              materials: l.reprice.materials,
-            };
-          }),
+          pricingLines.map(asRateLine),
           record.factorBasis?.card ?? priceCardOfRateCard(record.rateCard!),
           record.factorBasis
             ? { config: record.factorBasis.config, inputs: record.factorBasis.inputs }
@@ -3328,13 +3337,6 @@ async function priceEdit(
   const alternatives: AlternativeToWrite[] = [];
   if (open.length && 'factorBasis' in totals && record.factorBasis) {
     const factored = totals as RateCardTotals;
-    const asRateLine = ({ reprice: line }: PlannedLine) => ({
-      lineId: line.lineId,
-      description: line.description,
-      category: line.category,
-      minutes: line.timeEstimateMinutes,
-      materials: line.materials,
-    });
     for (const { option, timed, insteadOf } of open) {
       const withOption = priceLinesAtPriceCard(
         pricingLines.map((line) => asRateLine(line.facts.lineKey === insteadOf ? timed : line)),

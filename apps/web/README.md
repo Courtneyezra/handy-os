@@ -227,7 +227,8 @@ tracker and the web form:
   it marks urgency, not confirmed Priority capacity or a booked tier. All jobs also badges an open
   job **Keep an eye** with why (big, complex, commercial); the badge notifies nobody. A
   [price checked before it goes](../../packages/quoting/README.md#a-price-checked-before-it-goes) has
-  a card on the queue showing why, the figure and each line's time: Ben sends it as it stands, or
+  a card on the queue showing why, the figure and each line's time (an either-or option follows as
+  an “Or:” line, which the figure leaves out): Ben sends it as it stands, or
   changes a line's time or removes a line and reads the new price before sending. All jobs and the job page
   show staff who hold `customers.see_contact` (owner, admin, operator) the customer's own number
   when one is on file, to ring from their phone or copy; a handyman's screens never carry it. See

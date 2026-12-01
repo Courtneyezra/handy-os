@@ -97,7 +97,7 @@ const call = (
 };
 
 /** A job nobody holds whose two-line price is past the check line, so it waits for Ben. */
-async function heldPrice() {
+async function heldPrice(options: { eitherOr?: boolean } = {}) {
   const jobId = await addTestJob(t.db, business, {
     customerPartyId: business.parties.customer,
     postcode: 'NG7 2RD',
@@ -106,15 +106,31 @@ async function heldPrice() {
   const { versionId } = await draftAgentQuote(t.db, business, {
     jobId,
     pricedForPartyId: null,
-    lines: [1, 2].map((n) => ({
-      lineKey: `line-${n}`,
-      description: `Rehang internal door ${n}`,
-      category: 'carpentry' as const,
-      minutes: 220,
-      materials: [],
-      confidence: 0.9,
-      assumptions: ['The frame is sound'],
-    })),
+    lines: [
+      ...[1, 2].map((n) => ({
+        lineKey: `line-${n}`,
+        description: `Rehang internal door ${n}`,
+        category: 'carpentry' as const,
+        minutes: 220,
+        materials: [],
+        confidence: 0.9,
+        assumptions: ['The frame is sound'],
+      })),
+      ...(options.eitherOr
+        ? [
+            {
+              lineKey: 'line-3',
+              insteadOf: 'line-2',
+              description: 'Replace internal door 2',
+              category: 'carpentry' as const,
+              minutes: 300,
+              materials: [],
+              confidence: 0.9,
+              assumptions: ['The frame is sound'],
+            },
+          ]
+        : []),
+    ],
     openQuestions: [],
     explanation: 'We will rehang both doors.',
     flexDays: {},
@@ -161,6 +177,31 @@ it('shows what waits and why, and badges the job as big', async () => {
   expect(card).toMatchObject({ review: { totalPence: version.totalPence } });
   const { jobs } = DeskJobsView.parse(await (await call('deskJobs')).json());
   expect(jobs.find((job) => job.jobId === jobId)?.keepAnEye).toEqual(['big']);
+});
+
+// Either-or quote lines: his pass sends both options, so the card names the one the total leaves out.
+it('lists an either-or option after the lines, and takes his change to its time', async () => {
+  const { versionId, key } = await heldPrice({ eitherOr: true });
+  expect(await cardOf(key)).toMatchObject({
+    review: {
+      lines: [
+        { lineKey: 'line-1', description: 'Rehang internal door 1', minutes: 220 },
+        { lineKey: 'line-2', description: 'Rehang internal door 2', minutes: 220 },
+        { lineKey: 'line-3', description: 'Or: Replace internal door 2', minutes: 300 },
+      ],
+    },
+  });
+  const changed = await call(
+    'deskHeldPriceChange',
+    { exceptionId: key },
+    { versionId, lines: [{ lineKey: 'line-3', minutes: 240 }] },
+  );
+  expect(changed.status).toBe(200);
+  expect(await cardOf(key)).toMatchObject({
+    review: {
+      lines: [{ lineKey: 'line-1' }, { lineKey: 'line-2' }, { lineKey: 'line-3', minutes: 240 }],
+    },
+  });
 });
 
 it('opens nothing to handymen while the price waits', async () => {

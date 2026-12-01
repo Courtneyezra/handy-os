@@ -260,7 +260,8 @@ export async function priorAttempt(
   const version = await loadQuoteVersion(scope, current.id);
   if (!version) return null;
   const basis = (version.pricing as { factorBasis?: PriceFactorBasis } | null)?.factorBasis;
-  const extras = new Map(basis?.lines.map((line) => [line.key, line.extraMinutes]));
+  const recorded = [...(basis?.lines ?? []), ...(basis?.alternatives ?? []).map((other) => other.line)];
+  const extras = new Map(recorded.map((line) => [line.key, line.extraMinutes]));
   return {
     versionId: version.id,
     versionNo: version.versionNo,

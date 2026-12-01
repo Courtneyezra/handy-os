@@ -297,7 +297,10 @@ job waits for Ben, who checks it before the link goes. `reviewReasons` in
 [`@handy-os/domain`](../domain/README.md#the-check-on-a-big-or-complex-price-srcreview-holdts) is the
 rule; `quoteReviewReasons` (`src/review.ts`) reads the draft and its job for it. The money line is the
 `quoting.review_line_pence` setting (£500 when unset), measured on what the customer would pay
-booking the price now, and the founder changes it on **Settings**.
+booking the price now, and the founder changes it on **Settings**. A draft with an either-or pair
+waits when any pick the customer may keep gives a reason: the draft as counted, each option kept in
+turn, and every dearer option kept together; its time on site is judged on the longer of each pair.
+The **Keep an eye** badge reads the same picks while a pair is open.
 
 - `approveForPicks` holds such a draft: it stays a `draft`, keeps why under `pricing.review`, records
   `quote.version_held_for_review` and raises Ben's one `quote_review` card for the job. A held price
@@ -444,8 +447,10 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
     line it would replace, so an own price carries a time for it, until the customer keeps one of the
     two (`packages/orchestration/README.md`).
   - Where Ben's card names a line (out of bounds, a visit needed, a quote never sent) an option reads
-    "Or: …". The unsent quote's card lists each open one after the lines, with its price. Proved by
-    `apps/api/src/quote-choice.test.ts` and `apps/api/src/unsent-quotes.test.ts`.
+    "Or: …". The unsent quote's card and the held price's card list each open one after the lines,
+    with its price, and on the held card he may change its time or remove it. Proved by
+    `apps/api/src/quote-choice.test.ts`, `apps/api/src/unsent-quotes.test.ts` and
+    `apps/api/src/held-price.test.ts`.
   - A price edit keeps the pair. Extra work, and an edit once the customer has answered, leave the
     option not kept behind. An own price moves the option by the same share as its partner's labour.
   - A quote with a pair takes no commercial pricing experiment (`either_or`).
