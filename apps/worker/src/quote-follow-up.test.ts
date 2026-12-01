@@ -16,7 +16,6 @@ import {
   customerInputSequence,
   deliveryReported,
   receiveEmail,
-  receiveForm,
   receiveMessage,
   sendMessage,
   setConversationControl,
@@ -217,6 +216,7 @@ const tapDraft = (jobId: string, minutes: number, attempt: string) => ({
   ],
   openQuestions: [],
   explanation: 'We will fix your dripping tap.',
+  flexDays: {},
   attemptKey: `test:${jobId}:${attempt}`,
 });
 
@@ -251,9 +251,13 @@ async function handymanApprovedQuote(customerPartyId: string) {
   return { jobId, versionId, quoteId };
 }
 
-async function deliver(quote: { jobId: string; quoteId: string; versionId: string }) {
+async function deliver(
+  quote: { jobId: string; quoteId: string; versionId: string },
+  compose?: Parameters<typeof deliverQuoteNow>[2]['compose'],
+) {
   const delivered = await deliverQuoteNow(t.db, business, {
     ...quote,
+    compose,
     providers,
     publicSiteOrigin: ORIGIN,
     now: now(),
@@ -266,7 +270,12 @@ async function deliver(quote: { jobId: string; quoteId: string; versionId: strin
 
 /** A customer who asked at five to, and had their quote link on the hour or the time given. */
 async function quotedCustomer(
-  options: { time?: string; name?: string | null; approve?: typeof approvedQuote } = {},
+  options: {
+    time?: string;
+    name?: string | null;
+    approve?: typeof approvedQuote;
+    compose?: Parameters<typeof deliver>[1];
+  } = {},
 ) {
   const day = freshDay();
   const quotedAt = at(day, options.time ?? '10:00');
@@ -275,7 +284,7 @@ async function quotedCustomer(
   const arrived = await writesIn(phone, 'Can you fix a dripping tap?', options.name);
   clock = quotedAt.getTime();
   const quote = await (options.approve ?? approvedQuote)(arrived.partyId);
-  const sent = await deliver(quote);
+  const sent = await deliver(quote, options.compose);
   // A running worker takes the delivery's other work (the Feed post and its clocks) at once.
   await queuePass();
   const before = providers.messaging.sent.filter((m) => m.to === phone).length;
@@ -806,29 +815,12 @@ describe('a number WhatsApp has refused', () => {
   };
 
   it('gets no WhatsApp reminder, and Ben no unsent message, once the link has gone by text', async () => {
-    const day = freshDay();
-    clock = at(day, '09:55').getTime();
-    const phone = mobile();
-    const arrived = await receiveForm(
-      t.db,
-      business,
-      {
-        submissionId: randomUUID(),
-        name: 'Jo Example',
-        phone,
-        message: 'Can you fix a dripping tap?',
-        postcode: 'NG9 1AB',
-      },
-      { now },
-    );
-    if (arrived.outcome !== 'recorded') throw new Error(`the form was ${arrived.outcome}`);
-    clock = at(day, '10:00').getTime();
-    const quote = await approvedQuote(arrived.partyId);
-    await deliver(quote);
-    const wires = () => providers.messaging.sent.filter((m) => m.to === phone);
-    await queuePass();
-    expect(wires().map((m) => m.channel)).toEqual(['whatsapp']);
-    const report = await refuse(wires()[0]!.id);
+    // Composed words may not go by text as they are, so a refused link is queued to be sent again.
+    const customer = await quotedCustomer({ compose: async ({ link }) => `Your quote is here: ${link}` });
+    const channels = () =>
+      providers.messaging.sent.filter((m) => m.to === customer.phone).map((m) => m.channel);
+    expect(channels()).toEqual(['whatsapp']);
+    const report = await refuse(providers.messaging.sent.findLast((m) => m.to === customer.phone)!.id);
     if (report.outcome !== 'failed') throw new Error('something else carried the link');
     await withBusiness(t.db, business, (scope) =>
       requeueRefusedQuoteLink(scope, {
@@ -838,14 +830,14 @@ describe('a number WhatsApp has refused', () => {
       }),
     );
     await configureReminder(true);
-    await runUntil(at(day, '12:00', 6));
+    await runUntil(at(customer.day, '12:00', 6));
     await configureReminder(false);
-    expect(wires().map((m) => m.channel)).toEqual(['whatsapp', 'sms']);
-    expect(await followedUp(quote)).toEqual([]);
+    expect(channels()).toEqual(['whatsapp', 'sms']);
+    expect(await followedUp(customer)).toEqual([]);
     expect(
       await t.admin(
         "select 1 from exceptions where business_id=$1 and job_id=$2 and reason='message_unsent' and resolved_at is null",
-        [business.businessId, quote.jobId],
+        [business.businessId, customer.jobId],
       ),
     ).toEqual([]);
   });
