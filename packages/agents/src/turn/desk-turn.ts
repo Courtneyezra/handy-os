@@ -264,6 +264,11 @@ export interface DeskHooks {
   questions?: readonly string[];
   /** The router read the customer's message as asking nothing, such as a thanks or a pause. */
   asksNothing?: boolean;
+  /**
+   * The turn is run again by rule: answered as the customer's own, but the first run's decisions, and
+   * any reply it sent, are on record under the turn's id, so this run logs and sends under its run id.
+   */
+  rerun?: boolean;
   client: ModelClient;
   fileDeps: CaseFileDeps;
   send(input: {
@@ -973,6 +978,8 @@ async function leadTurn(
   awaitingDraft: string[],
 ): Promise<LeadDeskOutcome> {
   const scopedAt = file.benMarkedScoped?.at;
+  // Decisions are logged once a key: under the turn's id, a rerun's would be dropped as the first run's.
+  const loggedTurnId = trigger === 'inbound' && !hooks.rerun ? turn.id : null;
   const factsSince = file.facts.length;
   if (trigger === 'inbound') await confirmedSameAddress(file, turn, party, lead, hooks);
   const read = leadCaseOf(file, turn, party, {
@@ -1060,7 +1067,7 @@ async function leadTurn(
     await lead.recordDecisions(
       file,
       {
-        turnId: trigger === 'inbound' ? turn.id : null,
+        turnId: loggedTurnId,
         runId: hooks.runId,
         jobId: hooks.jobId,
         configVersion: 0,
@@ -1113,7 +1120,7 @@ async function leadTurn(
       return postCallReminder(file, party, leadCase, lead, hooks, hooks.nudge, config.version, byText);
   }
   const turnRef = {
-    turnId: trigger === 'inbound' ? turn.id : null,
+    turnId: loggedTurnId,
     runId: hooks.runId,
     jobId: hooks.jobId,
   };
@@ -1467,7 +1474,7 @@ async function leadTurn(
   // A scoped turn answers no new message: its key is Ben's mark, so a later mark sends again.
   const key = hooks.nudge
     ? `${hooks.nudge.fromTurnId}:lead:nudge:${hooks.nudge.nudge}`
-    : trigger === 'released'
+    : trigger === 'released' || hooks.rerun
       ? hooks.runId
       : trigger === 'scoped'
         ? `${turn.id}:lead:scoped:${scopedAt ?? 'unmarked'}`

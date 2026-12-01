@@ -312,6 +312,29 @@ export function messagesOf(turn: Turn): string[] {
 }
 
 /**
+ * The customer's questions the case router read in a turn, kept so that a later run of the turn still
+ * names them: the router's own record keeps only their count, as an event holds no person's words.
+ */
+export interface TurnQuestions {
+  /** The turn the desk answers: the newest message of a burst. */
+  turnId: string;
+  questions: string[];
+}
+
+/** Keeps the questions read in a turn; a later reading of the same turn replaces them, an empty one changes nothing. */
+export function keepQuestions(file: CaseFile, turnId: string, questions: readonly string[]): void {
+  if (!questions.length) return;
+  file.turnQuestions = [
+    ...(file.turnQuestions ?? []).filter((kept) => kept.turnId !== turnId),
+    { turnId, questions: [...questions] },
+  ];
+}
+
+export function questionsOf(file: Pick<CaseFile, 'turnQuestions'>, turnId: string): string[] {
+  return file.turnQuestions?.find((kept) => kept.turnId === turnId)?.questions ?? [];
+}
+
+/**
  * A quick run of customer messages the gateway is holding for the desk (desk/turn-window.ts), kept on
  * the file from the first message until the desk pass that reads them has finished. The quiet window
  * is timed in the gateway's memory, so this is what lets a clock pass tell a burst a live process is
@@ -917,6 +940,8 @@ export interface CaseFile {
   runs?: RunRecord[];
   /** Bursts of customer messages the gateway is holding for the desk or has handed to it and not yet seen answered (`TurnWait`). Absent or empty when none. */
   waits?: TurnWait[];
+  /** The router's reading of each turn's questions (`keepQuestions`). Absent while no turn has asked one. */
+  turnQuestions?: TurnQuestions[];
   /**
    * The call offer on this conversation (answer 250; desk/call-offer.ts): offered, declined or
    * taken, with its one nudge. Absent until the desk makes the offer, and on every conversation

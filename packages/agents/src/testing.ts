@@ -17,6 +17,7 @@ import {
   appendTurn,
   canonical,
   isClosed,
+  keepQuestions,
   open,
   type CaseFile,
   type CallReplyKind,
@@ -167,7 +168,7 @@ export interface DoorMessage {
   role?: Role;
   media?: TurnMedia[];
   at?: string;
-  /** The questions the case router's model read in the message, as the worker hands them to the desk. */
+  /** The questions the case router's model read in the message, as the worker keeps and hands them to the desk. */
   questions?: string[];
 }
 
@@ -300,6 +301,7 @@ export class StubDoor {
       turn = file.turns[0]!;
     }
     const before = this.gate.sent.length;
+    keepQuestions(file, turn.id, input.questions ?? []);
     const result = await this.desk.handleTurn(
       file,
       turn,

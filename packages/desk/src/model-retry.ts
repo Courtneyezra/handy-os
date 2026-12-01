@@ -6,7 +6,8 @@
  * that card ran the turn again, so a customer waited on someone noticing. Now the hold also schedules
  * `case.model_retry`: a few minutes later the item is released by rule and the turn runs again through
  * the same path a person's release takes (`case.released`, the desk's `released`). Released, the item's
- * card is cleared with it (`raiseConversationHolds`).
+ * card is cleared with it (`raiseConversationHolds`). No person answered anything, so the desk runs it
+ * as the customer's own turn, where a person's release answers the one question held.
  *
  * The retries are bounded a customer's turn: after `MODEL_RETRY_LIMIT` automatic runs of the same
  * turn, nothing more is scheduled and the card stays for Ben. The count is of the TURN, never of the
@@ -83,6 +84,9 @@ const byRule = (release: HoldRelease, rule: Rule): boolean =>
 
 /** Whether a release asks for the draft alone to be run again, with no turn to answer. */
 export const isDraftRetry = (release: HoldRelease): boolean => byRule(release, RULES.draft);
+
+/** Whether a release asks for the customer's turn to be run again, with nobody's answer in it. */
+export const isModelRetry = (release: HoldRelease): boolean => byRule(release, RULES.turn);
 
 /** Each rule's release with the turn it ran again: kept on the release, or read from the flag its item was raised with. */
 function ruleReleases(

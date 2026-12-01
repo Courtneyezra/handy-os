@@ -102,6 +102,7 @@ import {
   complaintWithNewWorkReason,
   conversationItems,
   customerItems,
+  customerTurnOf,
   dateChangeMatch,
   deferralOf,
   everAsked,
@@ -114,7 +115,9 @@ import {
   draftSuperseded,
   isDraftRetry,
   isCallOfferLine,
+  isModelRetry,
   isReady,
+  questionsOf,
   scopedReady,
   recordedScope,
   isTurnOf,
@@ -625,6 +628,8 @@ interface RunContext {
   complaintWithHandyman?: { firstName: string | null };
   /** The questions the case router's model read in the message (`TurnOptions.questions`). */
   questions?: readonly string[];
+  /** The model-retry rule is running the turn again (`DeskHooks.rerun`). */
+  rerun?: boolean;
   /** The customer's reply about a call as read this turn, once for each way a call stood (`Desk.callReply`). */
   callReplies?: Map<CallOfferedAs, Promise<CallReplyRead>>;
 }
@@ -4226,12 +4231,23 @@ export class Desk implements DeskLike {
       return undrafted('the case moved on before the draft could run');
     const source = original ?? file.turns.findLast((t) => t.direction === 'inbound');
     if (!source) throw new Error('the released question has no customer turn');
+    // A turn the model failed has had no answer from anyone: it is run again as the customer's own,
+    // where a person's release asks only what was held.
+    const rerun = isModelRetry(release);
+    // The messages the failed run read as one turn carry its run id. A `routed:` mark is shared by
+    // every message passed to that handyman, so it names no one run.
+    const together =
+      rerun && source.handledBy?.startsWith('run_')
+        ? file.turns.filter((t) => t.direction === 'inbound' && t.handledBy === source.handledBy)
+        : [];
+    const read = together.length ? customerTurnOf(together) : source;
     const turn: Turn = {
-      ...source,
+      ...read,
       id: source.id,
       partyId: party.personId,
-      // A draft run again reads the message it was owed to; a released question asks what was held.
-      body: redraft ? source.body : (release.asked ?? original?.body ?? ''),
+      // A turn run again, or its draft, reads what the customer wrote; a released question asks
+      // what was held.
+      body: rerun || redraft ? read.body : (release.asked ?? original?.body ?? ''),
     };
     const watch = new TurnModelWatch(this.client, { caseId: file.id, turnId: null, runId });
     const ctx: RunContext = {
@@ -4245,10 +4261,11 @@ export class Desk implements DeskLike {
       pickerOnly: false,
       escalation: [],
       ...(redraft ? { redraft: true } : {}),
+      ...(rerun ? { rerun, questions: questionsOf(file, turn.id) } : {}),
     };
     const capped = await this.authorizeLeadReply(file, turn, party, ctx, [], 'released');
     if (capped) return capped;
-    const result = await this.leadTurn(file, turn, party, watch, ctx, [], 'released');
+    const result = await this.leadTurn(file, turn, party, watch, ctx, [], rerun ? 'inbound' : 'released');
     // A released turn is a customer's turn run again, so what it says of the models is reported as
     // an inbound turn's is: the run that answers after an outage is what ends the outage's alert.
     const report = this.deps.modelHealth;
@@ -4554,6 +4571,7 @@ export class Desk implements DeskLike {
         ...(ctx.complaintWithHandyman ? { complaintWithHandyman: ctx.complaintWithHandyman } : {}),
         ...(ctx.questions?.length ? { questions: ctx.questions } : {}),
         ...(ctx.asksNothing ? { asksNothing: true } : {}),
+        ...(ctx.rerun ? { rerun: true } : {}),
         ...(this.deps.callOffer ? { callFirst: !!(await this.callOfferSwitch()).deps } : {}),
         client,
         fileDeps: this.fileDeps(),
