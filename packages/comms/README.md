@@ -65,7 +65,8 @@ doubling pauses, five tries in all. A message taken in is one turn, and the row'
 removed. After the last try the worker opens the sender's conversation, records an opt-out the
 words carry, and raises one held card for Ben (failure kind `inbound_not_recorded`). The card shows
 the words from the row; no turn is written, since writing it is what kept failing.
-[Erasure and retention](../compliance/README.md) remove the row's content.
+[Erasure and retention](../compliance/README.md) remove the row's content. The worker's sweep raises
+the same card for a message whose tries ended without it ([deploy order](../../docs/deploy.md#a-release)).
 
 Proved by `src/inbound.test.ts` ("a message intake could not take in") and
 `apps/api/src/webhooks.test.ts`.

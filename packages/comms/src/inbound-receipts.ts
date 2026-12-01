@@ -175,9 +175,10 @@ export async function retryInboundReceipt(
 }
 
 /**
- * The end of a kept message's tries, in the queue's terminal transaction: open the sender's
- * conversation and raise Ben's one card. No turn is written, since writing it is what kept failing,
- * so an opt-out in its words is recorded on the number here.
+ * The end of a kept message's tries, in the queue's terminal transaction or the worker's later sweep
+ * for tries that ended without it: open the sender's conversation and raise Ben's one card. No turn
+ * is written, since writing it is what kept failing, so an opt-out in its words is recorded on the
+ * number here.
  */
 export async function escalateInboundReceiptInScope(
   scope: BusinessScope,
