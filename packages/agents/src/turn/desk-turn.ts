@@ -98,6 +98,8 @@ import { confirmSameAddress } from '../scoping-tools';
 export interface LeadDeskDeps {
   /** The state's entry, read from the `state_config` table. Null: the state has none, and a person is asked. */
   config(state: LeadState): Promise<StateConfigEntry | null> | StateConfigEntry | null;
+  /** Whether the number a send to this party uses is a mobile WhatsApp has refused (`refusedMobile`). */
+  refusedMobile?(partyId: string): Promise<boolean>;
   /**
    * The case as the record of the job holds it, over what the conversation carries: the job's stage
    * and its quote (a quote delivered by its own lane moves the job before the conversation knows).
@@ -302,40 +304,54 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 /** Escalations a person reads first: put on top of the desk. */
 const ON_TOP = new Set(['complaint', 'safety', 'legal', 'abuse', 'minor']);
 
+const TEXT_REMINDER = 'call_request';
+
+/** Whether the text reminder is the message this schedule counts from (Ben approved it) or went after it. */
+function textReminderWent(file: CaseFile, fromTurnId: string): boolean {
+  const from = file.turns.findIndex((t) => t.id === fromTurnId);
+  if (from < 0) return false;
+  const since = new Set(file.turns.slice(from).map((t) => t.id));
+  return file.sends.some((s) => s.templateId === TEXT_REMINDER && !!s.turnId && since.has(s.turnId));
+}
+
 /**
- * A reminder of the request that followed a call, due while the window is shut. A call opens no
- * window, so no words of the agent's own can go and none of its templates says this truthfully: the
- * approved video request goes as it is, with no model call, under the ladder's level for a nudge.
- * It goes once: a photo or video is asked for and reminded once, as in the agent's own messages.
+ * The reminder of the request that followed a call, in approved words with no model call, under the
+ * ladder's level for a nudge. A call opens no window and WhatsApp may refuse the number, so no words
+ * of the agent's own can go and none of its templates says this truthfully. On WhatsApp the approved
+ * video request goes as it is, once: a photo or video is asked for and reminded once, as in the
+ * agent's own messages. To a mobile WhatsApp has refused (`byText`) a text goes instead, once,
+ * offering a call or taking the details by reply, as a text carries no video.
  */
 async function postCallReminder(
   file: CaseFile,
-  turn: Turn,
   party: Party,
   leadCase: LeadCase,
   lead: LeadDeskDeps,
   hooks: DeskHooks,
   nudge: NonNullable<DeskHooks['nudge']>,
   configVersion: number,
+  byText: boolean,
 ): Promise<LeadDeskOutcome> {
   const ref = { turnId: null, runId: hooks.runId, jobId: hooks.jobId, configVersion };
-  if (mediaAsksIn(leadCase.thread) > 1) {
+  const ineligible = textReminderWent(file, nudge.fromTurnId)
+    ? 'the text reminder after the call has gone'
+    : byText && party.prefersText
+      ? 'they asked for text only, and the text reminder offers a call'
+      : !byText && mediaAsksIn(leadCase.thread) > 1
+        ? 'the video request has been reminded once already'
+        : null;
+  if (ineligible) {
     await lead.recordDecisions(file, ref, [
       {
         action: 'turn.nudge_ineligible',
         tool: null,
         arguments: {},
         autonomy: 'auto',
-        rationale: 'the video request has been reminded once already',
+        rationale: ineligible,
         step: 1,
       },
     ]);
-    return {
-      result: null,
-      sent: null,
-      held: false,
-      note: 'the video request has been reminded once already',
-    };
+    return { result: null, sent: null, held: false, note: ineligible };
   }
   const autonomy = (await lead.ports(file, leadCase).autonomy?.('nudge')) ?? launchAutonomy('nudge');
   await lead.recordDecisions(file, ref, [
@@ -344,15 +360,20 @@ async function postCallReminder(
       tool: null,
       arguments: { nudge: nudge.nudge },
       autonomy,
-      rationale: 'nothing has come back since the request after the call, and the window is shut',
+      rationale: `nothing has come back since the request after the call, and ${
+        byText ? 'WhatsApp has refused the number' : 'the window is shut'
+      }`,
       step: 1,
     },
   ]);
   if (autonomy === 'never')
     return { result: null, sent: null, held: false, note: 'the autonomy ladder has nudge at never' };
-  const channel: ReplyChannel = leadReplyChannel(turn.channel, party);
+  const channel: ReplyChannel = byText ? 'sms' : 'whatsapp';
   const window = windowOf(party, channel, hooks.now);
-  const template = { id: 'video_request', variables: { '1': greetingFirstName(party.name) ?? 'there' } };
+  const template = {
+    id: byText ? TEXT_REMINDER : 'video_request',
+    variables: { '1': greetingFirstName(party.name) ?? 'there' },
+  };
   const body = filled(template.id, template.variables);
   const bubbles: RenderedBubble[] = [{ text: body, gapMs: 0 }];
   const key = `${nudge.fromTurnId}:lead:nudge:${nudge.nudge}`;
@@ -1073,14 +1094,17 @@ async function leadTurn(
     );
     return { result: null, sent: null, held: false, note: 'the current state has no matching nudge' };
   }
-  if (
-    config &&
-    hooks.nudge &&
-    !leadCase.window.open &&
-    leadCase.state === 'chat_scoping' &&
-    turn.runId?.startsWith('post-call:')
-  )
-    return postCallReminder(file, turn, party, leadCase, lead, hooks, hooks.nudge, config.version);
+  if (config && hooks.nudge && leadCase.state === 'chat_scoping') {
+    const afterCall = !!turn.runId?.startsWith('post-call:');
+    const byText = afterCall && turn.channel !== 'email' && !!(await lead.refusedMobile?.(party.personId));
+    // A follow-up that went by text stays on this path after its refusal lifts. A text reminder Ben
+    // approved is a schedule of its own, which has nothing left to send.
+    if (
+      textReminderWent(file, hooks.nudge.fromTurnId) ||
+      (afterCall && (byText || turn.channel === 'sms' || !leadCase.window.open))
+    )
+      return postCallReminder(file, party, leadCase, lead, hooks, hooks.nudge, config.version, byText);
+  }
   const turnRef = {
     turnId: trigger === 'inbound' ? turn.id : null,
     runId: hooks.runId,

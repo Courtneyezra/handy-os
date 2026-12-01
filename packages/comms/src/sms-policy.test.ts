@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import {
   agentActor,
+  APPROVED_TEMPLATES,
   INBOUND_HOLDING_COPY,
   inboundHoldingBody,
   partyActor,
@@ -20,6 +21,7 @@ import { withBusiness } from '@handy-os/db';
 import { addIdentifier } from '@handy-os/identity';
 import { listOpenExceptions, RE_COMES_BACK } from '@handy-os/desk';
 import { createFakeProviders } from './providers/fakes';
+import { refusedMobile } from './sms-policy';
 
 let t: TestDatabase;
 let business: SeededBusiness;
@@ -403,6 +405,53 @@ it('asks WhatsApp again once the provider reports the refused message delivered 
       { providers, now },
     );
   expect(await c.send(pointer)).toMatchObject({ outcome: 'sent', channel: 'whatsapp' });
+});
+
+/**
+ * Intent (the captain, 1 Dec 2026): the reminder after a call goes by text, in its approved words,
+ * only to a number WhatsApp has refused, from the desk or from a person approving it; the desk's own
+ * words still never go by text to a number that never texted (ruling 34).
+ */
+it('lets the call reminder’s words go by text only once WhatsApp has refused the mobile', async () => {
+  const c = await customer();
+  const words = APPROVED_TEMPLATES.call_request!.body.replace('{{1}}', 'Test');
+  const desk = (body: string) => sendAs('agent.desk', c.partyId, body, 'sms');
+  const textable = () => withBusiness(t.db, business, (scope) => refusedMobile(scope, c.partyId));
+  expect(await desk(words)).toMatchObject({ outcome: 'refused', reason: 'not_permitted' });
+  expect(await c.send(words, 'sms')).toMatchObject({ outcome: 'refused', reason: 'not_permitted' });
+  expect(await textable()).toBe(false);
+  providers.messaging.failNext('whatsapp', c.phone, 63003);
+  expect(await c.send('Which tap is it?')).toMatchObject({ outcome: 'failed' });
+  expect(await textable()).toBe(true);
+  expect(await desk(DESK_WORDS)).toMatchObject({ outcome: 'refused', reason: 'not_permitted' });
+  expect(await sendAs('system.quote', c.partyId, words, 'sms')).toMatchObject({
+    outcome: 'refused',
+    reason: 'not_permitted',
+  });
+  expect(await desk(words)).toMatchObject({ outcome: 'sent', channel: 'sms' });
+  expect(await c.send(words, 'sms')).toMatchObject({ outcome: 'sent', channel: 'sms' });
+  expect(wiresTo(c.phone).map((m) => m.body)).toEqual([words, words]);
+});
+
+/** Intent (the captain, 1 Dec 2026): a reminder a landline cannot get by text goes as it did before. */
+it('does not call a refused landline a number to text', async () => {
+  const phone = '+441632960877';
+  const arrived = await receiveMessage(
+    t.db,
+    business,
+    {
+      channel: 'whatsapp',
+      from: `whatsapp:${phone}`,
+      to: `whatsapp:${business.businessPhone}`,
+      body: 'Hello',
+      providerMessageId: randomUUID(),
+    },
+    { now },
+  );
+  if (arrived.outcome !== 'recorded') throw new Error(arrived.outcome);
+  providers.messaging.failNext('whatsapp', phone, 63003);
+  await sendAs('agent.desk', arrived.partyId, 'Which tap is it?');
+  expect(await withBusiness(t.db, business, (scope) => refusedMobile(scope, arrived.partyId))).toBe(false);
 });
 
 /** A WhatsApp customer who also gave an email address. */

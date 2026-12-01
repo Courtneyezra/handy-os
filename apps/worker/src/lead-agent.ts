@@ -32,7 +32,13 @@ import {
   systemActor,
   type LeadState,
 } from '@handy-os/contracts';
-import { attributeTurnToJob, liveAssigneeOf, readHandymanThread, type Providers } from '@handy-os/comms';
+import {
+  attributeTurnToJob,
+  liveAssigneeOf,
+  readHandymanThread,
+  refusedMobile,
+  type Providers,
+} from '@handy-os/comms';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import {
   approvedKnowledge,
@@ -439,6 +445,7 @@ export function leadAgentFor(
       await syncOnce(db, context);
       return withBusiness(db, context, (scope) => stateConfigFor(scope, state));
     },
+    refusedMobile: (partyId) => withBusiness(db, context, (scope) => refusedMobile(scope, partyId)),
     async earlierLocation(file) {
       return withBusiness(db, context, async (scope) => {
         const [owner] = await scope.tx
