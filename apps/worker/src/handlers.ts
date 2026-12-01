@@ -26,6 +26,7 @@ import {
 import { quotePagePath, systemActor } from '@handy-os/contracts';
 import { withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import {
+  CHECKOUT_CLOCK,
   completeJob as presentBalance,
   expireCheckout,
   loadCheckout,
@@ -47,6 +48,7 @@ import {
   alertNoOffers,
   benOwnsJob,
   choosePicksAlerts,
+  closeInstantCheckout,
   closeOffersWindow,
   instantPageStart,
   lapseOffer,
@@ -55,6 +57,7 @@ import {
 import { retryBookingConfirmation, runBookingReminders, sendBookingReminder } from '@handy-os/scheduling';
 import { inboundRecoveryDue, sendHoldingLine } from './failure-holding';
 import { startApprovedReplyNudges } from './lead-agent';
+import { sendQuoteFollowUp } from './quote-follow-up';
 import { raiseDeadRetryRecovery, releaseForDraftRetry, releaseForModelRetry } from '@handy-os/desk';
 import type { LeadNudges } from './dbos/lead-nudges';
 import {
@@ -228,6 +231,14 @@ export function queueHandlers({
         throw new Error(`the quote link has not gone (${outcome})`);
       return outcome;
     },
+    'quote.follow_up': (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the quote's follow-up transport is not configured");
+      return sendQuoteFollowUp(db, work, now, {
+        gate,
+        ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
+      });
+    },
     'booking.confirm_notice': async (work, now) => {
       const gate = comms ?? (providers ? { providers } : null);
       if (!gate) throw new Error("the booking confirmation's transport is not configured");
@@ -382,14 +393,19 @@ export function queueHandlers({
         now: () => now,
       }),
     'checkout.expire': (work, now) =>
-      withBusiness(db, { businessId: work.businessId }, (scope) =>
-        expireCheckout(scope, work.payload.checkoutId, now),
-      ),
-    // Outside any transaction: the provider is asked after the close has committed.
-    'checkout.cancel_payment': async (work) => {
-      const checkout = await withBusiness(db, { businessId: work.businessId }, (scope) =>
-        loadCheckout(scope, work.payload.checkoutId),
-      );
+      withBusiness(db, { businessId: work.businessId }, async (scope) => {
+        const { checkoutId } = work.payload;
+        const expired = await expireCheckout(scope, checkoutId, now);
+        await closeInstantCheckout(scope, { checkoutId, by: CHECKOUT_CLOCK }, now);
+        return expired;
+      }),
+    // The provider is asked outside any transaction, after the close has committed.
+    'checkout.cancel_payment': async (work, now) => {
+      const checkout = await withBusiness(db, { businessId: work.businessId }, async (scope) => {
+        // Every close but a refused payment queues this, a replaced or superseded checkout's among them.
+        await closeInstantCheckout(scope, { checkoutId: work.payload.checkoutId, by: CHECKOUT_CLOCK }, now);
+        return loadCheckout(scope, work.payload.checkoutId);
+      });
       if (!checkout?.providerReference || checkout.provider !== payments.name) return false;
       if (checkout.status === 'open' || checkout.status === 'paid') return false;
       await payments.cancelPayment(checkout.providerReference);

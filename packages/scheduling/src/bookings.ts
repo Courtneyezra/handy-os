@@ -1,5 +1,5 @@
 /**
- * A job's place in a handyman's diary: held for a customer while they pay, then booked.
+ * A job's place in a handyman's diary: held until a time (`BOOKING_STATUSES`), or booked.
  *
  * Every write here goes through the one resolver first: a place is given only where `capacityOverDays`
  * says the day can take the work, and what is given comes off what the resolver offers the next
@@ -78,7 +78,7 @@ export interface WorkOnClosingDay {
   /** The first of its days the change would shut. */
   day: string;
   slot: SlotType;
-  /** Held while a customer pays, or confirmed. */
+  /** `held`: not booked, and kept until its hold runs out (`BOOKING_STATUSES`). */
   status: 'held' | 'confirmed';
 }
 
@@ -313,9 +313,10 @@ export interface HeldSlot {
 }
 
 /**
- * Hold a place in a handyman's diary for a job while its customer pays. A job holds one place at a
- * time: choosing again gives up the last choice, and choosing the same keeps the place for the full hold
- * again. Refused when the diary cannot take the work there.
+ * Hold a place in a handyman's diary for a job that is not booked, for `holdMinutes` or else
+ * `SLOT_HOLD_MINUTES`. A job holds one place at a time: choosing again gives up the last choice, and
+ * choosing the same keeps the place for the full hold again. Refused when the diary cannot take the
+ * work there.
  */
 export async function holdSlot(
   scope: BusinessScope,

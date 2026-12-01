@@ -578,6 +578,8 @@ const ASKS_NOTHING: ReadonlySet<string> = new Set([
 export type RepriceOutcome = 'unchanged' | 'updated' | 'repricing' | 'revising';
 
 interface RunContext {
+  /** The router read the customer's message as asking nothing (`ASKS_NOTHING`). */
+  asksNothing?: boolean;
   /** The customer changed the work on this turn: re-priced before the reply, or to confirm first. */
   repriced?: RepriceOutcome | 'confirm';
   /** This run starts the draft owed to the turn and nothing else (`DeskHooks.redraft`). */
@@ -2290,6 +2292,7 @@ export class Desk implements DeskLike {
         calls.push(
           ...(await describeOnTurn(file, turn, party, { ...this.deps.scoping, now: this.now })).calls,
         );
+      ctx.asksNothing = ASKS_NOTHING.has(classifiedRoute?.turnKind ?? '');
       const lead = await this.leadTurn(file, turn, party, client, ctx, calls);
       // A complaint on Ben's desk whose warm reply did not go: his complaint line goes alone, so the
       // customer is never left with nothing.
@@ -4550,6 +4553,7 @@ export class Desk implements DeskLike {
         ...(ctx.complaintCarded ? { complaintCarded: true } : {}),
         ...(ctx.complaintWithHandyman ? { complaintWithHandyman: ctx.complaintWithHandyman } : {}),
         ...(ctx.questions?.length ? { questions: ctx.questions } : {}),
+        ...(ctx.asksNothing ? { asksNothing: true } : {}),
         ...(this.deps.callOffer ? { callFirst: !!(await this.callOfferSwitch()).deps } : {}),
         client,
         fileDeps: this.fileDeps(),

@@ -14,7 +14,7 @@
  *   6. the standing week opens a day only where somebody vouched for it;
  *   7. his hours are split into a morning and an afternoon (`dayHalves`), each holding what its
  *      length allows, up to a half day;
- *   8. what is already booked, or held for a customer who is paying, comes off the half it takes.
+ *   8. what is already booked, or under a live hold, comes off the half it takes.
  */
 import { isEnglandBankHoliday } from './bank-holidays';
 import {
@@ -60,7 +60,7 @@ export interface DayFacts {
   typed?: TypedDay | null;
   /** The window his standing week opens on this weekday, when it is published. */
   standing?: DayWindow | null;
-  /** The minutes of each half already booked, or held for a customer who is paying. */
+  /** The minutes of each half already booked, or under a live hold. */
   taken?: Readonly<Record<HalfDay, number>> | null;
 }
 

@@ -1216,6 +1216,32 @@ export async function customerWhatsappWindowOpen(
 }
 
 /**
+ * When the window `customerWhatsappWindowOpen` reads shuts, or shut; null where the customer has
+ * never written on WhatsApp.
+ */
+export async function customerWhatsappWindowEnds(
+  scope: BusinessScope,
+  partyId: string,
+): Promise<Date | null> {
+  const phone = (await addressesOfParty(scope, partyId)).find((a) => a.kind === 'phone_e164');
+  if (!phone) return null;
+  const [last] = await scope.tx
+    .select({ at: turns.occurredAt })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.partyIdentifierId, phone.identifierId),
+        eq(turns.channel, 'whatsapp'),
+        eq(turns.direction, 'inbound'),
+      ),
+    )
+    .orderBy(desc(turns.occurredAt))
+    .limit(1);
+  return last ? new Date(last.at.getTime() + WHATSAPP_WINDOW_MS) : null;
+}
+
+/**
  * Whether free text may go to this number on WhatsApp now: the person wrote from it on WhatsApp in
  * the last 24 hours. Kept per person and address, read from the turns themselves, so there is no
  * second copy of the window to fall out of step.

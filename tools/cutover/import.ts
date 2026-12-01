@@ -12,7 +12,7 @@ import {
   recordOptOut,
   type Address,
 } from '@handy-os/identity';
-import { credit, debit, postEntry } from '@handy-os/money';
+import { credit, debit, openingBalanceDueOn, postEntry } from '@handy-os/money';
 import { recordImportedQuote } from '@handy-os/quoting';
 import { importStandingDay, recordImportedBooking, setTypedDay, type SlotType } from '@handy-os/scheduling';
 import { setContractorProfile } from '@handy-os/orchestration';
@@ -808,7 +808,7 @@ export async function importSnapshot(
           .from(invoices)
           .where(eq(invoices.businessId, scope.businessId));
         const invoiceId = stable(scope.businessId, `invoice:${r.id}`);
-        const dueOn = r.due_date ? ukDay(r.due_date) : cutoverDay;
+        const dueOn = openingBalanceDueOn(cutoverDay, r.due_date ? ukDay(r.due_date) : null);
         await scope.tx.insert(invoices).values({
           id: invoiceId,
           businessId: scope.businessId,

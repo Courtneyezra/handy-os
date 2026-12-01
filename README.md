@@ -346,7 +346,9 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
 - **Waiting.** The holding line, while a handyman accepts and approves. No second chase. If she goes
   quiet on her own, the lead agent follows the state's configured nudge schedule; a reply cancels
   the remaining nudges. The [worker guide](apps/worker/README.md#the-lead-agents-nudge-schedule-wp3)
-  owns durable scheduling and recovery.
+  owns durable scheduling and recovery. Once her quote link has gone, the quoted stage has no nudge:
+  the [quote follow-ups](apps/worker/README.md#follow-ups-to-a-quote-nobody-has-booked) send her two
+  fixed lines inside a day and an approved reminder on day 3.
 - **Further states.** Stop follows the [communication preference policy](#notification-and-message-tone). Emergency:
   see the [emergency call rules](#notification-and-message-tone).
   Complaint about work done: it goes to the handyman who did the job, who is told and deals with it,
@@ -1169,11 +1171,13 @@ including its variables, retain their punctuation.
   after it ended) gets that `video_request` too, while its case is still being scoped, only one
   case could be the one they rang about and the caller has not written or rung since. A follow-up
   that goes is reminded as a written ask is;
-  with the window shut, the reminder is the approved `video_request`, sent once. Inside the
+  with the window shut, the reminder is the approved `video_request`, sent once, and to a mobile
+  WhatsApp has refused it is one text offering a call or taking the details by reply. Inside the
   customer's 24-hour WhatsApp window (their own last WhatsApp message under a day old; a phone
   call does not open it) the acknowledgement, and each missed-call message, speaks for the business as "we" with the same meaning; the approved
   template only when the window is shut (the captain, 23 Oct 2026).
-  These acknowledgements have no SMS fallback, including delivery failures.
+  Where WhatsApp refuses a mobile as not on it, at once or in a delivery report, the same words go
+  by SMS.
   Only a human Ben follow-up after the call suppresses that acknowledgement; automated replies
   do not. Missing or failed transcripts, uncertain or unsuitable work, and blocked follow-up
   remain visible in Ben's exceptions queue. A voicemail that answers the office handset on an

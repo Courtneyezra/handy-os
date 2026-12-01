@@ -1,7 +1,9 @@
 /**
  * The checkout's queued work, run as the worker runs it: a checkout whose price lock lapses is
  * closed on the queue's clock, and a closed checkout's payment is withdrawn at the provider, so the
- * customer cannot pay a price that no longer stands.
+ * customer cannot pay a price that no longer stands. A fix: a closed checkout for a booking at
+ * Handy's price left its claim waiting, in the way of offers and alerts; the same queued work now
+ * cancels it and frees its day.
  */
 import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
@@ -87,8 +89,35 @@ async function heldBooking(scope: BusinessScope, jobId: string): Promise<string>
   return id;
 }
 
-/** A checkout for a new job, its payment asked of the provider as the quote page asks it. */
-async function checkoutWaiting() {
+/** The claim a booking at Handy's price waits on its payment with, as picks would write it. */
+async function awaitingClaim(scope: BusinessScope, jobId: string, checkoutId: string): Promise<void> {
+  const id = randomUUID();
+  await scope.tx.insert(schema.jobClaims).values({
+    id,
+    businessId: scope.businessId,
+    jobId,
+    status: 'awaiting_payment',
+    day: '2026-10-07',
+    slot: 'am',
+    minutes: 120,
+    checkoutId,
+    createdAt: T0,
+  });
+  await appendEvent(scope, {
+    type: 'job_claim.opened',
+    actor: TEST,
+    subjectId: id,
+    payload: { jobId, urgent: false, status: 'awaiting_payment' },
+    idempotencyKey: `test:job_claim.opened:${id}`,
+    jobId,
+  });
+}
+
+/**
+ * A checkout for a new job, its payment asked of the provider as the quote page asks it. `instant`:
+ * at Handy's price, so the checkout names no booking and the held day is its claim's.
+ */
+async function checkoutWaiting(options: { instant?: boolean } = {}) {
   const jobId = await addTestJob(t.db, seeded.first, {
     customerPartyId: seeded.first.parties.customer,
     skills: [],
@@ -108,21 +137,24 @@ async function checkoutWaiting() {
       jobId,
     });
   });
-  const { checkout } = await withBusiness(t.db, seeded.first, async (scope) =>
-    openCheckout(
+  const { checkout } = await withBusiness(t.db, seeded.first, async (scope) => {
+    const bookingId = await heldBooking(scope, jobId);
+    const opened = await openCheckout(
       scope,
       {
         jobId,
         quoteVersionId: seeded.first.quoteVersionId,
         lines: LINES,
-        bookingId: await heldBooking(scope, jobId),
+        bookingId: options.instant ? null : bookingId,
         paymentOption: 'deposit_then_balance',
         expiresAt: LOCKED_UNTIL,
         by: TEST,
       },
       T0,
-    ),
-  );
+    );
+    if (options.instant) await awaitingClaim(scope, jobId, opened.checkout.id);
+    return opened;
+  });
   const asked = await payments.requestPayment({
     idempotencyKey: checkout.id,
     amountPence: checkout.amountPence,
@@ -143,8 +175,18 @@ async function checkoutWaiting() {
       T0,
     ),
   );
-  return { checkoutId: checkout.id, reference: asked.reference };
+  return { jobId, checkoutId: checkout.id, reference: asked.reference };
 }
+
+const claimAndDay = async (jobId: string) =>
+  (
+    await t.admin<{ claim: string; booking: string; reason: string | null }>(
+      `select c.status as claim, b.status as booking, b.released_reason as reason
+         from job_claims c join bookings b on b.business_id = c.business_id and b.job_id = c.job_id
+        where c.business_id = $1 and c.job_id = $2`,
+      [seeded.first.businessId, jobId],
+    )
+  )[0];
 
 function worker(at: { now: Date }) {
   return createWorker({
@@ -190,5 +232,31 @@ describe('a checkout on the queue', () => {
     at.now = LOCKED_UNTIL;
     expect(await worker(at).runDue()).toMatchObject({ retried: 0, dead: 0 });
     expect(await checkoutStatus(checkoutId)).toBe('superseded');
+  });
+
+  it('cancels the claim of a booking at Handy’s price when its window ends, and frees its day', async () => {
+    const at = { now: T0 };
+    const { jobId } = await checkoutWaiting({ instant: true });
+    await worker(at).runDue();
+    expect(await claimAndDay(jobId)).toEqual({ claim: 'awaiting_payment', booking: 'held', reason: null });
+
+    at.now = LOCKED_UNTIL;
+    expect(await worker(at).runDue()).toMatchObject({ retried: 0, dead: 0 });
+    expect(await claimAndDay(jobId)).toEqual({
+      claim: 'cancelled',
+      booking: 'released',
+      reason: 'payment_failed',
+    });
+  });
+
+  it('cancels the claim of a booking at Handy’s price when its checkout is superseded', async () => {
+    const at = { now: T0 };
+    const { jobId } = await checkoutWaiting({ instant: true });
+    await withBusiness(t.db, seeded.first, (scope) =>
+      closeCheckoutsOfVersion(scope, { quoteVersionId: seeded.first.quoteVersionId, by: TEST }, T0),
+    );
+
+    expect(await worker(at).runDue()).toMatchObject({ retried: 0, dead: 0 });
+    expect(await claimAndDay(jobId)).toEqual({ claim: 'cancelled', booking: 'released', reason: 'replaced' });
   });
 });

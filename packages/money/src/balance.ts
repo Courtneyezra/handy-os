@@ -8,7 +8,8 @@
  * on the property.
  *
  * Named rules, each in one place:
- *   - due 14 days after presentation (`BALANCE_DUE_DAYS`);
+ *   - due 14 days after presentation (`BALANCE_DUE_DAYS`); an opening balance, that long after Handy
+ *     OS asks for it (`openingBalanceDueOn`);
  *   - reminders on days 7, 14 and 21, and a day-30 escalation that sends nothing
  *     (`INVOICE_REMINDER_STEPS`, `CUSTOMER_REMINDER_STEPS`, `BALANCE_ESCALATION_STEP`);
  *   - a reminder's opening words come from the UK date it is sent on against the due date: before
@@ -649,6 +650,16 @@ async function isOpeningInvoice(scope: BusinessScope, invoiceId: string): Promis
   return Boolean(event);
 }
 
+/**
+ * When a balance carried across at cutover falls due, counted from the UK day Handy OS records or
+ * asks for it. The old app marked an invoice sent even when the send was refused or failed, so its
+ * due date may never have reached the customer: they get the full term, or a later date already set.
+ */
+export function openingBalanceDueOn(from: string, earlierDueOn: string | null): string {
+  const fullTerm = addDays(from, BALANCE_DUE_DAYS);
+  return earlierDueOn && earlierDueOn > fullTerm ? earlierDueOn : fullTerm;
+}
+
 export interface OpeningBalanceResult {
   invoiceId: string;
   jobId: string;
@@ -740,6 +751,7 @@ export async function requestOpeningBalances(
       if (!current.invoice.balancePayUrl) {
         if (!payment || current.view.balancePence !== before.view.balancePence)
           throw new MoneyRuleError('opening balance changed while the provider was asked');
+        const dueOn = openingBalanceDueOn(ukDate(at), current.view.dueOn);
         await scope.tx
           .update(invoices)
           .set({
@@ -747,6 +759,7 @@ export async function requestOpeningBalances(
             balanceProviderReference: payment.reference,
             balancePayUrl: payment.payUrl,
             balancePresentedAt: at,
+            balanceDueOn: dueOn,
           })
           .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.id, invoiceId)));
         await appendEvent(scope, {
@@ -756,7 +769,7 @@ export async function requestOpeningBalances(
           payload: {
             jobId: current.invoice.jobId,
             balancePence: current.view.balancePence,
-            dueOn: current.view.dueOn!,
+            dueOn,
           },
           idempotencyKey: `invoice.balance_presented:${invoiceId}`,
           occurredAt: at,

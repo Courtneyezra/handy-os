@@ -1,0 +1,442 @@
+import { and, desc, eq, gt, notInArray } from 'drizzle-orm';
+import { putsOff } from '@handy-os/agents';
+import {
+  conversationOf,
+  customerInputSequence,
+  customerWhatsappWindowEnds,
+  liveJobsOf,
+  notOnWhatsApp,
+  resolveApprovedTemplate,
+  sendMessage,
+  sendResultOf,
+  type GateDeps,
+  type OutboundMessage,
+  type PreparedThrough,
+} from '@handy-os/comms';
+import {
+  greetingFirstName,
+  QUOTE_REMINDER_TEMPLATE,
+  systemActor,
+  type QuoteFollowUpLine,
+  type QuoteFollowUpStep,
+  type QuotePageInteractionName,
+} from '@handy-os/contracts';
+import {
+  appendEvent,
+  enqueueJob,
+  schema,
+  withBusiness,
+  type BusinessScope,
+  type Database,
+} from '@handy-os/db';
+import { quoteFollowUpWords, upgradeCaseFile, type CaseFile } from '@handy-os/desk';
+import { addressesOfParty, optOutsOfParty } from '@handy-os/identity';
+import {
+  dayThreeFollowUpDue,
+  findQuoteLinkForJob,
+  firstFollowUpDue,
+  FOLLOW_UP_DEFERRAL_MS,
+  FOLLOW_UP_LATE_LIMIT_MS,
+  FOLLOW_UP_WINDOW_MARGIN_MS,
+  nextSociable,
+  publicSiteOriginOf,
+  quoteFollowUpJobKey,
+  quoteLink,
+  quoteLinkStandingOf,
+  RECENT_MESSAGE_FROM_US_MS,
+  RECENT_PAGE_STEP_MS,
+  revisableVersion,
+  secondFollowUpDue,
+} from '@handy-os/quoting';
+import { ukDay, ukInstant, ukParts } from '@handy-os/scheduling';
+import { LostQueueClaimError } from './claim';
+import type { QueueWork } from './queue';
+
+const { caseFiles, conversations, events, jobs, parties, turns } = schema;
+
+/** A tap on Book, or any step after it: where a customer who has not paid stopped. */
+const BOOKING_STEPS: ReadonlySet<QuotePageInteractionName> = new Set([
+  'book_tapped',
+  'book_blocked',
+  'wallet_shown',
+  'wallet_day_changed',
+  'review_shown',
+  'review_left',
+  'address_asked',
+  'address_invalid',
+  'address_saved',
+  'pay_tapped',
+  'wallet_cancelled',
+  'payment_waiting',
+  'payment_resumed',
+  'payment_cancel_tapped',
+  'payment_returned',
+  'payment_unconfirmed',
+  'card_declined',
+]);
+
+export interface QuoteFollowUpDeps {
+  gate: GateDeps;
+  publicSiteOrigin?: string;
+}
+
+/** What a follow-up that may go now is sent with. */
+interface Due {
+  partyId: string;
+  channel: 'whatsapp' | 'email';
+  line: QuoteFollowUpLine;
+  message: Pick<OutboundMessage, 'body' | 'subject' | 'template'> & { preparedThrough: PreparedThrough };
+}
+
+const senderOf = (step: QuoteFollowUpStep) =>
+  step === 'day_three'
+    ? ({ sender: 'system.lead_followup', approver: systemActor('lead_followup') } as const)
+    : ({ sender: 'system.quote_followup', approver: systemActor('quote_followup') } as const);
+
+/** One send per version, step and anchor, however often the job runs. */
+const sendKey = ({ versionId, step, anchorTurnId }: QueueWork<'quote.follow_up'>['payload']) =>
+  quoteFollowUpJobKey(versionId, step, anchorTurnId);
+
+/**
+ * One follow-up to a customer who has a quote link and has not booked: fixed words, no model, and
+ * every check made as the job runs. It queues itself again when its time has moved, and sends
+ * nothing once the customer has written, booked or said stop, a person holds the thread, the quote
+ * no longer stands or waits to be revised, or WhatsApp has refused the number it would go to. Proved
+ * by ./quote-follow-up.test.ts.
+ */
+export async function sendQuoteFollowUp(
+  db: Database,
+  work: QueueWork<'quote.follow_up'>,
+  now: Date,
+  deps: QuoteFollowUpDeps,
+): Promise<void> {
+  if (!work.claim) throw new LostQueueClaimError();
+  const claim = work.claim;
+  const context = { businessId: work.businessId };
+  const key = sendKey(work.payload);
+  const due = await withBusiness(db, context, async (scope) => {
+    await claim.assertCurrent(scope);
+    // A retry after the send was put on the record only has the follow-up left to record.
+    const prior = await sendResultOf(scope, key);
+    if (prior) {
+      if (prior.outcome === 'sent') await recordFollowUp(scope, work.payload, prior, now);
+      return null;
+    }
+    return followUpDue(scope, work.payload, now, deps.publicSiteOrigin);
+  });
+  if (!due) return;
+  const from = senderOf(work.payload.step);
+  const result = await sendMessage(
+    db,
+    context,
+    {
+      ...due.message,
+      ...from,
+      toPartyId: due.partyId,
+      channel: due.channel,
+      jobId: work.payload.jobId,
+      idempotencyKey: key,
+    },
+    { ...deps.gate, now: () => now, assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) },
+  );
+  if (result.outcome === 'sent')
+    await withBusiness(db, context, (scope) => recordFollowUp(scope, work.payload, result, now, due.line));
+}
+
+async function recordFollowUp(
+  scope: BusinessScope,
+  { jobId, versionId, anchorTurnId, step }: QueueWork<'quote.follow_up'>['payload'],
+  sent: { turnId: string; channel: 'whatsapp' | 'sms' | 'email' },
+  now: Date,
+  line?: QuoteFollowUpLine,
+): Promise<void> {
+  const [recorded] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'quote.followed_up'),
+        eq(events.subjectId, sent.turnId),
+      ),
+    );
+  if (recorded) return;
+  // A retry no longer knows which of the first follow-up's lines went: the words are on the turn.
+  const said = line ?? (step === 'first' ? await firstLineOf(scope, versionId) : step);
+  await appendEvent(scope, {
+    type: 'quote.followed_up',
+    actor: senderOf(step).approver,
+    subjectId: sent.turnId,
+    payload: { jobId, quoteVersionId: versionId, anchorTurnId, step, line: said, channel: sent.channel },
+    idempotencyKey: `quote.followed_up:${sent.turnId}`,
+    occurredAt: now,
+    jobId,
+  });
+}
+
+/** What the customer has done on the quote page for this version. */
+async function pageStepsOf(scope: BusinessScope, versionId: string) {
+  const rows = await scope.tx
+    .select({ payload: events.payload, at: events.occurredAt })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'quote_page.interaction'),
+        eq(events.subjectId, versionId),
+      ),
+    )
+    .orderBy(desc(events.occurredAt));
+  const names = new Set(rows.map((row) => (row.payload as { name: QuotePageInteractionName }).name));
+  return { names, lastAt: rows[0]?.at ?? null };
+}
+
+async function firstLineOf(scope: BusinessScope, versionId: string): Promise<QuoteFollowUpLine> {
+  const { names } = await pageStepsOf(scope, versionId);
+  if ([...names].some((name) => BOOKING_STEPS.has(name))) return 'book';
+  return names.has('quote_opened') ? 'opened' : 'unopened';
+}
+
+/** The follow-ups that have gone for a version, whichever message each was timed from. */
+async function followUpsSent(scope: BusinessScope, jobId: string, versionId: string) {
+  const rows = await scope.tx
+    .select({ payload: events.payload, at: events.occurredAt })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'quote.followed_up'),
+        eq(events.jobId, jobId),
+      ),
+    );
+  return new Map(
+    rows
+      .map((row) => ({ ...(row.payload as { quoteVersionId: string; step: QuoteFollowUpStep }), at: row.at }))
+      .filter((row) => row.quoteVersionId === versionId)
+      .map((row) => [row.step, row.at]),
+  );
+}
+
+/** The customer's latest run of messages, whatever we have said since. */
+async function latestFromCustomer(scope: BusinessScope, conversationId: string): Promise<string[]> {
+  const rows = await scope.tx
+    .select({ direction: turns.direction, body: turns.body })
+    .from(turns)
+    .where(and(eq(turns.businessId, scope.businessId), eq(turns.conversationId, conversationId)))
+    .orderBy(desc(turns.occurredAt), desc(turns.createdAt))
+    .limit(50);
+  const from = rows.findIndex((row) => row.direction === 'inbound');
+  if (from < 0) return [];
+  const until = rows.findIndex((row, i) => i > from && row.direction !== 'inbound');
+  return rows.slice(from, until < 0 ? undefined : until).map((row) => row.body);
+}
+
+/**
+ * Whether the follow-up may go now. Null when it may not: it is then either queued for its new time
+ * or left unsent for good.
+ */
+async function followUpDue(
+  scope: BusinessScope,
+  payload: QueueWork<'quote.follow_up'>['payload'],
+  now: Date,
+  configuredOrigin: string | undefined,
+): Promise<Due | null> {
+  const { jobId, versionId, anchorTurnId, step } = payload;
+  const [anchor] = await scope.tx
+    .select({
+      conversationId: turns.conversationId,
+      channel: turns.channel,
+      at: turns.occurredAt,
+      partyId: conversations.partyId,
+      seq: events.seq,
+    })
+    .from(turns)
+    .innerJoin(
+      conversations,
+      and(eq(conversations.businessId, turns.businessId), eq(conversations.id, turns.conversationId)),
+    )
+    .innerJoin(
+      events,
+      and(
+        eq(events.businessId, turns.businessId),
+        eq(events.subjectId, turns.id),
+        eq(events.type, 'turn.recorded'),
+      ),
+    )
+    .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, anchorTurnId)));
+  if (!anchor || (anchor.channel !== 'whatsapp' && anchor.channel !== 'email')) return null;
+  const { partyId, channel } = anchor;
+  // The gate moves an answer WhatsApp refused to email, and the reminder is a WhatsApp template.
+  if (step === 'day_three' && channel !== 'whatsapp') return null;
+  if (channel === 'whatsapp') {
+    const phone = (await addressesOfParty(scope, partyId)).find((a) => a.kind === 'phone_e164');
+    // The gate would send a refused number nothing and leave the follow-up as unsent for Ben.
+    if (phone && (await notOnWhatsApp(scope, phone.identifierId))) return null;
+  }
+
+  // At most one of each for a version, and no first after the second: it would ask whether the quote
+  // came through after we have said it is still there.
+  const sent = await followUpsSent(scope, jobId, versionId);
+  if (sent.has(step) || (step === 'first' && sent.has('second'))) return null;
+
+  const [job] = await scope.tx
+    .select({ closedAt: jobs.closedAt, customerPartyId: jobs.customerPartyId })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  if (!job || job.closedAt || job.customerPartyId !== partyId) return null;
+  const quote = await quoteLinkStandingOf(scope, jobId, now);
+  // The day-3 words promise no price, so a lapsed hold does not stop them: the link offers a refresh.
+  const stands = quote.standing === 'open' || (step === 'day_three' && quote.standing === 'expired');
+  if (!stands || quote.versionId !== versionId) return null;
+  // The quote on the link can still be booked, but a change they asked for waits for the handyman.
+  if ((await revisableVersion(scope, jobId))?.revisionId) return null;
+  const page = await pageStepsOf(scope, versionId);
+  if (page.names.has('paid')) return null;
+
+  const [wroteSince] = await scope.tx
+    .select({ id: turns.id })
+    .from(events)
+    .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
+    .innerJoin(
+      conversations,
+      and(eq(conversations.businessId, turns.businessId), eq(conversations.id, turns.conversationId)),
+    )
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'turn.recorded'),
+        gt(events.seq, anchor.seq),
+        eq(turns.direction, 'inbound'),
+        eq(conversations.partyId, partyId),
+      ),
+    )
+    .limit(1);
+  if (wroteSince) return null;
+
+  if ((await optOutsOfParty(scope, partyId)).some((optOut) => optOut.scope !== 'call')) return null;
+  const conversation = await conversationOf(scope, partyId);
+  if (conversation?.control === 'human' || conversation?.humanHoldsThread) return null;
+  // The gate's own reading of a handyman holding the thread, so a quote given back to the desk is followed up.
+  if (
+    conversation?.control === 'handyman' &&
+    (await liveJobsOf(scope, partyId)).some((live) => live.jobId === jobId)
+  )
+    return null;
+  const cases = (
+    await scope.tx
+      .select({ record: caseFiles.record })
+      .from(caseFiles)
+      .where(and(eq(caseFiles.businessId, scope.businessId), eq(caseFiles.jobId, jobId)))
+  ).map((row) => upgradeCaseFile(row.record as unknown as CaseFile));
+  // A held message is a person's to answer: nothing goes over the top of it.
+  if (cases.some((file) => file.held.some((item) => !file.releases.some((r) => r.itemId === item.id))))
+    return null;
+  if (putsOff(await latestFromCustomer(scope, anchor.conversationId), cases[0]?.job.type)) return null;
+
+  const windowEndsAt = channel === 'whatsapp' ? await customerWhatsappWindowEnds(scope, partyId) : null;
+  const again = async (runAt: Date, deferred: boolean, movedTo = payload.movedTo) => {
+    await enqueueJob(
+      scope,
+      {
+        type: 'quote.follow_up',
+        payload: {
+          jobId,
+          versionId,
+          anchorTurnId,
+          step,
+          ...(deferred ? { deferred: true as const } : {}),
+          ...(movedTo ? { movedTo } : {}),
+        },
+        dedupeKey: `${sendKey(payload)}:${runAt.toISOString()}${deferred ? ':deferred' : ''}`,
+        runAt,
+      },
+      now,
+    );
+    return null;
+  };
+
+  let at: Date | null;
+  if (step === 'first') at = firstFollowUpDue(anchor.at, page.lastAt);
+  else if (step === 'second') {
+    const first = firstFollowUpDue(anchor.at, page.lastAt);
+    // When the first went, or when it is still to go; one that never went holds nothing back.
+    at = secondFollowUpDue(
+      anchor.at,
+      sent.get('first') ?? (first.getTime() > now.getTime() ? first : null),
+      windowEndsAt,
+    );
+  } else at = dayThreeFollowUpDue(anchor.at);
+  if (!at) return null;
+  if (now.getTime() < at.getTime()) return again(at, !!payload.deferred);
+  if (step === 'day_three') {
+    // The reminder is for day 3: one that missed it does not go later.
+    if (ukDay(now) !== ukDay(at) || now.getTime() >= ukInstant(ukDay(at), '20:00').getTime()) return null;
+  } else {
+    // Lateness runs from the morning it was moved to, so a night's wait does not drop it.
+    const expected = Math.max(at.getTime(), payload.movedTo ? Date.parse(payload.movedTo) : 0);
+    if (now.getTime() - expected > FOLLOW_UP_LATE_LIMIT_MS) return null;
+    const open = nextSociable(now);
+    if (open.getTime() !== now.getTime()) return again(open, !!payload.deferred, open.toISOString());
+  }
+
+  const [fromUs] = await scope.tx
+    .select({ id: turns.id })
+    .from(turns)
+    .innerJoin(
+      conversations,
+      and(eq(conversations.businessId, turns.businessId), eq(conversations.id, turns.conversationId)),
+    )
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(conversations.partyId, partyId),
+        eq(turns.direction, 'outbound'),
+        notInArray(turns.status, ['failed']),
+        gt(turns.occurredAt, new Date(now.getTime() - RECENT_MESSAGE_FROM_US_MS)),
+      ),
+    )
+    .limit(1);
+  const onThePage = !!page.lastAt && now.getTime() - page.lastAt.getTime() < RECENT_PAGE_STEP_MS;
+  if (!payload.deferred && (fromUs || onThePage))
+    return again(new Date(now.getTime() + FOLLOW_UP_DEFERRAL_MS), true);
+
+  // Free text on WhatsApp needs the margin left in the window; the template needs no window.
+  if (
+    step !== 'day_three' &&
+    channel === 'whatsapp' &&
+    (!windowEndsAt || windowEndsAt.getTime() - now.getTime() < FOLLOW_UP_WINDOW_MARGIN_MS)
+  )
+    return null;
+
+  const link = await findQuoteLinkForJob(scope, jobId);
+  const origin = await publicSiteOriginOf(scope, configuredOrigin);
+  if (!link || !origin) return null;
+  const address = quoteLink(link.token, origin);
+  const [customer] = await scope.tx
+    .select({ name: parties.displayName })
+    .from(parties)
+    .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, partyId)));
+  const firstName = greetingFirstName(customer?.name ?? '');
+  const preparedThrough = await customerInputSequence(scope, partyId);
+  if (step === 'day_three') {
+    const template = { id: QUOTE_REMINDER_TEMPLATE, variables: { '1': firstName ?? '', '2': address } };
+    // Until the approved template is configured there is nothing to send: the words never go as text.
+    if (!(await resolveApprovedTemplate(scope, template, partyId))) return null;
+    return { partyId, channel, line: 'day_three', message: { body: '', template, preparedThrough } };
+  }
+  const line = step === 'first' ? await firstLineOf(scope, versionId) : 'second';
+  return {
+    partyId,
+    channel,
+    line,
+    message: {
+      body: quoteFollowUpWords(line as Exclude<QuoteFollowUpLine, 'day_three'>, {
+        firstName,
+        link: address,
+        morning: ukParts(now).hour < 12,
+      }),
+      ...(channel === 'email' ? { subject: 'Your quote' } : {}),
+      preparedThrough,
+    },
+  };
+}

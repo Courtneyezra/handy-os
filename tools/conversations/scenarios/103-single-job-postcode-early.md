@@ -39,6 +39,29 @@ Checks: price promised; quote drafted and its link sent, 1 line; photos not aske
 
 Checks: A bare thanks after the promise: one short bubble, never a repeat (ruling 90). at most 1 bubble; never “price over”; no price promised yet.
 
+## Branch: goes quiet after the quote
+
+After the quote link, in place of the customer's thanks, they say nothing. The product's fixed follow-ups go while WhatsApp's 24 hours are open, with the link and no figure (the founder's cadence, 30 Nov 2026). The day-3 reminder is a template that is not approved here, so nothing more goes.
+
+*15 minutes pass.* Customer picks' own update goes, on a job no handyman has offered for yet.
+> Prices are on their way from our handymen. We'll message you as soon as the first one comes in.
+
+*3 hours pass.*
+> Hi Dan, just checking your quote came through OK. It's all on the link, and you can book it there.
+> 👉 See your quote: [link]
+
+Checks: carries the quote link; at most 2 bubbles; no question; no price, date or commitment.
+
+*20 hours pass.*
+> Morning Dan, your quote's still there whenever you're ready. Just reply if you need us.
+> 👉 See your quote: [link]
+
+Checks: carries the quote link; at most 2 bubbles; no question; no price, date or commitment.
+
+*3 days pass.*
+
+Checks: nothing is sent.
+
 ## Whole-conversation rules
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
 - At most 3 bubbles per reply, one or two sentences each.

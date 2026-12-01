@@ -60,6 +60,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'desk.delivery_unknown_due': note,
     'desk.inbound_recovery_due': note,
     'quote.send_link': note,
+    'quote.follow_up': note,
     'booking.confirm_notice': note,
     'booking.reminder_run': note,
     'booking.reminder': note,

@@ -170,11 +170,13 @@ in `Asia/Ho_Chi_Minh` to check this boundary.
   accountant against the previous books before launch. Receiving payment clears the receivable
   rather than recording the sale a second time, and a refund of it reverses the opening equity. The
   source invoice number stays in the source books; the report joins old ids to the migration outcome.
-- Every opening invoice is presented at the cutover instant, due on the source due date or else the
-  cutover day. It has no payment link, so it is in Ben's balance exceptions from cutover as
-  `no_payment_link`. The importer sends nothing. After reviewing the import, run the payment-link
-  step below or use **Opening invoices → Review unpaid invoices → Send payment link** on Ben's
-  desk for one invoice.
+- A source status of sent or overdue is not proof the customer received the invoice: the old app
+  marked it so when a send was refused or failed, and created some with no send at all. Every opening
+  invoice is presented at the cutover instant and falls due 14 days after the cutover day
+  (`BALANCE_DUE_DAYS`), or on the source due date where that is later. It has no payment link, so it
+  is in Ben's balance exceptions from cutover as `no_payment_link`. The importer sends nothing. After
+  reviewing the import, run the payment-link step below or use **Opening invoices → Review unpaid
+  invoices → Send payment link** on Ben's desk for one invoice.
 
 The founder must approve the final freeze/switchover and authorise production access, and obtain the
 accountant's opening balance/VAT reconciliation. The appointed operator reviews already sent prices,
@@ -200,11 +202,12 @@ these payment links or text/email notices.
 
 The step recognises opening invoices by their importer event, uses the money package's existing
 balance payment request and stable provider key, and stores the provider reference and
-`balancePayUrl`. It does not change the ledger, job stage, original due date or invoice amount, and
-requires no completion photos. The old invoice remains the tax document. It updates the balance
-presentation instant to link creation, records its typed event in that transaction and queues the
-normal days 7, 14, 21 and 30 from that instant. Day 30 sends nothing. An overdue source due date
-therefore stays overdue in reminder wording. `no_payment_link` clears immediately. If no contact
+`balancePayUrl`. It does not change the ledger, job stage or invoice amount, and requires no
+completion photos. The old invoice remains the tax document. It updates the balance presentation
+instant to link creation and moves the due date to 14 days after it, keeping a later date
+(`openingBalanceDueOn`), so the first request Handy OS sends never reads as overdue. It records its
+typed event in that transaction and queues the normal days 7, 14, 21 and 30 from that instant. Day
+30 sends nothing. `no_payment_link` clears immediately. If no contact
 channel is available, notice planning raises `undelivered` immediately, including on later reminders;
 failed delivery can also raise it through the normal outbound path. An unpaid linked opening invoice
 whose reminders are suppressed by one of these withdrawals is on the operator's list from day 7 as
@@ -228,8 +231,8 @@ be checked during the authorised switch-over dry run:
 
 - [ ] Preview an imported unpaid invoice, create its payment link, retry without duplication, and
       confirm customer payment clears the opening receivable without recording another sale.
-- [ ] Confirm reminders follow days 7, 14 and 21 from link creation while preserving the original
-      invoice due date.
+- [ ] Confirm the first request falls due 14 days after link creation, or on a later source due date,
+      and that reminders follow days 7, 14 and 21 from link creation.
 - [ ] Record STOP and confirm opening collection, reminders and delayed fallback stay suppressed.
 - [ ] Confirm an invoice without contact channels remains visible to Ben as `undelivered` after
       collection and reminders.

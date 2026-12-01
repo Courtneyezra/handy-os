@@ -362,9 +362,10 @@ it('plays the WP7 journeys under customer picks: lines kept, a date tier, the cl
         );
         const booked = booking?.status === 'confirmed' || shown.booked !== null;
         // Her place is held while she pays: a day in a diary, or, before anyone holds the job, her
-        // claim on Handy's price waiting for her payment.
+        // claim on Handy's price waiting for her payment. Once paid, the day kept in a diary until a
+        // handyman claims the job is no longer a place waiting on her.
         const held =
-          (booking?.status === 'held' && booking.holdExpiresAt > NOW) ||
+          (booking?.status === 'held' && booking.holdExpiresAt > NOW && checkout?.status !== 'paid') ||
           (claim?.status === 'awaiting_payment' && checkout?.status === 'open' && checkout.expires_at > NOW);
         const jobTasks = booked ? (await tasks()).length : 0;
         return {

@@ -8,7 +8,10 @@ the test that proves it.
 
 The [desk's working-days panel](../../apps/web/README.md) maintains the standing week and typed
 days through the shared availability route in `apps/api/src/availability.ts`. `diaries.manage`
-permits managing any handyman here; `diary.manage_own` permits only the caller's own diary.
+permits managing any handyman here; `diary.manage_own` permits only the caller's own diary. A
+change under `diary.manage_own` alone is not written when it would shut the day of a job nobody has
+claimed (paid, or still being paid for), or close its held half with a typed day's hours:
+`diaries.manage` decides that.
 Writes record the caller's vouch through `setStandingDay` or `setTypedDay`. `clearTypedDay`
 records who withdrew an override and when, retaining the row; the resolver ignores cleared overrides.
 The API behavior is covered by `apps/api/src/availability.test.ts`.
@@ -17,12 +20,12 @@ Capacity and route planning use each handyman's hours, split by `dayHalves` in
 `src/slot-times.ts`, rather than requiring those hours to cover fixed standard slots.
 That function owns the split rules; each half holds at most four hours of work. A normal
 08:00–17:00 day can therefore sell Morning, Afternoon or Full day. Existing bookings and live
-payment holds reduce the relevant half's capacity. Proved by `src/capacity.test.ts`; route-window
+holds reduce the relevant half's capacity. Proved by `src/capacity.test.ts`; route-window
 coverage is in `packages/orchestration/src/suggest-slots.test.ts`.
 
 The resolver also returns `availableMinutes` before bookings and `bookedMinutes`, retaining the
-denominator on fully booked days. `capacityOverDays` accepts `bookedOnly: true` to exclude temporary
-checkout holds from that measurement; ordinary availability still includes live holds.
+denominator on fully booked days. `capacityOverDays` accepts `bookedOnly: true` to exclude holds
+from that measurement; ordinary availability still includes live holds.
 The pricing use of these measurements belongs to the
 [quoting guide](../quoting/README.md#confirmed-commercial-pricing-off-by-default).
 

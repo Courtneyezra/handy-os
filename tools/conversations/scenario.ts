@@ -169,10 +169,13 @@ const expect = z.strictObject({
    * `tierOf` in run.ts; see SCHEMA.md#tiers.
    */
   critical: checkList.default([]),
-  /** Not the desk's own words: `template:<id>`, `ben` or `handyman`. The voice checks and the judge do not apply. */
+  /**
+   * Not the desk's own words: `template:<id>`, `system` (the product's fixed words), `ben` or
+   * `handyman`. The voice checks and the judge do not apply.
+   */
   sender: z
     .string()
-    .regex(/^(?:template:[a-z0-9_]+|ben|handyman)$/)
+    .regex(/^(?:template:[a-z0-9_]+|system|ben|handyman)$/)
     .optional(),
   /**
    * Ruling 268 (the captain, 25 Oct 2026: "One extra question after the postcode is fine"): a reply

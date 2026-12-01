@@ -98,6 +98,8 @@ import { confirmSameAddress } from '../scoping-tools';
 export interface LeadDeskDeps {
   /** The state's entry, read from the `state_config` table. Null: the state has none, and a person is asked. */
   config(state: LeadState): Promise<StateConfigEntry | null> | StateConfigEntry | null;
+  /** Whether the number a send to this party uses is a mobile WhatsApp has refused (`refusedMobile`). */
+  refusedMobile?(partyId: string): Promise<boolean>;
   /**
    * The case as the record of the job holds it, over what the conversation carries: the job's stage
    * and its quote (a quote delivered by its own lane moves the job before the conversation knows).
@@ -156,6 +158,11 @@ export interface LeadDeskDeps {
     file: CaseFile,
     wait: { jobId: string; versionId: string; turnId: string; sentAt: string },
   ): Promise<void>;
+  /**
+   * A reply answering a question of the customer's on a job has gone (`turnId`): where their quote
+   * link is out, the host times its follow-ups again from this answer. Absent, nothing follows it.
+   */
+  quoteAnswered?(file: CaseFile, answer: { jobId: string; turnId: string }): Promise<void>;
   /**
    * The nudge schedule (WP3: DBOS sleeps with cancellation on reply). `sent` starts the state's
    * schedule after a reply to a customer's turn; `replied` cancels the schedule a customer's new
@@ -255,6 +262,8 @@ export interface DeskHooks {
   complaintWithHandyman?: { firstName: string | null };
   /** The questions the case router's model read in the customer's message, in their words. */
   questions?: readonly string[];
+  /** The router read the customer's message as asking nothing, such as a thanks or a pause. */
+  asksNothing?: boolean;
   client: ModelClient;
   fileDeps: CaseFileDeps;
   send(input: {
@@ -302,40 +311,54 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 /** Escalations a person reads first: put on top of the desk. */
 const ON_TOP = new Set(['complaint', 'safety', 'legal', 'abuse', 'minor']);
 
+const TEXT_REMINDER = 'call_request';
+
+/** Whether the text reminder is the message this schedule counts from (Ben approved it) or went after it. */
+function textReminderWent(file: CaseFile, fromTurnId: string): boolean {
+  const from = file.turns.findIndex((t) => t.id === fromTurnId);
+  if (from < 0) return false;
+  const since = new Set(file.turns.slice(from).map((t) => t.id));
+  return file.sends.some((s) => s.templateId === TEXT_REMINDER && !!s.turnId && since.has(s.turnId));
+}
+
 /**
- * A reminder of the request that followed a call, due while the window is shut. A call opens no
- * window, so no words of the agent's own can go and none of its templates says this truthfully: the
- * approved video request goes as it is, with no model call, under the ladder's level for a nudge.
- * It goes once: a photo or video is asked for and reminded once, as in the agent's own messages.
+ * The reminder of the request that followed a call, in approved words with no model call, under the
+ * ladder's level for a nudge. A call opens no window and WhatsApp may refuse the number, so no words
+ * of the agent's own can go and none of its templates says this truthfully. On WhatsApp the approved
+ * video request goes as it is, once: a photo or video is asked for and reminded once, as in the
+ * agent's own messages. To a mobile WhatsApp has refused (`byText`) a text goes instead, once,
+ * offering a call or taking the details by reply, as a text carries no video.
  */
 async function postCallReminder(
   file: CaseFile,
-  turn: Turn,
   party: Party,
   leadCase: LeadCase,
   lead: LeadDeskDeps,
   hooks: DeskHooks,
   nudge: NonNullable<DeskHooks['nudge']>,
   configVersion: number,
+  byText: boolean,
 ): Promise<LeadDeskOutcome> {
   const ref = { turnId: null, runId: hooks.runId, jobId: hooks.jobId, configVersion };
-  if (mediaAsksIn(leadCase.thread) > 1) {
+  const ineligible = textReminderWent(file, nudge.fromTurnId)
+    ? 'the text reminder after the call has gone'
+    : byText && party.prefersText
+      ? 'they asked for text only, and the text reminder offers a call'
+      : !byText && mediaAsksIn(leadCase.thread) > 1
+        ? 'the video request has been reminded once already'
+        : null;
+  if (ineligible) {
     await lead.recordDecisions(file, ref, [
       {
         action: 'turn.nudge_ineligible',
         tool: null,
         arguments: {},
         autonomy: 'auto',
-        rationale: 'the video request has been reminded once already',
+        rationale: ineligible,
         step: 1,
       },
     ]);
-    return {
-      result: null,
-      sent: null,
-      held: false,
-      note: 'the video request has been reminded once already',
-    };
+    return { result: null, sent: null, held: false, note: ineligible };
   }
   const autonomy = (await lead.ports(file, leadCase).autonomy?.('nudge')) ?? launchAutonomy('nudge');
   await lead.recordDecisions(file, ref, [
@@ -344,15 +367,20 @@ async function postCallReminder(
       tool: null,
       arguments: { nudge: nudge.nudge },
       autonomy,
-      rationale: 'nothing has come back since the request after the call, and the window is shut',
+      rationale: `nothing has come back since the request after the call, and ${
+        byText ? 'WhatsApp has refused the number' : 'the window is shut'
+      }`,
       step: 1,
     },
   ]);
   if (autonomy === 'never')
     return { result: null, sent: null, held: false, note: 'the autonomy ladder has nudge at never' };
-  const channel: ReplyChannel = leadReplyChannel(turn.channel, party);
+  const channel: ReplyChannel = byText ? 'sms' : 'whatsapp';
   const window = windowOf(party, channel, hooks.now);
-  const template = { id: 'video_request', variables: { '1': greetingFirstName(party.name) ?? 'there' } };
+  const template = {
+    id: byText ? TEXT_REMINDER : 'video_request',
+    variables: { '1': greetingFirstName(party.name) ?? 'there' },
+  };
   const body = filled(template.id, template.variables);
   const bubbles: RenderedBubble[] = [{ text: body, gapMs: 0 }];
   const key = `${nudge.fromTurnId}:lead:nudge:${nudge.nudge}`;
@@ -1073,14 +1101,17 @@ async function leadTurn(
     );
     return { result: null, sent: null, held: false, note: 'the current state has no matching nudge' };
   }
-  if (
-    config &&
-    hooks.nudge &&
-    !leadCase.window.open &&
-    leadCase.state === 'chat_scoping' &&
-    turn.runId?.startsWith('post-call:')
-  )
-    return postCallReminder(file, turn, party, leadCase, lead, hooks, hooks.nudge, config.version);
+  if (config && hooks.nudge && leadCase.state === 'chat_scoping') {
+    const afterCall = !!turn.runId?.startsWith('post-call:');
+    const byText = afterCall && turn.channel !== 'email' && !!(await lead.refusedMobile?.(party.personId));
+    // A follow-up that went by text stays on this path after its refusal lifts. A text reminder Ben
+    // approved is a schedule of its own, which has nothing left to send.
+    if (
+      textReminderWent(file, hooks.nudge.fromTurnId) ||
+      (afterCall && (byText || turn.channel === 'sms' || !leadCase.window.open))
+    )
+      return postCallReminder(file, party, leadCase, lead, hooks, hooks.nudge, config.version, byText);
+  }
   const turnRef = {
     turnId: trigger === 'inbound' ? turn.id : null,
     runId: hooks.runId,
@@ -1586,6 +1617,16 @@ async function leadTurn(
     hooks.hold('send_refused', named);
     return { result, sent: null, held: true, note: `lead agent: ${named}` };
   }
+  // A reply that answers a question (a person's released answer, or an ask of theirs reported
+  // answered) runs the quote's follow-ups on from itself. After any other reply their message stays
+  // the last word, which stops them.
+  const answers =
+    (trigger === 'released' && !hooks.redraft) ||
+    (trigger === 'inbound' &&
+      !hooks.asksNothing &&
+      !!result.requestOutcomes?.some(
+        (said) => said.outcome === 'answered' && leadCase.requests?.some((r) => r.id === said.requestId),
+      ));
   if (result.replyAutonomy === 'approve') {
     const offer = result.effects.find((e) => e.kind === 'offer_call');
     hooks.hold(
@@ -1600,6 +1641,7 @@ async function leadTurn(
         key,
         ...(hooks.nudge ? { unansweredSince: hooks.nudge.fromTurnId, nudge: hooks.nudge.nudge } : {}),
         ...(offer?.kind === 'offer_call' ? { offer: offer.when } : {}),
+        ...(answers ? { answers } : {}),
       },
     );
     return { result, sent: null, held: true, note: 'lead agent: the reply waits for Ben to approve it' };
@@ -1650,6 +1692,11 @@ async function leadTurn(
     if (outbound) outbound.nudgeFromTurnId = hooks.nudge.fromTurnId;
   }
   recordReplyWent(file, party, hooks, result, sent);
+  if (answers && hooks.jobId)
+    await lead.quoteAnswered?.(file, { jobId: hooks.jobId, turnId: sent.turnId }).catch((error: unknown) => {
+      rethrowObsoleteWork(error);
+      hooks.log(`lead agent: the quote's follow-ups were not timed again (${messageOf(error)})`);
+    });
   // A reply to the customer's turn waits on them, so the state's nudges start; a nudge starts none.
   const current = leadCaseOf(file, turn, party, {
     now: hooks.now,

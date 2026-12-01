@@ -6,11 +6,11 @@
  * days, bank holidays, the slots of a working day), the writers of what it reads, and the
  * working-hours arithmetic every clock in the system counts with.
  *
- * A job's place in the diary is written here too (`holdSlot`, `confirmBooking`): held for a customer
- * while they pay, then booked, and the resolver takes both off what a day can offer. Moving a
- * booking (`rewalkBooking`) is for extra work the customer accepted. A customer date change holds
- * a proposed slot beside the original, then confirms through `confirmDateChange` (rulings 136, 230,
- * 252). The late fee and the queued handyman notice commit with the move. A cutover booking
+ * A job's place in the diary is written here too (`holdSlot`, `confirmBooking`): held until a time,
+ * then booked, and the resolver takes both off what a day can offer. Moving a booking
+ * (`rewalkBooking`) is for extra work the customer accepted. A customer date change holds a proposed
+ * slot beside the original, then confirms through `confirmDateChange` (rulings 136, 230, 252). The
+ * late fee and the queued handyman notice commit with the move. A cutover booking
  * (`recordImportedBooking`) is written straight in as confirmed, and a cutover standing day
  * (`importStandingDay`) is stored without a vouch until someone gives one.
  *
@@ -135,7 +135,17 @@ export {
   sendBookingReminder,
   type ReminderRunOutcome,
 } from './reminders';
-export { addDays, isDay, UK_TIMEZONE, ukDateWords, ukDay, ukParts, weekdayOf, type UkParts } from './uk-time';
+export {
+  addDays,
+  isDay,
+  UK_TIMEZONE,
+  ukDateWords,
+  ukDay,
+  ukInstant,
+  ukParts,
+  weekdayOf,
+  type UkParts,
+} from './uk-time';
 export { distanceMiles, type LatLng } from './distance';
 export { JobNotFoundError, jobNeeds, normaliseSkill, type JobNeeds } from './job-needs';
 export { eligibleForJob, vettedHandymen, type EligibleHandyman, type VettedHandyman } from './vetting';

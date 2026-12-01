@@ -176,7 +176,9 @@ tracker and the web form:
   come moves it on (all day, morning, afternoon, off, split at 12:00) and is saved a moment later as a
   one-off for that date through the same route; his standing week is unchanged. On a day with work the
   first tap lists it under the grid, and a half with work in it never closes: he is told to ask Ben.
-  My pay sits under the diary.
+  A day held for a paid job no handyman has claimed (`to_claim`) is outlined instead of filled, counted
+  as waiting for a claim, and listed as "Paid job waiting for a claim. Not yours yet."; its half still
+  never closes by tap. My pay sits under the diary.
 - **The handyman's Today view** (`/day`): his next packed day, headed **Your next day** when it is
   not today in UK time; a day bar from 8am to 6pm (each stop amber at its real start and length, its
   drive striped before it, free time grey, a white line for now, and the longest stretch still free);
@@ -267,9 +269,15 @@ tracker and the web form:
   **Take back** makes that date follow the standing week again. Dates can be changed from today
   up to a year ahead. If a change closes a day with held or booked Handy work, the panel names
   the jobs before saving. **Keep the Handy job** saves the diary change with the work still in place;
-  **Ask Ben to move it** also raises a date clash. **Change nothing** cancels the change.
+  **Move it to another day** (**Ask the customer to pick a day** on the handyman's own panel) also
+  moves the work through the `booking.day_move` queue. **Change nothing** cancels the change. A
+  handyman's own change that would close a day, or the half held, for a job nobody has claimed
+  (paid, or still being paid for) is not saved: the panel lists that job as not theirs yet, says to
+  ask Ben and offers only **Change nothing**. Ben's panel keeps every choice and says what happens to
+  such a job instead: its day passes to another handyman who can take it, or Ben has it as paid with
+  no date.
   The panel shows who confirmed the week, flags an old confirmation and previews
-  the next two weeks after bookings and payment holds. On **My working days** (`/days`), the
+  the next two weeks after bookings and holds. On **My working days** (`/days`), the
   handyman uses this same panel and vouches in his own name. The [scheduling guide](../../packages/scheduling/README.md#working-days-and-capacity)
   owns how those hours become customer slots.
   **Record HMRC verification** records HMRC’s answer after verification outside Handy;

@@ -48,6 +48,7 @@
  * it: a thanks for media that arrived well before the turn being answered says it is late and goes
  * after the reply to what the customer has just said (`lateMediaAckLine`).
  */
+import type { QuoteFollowUpLine } from '@handy-os/contracts';
 import type { TurnMedia } from './case-file';
 
 export type FixedLineKind =
@@ -395,4 +396,26 @@ export function asksIfRealPerson(body: string): boolean {
   return /\b(?:are you (?:a |an )?(?:real (?:person|human)|human|person|bot|robot|ai|automated)|is this (?:a |an )?(?:real (?:person|human)|bot|robot|ai|automated)|am i (?:talking|speaking|chatting) (?:to|with) (?:a |an )?(?:real )?(?:person|human|bot|ai)|(?:are|is) (?:these|this) (?:messages? |replies? )?automated)\b/i.test(
     body,
   );
+}
+
+/**
+ * The follow-ups to a quote link, word for word as the founder approved them (30 Nov 2026; the second
+ * on 1 Dec 2026: it promises no silence, because the day-3 reminder follows it). Which of
+ * the first three goes follows how far the customer got on the quote page; none says we saw it. No
+ * figure, day, time, handyman's name or word on who priced the quote, in the "we" voice (ruling
+ * 269). The greeting reads "Hi there" without a first name; `morning` opens the second with
+ * "Morning" when it goes before noon.
+ */
+export function quoteFollowUpWords(
+  line: Exclude<QuoteFollowUpLine, 'day_three'>,
+  input: { firstName: string | null; link: string; morning: boolean },
+): string {
+  const opening = line === 'second' && input.morning && input.firstName ? 'Morning' : 'Hi';
+  const said = {
+    unopened: "just checking your quote came through OK. It's all on the link, and you can book it there.",
+    opened: "any questions about your quote? Just reply here and we'll help.",
+    book: "if anything got in the way of booking, just reply here and we'll help.",
+    second: "your quote's still there whenever you're ready. Just reply if you need us.",
+  }[line];
+  return `${opening} ${input.firstName ?? 'there'}, ${said}\n\n👉 See your quote: ${input.link}`;
 }

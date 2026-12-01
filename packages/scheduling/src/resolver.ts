@@ -6,7 +6,7 @@
  * vouched for through the ones that skipped a rule.)
  *
  * It loads the facts (whether he still works with the business, the business's blocked dates, his
- * hand-typed days, his standing week, what is booked and what is held for a customer who is paying)
+ * hand-typed days, his standing week, what is booked and what is held)
  * and hands them to the rules in `capacity.ts`.
  */
 import { isUuid } from '@handy-os/contracts';
@@ -68,7 +68,7 @@ export interface CapacityQuery {
   days: number;
   /** A place in the diary to read past: what the days could take if it were not there. */
   ignoreBookingId?: string;
-  /** Pricing demand counts confirmed bookings, excluding temporary checkout holds. */
+  /** Pricing demand counts confirmed bookings, never a hold. */
   bookedOnly?: boolean;
 }
 

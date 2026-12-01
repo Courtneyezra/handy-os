@@ -65,7 +65,8 @@ doubling pauses, five tries in all. A message taken in is one turn, and the row'
 removed. After the last try the worker opens the sender's conversation, records an opt-out the
 words carry, and raises one held card for Ben (failure kind `inbound_not_recorded`). The card shows
 the words from the row; no turn is written, since writing it is what kept failing.
-[Erasure and retention](../compliance/README.md) remove the row's content.
+[Erasure and retention](../compliance/README.md) remove the row's content. The worker's sweep raises
+the same card for a message whose tries ended without it ([deploy order](../../docs/deploy.md#a-release)).
 
 Proved by `src/inbound.test.ts` ("a message intake could not take in") and
 `apps/api/src/webhooks.test.ts`.
@@ -105,6 +106,9 @@ with no later WhatsApp inbound or delivery. The one sender-independent approved 
 the business's WhatsApp number (`INBOUND_HOLDING_COPY`), which nothing sends automatically now. Agent
 fallback also requires a prior inbound SMS from the exact recipient in the same business. Without that evidence, an undelivered message reaches Ben. System senders retain their
 registered fallback rules, including invoice senders that allow SMS after any WhatsApp failure.
+The reminder after a call (`call_request`) is approved copy for `agent.desk`, and for
+`desk.human_reply` when a person approves a held one. It is not a registry entry, so it keeps the
+rejection requirement; `refusedMobile` tells the desk which customers to text it to.
 Proved by `src/sms-policy.test.ts` and the notice tests in
 `packages/orchestration/src/progress.test.ts` and `packages/money/src/balance.test.ts`.
 A form lead without a proven WhatsApp address is held when its reply cannot pass this gate;

@@ -101,13 +101,10 @@ import { nextStep, nextStepWords, offStep } from './next-step';
 import { RE_QUOTE_PROMISE } from '../tools/lead/questions';
 import { readLinkedProducts } from './product-pages';
 import { LEAD_SYSTEM, renderCase, stateBlock } from './prompt';
+import { putsOff } from './putting-off';
 
 /** What the customer is told when code moves the case to ready: the prompt's own line once it is ready. */
 export const READY_LINE = "We'll get your price over shortly.";
-
-/** A customer putting the job off for now: not ready, not decided, later, or back to us another time. */
-const RE_PUTTING_OFF =
-  /(?:^|[.!?;,]\s*)(?:(?:i|we)(?:['’](?:m|ve)| am| are| have)?\s+)?(?:just\s+)?(?:not ready|not decided|(?:haven['’]?t|have not|not) (?:decided|made up my mind))(?: yet)?(?:\s+(?:for (?:the |this |my |our )?(?:job|work)|to (?:go ahead|proceed)|whether (?:to |we |I )?(?:go ahead|proceed)))?(?: yet)?(?=\s*(?:[.!?;,]|$))|\b(?:(?:hold (?:off|fire)|on hold)(?=\s*(?:[.!?,]|$|(?:on )?(?:the (?:job|work)|this|it)\b|(?:for|until)\b))|stop (?:with )?(?:the |all )?messag\w*|leave it (?:for now|with me))\b/i;
 
 /** What the turn did, as the closing answer reports it. */
 const TURN_OUTCOMES = ['replied', 'silent', 'handed_to_person'] as const;
@@ -606,23 +603,11 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
   // A customer putting it off ("I'll come back to you next month") is acknowledged and left (ruling
   // 8; goldens 135, 137): code makes no move of its own then, though the lead still may.
   const deferring = () =>
-    leadCase.thread.slice(leadCase.thread.findLastIndex((m) => m.from !== 'customer') + 1).some((m) =>
-      m.text.split(/[.!?]/).some((part) => {
-        if (RE_PUTTING_OFF.test(part.trim())) return true;
-        const back = /\b(?:come|get) back to you\s+(?:next\s+(?:week|month)|(?:in|at)\b)/i.exec(part);
-        if (!back) return false;
-        const topic = /\babout\s+(.+)$/i.exec(part.slice(back.index))?.[1];
-        if (!topic) return true;
-        const subject = topic
-          .trim()
-          .toLowerCase()
-          .replace(/^(?:the|this|my|our)\s+/, '');
-        const job = leadCase.brief.fields.job_type?.value;
-        return (
-          /^(?:job|work|project)(?:\s|$)/i.test(subject) ||
-          (typeof job === 'string' && job.toLowerCase().includes(subject))
-        );
-      }),
+    putsOff(
+      leadCase.thread
+        .slice(leadCase.thread.findLastIndex((m) => m.from !== 'customer') + 1)
+        .map((m) => m.text),
+      leadCase.brief.fields.job_type?.value,
     );
   const readyByCode = async () => {
     if (

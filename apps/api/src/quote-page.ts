@@ -174,6 +174,8 @@ import {
   PicksBookRefusal,
   picksDiary,
   quotePicksView,
+  closeInstantCheckout,
+  instantCheckoutTakes,
   startInstantBooking,
 } from '@handy-os/orchestration';
 import {
@@ -1529,10 +1531,11 @@ async function startCheckout(
   choices: QuoteChoices,
   enforceMinimum = false,
   /**
-   * Customer picks: Handy's price booked as the first available handyman. Nobody holds the job, so the
+   * Customer picks: Handy's price booked as the first available handyman. Nobody has the job, so the
    * dates are every eligible handyman's (`picksDiary`), and the place is taken as a claim that waits
-   * for the payment (`startInstantBooking`) instead of a day held in one diary. The lines she keeps,
-   * the date tier she chose and her answers are honoured and recorded exactly as on any checkout.
+   * for the payment, its day held in one eligible diary (`startInstantBooking`). The checkout names no
+   * booking: the hold is the claim's. The lines she keeps, the date tier she chose and her answers are
+   * honoured and recorded exactly as on any checkout.
    */
   instant = false,
 ) {
@@ -1590,10 +1593,13 @@ async function startCheckout(
 
   // A payment in progress keeps its window: the same choice is that payment, any other is refused.
   if (inProgress?.payUrl && inProgress.expiresAt > now) {
+    const samePlace = instant
+      ? inProgress.bookingId === null &&
+        (await instantCheckoutTakes(scope, { checkoutId: inProgress.id, places: choice.places, minutes }))
+      : booking?.id === inProgress.bookingId &&
+        choice.places.some((place) => place.day === booking.firstDay && place.slot === booking.slot);
     const same =
-      (instant ||
-        (booking?.id === inProgress.bookingId &&
-          choice.places.some((place) => place.day === booking.firstDay && place.slot === booking.slot))) &&
+      samePlace &&
       inProgress.quoteVersionId === version.id &&
       inProgress.paymentOption === request.paymentOption &&
       (inProgress.welcomeGift?.skuId ?? null) === (gift?.skuId ?? null) &&
@@ -1639,7 +1645,14 @@ async function startCheckout(
           claimId = (
             await startInstantBooking(
               scope,
-              { jobId: standing.jobId, day: place.day, slot: place.slot, by, minutes },
+              {
+                jobId: standing.jobId,
+                day: place.day,
+                slot: place.slot,
+                by,
+                minutes,
+                holdMinutes: (windowEnds - now.getTime()) / 60_000,
+              },
               now,
             )
           ).claimId;
@@ -2155,8 +2168,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   }
 
   /**
-   * Book Handy's price as the first available handyman: the claim waits for the payment, and the
-   * checkout holds no handyman's day. Once paid it goes up on the Feed to claim.
+   * Book Handy's price as the first available handyman: the claim waits for the payment with its day
+   * held. Once paid it goes up on the Feed to claim.
    */
   async function bookInstant(token: string, request: Request): Promise<Response> {
     if (!payments) return json(503, PAYMENTS_NOT_CONFIGURED, cors);
@@ -2366,6 +2379,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
             { bookingId: checkout.bookingId, reason: 'payment_failed', by: PROVIDER_ACTOR },
             now,
           );
+        if (checkout) await closeInstantCheckout(scope, { checkoutId: checkout.id, by: PROVIDER_ACTOR }, now);
         return checkout ? 'expired' : 'nothing_to_do';
       }
       if (event.type === 'payment.failed') {
@@ -2377,6 +2391,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
               { bookingId: failed.bookingId, reason: 'payment_failed', by: PROVIDER_ACTOR },
               now,
             );
+          await closeInstantCheckout(scope, { checkoutId: failed.checkoutId, by: PROVIDER_ACTOR }, now);
           // The customer paid at the checkout and the payment then failed: Ben's (WP9; PRD 26).
           await raisePaymentFailed(scope, {
             jobId: failed.jobId,
@@ -2397,10 +2412,13 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       if (!settled) return null;
       // Money for a checkout that no longer stood books nothing: it waits for the desk's refund decision.
       if (settled.outcome === 'unallocated') return settled.recorded ? 'unallocated' : 'already_settled';
-      // An instant booking at Handy's price (customer picks): paid with no handyman's day held. It
-      // goes up on the Feed to claim; whoever claims it is booked on the customer's day.
+      // An instant booking at Handy's price (customer picks): paid with no handyman on the job. Its day
+      // stays held and it goes up on the Feed to claim; whoever claims it is booked on that day. With
+      // the day gone, it is Ben's as paid with no date.
       if (settled.bookingId === null) {
-        await instantBookingPaid(scope, { jobId: settled.jobId, checkoutId: settled.checkoutId }, now);
+        const place = settled.recorded
+          ? await instantBookingPaid(scope, { jobId: settled.jobId, checkoutId: settled.checkoutId }, now)
+          : null;
         // Paid before the address: her reminders and Ben's cut-off go on the clock.
         await startAddressWait(scope, settled.jobId, now);
         await clearPaymentFailed(scope, {
@@ -2417,7 +2435,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           event.occurredAt,
           `payment.received:${settled.paymentId}`,
         );
-        return settled.recorded ? 'booked' : 'already_settled';
+        if (!settled.recorded) return 'already_settled';
+        return place && !place.dated ? 'paid_without_date' : 'booked';
       }
       const settledBookingId = settled.bookingId;
       // Booked against the clock as it is now: a payment that lands after its hold ran out keeps
@@ -2715,6 +2734,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         await withBusiness(deps.db, { businessId }, async (scope) => {
           if ((await cancelCheckout(scope, { checkoutId: row.id, by }, now)) && row.bookingId)
             await releaseHold(scope, { bookingId: row.bookingId, reason: 'replaced', by }, now);
+          await closeInstantCheckout(scope, { checkoutId: row.id, by }, now);
         });
       }
     }

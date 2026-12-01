@@ -60,11 +60,14 @@ export async function transitionJobStage(
   input: TransitionInput,
 ): Promise<TransitionResult> {
   const mine = and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId));
+  // FOR UPDATE would also refuse the share lock an event naming the job takes on it, and Ben placing a
+  // paid job moves its stage holding the customer's row: a send settling on the job, waiting on that
+  // row, would close a deadlock.
   const [job] = await scope.tx
     .select({ stage: jobs.stage, customerPartyId: jobs.customerPartyId })
     .from(jobs)
     .where(mine)
-    .for('update');
+    .for('no key update');
   if (!job)
     throw new JobStageRefusedError(input.jobId, null, input.to, 'no_such_job', `no job ${input.jobId}`);
   if (!(JOB_STAGES as readonly string[]).includes(input.to))
