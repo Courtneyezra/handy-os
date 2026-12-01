@@ -12,6 +12,9 @@
  * `noDays` is an instant job only Sam can do (it needs a gas fitter), and Sam keeps no working days:
  * no eligible handyman's diary can take it, so Handy's price has no day to be booked on.
  *
+ * `offers` is in Beeston too, but its enquiry gave only the postcode: its property has no door or
+ * town, so booking a named handyman on it asks for the full address first.
+ *
  * `unsure` carries her own photos and a video (`addCustomerMedia`): the repository's free-licence
  * journey media and the drawn test-pattern video, never a customer's. The others carry none, so the
  * lobby shows both its drawn frames and her real ones.
@@ -129,6 +132,37 @@ export async function seedCustomerPicksFixtures(
     });
     jobs.set(name, fixture.jobId);
     tokens[name] = fixture.token;
+    if (name === 'offers')
+      await withBusiness(db, business, async (scope) => {
+        const propertyId = randomUUID();
+        await scope.tx.insert(schema.properties).values({
+          id: propertyId,
+          businessId: scope.businessId,
+          dedupeKey: `e2e-picks:postcode-only:${fixture.jobId}`,
+          ...BEESTON,
+          locationSource: 'postcode',
+          postcode: 'NG9 1AA',
+        });
+        await appendEvent(scope, {
+          type: 'property.created',
+          actor: BY,
+          subjectId: propertyId,
+          payload: {},
+          idempotencyKey: `e2e-picks:property.created:${propertyId}`,
+        });
+        await scope.tx
+          .update(schema.jobs)
+          .set({ propertyId })
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, fixture.jobId)));
+        await appendEvent(scope, {
+          type: 'job.enquiry_projected',
+          actor: BY,
+          subjectId: fixture.jobId,
+          payload: { scopeVersion: 1 },
+          idempotencyKey: `e2e-picks:postcode-only:${fixture.jobId}`,
+          jobId: fixture.jobId,
+        });
+      });
     // The job names its skill: only a gas fitter can do it, and the only one has no days.
     if (name === 'noDays')
       await withBusiness(db, business, async (scope) => {

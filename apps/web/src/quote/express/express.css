@@ -1605,6 +1605,11 @@ a.ex-book {
   color: var(--slate-400);
 }
 .ex-field input {
+  /* A text field's own width (its size, in this font) is wider than a phone's sheet: left to it,
+     the sheet's grid column grows past the screen and every card on the sheet is cut off. */
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   min-height: 48px;
   padding: 10px 14px;
   border-radius: 12px;

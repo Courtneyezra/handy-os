@@ -134,7 +134,8 @@ Beyond the decisions listed in [the handover's README](../handover/quote-express
 - **The service address on Review and pay.** When the API says the job has no full service
   address (`serviceAddress.needed`), the sheet asks for it (line 1, optional line 2, town, full
   postcode, the postcode filled in from what is held) and the foot's one button saves it before any
-  way to pay is offered, so the wallet never opens without it.
+  way to pay is offered, so the wallet never opens without it. A named handyman's Review and pay
+  under customer picks asks for it the same way, before its deposit button.
 - **No visit day in the wallet sheet.** The wallet charges exactly what the sheet shows and asks for
   no address: its visit-day options need its shipping address, so they are off whatever
   `walletVisitDays` says, and `wallet_day_changed` is not sent.

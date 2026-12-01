@@ -1063,8 +1063,9 @@ async function pageBody(
   const offered = payable && standing.handyman ? await serviceOptionsOffered(scope, version) : [];
   const options = offered.length ? { serviceOptions: offered } : {};
   // Whether the customer gives the full service address before paying, and the postcode to fill in.
-  const serviceAddress =
-    payable && standing.handyman ? await serviceAddressNeed(scope, standing.jobId) : null;
+  // Every checkout refuses without it, so it is asked whoever is booked: a named offer and Handy's
+  // price under customer picks as much as a job a handyman already leads.
+  const serviceAddress = payable ? await serviceAddressNeed(scope, standing.jobId) : null;
   const firstOpen = opening && lock.openedAt?.getTime() === now.getTime();
   const refreshing =
     payable && standing.handyman

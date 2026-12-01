@@ -332,6 +332,77 @@ describe('instant price and named offers', () => {
   });
 });
 
+// Intent: a customer who books a named handyman's offer on a job with only a postcode is asked for
+// the address and can pay.
+describe('the job’s address on his Review and pay', () => {
+  const sheet = () => screen.getByRole('dialog', { name: 'Review and pay' });
+  const payDev = () => within(sheet()).queryByRole('button', { name: /^Pay £\d+ deposit · book Dev/ });
+  const fillAddress = (postcode?: string) => {
+    const form = within(sheet()).getByRole('form', { name: 'Where’s the job?' });
+    fireEvent.change(within(form).getByLabelText('Address line 1'), { target: { value: '7 Fiction Row' } });
+    fireEvent.change(within(form).getByLabelText('Town or city'), { target: { value: 'Nottingham' } });
+    if (postcode) fireEvent.change(within(form).getByLabelText('Postcode'), { target: { value: postcode } });
+    fireEvent.click(within(sheet()).getByRole('button', { name: 'Save address' }));
+  };
+
+  it('asks for it before he can be paid for, then books him', async () => {
+    const { api, client, paid } = show(
+      picksView({ offers: [DEV] }),
+      expressView({ serviceAddress: { needed: true, postcode: 'NG1 1AA' } }),
+    );
+    await screen.findByText('Dev');
+    fireEvent.click(card(/^Dev/));
+    fireEvent.click(screen.getByRole('button', { name: 'Book Dev' }));
+    const form = within(sheet()).getByRole('form', { name: 'Where’s the job?' });
+    expect(form).toHaveTextContent(
+      'The full address of the job, so Dev can find you on the day. Then pay the deposit to book Dev.',
+    );
+    // The postcode we hold is filled in; the street never is. No way to pay until it is on record.
+    expect(within(form).getByLabelText('Postcode')).toHaveValue('NG1 1AA');
+    expect(within(form).getByLabelText('Address line 1')).toHaveValue('');
+    expect(payDev()).toBeNull();
+
+    fillAddress();
+    await waitFor(() => expect(payDev()).not.toBeNull());
+    expect(within(sheet()).queryByRole('form')).toBeNull();
+    expect(api.addresses).toEqual([{ line1: '7 Fiction Row', town: 'Nottingham', postcode: 'NG1 1AA' }]);
+    fireEvent.click(payDev()!);
+    await waitFor(() => expect(paid).toEqual(['https://pay.example.invalid/offer']));
+    expect(client.fake.offerBookings).toEqual([
+      { offerId: 'a1111111-1111-4111-8111-111111111111', paymentOption: 'deposit_then_balance' },
+    ]);
+    expect(api.interactions.map((i) => i.name)).toEqual(
+      expect.arrayContaining(['address_asked', 'address_saved']),
+    );
+  });
+
+  it('asks for it when booking him is refused for want of it, never to try again', async () => {
+    const { api, client, paid } = show(picksView({ offers: [DEV] }));
+    const book = client.bookOffer!;
+    client.bookOffer = async () => {
+      client.bookOffer = book;
+      throw new QuoteFailure(409, 'service_address_required');
+    };
+    await screen.findByText('Dev');
+    fireEvent.click(card(/^Dev/));
+    fireEvent.click(screen.getByRole('button', { name: 'Book Dev' }));
+    fireEvent.click(payDev()!);
+    expect(await within(sheet()).findByRole('form', { name: 'Where’s the job?' })).toBeInTheDocument();
+    expect(within(sheet()).getByRole('alert')).toHaveTextContent(
+      'We need the full address of the job before you pay. Please add it to carry on.',
+    );
+    expect(sheet()).not.toHaveTextContent('We could not book that handyman just now');
+
+    // This page was read without the address need, so it holds no postcode to fill in.
+    fillAddress('NG1 1AA');
+    await waitFor(() => expect(payDev()).not.toBeNull());
+    expect(within(sheet()).queryByRole('alert')).toBeNull();
+    expect(api.addresses).toHaveLength(1);
+    fireEvent.click(payDev()!);
+    await waitFor(() => expect(paid).toEqual(['https://pay.example.invalid/offer']));
+  });
+});
+
 describe('fast-track', () => {
   const fast = (offers: unknown[] = []) =>
     picksView({

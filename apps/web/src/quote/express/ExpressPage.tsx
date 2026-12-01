@@ -373,14 +373,18 @@ export function ExpressPage({
   };
 
   // ---- paying
+  /** A booking was refused for want of the job's full address: the sheet asks for it again. */
+  const askAddress = () => {
+    setAddressSaved(false);
+    setAddressAsked(true);
+  };
   const refused = (error: unknown, fallback: string) => {
     const code = error instanceof QuoteFailure ? error.code : '';
     if (code === 'gift_unavailable') onGiftChange(null);
     if (code === 'option_unavailable') setPicked([]);
     if (code === 'service_address_required' && client.serviceAddress) {
       // The address is the one thing missing: the sheet asks for it again, not to message us.
-      setAddressSaved(false);
-      setAddressAsked(true);
+      askAddress();
       setReview(true);
     }
     setProblem(
@@ -405,9 +409,26 @@ export function ExpressPage({
     setProblem(null);
     pay.mutate();
   };
-  // A job with no full service address on record takes it on Review and pay, before any way to pay.
+  // A job with no full service address on record takes it on Review and pay, before any way to pay:
+  // Handy's own sheet and a named handyman's alike.
   const addressNeeded =
     Boolean(client.serviceAddress) && !addressSaved && (view.serviceAddress?.needed === true || addressAsked);
+  const addressForm = (on: QuotePageView, next?: string) => (
+    <AddressForm
+      view={on}
+      client={client}
+      track={track}
+      onBusy={setAddressBusy}
+      onSaved={() => {
+        setAddressSaved(true);
+        setAddressAsked(false);
+        setProblem(null);
+        // The page reads the quote again: the address is on record.
+        onChanged();
+      }}
+      {...(next ? { next } : {})}
+    />
+  );
   /** What stands between a tap and paying, when something does. */
   const blockedBy = (): QuoteBookBlock => (noDays ? 'no_days' : (state.blocker ?? 'pricing'));
   // Book is the bar's, for everyone: it opens Review and pay, where the ways to pay are.
@@ -579,7 +600,7 @@ export function ExpressPage({
   useEffect(() => {
     if (pickReviewShown) track({ name: 'review_shown', handyman: true });
   }, [pickReviewShown, track]);
-  const addressOnSheet = review && addressNeeded;
+  const addressOnSheet = (review || pickReviewShown) && addressNeeded;
   useEffect(() => {
     if (addressOnSheet) track({ name: 'address_asked' });
   }, [addressOnSheet, track]);
@@ -935,10 +956,16 @@ export function ExpressPage({
                 .filter((line) => !declined.includes(line.key))
                 .map((line) => line.description)}
               busy={picks.busy}
-              problem={picks.problem}
+              problem={
+                picks.problem ?? (addressNeeded && addressAsked ? REFUSALS.service_address_required! : null)
+              }
+              address={
+                addressNeeded ? addressForm(shown, `Then pay the deposit to book ${pick.firstName}.`) : null
+              }
+              addressBusy={addressBusy}
               onPay={() => {
                 track({ name: 'pay_tapped', method: 'card', handyman: true });
-                picks.book(declined);
+                picks.book(declined, askAddress);
               }}
               onClose={() => {
                 track({ name: 'review_left', via: 'close', handyman: true });
@@ -1019,23 +1046,7 @@ export function ExpressPage({
                 track({ name: 'review_left', via: 'close' });
                 setReview(false);
               }}
-              address={
-                addressNeeded ? (
-                  <AddressForm
-                    view={view}
-                    client={client}
-                    track={track}
-                    onBusy={setAddressBusy}
-                    onSaved={() => {
-                      setAddressSaved(true);
-                      setAddressAsked(false);
-                      setProblem(null);
-                      // The page reads the quote again: the address is on record.
-                      onChanged();
-                    }}
-                  />
-                ) : null
-              }
+              address={addressNeeded ? addressForm(view) : null}
               addressBusy={addressBusy}
               wallet={
                 walletOffered && walletStart ? (

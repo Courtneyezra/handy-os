@@ -178,7 +178,18 @@ test('named offers arrive, and booking the picked handyman books him', async ({ 
   await shot(page, info, 'picks-03-dev-selected');
 
   await bookBar(page).getByRole('button', { name: 'Book Dev' }).tap();
-  await page.getByRole('button', { name: /^Pay £\d+ deposit · book Dev/ }).tap();
+  // The job's enquiry gave only its postcode: his Review and pay asks for the door and town first,
+  // and offers no way to pay until they are on record.
+  const review = page.getByRole('dialog', { name: 'Review and pay' });
+  const where = review.getByRole('form', { name: 'Where’s the job?' });
+  const payDev = review.getByRole('button', { name: /^Pay £\d+ deposit · book Dev/ });
+  await expect(where.getByLabel('Postcode')).toHaveValue('NG9 1AA');
+  await expect(payDev).toHaveCount(0);
+  await where.getByLabel('Address line 1').fill('7 Fiction Row');
+  await where.getByLabel('Town or city').fill('Beeston');
+  await shot(page, info, 'picks-03b-dev-address');
+  await review.getByRole('button', { name: 'Save address' }).tap();
+  await payDev.tap();
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
   await expect(page.getByRole('dialog', { name: /^You’re booked/ })).toBeVisible();
   await shot(page, info, 'picks-04-booked');
