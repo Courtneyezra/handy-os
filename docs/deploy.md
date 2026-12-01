@@ -544,7 +544,7 @@ over the open ones on the desk before step 1.
 
 ## Stopping and redeploying
 
-When a new worker deployment answers ready, Railway stops the old one with SIGTERM. The worker starts no new job batch or desk turn. It finishes the job batch and the customer turn it is on, then closes the database pool and exits. A desk turn it had claimed but not started goes back on the queue as due, so the new worker answers it at once. Railway waits 300 seconds (`drainingSeconds` in `railway.ts`) before SIGKILL. That is the desk's lease on a turn (`DESK_PASS_LEASE_MS`): a turn still running after that is taken over by the next worker anyway, and the gate's record stops a second send. Never set it lower: a worker killed sooner cuts a customer's turn off half way.
+When a new worker deployment answers ready, Railway stops the old one with SIGTERM. The worker starts no new job batch or desk turn. It finishes the job batch and the customer turn it is on, then closes the database pool and exits. A desk turn it had claimed but not started goes back on the queue as due, so the new worker answers it at once. Railway waits 300 seconds (`drainingSeconds` in `railway.ts`) before SIGKILL. That is the desk's lease on a turn (`DESK_PASS_LEASE_MS`): a turn still running after that is taken over by the next worker anyway, counted as a failed attempt, and the gate's record stops a second send. Never set it lower: a worker killed sooner cuts a customer's turn off half way.
 
 Railway starts the new worker before it stops the old one, so from the moment the new one starts until the old one has exited, two workers run. The queue is built for that, as the next paragraph describes. Durable workflows are not proven for it: at launch the new worker resumes the pending workflows of its version ([`apps/worker/src/dbos/runtime.ts`](../apps/worker/src/dbos/runtime.ts)) while the old worker may still hold them, and technical decision 4 names a second worker as the point at which to give each its own executor id. Before real traffic, deploy the worker once while a nudge is waiting and confirm that exactly one nudge is sent.
 
@@ -562,6 +562,13 @@ including after transcription returns. An expired call worker cannot commit thos
 when no replacement has claimed the turn. See `apps/worker/src/post-call.test.ts` and
 `apps/worker/src/claim-fencing.test.ts` for the deterministic call-path controls.
 
+A desk turn whose run never settled it before its lease ran out counts one failed attempt when it
+is claimed again (`event_outbox.claim_started_at`, set as the pass starts the turn). At the fifth
+the turn is given up without being run again, with failure code `LeaseExpiredError`, and reaches the
+holding line and Ben's card like any other exhausted turn. A row claimed and never started is not
+counted. A worker that sets the column and starts before the API's pre-deploy command has added it
+fails its desk-queue claims until the column exists, which delays messages and loses none.
+
 The additive `event_outbox.claim_token` migration must precede patched workers. It is nullable, so
 existing outbox rows and old producers remain readable. Stop and drain **all** old consumers before
 starting patched consumers: old binaries still make unconditional updates, so mixed worker versions
@@ -572,6 +579,9 @@ row is skipped. A slow attempt may be replayed, retaining its existing business 
 General dead handlers receive a business scope in the transaction that owns and settles the claim.
 They must use that scope for durable recovery and must not open another transaction or perform
 transport. Failed recovery rolls back the terminal settlement, leaving the lease reclaimable.
+`deadQueueHandlers` (`apps/worker/src/handlers.ts`) holds them: a call recording that could not be
+stored, a [kept message](../packages/comms/README.md) that could not be taken in, and an automatic
+run of a turn or of a price draft each end in a card on Ben's desk.
 Inbound `onExhausted` has the same scoped contract. The terminal queue transition and durable
 recovery commit together; malformed burst cleanup is isolated in a savepoint and reported.
 

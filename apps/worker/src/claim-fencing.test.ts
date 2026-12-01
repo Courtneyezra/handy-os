@@ -25,10 +25,14 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { openCaseFileOf, type DeskLike } from '@handy-os/desk';
+import { listOpenExceptions, openCaseFileOf, type DeskLike } from '@handy-os/desk';
+import { createFakePaymentProvider } from '@handy-os/money';
 import { DESK_PASS_LEASE_MS } from './desk-intake';
-import { MAX_ATTEMPTS, runDeskQueue } from './desk-queue';
+import { INBOUND_RECOVERY_DUE_MS, MAX_ATTEMPTS, runDeskQueue } from './desk-queue';
 import { deskFor, workDeskQueue } from './desk-worker';
+import { HOLDING_LINE } from './failure-holding';
+import { queueHandlers } from './handlers';
+import { createWorker } from './queue';
 
 let t: TestDatabase;
 let business: SeededBusiness;
@@ -137,7 +141,8 @@ it.each(['success', 'failure'] as const)(
     const currentCase = await stored(f.lead.partyId);
     expect(currentRow).toMatchObject({
       status: 'delivered',
-      attempts: 0,
+      // The run whose lease ran out.
+      attempts: 1,
       claim_token: null,
       last_error: null,
     });
@@ -160,9 +165,10 @@ it.each(['success', 'failure'] as const)(
 
 it('an expired failure cannot release the successor burst, retry or fire exhaustion callbacks', async () => {
   const f = await fixture();
+  // The lapsed run counts one more, which leaves the successor the last attempt.
   await t.admin(
     "update event_outbox set attempts=$1 where event_id in (select id from events where subject_id=$2) and topic='desk.inbound'",
-    [MAX_ATTEMPTS - 1, f.lead.turnId],
+    [MAX_ATTEMPTS - 2, f.lead.turnId],
   );
   const enteredA = latch(),
     releaseA = latch(),
@@ -270,10 +276,11 @@ it('rolls back exhaustion when durable recovery fails, then current recovery and
     attempts: MAX_ATTEMPTS,
     claim_token: null,
   });
+  // The last attempt ran and failed unrecorded, so the next claim gives the turn up without running it.
   expect(exhausted).toHaveBeenLastCalledWith(business.businessId, {
     turnId: f.lead.turnId,
     attempts: MAX_ATTEMPTS,
-    failureCode: 'Error',
+    failureCode: 'LeaseExpiredError',
   });
   expect(f.providers.messaging.sent).toEqual([]);
 });
@@ -367,7 +374,7 @@ it('an old waiting result cannot replace a successor retry time or reclaim its r
   });
   expect(current.turns[0]?.outcome).toEqual({ outcome: 'waiting', until });
   const retry = await rowOf(f.lead.turnId);
-  expect(retry).toMatchObject({ status: 'pending', available_at: until, claim_token: null, attempts: 0 });
+  expect(retry).toMatchObject({ status: 'pending', available_at: until, claim_token: null, attempts: 1 });
   release.resolve();
   expect((await first).turns).toEqual([]);
   expect(await rowOf(f.lead.turnId)).toEqual(retry);
@@ -433,7 +440,9 @@ it('draining an expired batch does not release a newer claim on an unstarted row
   expect(await stored(second.partyId)).toEqual(burst);
   releaseB.resolve();
   expect((await successor).turns).toHaveLength(2);
-  expect(await rowOf(second.turnId)).toMatchObject({ status: 'delivered', claim_token: null });
+  expect(await rowOf(f.lead.turnId)).toMatchObject({ status: 'delivered', attempts: 1 });
+  // Claimed by the lapsed pass and never started: no attempt of its own was spent.
+  expect(await rowOf(second.turnId)).toMatchObject({ status: 'delivered', claim_token: null, attempts: 0 });
   expect(f.providers.messaging.sent).toHaveLength(2);
   expect(f.providers.messaging.sent.map((send) => send.body)).toEqual([
     "What's the postcode?",
@@ -509,6 +518,61 @@ it('expiry alone removes settlement and exhaustion authority before any replacem
   expect(exhausted).not.toHaveBeenCalled();
   expect(errors).not.toHaveBeenCalled();
   expect(f.providers.messaging.sent).toEqual([]);
+});
+
+// A bug fix: a run that outlived its lease was handed over again without limit, with no holding line
+// and no card. It counts an attempt, so a turn that always hangs ends at a person.
+it('gives up a turn whose every run outlives its lease: the customer has the holding line, Ben the card', async () => {
+  const f = await fixture();
+  let started = 0;
+  let entered = latch();
+  const never = latch();
+  const hangs: DeskLike = {
+    clockPass: async () => {
+      throw new Error('unused');
+    },
+    handleTurn: async () => {
+      started += 1;
+      entered.resolve();
+      await never.promise;
+      throw new Error('unreachable');
+    },
+  };
+  const pass = () => runDeskQueue(t.db, business, { desk: hangs, now: f.now, quietMs: 0 });
+  for (let run = 0; run < MAX_ATTEMPTS; run++) {
+    f.set(run * (DESK_PASS_LEASE_MS + 1));
+    entered = latch();
+    void pass();
+    await entered.promise;
+    expect(await rowOf(f.lead.turnId)).toMatchObject({ status: 'pending', attempts: run });
+  }
+  f.set(MAX_ATTEMPTS * (DESK_PASS_LEASE_MS + 1));
+  expect((await pass()).turns).toEqual([
+    { turnId: f.lead.turnId, outcome: { outcome: 'failed', gaveUp: true } },
+  ]);
+  expect(started).toBe(MAX_ATTEMPTS);
+  expect(await rowOf(f.lead.turnId)).toMatchObject({
+    status: 'failed',
+    attempts: MAX_ATTEMPTS,
+    claim_token: null,
+    last_error: 'LeaseExpiredError',
+  });
+
+  const worker = createWorker({
+    db: t.db,
+    clock: f.now,
+    handlers: queueHandlers({ db: t.db, payments: createFakePaymentProvider(), providers: f.providers }),
+  });
+  await worker.runDue();
+  expect(f.providers.messaging.sent.map((send) => send.body)).toEqual([HOLDING_LINE]);
+  f.set(MAX_ATTEMPTS * (DESK_PASS_LEASE_MS + 1) + INBOUND_RECOVERY_DUE_MS);
+  await worker.runDue();
+  const cards = (await withBusiness(t.db, business, listOpenExceptions)).filter(
+    (row) => row.kind === 'held' && row.conversationId === f.lead.conversationId && !!row.context.recovery,
+  );
+  expect(cards.map((card) => card.kind === 'held' && card.context.recovery)).toMatchObject([
+    { failureKind: 'inbound_exhausted', turnId: f.lead.turnId, attempts: MAX_ATTEMPTS },
+  ]);
 });
 
 it.each(['correction', 'claim loss'] as const)(

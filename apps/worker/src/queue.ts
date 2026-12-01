@@ -20,7 +20,13 @@
  * The queue is read here across businesses, as the role that owns the table; each claimed job is
  * then handed to its handler with its business, and the handler does its work inside `withBusiness`.
  */
-import { QUEUE_REGISTRY, isQueueJobType, type QueueJobPayload, type QueueJobType } from '@handy-os/contracts';
+import {
+  QUEUE_REGISTRY,
+  isQueueJobType,
+  publicMessage,
+  type QueueJobPayload,
+  type QueueJobType,
+} from '@handy-os/contracts';
 import {
   APP_ROLE,
   queueSchema,
@@ -52,7 +58,7 @@ export type QueueHandler<T extends QueueJobType> = (work: QueueWork<T>, now: Dat
 export type QueueHandlers = { [T in QueueJobType]: QueueHandler<T> };
 /** Runs in the terminal transaction. Use its scope; no nested transaction or transport. Must be idempotent. */
 export type DeadHandlers = {
-  [T in QueueJobType]?: (work: QueueWork<T>, scope: BusinessScope) => Promise<unknown>;
+  [T in QueueJobType]?: (work: QueueWork<T>, scope: BusinessScope, at: Date) => Promise<unknown>;
 };
 
 export interface DeadJob {
@@ -105,11 +111,10 @@ export const defaultRetryDelayMs = (attempt: number): number =>
 /** A guard on one run, never a limit real work meets: a handler that requeues itself for now forever. */
 const MAX_BATCHES_PER_RUN = 1_000;
 
-const errorText = (error: unknown): string =>
-  (error instanceof Error ? `${error.name}: ${error.message}` : String(error)).slice(0, 2_000);
+const errorText = (error: unknown): string => publicMessage(error).slice(0, 2_000);
 
 type Row = typeof queueJobs.$inferSelect;
-type DeadHandler = (work: QueueWork, scope: BusinessScope) => Promise<unknown>;
+type DeadHandler = (work: QueueWork, scope: BusinessScope, at: Date) => Promise<unknown>;
 
 export function createWorker(options: WorkerOptions): Worker {
   assertRoutingConfigured();
@@ -203,7 +208,7 @@ export function createWorker(options: WorkerOptions): Worker {
             .set({ status: 'dead', finishedAt: at, lockedUntil: null, lastError })
             .where(eq(queueJobs.id, row.id));
           if (dead && work)
-            await withBusiness(tx, { businessId: row.businessId }, (scope) => dead(work, scope));
+            await withBusiness(tx, { businessId: row.businessId }, (scope) => dead(work, scope, at));
         });
       } catch (failure) {
         summary.retried++;

@@ -58,6 +58,8 @@ import {
   TURN_DIRECTIONS,
   INTAKE_OUTCOMES,
   INTAKE_REASONS,
+  INBOUND_RECEIPT_CHANNELS,
+  INBOUND_RECEIPT_STATUSES,
   WHATSAPP_FAILURES,
   MASKED_SESSION_CLOSE_REASONS,
   FEED_POST_KINDS,
@@ -180,6 +182,7 @@ export const DOMAIN_TABLES = [
   'job_offers',
   'job_claims',
   'picks_alerts',
+  'inbound_receipts',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -952,6 +955,17 @@ export const EVENT_REGISTRY = {
     subject: 'knowledge_base_versions',
     version: 1,
     payload: z.strictObject({ entryId: id, version: z.number().int().min(1), byVersionId: id }),
+  },
+  /** Intake failed on a provider's message, so its content is kept to be taken in again. */
+  'inbound_receipt.kept': {
+    subject: 'inbound_receipts',
+    version: 1,
+    payload: z.strictObject({ channel: z.enum(INBOUND_RECEIPT_CHANNELS) }),
+  },
+  'inbound_receipt.settled': {
+    subject: 'inbound_receipts',
+    version: 1,
+    payload: z.strictObject({ status: z.enum(INBOUND_RECEIPT_STATUSES).exclude(['pending']) }),
   },
   // The outbound gate (@handy-os/comms). A send is a pending turn first, then one of these.
   'turn.send_unknown': {
@@ -1970,6 +1984,8 @@ export const EVENT_REGISTRY = {
   'quote.version_redacted': { subject: 'quote_versions', version: 1, payload: redaction },
   'property.redacted': { subject: 'properties', version: 1, payload: redaction },
   'turn.redacted': { subject: 'turns', version: 1, payload: redaction },
+  /** A kept message's sender, words and attachments were removed: it was taken in, aged out or erased. */
+  'inbound_receipt.redacted': { subject: 'inbound_receipts', version: 1, payload: redaction },
   'casefile.redacted': { subject: 'case_files', version: 1, payload: redaction },
   'document.erased': { subject: 'documents', version: 1, payload: redaction },
   'bridge.redacted': { subject: 'bridge_calls', version: 1, payload: redaction },

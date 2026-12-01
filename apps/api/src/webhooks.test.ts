@@ -20,6 +20,7 @@ import { partyActor, systemActor } from '@handy-os/contracts';
 import { withBusiness, type Database } from '@handy-os/db';
 import {
   createTestDatabase,
+  refuseInserts,
   seedTestBusinesses,
   type SeededBusiness,
   type SeededBusinesses,
@@ -250,6 +251,78 @@ describe('the Twilio message webhook', () => {
     expect((await twilio('messages', fields)).status).toBe(200);
     expect((await twilio('messages', fields)).status).toBe(200);
     expect(await turnsFrom(phone)).toHaveLength(1);
+  });
+
+  // A bug fix: intake that failed answered 500, no second delivery came, and the message was lost.
+  it('keeps a message intake cannot record, queues its next try and answers success', async () => {
+    const phone = mobile();
+    const fields = whatsappFields(phone, seeded.first, { Body: 'The boiler cupboard is leaking' });
+    const reported: unknown[] = [];
+    const original = routes;
+    routes = createChannelRoutes({
+      db: t.db,
+      publicBaseUrl: BASE,
+      secretsFor: (businessId) => secrets.get(businessId) ?? null,
+      providersFor: () => providers,
+      now: () => NOW,
+      onError: (error) => reported.push(error),
+    });
+    const lift = await refuseInserts(t, 'turns', `new.body = 'The boiler cupboard is leaking'`);
+    try {
+      const response = await twilio('messages', fields);
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe('<?xml version="1.0" encoding="UTF-8"?><Response/>');
+      // The same delivery again is the same kept message and the same queued try.
+      expect((await twilio('messages', fields)).status).toBe(200);
+    } finally {
+      await lift();
+      routes = original;
+    }
+    expect(reported).toHaveLength(2);
+    expect(await turnsFrom(phone)).toEqual([]);
+    const kept = await t.admin<{ id: string }>(
+      `select id, business_id, channel, provider_message_id, sender, body, profile_name, status, received_at
+         from inbound_receipts where sender = $1`,
+      [phone],
+    );
+    expect(kept).toEqual([
+      {
+        id: expect.any(String),
+        business_id: seeded.first.businessId,
+        channel: 'whatsapp',
+        provider_message_id: fields.MessageSid,
+        sender: phone,
+        body: 'The boiler cupboard is leaking',
+        profile_name: 'Karen Doyle',
+        status: 'pending',
+        received_at: NOW,
+      },
+    ]);
+    expect(
+      await t.admin(`select type, status, run_at from queue.jobs where payload->>'receiptId' = $1`, [
+        kept[0]!.id,
+      ]),
+    ).toEqual([
+      { type: 'inbound.message.retry', status: 'pending', run_at: new Date(NOW.getTime() + 30_000) },
+    ]);
+  });
+
+  it('answers a failure when the message can be neither recorded nor kept, and stores nothing', async () => {
+    const phone = mobile();
+    const fields = whatsappFields(phone, seeded.first, { Body: 'The gate latch has snapped' });
+    const liftTurns = await refuseInserts(t, 'turns', `new.body = 'The gate latch has snapped'`);
+    const liftKept = await refuseInserts(t, 'inbound_receipts', `new.body = 'The gate latch has snapped'`);
+    const before = errors.length;
+    try {
+      expect((await twilio('messages', fields)).status).toBe(500);
+    } finally {
+      await liftTurns();
+      await liftKept();
+      // The last test of the routes reads `errors` for failures it did not cause.
+      errors.splice(before);
+    }
+    expect(await turnsFrom(phone)).toEqual([]);
+    expect(await t.admin(`select id from inbound_receipts where sender = $1`, [phone])).toEqual([]);
   });
 
   it('a signed message for a number the business does not hold is refused', async () => {
