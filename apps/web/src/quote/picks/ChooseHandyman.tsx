@@ -43,9 +43,9 @@ export const PRIORITY_PROMISE = 'Priority · within 48 hours';
 /** Priority on Handy's price: whether it is the one chosen, each promise's price, and a change. */
 export interface PriorityPromise {
   on: boolean;
-  /** Each price is null while the API is pricing it. */
+  /** Null while the API is pricing it. */
   standardPence: number | null;
-  pricePence: number | null;
+  pricePence: number;
   onChoose: (priority: boolean) => void;
 }
 

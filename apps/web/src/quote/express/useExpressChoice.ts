@@ -236,10 +236,7 @@ export function useExpressChoice({
       return;
     }
     const valid = validChoice(choice, tiers, dates);
-    if (valid === choice) return;
-    // A tick given for Priority never carries to a later choice of it.
-    if (choice.kind === 'priority_48h') setEarlyStart(false);
-    setChoice(valid);
+    if (valid !== choice) setChoice(valid);
   }, [choice, tiers, dates, settling, presetDay, tierId]);
 
   // Pick a Day's route band for the day picked: a day that adds to the price is the API's to total.

@@ -8,9 +8,11 @@ import { CommercialScopeError, isInstantFeeLine } from '@handy-os/quoting';
  *           published premium on labour, from config
  *   days    Pick a Day and Priority: the day and part the customer picked. Priority's days are the
  *           diary's within its reach (the next working day, within 48 hours): offered only while
- *           the diary has one, and no other tier's for the customer to pick. Flex: the days they offered, and the
- *           route picks the first of them the diary can take. Relax: the route's days in the
- *           window, then any other day in it, soonest first; the business picks.
+ *           the diary has one, and no other tier's for the customer to pick. On Handy's price under
+ *           customer picks, Priority takes no day (one sent is refused): every open place in its
+ *           reach is tried, soonest first. Flex: the days they offered, and the route picks the
+ *           first of them the diary can take. Relax: the route's days in the window, then any
+ *           other day in it, soonest first; the business picks.
  *   options the priced service options added, each at the business's one price for it on the work
  *           kept at the tier (`priceServiceOptions`, @handy-os/quoting), charged after the tier
  *

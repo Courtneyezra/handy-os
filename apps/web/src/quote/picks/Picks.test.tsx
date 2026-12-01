@@ -8,7 +8,6 @@ import '@testing-library/jest-dom/vitest';
 import '../../test/dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ClockProvider } from '../../lib/clock';
 import { QuoteFailure } from '../api';
@@ -29,27 +28,20 @@ function show(start: QuotePicksView, page = expressView()) {
   const queries = new QueryClient({
     defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
   });
-  // The gift choice is kept with the link, as the app keeps it.
-  function Page() {
-    const [gift, setGift] = useState<string | null>(null);
-    return (
-      <QuoteRouter
-        client={client}
-        returnedFromPaying={false}
-        onPay={(url) => paid.push(url)}
-        firstVisit={false}
-        onSeen={() => undefined}
-        storedGift={gift}
-        onGiftChange={setGift}
-        live={{ intro: false, gift: null }}
-        pace={SLOW}
-      />
-    );
-  }
   render(
     <QueryClientProvider client={queries}>
       <ClockProvider value={() => NOW}>
-        <Page />
+        <QuoteRouter
+          client={client}
+          returnedFromPaying={false}
+          onPay={(url) => paid.push(url)}
+          firstVisit={false}
+          onSeen={() => undefined}
+          storedGift={null}
+          onGiftChange={() => undefined}
+          live={{ intro: false, gift: null }}
+          pace={SLOW}
+        />
       </ClockProvider>
     </QueryClientProvider>,
   );
@@ -691,6 +683,24 @@ describe('Priority on Handy’s price', () => {
     expect(document.body).not.toHaveTextContent(/Priority/);
   });
 
+  it('offers no Priority it cannot price: the quote was read before a day opened inside 48 hours', async () => {
+    // The offers are read every few seconds and the quote only now and then. Offered then, Priority
+    // would be booked at its price while the bar and Review and pay read Pick a Day's.
+    const page = expressView();
+    show(
+      offered(),
+      expressView({
+        quote: {
+          ...page.quote!,
+          dateTiers: page.quote!.dateTiers.filter((tier) => tier.tier !== 'priority'),
+        },
+      }),
+    );
+    await screen.findByRole('button', { name: INSTANT });
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Book/ })).toBeEnabled());
+    expect(screen.queryByRole('radiogroup', { name: /how soon/ })).toBeNull();
+  });
+
   it('offers no day under Priority: the grown bar has no Priority row', async () => {
     // Only Priority's day is open, so the card has the one promise and the bar can still grow.
     const page = expressView();
@@ -710,36 +720,7 @@ describe('Priority on Handy’s price', () => {
     fireEvent.click(await within(bar()).findByRole('button', { name: 'Change' }));
     expect(within(bar()).getByRole('heading', { name: 'When suits you?' })).toBeInTheDocument();
     expect(within(bar()).queryByRole('button', { name: /Priority/ })).toBeNull();
-    // The panel's add-ons are on a Priority visit too, so its row is priced with them.
-    fireEvent.click(within(bar()).getByRole('button', { name: 'Add Photo report' }));
-    await waitFor(() => expect(promise(/^Priority/)).toHaveTextContent('£252'));
     expect(client.fake.instantBookings).toEqual([]);
-  });
-
-  it('drops Priority where the welcome gift’s time leaves no day inside it', async () => {
-    const { client } = show(offered());
-    const price = client.price!;
-    client.price = async (request) => {
-      const answer = await price(request);
-      if (!request.gift) return answer;
-      return {
-        ...answer,
-        dateTiers: answer.dateTiers!.map((tier) => (tier.tier === 'priority' ? { ...tier, days: [] } : tier)),
-      };
-    };
-    await screen.findByRole('button', { name: INSTANT });
-    // The gift is on the visit from the start.
-    await waitFor(() => expect(bar()).toHaveTextContent('From Wed 14'));
-    await waitFor(() => expect(screen.queryByRole('radiogroup', { name: /how soon/ })).toBeNull());
-    fireEvent.click(screen.getByRole('button', { name: 'No thanks' }));
-    await screen.findByRole('radiogroup', { name: 'Handy’s fixed price: how soon' });
-    await waitFor(() => expect(promise(/^Priority/)).toHaveTextContent('£237'));
-    fireEvent.click(promise(/^Priority/));
-    await waitFor(() => expect(bar()).toHaveTextContent('Within 48 hours'));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Add it back' }));
-    await waitFor(() => expect(screen.queryByRole('radiogroup', { name: /how soon/ })).toBeNull());
-    await waitFor(() => expect(bar()).toHaveTextContent('From Wed 14'));
   });
 
   it('goes back to the standard price when the jobs she keeps have no place left inside 48 hours', async () => {

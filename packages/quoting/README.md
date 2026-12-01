@@ -466,7 +466,8 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
     looks. The tier-capacity hook never touches it; optional commercial overrides are owned by the
     [confirmed commercial policy](#confirmed-commercial-pricing-off-by-default). The version records
     it as its own `pricing.factors` entry, `priority_tier@v1`.
-    Only Priority may carry a premium, with no discount, on a day the customer picks.
+    Only Priority may carry a premium, with no discount, on a day the customer picks (Handy's price
+    under customer picks sells it with no day, through `priorityPlaces` below).
 
   Legacy options without a labour basis retain their whole-price discount and bare percentage
   label. Edits, extra work and reissues inherit that basis. Partial acceptance and recomputed legacy

@@ -115,6 +115,9 @@ export function validChoice(
 ): VisitChoice {
   switch (choice.kind) {
     case 'none':
+    case 'priority_48h':
+      // Handy's price card offers Priority, and the page drops the choice with that offer: the
+      // tiers' days never decide it.
       return choice;
     case 'relax':
       return tierNamed(tiers, 'relax') ? choice : NONE;
@@ -124,9 +127,6 @@ export function validChoice(
       if (kept.length === choice.days.length) return choice;
       return kept.length ? { kind: 'nearby', days: kept } : NONE;
     }
-    case 'priority_48h':
-      // Chosen on Handy's price card, where she picks no day: back to what the page would choose.
-      return tierNamed(tiers, 'priority')?.days.length ? choice : defaultChoice(tiers, dates);
     default: {
       const day = daysFor(choice.kind, tiers, dates).find((d) => d.day === choice.day);
       if (!day) return NONE;

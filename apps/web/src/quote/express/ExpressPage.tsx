@@ -258,18 +258,13 @@ export function ExpressPage({
     onOptionRefused: dropOptions,
   });
   const { choice, due, tiers } = state;
-  // Priority on Handy's price, as the API offers it for the jobs she keeps. A gift or an add-on takes
-  // time and an add-on has a price, so the visit as priced says whether a day inside the promise is
-  // still open, and what Priority comes to.
-  const offeredPriority =
-    (declined.length > 0 ? kept.data?.instant?.priority : picks?.view.instant?.priority) ?? null;
-  const priorityTier = tierNamed(tiers, 'priority');
-  const priorityDays = (priorityTier?.days ?? [])
-    .map((d) => d.day)
-    .filter((day) => offeredPriority !== null && day <= offeredPriority.through)
-    .join(',');
-  // While the visit is being priced there are no tiers to ask: the offer stands.
-  const priorityOffer = !state.availability || priorityDays ? offeredPriority : null;
+  // Priority on Handy's price, as the API offers it for the jobs she keeps. The page prices the visit
+  // from its own quote, which may have been read before a day opened inside the promise: with no
+  // Priority tier there, it would show the standard price and book Priority.
+  const priorityOffer =
+    (tierNamed(quote.dateTiers, 'priority') &&
+      (declined.length > 0 ? kept.data?.instant?.priority : picks?.view.instant?.priority)) ||
+    null;
   const priorityChosen = choice.kind === 'priority_48h';
   const priorityGone = Boolean(picks) && !priorityOffer && (declined.length === 0 || Boolean(kept.data));
   // Only a priced visit has a standard choice to go back to.
@@ -303,6 +298,10 @@ export function ExpressPage({
     [instantOn, windowDays, clock],
   );
   const priorityThrough = priorityOffer?.through;
+  const priorityDays = (tierNamed(tiers, 'priority')?.days ?? [])
+    .map((d) => d.day)
+    .filter((day) => priorityThrough !== undefined && day <= priorityThrough)
+    .join(',');
   const priorityWindow = useMemo(
     () => (priorityDays ? handyAiWindow(priorityDays.split(','), clock(), priorityThrough) : null),
     [priorityDays, priorityThrough, clock],
@@ -842,7 +841,7 @@ export function ExpressPage({
                           priorityOffer && {
                             on: priorityChosen,
                             standardPence: priorityChosen ? standard.totalPence : (due?.totalPence ?? null),
-                            pricePence: (priorityChosen ? due?.totalPence : priorityTier?.totalPence) ?? null,
+                            pricePence: priorityOffer.totalPence,
                             onChoose: (next) =>
                               chooseFrom('card', next ? { kind: 'priority_48h' } : standard.choice),
                           }
