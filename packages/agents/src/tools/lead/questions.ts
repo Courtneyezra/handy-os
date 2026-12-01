@@ -5,10 +5,13 @@
  * in new words as if it were new).
  *
  * What was asked is read off the thread: every scoping question in the agent's messages, a call
- * invitation aside. A later question that asks the same thing again is a reminder of the first, not
- * a question of its own, and a question that asks two things joined by "and" is two (`askParts`). A
- * question is settled when the agent marked it settled (`update_brief`'s `settled_questions`), which
- * the case record keeps (`LeadCase.settledQuestions`) for every later turn.
+ * invitation aside, and never one in the customer's own words that an approved copy quotes back to
+ * them (`ourWords`: the web form's acknowledgement quoting "can somebody help with a job?" held the
+ * lead out of ready on a question nobody asked them). A later question that asks the same thing
+ * again is a reminder of the first, not a question of its own, and a question that asks two things
+ * joined by "and" is two (`askParts`). A question is settled when the agent marked it settled
+ * (`update_brief`'s `settled_questions`), which the case record keeps (`LeadCase.settledQuestions`)
+ * for every later turn.
  *
  * "Is that everything?" is never open: the captain's 23 Oct 2026 answer ("(b) Never ask it",
  * superseding answer 187) makes the job list what the customer has described, so one asked on an
@@ -16,6 +19,7 @@
  *
  * Pure: it reads the case and nothing else.
  */
+import { APPROVED_TEMPLATES } from '@handy-os/contracts';
 import { contentWords, sentencesOf } from '@handy-os/desk';
 import { RE_JOB_LIST_QUESTION } from '../../quoting/job-list';
 import type { LeadCase } from './types';
@@ -128,12 +132,41 @@ export function askParts(question: string): string[] {
 const RE_CLOSING_LINE =
   /^(?:any (?:other )?questions?\b|(?:just )?(?:let us know|give us a shout|shout) if\b|(?:is|does) (?:that|this) (?:all )?(?:ok|okay|alright|all right|sound (?:ok|okay|good|alright|all right)|help|work for you)\b|(?:sound|all) (?:ok|okay|good)\b)/i;
 
+const literally = (copy: string) =>
+  copy
+    .trim()
+    .split(/\s+/)
+    .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('\\s+');
+
+/**
+ * Each approved copy that quotes the customer in quotation marks (the web form's acknowledgement,
+ * `We got your message: "{{2}}"`), as the copy either side of the quote. Greedy, because their
+ * words may hold quotation marks of their own.
+ */
+const RE_QUOTES_CUSTOMER = [
+  ...new Set(
+    Object.values(APPROVED_TEMPLATES).flatMap(({ body }) =>
+      [...body.matchAll(/"\{\{\d+\}\}"/g)].map((slot) => {
+        const before = body.slice(0, slot.index).split('}}').at(-1)!;
+        const after = body.slice(slot.index + slot[0].length).split('{{')[0]!;
+        return `(${literally(before)}\\s*")[\\s\\S]*("\\s*${literally(after)})`;
+      }),
+    ),
+  ),
+].map((source) => new RegExp(source));
+
+/** A message without the customer's words an approved copy quotes back: a question there is theirs. */
+function ourWords(text: string): string {
+  return RE_QUOTES_CUSTOMER.reduce((words, quote) => words.replace(quote, '$1$2'), text);
+}
+
 function questionSentence(text: string): boolean {
   return text.trimEnd().endsWith('?');
 }
 
 export function questionParts(text: string): string[] {
-  return sentencesOf(text)
+  return sentencesOf(ourWords(text))
     .filter(questionSentence)
     .flatMap(askParts)
     .filter((part) => !RE_CLOSING_LINE.test(part.trim()));
@@ -185,7 +218,7 @@ function askedQuestionsOf(
   const open: OpenQuestion[] = [];
   for (const m of c.thread) {
     if (m.from !== 'agent') continue;
-    sentencesOf(m.text)
+    sentencesOf(ourWords(m.text))
       .filter(questionSentence)
       .forEach((sentence, i) => {
         askParts(sentence).forEach((text, part) => {

@@ -345,7 +345,9 @@ below names the test or journey that proves it.
   at most two questions a reply within the state's question
   budget; a question the customer has not answered yet (`unansweredQuestions`,
   [`questions.ts`](src/tools/lead/questions.ts); each part of a question that asks two things
-  joined by "and" is a question of its own) normally asked again only once, as an explicit reminder.
+  joined by "and" is a question of its own, and a question in the customer's own words that the web
+  form's acknowledgement quotes back to them is theirs, never ours) normally asked again only once,
+  as an explicit reminder.
   On the next customer reply, the agent checks for an answer: it records a supplied fact and
   settles the question, or records the unanswered detail as `not known` for the handyman to
   confirm on arrival and settles it without asking again. `update_brief` accepts settlement
