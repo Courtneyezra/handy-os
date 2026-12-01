@@ -925,6 +925,13 @@ export const turns = pgTable(
     subject: text('subject'),
     body: text('body').notNull(),
     recoveryDiagnostic: text('recovery_diagnostic'),
+    /**
+     * The questions the case router read in an inbound burst, in the customer's words, kept on the
+     * turn its `router.decided` names. Its event carries only their count, and a pass that reads the
+     * burst later (one postponed behind another, or one held until its job was picked) still has to
+     * name them. Cleared with the body.
+     */
+    routerQuestions: jsonb('router_questions').$type<string[]>().notNull().default([]),
     /** Document ids and unopened attachment labels sent with it. */
     media: jsonb('media').notNull().default([]),
     /** The business's fixed lines an outbound turn's words carry, kept by the gate with the send. */

@@ -137,6 +137,7 @@ import {
   classifyBurst,
   raiseEmergencyCard,
   recordedRouting,
+  routerQuestionsOf,
   type RoutedBurst,
   openCasesOf,
   prefilterTurn,
@@ -831,8 +832,9 @@ async function prepare(
   if (standing?.jobId) standing.file.contactJobId = standing.jobId;
   const live = await liveJobsOf(scope, from.partyId);
   // What the person had open before this burst lands: what the case router attaches it against.
-  const ownerRead =
-    (await scopeReadPending(scope, row.id)) && (await readHeldTurn(scope, row.id))?.attributedJobId;
+  const picked = (await scopeReadPending(scope, row.id)) ? await readHeldTurn(scope, row.id) : null;
+  const ownerRead = picked?.attributedJobId;
+  const ownerHeld = picked?.attributedJobId ? picked.messages.map((m) => m.id) : [];
   const files =
     router || ownerRead ? await openCaseFilesOf(scope, from.partyId, true) : standing ? [standing] : [];
   const openCases: OpenCase[] = await openCasesOf(scope, files, live);
@@ -942,6 +944,8 @@ async function prepare(
   }
 
   let classification: RoutedBurst | undefined;
+  /** The turns this pass's reading covers: any other turn of the burst was read on its own before. */
+  const classified: string[] = [];
   // A voice note alone that could not be transcribed has no words for the router to read: it would
   // read it as unclear and hold it for Ben (the bench, 26 Oct 2026). It goes to the desk unrouted,
   // which asks for it typed.
@@ -963,6 +967,7 @@ async function prepare(
       router,
       now,
     );
+    classified.push(...burst.map((t) => t.id));
     if (classification.prefiltered || classification.attachment === 'none')
       return skipped('router_unattached');
     // A greeting with nothing in it opens no job and no case: it gets the greeting line, and the
@@ -1147,8 +1152,13 @@ async function prepare(
   };
   (file.waits ??= []).push(wait);
   // Kept with this first save: a pass that fails is replayed from the file and the router's record,
-  // and the record holds no words.
-  keepQuestions(file, burst.at(-1)!.id, classification?.questions ?? []);
+  // and the record holds no words. A message the router read before this pass (one that waited behind
+  // another pass, or was held until its job was named or picked) brings the questions read in it then.
+  const earlier = await routerQuestionsOf(
+    scope,
+    [...ownerHeld, ...burst.map((t) => t.id)].filter((id) => !classified.includes(id)),
+  );
+  keepQuestions(file, burst.at(-1)!.id, [...new Set([...earlier, ...(classification?.questions ?? [])])]);
 
   if (standing) {
     // The file's own job, while it has not ended: the enquiry, or the one live job this file is.

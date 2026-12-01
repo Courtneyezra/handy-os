@@ -279,7 +279,15 @@ export function redactQuoteWords(scope: BusinessScope, versionId: string, how: R
 export async function redactTurn(scope: BusinessScope, turnId: string, how: Redaction): Promise<boolean> {
   const [row] = await scope.tx
     .update(turns)
-    .set({ body: '', subject: null, media: [], lines: [], recoveryDiagnostic: null, redactedAt: how.now })
+    .set({
+      body: '',
+      subject: null,
+      media: [],
+      lines: [],
+      recoveryDiagnostic: null,
+      routerQuestions: [],
+      redactedAt: how.now,
+    })
     .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId), isNull(turns.redactedAt)))
     .returning({ id: turns.id });
   if (!row) return false;
