@@ -1189,7 +1189,7 @@ function PersistedQuoteCheck({
           <p className="hq-banner">
             <b>Either-or:</b>{' '}
             {view.editable
-              ? `your pay leaves out the “Or:” ${view.alternatives.length > 1 ? 'lines' : 'line'}.`
+              ? `pay shown leaves out the “Or:” ${view.alternatives.length > 1 ? 'lines' : 'line'}.`
               : `the customer keeps one${view.alternatives.length > 1 ? ' of each pair' : ''}.`}
           </p>
         )}
