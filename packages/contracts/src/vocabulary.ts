@@ -174,6 +174,12 @@ export const DOCUMENT_KINDS = [
    * short video the business curates. Not of a job and not of a person; never a handyman's upload.
    */
   'work_example',
+  /**
+   * A photo of one of the business's team for the price card's face strip. The business uploads it;
+   * it belongs to no job and no party, so a customer's erasure never reaches it. Taking the person
+   * off the team takes it off the page, and the file stays in the store.
+   */
+  'team_photo',
 ] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 

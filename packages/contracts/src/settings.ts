@@ -71,6 +71,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'quoting.reviews': value('quoting'),
   'quoting.work_gallery': value('quoting'),
   'quoting.hero_image': value('quoting'),
+  'quoting.team': value('quoting'),
+  'quoting.videos': value('quoting'),
   'quoting.price_factors': value('quoting'),
   'quoting.price_card': value('quoting'),
   'quoting.emergency_rate': value('quoting'),

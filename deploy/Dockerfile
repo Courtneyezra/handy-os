@@ -40,6 +40,10 @@ RUN node tools/bundle-server.mjs /app/dist
 FROM node:24-bookworm-slim AS runtime
 WORKDIR /app
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+# ffmpeg reads a gallery video's first frame for its poster (packages/orchestration/src/video-poster.ts).
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg \
+ && rm -rf /var/lib/apt/lists/*
 RUN corepack enable && corepack prepare pnpm@12.9.1 --activate \
  && groupadd --gid 10001 handy \
  && useradd --uid 10001 --gid handy --home-dir /app --no-create-home --shell /usr/sbin/nologin handy

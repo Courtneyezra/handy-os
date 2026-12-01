@@ -41,7 +41,12 @@
  *
  * Proved by the V1 journey `erasure-request-forgets-the-customer` and erasure.test.ts.
  */
-import type { Actor, ErasureVerification } from '@handy-os/contracts';
+import {
+  IMAGE_VARIANTS_BY_KIND,
+  imageVariantStorageKey,
+  type Actor,
+  type ErasureVerification,
+} from '@handy-os/contracts';
 import {
   appendEvent,
   schema,
@@ -164,6 +169,9 @@ export async function eraseParty(
         .for('update');
       if (current && !current.erasedAt) {
         await deps.files.delete(current.storageKey);
+        // A photo's web-sized copies go with it; an absent one is not an error.
+        for (const name of IMAGE_VARIANTS_BY_KIND[current.kind] ?? [])
+          await deps.files.delete(imageVariantStorageKey(current.storageKey, name));
         if (current.kind === 'customer_photo' || current.kind === 'customer_video')
           await deps.files.delete(`${scope.businessId}/customer-media/${current.id}`);
       }

@@ -45,6 +45,43 @@
         height: 96px;
       }
     </style>
+    <!--
+      A customer's quote page asks for its quote here, before any script has arrived, so its hero
+      photo is known and downloading while the bundle loads. The app takes this same answer as its
+      first open (takeEarlyOpen in src/quote/api.ts), so the quote is still opened once. The hero is
+      preloaded with the srcset and sizes its img carries, so the two are one download.
+    -->
+    <script>
+      (function () {
+        var match = /^\/quote\/([A-Za-z0-9_-]+)\/?$/.exec(location.pathname);
+        if (!match || !window.fetch) return;
+        var base = '%VITE_API_BASE_URL%'.trim();
+        if (base.charAt(0) === '%') base = '';
+        var response = fetch(base + '/public/v1/quotes/' + match[1] + '/open', {
+          method: 'POST',
+          headers: { accept: 'application/json' },
+        });
+        window.__handyQuoteOpen = { token: match[1], base: base, response: response };
+        response
+          .then(function (answer) {
+            return answer.ok ? answer.clone().json() : null;
+          })
+          .then(function (view) {
+            if (!view || typeof view.heroImageUrl !== 'string') return;
+            var link = document.createElement('link');
+            link.rel = 'preload';
+            link.setAttribute('as', 'image');
+            link.href = view.heroImageUrl;
+            if (typeof view.heroImageSrcSet === 'string') {
+              link.setAttribute('imagesrcset', view.heroImageSrcSet);
+              link.setAttribute('imagesizes', '100vw');
+            }
+            link.setAttribute('fetchpriority', 'high');
+            document.head.appendChild(link);
+          })
+          .catch(function () {});
+      })();
+    </script>
     <script>
       (function () {
         var path = location.pathname;

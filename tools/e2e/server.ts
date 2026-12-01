@@ -44,6 +44,9 @@ import {
   confirmWorkExample,
   prepareProfilePhoto,
   prepareWorkExample,
+  prepareTeamPhoto,
+  confirmTeamMember,
+  setQuoteVideos,
   setBusinessReviews,
   setContractorProfile,
   setHeroImage,
@@ -379,6 +382,36 @@ await withBusiness(database.db, business, async (scope) => {
     ? await uploadExample(ownHero, 'image/jpeg')
     : await uploadExample(syntheticTiles([30, 41, 59], [100, 116, 139], 20), 'image/png');
   await setHeroImage(scope, { documentId: heroId, by }, photos);
+  // An invented team of three on the price card, their faces drawn (portrait.ts), never a photograph.
+  for (const [firstName, role, ground, figure] of [
+    ['Ada', 'Carpentry', [220, 252, 231], [22, 101, 52]],
+    ['Bo', 'Plastering', [224, 231, 255], [55, 48, 163]],
+    ['Cy', 'Runs the desk', [255, 237, 213], [154, 52, 18]],
+  ] as const) {
+    const png = syntheticPortrait(ground, figure);
+    const asked = await prepareTeamPhoto(
+      scope,
+      {
+        contentType: 'image/png',
+        byteLength: png.byteLength,
+        sha256: createHash('sha256').update(png).digest('hex'),
+        by,
+      },
+      photos,
+    );
+    await photos.receive(asked.url.split('/').at(-1)!, png, 'image/png');
+    await confirmTeamMember(scope, { documentId: asked.documentId, firstName, role, by }, photos);
+  }
+  // Two fixture videos with invented Wistia ids, shown click to play. Their posters are Wistia's
+  // swatch addresses, which name no real media, so the frames show empty until a tap; no journey taps.
+  await setQuoteVideos(
+    scope,
+    [
+      { wistiaId: 'fixture0v1', aspect: 4 / 3, caption: 'A fixture testimonial video' },
+      { wistiaId: 'fixture0v2', aspect: 1, caption: 'A fixture floor restoration video' },
+    ],
+    by,
+  );
 });
 await seedQuoteReviewFixtures(database.db, business, {
   draftJobId: draft.jobId,

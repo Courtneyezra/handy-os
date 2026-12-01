@@ -17,6 +17,7 @@
     "@handy-os/money": "workspace:*",
     "@handy-os/quoting": "workspace:*",
     "@handy-os/scheduling": "workspace:*",
-    "drizzle-orm": "^0.45.3"
+    "drizzle-orm": "^0.45.3",
+    "sharp": "^0.35.5"
   }
 }
