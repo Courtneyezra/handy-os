@@ -216,6 +216,7 @@ async function releaseByRule(
   const release: HoldRelease = {
     itemId: item.id,
     turnId: item.turnId,
+    ...(rule === RULES.turn && item.modelFailure?.asksNothing ? { asksNothing: true } : {}),
     approver,
     words: rule.words,
     at: input.at.toISOString(),

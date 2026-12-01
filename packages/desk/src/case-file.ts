@@ -457,8 +457,12 @@ export interface HeldItem {
    * when it had none (a time-out, a dropped connection). The number decides whether the turn is run
    * again by itself (model-retry.ts `modelFailureIsTransient`), never a reading of the reason's
    * words. Absent on any other item, and on one held before 24 Nov 2026.
+   *
+   * `asksNothing`: the case router read the turn as asking nothing (a thanks, a pause). The rule's
+   * release keeps it (`HoldRelease.asksNothing`), because the turn run again is not read again and
+   * its reply then answers no question of theirs, whatever the model reports.
    */
-  modelFailure?: { status: number | null };
+  modelFailure?: { status: number | null; asksNothing?: true };
   optOutReview?: {
     sourceTurnIds: string[];
     proposedKind: 'none' | 'call_only' | 'calls_allowed' | 'all_contact' | 'delivery_status' | null;
@@ -554,7 +558,7 @@ export interface HoldItemInput {
   onTop?: boolean;
   proposal?: SendProposal;
   /** The turn failed at the model (`HeldItem.modelFailure`). */
-  modelFailure?: { status: number | null };
+  modelFailure?: HeldItem['modelFailure'];
 }
 
 /**
@@ -584,6 +588,11 @@ export interface HoldRelease {
    * one recorded before 24 Nov 2026, whose turn is read from the flag record instead.
    */
   turnId?: string | null;
+  /**
+   * A release by the model-retry rule of a turn the case router read as asking nothing
+   * (`HeldItem.modelFailure`). Absent on any other release.
+   */
+  asksNothing?: true;
   approver: ApproverSlot;
   words: string;
   at: string;
@@ -1875,7 +1884,14 @@ export function holdItem(file: CaseFile, input: HoldItemInput, deps: CaseFileDep
     failures: input.failures ?? [],
     ...(input.onTop ? { onTop: true } : {}),
     ...(input.proposal ? { proposal: input.proposal } : {}),
-    ...(input.modelFailure ? { modelFailure: { status: input.modelFailure.status } } : {}),
+    ...(input.modelFailure
+      ? {
+          modelFailure: {
+            status: input.modelFailure.status,
+            ...(input.modelFailure.asksNothing ? { asksNothing: true as const } : {}),
+          },
+        }
+      : {}),
   };
   file.held.push(item);
   file.flags.push({

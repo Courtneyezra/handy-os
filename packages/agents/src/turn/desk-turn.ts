@@ -66,6 +66,7 @@ import {
   windowOf,
   DRAFT_START_HOLD,
   LEAD_TURN_FAILED_HOLD,
+  isModelRetry,
   messagesOf,
   modelFailureIsTransient,
   type CaseFile,
@@ -1035,6 +1036,19 @@ async function leadTurn(
       approver: release.approver,
       at: release.at,
     };
+  }
+  // The failed run handed the turn's ask to a person on the item the rule has taken back. This run
+  // serves it again, so the lead can report it answered as on the turn itself.
+  if (hooks.rerun) {
+    const retaken = new Set(file.releases.filter(isModelRetry).map((r) => r.itemId));
+    leadCase.requests = [
+      ...(leadCase.requests ?? []),
+      ...(file.requests ?? [])
+        .filter(
+          (r) => r.turnId === turn.id && r.outcome === 'human' && !!r.evidenceId && retaken.has(r.evidenceId),
+        )
+        .map(({ id, intent, words }) => ({ id, intent, words })),
+    ];
   }
 
   if (trigger === 'released' && !hooks.redraft && !leadCase.window.open) {
