@@ -741,7 +741,7 @@ back to the frozen link.
   lead's rides in it (a new web form's first turn, where the shut WhatsApp window lets the lead stage
   only the approved acknowledgement), each question the case router read in her message, other than
   one asking only the price or for a quote, is named on a `lead_flag` card on Ben's desk that holds
-  nothing (`unansweredBesideQuote` in [`desk-turn.ts`](src/turn/desk-turn.ts)). The words are
+  nothing (`unansweredNote` in [`desk-turn.ts`](src/turn/desk-turn.ts)). The words are
   composed to the founder's framework and checked in code (`quoteMessageProblems`: greeting by first
   name, people first and the instant price only for an instant version, the link exactly as given on
   its own line, the call line only where the house rule says so, 👋 👉 ⭐ only, signed Handy

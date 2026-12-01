@@ -57,10 +57,12 @@ conversation remains under human control throughout recovery.
 A turn the lead agent's model could not answer, and a ready case whose price draft the model could
 not write, are held and run again 2, 10 and 30 minutes on (`case.model_retry` and
 `case.draft_retry`, `packages/desk/src/model-retry.ts`). The customer has the holding line if nothing
-else was sent. A draft run repeats the draft alone. Ben's card comes at once when running again
-cannot cure the failure: an error that is not the model's (for a draft) or a refusal of the account
-or the request. It also comes after the third run, and for a draft as soon as the customer writes
-again or the case has a quote.
+else was sent. A draft run repeats the draft alone and reads no question the customer asked. So where
+a draft is to be run again and no words of the assistant's replied, each question on their message
+other than one asking only the price or for a quote is named at once on a `lead_flag` card that holds
+nothing. Ben's card comes at once when running again cannot cure the failure: an error that is not
+the model's (for a draft) or a refusal of the account or the request. It also comes after the third
+run, and for a draft as soon as the customer writes again or the case has a quote.
 
 If the queue gives up one of these runs, the case gets a recovery card saying that every try failed.
 A [message intake could not take in](../packages/comms/README.md) ends the same way, as a card

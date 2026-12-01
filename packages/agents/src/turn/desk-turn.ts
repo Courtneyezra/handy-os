@@ -64,6 +64,7 @@ import {
   DRAFT_START_HOLD,
   LEAD_TURN_FAILED_HOLD,
   messagesOf,
+  modelFailureIsTransient,
   type CaseFile,
   type CaseFileDeps,
   type HeldKind,
@@ -601,15 +602,16 @@ const askedOnlyThePrice = (question: string): boolean =>
   );
 
 /**
- * The flag a quote that went in its fixed words leaves for Ben: what else the customer asked on the
- * turn, which nothing we sent answered. A new web form's first turn is the usual case: the WhatsApp
- * window is shut, so the lead may stage only the approved acknowledgement, and no words of its own
- * ride in the quote. The case router's reading names the questions (`DeskHooks.questions`).
+ * The flag Ben gets for what else the customer asked on the turn, which nothing we sent answered:
+ * the quote went in its fixed words, or its draft waits to be run again. A new web form's first turn
+ * is the usual case of the first: the WhatsApp window is shut, so the lead may stage only the
+ * approved acknowledgement, and no words of its own ride in the quote. The case router's reading
+ * names the questions (`DeskHooks.questions`).
  */
-const unansweredBesideQuote = (questions: readonly string[]): string | null => {
+const unansweredNote = (since: string, questions: readonly string[] = []): string | null => {
   const open = questions.filter((question) => !askedOnlyThePrice(question));
   return open.length
-    ? `The quote went in its approved words, so nothing we sent answered what the customer asked: ${open.map((question) => `"${question}"`).join(', ')}`
+    ? `${since} nothing we sent answered what the customer asked: ${open.map((question) => `"${question}"`).join(', ')}`
     : null;
 };
 
@@ -792,7 +794,8 @@ async function quoteWentAsReply(
  * The lead's turn, with its flags settled once the reply's fate is known: beside a reply that went, a
  * flag is a card on Ben's desk that holds nothing, so the conversation carries on (the `lead_flag`
  * reason; ruling 254's "notify Ben, no hold" for gas beside other work, golden 120); with no reply
- * gone, it is held, so the customer's turn waits with Ben.
+ * gone, it is held, so the customer's turn waits with Ben. What they asked on a turn whose draft
+ * waits for its retries, and the lead's own words did not reply to, is a card that holds nothing.
  */
 export async function leadDeskTurn(
   file: CaseFile,
@@ -803,14 +806,22 @@ export async function leadDeskTurn(
   trigger: LeadTrigger = 'inbound',
 ): Promise<LeadDeskOutcome> {
   const flags: string[] = [];
+  const awaitingDraft: string[] = [];
   recordCustomerPicture(file, [], hooks.fileDeps);
-  const outcome = await leadTurn(file, turn, party, lead, hooks, trigger, flags);
+  const outcome = await leadTurn(file, turn, party, lead, hooks, trigger, flags, awaitingDraft);
   // The customer context is read afresh on each customer turn: the shadow version records it for Ben
   // and changes nothing the customer sees.
   if (trigger === 'inbound') readCaseContext(file, hooks.fileDeps);
   let held = outcome.held;
-  for (const why of flags) {
-    if (outcome.sent && hooks.card && (await hooks.card(why))) continue;
+  // An approved template answers no question. With no words of the lead's gone, Ben's draft card waits
+  // for the retries and the quote a retry sends reads no question: this is the one time he can be told.
+  const answered = !!outcome.sent && !outcome.result?.reply?.template;
+  const notes = [
+    ...flags.map((why) => ({ why, holdsNothing: !!outcome.sent })),
+    ...(answered ? [] : awaitingDraft.map((why) => ({ why, holdsNothing: true }))),
+  ];
+  for (const { why, holdsNothing } of notes) {
+    if (holdsNothing && hooks.card && (await hooks.card(why))) continue;
     hooks.hold('lead_flag', why);
     held = true;
   }
@@ -825,6 +836,7 @@ async function leadTurn(
   hooks: DeskHooks,
   trigger: LeadTrigger,
   flags: string[],
+  awaitingDraft: string[],
 ): Promise<LeadDeskOutcome> {
   const scopedAt = file.benMarkedScoped?.at;
   const factsSince = file.facts.length;
@@ -1148,6 +1160,12 @@ async function leadTurn(
         undefined,
         error instanceof DraftModelError ? error.modelFailure : undefined,
       );
+      // A failure no retry cures puts the draft's own card up at once.
+      const note =
+        error instanceof DraftModelError && modelFailureIsTransient(error.modelFailure.status)
+          ? unansweredNote('The price draft did not start and', hooks.questions)
+          : null;
+      if (note) awaitingDraft.push(note);
       return { held: true, reopened: false, undrafted: true, unstarted: true };
     }
     if (!drafted) return { held, reopened: false, undrafted: false };
@@ -1314,7 +1332,7 @@ async function leadTurn(
   // second). What the lead wrote goes only as an answer to her question, its promises of the quote
   // taken out. A quote that could not go now falls back to the reply as written, and its queued send
   // tries again. With nothing of the lead's riding in it, a question the customer asked beside the
-  // price goes to Ben on a card that holds nothing (`unansweredBesideQuote`).
+  // price goes to Ben on a card that holds nothing (`unansweredNote`).
   const readied = !!hooks.redraft || result.effects.some((e) => e.kind === 'transition' && e.to === 'ready');
   const deliver =
     (readied && !undrafted && !uncovered) || hooks.repriced === 'updated'
@@ -1333,7 +1351,7 @@ async function leadTurn(
     if (delivery?.outcome === 'sent') {
       const unanswered =
         trigger === 'inbound' && !staged && delivery.sent
-          ? unansweredBesideQuote(hooks.questions ?? [])
+          ? unansweredNote('The quote went in its approved words, so', hooks.questions)
           : null;
       if (unanswered) flags.push(unanswered);
       const quoted = await quoteWentAsReply(file, turn, party, lead, hooks, trigger, result, held, delivery);
