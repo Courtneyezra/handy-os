@@ -680,6 +680,7 @@ export function leadAgentFor(
                     ? { publicSiteOrigin: quoteDelivery.publicSiteOrigin }
                     : {}),
                   ...(quoteDelivery.compose ? { compose: quoteDelivery.compose } : {}),
+                  pageStart: instantPageStart,
                   now: now(),
                   jobId,
                   quoteId: standing.quoteId,

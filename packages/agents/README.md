@@ -755,10 +755,12 @@ back to the frozen link.
   one asking only the price or for a quote, is named on a `lead_flag` card on Ben's desk that holds
   nothing (`unansweredBesideQuote` in [`desk-turn.ts`](src/turn/desk-turn.ts)). The words are
   composed to the founder's framework and checked in code (`quoteMessageProblems`: greeting by first
-  name, people first and the instant price only for an instant version, the link exactly as given on
-  its own line, the call line only where the house rule says so, 👋 👉 ⭐ only, signed Handy
-  Services, never a figure, a timing or that the quote is coming), written again up to three times
-  with the reasons, then the short fixed message. Once a
+  name, people first and the instant price only for an instant version, when it can be done only as
+  its quote page says it (done within 7 days only while the page's first day is inside the week, else
+  that earliest start, or no dates online yet; read through `instantPageStart` in
+  @handy-os/orchestration), the link exactly as given on its own line, the call line only where the
+  house rule says so, 👋 👉 ⭐ only, signed Handy Services, never a figure, a timing or that the quote
+  is coming), written again up to three times with the reasons, then the short fixed message. Once a
   version has gone, `send_message` refuses "coming", "on its way" or "within the hour"
   (`quoteGoneRefusal`), and the wait line goes only while a draft waits on a handyman and nothing has
   been sent (`quoteWaitFor`). Proved by `quote-message.test.ts`, `requote.test.ts`,

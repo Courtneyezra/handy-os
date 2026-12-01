@@ -36,6 +36,7 @@ import {
 import { FakeModelClient, composerWrites, routerReading, callReplySource } from '@handy-os/agents/testing';
 import { qualifiedStop } from '@handy-os/comms';
 import { RE_BUSINESS_CLAIM, isQuestion, regulatedMatch, sentencesOf } from '@handy-os/desk';
+import { instantPriceLine } from '@handy-os/quoting';
 import { createFakeModel } from '@handy-os/quoting/testing';
 import { metered } from '../v1/scripted-production';
 import { JUDGE_SYSTEM } from './judge';
@@ -471,6 +472,8 @@ export interface IdealQuoteFacts {
   firstName: string | null;
   job: string | null;
   instant: boolean;
+  /** When an instant price can be done, in its page's words (`instantWhenWords` in @handy-os/quoting). */
+  when: string | null;
   updated: boolean;
   link: string;
   callLine: string | null;
@@ -503,7 +506,7 @@ export function idealQuoteMessage(f: IdealQuoteFacts): string {
     f.job ? `Your quote for the *${f.job}* ${state}.` : `Your quote ${state}.`,
     ...(f.instant
       ? [
-          "It's a *fixed price* you can book now, done within 7 days. No visit needed.",
+          instantPriceLine(f.when),
           "Our handymen may also look at your photos between jobs and send their own price. We'll message you if they do.",
         ]
       : []),

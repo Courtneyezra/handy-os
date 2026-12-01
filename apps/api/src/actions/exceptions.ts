@@ -55,6 +55,7 @@ import {
   JobAlreadyAssignedError,
   JobCommandError,
   JobNotOpenError,
+  instantPageStart,
   noteUndeliverable,
   putBackOnFeed,
   type ExtraWorkNotices,
@@ -294,6 +295,7 @@ export async function resolveDeskException(
             versionId: decided.versionId,
             jobId: decided.jobId,
             ...(delivery.compose ? { compose: delivery.compose } : {}),
+            pageStart: instantPageStart,
           });
       }
     } catch (error) {
@@ -395,6 +397,7 @@ async function decideUnsentQuote(
     versionId: approved.versionId,
     jobId: approved.jobId,
     ...(delivery.compose ? { compose: delivery.compose } : {}),
+    pageStart: instantPageStart,
   };
   // The first try's key answers from the record, so a later press needs the next one.
   const outcome = approved.retry
