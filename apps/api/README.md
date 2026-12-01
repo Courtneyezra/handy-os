@@ -130,10 +130,10 @@ and his live customers) and what the system did on its own in the last week, whi
 one tap away. It decides and sends nothing, and no model writes any of it.
 
 `quietQuotes` lists the quotes gone quiet (the `quote_quiet` watch): follow-up 2 has gone, or its
-time has passed, on a job still open and not booked, no message of theirs has been recorded since, and
-the quote link first went less than `QUOTE_QUIET_WATCH_DAYS` ago. Each says how far the customer got
-on the quote page, the recorded reason they stopped while no later step has passed it, and which
-follow-ups went. It is worked out as the home is read (`unbookedQuotesSent` and `quoteQuietness` in
+time has passed, on a job still open and not booked, the customer has not written since (a message
+intake kept and has not recorded counts as writing), and the quote link first went less than
+`QUOTE_QUIET_WATCH_DAYS` ago. Each says how far the customer got on the quote page, the recorded
+reason they stopped while no later step has passed it, and which follow-ups went. It is worked out as the home is read (`unbookedQuotesSent` and `quoteQuietness` in
 @handy-os/quoting) and marks the job's row amber. It is no queue item: nothing is held or handed to
 Ben, and the desk goes on answering. Proved by `src/quiet-quotes.test.ts` and the worker's
 `quote-follow-up.test.ts`.

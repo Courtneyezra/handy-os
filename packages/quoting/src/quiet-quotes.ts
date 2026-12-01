@@ -127,7 +127,8 @@ async function secondFollowUpPlan(scope: BusinessScope, quote: UnbookedQuote) {
 
 /**
  * The follow-ups that have gone for an unbooked quote, and whether it has gone quiet: follow-up 2
- * has gone, or its time has passed, and no message of the customer's has been recorded since.
+ * has gone, or its time has passed, and the customer has not written since, a message intake kept
+ * and has not recorded included.
  */
 export async function quoteQuietness(
   scope: BusinessScope,
@@ -136,13 +137,13 @@ export async function quoteQuietness(
 ): Promise<{ quiet: boolean; followUps: QuoteFollowUpStep[] }> {
   const sent = await quoteFollowUpsSent(scope, quote.jobId, quote.versionId);
   const followUps = QUOTE_FOLLOW_UP_STEPS.filter((step) => sent.has(step));
-  // The record position a reply has to come after; none while follow-up 2's time has not come.
-  let after: number | null = null;
+  // The message a reply has to come after; none while follow-up 2's time has not come.
+  let after: { seq: number; at: Date } | null = null;
   const second = sent.get('second');
-  if (second) after = (await turnOnRecord(scope, second.turnId))?.seq ?? null;
+  if (second) after = await turnOnRecord(scope, second.turnId);
   else {
     const plan = await secondFollowUpPlan(scope, quote);
-    if (plan && plan.due <= now.getTime()) after = plan.seq;
+    if (plan && plan.due <= now.getTime()) after = plan;
   }
   return {
     quiet: after !== null && !(await customerWroteAfter(scope, quote.customerPartyId, after)),
