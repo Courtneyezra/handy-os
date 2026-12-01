@@ -56,6 +56,7 @@ import {
 } from '@handy-os/identity';
 import { raiseException, turnWords, approvedScopeJobIds } from '@handy-os/desk';
 import { and, eq } from 'drizzle-orm';
+import { officeVoicemailAnswered } from './call-bridge';
 import { callContentAllowed } from './call-content';
 import { ensureConversation, noteEmailThread } from './conversations';
 import { MAX_CUSTOMER_PHOTO_BYTES, MAX_CUSTOMER_VIDEO_BYTES } from './inbound-media';
@@ -599,6 +600,8 @@ export type CallOutcome =
   /** The same status again, or one the call had already moved past. */
   | { outcome: 'unchanged'; callId: string }
   | { outcome: 'recording_attached'; callId: string; documentId: string }
+  /** Kept, so retention and erasure reach it, and never read as the call's recording. */
+  | { outcome: 'recording_set_aside'; callId: string; documentId: string }
   | { outcome: 'duplicate' }
   | { outcome: 'refused'; reason: InboundRefusal };
 
@@ -722,6 +725,8 @@ export interface CallRecordingReport {
   providerCallId: string;
   /** The provider's id for the recording. */
   recordingId: string;
+  /** What the provider says recorded it: `DialVerb` for a joined call, `RecordVerb` for a message left. */
+  source?: string | null;
 }
 
 /**
@@ -770,6 +775,10 @@ export async function recordCallRecording(
       idempotencyKey: `document.recorded:${documentId}`,
       ...(call.partyId ? { partyId: call.partyId } : {}),
     });
+    // The office voicemail's greeting: read as the call's recording, it would be taken for the
+    // caller's message and the message they left would not be read.
+    if (report.source === 'DialVerb' && (await officeVoicemailAnswered(scope, report.providerCallId)))
+      return { outcome: 'recording_set_aside', callId: call.id, documentId };
     await scope.tx
       .update(calls)
       .set({ recordingDocumentId: documentId })
