@@ -172,7 +172,7 @@ the approved default as an explicitly labelled, failing forecast and raises a no
 price card and pay tiers (`DEFAULT_PRICE_CARD`, `DEFAULT_PAY_TIERS`) are the old app's EVE hourly
 rates and EVE pay, with the founder's decisions of 14 Nov 2026 (a £95 minimum charge, £102 for
 minor plumbing and electrical, published Flex and Relax depths, and an unprofiled handyman costed
-as not VAT registered). Every standard price then clears the floor, but **not every discount
+as not VAT registered) and of November 2026 (a £120 minimum for a TV mount). Every standard price then clears the floor, but **not every discount
 does**: with the handyman not VAT registered 281 of 5,760 cases tested fall short, nearly all Flex
 and Relax on skilled and specialist work, which the gate withdraws. With him on record as VAT
 registered 724 fall short, and minor plumbing and electrical are held on the Flat Rate Scheme.
@@ -318,7 +318,13 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
   plus each price-list material at cost with the card's markup, then the business's rules run in a
   fixed order, and the job is topped up to the card's minimum charge.
   - The card is the `quoting.price_card` setting (`DEFAULT_PRICE_CARD` when unset): versioned, an
-    hourly rate and a minimum per category, and a per-area hook that is off.
+    hourly rate and a minimum per category, and a per-area hook that is off. A stored card is read
+    as it was saved, so a new default minimum reaches it only when the founder saves it in settings
+    (`tvMountMinimumPence` for TV mounting).
+  - A line can record minutes of extras (a TV mount's cable work). The category floor holds the
+    rest of its time and the extras are charged on top at its rate. An edit of the quote keeps the
+    recorded minutes while the line keeps its category, up to the line's new time. Proved by
+    `src/agent-quote.test.ts`.
   - The rules are `quoting.price_factors` over `DEFAULT_PRICE_FACTORS`: the category floor, the
     time block (4 hours on site 5% off labour, 8 hours 10%) and whole pounds are on; the legacy
     hourly revenue guard (`minimum_margin`), the structural costs, the returning-customer cap, the

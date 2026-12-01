@@ -209,7 +209,7 @@ describe('the price factors on a quote agent draft', () => {
       ['whole_pounds', 'rounding', 'total'],
     ]);
     expect(entries.reduce((sum, e) => sum + e.effectPence, 0)).toBe(v.totalPence);
-    expect(entries[0]!.settingsVersion).toMatch(/^card:v3:[0-9a-f]{12}$/);
+    expect(entries[0]!.settingsVersion).toMatch(/^card:v4:[0-9a-f]{12}$/);
     // £221.92 comes to £222: the 8p goes on the heavier line.
     expect(entries[5]).toMatchObject({ effectPence: 8, perLinePence: [8, 0] });
     expect(entries[1]).toMatchObject({
