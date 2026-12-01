@@ -143,6 +143,18 @@ sign up with a phone number and a code (and may offer passkeys and email as well
 restricted to Clerk's own invitations, because Handy's link is the invitation. A Clerk user who
 signs up without a link is still nobody to the API.
 
+Every booking with a day sends the customer a dated confirmation, and a reminder goes at 6pm UK
+the evening before each booked day: the handyman's first name, the day and the arrival window of
+the slot she chose. A booking waiting to be moved, to another day or another handyman, gets no
+reminder. Both go on WhatsApp as free text inside her window. Once it has shut they use the proposed
+`booking_confirmation_v1` and `booking_reminder_v1` utility templates, each sent only after Meta
+approves that exact copy and it is configured in `comms.approved_templates` as
+`{ "booking_confirmation_v1": { "id": "<approved HX ContentSid>", "approved": true }, "booking_reminder_v1": { "id": "<approved HX ContentSid>", "approved": true } }`.
+Until then the same words go by SMS, from the business's SMS number. The worker puts the evening's
+reminder run on the queue when it starts and each run queues the next, so a worker first started
+after 6pm sends that evening's reminders at once. Bookings imported at the cutover get the reminder
+and no confirmation.
+
 Call-first delivery and bridge policy are owned by the [comms guide](../packages/comms/README.md#the-call-first-flow-wp2);
 callback deadlines are owned by the [scheduling guide](../packages/scheduling/README.md).
 Configure the pool (`call.pool_numbers`) and Ben's handset (`call.ben_e164`), or the office
