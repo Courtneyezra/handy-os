@@ -162,8 +162,8 @@ softphone's SIP address (`call.office_sip`) when the office answers on one, with
 [operator program](#the-operator-program)'s `setting-set`; the settings themselves are described in
 [`call-settings.ts`](../packages/comms/src/call-settings.ts). Until they are set, Ben's leg of a
 bridged call is skipped and Ben's calls and all handyman SMS are refused.
-The day-3 quote reminder, `quote_reminder_day3_v1`, is a marketing template and is configured the
-same way once Meta approves it; until then no reminder goes.
+The day-3 quote reminder, `quote_reminder_day3_v1`, is a marketing template approved by Meta on 1 Dec
+2026 and is configured the same way, as its entry in the soft-launch checklist's map shows.
 For missed-call utility copy (including `handyman_missed_call_v1`, sent to a customer whose call did
 not reach the handyman on her job once her WhatsApp window has shut; until it is approved she gets
 no message outside the window), the customer's notice naming the handyman who has taken her job

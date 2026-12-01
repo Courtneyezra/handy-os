@@ -94,7 +94,8 @@ All with `setting-set --key <key> --value '<value>'`, preview then `--confirm`.
 ### The approved templates map
 
 Verified approved in the business's Twilio account: the first six on 14 Nov 2026, the other four on
-1 Dec 2026, when production's setting held all ten. They are "proposed" purposes in code
+1 Dec 2026, when production's setting held all ten, and `quote_reminder_day3_v1` was added that day
+(approved by Meta as marketing). They are "proposed" purposes in code
 (`packages/contracts/src/approved-templates.ts`): they have no default id, and the setter takes one
 only with `"approved": true`.
 
@@ -109,7 +110,8 @@ only with `"approved": true`.
   "quote_ready_picks_v1": { "id": "HX357ea63c4b6fd45dfa823e4753a3b77f", "approved": true },
   "handyman_price_arrived_v1": { "id": "HX765a1d91e5e85790a424dc1e61a072e0", "approved": true },
   "booking_confirmation_v1": { "id": "HXd8bca1691382f350463eaff08294a69f", "approved": true },
-  "booking_reminder_v1": { "id": "HXfa7735a3fa51eac16d6ac9e221e539d5", "approved": true }
+  "booking_reminder_v1": { "id": "HXfa7735a3fa51eac16d6ac9e221e539d5", "approved": true },
+  "quote_reminder_day3_v1": { "id": "HX3b0874e7cbc3624a56537997bf3b3c0b", "approved": true }
 }
 ```
 
@@ -129,10 +131,11 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
   button (`See your quote`, `Compare prices`) on `<public origin>/q/{{3}}`. A map without the
   quote-ready one sends a customer outside her window the approved `quote_ready_link`; without the
   price one, that message is held for Ben outside her window.
-- `quote_reminder_day3_v1` (the day-3 reminder of a quote nobody has booked, 30 Nov 2026) is **not
-  yet submitted**: the founder submits it to Meta as **marketing**, with the copy in
-  [`PROPOSED_TEMPLATES`](../packages/contracts/src/approved-templates.ts). Until it is approved and
-  added above, no day-3 reminder goes.
+- `quote_reminder_day3_v1` (the day-3 reminder of a quote nobody has booked) was approved by Meta as
+  **marketing** on 1 Dec 2026 and is in the map above. Its copy is the approved text, in
+  [`PROPOSED_TEMPLATES`](../packages/contracts/src/approved-templates.ts): the one space before
+  "Any questions" is part of the approved body. The setter replaces the whole map, so send every
+  entry above together; a shorter list removes the ones it leaves out.
 - `quote_wait_update_v1` was **never submitted**. Leave it out. The one "still working on your price"
   update then goes only while the customer's window is open, which it normally is (they wrote within
   the day); out of window the update is skipped and Ben's card at 90 working minutes still appears.

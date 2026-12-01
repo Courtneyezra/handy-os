@@ -368,10 +368,11 @@ export const PROPOSED_TEMPLATES: Readonly<
   /**
    * Day 3 after a quote link, with no booking and no reply. {{1}} her first name, {{2}} the quote
    * link. It promises no price, since the price's hold may have lapsed and the link offers the page's
-   * refresh. Marketing, so it carries the way to stop. Needs Meta's approval: not submitted.
+   * refresh. Marketing, so it carries the way to stop. Approved by Meta as marketing on 1 Dec 2026;
+   * the body is the approved text, with a space (not a line break) before "Any questions".
    */
   [QUOTE_REMINDER_TEMPLATE]: {
-    body: "Hi {{1}}, if you still need your job doing, your quote is on this link: {{2}}\nAny questions, just reply here. Reply STOP and we won't message you again.",
+    body: "Hi {{1}}, if you still need your job doing, your quote is on this link: {{2}} Any questions, just reply here. Reply STOP and we won't message you again.",
     category: 'marketing',
     variables: { '1': 'name', '2': 'link' },
   },
