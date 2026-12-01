@@ -1198,8 +1198,8 @@ export async function offerDaysFor(
   return open.filter((slot) => days.includes(slot.day));
 }
 
-/** The day a claim is for, and how long its work takes. */
-type ClaimDay = Pick<ClaimRow, 'jobId' | 'day' | 'slot' | 'minutes'>;
+/** The day a claim is for, how long its work takes, and her request to start early with it. */
+type ClaimDay = Pick<ClaimRow, 'jobId' | 'day' | 'slot' | 'minutes' | 'earlyStartRequest'>;
 
 /** A paid day stays held past the last day its work could reach, so it never lapses before the visit. */
 const paidHoldEnds = ({ day, minutes }: ClaimDay): Date =>
@@ -1250,6 +1250,7 @@ async function holdClaimDay(scope: BusinessScope, claim: ClaimDay, by: Actor, un
         minutes,
         by,
         holdMinutes: (until.getTime() - now.getTime()) / MINUTE,
+        ...(claim.earlyStartRequest ? { earlyStartRequest: claim.earlyStartRequest } : {}),
       },
       now,
     );
@@ -1311,8 +1312,20 @@ export async function rehomeClaimHold(
  */
 export async function startInstantBooking(
   scope: BusinessScope,
-  /** `minutes`: the on-site time of the lines the customer kept; every line's when not given. */
-  input: { jobId: string; day: string; slot: DiarySlot; by: Actor; minutes?: number; holdMinutes?: number },
+  /**
+   * `minutes`: the on-site time of the lines the customer kept; every line's when not given.
+   * `earlyStartRequest`: Priority's express request to start inside the cancellation period, which
+   * the claim keeps for whichever handyman's place it holds or books.
+   */
+  input: {
+    jobId: string;
+    day: string;
+    slot: DiarySlot;
+    by: Actor;
+    minutes?: number;
+    holdMinutes?: number;
+    earlyStartRequest?: { version: number; wording: string };
+  },
   now: Date,
 ): Promise<{ claimId: string; minutes: number }> {
   const job = await lockJob(scope, input.jobId);
@@ -1327,9 +1340,12 @@ export async function startInstantBooking(
   const live = await liveClaimOf(scope, input.jobId);
   if (live && live.status !== 'awaiting_payment') throw new PicksBookRefusal('already_accepted');
   const until = new Date(now.getTime() + (input.holdMinutes ?? SLOT_HOLD_MINUTES) * MINUTE);
+  const earlyStartRequest = input.earlyStartRequest
+    ? { ...input.earlyStartRequest, requestedAt: now.toISOString() }
+    : null;
   const held = await holdClaimDay(
     scope,
-    { jobId: input.jobId, day: input.day, slot, minutes },
+    { jobId: input.jobId, day: input.day, slot, minutes, earlyStartRequest },
     input.by,
     until,
     now,
@@ -1345,6 +1361,7 @@ export async function startInstantBooking(
     day: input.day,
     slot,
     minutes,
+    earlyStartRequest,
     createdAt: now,
   });
   await appendEvent(scope, {
@@ -1531,12 +1548,11 @@ async function bookForLead(
   contractorPartyId: string,
   now: Date,
 ): Promise<boolean> {
-  const day = { jobId: claim.jobId, day: claim.day, slot: claim.slot, minutes: claim.minutes };
   let bookingId: string;
   try {
     // A savepoint: a refused day leaves the held one as it was, and the payment still settles.
     bookingId = await scope.tx.transaction((tx) =>
-      bookPaidDay({ ...scope, tx }, { ...day, contractorPartyId, by: PICKS }, now),
+      bookPaidDay({ ...scope, tx }, { claim, contractorPartyId, by: PICKS }, now),
     );
   } catch (error) {
     if (error instanceof SlotUnavailableError) return false;
@@ -1599,18 +1615,7 @@ export async function claimJob(
   // A paid job dropped by the handyman before keeps its place: it passes to him as it stands.
   const standing = await loadJobBooking(scope, input.jobId);
   try {
-    bookingId = await bookPaidDay(
-      scope,
-      {
-        jobId: input.jobId,
-        contractorPartyId: input.contractorPartyId,
-        day: claim.day,
-        slot: claim.slot,
-        minutes: claim.minutes,
-        by,
-      },
-      now,
-    );
+    bookingId = await bookPaidDay(scope, { claim, contractorPartyId: input.contractorPartyId, by }, now);
   } catch (error) {
     if (error instanceof SlotUnavailableError) throw new PicksRefusal('day_unavailable');
     throw error;
@@ -1676,25 +1681,14 @@ export async function dropClaim(
     by,
     now,
   );
-  const repostId = await repostUrgent(
-    scope,
-    {
-      jobId: input.jobId,
-      day: claim.day,
-      slot: claim.slot,
-      minutes: claim.minutes,
-      checkoutId: claim.checkoutId,
-    },
-    by,
-    now,
-  );
+  const repostId = await repostUrgent(scope, claim, by, now);
   return { barredUntil: bars, claimId: repostId };
 }
 
 /** A paid job put back up on the Feed, urgent, on the same day: alerted, timed, and on Ben's list. */
 async function repostUrgent(
   scope: BusinessScope,
-  input: { jobId: string; day: string; slot: DiarySlot; minutes: number; checkoutId: string | null },
+  input: ClaimDay & Pick<ClaimRow, 'checkoutId'>,
   by: Actor,
   now: Date,
   reason: 'dropped_claim' | 'unclaimed' = 'dropped_claim',
@@ -1709,6 +1703,7 @@ async function repostUrgent(
     slot: input.slot,
     minutes: input.minutes,
     checkoutId: input.checkoutId,
+    earlyStartRequest: input.earlyStartRequest,
     urgent: true,
     openedAt: now,
     createdAt: now,
@@ -1762,6 +1757,7 @@ export async function putBackOnFeed(
       slot: booking.slot as DiarySlot,
       minutes,
       checkoutId: live?.checkoutId ?? null,
+      earlyStartRequest: booking.earlyStartRequest,
     },
     input.by,
     now,

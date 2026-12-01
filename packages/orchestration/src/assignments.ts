@@ -11,14 +11,7 @@
  * that follows it queued in that same transaction, behind the job's row lock.
  */
 import { randomUUID } from 'node:crypto';
-import {
-  exceptionKey,
-  isUuid,
-  partyActor,
-  type Actor,
-  type DiarySlot,
-  type JobStage,
-} from '@handy-os/contracts';
+import { exceptionKey, isUuid, partyActor, type Actor, type JobStage } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { resolveException, transitionJobStage } from '@handy-os/desk';
 import {
@@ -35,7 +28,8 @@ import {
   requireCapability,
   type Principal,
 } from '@handy-os/identity';
-import { loadQuoteForJob, sendHandyPrice } from '@handy-os/quoting';
+import { loadCheckout } from '@handy-os/money';
+import { loadQuoteForJob, loadQuoteVersion, sendHandyPrice } from '@handy-os/quoting';
 import {
   confirmBooking,
   holdSlot,
@@ -272,36 +266,59 @@ export async function releaseLead(
 /**
  * Book a paid claim's day for the handyman taking the job: a booking the job already has passes to
  * him as it stands; otherwise the claim's day, held for the job in whichever diary, moves to his and
- * is confirmed. `SlotUnavailableError` when the day is past or his diary cannot take it: the caller
- * lets it undo the transaction, so the held day stays where it was.
+ * is confirmed with what she chose at checkout, as a booking she paid for with him named is: a task
+ * for each line she kept, none for a line she declined (PRD requirement 20), and her request to start
+ * early. `SlotUnavailableError` when the day is past or his diary cannot take it: the caller lets it
+ * undo the transaction, so the held day stays where it was.
  */
 export async function bookPaidDay(
   scope: BusinessScope,
   input: {
-    jobId: string;
+    claim: Pick<
+      typeof jobClaims.$inferSelect,
+      'jobId' | 'day' | 'slot' | 'minutes' | 'earlyStartRequest' | 'checkoutId'
+    >;
     contractorPartyId: string;
-    day: string;
-    slot: DiarySlot;
-    minutes: number;
     by: Actor;
   },
   now: Date,
 ): Promise<string> {
-  const { day, slot, by } = input;
-  const standing = await loadJobBooking(scope, input.jobId);
+  const { claim, contractorPartyId, by } = input;
+  const { jobId, day, slot, minutes } = claim;
+  const standing = await loadJobBooking(scope, jobId);
   if (standing?.status === 'confirmed') {
-    await transferBooking(
-      scope,
-      { bookingId: standing.id, toContractorPartyId: input.contractorPartyId, by },
-      now,
-    );
+    await transferBooking(scope, { bookingId: standing.id, toContractorPartyId: contractorPartyId, by }, now);
     return standing.id;
   }
   if (day < ukDay(now)) throw new SlotUnavailableError(day, slot);
-  const held = await holdSlot(scope, input, now);
-  const confirmed = await confirmBooking(scope, { bookingId: held.bookingId, by }, now);
+  // The same request the claim's held day was given, or `holdSlot` would not keep that day as it is.
+  const held = await holdSlot(
+    scope,
+    {
+      jobId,
+      contractorPartyId,
+      day,
+      slot,
+      minutes,
+      by,
+      ...(claim.earlyStartRequest ? { earlyStartRequest: claim.earlyStartRequest } : {}),
+    },
+    now,
+  );
+  const confirmed = await confirmBooking(
+    scope,
+    { bookingId: held.bookingId, by, declinedLineKeys: await declinedLinesOf(scope, claim.checkoutId) },
+    now,
+  );
   if (!confirmed.booked) throw new SlotUnavailableError(day, slot);
   return held.bookingId;
+}
+
+/** The lines of the quote a checkout paid for that she declined. None for a claim no checkout paid. */
+async function declinedLinesOf(scope: BusinessScope, checkoutId: string | null): Promise<string[]> {
+  const paid = checkoutId ? await loadCheckout(scope, checkoutId) : null;
+  const version = paid ? await loadQuoteVersion(scope, paid.quoteVersionId) : null;
+  return (version?.lines ?? []).filter((line) => line.status === 'declined').map((line) => line.lineKey);
 }
 
 /** Ben places a job with a handyman himself: from his unassigned card, or any open job nobody holds. */
@@ -342,18 +359,7 @@ export async function assignByOperator(
   // A paid job up on the Feed is his now: its day is booked for him, as a claim books it, and the
   // claim closes as claimed by him.
   if (claim) {
-    const bookingId = await bookPaidDay(
-      scope,
-      {
-        jobId: job.id,
-        contractorPartyId: contractor.partyId,
-        day: claim.day,
-        slot: claim.slot,
-        minutes: claim.minutes,
-        by,
-      },
-      now,
-    );
+    const bookingId = await bookPaidDay(scope, { claim, contractorPartyId: contractor.partyId, by }, now);
     await scope.tx
       .update(jobClaims)
       .set({ status: 'claimed', contractorPartyId: contractor.partyId, claimedAt: now, bookingId })

@@ -26,6 +26,7 @@ import {
   API_ROUTES,
   APPROVED_TEMPLATE_SETTING,
   BUSINESS_HEADER,
+  EARLY_START_REQUEST,
   PICKS_JOB_ALERT_TEMPLATE,
   exceptionKey,
   FeedView,
@@ -215,6 +216,8 @@ type PicksDoor = JourneyDoor & {
  * first, with the fixed-price guarantee on top). `nobodyVetted`: no handyman the business has is
  * approved when the job's price is drafted. `noneFits`: the cast is vetted, but does plumbing only
  * (`trade`: her shelves are nobody's) or lives in London (`area`: Beeston is outside everyone's radius).
+ * `drafted`: the quote agent drafts her price, as it does a job nobody holds: the date tiers from config
+ * (Priority among them) and a third line, her sticking back door, which the cast can ease.
  */
 function picksDoor(
   options: {
@@ -222,6 +225,7 @@ function picksDoor(
     unsure?: boolean;
     nobodyVetted?: boolean;
     noneFits?: 'trade' | 'area';
+    drafted?: boolean;
   } = {},
 ): PicksDoor {
   const providers = createFakeProviders();
@@ -584,7 +588,12 @@ function picksDoor(
   async function seedCast(): Promise<void> {
     for (const member of CAST) {
       const partyId = await addTestHandyman(t.db, business, {
-        skills: options.noneFits === 'trade' ? ['plumbing'] : SKILLS,
+        skills:
+          options.noneFits === 'trade'
+            ? ['plumbing']
+            : options.drafted
+              ? [...SKILLS, 'door_fitting']
+              : SKILLS,
         base: member.far || options.noneFits === 'area' ? LONDON : BEESTON,
         radiusMiles: 10,
         rating: member.rating ?? null,
@@ -666,9 +675,15 @@ function picksDoor(
       });
       return partyId;
     });
-    const fixture = await seedQuoteFixture(t.db, business, { handyman: '', customer, lead: false });
+    const fixture = await seedQuoteFixture(t.db, business, {
+      handyman: '',
+      customer,
+      lead: false,
+      ...(options.drafted ? { choice: { explanation: 'Three small jobs in one visit.', now: NOW } } : {}),
+    });
     jobId = fixture.jobId;
     token = fixture.token;
+    const lines = options.drafted ? 3 : 2;
     await scoped((scope) =>
       judgeInstantPrice(scope, {
         quoteId: fixture.quoteId,
@@ -676,7 +691,7 @@ function picksDoor(
         scopeVersion: 1,
         modelConfident: confident,
         note: null,
-        lineConfidences: confident ? [0.95, 0.95] : [0.6, 0.6],
+        lineConfidences: Array<number>(lines).fill(confident ? 0.95 : 0.6),
         openQuestionImpacts: confident ? [] : ['high'],
         by: BY,
         attemptKey: `picks-journey:${jobId}`,
@@ -1694,11 +1709,14 @@ describe('a paid instant job keeps its day', () => {
   const wait = (minutes: number) => vi.setSystemTime(Date.now() + minutes * 60_000);
   const ELIGIBLE = ['Callum', 'Dev', 'Joel', 'Tariq'];
 
-  /** Her confident job on its price page; with `only`, every other handyman is taken off customer picks. */
-  async function herJob(options: { only?: string } = {}) {
+  /**
+   * Her confident job on its price page; with `only`, every other handyman is taken off customer picks.
+   * `drafted`: the quote agent drafted her price (`picksDoor`).
+   */
+  async function herJob(options: { only?: string; drafted?: boolean } = {}) {
     const { journeys } = loadJourneys();
     const journey = journeys.find((j) => j.id === 'instant-booking-claimed')!;
-    const door = picksDoor();
+    const door = picksDoor(options.drafted ? { drafted: true } : {});
     await door.prepare(journey);
     const probe = door.probe();
     await probe.runQueue();
@@ -2220,4 +2238,135 @@ describe('a paid instant job keeps its day', () => {
     expect([refused.status, await refused.json()]).toEqual([409, { error: 'slot_unavailable' }]);
     expect(await placesOf(second.jobId)).toEqual([]);
   }, 300_000);
+
+  /**
+   * Whoever books her paid day books what she chose at checkout, as a booking with a named handyman
+   * does: a line she crossed off is no work for him (PRD requirement 20), and Priority's express
+   * request to start inside the cancellation period stays on the booking with when she made it (CCR
+   * reg 36). The claimant's own held day keeps them; another handyman's new place is given them.
+   */
+  describe('with what she chose at checkout', () => {
+    type Job = Awaited<ReturnType<typeof herJob>>;
+    /** Priority on its first place, the back door crossed off, the express request ticked. Answers when she asked. */
+    async function bookPriorityWithoutDoor(job: Job) {
+      const page = QuotePageView.parse(
+        await (await job.app.request(`${API}${job.quotePath('view')}`)).json(),
+      );
+      const priority = page.quote!.dateTiers.find((tier) => tier.tier === 'priority')!;
+      const door = page.quote!.lines.find((line) => line.description === 'Ease the sticking back door')!;
+      const askedAt = new Date().toISOString();
+      const started = await job.book({
+        tier: 'priority',
+        day: priority.days[0]!.day,
+        slot: priority.days[0]!.slots[0],
+        paymentOption: 'deposit_then_balance',
+        declined: [door.key],
+        startWithinCancellationPeriod: true,
+      });
+      expect(started.status).toBe(200);
+      return { started, askedAt };
+    }
+    /** The job's one place in a diary, held or booked. */
+    const placeOf = async (jobId: string) => {
+      const places = await t.admin<{ id: string }>(
+        `select id from bookings where business_id = $1 and job_id = $2 and status in ('held', 'confirmed') and not offer_hold`,
+        [business.businessId, jobId],
+      );
+      expect(places).toHaveLength(1);
+      return places[0]!.id;
+    };
+    /** Ben places the job with an eligible handyman other than the one holding its day. */
+    async function placeWithAnother(job: Job, exceptionId: string) {
+      const [held] = await placesOf(job.jobId);
+      const chosen = ELIGIBLE.find((name) => name !== held!.who)!;
+      const placed = await job.desk(
+        'reassignException',
+        { exceptionId },
+        { contractorPartyId: job.handymanId(chosen) },
+      );
+      expect(placed.status).toBe(200);
+    }
+
+    it.each([
+      {
+        way: 'Dev claims it on the day he holds',
+        only: 'Dev',
+        books: async (job: Job, started: Response) => {
+          await job.pay(started);
+          const held = await placeOf(job.jobId);
+          expect((await job.claim('Dev')).status).toBe(200);
+          // The day held for her is booked as it stands, not given up and held afresh.
+          expect(await placeOf(job.jobId)).toBe(held);
+        },
+      },
+      {
+        way: 'Dev claims it after Ben offers it round',
+        books: async (job: Job, started: Response) => {
+          await job.pay(started);
+          wait(31);
+          await job.runQueue();
+          const offered = await job.desk(
+            'reassignException',
+            { exceptionId: await unassignedCard(job.jobId) },
+            { reoffer: true },
+          );
+          expect(offered.status).toBe(200);
+          await job.runQueue();
+          expect((await job.claim('Dev')).status).toBe(200);
+        },
+      },
+      {
+        way: 'Ben places it with another handyman once nobody has claimed it',
+        books: async (job: Job, started: Response) => {
+          await job.pay(started);
+          wait(31);
+          await job.runQueue();
+          await placeWithAnother(job, await unassignedCard(job.jobId));
+        },
+      },
+      {
+        way: 'her payment lands after Ben placed it with another handyman',
+        books: async (job: Job, started: Response) => {
+          const reference = await job.settle(started);
+          await scoped((scope) =>
+            raiseUnassigned(scope, { jobId: job.jobId, reason: 'no_offers', by: BY, at: new Date() }),
+          );
+          await placeWithAnother(job, await unassignedCard(job.jobId));
+          expect(await job.deliver(reference)).toBe('booked');
+        },
+      },
+    ])(
+      'books only the work she kept, with her request to start early, when $way',
+      async ({ only, books }) => {
+        const job = await herJob({ drafted: true, ...(only ? { only } : {}) });
+        const { started, askedAt } = await bookPriorityWithoutDoor(job);
+
+        await books(job, started);
+
+        expect(await placesOf(job.jobId)).toEqual([expect.objectContaining({ status: 'confirmed' })]);
+        expect(
+          await t.admin('select title from tasks where business_id = $1 and job_id = $2 order by title', [
+            business.businessId,
+            job.jobId,
+          ]),
+        ).toEqual([{ title: 'Fix the dripping kitchen tap' }, { title: 'Put up three shelves' }]);
+        expect(
+          await t.admin(
+            `select early_start_request as request from bookings
+            where business_id = $1 and job_id = $2 and status = 'confirmed'`,
+            [business.businessId, job.jobId],
+          ),
+        ).toEqual([
+          {
+            request: {
+              version: EARLY_START_REQUEST.version,
+              wording: EARLY_START_REQUEST.wording,
+              requestedAt: askedAt,
+            },
+          },
+        ]);
+      },
+      300_000,
+    );
+  });
 });

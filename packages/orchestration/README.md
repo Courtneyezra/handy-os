@@ -42,7 +42,10 @@ decision). The `offers` table and its events stay as the record of what happened
   (`assignByOperator`). A held day moves to another diary when its own is shut (`rehomeClaimHold`).
   The holder's own diary marks an unclaimed paid day as waiting for a claim, not theirs. Where a
   placing, or a payment for a job a handyman already holds, books the day, its dated confirmation is
-  the customer's one message about it.
+  the customer's one message about it. Whoever books it books what she chose at checkout, as a
+  booking with a named handyman does (`bookPaidDay`): no task for a line she declined, and Priority's
+  express request to start inside the cancellation period, which the claim keeps
+  (`job_claims.early_start_request`) on every day it holds and on a repost.
   Proved by the picks journeys ("a paid instant job keeps its day").
 - **Named offers**: up to three, within the band of Handy's price, each binding for 24 hours with his
   day held; the customer's tap books it and the others are told why in a word (`makeOffer`,
