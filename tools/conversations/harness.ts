@@ -158,7 +158,13 @@ const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('he
 const TRANSCRIPTION_FAILS = 'transcription fails';
 const hex = (n: number) => randomBytes(n).toString('hex');
 
-/** An approved template by its name in `APPROVED_TEMPLATES`, from the provider's content id a send records. */
+/**
+ * An approved template by its name in `APPROVED_TEMPLATES`, from the provider's content id a send
+ * records; a name is answered as it stands. Two names can share one content id
+ * (`web_enquiry_ack_context` reuses the no-call acknowledgement's approved copy), and this answers
+ * the first, so a send the desk kept on its case file by name is named from that record instead
+ * (`newReplies`).
+ */
 const templateName = (contentId: string): string =>
   Object.entries(APPROVED_TEMPLATES).find(([, t]) => t.id === contentId)?.[0] ?? contentId;
 
@@ -593,7 +599,8 @@ async function preparePlay(
   }
 
   /**
-   * The handyman approves the newest draft as it is, taking the job first if he does not hold it.
+   * The handyman approves the newest draft as it is, taking the job first if he does not hold it, or
+   * the revision a change to the quote he approved drafted for him.
    * Under customer picks (21 Nov 2026) Handy's price on a job nobody holds went out when the draft
    * landed, approved by `agent:picks`: there is nothing for him to approve, and approving is not one
    * of the ways a handyman becomes a job's lead, so nobody takes the job and nothing is sent. A
@@ -627,8 +634,8 @@ async function preparePlay(
     await handymanTakesJob();
     if (!held) await settle();
     const version = await newest();
-    if (version.status !== 'draft')
-      throw new Error(`the newest quote version is ${version.status}, not a draft`);
+    if (version.status !== 'draft' && version.status !== 'revision')
+      throw new Error(`the newest quote version is ${version.status}, not a draft or a revision`);
     await api('handymanQuoteDecision', 'handyman', { jobId }, { versionId: version.id });
     transcript.push({
       at: now().toISOString(),
@@ -773,9 +780,10 @@ async function preparePlay(
    * provider gives when the leg was placed with machine detection, as a handset's is), or the leg
    * ringing out. His answer is his acceptance, so it must dial the customer, and their phone
    * answering is the confirmation. Then the desk and the queue settle, and every further Ben leg rung
-   * meanwhile (a retry) goes the same way.
+   * meanwhile (a retry) goes the same way. With `talk`, its transcript, the answered call ends after
+   * the two of them talk, and its recording is transcribed as `inboundCallAnswered`'s is.
    */
-  async function benLegPlayed(leg: BenLeg): Promise<void> {
+  async function benLegPlayed(leg: BenLeg, talk?: string): Promise<void> {
     const deps = { ...bridge, now };
     const played = new Set<string>();
     for (let round = 0; round < 4; round++) {
@@ -899,6 +907,34 @@ async function preparePlay(
           text: '[Ben answered; the customer answered]',
         });
         await settle();
+        if (talk === undefined) return;
+        advance(120_000);
+        await onCustomerDialEnded(
+          database.db,
+          context,
+          row.id,
+          { dialStatus: 'completed', callStatus: 'in-progress', dialCallSid: null, durationSeconds: 120 },
+          deps,
+        );
+        await onAssigneeStatus(
+          database.db,
+          context,
+          row.id,
+          { callStatus: 'completed', callSid: row.parent_call_sid, durationSeconds: 130 },
+          deps,
+        );
+        await settle();
+        if (!row.parent_call_sid) throw new Error('the call-now leg has no call to record');
+        transcriber.text = talk;
+        const attached = await recordCallRecording(database.db, context, {
+          providerCallId: row.parent_call_sid,
+          recordingId: `RE${hex(16)}`,
+        });
+        if (attached.outcome !== 'recording_attached')
+          throw new Error(`the call recording was not attached: ${attached.outcome}`);
+        transcript.push({ at: now().toISOString(), from: 'event', text: `[the call ended]\n${talk}` });
+        await settle();
+        transcriber.text = null;
         return;
       }
       // His handset's voicemail took it: detection hung up on the machine, and the leg ends.
@@ -966,11 +1002,21 @@ async function preparePlay(
            and (delivery_id=$2 or delivery_receipts @> jsonb_build_array(jsonb_build_object('deliveryId', $2::text)))`,
         [business.businessId, m.id],
       );
+      // The template the desk asked for, as its case file kept the send: the lead's sends keep its name,
+      // the post-call path's keep the provider's content id, which `templateName` reads back.
+      const [kept] = row
+        ? await database.admin<{ template: string | null }>(
+            `select s->>'templateId' as template from case_files f, jsonb_array_elements(f.record->'sends') s
+              where f.business_id=$1 and s->>'turnId'=$2 limit 1`,
+            [business.businessId, row.id],
+          )
+        : [];
+      const recorded = kept?.template ?? row?.template_id ?? null;
       replies.push({
         body: m.body,
         channel: m.channel,
         lines: row?.lines ?? [],
-        template: row?.template_id ? templateName(row.template_id) : null,
+        template: recorded ? templateName(recorded) : null,
         turnId: row?.id ?? m.id,
         quoteLink: row?.approver === systemActor('quote'),
       });
@@ -1484,7 +1530,7 @@ async function preparePlay(
                 } else if ('inboundCall' in turn) {
                   await inboundCallAnswered(turn.inboundCall);
                 } else if ('benLeg' in turn) {
-                  await benLegPlayed(turn.benLeg);
+                  await benLegPlayed(turn.benLeg, turn.transcript);
                 } else if ('advanceMs' in turn) {
                   advance(turn.advanceMs);
                   transcript.push({ at: now().toISOString(), from: 'event', text: `[${turn.event}]` });

@@ -1473,10 +1473,12 @@ const RE_REQUOTE_DONE =
  */
 export function quoteGoneRefusal(quote: LeadQuoteRef | null | undefined, text: string): string | null {
   if (!quote) return null;
-  // While it is being re-priced, the new price really is to come, and may be said so.
+  // While it is being re-priced, or its revision waits for the handyman, the new price really is to
+  // come, and may be said so.
   if (
     (quote.status === 'sent' || quote.status === 'accepted') &&
     quote.link !== 'repricing' &&
+    !quote.revising &&
     RE_QUOTE_COMING.test(text)
   )
     return 'their quote has already been sent to them: never say it is coming, on its way, following or due within the hour. Answer what they asked; if they want the link again, read it with read_quote';

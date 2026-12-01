@@ -125,7 +125,7 @@ import {
   formReachOf,
 } from '@handy-os/desk';
 import { loadQuoteForJob, reviewQuoteScope, scopeReviewLineTitles, lastSentQuote } from '@handy-os/quoting';
-import { repricesItself } from './quote-reprice';
+import { repricesItself, revisesForHandyman } from './quote-reprice';
 import { addressesOfParty, can, isUkNonMobile, loadPrincipal } from '@handy-os/identity';
 import { and, asc, desc, eq, exists, inArray, not, sql } from 'drizzle-orm';
 import { plainAcknowledgement, emergencyIn, type Emergency, type OpenCase } from '@handy-os/agents';
@@ -1282,9 +1282,15 @@ async function reviewHandoff(
     (quote
       ? restrictedScopeReview(turnWords(row), await scopeReviewLineTitles(scope, jobId, quote.quoteId))
       : null);
-  // A change only the router read, on a job whose standing price is Handy's own: nothing is held
-  // here. The desk re-prices it on its turn (./quote-reprice.ts) and holds it only if that fails.
-  if (!restricted && deskReprices && (await repricesItself(scope, jobId))) return;
+  // A change only the router read, on a job whose standing price is Handy's own, or whose quote the
+  // handyman who holds it approved: nothing is held here. The desk re-prices it, or drafts its
+  // revision for him, on its turn (./quote-reprice.ts) and holds it only if that fails.
+  if (
+    !restricted &&
+    deskReprices &&
+    ((await repricesItself(scope, jobId)) || (await revisesForHandyman(scope, jobId)))
+  )
+    return;
   const evidence = restricted ?? ((await requiresScopeReview(scope, [row.id])) ? 'uncertain' : null);
   if (evidence && quote && !(await lastSentQuote(scope, quote.quoteId))) {
     const [version] = await scope.tx
@@ -1869,9 +1875,16 @@ export async function reviewCommunicationScope(
     const stage = standing.file.stage;
     const gateReopen = standing.file.gateReopen;
     if (!standing.file.turns.some((turn) => turn.id === row.id)) land(standing.file, from.partyId, row, []);
-    // The desk reads this message next unless a handyman holds the job: then it is his, and a
-    // change to its work is held for a person as before.
-    await reviewHandoff(scope, row, jobId, standing.file, at, !(await liveAssigneeOf(scope, jobId)));
+    // The desk reads this message next unless it is routed to the handyman who holds the job, as
+    // production's `routeOf` routes it, or a person holds the thread: then a change to its work is
+    // held for a person as before. The desk answers about a quote whose link it sent while a
+    // handyman holds the job, and drafts his revision of it (the captain, 30 Nov 2026).
+    const deskReads =
+      !(await liveAssigneeOf(scope, jobId)) ||
+      ((await conversationControl(scope, row.conversationId)).control !== 'human' &&
+        (!(await liveJobsOf(scope, from.partyId)).some((job) => job.jobId === jobId) ||
+          (await leadOwnsQuote(scope, jobId))));
+    await reviewHandoff(scope, row, jobId, standing.file, at, deskReads);
     if (standing.file.scopeReviewTurnId === turnId)
       supersedePricedScopeRequests(
         standing.file,

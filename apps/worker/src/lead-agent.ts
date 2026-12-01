@@ -81,6 +81,7 @@ import {
   loadQuoteForJob,
   loadQuoteVersion,
   lastSentQuote,
+  revisableVersion,
   quoteLink,
   quoteLinkStandingOf,
   type QuoteVersionView,
@@ -544,6 +545,9 @@ export function leadAgentFor(
                 : sent
                   ? 'quoted'
                   : leadCase.state;
+        // A revision waiting for her handyman is read past the pending-input fence `loadQuoteForJob`
+        // keeps: her message being answered does not hide that the new link is still to come.
+        const revising = !!(await revisableVersion(scope, jobId))?.revisionId;
         // Only an accepted job carries a handyman's name into the case (ruling 276).
         const accepted = (await handymenOf(scope, jobId)).accepted;
         // Where her link stands, as her page would answer her once this turn's reply has gone: the
@@ -578,6 +582,7 @@ export function leadAgentFor(
                 ref: quote.quoteId,
                 status: state === 'booked' || state === 'post_job' ? 'accepted' : sent ? 'sent' : 'draft',
                 ...(link && link.standing !== 'none' && sent ? { link: link.standing } : {}),
+                ...(revising && sent ? { revising: true } : {}),
               }
             : leadCase.quote,
         };
