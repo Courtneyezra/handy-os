@@ -985,11 +985,16 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   earlier safety advice never clears a positive danger judgement or its urgent card. Anger at
   us gets Ben's complaint routing (ruling 238). A message read as asking us something is never a
   plain thanks that needs no reply. The route carries `danger` and `angerAtUs` on the routing record
-  (no words), and the questions only to the desk, which keeps them on the case file
-  (`CaseFile.turnQuestions`) for a run of the turn again. Proved by
+  (no words). The questions stay off the record: they are kept on the turn the record names
+  (`turns.router_questions`, cleared with its words), and the desk keeps them on the case file
+  (`CaseFile.turnQuestions`) for a run of the turn again. A message read before the pass that
+  answers it, one that waited behind another pass on its case or one held until the customer named
+  its job or Ben picked it, brings its questions to that pass. Proved by
   [`case-router.test.ts`](src/router/case/case-router.test.ts), "the model's judgements, with the word
   lists adding only", the worker's [`case-routing.test.ts`](../../apps/worker/src/case-routing.test.ts),
-  "the router's model judgements at the desk", and golden conversations 202 and 203.
+  "the router's model judgements at the desk", [`rerun-turn.test.ts`](../../apps/worker/src/rerun-turn.test.ts),
+  [`handyman-routing.test.ts`](../../apps/worker/src/handyman-routing.test.ts), "reaches the desk with
+  the question the case router read in it once Ben puts it on a job", and golden conversations 202 and 203.
 - **Belts.** A complaint, safety or legal content and an urgent job are read in code from the
   message's own words (`belts.ts`). A belt raises `complaint` over another customer intent and urgency to its own level.
   A confident customer-intent reading can dismiss an implied complaint that only names earlier
