@@ -94,6 +94,8 @@ import {
   cancellationMatch,
   bookingChangeMatch,
   customerTurnOf,
+  keepQuestions,
+  questionsOf,
   dateChangeMatch,
   hasQuotedOrInvoicedJob,
   noteScopingBegun,
@@ -533,6 +535,8 @@ async function readInboundTurn(
       // The case router reads the burst before the desk does, and its decision is on the record first (WP1).
       const escalation: RouterEscalation[] = prepared.classification?.escalations ?? [];
       const judged = prepared.classification;
+      // From the file: a replayed pass reads the routing back from a record that keeps no words.
+      const questions = questionsOf(file, customerTurn.id);
       read = await desk.handleTurn(file, customerTurn, {
         ...(held.jobId ? { jobId: held.jobId } : {}),
         ...(route ? { pickerOnly: true } : {}),
@@ -540,7 +544,7 @@ async function readInboundTurn(
         // The router's judgements of danger, anger at us and their questions (batch 5).
         ...(judged?.danger ? { danger: judged.danger } : {}),
         ...(judged?.angerAtUs ? { angerAtUs: true } : {}),
-        ...(judged?.questions?.length ? { questions: judged.questions } : {}),
+        ...(questions.length ? { questions } : {}),
       });
       if (file.scopeReviewTurnId === customerTurn.id) {
         const scopeHold = await withBusiness(db, context, async (scope) => {
@@ -1142,6 +1146,9 @@ async function prepare(
     handedAt: now.toISOString(),
   };
   (file.waits ??= []).push(wait);
+  // Kept with this first save: a pass that fails is replayed from the file and the router's record,
+  // and the record holds no words.
+  keepQuestions(file, burst.at(-1)!.id, classification?.questions ?? []);
 
   if (standing) {
     // The file's own job, while it has not ended: the enquiry, or the one live job this file is.
