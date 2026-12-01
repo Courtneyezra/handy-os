@@ -68,9 +68,8 @@ serialises importer runs. Do not allow normal destination traffic until reconcil
 Keep the final reports with the cutover record; compare counts and opening receivables with the old
 books before switching channel webhooks or reopening payments.
 
-Production runs on its soft-launch number until this day; the main business number and its webhooks
-stay with the old app. Moving Handy OS to the main number is a sender change, made last:
-[deploy.md](deploy.md#from-the-soft-launch-number-to-the-main-number).
+Production already sends and receives on the business's main number, ending 1762, so the cutover
+moves no number.
 
 ## One-time inbound currentness cutover before real traffic
 
