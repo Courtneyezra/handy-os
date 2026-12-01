@@ -41,7 +41,7 @@ import {
   type Role,
   type StoredCaseFile,
 } from '@handy-os/desk';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 
 const { partyIdentifiers, settings, turns } = schema;
 
@@ -300,6 +300,11 @@ export async function recordRouting(
     at: input.at,
     idempotencyKey: `router:${input.turnId}`,
   });
+  if (route.questions.length)
+    await scope.tx
+      .update(turns)
+      .set({ routerQuestions: route.questions })
+      .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, input.turnId)));
 }
 
 export type RoutedBurst = Pick<CaseRoute, 'caseId' | 'attachment' | 'escalations' | 'ask' | 'greeting'> & {
@@ -308,7 +313,7 @@ export type RoutedBurst = Pick<CaseRoute, 'caseId' | 'attachment' | 'escalations
   danger?: CaseRoute['danger'];
   /** Anger aimed at us, as the model or the words read it: Ben's complaint routing. */
   angerAtUs?: boolean;
-  /** The questions the model read in the burst, in the customer's words; absent once read back from the record. */
+  /** The questions the model read in the burst, in the customer's words, from its turn row once recorded. */
   questions?: CaseRoute['questions'];
   /** How urgent the router read it, when it recorded one: an urgent job's marker (ruling 284). */
   urgency?: CaseRoute['urgency'];
@@ -333,6 +338,7 @@ export async function recordedRouting(scope: BusinessScope, turnId: string): Pro
     );
   if (prior) {
     const args = (prior.payload as { arguments: Record<string, string | number | boolean> }).arguments;
+    const questions = await routerQuestionsOf(scope, [turnId]);
     let caseId = typeof args.caseId === 'string' ? `case:${args.caseId}` : null;
     if (
       !caseId &&
@@ -361,11 +367,26 @@ export async function recordedRouting(scope: BusinessScope, turnId: string): Pro
         ? { danger: args.danger as NonNullable<CaseRoute['danger']> }
         : {}),
       ...(args.angerAtUs === true ? { angerAtUs: true } : {}),
+      ...(questions.length ? { questions } : {}),
       escalations:
         typeof args.escalations === 'string' ? (args.escalations.split('.') as CaseRoute['escalations']) : [],
     };
   }
   return null;
+}
+
+/**
+ * The questions the case router read in these turns, oldest turn first and each question once: what
+ * a pass reading them after their own routing (a postponed or held burst) still owes the customer.
+ */
+export async function routerQuestionsOf(scope: BusinessScope, turnIds: readonly string[]): Promise<string[]> {
+  if (!turnIds.length) return [];
+  const rows = await scope.tx
+    .select({ questions: turns.routerQuestions })
+    .from(turns)
+    .where(and(eq(turns.businessId, scope.businessId), inArray(turns.id, [...turnIds])))
+    .orderBy(asc(turns.occurredAt), asc(turns.id));
+  return [...new Set(rows.flatMap((row) => row.questions))];
 }
 
 export async function classifyBurst(

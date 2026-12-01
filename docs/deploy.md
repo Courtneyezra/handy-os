@@ -597,6 +597,13 @@ holding line and Ben's card like any other exhausted turn. A row claimed and nev
 counted. A worker that sets the column and starts before the API's pre-deploy command has added it
 fails its desk-queue claims until the column exists, which delays messages and loses none.
 
+Migration `0117_turn_router_questions.sql` adds `turns.router_questions`, the questions the case
+router read in a message, empty by default. An older API or worker ignores it. A newer worker that
+starts before the API's pre-deploy command has added it fails each desk turn it reads until the
+column exists. The desk queue tries a failed turn again after 30 seconds, doubling the pause, and
+gives up at the fifth attempt, about seven and a half minutes on; a shorter gap delays messages and
+loses none. Rolling back leaves the column in place.
+
 The additive `event_outbox.claim_token` migration must precede patched workers. It is nullable, so
 existing outbox rows and old producers remain readable. Stop and drain **all** old consumers before
 starting patched consumers: old binaries still make unconditional updates, so mixed worker versions

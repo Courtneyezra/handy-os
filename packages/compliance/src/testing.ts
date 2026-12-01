@@ -74,9 +74,10 @@ export async function seedCustomerHistory(
   refuseProductionHost('the compliance test history');
   const at = input.at;
   const firstName = input.name.split(' ')[0]!;
+  const question = `Can you come before ${firstName}'s sister moves in on Friday?`;
   const said =
     input.said ??
-    `Hi, it's ${input.name}. Leaking tap at ${input.street}, ${input.postcode}. Call me on ${input.phone} or ${input.email}.`;
+    `Hi, it's ${input.name}. Leaking tap at ${input.street}, ${input.postcode}. ${question} Call me on ${input.phone} or ${input.email}.`;
   const reply = input.reply ?? `Thanks ${firstName}, could you send a photo of the tap?`;
   const transcript = input.transcript ?? `${firstName} here, the tap at ${input.street} drips all night.`;
   const whisper = `Call for ${input.name}, ${input.postcode}.`;
@@ -217,6 +218,7 @@ export async function seedCustomerHistory(
         status: turn.direction === 'inbound' ? 'received' : 'sent',
         body: turn.body,
         media: turn.id === ids.inboundId ? [documents.photo.id] : [],
+        routerQuestions: turn.id === ids.inboundId && said.includes(question) ? [question] : [],
         approver: turn.direction === 'outbound' ? SEEDER : null,
         retentionClass: 'conversation',
         jobId: ids.jobId,
@@ -386,6 +388,7 @@ export async function seedCustomerHistory(
       input.street,
       input.postcode,
       said,
+      question,
       transcript,
       whisper,
       note,
