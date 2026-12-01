@@ -132,6 +132,7 @@ export {
   acceptOfferedWithin,
   approveForPicks,
   sendHandyPrice,
+  passUnheldPrice,
   releaseHeldPrice,
   reviseHeldPrice,
   approveOrEditQuote,

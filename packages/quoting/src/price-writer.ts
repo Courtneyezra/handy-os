@@ -22,6 +22,7 @@ import { assertCommercialSelection, monitorCommercialPricing } from './commercia
  *   reviseHeldPrice       the operator changes a price held for its check (ruling 159); the engine
  *                         recalculates and the result is held again
  *   releaseHeldPrice      the operator passes a held price: the system approves it and it is sent
+ *   passUnheldPrice       the operator's Send of an unsent draft counts as its check
  *   acceptOfferedQuote    the customer accepts extra work; that version then replaces the one that stood
  *   declineOfferedQuote   the customer declines extra work; the quote that stood is untouched
  *   reissueQuote          a version whose price lock lapsed is issued again when someone asks:
@@ -3727,6 +3728,13 @@ async function holdForReview(
     idempotencyKey: `quote.version_held_for_review:${version.id}`,
     occurredAt: now,
   });
+  // Only the held price's card decides it: a card for a quote left unsent would offer to close it.
+  await resolveException(scope, {
+    key: exceptionKey.quoteNotSent(version.id),
+    resolution: 'cleared',
+    by: PICKS_APPROVER,
+    at: now,
+  });
   await raiseException(scope, {
     kind: 'held',
     reason: 'quote_review',
@@ -3738,16 +3746,61 @@ async function holdForReview(
   });
 }
 
+/** A person passed this price: the version says who, and the record keeps it. */
+async function recordRelease(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+  review: QuoteReview,
+  by: Actor,
+  now: Date,
+) {
+  await markReview(scope, version, { ...review, releasedAt: now.toISOString(), releasedBy: by });
+  await appendEvent(scope, {
+    type: 'quote.version_review_released',
+    actor: by,
+    subjectId: version.id,
+    jobId: version.jobId,
+    payload: { quoteId: version.quoteId, versionNo: version.versionNo },
+    idempotencyKey: `quote.version_review_released:${version.id}`,
+    occurredAt: now,
+  });
+}
+
+/**
+ * The operator's Send of a draft that never reached the customer is its check too: a big or complex
+ * one that was never held is passed in their name, so `sendHandyPrice` sends it and does not hold it
+ * for the same person. Any other draft is left as it is.
+ */
+export async function passUnheldPrice(
+  scope: BusinessScope,
+  versionId: string,
+  byPartyId: string,
+  now: Date,
+): Promise<void> {
+  const version = await loadForCheck(scope, versionId, byPartyId);
+  if (version.status !== 'draft' || reviewOf(version.pricing)) return;
+  const reasons = await quoteReviewReasons(scope, version);
+  if (!reasons.length) return;
+  const review = { reasons, heldAt: now.toISOString() };
+  await recordRelease(scope, version, review, partyActor(byPartyId), now);
+}
+
 /** Close the job's review card: the price it asked about has gone, or no longer stands. */
 const clearReview = (scope: BusinessScope, jobId: string, by: Actor, resolution: 'approved' | 'cleared') =>
   resolveException(scope, { key: exceptionKey.quoteReview(jobId), resolution, by });
 
-/** The held draft the operator is deciding on; anyone else, or any other version, is refused. */
-async function loadHeldForReview(scope: BusinessScope, versionId: string, byPartyId: string) {
+/** A version whose check a person is passing; anyone without the operator's approval is refused. */
+async function loadForCheck(scope: BusinessScope, versionId: string, byPartyId: string) {
   const version = await loadDecisionVersion(scope, versionId);
   const principal = isUuid(byPartyId) ? await loadPrincipal(scope, byPartyId) : null;
   if (!principal || !can(principal, 'approvals.decide'))
     throw new PermissionDeniedError(byPartyId, 'approvals.decide');
+  return version;
+}
+
+/** The held draft the operator is deciding on; any other version is refused. */
+async function loadHeldForReview(scope: BusinessScope, versionId: string, byPartyId: string) {
+  const version = await loadForCheck(scope, versionId, byPartyId);
   if (!awaitsRelease(version)) throw new QuoteEditRejectedError(['This price is not waiting for a check.']);
   return version;
 }
@@ -3767,20 +3820,7 @@ export async function releaseHeldPrice(
   return withQuoteEconomics(db, context, async (scope) => {
     const version = await loadHeldForReview(scope, input.versionId, input.byPartyId);
     const by = partyActor(input.byPartyId);
-    await markReview(scope, version, {
-      ...reviewOf(version.pricing)!,
-      releasedAt: now.toISOString(),
-      releasedBy: by,
-    });
-    await appendEvent(scope, {
-      type: 'quote.version_review_released',
-      actor: by,
-      subjectId: version.id,
-      jobId: version.jobId,
-      payload: { quoteId: version.quoteId, versionNo: version.versionNo },
-      idempotencyKey: `quote.version_review_released:${version.id}`,
-      occurredAt: now,
-    });
+    await recordRelease(scope, version, reviewOf(version.pricing)!, by, now);
     await clearReview(scope, version.jobId, by, 'approved');
     if (!(await sendHandyPrice(scope, version.id, now)))
       throw new QuoteEditRejectedError(['This price can no longer be sent: it needs a redraft.']);

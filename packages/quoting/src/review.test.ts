@@ -29,8 +29,10 @@ import {
   type AgentDraftInput,
 } from './price-writer';
 import { setQuotingSetting } from './quote-agent-settings';
+import { quotePricedBy } from './picks';
 import { loadCurrentQuoteVersions, loadQuoteVersion } from './quotes';
 import { jobAwaitsReview, keepAnEyeOf, reviewOf } from './review';
+import { addSeedHandymanTrades } from './testing';
 
 const TEST = systemActor('test');
 let t: TestDatabase;
@@ -38,6 +40,7 @@ let business: SeededBusiness;
 beforeAll(async () => {
   t = await createTestDatabase();
   business = (await seedTestBusinesses(t.db)).first;
+  await addSeedHandymanTrades(t.db, business, ['carpentry', 'flooring', 'shelving']);
 });
 afterAll(() => t.close());
 
@@ -315,6 +318,8 @@ describe('the operator decides a held price', () => {
     const version = await versionOf(versionId);
     expect(version).toMatchObject({ status: 'approved', approvedBy: PICKS_APPROVER });
     expect(reviewOf(version.pricing)?.releasedBy).toBe(partyActor(ben()));
+    // A customer who asks who priced it is told a person checked it, which is true only now.
+    expect(quotePricedBy(version)).toBe('person');
     expect(await linksQueued(jobId)).toEqual([versionId]);
     expect(await reviewCards(jobId)).toEqual([]);
     expect(await inBusiness((scope) => jobAwaitsReview(scope, jobId))).toBe(false);

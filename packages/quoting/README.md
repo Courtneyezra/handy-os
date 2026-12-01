@@ -305,6 +305,11 @@ booking the price now, and the founder changes it on **Settings**.
 - `releaseHeldPrice` is Ben passing the version he saw: it records
   `quote.version_review_released`, the system approves it as Handy's own price (`agent:picks`) and
   the link is queued, as for any other.
+- `passUnheldPrice` records the same release when Ben sends a
+  [quote left unsent](../orchestration/README.md#a-quote-never-sent) that is big or complex and was
+  never held. A held price has its own card and none for being unsent.
+- A price he released or passed counts as checked by a person for a customer who asks who priced it
+  (`quotePricedBy`).
 - `reviseHeldPrice` is Ben changing a line's time or removing a line: the price writer writes a new
   draft and holds that one, even under the money line, so he reads its price before he sends it.
 - A redraft replaces a held price and closes its card. Ben cannot close the card by hand: he sends

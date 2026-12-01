@@ -4,6 +4,8 @@
  *
  * A draft is sent, or put to somebody, only as it is written, so one left behind then is never looked
  * at again. The watch reads the quotes themselves, so it finds such a draft whatever left it behind.
+ * A price held for its check is left to that card, which offers no Close; Ben's Send of a big or
+ * complex draft that was never held is its check.
  *
  *   watchUnsentQuotes    raises one `quote_not_sent` card for each such draft, and closes a card whose
  *                        quote has since been sent, closed or replaced
@@ -26,10 +28,12 @@ import { hasPendingQuoteInput, openException, raiseException, resolveException }
 import { addressesOfParty, can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
 import {
   approveOrEditQuote,
+  awaitsRelease,
   declineUnsentQuote,
   instantPriceOf,
   loadQuoteVersion,
   overrideInstantPrice,
+  passUnheldPrice,
   quoteLinkWasSent,
   sendHandyPrice,
   StaleQuoteVersionError,
@@ -55,14 +59,18 @@ export interface UnsentQuoteStanding {
   state: UnsentQuoteState;
 }
 
-/** Where a version stands. Null once it has been sent, closed or replaced, or when there is none. */
+/**
+ * Where a version stands. Null once it has been sent, closed or replaced, while it is held for its
+ * check, or when there is none.
+ */
 export async function readUnsentQuote(
   scope: BusinessScope,
   versionId: string,
   now: Date,
 ): Promise<UnsentQuoteStanding | null> {
   const version = await loadQuoteVersion(scope, versionId);
-  if (!version || (version.status !== 'draft' && version.status !== 'approved')) return null;
+  if (!version || (version.status !== 'draft' && version.status !== 'approved') || awaitsRelease(version))
+    return null;
   if (version.status === 'approved' && (await quoteLinkWasSent(scope, version.id))) return null;
   const [job] = await scope.tx
     .select({
@@ -133,7 +141,12 @@ export async function watchUnsentQuotes(
       openCards.filter((card) => card.kind === 'outside_guardrails').map((card) => card.jobId),
     );
     const drafts = await scope.tx
-      .select({ versionId: quoteVersions.id, jobId: quotes.jobId, createdAt: quoteVersions.createdAt })
+      .select({
+        versionId: quoteVersions.id,
+        jobId: quotes.jobId,
+        createdAt: quoteVersions.createdAt,
+        pricing: quoteVersions.pricing,
+      })
       .from(quoteVersions)
       .innerJoin(
         quotes,
@@ -150,6 +163,7 @@ export async function watchUnsentQuotes(
     let raised = 0;
     for (const draft of drafts) {
       if (carded.has(draft.versionId) || awaitingDecision.has(draft.jobId)) continue;
+      if (awaitsRelease({ status: 'draft', pricing: draft.pricing })) continue;
       await raiseException(scope, {
         key: exceptionKey.quoteNotSent(draft.versionId),
         kind: 'held',
@@ -216,7 +230,7 @@ export async function approveUnsentQuote(
     } as const;
     if (state === 'not_gone') return approved;
     if (await liveLead(scope, version.jobId)) return { ...approved, outcome: 'for_lead' } as const;
-    await sendAsHandysPrice(scope, version, by, now);
+    await sendAsHandysPrice(scope, version, input.byPartyId, now);
     return approved;
   });
   if (first.outcome !== 'for_lead') return first;
@@ -226,12 +240,20 @@ export async function approveUnsentQuote(
   return { ...first, outcome: 'approved' };
 }
 
-async function sendAsHandysPrice(scope: BusinessScope, version: QuoteVersionView, by: Actor, now: Date) {
+async function sendAsHandysPrice(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+  byPartyId: string,
+  now: Date,
+) {
   const { jobId } = version;
+  const by = partyActor(byPartyId);
   // A draft nobody has judged would reach the customer as a guide range with nothing to book. Ben
   // choosing to send its price makes it bookable, as a price he writes himself is.
   if ((await instantPriceOf(scope, jobId)).reason === 'not_judged')
     await overrideInstantPrice(scope, { jobId, instant: true, by }, now);
+  // After the override: the fees of an instant price count towards the money line.
+  await passUnheldPrice(scope, version.id, byPartyId, now);
   if (!(await sendHandyPrice(scope, version.id, now)))
     throw new StaleQuoteVersionError(version.id, version.status, 'sent');
   const unassigned = await openException(scope, exceptionKey.unassigned(jobId));

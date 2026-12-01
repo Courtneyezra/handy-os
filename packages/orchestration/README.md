@@ -138,13 +138,16 @@ A draft is sent, or put to somebody, only as it is written, so one left behind t
 again. `watchUnsentQuotes` (`src/unsent-quotes.ts`, run each minute by the worker) puts every draft
 that has stood `QUOTE_UNSENT_AFTER_HOURS` (48) on Ben's queue as a `quote_not_sent` card, and closes
 a card whose quote has since been sent, closed or replaced. It sends nothing. A job whose changed
-quote already waits for Ben gets no second card.
+quote already waits for Ben gets no second card, and neither does a price
+[held for its check](../quoting/README.md#a-price-checked-before-it-goes): holding it closes this
+card, since that one is only sent or changed.
 
 The card shows the quote as it stands: its lines, its total and any questions the draft left open.
 Ben's two choices, through the exceptions resolve route:
 
 - **Send** (`approveUnsentQuote`). On a job nobody holds the draft goes out as Handy's price; one
-  nobody judged for instant booking is made bookable in his name. On a job a handyman holds he
+  nobody judged for instant booking is made bookable in his name. His Send is the check for a big or
+  complex draft that was never held (`passUnheldPrice`). On a job a handyman holds he
   approves it in his own name. The link goes at once and the card closes only when it has gone. A try
   that fails can be pressed again. Once the gate refuses the version's link, or every keyed try has
   failed, the card offers only Close.
