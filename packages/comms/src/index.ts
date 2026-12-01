@@ -184,6 +184,7 @@ export {
   escalateInboundReceiptInScope,
   keepInboundForRetry,
   retryInboundReceipt,
+  unrecordedInboundSince,
   INBOUND_RETRY_DELAY_MS,
 } from './inbound-receipts';
 export {

@@ -17,8 +17,8 @@ import {
   type Database,
 } from '@handy-os/db';
 import { raiseCommunicationRecovery } from '@handy-os/desk';
-import { parsePhone, partyArrivedFrom, recordOptOut } from '@handy-os/identity';
-import { and, eq } from 'drizzle-orm';
+import { addressesOfParty, parsePhone, partyArrivedFrom, recordOptOut } from '@handy-os/identity';
+import { and, eq, gt, inArray } from 'drizzle-orm';
 import { ensureConversation } from './conversations';
 import { receiveMessage, type InboundMessage, type InboundOutcome } from './inbound';
 import { detectOptOut } from './opt-out-detect';
@@ -87,6 +87,35 @@ export async function keepInboundForRetry(
       at,
     );
   });
+}
+
+/**
+ * Whether a message from one of the party's numbers, received after `since`, was kept and is not a
+ * turn: still waiting for its next try, or given up on and left on Ben's card. A reader of the
+ * turns asking whether the customer has written since cannot see it there.
+ */
+export async function unrecordedInboundSince(
+  scope: BusinessScope,
+  partyId: string,
+  since: Date,
+): Promise<boolean> {
+  const phones = (await addressesOfParty(scope, partyId))
+    .filter((address) => address.kind === 'phone_e164')
+    .map((address) => address.value);
+  if (!phones.length) return false;
+  const [kept] = await scope.tx
+    .select({ id: inboundReceipts.id })
+    .from(inboundReceipts)
+    .where(
+      and(
+        eq(inboundReceipts.businessId, scope.businessId),
+        inArray(inboundReceipts.sender, phones),
+        inArray(inboundReceipts.status, ['pending', 'failed']),
+        gt(inboundReceipts.receivedAt, since),
+      ),
+    )
+    .limit(1);
+  return !!kept;
 }
 
 type Receipt = typeof inboundReceipts.$inferSelect;

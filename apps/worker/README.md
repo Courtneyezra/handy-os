@@ -89,7 +89,8 @@ stops them. The quoted stage has no nudge.
 - Day 3 is a marketing template. It sends only once its approved ContentSid is configured in
   `comms.approved_templates`; until then nothing goes. A lapsed price hold stops the first two, not
   the reminder, which promises no price.
-- Every check is made as the job runs. Nothing goes once the customer has written since, paid, said
+- Every check is made as the job runs. Nothing goes once the customer has written since (a message
+  intake kept but has not recorded included, waiting for its next try or given up on), paid, said
   stop (to everything or to marketing) or said they are not ready; once the job has closed or a newer
   quote stands; while a change they asked for waits for the handyman; while Ben or the job's handyman
   holds the thread; or over a held message.
