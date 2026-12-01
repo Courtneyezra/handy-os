@@ -320,13 +320,6 @@ export async function assignByOperator(
   if (!contractor || !can(contractor, 'jobs.view_assigned'))
     throw new TypeError(`party ${input.contractorPartyId} is not a handyman of this business`);
   const by = partyActor(input.by.partyId);
-  const assignmentId = await assignLead(
-    scope,
-    { jobId: job.id, contractorPartyId: contractor.partyId, by },
-    now,
-  );
-  // A paid job up on the Feed is his now: its day is booked for him, as a claim books it, and the
-  // claim closes as claimed by him.
   const [claim] = await scope.tx
     .select()
     .from(jobClaims)
@@ -337,6 +330,17 @@ export async function assignByOperator(
         eq(jobClaims.status, 'open'),
       ),
     );
+  // As a claim does: the customer hears his name once, from the booking's confirmation when this
+  // placing books her day, otherwise from the notice for any handyman taking her job (ruling 276).
+  const booksDay = !!claim && (await loadJobBooking(scope, job.id))?.status !== 'confirmed';
+  const assignmentId = await assignLead(
+    scope,
+    { jobId: job.id, contractorPartyId: contractor.partyId, by },
+    now,
+    { tellCustomer: !booksDay },
+  );
+  // A paid job up on the Feed is his now: its day is booked for him, as a claim books it, and the
+  // claim closes as claimed by him.
   if (claim) {
     const bookingId = await bookPaidDay(
       scope,

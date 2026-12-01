@@ -4,8 +4,9 @@
  *
  *   booked_instant  they booked Handy's price as the first available handyman and paid: booked, and
  *                   we tell them who is coming once one of our handymen takes it. No name, no figure.
- *                   Read when it goes: with a handyman already holding the job (Ben placed one while
- *                   they paid), it says booked and paid and promises nothing more.
+ *                   Read when it goes: with a handyman holding the job by then, it says booked and
+ *                   paid and promises nothing more. A payment for a job a handyman already holds
+ *                   queues none: the booking's dated confirmation tells them.
  *   prices_coming   an unclear job had no offer in its first ten minutes: prices from our handymen
  *                   are on their way. No figure, no date.
  *   offer_arrived   a named handyman has sent his own price (the subject is the offer): his first

@@ -1687,6 +1687,9 @@ describe('a paid instant job keeps its day', () => {
   const scoped = <T>(work: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, business, work);
   /** The Wednesday she books, her morning on it, and the minute the 20-minute payment window has passed. */
   const DAY_BOOKED = '2026-11-25';
+  /** Her one message when that day is booked: the dated confirmation. */
+  const confirmationWith = (name: string) =>
+    `Hi Hannah, you're booked with ${name} on Wednesday 25 November 2026, arriving between 9am and 1pm. We'll message you when he sets off.`;
   const HER_CHOICE = { day: DAY_BOOKED, slot: 'am', paymentOption: 'deposit_then_balance' };
   const wait = (minutes: number) => vi.setSystemTime(Date.now() + minutes * 60_000);
   const ELIGIBLE = ['Callum', 'Dev', 'Joel', 'Tariq'];
@@ -2052,9 +2055,11 @@ describe('a paid instant job keeps its day', () => {
     return { ...job, holder: held!.who, exceptionId };
   }
 
+  // Ruling 276: the customer hears the name once, from the confirmation of the day Ben's placing books.
   it('books her paid day for the handyman Ben places, and schedules the job', async () => {
-    const { jobId, holder, exceptionId, desk, handymanId } = await paidAndUnclaimed();
+    const { jobId, holder, exceptionId, desk, handymanId, runQueue, toHer } = await paidAndUnclaimed();
     const chosen = ELIGIBLE.find((name) => name !== holder)!;
+    const before = toHer().length;
 
     const placed = await desk(
       'reassignException',
@@ -2070,6 +2075,32 @@ describe('a paid instant job keeps its day', () => {
     ]);
     expect(await stageOf(jobId)).toBe('scheduled');
     expect(await openCards(jobId)).not.toContain('unassigned');
+    await runQueue();
+    expect(toHer().slice(before)).toEqual([confirmationWith(chosen)]);
+  }, 300_000);
+
+  // Ruling 276: a placing that books nothing new has no confirmation to carry the name, so the notice does.
+  it('names the handyman Ben places on a booked job another gave back', async () => {
+    const job = await herJob();
+    await job.pay(await job.book());
+    expect((await job.claim('Dev')).status).toBe(200);
+    expect((await job.drop('Dev')).status).toBe(200);
+    await job.runQueue();
+    const before = job.toHer().length;
+
+    const placed = await job.desk(
+      'reassignException',
+      { exceptionId: await unassignedCard(job.jobId) },
+      { contractorPartyId: job.handymanId('Tariq') },
+    );
+    expect(placed.status).toBe(200);
+    await job.runQueue();
+    expect(await placesOf(job.jobId)).toEqual([
+      expect.objectContaining({ who: 'Tariq', status: 'confirmed', day: DAY_BOOKED }),
+    ]);
+    expect(job.toHer().slice(before)).toEqual([
+      "Good news, Tariq's taking your job and will be in touch shortly.",
+    ]);
   }, 300_000);
 
   it('refuses Ben a handyman whose day has gone, and keeps her day held', async () => {
@@ -2088,6 +2119,7 @@ describe('a paid instant job keeps its day', () => {
     expect(await openCards(jobId)).toContain('unassigned');
   }, 300_000);
 
+  // Ruling 276: the booking's confirmation is her one message when the payment books the day.
   it('books the paid day for a handyman Ben placed while she was paying', async () => {
     const { jobId, book, settle, deliver, desk, handymanId, runQueue, toHer } = await herJob();
     const reference = await settle(await book());
@@ -2100,6 +2132,8 @@ describe('a paid instant job keeps its day', () => {
       { contractorPartyId: handymanId(chosen) },
     );
     expect(placed.status).toBe(200);
+    await runQueue();
+    const before = toHer().length;
 
     expect(await deliver(reference)).toBe('booked');
     expect(await placesOf(jobId)).toEqual([
@@ -2109,11 +2143,8 @@ describe('a paid instant job keeps its day', () => {
       { status: 'claimed', urgent: false, booking: expect.any(String) },
     ]);
     expect(await stageOf(jobId)).toBe('scheduled');
-    // She was told who is coming when Ben placed them, so her booked message promises no name.
     await runQueue();
-    const told = toHer();
-    expect(told).toContain("You're booked and paid.");
-    expect(told).not.toContainEqual(expect.stringContaining("We'll tell you who's coming"));
+    expect(toHer().slice(before)).toEqual([confirmationWith(chosen)]);
   }, 300_000);
 
   it('posts an unclaimed paid job again when Ben offers it round, its day still held', async () => {

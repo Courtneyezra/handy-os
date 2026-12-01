@@ -1456,8 +1456,9 @@ export async function closeInstantCheckout(
  * The instant booking is paid. Its day is held until somebody has the job, it goes up on the Feed to
  * claim, the customer is told they are booked (no name yet), and Ben's clock starts. A payment that
  * lands after its checkout closed reopens the claim the same way. Where Ben has placed the job while
- * she paid, the day is booked for his handyman. When no diary can take the day, nothing goes up: the
- * job is Ben's as paid with no date (`dated` false). Null when no claim waits for this payment.
+ * she paid, the day is booked for his handyman and its dated confirmation is her one message. When no
+ * diary can take the day, nothing goes up: the job is Ben's as paid with no date (`dated` false).
+ * Null when no claim waits for this payment.
  */
 export async function instantBookingPaid(
   scope: BusinessScope,
@@ -1494,21 +1495,21 @@ export async function instantBookingPaid(
     if (dated) {
       await setClaim(scope, claim, open, PICKS, now);
       await afterOpened(scope, input.jobId, claim.id, now);
+      await enqueueJob(
+        scope,
+        {
+          type: 'picks.tell_customer',
+          payload: { jobId: input.jobId, kind: 'booked_instant', subjectId: claim.id },
+          dedupeKey: `picks.tell_customer:booked_instant:${claim.id}`,
+        },
+        now,
+      );
     }
   } else if (claim.status === 'awaiting_payment') {
+    // Booking the day sends her its dated confirmation, so no booked message goes besides.
     dated = await bookForLead(scope, claim, lead, now);
   }
-  if (dated)
-    await enqueueJob(
-      scope,
-      {
-        type: 'picks.tell_customer',
-        payload: { jobId: input.jobId, kind: 'booked_instant', subjectId: claim.id },
-        dedupeKey: `picks.tell_customer:booked_instant:${claim.id}`,
-      },
-      now,
-    );
-  else {
+  if (!dated) {
     if (claim.status === 'awaiting_payment')
       await setClaim(scope, claim, { status: 'cancelled', closedAt: now }, PICKS, now);
     if (!lead) await releaseClaimDay(scope, input.jobId, 'slot_taken', PICKS, now);
