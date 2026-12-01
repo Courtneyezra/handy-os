@@ -15,6 +15,7 @@ import {
   conversationOf,
   customerInputSequence,
   deliveryReported,
+  keepInboundForRetry,
   receiveEmail,
   receiveMessage,
   sendMessage,
@@ -34,6 +35,7 @@ import {
 import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
+  refuseInserts,
   seedTestBusinesses,
   type SeededBusiness,
   type TestDatabase,
@@ -57,7 +59,7 @@ import {
 } from '@handy-os/quoting';
 import { priceTestJob } from '@handy-os/quoting/testing';
 import { and, eq } from 'drizzle-orm';
-import { queueHandlers } from './handlers';
+import { deadQueueHandlers, queueHandlers } from './handlers';
 import { startApprovedReplyNudges } from './lead-agent';
 import { createWorker } from './queue';
 
@@ -110,6 +112,7 @@ async function queuePass() {
       payments: createFakePaymentProvider(),
       webBaseUrl: ORIGIN,
     }),
+    deadHandlers: deadQueueHandlers({ db: t.db }),
   }).runDue();
 }
 
@@ -768,6 +771,84 @@ describe('no follow-up goes', () => {
     await runUntil(at(customer.day, '12:00', 6));
     await configureReminder(false);
     expect((await followedUp(customer)).map((row) => row.step)).toEqual(['first', 'second']);
+  });
+});
+
+// The approved plan's rule that nothing goes once the customer has written since, for writing
+// intake could not record: kept for its next try, or given up on and left on Ben's card.
+describe('a message intake could not record', () => {
+  /**
+   * They write, and the webhook keeps it as it does when storing the turn fails, until `lift`. The
+   * kept row's words go once it is taken in, so its status is read by the provider's id.
+   */
+  async function writesUnrecorded(phone: string, body: string) {
+    const message = {
+      channel: 'whatsapp' as const,
+      from: `whatsapp:${phone}`,
+      to: `whatsapp:${business.businessPhone}`,
+      body,
+      profileName: 'Alex Example',
+      providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+    };
+    const lift = await refuseInserts(t, 'turns', `new.body = '${body}'`);
+    const failure = await receiveMessage(t.db, business, message, { now }).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    if (!failure) throw new Error('intake recorded the message');
+    await keepInboundForRetry(t.db, business, message, failure, { now });
+    const kept = async () =>
+      (
+        await t.admin<{ status: string }>(
+          'select status from inbound_receipts where business_id=$1 and provider_message_id=$2',
+          [business.businessId, message.providerMessageId],
+        )
+      ).map((row) => row.status);
+    return { lift, kept };
+  }
+
+  const firstFollowUpJobs = (customer: Customer) =>
+    t.admin<{ status: string }>(
+      `select status from queue.jobs where business_id=$1 and type='quote.follow_up'
+          and payload->>'anchorTurnId'=$2 and payload->>'step'='first'`,
+      [business.businessId, customer.anchorTurnId],
+    );
+
+  it('stops them while it waits to be taken in again, and once it is', async () => {
+    const body = 'Does the price include a new washer?';
+    const customer = await quotedCustomer();
+    await configureReminder(true);
+    // Kept at 11:58:45, it is tried at 11:59:15 and 11:59:45, and next at 12:00:45: at noon it waits.
+    await runUntil(new Date(at(customer.day, '11:58').getTime() + 45_000));
+    const { lift, kept } = await writesUnrecorded(customer.phone, body);
+    await runUntil(at(customer.day, '12:00'));
+    expect(await firstFollowUpJobs(customer)).toEqual([{ status: 'done' }]);
+    expect(await kept()).toEqual(['pending']);
+    await lift();
+    await runUntil(at(customer.day, '12:00', 6));
+    await configureReminder(false);
+    expect(await kept()).toEqual(['recorded']);
+    expect(await followedUp(customer)).toEqual([]);
+    expect(customer.heard()).toEqual([]);
+  });
+
+  it('stops them once its tries are given up on', async () => {
+    const body = 'Is the tap itself extra?';
+    const customer = await quotedCustomer();
+    await configureReminder(true);
+    await runUntil(at(customer.day, '11:00'));
+    const { lift, kept } = await writesUnrecorded(customer.phone, body);
+    try {
+      // Five tries from 11:00:30, at doubling pauses from 30 seconds, end by 11:08.
+      await runUntil(at(customer.day, '11:10'));
+      expect(await kept()).toEqual(['failed']);
+      await runUntil(at(customer.day, '12:00', 6));
+    } finally {
+      await lift();
+    }
+    await configureReminder(false);
+    expect(await followedUp(customer)).toEqual([]);
+    expect(customer.heard()).toEqual([]);
   });
 });
 

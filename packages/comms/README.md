@@ -68,6 +68,10 @@ the words from the row; no turn is written, since writing it is what kept failin
 [Erasure and retention](../compliance/README.md) remove the row's content. The worker's sweep raises
 the same card for a message whose tries ended without it ([deploy order](../../docs/deploy.md#a-release)).
 
+A kept message is not among the turns, so a reader asking whether the customer has written since
+also asks `unrecordedInboundSince`: a row from one of their numbers still waiting or given up on. The
+quote follow-ups do (`apps/worker/src/quote-follow-up.ts`).
+
 Proved by `src/inbound.test.ts` ("a message intake could not take in") and
 `apps/api/src/webhooks.test.ts`.
 
