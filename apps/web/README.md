@@ -286,8 +286,9 @@ tracker and the web form:
   reference replaces the active one for that bank. **Monthly CIS return** (`/desk/cis-return`), linked
   from Owed money, shows a selected tax month’s figures and downloads CSV; it files nothing with HMRC.
   The 8am brief (`/desk/brief`) is that morning's
-  lines; before 8am it has not opened, and it sends nothing. Its last line says that no handyman can
-  take work, or whose insurance runs out within 30 days, when either is so. For the opening-invoice controls above
+  lines; before 8am it has not opened, and it sends nothing. After its first four lines it says that
+  no handyman can take work, or whose insurance runs out within 30 days, when either is so, then how
+  many quotes sent since the last brief are not booked, by how far each customer got. For the opening-invoice controls above
   the queue, see [the cutover collection guide](../../docs/cutover.md#opening-invoice-payment-links).
 - **Quote page** (`/desk/quote-page`, `showcase.manage`) keeps what the customer's quote page shows of the business: its Google rating and up to six reviews copied from its profile, and a gallery of up to twelve example photos and videos with captions, order and removal. The page hides each while it is empty.
 - **Erasure** (`/desk/erasure`), available with `data.erase`, finds a person by exact phone or email,
@@ -512,6 +513,10 @@ side on a desk and stack on a phone:
   "Release reply to customer", "Give it to this handyman"). The job, the conversation and the full
   card (`/desk/item/:exceptionId`) fold away under it. A lead with no first human contact is listed
   only when it has no card.
+- **Quiet quotes**, under Needs you while there is one: quotes
+  [followed up](../worker/README.md#follow-ups-to-a-quote-nobody-has-booked), not booked and not
+  answered. Each row says when the quote went, how far the customer got or why they stopped, and
+  which follow-ups went, and opens the job. It asks nothing of Ben.
 - **Moving on its own**: work with a handyman or a customer, which the desk chases by itself, and a
   "Nudge" for a customer kept waiting on a handyman. A job on Ben's list is not repeated here.
 - **Team this week**: each handyman's Monday to Friday in the handyman app's colours (green open,

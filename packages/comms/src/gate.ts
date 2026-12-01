@@ -2145,9 +2145,23 @@ export async function sendStatusesByKey(
   scope: BusinessScope,
   keys: readonly string[],
 ): Promise<Map<string, TurnStatus>> {
+  return new Map([...(await sendTurnsByKey(scope, keys))].map(([key, send]) => [key, send.status]));
+}
+
+/** `sendStatusesByKey` with the message each key was recorded on, and when it was. */
+export async function sendTurnsByKey(
+  scope: BusinessScope,
+  keys: readonly string[],
+): Promise<Map<string, { turnId: string; at: Date; status: TurnStatus }>> {
   if (keys.length === 0) return new Map();
   const rows = await scope.tx
-    .select({ key: events.idempotencyKey, status: turns.status, receipts: turns.deliveryReceipts })
+    .select({
+      key: events.idempotencyKey,
+      turnId: turns.id,
+      at: turns.occurredAt,
+      status: turns.status,
+      receipts: turns.deliveryReceipts,
+    })
     .from(events)
     .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
     .where(
@@ -2163,11 +2177,15 @@ export async function sendStatusesByKey(
   return new Map(
     rows.map((row) => [
       row.key.slice(recordedKey('').length),
-      row.receipts.some((receipt) => receipt.bubble !== undefined)
-        ? (row.status as TurnStatus)
-        : row.receipts.some((receipt) => receipt.status === 'delivered')
-          ? 'delivered'
-          : (row.status as TurnStatus),
+      {
+        turnId: row.turnId,
+        at: row.at,
+        status: row.receipts.some((receipt) => receipt.bubble !== undefined)
+          ? (row.status as TurnStatus)
+          : row.receipts.some((receipt) => receipt.status === 'delivered')
+            ? 'delivered'
+            : (row.status as TurnStatus),
+      },
     ]),
   );
 }

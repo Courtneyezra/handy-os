@@ -129,6 +129,19 @@ read carries the team board (each handyman's Monday to Friday, the customer pric
 and his live customers) and what the system did on its own in the last week, which the screen shows
 one tap away. It decides and sends nothing, and no model writes any of it.
 
+`quietQuotes` lists the quotes gone quiet (the `quote_quiet` watch): follow-up 2 has gone, or its
+time has passed, on a job still open and not booked, no message of theirs has been recorded since, and
+the quote link first went less than `QUOTE_QUIET_WATCH_DAYS` ago. Each says how far the customer got
+on the quote page, the recorded reason they stopped while no later step has passed it, and which
+follow-ups went. It is worked out as the home is read (`unbookedQuotesSent` and `quoteQuietness` in
+@handy-os/quoting) and marks the job's row amber. It is no queue item: nothing is held or handed to
+Ben, and the desk goes on answering. Proved by `src/quiet-quotes.test.ts` and the worker's
+`quote-follow-up.test.ts`.
+
+The 8am brief's last line (`src/views/brief.ts`) counts the quotes whose link first went between the
+last brief's 8am and this one's and are still not booked on an open job, answered or not: never
+opened, opened, or stopped at Book. With none, there is no line.
+
 The proposals are rules over the rows. An `unassigned` card becomes **Offer again**, with **Give to**
 the handyman not yet offered the job whose week is emptiest. A customer's message that has waited on
 the handyman who holds the job for `HOME_NUDGE_AFTER_MINUTES` (the Messages tab's own test) becomes
