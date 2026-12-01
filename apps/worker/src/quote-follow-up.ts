@@ -5,6 +5,7 @@ import {
   customerInputSequence,
   customerWhatsappWindowEnds,
   liveJobsOf,
+  notOnWhatsApp,
   resolveApprovedTemplate,
   sendMessage,
   sendResultOf,
@@ -29,7 +30,7 @@ import {
   type Database,
 } from '@handy-os/db';
 import { quoteFollowUpWords, upgradeCaseFile, type CaseFile } from '@handy-os/desk';
-import { optOutsOfParty } from '@handy-os/identity';
+import { addressesOfParty, optOutsOfParty } from '@handy-os/identity';
 import {
   dayThreeFollowUpDue,
   findQuoteLinkForJob,
@@ -44,6 +45,7 @@ import {
   quoteLinkStandingOf,
   RECENT_MESSAGE_FROM_US_MS,
   RECENT_PAGE_STEP_MS,
+  revisableVersion,
   secondFollowUpDue,
 } from '@handy-os/quoting';
 import { ukDay, ukInstant, ukParts } from '@handy-os/scheduling';
@@ -98,8 +100,9 @@ const sendKey = ({ versionId, step, anchorTurnId }: QueueWork<'quote.follow_up'>
 /**
  * One follow-up to a customer who has a quote link and has not booked: fixed words, no model, and
  * every check made as the job runs. It queues itself again when its time has moved, and sends
- * nothing once the customer has written, booked or said stop, a person holds the thread, or the
- * quote no longer stands. Proved by ./quote-follow-up.test.ts.
+ * nothing once the customer has written, booked or said stop, a person holds the thread, the quote
+ * no longer stands or waits to be revised, or WhatsApp has refused the number it would go to. Proved
+ * by ./quote-follow-up.test.ts.
  */
 export async function sendQuoteFollowUp(
   db: Database,
@@ -263,8 +266,16 @@ async function followUpDue(
     .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, anchorTurnId)));
   if (!anchor || (anchor.channel !== 'whatsapp' && anchor.channel !== 'email')) return null;
   const { partyId, channel } = anchor;
+  // The gate moves an answer WhatsApp refused to email, and the reminder is a WhatsApp template.
+  if (step === 'day_three' && channel !== 'whatsapp') return null;
+  if (channel === 'whatsapp') {
+    const phone = (await addressesOfParty(scope, partyId)).find((a) => a.kind === 'phone_e164');
+    // The gate would send a refused number nothing and leave the follow-up as unsent for Ben.
+    if (phone && (await notOnWhatsApp(scope, phone.identifierId))) return null;
+  }
 
-  // At most one of each for a version, and the first never after the second has said we will leave it.
+  // At most one of each for a version, and no first after the second: it would ask whether the quote
+  // came through after we have said it is still there.
   const sent = await followUpsSent(scope, jobId, versionId);
   if (sent.has(step) || (step === 'first' && sent.has('second'))) return null;
 
@@ -277,6 +288,8 @@ async function followUpDue(
   // The day-3 words promise no price, so a lapsed hold does not stop them: the link offers a refresh.
   const stands = quote.standing === 'open' || (step === 'day_three' && quote.standing === 'expired');
   if (!stands || quote.versionId !== versionId) return null;
+  // The quote on the link can still be booked, but a change they asked for waits for the handyman.
+  if ((await revisableVersion(scope, jobId))?.revisionId) return null;
   const page = await pageStepsOf(scope, versionId);
   if (page.names.has('paid')) return null;
 

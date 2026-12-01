@@ -78,8 +78,9 @@ stops them. The quoted stage has no nudge.
 | Day 3     | 10 AM on the third calendar day, counting the day of the quote or answer as the first; skipped if it misses that day | `system.lead_followup`, `quote_reminder_day3_v1` |
 
 - The first two go between 8 AM and 8 PM on any day. On WhatsApp they go only while the window has at
-  least 30 minutes left, never as a template. A link or answer that went by email is followed up by
-  email, with no day-3 reminder. Nothing goes by SMS.
+  least 30 minutes left, never as a template. A link or answer that went by email, at once or after
+  WhatsApp refused it, is followed up by email, with no day-3 reminder. Nothing goes by SMS, or on
+  WhatsApp to a number WhatsApp has refused.
 - The first one's words follow the quote page: never opened, opened, or stopped at Book or payment.
   The words are in `quoteFollowUpWords` (@handy-os/desk); they carry no figure, day or name.
 - Day 3 is a marketing template. It sends only once its approved ContentSid is configured in
@@ -87,7 +88,8 @@ stops them. The quoted stage has no nudge.
   the reminder, which promises no price.
 - Every check is made as the job runs. Nothing goes once the customer has written since, paid, said
   stop (to everything or to marketing) or said they are not ready; once the job has closed or a newer
-  quote stands; while Ben or the job's handyman holds the thread; or over a held message.
+  quote stands; while a change they asked for waits for the handyman; while Ben or the job's handyman
+  holds the thread; or over a held message.
 - A follow-up waits 30 minutes, once, when the customer was on the quote page in the last 30 minutes
   or was sent anything in the last hour. One of the first two more than 12 hours late is dropped; the
   night it waits for the morning does not count.

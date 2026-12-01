@@ -14,7 +14,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   conversationOf,
   customerInputSequence,
+  deliveryReported,
   receiveEmail,
+  receiveForm,
   receiveMessage,
   sendMessage,
   setConversationControl,
@@ -22,6 +24,7 @@ import {
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import {
   APPROVED_TEMPLATE_SETTING,
+  agentActor,
   APPROVED_TEMPLATES,
   partyActor,
   QUOTE_PAGE_BASELINE,
@@ -38,16 +41,19 @@ import {
 } from '@handy-os/db/testing';
 import { createCaseFile, holdItem, missingFor, takeThread } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
-import { recordOptOut } from '@handy-os/identity';
+import { addIdentifier, recordOptOut } from '@handy-os/identity';
 import { createFakePaymentProvider } from '@handy-os/money';
 import { assignByOperator } from '@handy-os/orchestration';
 import {
   approveForPicks,
+  approveOrEditQuote,
   deliverQuoteNow,
+  draftAgentQuote,
   loadQuoteForJob,
   recordQuotePageInteraction,
-  reviewQuoteScope,
   requeueQuoteFollowUps,
+  requeueRefusedQuoteLink,
+  reviewQuoteScope,
   retryApprovedQuoteLink,
 } from '@handy-os/quoting';
 import { priceTestJob } from '@handy-os/quoting/testing';
@@ -146,8 +152,7 @@ async function writesIn(phone: string, body: string, profileName: string | null 
   return arrived;
 }
 
-/** A job of this customer's, priced through the engine and approved as Handy's price. */
-async function approvedQuote(customerPartyId: string) {
+async function newJob(customerPartyId: string) {
   return withBusiness(t.db, business, async (scope) => {
     const by = systemActor('test');
     const objectiveId = randomUUID();
@@ -180,12 +185,70 @@ async function approvedQuote(customerPartyId: string) {
       idempotencyKey: `test:job:${jobId}`,
       jobId,
     });
+    return jobId;
+  });
+}
+
+/** A job of this customer's, priced through the engine and approved as Handy's price. */
+async function approvedQuote(customerPartyId: string) {
+  const jobId = await newJob(customerPartyId);
+  return withBusiness(t.db, business, async (scope) => {
     await priceTestJob(scope, jobId);
     const quote = (await loadQuoteForJob(scope, jobId))!;
     const versionId = quote.current!.id;
     if (!(await approveForPicks(scope, versionId, now()))) throw new Error('the quote was not approved');
     return { jobId, versionId, quoteId: quote.quoteId };
   });
+}
+
+const tapDraft = (jobId: string, minutes: number, attempt: string) => ({
+  jobId,
+  pricedForPartyId: business.parties.contractor,
+  lines: [
+    {
+      lineKey: 'line-1',
+      description: 'Fix the dripping tap',
+      category: 'plumbing_minor' as const,
+      minutes,
+      materials: [],
+      confidence: 0.9,
+      assumptions: [],
+    },
+  ],
+  openQuestions: [],
+  explanation: 'We will fix your dripping tap.',
+  attemptKey: `test:${jobId}:${attempt}`,
+});
+
+const operator = () => ({
+  businessId: business.businessId,
+  partyId: business.parties.operator,
+  roles: ['operator' as const],
+});
+
+/** A quote the handyman who holds the job approved, with the thread handed back to the desk. */
+async function handymanApprovedQuote(customerPartyId: string) {
+  const jobId = await newJob(customerPartyId);
+  await withBusiness(t.db, business, (scope) =>
+    assignByOperator(scope, { jobId, contractorPartyId: business.parties.contractor, by: operator() }, now()),
+  );
+  const drafted = await draftAgentQuote(t.db, business, tapDraft(jobId, 60, 'first'), now());
+  const { versionId } = await approveOrEditQuote(
+    t.db,
+    business,
+    { versionId: drafted.versionId, byPartyId: business.parties.contractor },
+    now(),
+  );
+  await withBusiness(t.db, business, async (scope) =>
+    setConversationControl(scope, {
+      conversationId: (await conversationOf(scope, customerPartyId))!.conversationId,
+      control: 'desk',
+      by: partyActor(business.parties.contractor),
+      at: now(),
+    }),
+  );
+  const { quoteId } = (await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, jobId)))!;
+  return { jobId, versionId, quoteId };
 }
 
 async function deliver(quote: { jobId: string; quoteId: string; versionId: string }) {
@@ -202,14 +265,16 @@ async function deliver(quote: { jobId: string; quoteId: string; versionId: strin
 }
 
 /** A customer who asked at five to, and had their quote link on the hour or the time given. */
-async function quotedCustomer(options: { time?: string; name?: string | null } = {}) {
+async function quotedCustomer(
+  options: { time?: string; name?: string | null; approve?: typeof approvedQuote } = {},
+) {
   const day = freshDay();
   const quotedAt = at(day, options.time ?? '10:00');
   clock = quotedAt.getTime() - 5 * MINUTE;
   const phone = mobile();
   const arrived = await writesIn(phone, 'Can you fix a dripping tap?', options.name);
   clock = quotedAt.getTime();
-  const quote = await approvedQuote(arrived.partyId);
+  const quote = await (options.approve ?? approvedQuote)(arrived.partyId);
   const sent = await deliver(quote);
   // A running worker takes the delivery's other work (the Feed post and its clocks) at once.
   await queuePass();
@@ -694,6 +759,140 @@ describe('no follow-up goes', () => {
     await runUntil(at(customer.day, '12:00', 6));
     await configureReminder(false);
     expect((await followedUp(customer)).map((row) => row.step)).toEqual(['first', 'second']);
+  });
+});
+
+// The founder's follow-up cadence (30 Nov 2026) goes only while the quote sent is the one they await.
+describe('a quote with a change waiting for the handyman', () => {
+  it('is not followed up from the desk’s answer, nor reminded', async () => {
+    const customer = await quotedCustomer({ approve: handymanApprovedQuote });
+    await configureReminder(true);
+    await runUntil(at(customer.day, '11:00'));
+    await writesIn(customer.phone, 'Can you look at the other tap too? Are you insured?');
+    clock += 2 * MINUTE;
+    await draftAgentQuote(
+      t.db,
+      business,
+      {
+        ...tapDraft(customer.jobId, 90, 'change'),
+        sourceVersionId: customer.versionId,
+        keepIfUnchanged: true,
+      },
+      now(),
+    );
+    const answer = await weSay(customer, 'Yes, we are insured. Your updated quote is on its way.');
+    await withBusiness(t.db, business, (scope) =>
+      requeueQuoteFollowUps(scope, { jobId: customer.jobId, anchorTurnId: answer.turnId }, now()),
+    );
+    await runUntil(at(customer.day, '12:00', 6));
+    await configureReminder(false);
+    expect(await followedUp(customer)).toEqual([]);
+    expect(customer.heard()).toEqual([]);
+  });
+});
+
+// The founder's follow-up cadence (30 Nov 2026): on the channel that reached them, the reminder on
+// WhatsApp only.
+describe('a number WhatsApp has refused', () => {
+  const refuse = async (deliveryId: string) => {
+    const report = await deliveryReported(
+      t.db,
+      business,
+      { deliveryId, status: 'failed', code: 63003 },
+      { providers, now },
+    );
+    if (report.outcome !== 'failed' && report.outcome !== 'fell_back') throw new Error(report.outcome);
+    return report;
+  };
+
+  it('gets no WhatsApp reminder, and Ben no unsent message, once the link has gone by text', async () => {
+    const day = freshDay();
+    clock = at(day, '09:55').getTime();
+    const phone = mobile();
+    const arrived = await receiveForm(
+      t.db,
+      business,
+      {
+        submissionId: randomUUID(),
+        name: 'Jo Example',
+        phone,
+        message: 'Can you fix a dripping tap?',
+        postcode: 'NG9 1AB',
+      },
+      { now },
+    );
+    if (arrived.outcome !== 'recorded') throw new Error(`the form was ${arrived.outcome}`);
+    clock = at(day, '10:00').getTime();
+    const quote = await approvedQuote(arrived.partyId);
+    await deliver(quote);
+    const wires = () => providers.messaging.sent.filter((m) => m.to === phone);
+    await queuePass();
+    expect(wires().map((m) => m.channel)).toEqual(['whatsapp']);
+    const report = await refuse(wires()[0]!.id);
+    if (report.outcome !== 'failed') throw new Error('something else carried the link');
+    await withBusiness(t.db, business, (scope) =>
+      requeueRefusedQuoteLink(scope, {
+        turnId: report.turnId,
+        idempotencyKey: report.idempotencyKey,
+        at: now(),
+      }),
+    );
+    await configureReminder(true);
+    await runUntil(at(day, '12:00', 6));
+    await configureReminder(false);
+    expect(wires().map((m) => m.channel)).toEqual(['whatsapp', 'sms']);
+    expect(await followedUp(quote)).toEqual([]);
+    expect(
+      await t.admin(
+        "select 1 from exceptions where business_id=$1 and job_id=$2 and reason='message_unsent' and resolved_at is null",
+        [business.businessId, quote.jobId],
+      ),
+    ).toEqual([]);
+  });
+
+  it('is followed up by email, with no reminder, when email carried the desk’s refused answer', async () => {
+    const customer = await quotedCustomer();
+    await withBusiness(t.db, business, (scope) =>
+      addIdentifier(scope, {
+        partyId: customer.partyId,
+        address: { kind: 'email', value: 'alex.refused@example.invalid' },
+        source: 'staff',
+        by: systemActor('test'),
+      }),
+    );
+    await configureReminder(true);
+    await runUntil(at(customer.day, '11:00'));
+    await writesIn(customer.phone, 'Does that include the parts?');
+    clock += 2 * MINUTE;
+    const answer = await sendMessage(
+      t.db,
+      business,
+      {
+        sender: 'agent.desk',
+        approver: agentActor('desk'),
+        runId: randomUUID(),
+        toPartyId: customer.partyId,
+        jobId: customer.jobId,
+        channel: 'whatsapp',
+        body: 'Yes, parts are included.',
+        preparedThrough: await withBusiness(t.db, business, (scope) =>
+          customerInputSequence(scope, customer.partyId),
+        ),
+        idempotencyKey: `test:answer:${randomUUID()}`,
+      },
+      { providers, now },
+    );
+    if (answer.outcome !== 'sent') throw new Error(`our answer: ${JSON.stringify(answer)}`);
+    await withBusiness(t.db, business, (scope) =>
+      requeueQuoteFollowUps(scope, { jobId: customer.jobId, anchorTurnId: answer.turnId }, now()),
+    );
+    expect((await refuse(answer.deliveryId!)).outcome).toBe('fell_back');
+    await runUntil(at(customer.day, '12:00', 6));
+    await configureReminder(false);
+    expect((await followedUp(customer)).map((row) => [row.step, row.channel])).toEqual([
+      ['first', 'email'],
+      ['second', 'email'],
+    ]);
   });
 });
 
