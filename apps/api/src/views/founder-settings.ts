@@ -36,6 +36,7 @@ import {
   loadPricingSettings,
   loadServiceOptionsConfig,
   loadWelcomeGiftConfig,
+  tvMountMinimumPence,
 } from '@handy-os/quoting';
 import { CONTACT_HOURS, OFFICE_HOURS, type WorkingClock } from '@handy-os/scheduling';
 import { and, count, eq, inArray, like, or } from 'drizzle-orm';
@@ -153,6 +154,7 @@ async function statements(
         { label: 'Hourly rate', value: pounds(card.hourlyPence) },
         { label: 'Minimum charge', value: pounds(card.minimumChargePence) },
         { label: 'Materials markup', value: bpsPercent(card.materialsMarkupBps) },
+        { label: 'TV mounting minimum', value: pounds(tvMountMinimumPence(card)) },
         {
           label: 'Emergency rate',
           value: emergency

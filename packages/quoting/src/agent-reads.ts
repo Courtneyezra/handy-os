@@ -13,6 +13,7 @@ import {
   type OpenQuestionImpact,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
+import type { PriceFactorBasis } from '@handy-os/domain';
 import { and, asc, desc, eq, gte, ilike, inArray, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 import { suppliesGroup } from './materials/catalogue-import';
 import { loadMaterialsSettings } from './materials/settings';
@@ -219,6 +220,8 @@ export interface PriorAttemptRead {
     assumptions: string[];
     notIncluded: string[];
     hours: number;
+    quantity: number | null;
+    extraMinutes?: number;
     materials: Array<{ ref: string; quantity: number; customerSupplies?: boolean }>;
     allowances: Array<{ name: string; quantity: number; customerSupplies?: boolean }>;
   }>;
@@ -252,6 +255,8 @@ export async function priorAttempt(
   if (!current) return null;
   const version = await loadQuoteVersion(scope, current.id);
   if (!version) return null;
+  const basis = (version.pricing as { factorBasis?: PriceFactorBasis } | null)?.factorBasis;
+  const extras = new Map(basis?.lines.map((line) => [line.key, line.extraMinutes]));
   return {
     versionId: version.id,
     versionNo: version.versionNo,
@@ -264,6 +269,8 @@ export async function priorAttempt(
         assumptions: line.assumptions as string[],
         notIncluded: line.notIncluded as string[],
         hours: Math.round((line.minutes / 60) * 4) / 4,
+        quantity: line.unitCount,
+        ...(extras.get(line.lineKey) ? { extraMinutes: extras.get(line.lineKey)! } : {}),
         materials: line.materials
           .filter((m) => m.skuCode)
           .map((m) => ({

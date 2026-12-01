@@ -304,6 +304,7 @@ function toIntakeLines(
       title: l.title,
       detail: detail || null,
       category: l.category,
+      ...(l.qty > 1 ? { quantity: l.qty } : {}),
       assumptions: l.assumptions,
       notIncluded: l.notIncluded,
       ...(review ? { addedFromThread: true, reviewNote: review } : {}),

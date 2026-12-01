@@ -56,6 +56,11 @@ import {
   tradeDetailsAsked,
   gateFieldSlug,
   jobFieldKey,
+  lineCategory,
+  saysWeSupply,
+  chargedOnTopOfTvMount,
+  mountsTv,
+  tvExtraLines,
   type GateFieldRule,
   type PriceCard,
   type PriceFactorInputs,
@@ -115,6 +120,10 @@ export interface PriorAttemptLine {
   materials: Array<{ ref: string; quantity: number; customerSupplies?: boolean }>;
   /** What an earlier draft allowed for with no catalogue item, by name. */
   allowances?: Array<{ name: string; quantity: number; customerSupplies?: boolean }>;
+  /** How many identical items the line covers, where it is counted. */
+  quantity?: number | null;
+  /** The line's minutes spent on a TV mount's extras. */
+  extraMinutes?: number;
 }
 
 export interface PriorAttempt {
@@ -176,6 +185,8 @@ export interface QuoteAgentInput {
     category?: string | null;
     assumptions?: string[];
     notIncluded?: string[];
+    /** How many identical items the customer asked for, where more than one. */
+    quantity?: number | null;
   }>;
   /** What the photos and videos showed, in words. */
   mediaAnalysis?: string[];
@@ -199,6 +210,12 @@ export interface DraftLine {
   minutes: number;
   unit: 'hour';
   quantity: number;
+  /** How many identical items the line covers, two or more; null for a line that is not counted. */
+  unitCount: number | null;
+  /** A TV mount's minutes spent on its extras, charged on top of its category's minimum. */
+  extraMinutes?: number;
+  /** The keys of the lines folded into this one, so what the intake noted against them is kept. */
+  foldedKeys?: string[];
   materials: Array<{ ref: string; quantity: number; customerSupplies?: boolean }>;
   /** Parts no catalogue item matches: an allowance each, at the model's estimate of the trade cost. */
   allowances: DraftAllowance[];
@@ -274,6 +291,11 @@ export const quoteAgentOutputSchema = z.object({
       line_key: z.string().nullable(),
       description: z.string(),
       hours: z.number(),
+      /** For a line of identical items: how many, and the minutes one takes. Optional so an older recorded answer still reads. */
+      item_count: z.number().nullable().optional(),
+      minutes_each: z.number().nullable().optional(),
+      /** On a TV mount line: the minutes of its hours spent on extras. Optional so an older recorded answer still reads. */
+      extra_minutes: z.number().nullable().optional(),
       materials: z.array(
         z.object({
           ref: z.string(),
@@ -329,9 +351,12 @@ export const QUOTE_AGENT_SYSTEM = [
   'You never set a price. You are shown no money, and you write none: no figures in pounds, no discounts, no dates. Prices and dates are worked out after you, by the business’s own rules. The one figure you give is the estimated trade cost of a part the catalogue does not hold (no_catalogue_match).',
   'lines: one per kind of work the brief supports. Two different jobs are two lines even on one visit (fence panels and a fence post; patching a wall and repainting it). Write each description as a handyman writes a quote line: a verb, how many, and the thing, in at most eight words ("Replace two fence panels", "Replace kitchen mixer tap"). Name the work by what is fitted, as the catalogue names it ("Replace one concrete fence post"), not by what is wrong with the old one; a repaint of a repaired patch is "Repaint patched area to match". When a new part is fitted the verb is Replace, not Repair. When the customer supplies the item, the description says so ("Fit three customer-supplied shelves"). No sizes, brands or method in the description; they belong in assumptions.',
   'hours: time on site for that line, in quarter hours, as an experienced handyman would quote it, setting up and clearing away included; touching up a small repaired area is about an hour. When a similar past quote has a line for the same work, use its description and its time unless the brief says the job is bigger or smaller.',
+  'A TV mount is one line, though its brief names more than one kind of work: fitting its bracket and hiding or tidying its cables are part of that line’s time, materials and steps and never a line of their own; carry any assumption or exclusion of theirs onto it. On that line set extra_minutes to the minutes of its hours spent on cable work or on taking down an old mount or bracket, 0 when there is none; hanging the TV and fitting its bracket are not extra. On every other line it is null. A new socket, aerial or network cable is separate work.',
+  'Identical items (chairs, flat-pack pieces, shelves, doors): when one line covers two or more, set item_count to how many and minutes_each to the minutes one of them takes, setting up included; hours is then item_count times minutes_each. Otherwise both are null.',
   'materials: only items from the catalogue given, by their exact ref, with a whole-number quantity (two panels is quantity 2). Size materials to the job: a small repair takes filler or an offcut from the van, not a new sheet or board, unless the brief says a large area is damaged. A repaint line includes the paint for it from the catalogue (the matching emulsion), and a repair line its filler. When the customer supplies a material, still list it and set customer_supplies true: it is shown on the quote and not charged. Never write a ref that is not in the catalogue.',
   'no_catalogue_match: every material the work needs that no catalogue item matches, and do not invent a ref for it. Give the line it belongs to (that line’s description, word for word), the material named as a trade counter would list it ("15mm isolating valve", "2.4m featheredge board"), a whole-number quantity, and estimated_unit_cost_pence: your best estimate of what one costs at a UK trade counter today, before VAT, in whole pence (a tube of sealant about 600, a mixer tap about 4500). It is an allowance the handyman confirms, so estimate sensibly rather than leave it out; never 0. Set customer_supplies true, with no cost, when the customer supplies it. Sundries the handyman carries on the van (screws, plugs, tape) are not materials.',
   'confidence: 0 to 1 for each line, how sure you are of its time and materials from what the brief and photos show.',
+  'We supply: whenever a line, its assumptions or the work the customer described says we supply a material, or says supply and fit, that material is in materials or in no_catalogue_match with its estimated cost. Never say we supply a material you have not listed.',
   'open_questions: what the handyman must check before he can stand behind the quote and the brief does not say, each with its impact (high: it could change the lines or the time a lot; medium: a material or some time; low: wording) and the brief field it settles, or null. Ask about the hidden thing the work depends on: for plumbing, whether there is a working isolation valve; for repainting, which colour and finish the existing paint is (always ask this when a line repaints); for anything fixed to a wall, what the wall is made of when the brief does not say. Each question asks one thing in one short sentence, as a handyman would text it ("Is there an isolation valve under the sink?", "What colour and finish is the existing paint?"). Ask nothing the brief already answers, and at most three. A customer is asked nothing only a trade can judge (a board’s profile or thickness, what lies under a floor): write what you allow for as an assumption on its line instead.',
   'When a prior attempt and the handyman’s clarification are given, redraft from them: keep a line’s line_key when it is the same piece of work, use null for new work, and drop a line the clarification rules out.',
   'explanation: two or three plain-English sentences for the customer saying what the work is and what is assumed. No prices, no dates, no promises.',
@@ -341,6 +366,7 @@ export const QUOTE_AGENT_SYSTEM = [
   'Use what the photos and videos show to size the time and the materials and to word the assumptions, but a defect seen only in a photo is never a line of its own.',
   'Keep the line_key of the scoped intake line when refining that work, just as for prior attempts. Return its category and carry its supported assumptions and notIncluded into assumptions and not_included. New work has its own category.',
   `category: one of ${JSON.stringify(JOB_CATEGORIES)}, or null if unsure.`,
+  'A battery-powered device (a smoke alarm, a doorbell) is general_fixing, not electrical_minor. Floorboard work is flooring or carpentry.',
   'Reply with the JSON object only.',
 ].join('\n');
 
@@ -410,6 +436,46 @@ function userPrompt(
   return parts.join('\n\n');
 }
 
+/**
+ * A TV mount's cable work and bracket put on its own line (`tvExtraLines`), under the mount's key.
+ * `inherited` names the lines whose extra time came from the earlier draft.
+ */
+function foldTvExtras(lines: DraftLine[], inherited: Set<string>): DraftLine[] {
+  const extras = tvExtraLines(lines);
+  for (const [from, into] of extras) {
+    const extra = lines[from]!;
+    const mount = lines[into]!;
+    mount.description = clamp(
+      // "Hide cables" joins in lower case; "TV bracket" keeps its capitals.
+      `${mount.description}; ${extra.description.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}`,
+      120,
+    );
+    mount.minutes += extra.minutes;
+    if (chargedOnTopOfTvMount(extra.description)) {
+      // A redraft that lists the extras as lines has restated them: adding the earlier figure
+      // would charge them twice.
+      if (inherited.delete(mount.lineKey)) delete mount.extraMinutes;
+      mount.extraMinutes = (mount.extraMinutes ?? 0) + extra.minutes;
+    }
+    mount.foldedKeys = [...(mount.foldedKeys ?? []), extra.lineKey];
+    mount.hours = mount.quantity = mount.minutes / 60;
+    for (const material of extra.materials) {
+      const same = mount.materials.find(
+        (m) => m.ref === material.ref && !m.customerSupplies === !material.customerSupplies,
+      );
+      if (same) same.quantity += material.quantity;
+      else mount.materials.push(material);
+    }
+    mount.allowances.push(...extra.allowances);
+    mount.unresolved = clamp([mount.unresolved, extra.unresolved].filter(Boolean).join('; '), 300) || null;
+    mount.confidence = Math.min(mount.confidence, extra.confidence);
+    mount.assumptions = [...new Set([...mount.assumptions, ...extra.assumptions])];
+    mount.notIncluded = [...new Set([...mount.notIncluded, ...extra.notIncluded])];
+    mount.scopeSteps = [...new Set([...mount.scopeSteps, ...extra.scopeSteps])].slice(0, MAX_SCOPE_STEPS);
+  }
+  return lines.filter((_, i) => !extras.has(i));
+}
+
 /** The model's answer made safe: every ref checked against the catalogue, every key against the prior attempt. */
 export function settleDraft(
   output: QuoteAgentOutput,
@@ -430,13 +496,21 @@ export function settleDraft(
   const known = new Set(catalogue.map((c) => c.ref));
   const sourceLines = new Map<
     string,
-    { category?: string | null; assumptions?: string[]; notIncluded?: string[] }
+    { category?: string | null; detail?: string | null; assumptions?: string[]; notIncluded?: string[] }
   >([
     ...intakeLines.map((l, i) => [l.lineKey ?? `intake-${i + 1}`, l] as const),
     ...(prior?.lines.map((l) => [l.lineKey, l] as const) ?? []),
   ]);
   const priorKeys = new Set(sourceLines.keys());
+  // The intake's count is read before an earlier draft's: it is of the work as it now stands.
+  const counts = new Map<string, number | null | undefined>([
+    ...(prior?.lines.map((l) => [l.lineKey, l.quantity] as const) ?? []),
+    ...intakeLines.flatMap((l, i) =>
+      l.quantity ? [[l.lineKey ?? `intake-${i + 1}`, l.quantity] as const] : [],
+    ),
+  ]);
   const used = new Set<string>();
+  const inheritedExtras = new Set<string>();
   const removedItems: string[] = [];
   const openQuestions: DraftOpenQuestion[] = output.open_questions.map((q) => ({
     question: clamp(q.question, 200),
@@ -453,7 +527,8 @@ export function settleDraft(
     const lineKey = keep ? line.line_key! : freshKey();
     used.add(lineKey);
     const source = sourceLines.get(lineKey);
-    const revising = prior?.lines.some((l) => l.lineKey === lineKey);
+    const earlier = prior?.lines.find((l) => l.lineKey === lineKey);
+    const revising = !!earlier;
     const description = clamp(line.description, 120);
     const materials: DraftLine['materials'] = [];
     const unpriced: string[] = [];
@@ -477,24 +552,44 @@ export function settleDraft(
       else
         materials.push({ ref: m.ref, quantity, ...(m.customer_supplies ? { customerSupplies: true } : {}) });
     }
-    const hours = quarterHours(line.hours);
+    const count = Math.min(500, Math.round(line.item_count ?? counts.get(lineKey) ?? 1));
+    const unitCount = count >= 2 ? count : null;
+    const each = Math.round(line.minutes_each ?? 0);
+    // Priced as one item's time times the count, never the model's own multiplication.
+    const minutes =
+      unitCount && each > 0 ? Math.max(15, each * unitCount) : Math.round(quarterHours(line.hours) * 60);
+    const hours = minutes / 60;
+    const chosen = JOB_CATEGORIES.includes(source?.category as JobCategory)
+      ? (source!.category as JobCategory)
+      : JOB_CATEGORIES.includes(line.category as JobCategory)
+        ? (line.category as JobCategory)
+        : 'other';
+    const assumptions = [
+      ...new Set([...(!revising ? (source?.assumptions ?? []) : []), ...line.assumptions]),
+    ];
+    const category = lineCategory(chosen, description, [source?.detail ?? '', ...assumptions]);
+    // A redraft that says nothing of the extras keeps the ones its line had. The mount itself always
+    // takes at least a quarter hour.
+    const extraMinutes =
+      category === 'tv_mounting' && mountsTv(description)
+        ? Math.min(minutes - 15, Math.round(line.extra_minutes ?? earlier?.extraMinutes ?? 0))
+        : 0;
+    if (line.extra_minutes == null && extraMinutes > 0) inheritedExtras.add(lineKey);
     return {
       lineKey,
       description,
       hours,
-      minutes: Math.round(hours * 60),
+      minutes,
       unit: 'hour',
       quantity: hours,
+      unitCount,
+      ...(extraMinutes > 0 ? { extraMinutes } : {}),
       materials,
       allowances: [],
       unresolved: unpriced.length ? clamp(`No price-list item for ${unpriced.join(', ')}`, 300) : null,
       confidence: Math.min(1, Math.max(0, line.confidence)),
-      category: JOB_CATEGORIES.includes(source?.category as JobCategory)
-        ? (source!.category as JobCategory)
-        : JOB_CATEGORIES.includes(line.category as JobCategory)
-          ? (line.category as JobCategory)
-          : 'other',
-      assumptions: [...new Set([...(!revising ? (source?.assumptions ?? []) : []), ...line.assumptions])],
+      category,
+      assumptions,
       notIncluded: [...new Set([...(!revising ? (source?.notIncluded ?? []) : []), ...line.not_included])],
       scopeSteps: [
         ...new Set((line.scope_steps ?? []).map((step) => clamp(step, 120)).filter(Boolean)),
@@ -552,8 +647,28 @@ export function settleDraft(
       field: null,
     });
   }
+  // Trade details are settled first: the question asked below quotes a line's words, which are not a
+  // question about a trade detail.
+  const draft = assumeTradeDetails({ lines: foldTvExtras(lines, inheritedExtras), openQuestions });
+  for (const line of draft.lines) {
+    const source = sourceLines.get(line.lineKey);
+    const charged =
+      line.materials.some((m) => !m.customerSupplies) || line.allowances.some((a) => !a.customerSupplies);
+    if (
+      charged ||
+      line.unresolved ||
+      !saysWeSupply([line.description, source?.detail ?? '', ...line.assumptions])
+    )
+      continue;
+    line.unresolved = 'Says we supply materials, and none is priced';
+    draft.openQuestions.push({
+      question: clamp(`"${line.description}" says we supply materials: which, and what do they cost?`, 200),
+      impact: 'medium',
+      field: null,
+    });
+  }
   return {
-    ...assumeTradeDetails({ lines, openQuestions }),
+    ...draft,
     explanation: clamp(output.explanation, 600),
     headline: clamp(output.headline ?? '', 60),
     jobTopLine: clamp(output.job_top_line ?? '', 120),
@@ -729,6 +844,7 @@ export function previewQuotePrice(
       key: line.lineKey,
       category: line.category,
       minutes: line.minutes,
+      ...(line.extraMinutes ? { extraMinutes: line.extraMinutes } : {}),
       materials: [
         ...line.materials.map((m) => ({
           ref: m.ref,

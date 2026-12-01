@@ -279,6 +279,14 @@ export {
   type QuoteDiff,
 } from './quote-diff';
 export {
+  lineCategory,
+  mountsTv,
+  saysWeSupply,
+  tvExtraLines,
+  chargedOnTopOfTvMount,
+  type LineWords,
+} from './quote-line-rules';
+export {
   flexTierPrices,
   routeBandLabel,
   routeBandOf,

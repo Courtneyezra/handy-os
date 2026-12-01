@@ -259,6 +259,33 @@ describe('the price factors', () => {
     ).toThrow(PriceFactorVersionError);
   });
 
+  // The captain's choice at review: a mount keeps its £120, its extras' time is charged on top.
+  it.each([
+    // An hour of mounting held at £120, and 30 minutes of cables at £67 an hour on top.
+    ['an hour’s mount and 30 minutes of cables', 90, 30, 15_350],
+    // Two hours of mounting is £134, above the minimum, and the cables add their £33.50.
+    ['two hours’ mount and 30 minutes of cables', 150, 30, 16_750],
+    ['a plain two-hour mount', 120, 0, 13_400],
+    // An edit left less time than the extras recorded: all of it is charged on top.
+    ['a line cut below its extras', 15, 30, 13_675],
+  ])('charge a line’s extras on top of its category minimum: %s', (_, minutes, extraMinutes, labour) => {
+    const mount: FactorLineInput = {
+      key: 'mount',
+      category: 'tv_mounting',
+      minutes,
+      extraMinutes,
+      materials: [],
+      categoryMinimumPence: 12_000,
+    };
+    const config = on({ category_floor: { enabled: true } });
+    const card = { ...CARD, hourlyPence: 6700 };
+    const price = priceWithFactors([mount], card, config, NO_FACTOR_INPUTS);
+    expect(price.labourPence).toBe(labour);
+    addsUp(price);
+    const basis = priceFactorBasis([mount], card, config, NO_FACTOR_INPUTS);
+    expect(replayPriceFactors(JSON.parse(JSON.stringify(basis))).labourPence).toBe(labour);
+  });
+
   it('replays carried work and uplifts with balanced lines and versioned entries', () => {
     const basis = priceFactorBasis([TAP], CARD, NO_PRICE_FACTORS, NO_FACTOR_INPUTS);
     basis.adjustments = [

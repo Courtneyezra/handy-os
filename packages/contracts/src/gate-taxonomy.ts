@@ -19,6 +19,11 @@
  * `other_job_fields` (its details), so a list is never complete on its jobs and materials alone
  * (the captain, 23 Oct 2026: "For mixed odd jobs wes till need details if possible").
  *
+ * Since version 12 carpentry and joinery is a kind of its own (floorboards, skirting, panelling),
+ * so a floorboard refit is not scoped as odd jobs. Its lines price as carpentry or flooring.
+ * Boxing in pipework is not part of it: it stays everyday work, scoped by one question (the signed
+ * journey old-stop-new-enquiry).
+ *
  * The file is snake_case like the fixtures; the parsed value is the shape the gate in
  * @handy-os/domain reads (`GateRules`). `GateBrief` is the brief as the gate reads it, the shape a
  * gate fixture's `brief` holds.

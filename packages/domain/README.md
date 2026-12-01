@@ -30,7 +30,9 @@ for its size and whether the base is level and big enough rather than furniture 
 the first matching taxonomy category supplies the job's fields. Assembly includes `assemble`, `put together`, `flat pack` and `flat-pack`: assembling
 a TV stand or shelves needs furniture details rather than mounting fields. `build fence` and
 `build decking` keep their construction fields; TV mounting and putting up shelves keep mounting
-fields. These cases are proved by `packages/evals/src/gate-taxonomy.test.ts`.
+fields. Floorboard, skirting, architrave and panelling work is carpentry and joinery, not odd jobs;
+boxing in pipework stays a job no category matches. These cases are proved by
+`packages/evals/src/gate-taxonomy.test.ts`.
 Unmatched jobs need their own `job_details`. Stored field keys distinguish the normalized
 job text and its occurrence, so identical jobs cannot share evidence. Removing an occurrence drops
 facts whose ownership is uncertain; moving from one job to a list drops unscoped category facts.

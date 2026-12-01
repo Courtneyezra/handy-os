@@ -26,7 +26,8 @@ They replace the interim proposal of 13 November
   costed as not registered until someone records it. On the Flat Rate Scheme that under-costs a
   job outside CIS by £9 to £72, and minor plumbing and electrical would not have passed.
 - **The card**: EVE's hourly rates, £60 to £82; a £95 minimum; £102 for minor plumbing and
-  electrical; EVE's £150 and £200 for bathroom and kitchen fitting.
+  electrical; EVE's £150 and £200 for bathroom and kitchen fitting. Since November 2026 a TV mount
+  is at least £120.
 - **Built in this change**: the price card; EVE's pay model (share of labour by trade tier, hourly
   floor, visit minimum); whole-pound rounding; the cost assumption for an unprofiled handyman; a
   test that records the real pass and fail map.
@@ -190,14 +191,17 @@ the reference plus £32, never under £60. **The minimum charge departs from EVE
 decision of 14 November 2026**: every category is charged at least £95, and a category whose EVE
 minimum is higher keeps it (bathroom fitting £150, kitchen fitting £200), and minor plumbing and
 minor electrical are charged at least £102 (below). EVE's own minimum was the
-category's reference minimum, never under its £55 global minimum. These are the code defaults
-(`DEFAULT_PRICE_CARD`, version 3).
+category's reference minimum, never under its £55 global minimum. **A TV mount is charged at least
+£120**, on the founder's decision of November 2026, and the time its extras take (cable work,
+taking down an old mount) is charged at the TV rate on top of that minimum. These are the code defaults
+(`DEFAULT_PRICE_CARD`, version 4). A business holding its own stored card keeps the minimum it
+saved until the founder sets the TV mounting minimum in settings.
 
 | Category           | Reference hourly | **Hourly (EVE)** | EVE minimum | **Minimum (as set)** | Pay tier   | Inside CIS |
 | ------------------ | ---------------- | ---------------- | ----------- | -------------------- | ---------- | ---------- |
 | general_fixing     | £30              | **£62**          | £55         | **£95**              | general    | yes        |
 | flat_pack          | £28              | **£60**          | £55         | **£95**              | general    | no         |
-| tv_mounting        | £35              | **£67**          | £55         | **£95**              | general    | yes        |
+| tv_mounting        | £35              | **£67**          | £55         | **£120**             | general    | yes        |
 | carpentry          | £40              | **£72**          | £55         | **£95**              | skilled    | yes        |
 | curtain_blinds     | £30              | **£62**          | £55         | **£95**              | general    | no         |
 | door_fitting       | £35              | **£67**          | £60         | **£95**              | skilled    | yes        |
@@ -307,7 +311,7 @@ VAT registered, with the most Handy falls short by:
 | ------------------ | ------------------------ | ------------------------ | ----------------------- | ------------------------ | ------------------------- |
 | general_fixing     | £95 / £43 / 0            | £95 / £43 / 0            | £124 / £56 / 0          | £236 / £112 / 0          | £446 / £223 / 0           |
 | flat_pack          | £95 / £43 / 0            | £95 / £43 / 0            | £120 / £54 / 0          | £228 / £108 / 0          | £432 / £216 / 0           |
-| tv_mounting        | £95 / £43 / 0            | £95 / £43 / 0            | £134 / £60 / 0          | £255 / £121 / 0          | £482 / £241 / 0           |
+| tv_mounting        | £120 / £54 / 0           | £120 / £54 / 0           | £134 / £60 / 0          | £255 / £121 / 0          | £482 / £241 / 0           |
 | carpentry          | £95 / £50 / 10 (£5.91)   | £95 / £50 / 10 (£5.91)   | £144 / £72 / 0          | £274 / £144 / 0          | £518 / £288 / 5 (£10.07)  |
 | plumbing_minor     | £102 / £60 / 14 (£11.15) | £102 / £60 / 14 (£11.15) | £154 / £85 / 4 (£2.40)  | £293 / £169 / 8 (£11.81) | £554 / £339 / 12 (£41.48) |
 | electrical_minor   | £102 / £60 / 14 (£11.15) | £102 / £60 / 14 (£11.15) | £164 / £90 / 2 (£2.34)  | £312 / £180 / 8 (£12.70) | £590 / £361 / 12 (£43.88) |
@@ -401,7 +405,7 @@ of net sales, at any rate however high:
 **What was applied.** The hourly rates stay EVE's, £77 and £82: no position needs more, and none
 is helped by more. With an unprofiled handyman now costed as not VAT registered (the fourth
 decision), the minimum for both is **£102**, departing from EVE on the founder's decision of
-14 November 2026: £7 and 7% above the £95 every other category is charged, and £42 and £37 above
+14 November 2026: £7 and 7% above the £95 most categories are charged, and £42 and £37 above
 EVE's own £60 and £65. It is the lowest minimum that sends the standard price, Pick a Day and
 Priority in every VAT position of Handy's with the handyman not VAT registered: £95 unregistered,
 £102 on standard VAT, £98 and £101 on the Flat Rate Scheme. It was £109 for a few hours, while the
@@ -409,16 +413,17 @@ handyman was still assumed registered.
 
 **The other minimums, checked the same way.** £95 holds for every other category, with room:
 
-| Work                          | Lowest minimum that sends | Lowest that also carries Flex and Relax | Set                   |
-| ----------------------------- | ------------------------- | --------------------------------------- | --------------------- |
-| General and outdoor (15)      | £75                       | £89                                     | £95                   |
-| Skilled (5)                   | £87                       | £116                                    | £95                   |
-| Minor plumbing and electrical | £102                      | none                                    | £102                  |
-| Bathroom and kitchen fitting  | £102                      | none                                    | £150 and £200 (EVE's) |
+| Work                          | Lowest minimum that sends | Lowest that also carries Flex and Relax | Set                    |
+| ----------------------------- | ------------------------- | --------------------------------------- | ---------------------- |
+| General and outdoor (15)      | £75                       | £89                                     | £95 (TV mounting £120) |
+| Skilled (5)                   | £87                       | £116                                    | £95                    |
+| Minor plumbing and electrical | £102                      | none                                    | £102                   |
+| Bathroom and kitchen fitting  | £102                      | none                                    | £150 and £200 (EVE's)  |
 
 So no category needs more than it has. General and outdoor work could go as low as £75 and still
 send, and as low as £89 and still carry both discounts. Skilled work would need £116 to carry them
-on a job of an hour or less. Nothing has been lowered: £95 is the founder's figure.
+on a job of an hour or less. Nothing has been lowered: £95 is the founder's figure. TV mounting, one
+of the general categories, was raised to £120 in November 2026 as a price, not to carry the floor.
 
 ## The assumption about a handyman's VAT, and its risk
 
