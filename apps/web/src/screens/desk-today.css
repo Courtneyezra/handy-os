@@ -1590,6 +1590,17 @@
     flex: none;
     max-height: calc(100dvh - 130px);
   }
+  /* A touch screen has no hover to show a cut line's title, so the line wraps to be read whole. */
+  .hs-bens-desk .hb-feed li {
+    align-items: start;
+  }
+  .hs-bens-desk .hb-feed li > span:nth-child(2) {
+    overflow: visible;
+    white-space: normal;
+  }
+  .hs-bens-desk .hb-feed .hb-dot {
+    margin-top: 7px;
+  }
   .hs-bens-desk .hb-stage {
     flex: 1;
   }
