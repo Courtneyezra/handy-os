@@ -31,7 +31,7 @@ const TRADE_DAY = { startTime: '08:00', endTime: '17:00' };
 const NOON = clockOf(MIDDAY);
 /** How long after his last tap the days he changed are saved, so a run of taps is one save. */
 const SAVE_AFTER_MS = 600;
-const SHUTS_WORK = 'That shuts a day with Handy work on it. Ask Ben to move it.';
+export const SHUTS_WORK = 'That shuts a day with Handy work on it. Ask Ben to move it.';
 
 type Hours = { startTime: string; endTime: string };
 type Booking = HandymanAvailabilityView['bookings'][number];

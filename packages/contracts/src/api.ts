@@ -1371,7 +1371,9 @@ export const AvailabilityChangeRequest = z
      * What to do with Handy work on a day the change shuts (captain, 25 Oct 2026: never silent).
      * `keep`: he still does it, and the day is shut to anything new. `move`: its customer is sent the
      * date picker to choose another day (ruling 252). Absent, a change that shuts a day with work on
-     * it is not written: the answer names the work, for a person to choose.
+     * it is not written: the answer names the work, for a person to choose. Whatever this says, a
+     * handyman's own change is not written when it would shut a day, or the half held, for a job
+     * nobody has claimed (`to_claim`, `awaiting_payment`): only `diaries.manage` decides that.
      */
     clashes: z.enum(['keep', 'move']).optional(),
   })
@@ -1386,14 +1388,19 @@ export const AvailabilityClash = z.object({
   title: z.string(),
   day: z.iso.date(),
   slot: z.enum(DIARY_SLOTS),
-  /** `held`: not booked, and kept until its hold runs out (`BOOKING_STATUSES`). `confirmed` is booked. */
-  status: z.enum(['held', 'confirmed']),
+  /**
+   * `confirmed` is booked. `to_claim` is held for a paid job no handyman has claimed, and
+   * `awaiting_payment` while a customer pays for a job that is then to be claimed: neither is this
+   * handyman's work. `held` is any other live hold (`BOOKING_STATUSES`).
+   */
+  status: z.enum(['held', 'confirmed', 'to_claim', 'awaiting_payment']),
 });
 export type AvailabilityClash = z.infer<typeof AvailabilityClash>;
 
 /**
  * The answer to a diary change. `saved` false: nothing was written, because the change would shut a
- * day with Handy work on it (`clashes`) and did not say whether to keep or move it. `saved` true:
+ * day with Handy work on it (`clashes`) and did not say whether to keep or move it, or because that
+ * work is a job nobody has claimed and the handyman asking may not shut its day. `saved` true:
  * the change is written; `clashes` names the work it shut a day under, and was kept or sent to Ben.
  */
 export const AvailabilityChangeView = z.object({

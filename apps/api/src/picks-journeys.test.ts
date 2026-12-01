@@ -37,6 +37,8 @@ import {
   systemActor,
   type PricedLine,
   type ApiRouteKey,
+  type AvailabilityChangeRequest,
+  type AvailabilityChangeView,
   type FeedPostView,
   type HandymanAvailabilityView,
   type PicksCustomerNoticeKind,
@@ -198,6 +200,8 @@ type PicksDoor = JourneyDoor & {
     handymanId: (first: string) => string;
     /** A handyman's own diary, as their screen reads it. */
     ownDiary: (first: string) => Promise<HandymanAvailabilityView>;
+    /** A handyman changes their own diary, as their screen does. */
+    changeOwnDiary: (first: string, change: AvailabilityChangeRequest) => Promise<AvailabilityChangeView>;
     feedPost: (as: string) => Promise<{ post: FeedPostView | null }>;
     /** Ben assigns him from the job's `unassigned` card, as the desk does. */
     assign: (name: string) => Promise<Response>;
@@ -805,6 +809,11 @@ function picksDoor(
       ownDiary: async (first) => {
         const answer = await call('handymanAvailability', first, { partyId: handymen.get(first)! });
         return (await answer.json()) as HandymanAvailabilityView;
+      },
+      changeOwnDiary: async (first, change) => {
+        const params = { partyId: handymen.get(first)! };
+        const answer = await call('setHandymanAvailability', first, params, change);
+        return (await answer.json()) as AvailabilityChangeView;
       },
       feedPost,
       assign: async (name) =>
@@ -1960,6 +1969,76 @@ describe('a paid instant job keeps its day', () => {
 
     await claim('Dev');
     expect(await inDevsDiary()).toEqual([{ day: DAY_BOOKED, status: 'confirmed' }]);
+  }, 300_000);
+
+  /** A handyman changes one day of their own diary: what was written, and the work it named. */
+  const changeDay = async (
+    job: Pick<HerJob, 'changeOwnDiary'>,
+    who: string,
+    day: { day: string; isAvailable: boolean; startTime?: string; endTime?: string },
+    clashes?: 'keep' | 'move',
+  ) => {
+    const answer = await job.changeOwnDiary(who, { days: [day], ...(clashes ? { clashes } : {}) });
+    return {
+      saved: answer.saved,
+      clashes: answer.clashes.map(({ day, slot, status }) => ({ day, slot, status })),
+    };
+  };
+
+  // The captain's choice for the working-days page: a day held for a job nobody has claimed is not the
+  // handyman's to shut. They are told whose it is not and ask Ben, as My diary has them do.
+  it('writes nothing when a handyman would shut a day held for a job nobody has claimed', async () => {
+    const job = await herJob({ only: 'Dev' });
+    const reference = await job.settle(await job.book());
+    const off = { day: DAY_BOOKED, isAvailable: false };
+    const afternoonOnly = { day: DAY_BOOKED, isAvailable: true, startTime: '12:00', endTime: '17:00' };
+    const refusedAs = (status: 'awaiting_payment' | 'to_claim') => ({
+      saved: false,
+      clashes: [{ day: DAY_BOOKED, slot: 'am', status }],
+    });
+
+    for (const choice of [undefined, 'keep', 'move'] as const)
+      expect(await changeDay(job, 'Dev', off, choice)).toEqual(refusedAs('awaiting_payment'));
+
+    await job.deliver(reference);
+    for (const choice of [undefined, 'keep', 'move'] as const)
+      expect(await changeDay(job, 'Dev', off, choice)).toEqual(refusedAs('to_claim'));
+    // Closing the half that is held takes the day from the job too.
+    expect(await changeDay(job, 'Dev', afternoonOnly, 'keep')).toEqual(refusedAs('to_claim'));
+
+    await job.runQueue();
+    expect(await placesOf(job.jobId)).toEqual([
+      expect.objectContaining({ who: 'Dev', status: 'held', day: DAY_BOOKED }),
+    ]);
+    expect(await claimsOf(job.jobId)).toEqual([{ status: 'open', urgent: false, booking: null }]);
+    expect((await job.ownDiary('Dev')).typedDays.filter((typed) => typed.day === DAY_BOOKED)).toEqual([]);
+    // The other half is theirs to close.
+    const morningOnly = { day: DAY_BOOKED, isAvailable: true, startTime: '08:00', endTime: '12:00' };
+    expect(await changeDay(job, 'Dev', morningOnly)).toEqual({ saved: true, clashes: [] });
+  }, 300_000);
+
+  // The same choice reaches only a job that is not theirs: a day they offered on it is their own hold.
+  it('leaves a handyman the usual choices on a day held for their own offer on that job', async () => {
+    const job = await herJob();
+    const offered = '2026-11-27';
+    expect((await job.putForward('Tariq', offered)).status).toBe(200);
+    await job.settle(await job.book());
+    const off = { day: offered, isAvailable: false };
+    const named = [{ day: offered, slot: 'am', status: 'held' }];
+
+    expect(await changeDay(job, 'Tariq', off)).toEqual({ saved: false, clashes: named });
+    expect(await changeDay(job, 'Tariq', off, 'keep')).toEqual({ saved: true, clashes: named });
+  }, 300_000);
+
+  it('leaves a handyman the usual choices on a day with their own claimed job', async () => {
+    const job = await herJob({ only: 'Dev' });
+    await job.pay(await job.book());
+    expect((await job.claim('Dev')).status).toBe(200);
+    const off = { day: DAY_BOOKED, isAvailable: false };
+    const named = [{ day: DAY_BOOKED, slot: 'am', status: 'confirmed' }];
+
+    expect(await changeDay(job, 'Dev', off)).toEqual({ saved: false, clashes: named });
+    expect(await changeDay(job, 'Dev', off, 'keep')).toEqual({ saved: true, clashes: named });
   }, 300_000);
 
   /** Paid, and 31 minutes on with nobody claiming it: Ben has it on his unclaimed card. */

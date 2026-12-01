@@ -8,7 +8,9 @@ the test that proves it.
 
 The [desk's working-days panel](../../apps/web/README.md) maintains the standing week and typed
 days through the shared availability route in `apps/api/src/availability.ts`. `diaries.manage`
-permits managing any handyman here; `diary.manage_own` permits only the caller's own diary.
+permits managing any handyman here; `diary.manage_own` permits only the caller's own diary. A
+change under `diary.manage_own` alone is not written when it would take the day, or the half held,
+from a job nobody has claimed (paid, or still being paid for): `diaries.manage` decides that.
 Writes record the caller's vouch through `setStandingDay` or `setTypedDay`. `clearTypedDay`
 records who withdrew an override and when, retaining the row; the resolver ignores cleared overrides.
 The API behavior is covered by `apps/api/src/availability.test.ts`.

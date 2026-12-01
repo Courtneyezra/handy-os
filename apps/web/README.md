@@ -269,7 +269,13 @@ tracker and the web form:
   **Take back** makes that date follow the standing week again. Dates can be changed from today
   up to a year ahead. If a change closes a day with held or booked Handy work, the panel names
   the jobs before saving. **Keep the Handy job** saves the diary change with the work still in place;
-  **Ask Ben to move it** also raises a date clash. **Change nothing** cancels the change.
+  **Move it to another day** (**Ask the customer to pick a day** on the handyman's own panel) also
+  moves the work through the `booking.day_move` queue. **Change nothing** cancels the change. A
+  handyman's own change that would close a day, or the half held, for a job nobody has claimed
+  (paid, or still being paid for) is not saved: the panel lists that job as not theirs yet, says to
+  ask Ben and offers only **Change nothing**. Ben's panel keeps every choice and says what happens to
+  such a job instead: its day passes to another handyman who can take it, or Ben has it as paid with
+  no date.
   The panel shows who confirmed the week, flags an old confirmation and previews
   the next two weeks after bookings and holds. On **My working days** (`/days`), the
   handyman uses this same panel and vouches in his own name. The [scheduling guide](../../packages/scheduling/README.md#working-days-and-capacity)

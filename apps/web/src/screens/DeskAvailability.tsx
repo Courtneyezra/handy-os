@@ -20,6 +20,7 @@ import { PageTitle } from '../ui/chrome';
 import { CardsSkeleton } from '../ui/skeleton';
 import { Failed, Loading } from '../ui/states';
 import { DeskTabs } from './DeskTabs';
+import { SHUTS_WORK } from './MyDiary';
 
 /** The hours a weekday nobody has written yet starts from: a normal trade day. */
 const DEFAULT_HOURS = { startTime: '08:00', endTime: '17:00' };
@@ -61,6 +62,21 @@ const SLOT_WORDS: Record<AvailabilityClash['slot'], string> = {
   full_day: 'full day',
 };
 
+/**
+ * A job a customer has bought that nobody has claimed: what the sheet calls it, and what happens to it
+ * when Ben shuts its day, which is not what happens to booked work.
+ */
+const UNCLAIMED: Partial<Record<AvailabilityClash['status'], { mark: string; shut: string }>> = {
+  to_claim: {
+    mark: 'paid job waiting for a claim',
+    shut: 'Moving a paid job nobody has claimed passes its day to another handyman. If nobody can take it, you get a Paid, no date card.',
+  },
+  awaiting_payment: {
+    mark: 'job being paid for',
+    shut: 'Whether you keep or move it, a job being paid for passes to another handyman when the payment lands. If nobody can take its day, you get a Paid, no date card.',
+  },
+};
+
 /** A change waiting on what to do with the Handy work on the days it shuts. */
 interface Pending {
   body: AvailabilityChangeRequest;
@@ -71,7 +87,8 @@ interface Pending {
 /**
  * Save a change to his diary. A change that would shut a day under Handy work is not written: the
  * work is named, and Ben keeps it on the day or asks for it to be moved (captain, 25 Oct 2026: never
- * silent). `choice` is that question, while it is open.
+ * silent). `choice` is that question, while it is open. A handyman shutting a day held for a job
+ * nobody has claimed has no choice to make: the job is named as not theirs and they ask Ben.
  */
 function useDiaryChange(
   partyId: string,
@@ -92,6 +109,19 @@ function useDiaryChange(
         } else setPending({ body, clashes: result.clashes, done });
       })
       .catch((error: unknown) => refused(refusedWords(error)));
+  const clashes = pending?.clashes ?? [];
+  const unclaimed = clashes.filter((clash) => UNCLAIMED[clash.status]);
+  const askBen = keeper === 'self' && unclaimed.length > 0;
+  const standingOf = ({ status }: AvailabilityClash) => {
+    const job = UNCLAIMED[status];
+    if (!job) return status === 'held' ? 'held for a customer' : 'booked';
+    return keeper === 'self' ? `${job.mark}, not yours yet` : job.mark;
+  };
+  const moveWords = () => {
+    if (keeper === 'self') return 'Ask the customer to pick a day';
+    if (!unclaimed.length) return 'Move it to another day';
+    return unclaimed.length === clashes.length ? 'Pass it to another handyman' : 'Move the work';
+  };
   const choice: ReactNode = pending ? (
     // On his own screen it is a sheet fixed above the tab bar, so the calendar stays where it is (the
     // founder, 24 Nov 2026); on the desk it stays a card in the page.
@@ -101,33 +131,39 @@ function useDiaryChange(
       aria-label="Handy work on those days"
     >
       <p>
-        <b>That shuts a day with Handy work on it.</b>
+        <b>{askBen ? SHUTS_WORK : 'That shuts a day with Handy work on it.'}</b>
       </p>
       <ul className="hs-stack">
         {pending.clashes.map((clash) => (
           <li key={clash.jobId}>
-            {`${dayWords(clash.day)}, ${SLOT_WORDS[clash.slot]}: ${clash.title} (${
-              clash.status === 'held' ? 'held for a customer' : 'booked'
-            })`}
+            {`${dayWords(clash.day)}, ${SLOT_WORDS[clash.slot]}: ${clash.title} (${standingOf(clash)})`}
           </li>
         ))}
       </ul>
+      {keeper === 'desk' &&
+        [...new Set(unclaimed.map((clash) => clash.status))].map((status) => (
+          <p key={status}>{UNCLAIMED[status]!.shut}</p>
+        ))}
       <div className="hs-row">
+        {!askBen && (
+          <>
+            <Button
+              variant={PRIMARY[keeper]}
+              disabled={save.isPending}
+              onClick={() => send({ ...pending.body, clashes: 'keep' }, pending.done)}
+            >
+              Keep the Handy job
+            </Button>
+            <Button
+              disabled={save.isPending}
+              onClick={() => send({ ...pending.body, clashes: 'move' }, pending.done)}
+            >
+              {moveWords()}
+            </Button>
+          </>
+        )}
         <Button
-          variant={PRIMARY[keeper]}
-          disabled={save.isPending}
-          onClick={() => send({ ...pending.body, clashes: 'keep' }, pending.done)}
-        >
-          Keep the Handy job
-        </Button>
-        <Button
-          disabled={save.isPending}
-          onClick={() => send({ ...pending.body, clashes: 'move' }, pending.done)}
-        >
-          {keeper === 'self' ? 'Ask the customer to pick a day' : 'Move it to another day'}
-        </Button>
-        <Button
-          variant="ghost"
+          variant={askBen ? PRIMARY[keeper] : 'ghost'}
           disabled={save.isPending}
           onClick={() => {
             setPending(null);
