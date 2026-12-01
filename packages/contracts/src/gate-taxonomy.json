@@ -559,9 +559,9 @@
     },
     {
       "id": "carpentry_joinery",
-      "label": "Carpentry and joinery: floorboards, skirting, boxing in, panelling",
+      "label": "Carpentry and joinery: floorboards, skirting, panelling",
       "job_category": "carpentry",
-      "job_match": "\\bfloor ?boards?\\b|\\bskirting\\b|\\barchitraves?\\b|\\bpanell?ing\\b|\\bbox(?:ing|ed)?[ -]in\\b|\\bboxing\\b|\\bjoinery\\b|\\bcarpentry\\b",
+      "job_match": "\\bfloor ?boards?\\b|\\bskirting\\b|\\barchitraves?\\b|\\bpanell?ing\\b|\\bjoinery\\b|\\bcarpentry\\b",
       "list_fields": ["work_size"],
       "fields": [
         {

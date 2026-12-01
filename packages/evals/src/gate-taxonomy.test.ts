@@ -158,7 +158,6 @@ describe('the gate taxonomy', () => {
     it.each([
       ['refit floorboards', 'carpentry_joinery', ['work_size']],
       ['replace the skirting', 'carpentry_joinery', ['work_size']],
-      ['box in the pipes', 'carpentry_joinery', ['work_size']],
     ])('scopes %s on a list as carpentry and joinery', (job, category, fields) => {
       const brief = {
         category: 'odd_jobs',
@@ -168,6 +167,20 @@ describe('the gate taxonomy', () => {
       expect(listedJobs(rules, brief.category, brief.fields.job_type.value)[0]?.category?.id).toBe(category);
       const missing = gate(rules, brief).missing.map((f) => f.key);
       for (const field of fields) expect(missing).toContain(jobFieldKey(field, job));
+    });
+
+    // The signed journey old-stop-new-enquiry: one question about boxed-in pipework, then the price.
+    it('leaves boxing in pipework as a job of no kind', () => {
+      const job = 'box in exposed bathroom pipework';
+      const brief = {
+        category: 'odd_jobs',
+        fields: { job_type: { value: job, confidence: 0.95 } },
+        questionsAsked: 0,
+      };
+      expect(listedJobs(rules, brief.category, job)[0]?.category).toBeNull();
+      const missing = gate(rules, brief).missing.map((f) => f.key);
+      expect(missing).toContain(jobFieldKey('job_details', job));
+      expect(missing).not.toContain(jobFieldKey('work_size', job));
     });
 
     it.each([
