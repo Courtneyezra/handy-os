@@ -581,7 +581,10 @@ const ASKS_NOTHING: ReadonlySet<string> = new Set([
 export type RepriceOutcome = 'unchanged' | 'updated' | 'repricing' | 'revising';
 
 interface RunContext {
-  /** The router read the customer's message as asking nothing (`ASKS_NOTHING`). */
+  /**
+   * The router read the customer's message as asking nothing (`ASKS_NOTHING`). On a turn the
+   * model-retry rule runs again, it is the reading its failed run kept (`HoldRelease.asksNothing`).
+   */
   asksNothing?: boolean;
   /** The customer changed the work on this turn: re-priced before the reply, or to confirm first. */
   repriced?: RepriceOutcome | 'confirm';
@@ -652,7 +655,7 @@ interface HoldOptions {
   /** The send a `send_proposed` item holds for a person to approve. */
   proposal?: SendProposal;
   /** The turn failed at the model: the HTTP status the provider refused it with (`HeldItem.modelFailure`). */
-  modelFailure?: { status: number | null };
+  modelFailure?: HeldItem['modelFailure'];
 }
 
 type Composed = Awaited<ReturnType<typeof compose>>;
@@ -4262,6 +4265,7 @@ export class Desk implements DeskLike {
       escalation: [],
       ...(redraft ? { redraft: true } : {}),
       ...(rerun ? { rerun, questions: questionsOf(file, turn.id) } : {}),
+      ...(rerun && release.asksNothing ? { asksNothing: true } : {}),
     };
     const capped = await this.authorizeLeadReply(file, turn, party, ctx, [], 'released');
     if (capped) return capped;
@@ -4598,7 +4602,14 @@ export class Desk implements DeskLike {
             turn,
             ...(onTop ? { onTop: true } : {}),
             ...(proposal ? { proposal } : {}),
-            ...(modelFailure ? { modelFailure } : {}),
+            // The router's reading goes with the failure, so a run of the turn again is judged as this one.
+            ...(modelFailure
+              ? {
+                  modelFailure: ctx.asksNothing
+                    ? { ...modelFailure, asksNothing: true as const }
+                    : modelFailure,
+                }
+              : {}),
           });
           if (item) {
             if (requests.length === 1) item.requestId = requests[0]!.id;

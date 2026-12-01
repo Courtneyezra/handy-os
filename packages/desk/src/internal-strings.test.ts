@@ -445,7 +445,7 @@ describe('the census: the set is exactly what the provenance tables say', () => 
     notes: [x('Held.notes')],
     failures: [x('Held.failures')],
     onTop: true,
-    modelFailure: { status: 402 },
+    modelFailure: { status: 402, asksNothing: true },
     kept: { approver: { kind: 'human', id: x('Held.kept.approver') }, at: x('Held.kept.at') },
     proposal: {
       channel: 'whatsapp',
@@ -470,6 +470,7 @@ describe('the census: the set is exactly what the provenance tables say', () => 
   const release: HoldRelease = {
     itemId: x('Release.itemId'),
     turnId: x('Release.turnId'),
+    asksNothing: true,
     approver: { kind: 'human', id: x('Release.approver') },
     words: x('Release.words'),
     at: x('Release.at'),

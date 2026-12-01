@@ -72,7 +72,9 @@ The founder, 30 Nov 2026: two follow-ups inside WhatsApp's 24 hours, then a day-
 sent, by any delivery. When the desk answers a question from a customer on the job, at once, once a
 person has answered it or once their approval sends the reply, they are queued again from that answer
 (`LeadDeskDeps.quoteAnswered`). Any other reply, such as to a thanks, queues nothing, so their message
-stops them. The quoted stage has no nudge.
+stops them. A turn the desk runs again by itself after the model failed it is judged as the turn
+itself: its reply queues them again only when it answers a question the customer asked. The quoted
+stage has no nudge.
 
 | Follow-up | When, in UK time                                                                                                     | Sender and form                                  |
 | --------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |

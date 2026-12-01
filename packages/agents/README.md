@@ -668,7 +668,12 @@ below names the test or journey that proves it.
   and the case router's questions for it, and never the `answer_ready_reopen_v1` template. Its
   decisions and any send go under the release's run id, apart from the first run's. Proved, with the
   desk queue's replay of a turn that asked something, by the worker's
-  [`rerun-turn.test.ts`](../../apps/worker/src/rerun-turn.test.ts).
+  [`rerun-turn.test.ts`](../../apps/worker/src/rerun-turn.test.ts). The run is also shown the ask
+  the failed run handed to a person, and keeps the router's reading that the turn asked nothing
+  (`HoldRelease.asksNothing`), so its reply times the quote's follow-ups again only when it answers
+  an ask of theirs. Proved by [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), "tells the host a
+  turn the model-retry rule ran again answered a question only when it asked one", and the desk's
+  [`model-retry.test.ts`](../desk/src/model-retry.test.ts).
 - **A sent quote.** The worker reads the case's state and quote from the job's record
   (`LeadDeskDeps.enrich`), so a quote delivered by its own lane is `quoted`; a question about it is
   answered from `read_quote`, to a proven contact, with only the quote's own figures. `read_quote` also reports an
