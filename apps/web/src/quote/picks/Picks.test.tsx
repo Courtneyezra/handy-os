@@ -119,6 +119,18 @@ describe('instant price and named offers', () => {
     expect(client.fake.offerBookings).toEqual([]);
   });
 
+  // Intent: the founder's week counts Book tapped from what the page records.
+  it('records a Book tap from a named handyman’s bar', async () => {
+    const page = expressView();
+    const { api } = show(picksView({ offers: [DEV] }), page);
+    await screen.findByText('Dev');
+    fireEvent.click(card(/^Dev/));
+    const tapped = () => api.interactions.filter((i) => i.name === 'book_tapped');
+    expect(tapped()).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Book Dev' }));
+    expect(tapped()).toEqual([{ name: 'book_tapped', versionId: page.quote!.versionId }]);
+  });
+
   it('opens why to trust the instant price from its card, with no figures', async () => {
     show(picksView());
     const toggle = await screen.findByRole('button', { name: 'Why this price?' });

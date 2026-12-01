@@ -10,6 +10,24 @@ import { answer, renderApp } from '../test/harness';
 const door = { jobId: job(1).jobId, title: 'Hang a door' };
 const tap = { jobId: job(2).jobId, title: 'Fix a tap' };
 
+/** Door was booked; the tap's quote was sent and opened, and Book never tapped. */
+const funnel: FounderBody['week']['funnel'] = [
+  { label: 'Enquiries', count: 2, jobs: [door, tap] },
+  { label: 'Scoped', count: 2, jobs: [door, tap] },
+  { label: 'Quote sent', count: 2, jobs: [door, tap] },
+  { label: 'Opened', count: 2, jobs: [door, tap] },
+  { label: 'Book tapped', count: 1, jobs: [door] },
+  { label: 'Accepted', count: 1, jobs: [door] },
+  { label: 'Booked', count: 1, jobs: [door] },
+];
+
+/** A funnel as it reads on screen: each step's name and its figure. */
+const drawn = (section: HTMLElement) =>
+  [...section.querySelectorAll('.hs-fun .r')].map((row) => [
+    row.querySelector('span')!.textContent,
+    row.querySelector('b')!.textContent,
+  ]);
+
 function busyWeek(): FounderBody {
   const empty = emptyFounderView();
   return {
@@ -20,15 +38,9 @@ function busyWeek(): FounderBody {
       quoteToBooking: { rate: 0.5, numerator: 1, denominator: 2, jobs: [door] },
       firstReply: { seconds: 80, jobs: [door] },
       enquiryToQuote: { seconds: 11_400, jobs: [door] },
-      funnel: [
-        { label: 'Enquiries', count: 2, jobs: [door, tap] },
-        { label: 'Scoped', count: 2, jobs: [door, tap] },
-        { label: 'Quoted', count: 2, jobs: [door, tap] },
-        { label: 'Accepted', count: 1, jobs: [door] },
-        { label: 'Booked', count: 1, jobs: [door] },
-      ],
-      largestDrop: { from: 'Quoted', to: 'Accepted', count: 1, jobs: [tap] },
-      channels: [{ channel: 'whatsapp', enquiries: 2, booked: 1, jobs: [door, tap] }],
+      funnel,
+      largestDrop: { from: 'Opened', to: 'Book tapped', count: 1, jobs: [tap] },
+      channels: [{ channel: 'whatsapp', funnel }],
       handymen: {
         firstTook: { rate: 0.5, numerator: 1, denominator: 2, jobs: [door] },
         typicalAnswer: { seconds: 540, jobs: [door] },
@@ -89,6 +101,34 @@ describe('the founder’s week', () => {
     expect(reviews).toHaveTextContent('—');
     expect(reviews).toHaveTextContent('not available');
     expect(screen.getByText('No handymen on the roster.')).toBeInTheDocument();
+  });
+
+  // Intent: the week shows every step from enquiry to booked, and each channel the same steps.
+  it('draws each step of the week’s funnel, and the same steps for each channel', async () => {
+    renderApp({ answers: { ...owner, ...answer('founderView', busyWeek()) } });
+    const week = await screen.findByRole('region', { name: 'Where enquiries went' });
+    const steps = [
+      ['Enquiries', '2'],
+      ['Scoped', '2'],
+      ['Quote sent', '2'],
+      ['Opened', '2'],
+      ['Book tapped', '1'],
+      ['Accepted', '1'],
+      ['Booked', '1'],
+    ];
+    expect(drawn(week)).toEqual(steps);
+    expect(week).toHaveTextContent('Biggest drop: 1 from Opened to Book tapped.');
+    // The Booked step can hold a job no quote link reached, so this list names the narrower count.
+    expect(screen.getByRole('button', { name: 'Show the 1 job booked from a sent quote' })).toBeVisible();
+    const whatsapp = within(screen.getByRole('region', { name: 'By channel' })).getByRole('group', {
+      name: 'WhatsApp',
+    });
+    expect(drawn(whatsapp)).toEqual(steps);
+    await userEvent.click(within(whatsapp).getByRole('button', { name: 'Show the 2 WhatsApp enquiries' }));
+    expect(within(whatsapp).getByRole('link', { name: 'Fix a tap' })).toHaveAttribute(
+      'href',
+      `/jobs/${tap.jobId}`,
+    );
   });
 
   it('opens the jobs behind a figure, and lists a refund past £250 on the job without a way to pay it here', async () => {
