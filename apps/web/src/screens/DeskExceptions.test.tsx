@@ -787,15 +787,20 @@ describe('the exceptions queue', () => {
     ]);
   });
 
-  it('offers only Close for a quote that cannot go as it is, and says why', async () => {
-    const changed: ExceptionItem = {
+  it.each([
+    ['work_changed', 'The work changed after it was priced, so it cannot be sent as it is.'],
+    // No vetted handyman fits the job, as the price writer judges it: Ben is told why there is no Send.
+    [
+      'nobody_fits',
+      'No approved, insured handyman covers this job’s trades, accreditations and area, so nobody could be booked. It cannot be sent yet.',
+    ],
+  ] as const)('offers only Close for a quote that is %s, and says why', async (state, why) => {
+    const stuck: ExceptionItem = {
       ...unsentQuote,
-      unsentQuote: { ...unsentQuote.unsentQuote!, state: 'work_changed' },
+      unsentQuote: { ...unsentQuote.unsentQuote!, state },
     };
-    renderApp({ answers: unsentAnswers(changed) });
-    expect(
-      await screen.findByText('The work changed after it was priced, so it cannot be sent as it is.'),
-    ).toBeVisible();
+    renderApp({ answers: unsentAnswers(stuck) });
+    expect(await screen.findByText(why)).toBeVisible();
     expect(screen.getByRole('button', { name: 'Close without sending' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: /send quote|try sending/i })).toBeNull();
   });
