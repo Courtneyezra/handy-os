@@ -3218,6 +3218,44 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
     expect(answered).toEqual([{ jobId: 'job-1', turnId: reply.id }]);
   });
 
+  // The same cadence: a draft the desk runs again answers no question, though a release starts it.
+  it('does not tell the host a draft run again answered a question when its wait line goes', async () => {
+    const answered: unknown[] = [];
+    const failures: Error[] = [new DraftModelError('the gateway answered 503', { status: 503 })];
+    const { door, started } = waitDoor(
+      [
+        { tools: [send('Is it an internal door?')] },
+        final(),
+        { tools: [scoped, ready, send(PROMISE)] },
+        final(),
+      ],
+      async () => ({ promise: 'within_the_hour', line: HOUR }),
+      {
+        onReady: async () => {
+          const failure = failures.shift();
+          if (failure) throw failure;
+          return { versionId: 'draft-1', openQuestions: [], awaitingAnswers: false };
+        },
+        quoteAnswered: async (_file, reply) => void answered.push(reply),
+      },
+    );
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Can you fit some doors?' });
+    first.file.contactJobId = 'job-1';
+    const { file } = await door.message({ from: DRAMA_PHONE, text: ASKED });
+    const item = file.held.find((held) => held.reason.startsWith(DRAFT_START_HOLD))!;
+    const person = item.approver.kind === 'human' ? item.approver : item.approver.then;
+    item.approver = { kind: 'rules', id: 'draft-retry', then: person };
+    const released = releaseItem(file, item.id, item.approver, 'Draft run again by itself');
+    if (!released.ok) throw new Error(released.reason);
+    expect(started).toEqual([]);
+    await door.desk.released(file, item.id);
+    // The wait line went on the retry, so the run reached the point a released answer is reported from.
+    const reply = file.turns.findLast((turn) => turn.direction === 'outbound')!;
+    expect(reply.body).toContain(HOUR);
+    expect(started).toEqual([expect.objectContaining({ jobId: 'job-1', turnId: reply.id })]);
+    expect(answered).toEqual([]);
+  });
+
   it('tells the customer the price comes within the hour when a handyman has to price it', async () => {
     const { door, started, asked } = waitDoor(
       [

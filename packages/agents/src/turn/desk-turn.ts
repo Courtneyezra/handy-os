@@ -1597,7 +1597,7 @@ async function leadTurn(
   // answered) runs the quote's follow-ups on from itself. After any other reply their message stays
   // the last word, which stops them.
   const answers =
-    trigger === 'released' ||
+    (trigger === 'released' && !hooks.redraft) ||
     (trigger === 'inbound' &&
       !hooks.asksNothing &&
       !!result.requestOutcomes?.some(
