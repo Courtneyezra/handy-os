@@ -1,9 +1,9 @@
 /**
  * What the record holds about a quote a customer has not booked: their steps on the quote page, the
- * follow-ups that have gone, and whether a message of theirs has been recorded since. The worker's
- * follow-ups and the desk's quiet-quote watch both read these here, so they cannot disagree on them.
- * Only the worker also counts a message intake has kept but not recorded.
+ * follow-ups that have gone, and whether they have written since. The worker's follow-ups and the
+ * desk's quiet-quote watch both read these here, so they cannot disagree on them.
  */
+import { unrecordedInboundSince } from '@handy-os/comms';
 import {
   QuoteStop,
   type QuoteFollowUpStep,
@@ -104,13 +104,15 @@ export async function quoteFollowUpsSent(
 }
 
 /**
- * Whether the customer has written, in any conversation of theirs, since the message recorded at
- * `seq` on the event record. The record's order, not the clock, says which came first.
+ * Whether the customer has written since the message recorded at `since.seq` on the event record, at
+ * `since.at`: a turn of theirs in any conversation, or a message from one of their numbers that intake
+ * kept and has not recorded. The record's order, not the clock, says which turn came first; a kept
+ * message has no place on the record, so its arrival time is read against `since.at`.
  */
 export async function customerWroteAfter(
   scope: BusinessScope,
   partyId: string,
-  seq: number,
+  since: { seq: number; at: Date },
 ): Promise<boolean> {
   const [wrote] = await scope.tx
     .select({ id: turns.id })
@@ -124,11 +126,11 @@ export async function customerWroteAfter(
       and(
         eq(events.businessId, scope.businessId),
         eq(events.type, 'turn.recorded'),
-        gt(events.seq, seq),
+        gt(events.seq, since.seq),
         eq(turns.direction, 'inbound'),
         eq(conversations.partyId, partyId),
       ),
     )
     .limit(1);
-  return !!wrote;
+  return !!wrote || (await unrecordedInboundSince(scope, partyId, since.at));
 }

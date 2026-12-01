@@ -162,6 +162,36 @@ async function writesIn(phone: string, body: string, profileName: string | null 
   return arrived;
 }
 
+/**
+ * They write, and the webhook keeps it as it does when storing the turn fails, until `lift`. The
+ * kept row's words go once it is taken in, so its status is read by the provider's id.
+ */
+async function writesUnrecorded(phone: string, body: string) {
+  const message = {
+    channel: 'whatsapp' as const,
+    from: `whatsapp:${phone}`,
+    to: `whatsapp:${business.businessPhone}`,
+    body,
+    profileName: 'Alex Example',
+    providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+  };
+  const lift = await refuseInserts(t, 'turns', `new.body = '${body}'`);
+  const failure = await receiveMessage(t.db, business, message, { now }).then(
+    () => null,
+    (error: unknown) => error,
+  );
+  if (!failure) throw new Error('intake recorded the message');
+  await keepInboundForRetry(t.db, business, message, failure, { now });
+  const kept = async () =>
+    (
+      await t.admin<{ status: string }>(
+        'select status from inbound_receipts where business_id=$1 and provider_message_id=$2',
+        [business.businessId, message.providerMessageId],
+      )
+    ).map((row) => row.status);
+  return { lift, kept };
+}
+
 async function newJob(customerPartyId: string) {
   return withBusiness(t.db, business, async (scope) => {
     const by = systemActor('test');
@@ -785,36 +815,6 @@ describe('no follow-up goes', () => {
 // The approved plan's rule that nothing goes once the customer has written since, for writing
 // intake could not record: kept for its next try, or given up on and left on Ben's card.
 describe('a message intake could not record', () => {
-  /**
-   * They write, and the webhook keeps it as it does when storing the turn fails, until `lift`. The
-   * kept row's words go once it is taken in, so its status is read by the provider's id.
-   */
-  async function writesUnrecorded(phone: string, body: string) {
-    const message = {
-      channel: 'whatsapp' as const,
-      from: `whatsapp:${phone}`,
-      to: `whatsapp:${business.businessPhone}`,
-      body,
-      profileName: 'Alex Example',
-      providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
-    };
-    const lift = await refuseInserts(t, 'turns', `new.body = '${body}'`);
-    const failure = await receiveMessage(t.db, business, message, { now }).then(
-      () => null,
-      (error: unknown) => error,
-    );
-    if (!failure) throw new Error('intake recorded the message');
-    await keepInboundForRetry(t.db, business, message, failure, { now });
-    const kept = async () =>
-      (
-        await t.admin<{ status: string }>(
-          'select status from inbound_receipts where business_id=$1 and provider_message_id=$2',
-          [business.businessId, message.providerMessageId],
-        )
-      ).map((row) => row.status);
-    return { lift, kept };
-  }
-
   const firstFollowUpJobs = (customer: Customer) =>
     t.admin<{ status: string }>(
       `select status from queue.jobs where business_id=$1 and type='quote.follow_up'
@@ -1116,6 +1116,38 @@ describe("the quiet-quote watch on Ben's desk", () => {
     clock += MINUTE;
     await writesIn(customer.phone, 'Which day could you come?');
     expect(await onTheDesk(customer)).toMatchObject({ quiet: false });
+  });
+
+  // As the follow-ups stop for it: a message intake kept and has not recorded is a reply.
+  it('ends when intake keeps a message of theirs it cannot record, waiting or given up on', async () => {
+    const customer = await quotedCustomer();
+    await runUntil(at(customer.day, '09:00', 1));
+    expect(await onTheDesk(customer)).toMatchObject({ quiet: true, followUps: ['first', 'second'] });
+
+    clock += MINUTE;
+    const { lift, kept } = await writesUnrecorded(customer.phone, 'Could you come on Saturday instead?');
+    try {
+      expect(await kept()).toEqual(['pending']);
+      expect(await onTheDesk(customer)).toMatchObject({ quiet: false });
+      // Kept at 09:01, its five tries end by 09:09.
+      await runUntil(at(customer.day, '09:10', 1));
+      expect(await kept()).toEqual(['failed']);
+      expect(await onTheDesk(customer)).toMatchObject({ quiet: false });
+    } finally {
+      await lift();
+    }
+  });
+
+  it('does not start at follow-up 2’s time when a kept message of theirs stopped it', async () => {
+    const customer = await quotedCustomer();
+    await runUntil(at(customer.day, '12:30'));
+    const { lift } = await writesUnrecorded(customer.phone, 'Is the washer included in that?');
+    try {
+      await runUntil(at(customer.day, '09:00', 1));
+    } finally {
+      await lift();
+    }
+    expect(await onTheDesk(customer)).toMatchObject({ quiet: false, followUps: ['first'] });
   });
 
   it('waits while follow-up 2 is moved to a later time', async () => {
