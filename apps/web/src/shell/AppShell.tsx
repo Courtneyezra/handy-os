@@ -1,6 +1,7 @@
 /**
- * Navigation follows capabilities. The handyman uses the approved dark shell; desk and founder
- * retain the reference shell and wide layout.
+ * Navigation follows capabilities. The handyman uses the approved dark shell and Ben's Today screen
+ * its own (`DeskShell`); the other desk pages and the founder's keep the reference shell and wide
+ * layout.
  */
 import { routeOpenTo, type MeView } from '@handy-os/contracts';
 import { Body, Button, HandymanTabs, OutlineIcon, Screen, TopBar } from '@handy-os/ui';
@@ -10,7 +11,7 @@ import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import handyMark from '../assets/handy-mark.png';
 import { useNow } from '../lib/clock';
 import { FEED_AGAIN, navFor, type NavItem } from './nav';
-import './desk-dark.css';
+import { DeskShell } from './DeskShell';
 
 function NavLinks({ items, location }: { items: NavItem[]; location: string }) {
   return (
@@ -162,22 +163,12 @@ export function AppShell({
     );
   }
 
-  // Ben's one screen wears the handyman app's look: dark slate, amber, the Handy mark top left.
-  if (location === '/desk') {
+  if (location === '/desk')
     return (
-      <Screen surface="dark" layout="wide" className="hs-desk-dark" style={{ minHeight: '100dvh' }}>
-        <header className="dk-top">
-          <img src={handyMark} alt="" />
-          <b>Handy</b>
-          <span className="dk-who">{me.displayName}</span>
-          <button type="button" className="dk-out" onClick={onSignOut}>
-            Sign out
-          </button>
-        </header>
-        <Body>{children}</Body>
-      </Screen>
+      <DeskShell me={me} onSignOut={onSignOut}>
+        {children}
+      </DeskShell>
     );
-  }
 
   return (
     <Screen surface="internal" layout={wide ? 'wide' : 'column'} style={{ minHeight: '100dvh' }}>

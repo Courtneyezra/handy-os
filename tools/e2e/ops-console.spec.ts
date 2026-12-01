@@ -1,45 +1,11 @@
-import { expect, test, type Page, type Locator } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+import { deskCard, openDeskCard } from './desk';
 
 interface Fixture {
   businessId: string;
   inboxJobId: string;
   refundQuote: { jobId: string; token: string };
 }
-/** The sheet a row of Needs you opens over the lanes. */
-const deskSheet = (page: Page) => page.getByRole('dialog', { name: 'Needs you' });
-
-/**
- * Ben's overview at /desk, with one card found among the rows of Needs you. A row is one customer's
- * stack (the founder, 23 Nov 2026): it opens a sheet holding all of that customer's cards, the first
- * open and the older ones folded. The rows are tried in turn; every fold is opened, the outer one
- * first, and the card is found by what it says. What only the sheet says (its heading, the job under
- * it) is about the stack's first card. Returns that card alone, so what is done next is done to it.
- */
-async function openDeskCard(page: Page, matches: (within: Page | Locator) => Locator): Promise<Locator> {
-  await page.goto('/desk');
-  const lane = page.getByRole('region', { name: 'Needs you' });
-  await expect(lane).toBeVisible();
-  const rows = lane.locator('button.dv-row');
-  await expect(rows.first()).toBeVisible();
-  const sheet = deskSheet(page);
-  const total = await rows.count();
-  for (let index = 0; index < total; index += 1) {
-    await rows.nth(index).tap();
-    await expect(sheet).toBeVisible();
-    for (const fold of ['details.dv-older', 'details.dv-more']) {
-      const shut = sheet.locator(`${fold}:not([open]) > summary`);
-      while ((await shut.count()) > 0) await shut.first().tap();
-    }
-    const cards = sheet.locator('.dk-decide > .dv-slim, .dk-decide > .dv-older > ol > li');
-    const said = cards.filter({ has: matches(page) });
-    if ((await said.count()) > 0) return said.first();
-    if ((await matches(sheet).count()) > 0) return cards.first();
-    await sheet.getByRole('button', { name: 'Close', exact: true }).tap();
-    await expect(sheet).toHaveCount(0);
-  }
-  throw new Error('No card in Needs you matches');
-}
-
 async function person(page: Page, name: string) {
   await page.goto('/');
   await page.evaluate((value) => localStorage.setItem('iphone-person', value), name);
@@ -51,14 +17,14 @@ test('the desk bar leads the content, and metrics and autonomy sit under More, B
   await person(page, 'owner');
   await page.goto('/desk');
   const navigation = page.getByRole('navigation', { name: 'Desk', exact: true });
-  await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
+  const panels = page.getByRole('button', { name: /^Jobs/ });
+  await expect(panels).toBeVisible();
   const navBox = (await navigation.boundingBox())!;
-  const headingBox = (await page.getByRole('heading', { name: 'Today', exact: true }).boundingBox())!;
+  const contentBox = (await panels.boundingBox())!;
   expect(navBox.y).toBeGreaterThanOrEqual(0);
-  expect(navBox.y + navBox.height).toBeLessThan(headingBox.y);
-  await expect(navigation.getByRole('link', { name: 'Today', exact: true })).toBeVisible();
+  expect(navBox.y + navBox.height).toBeLessThan(contentBox.y);
   await expect(navigation.getByRole('link', { name: 'Metrics', exact: true })).toBeHidden();
-  await navigation.getByText('More', { exact: true }).tap();
+  await navigation.getByLabel('More pages').tap();
   const advanced = navigation.getByRole('group', { name: 'Builder tools', exact: true });
   const metrics = advanced.getByRole('link', { name: 'Metrics', exact: true });
   await metrics.tap();
@@ -178,9 +144,11 @@ test('Ben requests a refund with a reason and resolves it from the queue', async
   await refund.getByLabel('Why the refund is given').selectOption('quality');
   await expect(refund.getByLabel('Why the refund is given')).toHaveValue('quality');
   await refund.getByRole('button', { name: 'Refund the customer', exact: true }).tap();
-  await expect(deskSheet(page).getByText('A refund of £1.00 was asked for.')).toHaveCount(0);
+  await expect(deskCard(page).getByText('A refund of £1.00 was asked for.')).toHaveCount(0);
   await page.reload();
-  await expect(
-    page.getByRole('region', { name: 'Needs you' }).getByText('Repair the synthetic cupboard'),
-  ).toHaveCount(0);
+  await page.getByRole('button', { name: /^Jobs/ }).tap();
+  const waiting = page.getByRole('region', { name: 'Waiting on you', exact: true });
+  // The row that is always there once the queue has been read.
+  await expect(waiting.getByRole('button', { name: 'Opening invoices' })).toBeVisible();
+  await expect(waiting.getByText('Repair the synthetic cupboard')).toHaveCount(0);
 });

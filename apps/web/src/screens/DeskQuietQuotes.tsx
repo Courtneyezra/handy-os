@@ -10,7 +10,6 @@ import {
   type QuoteStopReason,
 } from '@handy-os/contracts';
 import { dayTimeLabel } from '../lib/format';
-import type { DeskCardTarget } from './DeskCard';
 
 const STOP_WORDS: Record<QuoteStopReason, string> = {
   no_days: 'no day to book',
@@ -85,44 +84,45 @@ function followUpWords(steps: readonly QuoteFollowUpStep[]): string {
 
 export function QuietQuotes({
   quotes,
-  onOpen,
+  open,
+  onJob,
 }: {
   quotes: readonly HomeQuietQuote[];
-  onOpen: (target: DeskCardTarget) => void;
+  /** What is on the stage now. */
+  open: string | null;
+  onJob: (jobId: string) => void;
 }) {
   if (!quotes.length) return null;
   return (
-    <section aria-label="Quiet quotes" className="dv-lane hs-stack">
-      <h2 className="dv-lane-title">
-        Quiet quotes <span>{quotes.length}</span>
-      </h2>
-      <ul className="dv-list">
+    <section aria-label="Quiet quotes" className="hb-group hb-quiet">
+      <h3 className="hb-label">
+        Quiet quotes <span className="hb-mono">{quotes.length}</span>
+      </h3>
+      <ul className="hb-list">
         {quotes.map((quote) => (
-          <li key={quote.jobId} className="dv-card">
+          <li key={quote.jobId}>
             <button
               type="button"
-              className="dv-row"
-              aria-haspopup="dialog"
-              onClick={() => onOpen({ kind: 'job', jobId: quote.jobId })}
+              className="hb-row"
+              aria-current={open === quote.jobId ? 'true' : undefined}
+              onClick={() => onJob(quote.jobId)}
             >
-              <span className="dv-row-main">
-                <span className="dv-tag dv-tag-a">Watch</span>
-                <b>{quote.title}</b>
-                <small>
+              <span className="hb-dot hb-dot-ring" aria-hidden="true" />
+              <span className="hb-row-main">
+                <span className="hb-row-about hb-watch">Watch</span>
+                <span className="hb-row-title">{quote.title}</span>
+                <span className="hb-row-about">
                   {[quote.district, `Quoted ${dayTimeLabel(quote.quotedAt)}`].filter(Boolean).join(' · ')}
-                </small>
-                <small>
+                </span>
+                <span className="hb-row-about">
                   {`${quote.stop ? stopWords(quote.stop) : REACH_WORDS[quote.reach]} · ${followUpWords(quote.followUps)}`}
-                </small>
-              </span>
-              <span className="dv-chev" aria-hidden="true">
-                ›
+                </span>
               </span>
             </button>
           </li>
         ))}
       </ul>
-      <p className="dv-why">{`Clears when they book or reply, or after ${QUOTE_QUIET_WATCH_DAYS} days.`}</p>
+      <p className="hb-empty">{`Clears when they book or reply, or after ${QUOTE_QUIET_WATCH_DAYS} days.`}</p>
     </section>
   );
 }

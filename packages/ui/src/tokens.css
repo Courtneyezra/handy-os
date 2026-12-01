@@ -1,4 +1,6 @@
 /* Generated from tokens.json */
+/* The .hs-bens-desk values are adapted from Infinitary (src/renderer/src/design/tokens).
+   Copyright (c) 2026 Infinitary Labs, Inc. MIT License: apps/web/public/third-party-notices.txt. */
 :root {
   --navy: #1b2a4a;
   --amber: #f5a623;
@@ -122,4 +124,59 @@
   font-weight: 700;
   letter-spacing: 0.13em;
   text-transform: uppercase;
+}
+
+/* Ben's Today screen (ruling 288): dark unless he picks light. */
+.hs-bens-desk {
+  --desk-bg-0: #05070d;
+  --desk-bg-1: #0a0e18;
+  --desk-bg-2: #0f1424;
+  --desk-bg-3: #161c30;
+  --desk-line-1: rgba(150, 180, 255, 0.2);
+  --desk-line-2: rgba(150, 180, 255, 0.24);
+  --desk-edge: #66738f;
+  --desk-fg-1: #e9eef8;
+  --desk-fg-2: #98a4bd;
+  --desk-fg-3: #7a86a0;
+  --desk-accent: #7fdcff;
+  --desk-accent-text: #7fdcff;
+  --desk-accent-strong: #38aae6;
+  --desk-accent-dim: rgba(127, 220, 255, 0.14);
+  --desk-accent-glow: rgba(127, 220, 255, 0.35);
+  --desk-on-accent: #05070d;
+  --desk-warn: #ffa257;
+  --desk-warn-dim: rgba(255, 162, 87, 0.14);
+  --desk-danger: #ff6b52;
+  --desk-danger-dim: rgba(255, 107, 82, 0.12);
+  --desk-idle: #5d6884;
+  --desk-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 24px 48px -24px rgba(0, 0, 0, 0.6);
+  --desk-font-sans: 'Space Grotesk', system-ui, sans-serif;
+  --desk-font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --desk-radius-sm: 6px;
+  --desk-radius-md: 10px;
+  --desk-radius-lg: 16px;
+}
+.hs-bens-desk[data-theme='light'] {
+  --desk-bg-0: #eef1f7;
+  --desk-bg-1: #f7f9fc;
+  --desk-bg-2: #ffffff;
+  --desk-bg-3: #e7ecf5;
+  --desk-line-1: rgba(30, 50, 90, 0.18);
+  --desk-line-2: rgba(30, 50, 90, 0.26);
+  --desk-edge: #76829c;
+  --desk-fg-1: #151b2b;
+  --desk-fg-2: #4d5a75;
+  --desk-fg-3: #5a6680;
+  --desk-accent: #0e8fd0;
+  --desk-accent-text: #086391;
+  --desk-accent-dim: rgba(14, 143, 208, 0.1);
+  --desk-accent-glow: rgba(14, 143, 208, 0.25);
+  --desk-warn: #9a5210;
+  --desk-warn-dim: rgba(217, 122, 31, 0.12);
+  --desk-danger: #b03a20;
+  --desk-danger-dim: rgba(207, 74, 46, 0.1);
+  --desk-idle: #76829c;
+  --desk-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 12px 32px -12px rgba(20, 30, 60, 0.28),
+    0 2px 8px -2px rgba(20, 30, 60, 0.1);
 }
