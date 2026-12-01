@@ -3756,6 +3756,113 @@ describe("a new web form enquiry is the desk's to answer, not Ben's (the founder
   );
 });
 
+/**
+ * A new web form whose first message is enough to price and also asks something (a live run of 30 Nov
+ * 2026 asked whether the new doors could go in the old frames). WhatsApp's 24-hour window is shut, so
+ * the lead can stage only the approved acknowledgement, and the quote goes as the turn's reply in its
+ * fixed words. The question gets an answer, or reaches Ben as unanswered.
+ */
+describe('a question on a new web form that is quoted on its first turn', () => {
+  const QUESTION = 'Can you fit them in the old frames?';
+  const ENQUIRY = `I have three internal pine doors to fit in the existing frames, and I have the doors. ${QUESTION}\n\nPostcode: NG7 4DU`;
+  const QUOTE_WORDS =
+    'Hi there, your quote is ready. Everything is on the link, the itemised price and the booking: https://q.example.invalid/q/x. Any questions, just reply here.';
+  const scoped = {
+    name: 'update_brief',
+    input: {
+      category: 'odd_jobs',
+      fields: [
+        { key: 'job_type', value: 'fit door', confidence: 0.95, evidence_message: 1 },
+        { key: 'customer_supplies_materials', value: true, confidence: 0.95, evidence_message: 1 },
+        { key: 'door_type__1', value: 'internal pine', confidence: 0.95, evidence_message: 1 },
+        { key: 'existing_frames__1', value: true, confidence: 0.95, evidence_message: 1 },
+        { key: 'postcode', value: 'NG7 4DU', confidence: 0.97, evidence_message: 1 },
+      ],
+    },
+  };
+  const ready = { name: 'transition', input: { to_stage: 'ready' } };
+  const acknowledge = { name: 'send_message', input: { text: '', template: 'web_enquiry_ack_context' } };
+
+  const quotedForm = (steps: Step[]) => {
+    const answers: Array<string | null> = [];
+    const cards: string[] = [];
+    const made = leadDoor(
+      steps,
+      {
+        onReady: async () => ({ versionId: 'version-1', openQuestions: [], awaitingAnswers: false }),
+        ports: () => ({
+          knowledge: () => [],
+          coverage: async () => true,
+          quoteWait: async () => null,
+          deliverQuote: async ({ answer }) => {
+            answers.push(answer);
+            return {
+              outcome: 'sent',
+              sent: { turnId: 'quote-turn', channel: 'whatsapp', body: QUOTE_WORDS },
+            };
+          },
+          gate: (brief, c) => {
+            const verdict = gate(GATE_TAXONOMY, { ...brief, questionsAsked: c.questionsAsked });
+            return { pass: verdict.verdict === 'pass', missing: verdict.missing.map((field) => field.key) };
+          },
+        }),
+      },
+      () => false,
+      { leadFlagCard: async (_file, turn) => void cards.push(turn.id) },
+    );
+    return { ...made, answers, cards };
+  };
+
+  it('puts the question on Ben’s desk beside the quote, holding nothing, when nothing we sent answers it', async () => {
+    const { door, answers, cards } = quotedForm([{ tools: [scoped, ready, acknowledge] }, final()]);
+    const { file } = await door.message({
+      from: DRAMA_PHONE,
+      channel: 'form',
+      text: ENQUIRY,
+      questions: [QUESTION],
+    });
+    // The quote was the turn's one reply, carrying no words of the lead's: the window was shut.
+    expect(answers).toEqual([null]);
+    expect(door.gate.sent).toEqual([]);
+    const form = file.turns.find((t) => t.direction === 'inbound')!;
+    expect(cards).toEqual([form.id]);
+    const notes = file.facts.filter((f) => f.key === LEAD_FLAG_FACT).map((f) => f.value);
+    expect(notes).toEqual([expect.stringContaining(`"${QUESTION}"`)]);
+    expect(file.held).toEqual([]);
+  });
+
+  it('puts nothing on Ben’s desk when the form asked only the price, which the quote answers', async () => {
+    const { door, answers, cards } = quotedForm([{ tools: [scoped, ready, acknowledge] }, final()]);
+    const { file } = await door.message({
+      from: DRAMA_PHONE,
+      channel: 'form',
+      text: 'I have three internal pine doors to fit in the existing frames, and I have the doors. How much would it cost to fit them? Can I get a quote please?\n\nPostcode: NG7 4DU',
+      questions: ['How much would it cost to fit them?', 'Can I get a quote please?'],
+    });
+    expect(answers).toEqual([null]);
+    expect(cards).toEqual([]);
+    expect(file.facts.filter((f) => f.key === LEAD_FLAG_FACT)).toEqual([]);
+    expect(file.held).toEqual([]);
+  });
+
+  it('puts nothing on Ben’s desk when the lead’s answer rode in the quote', async () => {
+    const answer = 'Yes, we can hang new doors in the frames you have.';
+    const { door, answers, cards } = quotedForm([
+      { tools: [scoped, ready, { name: 'send_message', input: { text: answer, template: null } }] },
+      final(),
+    ]);
+    const { file } = await door.message({
+      from: DRAMA_PHONE,
+      text: ENQUIRY.replace('\n\nPostcode: NG7 4DU', ' I am in NG7 4DU.'),
+      questions: [QUESTION],
+    });
+    expect(answers).toEqual([answer]);
+    expect(cards).toEqual([]);
+    expect(file.facts.filter((f) => f.key === LEAD_FLAG_FACT)).toEqual([]);
+    expect(file.held).toEqual([]);
+  });
+});
+
 describe('a business question the knowledge base cannot answer (ruling 277)', () => {
   const steps = (): Step[] => [
     {
