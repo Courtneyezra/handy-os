@@ -65,6 +65,7 @@ import { configureDbos, launchDbos, shutdownDbos } from './dbos/runtime';
 import { startHealthServer } from './health';
 import { deadQueueHandlers, queueHandlers, type HandlerDependencies } from './handlers';
 import { createWorker } from './queue';
+import { LOST_RETRY_SWEEP_INTERVAL_MS, sweepLostRetries } from './lost-retries';
 import { startDeskLoop } from './desk-loop';
 import { scheduleWeeklyPayoutRun } from './payout-run';
 import { scheduleMaterialsImport } from './materials-import';
@@ -330,8 +331,22 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     UNSENT_QUOTE_WATCH_INTERVAL_MS,
   );
+  // Retries an older worker discarded, or that ended with nobody told, go on Ben's queue. Repeated,
+  // because during a deploy the older worker is still claiming after this one has started.
+  const lostRetries = startDeskLoop(
+    () =>
+      sweepLostRetries(handle.db, context, {
+        worker,
+        onError: (error) => reportFailure({ about: 'lost retries' }, error),
+      }).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'lost retries' }, error),
+      ),
+    LOST_RETRY_SWEEP_INTERVAL_MS,
+  );
   const stop = () => {
     const deskStopped = desk.stop();
+    const lostRetriesStopped = lostRetries.stop();
     const retentionStopped = retention.stop();
     const stallWatchStopped = stallWatch.stop();
     const waitingNoticesStopped = waitingNotices.stop();
@@ -344,6 +359,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         stallWatchStopped,
         waitingNoticesStopped,
         unsentQuotesStopped,
+        lostRetriesStopped,
       ])
         .then(() => shutdownDbos({ waitMs: 60_000 }))
         .then(() => system.end())

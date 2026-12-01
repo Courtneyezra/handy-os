@@ -523,3 +523,32 @@ it.each([
     }),
   ]);
 });
+
+// Intent (a reported defect: an older worker discards the newer retry kinds with nobody told): a draft
+// retry that a worker from before commit e66e9f32 marked dead, running no dead handler, reaches Ben.
+it('gives Ben one card for a draft run an older worker discarded', async () => {
+  const f = await failedDraft('+447700900323', PROMISE);
+  const [job] = await f.draftJobs();
+  expect(await f.cards()).toEqual([]);
+  await t.admin(
+    `update queue.jobs set status = 'dead', attempts = 1, finished_at = $2, locked_until = null,
+            last_error = 'Error: case.draft_retry is not in the queue vocabulary'
+      where type = 'case.draft_retry' and payload->>'itemId' = $1`,
+    [job!.payload.itemId, now()],
+  );
+
+  expect(await f.worker.recoverDiscarded()).toBe(1);
+  expect(await f.worker.recoverDiscarded()).toBe(0);
+
+  const [card, ...more] = await f.cards();
+  expect(more).toEqual([]);
+  expect(card!.context.recovery).toMatchObject({
+    sourceId: job!.payload.itemId,
+    failureKind: 'model_failure',
+    caseFileId: job!.payload.caseFileId,
+    itemId: job!.payload.itemId,
+    turnId: f.arrived.turnId,
+    attempts: 1,
+  });
+  expect(f.drafts()).toBe(1);
+});

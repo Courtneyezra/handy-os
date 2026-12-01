@@ -252,6 +252,31 @@ A release is a merge to `main` whose checks pass. `railway.ts` declares each ser
 
 Because the order is not fixed, a migration must be safe while the previous version still serves. A worker or a web app can start before the API's pre-deploy command has finished, so it runs against the schema the migration is changing.
 
+**The worker ships before the API or with it, never after.** A worker that meets a queue job of a
+kind it does not know marks it dead at its first claim and runs no dead handler, so nobody is told.
+The worker must therefore know every kind the API can write. A release starts both together, which
+meets this. When deploying a new version by hand, deploy the worker first and wait for it to answer
+ready before deploying the API. Only the API's pre-deploy command migrates, so if the new worker
+needs the release's migration, deploy both together instead. The first deploy is API first because
+no worker is running yet. Redeploying the version already running, as
+[changing a sender](#changing-a-sender) does, adds no kind.
+
+Releasing together still leaves a few minutes in which the older worker is claiming and the newer
+API or worker has queued work. The newer worker sweeps every minute for what that loses
+([`apps/worker/src/lost-retries.ts`](../apps/worker/src/lost-retries.ts)):
+
+- An `inbound.message.retry` or `case.draft_retry` job dead as `is not in the queue vocabulary` has
+  its dead handler run once, which puts the card on Ben's desk. The job stays dead, with
+  `; its dead handler has since run` added to its error.
+- A kept message still pending more than 8 minutes after it arrived, with no try left queued, is
+  carded the same way. One with a try queued is left to the queue.
+
+The sweep covers those two kinds only. A job of any other new kind that an older worker discards
+stays on the dead-letter list with no card. A change that adds a kind a customer waits on must give
+it a dead handler and add it to `RECOVERABLE_DISCARDS`
+([`apps/worker/src/queue.ts`](../apps/worker/src/queue.ts)), or have its worker deployed before the
+API can write one.
+
 `vroom` is released with the others, so every release rebuilds the route planner, whether or not `deploy/vroom` changed. Staging's file connects only `api`, `worker` and `web` ([staging.md](staging.md#railway-config-plan-and-apply)).
 
 The setting reaches Railway only when it is applied. After a change to a `railway.ts` file, run `railway config plan` and then `railway config apply` for that file. Until then, the same setting can be switched on by hand: in each connected service, tick **Wait for CI**. Applying production's file sets it on all four services; applying staging's sets it on `api`, `worker` and `web`.
@@ -547,7 +572,7 @@ over the open ones on the desk before step 1.
 
 When a new worker deployment answers ready, Railway stops the old one with SIGTERM. The worker starts no new job batch or desk turn. It finishes the job batch and the customer turn it is on, then closes the database pool and exits. A desk turn it had claimed but not started goes back on the queue as due, so the new worker answers it at once. Railway waits 300 seconds (`drainingSeconds` in `railway.ts`) before SIGKILL. That is the desk's lease on a turn (`DESK_PASS_LEASE_MS`): a turn still running after that is taken over by the next worker anyway, counted as a failed attempt, and the gate's record stops a second send. Never set it lower: a worker killed sooner cuts a customer's turn off half way.
 
-Railway starts the new worker before it stops the old one, so from the moment the new one starts until the old one has exited, two workers run. The queue is built for that, as the next paragraph describes. Durable workflows are not proven for it: at launch the new worker resumes the pending workflows of its version ([`apps/worker/src/dbos/runtime.ts`](../apps/worker/src/dbos/runtime.ts)) while the old worker may still hold them, and technical decision 4 names a second worker as the point at which to give each its own executor id. Before real traffic, deploy the worker once while a nudge is waiting and confirm that exactly one nudge is sent.
+Railway starts the new worker before it stops the old one, so from the moment the new one starts until the old one has exited, two workers run. The queue is built for that, as the next paragraph describes, except for a kind the older one does not know ([deploy order](#a-release)). Durable workflows are not proven for it: at launch the new worker resumes the pending workflows of its version ([`apps/worker/src/dbos/runtime.ts`](../apps/worker/src/dbos/runtime.ts)) while the old worker may still hold them, and technical decision 4 names a second worker as the point at which to give each its own executor id. Before real traffic, deploy the worker once while a nudge is waiting and confirm that exactly one nudge is sent.
 
 Queue settlement requires a pending row, the current claim and an unexpired lease. General jobs use
 their monotonically increasing claim attempt; inbound outbox rows use `claim_token`, independently
@@ -577,7 +602,8 @@ cannot provide claim fencing. No new environment setting is required. Leases rem
 with no automatic renewal or cancellation of an already running handler; an expired unstarted batch
 row is skipped. A slow attempt may be replayed, retaining its existing business idempotency key.
 
-General dead handlers receive a business scope in the transaction that owns and settles the claim.
+General dead handlers receive a business scope in the transaction that owns and settles the claim,
+or, for a discarded job [the newer worker recovers](#a-release), the one that marks it recovered.
 They must use that scope for durable recovery and must not open another transaction or perform
 transport. Failed recovery rolls back the terminal settlement, leaving the lease reclaimable.
 `deadQueueHandlers` (`apps/worker/src/handlers.ts`) holds them: a call recording that could not be
@@ -625,7 +651,7 @@ most two test workers. The local fencing seam tests do not establish integrated 
 
 Migrations do not run backwards. Rolling back is the previous deployment, not a database restore.
 
-In Railway, open the service's deployments, find the last good one and choose **Rollback** from its menu: Railway runs that deployment's image again with the variables it had. Roll back `worker`, `api` and `web` to the same release. If the newer release's migration has already been applied, the older image has to tolerate the newer schema. If the API's pre-deploy command runs again on a rollback, it finds nothing to apply.
+In Railway, open the service's deployments, find the last good one and choose **Rollback** from its menu: Railway runs that deployment's image again with the variables it had. Roll back `worker`, `api` and `web` to the same release, the API before the worker: going back, too, the worker must know every kind the API can write ([deploy order](#a-release)). If the newer release's migration has already been applied, the older image has to tolerate the newer schema. If the API's pre-deploy command runs again on a rollback, it finds nothing to apply.
 
 For a rollback across the claim-fencing release, stop patched consumers before starting old ones.
 Leave the nullable claim column in place; no data rollback or lease/token reset is needed. Older
