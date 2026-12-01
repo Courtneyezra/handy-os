@@ -15,6 +15,9 @@
  * `offers` is in Beeston too, but its enquiry gave only the postcode: its property has no door or
  * town, so booking a named handyman on it asks for the full address first.
  *
+ * `tiered` is drafted as the quote agent drafts it, with the date tiers from config and no nearby
+ * day suggested yet, so Handy's price opens on Pick a Day's first day.
+ *
  * `unsure` carries her own photos and a video (`addCustomerMedia`): the repository's free-licence
  * journey media and the drawn test-pattern video, never a customer's. The others carry none, so the
  * lobby shows both its drawn frames and her real ones.
@@ -35,7 +38,8 @@ import { and, eq } from 'drizzle-orm';
 const BY = systemActor('e2e-picks');
 const BEESTON = { latitude: 52.9254, longitude: -1.2155 };
 const LONDON = { latitude: 51.5072, longitude: -0.1276 };
-const SKILLS = ['plumbing', 'shelving'];
+/** The trades of the quotes' lines: `tiered` adds a sticking back door, which needs door fitting. */
+const SKILLS = ['plumbing', 'shelving', 'door_fitting'];
 /**
  * Ben vetted the cast the week before. A draft is priced at the frozen `Date` (the fixture clock's
  * start), which `now()` has already ticked past: a handyman approved at `now()` is not yet vetted when
@@ -45,7 +49,7 @@ const VETTED_ON = new Date('2026-10-01T09:00:00Z');
 /** The skill only Sam has: the `noDays` job needs it. */
 const GAS = 'gas_fitting';
 
-export type CustomerPicksName = 'instant' | 'fastTrack' | 'offers' | 'guide' | 'unsure' | 'noDays';
+export type CustomerPicksName = 'instant' | 'fastTrack' | 'offers' | 'guide' | 'unsure' | 'noDays' | 'tiered';
 export interface CustomerPicksFixtures {
   tokens: Record<CustomerPicksName, string>;
   jobs: Record<CustomerPicksName, string>;
@@ -129,12 +133,21 @@ export async function seedCustomerPicksFixtures(
     // The agent unsure of the scope, Ben silent: Handy's price still sold, at the top of the guide, checked first.
     ['unsure', false],
     ['noDays', true],
+    ['tiered', true],
   ] as const) {
     // Nobody holds the job: the system approves Handy's price, as it does for a job sent under picks.
     const fixture = await seedQuoteFixture(db, business, {
       handyman: '',
       lead: false,
       title: `Picks ${name}`,
+      ...(name === 'tiered'
+        ? {
+            choice: {
+              explanation: 'The dripping tap, three shelves and the sticking back door.',
+              now: now(),
+            },
+          }
+        : {}),
     });
     jobs.set(name, fixture.jobId);
     tokens[name] = fixture.token;
@@ -244,7 +257,9 @@ export async function seedCustomerPicksFixtures(
             .where(and(eq(schema.quotes.businessId, scope.businessId), eq(schema.quotes.jobId, jobId)));
           const price = Math.round((version!.total * offer.percent) / 100) * 100;
           // Each job takes its own days: a handyman's diary holds one job to a day.
-          const later = { instant: 0, guide: 2, fastTrack: 4, unsure: 6, offers: 8, noDays: 10 }[name];
+          const later = { instant: 0, guide: 2, fastTrack: 4, unsure: 6, offers: 8, noDays: 10, tiered: 12 }[
+            name
+          ];
           const day = ukDay(new Date(now().getTime() + (offer.daysAhead + later) * 86_400_000));
           await makeOffer(
             scope,
