@@ -83,7 +83,8 @@ export type UnassignedReason = (typeof UNASSIGNED_REASONS)[number];
  *   not_gone       it is approved, and its link has not reached the customer
  *   undeliverable  its link was refused or every try failed, and the same version is not tried again
  *   no_address     there is no phone number or email address to send it to
- *   nobody_vetted  no handyman holds the job and none is approved and insured, so nobody could be booked
+ *   nobody_fits    no handyman holds the job and no vetted one covers its trades, accreditations and
+ *                  area (`eligibleForJob`, as the price writer asks), so nobody could be booked
  *   sent_back      the handyman sent it back to the desk
  *   work_changed   the job's work changed after it was priced
  *   job_ended      the job is finished or closed
@@ -95,7 +96,7 @@ export const UNSENT_QUOTE_STATES = [
   'not_gone',
   'undeliverable',
   'no_address',
-  'nobody_vetted',
+  'nobody_fits',
   'sent_back',
   'work_changed',
   'job_ended',
