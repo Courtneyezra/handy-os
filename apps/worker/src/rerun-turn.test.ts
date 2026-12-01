@@ -7,9 +7,11 @@
  * The intent is the ask of 1 Dec 2026 to fix every fault found in re-run turns: a question asked
  * beside the price reaches Ben's desk whether the model-retry rule or the desk queue ran the turn
  * again, a web form customer whose turn the rule ran again is never told an answer is ready when
- * nothing answered them, and a run of quick messages is read whole when the rule runs it again. Its
- * follow-up: the question reaches Ben's desk too when the desk reads the message on a later pass,
- * after it waited behind another pass on its case or was held until the customer named its job.
+ * nothing answered them, a run of quick messages is read whole when the rule runs it again, and a
+ * customer whose next message was answered while the rule waited has no second reply to the one the
+ * model failed, its question going to Ben's desk instead. Its follow-up: the question reaches Ben's
+ * desk too when the desk reads the message on a later pass, after it waited behind another pass on its
+ * case or was held until the customer named its job.
  *
  * The models are scripted and the providers are fakes: no key is read and nothing is spent. Where a
  * case is quoted, the draft and the quote's delivery are stand-ins. The customers are invented, on
@@ -320,6 +322,52 @@ it('reads every message of a quick run again, so stress in an earlier one reache
   expect(quote.answers).toEqual([null]);
   expect(desk).toContain('stress');
 });
+
+it.each([
+  ['WhatsApp', '+447700900878', (phone: string) => whatsApp(phone, DOORS)],
+  ['web form', '+447700900879', (phone: string) => webForm(phone, DOORS, null)],
+])(
+  'sends no second reply to a %s message the model failed once the next message is answered, and names its question on Ben’s desk',
+  async (_channel, phone, writesIn) => {
+    let reachable = false;
+    // As a model would, each turn it answers asks the next thing it needs.
+    const asks = [PREHUNG, 'Have you got the hinges and handles for them too?'];
+    let answered = 0;
+    const b = bench(
+      failsUntil(
+        () => reachable,
+        (call) => {
+          const closing = call.messages?.at(-1)?.role === 'tool_results';
+          const text = asks[closing ? answered - 1 : answered++]!;
+          return turnOf(scope(field('job_type', 'fit door')), {
+            name: 'send_message',
+            input: { text, template: null },
+          })(call);
+        },
+      ),
+      undefined,
+      (message) => enquiry(message.includes(QUESTION) ? {} : { questions: [] }),
+    );
+    const conversationId = await writesIn(phone);
+    expect(await b.work()).toMatchObject([{ outcome: 'handled', result: { decision: 'hold' } }]);
+
+    // The model is back before the rule's run falls due, and the customer writes again.
+    reachable = true;
+    later(30_000);
+    await whatsApp(phone, 'There are three of them, all the same size.');
+    expect(await b.work()).toMatchObject([{ outcome: 'handled', result: { delivered: true } }]);
+    later(MODEL_RETRY_DELAYS_MS[0]);
+    await b.worker.runDue();
+
+    const replies = b.sentTo(phone).filter((m) => m.body !== HOLDING_LINE);
+    expect(replies.map((m) => m.body)).toEqual([PREHUNG]);
+    const { file, desk, notes } = await recordOf(conversationId);
+    expect(file.held).toEqual([]);
+    expect(desk).toContain('lead_flag');
+    expect(desk).not.toContain('communication_model_failure');
+    expect(notes).toEqual([expect.stringContaining(`"${QUESTION}"`)]);
+  },
+);
 
 it('names a question on Ben’s desk when the desk queue replays a pass that threw', async () => {
   let thrown = false;
