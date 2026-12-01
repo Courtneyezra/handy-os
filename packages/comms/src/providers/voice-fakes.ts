@@ -13,17 +13,21 @@ import type { VoiceCallRequest, VoiceProvider } from './voice';
 export interface FakeVoiceProvider extends VoiceProvider {
   /** Every call the bridge asked for, in order. */
   readonly placed: VoiceCallRequest[];
-  /** The next `placeCall` throws, once. */
+  /** Every leg the bridge hung up, in order. */
+  readonly ended: string[];
+  /** The next `placeCall` or `endCall` throws, once. */
   failNext(): void;
 }
 
 export function createFakeVoiceProvider(): FakeVoiceProvider {
   refuseProductionHost('the fake voice provider');
   const placed: VoiceCallRequest[] = [];
+  const ended: string[] = [];
   let fail = false;
   let n = 0;
   return {
     placed,
+    ended,
     failNext: () => {
       fail = true;
     },
@@ -35,6 +39,13 @@ export function createFakeVoiceProvider(): FakeVoiceProvider {
       placed.push(request);
       n += 1;
       return { sid: `CAfake${String(n).padStart(4, '0')}` };
+    },
+    async endCall(sid) {
+      if (fail) {
+        fail = false;
+        throw new Error('fake voice refused to end the call');
+      }
+      ended.push(sid);
     },
   };
 }

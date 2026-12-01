@@ -445,7 +445,11 @@ export function createApp(options: AppOptions): Hono<Env> {
   app.all('/webhooks/clerk', (c) => handleClerkWebhook(auth, c.req.raw));
 
   if (channels) {
-    const handle = createChannelRoutes({ ...channels, db: auth.db });
+    const handle = createChannelRoutes({
+      ...(calls ? { voice: calls.voice } : {}),
+      ...channels,
+      db: auth.db,
+    });
     app.all('/webhooks/twilio/*', (c) => handle(c.req.raw));
     app.all('/webhooks/resend/*', (c) => handle(c.req.raw));
     app.all('/v1/forms/*', (c) => handle(c.req.raw));

@@ -5,6 +5,14 @@
  * sale, or a person has it; only a clear call is handed to scoping. The facts an unclear call
  * evidences go on the brief unconfirmed, so the chat does not ask them again (answer 186).
  *
+ * An answered inbound call that has no transcript (recording off, or none in `TRANSCRIPT_WAIT_MS`)
+ * gets the generic request too, with nothing read from the call, while its case is still being
+ * scoped, only one case could be the one they rang about and nothing has come from them since. A
+ * transcript that lands afterwards is read as any other, and the gate's one key per call stops a
+ * second message.
+ *
+ * A follow-up that goes starts the lead agent's nudge schedule, as a written ask does.
+ *
  * Ben's fit card (the founder's instruction of 23 Nov 2026: a card only when the system has no next
  * step of its own). A call that is not a fit is his to decline (`call_not_fit`). An unclear call
  * whose generic request reached the customer, or that a person has already followed up, has no card:
@@ -34,7 +42,7 @@ import {
   systemActor,
   type BenCallFacts,
 } from '@handy-os/contracts';
-import { schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
+import { enqueueJob, schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
 import {
   factFor,
   answered,
@@ -45,6 +53,7 @@ import {
   landPersonMessage,
   noteScopingBegun,
   loadCaseFile,
+  openCaseFilesOf,
   raiseException,
   resolveException,
   recordFact,
@@ -63,6 +72,11 @@ import type { IntakeOutcome } from './desk-intake';
 
 const ACTOR = systemActor('call_bridge');
 const LEASE_MS = 5 * 60_000;
+/**
+ * How long after an answered call ends its transcript is waited for. It covers the recording job's
+ * first retries (apps/worker/src/queue.ts); a later transcript is still read.
+ */
+export const TRANSCRIPT_WAIT_MS = 15 * 60_000;
 const keyFor = (id: string) => `call_record:${id}:post_call_decided`;
 /** What the router read a call as that the generic request is never sent after (ruling 158's exclusions). */
 const NO_GENERIC_INTENTS: ReadonlySet<string> = new Set([
@@ -194,10 +208,25 @@ export async function handleCallTurn(
       .from(schema.bridgeCalls)
       .where(and(eq(schema.bridgeCalls.businessId, scope.businessId), eq(schema.bridgeCalls.turnId, turnId)));
     if (!bridge || bridge.contractorPartyId || !bridge.customerPartyId || !bridge.conversationId) return null;
+    const nothing = { outcome: 'skipped' as const, reason: 'call' as const };
+    let wordless = false;
     if (bridge.direction === 'inbound' && !turn.body.trim()) {
       const existing = await storedCallFile(scope, bridge);
-      if (!existing || !confirmedBenFacts(existing, bridge.id))
-        return { outcome: 'skipped' as const, reason: 'call' as const };
+      if (!existing || !confirmedBenFacts(existing, bridge.id)) {
+        if (bridge.status !== 'completed' || bridge.redactedAt || turn.redactedAt) return nothing;
+        // A recorded call reads `untranscribed` from the moment it ends, whether or not its words
+        // are still coming: only time tells the two apart.
+        const until = new Date((bridge.endedAt ?? bridge.occurredAt).getTime() + TRANSCRIPT_WAIT_MS);
+        if (bridge.recording && deps.now() < until) return { outcome: 'waiting' as const, until };
+        // With nothing said, several open cases cannot be told apart, and a new one must not be made.
+        if (
+          !existing &&
+          !bridge.jobId &&
+          (await openCaseFilesOf(scope, bridge.customerPartyId, true)).length > 1
+        )
+          return nothing;
+        wordless = true;
+      }
     }
     // The case router has read an inbound call already (call-case-routing.ts): its decision stands.
     const routed = bridge.direction === 'inbound' ? await recordedRouting(scope, turnId) : null;
@@ -215,14 +244,20 @@ export async function handleCallTurn(
           }
         : undefined,
     );
-    if (!held) return null;
+    // Null hands the turn back to the intake, which a call with no words is not given.
+    if (!held) return wordless ? nothing : null;
     if (held.file.turns.find((t) => t.id === turnId)?.handledBy?.startsWith('post-call:'))
       return { outcome: 'skipped' as const, reason: 'already_handled' as const };
     const manual = confirmedBenFacts(held, bridge.id);
     const voicemail = bridge.direction === 'inbound' && bridge.status === 'missed';
-    if ((!voicemail && bridge.status !== 'completed') || (!turn.body.trim() && !manual)) {
+    if (
+      (!voicemail && bridge.status !== 'completed') ||
+      (!turn.body.trim() && !manual && !wordless) ||
+      // Past scoping, a request for a video of the job would be about work already priced or booked.
+      (wordless && held.file.stage !== 'first_contact' && held.file.stage !== 'scoping')
+    ) {
       await saveCaseFile(scope, held, { by: ACTOR, now: deps.now() });
-      return { outcome: 'skipped' as const, reason: 'call' as const };
+      return nothing;
     }
     const wait = held.file.waits?.find((w) => w.partyId === held.partyId);
     if (wait?.handedAt && Date.parse(wait.handedAt) + LEASE_MS > deps.now().getTime())
@@ -281,6 +316,7 @@ export async function handleCallTurn(
       transcript: turn.body,
       manual,
       voicemail,
+      wordless,
       routed,
     };
   });
@@ -307,7 +343,8 @@ export async function handleCallTurn(
     let facts: BenCallFacts | null =
       prepared.manual ?? (cached ? (JSON.parse(cached.value) as BenCallFacts) : null);
     let calls: ModelCallRecord[] = [];
-    if (!facts) ({ facts, calls } = await readCompletedCall(deps.client, prepared.transcript));
+    if (!facts && !prepared.wordless)
+      ({ facts, calls } = await readCompletedCall(deps.client, prepared.transcript));
     const clear =
       facts?.fit === 'clear' &&
       !!fullPostcodeIn(facts.postcode) &&
@@ -333,8 +370,7 @@ export async function handleCallTurn(
     const generic =
       !clear &&
       !prepared.voicemail &&
-      !!facts &&
-      facts.fit !== 'not_fit' &&
+      (prepared.wordless || (!!facts && facts.fit !== 'not_fit')) &&
       bridge.direction === 'inbound' &&
       !prepared.routed?.escalations.length &&
       !NO_GENERIC_INTENTS.has(prepared.routed?.intent ?? '');
@@ -404,7 +440,7 @@ export async function handleCallTurn(
       return saveCaseFile(scope, held, { by: ACTOR, runId, now: deps.now() });
     });
     // The generic request is the system's own next step: its card is decided once the send is known.
-    if (!facts || (!clear && !prepared.voicemail && !generic)) {
+    if (!generic && (!facts || (!clear && !prepared.voicemail))) {
       await withBusiness(db, context, async (scope) => {
         await assertCurrent(scope);
         await raiseException(scope, {
@@ -458,7 +494,9 @@ export async function handleCallTurn(
     );
     const basePurpose =
       prepared.voicemail || generic ? 'video_request' : followupPurpose(prepared.transcript);
-    const first = greetingName(facts.name);
+    // What the message may say of them: the call's reading, or with no words only the name on record.
+    const about = facts ?? { name: knownName(held.file.parties[0]!.name) ?? '', job: 'Unknown' };
+    const first = greetingName(about.name);
     // Inside the customer's WhatsApp window the follow-up is Ben's own words; with it shut, the
     // approved template (the captain, 23 Oct 2026). A call does not open the window.
     const freeform = await withBusiness(db, context, (scope) =>
@@ -467,7 +505,7 @@ export async function handleCallTurn(
     // The generic video ask after a call that named the job carries it (the founder, 26 Nov 2026):
     // in our own words inside the window, and outside it only once Meta has approved the template
     // and the business configured it; until then the approved `video_request` goes as before.
-    const title = basePurpose === 'video_request' && !regulatedMatch(facts.job) ? jobTitle(facts.job) : null;
+    const title = basePurpose === 'video_request' && !regulatedMatch(about.job) ? jobTitle(about.job) : null;
     const variant =
       title &&
       (freeform ||
@@ -481,7 +519,7 @@ export async function handleCallTurn(
         })));
     const templatePurpose = variant ? VIDEO_REQUEST_JOB_TEMPLATE : basePurpose;
     const body = freeform
-      ? followupWords(templatePurpose, facts.name, facts.job)
+      ? followupWords(templatePurpose, about.name, about.job)
       : variant
         ? PROPOSED_TEMPLATES[VIDEO_REQUEST_JOB_TEMPLATE]!.body.replace('{{1}}', first || 'there').replace(
             '{{2}}',
@@ -489,7 +527,7 @@ export async function handleCallTurn(
           )
         : APPROVED_TEMPLATES[templatePurpose]!.body.replace('{{1}}', first || 'there').replace(
             '{{2}}',
-            jobPhrase(facts.job),
+            jobPhrase(about.job),
           );
     const sent =
       control.control === 'human' || humanFollowedUp || missedFollowUp || stopped
@@ -508,7 +546,7 @@ export async function handleCallTurn(
                 : {
                     template: {
                       id: templatePurpose,
-                      variables: { '1': first, '2': variant ? title! : jobPhrase(facts.job) },
+                      variables: { '1': first, '2': variant ? title! : jobPhrase(about.job) },
                     },
                   }),
               idempotencyKey: runId,
@@ -642,6 +680,17 @@ export async function handleCallTurn(
       held.file.waits = held.file.waits?.filter((w) => w.holder !== holder);
       const saved = await saveCaseFile(scope, held, { by: ACTOR, runId, now: deps.now() });
       if (canScope && handOver) await noteScopingBegun(scope, saved, ACTOR);
+      // The request waits on the customer as a written ask does.
+      if (sent?.outcome === 'sent')
+        await enqueueJob(
+          scope,
+          {
+            type: 'lead.nudges.start',
+            payload: { caseFileId: saved.file.id, fromTurnId: sent.turnId },
+            dedupeKey: `lead.nudges.start:${sent.turnId}`,
+          },
+          deps.now(),
+        );
     });
     return { outcome: 'skipped', reason: 'call' };
   } catch (error) {

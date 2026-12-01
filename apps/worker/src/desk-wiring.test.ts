@@ -54,6 +54,7 @@ import {
 import { DESK_INTAKE, DESK_PASS_LEASE_MS } from './desk-intake';
 import { MAX_ATTEMPTS, RETRY_BASE_MS, runDeskQueue } from './desk-queue';
 import { deskFor, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
+import { TRANSCRIPT_WAIT_MS } from './post-call';
 import { postcodeLocations } from './postcode-locations';
 
 const TAP = 'leaking kitchen tap';
@@ -896,10 +897,12 @@ describe('who the desk does not answer', () => {
       },
       deps,
     );
-    // The bridge queues its initial turn and its completion; neither is a chat reply.
+    // The bridge queues its initial turn and its completion; neither is a chat reply. Both wait for
+    // the call's words, as an answered call with none still gets a follow-up (30 Nov 2026).
     const pass = await workDeskQueue(t.db, business, worker(client));
     expect(pass.turns).toHaveLength(2);
-    for (const turn of pass.turns) expect(turn.outcome).toEqual({ outcome: 'skipped', reason: 'call' });
+    for (const turn of pass.turns) expect(turn.outcome).toMatchObject({ outcome: 'waiting' });
+    expect(wiresTo(phone)).toEqual([]);
 
     later(60_000);
     const lead = await writesIn(phone, 'I rang earlier about my kitchen tap, it is leaking');
@@ -907,6 +910,10 @@ describe('who the desk does not answer', () => {
     await workDeskQueue(t.db, business, worker(client));
     const { file } = await storedFor(lead.partyId);
     expect(file.parties[0]!.alreadyRung).toBe(true);
+    expect(wiresTo(phone)).toHaveLength(1);
+    // Their message has been answered, so the wait running out sends nothing more.
+    later(TRANSCRIPT_WAIT_MS);
+    await workDeskQueue(t.db, business, worker(client));
     expect(wiresTo(phone)).toHaveLength(1);
   });
   it('lands a call made while a pass holds the caller’s burst once that pass is done', async () => {
