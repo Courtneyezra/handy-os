@@ -5,10 +5,12 @@ import { composeQuoteMessage, quoteMessageProblems, QUOTE_MESSAGE_SYSTEM } from 
 import { FakeModelClient } from './models/clients';
 
 const link = 'https://quotes.example.invalid/q/a7f3k2m9';
+/** The page's first day is tomorrow: inside the week, so the page promises done within 7 days. */
 const facts: QuoteMessageFacts = {
   firstName: 'Mira',
   job: 'kitchen tap',
   instant: true,
+  start: { day: '2026-10-08', withinWindow: true },
   link,
   callLine: null,
   updated: false,
@@ -55,6 +57,38 @@ describe('the quote message framework (the founder, 26 Nov 2026)', () => {
     expect(quoteMessageProblems(withCall, facts).join()).toMatch(/call/);
   });
 
+  // The message says what the quote page does (30 Nov 2026): done within 7 days only while the page's
+  // first day is inside the week; otherwise that day ("earliest start Mon 19 Oct"), or no dates online.
+  it('promises the seven days only where the page does, else its earliest start', () => {
+    const later = { ...facts, start: { day: '2026-10-19', withinWindow: false } };
+    expect(quoteMessageProblems(good, later).join()).toMatch(/earliest start is Mon 19 Oct/);
+    const dated = good.replace('done within 7 days', 'earliest start Mon 19 Oct');
+    expect(quoteMessageProblems(dated, later)).toEqual([]);
+    expect(quoteMessageProblems(good.replace(', done within 7 days', ''), later).join()).toMatch(
+      /the day exactly as "Mon 19 Oct"/,
+    );
+    expect(quoteMessageProblems(dated.replace('Mon 19 Oct', 'Monday 19 October'), later).join()).toMatch(
+      /the day exactly as "Mon 19 Oct"/,
+    );
+    expect(quoteMessageProblems(dated, facts).join()).toMatch(/no figures/);
+  });
+
+  it('says there are no dates online, never that it can be booked now, where the page has none', () => {
+    const none = { ...facts, start: null };
+    expect(quoteMessageProblems(good, none).join()).toMatch(/no dates online/);
+    const noDates = good.replace(
+      "It's a *fixed price* you can book now, done within 7 days. No visit needed.",
+      "It's a *fixed price*, no visit needed. There are no dates online yet, so message us and we'll find you one.",
+    );
+    expect(quoteMessageProblems(noDates, none)).toEqual([]);
+    expect(
+      quoteMessageProblems(
+        noDates.replace('no visit needed.', 'no visit needed, and you can book it now.'),
+        none,
+      ),
+    ).toEqual(['there are no dates online: never say it can be booked now']);
+  });
+
   it('tells an updated version as an update, and a first one never as one', () => {
     expect(quoteMessageProblems(good, { ...facts, updated: true }).join()).toMatch(/updated/);
     const updated = good.replace('is ready', 'has been updated');
@@ -85,6 +119,26 @@ describe('composeQuoteMessage', () => {
     expect(out.text).toBe(quoteFallbackWords(facts));
     expect(out.text).toBe(['Hi Mira 👋', `👉 See your quote: ${link}`, 'Handy Services'].join('\n\n'));
     expect(JSON.parse(users[1]!).problems.join()).toMatch(/price/);
+  });
+
+  it("hands the model when the page says the job can be done, in the page's words", async () => {
+    const handed = async (f: QuoteMessageFacts) => {
+      let when: unknown;
+      const client = new FakeModelClient({
+        composer: (call) => {
+          when = JSON.parse(call.user).when;
+          return { message: good };
+        },
+      });
+      await composeQuoteMessage(client, f);
+      return when;
+    };
+    expect(await handed(facts)).toBe('done within 7 days');
+    expect(await handed({ ...facts, start: { day: '2026-10-19', withinWindow: false } })).toBe(
+      'earliest start Mon 19 Oct',
+    );
+    expect(await handed({ ...facts, start: null })).toBe('no dates online yet');
+    expect(await handed({ ...facts, instant: false })).toBeNull();
   });
 
   it('falls back at once when the model cannot be reached', async () => {
