@@ -88,18 +88,23 @@ const send = async (quote: QuoteFixture) =>
 const page = (quote: QuoteFixture, name: 'quote_opened' | 'book_tapped') =>
   post(path('interaction', quote), { name });
 
-/** Starts paying the deposit for the first date the page offers. */
-async function startCheckout(quote: QuoteFixture) {
+async function offeredDates(quote: QuoteFixture) {
   const response = await routes()(new Request(`${API}${path('view', quote)}`));
-  const [date] = QuotePageView.parse(await response.json()).dates;
+  return QuotePageView.parse(await response.json()).dates;
+}
+
+/** Starts paying the deposit for a day and slot, and answers the provider's reference for it. */
+async function startCheckout(quote: QuoteFixture, { day, slot }: { day: string; slot: string }) {
   const started = QuoteCheckoutStarted.parse(
-    await post(path('checkout', quote), {
-      day: date!.day,
-      slot: date!.slots[0],
-      paymentOption: 'deposit_then_balance',
-    }),
+    await post(path('checkout', quote), { day, slot, paymentOption: 'deposit_then_balance' }),
   );
   return started.payUrl.split('/').at(-1)!;
+}
+
+/** The first day and slot a quote's page offers. */
+async function firstDate(quote: QuoteFixture) {
+  const [date] = await offeredDates(quote);
+  return { day: date!.day, slot: date!.slots[0]! };
 }
 
 /** The provider's signed webhook about a payment, as it stands. */
@@ -173,7 +178,7 @@ describe('the founder’s funnel', () => {
     await send(unpaid);
     await page(unpaid, 'quote_opened');
     await page(unpaid, 'book_tapped');
-    await startCheckout(unpaid);
+    await startCheckout(unpaid, await firstDate(unpaid));
     // Paid too late for the day, which another customer had taken: accepted and not booked.
     const dateless = await job('Ease the door', { handyman: alex, wrote: 'whatsapp' });
     const booked = await job('Seal the bath', { handyman: alex, wrote: 'whatsapp' });
@@ -182,9 +187,13 @@ describe('the founder’s funnel', () => {
       await page(quote, 'quote_opened');
       await page(quote, 'book_tapped');
     }
-    const late = await startCheckout(dateless);
+    // Both pay for one named day, the second one offered: a page's first day is the day after its
+    // clock's, so midnight between the two checkouts would move it and leave them different days.
+    const [, second] = await offeredDates(dateless);
+    const contested = { day: second!.day, slot: second!.slots[0]! };
+    const late = await startCheckout(dateless, contested);
     clock = new Date(start.getTime() + 21 * MINUTE);
-    const quick = await startCheckout(booked);
+    const quick = await startCheckout(booked, contested);
     payments.settlePayment(quick, new Date(start.getTime() + 22 * MINUTE));
     clock = new Date(start.getTime() + 23 * MINUTE);
     expect(await webhook(quick)).toEqual({ ok: true, outcome: 'booked' });
