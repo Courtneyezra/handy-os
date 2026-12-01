@@ -29,6 +29,8 @@ represent a replacement build while retaining the same workflow version.
 What stays on `queue.jobs` (decision 3): stateless jobs and clocks. A job that fails its type's max
 attempts (`queueMaxAttempts` in @handy-os/contracts) is dead and on the console's dead-letter list,
 `GET /v1/desk/queue/dead`, proved by `src/queue.test.ts` and `apps/api/src/dead-letters.test.ts`.
+Retries that an older worker discarded during a deploy are recovered by `src/lost-retries.ts`
+([deploy order](../../docs/deploy.md#a-release)).
 
 Model calls belong inside steps (decision 4).
 

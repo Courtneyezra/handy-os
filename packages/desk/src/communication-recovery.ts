@@ -200,9 +200,9 @@ export async function raiseInboundRecovery(
 
 /**
  * The queue gave up on a rule's run of a held item (`case.model_retry`, `case.draft_retry`): Ben's
- * card, in the terminal transaction. A run that released the item before dying cleared the item's own
- * card, so that card has its own source and names no item: naming one no longer held would let the
- * file's next save clear it.
+ * card, in the transaction that ends the job or later recovers one an older worker discarded. A run
+ * that released the item before dying cleared the item's own card, so that card has its own source and
+ * names no item: naming one no longer held would let the file's next save clear it.
  */
 export async function raiseDeadRetryRecovery(
   scope: BusinessScope,

@@ -69,6 +69,10 @@ A [message intake could not take in](../packages/comms/README.md) ends the same 
 holding its words. Proved by `apps/worker/src/model-retry.test.ts` and
 `packages/desk/src/model-retry.test.ts`.
 
+A worker of an older version can give up one of these without that card while two versions overlap.
+The newer worker's sweep raises it afterwards ([deploy order](deploy.md#a-release)). Proved by
+`apps/worker/src/lost-retries.test.ts` and `apps/worker/src/model-retry.test.ts`.
+
 ## Customer waiting safety net
 
 The worker's stall watch (`apps/worker/src/customer-waiting.ts`) runs every 20 seconds on a
