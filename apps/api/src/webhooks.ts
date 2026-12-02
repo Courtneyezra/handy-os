@@ -81,7 +81,6 @@ import {
   type StagingAllowlist,
 } from '@handy-os/contracts';
 import { withBusiness, type Database } from '@handy-os/db';
-import { HANDYMAN_APPLICATION_REASON, raiseException } from '@handy-os/desk';
 import {
   parsePhone,
   parseEmail,
@@ -630,27 +629,7 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
       (parsed.data.email && !emailAllowed(parsed.data.email))
     )
       return formJson(403, { error: 'sender not allowlisted' });
-    const application = parsed.data.kind === 'application';
-    const result = await receiveForm(deps.db, { businessId }, parsed.data, {
-      ...inbound,
-      ...(application
-        ? {
-            // The card carries no words: Ben reads the applicant's own turn from the conversation.
-            afterFormRecorded: async (scope, recorded) => {
-              await raiseException(scope, {
-                kind: 'held',
-                reason: HANDYMAN_APPLICATION_REASON,
-                jobId: null,
-                conversationId: recorded.conversationId,
-                context: {},
-                key: `${HANDYMAN_APPLICATION_REASON}:${parsed.data.submissionId}`,
-                by: systemActor('forms'),
-                ...(deps.now ? { at: deps.now() } : {}),
-              });
-            },
-          }
-        : {}),
-    });
+    const result = await receiveForm(deps.db, { businessId }, parsed.data, inbound);
     if (result.outcome === 'refused') {
       if (result.reason === 'unknown_business') return formJson(404, { error: 'not found' });
       const fields = { unparseable_phone: ['phone'], unparseable_email: ['email'] }[

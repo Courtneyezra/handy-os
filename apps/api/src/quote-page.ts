@@ -107,6 +107,7 @@ import {
   type QuotePageLine,
   type WelcomeGiftGrant,
   wistiaSwatchUrl,
+  cancellationWords,
 } from '@handy-os/contracts';
 import { customerInputSequence, sendMessage } from '@handy-os/comms';
 import { pageImageCache } from './page-image-cache';
@@ -120,6 +121,7 @@ import {
 } from '@handy-os/db';
 import {
   clearPaymentFailed,
+  readCancellationPolicy,
   raiseComplaint,
   raiseNoBookableDates,
   raisePaidWithoutDate,
@@ -826,7 +828,7 @@ async function showcaseOnPage(
 /** The showcase the public website reads: the same parts, addressed by business, never by quote link. */
 async function publicShowcase(scope: BusinessScope, apiBase: string): Promise<PublicShowcaseView> {
   const base = (route: string) => `${apiBase}${route.replace(':businessId', scope.businessId)}`;
-  return showcaseParts(scope, {
+  const parts = await showcaseParts(scope, {
     copy: (documentId, variants, name) => {
       const variant = variants.find((candidate) => candidate.name === name);
       return variant
@@ -837,6 +839,7 @@ async function publicShowcase(scope: BusinessScope, apiBase: string): Promise<Pu
     },
     original: (documentId) => base(PUBLIC_SHOWCASE_ROUTES.media).replace(':documentId', documentId),
   });
+  return { ...parts, cancellation: { terms: cancellationWords(await readCancellationPolicy(scope)) } };
 }
 
 /** The stored key of the copy of `documentId` whose hash is `sha256`, among files that hold copies. */

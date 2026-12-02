@@ -933,7 +933,7 @@ export const HeldException = z.object({
       lines: z.array(z.object({ lineKey: z.string(), description: z.string(), minutes, pence })),
     })
     .optional(),
-  /** What was said on the call a call card is about (`withheld_call`, `call_on_handyman_job`), once transcribed; or an application's answers (`handyman_application`). */
+  /** What was said on the call a call card is about (`withheld_call`, `call_on_handyman_job`), once transcribed. */
   callWords: z.string().optional(),
   leadFlagNotes: z.array(z.string()).optional(),
   economics: EXCEPTION_CONTEXT.held.shape.economics,
@@ -2427,6 +2427,8 @@ export type QuoteWidenWindowRequest = z.infer<typeof QuoteWidenWindowRequest>;
  * or handyman data.
  */
 export const PublicShowcaseView = z.object({
+  /** The cancellation terms customers are told, in words: always present, the default terms until the business sets its own. */
+  cancellation: z.object({ terms: z.string().min(1).max(400) }),
   reviews: BusinessReviews.omit({ checkedOn: true }).optional(),
   workGallery: z
     .array(
@@ -2580,11 +2582,6 @@ export const FormEnquiryRequest = z.strictObject({
   postcode: z.string().max(12).optional(),
   /** The hidden field a person never sees: a bot fills it in (the router's pre-filter, WP1). */
   honeypot: z.string().max(200).optional(),
-  /**
-   * `application`: someone asking to join as a handyman, not a customer. It reaches Ben's queue as a
-   * card and the desk sends no customer-style reply. Absent is an enquiry.
-   */
-  kind: z.enum(['enquiry', 'application']).optional(),
   /** How long the form was open before it was sent, in milliseconds, as the page measured it. */
   elapsedMs: z.number().int().min(0).optional(),
 });

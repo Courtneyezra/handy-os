@@ -1,8 +1,8 @@
 import type { LandingPage } from '../pages/landing';
 
-const applyCta = (headline: string): LandingPage['cta'] => ({
+const callCta = (headline: string): LandingPage['cta'] => ({
   headline,
-  sub: 'Apply below. It takes a couple of minutes and the office replies to every application.',
+  sub: 'Call or message us on WhatsApp. The office talks every applicant through it.',
 });
 
 export const RECRUITING_PAGES: LandingPage[] = [
@@ -10,7 +10,7 @@ export const RECRUITING_PAGES: LandingPage[] = [
     path: 'careers',
     title: 'Handyman Jobs in Nottingham & Derby | {brand}',
     description:
-      'Join {brand} as an employed handyman in Nottingham or Derby: a full diary, a company van, holiday, a pension and funded training. Apply online.',
+      'Join {brand} as an employed handyman in Nottingham or Derby: a full diary, a company van, holiday, a pension and funded training. Call us to apply.',
     eyebrow: 'Careers',
     h1: 'Join us as a handyman',
     lede: 'A full diary every day. We handle all the sales and payments, you do the work.',
@@ -78,7 +78,7 @@ export const RECRUITING_PAGES: LandingPage[] = [
         ],
       },
     ],
-    cta: applyCta('Ready to join?'),
+    cta: callCta('Ready to join?'),
   },
   {
     path: 'join',
@@ -122,7 +122,7 @@ export const RECRUITING_PAGES: LandingPage[] = [
         ],
       },
     ],
-    cta: applyCta('Fill your diary with booked jobs'),
+    cta: callCta('Fill your diary with booked jobs'),
   },
   {
     path: 'apply',
@@ -131,12 +131,12 @@ export const RECRUITING_PAGES: LandingPage[] = [
       'Apply to work with {brand} in Nottingham or Derby. Send your trade, area and availability and the office will be in touch.',
     eyebrow: 'Apply',
     h1: 'Apply to work with us',
-    lede: 'Tell us about your trade, your area and when you are free. The office reads every application.',
+    lede: 'Call us and tell us about your trade, your area and when you are free. The office talks to every applicant.',
     sections: [
       {
         heading: 'What to expect',
         steps: [
-          { title: 'Apply', text: 'Fill in the short form below.' },
+          { title: 'Apply', text: 'Call or message us on WhatsApp.' },
           { title: 'We check', text: 'We look at your references and insurance.' },
           {
             title: 'First job',
@@ -145,7 +145,7 @@ export const RECRUITING_PAGES: LandingPage[] = [
         ],
       },
     ],
-    cta: applyCta('Ready to apply?'),
+    cta: callCta('Ready to apply?'),
   },
   {
     path: 'contractors',
@@ -198,7 +198,7 @@ export const RECRUITING_PAGES: LandingPage[] = [
         a: 'It is a genuine business-to-business subcontract: your clients, your methods, your tools, and you invoice us. Ask your accountant and we will walk them through it.',
       },
     ],
-    cta: applyCta('Apply for a slot'),
+    cta: callCta('Apply for a slot'),
   },
   {
     path: 'partner',
@@ -224,7 +224,7 @@ export const RECRUITING_PAGES: LandingPage[] = [
         ],
       },
     ],
-    cta: applyCta('Become a partner'),
+    cta: callCta('Become a partner'),
   },
   {
     path: 'partner-info',
@@ -258,7 +258,7 @@ export const RECRUITING_PAGES: LandingPage[] = [
       {
         heading: 'How it starts',
         steps: [
-          { title: 'Express interest', text: 'Fill in the form below.' },
+          { title: 'Express interest', text: 'Call or message us on WhatsApp.' },
           { title: 'Discovery call', text: 'We share the financial model, answer questions and assess fit.' },
           { title: 'Territory agreement', text: 'Agree terms and secure your postcode territory.' },
           { title: 'Launch', text: 'Hiring, training and go-live.' },
@@ -275,7 +275,7 @@ export const RECRUITING_PAGES: LandingPage[] = [
         a: 'Initially yes, especially if you are moving from employment. Successful partners typically go full-time as the territory grows.',
       },
     ],
-    cta: applyCta('Express your interest'),
+    cta: callCta('Express your interest'),
   },
   {
     path: 'app',
@@ -306,6 +306,6 @@ export const RECRUITING_PAGES: LandingPage[] = [
         ],
       },
     ],
-    cta: applyCta('Join the app'),
+    cta: callCta('Join the app'),
   },
 ];

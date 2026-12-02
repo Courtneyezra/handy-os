@@ -145,19 +145,17 @@ describe('the pages', () => {
     expect(reply.body).toContain('We could not find that page');
   });
 
-  it('serves each recruiting page with the one application form, and a Sign in link to the app', async () => {
+  // The captain's choice on the HAO-207 review: the careers pages leave the form out and show the business's number.
+  it('serves each recruiting page with the business number to call, no form, and a Sign in link to the app', async () => {
     for (const path of ['/careers', '/join', '/apply', '/contractors', '/partner', '/partner-info', '/app']) {
       const reply = await site(path);
       expect(reply.status, path).toBe(200);
-      expect(reply.body, path).toContain('data-kind="application"');
+      expect(reply.body, path).toContain(`href="tel:+447700900123"`);
       expect(reply.body, path).toContain(`href="${CONFIG.appOrigin}"`);
+      expect(reply.body, path).not.toContain('<form');
       expect(reply.body, path).not.toContain('btn btn-wa');
-      expect(reply.body, path).not.toContain('class="ben-fab"');
+      expect(reply.body, path).not.toContain('Hi, I have a question about your handyman service');
     }
-  });
-
-  it('keeps the floating WhatsApp button on customer pages, which reach the customer desk', async () => {
-    expect((await site('/')).body).toContain('class="ben-fab"');
   });
 
   it('sets self-employment against the job on the careers page, as the old page did', async () => {
@@ -326,6 +324,45 @@ describe('what reaches the API from the website address', () => {
   it('never serves the routing list', async () => {
     const reply = await site('/_routes.json');
     expect(reply.status).toBe(404);
+  });
+});
+
+describe('the cancellation terms', () => {
+  // The captain's choice on the HAO-207 review: the page says what the desk tells customers, so no term is typed in it.
+  it('writes no fee, percentage or notice period, and fills the terms the public read sends', async () => {
+    const page = (await site('/cancellation-policy')).body;
+    for (const typed of ['£75', '30%', '48 hours', '48+']) expect(page, typed).not.toContain(typed);
+    const script = /<script>(\(function\(\)\{\nfetch[\s\S]*?)<\/script>/.exec(page)?.[1];
+    expect(script).toBeTruthy();
+    const slot = { textContent: 'written text' };
+    const fetched: string[] = [];
+    const document = { getElementById: (id: string) => (id === 'cancellation-terms' ? slot : null) };
+    const fetch = (url: string) => {
+      fetched.push(url);
+      return Promise.resolve({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            cancellation: {
+              terms:
+                'cancel more than 24 hours before your booked day and you get your full deposit back; inside 24 hours the deposit is kept',
+            },
+          }),
+      });
+    };
+    new Function('document', 'fetch', script!)(document, fetch);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(fetched).toEqual([`/public/v1/showcase/${CONFIG.businessId}`]);
+    expect(slot.textContent).toBe(
+      'If you need to cancel: cancel more than 24 hours before your booked day and you get your full deposit back; inside 24 hours the deposit is kept.',
+    );
+  });
+
+  it('keeps the written words when the read fails, and writes the terms slot on no other page', async () => {
+    const page = (await site('/cancellation-policy')).body;
+    expect(page).toContain('Your cancellation terms are shown with your quote before you pay');
+    expect((await site('/')).body).not.toContain('id="cancellation-terms"');
+    expect((await site('/careers')).body).not.toContain('id="cancellation-terms"');
   });
 });
 

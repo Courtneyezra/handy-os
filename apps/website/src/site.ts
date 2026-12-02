@@ -10,7 +10,6 @@ import { propertyManagers } from './content/property-managers';
 import { seasonalGuide } from './content/seasonal-guide';
 import { renderHome } from './pages/home';
 import { renderLanding } from './pages/landing';
-import { applicationForm } from './pages/forms';
 import { renderNotFound } from './pages/not-found';
 import { renderPrivacy } from './pages/privacy';
 import { siteRoutes } from './routes';
@@ -31,15 +30,16 @@ export function buildSite(): Map<string, string> {
 
   page('', renderHome());
   page('privacy', renderPrivacy());
-  for (const landing of [propertyManagers, businesses, cleaning, seasonalGuide, cancellationPolicy])
+  for (const landing of [propertyManagers, businesses, cleaning, seasonalGuide])
     page(landing.path, renderLanding(landing));
+  page(cancellationPolicy.path, renderLanding(cancellationPolicy, { cancellationTerms: true }));
 
   for (const recruiting of RECRUITING_PAGES)
     page(
       recruiting.path,
       renderLanding(recruiting, {
-        cta: { href: '#apply', label: 'Apply now' },
-        form: applicationForm(),
+        cta: { href: `tel:${BRAND_FACTS.phoneE164}`, label: `Call ${BRAND_FACTS.phoneDisplay}` },
+        whatsappText: 'Hi, I would like to know about working with you',
         signIn: true,
         contactButtons: false,
       }),

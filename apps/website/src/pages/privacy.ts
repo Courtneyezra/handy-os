@@ -18,7 +18,7 @@ export function renderPrivacy(): string {
 <p>The full privacy notice, with who we are, what we keep about customers and how long, who we share it with and how to ask for your information to be corrected or removed, is at <a href="${escapeHtml(appOrigin)}/privacy">${escapeHtml(appOrigin.replace('https://', ''))}/privacy</a>.</p>
 ${counting}
 <h2>The form on this website</h2>
-<p>What you type into the quote form or the application form goes to ${escapeHtml(BRAND_FACTS.name)}'s own system. We use it only to reply to you and to do the work or consider your application.</p></div></section>`;
+<p>What you type into the quote form goes to ${escapeHtml(BRAND_FACTS.name)}'s own system. We use it only to reply to you and to do the work.</p></div></section>`;
   return renderLayout({
     title: `Privacy | ${BRAND_FACTS.name}`,
     metaDescription: `How ${BRAND_FACTS.name}'s website counts visits, and where to read the full privacy notice.`,

@@ -1,6 +1,5 @@
-/** The form fragments the home page and the recruiting pages share. */
+/** The quote form on the home page. */
 import { escapeHtml } from '../html';
-import { site } from '../config';
 
 const field = (label: string, input: string): string =>
   `<label class="field"><span>${escapeHtml(label)}</span>${input}</label>`;
@@ -26,30 +25,5 @@ ${HONEYPOT}
 <button class="btn btn-amber" type="submit">Get my free quote</button>
 <p data-status role="status" class="form-status"></p>
 ${PRIVACY_NOTE}
-</form>`;
-}
-
-export function applicationForm(): string {
-  const select = (name: string, label: string, options: string[]): string =>
-    field(
-      label,
-      `<select name="${name}" data-label="${escapeHtml(label)}">${['', ...options].map((o) => `<option value="${escapeHtml(o)}">${o ? escapeHtml(o) : 'Choose'}</option>`).join('')}</select>`,
-    );
-  return `<form class="enquiry" id="apply" data-handy-form data-kind="application" aria-label="Apply to join ${escapeHtml(site().brandName)}" novalidate>
-<h2>Apply to join</h2>
-<div class="form-grid">
-${field('Your name', '<input name="name" autocomplete="name" maxlength="120" data-label="Name">')}
-${field('Mobile number', '<input name="phone" type="tel" autocomplete="tel" maxlength="40">')}
-${field('Email', '<input name="email" type="email" autocomplete="email" maxlength="254">')}
-${field('Postcode', '<input name="postcode" autocomplete="postal-code" maxlength="12" data-label="Postcode">')}
-${select('trade', 'Main trade', ['Handyman', 'Painter and decorator', 'Plasterer', 'Tiler', 'Carpenter', 'Kitchen and bathroom fitter', 'Fencing and landscaping', 'Gutter and pressure washing', 'Flooring', 'Another trade'])}
-${select('team', 'Working', ['On my own', 'With a crew'])}
-${select('area', 'Where you work', ['Nottingham', 'Derby', 'Both'])}
-</div>
-${field('Your experience and any qualifications', '<textarea name="experience" rows="4" maxlength="1500" data-label="Experience"></textarea>')}
-${HONEYPOT}
-<button class="btn btn-amber" type="submit">Send my application</button>
-<p data-status role="status" class="form-status"></p>
-<p class="form-note">We use what you send only to consider your application. <a href="/privacy">Privacy</a></p>
 </form>`;
 }

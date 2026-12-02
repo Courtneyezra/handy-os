@@ -36,8 +36,6 @@ export interface LayoutParts {
   ctaHref?: string;
   /** Contextual WhatsApp URL for the Ben sticky. Defaults to the generic message. */
   waHref?: string;
-  /** False leaves the floating WhatsApp button out: it opens a chat with the customer desk. */
-  chatButton?: boolean;
   /** City-specific Google review count for the footer trust line; displayed as "N+". */
 }
 
@@ -343,7 +341,6 @@ export function renderLayout(parts: LayoutParts): string {
     noindex = false,
     ctaHref = '/',
     waHref,
-    chatButton = true,
   } = parts;
 
   const bookHref = escapeHtml(ctaHref);
@@ -410,13 +407,9 @@ ${analyticsFooter()}
         </div>
     </footer>
     <div class="mcta"><a href="${bookHref}">Get a free quote</a></div>
-${
-  chatButton
-    ? `    <a class="ben-fab" href="${benWa}" target="_blank" rel="noopener" aria-label="Message us on WhatsApp">
+    <a class="ben-fab" href="${benWa}" target="_blank" rel="noopener" aria-label="Message us on WhatsApp">
         <span class="lab"><b>WhatsApp us</b><small>Questions? Tap to message</small></span>
     </a>
-`
-    : ''
-}</body>
+</body>
 </html>`;
 }

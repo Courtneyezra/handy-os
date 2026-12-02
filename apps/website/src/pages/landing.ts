@@ -6,7 +6,7 @@
 import { site } from '../config';
 import { BRAND_FACTS, whatsappUrl } from '../facts';
 import { escapeHtml } from '../html';
-import { formsScript } from '../forms';
+import { cancellationTermsSlot } from './showcase';
 import { renderLayout } from '../seo/layout';
 
 export interface LandingSection {
@@ -86,14 +86,14 @@ function section(s: LandingSection, index: number): string {
 export interface LandingOptions {
   /** The main call to action; the quote form on the home page unless given. */
   cta?: { href: string; label: string };
-  /** A form placed after the sections, and the page then loads the forms script. */
-  form?: string;
   /** Adds a Sign in button to the hero, to the app's address. */
   signIn?: boolean;
-  /** The WhatsApp message the hero button starts. */
+  /** The WhatsApp message the hero and the floating button start. */
   whatsappText?: string;
-  /** False leaves the WhatsApp and Call buttons and the floating chat button out: they reach the customer desk. */
+  /** False leaves the hero's generic WhatsApp and Call buttons out, for a page that sets its own call to action. */
   contactButtons?: boolean;
+  /** Puts the business's cancellation terms, read from the public showcase, under the hero. */
+  cancellationTerms?: boolean;
 }
 
 export function renderLanding(page: LandingPage, opts: LandingOptions = {}): string {
@@ -134,13 +134,12 @@ export function renderLanding(page: LandingPage, opts: LandingOptions = {}): str
     jsonLdBlocks: blocks,
     bodyHtml: [
       hero,
+      opts.cancellationTerms ? cancellationTermsSlot() : '',
       ...page.sections.map(section),
-      opts.form ? `<section class="block soft"><div class="container">${opts.form}</div></section>` : '',
       faq,
       cta,
-      opts.form ? formsScript() : '',
     ].join('\n'),
     ctaHref: cta0.href,
-    chatButton: opts.contactButtons !== false,
+    ...(opts.whatsappText ? { waHref: wa } : {}),
   });
 }

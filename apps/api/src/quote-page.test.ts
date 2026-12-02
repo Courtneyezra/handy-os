@@ -32,6 +32,7 @@ import {
   systemActor,
   type QuoteCheckoutRequest,
 } from '@handy-os/contracts';
+import { setCancellationPolicy } from '@handy-os/desk';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -596,7 +597,14 @@ describe('the quote behind a link', () => {
     const empty = await get(showcase);
     expect(empty.status).toBe(200);
     expect(empty.headers.get('cache-control')).toBe('public, max-age=300');
-    expect(await empty.json()).toEqual({});
+    // Customers are told the default terms until the business sets its own, so this part is never absent.
+    const defaultTerms = {
+      cancellation: {
+        terms:
+          'cancel more than 48 hours before your booked day and you get your full deposit back; inside 48 hours the deposit is kept',
+      },
+    };
+    expect(await empty.json()).toEqual(defaultTerms);
 
     const reviews = {
       source: 'google' as const,
@@ -649,7 +657,7 @@ describe('the quote behind a link', () => {
     const other = PublicShowcaseView.parse(
       await (await get(PUBLIC_SHOWCASE_ROUTES.view.replace(':businessId', seeded.second.businessId))).json(),
     );
-    expect(other).toEqual({});
+    expect(other).toEqual(defaultTerms);
     expect((await get(media.replace(seeded.first.businessId, seeded.second.businessId))).status).toBe(404);
     expect((await get(media.replace(documentId, randomUUID()))).status).toBe(404);
 
@@ -657,7 +665,39 @@ describe('the quote behind a link', () => {
       await arrangeWorkGallery(scope, { items: [], by: systemActor('test') });
       await setBusinessReviews(scope, null, systemActor('test'));
     });
-    expect(await (await get(showcase)).json()).toEqual({});
+    expect(await (await get(showcase)).json()).toEqual(defaultTerms);
+  });
+
+  // The captain's choice on the website move (HAO-207 review): the cancellation page says what the desk tells customers.
+  it('serves the cancellation terms the business has set, in the words customers are told', async () => {
+    routes = createQuotePageRoutes({
+      db: t.db,
+      payments,
+      documents,
+      photos: memoryObjectStore({ durability: 'stored' }),
+      paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
+      publicBaseUrl: `${API}/`,
+      webBaseUrl: WEB,
+      now: () => now,
+      onError: (error) => errors.push(error),
+    });
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setCancellationPolicy(
+        scope,
+        { freeHours: 24, after: 'keep_part', keptPence: 7500 },
+        { by: systemActor('test'), reason: 'test', cosignedBy: null },
+      ),
+    );
+    const view = PublicShowcaseView.parse(
+      await (await get(PUBLIC_SHOWCASE_ROUTES.view.replace(':businessId', seeded.first.businessId))).json(),
+    );
+    expect(view.cancellation.terms).toBe(
+      'cancel more than 24 hours before your booked day and you get your full deposit back; inside 24 hours we keep £75 of it to cover the slot',
+    );
+    const second = PublicShowcaseView.parse(
+      await (await get(PUBLIC_SHOWCASE_ROUTES.view.replace(':businessId', seeded.second.businessId))).json(),
+    );
+    expect(second.cancellation.terms).toContain('inside 48 hours the deposit is kept');
   });
 
   it('greets a customer whose record holds only a placeholder name by no name', async () => {

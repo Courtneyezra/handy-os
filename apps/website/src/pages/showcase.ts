@@ -36,3 +36,16 @@ if(vs&&vs.length){shown=true;body.appendChild(el('h2',null,'Watch our work'));va
 vs.forEach(function(x){var f=el('figure');var a=el('a');a.href='https://fast.wistia.net/embed/iframe/'+x.wistiaId;a.rel='noopener';a.target='_blank';var i=document.createElement('img');i.src=x.posterUrl;i.alt=x.caption;i.loading='lazy';a.appendChild(i);f.appendChild(a);f.appendChild(el('figcaption',null,x.caption));vl.appendChild(f)});body.appendChild(vl)}
 if(shown)section.hidden=false}).catch(function(){})})();</script>`;
 }
+
+/**
+ * The cancellation terms, as the desk tells customers, read from the same public read. The words
+ * written into the page say only where the terms are shown, so a page never states terms the
+ * business has not set.
+ */
+export function cancellationTermsSlot(): string {
+  return `<section class="block"><div class="container"><h2>Our cancellation terms</h2><p class="section-lead" id="cancellation-terms">Your cancellation terms are shown with your quote before you pay, and you can ask us for them on WhatsApp.</p></div></section>
+<script>(function(){
+fetch(${JSON.stringify(showcasePath(site().businessId))},{headers:{accept:'application/json'}}).then(function(r){return r.ok?r.json():null}).then(function(d){
+if(!d||!d.cancellation)return;var t=d.cancellation.terms;
+document.getElementById('cancellation-terms').textContent='If you need to cancel: '+t+'.'}).catch(function(){})})();</script>`;
+}
