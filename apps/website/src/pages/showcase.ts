@@ -1,7 +1,8 @@
 /**
  * Reviews, work photos, the team and videos, read from the desk's Quote page settings through the
  * public read. A video is a poster that links to Wistia, so no player or its cookies load here. The slot is empty in the written page and stays hidden unless the business has set
- * something: no fallback reviews are written into the page.
+ * something: no rating, count, link or review is written into any page, so they cannot drift from
+ * the quote page's settings. `[data-review-*]` elements elsewhere on the page are filled from the same read.
  */
 import { site } from '../config';
 
@@ -16,6 +17,8 @@ var section=document.getElementById('showcase'),body=document.getElementById('sh
 function el(tag,cls,text){var n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n}
 fetch(${JSON.stringify(showcasePath(site().businessId))},{headers:{accept:'application/json'}}).then(function(r){return r.ok?r.json():null}).then(function(d){
 if(!d)return;var shown=false,r=d.reviews;
+if(r){var fill=function(sel,fn){Array.prototype.forEach.call(document.querySelectorAll(sel),fn)};
+fill('[data-review-rating]',function(n){n.textContent=String(r.rating)});fill('[data-review-count]',function(n){n.textContent=r.count+'+'});fill('[data-review-link]',function(n){n.href=r.url});fill('[data-review-figures]',function(n){n.hidden=false})}
 if(r&&r.reviews&&r.reviews.length){shown=true;body.appendChild(el('h2',null,'What customers say'));
 body.appendChild(el('p','section-lead',r.rating+' out of 5 from '+r.count+' Google reviews'));
 var list=el('div','reviews');r.reviews.forEach(function(x){var c=el('div','rev');c.appendChild(el('div','rstars',new Array(x.stars+1).join('\\u2605')));c.appendChild(el('blockquote',null,x.text));c.appendChild(el('div','nm',x.author));list.appendChild(c)});body.appendChild(list);

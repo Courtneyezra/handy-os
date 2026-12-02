@@ -322,7 +322,13 @@ describe('the gallery and reviews slot', () => {
     expect(script).toBeTruthy();
     const run = async (
       answer: unknown,
-    ): Promise<{ hidden: boolean; texts: string[]; images: string[]; hrefs: string[] }> => {
+    ): Promise<{
+      hidden: boolean;
+      texts: string[];
+      images: string[];
+      hrefs: string[];
+      figures: { shown: boolean; rating?: string; count?: string; link?: string };
+    }> => {
       interface Node_ {
         tag: string;
         children: Node_[];
@@ -341,9 +347,17 @@ describe('the gallery and reviews slot', () => {
       const section = make('section');
       section.hidden = true;
       const body = make('div');
+      const slots = {
+        '[data-review-rating]': make('span'),
+        '[data-review-count]': make('span'),
+        '[data-review-link]': make('a'),
+        '[data-review-figures]': make('li'),
+      } as Record<string, Node_>;
+      slots['[data-review-figures]']!.hidden = true;
       const document = {
         getElementById: (id: string) => (id === 'showcase' ? section : body),
         createElement: make,
+        querySelectorAll: (selector: string) => (slots[selector] ? [slots[selector]] : []),
       };
       const fetched: string[] = [];
       const fetch = (url: string) => {
@@ -361,6 +375,12 @@ describe('the gallery and reviews slot', () => {
         texts: all.map((n) => n.textContent).filter((t): t is string => !!t),
         images: all.filter((n) => n.tag === 'img').map((n) => n.src!),
         hrefs: all.filter((n) => n.tag === 'a').map((n) => n.href as string),
+        figures: {
+          shown: slots['[data-review-figures]']!.hidden === false,
+          rating: slots['[data-review-rating]']!.textContent,
+          count: slots['[data-review-count]']!.textContent,
+          link: slots['[data-review-link]']!.href,
+        },
       };
     };
     const shown = await run({
@@ -401,7 +421,15 @@ describe('the gallery and reviews slot', () => {
       'https://reviews.example.invalid/x',
       'https://fast.wistia.com/medias/abc123',
     ]);
-    expect((await run({})).hidden).toBe(true);
+    expect(shown.figures).toEqual({
+      shown: true,
+      rating: '4.8',
+      count: '61+',
+      link: 'https://reviews.example.invalid/x',
+    });
+    const empty = await run({});
+    expect(empty.hidden).toBe(true);
+    expect(empty.figures.shown).toBe(false);
   });
 });
 
@@ -431,5 +459,17 @@ describe('a build that is not production’s', () => {
     };
     expect(readSiteConfig({ ...base, WEBSITE_INDEXABLE: '' }).indexable).toBe(false);
     expect(readSiteConfig({ ...base, WEBSITE_INDEXABLE: 'true' }).indexable).toBe(true);
+  });
+});
+
+describe('rating and review figures', () => {
+  it('are written into no page or llms file: they come from the quote page settings at visit time', () => {
+    for (const [path, body] of files) {
+      if (!/\.(html|txt)$/.test(path)) continue;
+      for (const typed of ['4.9', ' 130', 'g.page']) {
+        const at = body.indexOf(typed);
+        expect(at < 0 ? '' : body.slice(Math.max(0, at - 40), at + 40), `${path} ${typed}`).toBe('');
+      }
+    }
   });
 });

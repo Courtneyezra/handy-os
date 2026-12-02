@@ -114,26 +114,6 @@ export function whatsappUrl(text?: string): string {
   return text ? `${base}?text=${encodeURIComponent(text)}` : base;
 }
 
-export interface LandingSeo {
-  title: string;
-  description: string;
-  canonical: string;
-}
-
 export function landingTitle(slug: BrandCitySlug): string {
   return `Local Handyman in ${CITIES[slug].name} Near You`;
-}
-
-export function landingSeo(slug: BrandCitySlug): LandingSeo {
-  const city = CITIES[slug];
-  const near = city.neighbourhoods.slice(0, 3).join(', ');
-  const where = slug === 'derby' ? `${city.name}, ${city.county}` : city.name;
-  return {
-    title: `${landingTitle(slug)} | ${BRAND_FACTS.name}`,
-    description:
-      `Looking for a local handyman near you in ${city.name}? Trusted, vetted handymen for repairs, painting, ` +
-      `gutters & home improvements across ${near} & all of ${where}. ${BRAND_FACTS.insuredShort}, ` +
-      `${BRAND_FACTS.ratingValue}★. Free fixed quote.`,
-    canonical: `${BRAND_FACTS.url}/${slug}`,
-  };
 }

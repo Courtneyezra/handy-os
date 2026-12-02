@@ -33,6 +33,10 @@ gallery read (`/public/v1/showcase/…`) reach the API. Old customer-link paths 
 `WEBSITE_LEGACY_ORIGIN` (default `www.<WEBSITE_ADDRESS>`) with the path and query kept. Retired pages
 forward to the home page.
 
+## Reviews
+
+No rating, review count or review link is written into a page. The pages that carry the showcase slot read them, with the reviews, gallery, team and videos, from the public read of the quote page's settings, and show them only while set (`src/pages/showcase.ts`).
+
 ## Visit counting
 
 PostHog counts every page with no banner, sets one cookie to tell one visit from another, and records no session. It is not loaded for a
