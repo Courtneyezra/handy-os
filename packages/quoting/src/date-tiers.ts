@@ -36,6 +36,28 @@ export function priorityReachEnds(
   return nextWorkingDay <= weekNext ? nextWorkingDay : horizon;
 }
 
+/**
+ * Priority sold with no day picked, as a faster Handy's price: every open place in its reach, soonest
+ * first, and the last day it promises. Null where the quote offers no Priority, or no day in the reach
+ * is open. `dates` and `nextWorkingDay` are the diary kept to the customer's window, and `windowEnds`
+ * its last day: the promise never runs past it.
+ */
+export function priorityPlaces(
+  rules: readonly Pick<FlexTierRule, 'premium' | 'horizonDays'>[],
+  dates: readonly { day: string; slots: DiarySlot[] }[],
+  firstDay: string,
+  nextWorkingDay: string | null = null,
+  windowEnds: string | null = null,
+): { through: string; places: Array<{ day: string; slot: DiarySlot }> } | null {
+  const reach = priorityReachEnds(rules, firstDay, nextWorkingDay);
+  if (!reach) return null;
+  const through = windowEnds && windowEnds < reach ? windowEnds : reach;
+  const places = dates
+    .filter((date) => date.day >= firstDay && date.day <= through)
+    .flatMap(({ day, slots }) => slots.map((slot) => ({ day, slot })));
+  return places.length ? { through, places } : null;
+}
+
 /** A tier's rule as far as it decides the days on offer: its reach, chooser and the route's days. */
 export type TierDaysRule = Pick<FlexTierRule, 'premium' | 'horizonDays' | 'chooser' | 'routeBands'> & {
   /** The days the route suggests, best first; on a tier with route bands, each day's band and how it reads. */

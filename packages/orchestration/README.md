@@ -47,6 +47,15 @@ decision). The `offers` table and its events stay as the record of what happened
   express request to start inside the cancellation period, which the claim keeps
   (`job_claims.early_start_request`) on every day it holds and on a repost.
   Proved by the picks journeys ("a paid instant job keeps its day").
+- **Priority is a faster Handy's price** (the founder's ruling): the customer picks no day. Every
+  open place in its reach is tried, soonest first (`priorityPlaces`, @handy-os/quoting), and the
+  claim keeps the last day promised (`job_claims.priority_through`), here and on a repost. A day
+  taken before the payment lands, or shut afterwards, moves only inside that promise, else the job is
+  Ben's as `paid_without_date`. The Feed post and the handyman's alert say Priority, and a Priority
+  job nobody claims reaches Ben as `unclaimed_priority`. `instantPagePriority` answers whether the
+  price page offers it now, which is when the desk may mention it. Handymen's own offers keep their
+  own days and price. A job a handyman already leads sells Priority as a day from their diary.
+  Proved by the picks journeys ("Priority as a faster Handy’s price").
 - **Named offers**: up to three, within the band of Handy's price, each binding for 24 hours with his
   day held; the customer's tap books it and the others are told why in a word (`makeOffer`,
   `pickOffer`, `lapseOffer`). `named-offers-and-pick`, `offer-lapses-after-a-day`.

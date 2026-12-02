@@ -2997,6 +2997,11 @@ export const jobClaims = pgTable(
      * kept on every place the claim holds or books. Null for any other.
      */
     earlyStartRequest: jsonb('early_start_request').$type<EarlyStartRequest>(),
+    /**
+     * The last day Priority was sold for: a paid, unclaimed day moves only up to it. Null for any
+     * booking that is not Priority with no day picked.
+     */
+    priorityThrough: date('priority_through'),
     urgent: boolean('urgent').notNull().default(false),
     /** When it went up to claim: paid, or reposted. Null while the customer is paying. */
     openedAt: at('opened_at'),
