@@ -42,6 +42,8 @@ import {
   TEST,
 } from '@handy-os/money/testing';
 import { recordImportedQuote } from '@handy-os/quoting';
+import { threadHoldOfParty } from '@handy-os/desk';
+import { exceptionsQueue } from './views/desk';
 import { createApp } from './app';
 import { createChannelRoutes, MAX_WEBHOOK_BYTES, type ChannelSecrets } from './webhooks';
 
@@ -1063,6 +1065,52 @@ describe('the web form', () => {
     expect(
       await t.admin(`select business_id, channel from turns where delivery_id = $1`, [form.submissionId]),
     ).toEqual([{ business_id: seeded.first.businessId, channel: 'form' }]);
+  });
+
+  // HAO-203 piece 1: a recruiting application reaches Ben's queue and is not answered as a customer.
+  it('puts an application on Ben’s queue as a card, with the applicant’s answers, and leaves the thread to him', async () => {
+    const form = enquiry({
+      kind: 'application',
+      message: 'Applying to join as a handyman. Trades: tiling. Area: Beeston.',
+    });
+    expect((await post(form)).status).toBe(201);
+    expect((await post(form)).status).toBe(200);
+    const cards = await t.admin(
+      `select kind, reason, context, conversation_id from exceptions where public_key = $1`,
+      [`handyman_application:${form.submissionId}`],
+    );
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toMatchObject({ kind: 'held', reason: 'handyman_application', context: {} });
+    const [party] = await t.admin(`select c.party_id from conversations c where c.id = $1`, [
+      cards[0]!.conversation_id,
+    ]);
+    const held = await withBusiness(t.db, seeded.first, (scope) =>
+      threadHoldOfParty(scope, String(party!.party_id)),
+    );
+    expect(held?.held).toBe(true);
+    const queue = await withBusiness(t.db, seeded.first, (scope) => exceptionsQueue(scope, NOW));
+    const item = queue.items.find((i) => i.id === `handyman_application:${form.submissionId}`);
+    expect(item && 'callWords' in item ? item.callWords : undefined).toContain('Trades: tiling');
+    // The card's event carries ids and state, never the applicant's words.
+    const events = await t.admin(
+      `select payload from events where type like 'exception.%' and subject_id = $1`,
+      [
+        (
+          await t.admin(`select id from exceptions where public_key = $1`, [
+            `handyman_application:${form.submissionId}`,
+          ])
+        )[0]!.id,
+      ],
+    );
+    expect(JSON.stringify(events)).not.toContain('tiling');
+    // An enquiry raises no such card.
+    const plain = enquiry();
+    await post(plain);
+    expect(
+      await t.admin(`select 1 from exceptions where public_key = $1`, [
+        `handyman_application:${plain.submissionId}`,
+      ]),
+    ).toEqual([]);
   });
 
   it('sends back a number it cannot parse, a form with no way to reply, and a shape it does not know', async () => {

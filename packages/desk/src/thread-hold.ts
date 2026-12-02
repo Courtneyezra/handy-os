@@ -15,11 +15,11 @@
 import { randomUUID } from 'node:crypto';
 import { lockContact, LIVE_JOB_STAGES, setConversationControl } from '@handy-os/comms';
 import { listOpenExceptions, resolveException } from './exceptions';
-import type { Actor, ConversationControl } from '@handy-os/contracts';
+import { systemActor, type Actor, type ConversationControl } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 
-const { conversations } = schema;
+const { conversations, exceptions } = schema;
 
 export interface ThreadHold {
   held: boolean;
@@ -57,6 +57,32 @@ async function lockedHold(scope: BusinessScope, conversationId: string): Promise
   return { held: row.held, by: (row.by as Actor | null) ?? null };
 }
 
+/** The reason on the card an application raises; the lead stays silent on that conversation until Ben closes it. */
+export const HANDYMAN_APPLICATION_REASON = 'handyman_application';
+
+/**
+ * Someone who applied to join as a handyman is not a customer: while their application card is open
+ * the thread reads as held, so the desk drafts no customer-style reply to it. Ben answers and closes the card.
+ */
+async function applicationOpen(scope: BusinessScope, conversationId: string): Promise<boolean> {
+  const [open] = await scope.tx
+    .select({ id: exceptions.id })
+    .from(exceptions)
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        eq(exceptions.conversationId, conversationId),
+        eq(exceptions.kind, 'held'),
+        eq(exceptions.reason, HANDYMAN_APPLICATION_REASON),
+        isNull(exceptions.resolvedAt),
+      ),
+    )
+    .limit(1);
+  return !!open;
+}
+
+const APPLICATION_HOLD: ThreadHold = { held: true, by: systemActor('desk') };
+
 /** Whether a person holds the thread, and who. */
 export async function threadHold(scope: BusinessScope, conversationId: string): Promise<ThreadHold> {
   const [row] = await scope.tx
@@ -64,18 +90,21 @@ export async function threadHold(scope: BusinessScope, conversationId: string): 
     .from(conversations)
     .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.id, conversationId)));
   if (!row) throw new ThreadHoldError(`no conversation ${conversationId} in this business`);
+  if (!row.held && (await applicationOpen(scope, conversationId))) return APPLICATION_HOLD;
   return { held: row.held, by: (row.by as Actor | null) ?? null };
 }
 
 /** The thread of a party's conversation (the latest, as the gate reads it), when they have one. */
 export async function threadHoldOfParty(scope: BusinessScope, partyId: string): Promise<ThreadHold | null> {
   const [row] = await scope.tx
-    .select({ held: conversations.humanHoldsThread, by: conversations.threadHeldBy })
+    .select({ id: conversations.id, held: conversations.humanHoldsThread, by: conversations.threadHeldBy })
     .from(conversations)
     .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.partyId, partyId)))
     .orderBy(desc(conversations.createdAt), desc(conversations.id))
     .limit(1);
-  return row ? { held: row.held, by: (row.by as Actor | null) ?? null } : null;
+  if (!row) return null;
+  if (!row.held && (await applicationOpen(scope, row.id))) return APPLICATION_HOLD;
+  return { held: row.held, by: (row.by as Actor | null) ?? null };
 }
 
 /**

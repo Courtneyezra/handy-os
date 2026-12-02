@@ -219,6 +219,25 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
   // A call card's words: the turn it names, else the conversation's latest call (a withheld caller's own).
   const callWords = new Map<string, string>();
   for (const row of open) {
+    if (row.kind === 'held' && row.reason === 'handyman_application' && row.conversationId) {
+      // An application's words are its form turn, the applicant's own, read from the conversation.
+      const [form] = await scope.tx
+        .select({ body: schema.turns.body })
+        .from(schema.turns)
+        .where(
+          and(
+            eq(schema.turns.businessId, scope.businessId),
+            eq(schema.turns.conversationId, row.conversationId),
+            eq(schema.turns.channel, 'form'),
+            eq(schema.turns.direction, 'inbound'),
+            isNull(schema.turns.redactedAt),
+          ),
+        )
+        .orderBy(desc(schema.turns.occurredAt))
+        .limit(1);
+      if (form?.body.trim()) callWords.set(row.key, form.body);
+      continue;
+    }
     if (row.kind !== 'held' || !['withheld_call', 'call_on_handyman_job'].includes(row.reason)) continue;
     const [call] = await scope.tx
       .select({ body: schema.turns.body })

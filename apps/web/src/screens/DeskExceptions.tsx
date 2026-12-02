@@ -892,6 +892,11 @@ export const CALL_CARDS: Readonly<Record<string, { happened: string; stopped: st
       stopped: 'There is no number to ring or text back.',
       options: ['Mark it done once you have dealt with it'],
     },
+    handyman_application: {
+      happened: 'Someone applied to join as a handyman. Their answers are below.',
+      stopped: 'The desk has not replied to them, and will not until you do.',
+      options: ['Reply to them yourself', 'Mark it done once you have replied'],
+    },
     call_on_handyman_job: {
       happened: 'You took a call about a job a handyman holds. What was said is below.',
       stopped: 'Nothing was sent and the handyman has not been told: follow it up.',

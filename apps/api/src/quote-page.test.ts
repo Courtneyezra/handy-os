@@ -26,6 +26,8 @@ import {
   quoteLinkPath,
   QuoteCheckoutStarted,
   QuoteChoicePrice,
+  PUBLIC_SHOWCASE_ROUTES,
+  PublicShowcaseView,
   QuotePageView,
   systemActor,
   type QuoteCheckoutRequest,
@@ -574,6 +576,88 @@ describe('the quote behind a link', () => {
     expect(cleared.reviews).toBeUndefined();
     expect(cleared.workGallery).toBeUndefined();
     expect((await get(address)).status).toBe(404);
+  });
+
+  // HAO-203 piece 1: the public website reads the same showcase the quote page shows, by business, with no link or sign-in.
+  it('serves the website the business’s showcase with no quote link, each part hidden until it is set', async () => {
+    const photos = memoryObjectStore({ durability: 'stored' });
+    routes = createQuotePageRoutes({
+      db: t.db,
+      payments,
+      documents,
+      photos,
+      paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
+      publicBaseUrl: `${API}/`,
+      webBaseUrl: WEB,
+      now: () => now,
+      onError: (error) => errors.push(error),
+    });
+    const showcase = PUBLIC_SHOWCASE_ROUTES.view.replace(':businessId', seeded.first.businessId);
+    const empty = await get(showcase);
+    expect(empty.status).toBe(200);
+    expect(empty.headers.get('cache-control')).toBe('public, max-age=300');
+    expect(await empty.json()).toEqual({});
+
+    const reviews = {
+      source: 'google' as const,
+      rating: 4.8,
+      count: 37,
+      url: 'https://maps.example.invalid/handy',
+      checkedOn: '2026-11-10',
+      reviews: [
+        { author: 'Jo P.', stars: 5, text: 'Came when they said and left it tidy.', on: '2026-10-02' },
+      ],
+    };
+    const bytes = new TextEncoder().encode('an example of tiling');
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const documentId = await withBusiness(t.db, seeded.first, async (scope) => {
+      await setBusinessReviews(scope, reviews, systemActor('test'));
+      const asked = await prepareWorkExample(
+        scope,
+        { contentType: 'image/webp', byteLength: bytes.byteLength, sha256, by: systemActor('test') },
+        photos,
+      );
+      await photos.receive(asked.url.split('/').at(-1)!, bytes, 'image/webp');
+      await confirmWorkExample(
+        scope,
+        { documentId: asked.documentId, caption: 'A retiled bathroom wall', by: systemActor('test') },
+        photos,
+      );
+      return asked.documentId;
+    });
+    const view = PublicShowcaseView.parse(await (await get(showcase)).json());
+    expect(view.reviews).toEqual({
+      source: 'google',
+      rating: 4.8,
+      count: 37,
+      url: 'https://maps.example.invalid/handy',
+      reviews: reviews.reviews,
+    });
+    const media = `${PUBLIC_SHOWCASE_ROUTES.media
+      .replace(':businessId', seeded.first.businessId)
+      .replace(':documentId', documentId)}`;
+    expect(view.workGallery).toEqual([
+      { url: `${API}${media}`, media: 'photo', caption: 'A retiled bathroom wall' },
+    ]);
+    const redirected = await get(media);
+    expect(redirected.status).toBe(302);
+    const granted = await photos.readGranted(
+      new URL(redirected.headers.get('location')!).pathname.split('/').at(-1)!,
+    );
+    expect(granted && new TextDecoder().decode(granted.bytes)).toBe('an example of tiling');
+    // The other business sees none of it, and a file that is not in the gallery is not served.
+    const other = PublicShowcaseView.parse(
+      await (await get(PUBLIC_SHOWCASE_ROUTES.view.replace(':businessId', seeded.second.businessId))).json(),
+    );
+    expect(other).toEqual({});
+    expect((await get(media.replace(seeded.first.businessId, seeded.second.businessId))).status).toBe(404);
+    expect((await get(media.replace(documentId, randomUUID()))).status).toBe(404);
+
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await arrangeWorkGallery(scope, { items: [], by: systemActor('test') });
+      await setBusinessReviews(scope, null, systemActor('test'));
+    });
+    expect(await (await get(showcase)).json()).toEqual({});
   });
 
   it('greets a customer whose record holds only a placeholder name by no name', async () => {

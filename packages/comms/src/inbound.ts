@@ -114,6 +114,11 @@ export type InboundOutcome =
 
 export interface InboundDeps {
   now?: () => Date;
+  /** Runs in the web form's own transaction once its turn is recorded, so what it adds is recorded with the turn or not at all. */
+  afterFormRecorded?: (
+    scope: BusinessScope,
+    recorded: { conversationId: string; partyId: string },
+  ) => Promise<void>;
 }
 
 const clock = (deps: InboundDeps) => (deps.now ?? (() => new Date()))();
@@ -588,6 +593,7 @@ export async function receiveForm(
       deliveryId: form.submissionId,
       at,
     });
+    await deps.afterFormRecorded?.(scope, { conversationId: turn.conversationId, partyId: from!.partyId });
     return { outcome: 'recorded', ...turn, partyId: from!.partyId, newParty, optOut: null };
   });
 }

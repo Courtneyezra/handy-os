@@ -79,6 +79,8 @@ import {
   quoteLinkPath,
   quotePagePath,
   QuotePageView,
+  PUBLIC_SHOWCASE_ROUTES,
+  PublicShowcaseView,
   QuoteWidenWindowRequest,
   QuoteBookInstantRequest,
   QuoteBookOfferRequest,
@@ -793,6 +795,88 @@ async function showcaseOnPage(
         }
       : {}),
   };
+}
+
+/** The showcase the public website reads: `showcaseOnPage`'s parts, addressed by business, never by quote link. */
+async function publicShowcase(scope: BusinessScope, apiBase: string): Promise<PublicShowcaseView> {
+  const base = (route: string) => `${apiBase}${route.replace(':businessId', scope.businessId)}`;
+  const copy = (documentId: string, variants: ImageVariants, name: ImageVariantName) => {
+    const variant = variants.find((candidate) => candidate.name === name);
+    return variant
+      ? `${base(PUBLIC_SHOWCASE_ROUTES.image)
+          .replace(':documentId', documentId)
+          .replace(':sha256', variant.sha256)}`
+      : null;
+  };
+  const original = (documentId: string) =>
+    base(PUBLIC_SHOWCASE_ROUTES.media).replace(':documentId', documentId);
+  const reviews = await loadBusinessReviews(scope);
+  const files = await workGalleryFiles(scope);
+  const team = await teamFiles(scope);
+  const videos = (await loadQuoteVideos(scope)).items;
+  return {
+    ...(team.length
+      ? {
+          team: team.map((member) => ({
+            firstName: member.firstName,
+            role: member.role,
+            photoUrl:
+              copy(member.documentId, member.variants, THUMB_IMAGE_VARIANT) ?? original(member.documentId),
+          })),
+        }
+      : {}),
+    ...(videos.length
+      ? {
+          videos: videos.map((video) => ({
+            ...video,
+            posterUrl: video.posterUrl ?? wistiaSwatchUrl(video.wistiaId),
+          })),
+        }
+      : {}),
+    ...(reviews
+      ? {
+          reviews: {
+            source: reviews.source,
+            rating: reviews.rating,
+            count: reviews.count,
+            url: reviews.url,
+            reviews: reviews.reviews,
+          },
+        }
+      : {}),
+    ...(files.length
+      ? {
+          workGallery: files.map((file) => {
+            const poster =
+              file.media === 'video' ? copy(file.documentId, file.variants, VIDEO_POSTER_VARIANT) : null;
+            return {
+              url:
+                (file.media === 'photo' && copy(file.documentId, file.variants, THUMB_IMAGE_VARIANT)) ||
+                original(file.documentId),
+              media: file.media,
+              caption: file.caption,
+              ...(file.real ? { real: true as const } : {}),
+              ...(poster ? { posterUrl: poster } : {}),
+            };
+          }),
+        }
+      : {}),
+  };
+}
+
+/** The stored key of one web-sized copy of a showcase picture (a gallery photo or video poster, or a team face), found by its own hash. */
+async function showcaseImageKey(
+  scope: BusinessScope,
+  documentId: string,
+  sha256: string,
+): Promise<string | null> {
+  const candidates = [...(await workGalleryFiles(scope)), ...(await teamFiles(scope))];
+  for (const file of candidates) {
+    if (file.documentId !== documentId) continue;
+    const variant = file.variants.find((candidate) => candidate.sha256 === sha256);
+    if (variant) return imageVariantStorageKey(file.storageKey, variant.name);
+  }
+  return null;
 }
 
 /** Her own photos and videos of this job, as this link's own addresses for them. Absent while none. */
@@ -1669,7 +1753,19 @@ const NOT_FOUND = { error: 'not_found' };
 export const PAGE_IMAGE_CACHE_CONTROL = 'private, max-age=31536000, immutable';
 
 const pattern = (path: string) => new RegExp(`^${path.replace(':token', '([A-Za-z0-9_-]+)')}$`);
+const BUSINESS_ID = '([0-9a-fA-F-]{36})';
 const ROUTES = {
+  showcaseView: new RegExp(`^${PUBLIC_SHOWCASE_ROUTES.view.replace(':businessId', BUSINESS_ID)}$`),
+  showcaseImage: new RegExp(
+    `^${PUBLIC_SHOWCASE_ROUTES.image
+      .replace(':businessId', BUSINESS_ID)
+      .replace(':documentId', '([0-9a-fA-F-]{36})')
+      .replace(':sha256', '([a-f0-9]{64})')
+      .replace('.webp', '\\.webp')}$`,
+  ),
+  showcaseMedia: new RegExp(
+    `^${PUBLIC_SHOWCASE_ROUTES.media.replace(':businessId', BUSINESS_ID).replace(':documentId', '([0-9a-fA-F-]{36})')}$`,
+  ),
   completion: pattern(QUOTE_PAGE_ROUTES.completion),
   view: pattern(QUOTE_PAGE_ROUTES.view),
   handymanPhoto: pattern(QUOTE_PAGE_ROUTES.handymanPhoto),
@@ -3332,6 +3428,80 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     });
   }
 
+  const SHOWCASE_CACHE_CONTROL = 'public, max-age=300';
+  const publicCors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, OPTIONS' };
+  const notFound = () =>
+    new Response('Not found', {
+      status: 404,
+      headers: { 'content-type': 'text/plain; charset=utf-8', ...publicCors },
+    });
+
+  async function showcaseView(businessId: string): Promise<Response> {
+    const view = await withQuoteEconomics(deps.db, { businessId }, (scope) => publicShowcase(scope, apiBase));
+    return json(200, PublicShowcaseView.parse(view), {
+      ...publicCors,
+      'cache-control': SHOWCASE_CACHE_CONTROL,
+    });
+  }
+
+  async function showcaseImage(
+    businessId: string,
+    documentId: string,
+    sha256: string,
+    request: Request,
+  ): Promise<Response> {
+    const store = deps.photos;
+    const storageKey = store
+      ? await withQuoteEconomics(deps.db, { businessId }, (scope) =>
+          showcaseImageKey(scope, documentId, sha256),
+        )
+      : null;
+    if (!store || !storageKey) return notFound();
+    const etag = `"${sha256}"`;
+    const headers = {
+      etag,
+      'cache-control': 'public, max-age=31536000, immutable',
+      'x-content-type-options': 'nosniff',
+      ...publicCors,
+    };
+    const asked = request.headers.get('if-none-match');
+    if (asked && asked.split(',').some((tag) => tag.trim().replace(/^W\//, '') === etag))
+      return new Response(null, { status: 304, headers });
+    const bytes = await pageImages.read(sha256, async () => (await store.get(storageKey))?.bytes ?? null);
+    if (!bytes) return notFound();
+    return new Response(request.method === 'HEAD' ? null : Buffer.from(bytes), {
+      status: 200,
+      headers: {
+        'content-type': IMAGE_VARIANT_CONTENT_TYPE,
+        'content-length': String(bytes.byteLength),
+        ...headers,
+      },
+    });
+  }
+
+  /** A gallery file or a team photo of the business, as a redirect to a short-lived signed read. */
+  async function showcaseMedia(businessId: string, documentId: string): Promise<Response> {
+    const store = deps.photos;
+    const signed = store
+      ? await withQuoteEconomics(
+          deps.db,
+          { businessId },
+          async (scope) =>
+            (await workExampleRead(scope, documentId, store)) ??
+            (await teamPhotoRead(scope, documentId, store)),
+        )
+      : null;
+    if (!signed) return notFound();
+    return new Response(null, {
+      status: 302,
+      headers: {
+        location: new URL(signed, `${apiBase}/`).href,
+        'cache-control': 'public, max-age=60',
+        ...publicCors,
+      },
+    });
+  }
+
   async function previewImage(token: string): Promise<Response> {
     const found = await previewOf(token);
     if (!found)
@@ -3455,6 +3625,25 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
         name = 'quotes/hero-image';
         return await workExample(token, null);
+      }
+      const showcase =
+        ROUTES.showcaseView.exec(pathname) ??
+        ROUTES.showcaseImage.exec(pathname) ??
+        ROUTES.showcaseMedia.exec(pathname);
+      if (showcase) {
+        if (method === 'OPTIONS') return new Response(null, { status: 204, headers: publicCors });
+        if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
+        const businessId = showcase[1]!.toLowerCase();
+        if (ROUTES.showcaseView.test(pathname)) {
+          name = 'showcase/view';
+          return await showcaseView(businessId);
+        }
+        if (ROUTES.showcaseImage.test(pathname)) {
+          name = 'showcase/image';
+          return await showcaseImage(businessId, showcase[2]!.toLowerCase(), showcase[3]!, request);
+        }
+        name = 'showcase/media';
+        return await showcaseMedia(businessId, showcase[2]!.toLowerCase());
       }
       const scene = ROUTES.handymanScene.exec(pathname);
       if (scene) {

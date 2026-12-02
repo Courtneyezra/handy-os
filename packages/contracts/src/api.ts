@@ -933,7 +933,7 @@ export const HeldException = z.object({
       lines: z.array(z.object({ lineKey: z.string(), description: z.string(), minutes, pence })),
     })
     .optional(),
-  /** What was said on the call a call card is about (`withheld_call`, `call_on_handyman_job`), once transcribed. */
+  /** What was said on the call a call card is about (`withheld_call`, `call_on_handyman_job`), once transcribed; or an application's answers (`handyman_application`). */
   callWords: z.string().optional(),
   leadFlagNotes: z.array(z.string()).optional(),
   economics: EXCEPTION_CONTEXT.held.shape.economics,
@@ -2420,6 +2420,53 @@ export type CustomerCompletionRequest = z.infer<typeof CustomerCompletionRequest
 export const QuoteWidenWindowRequest = z.strictObject({ to: z.enum(WINDOW_URGENCY) });
 export type QuoteWidenWindowRequest = z.infer<typeof QuoteWidenWindowRequest>;
 
+/**
+ * What the public website shows of the quote page's showcase (`quoting.reviews`, `quoting.work_gallery`,
+ * `quoting.team`, `quoting.videos`): the same shaping as the quote page, each part absent while the
+ * business has set none, with addresses that name the business instead of a quote link. No customer
+ * or handyman data.
+ */
+export const PublicShowcaseView = z.object({
+  reviews: BusinessReviews.omit({ checkedOn: true }).optional(),
+  workGallery: z
+    .array(
+      z.object({
+        url: z.url({ protocol: /^https?$/ }),
+        media: z.enum(WORK_EXAMPLE_MEDIA),
+        caption: z.string().min(1).max(80),
+        real: z.literal(true).optional(),
+        posterUrl: z.url({ protocol: /^https?$/ }).optional(),
+      }),
+    )
+    .min(1)
+    .optional(),
+  team: z
+    .array(
+      z.object({
+        firstName: z.string().min(1).max(24),
+        role: z.string().min(1).max(32),
+        photoUrl: z.url({ protocol: /^https?$/ }),
+      }),
+    )
+    .min(1)
+    .optional(),
+  videos: z
+    .array(QuoteVideo.extend({ posterUrl: z.url({ protocol: /^https$/ }) }))
+    .min(1)
+    .optional(),
+});
+export type PublicShowcaseView = z.infer<typeof PublicShowcaseView>;
+
+/** The website's public routes into the showcase. No sign-in and no token: the business id is the whole of which business. */
+export const PUBLIC_SHOWCASE_ROUTES = {
+  /** GET: the showcase as `PublicShowcaseView`. Cacheable for a few minutes. */
+  view: '/public/v1/showcase/:businessId',
+  /** GET: one web-sized WebP copy of a showcase picture, named by its hash, cacheable for ever. */
+  image: '/public/v1/showcase/:businessId/images/:documentId/:sha256.webp',
+  /** GET: a gallery file or team photo as a redirect to a short-lived signed read. */
+  media: '/public/v1/showcase/:businessId/media/:documentId',
+} as const;
+
 export const QUOTE_PAGE_ROUTES = {
   completion: '/public/v1/quotes/:token/completion',
   /** GET: the quote as it stands. Reads only. */
@@ -2533,6 +2580,11 @@ export const FormEnquiryRequest = z.strictObject({
   postcode: z.string().max(12).optional(),
   /** The hidden field a person never sees: a bot fills it in (the router's pre-filter, WP1). */
   honeypot: z.string().max(200).optional(),
+  /**
+   * `application`: someone asking to join as a handyman, not a customer. It reaches Ben's queue as a
+   * card and the desk sends no customer-style reply. Absent is an enquiry.
+   */
+  kind: z.enum(['enquiry', 'application']).optional(),
   /** How long the form was open before it was sent, in milliseconds, as the page measured it. */
   elapsedMs: z.number().int().min(0).optional(),
 });
