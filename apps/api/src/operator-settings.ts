@@ -33,6 +33,7 @@ import {
   setQuoteWaitSetting,
 } from '@handy-os/orchestration';
 import { setCostAssumptions, type CostAssumptions } from '@handy-os/quoting';
+import { AvailabilitySettingError, setAvailabilitySetting } from '@handy-os/scheduling';
 import { ZodError } from 'zod';
 import { OperatorRefusal } from './operator-refusal';
 
@@ -80,6 +81,14 @@ const waitingNotice = (key: string, kind: 'integer' | 'text', about: string): Se
   kind,
   about,
   write: (scope, value, by) => setWaitingNoticeSetting(scope, key, value, by),
+});
+
+/** A diary setting: how long a confirmed week stays open, and when each handyman is asked again. */
+const availability = (key: string, kind: 'integer' | 'text', about: string): SettingRule => ({
+  key,
+  kind,
+  about,
+  write: (scope, value, by) => setAvailabilitySetting(scope, key, value, by),
 });
 
 export const OPERATOR_SETTINGS: readonly SettingRule[] = [
@@ -266,6 +275,17 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
     about: 'working minutes a handyman has to answer an offer before it moves on (30)',
     write: (scope, value, by) => setOfferTimeoutMinutes(scope, value, by),
   },
+  availability(
+    'availability.vouch_days',
+    'integer',
+    "days a handyman's confirmed usual week stays open to customers (14)",
+  ),
+  availability(
+    'availability.nudge_weekday',
+    'integer',
+    'the weekday each handyman is asked whether his usual week still stands, 0 Sunday to 6 Saturday (0)',
+  ),
+  availability('availability.nudge_uk_time', 'text', 'the UK time that question is sent, HH:MM (18:00)'),
 ];
 
 function read(kind: ValueKind, key: string, raw: string, blank = false): unknown {
@@ -304,6 +324,7 @@ function refusalOf(key: string, error: unknown): unknown {
     error instanceof MoneySettingError ||
     error instanceof MatchingSettingError ||
     error instanceof QuoteWaitSettingError ||
+    error instanceof AvailabilitySettingError ||
     error instanceof RetentionSettingError
   )
     return new OperatorRefusal(error.message);

@@ -17,7 +17,6 @@ const diary: HandymanAvailabilityView = {
   partyId: ME,
   name: 'Test Person',
   state: 'published',
-  isStale: false,
   week: [1, 2, 3, 4, 5].map((dayOfWeek) => ({
     dayOfWeek,
     isActive: true,
@@ -25,6 +24,7 @@ const diary: HandymanAvailabilityView = {
     endTime: '17:00',
     vouchedBy: 'Test Person',
     vouchedAt: '2026-10-01T09:00:00.000Z',
+    lapsed: false,
   })),
   typedDays: [
     {

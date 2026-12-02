@@ -56,6 +56,23 @@ An expired hold on an open day must still fit the resolver's effective capacity;
 can leave the paid job without a date. Covered by `src/bookings.test.ts` and
 `apps/api/src/booking-diary.test.ts`.
 
+## A confirmed week lapses (`src/standing-availability.ts`, `src/week-nudge.ts`)
+
+A usual weekday is offered only while its confirmation is recent: `availability.vouch_days`, 14
+unless set otherwise, read by the one resolver at the moment of asking. A typed day is a statement
+about that date and does not lapse. Days already sold to a booking are read as they were vouched
+(`soldDays`, `vouchedWeek`), so a lapse stops new sales and neither reports a booked day shut nor
+moves its start. Proved by `src/standing-availability.test.ts`, `src/resolver.test.ts`,
+`src/bookings.test.ts` and `src/date-change-diary.test.ts`.
+
+On `availability.nudge_weekday` (0, Sunday) at `availability.nudge_uk_time` (18:00 UK) the worker
+asks each vetted handyman with usual days whether they still stand. A WhatsApp reply of just "Yes"
+within seven days of the question confirms every usual day that is on, in his name at the moment he
+sent it, and he is told so. Any other words go on to be read as any message from him is. The
+[deployment guide](../../docs/deploy.md#what-is-ready-and-what-is-not) owns the template the
+question needs once his WhatsApp window has shut. Ben's brief names the handymen with lapsed days.
+Proved by `apps/worker/src/week-nudge.test.ts`.
+
 ## Who may take a job (`src/vetting.ts`, `src/job-needs.ts`)
 
 `vettedHandymen` lists who Ben has cleared to take work: approved, insured on the day and still

@@ -13,7 +13,12 @@ import {
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { unbookedQuotesSent } from '@handy-os/quoting';
-import { vettedHandymen, type VettedHandyman } from '@handy-os/scheduling';
+import {
+  availabilityVouchDays,
+  standingWeek,
+  vettedHandymen,
+  type VettedHandyman,
+} from '@handy-os/scheduling';
 import { and, arrayContains, eq, gte, inArray, isNull, lt } from 'drizzle-orm';
 import { exceptionsQueue, type ExceptionSource } from './desk';
 import { briefWindow } from './london';
@@ -104,6 +109,25 @@ const REACH_PHRASE: Record<QuoteReach, string> = {
   opened: 'opened',
   book: 'stopped at Book',
 };
+
+/**
+ * The vetted handymen with usual days shut because nobody has confirmed them lately. Nothing when
+ * every diary is live.
+ */
+async function lapsedLines(
+  scope: BusinessScope,
+  vetted: readonly VettedHandyman[],
+  now: Date,
+): Promise<string[]> {
+  const lapsed: string[] = [];
+  for (const { partyId, name } of vetted)
+    if ((await standingWeek(scope, partyId, now)).lapsedDays.length) lapsed.push(name);
+  if (!lapsed.length) return [];
+  const days = await availabilityVouchDays(scope);
+  return [
+    `Usual days not confirmed in the last ${days} days, so closed to customers: ${joinAnd(lapsed.sort((a, b) => a.localeCompare(b)))}.`,
+  ];
+}
 
 /**
  * The quotes sent since the last brief and not booked, by how far each customer got: something for
@@ -202,6 +226,7 @@ export async function deskBrief(
 
   const unbooked = await unbookedQuotesSent(scope, { from: window.lastOpenedAt, until: window.opensAt });
 
+  const vetted = await vettedHandymen(scope, now);
   return {
     ...base,
     available: true,
@@ -209,7 +234,8 @@ export async function deskBrief(
     today,
     lines: [
       ...linesOf({ name, now, needsYou: base.needsYou, counted, overnight, today }),
-      ...coverLines(await vettedHandymen(scope, now), window.day),
+      ...coverLines(vetted, window.day),
+      ...(await lapsedLines(scope, vetted, now)),
       ...unbookedLines(unbooked),
     ],
   };

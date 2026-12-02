@@ -13,6 +13,7 @@ import { isUuid } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { can, loadPrincipal } from '@handy-os/identity';
 import { and, eq, gt, gte, isNull, lte, ne, or } from 'drizzle-orm';
+import { availabilityVouchDays } from './availability-settings';
 import { resolveDay, type DayCapacity } from './capacity';
 import { SLOT_CAPACITY_MIN, type HalfDay } from './slot-times';
 import { readStandingWeek, type StandingWeek, type TypedDay } from './standing-availability';
@@ -49,7 +50,7 @@ const standingRows = (scope: BusinessScope, partyId: string) =>
 
 /**
  * A handyman's standing week as the people who keep it honest need it: what it offers, who last
- * vouched for it, and whether that was so long ago it wants a look (reported, never withdrawn).
+ * vouched for it, and which of its days have lapsed for want of a recent confirmation.
  */
 export async function standingWeek(
   scope: BusinessScope,
@@ -57,7 +58,18 @@ export async function standingWeek(
   now: Date = new Date(),
 ): Promise<StandingWeek> {
   const engaged = await isEngaged(scope, contractorPartyId);
-  return readStandingWeek(await standingRows(scope, contractorPartyId), { engaged }, now);
+  const vouchDays = await availabilityVouchDays(scope);
+  return readStandingWeek(await standingRows(scope, contractorPartyId), { engaged }, { now, vouchDays });
+}
+
+/** The standing week as it was vouched for, however long ago: what work already sold on it reads. */
+export async function vouchedWeek(scope: BusinessScope, contractorPartyId: string): Promise<StandingWeek> {
+  const engaged = await isEngaged(scope, contractorPartyId);
+  return readStandingWeek(
+    await standingRows(scope, contractorPartyId),
+    { engaged },
+    { now: new Date(), vouchDays: null },
+  );
 }
 
 export interface CapacityQuery {
@@ -70,6 +82,8 @@ export interface CapacityQuery {
   ignoreBookingId?: string;
   /** Pricing demand counts confirmed bookings, never a hold. */
   bookedOnly?: boolean;
+  /** Days already sold to the booking being read: a lapsed confirmation does not shut them. */
+  soldDays?: readonly string[];
 }
 
 /**
@@ -138,7 +152,11 @@ export async function capacityOverDays(
   const to = addDays(from, days - 1);
 
   const engaged = await isEngaged(scope, contractorPartyId);
-  const week = readStandingWeek(await standingRows(scope, contractorPartyId), { engaged }, now);
+  const rows = await standingRows(scope, contractorPartyId);
+  const vouchDays = await availabilityVouchDays(scope);
+  const week = readStandingWeek(rows, { engaged }, { now, vouchDays });
+  const asVouched = readStandingWeek(rows, { engaged }, { now, vouchDays: null });
+  const sold = new Set(query.soldDays);
   const blocked = new Set(
     (
       await scope.tx
@@ -190,7 +208,7 @@ export async function capacityOverDays(
         engaged,
         blocked: blocked.has(day),
         typed: typed.get(day) ?? null,
-        standing: week.publishableDays.get(weekdayOf(day)) ?? null,
+        standing: (sold.has(day) ? asVouched : week).publishableDays.get(weekdayOf(day)) ?? null,
         taken: taken.get(day) ?? null,
       },
       now,

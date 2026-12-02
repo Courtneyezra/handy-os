@@ -1,6 +1,8 @@
 /**
  * What the 8am brief says of who can take work (asked for on 30 Nov 2026): that no handyman is
- * approved and insured today, or whose insurance runs out within 30 days. Invented handymen only.
+ * approved and insured today, or whose insurance runs out within 30 days. And, since a usual week
+ * stops selling when nobody has confirmed it in 14 days (the founder's ask for live availability),
+ * whose usual days are closed for that. Invented handymen only.
  */
 import { systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
@@ -68,5 +70,24 @@ describe("the brief's lines on who can take work", () => {
   it('says that no handyman can take work when none is approved and insured today', async () => {
     await vet(business.parties.contractor, null);
     expect(await cover()).toEqual(['No handyman can take work: none is approved and insured today.']);
+  });
+
+  it('names the vetted handymen whose usual days nobody has confirmed in 14 days', async () => {
+    for (const [displayName, confirmed] of [
+      ['Zed Sample', '2026-09-16T09:00:00Z'],
+      ['Amy Sample', '2026-09-01T09:00:00Z'],
+      ['Cal Sample', '2026-09-30T09:00:00Z'],
+    ] as const)
+      await vet(
+        await addTestHandyman(t.db, business, {
+          skills: ['plumbing'],
+          now: new Date(confirmed),
+          displayName,
+        }),
+        '2027-10-01',
+      );
+    expect(await cover()).toEqual([
+      'Usual days not confirmed in the last 14 days, so closed to customers: Amy Sample and Zed Sample.',
+    ]);
   });
 });

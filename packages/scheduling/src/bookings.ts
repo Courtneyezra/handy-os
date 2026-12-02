@@ -742,6 +742,7 @@ async function closedDaysOf(scope: BusinessScope, booking: BookingRow, now: Date
       from: booking.firstDay,
       days: span,
       ignoreBookingId: booking.id,
+      soldDays: booking.days,
     },
     now,
   );
@@ -979,6 +980,7 @@ async function placeAt(
       from: booking.firstDay,
       days: SEARCH_DAYS,
       ignoreBookingId: booking.id,
+      soldDays: booking.days,
     },
     now,
   );

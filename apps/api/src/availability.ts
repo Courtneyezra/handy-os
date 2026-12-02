@@ -166,7 +166,6 @@ async function viewOf(
     partyId: owner.partyId,
     name: owner.name,
     state: standing.state,
-    isStale: standing.isStale,
     week: week.map((row) => ({
       dayOfWeek: row.dayOfWeek,
       isActive: row.isActive,
@@ -174,6 +173,7 @@ async function viewOf(
       endTime: row.endTime,
       vouchedBy: row.confirmedBy ? (names.get(row.confirmedBy) ?? null) : null,
       vouchedAt: row.confirmedAt ? row.confirmedAt.toISOString() : null,
+      lapsed: standing.lapsedDays.includes(row.dayOfWeek),
     })),
     typedDays: typed.map((row) => ({
       day: row.day,

@@ -10,19 +10,25 @@
  *      when. Every edit of a day is a confirmation by whoever made it, so a stale vouch can never
  *      ride under a fresh edit.
  *
- *   2. A PATTERN NOBODY MAINTAINS MUST NOT EMPTY THE DIARY. A stale published week keeps offering
- *      and is reported (`isStale`). It never withdraws itself.
+ *   2. A VOUCH LAPSES. A day is offered only while its confirmation is recent (the business's
+ *      `availability.vouch_days`): prices go to customers with nobody checking them, so an old week
+ *      may not sell a day. A hand-typed day is a statement about that date and does not lapse.
  *
  * Pure: no database, no clock of its own.
  */
 import type { DayWindow } from './slot-times';
 
-/**
- * How old a confirmation may get before the standing week is reported as needing a look. A quarter:
- * long enough that a standing week does not cry wolf, short enough that a year-old promise cannot
- * sit unread. Reporting only.
- */
-export const STANDING_REVIEW_DAYS = 90;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** How many days a confirmation opens a standing day for, unless the business says otherwise. */
+export const DEFAULT_VOUCH_DAYS = 14;
+
+/** When the week is read, and for how many days a confirmation lasts. */
+export interface VouchClock {
+  now: Date;
+  /** Null reads the week as it was vouched, whatever its age: for work already sold on it. */
+  vouchDays: number | null;
+}
 
 /** One weekday of a standing week: the fields the rules read. */
 export interface StandingDayRow {
@@ -44,6 +50,8 @@ export type StandingRefusal =
   | 'day_inactive'
   /** Active, but nobody vouched for it: never offered. */
   | 'not_confirmed'
+  /** Vouched for, but too long ago. */
+  | 'lapsed'
   /** The handyman no longer works with the business. */
   | 'contractor_retired';
 
@@ -60,11 +68,18 @@ const asDate = (v: Date | string | null | undefined): Date | null => {
 };
 
 /** Whether one weekday of a standing week may be offered. */
-export function standingDayPublishable(row: StandingDayRow, holder?: StandingHolder): StandingDayVerdict {
+export function standingDayPublishable(
+  row: StandingDayRow,
+  holder: StandingHolder | undefined,
+  clock: VouchClock,
+): StandingDayVerdict {
   if (holder?.engaged === false) return { publishable: false, refusal: 'contractor_retired' };
   if (!row.isActive) return { publishable: false, refusal: 'day_inactive' };
   // A named person, at a known time. Both, or it is not offered.
-  if (!row.confirmedBy || !asDate(row.confirmedAt)) return { publishable: false, refusal: 'not_confirmed' };
+  const confirmedAt = asDate(row.confirmedAt);
+  if (!row.confirmedBy || !confirmedAt) return { publishable: false, refusal: 'not_confirmed' };
+  if (clock.vouchDays !== null && clock.now.getTime() - confirmedAt.getTime() > clock.vouchDays * DAY_MS)
+    return { publishable: false, refusal: 'lapsed' };
   return { publishable: true, window: { startTime: row.startTime, endTime: row.endTime } };
 }
 
@@ -72,6 +87,8 @@ export function standingDayPublishable(row: StandingDayRow, holder?: StandingHol
 export type StandingWeekState =
   /** At least one confirmed active day: days can be offered. */
   | 'published'
+  /** Days were vouched for, and every confirmation has lapsed: nothing is offered. */
+  | 'lapsed'
   /** Active days exist but nobody vouched for them: nothing is offered. */
   | 'unconfirmed'
   /** Rows exist and every one is inactive. */
@@ -89,26 +106,25 @@ export interface StandingWeek {
   oldestConfirmedAt: Date | null;
   /** The age of that confirmation in whole days; null when nothing is published. */
   ageDays: number | null;
-  /** Published, but nobody has looked in STANDING_REVIEW_DAYS. Reported, never withdrawn. */
-  isStale: boolean;
+  /** Weekdays that are on and vouched for, but shut because the confirmation lapsed. */
+  lapsedDays: number[];
   /** The most recent vouch on any row, inactive ones included: who last touched this week. */
   lastConfirmedBy: string | null;
   lastConfirmedAt: Date | null;
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 /** Read a whole standing week: what may be offered, and what to report. */
 export function readStandingWeek(
   rows: readonly StandingDayRow[],
   holder: StandingHolder | undefined,
-  now: Date,
+  clock: VouchClock,
 ): StandingWeek {
   const publishableDays = new Map<number, DayWindow>();
   let oldestConfirmedAt: Date | null = null;
   let lastConfirmedAt: Date | null = null;
   let lastConfirmedBy: string | null = null;
   let anyActive = false;
+  const lapsedDays: number[] = [];
 
   for (const row of rows) {
     const confirmedAt = asDate(row.confirmedAt);
@@ -118,7 +134,8 @@ export function readStandingWeek(
     }
     if (row.isActive) anyActive = true;
     if (row.dayOfWeek === null || row.dayOfWeek === undefined) continue;
-    const verdict = standingDayPublishable(row, holder);
+    const verdict = standingDayPublishable(row, holder, clock);
+    if (verdict.refusal === 'lapsed') lapsedDays.push(row.dayOfWeek);
     if (!verdict.publishable || !verdict.window) continue;
     publishableDays.set(row.dayOfWeek, verdict.window);
     if (confirmedAt && (!oldestConfirmedAt || confirmedAt < oldestConfirmedAt))
@@ -132,12 +149,14 @@ export function readStandingWeek(
         ? 'published'
         : rows.length === 0
           ? 'never_published'
-          : anyActive
-            ? 'unconfirmed'
-            : 'switched_off';
+          : lapsedDays.length > 0
+            ? 'lapsed'
+            : anyActive
+              ? 'unconfirmed'
+              : 'switched_off';
 
   const ageDays = oldestConfirmedAt
-    ? Math.floor((now.getTime() - oldestConfirmedAt.getTime()) / DAY_MS)
+    ? Math.floor((clock.now.getTime() - oldestConfirmedAt.getTime()) / DAY_MS)
     : null;
 
   return {
@@ -145,7 +164,7 @@ export function readStandingWeek(
     publishableDays,
     oldestConfirmedAt,
     ageDays,
-    isStale: state === 'published' && ageDays !== null && ageDays > STANDING_REVIEW_DAYS,
+    lapsedDays: holder?.engaged === false ? [] : lapsedDays.sort((a, b) => a - b),
     lastConfirmedBy,
     lastConfirmedAt,
   };

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /**
  * One handyman's working days, as Ben keeps them and as he keeps his own: the one calendar of weekdays,
- * each tap moving a day on, saved together in the name of whoever tapped.
+ * each tap moving a day on, saved together in the name of whoever tapped. A usual week nobody has
+ * confirmed lately is closed to customers (the founder's ask for live availability), and shows so.
  */
 import {
   ROLE_CAPABILITIES,
@@ -22,7 +23,6 @@ const imported: HandymanAvailabilityView = {
   partyId: CRAIG,
   name: 'Test Handyman',
   state: 'unconfirmed',
-  isStale: false,
   week: [1, 2, 3, 4, 5].map((dayOfWeek) => ({
     dayOfWeek,
     isActive: true,
@@ -30,6 +30,7 @@ const imported: HandymanAvailabilityView = {
     endTime: '17:00',
     vouchedBy: null,
     vouchedAt: null,
+    lapsed: false,
   })),
   typedDays: [
     {
@@ -63,6 +64,7 @@ const confirmed: HandymanAvailabilityView = {
     ...row,
     vouchedBy: 'Test Person',
     vouchedAt: '2026-10-06T10:00:00.000Z',
+    lapsed: false,
   })),
   diary: [
     {
@@ -274,6 +276,27 @@ describe('his own working days', () => {
     expect(screen.queryByRole('group', { name: 'Handy work on those days' })).not.toBeInTheDocument();
     expect(within(calendar).getByRole('button', { name: 'Mon 12 Oct, full day' })).toBeInTheDocument();
     expect(calls.filter((call) => call.method === 'POST' && call.path === OWN)).toHaveLength(1);
+  });
+
+  it('shows lapsed usual days as off, says how to open them, and a tap opens his usual hours', async () => {
+    const lapsed = own({
+      ...confirmed,
+      state: 'lapsed',
+      week: confirmed.week.map((row) => ({ ...row, lapsed: true })),
+      typedDays: [],
+      diary: imported.diary,
+    });
+    const { calls } = renderApp({
+      at: '/days',
+      answers: { ...mine(), ...answer('handymanAvailability', lapsed, { partyId: ME }) },
+    });
+    const calendar = await screen.findByRole('list', { name: 'Calendar' });
+    expect(screen.getByText(/Customers cannot book your usual days until you confirm them/)).toBeVisible();
+    await userEvent.click(within(calendar).getByRole('button', { name: 'Mon 12 Oct, off' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Saved.');
+    expect(
+      calls.filter((call) => call.method === 'POST' && call.path === OWN).map((call) => call.body),
+    ).toEqual([{ days: [{ day: '2026-10-12', isAvailable: true, startTime: '08:00', endTime: '17:00' }] }]);
   });
 
   it('shows one calendar of weekdays: a tap moves a day on, and the taps are saved together', async () => {

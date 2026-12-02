@@ -178,7 +178,8 @@ tracker and the web form:
   `handymanAvailability` view's `bookings`), free time grey, time he does not work dark; a day off has
   no bar and a dashed edge, today is outlined amber and gone days are faded. A tap on a day still to
   come moves it on (all day, morning, afternoon, off, split at 12:00) and is saved a moment later as a
-  one-off for that date through the same route; his standing week is unchanged. On a day with work the
+  one-off for that date through the same route; his standing week is unchanged. A usual day whose
+  confirmation has lapsed shows as off. On a day with work the
   first tap lists it under the grid, and a half with work in it never closes: he is told to ask Ben.
   A day held for a paid job no handyman has claimed (`to_claim`) is outlined instead of filled, counted
   as waiting for a claim, and listed as "Paid job waiting for a claim. Not yours yet."; its half still
@@ -282,8 +283,8 @@ tracker and the web form:
   ask Ben and offers only **Change nothing**. Ben's panel keeps every choice and says what happens to
   such a job instead: its day passes to another handyman who can take it, or Ben has it as paid with
   no date.
-  The panel shows who confirmed the week, flags an old confirmation and previews
-  the next two weeks after bookings and holds. On **My working days** (`/days`), the
+  The panel says when the usual days are closed to customers because their confirmation has lapsed
+  and shows those days as off, on both panels, until they are confirmed again or typed in by date. On **My working days** (`/days`), the
   handyman uses this same panel and vouches in his own name. The [scheduling guide](../../packages/scheduling/README.md#working-days-and-capacity)
   owns how those hours become customer slots.
   **Record HMRC verification** records HMRC’s answer after verification outside Handy;

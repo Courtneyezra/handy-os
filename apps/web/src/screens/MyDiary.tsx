@@ -131,9 +131,10 @@ export function MyDiary({ partyId }: { partyId: string }) {
   const today = ukToday(now);
   const days = fortnight(today);
 
+  const weekRow = (day: string) => view.week.find((item) => item.dayOfWeek === noon(day).getUTCDay());
   /** His standing hours for a weekday, when somebody has vouched for them. */
   const usual = (day: string): Hours | null => {
-    const row = view.week.find((item) => item.dayOfWeek === noon(day).getUTCDay());
+    const row = weekRow(day);
     return row?.isActive && row.vouchedBy && row.startTime < row.endTime
       ? { startTime: row.startTime, endTime: row.endTime }
       : null;
@@ -141,7 +142,7 @@ export function MyDiary({ partyId }: { partyId: string }) {
   /** The hours a day is open, as saved: a typed day wins over his standing week. */
   const storedHours = (day: string): Hours | null => {
     const typed = view.typedDays.find((item) => item.day === day);
-    if (!typed) return usual(day);
+    if (!typed) return weekRow(day)?.lapsed ? null : usual(day);
     return typed.isAvailable && typed.startTime && typed.endTime
       ? { startTime: typed.startTime, endTime: typed.endTime }
       : null;
