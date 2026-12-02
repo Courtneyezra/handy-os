@@ -218,4 +218,19 @@ export const PROCESSORS: readonly Processor[] = [
     agreement:
       'Wistia DPA and transfer terms; confirm the account does not set tracking cookies on the quote page or that the cookie notice covers them; hold the written consent of everyone shown in a video',
   },
+  {
+    id: 'posthog',
+    name: 'PostHog',
+    purpose:
+      'Counting visits to the quote page and the app, to see which pages are used. It records a page name for each visit, never a name, address or message. Screen recordings stay off unless a person agrees',
+    data: [
+      'for every visitor: their IP address, browser details and an anonymous visitor identifier',
+      'for a person who agrees to a screen recording: the screen, with every word and field hidden',
+    ],
+    location: 'European Union (PostHog Cloud EU)',
+    noTraining: true,
+    status: 'in_use',
+    agreement:
+      'PostHog DPA; confirm the project is the EU region and that recordings stay off unless a person agrees; the key is set as VITE_POSTHOG_KEY on the web build',
+  },
 ];
