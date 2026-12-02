@@ -27,7 +27,6 @@ import {
 import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
 import {
   addFeedComment,
-  feedMine,
   feedPicksOf,
   listFeedComments,
   makeOffer,
@@ -40,7 +39,7 @@ import {
   tidyJobPost,
   vetHandyman,
 } from '@handy-os/orchestration';
-import { judgeInstantPrice, listOwnPrices, loadQuoteForJob, loadQuoteVersion } from '@handy-os/quoting';
+import { judgeInstantPrice, loadQuoteForJob } from '@handy-os/quoting';
 import {
   addDays,
   confirmBooking,
