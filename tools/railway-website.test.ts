@@ -183,7 +183,9 @@ describe('the pages', () => {
       expect(reply.body, path).not.toContain('type="file"');
       // One WhatsApp button, carrying the video message, and the number to call beside it.
       expect(reply.body.match(/class="btn btn-wa"/g) ?? [], path).toHaveLength(0);
-      expect(reply.body, path).toContain(encodeURIComponent('Hi, here is my video'));
+      const main = /<a class="btn btn-amber btn-arrow" href="([^"]+)"/.exec(reply.body)?.[1] ?? '';
+      expect(main, path).toContain(`https://wa.me/${CONFIG.whatsappDigits}?text=`);
+      expect(main, path).toContain(encodeURIComponent('Hi, here is my video'));
       expect(reply.body, path).toContain('href="tel:+447700900123"');
     }
   });
