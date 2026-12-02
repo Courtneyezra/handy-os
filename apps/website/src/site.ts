@@ -1,6 +1,6 @@
 /** The whole website as files: each page, the sitemap, robots, llms files and the routing list. */
 import { site } from './config';
-import { BRAND_FACTS } from './facts';
+import { BRAND_FACTS, whatsappUrl } from './facts';
 import { RECRUITING_PAGES } from './content/recruiting';
 import { VIDEO_PAGES } from './content/video';
 import { cancellationPolicy } from './content/cancellation-policy';
@@ -32,7 +32,17 @@ export function buildSite(): Map<string, string> {
   page('privacy', renderPrivacy());
   for (const landing of [propertyManagers, businesses, cleaning, seasonalGuide])
     page(landing.path, renderLanding(landing));
-  page(cancellationPolicy.path, renderLanding(cancellationPolicy, { cancellationTerms: true }));
+  const cancelText = 'Hi, I need to move or cancel my booking';
+  page(
+    cancellationPolicy.path,
+    renderLanding(cancellationPolicy, {
+      cancellationTerms: true,
+      cta: { href: whatsappUrl(cancelText), label: 'Message us on WhatsApp' },
+      whatsappText: cancelText,
+      contactButtons: false,
+      headerCta: '/#quote',
+    }),
+  );
 
   for (const recruiting of RECRUITING_PAGES)
     page(

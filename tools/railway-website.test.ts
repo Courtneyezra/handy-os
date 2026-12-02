@@ -365,6 +365,13 @@ describe('the cancellation terms', () => {
     );
   });
 
+  it('starts WhatsApp messages about a booking, and keeps the header quote button on the quote form', async () => {
+    const page = (await site('/cancellation-policy')).body;
+    expect(page).toContain(encodeURIComponent('Hi, I need to move or cancel my booking'));
+    expect(page).not.toContain(encodeURIComponent("Hi, I'd like a free quote"));
+    expect(page).toContain('<div class="mcta"><a href="/#quote">');
+  });
+
   it('keeps the written words when the read fails, and writes the terms slot on no other page', async () => {
     const page = (await site('/cancellation-policy')).body;
     expect(page).toContain('Ask us on WhatsApp or by phone for our cancellation terms.');

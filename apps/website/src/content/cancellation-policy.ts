@@ -71,6 +71,6 @@ export const cancellationPolicy: LandingPage = {
   ],
   cta: {
     headline: 'Need to move or cancel a booking?',
-    sub: 'Message us on WhatsApp or call, the sooner the better.',
+    sub: 'Message us on WhatsApp, the sooner the better.',
   },
 };
